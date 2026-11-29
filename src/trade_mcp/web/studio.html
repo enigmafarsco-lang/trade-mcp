@@ -1268,11 +1268,21 @@
         emptyBars.style.display = "flex";
         hoverEl.style.display = "none";
         zLbl.textContent = "";
-        document.getElementById("pnlEmptyMsg").textContent = pnlLoading
-          ? "Running V5 Paper Replay on recorded real ticks..."
-          : (pnlMode === "replay"
-            ? "No closed trades found in recorded ticks for this symbol yet."
-            : "No closed trades yet in Live Session (market opens Monday).");
+        const nTicks = Number(data.replayed_ticks || 0);
+        const nFiles = Number(data.replayed_files || 0);
+        let msg = "No closed trades yet in Live Session (non-crypto markets open Monday).";
+        if (pnlLoading) {
+          msg = "Running V5 Paper Replay on recorded real ticks...";
+        } else if (pnlMode === "replay") {
+          if (nFiles === 0) {
+            msg = `No recorded tick files found yet for ${data.symbol}.`;
+          } else if (nTicks < 60) {
+            msg = `${data.symbol}: ${nFiles} file(s) found, but only ${nTicks} active tick(s) after removing weekend/closed-market frozen quotes — live weekday ticks are needed for trades.`;
+          } else {
+            msg = `Replayed ${nTicks.toLocaleString()} live ticks (${nFiles} file(s)) for ${data.symbol} — 0 trades met V5 entry criteria yet.`;
+          }
+        }
+        document.getElementById("pnlEmptyMsg").textContent = msg;
         document.getElementById("pnlQuickReplayBtn").style.display = (!pnlLoading && pnlMode === "live") ? "inline-block" : "none";
         const g1 = setupCanvas(lineCanvas); g1.ctx.clearRect(0, 0, g1.W, g1.H);
         const g2 = setupCanvas(barsCanvas); g2.ctx.clearRect(0, 0, g2.W, g2.H);
@@ -1834,24 +1844,38 @@
       } catch (e) {}
     }
 
+    let pnlReqSeq = 0;
+
     async function fetchPnlCurve() {
-      if (pnlLoading && pnlMode === "replay") return;
+      const reqId = ++pnlReqSeq;
       const rm = Number(document.getElementById("replayRiskSelect").value || 2.0);
       if (pnlMode === "replay") {
         pnlLoading = true;
         document.getElementById("pnlEmpty").style.display = "flex";
-        document.getElementById("pnlEmptyMsg").textContent = "Computing V5 Paper Replay on recorded real ticks...";
+        document.getElementById("pnlEmptyMsg").textContent = `Computing V5 Paper Replay for ${selectedPnlSymbol}...`;
         document.getElementById("pnlQuickReplayBtn").style.display = "none";
       }
       try {
         const url = `/api/pnl_curve?symbol=${encodeURIComponent(selectedPnlSymbol)}&mode=${encodeURIComponent(pnlMode)}&risk_mult=${encodeURIComponent(rm)}`;
         const resp = await fetch(url, { cache: "no-store" });
-        if (!resp.ok) return;
+        if (reqId !== pnlReqSeq) return;
+        if (!resp.ok) {
+          pnlLoading = false;
+          document.getElementById("pnlEmpty").style.display = "flex";
+          document.getElementById("pnlEmptyMsg").textContent = `Failed to load curve for ${selectedPnlSymbol} (HTTP ${resp.status}).`;
+          showToast(`Error loading ${selectedPnlSymbol} curve (HTTP ${resp.status})`, true);
+          return;
+        }
         const data = await resp.json();
+        if (reqId !== pnlReqSeq) return;
         pnlLoading = false;
         renderPnlView(data);
       } catch (e) {
-        pnlLoading = false;
+        if (reqId === pnlReqSeq) {
+          pnlLoading = false;
+          document.getElementById("pnlEmpty").style.display = "flex";
+          document.getElementById("pnlEmptyMsg").textContent = `Connection error loading ${selectedPnlSymbol}.`;
+        }
       }
     }
 

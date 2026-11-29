@@ -131,6 +131,31 @@ def _ensure_in_reports_or_logs(path: Path) -> Path:
     raise ValueError(f"Output path must stay inside reports/ or logs/: {path}")
 
 
+# Symbols whose reference spreads were verified across multi-day full-week tick audits.
+AUDITED_MEDIAN_SYMBOLS: frozenset[str] = frozenset({
+    "XAUUSD_i",
+    "NAS100_i",
+    "XAGUSD_i",
+    "US500_i",
+    "GER40_i",
+})
+
+
+def _select_live_ref_spread(symbol: str, ref_spreads: dict[str, float], live_sp: float) -> float:
+    """Pick calibration spread: keep audited medians anchored; let tighter live spreads tighten unaudited symbols.
+
+    Prevents a single wide Friday scan snapshot (e.g. ETHEREUM_i=$3.69 vs live $1.45, BITCOIN_i=$90.35)
+    from inflating breakout thresholds by 2.5x while protecting closed-market FX/Indices from wide weekend spreads.
+    """
+    base = float(ref_spreads.get(symbol, 0.0) or 0.0)
+    live = float(live_sp or 0.0)
+    if symbol in AUDITED_MEDIAN_SYMBOLS and base > 0.0:
+        return base
+    if base > 0.0 and live > 0.0:
+        return min(base, live)
+    return base if base > 0.0 else (live if live > 0.0 else 0.40)
+
+
 def _load_reference_spreads() -> dict[str, float]:
     """Merge verified defaults with observed spreads from audit/scan JSON reports."""
     spreads = dict(ACTIVE_MEDIAN_SPREAD_DEFAULTS)
@@ -872,7 +897,7 @@ def main(argv: list[str] | None = None) -> int:
                             ask0 = float(q0["ask"]) if q0 else 0.0
                             mid0 = 0.5 * (bid0 + ask0) if bid0 > 0 else 100.0
                             live_sp = max(0.0, ask0 - bid0) if bid0 > 0 else 0.0
-                            ref_sp = ref_spreads.get(sym, live_sp if live_sp > 0 else 0.40)
+                            ref_sp = _select_live_ref_spread(sym, ref_spreads, live_sp)
                             spec = specs.get(sym, AlpariSymbolSpec(sym, "OTHER", 1.0, "USD", 2))
                             eng, meta = build_symbol_engine(
                                 sym,

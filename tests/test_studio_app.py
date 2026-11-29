@@ -388,4 +388,104 @@ def test_studio_gold_replay_exact_parity_with_ab_test_audit(tmp_path: Path) -> N
         server.server_close()
 
 
+def test_studio_non_gold_symbols_replay_nas100_eth_and_all(tmp_path: Path) -> None:
+    """Non-Gold symbols (NAS100_i, ETHEREUM_i, frozen US500_i) and ALL must succeed cleanly in V5 Paper Replay."""
+    from trade_mcp.s1_dual_radar import make_synthetic_dual_session
+
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir(parents=True)
+    gold_ticks = make_synthetic_dual_session()
+
+    # 1) Gold ticks
+    with (logs_dir / "s1_ticks_XAUUSD_i_20261128.jsonl").open("w", encoding="utf-8") as fh:
+        for ts, bid, ask, *_ in gold_ticks:
+            fh.write(json.dumps({"ts": ts, "bid": bid, "ask": ask}) + "\n")
+
+    # 2) NAS100_i ticks linearly scaled from Gold (spread ~3.90 => scale ~9.75)
+    nas_scale = 9.75
+    base_gold = gold_ticks[0][1]
+    with (logs_dir / "s1_ticks_NAS100_i_20261128.jsonl").open("w", encoding="utf-8") as fh:
+        for ts, bid, ask, *_ in gold_ticks:
+            sp = max(0.20, ask - bid) * nas_scale
+            nb = 26000.0 + (bid - base_gold) * nas_scale
+            fh.write(json.dumps({"ts": ts, "bid": round(nb, 2), "ask": round(nb + sp, 2)}) + "\n")
+
+    # 3) ETHEREUM_i ticks linearly scaled from Gold (spread ~1.45 => scale ~3.625)
+    eth_scale = 3.625
+    with (logs_dir / "s1_ticks_ETHEREUM_i_20261129.jsonl").open("w", encoding="utf-8") as fh:
+        for ts, bid, ask, *_ in gold_ticks:
+            sp = max(0.20, ask - bid) * eth_scale
+            eb = 1600.0 + (bid - base_gold) * eth_scale
+            fh.write(json.dumps({"ts": ts, "bid": round(eb, 2), "ask": round(eb + sp, 2)}) + "\n")
+
+    # 4) US500_i weekend frozen-only file (all identical quotes for 400s -> stripped cleanly to 1 tick)
+    with (logs_dir / "s1_ticks_US500_i_20261129.jsonl").open("w", encoding="utf-8") as fh:
+        for i in range(400):
+            fh.write(json.dumps({"ts": 1795950000.0 + i, "bid": 7301.8, "ask": 7303.1}) + "\n")
+
+    server, _, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+
+        # NAS100_i 2x replay
+        st_nq, raw_nq = _http_get(f"{base}/api/pnl_curve?symbol=NAS100_i&mode=replay&risk_mult=2.0")
+        assert st_nq == 200
+        nq = json.loads(raw_nq)
+        assert nq["symbol"] == "NAS100_i"
+        assert nq["summary"]["trades"] > 0
+        assert nq["replayed_ticks"] > 100
+        assert nq["points"][-1]["cum_pnl_usd"] == nq["summary"]["total_pnl_usd"]
+        assert round(sum(d["pnl_usd"] for d in nq["by_day"]), 2) == nq["summary"]["total_pnl_usd"]
+
+        # ETHEREUM_i 1x replay
+        st_eth, raw_eth = _http_get(f"{base}/api/pnl_curve?symbol=ETHEREUM_i&mode=replay&risk_mult=1.0")
+        assert st_eth == 200
+        eth = json.loads(raw_eth)
+        assert eth["symbol"] == "ETHEREUM_i"
+        assert eth["summary"]["trades"] > 0
+        assert eth["points"][-1]["cum_pnl_usd"] == eth["summary"]["total_pnl_usd"]
+
+        # Frozen weekend US500_i replay -> clean HTTP 200 with 0 trades and <60 active ticks
+        st_us, raw_us = _http_get(f"{base}/api/pnl_curve?symbol=US500_i&mode=replay&risk_mult=1.0")
+        assert st_us == 200
+        us = json.loads(raw_us)
+        assert us["symbol"] == "US500_i"
+        assert us["summary"]["trades"] == 0
+        assert us["replayed_files"] == 1
+        assert us["replayed_ticks"] < 60
+
+        # ALL replay combines Gold + NAS100 + ETH without crashing
+        st_all, raw_all = _http_get(f"{base}/api/pnl_curve?symbol=ALL&mode=replay&risk_mult=2.0")
+        assert st_all == 200
+        all_d = json.loads(raw_all)
+        assert all_d["symbol"] == "ALL"
+        assert all_d["summary"]["trades"] > nq["summary"]["trades"]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_select_live_ref_spread_tightens_inflated_crypto_and_protects_weekend_fx() -> None:
+    import sys
+
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+
+    from daytrade_multi_symbol_live import ACTIVE_MEDIAN_SPREAD_DEFAULTS, _select_live_ref_spread
+
+    # Live crypto spread tighter than Friday scan snapshot -> immediately tightens calibration!
+    assert _select_live_ref_spread("ETHEREUM_i", ACTIVE_MEDIAN_SPREAD_DEFAULTS, 1.45) == 1.45
+    assert _select_live_ref_spread("BITCOIN_i", ACTIVE_MEDIAN_SPREAD_DEFAULTS, 32.0) == 32.0
+    # Audited symbols stay anchored to full-week active median spreads
+    assert _select_live_ref_spread("NAS100_i", ACTIVE_MEDIAN_SPREAD_DEFAULTS, 12.0) == 3.90
+    assert _select_live_ref_spread("XAGUSD_i", ACTIVE_MEDIAN_SPREAD_DEFAULTS, 0.09) == 0.028
+    # Unaudited weekend-closed FX with widened Sunday spread stays anchored to weekday tight spread
+    assert _select_live_ref_spread("USDJPY_i", ACTIVE_MEDIAN_SPREAD_DEFAULTS, 0.08) == 0.015
+
+
+
 

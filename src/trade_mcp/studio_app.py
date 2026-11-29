@@ -1154,6 +1154,7 @@ class StudioDataReader:
 
         from trade_mcp.all_weather_paper import AllWeatherPaperSuite
         from trade_mcp.multi_symbol_aw_v4 import (
+            GOLD_REF_SL_RISK_USD,
             GOLD_REF_SPREAD,
             AlpariSymbolSpec,
             NormalizedAllWeatherV5,
@@ -1216,24 +1217,37 @@ class StudioDataReader:
         else:
             specs = load_alpari_specs(self.reports_dir / "alpari_wave_symbols_scan.json")
             all_t = [t for seg in segs for t in seg]
-            spreads_obs = sorted(max(0.0, t[2] - t[1]) for t in all_t)
-            med_sp = spreads_obs[len(spreads_obs) // 2]
+            spreads_obs = sorted(max(0.0, t[2] - t[1]) for t in all_t if t[2] > t[1])
+            med_sp = spreads_obs[len(spreads_obs) // 2] if spreads_obs else 0.0
             ref_sp = med_sp if med_sp > 0.0 else 0.40
             mid_t = all_t[len(all_t) // 2]
             mid_px = 0.5 * (mid_t[1] + mid_t[2])
             spec = specs.get(base_sym, AlpariSymbolSpec(base_sym, "OTHER", 1.0, "USD", 2))
-            price_scale = max(1e-6, ref_sp / GOLD_REF_SPREAD)
-            lot_scale, _ = compute_risk_parity_lot_scale(spec=spec, price_scale=price_scale, mid_price=mid_px)
-            eng = NormalizedAllWeatherV5(
-                spec=spec,
+            price_scale = max(ref_sp / GOLD_REF_SPREAD, 1e-5)
+            usd_per_unit = spec.usd_per_price_unit(mid_px)
+            lot_scale, q_vsnap_lot, _, _ = compute_risk_parity_lot_scale(
                 price_scale=price_scale,
+                usd_per_price_unit=usd_per_unit,
+                target_vsnap_sl_usd=GOLD_REF_SL_RISK_USD * rm,
+                volume_min=spec.volume_min,
+                volume_step=spec.volume_step,
+            )
+            allow_partial = q_vsnap_lot >= (2.0 * spec.volume_min - 1e-9)
+            eng = NormalizedAllWeatherV5(
+                symbol=base_sym,
+                price_scale=price_scale,
+                usd_per_price_unit=usd_per_unit,
                 lot_scale=lot_scale,
+                digits=spec.digits,
                 initial_capital_usd=1000.0,
-                risk_multiplier=rm,
+                allow_partial_split=allow_partial,
+                risk_multiplier=1.0,  # risk_mult is baked into quantized risk-parity lot_scale
             )
             for si, seg in enumerate(segs):
                 if si > 0:
                     eng.reset_segment()
+                if not seg:
+                    continue
                 m1_bars: list[list[float]] = []
                 cur_min: int | None = None
                 bo = bh = bl = bc = 0.0
@@ -1257,8 +1271,8 @@ class StudioDataReader:
                         bc = mid
                     eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=cur_ctx)
                 lt, lb, la = seg[-1]
-                eng.close_all_open(ts=lt, bid=lb, ask=la, reason="eof_segment")
-            raw_trades = list(eng.trades_closed)
+                eng.close_open(ts=lt, bid=lb, ask=la, reason="eof_segment")
+            raw_trades = list(eng.waves_closed)
 
         norm_trades: list[dict[str, Any]] = []
         out_sym = "XAUUSD_i_PAPER" if base_sym.upper() == "XAUUSD_I" else base_sym
@@ -1328,6 +1342,8 @@ class StudioDataReader:
             all_replayed: list[dict[str, Any]] = []
             tot_tr = tot_w = tot_l = 0
             tot_pnl = 0.0
+            tot_ticks = 0
+            tot_files = 0
 
             for card_sym, base_s, nice_name, role in replay_symbols:
                 with self._replay_lock:
@@ -1337,12 +1353,16 @@ class StudioDataReader:
                 wins = sum(1 for t in trs if t["pnl_usd"] > 0)
                 losses = sum(1 for t in trs if t["pnl_usd"] <= 0)
                 pnl_s = round(sum(t["pnl_usd"] for t in trs), 2)
+                c_ticks = int(cached.get("ticks", 0)) if cached is not None else 0
+                c_files = int(cached.get("files", 0)) if cached is not None else 0
                 if cached is not None:
                     all_replayed.extend(trs)
                     tot_tr += len(trs)
                     tot_w += wins
                     tot_l += losses
                     tot_pnl = round(tot_pnl + pnl_s, 2)
+                    tot_ticks += c_ticks
+                    tot_files += c_files
                 sym_entries.append({
                     "symbol": card_sym,
                     "display_symbol": base_s,
@@ -1355,6 +1375,8 @@ class StudioDataReader:
                     "pnl_usd": pnl_s,
                     "cached": cached is not None,
                     "has_ticks": has_files,
+                    "replayed_ticks": c_ticks,
+                    "replayed_files": c_files,
                 })
 
             all_replayed.sort(key=lambda x: (x["ts"], x["closed_utc"]))
@@ -1368,6 +1390,8 @@ class StudioDataReader:
                 "wins": tot_w,
                 "losses": tot_l,
                 "pnl_usd": tot_pnl,
+                "replayed_ticks": tot_ticks,
+                "replayed_files": tot_files,
             })
             per_symbol.extend(sym_entries)
 
@@ -1389,6 +1413,8 @@ class StudioDataReader:
                 "name": sel_meta["name"],
                 "venue": f"V5 PAPER REPLAY ({rm:.2g}x)",
                 "role": sel_meta["role"],
+                "replayed_ticks": int(sel_meta.get("replayed_ticks", 0)),
+                "replayed_files": int(sel_meta.get("replayed_files", 0)),
                 "summary": {
                     "total_pnl_usd": realized_sum,
                     "realized_pnl_usd": realized_sum,
