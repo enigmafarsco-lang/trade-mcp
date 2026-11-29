@@ -1,35 +1,22 @@
-"""Spread-Adaptive 24/7 Crypto Trend-Wave Engine (`CRYPTO_WAVE_V5`, paper-only / ORDERS=0).
+"""Dedicated 24/7 medium-timeframe trend-wave & pullback engine for crypto CFDs (BITCOIN_i / ETHEREUM_i).
 
-Designed from first principles for 24/7 crypto CFDs whose broker spreads (`~0.07%–0.09%`, e.g.
-Alpari `BITCOIN_i` ~$42 and `ETHEREUM_i` ~$1.35) are 6x–8x wider relative to price than Gold
-(`~0.011%`), so meaningful spread-paying moves unfold over **5–45 minute trend waves** rather than
-30–60 second micro-bursts.
-
-Operates in the exact same linear Gold-normalized price space (`norm_px = real_px / price_scale`,
-where `0.40 norm = 1.0x reference spread` and `1.00 norm = 2.5x reference spread`) and risk-parity
-USD multiplier as `NormalizedAllWeatherV5`:
-
-  - Entry Mode A (`CRYPTO_BREAK`):
-      * Clean 5m directional thrust (`>= 2.20 norm` = `5.5x` spread, efficiency `>= 0.48`)
-        with 90s continuation (`>= 0.70 norm`), OR
-      * Clean 15m trend move (`>= 3.60 norm` = `9.0x` spread, efficiency `>= 0.40`)
-        with 3m continuation (`>= 0.90 norm`),
-      * Confirmed by a fresh 15m structural extreme (never buys into overhead resistance or
-        sells into support).
-  - Entry Mode B (`CRYPTO_PB`):
-      * Established 20m trend (`>= 4.00 norm` = `10x` spread) + healthy pullback (`1.10..3.00 norm`)
-        + 90s resumption push (`>= 0.85 norm`) in trend direction.
-  - Strict Causal Guards:
-      * 60m (`8.0 norm`) and 120m (`12.0 norm`) counter-trend blocks,
-      * Exhaustion cap (`15m <= 14.0 norm`), live spread ceiling (`<= 0.70 norm`),
-      * Non-opposing M1 trend context check,
-      * Post-loss (`300s`) and post-win (`180s`) cooldowns so choppy ranges are never overtraded.
-  - Trade Management (Gold V5 Partial-Bank + House-Money Runner DNA):
-      * Risk-parity initial stop (`2.80 norm` = `7.0x` spread -> `~$5.60` at 1x, `~$11.20` at 2x),
-      * 50% partial profit bank at `+2.40 norm` (`6.0x` spread) with runner SL tightened to `-0.60 norm`,
-      * Break-even lock at `+3.60 norm` (`+0.35 norm` locked above entry),
-      * Optional 1-leg proven-winner pyramid add at `+3.20 norm` ONLY when combined SL stays `>= BE`,
-      * Peak trailing stop (`2.40 norm` trail after `+4.50 norm`) to ride multi-hundred-dollar crypto trends.
+Why crypto needs a dedicated engine inside All-Weather V5 (while Gold XAUUSD_i stays untouched):
+- Alpari crypto CFDs carry ~7-15 bps live spread (6x-10x wider relative to price than Gold's ~1.1 bps).
+- Crypto moves in 5m-45m stair-steps with routine 30%-45% stop-hunt pullbacks ($10-$14 on ETH,
+  $250-$400 on BTC). Chasing an already-extended 15m/60m high puts a breakout stop right at the
+  pullback bottom, and late pyramiding near wave peaks turns winners into breakeven scratches.
+- This engine operates strictly causally in Gold-normalized space (0.40 norm = 1x live ref_spread;
+  1.00 norm = 2.5x ref_spread) with exact Gold risk-parity sizing:
+    1) Mode A1 (`CRYPTO_BREAK_5M`) & A2 (`CRYPTO_BREAK_15M`): EARLY base breakouts aligned with 30m
+       direction, guarded by a hard 60m Anti-Chase extension cap (`<= 4.20 norm` from 60m base) and
+       a 120m Double-Top / Double-Bottom ceiling guard so we NEVER buy blow-off peaks or double tops.
+    2) Mode B (`CRYPTO_PB`): 45-minute trend pullback-reclaim — detects a real impulse wave
+       (`>= 3.60 norm`), waits for a 22%-62% higher-low / lower-high pullback, and enters on
+       confirmed 90s/3m momentum resumption at a steep discount vs. the breakout peak.
+    3) Single-leg risk-parity sizing (`max_legs=1`, no late pyramiding), 50% partial profit bank at
+       `+2.00 norm` with immediate profitable BE+ lock (`+0.25 norm`), and dynamic Chandelier peak
+       trailing armed at `+2.80 norm` (`trail = clamp(0.32 * peak_fav, 1.15, 1.80)`).
+    4) Strictly causal HTF 60m/120m counter-trend guard, M1 context alignment, and win/loss cooldowns.
 """
 
 from __future__ import annotations
@@ -46,58 +33,72 @@ def _utc_iso(ts: float) -> str:
 
 @dataclass
 class CryptoWaveConfig:
+    """All price distances are in Gold-normalized units (0.40 = 1x ref_spread; 1.00 = 2.5x ref_spread)."""
+
     name: str = "CRYPTO_WAVE_V5"
-    leg_lot: float = 0.02
-    add_lot: float = 0.01
-    max_legs: int = 2
     multiplier: float = 100.0
+    leg_lot: float = 0.02
+    add_lot: float = 0.0
+    max_legs: int = 1
     allow_partial_split: bool = True
 
-    # Spread & entry windows (in Gold-normalized units where 0.40 == 1.0x reference spread)
-    max_spread_price: float = 0.72
-    min_history_sec: int = 300
+    # Mode A1: Early 5m base breakout (aligned with prior 10m+ trend, anti-chase guarded)
+    min_5m_move: float = 2.00          # 5.0x ref_spread (~$211 BTC @ $42.25 sp, ~$6.75 ETH @ $1.35 sp)
+    min_5m_eff: float = 0.52           # clean directional path, rejects chop
+    min_90s_confirm: float = 0.65      # active momentum still pushing in breakout direction
+    min_15m_range: float = 2.10        # real expansion, not flat micro-noise
+    breakout_ext_tol: float = 0.45     # near 15m extreme
+    min_30m_align_5m: float = 0.70     # 30m must already lean same way
+    min_prior_10m_follow: float = 0.45  # prior 10m (t-15m..t-5m) must already lean same way (kills 1-candle stop-hunts!)
+    strong_5m_override: float = 3.00   # unless the 5m impulse itself is a massive >=7.5x spread shock
 
-    # Mode A1: 5m momentum breakout
-    min_5m_move: float = 2.20        # 5.5x spread (~$232 BTC @ $42 sp / ~$7.40 ETH @ $1.35 sp)
-    min_5m_eff: float = 0.48
-    min_90s_confirm: float = 0.70    # 1.75x spread recent push confirming momentum
+    # Mode A2: Sustained 15m trend breakout
+    min_15m_move: float = 3.00         # 7.5x ref_spread
+    min_15m_eff: float = 0.45
+    min_3m_confirm: float = 0.80
+    min_30m_align_15m: float = 1.10
 
-    # Mode A2: 15m sustained trend breakout
-    min_15m_move: float = 3.60       # 9.0x spread (~$380 BTC / ~$12.15 ETH)
-    min_15m_eff: float = 0.40
-    min_3m_confirm: float = 0.90     # 2.25x spread recent continuation
+    # Hard Anti-Chase & Double-Top / Double-Bottom Ceiling Guards (for breakouts)
+    max_60m_extension_5m: float = 4.20   # NEVER buy breakout if already >4.2 norm above 60m low
+    max_60m_extension_15m: float = 4.60
+    ceiling_120m_block_dist: float = 1.80  # block BUY 0.05..1.80 norm below an older 120m ceiling
+    ceiling_120m_min_age_min: int = 10
 
-    # Structural breakout proximity to 15m extreme
-    min_15m_range: float = 2.40
-    breakout_ext_tol: float = 0.45
+    # Mode B: 45-minute trend pullback-reclaim (primary high-RR crypto setup)
+    pb_lookback_min: int = 45
+    pb_min_wave: float = 3.60          # prior impulse wave >= 9.0x ref_spread
+    pb_min_peak_age_min: int = 3       # peak must be >= 3 min old (genuine pullback)
+    pb_min_retrace_frac: float = 0.22  # 22%..62% pullback off wave extreme
+    pb_max_retrace_frac: float = 0.62
+    pb_min_retrace_abs: float = 1.10   # meaningful discount vs. peak
+    pb_hl_buffer: float = 0.80         # 10m pullback extreme must stay structurally higher/lower
+    pb_min_bounce_10m: float = 0.55    # must have actually turned off the 10m pullback extreme
+    pb_min_3m_resume: float = 0.65     # 3m momentum resumed in trend direction
+    pb_min_90s_resume: float = 0.25    # 90s momentum confirms turn
+    pb_ceiling_clear_dist: float = 1.30
 
-    # Mode B: 20m trend pullback continuation
-    pb_min_20m_move: float = 4.00    # 10.0x spread (~$422 BTC / ~$13.50 ETH)
-    pb_min_retrace: float = 1.10
-    pb_max_retrace: float = 3.00
-    pb_min_90s_resume: float = 0.85
-
-    # Causal HTF & exhaustion guards
-    max_15m_exhaustion: float = 14.0
-    block_counter_60m: float = 8.0
-    block_counter_120m: float = 12.0
-
-    # Risk & profit management
-    initial_stop_price: float = 2.80        # 7.0x spread (~$295 BTC / ~$9.45 ETH)
-    partial_arm_price: float = 2.40         # 6.0x spread -> bank 50%
+    # Risk & profit management (Gold-normalized exact risk-parity)
+    initial_stop_price: float = 2.80     # 7.0x ref_spread -> exact Gold SL parity (~$5.60 @ 1x)
+    partial_arm_price: float = 2.00      # bank 50% at +5.0x ref_spread
     partial_take_frac: float = 0.50
-    partial_runner_sl_offset: float = 0.60  # tighten runner SL to entry - 0.60
-    add_arm_price: float = 3.20             # house-money add on proven trend
-    be_arm_price: float = 3.60              # move SL to entry + 0.35
-    be_lock_profit: float = 0.35
-    trail_arm_price: float = 4.50           # start peak trailing
-    trail_pullback_price: float = 2.40      # 6.0x spread breathing room for multi-wave runners
+    partial_runner_sl_lock: float = 0.25  # immediately move runner SL to +0.25 norm (profitable BE+)
+    be_arm_price: float = 2.00           # fallback BE+ lock when partial split unavailable
+    be_lock_profit: float = 0.25
+    trail_arm_price: float = 2.80        # arm dynamic Chandelier trail at +7.0x ref_spread
+    trail_min_pullback: float = 1.15
+    trail_max_pullback: float = 1.80
+    trail_peak_frac: float = 0.32
+    max_hold_sec: float = 2700.0         # 45m max hold for unextended trades
+    runner_max_hold_sec: float = 5400.0  # 90m max hold for trailing winners
 
-    # Hold & cooldown discipline
-    max_hold_sec: float = 3600.0
-    runner_max_hold_sec: float = 5400.0
-    cooldown_win_sec: float = 180.0
-    cooldown_loss_sec: float = 300.0
+    # Causal regime & quality filters
+    block_counter_60m: float = 8.00
+    block_counter_120m: float = 12.00
+    max_15m_exhaustion: float = 9.00
+    max_spread_price: float = 0.72       # 1.8x ref_spread
+    min_history_sec: float = 900.0       # require 15m of history (satisfied immediately via M1 seed)
+    cooldown_win_sec: float = 240.0      # 4m cooldown after a winner (anti-chase already blocks peaks)
+    cooldown_loss_sec: float = 600.0     # 10m cooldown after a loser
 
 
 @dataclass
@@ -113,15 +114,15 @@ class _CryptoBasket:
     stop_price: float
     peak_price: float
     partial_done: bool = False
-    banked_pnl_usd: float = 0.0
     add_done: bool = False
+    banked_pnl_usd: float = 0.0
 
 
 class CryptoWaveEngine:
-    """Strictly causal 5m–30m trend-wave & pullback engine for 24/7 high-spread crypto CFDs."""
+    """Strictly causal 24/7 crypto trend-wave & pullback paper engine (Gold-normalized space)."""
 
-    def __init__(self, cfg: CryptoWaveConfig | None = None, *, initial_capital_usd: float = 1000.0) -> None:
-        self.cfg = cfg or CryptoWaveConfig()
+    def __init__(self, cfg: CryptoWaveConfig, *, initial_capital_usd: float = 1000.0) -> None:
+        self.cfg = cfg
         self.initial_capital_usd = float(initial_capital_usd)
         self.realized_pnl_usd: float = 0.0
         self.peak_equity_usd: float = float(initial_capital_usd)
@@ -130,10 +131,12 @@ class CryptoWaveEngine:
         self.basket: _CryptoBasket | None = None
         self.cooldown_until: float = 0.0
         self.signals_blocked_htf: int = 0
+        self.signals_blocked_chase: int = 0
 
-        # 1-second mid history (30 minutes = 1800s) + 1-minute history (130 minutes) for 60m/120m HTF
+        # 1-second mid history (30 minutes = 1800s) + 1-minute OHLC-summary history (130 minutes)
         self._sec_hist: deque[tuple[int, float]] = deque(maxlen=1900)
-        self._min_hist: deque[tuple[int, float]] = deque(maxlen=140)
+        # (minute_id, high, low, close)
+        self._min_hist: deque[tuple[int, float, float, float]] = deque(maxlen=140)
         self._last_sec: int = -1
         self._last_min: int = -1
 
@@ -151,7 +154,7 @@ class CryptoWaveEngine:
         self.last_move_15m = 0.0
 
     def seed_m1_bars(self, norm_bars: list[list[float]], *, server_now_ts: float) -> int:
-        """Warm up 15m/20m/60m/120m history from closed normalized MT5 M1 bars (strictly causal)."""
+        """Warm up 15m/30m/45m/60m/120m history from closed normalized MT5 M1 bars (strictly causal)."""
         if not norm_bars:
             return 0
         closed = [b for b in norm_bars if len(b) >= 5 and (float(b[0]) + 60.0) <= (server_now_ts + 1.0)]
@@ -163,11 +166,13 @@ class CryptoWaveEngine:
             if c <= 0.0:
                 continue
             m_id = bar_ts // 60
-            self._min_hist.append((m_id, c))
+            bh = max(o, h, lo, c)
+            bl = min(o, h, lo, c)
+            self._min_hist.append((m_id, bh, bl, c))
             self._last_min = m_id
             # Seed 30-minute second-level timeline with 4 causal points per bar (0s, 20s, 40s, 59s)
             if (server_now_ts - float(bar_ts)) <= 1850.0:
-                pts = ((0, o), (20, lo if c >= o else h), (40, h if c >= o else lo), (59, c))
+                pts = ((0, o), (20, bl if c >= o else bh), (40, bh if c >= o else bl), (59, c))
                 for off, px in pts:
                     sec_i = bar_ts + off
                     if sec_i > self._last_sec:
@@ -220,10 +225,11 @@ class CryptoWaveEngine:
 
         m_id = sec_i // 60
         if not self._min_hist or m_id > self._last_min:
-            self._min_hist.append((m_id, mid))
+            self._min_hist.append((m_id, mid, mid, mid))
             self._last_min = m_id
         elif m_id == self._last_min:
-            self._min_hist[-1] = (m_id, mid)
+            prev_m, prev_h, prev_l, _ = self._min_hist[-1]
+            self._min_hist[-1] = (prev_m, max(prev_h, mid), min(prev_l, mid), mid)
 
     def _window_stats(self, now_sec: int, lookback_sec: int) -> tuple[float, float, float, float, int]:
         """Return (move, efficiency, hi, lo, span_sec) over the trailing `lookback_sec` window."""
@@ -255,16 +261,33 @@ class CryptoWaveEngine:
         eff = abs(move) / max(path, 1e-9)
         return move, min(1.0, eff), hi, lo, span
 
-    def _htf_move(self, now_min: int, lookback_min: int) -> float:
+    def _min_window_ext(self, now_min: int, lookback_min: int) -> tuple[float, float, int, float, int, int]:
+        """Return (move, hi, hi_min, lo, lo_min, span_min) over trailing `lookback_min` minutes."""
         if len(self._min_hist) < 2:
-            return 0.0
+            return 0.0, 0.0, now_min, 0.0, now_min, 0
         cutoff = now_min - lookback_min
-        ref_px = self._min_hist[0][1]
-        for m_i, px in reversed(self._min_hist):
-            ref_px = px
-            if m_i <= cutoff:
+        bars: list[tuple[int, float, float, float]] = []
+        for row in reversed(self._min_hist):
+            bars.append(row)
+            if row[0] <= cutoff:
                 break
-        return self._min_hist[-1][1] - ref_px
+        if len(bars) < 2:
+            return 0.0, 0.0, now_min, 0.0, now_min, 0
+        bars.reverse()
+        span_min = bars[-1][0] - bars[0][0]
+        move = bars[-1][3] - bars[0][3]
+        hi = -1e18
+        hi_min = bars[0][0]
+        lo = 1e18
+        lo_min = bars[0][0]
+        for m_i, bh, bl, _ in bars:
+            if bh > hi:
+                hi = bh
+                hi_min = m_i
+            if bl < lo:
+                lo = bl
+                lo_min = m_i
+        return move, hi, hi_min, lo, lo_min, span_min
 
     def close_open(self, ts: float, bid: float, ask: float, reason: str = "eof_seg") -> list[dict[str, Any]]:
         b = self.basket
@@ -354,7 +377,7 @@ class CryptoWaveEngine:
                 events.extend(self.close_open(ts, bid, ask, reason=reason))
                 return events
 
-            # 50% partial profit bank at +2.40 norm + tighten runner SL
+            # 50% partial profit bank at +2.00 norm + immediate profitable BE+ runner lock
             if (
                 self.cfg.allow_partial_split
                 and self.cfg.partial_arm_price > 0.0
@@ -370,9 +393,9 @@ class CryptoWaveEngine:
                     b.remaining_volume = round(b.remaining_volume - close_vol, 4)
                     b.partial_done = True
                     new_sl = (
-                        b.avg_entry - self.cfg.partial_runner_sl_offset
+                        b.avg_entry + self.cfg.partial_runner_sl_lock
                         if b.side == "BUY"
-                        else b.avg_entry + self.cfg.partial_runner_sl_offset
+                        else b.avg_entry - self.cfg.partial_runner_sl_lock
                     )
                     if (b.side == "BUY" and new_sl > b.stop_price) or (b.side == "SELL" and new_sl < b.stop_price):
                         b.stop_price = new_sl
@@ -388,39 +411,7 @@ class CryptoWaveEngine:
                         "stop": round(b.stop_price, 6),
                     })
 
-            # House-money winner pyramid add (max 1 add leg, only when SL locks >= break-even)
-            if (
-                not b.add_done
-                and b.legs < self.cfg.max_legs
-                and self.cfg.add_lot > 0.0
-                and fav >= self.cfg.add_arm_price
-                and spread <= self.cfg.max_spread_price
-            ):
-                add_px = ask if b.side == "BUY" else bid
-                add_vol = float(self.cfg.add_lot)
-                new_rem = round(b.remaining_volume + add_vol, 4)
-                new_avg = ((b.avg_entry * b.remaining_volume) + (add_px * add_vol)) / new_rem
-                lock_sl = new_avg + 0.15 if b.side == "BUY" else new_avg - 0.15
-                if (b.side == "BUY" and mark - lock_sl >= 1.20) or (b.side == "SELL" and lock_sl - mark >= 1.20):
-                    b.avg_entry = new_avg
-                    b.remaining_volume = new_rem
-                    b.total_volume = round(b.total_volume + add_vol, 4)
-                    b.legs += 1
-                    b.add_done = True
-                    if (b.side == "BUY" and lock_sl > b.stop_price) or (b.side == "SELL" and lock_sl < b.stop_price):
-                        b.stop_price = lock_sl
-                    events.append({
-                        "type": "FIRE_ADD",
-                        "engine": self.cfg.name,
-                        "engine_label": "CRYPTO_WAVE",
-                        "side": b.side,
-                        "add_price": round(add_px, 6),
-                        "leg_lot": add_vol,
-                        "total_volume": b.total_volume,
-                        "stop": round(b.stop_price, 6),
-                    })
-
-            # Break-even lock
+            # Fallback BE+ lock (e.g., when lot size is 0.01 and cannot be split)
             if peak_fav >= self.cfg.be_arm_price:
                 be_sl = (
                     b.avg_entry + self.cfg.be_lock_profit
@@ -430,12 +421,16 @@ class CryptoWaveEngine:
                 if (b.side == "BUY" and be_sl > b.stop_price) or (b.side == "SELL" and be_sl < b.stop_price):
                     b.stop_price = be_sl
 
-            # Peak trailing stop for extended multi-wave crypto runners
+            # Dynamic Chandelier peak trail (tightens cleanly as profit grows)
             if peak_fav >= self.cfg.trail_arm_price:
+                trail_dist = min(
+                    self.cfg.trail_max_pullback,
+                    max(self.cfg.trail_min_pullback, self.cfg.trail_peak_frac * peak_fav),
+                )
                 tr_sl = (
-                    b.peak_price - self.cfg.trail_pullback_price
+                    b.peak_price - trail_dist
                     if b.side == "BUY"
-                    else b.peak_price + self.cfg.trail_pullback_price
+                    else b.peak_price + trail_dist
                 )
                 if (b.side == "BUY" and tr_sl > b.stop_price) or (b.side == "SELL" and tr_sl < b.stop_price):
                     b.stop_price = tr_sl
@@ -452,53 +447,128 @@ class CryptoWaveEngine:
             return events
         if spread > self.cfg.max_spread_price:
             return events
-        if span5 < self.cfg.min_history_sec:
+        # Require at least 15m of rolling price history so 30m/45m/60m structure is meaningful
+        if span15 < min(self.cfg.min_history_sec, 600.0) or span5 < 240:
             return events
 
         m90, _, _, _, _ = self._window_stats(now_sec, 90)
         m3, _, _, _, _ = self._window_stats(now_sec, 180)
-        m20, _, hi20, lo20, span20 = self._window_stats(now_sec, 1200)
+        _, _, hi10, lo10, _ = self._window_stats(now_sec, 600)
+        m30, _, _, _, _, span30 = self._min_window_ext(now_min, 30)
+        _, hi45, hi45_min, lo45, lo45_min, span45 = self._min_window_ext(now_min, self.cfg.pb_lookback_min)
+        m60, hi60, _, lo60, _, _ = self._min_window_ext(now_min, 60)
+        m120, hi120, hi120_min, lo120, lo120_min, _ = self._min_window_ext(now_min, 120)
         rng15 = hi15 - lo15
 
-        # Exhaustion cap: don't chase vertical 14x blow-offs
+        # Exhaustion cap: don't chase vertical 15m blow-offs
         if abs(m15) > self.cfg.max_15m_exhaustion:
             return events
 
         cand_side = ""
         trig_mode = ""
 
-        # Mode A1: Clean 5m directional momentum breakout at 15m extreme
-        if rng15 >= self.cfg.min_15m_range and eff5 >= self.cfg.min_5m_eff:
-            if m5 >= self.cfg.min_5m_move and m90 >= self.cfg.min_90s_confirm and (hi15 - mid) <= self.cfg.breakout_ext_tol:
-                cand_side, trig_mode = "BUY", "CRYPTO_BREAK_5M"
-            elif m5 <= -self.cfg.min_5m_move and m90 <= -self.cfg.min_90s_confirm and (mid - lo15) <= self.cfg.breakout_ext_tol:
-                cand_side, trig_mode = "SELL", "CRYPTO_BREAK_5M"
+        # Mode B FIRST (preferred high-RR setup): 45m trend pullback-reclaim
+        if span45 >= 15:
+            wave45 = hi45 - lo45
+            if wave45 >= self.cfg.pb_min_wave:
+                # Uptrend pullback: wave low occurred BEFORE wave high, now discounted 22%..62% and turning back UP
+                if lo45_min < hi45_min and (now_min - hi45_min) >= self.cfg.pb_min_peak_age_min:
+                    dip = hi45 - mid
+                    frac = dip / max(wave45, 1e-9)
+                    if (
+                        self.cfg.pb_min_retrace_frac <= frac <= self.cfg.pb_max_retrace_frac
+                        and dip >= self.cfg.pb_min_retrace_abs
+                        and lo10 >= (lo45 + self.cfg.pb_hl_buffer)
+                        and (mid - lo10) >= self.cfg.pb_min_bounce_10m
+                        and m3 >= self.cfg.pb_min_3m_resume
+                        and m90 >= self.cfg.pb_min_90s_resume
+                    ):
+                        # Avoid buying right beneath an unbroken older 120m ceiling
+                        old_ceil = (now_min - hi120_min) >= self.cfg.ceiling_120m_min_age_min
+                        if not (old_ceil and 0.0 < (hi120 - mid) < self.cfg.pb_ceiling_clear_dist):
+                            cand_side, trig_mode = "BUY", "CRYPTO_PB"
+                # Downtrend pullback: wave high occurred BEFORE wave low, bounced 22%..62% and turning back DOWN
+                elif hi45_min < lo45_min and (now_min - lo45_min) >= self.cfg.pb_min_peak_age_min:
+                    bounce = mid - lo45
+                    frac = bounce / max(wave45, 1e-9)
+                    if (
+                        self.cfg.pb_min_retrace_frac <= frac <= self.cfg.pb_max_retrace_frac
+                        and bounce >= self.cfg.pb_min_retrace_abs
+                        and hi10 <= (hi45 - self.cfg.pb_hl_buffer)
+                        and (hi10 - mid) >= self.cfg.pb_min_bounce_10m
+                        and m3 <= -self.cfg.pb_min_3m_resume
+                        and m90 <= -self.cfg.pb_min_90s_resume
+                    ):
+                        old_floor = (now_min - lo120_min) >= self.cfg.ceiling_120m_min_age_min
+                        if not (old_floor and 0.0 < (mid - lo120) < self.cfg.pb_ceiling_clear_dist):
+                            cand_side, trig_mode = "SELL", "CRYPTO_PB"
 
-        # Mode A2: Sustained 15m trend breakout with 3m continuation
+        # Mode A1: EARLY 5m base breakout (strictly guarded by prior 10m lead-in, 30m alignment, 60m Anti-Chase & 120m ceiling)
+        prior_10m = m15 - m5
+        if not cand_side and rng15 >= self.cfg.min_15m_range and eff5 >= self.cfg.min_5m_eff:
+            if (
+                m5 >= self.cfg.min_5m_move
+                and m90 >= self.cfg.min_90s_confirm
+                and (hi15 - mid) <= self.cfg.breakout_ext_tol
+                and (span30 < 15 or m30 >= self.cfg.min_30m_align_5m)
+                and (prior_10m >= self.cfg.min_prior_10m_follow or m5 >= self.cfg.strong_5m_override)
+            ):
+                ext60 = mid - lo60
+                old_ceil = (now_min - hi120_min) >= self.cfg.ceiling_120m_min_age_min
+                near_ceil = old_ceil and 0.0 < (hi120 - mid) < self.cfg.ceiling_120m_block_dist
+                if ext60 <= self.cfg.max_60m_extension_5m and not near_ceil:
+                    cand_side, trig_mode = "BUY", "CRYPTO_BREAK_5M"
+                else:
+                    self.signals_blocked_chase += 1
+            elif (
+                m5 <= -self.cfg.min_5m_move
+                and m90 <= -self.cfg.min_90s_confirm
+                and (mid - lo15) <= self.cfg.breakout_ext_tol
+                and (span30 < 15 or m30 <= -self.cfg.min_30m_align_5m)
+                and (prior_10m <= -self.cfg.min_prior_10m_follow or m5 <= -self.cfg.strong_5m_override)
+            ):
+                ext60 = hi60 - mid
+                old_floor = (now_min - lo120_min) >= self.cfg.ceiling_120m_min_age_min
+                near_floor = old_floor and 0.0 < (mid - lo120) < self.cfg.ceiling_120m_block_dist
+                if ext60 <= self.cfg.max_60m_extension_5m and not near_floor:
+                    cand_side, trig_mode = "SELL", "CRYPTO_BREAK_5M"
+                else:
+                    self.signals_blocked_chase += 1
+
+        # Mode A2: Sustained 15m trend breakout (anti-chase & ceiling guarded)
         if not cand_side and span15 >= 600 and rng15 >= self.cfg.min_15m_range and eff15 >= self.cfg.min_15m_eff:
-            if m15 >= self.cfg.min_15m_move and m3 >= self.cfg.min_3m_confirm and (hi15 - mid) <= self.cfg.breakout_ext_tol:
-                cand_side, trig_mode = "BUY", "CRYPTO_BREAK_15M"
-            elif m15 <= -self.cfg.min_15m_move and m3 <= -self.cfg.min_3m_confirm and (mid - lo15) <= self.cfg.breakout_ext_tol:
-                cand_side, trig_mode = "SELL", "CRYPTO_BREAK_15M"
-
-        # Mode B: 20m trend pullback continuation
-        if not cand_side and span20 >= 900:
-            if m20 >= self.cfg.pb_min_20m_move:
-                dip = hi20 - mid
-                if self.cfg.pb_min_retrace <= dip <= self.cfg.pb_max_retrace and m90 >= self.cfg.pb_min_90s_resume:
-                    cand_side, trig_mode = "BUY", "CRYPTO_PB"
-            elif m20 <= -self.cfg.pb_min_20m_move:
-                bounce = mid - lo20
-                if self.cfg.pb_min_retrace <= bounce <= self.cfg.pb_max_retrace and m90 <= -self.cfg.pb_min_90s_resume:
-                    cand_side, trig_mode = "SELL", "CRYPTO_PB"
+            if (
+                m15 >= self.cfg.min_15m_move
+                and m3 >= self.cfg.min_3m_confirm
+                and (hi15 - mid) <= self.cfg.breakout_ext_tol
+                and (span30 < 15 or m30 >= self.cfg.min_30m_align_15m)
+            ):
+                ext60 = mid - lo60
+                old_ceil = (now_min - hi120_min) >= self.cfg.ceiling_120m_min_age_min
+                near_ceil = old_ceil and 0.0 < (hi120 - mid) < self.cfg.ceiling_120m_block_dist
+                if ext60 <= self.cfg.max_60m_extension_15m and not near_ceil:
+                    cand_side, trig_mode = "BUY", "CRYPTO_BREAK_15M"
+                else:
+                    self.signals_blocked_chase += 1
+            elif (
+                m15 <= -self.cfg.min_15m_move
+                and m3 <= -self.cfg.min_3m_confirm
+                and (mid - lo15) <= self.cfg.breakout_ext_tol
+                and (span30 < 15 or m30 <= -self.cfg.min_30m_align_15m)
+            ):
+                ext60 = hi60 - mid
+                old_floor = (now_min - lo120_min) >= self.cfg.ceiling_120m_min_age_min
+                near_floor = old_floor and 0.0 < (mid - lo120) < self.cfg.ceiling_120m_block_dist
+                if ext60 <= self.cfg.max_60m_extension_15m and not near_floor:
+                    cand_side, trig_mode = "SELL", "CRYPTO_BREAK_15M"
+                else:
+                    self.signals_blocked_chase += 1
 
         if not cand_side:
             return events
 
         # Causal HTF 60m / 120m counter-trend guard
         dir_sign = 1 if cand_side == "BUY" else -1
-        m60 = self._htf_move(now_min, 60)
-        m120 = self._htf_move(now_min, 120)
         if (dir_sign * m60) <= -self.cfg.block_counter_60m or (dir_sign * m120) <= -self.cfg.block_counter_120m:
             self.signals_blocked_htf += 1
             return events

@@ -530,23 +530,25 @@ def test_radar_summary_reports_scanning_and_market_closed_accurately() -> None:
     rd_eth = eth.radar_summary(1604.0, 1605.45)
     assert rd_eth["status"] == "SCANNING"
     assert rd_eth["window_label"] == "5m"
-    assert abs(rd_eth["need_primary"] - (2.20 * 1.45 / 0.40)) < 0.05
+    assert abs(rd_eth["need_primary"] - (2.00 * 1.45 / 0.40)) < 0.05
     assert abs(rd_eth["ref_spread"] - 1.45) < 0.02
-    assert 45 <= rd_eth["pct_to_trigger"] <= 55
+    assert 50 <= rd_eth["pct_to_trigger"] <= 60
 
 
 def test_crypto_wave_v5_profits_on_btc_and_eth_rallies_and_skips_chop(tmp_path: Path) -> None:
-    """CryptoWaveEngine inside Studio V5 Paper Replay must stay flat in quiet Sunday chop,
-    profit cleanly on real BTC ($58.8k->$60.0k) & ETH ($1604->$1659) rallies at real Alpari spreads,
-    and keep fakeout losses strictly risk-parity bounded.
+    """CryptoWaveEngine inside Studio V5 Paper Replay must:
+    1) Calibrate Friday ($90 BTC) and Sunday ($42.25 BTC) segments causally without cross-day spread poisoning,
+    2) Skip quiet chop and block blow-off top / 2-hour double-top chases on real ETH stair-step sessions,
+    3) Book strong net profit on both BITCOIN_i and ETHEREUM_i via early breakouts & pullback-reclaim + Chandelier trail.
     """
     import math
 
     logs_dir = tmp_path / "logs"
     logs_dir.mkdir(parents=True)
-    t0 = 1795950000.0
+    t_fri = 1795770000.0
+    t_sun = 1795950000.0
 
-    def _write_path(path: Path, pts: list[tuple[int, float]], spread: float, noise: float) -> None:
+    def _write_path(path: Path, t0: float, pts: list[tuple[int, float]], spread: float, noise: float) -> None:
         with path.open("w", encoding="utf-8") as fh:
             for idx in range(len(pts) - 1):
                 ta, pa = pts[idx]
@@ -560,33 +562,43 @@ def test_crypto_wave_v5_profits_on_btc_and_eth_rallies_and_skips_chop(tmp_path: 
                         "ask": round(mid + spread / 2.0, 2),
                     }) + "\n")
 
-    # Quiet chop followed by realistic Sunday BTC +$1,200 rally (spread=$42.25)
-    btc_pts = [
-        (0, 58800.0), (600, 58910.0), (1200, 58820.0), (1800, 58837.0),
-        (2100, 59120.0), (2400, 59400.0), (2700, 59650.0),
-        (2940, 59890.0), (3240, 60036.0), (3540, 59720.0),
-    ]
-    _write_path(logs_dir / "s1_ticks_BITCOIN_i_20261129.jsonl", btc_pts, spread=42.25, noise=10.0)
+    # Friday wide-spread ($90) BTC chop -> must NOT poison Sunday's $42.25 spread calibration
+    btc_fri_chop = [(0, 61300.0), (900, 61420.0), (1800, 61280.0), (2700, 61360.0)]
+    _write_path(logs_dir / "s1_ticks_BITCOIN_i_20261127.jsonl", t_fri, btc_fri_chop, spread=90.0, noise=15.0)
 
-    # Realistic Sunday ETH +$55 two-leg rally (spread=$1.35)
-    eth_pts = [
-        (0, 1605.0), (600, 1606.0), (1200, 1604.0),
-        (1500, 1614.0), (1800, 1624.0), (2100, 1635.0),
-        (2700, 1623.0), (3300, 1631.0), (3600, 1643.0),
-        (3900, 1654.0), (4100, 1659.0), (4400, 1647.0),
+    # Sunday BTC rally + mid-wave shakeout (spread=$42.25)
+    btc_sun_pts = [
+        (0, 58820.0), (1200, 58850.0), (1800, 58837.0),
+        (2100, 59150.0), (2400, 59402.0), (2700, 59650.0),
+        (3000, 59390.0), (3300, 59580.0), (3600, 59890.0),
+        (3900, 60036.0), (4300, 59780.0), (4800, 59800.0),
     ]
-    _write_path(logs_dir / "s1_ticks_ETHEREUM_i_20261129.jsonl", eth_pts, spread=1.35, noise=0.25)
+    _write_path(logs_dir / "s1_ticks_BITCOIN_i_20261129.jsonl", t_sun, btc_sun_pts, spread=42.25, noise=10.0)
+
+    # Sunday ETH stair-step session with 13:00 stop-hunt flush, two $12 pullbacks, and 2h double-top trap
+    eth_sun_pts = [
+        (0, 1618.0), (900, 1619.0), (1500, 1617.0),
+        (1800, 1609.0), (2100, 1621.0), (2400, 1614.0),
+        (2700, 1604.0), (3600, 1614.0), (4200, 1625.0),
+        (4600, 1635.0), (5200, 1623.0), (5500, 1629.0),
+        (6000, 1644.0), (6600, 1656.0), (6900, 1661.6),
+        (7500, 1650.0), (8400, 1654.0), (9600, 1660.8), (10200, 1653.0),
+    ]
+    _write_path(logs_dir / "s1_ticks_ETHEREUM_i_20261129.jsonl", t_sun, eth_sun_pts, spread=1.65, noise=0.25)
 
     server, reader, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
     try:
         btc_res = reader.build_pnl_curve("BITCOIN_i", mode="replay", risk_mult=2.0)
         assert btc_res["summary"]["trades"] >= 1
-        assert btc_res["summary"]["total_pnl_usd"] > 10.0
+        assert btc_res["summary"]["total_pnl_usd"] > 8.0
+        # Confirm Sunday BTC got its true 2x risk-parity lot (0.04, not Friday's poisoned 0.02)
+        assert any(t["volume"] >= 0.04 for t in btc_res["trades_list"])
         assert btc_res["points"][-1]["cum_pnl_usd"] == btc_res["summary"]["total_pnl_usd"]
 
         eth_res = reader.build_pnl_curve("ETHEREUM_i", mode="replay", risk_mult=2.0)
         assert eth_res["summary"]["trades"] >= 1
-        assert eth_res["summary"]["total_pnl_usd"] > 10.0
+        assert eth_res["summary"]["total_pnl_usd"] > 15.0
+        assert eth_res["summary"]["losses"] == 0
         assert eth_res["points"][-1]["cum_pnl_usd"] == eth_res["summary"]["total_pnl_usd"]
     finally:
         server.server_close()

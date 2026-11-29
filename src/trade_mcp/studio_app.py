@@ -1248,38 +1248,39 @@ class StudioDataReader:
             raw_trades = list(suite.trades_closed)
         else:
             specs = load_alpari_specs(self.reports_dir / "alpari_wave_symbols_scan.json")
-            all_t = [t for seg in segs for t in seg]
-            spreads_obs = sorted(max(0.0, t[2] - t[1]) for t in all_t if t[2] > t[1])
-            med_sp = spreads_obs[len(spreads_obs) // 2] if spreads_obs else 0.0
-            ref_sp = med_sp if med_sp > 0.0 else 0.40
-            mid_t = all_t[len(all_t) // 2]
-            mid_px = 0.5 * (mid_t[1] + mid_t[2])
             spec = specs.get(base_sym, AlpariSymbolSpec(base_sym, "OTHER", 1.0, "USD", 2))
-            price_scale = max(ref_sp / GOLD_REF_SPREAD, 1e-5)
-            usd_per_unit = spec.usd_per_price_unit(mid_px)
-            lot_scale, q_vsnap_lot, _, _ = compute_risk_parity_lot_scale(
-                price_scale=price_scale,
-                usd_per_price_unit=usd_per_unit,
-                target_vsnap_sl_usd=GOLD_REF_SL_RISK_USD * rm,
-                volume_min=spec.volume_min,
-                volume_step=spec.volume_step,
-            )
-            allow_partial = q_vsnap_lot >= (2.0 * spec.volume_min - 1e-9)
-            eng = NormalizedAllWeatherV5(
-                symbol=base_sym,
-                price_scale=price_scale,
-                usd_per_price_unit=usd_per_unit,
-                lot_scale=lot_scale,
-                digits=spec.digits,
-                initial_capital_usd=1000.0,
-                allow_partial_split=allow_partial,
-                risk_multiplier=1.0,  # risk_mult is baked into quantized risk-parity lot_scale
-            )
-            for si, seg in enumerate(segs):
-                if si > 0:
-                    eng.reset_segment()
-                if not seg:
+            raw_trades = []
+            for seg in segs:
+                if len(seg) < 30:
                     continue
+                # Calibrate each continuous session segment causally from its opening ticks
+                # (matches live startup calibration and prevents Friday $90 BTC spread from
+                # poisoning Sunday $42 BTC spread across multi-day tick logs).
+                cal_window = seg[: min(len(seg), 600)]
+                spreads_obs = sorted(max(0.0, t[2] - t[1]) for t in cal_window if t[2] > t[1])
+                ref_sp = spreads_obs[len(spreads_obs) // 2] if spreads_obs else 0.40
+                mid_t = cal_window[len(cal_window) // 2]
+                mid_px = 0.5 * (mid_t[1] + mid_t[2])
+                price_scale = max(ref_sp / GOLD_REF_SPREAD, 1e-5)
+                usd_per_unit = spec.usd_per_price_unit(mid_px)
+                lot_scale, q_vsnap_lot, _, _ = compute_risk_parity_lot_scale(
+                    price_scale=price_scale,
+                    usd_per_price_unit=usd_per_unit,
+                    target_vsnap_sl_usd=GOLD_REF_SL_RISK_USD * rm,
+                    volume_min=spec.volume_min,
+                    volume_step=spec.volume_step,
+                )
+                allow_partial = q_vsnap_lot >= (2.0 * spec.volume_min - 1e-9)
+                eng = NormalizedAllWeatherV5(
+                    symbol=base_sym,
+                    price_scale=price_scale,
+                    usd_per_price_unit=usd_per_unit,
+                    lot_scale=lot_scale,
+                    digits=spec.digits,
+                    initial_capital_usd=1000.0,
+                    allow_partial_split=allow_partial,
+                    risk_multiplier=1.0,  # risk_mult is baked into quantized risk-parity lot_scale
+                )
                 m1_bars: list[list[float]] = []
                 cur_min: int | None = None
                 bo = bh = bl = bc = 0.0
@@ -1304,7 +1305,7 @@ class StudioDataReader:
                     eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=cur_ctx)
                 lt, lb, la = seg[-1]
                 eng.close_open(ts=lt, bid=lb, ask=la, reason="eof_segment")
-            raw_trades = list(eng.waves_closed)
+                raw_trades.extend(eng.waves_closed)
 
         norm_trades: list[dict[str, Any]] = []
         out_sym = "XAUUSD_i_PAPER" if base_sym.upper() == "XAUUSD_I" else base_sym
