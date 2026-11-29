@@ -562,6 +562,16 @@ class StudioDataReader:
         non_gold_trades = 0
         recording_symbols_count = 1 if gold_tick["recording_active"] else 0
 
+        gold_radar = {
+            "status": "IN_TRADE" if gold_open else ("SCANNING" if gold_tick["recording_active"] else "IDLE"),
+            "move_60s": 0.0,
+            "need_60s": 6.0,
+            "move_5m": 0.0,
+            "need_5m": 8.0,
+            "live_spread": round(max(0.0, gold_ask - gold_bid), 2),
+            "ref_spread": 0.40,
+            "pct_to_trigger": 0,
+        }
         board: list[dict[str, Any]] = [
             {
                 "symbol": "XAUUSD_i",
@@ -576,6 +586,7 @@ class StudioDataReader:
                 "log_file": gold_tick["file"],
                 "log_size_kb": gold_tick["size_kb"],
                 "sparkline": gold_tick["sparkline"],
+                "radar": gold_radar,
             }
         ]
 
@@ -586,11 +597,31 @@ class StudioDataReader:
             sdata = multi_symbols_map.get(sym) if isinstance(multi_symbols_map, dict) else None
             acct = (sdata or {}).get("account") or {}
             q = (sdata or {}).get("quote") or {}
+            meta = (sdata or {}).get("meta") or {}
             price = _safe_float(q.get("bid"), tstat["last_bid"]) or scan_quotes.get(sym, 0.0)
             pnl = round(_safe_float(acct.get("net_profit_usd"), 0.0) + _safe_float(acct.get("floating_pnl_usd"), 0.0), 2)
             tcnt = int(acct.get("trades_count") or 0)
             role_txt = str((sdata or {}).get("role") or default_role).upper()
             opens_here = (sdata or {}).get("open_positions") or []
+            radar_raw = (sdata or {}).get("radar")
+            if isinstance(radar_raw, dict) and radar_raw.get("status"):
+                radar = radar_raw
+            else:
+                ps = _safe_float(meta.get("price_scale"), 0.0)
+                sp_ref = _safe_float(meta.get("ref_spread"), 0.0)
+                sp_live = _safe_float(q.get("spread"), 0.0)
+                frz_skips = int(acct.get("frozen_ticks_skipped") or 0)
+                st_fb = "IN_TRADE" if opens_here else ("MARKET_CLOSED" if frz_skips > 0 else ("SCANNING" if sdata is not None else "IDLE"))
+                radar = {
+                    "status": st_fb,
+                    "move_60s": 0.0,
+                    "need_60s": round(6.0 * ps, 4) if ps > 0 else 0.0,
+                    "move_5m": 0.0,
+                    "need_5m": round(8.0 * ps, 4) if ps > 0 else 0.0,
+                    "live_spread": sp_live,
+                    "ref_spread": sp_ref,
+                    "pct_to_trigger": 0,
+                }
             for p in opens_here:
                 if isinstance(p, dict):
                     multi_open.append({
@@ -621,6 +652,7 @@ class StudioDataReader:
                 "log_file": tstat["file"],
                 "log_size_kb": tstat["size_kb"],
                 "sparkline": tstat["sparkline"],
+                "radar": radar,
             })
 
         # 3) Unified Activity Feed (Demo orders + Closed trades across all symbols)
@@ -1684,9 +1716,21 @@ class StudioDataReader:
         lines.append("[3] ALL 13 SYMBOLS BOARD")
         for r in st["symbols_board"]:
             log_txt = f"SAVING {r['log_size_kb']}KB" if r["recording_active"] else (f"{r['log_size_kb']}KB" if r["log_file"] else "NO_LOG")
+            rd = r.get("radar") or {}
+            rd_st = str(rd.get("status") or "IDLE")
+            if rd_st == "SCANNING" and _safe_float(rd.get("need_60s"), 0.0) > 0:
+                rd_txt = (
+                    f"SCAN {int(rd.get('pct_to_trigger', 0))}% "
+                    f"(60s={abs(_safe_float(rd.get('move_60s'), 0.0)):.2f}/{_safe_float(rd.get('need_60s'), 0.0):.2f} "
+                    f"sp={_safe_float(rd.get('ref_spread'), 0.0):.2f})"
+                )
+            elif rd_st == "MARKET_CLOSED":
+                rd_txt = "CLOSED"
+            else:
+                rd_txt = rd_st
             lines.append(
-                f"  {r['symbol']:11s} | {r['role']:6s} | px={r['price']} | log={log_txt:14s} | "
-                f"trades={r['trades']:<3d} | PnL={_usd(r['pnl_usd'])}"
+                f"  {r['symbol']:11s} | {r['role']:9s} | px={r['price']} | {rd_txt:30s} | "
+                f"log={log_txt:15s} | trades={r['trades']:<3d} | PnL={_usd(r['pnl_usd'])}"
             )
 
         lines.append("")

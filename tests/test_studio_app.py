@@ -487,5 +487,36 @@ def test_select_live_ref_spread_tightens_inflated_crypto_and_protects_weekend_fx
     assert _select_live_ref_spread("USDJPY_i", ACTIVE_MEDIAN_SPREAD_DEFAULTS, 0.08) == 0.015
 
 
+def test_radar_summary_reports_scanning_and_market_closed_accurately() -> None:
+    from trade_mcp.multi_symbol_aw_v4 import NormalizedAllWeatherV5
+
+    # ETHEREUM_i calibrated at $1.45 live spread -> price_scale=3.625 -> need_60s=$21.75
+    eng = NormalizedAllWeatherV5(
+        symbol="ETHEREUM_i",
+        price_scale=1.45 / 0.40,
+        usd_per_price_unit=5.0,
+        lot_scale=6.0,
+        digits=2,
+    )
+    t0 = 1795950000.0
+    ctx = {"bias": 0, "label": "CHOP_NEUTRAL", "support": None, "resistance": None, "atr_m1": 1.0}
+    # 30s live move of +$10.88 (~50% of $21.75 60s threshold)
+    for i in range(30):
+        px = 1600.0 + (10.88 * i / 29.0)
+        eng.on_tick(t0 + i, round(px, 2), round(px + 1.45, 2), ctx)
+    rd = eng.radar_summary(1610.88, 1612.33)
+    assert rd["status"] == "SCANNING"
+    assert abs(rd["need_60s"] - 21.75) < 0.05
+    assert abs(rd["ref_spread"] - 1.45) < 0.02
+    assert 45 <= rd["pct_to_trigger"] <= 55
+
+    # Freeze quote for 310s -> MARKET_CLOSED
+    for i in range(310):
+        eng.on_tick(t0 + 40 + i, 1610.88, 1612.33, ctx)
+    rd_frz = eng.radar_summary(1610.88, 1612.33)
+    assert rd_frz["status"] == "MARKET_CLOSED"
+
+
+
 
 

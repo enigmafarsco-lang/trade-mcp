@@ -651,6 +651,7 @@
                     <th>Mode</th>
                     <th class="r">Price</th>
                     <th>Trend</th>
+                    <th>V5 Radar</th>
                     <th>Tick Log</th>
                     <th class="r">Trades</th>
                     <th class="r">Profit / Loss</th>
@@ -1662,12 +1663,36 @@
           : r.log_file
             ? `<span class="sub-clock">${r.log_size_kb} KB</span>`
             : `<span class="flat">—</span>`;
+        const rd = r.radar || {};
+        const rdSt = rd.status || "IDLE";
+        const rdPct = Number(rd.pct_to_trigger || 0);
+        const mv60 = Math.abs(Number(rd.move_60s || 0));
+        const nd60 = Number(rd.need_60s || 0);
+        const mv5 = Math.abs(Number(rd.move_5m || 0));
+        const nd5 = Number(rd.need_5m || 0);
+        const spRef = Number(rd.ref_spread || 0);
+        const tip = nd60 > 0
+          ? `60s: ${mv60.toFixed(2)} / ${nd60.toFixed(2)} | 5m: ${mv5.toFixed(2)} / ${nd5.toFixed(2)} | Ref spread: ${spRef}`
+          : rdSt;
+        let radarCell = `<span class="pill pill-idle">IDLE</span>`;
+        if (rdSt === "IN_TRADE") {
+          radarCell = `<span class="pill pill-ok" title="${esc(tip)}">IN TRADE</span>`;
+        } else if (rdSt === "MARKET_CLOSED") {
+          radarCell = `<span class="pill pill-idle" title="Market closed (frozen quote)">CLOSED</span>`;
+        } else if (rdSt === "SCANNING") {
+          const pCls = rdPct >= 70 ? "pill-warn" : "pill-paper";
+          const sub = nd60 > 0 ? ` <span class="sub-clock">${mv60.toFixed(nd60 < 1 ? 3 : 1)}/${nd60.toFixed(nd60 < 1 ? 3 : 1)}</span>` : "";
+          radarCell = `<span class="pill ${pCls}" title="${esc(tip)}">SCAN ${rdPct}%</span>${sub}`;
+        } else if (rdSt === "WARMUP" || rdSt === "COOLDOWN") {
+          radarCell = `<span class="pill pill-warn" title="${esc(tip)}">${esc(rdSt)}</span>`;
+        }
         return `
           <tr class="${r.symbol === selectedSymbol ? "selected" : ""}" onclick="selectSymbol('${esc(r.symbol)}')">
             <td><b>${esc(r.symbol)}</b> <span class="sub-clock">${esc(r.name)}</span></td>
             <td>${modePill}</td>
             <td class="r num">${fmtPrice(r.price)}</td>
             <td>${sparkSvg(r.sparkline)}</td>
+            <td>${radarCell}</td>
             <td>${logCell}</td>
             <td class="r num">${r.trades}</td>
             <td class="r num ${pnlCls(r.pnl_usd)}"><b>${fmtUsd(r.pnl_usd)}</b></td>

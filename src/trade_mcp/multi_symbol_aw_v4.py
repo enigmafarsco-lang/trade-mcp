@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -338,6 +339,8 @@ class NormalizedAllWeatherV4:
     _is_frozen: bool = field(default=False, init=False, repr=False)
     _reopen_block_until: float = field(default=0.0, init=False, repr=False)
     _teleport_block_until: float = field(default=0.0, init=False, repr=False)
+    _last_ts: float = field(default=0.0, init=False, repr=False)
+    _sec_mids: deque[tuple[int, float]] = field(default_factory=lambda: deque(maxlen=320), init=False, repr=False)
     frozen_ticks_skipped: int = field(default=0, init=False)
     reopen_resets: int = field(default=0, init=False)
     teleport_blocks: int = field(default=0, init=False)
@@ -386,6 +389,7 @@ class NormalizedAllWeatherV4:
         self._last_change_ts = 0.0
         self._prev_mid_norm = 0.0
         self._is_frozen = False
+        self._sec_mids.clear()
 
     def seed_m1_bars(
         self,
@@ -500,9 +504,64 @@ class NormalizedAllWeatherV4:
                 if isinstance(pend_o, dict) and pend_o.get("kind") in ("entry", "open"):
                     eng.pending_order = None
 
+    def radar_summary(self, bid: float = 0.0, ask: float = 0.0) -> dict[str, Any]:
+        """Return live V5 Radar diagnostics (status, 60s/5m move vs trigger threshold, live/ref spread)."""
+        s = float(self.price_scale)
+        d = max(2, min(6, int(self.digits)))
+        sp_d = max(2, min(6, int(self.digits) + 1))
+        need_60s = 6.0 * s
+        need_5m = 8.0 * s
+        live_sp = max(0.0, float(ask) - float(bid)) if (bid > 0.0 and ask >= bid) else 0.0
+        ref_sp = GOLD_REF_SPREAD * s
+        mid_now = 0.5 * (float(bid) + float(ask)) if (bid > 0.0 and ask >= bid) else 0.0
+
+        move_60s = 0.0
+        move_5m = 0.0
+        if mid_now > 0.0 and self._sec_mids:
+            now_sec = self._sec_mids[-1][0]
+            ref_60 = self._sec_mids[0][1]
+            ref_5m = self._sec_mids[0][1]
+            for sec_i, px_i in self._sec_mids:
+                if (now_sec - sec_i) <= 60:
+                    ref_60 = px_i
+                    break
+            for sec_i, px_i in self._sec_mids:
+                if (now_sec - sec_i) <= 300:
+                    ref_5m = px_i
+                    break
+            move_60s = mid_now - ref_60
+            move_5m = mid_now - ref_5m
+
+        if self._has_open_position():
+            status = "IN_TRADE"
+        elif self._is_frozen:
+            status = "MARKET_CLOSED"
+        elif self._last_ts > 0.0 and self._last_ts < max(self._reopen_block_until, self._teleport_block_until):
+            status = "COOLDOWN"
+        elif len(self._sec_mids) < 20:
+            status = "WARMUP"
+        else:
+            status = "SCANNING"
+
+        pct = 0
+        if need_60s > 1e-9 and need_5m > 1e-9:
+            pct = min(100, int(round(100.0 * max(abs(move_60s) / need_60s, abs(move_5m) / need_5m))))
+
+        return {
+            "status": status,
+            "move_60s": round(move_60s, d),
+            "need_60s": round(need_60s, d),
+            "move_5m": round(move_5m, d),
+            "need_5m": round(need_5m, d),
+            "live_spread": round(live_sp, sp_d),
+            "ref_spread": round(ref_sp, sp_d),
+            "pct_to_trigger": pct,
+        }
+
     def on_tick(self, ts: float, bid: float, ask: float, m1_context: dict[str, Any]) -> list[dict[str, Any]]:
         if bid <= 0.0 or ask <= 0.0 or ask < bid:
             return []
+        self._last_ts = float(ts)
         close_evs: list[dict[str, Any]] = []
 
         # Stale-quote / market-closed freeze detector
@@ -537,6 +596,12 @@ class NormalizedAllWeatherV4:
         nbid = bid / s
         nask = ask / s
         mid_norm = 0.5 * (nbid + nask)
+        sec_i = int(ts)
+        mid_real = 0.5 * (bid + ask)
+        if not self._sec_mids or self._sec_mids[-1][0] != sec_i:
+            self._sec_mids.append((sec_i, mid_real))
+        else:
+            self._sec_mids[-1] = (sec_i, mid_real)
 
         # Single-tick teleport / bad-tick flash-jump guard across all 4 engines
         if (

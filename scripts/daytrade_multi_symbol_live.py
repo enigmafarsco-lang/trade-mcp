@@ -419,8 +419,8 @@ def _print_dashboard(
         f" MULTI-SYMBOL ALL-WEATHER V5 PAPER  |  {t_str}  |  ORDERS=0  |  {rec_lbl}",
         flush=True,
     )
-    print("-" * 68, flush=True)
-    print(f"{'SYMBOL':18s} {'PRICE':>10s} {'TRADES':>7s} {'PROFIT / LOSS':>16s}", flush=True)
+    print("-" * 82, flush=True)
+    print(f"{'SYMBOL':18s} {'PRICE':>10s} {'STATUS':>16s} {'TRADES':>7s} {'PROFIT / LOSS':>16s}", flush=True)
     for role, syms in (("PROVEN", active_syms), ("WATCH", watch_syms)):
         for sym in syms:
             eng = engines.get(sym)
@@ -429,10 +429,22 @@ def _print_dashboard(
             bid, ask = last_quotes.get(sym, (0.0, 0.0))
             d = eng.digits
             acct = eng.account_summary(bid, ask)
+            radar = eng.radar_summary(bid, ask)
             sym_total = float(acct["net_profit_usd"]) + float(acct["floating_pnl_usd"])
             label = sym if role == "PROVEN" else f"{sym} (watch)"
+            st_lbl = radar["status"]
+            if st_lbl == "MARKET_CLOSED":
+                st_txt = "CLOSED"
+            elif st_lbl == "IN_TRADE":
+                st_txt = "IN TRADE"
+            elif st_lbl == "SCANNING":
+                st_txt = f"SCAN {radar['pct_to_trigger']:>3d}% ({abs(radar['move_60s']):.{min(2, d)}f}/{radar['need_60s']:.{min(2, d)}f})"
+                if len(st_txt) > 16:
+                    st_txt = f"SCAN {radar['pct_to_trigger']:>3d}%"
+            else:
+                st_txt = st_lbl
             print(
-                f"{label:18s} {bid:10.{d}f} {acct['trades_count']:6d}   {_fmt_usd(sym_total):>14s}",
+                f"{label:18s} {bid:10.{d}f} {st_txt:>16s} {acct['trades_count']:6d}   {_fmt_usd(sym_total):>14s}",
                 flush=True,
             )
             for pos in eng.open_positions(bid, ask):
@@ -441,9 +453,9 @@ def _print_dashboard(
                     f"| SL {pos['stop']} | {_fmt_usd(pos['pnl_usd'])}",
                     flush=True,
                 )
-    print("-" * 68, flush=True)
+    print("-" * 82, flush=True)
     print(f" PROFIT / LOSS: {_fmt_usd(tot_active['total_pnl_usd'])}", flush=True)
-    print("=" * 68, flush=True)
+    print("=" * 82, flush=True)
 
 
 def _build_snapshot(
@@ -475,6 +487,7 @@ def _build_snapshot(
                 "role": role,
                 "meta": metas.get(sym, {}),
                 "quote": {"bid": bid, "ask": ask, "spread": round(max(0.0, ask - bid), max(2, eng.digits + 1))},
+                "radar": eng.radar_summary(bid, ask),
                 "account": acct,
                 "open_positions": eng.open_positions(bid, ask),
                 "ticks_processed": tick_counts.get(sym, 0),
