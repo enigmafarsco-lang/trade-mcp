@@ -438,7 +438,9 @@ def _print_dashboard(
             elif st_lbl == "IN_TRADE":
                 st_txt = "IN TRADE"
             elif st_lbl == "SCANNING":
-                st_txt = f"SCAN {radar['pct_to_trigger']:>3d}% ({abs(radar['move_60s']):.{min(2, d)}f}/{radar['need_60s']:.{min(2, d)}f})"
+                mv_p = abs(float(radar.get("move_primary", radar["move_60s"])))
+                nd_p = float(radar.get("need_primary", radar["need_60s"]))
+                st_txt = f"SCAN {radar['pct_to_trigger']:>3d}% ({mv_p:.{min(2, d)}f}/{nd_p:.{min(2, d)}f})"
                 if len(st_txt) > 16:
                     st_txt = f"SCAN {radar['pct_to_trigger']:>3d}%"
             else:
@@ -592,7 +594,7 @@ def _run_mock(args: argparse.Namespace, report_path: Path | None) -> int:
         for ts, bid, ask in ticks:
             evs = eng.on_tick(ts, bid, ask, m1_ctx)
             for ev in evs:
-                _print_trade_event(sym, role, ev, ts=ts, sym_realized=eng.suite.realized_pnl_usd)
+                _print_trade_event(sym, role, ev, ts=ts, sym_realized=eng.realized_pnl_usd)
             last_ts, last_bid, last_ask = ts, bid, ask
         eng.close_open(last_ts, last_bid, last_ask, reason="eof_mock")
         last_quotes[sym] = (last_bid, last_ask)
@@ -717,7 +719,7 @@ def _run_replay(args: argparse.Namespace, report_path: Path | None) -> int:
                 evs = eng.on_tick(ts, bid, ask, cur_ctx)
                 for ev in evs:
                     if args.verbose or ev.get("type") == "CLOSE_ALL":
-                        _print_trade_event(sym, role, ev, ts=ts, sym_realized=eng.suite.realized_pnl_usd)
+                        _print_trade_event(sym, role, ev, ts=ts, sym_realized=eng.realized_pnl_usd)
                 last_ts, last_bid, last_ask = ts, bid, ask
             eng.close_open(last_ts, last_bid, last_ask, reason="eof_seg")
 
@@ -1008,7 +1010,7 @@ def main(argv: list[str] | None = None) -> int:
                                 role = "PROVEN" if sym in active_syms else "WATCH"
                                 evs = eng.on_tick(now_ts, bid_now, ask_now, m1_ctxs[sym])
                                 for ev in evs:
-                                    _print_trade_event(sym, role, ev, ts=now_ts, sym_realized=eng.suite.realized_pnl_usd)
+                                    _print_trade_event(sym, role, ev, ts=now_ts, sym_realized=eng.realized_pnl_usd)
                                     if ev.get("type") == "CLOSE_ALL":
                                         w = dict(ev["wave"])
                                         w["role"] = role

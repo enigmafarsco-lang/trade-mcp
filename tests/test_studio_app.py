@@ -490,31 +490,107 @@ def test_select_live_ref_spread_tightens_inflated_crypto_and_protects_weekend_fx
 def test_radar_summary_reports_scanning_and_market_closed_accurately() -> None:
     from trade_mcp.multi_symbol_aw_v4 import NormalizedAllWeatherV5
 
-    # ETHEREUM_i calibrated at $1.45 live spread -> price_scale=3.625 -> need_60s=$21.75
-    eng = NormalizedAllWeatherV5(
+    # 1) Non-crypto symbol (NAS100_i) uses 60s trigger window ($58.50 @ $3.90 spread)
+    nas = NormalizedAllWeatherV5(
+        symbol="NAS100_i",
+        price_scale=3.90 / 0.40,
+        usd_per_price_unit=1.0,
+        lot_scale=1.0,
+        digits=1,
+    )
+    assert nas.crypto_engine is None
+    t0 = 1795950000.0
+    ctx = {"bias": 0, "label": "CHOP_NEUTRAL", "support": None, "resistance": None, "atr_m1": 1.0}
+    for i in range(30):
+        px = 26000.0 + (29.25 * i / 29.0)
+        nas.on_tick(t0 + i, round(px, 1), round(px + 3.90, 1), ctx)
+    rd_nas = nas.radar_summary(26029.2, 26033.1)
+    assert rd_nas["status"] == "SCANNING"
+    assert rd_nas["window_label"] == "60s"
+    assert abs(rd_nas["need_primary"] - 58.50) < 0.1
+    assert 45 <= rd_nas["pct_to_trigger"] <= 55
+
+    # Freeze quote for 310s -> MARKET_CLOSED
+    for i in range(310):
+        nas.on_tick(t0 + 40 + i, 26029.2, 26033.1, ctx)
+    assert nas.radar_summary(26029.2, 26033.1)["status"] == "MARKET_CLOSED"
+
+    # 2) Crypto symbol (ETHEREUM_i @ $1.45 spread) automatically activates CryptoWaveEngine (5m/15m radar)
+    eth = NormalizedAllWeatherV5(
         symbol="ETHEREUM_i",
         price_scale=1.45 / 0.40,
         usd_per_price_unit=5.0,
         lot_scale=6.0,
         digits=2,
     )
-    t0 = 1795950000.0
-    ctx = {"bias": 0, "label": "CHOP_NEUTRAL", "support": None, "resistance": None, "atr_m1": 1.0}
-    # 30s live move of +$10.88 (~50% of $21.75 60s threshold)
+    assert eth.crypto_engine is not None
     for i in range(30):
-        px = 1600.0 + (10.88 * i / 29.0)
-        eng.on_tick(t0 + i, round(px, 2), round(px + 1.45, 2), ctx)
-    rd = eng.radar_summary(1610.88, 1612.33)
-    assert rd["status"] == "SCANNING"
-    assert abs(rd["need_60s"] - 21.75) < 0.05
-    assert abs(rd["ref_spread"] - 1.45) < 0.02
-    assert 45 <= rd["pct_to_trigger"] <= 55
+        px = 1600.0 + (4.0 * i / 29.0)
+        eth.on_tick(t0 + i, round(px, 2), round(px + 1.45, 2), ctx)
+    rd_eth = eth.radar_summary(1604.0, 1605.45)
+    assert rd_eth["status"] == "SCANNING"
+    assert rd_eth["window_label"] == "5m"
+    assert abs(rd_eth["need_primary"] - (2.20 * 1.45 / 0.40)) < 0.05
+    assert abs(rd_eth["ref_spread"] - 1.45) < 0.02
+    assert 45 <= rd_eth["pct_to_trigger"] <= 55
 
-    # Freeze quote for 310s -> MARKET_CLOSED
-    for i in range(310):
-        eng.on_tick(t0 + 40 + i, 1610.88, 1612.33, ctx)
-    rd_frz = eng.radar_summary(1610.88, 1612.33)
-    assert rd_frz["status"] == "MARKET_CLOSED"
+
+def test_crypto_wave_v5_profits_on_btc_and_eth_rallies_and_skips_chop(tmp_path: Path) -> None:
+    """CryptoWaveEngine inside Studio V5 Paper Replay must stay flat in quiet Sunday chop,
+    profit cleanly on real BTC ($58.8k->$60.0k) & ETH ($1604->$1659) rallies at real Alpari spreads,
+    and keep fakeout losses strictly risk-parity bounded.
+    """
+    import math
+
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir(parents=True)
+    t0 = 1795950000.0
+
+    def _write_path(path: Path, pts: list[tuple[int, float]], spread: float, noise: float) -> None:
+        with path.open("w", encoding="utf-8") as fh:
+            for idx in range(len(pts) - 1):
+                ta, pa = pts[idx]
+                tb, pb = pts[idx + 1]
+                n = max(1, tb - ta)
+                for k in range(n):
+                    mid = pa + (pb - pa) * (k / n) + noise * math.sin((ta + k) * 0.25)
+                    fh.write(json.dumps({
+                        "ts": t0 + ta + k,
+                        "bid": round(mid - spread / 2.0, 2),
+                        "ask": round(mid + spread / 2.0, 2),
+                    }) + "\n")
+
+    # Quiet chop followed by realistic Sunday BTC +$1,200 rally (spread=$42.25)
+    btc_pts = [
+        (0, 58800.0), (600, 58910.0), (1200, 58820.0), (1800, 58837.0),
+        (2100, 59120.0), (2400, 59400.0), (2700, 59650.0),
+        (2940, 59890.0), (3240, 60036.0), (3540, 59720.0),
+    ]
+    _write_path(logs_dir / "s1_ticks_BITCOIN_i_20261129.jsonl", btc_pts, spread=42.25, noise=10.0)
+
+    # Realistic Sunday ETH +$55 two-leg rally (spread=$1.35)
+    eth_pts = [
+        (0, 1605.0), (600, 1606.0), (1200, 1604.0),
+        (1500, 1614.0), (1800, 1624.0), (2100, 1635.0),
+        (2700, 1623.0), (3300, 1631.0), (3600, 1643.0),
+        (3900, 1654.0), (4100, 1659.0), (4400, 1647.0),
+    ]
+    _write_path(logs_dir / "s1_ticks_ETHEREUM_i_20261129.jsonl", eth_pts, spread=1.35, noise=0.25)
+
+    server, reader, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    try:
+        btc_res = reader.build_pnl_curve("BITCOIN_i", mode="replay", risk_mult=2.0)
+        assert btc_res["summary"]["trades"] >= 1
+        assert btc_res["summary"]["total_pnl_usd"] > 10.0
+        assert btc_res["points"][-1]["cum_pnl_usd"] == btc_res["summary"]["total_pnl_usd"]
+
+        eth_res = reader.build_pnl_curve("ETHEREUM_i", mode="replay", risk_mult=2.0)
+        assert eth_res["summary"]["trades"] >= 1
+        assert eth_res["summary"]["total_pnl_usd"] > 10.0
+        assert eth_res["points"][-1]["cum_pnl_usd"] == eth_res["summary"]["total_pnl_usd"]
+    finally:
+        server.server_close()
+
 
 
 

@@ -1718,10 +1718,13 @@ class StudioDataReader:
             log_txt = f"SAVING {r['log_size_kb']}KB" if r["recording_active"] else (f"{r['log_size_kb']}KB" if r["log_file"] else "NO_LOG")
             rd = r.get("radar") or {}
             rd_st = str(rd.get("status") or "IDLE")
-            if rd_st == "SCANNING" and _safe_float(rd.get("need_60s"), 0.0) > 0:
+            win_lbl = str(rd.get("window_label") or "60s")
+            mv_p = abs(_safe_float(rd.get("move_primary", rd.get("move_60s")), 0.0))
+            nd_p = _safe_float(rd.get("need_primary", rd.get("need_60s")), 0.0)
+            if rd_st == "SCANNING" and nd_p > 0:
                 rd_txt = (
                     f"SCAN {int(rd.get('pct_to_trigger', 0))}% "
-                    f"(60s={abs(_safe_float(rd.get('move_60s'), 0.0)):.2f}/{_safe_float(rd.get('need_60s'), 0.0):.2f} "
+                    f"({win_lbl}={mv_p:.2f}/{nd_p:.2f} "
                     f"sp={_safe_float(rd.get('ref_spread'), 0.0):.2f})"
                 )
             elif rd_st == "MARKET_CLOSED":

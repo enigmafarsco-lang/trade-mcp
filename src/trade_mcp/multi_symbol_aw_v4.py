@@ -25,12 +25,18 @@ from pathlib import Path
 from typing import Any
 
 from trade_mcp.all_weather_paper import AllWeatherPaperSuite
+from trade_mcp.crypto_wave_engine import CryptoWaveConfig, CryptoWaveEngine
 from trade_mcp.m1_momentum import atr_series, clean_ohlcv_bars, ema_series
 
 GOLD_REF_SPREAD = 0.40
 GOLD_REF_VSNAP_SL = 2.80
 GOLD_REF_VSNAP_LOT = 0.02
 GOLD_REF_SL_RISK_USD = GOLD_REF_VSNAP_SL * GOLD_REF_VSNAP_LOT * 100.0  # $5.60 per 1x VSNAP6 trade
+
+
+def is_crypto_symbol(symbol: str) -> bool:
+    up = str(symbol or "").upper()
+    return up.startswith(("BITCOIN", "ETHEREUM", "BTC", "ETH"))
 
 
 @dataclass(frozen=True)
@@ -329,9 +335,11 @@ class NormalizedAllWeatherV4:
     teleport_cooldown_sec: float = 90.0
     engine_version: str = "v4"
     risk_multiplier: float = 1.0
+    enable_crypto_wave: bool | None = None
     suite_mutator: Callable[[AllWeatherPaperSuite], None] | None = None
 
     suite: AllWeatherPaperSuite = field(init=False)
+    crypto_engine: CryptoWaveEngine | None = field(default=None, init=False)
     waves_closed: list[dict[str, Any]] = field(default_factory=list)
     _last_quote: tuple[float, float] | None = field(default=None, init=False, repr=False)
     _last_change_ts: float = field(default=0.0, init=False, repr=False)
@@ -350,6 +358,8 @@ class NormalizedAllWeatherV4:
             raise ValueError(f"price_scale must be > 0, got {self.price_scale!r}")
         if self.usd_per_price_unit <= 0.0 or not math.isfinite(self.usd_per_price_unit):
             raise ValueError(f"usd_per_price_unit must be > 0, got {self.usd_per_price_unit!r}")
+        if self.enable_crypto_wave is None:
+            self.enable_crypto_wave = (self.engine_version == "v5") and is_crypto_symbol(self.symbol)
         self._init_suite()
 
     def _apply_engine_overrides(self) -> None:
@@ -365,6 +375,12 @@ class NormalizedAllWeatherV4:
         if self.active_hours_srv is not None:
             self.suite.calm_engine.cfg.active_server_hours = self.active_hours_srv
             self.suite.macro_engine.cfg.active_server_hours = self.active_hours_srv
+        if self.crypto_engine is not None:
+            rm = max(0.5, float(self.risk_multiplier))
+            self.crypto_engine.cfg.multiplier = eff_mult
+            self.crypto_engine.cfg.allow_partial_split = bool(self.allow_partial_split)
+            self.crypto_engine.cfg.leg_lot = max(0.01, round(0.02 * rm, 2))
+            self.crypto_engine.cfg.add_lot = max(0.01, round(0.01 * rm, 2))
         if self.suite_mutator is not None:
             self.suite_mutator(self.suite)
 
@@ -378,12 +394,21 @@ class NormalizedAllWeatherV4:
             stale_freeze_sec=0.0,
             max_single_tick_jump_price=0.0,
         )
+        if self.enable_crypto_wave:
+            self.crypto_engine = CryptoWaveEngine(
+                cfg=CryptoWaveConfig(),
+                initial_capital_usd=self.initial_capital_usd,
+            )
+        else:
+            self.crypto_engine = None
         # Exact USD PnL isomorphism: diff_norm * vol_norm * (usd_per_unit * S * lot_scale) == diff_real * vol_real * usd_per_unit
         self._apply_engine_overrides()
 
     def reset_segment(self) -> None:
         """Reset per-engine rolling buffers across >120s gaps while preserving closed trade history."""
         self.suite.reset_file_state()
+        if self.crypto_engine is not None:
+            self.crypto_engine.reset_buffers()
         self._apply_engine_overrides()
         self._last_quote = None
         self._last_change_ts = 0.0
@@ -398,7 +423,7 @@ class NormalizedAllWeatherV4:
         server_now_ts: float,
         spread: float = 0.0,
     ) -> int:
-        """Warm up ZSCORE_MR, VSNAP6, and MACRO_WAVE HTF context using normalized closed MT5 M1 bars."""
+        """Warm up ZSCORE_MR, VSNAP6, MACRO_WAVE, and CRYPTO_WAVE HTF context using normalized closed MT5 M1 bars."""
         s = self.price_scale
         norm_bars: list[list[float]] = []
         for row in m1_bars:
@@ -412,6 +437,8 @@ class NormalizedAllWeatherV4:
                 float(row[4]) / s,
                 float(row[5]) if len(row) > 5 else 1.0,
             ])
+        if self.crypto_engine is not None:
+            self.crypto_engine.seed_m1_bars(norm_bars, server_now_ts=server_now_ts)
         return self.suite.seed_m1_bars(
             norm_bars,
             server_now_ts=server_now_ts,
@@ -453,7 +480,11 @@ class NormalizedAllWeatherV4:
         s = self.price_scale
         ls = self.lot_scale
         d = max(1, min(6, int(self.digits)))
-        rows = self.suite.open_positions(bid / s, ask / s)
+        rows = list(self.suite.open_positions(bid / s, ask / s))
+        if self.crypto_engine is not None and bid > 0.0 and ask > 0.0:
+            cpos = self.crypto_engine.open_position_dict(bid / s, ask / s)
+            if cpos is not None:
+                rows.append(cpos)
         out: list[dict[str, Any]] = []
         for r in rows:
             rc = dict(r)
@@ -464,15 +495,44 @@ class NormalizedAllWeatherV4:
             out.append(rc)
         return out
 
+    @property
+    def realized_pnl_usd(self) -> float:
+        c_real = self.crypto_engine.realized_pnl_usd if self.crypto_engine is not None else 0.0
+        return round(float(self.suite.realized_pnl_usd) + float(c_real), 2)
+
     def floating_pnl_usd(self, bid: float, ask: float) -> float:
         if bid <= 0.0 or ask <= 0.0:
             return 0.0
         s = self.price_scale
-        return self.suite.floating_pnl_usd(bid / s, ask / s)
+        c_flt = self.crypto_engine.floating_pnl_usd(bid / s, ask / s) if self.crypto_engine is not None else 0.0
+        return round(float(self.suite.floating_pnl_usd(bid / s, ask / s)) + float(c_flt), 2)
 
     def account_summary(self, bid: float = 0.0, ask: float = 0.0) -> dict[str, Any]:
         s = self.price_scale
         acct = self.suite.account_summary(bid / s if bid > 0 else 0.0, ask / s if ask > 0 else 0.0)
+        if self.crypto_engine is not None:
+            realized = self.realized_pnl_usd
+            flt = self.floating_pnl_usd(bid, ask) if (bid > 0.0 and ask > 0.0) else 0.0
+            wins = sum(1 for w in self.waves_closed if float(w.get("net_pnl_usd", 0.0)) > 0.0)
+            losses = len(self.waves_closed) - wins
+            eq = float(self.initial_capital_usd)
+            pk = eq
+            dd = 0.0
+            for w in self.waves_closed:
+                eq += float(w.get("net_pnl_usd", 0.0))
+                if eq > pk:
+                    pk = eq
+                if (pk - eq) > dd:
+                    dd = pk - eq
+            acct["realized_pnl_usd"] = round(realized, 2)
+            acct["net_profit_usd"] = round(realized, 2)
+            acct["floating_pnl_usd"] = round(flt, 2)
+            acct["balance_usd"] = round(float(self.initial_capital_usd) + realized, 2)
+            acct["equity_usd"] = round(float(self.initial_capital_usd) + realized + flt, 2)
+            acct["trades_count"] = len(self.waves_closed)
+            acct["wins"] = wins
+            acct["losses"] = losses
+            acct["max_dd_usd"] = round(max(float(acct.get("max_dd_usd", 0.0)), dd), 2)
         acct["symbol"] = self.symbol
         acct["price_scale"] = round(self.price_scale, 4)
         acct["lot_scale"] = round(self.lot_scale, 4)
@@ -481,7 +541,7 @@ class NormalizedAllWeatherV4:
         acct["teleport_blocks"] = self.teleport_blocks
         return acct
 
-    def _has_open_position(self) -> bool:
+    def _suite_has_open_position(self) -> bool:
         if self.suite.fast_shock_engine is not None and self.suite.fast_shock_engine.basket is not None:
             return True
         if self.suite.shock_engine is not None and self.suite.shock_engine.basket is not None:
@@ -490,7 +550,14 @@ class NormalizedAllWeatherV4:
             return True
         return self.suite.calm_engine.basket is not None
 
+    def _has_open_position(self) -> bool:
+        if self.crypto_engine is not None and self.crypto_engine.basket is not None:
+            return True
+        return self._suite_has_open_position()
+
     def _suppress_entries_until(self, block_until: float) -> None:
+        if self.crypto_engine is not None:
+            self.crypto_engine.cooldown_until = max(float(self.crypto_engine.cooldown_until), block_until)
         for eng in (self.suite.fast_shock_engine, self.suite.shock_engine, self.suite.macro_engine, self.suite.calm_engine):
             if eng is None:
                 continue
@@ -505,18 +572,20 @@ class NormalizedAllWeatherV4:
                     eng.pending_order = None
 
     def radar_summary(self, bid: float = 0.0, ask: float = 0.0) -> dict[str, Any]:
-        """Return live V5 Radar diagnostics (status, 60s/5m move vs trigger threshold, live/ref spread)."""
+        """Return live V5 Radar diagnostics (status, wave move vs trigger threshold, live/ref spread)."""
         s = float(self.price_scale)
         d = max(2, min(6, int(self.digits)))
         sp_d = max(2, min(6, int(self.digits) + 1))
         need_60s = 6.0 * s
-        need_5m = 8.0 * s
+        need_5m = (self.crypto_engine.cfg.min_5m_move * s) if self.crypto_engine is not None else (8.0 * s)
+        need_15m = (self.crypto_engine.cfg.min_15m_move * s) if self.crypto_engine is not None else 0.0
         live_sp = max(0.0, float(ask) - float(bid)) if (bid > 0.0 and ask >= bid) else 0.0
         ref_sp = GOLD_REF_SPREAD * s
         mid_now = 0.5 * (float(bid) + float(ask)) if (bid > 0.0 and ask >= bid) else 0.0
 
         move_60s = 0.0
         move_5m = 0.0
+        move_15m = 0.0
         if mid_now > 0.0 and self._sec_mids:
             now_sec = self._sec_mids[-1][0]
             ref_60 = self._sec_mids[0][1]
@@ -531,6 +600,9 @@ class NormalizedAllWeatherV4:
                     break
             move_60s = mid_now - ref_60
             move_5m = mid_now - ref_5m
+        if self.crypto_engine is not None:
+            move_5m = float(self.crypto_engine.last_move_5m) * s
+            move_15m = float(self.crypto_engine.last_move_15m) * s
 
         if self._has_open_position():
             status = "IN_TRADE"
@@ -543,16 +615,32 @@ class NormalizedAllWeatherV4:
         else:
             status = "SCANNING"
 
-        pct = 0
-        if need_60s > 1e-9 and need_5m > 1e-9:
-            pct = min(100, int(round(100.0 * max(abs(move_60s) / need_60s, abs(move_5m) / need_5m))))
+        if self.crypto_engine is not None:
+            r5 = (abs(move_5m) / need_5m) if need_5m > 1e-9 else 0.0
+            r15 = (abs(move_15m) / need_15m) if need_15m > 1e-9 else 0.0
+            pct = min(100, int(round(100.0 * max(r5, r15))))
+            win_lbl = "5m"
+            mv_primary = move_5m
+            nd_primary = need_5m
+        else:
+            r60 = (abs(move_60s) / need_60s) if need_60s > 1e-9 else 0.0
+            r5 = (abs(move_5m) / need_5m) if need_5m > 1e-9 else 0.0
+            pct = min(100, int(round(100.0 * max(r60, r5))))
+            win_lbl = "60s"
+            mv_primary = move_60s
+            nd_primary = need_60s
 
         return {
             "status": status,
+            "window_label": win_lbl,
+            "move_primary": round(mv_primary, d),
+            "need_primary": round(nd_primary, d),
             "move_60s": round(move_60s, d),
             "need_60s": round(need_60s, d),
             "move_5m": round(move_5m, d),
             "need_5m": round(need_5m, d),
+            "move_15m": round(move_15m, d),
+            "need_15m": round(need_15m, d),
             "live_spread": round(live_sp, sp_d),
             "ref_spread": round(ref_sp, sp_d),
             "pct_to_trigger": pct,
@@ -603,7 +691,7 @@ class NormalizedAllWeatherV4:
         else:
             self._sec_mids[-1] = (sec_i, mid_real)
 
-        # Single-tick teleport / bad-tick flash-jump guard across all 4 engines
+        # Single-tick teleport / bad-tick flash-jump guard across all engines
         if (
             self.max_single_tick_jump_norm > 0.0
             and self._prev_mid_norm > 0.0
@@ -622,16 +710,39 @@ class NormalizedAllWeatherV4:
         if block_until > 0.0 and ts < block_until:
             self._suppress_entries_until(block_until)
 
+        norm_m1 = _scale_m1_context(m1_context, s)
+
+        # Prevent base suite from opening a duplicate position while CryptoWaveEngine holds a trade
+        if self.crypto_engine is not None and self.crypto_engine.basket is not None:
+            for eng in (self.suite.fast_shock_engine, self.suite.shock_engine, self.suite.macro_engine, self.suite.calm_engine):
+                if eng is not None and eng.basket is None and hasattr(eng, "cooldown_until"):
+                    eng.cooldown_until = max(float(eng.cooldown_until), ts + 2.0)
+
         prev = len(self.suite.trades_closed)
         evs = self.suite.on_tick(
             ts=ts,
             bid=nbid,
             ask=nask,
-            m1_context=_scale_m1_context(m1_context, s),
+            m1_context=norm_m1,
         )
         if len(self.suite.trades_closed) > prev:
             for t in self.suite.trades_closed[prev:]:
                 self.waves_closed.append(self._denormalize_wave(t))
+
+        if self.crypto_engine is not None:
+            c_prev = len(self.crypto_engine.trades_closed)
+            c_evs = self.crypto_engine.on_tick(
+                ts=ts,
+                bid=nbid,
+                ask=nask,
+                m1_context=norm_m1,
+                external_has_open=self._suite_has_open_position(),
+            )
+            if len(self.crypto_engine.trades_closed) > c_prev:
+                for t in self.crypto_engine.trades_closed[c_prev:]:
+                    self.waves_closed.append(self._denormalize_wave(t))
+            evs.extend(c_evs)
+
         return close_evs + [self._denormalize_event(e) for e in evs]
 
     def close_open(self, ts: float, bid: float, ask: float, reason: str = "eof_seg") -> list[dict[str, Any]]:
@@ -643,6 +754,13 @@ class NormalizedAllWeatherV4:
         if len(self.suite.trades_closed) > prev:
             for t in self.suite.trades_closed[prev:]:
                 self.waves_closed.append(self._denormalize_wave(t))
+        if self.crypto_engine is not None:
+            c_prev = len(self.crypto_engine.trades_closed)
+            c_evs = self.crypto_engine.close_open(ts=ts, bid=bid / s, ask=ask / s, reason=reason)
+            if len(self.crypto_engine.trades_closed) > c_prev:
+                for t in self.crypto_engine.trades_closed[c_prev:]:
+                    self.waves_closed.append(self._denormalize_wave(t))
+            evs.extend(c_evs)
         return [self._denormalize_event(e) for e in evs]
 
 
