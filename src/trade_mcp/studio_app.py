@@ -394,22 +394,31 @@ class StudioDataReader:
         self.logs_dir = self.root / "logs"
 
     def _load_gold_snapshot(self) -> tuple[str, dict[str, Any] | None]:
-        # Prefer Gold MT5 Demo live report; fall back to Gold paper live report if Demo not started yet
+        # Strictly load ONLY V5 reports — never pollute the V5 Studio with obsolete V2/V3/V4 files
         demo_p = self.reports_dir / "gold_demo_v5_live.json"
         demo_data = _read_json(demo_p)
-        if demo_data is not None:
+        if demo_data is not None and str(demo_data.get("engine_version", "v5")).lower() == "v5":
             return "demo", demo_data
         for name in ("all_weather_live_v5.json", "all_weather_live_r2x.json", "all_weather_live.json"):
             p = self.reports_dir / name
             d = _read_json(p)
-            if d is not None:
-                return "paper_fallback", d
+            if d is None:
+                continue
+            acct = d.get("account") or {}
+            port = str(acct.get("portfolio") or "").upper()
+            eng_ver = str(d.get("engine_version") or "").lower()
+            if "V5" in port or eng_ver == "v5":
+                return "paper_v5", d
         return "none", None
 
     def _load_multi_snapshot(self) -> dict[str, Any] | None:
         for name in ("multi_symbol_aw_v5_live.json", "multi_symbol_aw_v5_live_r2x.json"):
             d = _read_json(self.reports_dir / name)
-            if d is not None:
+            if d is None:
+                continue
+            schema = str(d.get("schema") or "").lower()
+            eng_ver = str(d.get("engine_version") or "").lower()
+            if "v5" in schema or eng_ver == "v5":
                 return d
         return None
 
@@ -445,7 +454,7 @@ class StudioDataReader:
         gold_bid = gold_tick["last_bid"] or scan_quotes.get("XAUUSD_i", 0.0)
         gold_ask = gold_tick["last_ask"] or gold_bid
         gold_trades_cnt = 0
-        gold_mode_label = "WAITING"
+        gold_mode_label = "V5 READY"
         gold_login = None
         gold_server = ""
         gold_updated = None
@@ -489,11 +498,10 @@ class StudioDataReader:
             for tr in gold_raw.get("recent_trades") or []:
                 if isinstance(tr, dict):
                     gold_recent_trades.append({"symbol": "XAUUSD_i", **tr})
-        elif gold_source == "paper_fallback" and gold_raw is not None:
+        elif gold_source == "paper_v5" and gold_raw is not None:
             acct = gold_raw.get("account") or {}
             ls = gold_raw.get("live_state") or {}
-            port_name = str(acct.get("portfolio") or "")
-            gold_mode_label = "PAPER LIVE (V5)" if "V5" in port_name.upper() else "PREVIOUS PAPER"
+            gold_mode_label = "V5 PAPER LIVE"
             gold_balance = round(_safe_float(acct.get("balance_usd"), 1000.0), 2)
             gold_equity = round(_safe_float(acct.get("equity_usd"), gold_balance), 2)
             gold_pnl = round(_safe_float(acct.get("net_profit_usd"), 0.0), 2)
@@ -532,7 +540,7 @@ class StudioDataReader:
             {
                 "symbol": "XAUUSD_i",
                 "name": "Gold",
-                "role": "DEMO" if gold_source == "demo" else "GOLD",
+                "role": "DEMO",
                 "mode": gold_mode_label,
                 "price": gold_bid,
                 "trades": gold_trades_cnt,

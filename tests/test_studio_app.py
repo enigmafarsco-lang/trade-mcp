@@ -144,3 +144,28 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path) -> No
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_studio_ignores_legacy_v3_paper_report(tmp_path: Path) -> None:
+    rep_dir = tmp_path / "reports" / "paper_live"
+    rep_dir.mkdir(parents=True)
+    # Obsolete V3 paper report must NOT be loaded into the V5 Studio
+    (rep_dir / "all_weather_live_r2x.json").write_text(
+        json.dumps({
+            "schema": "all_weather_pro_m1_paper_v1",
+            "account": {"portfolio": "COMBO_AW_V3_24H", "net_profit_usd": -34.94, "balance_usd": 965.06, "trades_count": 14},
+            "recent_trades": [{"side": "buy", "net_pnl_usd": -34.94, "closed_utc": "2026-11-27T07:00:00+00:00"}],
+        }),
+        encoding="utf-8",
+    )
+    server, reader, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    try:
+        state = reader.build_state()
+        assert state["gold"]["source"] == "none"
+        assert state["gold"]["mode"] == "V5 READY"
+        assert state["gold"]["pnl_usd"] == 0.0
+        assert state["gold"]["trades"] == 0
+        assert state["symbols_board"][0]["role"] == "DEMO"
+    finally:
+        server.server_close()
+
