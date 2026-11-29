@@ -46,6 +46,15 @@ ALL_STUDIO_SYMBOLS: tuple[tuple[str, str, str], ...] = (
     ("EURJPY_i", "EUR / JPY", "WATCH"),
 )
 
+CANDLE_TIMEFRAMES: dict[str, int] = {
+    "M1": 60,
+    "M5": 300,
+    "M15": 900,
+    "M30": 1800,
+    "H1": 3600,
+    "H4": 14400,
+}
+
 
 def _safe_float(val: Any, default: float = 0.0) -> float:
     try:
@@ -112,6 +121,16 @@ def _latest_tick_file(logs_dir: Path, symbol: str) -> Path | None:
         reverse=True,
     )
     return matches[0] if matches else None
+
+
+def _all_tick_files(logs_dir: Path, symbol: str, *, max_files: int = 7) -> list[Path]:
+    """Return matching tick log files ordered oldest -> newest (up to `max_files`)."""
+    safe_sym = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in symbol)
+    matches = sorted(
+        logs_dir.glob(f"s1_ticks_{safe_sym}*.jsonl"),
+        key=lambda p: p.stat().st_mtime,
+    )
+    return matches[-max_files:] if len(matches) > max_files else matches
 
 
 def _symbol_tick_stats(logs_dir: Path, symbol: str, *, now_ts: float) -> dict[str, Any]:
@@ -392,6 +411,10 @@ class StudioDataReader:
         self.root = root.resolve()
         self.reports_dir = self.root / "reports" / "paper_live"
         self.logs_dir = self.root / "logs"
+        self._m1_lock = threading.Lock()
+        # path_str -> {"offset": int, "m1": dict[int, list[float]]}
+        # Each m1 bucket is [open, high, low, close, tick_count]
+        self._m1_cache: dict[str, dict[str, Any]] = {}
 
     def _load_gold_snapshot(self) -> tuple[str, dict[str, Any] | None]:
         # Strictly load ONLY V5 reports — never pollute the V5 Studio with obsolete V2/V3/V4 files
@@ -615,10 +638,14 @@ class StudioDataReader:
         all_closed_trades: list[dict[str, Any]] = list(gold_recent_trades) + list(multi_trades)
         for tr in all_closed_trades[-60:]:
             pnl = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
+            tr_sym = str(tr.get("symbol") or "XAUUSD_i")
+            tr_venue = str(
+                tr.get("venue") or ("MT5 DEMO" if tr_sym.upper() == "XAUUSD_I" and gold_source == "demo" else "PAPER")
+            )
             feed.append({
                 "ts_utc": str(tr.get("closed_utc") or tr.get("recorded_utc") or ""),
-                "symbol": str(tr.get("symbol") or "XAUUSD_i"),
-                "venue": "PAPER",
+                "symbol": tr_sym,
+                "venue": tr_venue,
                 "kind": "WIN" if pnl > 0 else "LOSS",
                 "side": str(tr.get("side") or "").upper(),
                 "volume": _safe_float(tr.get("total_volume", tr.get("lot", 0.0)), 0.0),
@@ -670,74 +697,440 @@ class StudioDataReader:
             "supervisor": supervisor.status() if supervisor is not None else {"read_only": True, "workers": {}},
         }
 
-    def build_chart(self, symbol: str, *, max_points: int = 240) -> dict[str, Any]:
-        """Return live tick price points + trade entry/exit markers for any symbol."""
+    def _collect_markers(self, sym: str, t_min: float, t_max: float) -> list[dict[str, Any]]:
+        markers: list[dict[str, Any]] = []
+        if sym.upper() == "XAUUSD_I":
+            demo_orders = _tail_jsonl(self.logs_dir / "gold_demo_v5_orders.jsonl", max_lines=200)
+            for row in demo_orders:
+                act = str(row.get("action") or "")
+                if "OPEN" not in act and "CLOSE" not in act:
+                    continue
+                ots = _parse_iso_ts(row.get("ts_utc"))
+                px = _safe_float(row.get("open_price", row.get("price", 0.0)), 0.0)
+                if ots is not None and px > 0.0 and t_min <= ots <= t_max:
+                    markers.append({
+                        "ts": ots,
+                        "price": px,
+                        "side": str(row.get("side") or "").upper(),
+                        "pnl_usd": 1.0 if "OPEN" in act else 0.0,
+                    })
+            gold_tr = _tail_jsonl(self.logs_dir / "gold_demo_v5_trades.jsonl", max_lines=200)
+            for tr in gold_tr:
+                cts = _parse_iso_ts(tr.get("closed_utc") or tr.get("recorded_utc"))
+                px = _safe_float(tr.get("exit_price"), 0.0)
+                if cts is not None and px > 0.0 and t_min <= cts <= t_max:
+                    markers.append({
+                        "ts": cts,
+                        "price": px,
+                        "side": str(tr.get("side") or "").upper(),
+                        "pnl_usd": round(_safe_float(tr.get("net_pnl_usd"), 0.0), 2),
+                    })
+        multi_tr = _tail_jsonl(self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", max_lines=300)
+        for tr in multi_tr:
+            if str(tr.get("symbol") or "").upper() != sym.upper():
+                continue
+            cts = _parse_iso_ts(tr.get("closed_utc") or tr.get("recorded_utc"))
+            px = _safe_float(tr.get("exit_price"), 0.0)
+            if cts is not None and px > 0.0 and t_min <= cts <= t_max:
+                markers.append({
+                    "ts": cts,
+                    "price": px,
+                    "side": str(tr.get("side") or "").upper(),
+                    "pnl_usd": round(_safe_float(tr.get("net_pnl_usd"), 0.0), 2),
+                })
+        return markers
+
+    def _update_file_m1_candles(self, path: Path) -> dict[int, list[float]]:
+        """Incrementally parse newly appended tick lines into M1 OHLC buckets (O(delta))."""
+        key = str(path)
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return {}
+        with self._m1_lock:
+            entry = self._m1_cache.get(key)
+            if entry is None or size < int(entry["offset"]):
+                entry = {"offset": 0, "m1": {}}
+                self._m1_cache[key] = entry
+            if size == int(entry["offset"]):
+                return dict(entry["m1"])
+            offset = int(entry["offset"])
+            m1_map: dict[int, list[float]] = entry["m1"]
+            try:
+                with path.open("rb") as fh:
+                    fh.seek(offset)
+                    while True:
+                        pos_before = fh.tell()
+                        raw_line = fh.readline()
+                        if not raw_line:
+                            break
+                        if not raw_line.endswith(b"\n"):
+                            fh.seek(pos_before)
+                            break
+                        s = raw_line.strip()
+                        if not s:
+                            continue
+                        try:
+                            row = json.loads(s)
+                        except json.JSONDecodeError:
+                            continue
+                        if not isinstance(row, dict):
+                            continue
+                        b = _safe_float(row.get("bid"), 0.0)
+                        a = _safe_float(row.get("ask"), 0.0)
+                        ts = _safe_float(row.get("ts"), 0.0)
+                        if b <= 0.0 or a < b or ts <= 0.0:
+                            continue
+                        px = 0.5 * (b + a)
+                        bucket = (int(ts) // 60) * 60
+                        cur = m1_map.get(bucket)
+                        if cur is None:
+                            m1_map[bucket] = [px, px, px, px, 1.0]
+                        else:
+                            if px > cur[1]:
+                                cur[1] = px
+                            if px < cur[2]:
+                                cur[2] = px
+                            cur[3] = px
+                            cur[4] += 1.0
+                    entry["offset"] = fh.tell()
+            except OSError:
+                pass
+            # Bound cache entries to avoid unbounded memory growth over weeks
+            if len(self._m1_cache) > 96:
+                oldest_k = next(iter(self._m1_cache))
+                if oldest_k != key:
+                    self._m1_cache.pop(oldest_k, None)
+            return dict(m1_map)
+
+    def build_candles(self, symbol: str, *, tf: str = "M5", limit: int = 160) -> dict[str, Any]:
+        """Build OHLC candlestick bars (M1, M5, M15, M30, H1, H4) from recorded tick logs."""
         sym = symbol.strip() or "XAUUSD_i"
+        tf_key = str(tf or "M5").strip().upper()
+        if tf_key not in CANDLE_TIMEFRAMES:
+            tf_key = "M5"
+        tf_sec = CANDLE_TIMEFRAMES[tf_key]
+        lim = max(20, min(300, int(limit)))
+
+        files = _all_tick_files(self.logs_dir, sym, max_files=7)
+        merged_m1: dict[int, list[float]] = {}
+        for p in files:
+            part = self._update_file_m1_candles(p)
+            for b_ts, vals in part.items():
+                cur = merged_m1.get(b_ts)
+                if cur is None:
+                    merged_m1[b_ts] = list(vals)
+                else:
+                    if vals[1] > cur[1]:
+                        cur[1] = vals[1]
+                    if vals[2] < cur[2]:
+                        cur[2] = vals[2]
+                    cur[3] = vals[3]
+                    cur[4] += vals[4]
+
+        agg: dict[int, list[float]] = {}
+        for m1_ts in sorted(merged_m1.keys()):
+            op, hi, lo, cl, cnt = merged_m1[m1_ts]
+            tb = (m1_ts // tf_sec) * tf_sec
+            cur = agg.get(tb)
+            if cur is None:
+                agg[tb] = [op, hi, lo, cl, cnt]
+            else:
+                if hi > cur[1]:
+                    cur[1] = hi
+                if lo < cur[2]:
+                    cur[2] = lo
+                cur[3] = cl
+                cur[4] += cnt
+
+        keys = sorted(agg.keys())[-lim:]
+        multi_day = bool(keys and (keys[-1] - keys[0]) >= 64800)
+        fmt = "%m-%d %H:%M" if (tf_sec >= 3600 or multi_day) else "%H:%M"
+        candles: list[dict[str, Any]] = []
+        for tb in keys:
+            op, hi, lo, cl, cnt = agg[tb]
+            candles.append({
+                "t": tb,
+                "time": datetime.fromtimestamp(tb, tz=timezone.utc).strftime(fmt),
+                "o": round(op, 5),
+                "h": round(hi, 5),
+                "l": round(lo, 5),
+                "c": round(cl, 5),
+                "ticks": int(cnt),
+            })
+
+        markers: list[dict[str, Any]] = []
+        if candles:
+            markers = self._collect_markers(sym, float(candles[0]["t"]), float(candles[-1]["t"] + tf_sec))
+
+        return {
+            "symbol": sym,
+            "tf": tf_key,
+            "tf_sec": tf_sec,
+            "files_count": len(files),
+            "file": files[-1].name if files else None,
+            "count": len(candles),
+            "candles": candles,
+            "markers": markers,
+        }
+
+    def build_ticks(self, symbol: str, *, max_points: int = 300) -> dict[str, Any]:
+        """Return second-by-second live tick series + spread + markers for any symbol."""
+        sym = symbol.strip() or "XAUUSD_i"
+        lim = max(30, min(600, int(max_points)))
         p = _latest_tick_file(self.logs_dir, sym)
-        points: list[dict[str, Any]] = []
+        raw_pts: list[dict[str, Any]] = []
         if p is not None:
-            rows = _tail_jsonl(p, max_lines=1200, max_bytes=262_144)
-            step = max(1, len(rows) // max(40, max_points))
-            for i in range(0, len(rows), step):
-                r = rows[i]
+            rows = _tail_jsonl(p, max_lines=1800, max_bytes=327_680)
+            for r in rows:
                 b = _safe_float(r.get("bid"), 0.0)
                 a = _safe_float(r.get("ask"), 0.0)
                 ts = _safe_float(r.get("ts"), 0.0)
                 if b > 0.0 and a >= b and ts > 0.0:
-                    points.append({
+                    raw_pts.append({
                         "ts": ts,
-                        "time": datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%H:%M:%S"),
+                        "sec": int(ts),
+                        "bid": round(b, 5),
+                        "ask": round(a, 5),
                         "price": round(0.5 * (b + a), 5),
                     })
-            if rows:
-                last_r = rows[-1]
-                lb, la, lts = _safe_float(last_r.get("bid")), _safe_float(last_r.get("ask")), _safe_float(last_r.get("ts"))
-                if lb > 0 and la >= lb and lts > 0 and (not points or points[-1]["ts"] != lts):
-                    points.append({
-                        "ts": lts,
-                        "time": datetime.fromtimestamp(lts, tz=timezone.utc).strftime("%H:%M:%S"),
-                        "price": round(0.5 * (lb + la), 5),
-                    })
 
-        # Collect matching markers from trade & Demo order logs
+        # Keep true 1-second resolution (latest quote in each second); preserve raw ticks if < 20 distinct seconds
+        by_sec: dict[int, dict[str, Any]] = {}
+        for pt in raw_pts:
+            by_sec[pt["sec"]] = pt
+        if len(by_sec) >= 20:
+            ordered = [by_sec[k] for k in sorted(by_sec.keys())[-lim:]]
+        else:
+            ordered = raw_pts[-lim:]
+
+        points: list[dict[str, Any]] = [
+            {
+                "ts": pt["ts"],
+                "time": datetime.fromtimestamp(pt["ts"], tz=timezone.utc).strftime("%H:%M:%S"),
+                "bid": pt["bid"],
+                "ask": pt["ask"],
+                "price": pt["price"],
+            }
+            for pt in ordered
+        ]
+
         markers: list[dict[str, Any]] = []
         if points:
-            t_min, t_max = points[0]["ts"], points[-1]["ts"]
-            if sym.upper() == "XAUUSD_I":
-                demo_orders = _tail_jsonl(self.logs_dir / "gold_demo_v5_orders.jsonl", max_lines=100)
-                for row in demo_orders:
-                    act = str(row.get("action") or "")
-                    if "OPEN" not in act and "CLOSE" not in act:
-                        continue
-                    ots = _parse_iso_ts(row.get("ts_utc"))
-                    px = _safe_float(row.get("open_price", row.get("price", 0.0)), 0.0)
-                    if ots is not None and px > 0.0 and t_min <= ots <= t_max:
-                        markers.append({
-                            "ts": ots,
-                            "price": px,
-                            "side": str(row.get("side") or "").upper(),
-                            "pnl_usd": 1.0 if "OPEN" in act else 0.0,
-                        })
-            multi_tr = _tail_jsonl(self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", max_lines=100)
-            for tr in multi_tr:
-                if str(tr.get("symbol") or "").upper() != sym.upper():
-                    continue
-                cts = _parse_iso_ts(tr.get("closed_utc"))
-                if cts is not None and t_min <= cts <= t_max:
-                    pnl = _safe_float(tr.get("net_pnl_usd"), 0.0)
-                    markers.append({
-                        "ts": cts,
-                        "price": _safe_float(tr.get("exit_price"), 0.0),
-                        "side": str(tr.get("side") or "").upper(),
-                        "pnl_usd": round(pnl, 2),
-                    })
+            markers = self._collect_markers(sym, float(points[0]["ts"]), float(points[-1]["ts"]))
 
+        last_bid = points[-1]["bid"] if points else 0.0
+        last_ask = points[-1]["ask"] if points else 0.0
         return {
             "symbol": sym,
             "file": p.name if p is not None else None,
             "count": len(points),
-            "points": points[-max_points:],
+            "last_bid": last_bid,
+            "last_ask": last_ask,
+            "spread": round(max(0.0, last_ask - last_bid), 5),
+            "points": points,
             "markers": markers,
+        }
+
+    def build_chart(self, symbol: str, *, max_points: int = 240) -> dict[str, Any]:
+        """Backward-compatible live tick chart endpoint (delegates to build_ticks)."""
+        return self.build_ticks(symbol, max_points=max_points)
+
+    def _load_all_closed_trades(self) -> list[dict[str, Any]]:
+        """Collect deduplicated V5 closed trades across Gold MT5 Demo + all 12 Paper symbols."""
+        trades: list[dict[str, Any]] = []
+        seen_gold: set[tuple[str, str, float]] = set()
+
+        def _add_gold(tr: dict[str, Any], default_venue: str) -> None:
+            ts_str = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")
+            side = str(tr.get("side") or "").upper()
+            pnl = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
+            key = (ts_str, side, pnl)
+            if key in seen_gold:
+                return
+            seen_gold.add(key)
+            trades.append({
+                "symbol": "XAUUSD_i",
+                "venue": str(tr.get("venue") or default_venue),
+                "side": side,
+                "pnl_usd": pnl,
+                "closed_utc": ts_str,
+                "ts": _parse_iso_ts(ts_str) or 0.0,
+                "entry": _safe_float(tr.get("avg_entry"), 0.0),
+                "exit": _safe_float(tr.get("exit_price"), 0.0),
+                "volume": _safe_float(tr.get("total_volume", tr.get("lot", 0.0)), 0.0),
+            })
+
+        for row in _tail_jsonl(self.logs_dir / "gold_demo_v5_trades.jsonl", max_lines=2000, max_bytes=1_048_576):
+            _add_gold(row, "MT5 DEMO")
+
+        gold_src, gold_raw = self._load_gold_snapshot()
+        if gold_raw is not None:
+            venue_lbl = "MT5 DEMO" if (gold_src == "demo" and not gold_raw.get("dry_run")) else ("DRY-RUN" if gold_src == "demo" else "PAPER")
+            for tr in gold_raw.get("recent_trades") or []:
+                if isinstance(tr, dict):
+                    _add_gold(tr, venue_lbl)
+
+        for row in _tail_jsonl(self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", max_lines=2000, max_bytes=1_048_576):
+            sym = str(row.get("symbol") or "").strip()
+            if not sym:
+                continue
+            ts_str = str(row.get("closed_utc") or row.get("recorded_utc") or "")
+            trades.append({
+                "symbol": sym,
+                "venue": "PAPER",
+                "side": str(row.get("side") or "").upper(),
+                "pnl_usd": round(_safe_float(row.get("net_pnl_usd", row.get("pnl_usd", 0.0)), 0.0), 2),
+                "closed_utc": ts_str,
+                "ts": _parse_iso_ts(ts_str) or 0.0,
+                "entry": _safe_float(row.get("avg_entry"), 0.0),
+                "exit": _safe_float(row.get("exit_price"), 0.0),
+                "volume": _safe_float(row.get("total_volume", row.get("lot", 0.0)), 0.0),
+            })
+
+        trades.sort(key=lambda x: (x["ts"], x["closed_utc"]))
+        return trades
+
+    def build_pnl_curve(self, symbol: str = "ALL", supervisor: ProcessSupervisor | None = None) -> dict[str, Any]:
+        """Build cumulative Profit/Loss equity curve for ALL or any single symbol (Gold Demo + 12 Paper)."""
+        sel = (symbol or "ALL").strip()
+        if not sel:
+            sel = "ALL"
+        sel_upper = sel.upper()
+
+        st = self.build_state(supervisor)
+        all_trades = self._load_all_closed_trades()
+        board_map = {r["symbol"].upper(): r for r in st["symbols_board"]}
+
+        # Build per-symbol selector summaries (ALL + all 13 symbols)
+        per_symbol: list[dict[str, Any]] = []
+        total_trades_all = 0
+        total_wins_all = 0
+        total_losses_all = 0
+        total_pnl_all = 0.0
+
+        sym_entries: list[dict[str, Any]] = []
+        for sym, nice_name, default_role in ALL_STUDIO_SYMBOLS:
+            s_tr = [t for t in all_trades if t["symbol"].upper() == sym.upper()]
+            b_row = board_map.get(sym.upper()) or {}
+            wins = sum(1 for t in s_tr if t["pnl_usd"] > 0)
+            losses = sum(1 for t in s_tr if t["pnl_usd"] <= 0)
+            realized = round(sum(t["pnl_usd"] for t in s_tr), 2)
+            # Prefer live board PnL if live session reports floating or broker-reconciled PnL
+            live_pnl = round(_safe_float(b_row.get("pnl_usd"), realized), 2)
+            shown_pnl = live_pnl if (b_row and (b_row.get("open_count", 0) > 0 or abs(live_pnl) > 0.0)) else realized
+            shown_trades = max(len(s_tr), int(b_row.get("trades") or 0))
+            role_txt = str(b_row.get("role") or default_role).upper()
+            venue_txt = "MT5 DEMO" if sym == "XAUUSD_i" else "PAPER"
+            total_trades_all += shown_trades
+            total_wins_all += wins
+            total_losses_all += losses
+            total_pnl_all = round(total_pnl_all + shown_pnl, 2)
+            sym_entries.append({
+                "symbol": sym,
+                "name": nice_name,
+                "role": role_txt,
+                "venue": venue_txt,
+                "trades": shown_trades,
+                "wins": wins,
+                "losses": losses,
+                "pnl_usd": shown_pnl,
+            })
+
+        per_symbol.append({
+            "symbol": "ALL",
+            "name": "All 13 Symbols",
+            "role": "ALL",
+            "venue": "DEMO + PAPER",
+            "trades": total_trades_all,
+            "wins": total_wins_all,
+            "losses": total_losses_all,
+            "pnl_usd": total_pnl_all,
+        })
+        per_symbol.extend(sym_entries)
+
+        # Filter trades for requested symbol
+        if sel_upper == "ALL":
+            chosen = all_trades
+            sel_meta = per_symbol[0]
+            live_total_pnl = total_pnl_all
+        else:
+            chosen = [t for t in all_trades if t["symbol"].upper() == sel_upper]
+            sel_meta = next((x for x in sym_entries if x["symbol"].upper() == sel_upper), {
+                "symbol": sel,
+                "name": sel,
+                "role": "WATCH",
+                "venue": "MT5 DEMO" if sel_upper == "XAUUSD_I" else "PAPER",
+                "trades": len(chosen),
+                "wins": 0,
+                "losses": 0,
+                "pnl_usd": 0.0,
+            })
+            live_total_pnl = float(sel_meta["pnl_usd"])
+
+        realized_sum = round(sum(t["pnl_usd"] for t in chosen), 2)
+        floating_diff = round(live_total_pnl - realized_sum, 2)
+        wins_cnt = sum(1 for t in chosen if t["pnl_usd"] > 0)
+        losses_cnt = sum(1 for t in chosen if t["pnl_usd"] <= 0)
+
+        points: list[dict[str, Any]] = []
+        if chosen or abs(live_total_pnl) > 0.0:
+            start_ts = chosen[0]["ts"] if (chosen and chosen[0]["ts"] > 0) else time.time()
+            points.append({
+                "i": 0,
+                "ts": start_ts,
+                "time": "Start",
+                "symbol": sel_meta["symbol"],
+                "venue": sel_meta["venue"],
+                "side": "",
+                "trade_pnl_usd": 0.0,
+                "cum_pnl_usd": 0.0,
+                "is_open": False,
+            })
+            cum = 0.0
+            for idx, t in enumerate(chosen, start=1):
+                cum = round(cum + t["pnl_usd"], 2)
+                t_lbl = t["closed_utc"][5:16].replace("T", " ") if len(t["closed_utc"]) >= 16 else f"#{idx}"
+                points.append({
+                    "i": idx,
+                    "ts": t["ts"],
+                    "time": t_lbl,
+                    "symbol": t["symbol"],
+                    "venue": t["venue"],
+                    "side": t["side"],
+                    "trade_pnl_usd": t["pnl_usd"],
+                    "cum_pnl_usd": cum,
+                    "is_open": False,
+                })
+            if abs(floating_diff) >= 0.01:
+                points.append({
+                    "i": len(points),
+                    "ts": time.time(),
+                    "time": "LIVE",
+                    "symbol": sel_meta["symbol"],
+                    "venue": sel_meta["venue"],
+                    "side": "OPEN",
+                    "trade_pnl_usd": floating_diff,
+                    "cum_pnl_usd": round(cum + floating_diff, 2),
+                    "is_open": True,
+                })
+
+        return {
+            "symbol": sel_meta["symbol"],
+            "name": sel_meta["name"],
+            "venue": sel_meta["venue"],
+            "role": sel_meta["role"],
+            "summary": {
+                "total_pnl_usd": round(live_total_pnl, 2),
+                "realized_pnl_usd": realized_sum,
+                "floating_pnl_usd": floating_diff,
+                "trades": max(len(chosen), int(sel_meta.get("trades") or 0)),
+                "wins": wins_cnt,
+                "losses": losses_cnt,
+            },
+            "points": points,
+            "trades_list": list(reversed(chosen[-80:])),
+            "per_symbol": per_symbol,
         }
 
     def build_text_report(self, supervisor: ProcessSupervisor | None = None) -> str:
@@ -880,6 +1273,21 @@ def create_studio_server(
             if path == "/api/chart":
                 sym = (qs.get("symbol") or ["XAUUSD_i"])[0]
                 self._send_json(reader.build_chart(sym))
+                return
+            if path == "/api/candles":
+                sym = (qs.get("symbol") or ["XAUUSD_i"])[0]
+                tf = (qs.get("tf") or ["M5"])[0]
+                lim = int(_safe_float((qs.get("limit") or ["160"])[0], 160))
+                self._send_json(reader.build_candles(sym, tf=tf, limit=lim))
+                return
+            if path == "/api/ticks":
+                sym = (qs.get("symbol") or ["XAUUSD_i"])[0]
+                lim = int(_safe_float((qs.get("limit") or ["300"])[0], 300))
+                self._send_json(reader.build_ticks(sym, max_points=lim))
+                return
+            if path == "/api/pnl_curve":
+                sym = (qs.get("symbol") or ["ALL"])[0]
+                self._send_json(reader.build_pnl_curve(sym, supervisor))
                 return
             if path == "/api/logs":
                 worker = (qs.get("worker") or ["gold_demo"])[0]

@@ -242,7 +242,7 @@ def _build_report(
             "reconnect_count": reconnect_count,
             "consecutive_errors": consecutive_errors,
         },
-        "recent_trades": suite.trades_closed[-80:],
+        "recent_trades": suite.trades_closed[-200:],
     }
 
 
@@ -585,6 +585,8 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     executor: AllWeatherDemoExecutor | None = None
+    trades_log_path = _ensure_in_reports_or_logs(ROOT / "logs" / "gold_demo_v5_trades.jsonl")
+    logged_trades_count = 0
     tick_fh: Any = None
     open_day = ""
     last_rec_quote: tuple[float, float] | None = None
@@ -727,6 +729,19 @@ def main(argv: list[str] | None = None) -> int:
                             executor.sync_trailing_stops(suite, bid=bid_now, ask=ask_now, ts=now_ts)
                             for line in executor.reconcile_with_broker(suite, bid=bid_now, ask=ask_now, ts=now_ts):
                                 print(f"[{last_srv_str}] {line}", flush=True)
+
+                            if len(suite.trades_closed) > logged_trades_count:
+                                trades_log_path.parent.mkdir(parents=True, exist_ok=True)
+                                with trades_log_path.open("a", encoding="utf-8") as tfh:
+                                    for tr in suite.trades_closed[logged_trades_count:]:
+                                        row_tr = {
+                                            "recorded_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                            "symbol": args.symbol,
+                                            "venue": "MT5 DEMO" if not dry_run else "DRY-RUN",
+                                            **tr,
+                                        }
+                                        tfh.write(json.dumps(row_tr, ensure_ascii=False) + "\n")
+                                logged_trades_count = len(suite.trades_closed)
 
                             if (loop_t0 - last_status_mono) >= args.status_seconds:
                                 _print_panel(

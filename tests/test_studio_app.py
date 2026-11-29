@@ -177,3 +177,103 @@ def test_studio_ignores_legacy_v3_paper_report(tmp_path: Path) -> None:
     finally:
         server.server_close()
 
+
+def test_studio_candles_ticks_and_per_symbol_pnl_curves(tmp_path: Path) -> None:
+    rep_dir = tmp_path / "reports" / "paper_live"
+    logs_dir = tmp_path / "logs"
+    rep_dir.mkdir(parents=True)
+    logs_dir.mkdir(parents=True)
+
+    # Create 20 minutes of 1-second ticks so M1, M5, M15, H1 all build real OHLC bars
+    base_ts = 1796000400  # exact minute/hour boundary
+    tick_file = logs_dir / "s1_ticks_XAUUSD_i_20261130.jsonl"
+    with tick_file.open("w", encoding="utf-8") as fh:
+        for sec in range(0, 1200, 1):
+            px = 4150.0 + (sec * 0.01) + (0.4 if (sec % 20) < 10 else -0.3)
+            fh.write(json.dumps({"ts": base_ts + sec, "bid": round(px, 2), "ask": round(px + 0.38, 2)}) + "\n")
+
+    # Seed Gold MT5 Demo closed trades + Multi-Symbol paper trades
+    with (logs_dir / "gold_demo_v5_trades.jsonl").open("w", encoding="utf-8") as fh:
+        fh.write(json.dumps({
+            "symbol": "XAUUSD_i", "venue": "MT5 DEMO", "side": "buy",
+            "net_pnl_usd": 42.50, "closed_utc": "2026-11-30T09:10:00+00:00",
+            "avg_entry": 4148.0, "exit_price": 4154.0, "total_volume": 0.07,
+        }) + "\n")
+        fh.write(json.dumps({
+            "symbol": "XAUUSD_i", "venue": "MT5 DEMO", "side": "sell",
+            "net_pnl_usd": -12.00, "closed_utc": "2026-11-30T09:30:00+00:00",
+            "avg_entry": 4155.0, "exit_price": 4157.0, "total_volume": 0.06,
+        }) + "\n")
+    with (logs_dir / "multi_symbol_aw_v5_trades.jsonl").open("w", encoding="utf-8") as fh:
+        fh.write(json.dumps({
+            "symbol": "NAS100_i", "side": "buy", "net_pnl_usd": 18.40,
+            "closed_utc": "2026-11-30T09:20:00+00:00",
+            "avg_entry": 26700.0, "exit_price": 26745.0, "total_volume": 0.40,
+        }) + "\n")
+
+    server, _, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+
+        # 1) Candles M1, M5, M15, H1
+        st_m1, raw_m1 = _http_get(f"{base}/api/candles?symbol=XAUUSD_i&tf=M1")
+        assert st_m1 == 200
+        c_m1 = json.loads(raw_m1)
+        assert c_m1["tf"] == "M1"
+        assert c_m1["count"] == 20
+
+        st_m5, raw_m5 = _http_get(f"{base}/api/candles?symbol=XAUUSD_i&tf=M5")
+        assert st_m5 == 200
+        c_m5 = json.loads(raw_m5)
+        assert c_m5["tf"] == "M5"
+        assert c_m5["count"] == 4
+        assert c_m5["candles"][0]["h"] >= c_m5["candles"][0]["l"]
+
+        st_h1, raw_h1 = _http_get(f"{base}/api/candles?symbol=XAUUSD_i&tf=H1")
+        assert st_h1 == 200
+        assert json.loads(raw_h1)["count"] == 1
+
+        # Append one more minute of ticks and confirm incremental cache picks it up immediately
+        with tick_file.open("a", encoding="utf-8") as fh:
+            for sec in range(1200, 1260):
+                fh.write(json.dumps({"ts": base_ts + sec, "bid": 4170.0, "ask": 4170.38}) + "\n")
+        _, raw_m1_after = _http_get(f"{base}/api/candles?symbol=XAUUSD_i&tf=M1")
+        assert json.loads(raw_m1_after)["count"] == 21
+
+        # 2) Second-by-second ticks
+        st_tk, raw_tk = _http_get(f"{base}/api/ticks?symbol=XAUUSD_i&limit=120")
+        assert st_tk == 200
+        tk = json.loads(raw_tk)
+        assert tk["count"] == 120
+        assert tk["last_bid"] == 4170.0
+        assert abs(tk["spread"] - 0.38) < 1e-4
+
+        # 3) Profit/Loss Curve for ALL, Gold MT5 Demo, and NAS100 Paper
+        st_all, raw_all = _http_get(f"{base}/api/pnl_curve?symbol=ALL")
+        assert st_all == 200
+        p_all = json.loads(raw_all)
+        assert p_all["symbol"] == "ALL"
+        assert p_all["summary"]["total_pnl_usd"] == 48.90
+        assert len(p_all["per_symbol"]) == 14  # ALL + 13 symbols
+        assert p_all["points"][-1]["cum_pnl_usd"] == 48.90
+
+        st_au, raw_au = _http_get(f"{base}/api/pnl_curve?symbol=XAUUSD_i")
+        assert st_au == 200
+        p_au = json.loads(raw_au)
+        assert p_au["venue"] == "MT5 DEMO"
+        assert p_au["summary"]["total_pnl_usd"] == 30.50
+        assert p_au["summary"]["wins"] == 1 and p_au["summary"]["losses"] == 1
+
+        st_nq, raw_nq = _http_get(f"{base}/api/pnl_curve?symbol=NAS100_i")
+        assert st_nq == 200
+        p_nq = json.loads(raw_nq)
+        assert p_nq["venue"] == "PAPER"
+        assert p_nq["summary"]["total_pnl_usd"] == 18.40
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
