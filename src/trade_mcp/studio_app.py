@@ -418,7 +418,7 @@ class StudioDataReader:
         if not scan:
             return {}
         out: dict[str, float] = {}
-        rows = scan.get("symbols") or scan.get("top") or []
+        rows = scan.get("candidates") or scan.get("symbols") or scan.get("top") or []
         if isinstance(rows, list):
             for r in rows:
                 if isinstance(r, dict) and r.get("symbol"):
