@@ -740,6 +740,102 @@ class StudioDataReader:
             "markers": markers,
         }
 
+    def build_text_report(self, supervisor: ProcessSupervisor | None = None) -> str:
+        """Build a clean, copy-paste-ready snapshot of every Studio section for review."""
+        st = self.build_state(supervisor)
+
+        def _usd(v: Any) -> str:
+            x = _safe_float(v, 0.0)
+            return f"+${x:,.2f}" if x > 0 else (f"-${abs(x):,.2f}" if x < 0 else "$0.00")
+
+        g = st["gold"]
+        m = st["multi"]
+        sm = st["summary"]
+        workers = (st.get("supervisor") or {}).get("workers") or {}
+
+        lines: list[str] = [
+            f"=== ALL-WEATHER V5 STUDIO REPORT ({st['updated_utc']}) ===",
+            (
+                f"Workers: Gold={'RUN' if (workers.get('gold_demo') or {}).get('running') else 'OFF'} | "
+                f"12-Symbols={'RUN' if (workers.get('multi_paper') or {}).get('running') else 'OFF'} | "
+                f"Recording Logs: {sm['recording_active_symbols']}/{sm['total_symbols']}"
+            ),
+            "",
+            "[1] GOLD (XAUUSD_i — MT5 DEMO)",
+            (
+                f"  Mode: {g['mode']} | Risk: {g['risk_mult']}x | Price: {g['price']} | "
+                f"Account: {g['login'] or '-'} ({g['server'] or '-'})"
+            ),
+            (
+                f"  Balance: ${g['balance_usd']:,.2f} | Equity: ${g['equity_usd']:,.2f} | "
+                f"Orders Filled: {g['orders_filled']} | Open: {g['open_count']} | "
+                f"Trades: {g['trades']} | Profit/Loss: {_usd(g['pnl_usd'])}"
+            ),
+        ]
+        if g.get("daily_loss_halted"):
+            lines.append("  WARNING: Daily loss limit reached — new entries paused.")
+
+        lines.append("")
+        lines.append("[2] TIME PERIOD PROFIT / LOSS")
+        for b in st["time_buckets"]:
+            lines.append(f"  {b['label']}: {_usd(b['pnl_usd'])} ({b['trades']} trades)")
+
+        lines.append("")
+        lines.append("[3] ALL 13 SYMBOLS BOARD")
+        for r in st["symbols_board"]:
+            log_txt = f"SAVING {r['log_size_kb']}KB" if r["recording_active"] else (f"{r['log_size_kb']}KB" if r["log_file"] else "NO_LOG")
+            lines.append(
+                f"  {r['symbol']:11s} | {r['role']:6s} | px={r['price']} | log={log_txt:14s} | "
+                f"trades={r['trades']:<3d} | PnL={_usd(r['pnl_usd'])}"
+            )
+
+        lines.append("")
+        lines.append(f"[4] OPEN POSITIONS ({len(st['open_positions'])})")
+        if st["open_positions"]:
+            for p in st["open_positions"]:
+                tkt = f" #{p['ticket']}" if p.get("ticket") else ""
+                pnl_s = "LIVE" if p.get("pnl_usd") is None else _usd(p["pnl_usd"])
+                lines.append(
+                    f"  {p['symbol']} [{p['venue']}{tkt}] {p['side']} {p['volume']:.2f} "
+                    f"@ {p['entry']} | SL={p['sl']} | {pnl_s}"
+                )
+        else:
+            lines.append("  None")
+
+        lines.append("")
+        feed = st["activity_feed"][:15]
+        lines.append(f"[5] RECENT ORDERS & TRADES (last {len(feed)})")
+        if feed:
+            for ev in feed:
+                t = str(ev.get("ts_utc") or "")[:19].replace("T", " ")
+                val_s = _usd(ev["pnl_usd"]) if ev.get("pnl_usd") is not None else str(ev.get("kind") or "")
+                lines.append(
+                    f"  {t} | {ev['symbol']} [{ev['venue']}] {ev['side']} {ev['volume']:.2f} | {val_s} | {ev['detail']}"
+                )
+        else:
+            lines.append("  None yet")
+
+        if supervisor is not None:
+            term_lines: list[str] = []
+            for w in ("preflight", "gold_demo", "multi_paper"):
+                wl = supervisor.get_logs(w)[-8:]
+                if wl:
+                    term_lines.append(f"  -- {w} --")
+                    term_lines.extend(f"    {ln}" for ln in wl)
+            if term_lines:
+                lines.append("")
+                lines.append("[6] TERMINAL LOG TAIL")
+                lines.extend(term_lines)
+
+        lines.append("")
+        lines.append(
+            f"PROFIT / LOSS: Gold {_usd(g['pnl_usd'])} | "
+            f"NAS100+XAGUSD {_usd(m['proven_pnl_usd'])} | "
+            f"All-12 {_usd(m['all_pnl_usd'])} | "
+            f"Total {_usd(sm['combined_pnl_usd'])}"
+        )
+        return "\n".join(lines)
+
 
 def create_studio_server(
     *,
@@ -788,6 +884,10 @@ def create_studio_server(
             if path == "/api/logs":
                 worker = (qs.get("worker") or ["gold_demo"])[0]
                 self._send_json({"worker": worker, "lines": supervisor.get_logs(worker)})
+                return
+            if path == "/api/report":
+                txt = reader.build_text_report(supervisor)
+                self._send_json({"ok": True, "report": txt})
                 return
             self._send_json({"ok": False, "error": "not_found"}, status=HTTPStatus.NOT_FOUND)
 

@@ -106,8 +106,43 @@
     .btn-demo:hover:not(:disabled) { background: rgba(245, 158, 11, 0.28); }
     .btn-paper { background: rgba(56, 189, 248, 0.15); border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
     .btn-paper:hover:not(:disabled) { background: rgba(56, 189, 248, 0.26); }
+    .btn-report { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.45); color: #34d399; }
+    .btn-report:hover:not(:disabled) { background: rgba(16, 185, 129, 0.28); }
     .btn-stop { background: rgba(244, 63, 94, 0.16); border-color: rgba(244, 63, 94, 0.45); color: #fda4af; }
     .btn-stop:hover:not(:disabled) { background: rgba(244, 63, 94, 0.28); }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 14, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      width: min(820px, 100%);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .modal-text {
+      width: 100%;
+      height: 360px;
+      background: #06090f;
+      color: #e2e8f0;
+      border: 1px solid #1b273b;
+      border-radius: 8px;
+      padding: 10px;
+      font-family: var(--mono);
+      font-size: 12px;
+      resize: vertical;
+    }
 
     main {
       max-width: 1480px;
@@ -353,6 +388,7 @@
       <button id="btnGoldStop" class="btn-stop" style="display:none" onclick="runControl({action:'stop_gold'})">Stop Gold Demo</button>
       <button id="btnMultiStart" class="btn-paper" onclick="runControl({action:'start_multi', preset:'all'})">Start All 12 Paper + Log</button>
       <button id="btnMultiStop" class="btn-stop" style="display:none" onclick="runControl({action:'stop_multi'})">Stop 12 Symbols</button>
+      <button id="btnCopyReport" class="btn-report" onclick="copyStudioReport()">Copy Report</button>
     </div>
   </header>
 
@@ -486,6 +522,16 @@
   </main>
 
   <div id="toast" class="toast"></div>
+
+  <div id="reportModal" class="modal-backdrop" onclick="if(event.target===this)closeReportModal()">
+    <div class="modal-box">
+      <div class="card-head" style="margin-bottom:0">
+        <span class="card-title">Studio Full Report (Select All &amp; Copy)</span>
+        <button onclick="closeReportModal()">Close</button>
+      </div>
+      <textarea id="reportArea" class="modal-text" readonly></textarea>
+    </div>
+  </div>
 
   <script>
     let selectedSymbol = "XAUUSD_i";
@@ -696,6 +742,51 @@
         setTimeout(fetchLogs, 600);
       } catch (e) {
         showToast("Connection error");
+      }
+    }
+
+    function closeReportModal() {
+      document.getElementById("reportModal").classList.remove("open");
+    }
+
+    async function copyStudioReport() {
+      try {
+        const resp = await fetch("/api/report", { cache: "no-store" });
+        const data = await resp.json();
+        const txt = (data && data.report) || "";
+        if (!txt) {
+          showToast("Report empty");
+          return;
+        }
+        let copied = false;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          try {
+            await navigator.clipboard.writeText(txt);
+            copied = true;
+          } catch (_) {}
+        }
+        if (!copied) {
+          const ta = document.createElement("textarea");
+          ta.value = txt;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          try { copied = document.execCommand("copy"); } catch (_) {}
+          document.body.removeChild(ta);
+        }
+        if (copied) {
+          showToast("Report copied! Paste it in chat (Ctrl+V).");
+        } else {
+          const area = document.getElementById("reportArea");
+          area.value = txt;
+          document.getElementById("reportModal").classList.add("open");
+          area.focus();
+          area.select();
+        }
+      } catch (e) {
+        showToast("Could not build report");
       }
     }
 

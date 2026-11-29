@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from trade_mcp.studio_app import create_studio_server  # noqa: E402
+from trade_mcp.studio_app import StudioDataReader, create_studio_server  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -37,7 +37,16 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Monitor-only mode (disables Start/Stop/Preflight control buttons)",
     )
+    parser.add_argument(
+        "--report",
+        action="store_true",
+        help="Print one-shot full Studio status report to stdout and exit",
+    )
     args = parser.parse_args(argv)
+
+    if args.report:
+        print(StudioDataReader(ROOT).build_text_report())
+        return 0
 
     server, _, supervisor = create_studio_server(
         root=ROOT,

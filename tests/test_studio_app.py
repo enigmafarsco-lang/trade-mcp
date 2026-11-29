@@ -137,6 +137,14 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path) -> No
         assert st_logs == 200
         assert json.loads(raw_logs)["worker"] == "gold_demo"
 
+        st_rep, raw_rep = _http_get(f"{base}/api/report")
+        assert st_rep == 200
+        rep_obj = json.loads(raw_rep)
+        assert rep_obj["ok"] is True
+        assert "ALL-WEATHER V5 STUDIO REPORT" in rep_obj["report"]
+        assert "PROFIT / LOSS: Gold +$55.20 | NAS100+XAGUSD +$29.35" in rep_obj["report"]
+        assert "R/DD" not in rep_obj["report"]
+
         # Controls MUST be blocked cleanly (403) in read_only mode
         st_ctrl, raw_ctrl = _http_post(f"{base}/api/control", {"action": "start_gold"})
         assert st_ctrl == 403
