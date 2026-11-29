@@ -311,7 +311,81 @@ def test_studio_gold_paper_replay_generates_v5_trades_and_curve(tmp_path: Path) 
         assert len(res["points"]) >= 2
         assert res["points"][0]["cum_pnl_usd"] == 0.0
         assert res["points"][-1]["cum_pnl_usd"] == res["summary"]["total_pnl_usd"]
+        assert res["by_day"]
+        assert round(sum(d["pnl_usd"] for d in res["by_day"]), 2) == res["summary"]["total_pnl_usd"]
     finally:
         server.server_close()
+
+
+def test_studio_gold_replay_exact_parity_with_ab_test_audit(tmp_path: Path) -> None:
+    """Studio Gold V5 Paper Replay (2x) must match ab_test_structural_risk B6_HTF120_DYN_L1 penny-for-penny,
+    even with >7 files, overlapping duplicate recorders (~0.05s offset), XAUUSD vs XAUUSD_i filenames,
+    and a trailing 400s frozen market-closed quote tail.
+    """
+    import sys
+
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+
+    from ab_test_structural_risk import VARIANTS, _trim_frozen_segment_tails, run_gold_variant
+    from audit_and_fix_gold_bugs import load_deduplicated_gold_segments
+
+    from trade_mcp.s1_dual_radar import make_synthetic_dual_session
+
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir(parents=True)
+    ticks = make_synthetic_dual_session()
+
+    # Split across 9 files (>7) mixing s1_ticks_XAUUSD_* and s1_ticks_XAUUSD_i_*
+    # plus overlapping duplicate recorder ticks (+0.05s) and a 400s frozen tail at the end.
+    chunk_sz = max(1, len(ticks) // 8)
+    for idx in range(8):
+        chunk = ticks[idx * chunk_sz : (idx + 1) * chunk_sz if idx < 7 else len(ticks)]
+        prefix = "s1_ticks_XAUUSD" if idx == 0 else "s1_ticks_XAUUSD_i"
+        p = logs_dir / f"{prefix}_2026112{5 + (idx // 3)}_{idx:02d}.jsonl"
+        with p.open("w", encoding="utf-8") as fh:
+            for ts, bid, ask, *_ in chunk:
+                fh.write(json.dumps({"ts": ts, "bid": bid, "ask": ask}) + "\n")
+            if idx == 7 and chunk:
+                last_ts, last_b, last_a, *_ = chunk[-1]
+                for step in range(1, 405):
+                    fh.write(json.dumps({"ts": last_ts + step, "bid": last_b, "ask": last_a}) + "\n")
+
+    # 9th overlapping duplicate recorder file (+0.05s jitter on first 300 ticks)
+    with (logs_dir / "s1_ticks_XAUUSD_i_20261125_dup.jsonl").open("w", encoding="utf-8") as fh:
+        for ts, bid, ask, *_ in ticks[:300]:
+            fh.write(json.dumps({"ts": ts + 0.05, "bid": bid, "ask": ask}) + "\n")
+
+    # 1) Official audited benchmark path (ab_test_structural_risk.py B6_HTF120_DYN_L1 @ 2x)
+    b6 = next(v for v in VARIANTS if v.name == "B6_HTF120_DYN_L1")
+    segs, n_files = load_deduplicated_gold_segments(logs_dir)
+    assert n_files == 9
+    segs, removed = _trim_frozen_segment_tails(segs, freeze_tail_sec=300.0)
+    assert removed >= 400
+    audit_res = run_gold_variant(segs, b6, risk_multiplier=2.0)
+    audit_waves = sorted(audit_res["waves"], key=lambda w: float(w.get("closed_at", 0.0)))
+
+    # 2) Studio Gold V5 Paper Replay path (2x)
+    server, reader, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    try:
+        studio_res = reader.build_pnl_curve("XAUUSD_i_PAPER", mode="replay", risk_mult=2.0)
+        assert studio_res["summary"]["trades"] == len(audit_waves)
+        assert studio_res["summary"]["trades"] > 0
+        assert studio_res["summary"]["total_pnl_usd"] == audit_res["stats"]["net"]
+        assert round(sum(d["pnl_usd"] for d in studio_res["by_day"]), 2) == audit_res["stats"]["net"]
+
+        # Exact trade-by-trade parity (oldest -> newest)
+        studio_chrono = list(reversed(studio_res["trades_list"]))
+        assert len(studio_chrono) == len(audit_waves)
+        for st_tr, au_tr in zip(studio_chrono, audit_waves, strict=True):
+            assert st_tr["side"] == str(au_tr["side"]).upper()
+            assert st_tr["pnl_usd"] == round(float(au_tr["net_pnl_usd"]), 2)
+            assert abs(st_tr["entry"] - float(au_tr["avg_entry"])) < 1e-6
+            assert abs(st_tr["exit"] - float(au_tr["exit_price"])) < 1e-6
+            assert abs(st_tr["volume"] - float(au_tr["total_volume"])) < 1e-6
+    finally:
+        server.server_close()
+
 
 

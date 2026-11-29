@@ -742,6 +742,7 @@
             </div>
           </div>
         </div>
+        <div id="pnlByDayStrip" class="buckets-grid" style="margin-bottom:10px"></div>
         <div class="chart-wrap tall">
           <canvas id="pnlLineChart"></canvas>
           <div id="pnlHover" class="chart-hover"></div>
@@ -1761,6 +1762,22 @@
       document.getElementById("pnlHeroFloat").textContent = fmtUsd(sm.floating_pnl_usd);
       document.getElementById("pnlHeroTrades").textContent = sm.trades || 0;
       document.getElementById("pnlHeroWL").textContent = `${sm.wins || 0}W / ${sm.losses || 0}L`;
+
+      const byDayEl = document.getElementById("pnlByDayStrip");
+      const days = data.by_day || [];
+      if (days.length) {
+        byDayEl.style.display = "grid";
+        byDayEl.innerHTML = days.map(d => `
+          <div class="bucket">
+            <div class="bucket-lbl">${esc(d.day)}</div>
+            <div class="bucket-val ${pnlCls(d.pnl_usd)}">${fmtUsd(d.pnl_usd)}</div>
+            <div class="bucket-sub">${d.trades} trades · ${d.wins}W / ${d.losses}L</div>
+          </div>
+        `).join("");
+      } else {
+        byDayEl.style.display = "none";
+        byDayEl.innerHTML = "";
+      }
 
       const listEl = document.getElementById("pnlTradesList");
       const trs = data.trades_list || [];

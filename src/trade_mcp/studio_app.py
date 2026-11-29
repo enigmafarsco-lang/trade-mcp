@@ -123,14 +123,14 @@ def _latest_tick_file(logs_dir: Path, symbol: str) -> Path | None:
     return matches[0] if matches else None
 
 
-def _all_tick_files(logs_dir: Path, symbol: str, *, max_files: int = 7) -> list[Path]:
-    """Return matching tick log files ordered oldest -> newest (up to `max_files`)."""
+def _all_tick_files(logs_dir: Path, symbol: str, *, max_files: int = 0) -> list[Path]:
+    """Return matching tick log files (`max_files=0` returns all sorted chronologically by filename)."""
     safe_sym = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in symbol)
-    matches = sorted(
-        logs_dir.glob(f"s1_ticks_{safe_sym}*.jsonl"),
-        key=lambda p: p.stat().st_mtime,
-    )
-    return matches[-max_files:] if len(matches) > max_files else matches
+    pattern = "s1_ticks_XAUUSD*.jsonl" if safe_sym.upper().startswith("XAUUSD") else f"s1_ticks_{safe_sym}*.jsonl"
+    if max_files > 0:
+        matches = sorted(logs_dir.glob(pattern), key=lambda p: p.stat().st_mtime)
+        return matches[-max_files:]
+    return sorted(logs_dir.glob(pattern))
 
 
 def _symbol_tick_stats(logs_dir: Path, symbol: str, *, now_ts: float) -> dict[str, Any]:
@@ -815,7 +815,7 @@ class StudioDataReader:
         tf_sec = CANDLE_TIMEFRAMES[tf_key]
         lim = max(20, min(1500, int(limit)))
 
-        files = _all_tick_files(self.logs_dir, sym, max_files=7)
+        files = _all_tick_files(self.logs_dir, sym, max_files=14)
         merged_m1: dict[int, list[float]] = {}
         for p in files:
             part = self._update_file_m1_candles(p)
@@ -1051,10 +1051,11 @@ class StudioDataReader:
         files: list[Path],
         *,
         gap_split_sec: float = 120.0,
+        dedupe_sec: float = 0.22,
         freeze_split_sec: float = 300.0,
     ) -> list[list[tuple[float, float, float]]]:
-        """Load deduplicated, freeze-stripped tick segments `(ts, bid, ask)` from JSONL files."""
-        dedup: dict[int, tuple[float, float, float]] = {}
+        """Load deduplicated (`>=0.22s`), freeze-stripped tick segments matching `audit_and_fix_gold_bugs`."""
+        raw_ticks: list[tuple[float, float, float]] = []
         for p in files:
             try:
                 with p.open("rb") as fh:
@@ -1072,50 +1073,70 @@ class StudioDataReader:
                         a = _safe_float(row.get("ask"), 0.0)
                         ts = _safe_float(row.get("ts"), 0.0)
                         if b > 0.0 and a >= b and ts > 0.0:
-                            dedup[int(round(ts * 1000.0))] = (ts, b, a)
+                            raw_ticks.append((ts, b, a))
             except OSError:
                 continue
-        if not dedup:
+        if not raw_ticks:
             return []
-        ordered = [dedup[k] for k in sorted(dedup.keys())]
-        segs: list[list[tuple[float, float, float]]] = []
+
+        raw_ticks.sort(key=lambda r: r[0])
+
+        # Deduplicate overlapping recorders (~0.30s cadence -> keep 1 tick per >= dedupe_sec)
+        deduped: list[tuple[float, float, float]] = []
+        last_kept_ts = -1e18
+        for ts, bid, ask in raw_ticks:
+            if (ts - last_kept_ts) >= dedupe_sec:
+                deduped.append((ts, bid, ask))
+                last_kept_ts = ts
+
+        # Split at disconnects / overnight rollover gaps > gap_split_sec
+        segs_raw: list[list[tuple[float, float, float]]] = []
         cur: list[tuple[float, float, float]] = []
-        last_ts = 0.0
-        last_q: tuple[float, float] | None = None
-        last_change_ts = 0.0
-        is_frozen = False
-        for ts, bid, ask in ordered:
-            q = (bid, ask)
-            if cur and (ts - last_ts) > gap_split_sec:
-                if len(cur) >= 20:
-                    segs.append(cur)
-                cur = []
-                last_q = None
-                is_frozen = False
-            if last_q is None or q != last_q:
-                if is_frozen:
-                    if len(cur) >= 20:
-                        segs.append(cur)
-                    cur = []
-                    is_frozen = False
-                last_q = q
-                last_change_ts = ts
-            elif (ts - last_change_ts) >= freeze_split_sec:
-                is_frozen = True
-                last_ts = ts
+        for row in deduped:
+            if cur and (row[0] - cur[-1][0]) > gap_split_sec:
+                segs_raw.append(cur)
+                cur = [row]
+            else:
+                cur.append(row)
+        if cur:
+            segs_raw.append(cur)
+
+        # Split across any >= freeze_split_sec identical-quote freeze and strip frozen trailing tails
+        # (bit-for-bit identical to _trim_frozen_segment_tails on trailing Friday->Saturday freezes,
+        # and also splits cleanly if a recorder ran continuously across an entire weekend).
+        segs: list[list[tuple[float, float, float]]] = []
+        for seg in segs_raw:
+            n = len(seg)
+            if n < 2:
+                if seg:
+                    segs.append(seg)
                 continue
-            cur.append((ts, bid, ask))
-            last_ts = ts
-        if len(cur) >= 20:
-            segs.append(cur)
+            seg_start = 0
+            run_start = 0
+            for i in range(1, n):
+                if seg[i][1] != seg[run_start][1] or seg[i][2] != seg[run_start][2]:
+                    if (seg[i - 1][0] - seg[run_start][0]) >= freeze_split_sec:
+                        kept = seg[seg_start : run_start + 1]
+                        if kept:
+                            segs.append(kept)
+                        seg_start = i
+                    run_start = i
+            if (seg[n - 1][0] - seg[run_start][0]) >= freeze_split_sec:
+                kept = seg[seg_start : run_start + 1]
+                if kept:
+                    segs.append(kept)
+            else:
+                kept = seg[seg_start:]
+                if kept:
+                    segs.append(kept)
         return segs
 
     def _replay_symbol_v5(self, symbol: str, *, risk_mult: float = 1.0) -> dict[str, Any]:
-        """Run cached V5 Paper Replay (`COMBO_AW_V5_24H`) on real recorded ticks for one symbol."""
+        """Run cached V5 Paper Replay (`COMBO_AW_V5_24H`) on ALL recorded real ticks for one symbol."""
         base_sym = "XAUUSD_i" if symbol.upper() in ("XAUUSD_I", "XAUUSD_I_PAPER") else symbol
         rm = max(0.5, min(3.0, float(risk_mult)))
         rm_key = f"{rm:.2g}"
-        files = _all_tick_files(self.logs_dir, base_sym, max_files=7)
+        files = _all_tick_files(self.logs_dir, base_sym, max_files=0)
         sig = tuple((p.name, p.stat().st_size) for p in files if p.is_file())
         cache_key = (base_sym.upper(), rm_key)
         now = time.time()
@@ -1140,8 +1161,14 @@ class StudioDataReader:
             compute_risk_parity_lot_scale,
             load_alpari_specs,
         )
+        from trade_mcp.s1_velocity_surfer import _mini_m1_context, analyze_m1_sr_context
 
-        segs = self._load_dedup_tick_segments(files, gap_split_sec=120.0, freeze_split_sec=300.0)
+        segs = self._load_dedup_tick_segments(
+            files,
+            gap_split_sec=120.0,
+            dedupe_sec=0.22,
+            freeze_split_sec=300.0,
+        )
         total_ticks = sum(len(s) for s in segs)
         if total_ticks < 60:
             empty = {"sig": sig, "ts": now, "trades": [], "ticks": total_ticks, "files": len(files)}
@@ -1155,30 +1182,36 @@ class StudioDataReader:
             for si, seg in enumerate(segs):
                 if si > 0:
                     suite.reset_file_state()
-                m1_bars: list[list[float]] = []
-                cur_min: int | None = None
-                bo = bh = bl = bc = 0.0
-                cur_ctx: dict[str, Any] = {"bias": 0, "label": "INSUFFICIENT_M1", "support": None, "resistance": None, "atr_m1": 0.0}
+                synth_bars: list[list[float]] = []
+                cur_bar: dict[str, Any] | None = None
+                last_min = -1
+                cached_m1: dict[str, Any] = {"bias": 0, "label": "WARMING_UP", "support": None, "resistance": None}
                 for ts, bid, ask in seg:
                     mid = 0.5 * (bid + ask)
-                    m = (int(ts) // 60) * 60
-                    if cur_min is None:
-                        cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
-                    elif m != cur_min:
-                        m1_bars.append([float(cur_min), bo, bh, bl, bc, 1.0])
-                        if len(m1_bars) > 220:
-                            m1_bars = m1_bars[-220:]
-                        cur_ctx = analyze_scale_free_m1_context(m1_bars)
-                        cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
+                    min_ep = (int(ts) // 60) * 60
+                    if cur_bar is None:
+                        cur_bar = {"ts": float(min_ep), "o": mid, "h": mid, "l": mid, "c": mid}
+                    elif min_ep > int(cur_bar["ts"]):
+                        synth_bars.append([cur_bar["ts"], cur_bar["o"], cur_bar["h"], cur_bar["l"], cur_bar["c"], 1.0])
+                        if len(synth_bars) > 200:
+                            synth_bars = synth_bars[-200:]
+                        cur_bar = {"ts": float(min_ep), "o": mid, "h": mid, "l": mid, "c": mid}
                     else:
-                        if mid > bh:
-                            bh = mid
-                        if mid < bl:
-                            bl = mid
-                        bc = mid
-                    suite.on_tick(ts=ts, bid=bid, ask=ask, m1_context=cur_ctx)
+                        if mid > cur_bar["h"]:
+                            cur_bar["h"] = mid
+                        if mid < cur_bar["l"]:
+                            cur_bar["l"] = mid
+                        cur_bar["c"] = mid
+                    if min_ep != last_min:
+                        last_min = min_ep
+                        cached_m1 = (
+                            analyze_m1_sr_context(synth_bars, server_now_ts=ts)
+                            if len(synth_bars) >= 25
+                            else _mini_m1_context(synth_bars)
+                        )
+                    suite.on_tick(ts=ts, bid=bid, ask=ask, m1_context=cached_m1)
                 lt, lb, la = seg[-1]
-                suite.close_all_open(ts=lt, bid=lb, ask=la, reason="segment_end")
+                suite.close_all_open(ts=lt, bid=lb, ask=la, reason="eof_segment")
             raw_trades = list(suite.trades_closed)
         else:
             specs = load_alpari_specs(self.reports_dir / "alpari_wave_symbols_scan.json")
@@ -1201,10 +1234,10 @@ class StudioDataReader:
             for si, seg in enumerate(segs):
                 if si > 0:
                     eng.reset_segment()
-                m1_bars = []
-                cur_min = None
+                m1_bars: list[list[float]] = []
+                cur_min: int | None = None
                 bo = bh = bl = bc = 0.0
-                cur_ctx = {"bias": 0, "label": "INSUFFICIENT_M1", "support": None, "resistance": None, "atr_m1": 0.0}
+                cur_ctx: dict[str, Any] = {"bias": 0, "label": "INSUFFICIENT_M1", "support": None, "resistance": None, "atr_m1": 0.0}
                 for ts, bid, ask in seg:
                     mid = 0.5 * (bid + ask)
                     m = (int(ts) // 60) * 60
@@ -1224,14 +1257,14 @@ class StudioDataReader:
                         bc = mid
                     eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=cur_ctx)
                 lt, lb, la = seg[-1]
-                eng.close_all_open(ts=lt, bid=lb, ask=la, reason="segment_end")
+                eng.close_all_open(ts=lt, bid=lb, ask=la, reason="eof_segment")
             raw_trades = list(eng.trades_closed)
 
         norm_trades: list[dict[str, Any]] = []
         out_sym = "XAUUSD_i_PAPER" if base_sym.upper() == "XAUUSD_I" else base_sym
         for tr in raw_trades:
             ts_str = str(tr.get("closed_utc") or tr.get("exit_utc") or "")
-            ts_val = _parse_iso_ts(ts_str) or _safe_float(tr.get("exit_ts"), 0.0)
+            ts_val = _parse_iso_ts(ts_str) or _safe_float(tr.get("closed_at", tr.get("exit_ts")), 0.0)
             if not ts_str and ts_val > 0:
                 ts_str = datetime.fromtimestamp(ts_val, tz=timezone.utc).isoformat(timespec="seconds")
             norm_trades.append({
@@ -1284,7 +1317,7 @@ class StudioDataReader:
             # Ensure requested symbol (or all recorded symbols if ALL) is replayed & cached
             if req_upper == "ALL":
                 for _, base_s, _, _ in replay_symbols:
-                    if _all_tick_files(self.logs_dir, base_s, max_files=7):
+                    if _all_tick_files(self.logs_dir, base_s, max_files=0):
                         self._replay_symbol_v5(base_s, risk_mult=rm)
             else:
                 target_base = "XAUUSD_i" if req_upper == "XAUUSD_I_PAPER" else req_sym
@@ -1299,7 +1332,7 @@ class StudioDataReader:
             for card_sym, base_s, nice_name, role in replay_symbols:
                 with self._replay_lock:
                     cached = self._replay_cache.get((base_s.upper(), rm_key))
-                has_files = bool(_all_tick_files(self.logs_dir, base_s, max_files=7))
+                has_files = bool(_all_tick_files(self.logs_dir, base_s, max_files=0))
                 trs = list(cached["trades"]) if cached is not None else []
                 wins = sum(1 for t in trs if t["pnl_usd"] > 0)
                 losses = sum(1 for t in trs if t["pnl_usd"] <= 0)
@@ -1364,8 +1397,9 @@ class StudioDataReader:
                     "wins": wins_cnt,
                     "losses": losses_cnt,
                 },
+                "by_day": self._build_by_day_breakdown(chosen),
                 "points": points,
-                "trades_list": list(reversed(chosen[-120:])),
+                "trades_list": list(reversed(chosen[-200:])),
                 "per_symbol": per_symbol,
             }
 
@@ -1507,10 +1541,27 @@ class StudioDataReader:
                 "wins": wins_cnt,
                 "losses": losses_cnt,
             },
+            "by_day": self._build_by_day_breakdown(chosen),
             "points": points,
-            "trades_list": list(reversed(chosen[-120:])),
+            "trades_list": list(reversed(chosen[-200:])),
             "per_symbol": per_symbol,
         }
+
+    @staticmethod
+    def _build_by_day_breakdown(chosen: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        buckets: dict[str, dict[str, Any]] = {}
+        for t in chosen:
+            ts_str = str(t.get("closed_utc") or "")
+            day = ts_str[:10] if len(ts_str) >= 10 else "Session"
+            b = buckets.setdefault(day, {"day": day, "trades": 0, "wins": 0, "losses": 0, "pnl_usd": 0.0})
+            pnl = float(t.get("pnl_usd") or 0.0)
+            b["trades"] += 1
+            if pnl > 0:
+                b["wins"] += 1
+            else:
+                b["losses"] += 1
+            b["pnl_usd"] = round(b["pnl_usd"] + pnl, 2)
+        return [buckets[k] for k in sorted(buckets.keys())]
 
     @staticmethod
     def _build_equity_points(
