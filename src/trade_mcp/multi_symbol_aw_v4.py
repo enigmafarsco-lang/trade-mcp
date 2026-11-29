@@ -75,6 +75,8 @@ DEFAULT_ALPARI_SPECS: dict[str, AlpariSymbolSpec] = {
     "ETHEREUM_i": AlpariSymbolSpec("ETHEREUM_i", "CRYPTO", 5.0, "USD", 2, 0.01, 0.01, None),
     "USDJPY_i": AlpariSymbolSpec("USDJPY_i", "FX", 100000.0, "JPY", 3, 0.01, 0.01, tuple(range(2, 20))),
     "GBPUSD_i": AlpariSymbolSpec("GBPUSD_i", "FX", 100000.0, "USD", 5, 0.01, 0.01, tuple(range(9, 20))),
+    "GBPJPY_i": AlpariSymbolSpec("GBPJPY_i", "FX", 100000.0, "JPY", 3, 0.01, 0.01, tuple(range(2, 20))),
+    "EURJPY_i": AlpariSymbolSpec("EURJPY_i", "FX", 100000.0, "JPY", 3, 0.01, 0.01, tuple(range(2, 20))),
 }
 
 

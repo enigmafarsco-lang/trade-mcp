@@ -501,28 +501,43 @@ class AllWeatherPaperSuite:
         self._update_combined_dd(bid, ask)
         return out_events
 
+    def close_engine(
+        self,
+        eng_name: str,
+        *,
+        ts: float,
+        bid: float,
+        ask: float,
+        reason: str = "broker_sync",
+    ) -> dict[str, Any] | None:
+        """Close a single engine's open basket (used by EOF close and broker-SL reconciliation)."""
+        eng = self.engines.get(eng_name)
+        if eng is None or eng.basket is None:
+            return None
+        ex_px = bid if eng.basket["side"] == "buy" else ask
+        if isinstance(eng, S1VelocitySurferEngine):
+            wave = eng._close_basket(ex_px, ts, reason)
+        elif isinstance(eng, (FastSnapEngine, TickRobustZScoreEngine)):
+            wave = eng.force_close_open(ts=ts, bid=bid, ask=ask, reason=reason)
+            if wave is None:
+                return None
+        else:
+            wave = eng._close(ex_px, ts, reason)
+        rec = self._record_closed_wave(eng_name, wave)
+        self._update_combined_dd(bid, ask)
+        return {
+            "type": "CLOSE_ALL",
+            "engine": eng_name,
+            "engine_label": ENGINE_LABELS.get(eng_name, eng_name),
+            "wave": rec,
+        }
+
     def close_all_open(self, *, ts: float, bid: float, ask: float, reason: str = "eof_replay") -> list[dict[str, Any]]:
         closed_events: list[dict[str, Any]] = []
         for eng_name in self.engine_order:
-            eng = self.engines[eng_name]
-            if eng.basket is None:
-                continue
-            ex_px = bid if eng.basket["side"] == "buy" else ask
-            if isinstance(eng, S1VelocitySurferEngine):
-                wave = eng._close_basket(ex_px, ts, reason)
-            elif isinstance(eng, (FastSnapEngine, TickRobustZScoreEngine)):
-                wave = eng.force_close_open(ts=ts, bid=bid, ask=ask, reason=reason)
-                if wave is None:
-                    continue
-            else:
-                wave = eng._close(ex_px, ts, reason)
-            rec = self._record_closed_wave(eng_name, wave)
-            closed_events.append({
-                "type": "CLOSE_ALL",
-                "engine": eng_name,
-                "engine_label": ENGINE_LABELS.get(eng_name, eng_name),
-                "wave": rec,
-            })
+            ev = self.close_engine(eng_name, ts=ts, bid=bid, ask=ask, reason=reason)
+            if ev is not None:
+                closed_events.append(ev)
         self._update_combined_dd(bid, ask)
         return closed_events
 

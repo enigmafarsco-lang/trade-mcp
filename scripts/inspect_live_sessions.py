@@ -240,6 +240,14 @@ def summarize_live_reports(reports_dir: Path) -> list[dict[str, Any]]:
             row["wl"] = f"{a.get('wins', 0)}/{a.get('losses', 0)}"
             row["max_dd"] = a.get("max_dd_usd")
             row["open_count"] = a.get("open_positions_count")
+        elif "demo_account" in data and isinstance(data["demo_account"], dict):
+            da = data["demo_account"]
+            sh = data.get("strategy_shadow") or {}
+            row["profit_usd"] = da.get("session_pnl_usd")
+            row["trades"] = sh.get("trades_count", data.get("orders_filled"))
+            row["wl"] = f"{sh.get('wins', 0)}/{sh.get('losses', 0)}"
+            row["max_dd"] = 0.0
+            row["open_count"] = len(data.get("open_tickets") or [])
         elif "proven_portfolio" in data and isinstance(data["proven_portfolio"], dict):
             pp = data["proven_portfolio"]
             row["profit_usd"] = pp.get("realized_pnl_usd")

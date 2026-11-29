@@ -81,17 +81,40 @@ def _utc_iso(ts: float) -> str:
 # Verified active-session median spreads from full-week Alpari tick audits.
 # Anchoring price_scale to active-session median spread prevents midnight wide-spread distortion.
 ACTIVE_MEDIAN_SPREAD_DEFAULTS: dict[str, float] = {
-    "NAS100_i": 3.90,   # S = 9.75 (168,854 active ticks)
-    "XAGUSD_i": 0.028,  # S = 0.070 (194,312 active ticks)
-    "US500_i": 1.30,    # S = 3.25 (49,510 active ticks)
-    "GER40_i": 3.60,    # S = 9.00 (208,248 active ticks)
-    "XAUUSD_i": 0.40,   # S = 1.00 (Gold reference)
+    "NAS100_i": 3.90,     # S = 9.75 (168,854 active ticks)
+    "XAGUSD_i": 0.028,    # S = 0.070 (194,312 active ticks)
+    "US500_i": 1.30,      # S = 3.25 (49,510 active ticks)
+    "GER40_i": 3.60,      # S = 9.00 (208,248 active ticks)
+    "US30_i": 7.10,       # Verified from Alpari scan
+    "WTI_i": 0.07,        # Verified from Alpari scan
+    "BITCOIN_i": 90.35,   # Verified from Alpari scan
+    "ETHEREUM_i": 3.69,   # Verified from Alpari scan
+    "USDJPY_i": 0.015,    # Verified from Alpari scan
+    "GBPUSD_i": 0.00021,  # Verified from Alpari scan
+    "GBPJPY_i": 0.052,    # Verified from Alpari scan
+    "EURJPY_i": 0.046,    # Verified from Alpari scan
+    "XAUUSD_i": 0.40,     # S = 1.00 (Gold reference)
 }
 
 PRESET_DEFINITIONS: dict[str, tuple[list[str], list[str]]] = {
-    # (proven_active_symbols, watchlist_shadow_symbols)
+    # (proven_active_symbols, watchlist_paper_symbols)
     "proven": (["NAS100_i", "XAGUSD_i"], []),
     "top4": (["NAS100_i", "XAGUSD_i"], ["US500_i", "GER40_i"]),
+    "all": (
+        ["NAS100_i", "XAGUSD_i"],
+        [
+            "US500_i",
+            "GER40_i",
+            "US30_i",
+            "WTI_i",
+            "BITCOIN_i",
+            "ETHEREUM_i",
+            "USDJPY_i",
+            "GBPUSD_i",
+            "GBPJPY_i",
+            "EURJPY_i",
+        ],
+    ),
 }
 
 
@@ -486,7 +509,20 @@ def _run_mock(args: argparse.Namespace, report_path: Path | None) -> int:
     specs = load_alpari_specs(ROOT / "reports" / "paper_live" / "alpari_wave_symbols_scan.json")
     ref_spreads = _load_reference_spreads()
 
-    mock_prices = {"NAS100_i": 25300.0, "XAGUSD_i": 44.500, "US500_i": 6820.0, "GER40_i": 23800.0}
+    mock_prices = {
+        "NAS100_i": 25300.0,
+        "XAGUSD_i": 44.500,
+        "US500_i": 6820.0,
+        "GER40_i": 23800.0,
+        "US30_i": 50400.0,
+        "WTI_i": 84.20,
+        "BITCOIN_i": 60300.0,
+        "ETHEREUM_i": 1688.0,
+        "USDJPY_i": 159.300,
+        "GBPUSD_i": 1.31040,
+        "GBPJPY_i": 208.750,
+        "EURJPY_i": 174.750,
+    }
     engines: dict[str, NormalizedAllWeatherV5] = {}
     metas: dict[str, dict[str, Any]] = {}
     last_quotes: dict[str, tuple[float, float]] = {}
@@ -694,7 +730,7 @@ def main(argv: list[str] | None = None) -> int:
         "--preset",
         default="proven",
         choices=tuple(PRESET_DEFINITIONS.keys()),
-        help="Symbol preset: 'proven' (NAS100_i+XAGUSD_i) or 'top4' (trades NAS100_i+XAGUSD_i & monitors/records US500_i+GER40_i)",
+        help="Symbol preset: 'proven' (NAS100_i+XAGUSD_i), 'top4' (4 symbols), or 'all' (all 12 non-Gold Alpari symbols)",
     )
     parser.add_argument(
         "--symbols",
@@ -866,6 +902,10 @@ def main(argv: list[str] | None = None) -> int:
                             )
                         last_m1_mono = time.monotonic()
 
+                    m1_rr_idx = 0
+                    m1_step_sec = max(2.5, 24.0 / max(1, len(all_syms)))
+                    last_clock_mono = time.monotonic()
+
                     while not stop_requested:
                         loop_t0 = time.monotonic()
                         elapsed_min = (loop_t0 - start_mono) / 60.0
@@ -874,15 +914,22 @@ def main(argv: list[str] | None = None) -> int:
                             break
 
                         try:
-                            if (loop_t0 - last_m1_mono) >= 20.0:
-                                srv_ts, srv_dt = _server_now(feed)
-                                clock_offset = srv_ts - time.time()
-                                for sym in all_syms:
-                                    try:
-                                        bars = _fetch_m1_bars_4h(feed, symbol=sym, now_label=srv_dt, limit=200)
-                                        m1_ctxs[sym] = analyze_scale_free_m1_context(bars, server_now_ts=srv_ts)
-                                    except Exception:
-                                        pass
+                            # Staggered round-robin M1 refresh (1 symbol at a time) so 12-symbol tick polling stays fast
+                            if (loop_t0 - last_m1_mono) >= m1_step_sec and all_syms:
+                                if (loop_t0 - last_clock_mono) >= 20.0:
+                                    srv_ts, srv_dt = _server_now(feed)
+                                    clock_offset = srv_ts - time.time()
+                                    last_clock_mono = loop_t0
+                                else:
+                                    srv_ts = time.time() + clock_offset
+                                    srv_dt = datetime.fromtimestamp(srv_ts, tz=timezone.utc).replace(tzinfo=None)
+                                sym_m1 = all_syms[m1_rr_idx % len(all_syms)]
+                                m1_rr_idx += 1
+                                try:
+                                    bars = _fetch_m1_bars_4h(feed, symbol=sym_m1, now_label=srv_dt, limit=200)
+                                    m1_ctxs[sym_m1] = analyze_scale_free_m1_context(bars, server_now_ts=srv_ts)
+                                except Exception:
+                                    pass
                                 last_m1_mono = loop_t0
 
                             quotes = _fetch_batch_quotes(feed, all_syms)
