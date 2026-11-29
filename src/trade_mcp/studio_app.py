@@ -415,6 +415,9 @@ class StudioDataReader:
         # path_str -> {"offset": int, "m1": dict[int, list[float]]}
         # Each m1 bucket is [open, high, low, close, tick_count]
         self._m1_cache: dict[str, dict[str, Any]] = {}
+        self._replay_lock = threading.Lock()
+        # (sym_upper, risk_key) -> {"sig": tuple, "ts": float, "trades": list, "ticks": int}
+        self._replay_cache: dict[tuple[str, str], dict[str, Any]] = {}
 
     def _load_gold_snapshot(self) -> tuple[str, dict[str, Any] | None]:
         # Strictly load ONLY V5 reports — never pollute the V5 Studio with obsolete V2/V3/V4 files
@@ -803,14 +806,14 @@ class StudioDataReader:
                     self._m1_cache.pop(oldest_k, None)
             return dict(m1_map)
 
-    def build_candles(self, symbol: str, *, tf: str = "M5", limit: int = 160) -> dict[str, Any]:
+    def build_candles(self, symbol: str, *, tf: str = "M5", limit: int = 600) -> dict[str, Any]:
         """Build OHLC candlestick bars (M1, M5, M15, M30, H1, H4) from recorded tick logs."""
         sym = symbol.strip() or "XAUUSD_i"
         tf_key = str(tf or "M5").strip().upper()
         if tf_key not in CANDLE_TIMEFRAMES:
             tf_key = "M5"
         tf_sec = CANDLE_TIMEFRAMES[tf_key]
-        lim = max(20, min(300, int(limit)))
+        lim = max(20, min(1500, int(limit)))
 
         files = _all_tick_files(self.logs_dir, sym, max_files=7)
         merged_m1: dict[int, list[float]] = {}
@@ -874,14 +877,14 @@ class StudioDataReader:
             "markers": markers,
         }
 
-    def build_ticks(self, symbol: str, *, max_points: int = 300) -> dict[str, Any]:
+    def build_ticks(self, symbol: str, *, max_points: int = 900) -> dict[str, Any]:
         """Return second-by-second live tick series + spread + markers for any symbol."""
         sym = symbol.strip() or "XAUUSD_i"
-        lim = max(30, min(600, int(max_points)))
+        lim = max(30, min(1800, int(max_points)))
         p = _latest_tick_file(self.logs_dir, sym)
         raw_pts: list[dict[str, Any]] = []
         if p is not None:
-            rows = _tail_jsonl(p, max_lines=1800, max_bytes=327_680)
+            rows = _tail_jsonl(p, max_lines=4500, max_bytes=786_432)
             for r in rows:
                 b = _safe_float(r.get("bid"), 0.0)
                 a = _safe_float(r.get("ask"), 0.0)
@@ -991,46 +994,456 @@ class StudioDataReader:
         trades.sort(key=lambda x: (x["ts"], x["closed_utc"]))
         return trades
 
-    def build_pnl_curve(self, symbol: str = "ALL", supervisor: ProcessSupervisor | None = None) -> dict[str, Any]:
-        """Build cumulative Profit/Loss equity curve for ALL or any single symbol (Gold Demo + 12 Paper)."""
-        sel = (symbol or "ALL").strip()
-        if not sel:
-            sel = "ALL"
-        sel_upper = sel.upper()
+    def _load_gold_paper_closed_trades(self) -> list[dict[str, Any]]:
+        """Collect V5 Paper closed trades for Gold (separate from Gold MT5 Demo live trades)."""
+        trades: list[dict[str, Any]] = []
+        seen: set[tuple[str, str, float]] = set()
 
+        def _add(tr: dict[str, Any]) -> None:
+            ts_str = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")
+            side = str(tr.get("side") or "").upper()
+            pnl = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
+            key = (ts_str, side, pnl)
+            if key in seen:
+                return
+            seen.add(key)
+            trades.append({
+                "symbol": "XAUUSD_i_PAPER",
+                "display_symbol": "XAUUSD_i",
+                "venue": "PAPER",
+                "side": side,
+                "pnl_usd": pnl,
+                "closed_utc": ts_str,
+                "ts": _parse_iso_ts(ts_str) or 0.0,
+                "entry": _safe_float(tr.get("avg_entry"), 0.0),
+                "exit": _safe_float(tr.get("exit_price"), 0.0),
+                "volume": _safe_float(tr.get("total_volume", tr.get("lot", 0.0)), 0.0),
+            })
+
+        for row in _tail_jsonl(self.logs_dir / "gold_paper_v5_trades.jsonl", max_lines=2000, max_bytes=1_048_576):
+            _add(row)
+
+        for name in ("all_weather_live_v5.json", "all_weather_live_r2x.json", "all_weather_live.json"):
+            d = _read_json(self.reports_dir / name)
+            if d is None:
+                continue
+            acct = d.get("account") or {}
+            port = str(acct.get("portfolio") or "").upper()
+            eng_ver = str(d.get("engine_version") or "").lower()
+            if "V5" not in port and eng_ver != "v5":
+                continue
+            for tr in d.get("recent_trades") or []:
+                if isinstance(tr, dict):
+                    _add(tr)
+
+        # Also include Gold Demo V5 shadow strategy paper trades (exact paper mirror alongside Demo orders)
+        demo_d = _read_json(self.reports_dir / "gold_demo_v5_live.json")
+        if demo_d is not None and str(demo_d.get("engine_version", "v5")).lower() == "v5":
+            for tr in demo_d.get("recent_trades") or []:
+                if isinstance(tr, dict):
+                    _add(tr)
+
+        trades.sort(key=lambda x: (x["ts"], x["closed_utc"]))
+        return trades
+
+    @staticmethod
+    def _load_dedup_tick_segments(
+        files: list[Path],
+        *,
+        gap_split_sec: float = 120.0,
+        freeze_split_sec: float = 300.0,
+    ) -> list[list[tuple[float, float, float]]]:
+        """Load deduplicated, freeze-stripped tick segments `(ts, bid, ask)` from JSONL files."""
+        dedup: dict[int, tuple[float, float, float]] = {}
+        for p in files:
+            try:
+                with p.open("rb") as fh:
+                    for raw_line in fh:
+                        s = raw_line.strip()
+                        if not s:
+                            continue
+                        try:
+                            row = json.loads(s)
+                        except json.JSONDecodeError:
+                            continue
+                        if not isinstance(row, dict):
+                            continue
+                        b = _safe_float(row.get("bid"), 0.0)
+                        a = _safe_float(row.get("ask"), 0.0)
+                        ts = _safe_float(row.get("ts"), 0.0)
+                        if b > 0.0 and a >= b and ts > 0.0:
+                            dedup[int(round(ts * 1000.0))] = (ts, b, a)
+            except OSError:
+                continue
+        if not dedup:
+            return []
+        ordered = [dedup[k] for k in sorted(dedup.keys())]
+        segs: list[list[tuple[float, float, float]]] = []
+        cur: list[tuple[float, float, float]] = []
+        last_ts = 0.0
+        last_q: tuple[float, float] | None = None
+        last_change_ts = 0.0
+        is_frozen = False
+        for ts, bid, ask in ordered:
+            q = (bid, ask)
+            if cur and (ts - last_ts) > gap_split_sec:
+                if len(cur) >= 20:
+                    segs.append(cur)
+                cur = []
+                last_q = None
+                is_frozen = False
+            if last_q is None or q != last_q:
+                if is_frozen:
+                    if len(cur) >= 20:
+                        segs.append(cur)
+                    cur = []
+                    is_frozen = False
+                last_q = q
+                last_change_ts = ts
+            elif (ts - last_change_ts) >= freeze_split_sec:
+                is_frozen = True
+                last_ts = ts
+                continue
+            cur.append((ts, bid, ask))
+            last_ts = ts
+        if len(cur) >= 20:
+            segs.append(cur)
+        return segs
+
+    def _replay_symbol_v5(self, symbol: str, *, risk_mult: float = 1.0) -> dict[str, Any]:
+        """Run cached V5 Paper Replay (`COMBO_AW_V5_24H`) on real recorded ticks for one symbol."""
+        base_sym = "XAUUSD_i" if symbol.upper() in ("XAUUSD_I", "XAUUSD_I_PAPER") else symbol
+        rm = max(0.5, min(3.0, float(risk_mult)))
+        rm_key = f"{rm:.2g}"
+        files = _all_tick_files(self.logs_dir, base_sym, max_files=7)
+        sig = tuple((p.name, p.stat().st_size) for p in files if p.is_file())
+        cache_key = (base_sym.upper(), rm_key)
+        now = time.time()
+
+        with self._replay_lock:
+            cached = self._replay_cache.get(cache_key)
+            if cached is not None and (cached["sig"] == sig or (now - float(cached["ts"])) < 180.0):
+                return cached
+
+        if not files:
+            empty = {"sig": sig, "ts": now, "trades": [], "ticks": 0, "files": 0}
+            with self._replay_lock:
+                self._replay_cache[cache_key] = empty
+            return empty
+
+        from trade_mcp.all_weather_paper import AllWeatherPaperSuite
+        from trade_mcp.multi_symbol_aw_v4 import (
+            GOLD_REF_SPREAD,
+            AlpariSymbolSpec,
+            NormalizedAllWeatherV5,
+            analyze_scale_free_m1_context,
+            compute_risk_parity_lot_scale,
+            load_alpari_specs,
+        )
+
+        segs = self._load_dedup_tick_segments(files, gap_split_sec=120.0, freeze_split_sec=300.0)
+        total_ticks = sum(len(s) for s in segs)
+        if total_ticks < 60:
+            empty = {"sig": sig, "ts": now, "trades": [], "ticks": total_ticks, "files": len(files)}
+            with self._replay_lock:
+                self._replay_cache[cache_key] = empty
+            return empty
+
+        raw_trades: list[dict[str, Any]] = []
+        if base_sym.upper() == "XAUUSD_I":
+            suite = AllWeatherPaperSuite(initial_capital_usd=1000.0, risk_multiplier=rm, engine_version="v5")
+            for si, seg in enumerate(segs):
+                if si > 0:
+                    suite.reset_file_state()
+                m1_bars: list[list[float]] = []
+                cur_min: int | None = None
+                bo = bh = bl = bc = 0.0
+                cur_ctx: dict[str, Any] = {"bias": 0, "label": "INSUFFICIENT_M1", "support": None, "resistance": None, "atr_m1": 0.0}
+                for ts, bid, ask in seg:
+                    mid = 0.5 * (bid + ask)
+                    m = (int(ts) // 60) * 60
+                    if cur_min is None:
+                        cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
+                    elif m != cur_min:
+                        m1_bars.append([float(cur_min), bo, bh, bl, bc, 1.0])
+                        if len(m1_bars) > 220:
+                            m1_bars = m1_bars[-220:]
+                        cur_ctx = analyze_scale_free_m1_context(m1_bars)
+                        cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
+                    else:
+                        if mid > bh:
+                            bh = mid
+                        if mid < bl:
+                            bl = mid
+                        bc = mid
+                    suite.on_tick(ts=ts, bid=bid, ask=ask, m1_context=cur_ctx)
+                lt, lb, la = seg[-1]
+                suite.close_all_open(ts=lt, bid=lb, ask=la, reason="segment_end")
+            raw_trades = list(suite.trades_closed)
+        else:
+            specs = load_alpari_specs(self.reports_dir / "alpari_wave_symbols_scan.json")
+            all_t = [t for seg in segs for t in seg]
+            spreads_obs = sorted(max(0.0, t[2] - t[1]) for t in all_t)
+            med_sp = spreads_obs[len(spreads_obs) // 2]
+            ref_sp = med_sp if med_sp > 0.0 else 0.40
+            mid_t = all_t[len(all_t) // 2]
+            mid_px = 0.5 * (mid_t[1] + mid_t[2])
+            spec = specs.get(base_sym, AlpariSymbolSpec(base_sym, "OTHER", 1.0, "USD", 2))
+            price_scale = max(1e-6, ref_sp / GOLD_REF_SPREAD)
+            lot_scale, _ = compute_risk_parity_lot_scale(spec=spec, price_scale=price_scale, mid_price=mid_px)
+            eng = NormalizedAllWeatherV5(
+                spec=spec,
+                price_scale=price_scale,
+                lot_scale=lot_scale,
+                initial_capital_usd=1000.0,
+                risk_multiplier=rm,
+            )
+            for si, seg in enumerate(segs):
+                if si > 0:
+                    eng.reset_segment()
+                m1_bars = []
+                cur_min = None
+                bo = bh = bl = bc = 0.0
+                cur_ctx = {"bias": 0, "label": "INSUFFICIENT_M1", "support": None, "resistance": None, "atr_m1": 0.0}
+                for ts, bid, ask in seg:
+                    mid = 0.5 * (bid + ask)
+                    m = (int(ts) // 60) * 60
+                    if cur_min is None:
+                        cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
+                    elif m != cur_min:
+                        m1_bars.append([float(cur_min), bo, bh, bl, bc, 1.0])
+                        if len(m1_bars) > 220:
+                            m1_bars = m1_bars[-220:]
+                        cur_ctx = analyze_scale_free_m1_context(m1_bars)
+                        cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
+                    else:
+                        if mid > bh:
+                            bh = mid
+                        if mid < bl:
+                            bl = mid
+                        bc = mid
+                    eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=cur_ctx)
+                lt, lb, la = seg[-1]
+                eng.close_all_open(ts=lt, bid=lb, ask=la, reason="segment_end")
+            raw_trades = list(eng.trades_closed)
+
+        norm_trades: list[dict[str, Any]] = []
+        out_sym = "XAUUSD_i_PAPER" if base_sym.upper() == "XAUUSD_I" else base_sym
+        for tr in raw_trades:
+            ts_str = str(tr.get("closed_utc") or tr.get("exit_utc") or "")
+            ts_val = _parse_iso_ts(ts_str) or _safe_float(tr.get("exit_ts"), 0.0)
+            if not ts_str and ts_val > 0:
+                ts_str = datetime.fromtimestamp(ts_val, tz=timezone.utc).isoformat(timespec="seconds")
+            norm_trades.append({
+                "symbol": out_sym,
+                "display_symbol": base_sym,
+                "venue": "PAPER REPLAY",
+                "side": str(tr.get("side") or "").upper(),
+                "pnl_usd": round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2),
+                "closed_utc": ts_str,
+                "ts": ts_val,
+                "entry": _safe_float(tr.get("avg_entry"), 0.0),
+                "exit": _safe_float(tr.get("exit_price"), 0.0),
+                "volume": _safe_float(tr.get("total_volume", tr.get("lot", 0.0)), 0.0),
+            })
+        norm_trades.sort(key=lambda x: (x["ts"], x["closed_utc"]))
+        result = {"sig": sig, "ts": now, "trades": norm_trades, "ticks": total_ticks, "files": len(files)}
+        with self._replay_lock:
+            self._replay_cache[cache_key] = result
+        return result
+
+    def build_pnl_curve(
+        self,
+        symbol: str = "ALL",
+        *,
+        mode: str = "live",
+        risk_mult: float = 1.0,
+        supervisor: ProcessSupervisor | None = None,
+    ) -> dict[str, Any]:
+        """Build cumulative Profit/Loss curve for ALL, Gold MT5 Demo, Gold Paper, or any of the 12 Paper symbols.
+
+        Supports:
+          - mode="live": live MT5 Demo + live Paper sessions (Gold Demo, Gold Paper, and all 12 Paper symbols)
+          - mode="replay": exact V5 Paper Replay (`COMBO_AW_V5_24H`) on recorded real tick logs (`logs/s1_ticks_*.jsonl`)
+        """
+        sel = (symbol or "ALL").strip() or "ALL"
+        sel_upper = sel.upper()
+        mode_key = "replay" if str(mode or "live").strip().lower() == "replay" else "live"
+        rm = max(0.5, min(3.0, _safe_float(risk_mult, 1.0)))
+
+        if mode_key == "replay":
+            # Build symbol selector list using cached replays (replaying the requested symbol on demand)
+            req_sym = "XAUUSD_i_PAPER" if sel_upper in ("XAUUSD_I", "XAUUSD_I_PAPER") else sel
+            req_upper = req_sym.upper()
+            rm_key = f"{rm:.2g}"
+
+            replay_symbols: list[tuple[str, str, str, str]] = [
+                ("XAUUSD_i_PAPER", "XAUUSD_i", "Gold (Paper)", "PAPER"),
+            ] + [(s, s, nm, role) for s, nm, role in ALL_STUDIO_SYMBOLS[1:]]
+
+            # Ensure requested symbol (or all recorded symbols if ALL) is replayed & cached
+            if req_upper == "ALL":
+                for _, base_s, _, _ in replay_symbols:
+                    if _all_tick_files(self.logs_dir, base_s, max_files=7):
+                        self._replay_symbol_v5(base_s, risk_mult=rm)
+            else:
+                target_base = "XAUUSD_i" if req_upper == "XAUUSD_I_PAPER" else req_sym
+                self._replay_symbol_v5(target_base, risk_mult=rm)
+
+            per_symbol: list[dict[str, Any]] = []
+            sym_entries: list[dict[str, Any]] = []
+            all_replayed: list[dict[str, Any]] = []
+            tot_tr = tot_w = tot_l = 0
+            tot_pnl = 0.0
+
+            for card_sym, base_s, nice_name, role in replay_symbols:
+                with self._replay_lock:
+                    cached = self._replay_cache.get((base_s.upper(), rm_key))
+                has_files = bool(_all_tick_files(self.logs_dir, base_s, max_files=7))
+                trs = list(cached["trades"]) if cached is not None else []
+                wins = sum(1 for t in trs if t["pnl_usd"] > 0)
+                losses = sum(1 for t in trs if t["pnl_usd"] <= 0)
+                pnl_s = round(sum(t["pnl_usd"] for t in trs), 2)
+                if cached is not None:
+                    all_replayed.extend(trs)
+                    tot_tr += len(trs)
+                    tot_w += wins
+                    tot_l += losses
+                    tot_pnl = round(tot_pnl + pnl_s, 2)
+                sym_entries.append({
+                    "symbol": card_sym,
+                    "display_symbol": base_s,
+                    "name": nice_name,
+                    "role": role,
+                    "venue": "V5 REPLAY",
+                    "trades": len(trs),
+                    "wins": wins,
+                    "losses": losses,
+                    "pnl_usd": pnl_s,
+                    "cached": cached is not None,
+                    "has_ticks": has_files,
+                })
+
+            all_replayed.sort(key=lambda x: (x["ts"], x["closed_utc"]))
+            per_symbol.append({
+                "symbol": "ALL",
+                "display_symbol": "ALL",
+                "name": "All Recorded Symbols",
+                "role": "ALL",
+                "venue": "V5 REPLAY",
+                "trades": tot_tr,
+                "wins": tot_w,
+                "losses": tot_l,
+                "pnl_usd": tot_pnl,
+            })
+            per_symbol.extend(sym_entries)
+
+            if req_upper == "ALL":
+                chosen = all_replayed
+                sel_meta = per_symbol[0]
+            else:
+                chosen = [t for t in all_replayed if t["symbol"].upper() == req_upper]
+                sel_meta = next((x for x in sym_entries if x["symbol"].upper() == req_upper), per_symbol[0])
+
+            realized_sum = round(sum(t["pnl_usd"] for t in chosen), 2)
+            wins_cnt = sum(1 for t in chosen if t["pnl_usd"] > 0)
+            losses_cnt = sum(1 for t in chosen if t["pnl_usd"] <= 0)
+            points = self._build_equity_points(chosen, sel_meta=sel_meta, floating_diff=0.0)
+            return {
+                "mode": "replay",
+                "risk_mult": rm,
+                "symbol": sel_meta["symbol"],
+                "name": sel_meta["name"],
+                "venue": f"V5 PAPER REPLAY ({rm:.2g}x)",
+                "role": sel_meta["role"],
+                "summary": {
+                    "total_pnl_usd": realized_sum,
+                    "realized_pnl_usd": realized_sum,
+                    "floating_pnl_usd": 0.0,
+                    "trades": len(chosen),
+                    "wins": wins_cnt,
+                    "losses": losses_cnt,
+                },
+                "points": points,
+                "trades_list": list(reversed(chosen[-120:])),
+                "per_symbol": per_symbol,
+            }
+
+        # ================= LIVE SESSION MODE =================
         st = self.build_state(supervisor)
         all_trades = self._load_all_closed_trades()
+        gold_paper_trades = self._load_gold_paper_closed_trades()
         board_map = {r["symbol"].upper(): r for r in st["symbols_board"]}
 
-        # Build per-symbol selector summaries (ALL + all 13 symbols)
-        per_symbol: list[dict[str, Any]] = []
+        per_symbol = []
         total_trades_all = 0
         total_wins_all = 0
         total_losses_all = 0
         total_pnl_all = 0.0
 
-        sym_entries: list[dict[str, Any]] = []
-        for sym, nice_name, default_role in ALL_STUDIO_SYMBOLS:
+        sym_entries = []
+        # 1) Gold MT5 DEMO
+        g_demo_tr = [t for t in all_trades if t["symbol"].upper() == "XAUUSD_I"]
+        g_board = board_map.get("XAUUSD_I") or {}
+        gd_wins = sum(1 for t in g_demo_tr if t["pnl_usd"] > 0)
+        gd_losses = sum(1 for t in g_demo_tr if t["pnl_usd"] <= 0)
+        gd_real = round(sum(t["pnl_usd"] for t in g_demo_tr), 2)
+        gd_live = round(_safe_float(g_board.get("pnl_usd"), gd_real), 2)
+        gd_pnl = gd_live if (g_board.get("open_count", 0) > 0 or abs(gd_live) > 0.0) else gd_real
+        gd_cnt = max(len(g_demo_tr), int(g_board.get("trades") or 0))
+        total_trades_all += gd_cnt
+        total_wins_all += gd_wins
+        total_losses_all += gd_losses
+        total_pnl_all = round(total_pnl_all + gd_pnl, 2)
+        sym_entries.append({
+            "symbol": "XAUUSD_i",
+            "display_symbol": "XAUUSD_i",
+            "name": "Gold (MT5 Demo)",
+            "role": "DEMO",
+            "venue": "MT5 DEMO",
+            "trades": gd_cnt,
+            "wins": gd_wins,
+            "losses": gd_losses,
+            "pnl_usd": gd_pnl,
+        })
+
+        # 2) Gold PAPER (V5) — dedicated selectable card!
+        gp_wins = sum(1 for t in gold_paper_trades if t["pnl_usd"] > 0)
+        gp_losses = sum(1 for t in gold_paper_trades if t["pnl_usd"] <= 0)
+        gp_pnl = round(sum(t["pnl_usd"] for t in gold_paper_trades), 2)
+        sym_entries.append({
+            "symbol": "XAUUSD_i_PAPER",
+            "display_symbol": "XAUUSD_i",
+            "name": "Gold (Paper)",
+            "role": "PAPER",
+            "venue": "PAPER",
+            "trades": len(gold_paper_trades),
+            "wins": gp_wins,
+            "losses": gp_losses,
+            "pnl_usd": gp_pnl,
+        })
+
+        # 3) All 12 non-Gold Paper symbols
+        for sym, nice_name, default_role in ALL_STUDIO_SYMBOLS[1:]:
             s_tr = [t for t in all_trades if t["symbol"].upper() == sym.upper()]
             b_row = board_map.get(sym.upper()) or {}
             wins = sum(1 for t in s_tr if t["pnl_usd"] > 0)
             losses = sum(1 for t in s_tr if t["pnl_usd"] <= 0)
             realized = round(sum(t["pnl_usd"] for t in s_tr), 2)
-            # Prefer live board PnL if live session reports floating or broker-reconciled PnL
             live_pnl = round(_safe_float(b_row.get("pnl_usd"), realized), 2)
             shown_pnl = live_pnl if (b_row and (b_row.get("open_count", 0) > 0 or abs(live_pnl) > 0.0)) else realized
             shown_trades = max(len(s_tr), int(b_row.get("trades") or 0))
             role_txt = str(b_row.get("role") or default_role).upper()
-            venue_txt = "MT5 DEMO" if sym == "XAUUSD_i" else "PAPER"
             total_trades_all += shown_trades
             total_wins_all += wins
             total_losses_all += losses
             total_pnl_all = round(total_pnl_all + shown_pnl, 2)
             sym_entries.append({
                 "symbol": sym,
+                "display_symbol": sym,
                 "name": nice_name,
                 "role": role_txt,
-                "venue": venue_txt,
+                "venue": "PAPER",
                 "trades": shown_trades,
                 "wins": wins,
                 "losses": losses,
@@ -1039,6 +1452,7 @@ class StudioDataReader:
 
         per_symbol.append({
             "symbol": "ALL",
+            "display_symbol": "ALL",
             "name": "All 13 Symbols",
             "role": "ALL",
             "venue": "DEMO + PAPER",
@@ -1049,15 +1463,19 @@ class StudioDataReader:
         })
         per_symbol.extend(sym_entries)
 
-        # Filter trades for requested symbol
         if sel_upper == "ALL":
             chosen = all_trades
             sel_meta = per_symbol[0]
             live_total_pnl = total_pnl_all
+        elif sel_upper == "XAUUSD_I_PAPER":
+            chosen = gold_paper_trades
+            sel_meta = sym_entries[1]
+            live_total_pnl = gp_pnl
         else:
             chosen = [t for t in all_trades if t["symbol"].upper() == sel_upper]
             sel_meta = next((x for x in sym_entries if x["symbol"].upper() == sel_upper), {
                 "symbol": sel,
+                "display_symbol": sel,
                 "name": sel,
                 "role": "WATCH",
                 "venue": "MT5 DEMO" if sel_upper == "XAUUSD_I" else "PAPER",
@@ -1072,50 +1490,11 @@ class StudioDataReader:
         floating_diff = round(live_total_pnl - realized_sum, 2)
         wins_cnt = sum(1 for t in chosen if t["pnl_usd"] > 0)
         losses_cnt = sum(1 for t in chosen if t["pnl_usd"] <= 0)
-
-        points: list[dict[str, Any]] = []
-        if chosen or abs(live_total_pnl) > 0.0:
-            start_ts = chosen[0]["ts"] if (chosen and chosen[0]["ts"] > 0) else time.time()
-            points.append({
-                "i": 0,
-                "ts": start_ts,
-                "time": "Start",
-                "symbol": sel_meta["symbol"],
-                "venue": sel_meta["venue"],
-                "side": "",
-                "trade_pnl_usd": 0.0,
-                "cum_pnl_usd": 0.0,
-                "is_open": False,
-            })
-            cum = 0.0
-            for idx, t in enumerate(chosen, start=1):
-                cum = round(cum + t["pnl_usd"], 2)
-                t_lbl = t["closed_utc"][5:16].replace("T", " ") if len(t["closed_utc"]) >= 16 else f"#{idx}"
-                points.append({
-                    "i": idx,
-                    "ts": t["ts"],
-                    "time": t_lbl,
-                    "symbol": t["symbol"],
-                    "venue": t["venue"],
-                    "side": t["side"],
-                    "trade_pnl_usd": t["pnl_usd"],
-                    "cum_pnl_usd": cum,
-                    "is_open": False,
-                })
-            if abs(floating_diff) >= 0.01:
-                points.append({
-                    "i": len(points),
-                    "ts": time.time(),
-                    "time": "LIVE",
-                    "symbol": sel_meta["symbol"],
-                    "venue": sel_meta["venue"],
-                    "side": "OPEN",
-                    "trade_pnl_usd": floating_diff,
-                    "cum_pnl_usd": round(cum + floating_diff, 2),
-                    "is_open": True,
-                })
+        points = self._build_equity_points(chosen, sel_meta=sel_meta, floating_diff=floating_diff)
 
         return {
+            "mode": "live",
+            "risk_mult": rm,
             "symbol": sel_meta["symbol"],
             "name": sel_meta["name"],
             "venue": sel_meta["venue"],
@@ -1129,9 +1508,60 @@ class StudioDataReader:
                 "losses": losses_cnt,
             },
             "points": points,
-            "trades_list": list(reversed(chosen[-80:])),
+            "trades_list": list(reversed(chosen[-120:])),
             "per_symbol": per_symbol,
         }
+
+    @staticmethod
+    def _build_equity_points(
+        chosen: list[dict[str, Any]],
+        *,
+        sel_meta: dict[str, Any],
+        floating_diff: float,
+    ) -> list[dict[str, Any]]:
+        points: list[dict[str, Any]] = []
+        if not chosen and abs(floating_diff) < 0.01:
+            return points
+        start_ts = chosen[0]["ts"] if (chosen and chosen[0]["ts"] > 0) else time.time()
+        points.append({
+            "i": 0,
+            "ts": start_ts,
+            "time": "Start",
+            "symbol": sel_meta.get("display_symbol") or sel_meta["symbol"],
+            "venue": sel_meta["venue"],
+            "side": "",
+            "trade_pnl_usd": 0.0,
+            "cum_pnl_usd": 0.0,
+            "is_open": False,
+        })
+        cum = 0.0
+        for idx, t in enumerate(chosen, start=1):
+            cum = round(cum + t["pnl_usd"], 2)
+            t_lbl = t["closed_utc"][5:16].replace("T", " ") if len(t["closed_utc"]) >= 16 else f"#{idx}"
+            points.append({
+                "i": idx,
+                "ts": t["ts"],
+                "time": t_lbl,
+                "symbol": t.get("display_symbol") or t["symbol"],
+                "venue": t["venue"],
+                "side": t["side"],
+                "trade_pnl_usd": t["pnl_usd"],
+                "cum_pnl_usd": cum,
+                "is_open": False,
+            })
+        if abs(floating_diff) >= 0.01:
+            points.append({
+                "i": len(points),
+                "ts": time.time(),
+                "time": "LIVE",
+                "symbol": sel_meta.get("display_symbol") or sel_meta["symbol"],
+                "venue": sel_meta["venue"],
+                "side": "OPEN",
+                "trade_pnl_usd": floating_diff,
+                "cum_pnl_usd": round(cum + floating_diff, 2),
+                "is_open": True,
+            })
+        return points
 
     def build_text_report(self, supervisor: ProcessSupervisor | None = None) -> str:
         """Build a clean, copy-paste-ready snapshot of every Studio section for review."""
@@ -1277,17 +1707,19 @@ def create_studio_server(
             if path == "/api/candles":
                 sym = (qs.get("symbol") or ["XAUUSD_i"])[0]
                 tf = (qs.get("tf") or ["M5"])[0]
-                lim = int(_safe_float((qs.get("limit") or ["160"])[0], 160))
+                lim = int(_safe_float((qs.get("limit") or ["600"])[0], 600))
                 self._send_json(reader.build_candles(sym, tf=tf, limit=lim))
                 return
             if path == "/api/ticks":
                 sym = (qs.get("symbol") or ["XAUUSD_i"])[0]
-                lim = int(_safe_float((qs.get("limit") or ["300"])[0], 300))
+                lim = int(_safe_float((qs.get("limit") or ["900"])[0], 900))
                 self._send_json(reader.build_ticks(sym, max_points=lim))
                 return
             if path == "/api/pnl_curve":
                 sym = (qs.get("symbol") or ["ALL"])[0]
-                self._send_json(reader.build_pnl_curve(sym, supervisor))
+                mode = (qs.get("mode") or ["live"])[0]
+                rm = _safe_float((qs.get("risk_mult") or ["1.0"])[0], 1.0)
+                self._send_json(reader.build_pnl_curve(sym, mode=mode, risk_mult=rm, supervisor=supervisor))
                 return
             if path == "/api/logs":
                 worker = (qs.get("worker") or ["gold_demo"])[0]

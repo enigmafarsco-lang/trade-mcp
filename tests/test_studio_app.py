@@ -251,29 +251,67 @@ def test_studio_candles_ticks_and_per_symbol_pnl_curves(tmp_path: Path) -> None:
         assert tk["last_bid"] == 4170.0
         assert abs(tk["spread"] - 0.38) < 1e-4
 
-        # 3) Profit/Loss Curve for ALL, Gold MT5 Demo, and NAS100 Paper
-        st_all, raw_all = _http_get(f"{base}/api/pnl_curve?symbol=ALL")
+        # 3) Profit/Loss Curve for ALL, Gold MT5 Demo, Gold Paper, and NAS100 Paper (Live mode)
+        st_all, raw_all = _http_get(f"{base}/api/pnl_curve?symbol=ALL&mode=live")
         assert st_all == 200
         p_all = json.loads(raw_all)
         assert p_all["symbol"] == "ALL"
         assert p_all["summary"]["total_pnl_usd"] == 48.90
-        assert len(p_all["per_symbol"]) == 14  # ALL + 13 symbols
+        assert len(p_all["per_symbol"]) == 15  # ALL + Gold Demo + Gold Paper + 12 symbols
+        assert any(x["symbol"] == "XAUUSD_i_PAPER" and x["venue"] == "PAPER" for x in p_all["per_symbol"])
         assert p_all["points"][-1]["cum_pnl_usd"] == 48.90
 
-        st_au, raw_au = _http_get(f"{base}/api/pnl_curve?symbol=XAUUSD_i")
+        st_au, raw_au = _http_get(f"{base}/api/pnl_curve?symbol=XAUUSD_i&mode=live")
         assert st_au == 200
         p_au = json.loads(raw_au)
         assert p_au["venue"] == "MT5 DEMO"
         assert p_au["summary"]["total_pnl_usd"] == 30.50
         assert p_au["summary"]["wins"] == 1 and p_au["summary"]["losses"] == 1
 
-        st_nq, raw_nq = _http_get(f"{base}/api/pnl_curve?symbol=NAS100_i")
+        st_aup, raw_aup = _http_get(f"{base}/api/pnl_curve?symbol=XAUUSD_i_PAPER&mode=live")
+        assert st_aup == 200
+        p_aup = json.loads(raw_aup)
+        assert p_aup["venue"] == "PAPER"
+        assert p_aup["symbol"] == "XAUUSD_i_PAPER"
+
+        st_nq, raw_nq = _http_get(f"{base}/api/pnl_curve?symbol=NAS100_i&mode=live")
         assert st_nq == 200
         p_nq = json.loads(raw_nq)
         assert p_nq["venue"] == "PAPER"
         assert p_nq["summary"]["total_pnl_usd"] == 18.40
+
+        # 4) V5 Paper Replay mode on recorded Gold ticks
+        st_rep, raw_rep = _http_get(f"{base}/api/pnl_curve?symbol=XAUUSD_i_PAPER&mode=replay&risk_mult=1.0")
+        assert st_rep == 200
+        p_rep = json.loads(raw_rep)
+        assert p_rep["mode"] == "replay"
+        assert p_rep["symbol"] == "XAUUSD_i_PAPER"
+        assert "V5 PAPER REPLAY" in p_rep["venue"]
     finally:
         server.shutdown()
+        server.server_close()
+
+
+def test_studio_gold_paper_replay_generates_v5_trades_and_curve(tmp_path: Path) -> None:
+    from trade_mcp.s1_dual_radar import make_synthetic_dual_session
+
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir(parents=True)
+    ticks = make_synthetic_dual_session()
+    with (logs_dir / "s1_ticks_XAUUSD_i_20261130.jsonl").open("w", encoding="utf-8") as fh:
+        for ts, bid, ask, *_ in ticks:
+            fh.write(json.dumps({"ts": ts, "bid": bid, "ask": ask}) + "\n")
+
+    server, reader, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    try:
+        res = reader.build_pnl_curve("XAUUSD_i_PAPER", mode="replay", risk_mult=1.0)
+        assert res["mode"] == "replay"
+        assert res["symbol"] == "XAUUSD_i_PAPER"
+        assert res["summary"]["trades"] > 0
+        assert len(res["points"]) >= 2
+        assert res["points"][0]["cum_pnl_usd"] == 0.0
+        assert res["points"][-1]["cum_pnl_usd"] == res["summary"]["total_pnl_usd"]
+    finally:
         server.server_close()
 
 
