@@ -242,6 +242,7 @@ def _build_report(
             "reconnect_count": reconnect_count,
             "consecutive_errors": consecutive_errors,
         },
+        "recent_trades": suite.trades_closed[-80:],
     }
 
 
