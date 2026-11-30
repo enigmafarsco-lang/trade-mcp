@@ -21,6 +21,7 @@ Why crypto needs a dedicated engine inside All-Weather V5 (while Gold XAUUSD_i s
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -135,7 +136,8 @@ class CryptoWaveEngine:
         self.signals_blocked_chase: int = 0
 
         # 1-second mid history (30 minutes = 1800s) + 1-minute OHLC-summary history (130 minutes)
-        self._sec_hist: deque[tuple[int, float]] = deque(maxlen=1900)
+        self._sec_ts: deque[int] = deque(maxlen=1900)
+        self._sec_px: deque[float] = deque(maxlen=1900)
         # (minute_id, high, low, close)
         self._min_hist: deque[tuple[int, float, float, float]] = deque(maxlen=140)
         self._last_sec: int = -1
@@ -147,7 +149,8 @@ class CryptoWaveEngine:
 
     def reset_buffers(self) -> None:
         """Reset rolling price buffers across >120s gaps / freezes while preserving closed trades."""
-        self._sec_hist.clear()
+        self._sec_ts.clear()
+        self._sec_px.clear()
         self._min_hist.clear()
         self._last_sec = -1
         self._last_min = -1
@@ -177,7 +180,8 @@ class CryptoWaveEngine:
                 for off, px in pts:
                     sec_i = bar_ts + off
                     if sec_i > self._last_sec:
-                        self._sec_hist.append((sec_i, px))
+                        self._sec_ts.append(sec_i)
+                        self._sec_px.append(px)
                         self._last_sec = sec_i
             seeded += 1
         return seeded
@@ -218,11 +222,12 @@ class CryptoWaveEngine:
 
     def _record_mid(self, ts: float, mid: float) -> None:
         sec_i = int(ts)
-        if not self._sec_hist or sec_i > self._last_sec:
-            self._sec_hist.append((sec_i, mid))
+        if not self._sec_ts or sec_i > self._last_sec:
+            self._sec_ts.append(sec_i)
+            self._sec_px.append(mid)
             self._last_sec = sec_i
         elif sec_i == self._last_sec:
-            self._sec_hist[-1] = (sec_i, mid)
+            self._sec_px[-1] = mid
 
         m_id = sec_i // 60
         if not self._min_hist or m_id > self._last_min:
@@ -232,32 +237,55 @@ class CryptoWaveEngine:
             prev_m, prev_h, prev_l, _ = self._min_hist[-1]
             self._min_hist[-1] = (prev_m, max(prev_h, mid), min(prev_l, mid), mid)
 
+    def _window_start_idx(self, now_sec: int, lookback_sec: int) -> int:
+        n = len(self._sec_ts)
+        if n < 2:
+            return -1
+        cutoff = now_sec - lookback_sec
+        idx = bisect_right(self._sec_ts, cutoff) - 1
+        if idx < 0:
+            idx = 0
+        if idx >= n - 1:
+            return -1
+        return idx
+
+    def _fast_move_span(self, now_sec: int, lookback_sec: int) -> tuple[float, int]:
+        """O(log N) bit-exact trailing (move, span_sec) without scanning the full window."""
+        idx = self._window_start_idx(now_sec, lookback_sec)
+        if idx < 0:
+            return 0.0, 0
+        return self._sec_px[-1] - self._sec_px[idx], self._sec_ts[-1] - self._sec_ts[idx]
+
     def _window_stats(self, now_sec: int, lookback_sec: int) -> tuple[float, float, float, float, int]:
         """Return (move, efficiency, hi, lo, span_sec) over the trailing `lookback_sec` window."""
-        if len(self._sec_hist) < 2:
+        idx = self._window_start_idx(now_sec, lookback_sec)
+        if idx < 0:
             return 0.0, 0.0, 0.0, 0.0, 0
-        cutoff = now_sec - lookback_sec
-        pts: list[tuple[int, float]] = []
-        for s_i, px in reversed(self._sec_hist):
-            pts.append((s_i, px))
-            if s_i <= cutoff:
-                break
-        if len(pts) < 2:
-            return 0.0, 0.0, 0.0, 0.0, 0
-        pts.reverse()
-        span = pts[-1][0] - pts[0][0]
-        p0 = pts[0][1]
-        p1 = pts[-1][1]
+        sec_ts = self._sec_ts
+        sec_px = self._sec_px
+        n = len(sec_ts)
+        s0 = sec_ts[idx]
+        p0 = sec_px[idx]
+        p1 = sec_px[-1]
+        span = sec_ts[-1] - s0
         move = p1 - p0
-        hi = max(p for _, p in pts)
-        lo = min(p for _, p in pts)
+        hi = p0
+        lo = p0
         path = 0.0
         # Coarse 15s path sampling so 1s bid/ask micro-jitter doesn't distort trend efficiency
-        last_s, last_p = pts[0]
-        for s_i, px in pts[1:]:
+        last_s = s0
+        last_p = p0
+        for i in range(idx + 1, n):
+            s_i = sec_ts[i]
+            px = sec_px[i]
+            if px > hi:
+                hi = px
+            elif px < lo:
+                lo = px
             if (s_i - last_s) >= 15:
                 path += abs(px - last_p)
-                last_s, last_p = s_i, px
+                last_s = s_i
+                last_p = px
         path += abs(p1 - last_p)
         eff = abs(move) / max(path, 1e-9)
         return move, min(1.0, eff), hi, lo, span
@@ -349,8 +377,8 @@ class CryptoWaveEngine:
 
         now_sec = int(ts)
         now_min = now_sec // 60
-        m5, eff5, _, _, span5 = self._window_stats(now_sec, 300)
-        m15, eff15, hi15, lo15, span15 = self._window_stats(now_sec, 900)
+        m5, span5 = self._fast_move_span(now_sec, 300)
+        m15, span15 = self._fast_move_span(now_sec, 900)
         self.last_move_5m = m5
         self.last_move_15m = m15
 
@@ -452,98 +480,117 @@ class CryptoWaveEngine:
         if span15 < min(self.cfg.min_history_sec, 600.0) or span5 < 240:
             return events
 
-        m90, _, _, _, _ = self._window_stats(now_sec, 90)
-        m3, _, _, _, _ = self._window_stats(now_sec, 180)
-        _, _, hi10, lo10, _ = self._window_stats(now_sec, 600)
-        m30, _, _, _, _, span30 = self._min_window_ext(now_min, 30)
-        _, hi45, hi45_min, lo45, lo45_min, span45 = self._min_window_ext(now_min, self.cfg.pb_lookback_min)
-        m60, hi60, _, lo60, _, _ = self._min_window_ext(now_min, 60)
-        m120, hi120, hi120_min, lo120, lo120_min, _ = self._min_window_ext(now_min, 120)
-        rng15 = hi15 - lo15
-
         # Exhaustion cap: don't chase vertical 15m blow-offs
         if abs(m15) > self.cfg.max_15m_exhaustion:
             return events
+
+        m90, _ = self._fast_move_span(now_sec, 90)
+        m3, _ = self._fast_move_span(now_sec, 180)
+        _, hi45, hi45_min, lo45, lo45_min, span45 = self._min_window_ext(now_min, self.cfg.pb_lookback_min)
+
+        can_pb = span45 >= 15 and (hi45 - lo45) >= self.cfg.pb_min_wave and (
+            (m3 >= self.cfg.pb_min_3m_resume and m90 >= self.cfg.pb_min_90s_resume)
+            or (m3 <= -self.cfg.pb_min_3m_resume and m90 <= -self.cfg.pb_min_90s_resume)
+        )
+        can_a1 = abs(m5) >= self.cfg.min_5m_move and abs(m90) >= self.cfg.min_90s_confirm
+        can_a2 = span15 >= 600 and abs(m15) >= self.cfg.min_15m_move and abs(m3) >= self.cfg.min_3m_confirm
+        if not (can_pb or can_a1 or can_a2):
+            return events
+
+        m30, _, _, _, _, span30 = self._min_window_ext(now_min, 30)
+        m60, hi60, _, lo60, _, _ = self._min_window_ext(now_min, 60)
+        m120, hi120, hi120_min, lo120, lo120_min, _ = self._min_window_ext(now_min, 120)
 
         cand_side = ""
         trig_mode = ""
 
         # Mode B FIRST (preferred high-RR setup): 45m trend pullback-reclaim
-        if span45 >= 15:
+        if can_pb:
             wave45 = hi45 - lo45
-            if wave45 >= self.cfg.pb_min_wave:
-                # Uptrend pullback: wave low occurred BEFORE wave high, now discounted 22%..62% and turning back UP
-                if lo45_min < hi45_min and (now_min - hi45_min) >= self.cfg.pb_min_peak_age_min:
-                    dip = hi45 - mid
-                    frac = dip / max(wave45, 1e-9)
-                    if (
-                        self.cfg.pb_min_retrace_frac <= frac <= self.cfg.pb_max_retrace_frac
-                        and dip >= self.cfg.pb_min_retrace_abs
-                        and lo10 >= (lo45 + self.cfg.pb_hl_buffer)
-                        and (mid - lo10) >= self.cfg.pb_min_bounce_10m
-                        and m3 >= self.cfg.pb_min_3m_resume
-                        and m90 >= self.cfg.pb_min_90s_resume
-                    ):
-                        # Avoid buying right beneath an unbroken older 120m ceiling
-                        old_ceil = (now_min - hi120_min) >= self.cfg.ceiling_120m_min_age_min
-                        if not (old_ceil and 0.0 < (hi120 - mid) < self.cfg.pb_ceiling_clear_dist):
-                            cand_side, trig_mode = "BUY", "CRYPTO_PB"
-                # Downtrend pullback: wave high occurred BEFORE wave low, bounced 22%..62% and turning back DOWN
-                elif hi45_min < lo45_min and (now_min - lo45_min) >= self.cfg.pb_min_peak_age_min:
-                    bounce = mid - lo45
-                    frac = bounce / max(wave45, 1e-9)
-                    if (
-                        self.cfg.pb_min_retrace_frac <= frac <= self.cfg.pb_max_retrace_frac
-                        and bounce >= self.cfg.pb_min_retrace_abs
-                        and hi10 <= (hi45 - self.cfg.pb_hl_buffer)
-                        and (hi10 - mid) >= self.cfg.pb_min_bounce_10m
-                        and m3 <= -self.cfg.pb_min_3m_resume
-                        and m90 <= -self.cfg.pb_min_90s_resume
-                    ):
-                        old_floor = (now_min - lo120_min) >= self.cfg.ceiling_120m_min_age_min
-                        if not (old_floor and 0.0 < (mid - lo120) < self.cfg.pb_ceiling_clear_dist):
-                            cand_side, trig_mode = "SELL", "CRYPTO_PB"
+            _, _, hi10, lo10, _ = self._window_stats(now_sec, 600)
+            # Uptrend pullback: wave low occurred BEFORE wave high, now discounted 22%..62% and turning back UP
+            if lo45_min < hi45_min and (now_min - hi45_min) >= self.cfg.pb_min_peak_age_min:
+                dip = hi45 - mid
+                frac = dip / max(wave45, 1e-9)
+                if (
+                    self.cfg.pb_min_retrace_frac <= frac <= self.cfg.pb_max_retrace_frac
+                    and dip >= self.cfg.pb_min_retrace_abs
+                    and lo10 >= (lo45 + self.cfg.pb_hl_buffer)
+                    and (mid - lo10) >= self.cfg.pb_min_bounce_10m
+                    and m3 >= self.cfg.pb_min_3m_resume
+                    and m90 >= self.cfg.pb_min_90s_resume
+                ):
+                    # Avoid buying right beneath an unbroken older 120m ceiling
+                    old_ceil = (now_min - hi120_min) >= self.cfg.ceiling_120m_min_age_min
+                    if not (old_ceil and 0.0 < (hi120 - mid) < self.cfg.pb_ceiling_clear_dist):
+                        cand_side, trig_mode = "BUY", "CRYPTO_PB"
+            # Downtrend pullback: wave high occurred BEFORE wave low, bounced 22%..62% and turning back DOWN
+            elif hi45_min < lo45_min and (now_min - lo45_min) >= self.cfg.pb_min_peak_age_min:
+                bounce = mid - lo45
+                frac = bounce / max(wave45, 1e-9)
+                if (
+                    self.cfg.pb_min_retrace_frac <= frac <= self.cfg.pb_max_retrace_frac
+                    and bounce >= self.cfg.pb_min_retrace_abs
+                    and hi10 <= (hi45 - self.cfg.pb_hl_buffer)
+                    and (hi10 - mid) >= self.cfg.pb_min_bounce_10m
+                    and m3 <= -self.cfg.pb_min_3m_resume
+                    and m90 <= -self.cfg.pb_min_90s_resume
+                ):
+                    old_floor = (now_min - lo120_min) >= self.cfg.ceiling_120m_min_age_min
+                    if not (old_floor and 0.0 < (mid - lo120) < self.cfg.pb_ceiling_clear_dist):
+                        cand_side, trig_mode = "SELL", "CRYPTO_PB"
+
+        # Lazy 15m/5m full stats only when Mode A1 or A2 can actually trigger
+        eff15 = 0.0
+        hi15 = 0.0
+        lo15 = 0.0
+        rng15 = 0.0
+        if not cand_side and (can_a1 or can_a2):
+            _, eff15, hi15, lo15, _ = self._window_stats(now_sec, 900)
+            rng15 = hi15 - lo15
 
         # Mode A1: EARLY 5m base breakout (strictly guarded by prior 10m lead-in, 30m alignment, 60m Anti-Chase & 120m ceiling)
         prior_10m = m15 - m5
-        if not cand_side and rng15 >= self.cfg.min_15m_range and eff5 >= self.cfg.min_5m_eff:
-            if (
-                m5 >= self.cfg.min_5m_move
-                and m90 >= self.cfg.min_90s_confirm
-                and (hi15 - mid) <= self.cfg.breakout_ext_tol
-                and (span30 < 15 or m30 >= self.cfg.min_30m_align_5m)
-                and (
-                    prior_10m >= self.cfg.min_prior_10m_follow
-                    or (m5 >= self.cfg.strong_5m_override and eff5 >= self.cfg.strong_5m_override_eff)
-                )
-            ):
-                ext60 = mid - lo60
-                old_ceil = (now_min - hi120_min) >= self.cfg.ceiling_120m_min_age_min
-                near_ceil = old_ceil and 0.0 < (hi120 - mid) < self.cfg.ceiling_120m_block_dist
-                if ext60 <= self.cfg.max_60m_extension_5m and not near_ceil:
-                    cand_side, trig_mode = "BUY", "CRYPTO_BREAK_5M"
-                else:
-                    self.signals_blocked_chase += 1
-            elif (
-                m5 <= -self.cfg.min_5m_move
-                and m90 <= -self.cfg.min_90s_confirm
-                and (mid - lo15) <= self.cfg.breakout_ext_tol
-                and (span30 < 15 or m30 <= -self.cfg.min_30m_align_5m)
-                and (
-                    prior_10m <= -self.cfg.min_prior_10m_follow
-                    or (m5 <= -self.cfg.strong_5m_override and eff5 >= self.cfg.strong_5m_override_eff)
-                )
-            ):
-                ext60 = hi60 - mid
-                old_floor = (now_min - lo120_min) >= self.cfg.ceiling_120m_min_age_min
-                near_floor = old_floor and 0.0 < (mid - lo120) < self.cfg.ceiling_120m_block_dist
-                if ext60 <= self.cfg.max_60m_extension_5m and not near_floor:
-                    cand_side, trig_mode = "SELL", "CRYPTO_BREAK_5M"
-                else:
-                    self.signals_blocked_chase += 1
+        if not cand_side and can_a1 and rng15 >= self.cfg.min_15m_range:
+            _, eff5, _, _, _ = self._window_stats(now_sec, 300)
+            if eff5 >= self.cfg.min_5m_eff:
+                if (
+                    m5 >= self.cfg.min_5m_move
+                    and m90 >= self.cfg.min_90s_confirm
+                    and (hi15 - mid) <= self.cfg.breakout_ext_tol
+                    and (span30 < 15 or m30 >= self.cfg.min_30m_align_5m)
+                    and (
+                        prior_10m >= self.cfg.min_prior_10m_follow
+                        or (m5 >= self.cfg.strong_5m_override and eff5 >= self.cfg.strong_5m_override_eff)
+                    )
+                ):
+                    ext60 = mid - lo60
+                    old_ceil = (now_min - hi120_min) >= self.cfg.ceiling_120m_min_age_min
+                    near_ceil = old_ceil and 0.0 < (hi120 - mid) < self.cfg.ceiling_120m_block_dist
+                    if ext60 <= self.cfg.max_60m_extension_5m and not near_ceil:
+                        cand_side, trig_mode = "BUY", "CRYPTO_BREAK_5M"
+                    else:
+                        self.signals_blocked_chase += 1
+                elif (
+                    m5 <= -self.cfg.min_5m_move
+                    and m90 <= -self.cfg.min_90s_confirm
+                    and (mid - lo15) <= self.cfg.breakout_ext_tol
+                    and (span30 < 15 or m30 <= -self.cfg.min_30m_align_5m)
+                    and (
+                        prior_10m <= -self.cfg.min_prior_10m_follow
+                        or (m5 <= -self.cfg.strong_5m_override and eff5 >= self.cfg.strong_5m_override_eff)
+                    )
+                ):
+                    ext60 = hi60 - mid
+                    old_floor = (now_min - lo120_min) >= self.cfg.ceiling_120m_min_age_min
+                    near_floor = old_floor and 0.0 < (mid - lo120) < self.cfg.ceiling_120m_block_dist
+                    if ext60 <= self.cfg.max_60m_extension_5m and not near_floor:
+                        cand_side, trig_mode = "SELL", "CRYPTO_BREAK_5M"
+                    else:
+                        self.signals_blocked_chase += 1
 
         # Mode A2: Sustained 15m trend breakout (anti-chase & ceiling guarded)
-        if not cand_side and span15 >= 600 and rng15 >= self.cfg.min_15m_range and eff15 >= self.cfg.min_15m_eff:
+        if not cand_side and can_a2 and rng15 >= self.cfg.min_15m_range and eff15 >= self.cfg.min_15m_eff:
             if (
                 m15 >= self.cfg.min_15m_move
                 and m3 >= self.cfg.min_3m_confirm

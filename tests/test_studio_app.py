@@ -1100,13 +1100,34 @@ def test_expanded_22_symbol_studio_preserves_original_13_and_handles_spaces(tmp_
     assert candles["count"] >= 3
 
 
+def test_missed_trends_audit_and_fast_crypto_wave(tmp_path: Path) -> None:
+    """Missed-trend audit script must be read-only (ORDERS=0), detect steady trends skipped by V5, and prove A/B delta."""
+    import sys
 
+    scripts_dir = str(Path(__file__).resolve().parents[1] / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import audit_today_missed_trends as amt
 
+    rep = amt.run_audit(logs_dir=tmp_path, target_day="", risk_mult=1.0, mock=True, workers=1, verbose=False)
+    assert rep["orders_submitted"] == 0
+    assert rep["symbols_count"] == 2
+    assert len(rep["trends_today"]) >= 2
+    assert any("VSNAP6" in t["skip_reason"] for t in rep["trends_today"])
+    # Steady 15-30m trends are skipped by current base V5, caught profitably by V5_WAVE_STD
+    assert rep["variants"]["BASE_V5_CURRENT"]["non_gold_all_days"]["trades"] == 0
+    assert rep["variants"]["V5_WAVE_STD"]["non_gold_all_days"]["trades"] == 2
+    assert rep["variants"]["V5_WAVE_STD"]["non_gold_all_days"]["net_pnl_usd"] > 0.0
+    assert rep["variants"]["V5_WAVE_STD"]["med_wave_only_all_days"]["trades"] == 2
 
-
-
-
-
-
-
-
+    # Crypto SCAN 100% gate diagnostic must identify blocked ticks when 5m move >= 2.00 norm
+    t0 = 1796032800.0
+    day = amt._day_str(t0)
+    eth_seg = []
+    # 15 min flat then sharp 5m spike (no prior 10m lead-in) -> hits SCAN 100% and gets diagnosed
+    for s in range(1200):
+        mid = 2400.0 + (0.0 if s < 900 else 10.0 * ((s - 900) / 300.0))
+        eth_seg.append((t0 + s, mid - 0.80, mid + 0.80))
+    diag = amt.diagnose_crypto_scan100_blocks("ETHEREUM_i", [eth_seg], target_day=day)
+    assert diag["scan100_ticks"] > 0
+    assert diag["peak_m5_norm"] >= 2.0
