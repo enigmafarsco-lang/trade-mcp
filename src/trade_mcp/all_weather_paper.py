@@ -28,6 +28,11 @@ from typing import Any
 
 from trade_mcp.calm_regime_engines import CalmRegimeEngine, build_calm_regime_profile_config
 from trade_mcp.fast_snap_engines import FastSnapEngine, fast_snap_profiles
+from trade_mcp.m5_candle_trend_engine import (
+    M5CandleTrendEngine,
+    build_m5_pullback_config,
+    build_m5_supertrend_config,
+)
 from trade_mcp.quant_github_accel_lab import TickRobustZScoreConfig, TickRobustZScoreEngine
 from trade_mcp.s1_impulse_audit import PullbackDipEngine, pullback_dip_profiles
 from trade_mcp.s1_velocity_surfer import S1VelocitySurferEngine, build_s1_profile_config
@@ -173,12 +178,14 @@ ENGINE_LABELS: dict[str, str] = {
     "ZSCORE_MR_24H": "ZSCORE_MR",
     "CALM_M1_PRO_SESS": "CALM_M1_PRO",
     "CALM_M1_PRO_150": "CALM_M1_150",
+    "M5_EMA_PULLBACK_PRO": "M5_PULLBACK",
+    "M5_SUPERTREND_FLIP": "M5_SUPERTREND",
 }
 
 
 @dataclass
 class AllWeatherPaperSuite:
-    """Unified MetaTrader-style paper account driving COMBO_AW_V5_24H (ORDERS=0)."""
+    """Unified MetaTrader-style paper account driving COMBO_AW_V5_24H + M5 Candle Trend (ORDERS=0)."""
 
     initial_capital_usd: float = 1000.0
     news_leg_lot: float = 0.01
@@ -190,6 +197,7 @@ class AllWeatherPaperSuite:
     fast_shock_varlot: bool = False
     risk_multiplier: float = 1.0
     engine_version: str = "v5"  # "v5" (default) | "v4" (prior prod) | "v3" (legacy)
+    wave_model: str = "v5_pure"  # "v5_pure" | "v5_m5_pullback" | "v5_m5_supertrend" | "m5_pullback_only" | "m5_supertrend_only"
     stale_freeze_sec: float | None = None  # None -> 300.0 for v5, 0.0 for v4/v3
     reopen_warmup_sec: float = 120.0
     max_single_tick_jump_price: float | None = None  # None -> 4.50 for v5, 0.0 for v4/v3
@@ -199,6 +207,7 @@ class AllWeatherPaperSuite:
     fast_shock_engine: FastSnapEngine | None = field(init=False)
     macro_engine: PullbackDipEngine = field(init=False)
     calm_engine: Any = field(init=False)
+    m5_trend_engine: M5CandleTrendEngine | None = field(init=False)
     engines: dict[str, Any] = field(init=False)
     engine_order: list[str] = field(init=False)
 
@@ -248,10 +257,28 @@ class AllWeatherPaperSuite:
             if (self.fast_shock_24h and self.fast_shock_varlot)
             else ("VSNAP6_24H" if self.fast_shock_24h else "VSNAP_SHOCK_6")
         )
-        self.engine_order = ["SHOCK10_DYN_RUN"]
-        if self.enable_fast_shock6:
-            self.engine_order.append(self._fast_name)
-        self.engine_order.extend(["MACRO_WAVE_DYN", self.calm_profile])
+        wm = str(self.wave_model or "v5_pure").strip().lower()
+        self.wave_model = wm
+        self._m5_only = wm in ("m5_pullback_only", "m5_supertrend_only")
+        self._m5_mode = (
+            "ema_pullback"
+            if wm in ("v5_m5_pullback", "m5_pullback_only")
+            else ("supertrend_flip" if wm in ("v5_m5_supertrend", "m5_supertrend_only") else "")
+        )
+        self._m5_name = (
+            "M5_EMA_PULLBACK_PRO"
+            if self._m5_mode == "ema_pullback"
+            else ("M5_SUPERTREND_FLIP" if self._m5_mode == "supertrend_flip" else "")
+        )
+        if self._m5_only:
+            self.engine_order = [self._m5_name]
+        else:
+            self.engine_order = ["SHOCK10_DYN_RUN"]
+            if self.enable_fast_shock6:
+                self.engine_order.append(self._fast_name)
+            self.engine_order.extend(["MACRO_WAVE_DYN", self.calm_profile])
+            if self._m5_name:
+                self.engine_order.append(self._m5_name)
         self._init_engines()
 
     def _init_engines(self) -> None:
@@ -314,11 +341,43 @@ class AllWeatherPaperSuite:
                 ),
                 initial_capital_usd=self.initial_capital_usd,
             )
-        self.engines = {"SHOCK10_DYN_RUN": self.shock_engine}
-        if self.fast_shock_engine is not None:
-            self.engines[self._fast_name] = self.fast_shock_engine
-        self.engines["MACRO_WAVE_DYN"] = self.macro_engine
-        self.engines[self.calm_profile] = self.calm_engine
+        if self._m5_mode == "ema_pullback":
+            self.m5_trend_engine = M5CandleTrendEngine(
+                cfg=build_m5_pullback_config(
+                    symbol="XAUUSD_i",
+                    usd_per_price_unit=self._multiplier,
+                    volume_min=0.01,
+                    volume_step=0.01,
+                    digits=2,
+                    risk_multiplier=rm,
+                ),
+                initial_capital_usd=self.initial_capital_usd,
+            )
+        elif self._m5_mode == "supertrend_flip":
+            self.m5_trend_engine = M5CandleTrendEngine(
+                cfg=build_m5_supertrend_config(
+                    symbol="XAUUSD_i",
+                    usd_per_price_unit=self._multiplier,
+                    volume_min=0.01,
+                    volume_step=0.01,
+                    digits=2,
+                    risk_multiplier=rm,
+                ),
+                initial_capital_usd=self.initial_capital_usd,
+            )
+        else:
+            self.m5_trend_engine = None
+
+        if self._m5_only and self.m5_trend_engine is not None:
+            self.engines = {self._m5_name: self.m5_trend_engine}
+        else:
+            self.engines = {"SHOCK10_DYN_RUN": self.shock_engine}
+            if self.fast_shock_engine is not None:
+                self.engines[self._fast_name] = self.fast_shock_engine
+            self.engines["MACRO_WAVE_DYN"] = self.macro_engine
+            self.engines[self.calm_profile] = self.calm_engine
+            if self.m5_trend_engine is not None:
+                self.engines[self._m5_name] = self.m5_trend_engine
         self.set_multiplier(self._multiplier)
 
     def reset_file_state(self) -> None:
@@ -335,6 +394,8 @@ class AllWeatherPaperSuite:
         self._multiplier = float(multiplier)
         for eng in self.engines.values():
             eng.cfg.multiplier = self._multiplier
+            if isinstance(eng, M5CandleTrendEngine):
+                eng.cfg.usd_per_price_unit = self._multiplier
 
     def seed_m1_bars(
         self,
@@ -343,7 +404,7 @@ class AllWeatherPaperSuite:
         server_now_ts: float,
         spread: float = 0.36,
     ) -> int:
-        """Warm up ZSCORE_MR / CALM and VSNAP6 HTF macro context with strictly closed MT5 M1 bars."""
+        """Warm up ZSCORE_MR / CALM, VSNAP6 HTF macro context, and M5 candle-trend engine with closed M1 bars."""
         cur_bar_id = int(server_now_ts // 60)
         half_sp = max(0.0, float(spread)) * 0.5
         closed: list[dict[str, float]] = []
@@ -366,6 +427,8 @@ class AllWeatherPaperSuite:
                 self.fast_shock_engine.seed_htf_bars(closed[-125:])
             self.macro_engine.seed_htf_bars(closed[-125:])
             self.seeded_m1_bars = len(closed[-120:])
+        if self.m5_trend_engine is not None:
+            self.m5_trend_engine.seed_m1_bars(m1_bars, server_now_ts=server_now_ts)
         return self.seeded_m1_bars
 
     def floating_pnl_usd(self, bid: float, ask: float) -> float:
@@ -464,18 +527,34 @@ class AllWeatherPaperSuite:
         if block_until > 0.0 and ts < block_until:
             self._suppress_entries_until(block_until)
 
-        coord_v4 = self.engine_version in ("v4", "v5") and self.fast_shock_engine is not None
+        coord_v4 = (
+            (not self._m5_only)
+            and self.engine_version in ("v4", "v5")
+            and self.fast_shock_engine is not None
+            and "SHOCK10_DYN_RUN" in self.engines
+        )
         tick_order = (
             [n for n in self.engine_order if n != "SHOCK10_DYN_RUN"] + ["SHOCK10_DYN_RUN"]
             if coord_v4
             else self.engine_order
         )
+        # Prevent base V5 engines from opening a duplicate position while M5CandleTrendEngine holds a trade
+        if self.m5_trend_engine is not None and self.m5_trend_engine.basket is not None:
+            for other_name, other_eng in self.engines.items():
+                if other_name != self._m5_name and other_eng.basket is None and hasattr(other_eng, "cooldown_until"):
+                    other_eng.cooldown_until = max(float(other_eng.cooldown_until), ts + 2.0)
+
         for eng_name in tick_order:
             eng = self.engines[eng_name]
             had_shock_pend = (
                 coord_v4 and eng_name == "SHOCK10_DYN_RUN" and self.shock_engine.pending_order is not None
             )
-            if isinstance(eng, (FastSnapEngine, TickRobustZScoreEngine)):
+            if isinstance(eng, M5CandleTrendEngine):
+                other_open = any(
+                    e.basket is not None for n, e in self.engines.items() if n != eng_name
+                )
+                evs = eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=m1_context, external_has_open=other_open)
+            elif isinstance(eng, (FastSnapEngine, TickRobustZScoreEngine)):
                 evs = eng.on_tick(ts=ts, bid=bid, ask=ask)
             else:
                 evs = eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=m1_context)
@@ -517,7 +596,7 @@ class AllWeatherPaperSuite:
         ex_px = bid if eng.basket["side"] == "buy" else ask
         if isinstance(eng, S1VelocitySurferEngine):
             wave = eng._close_basket(ex_px, ts, reason)
-        elif isinstance(eng, (FastSnapEngine, TickRobustZScoreEngine)):
+        elif isinstance(eng, (FastSnapEngine, TickRobustZScoreEngine, M5CandleTrendEngine)):
             wave = eng.force_close_open(ts=ts, bid=bid, ask=ask, reason=reason)
             if wave is None:
                 return None
@@ -585,6 +664,7 @@ class AllWeatherPaperSuite:
             "paper_only": True,
             "orders_submitted": 0,
             "portfolio": port_name,
+            "wave_model": self.wave_model,
             "risk_multiplier": round(float(self.risk_multiplier), 2),
             "initial_capital_usd": round(self.initial_capital_usd, 2),
             "balance_usd": bal,
@@ -616,11 +696,16 @@ class AllWeatherPaperSuite:
         ]
         if open_labels:
             headline = f"ACTIVE TRADE ({', '.join(open_labels)})"
+        elif self.m5_trend_engine is not None:
+            m5r = self.m5_trend_engine.radar_info()
+            m5_tag = f"{m5r['m5_engine']} {m5r['m5_trend']}" if m5r["m5_ready"] else f"M5 WARM {m5r['m5_bars']}/{m5r['m5_bars_need']}"
+            headline = m5_tag if self._m5_only else f"{m5_tag} | {cs['reason']}"
         else:
             headline = str(cs["reason"])
-        return {
+        out: dict[str, Any] = {
             "headline": headline,
             "calm_profile": self.calm_profile,
+            "wave_model": self.wave_model,
             "in_session": bool(cs["in_session"]),
             "bars_ready": int(cs["bars_ready"]),
             "atr_m1": float(cs["atr"]),
@@ -629,6 +714,9 @@ class AllWeatherPaperSuite:
             "eff_8m": float(cs["eff"]),
             "ema_dir": str(cs["ema_dir"]),
         }
+        if self.m5_trend_engine is not None:
+            out.update(self.m5_trend_engine.radar_info())
+        return out
 
     def snapshot(
         self,

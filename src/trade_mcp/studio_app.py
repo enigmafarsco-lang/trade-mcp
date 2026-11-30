@@ -31,9 +31,12 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from trade_mcp.multi_symbol_aw_v4 import (
+    DEFAULT_GOLD_MODEL,
     DEFAULT_WAVE_MODEL,
+    GOLD_MODEL_CHOICES,
     WAVE_MODEL_CHOICES,
     WAVE_MODEL_LABELS,
+    normalize_gold_model,
     normalize_wave_model,
 )
 
@@ -480,16 +483,19 @@ class ProcessSupervisor:
         if action == "start_gold":
             rm = max(0.5, min(3.0, _safe_float(body.get("risk_mult"), 1.0)))
             dry_run = bool(body.get("dry_run", False))
+            gm = normalize_gold_model(body.get("model"))
             cmd = [
                 py,
                 str(self.root / "scripts" / "daytrade_gold_demo_live.py"),
                 "--risk-mult",
                 f"{rm:.2g}",
+                "--model",
+                gm,
                 "--record",
             ]
             if not dry_run:
                 cmd.append("--execute-demo")
-            lbl = f"Gold {'DRY-RUN' if dry_run else 'MT5 DEMO LIVE'} ({rm:.2g}x + Record)"
+            lbl = f"Gold {'DRY-RUN' if dry_run else 'MT5 DEMO LIVE'} ({rm:.2g}x · {gm} + Record)"
             return self.start_worker("gold_demo", cmd, cmd_label=lbl)
         if action == "stop_gold":
             return self.stop_worker("gold_demo")
@@ -1004,6 +1010,7 @@ class StudioDataReader:
             })
         feed.sort(key=lambda x: x.get("ts_utc", ""), reverse=True)
 
+        gold_wm = normalize_gold_model((gold_raw or {}).get("wave_model"))
         return {
             "updated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "gold": {
@@ -1013,6 +1020,8 @@ class StudioDataReader:
                 "login": gold_login,
                 "server": gold_server,
                 "risk_mult": gold_risk_mult,
+                "wave_model": gold_wm,
+                "wave_model_label": WAVE_MODEL_LABELS[gold_wm],
                 "price": gold_bid,
                 "spread": round(max(0.0, gold_ask - gold_bid), 2),
                 "balance_usd": gold_balance,
@@ -1038,6 +1047,10 @@ class StudioDataReader:
             "available_models": [
                 {"id": m, "label": WAVE_MODEL_LABELS[m], "is_default": (m == DEFAULT_WAVE_MODEL)}
                 for m in WAVE_MODEL_CHOICES
+            ],
+            "available_gold_models": [
+                {"id": m, "label": WAVE_MODEL_LABELS[m], "is_default": (m == DEFAULT_GOLD_MODEL)}
+                for m in GOLD_MODEL_CHOICES
             ],
             "summary": {
                 "combined_pnl_usd": round(gold_pnl + proven_pnl, 2),
@@ -1560,7 +1573,13 @@ class StudioDataReader:
 
         raw_trades: list[dict[str, Any]] = []
         if base_sym.upper() == "XAUUSD_I":
-            suite = AllWeatherPaperSuite(initial_capital_usd=1000.0, risk_multiplier=rm, engine_version="v5")
+            gold_wm = normalize_gold_model(wm) if wm in GOLD_MODEL_CHOICES else "v5_pure"
+            suite = AllWeatherPaperSuite(
+                initial_capital_usd=1000.0,
+                risk_multiplier=rm,
+                engine_version="v5",
+                wave_model=gold_wm,
+            )
             for si, seg in enumerate(segs):
                 if si > 0:
                     suite.reset_file_state()
@@ -1632,9 +1651,12 @@ class StudioDataReader:
                     usd_per_price_unit=usd_per_unit,
                     lot_scale=lot_scale,
                     digits=spec.digits,
+                    volume_min=spec.volume_min,
+                    volume_step=spec.volume_step,
                     initial_capital_usd=1000.0,
                     allow_partial_split=allow_partial,
                     risk_multiplier=1.0,  # risk_mult is baked into quantized risk-parity lot_scale
+                    m5_risk_multiplier=rm,
                     wave_model=wm,
                 )
                 m1_bars: list[list[float]] = []

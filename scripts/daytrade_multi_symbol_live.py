@@ -354,10 +354,13 @@ def build_symbol_engine(
         usd_per_price_unit=usd_per_unit,
         lot_scale=lot_scale,
         digits=spec.digits,
+        volume_min=spec.volume_min,
+        volume_step=spec.volume_step,
         initial_capital_usd=capital_usd,
         active_hours_srv=active_hrs,
         allow_partial_split=allow_partial,
         risk_multiplier=1.0,  # risk_mult is already baked cleanly into quantized lot_scale
+        m5_risk_multiplier=float(risk_mult),
         wave_model=wm,
     )
     meta = {
@@ -859,7 +862,7 @@ def main(argv: list[str] | None = None) -> int:
         "--model",
         default=DEFAULT_WAVE_MODEL,
         choices=WAVE_MODEL_CHOICES,
-        help="Strategy model: 'v5_pure' (default, proven best on 2.33M real ticks), 'v5_crypto_wave' (BTC/ETH CryptoWave), or 'v5_med_wave_all' (medium wave on all non-Gold)",
+        help="Strategy model (default: v5_m5_pullback — V5 + M5 EMA Pullback Pro; all prior models remain selectable)",
     )
     parser.add_argument(
         "--symbols",

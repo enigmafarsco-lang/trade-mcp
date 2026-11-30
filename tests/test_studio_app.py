@@ -491,15 +491,17 @@ def test_select_live_ref_spread_tightens_inflated_crypto_and_protects_weekend_fx
 def test_radar_summary_reports_scanning_and_market_closed_accurately() -> None:
     from trade_mcp.multi_symbol_aw_v4 import NormalizedAllWeatherV5
 
-    # 1) Non-crypto symbol (NAS100_i) uses 60s trigger window ($58.50 @ $3.90 spread)
+    # 1) Classic `v5_pure` non-crypto symbol (NAS100_i) uses 60s trigger window ($58.50 @ $3.90 spread)
     nas = NormalizedAllWeatherV5(
         symbol="NAS100_i",
         price_scale=3.90 / 0.40,
         usd_per_price_unit=1.0,
         lot_scale=1.0,
         digits=1,
+        wave_model="v5_pure",
     )
     assert nas.crypto_engine is None
+    assert nas.m5_engine is None
     t0 = 1795950000.0
     ctx = {"bias": 0, "label": "CHOP_NEUTRAL", "support": None, "resistance": None, "atr_m1": 1.0}
     for i in range(30):
@@ -516,7 +518,7 @@ def test_radar_summary_reports_scanning_and_market_closed_accurately() -> None:
         nas.on_tick(t0 + 40 + i, 26029.2, 26033.1, ctx)
     assert nas.radar_summary(26029.2, 26033.1)["status"] == "MARKET_CLOSED"
 
-    # 2) Default model is `v5_pure` (proven best on 2.33M real ticks); CryptoWaveEngine stays preserved & switchable
+    # 2) Default model is `v5_m5_pullback` (proven best combined on 2.41M real ticks); Crypto skips M5 drag & CryptoWave stays switchable
     eth_default = NormalizedAllWeatherV5(
         symbol="ETHEREUM_i",
         price_scale=1.45 / 0.40,
@@ -524,8 +526,20 @@ def test_radar_summary_reports_scanning_and_market_closed_accurately() -> None:
         lot_scale=6.0,
         digits=2,
     )
-    assert eth_default.wave_model == "v5_pure"
+    assert eth_default.wave_model == "v5_m5_pullback"
     assert eth_default.crypto_engine is None
+    assert eth_default.m5_engine is None
+
+    nas_default = NormalizedAllWeatherV5(
+        symbol="NAS100_i",
+        price_scale=3.90 / 0.40,
+        usd_per_price_unit=1.0,
+        lot_scale=1.0,
+        digits=1,
+    )
+    assert nas_default.wave_model == "v5_m5_pullback"
+    assert nas_default.m5_engine is not None
+    assert nas_default.m5_engine.cfg.name == "M5_EMA_PULLBACK_PRO"
 
     eth = NormalizedAllWeatherV5(
         symbol="ETHEREUM_i",
@@ -620,8 +634,10 @@ def test_crypto_wave_v5_profits_on_btc_and_eth_rallies_and_skips_chop(tmp_path: 
 
     server, reader, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
     try:
-        # Default model is `v5_pure` (proven best on 2.33M real ticks)
-        btc_pure = reader.build_pnl_curve("BITCOIN_i", mode="replay", risk_mult=2.0)
+        # Default model is `v5_m5_pullback` (proven best combined on 2.41M real ticks)
+        btc_default = reader.build_pnl_curve("BITCOIN_i", mode="replay", risk_mult=2.0)
+        assert btc_default["wave_model"] == "v5_m5_pullback"
+        btc_pure = reader.build_pnl_curve("BITCOIN_i", mode="replay", risk_mult=2.0, wave_model="v5_pure")
         assert btc_pure["wave_model"] == "v5_pure"
 
         # Preserved `v5_crypto_wave` model stays 100% switchable on demand
@@ -764,8 +780,24 @@ def test_crypto_wave_v5_catches_monday_open_drop_under_wide_spread(tmp_path: Pat
         assert eth_res["summary"]["total_pnl_usd"] > 5.0
 
         st = reader.build_state()
-        assert st["multi"]["wave_model"] == "v5_pure"
-        assert [m["id"] for m in st["available_models"]] == ["v5_pure", "v5_crypto_wave", "v5_med_wave_all"]
+        assert st["multi"]["wave_model"] == "v5_m5_pullback"
+        assert st["gold"]["wave_model"] == "v5_m5_pullback"
+        assert [m["id"] for m in st["available_models"]] == [
+            "v5_m5_pullback",
+            "v5_m5_supertrend",
+            "m5_pullback_only",
+            "m5_supertrend_only",
+            "v5_pure",
+            "v5_crypto_wave",
+            "v5_med_wave_all",
+        ]
+        assert [m["id"] for m in st["available_gold_models"]] == [
+            "v5_m5_pullback",
+            "v5_m5_supertrend",
+            "m5_pullback_only",
+            "m5_supertrend_only",
+            "v5_pure",
+        ]
     finally:
         server.server_close()
 
@@ -1206,3 +1238,94 @@ def test_missed_trends_audit_and_fast_crypto_wave(tmp_path: Path) -> None:
     rr_disk = rrl.run_rr_lab(logs_dir=logs_dir, risk_mult=1.0, workers=2, mock=False, verbose=False)
     assert rr_disk["orders_submitted"] == 0
     assert rr_disk["symbols_count"] == 2
+
+
+def test_m5_candle_trend_engine_and_all_7_switchable_models(tmp_path: Path) -> None:
+    """Verify M5CandleTrendEngine M1->M5 seeding, Gold Demo model selection, and all 7 switchable models."""
+    import math
+
+    from trade_mcp.all_weather_paper import AllWeatherPaperSuite
+    from trade_mcp.m5_candle_trend_engine import M5CandleTrendEngine, build_m5_pullback_config
+    from trade_mcp.multi_symbol_aw_v4 import NormalizedAllWeatherV5
+
+    # 1) M1->M5 seeding warms engine immediately from tick #1 (40 closed M5 bars from 200 M1 bars)
+    eng = M5CandleTrendEngine(cfg=build_m5_pullback_config(symbol="NAS100_i", usd_per_price_unit=1.0, digits=1))
+    t0 = 1796022000.0
+    m1_bars = []
+    for i in range(200):
+        px = 26900.0 + 0.4 * i + 6.0 * math.sin(i * 0.25)
+        m1_bars.append([t0 + i * 60.0, px - 2.0, px + 5.0, px - 5.0, px + 1.5, 1.0])
+    seeded = eng.seed_m1_bars(m1_bars, server_now_ts=t0 + 200 * 60.0 + 10.0)
+    assert seeded >= 35
+    info = eng.radar_info()
+    assert info["m5_ready"] is True
+    assert info["m5_atr"] > 0.0
+
+    # 2) Gold AllWeatherPaperSuite supports v5_m5_pullback, m5_pullback_only, m5_supertrend_only, v5_pure
+    g_hyb = AllWeatherPaperSuite(engine_version="v5", risk_multiplier=2.0, wave_model="v5_m5_pullback")
+    assert "M5_EMA_PULLBACK_PRO" in g_hyb.engines
+    assert "VSNAP6_24H" in g_hyb.engines
+    g_only = AllWeatherPaperSuite(engine_version="v5", risk_multiplier=1.0, wave_model="m5_pullback_only")
+    assert list(g_only.engines.keys()) == ["M5_EMA_PULLBACK_PRO"]
+    g_st = AllWeatherPaperSuite(engine_version="v5", risk_multiplier=1.0, wave_model="m5_supertrend_only")
+    assert list(g_st.engines.keys()) == ["M5_SUPERTREND_FLIP"]
+    g_pure = AllWeatherPaperSuite(engine_version="v5", risk_multiplier=1.0, wave_model="v5_pure")
+    assert g_pure.m5_trend_engine is None
+
+    # 3) NormalizedAllWeatherV5 M5 Pullback catches smooth NASDAQ uptrend on Replay (zero spike-chasing!)
+    nas = NormalizedAllWeatherV5(
+        symbol="NAS100_i",
+        price_scale=3.90 / 0.40,
+        usd_per_price_unit=1.0,
+        lot_scale=1.0,
+        digits=1,
+        wave_model="m5_pullback_only",
+        m5_risk_multiplier=1.0,
+    )
+    assert nas.m5_engine is not None
+    assert nas._m5_only is True
+    # Warmup + steady uptrend with clean dip back to EMA8/21 and bullish resume
+    pts = [
+        (0, 26940.0), (3600, 26955.0), (7200, 26945.0),
+        (9000, 26980.0), (10800, 27025.0), (12600, 27075.0), (14400, 27060.0),
+    ]
+    ctx = {"bias": 1, "label": "BULL_TREND", "support": 26940.0, "resistance": 27080.0, "atr_m1": 8.0}
+    last_t = t0
+    last_b = 26940.0
+    last_a = 26943.9
+    for idx in range(len(pts) - 1):
+        ta, pa = pts[idx]
+        tb, pb = pts[idx + 1]
+        steps = tb - ta
+        for s in range(steps):
+            t_s = ta + s
+            mid = pa + (pb - pa) * (s / steps) + (3.90 * 1.6) * math.sin(t_s * 0.021)
+            last_t = t0 + t_s
+            last_b = round(mid - 1.95, 1)
+            last_a = round(mid + 1.95, 1)
+            nas.on_tick(last_t, last_b, last_a, ctx)
+    nas.close_open(last_t, last_b, last_a, reason="eof_test")
+    assert len(nas.waves_closed) >= 1
+    assert nas.realized_pnl_usd > 10.0
+
+    # 4) Studio control passes --model to start_gold and start_multi cleanly
+    server, _reader, sup = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=False)
+    started_cmds: list[tuple[str, list[str]]] = []
+
+    def _fake_start(name: str, cmd: list[str], *, cmd_label: str = "") -> dict[str, object]:
+        started_cmds.append((name, list(cmd)))
+        return {"ok": True, "worker": name, "cmd_label": cmd_label}
+
+    sup.start_worker = _fake_start  # type: ignore[method-assign]
+    try:
+        r_g = sup.handle_action({"action": "start_gold", "risk_mult": 2.0, "model": "m5_pullback_only"})
+        assert r_g["ok"] is True
+        r_m = sup.handle_action({"action": "start_multi", "preset": "all", "model": "v5_m5_supertrend"})
+        assert r_m["ok"] is True
+        assert started_cmds[0][0] == "gold_demo"
+        assert "--model" in started_cmds[0][1] and "m5_pullback_only" in started_cmds[0][1]
+        assert started_cmds[1][0] == "multi_paper"
+        assert "--model" in started_cmds[1][1] and "v5_m5_supertrend" in started_cmds[1][1]
+    finally:
+        server.server_close()
+

@@ -56,6 +56,11 @@ from trade_mcp.aw_demo_executor import (  # noqa: E402
 from trade_mcp.bridge.client import MT5  # noqa: E402
 from trade_mcp.bridge.native import NativeBridge, find, to_epoch  # noqa: E402
 from trade_mcp.config import Config, load_dotenv  # noqa: E402
+from trade_mcp.multi_symbol_aw_v4 import (  # noqa: E402
+    DEFAULT_GOLD_MODEL,
+    GOLD_MODEL_CHOICES,
+    normalize_gold_model,
+)
 from trade_mcp.s1_dual_radar import make_synthetic_dual_session  # noqa: E402
 from trade_mcp.s1_velocity_surfer import analyze_m1_sr_context  # noqa: E402
 from trade_mcp.studio_app import write_resilient_json  # noqa: E402
@@ -192,6 +197,7 @@ def _build_report(
         "dry_run": executor.cfg.dry_run,
         "symbol": symbol,
         "engine_version": "v5",
+        "wave_model": suite.wave_model,
         "risk_multiplier": risk_mult,
         "started_utc": started_utc,
         "updated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -448,6 +454,7 @@ def _run_mock(args: argparse.Namespace, report_path: Path | None) -> int:
         initial_capital_usd=10000.0,
         risk_multiplier=args.risk_mult,
         engine_version="v5",
+        wave_model=normalize_gold_model(getattr(args, "model", DEFAULT_GOLD_MODEL)),
     )
     exec_cfg = DemoExecutionConfig(
         symbol=args.symbol,
@@ -517,6 +524,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--symbol", default="XAUUSD_i", help="Gold broker symbol (default XAUUSD_i)")
     parser.add_argument("--risk-mult", type=float, default=1.0, help="Lot multiplier (default 1.0; e.g. 1.0 or 2.0)")
     parser.add_argument(
+        "--model",
+        default=DEFAULT_GOLD_MODEL,
+        choices=GOLD_MODEL_CHOICES,
+        help="Gold strategy model (default: v5_m5_pullback; all models remain selectable)",
+    )
+    parser.add_argument(
         "--execute-demo",
         action="store_true",
         help="Submit REAL orders to verified MT5 DEMO account (without this flag, runs safe DRY-RUN with ORDERS=0)",
@@ -573,6 +586,7 @@ def main(argv: list[str] | None = None) -> int:
         initial_capital_usd=1000.0,
         risk_multiplier=args.risk_mult,
         engine_version="v5",
+        wave_model=normalize_gold_model(args.model),
     )
     exec_cfg = DemoExecutionConfig(
         symbol=args.symbol,

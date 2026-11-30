@@ -523,12 +523,23 @@
         <option value="1.0">Gold 1x</option>
         <option value="2.0">Gold 2x</option>
       </select>
+      <select id="goldModelSelect" title="Gold MT5 Demo Strategy Model">
+        <option value="v5_m5_pullback" selected>Gold: V5 + M5 Pullback Pro (Default)</option>
+        <option value="v5_m5_supertrend">Gold: V5 + M5 Supertrend Flip</option>
+        <option value="m5_pullback_only">Gold: M5 Pullback Pro Only (No Spike)</option>
+        <option value="m5_supertrend_only">Gold: M5 Supertrend Flip Only</option>
+        <option value="v5_pure">Gold: V5 Pure (Classic Shock+ZScore)</option>
+      </select>
       <button id="btnGoldStart" class="btn-demo" onclick="startGoldDemo()">Start Gold MT5 Demo</button>
       <button id="btnGoldStop" class="btn-stop" style="display:none" onclick="runControl({action:'stop_gold'})">Stop Gold Demo</button>
-      <select id="multiModelSelect" title="21-Symbol Strategy Model (Gold Demo stays untouched)">
-        <option value="v5_pure" selected>Model: V5 Pure (Default · Best)</option>
-        <option value="v5_crypto_wave">Model: V5 + Crypto Wave (BTC/ETH)</option>
-        <option value="v5_med_wave_all">Model: V5 + Med Wave (All Non-Gold)</option>
+      <select id="multiModelSelect" title="21-Symbol Strategy Model (all prior models preserved)">
+        <option value="v5_m5_pullback" selected>21-Sym: V5 + M5 Pullback Pro (Default · Best)</option>
+        <option value="v5_m5_supertrend">21-Sym: V5 + M5 Supertrend Flip (Reversal)</option>
+        <option value="m5_pullback_only">21-Sym: M5 Pullback Pro Only (No Spike Chase)</option>
+        <option value="m5_supertrend_only">21-Sym: M5 Supertrend Flip Only (Auto Flip)</option>
+        <option value="v5_pure">21-Sym: V5 Pure (Classic Shock + ZScore)</option>
+        <option value="v5_crypto_wave">21-Sym: V5 + Crypto Wave (BTC/ETH)</option>
+        <option value="v5_med_wave_all">21-Sym: V5 + Med Wave (All Non-Gold)</option>
       </select>
       <button id="btnMultiStart" class="btn-paper" onclick="startMultiPaper()">Start All 21 Paper + Log</button>
       <button id="btnMultiStop" class="btn-stop" style="display:none" onclick="runControl({action:'stop_multi'})">Stop 21 Symbols</button>
@@ -550,6 +561,7 @@
           <span>Balance: <b id="goldBal" class="num">-</b></span>
           <span>Open: <b id="goldOpenCnt" class="num">0</b></span>
           <span>Trades: <b id="goldTrades" class="num">0</b></span>
+          <span>Model: <b id="goldModelLbl" class="num">V5 + M5 Pullback Pro (Default · Best)</b></span>
         </div>
       </div>
 
@@ -563,7 +575,7 @@
           <span>NAS100 + XAGUSD: <b id="provenPnl" class="num">$0.00</b></span>
           <span>All 21 Total: <b id="all12Pnl" class="num">$0.00</b></span>
           <span>Trades: <b id="multiTrades" class="num">0</b></span>
-          <span>Model: <b id="multiModelLbl" class="num">V5 Pure (Default · Best)</b></span>
+          <span>Model: <b id="multiModelLbl" class="num">V5 + M5 Pullback Pro (Default · Best)</b></span>
         </div>
       </div>
 
@@ -747,8 +759,12 @@
               <option value="1.0">Replay 1x</option>
               <option value="2.0" selected>Replay 2x</option>
             </select>
-            <select id="replayModelSelect" style="display:none" onchange="fetchPnlCurve()" title="Compare preserved strategy models on recorded ticks">
-              <option value="v5_pure" selected>V5 Pure (Default · Best)</option>
+            <select id="replayModelSelect" style="display:none" onchange="fetchPnlCurve()" title="Compare all strategy models on recorded ticks">
+              <option value="v5_m5_pullback" selected>V5 + M5 Pullback Pro (Default · Best)</option>
+              <option value="v5_m5_supertrend">V5 + M5 Supertrend Flip (Reversal Rider)</option>
+              <option value="m5_pullback_only">M5 Pullback Pro Only (No Spike Chase)</option>
+              <option value="m5_supertrend_only">M5 Supertrend Flip Only (Auto Flip)</option>
+              <option value="v5_pure">V5 Pure (Classic Shock + ZScore)</option>
               <option value="v5_crypto_wave">V5 + Crypto Wave (BTC/ETH)</option>
               <option value="v5_med_wave_all">V5 + Med Wave (All Non-Gold)</option>
             </select>
@@ -1728,14 +1744,15 @@
 
     async function startGoldDemo() {
       const rm = Number(document.getElementById("riskSelect").value || 1.0);
-      const ok = confirm(`Start LIVE MT5 DEMO trading on Gold (XAUUSD_i) at ${rm}x risk + tick recording? (Strictly Demo-only; refuses real accounts.)`);
+      const gm = (document.getElementById("goldModelSelect").value || "v5_m5_pullback").trim();
+      const ok = confirm(`Start LIVE MT5 DEMO trading on Gold (XAUUSD_i) at ${rm}x risk with model [${gm}] + tick recording? (Strictly Demo-only; refuses real accounts.)`);
       if (!ok) return;
-      await runControl({ action: "start_gold", risk_mult: rm, dry_run: false });
+      await runControl({ action: "start_gold", risk_mult: rm, model: gm, dry_run: false });
       selectLogTab("gold_demo", document.querySelector('[data-worker="gold_demo"]'));
     }
 
     async function startMultiPaper() {
-      const model = (document.getElementById("multiModelSelect").value || "v5_pure").trim();
+      const model = (document.getElementById("multiModelSelect").value || "v5_m5_pullback").trim();
       await runControl({ action: "start_multi", preset: "all", model });
     }
 
@@ -1813,6 +1830,7 @@
       document.getElementById("goldBal").textContent = g.balance_usd ? `$${Number(g.balance_usd).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2})}` : "-";
       document.getElementById("goldOpenCnt").textContent = g.open_count || 0;
       document.getElementById("goldTrades").textContent = g.trades || 0;
+      document.getElementById("goldModelLbl").textContent = g.wave_model_label || "V5 + M5 Pullback Pro (Default · Best)";
 
       const m = s.multi || {};
       const mPnl = document.getElementById("multiPnl");
@@ -1822,7 +1840,7 @@
       document.getElementById("provenPnl").textContent = fmtUsd(m.proven_pnl_usd);
       document.getElementById("all12Pnl").textContent = fmtUsd(m.all_pnl_usd);
       document.getElementById("multiTrades").textContent = m.trades || 0;
-      document.getElementById("multiModelLbl").textContent = m.wave_model_label || "V5 Pure (Default · Best)";
+      document.getElementById("multiModelLbl").textContent = m.wave_model_label || "V5 + M5 Pullback Pro (Default · Best)";
 
       const sum = s.summary || {};
       const tPnl = document.getElementById("totalPnl");
@@ -2081,7 +2099,7 @@
     async function fetchPnlCurve() {
       const reqId = ++pnlReqSeq;
       const rm = Number(document.getElementById("replayRiskSelect").value || 2.0);
-      const wm = (document.getElementById("replayModelSelect").value || "v5_pure").trim();
+      const wm = (document.getElementById("replayModelSelect").value || "v5_m5_pullback").trim();
       if (pnlMode === "replay") {
         pnlLoading = true;
         document.getElementById("pnlEmpty").style.display = "flex";
