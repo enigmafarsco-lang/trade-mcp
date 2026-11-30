@@ -854,6 +854,67 @@ def test_write_atomic_json_falls_back_on_errno22(tmp_path: Path, monkeypatch: An
     assert list(tmp_path.glob("*.tmp")) == []
 
 
+def test_fallback_state_dir_when_reports_dir_corrupted(tmp_path: Path, monkeypatch: Any) -> None:
+    """When reports/paper_live/ rejects ALL writes ([Errno 22] dirty NTFS directory), writers fall back to logs/studio_state and Studio hydrates live state."""
+    from trade_mcp import studio_app
+
+    reports = tmp_path / "reports" / "paper_live"
+    reports.mkdir(parents=True)
+    (tmp_path / "logs").mkdir(parents=True)
+
+    orig_write = studio_app._write_json_single_target
+
+    def _reject_reports_dir(path: Path, text: str) -> None:
+        if reports in path.parents or path.parent == reports:
+            raise OSError(22, "Invalid argument", str(path))
+        orig_write(path, text)
+
+    monkeypatch.setattr(studio_app, "_write_json_single_target", _reject_reports_dir)
+
+    gold_written = studio_app.write_resilient_json(
+        reports / "gold_demo_v5_live.json",
+        {
+            "engine_version": "v5",
+            "mode": "demo_live",
+            "dry_run": False,
+            "demo_account": {"login": 53291684, "server": "Alpari-MT5-Demo", "balance_usd": 1616.26, "equity_usd": 1616.26, "session_pnl_usd": 0.0},
+            "strategy_shadow": {"trades_count": 0},
+            "live_state": {"bid": 3652.4, "ask": 3652.8},
+        },
+        root=tmp_path,
+    )
+    multi_written = studio_app.write_resilient_json(
+        reports / "multi_symbol_aw_v5_live.json",
+        {
+            "schema": "multi_symbol_aw_v5_live",
+            "engine_version": "v5",
+            "preset": "all",
+            "symbols": {
+                "NAS100_i": {
+                    "role": "PROVEN",
+                    "quote": {"bid": 27047.9, "spread": 3.8},
+                    "account": {"trades_count": 0, "net_profit_usd": 0.0, "floating_pnl_usd": 0.0},
+                    "radar": {"status": "SCANNING", "pct_to_trigger": 45, "move_60s": 25.0, "need_60s": 55.0},
+                }
+            },
+        },
+        root=tmp_path,
+    )
+
+    assert gold_written == tmp_path / "logs" / "studio_state" / "gold_demo_v5_live.json"
+    assert multi_written == tmp_path / "logs" / "studio_state" / "multi_symbol_aw_v5_live.json"
+
+    reader = studio_app.StudioDataReader(tmp_path, enable_mt5_history=False)
+    st = reader.build_state()
+    assert st["gold"]["mode"] == "MT5 DEMO LIVE"
+    assert st["gold"]["balance_usd"] == 1616.26
+    assert st["multi"]["active"] is True
+    nas = next(r for r in st["symbols_board"] if r["symbol"] == "NAS100_i")
+    assert nas["radar"]["status"] == "SCANNING"
+    assert nas["radar"]["pct_to_trigger"] == 45
+
+
+
 
 
 

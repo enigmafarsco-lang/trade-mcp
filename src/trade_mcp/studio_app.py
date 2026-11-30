@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import hashlib
 import json
 import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections import deque
@@ -73,6 +75,79 @@ def _read_json(path: Path) -> dict[str, Any] | None:
         return data if isinstance(data, dict) else None
     except (OSError, UnicodeDecodeError, ValueError, json.JSONDecodeError):
         return None
+
+
+def studio_state_fallback_paths(root: Path, filename: str) -> list[Path]:
+    """Secondary writable locations used automatically if reports/paper_live/ is corrupted (e.g. NTFS Errno 22)."""
+    try:
+        root_key = hashlib.sha1(str(root.resolve()).encode("utf-8")).hexdigest()[:10]
+    except OSError:
+        root_key = hashlib.sha1(str(root).encode("utf-8")).hexdigest()[:10]
+    return [
+        root / "logs" / "studio_state" / filename,
+        Path(tempfile.gettempdir()) / f"trade_mcp_studio_{root_key}" / filename,
+    ]
+
+
+def _write_json_single_target(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.stem}_{os.getpid()}.tmp")
+    try:
+        try:
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, path)
+            return
+        except OSError:
+            pass
+        try:
+            path.write_text(text, encoding="utf-8")
+            return
+        except OSError:
+            pass
+        with contextlib.suppress(OSError):
+            path.unlink()
+        if tmp.is_file():
+            try:
+                tmp.rename(path)
+                return
+            except OSError:
+                pass
+        path.write_text(text, encoding="utf-8")
+    finally:
+        with contextlib.suppress(OSError):
+            if tmp.exists():
+                tmp.unlink()
+
+
+_FALLBACK_NOTICE_LOGGED: set[str] = set()
+
+
+def write_resilient_json(path: Path, payload: dict[str, Any], *, root: Path | None = None) -> Path:
+    """Write JSON atomically to `path`, falling back to healthy state directories on NTFS/FUSE OSError."""
+    text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    last_exc: OSError | None = None
+    try:
+        _write_json_single_target(path, text)
+        return path
+    except OSError as exc:
+        last_exc = exc
+
+    if root is not None:
+        for alt in studio_state_fallback_paths(root, path.name):
+            try:
+                _write_json_single_target(alt, text)
+                notice_key = f"{path}->{alt}"
+                if notice_key not in _FALLBACK_NOTICE_LOGGED:
+                    _FALLBACK_NOTICE_LOGGED.add(notice_key)
+                    print(
+                        f"[INFO] {path.parent} unavailable ({last_exc}); using fallback state path: {alt}",
+                        flush=True,
+                    )
+                return alt
+            except OSError as exc2:
+                last_exc = exc2
+    assert last_exc is not None
+    raise last_exc
 
 
 def _tail_jsonl(path: Path, max_lines: int = 200, max_bytes: int = 262_144) -> list[dict[str, Any]]:
@@ -540,15 +615,28 @@ class StudioDataReader:
 
         return _mv(60.0), _mv(300.0)
 
+    def _read_latest_snapshot(self, filename: str) -> dict[str, Any] | None:
+        """Read the newest valid JSON snapshot across reports/paper_live and healthy fallback state dirs."""
+        candidates = [self.reports_dir / filename, *studio_state_fallback_paths(self.root, filename)]
+        best_data: dict[str, Any] | None = None
+        best_mtime = -1.0
+        for p in candidates:
+            d = _read_json(p)
+            if d is None:
+                continue
+            mt = _safe_mtime(p)
+            if best_data is None or mt >= best_mtime:
+                best_data = d
+                best_mtime = mt
+        return best_data
+
     def _load_gold_snapshot(self) -> tuple[str, dict[str, Any] | None]:
         # Strictly load ONLY V5 reports — never pollute the V5 Studio with obsolete V2/V3/V4 files
-        demo_p = self.reports_dir / "gold_demo_v5_live.json"
-        demo_data = _read_json(demo_p)
+        demo_data = self._read_latest_snapshot("gold_demo_v5_live.json")
         if demo_data is not None and str(demo_data.get("engine_version", "v5")).lower() == "v5":
             return "demo", demo_data
         for name in ("all_weather_live_v5.json", "all_weather_live_r2x.json", "all_weather_live.json"):
-            p = self.reports_dir / name
-            d = _read_json(p)
+            d = self._read_latest_snapshot(name)
             if d is None:
                 continue
             acct = d.get("account") or {}
@@ -560,7 +648,7 @@ class StudioDataReader:
 
     def _load_multi_snapshot(self) -> dict[str, Any] | None:
         for name in ("multi_symbol_aw_v5_live.json", "multi_symbol_aw_v5_live_r2x.json"):
-            d = _read_json(self.reports_dir / name)
+            d = self._read_latest_snapshot(name)
             if d is None:
                 continue
             schema = str(d.get("schema") or "").lower()
@@ -1279,7 +1367,7 @@ class StudioDataReader:
             _add(row)
 
         for name in ("all_weather_live_v5.json", "all_weather_live_r2x.json", "all_weather_live.json"):
-            d = _read_json(self.reports_dir / name)
+            d = self._read_latest_snapshot(name)
             if d is None:
                 continue
             acct = d.get("account") or {}
@@ -1292,7 +1380,7 @@ class StudioDataReader:
                     _add(tr)
 
         # Also include Gold Demo V5 shadow strategy paper trades (exact paper mirror alongside Demo orders)
-        demo_d = _read_json(self.reports_dir / "gold_demo_v5_live.json")
+        demo_d = self._read_latest_snapshot("gold_demo_v5_live.json")
         if demo_d is not None and str(demo_d.get("engine_version", "v5")).lower() == "v5":
             for tr in demo_d.get("recent_trades") or []:
                 if isinstance(tr, dict):

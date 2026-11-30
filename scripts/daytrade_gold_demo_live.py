@@ -58,6 +58,7 @@ from trade_mcp.bridge.native import NativeBridge, find, to_epoch  # noqa: E402
 from trade_mcp.config import Config, load_dotenv  # noqa: E402
 from trade_mcp.s1_dual_radar import make_synthetic_dual_session  # noqa: E402
 from trade_mcp.s1_velocity_surfer import analyze_m1_sr_context  # noqa: E402
+from trade_mcp.studio_app import write_resilient_json  # noqa: E402
 
 
 def _fmt_usd(val: float) -> str:
@@ -78,37 +79,8 @@ def _ensure_in_reports_or_logs(path: Path) -> Path:
 
 
 def _write_atomic_json(path: Path, payload: dict[str, Any]) -> None:
-    """Write JSON resiliently across Linux/ext4 as well as NTFS/exFAT/FUSE mounts."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
-    tmp = path.with_name(f"{path.stem}_{os.getpid()}.tmp")
-    try:
-        try:
-            tmp.write_text(text, encoding="utf-8")
-            os.replace(tmp, path)
-            return
-        except OSError:
-            pass
-        # Fallback 1: direct overwrite (handles NTFS/exFAT FUSE mounts where os.replace raises EINVAL)
-        try:
-            path.write_text(text, encoding="utf-8")
-            return
-        except OSError:
-            pass
-        # Fallback 2: unlink dirty/corrupted target inode after power loss, then replace/recreate
-        with contextlib.suppress(OSError):
-            path.unlink()
-        if tmp.is_file():
-            try:
-                tmp.rename(path)
-                return
-            except OSError:
-                pass
-        path.write_text(text, encoding="utf-8")
-    finally:
-        with contextlib.suppress(OSError):
-            if tmp.exists():
-                tmp.unlink()
+    """Write JSON resiliently, falling back to logs/studio_state or /tmp if reports/paper_live is corrupted."""
+    write_resilient_json(path, payload, root=ROOT)
 
 
 def _open_private_append(path: Path) -> Any:
