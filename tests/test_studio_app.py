@@ -914,6 +914,40 @@ def test_fallback_state_dir_when_reports_dir_corrupted(tmp_path: Path, monkeypat
     assert nas["radar"]["pct_to_trigger"] == 45
 
 
+def test_scan_all_alpari_v5_mock_and_classifier(tmp_path: Path) -> None:
+    """Full-broker V5 scanner classifies Alpari symbols accurately and ranks NEW profitable gems above spread-heavy junk."""
+    import sys
+
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    import scan_all_alpari_v5 as scanner
+
+    assert scanner.classify_symbol("UK100_i") == "INDEX"
+    assert scanner.classify_symbol("NAS100Z6_i") == "INDEX_FUT"
+    assert scanner.classify_symbol("BRN_i") == "ENERGY"
+    assert scanner.classify_symbol("XAGEUR_i") == "METAL"
+    assert scanner.classify_symbol("SOLANA_i") == "CRYPTO"
+    assert scanner.classify_symbol("EURUSD_i") == "FX_MAJOR"
+    assert scanner.classify_symbol("EURJPY_i") == "FX_CROSS"
+    assert scanner.classify_symbol("EURTRY_i") == "FX_EXOTIC"
+
+    out_json = tmp_path / "alpari_all_v5_scan.json"
+    rc = scanner.main(["--mock", "--out", str(out_json)])
+    assert rc == 0
+    rep = json.loads(out_json.read_text(encoding="utf-8"))
+    assert rep["orders_submitted"] == 0
+    assert rep["backtested_count"] == 6
+    assert rep["new_gems_count"] >= 3
+    by_sym = {r["symbol"]: r for r in rep["ranked_results"]}
+    assert by_sym["BRN_i"]["verdict"] == "TOP_GEM_NEW"
+    assert by_sym["UK100_i"]["verdict"] == "TOP_GEM_NEW"
+    assert by_sym["EURTRY_i"]["verdict"] == "SKIP"
+    assert by_sym["BRN_i"]["backtest"]["net_pnl_usd"] > 0.0
+    assert by_sym["NAS100_i"]["backtest"]["net_pnl_usd"] > 0.0
+
+
+
 
 
 
