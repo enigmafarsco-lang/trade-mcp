@@ -43,17 +43,6 @@ def _safe_name(sym: str) -> str:
     return re.sub(r"\s+", "_", sym).strip("_")
 
 
-def _iso_to_epoch(s: str) -> float | None:
-    m = ISO_RE.search(s or "")
-    if not m:
-        return None
-    d, hh, mm, ss = m.groups()
-    try:
-        return datetime.strptime(f"{d} {hh}:{mm}:{ss or '00'}", "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
-    except ValueError:
-        return None
-
-
 def explore(logs_dir: Path) -> dict[str, list[Path]]:
     by_sym: dict[str, list[Path]] = {}
     if not logs_dir.exists():
@@ -68,31 +57,64 @@ def explore(logs_dir: Path) -> dict[str, list[Path]]:
     return by_sym
 
 
-def scan_trades(reports_dir: Path, start: float, end: float) -> list[dict[str, Any]]:
-    """Best-effort extraction of trades overlapping the window from live report JSONs."""
+def _hhmm_to_seconds(hhmm: str) -> int:
+    hh, mm = hhmm.split(":")[:2]
+    return int(hh) * 3600 + int(mm) * 60
+
+
+def scan_trades(
+    reports_dir: Path,
+    day: str,
+    from_hhmm: str,
+    to_hhmm: str,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Best-effort extraction of trades overlapping the window from live report JSONs.
+
+    Matches on time-of-day (HH:MM:SS) inside [from, to) plus date equality when a date is
+    present — robust against broker timezone offsets. Unreadable report files (e.g. NTFS
+    EIO/EINVAL) are skipped and reported, never fatal.
+    """
     out: list[dict[str, Any]] = []
+    skipped: list[str] = []
     if not reports_dir.exists():
-        return out
+        return out, skipped
+    from_sec = _hhmm_to_seconds(from_hhmm)
+    to_sec = _hhmm_to_seconds(to_hhmm)
     ts_keys = ("closed_utc", "opened_utc", "recorded_utc", "ts", "time", "close_time", "open_time")
     list_keys = ("closed_trades", "recent_trades", "trades", "open_tickets", "positions")
+    tod_re = re.compile(r"(\d{4}-\d{2}-\d{2})?[T ]?(\d{1,2}):(\d{2})(?::(\d{2}))?")
 
-    def ts_of(row: dict[str, Any]) -> float | None:
+    def row_window_match(row: dict[str, Any]) -> tuple[bool, str | None]:
         for k in ts_keys:
             v = row.get(k)
             if v is None:
                 continue
-            if isinstance(v, (int, float)) and v > 1e9:
-                return float(v)
-            if isinstance(v, str):
-                t = _iso_to_epoch(v)
-                if t:
-                    return t
-        return None
+            tod: int | None = None
+            date_ok = True
+            raw: str | None = None
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 1e9:
+                dt = datetime.fromtimestamp(float(v), tz=timezone.utc)
+                tod = dt.hour * 3600 + dt.minute * 60 + dt.second
+                date_ok = dt.strftime("%Y-%m-%d") == day
+                raw = dt.strftime("%H:%M:%S")
+            elif isinstance(v, str):
+                m = tod_re.search(v)
+                if not m:
+                    continue
+                dstr, hh, mm, ss = m.groups()
+                tod = int(hh) * 3600 + int(mm) * 60 + int(ss or 0)
+                if dstr:
+                    date_ok = dstr == day
+                raw = ((dstr + " ") if dstr else "") + f"{int(hh):02d}:{int(mm):02d}:{int(ss or 0):02d}"
+            if tod is not None and from_sec <= tod < to_sec and date_ok:
+                return True, raw
+        return False, None
 
     for jf in sorted(reports_dir.glob("*.json")):
         try:
             doc = json.loads(jf.read_text(encoding="utf-8", errors="ignore"))
         except Exception:
+            skipped.append(jf.name)
             continue
 
         def visit(obj: Any, depth: int = 0) -> None:
@@ -104,8 +126,8 @@ def scan_trades(reports_dir: Path, start: float, end: float) -> list[dict[str, A
                         for row in v:
                             if not isinstance(row, dict):
                                 continue
-                            t = ts_of(row)
-                            if t is None or not (start <= t < end):
+                            ok, raw = row_window_match(row)
+                            if not ok:
                                 continue
                             out.append({
                                 "report": jf.name,
@@ -115,8 +137,7 @@ def scan_trades(reports_dir: Path, start: float, end: float) -> list[dict[str, A
                                 "entry": row.get("avg_entry") or row.get("entry_price") or row.get("open_price"),
                                 "exit": row.get("exit_price") or row.get("close_price"),
                                 "pnl_usd": row.get("net_pnl_usd") if row.get("net_pnl_usd") is not None else row.get("pnl_usd"),
-                                "ts": t,
-                                "ts_utc": datetime.fromtimestamp(t, tz=timezone.utc).strftime("%H:%M:%S"),
+                                "ts_raw": raw,
                                 "raw_keys": sorted(row.keys())[:12],
                             })
                     else:
@@ -126,8 +147,8 @@ def scan_trades(reports_dir: Path, start: float, end: float) -> list[dict[str, A
                     visit(v, depth + 1)
 
         visit(doc)
-    out.sort(key=lambda r: (r.get("ts") or 0.0))
-    return out
+    out.sort(key=lambda r: str(r.get("ts_raw") or ""))
+    return out, skipped
 
 
 def main() -> int:
@@ -283,16 +304,19 @@ def main() -> int:
         }
         print(f"  {sym:22s} rows={rows:6d} kept={kept:6d} chg={chg_pct:+.3f}% avgSpr={summary['symbols'][sym]['avg_spread']:.5f} frozen={frozen}")
 
-    trades = scan_trades(ROOT / "reports" / "paper_live", start, end)
+    trades, skipped_files = scan_trades(ROOT / "reports" / "paper_live", args.day, args.from_hhmm, args.to_hhmm)
     (out_dir / "trades_window.json").write_text(json.dumps(trades, ensure_ascii=False, indent=2), encoding="utf-8")
     summary["total_rows_kept"] = grand_rows
     summary["raw_bytes_written"] = raw_bytes
     summary["trades_in_window"] = len(trades)
+    summary["skipped_report_files"] = skipped_files
+    if skipped_files:
+        print(f"WARNING: skipped unreadable report files (filesystem errors): {', '.join(skipped_files)}")
     (out_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(f"\nTrades overlapping window (from reports): {len(trades)}")
     for t in trades:
-        print(f"  {t['ts_utc']} {str(t['symbol']):16s} {t.get('side')} vol={t.get('volume')} pnl={t.get('pnl_usd')} [{t['report']}]")
+        print(f"  {t['ts_raw']} {str(t['symbol']):16s} {t.get('side')} vol={t.get('volume')} pnl={t.get('pnl_usd')} [{t['report']}]")
     print(f"\nWritten to: {out_dir}")
     print(f"Total kept rows: {grand_rows} | raw+buckets bytes: {raw_bytes/1e6:.2f} MB")
     return 0
