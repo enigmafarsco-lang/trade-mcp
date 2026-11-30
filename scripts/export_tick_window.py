@@ -62,53 +62,93 @@ def _hhmm_to_seconds(hhmm: str) -> int:
     return int(hh) * 3600 + int(mm) * 60
 
 
-def scan_trades(
-    reports_dir: Path,
-    day: str,
-    from_hhmm: str,
-    to_hhmm: str,
-) -> tuple[list[dict[str, Any]], list[str]]:
+ISO_FULL_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?")
+BARE_HMS_RE = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?")
+
+
+def _tod_from_value(v: Any, day: str):
+    """Parse a timestamp-ish value into (seconds-of-day UTC, day_offset vs `day`).
+
+    Epoch floats are read as UTC epoch seconds. Strings may be ISO8601 with or
+    without a date, or a bare HH:MM[:SS]. Returns None when unparseable.
+    """
+    if v is None or isinstance(v, bool):
+        return None
+    day_dt = datetime.strptime(day, "%Y-%m-%d")
+    if isinstance(v, (int, float)):
+        if v < 1e9:
+            return None
+        dt = datetime.fromtimestamp(float(v), tz=timezone.utc)
+        st = dt.timetuple()
+        off = (dt.date() - day_dt.date()).days
+        return float(st.tm_hour * 3600 + st.tm_min * 60 + st.tm_sec) + dt.microsecond / 1e6, off
+    s = str(v).strip()
+    if not s:
+        return None
+    try:
+        f = float(s)
+        if f > 1e9 and all(ch.isdigit() or ch in ".-+eE" for ch in s):
+            dt = datetime.fromtimestamp(f, tz=timezone.utc)
+            st = dt.timetuple()
+            off = (dt.date() - day_dt.date()).days
+            return float(st.tm_hour * 3600 + st.tm_min * 60 + st.tm_sec) + dt.microsecond / 1e6, off
+    except ValueError:
+        pass
+    m = ISO_FULL_RE.search(s)
+    if m:
+        ds, hh, mm, ss = m.groups()
+        off = (datetime.strptime(ds, "%Y-%m-%d") - day_dt).days if ds else 0
+        return float(int(hh) * 3600 + int(mm) * 60 + int(ss or 0)), off
+    m = BARE_HMS_RE.search(s)
+    if m:
+        hh, mm, ss = m.groups()
+        return float(int(hh) * 3600 + int(mm) * 60 + int(ss or 0)), 0
+    return None
+
+
+def _hms_to_ts(day: str, tod_sec: float, day_off: int = 0) -> float:
+    base = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
+    return base + day_off * 86400 + tod_sec
+
+
+def _norm_side(v: Any) -> str:
+    s = str(v or "").upper()
+    if "BUY" in s or s == "0":
+        return "BUY"
+    if "SELL" in s or s == "1":
+        return "SELL"
+    return s or "?"
+
+
+def _clamp_day_off(off: int | None) -> int:
+    return -1 if (off is not None and off < 0) else (1 if (off is not None and off > 0) else 0)
+
+
+def scan_trades(reports_dir: Path, day: str, from_hhmm: str, to_hhmm: str):
     """Best-effort extraction of trades overlapping the window from live report JSONs.
 
-    Matches on time-of-day (HH:MM:SS) inside [from, to) plus date equality when a date is
-    present — robust against broker timezone offsets. Unreadable report files (e.g. NTFS
+    A trade overlaps when [open, close] intersects [from, to) on the clock — this is
+    robust against broker timezone offsets. Unreadable report files (e.g. NTFS
     EIO/EINVAL) are skipped and reported, never fatal.
     """
     out: list[dict[str, Any]] = []
     skipped: list[str] = []
     if not reports_dir.exists():
         return out, skipped
-    from_sec = _hhmm_to_seconds(from_hhmm)
-    to_sec = _hhmm_to_seconds(to_hhmm)
-    ts_keys = ("closed_utc", "opened_utc", "recorded_utc", "ts", "time", "close_time", "open_time")
+    from_sec = float(_hhmm_to_seconds(from_hhmm))
+    to_sec = float(_hhmm_to_seconds(to_hhmm))
+    open_keys = ("opened_utc", "open_time", "entry_time", "started_utc", "created_utc")
+    close_keys = ("closed_utc", "close_time", "exit_time", "exit_utc")
+    fallback_keys = ("recorded_utc", "ts", "time", "updated_utc")
     list_keys = ("closed_trades", "recent_trades", "trades", "open_tickets", "positions")
-    tod_re = re.compile(r"(\d{4}-\d{2}-\d{2})?[T ]?(\d{1,2}):(\d{2})(?::(\d{2}))?")
 
-    def row_window_match(row: dict[str, Any]) -> tuple[bool, str | None]:
-        for k in ts_keys:
+    def first_parsed(row: dict[str, Any], keys):
+        for k in keys:
             v = row.get(k)
-            if v is None:
-                continue
-            tod: int | None = None
-            date_ok = True
-            raw: str | None = None
-            if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 1e9:
-                dt = datetime.fromtimestamp(float(v), tz=timezone.utc)
-                tod = dt.hour * 3600 + dt.minute * 60 + dt.second
-                date_ok = dt.strftime("%Y-%m-%d") == day
-                raw = dt.strftime("%H:%M:%S")
-            elif isinstance(v, str):
-                m = tod_re.search(v)
-                if not m:
-                    continue
-                dstr, hh, mm, ss = m.groups()
-                tod = int(hh) * 3600 + int(mm) * 60 + int(ss or 0)
-                if dstr:
-                    date_ok = dstr == day
-                raw = ((dstr + " ") if dstr else "") + f"{int(hh):02d}:{int(mm):02d}:{int(ss or 0):02d}"
-            if tod is not None and from_sec <= tod < to_sec and date_ok:
-                return True, raw
-        return False, None
+            parsed = _tod_from_value(v, day)
+            if parsed:
+                return parsed, str(v)
+        return None, None
 
     for jf in sorted(reports_dir.glob("*.json")):
         try:
@@ -126,19 +166,39 @@ def scan_trades(
                         for row in v:
                             if not isinstance(row, dict):
                                 continue
-                            ok, raw = row_window_match(row)
-                            if not ok:
+                            open_p, open_raw = first_parsed(row, open_keys)
+                            close_p, close_raw = first_parsed(row, close_keys)
+                            if open_p is None:
+                                open_p, open_raw = first_parsed(row, fallback_keys)
+                            if close_p is None:
+                                close_p, close_raw = first_parsed(row, fallback_keys)
+                            if open_p is None and close_p is None:
+                                continue
+                            if open_p is None:
+                                open_p, open_raw = close_p, close_raw
+                            if close_p is None:
+                                close_p, close_raw = open_p, open_raw
+                            o_tod, o_off = open_p
+                            c_tod, c_off = close_p
+                            o_clamp = 0.0 if _clamp_day_off(o_off) < 0 else (86400.0 if _clamp_day_off(o_off) > 0 else o_tod)
+                            c_clamp = 0.0 if _clamp_day_off(c_off) < 0 else (86400.0 if _clamp_day_off(c_off) > 0 else c_tod)
+                            if c_clamp < o_clamp:
+                                o_clamp, c_clamp = c_clamp, o_clamp
+                            if c_clamp < from_sec or o_clamp >= to_sec:
                                 continue
                             out.append({
                                 "report": jf.name,
                                 "symbol": row.get("symbol") or row.get("sym") or "?",
-                                "side": row.get("side") or row.get("type") or "?",
+                                "side": _norm_side(row.get("side") if row.get("side") is not None else row.get("type")),
+                                "raw_side": row.get("side") if row.get("side") is not None else row.get("type"),
                                 "volume": row.get("total_volume") or row.get("lot") or row.get("volume"),
                                 "entry": row.get("avg_entry") or row.get("entry_price") or row.get("open_price"),
                                 "exit": row.get("exit_price") or row.get("close_price"),
                                 "pnl_usd": row.get("net_pnl_usd") if row.get("net_pnl_usd") is not None else row.get("pnl_usd"),
-                                "ts_raw": raw,
-                                "raw_keys": sorted(row.keys())[:12],
+                                "open_raw": open_raw, "close_raw": close_raw,
+                                "open_tod": o_tod, "close_tod": c_tod,
+                                "open_day_off": int(o_off or 0), "close_day_off": int(c_off or 0),
+                                "raw_keys": sorted(row.keys())[:14],
                             })
                     else:
                         visit(v, depth + 1)
@@ -147,8 +207,102 @@ def scan_trades(
                     visit(v, depth + 1)
 
         visit(doc)
-    out.sort(key=lambda r: str(r.get("ts_raw") or ""))
+    out.sort(key=lambda r: (r.get("open_tod") or 0.0))
     return out, skipped
+
+
+def _find_tick_file(out_dir: Path, sym: str):
+    norm = lambda s: re.sub(r"[^A-Za-z0-9]", "", str(s)).upper()
+    target = norm(sym)
+    if not target:
+        return None
+    cands = []
+    for p in out_dir.glob("ticks_*.jsonl.gz"):
+        stem = norm(p.name[len("ticks_"):-len(".jsonl.gz")])
+        if stem == target or stem == target + "I" or target == stem + "I":
+            return p
+        if target in stem or stem in target:
+            cands.append(p)
+    return sorted(cands, key=lambda p: len(p.name))[0] if cands else None
+
+
+def analyze_trades(out_dir: Path, day: str, from_hhmm: str, to_hhmm: str, trades: list[dict[str, Any]]) -> int:
+    """Fill each trade dict with MAE/MFE (mid, in price points) from the exported ticks.
+
+    Adverse/favorable excursion are computed for the intersection of [open, close]
+    with the exported window; `partial` is set when the trade extends outside it.
+    """
+    win_start = _parse_hhmm(day, from_hhmm)
+    win_end = _parse_hhmm(day, to_hhmm)
+    analyzed = 0
+    for t in trades:
+        o_ts = _hms_to_ts(day, t.get("open_tod") or 0.0, int(t.get("open_day_off") or 0))
+        c_ts = _hms_to_ts(day, t.get("close_tod") or 0.0, int(t.get("close_day_off") or 0))
+        if c_ts < o_ts:
+            o_ts, c_ts = c_ts, o_ts
+        partial = bool(t.get("open_day_off") or t.get("close_day_off") or o_ts < win_start or c_ts > win_end)
+        try:
+            entry = float(t["entry"])
+        except (TypeError, ValueError):
+            t["mae_mfe"] = {"error": "no entry price"}
+            continue
+        side = t.get("side")
+        tick_path = _find_tick_file(out_dir, t.get("symbol") or "")
+        if tick_path is None:
+            t["mae_mfe"] = {"error": f"no exported ticks for symbol {t.get('symbol')}"}
+            continue
+        lo, hi = max(o_ts, win_start), min(c_ts, win_end)
+        seg, pre_entry = [], []
+        try:
+            with gzip.open(tick_path, "rt", encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        row = json.loads(line)
+                        ts = float(row["ts"]); bid = float(row["bid"]); ask = float(row["ask"])
+                    except Exception:
+                        continue
+                    if lo <= ts <= hi:
+                        seg.append((ts, bid, ask))
+                    elif ts < o_ts and ts >= o_ts - 60.0:
+                        pre_entry.append((ts, bid, ask))
+        except Exception as e:
+            t["mae_mfe"] = {"error": f"cannot read {tick_path.name}: {e}"}
+            continue
+        if not seg:
+            t["mae_mfe"] = {"error": "no ticks in trade/window intersection", "partial": True}
+            continue
+        mae = mfe = 0.0
+        for ts, bid, ask in seg:
+            mid = 0.5 * (bid + ask)
+            if side == "SELL":
+                adverse, favorable = mid - entry, entry - mid
+            else:
+                adverse, favorable = entry - mid, mid - entry
+            mae = max(mae, adverse)
+            mfe = max(mfe, favorable)
+        e_ts, e_bid, e_ask = seg[0]
+        frozen_60s = None
+        if pre_entry:
+            suffix = 0
+            prev = None
+            for ts, bid, ask in reversed(pre_entry):
+                if prev is None or (bid, ask) == prev:
+                    suffix += 1
+                    prev = (bid, ask)
+                else:
+                    break
+            frozen_60s = suffix - 1
+        t["mae_mfe"] = {
+            "ticks_in_intersection": len(seg),
+            "partial_window": partial,
+            "mae_points": round(mae, 8),
+            "mfe_points": round(mfe, 8),
+            "spread_at_entry": round(e_ask - e_bid, 8),
+            "frozen_ticks_60s_before_entry": frozen_60s,
+            "adverse_pct_of_price": round(mae / entry * 100.0, 4) if entry else None,
+        }
+        analyzed += 1
+    return analyzed
 
 
 def main() -> int:
@@ -305,18 +459,28 @@ def main() -> int:
         print(f"  {sym:22s} rows={rows:6d} kept={kept:6d} chg={chg_pct:+.3f}% avgSpr={summary['symbols'][sym]['avg_spread']:.5f} frozen={frozen}")
 
     trades, skipped_files = scan_trades(ROOT / "reports" / "paper_live", args.day, args.from_hhmm, args.to_hhmm)
+    mae_n = analyze_trades(out_dir, args.day, args.from_hhmm, args.to_hhmm, trades)
     (out_dir / "trades_window.json").write_text(json.dumps(trades, ensure_ascii=False, indent=2), encoding="utf-8")
     summary["total_rows_kept"] = grand_rows
     summary["raw_bytes_written"] = raw_bytes
     summary["trades_in_window"] = len(trades)
+    summary["mae_mfe_analyzed"] = mae_n
     summary["skipped_report_files"] = skipped_files
     if skipped_files:
         print(f"WARNING: skipped unreadable report files (filesystem errors): {', '.join(skipped_files)}")
     (out_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    print(f"\nTrades overlapping window (from reports): {len(trades)}")
+    print(f"\nTrades overlapping window (from reports): {len(trades)} | MAE/MFE analyzed: {mae_n}")
     for t in trades:
-        print(f"  {t['ts_raw']} {str(t['symbol']):16s} {t.get('side')} vol={t.get('volume')} pnl={t.get('pnl_usd')} [{t['report']}]")
+        m = t.get("mae_mfe") or {}
+        if "error" in m:
+            extra = f"mae/mfe: {m['error']}"
+        else:
+            extra = (
+                f"MAE={m['mae_points']:.5f} MFE={m['mfe_points']:.5f} "
+                f"spr@entry={m['spread_at_entry']:.5f} frozen60s={m['frozen_ticks_60s_before_entry']} partial={m['partial_window']}"
+            )
+        print(f"  {str(t.get('open_raw')):22s} {str(t['symbol']):16s} {t.get('side')} vol={t.get('volume')} pnl={t.get('pnl_usd')} | {extra} [{t['report']}]")
     print(f"\nWritten to: {out_dir}")
     print(f"Total kept rows: {grand_rows} | raw+buckets bytes: {raw_bytes/1e6:.2f} MB")
     return 0
