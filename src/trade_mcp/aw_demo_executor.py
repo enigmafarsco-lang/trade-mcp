@@ -88,10 +88,11 @@ def _iso_now() -> str:
 
 
 def _write_atomic_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    """Write JSON resiliently across Linux/ext4 as well as dirty NTFS/exFAT mounts."""
+    from trade_mcp.studio_app import write_resilient_json
+
+    root_guess = path.parents[2] if len(path.parents) >= 3 and path.parent.name == "paper_live" else None
+    write_resilient_json(path, payload, root=root_guess)
 
 
 def _append_private_jsonl(path: Path, row: dict[str, Any]) -> None:
@@ -99,7 +100,8 @@ def _append_private_jsonl(path: Path, row: dict[str, Any]) -> None:
     fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-    os.chmod(path, 0o600)
+    with contextlib.suppress(OSError):
+        os.chmod(path, 0o600)
 
 
 def assert_demo_account(account: dict[str, Any]) -> None:

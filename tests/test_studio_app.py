@@ -837,6 +837,9 @@ def test_write_atomic_json_falls_back_on_errno22(tmp_path: Path, monkeypatch: An
         sys.path.insert(0, str(scripts_dir))
     import daytrade_all_weather_live as aw_live
     import daytrade_gold_demo_live as gold_live
+    import record_multi_ticks_live as rec_live
+
+    from trade_mcp import aw_demo_executor
 
     def _fail_replace(src: Any, dst: Any) -> None:
         raise OSError(22, "Invalid argument", str(src), None, str(dst))
@@ -845,11 +848,17 @@ def test_write_atomic_json_falls_back_on_errno22(tmp_path: Path, monkeypatch: An
 
     p1 = tmp_path / "gold_demo_v5_live.json"
     p2 = tmp_path / "multi_symbol_aw_v5_live.json"
+    p3 = tmp_path / "multi_symbol_rec_live.json"
+    p4 = tmp_path / "demo_exec_state.json"
     gold_live._write_atomic_json(p1, {"engine_version": "v5", "ok": True})
     aw_live._write_atomic_json(p2, {"engine_version": "v5", "count": 12})
+    rec_live._write_atomic_json(p3, {"engine_version": "v5", "count": 21})
+    aw_demo_executor._write_atomic_json(p4, {"ok": True})
 
     assert json.loads(p1.read_text(encoding="utf-8")) == {"engine_version": "v5", "ok": True}
     assert json.loads(p2.read_text(encoding="utf-8")) == {"engine_version": "v5", "count": 12}
+    assert json.loads(p3.read_text(encoding="utf-8")) == {"engine_version": "v5", "count": 21}
+    assert json.loads(p4.read_text(encoding="utf-8")) == {"ok": True}
     # No leftover .tmp files
     assert list(tmp_path.glob("*.tmp")) == []
 

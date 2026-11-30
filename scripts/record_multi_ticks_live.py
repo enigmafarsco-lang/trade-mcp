@@ -43,6 +43,7 @@ from daytrade_mt5_readonly_check import (  # noqa: E402
 from trade_mcp.bridge.native import McpError, find, records, to_epoch  # noqa: E402
 from trade_mcp.config import Config, load_dotenv  # noqa: E402
 from trade_mcp.s1_velocity_surfer import analyze_m1_sr_context  # noqa: E402
+from trade_mcp.studio_app import write_resilient_json  # noqa: E402
 
 # Wave-surfing asset groups in priority order (excluding XAUUSD which is already recorded separately)
 WAVE_CANDIDATE_GROUPS: list[tuple[str, str, tuple[str, ...]]] = [
@@ -88,10 +89,8 @@ def _open_private_append(path: Path) -> Any:
 
 
 def _write_atomic_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    """Write JSON resiliently, falling back to logs/studio_state or /tmp if reports/paper_live hits Errno 22."""
+    write_resilient_json(path, payload, root=ROOT)
 
 
 def _match_symbol_for_prefixes(
