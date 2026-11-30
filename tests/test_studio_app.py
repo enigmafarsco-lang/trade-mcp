@@ -1153,3 +1153,14 @@ def test_missed_trends_audit_and_fast_crypto_wave(tmp_path: Path) -> None:
     assert disk_rep["symbols_count"] == 2
     assert "SOXX ETF CFD_i" in disk_rep["variants"]["BASE_V5_CURRENT"]["per_symbol"]
     assert "NAS100_i" in disk_rep["variants"]["BASE_V5_CURRENT"]["per_symbol"]
+
+    # Also verify fast standalone R:R Lab (ORDERS=0, 8 variants, loser_timeout & mode toggles)
+    import audit_wave_rr_lab as rrl
+
+    rr_rep = rrl.run_rr_lab(logs_dir=logs_dir, risk_mult=1.0, workers=1, mock=True, verbose=False)
+    assert rr_rep["orders_submitted"] == 0
+    assert len(rr_rep["variants"]) == 8
+    assert "7_PB_ONLY_220SL_RUN" in rr_rep["variants"]
+    rr_disk = rrl.run_rr_lab(logs_dir=logs_dir, risk_mult=1.0, workers=2, mock=False, verbose=False)
+    assert rr_disk["orders_submitted"] == 0
+    assert rr_disk["symbols_count"] == 2

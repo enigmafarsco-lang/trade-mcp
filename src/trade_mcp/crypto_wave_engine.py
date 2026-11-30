@@ -42,6 +42,9 @@ class CryptoWaveConfig:
     add_lot: float = 0.0
     max_legs: int = 1
     allow_partial_split: bool = True
+    allow_pullback: bool = True
+    allow_break_5m: bool = True
+    allow_break_15m: bool = True
 
     # Mode A1: Early 5m base breakout (aligned with prior 10m+ trend OR sharp session-open impulse)
     min_5m_move: float = 2.00          # 5.0x ref_spread (~$240 BTC @ $48 ref, ~$8.75 ETH @ $1.75 ref)
@@ -92,6 +95,7 @@ class CryptoWaveConfig:
     trail_peak_frac: float = 0.32
     max_hold_sec: float = 2700.0         # 45m max hold for unextended trades
     runner_max_hold_sec: float = 5400.0  # 90m max hold for trailing winners
+    loser_timeout_sec: float = 0.0       # optional fast time-stop if still negative (0 = disabled)
 
     # Causal regime & quality filters
     block_counter_60m: float = 8.00
@@ -464,8 +468,18 @@ class CryptoWaveEngine:
                 if (b.side == "BUY" and tr_sl > b.stop_price) or (b.side == "SELL" and tr_sl < b.stop_price):
                     b.stop_price = tr_sl
 
-            # Max hold safety exit
+            # Optional fast time-stop for stale losers (prevents 45m slow bleeds to full SL)
             hold_sec = float(ts) - b.opened_at
+            if (
+                self.cfg.loser_timeout_sec > 0.0
+                and not b.partial_done
+                and hold_sec >= self.cfg.loser_timeout_sec
+                and fav <= 0.0
+            ):
+                events.extend(self.close_open(ts, bid, ask, reason="loser_timeout"))
+                return events
+
+            # Max hold safety exit
             max_h = self.cfg.runner_max_hold_sec if (b.partial_done or fav > 1.5) else self.cfg.max_hold_sec
             if hold_sec >= max_h:
                 events.extend(self.close_open(ts, bid, ask, reason="max_hold_timeout"))
@@ -488,12 +502,22 @@ class CryptoWaveEngine:
         m3, _ = self._fast_move_span(now_sec, 180)
         _, hi45, hi45_min, lo45, lo45_min, span45 = self._min_window_ext(now_min, self.cfg.pb_lookback_min)
 
-        can_pb = span45 >= 15 and (hi45 - lo45) >= self.cfg.pb_min_wave and (
-            (m3 >= self.cfg.pb_min_3m_resume and m90 >= self.cfg.pb_min_90s_resume)
-            or (m3 <= -self.cfg.pb_min_3m_resume and m90 <= -self.cfg.pb_min_90s_resume)
+        can_pb = (
+            self.cfg.allow_pullback
+            and span45 >= 15
+            and (hi45 - lo45) >= self.cfg.pb_min_wave
+            and (
+                (m3 >= self.cfg.pb_min_3m_resume and m90 >= self.cfg.pb_min_90s_resume)
+                or (m3 <= -self.cfg.pb_min_3m_resume and m90 <= -self.cfg.pb_min_90s_resume)
+            )
         )
-        can_a1 = abs(m5) >= self.cfg.min_5m_move and abs(m90) >= self.cfg.min_90s_confirm
-        can_a2 = span15 >= 600 and abs(m15) >= self.cfg.min_15m_move and abs(m3) >= self.cfg.min_3m_confirm
+        can_a1 = self.cfg.allow_break_5m and abs(m5) >= self.cfg.min_5m_move and abs(m90) >= self.cfg.min_90s_confirm
+        can_a2 = (
+            self.cfg.allow_break_15m
+            and span15 >= 600
+            and abs(m15) >= self.cfg.min_15m_move
+            and abs(m3) >= self.cfg.min_3m_confirm
+        )
         if not (can_pb or can_a1 or can_a2):
             return events
 
