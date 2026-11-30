@@ -78,17 +78,45 @@ def _ensure_in_reports_or_logs(path: Path) -> Path:
 
 
 def _write_atomic_json(path: Path, payload: dict[str, Any]) -> None:
+    """Write JSON resiliently across Linux/ext4 as well as NTFS/exFAT/FUSE mounts."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    tmp = path.with_name(f"{path.stem}_{os.getpid()}.tmp")
+    try:
+        try:
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, path)
+            return
+        except OSError:
+            pass
+        # Fallback 1: direct overwrite (handles NTFS/exFAT FUSE mounts where os.replace raises EINVAL)
+        try:
+            path.write_text(text, encoding="utf-8")
+            return
+        except OSError:
+            pass
+        # Fallback 2: unlink dirty/corrupted target inode after power loss, then replace/recreate
+        with contextlib.suppress(OSError):
+            path.unlink()
+        if tmp.is_file():
+            try:
+                tmp.rename(path)
+                return
+            except OSError:
+                pass
+        path.write_text(text, encoding="utf-8")
+    finally:
+        with contextlib.suppress(OSError):
+            if tmp.exists():
+                tmp.unlink()
 
 
 def _open_private_append(path: Path) -> Any:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     fh = os.fdopen(fd, "a", encoding="utf-8")
-    os.chmod(path, 0o600)
+    with contextlib.suppress(OSError):
+        os.chmod(path, 0o600)
     return fh
 
 
@@ -758,23 +786,29 @@ def main(argv: list[str] | None = None) -> int:
                                 last_status_mono = loop_t0
 
                             if report_path is not None and (loop_t0 - last_report_mono) >= args.report_seconds:
-                                _write_atomic_json(
-                                    report_path,
-                                    _build_report(
-                                        mode="dry_run" if dry_run else "demo_live",
-                                        symbol=args.symbol,
-                                        risk_mult=args.risk_mult,
-                                        started_utc=started_utc,
-                                        bid=last_bid,
-                                        ask=last_ask,
-                                        suite=suite,
-                                        executor=executor,
-                                        ticks_processed=ticks_processed,
-                                        ticks_recorded=ticks_recorded,
-                                        reconnect_count=reconnect_count,
-                                        consecutive_errors=consecutive_errors,
-                                    ),
-                                )
+                                try:
+                                    _write_atomic_json(
+                                        report_path,
+                                        _build_report(
+                                            mode="dry_run" if dry_run else "demo_live",
+                                            symbol=args.symbol,
+                                            risk_mult=args.risk_mult,
+                                            started_utc=started_utc,
+                                            bid=last_bid,
+                                            ask=last_ask,
+                                            suite=suite,
+                                            executor=executor,
+                                            ticks_processed=ticks_processed,
+                                            ticks_recorded=ticks_recorded,
+                                            reconnect_count=reconnect_count,
+                                            consecutive_errors=consecutive_errors,
+                                        ),
+                                    )
+                                except OSError as exc:
+                                    print(
+                                        f"[WARN] report write failed ({report_path.name}): {exc}",
+                                        flush=True,
+                                    )
                                 last_report_mono = loop_t0
 
                         except DemoSafetyError:

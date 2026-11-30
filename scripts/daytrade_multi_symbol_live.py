@@ -1050,7 +1050,13 @@ def main(argv: list[str] | None = None) -> int:
                                     consecutive_errors=consecutive_errors,
                                     mode="live",
                                 )
-                                _write_atomic_json(report_path, snap)
+                                try:
+                                    _write_atomic_json(report_path, snap)
+                                except OSError as exc:
+                                    print(
+                                        f"[WARN] report write failed ({report_path.name}): {exc}",
+                                        flush=True,
+                                    )
                                 last_report_mono = loop_t0
 
                         except Exception as exc:

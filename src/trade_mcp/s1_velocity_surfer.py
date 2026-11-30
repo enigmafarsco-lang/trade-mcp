@@ -25,6 +25,7 @@ real-account protections and ZERO broker orders (Paper-only + tick recorder/repl
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -1152,7 +1153,8 @@ def append_jsonl_private(path: Path, row: dict[str, Any]) -> None:
     fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-    os.chmod(path, 0o600)
+    with contextlib.suppress(OSError):
+        os.chmod(path, 0o600)
 
 
 def _mini_m1_context(closed_bars: list[list[float]]) -> dict[str, Any]:

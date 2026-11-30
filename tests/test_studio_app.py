@@ -6,6 +6,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 from trade_mcp.studio_app import create_studio_server
 
@@ -725,6 +726,133 @@ def test_crypto_wave_v5_catches_monday_open_drop_under_wide_spread(tmp_path: Pat
         assert eth_res["summary"]["total_pnl_usd"] > 5.0
     finally:
         server.server_close()
+
+
+def test_corrupted_snapshot_after_power_loss_never_crashes_state(tmp_path: Path) -> None:
+    """Power-loss corrupted/non-UTF-8 snapshot JSON must never crash /api/state."""
+    reports = tmp_path / "reports" / "paper_live"
+    reports.mkdir(parents=True)
+    (tmp_path / "logs").mkdir(parents=True)
+    # Non-UTF-8 binary garbage in Gold snapshot + truncated JSON in Multi snapshot
+    (reports / "gold_demo_v5_live.json").write_bytes(b"\xff\xfe\x00\x80CORRUPT_POWER_CUT")
+    (reports / "multi_symbol_aw_v5_live.json").write_text('{"schema": "v5", "symbols": {', encoding="utf-8")
+
+    server, _reader, _sup = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=5) as resp:
+            assert resp.status == 200
+            st = json.loads(resp.read().decode("utf-8"))
+        assert len(st["symbols_board"]) == 13
+        assert st["gold"]["source"] == "none"
+        assert st["multi"]["active"] is False
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_intraday_trades_survive_power_outage_restart(tmp_path: Path) -> None:
+    """Today's persisted JSONL closed trades restore onto the 13-symbol board after a restart without double-counting."""
+    from datetime import datetime, timezone
+
+    from trade_mcp.studio_app import StudioDataReader
+
+    reports = tmp_path / "reports" / "paper_live"
+    logs = tmp_path / "logs"
+    reports.mkdir(parents=True)
+    logs.mkdir(parents=True)
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    persisted = [
+        {"symbol": "NAS100_i", "side": "SELL", "net_pnl_usd": 0.23, "exit_price": 24910.0, "closed_utc": f"{today}T09:31:00+00:00"},
+        {"symbol": "NAS100_i", "side": "SELL", "net_pnl_usd": 1.69, "exit_price": 24860.0, "closed_utc": f"{today}T10:07:00+00:00"},
+        {"symbol": "US30_i", "side": "SELL", "net_pnl_usd": 1.43, "exit_price": 44120.0, "closed_utc": f"{today}T10:09:00+00:00"},
+        {"symbol": "GER40_i", "side": "SELL", "net_pnl_usd": 2.84, "exit_price": 19220.0, "closed_utc": f"{today}T10:10:00+00:00"},
+    ]
+    (logs / "multi_symbol_aw_v5_trades.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in persisted) + "\n",
+        encoding="utf-8",
+    )
+    # Simulate restarted multi_paper process with 0 in-memory trades
+    (reports / "multi_symbol_aw_v5_live.json").write_text(
+        json.dumps(
+            {
+                "schema": "multi_symbol_aw_v5_live",
+                "engine_version": "v5",
+                "preset": "all",
+                "updated_utc": f"{today}T10:45:00+00:00",
+                "symbols": {
+                    "NAS100_i": {"role": "PROVEN", "account": {"trades_count": 0, "net_profit_usd": 0.0, "floating_pnl_usd": 0.0}},
+                    "US30_i": {"role": "WATCH", "account": {"trades_count": 0, "net_profit_usd": 0.0, "floating_pnl_usd": 0.0}},
+                    "GER40_i": {"role": "WATCH", "account": {"trades_count": 0, "net_profit_usd": 0.0, "floating_pnl_usd": 0.0}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    reader = StudioDataReader(tmp_path, enable_mt5_history=False)
+    st = reader.build_state()
+    by_sym = {r["symbol"]: r for r in st["symbols_board"]}
+    assert by_sym["NAS100_i"]["trades"] == 2
+    assert by_sym["NAS100_i"]["pnl_usd"] == 1.92
+    assert by_sym["US30_i"]["trades"] == 1
+    assert by_sym["US30_i"]["pnl_usd"] == 1.43
+    assert by_sym["GER40_i"]["trades"] == 1
+    assert by_sym["GER40_i"]["pnl_usd"] == 2.84
+    assert st["multi"]["trades"] == 4
+    assert st["multi"]["proven_pnl_usd"] == 1.92
+    assert st["multi"]["all_pnl_usd"] == 6.19
+
+    # Zero double-counting when live snapshot already includes the 2 NAS100_i trades
+    (reports / "multi_symbol_aw_v5_live.json").write_text(
+        json.dumps(
+            {
+                "schema": "multi_symbol_aw_v5_live",
+                "engine_version": "v5",
+                "preset": "all",
+                "updated_utc": f"{today}T10:46:00+00:00",
+                "symbols": {
+                    "NAS100_i": {"role": "PROVEN", "account": {"trades_count": 2, "net_profit_usd": 1.92, "floating_pnl_usd": 0.0}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    st2 = reader.build_state()
+    by_sym2 = {r["symbol"]: r for r in st2["symbols_board"]}
+    assert by_sym2["NAS100_i"]["trades"] == 2
+    assert by_sym2["NAS100_i"]["pnl_usd"] == 1.92
+
+
+def test_write_atomic_json_falls_back_on_errno22(tmp_path: Path, monkeypatch: Any) -> None:
+    """On NTFS/exFAT mounts where os.replace raises [Errno 22] Invalid argument, _write_atomic_json falls back cleanly."""
+    import os
+    import sys
+
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    import daytrade_all_weather_live as aw_live
+    import daytrade_gold_demo_live as gold_live
+
+    def _fail_replace(src: Any, dst: Any) -> None:
+        raise OSError(22, "Invalid argument", str(src), None, str(dst))
+
+    monkeypatch.setattr(os, "replace", _fail_replace)
+
+    p1 = tmp_path / "gold_demo_v5_live.json"
+    p2 = tmp_path / "multi_symbol_aw_v5_live.json"
+    gold_live._write_atomic_json(p1, {"engine_version": "v5", "ok": True})
+    aw_live._write_atomic_json(p2, {"engine_version": "v5", "count": 12})
+
+    assert json.loads(p1.read_text(encoding="utf-8")) == {"engine_version": "v5", "ok": True}
+    assert json.loads(p2.read_text(encoding="utf-8")) == {"engine_version": "v5", "count": 12}
+    # No leftover .tmp files
+    assert list(tmp_path.glob("*.tmp")) == []
+
 
 
 

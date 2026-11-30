@@ -65,12 +65,13 @@ def _safe_float(val: Any, default: float = 0.0) -> float:
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
-    if not path.is_file():
-        return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        if not path.is_file():
+            return None
+        raw = path.read_bytes().decode("utf-8", errors="replace")
+        data = json.loads(raw)
         return data if isinstance(data, dict) else None
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, ValueError, json.JSONDecodeError):
         return None
 
 
@@ -113,13 +114,23 @@ def _parse_iso_ts(val: Any) -> float | None:
         return None
 
 
+def _safe_mtime(path: Path) -> float:
+    try:
+        return float(path.stat().st_mtime)
+    except OSError:
+        return 0.0
+
+
 def _latest_tick_file(logs_dir: Path, symbol: str) -> Path | None:
     safe_sym = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in symbol)
-    matches = sorted(
-        logs_dir.glob(f"s1_ticks_{safe_sym}*.jsonl"),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
+    try:
+        matches = sorted(
+            logs_dir.glob(f"s1_ticks_{safe_sym}*.jsonl"),
+            key=_safe_mtime,
+            reverse=True,
+        )
+    except OSError:
+        return None
     return matches[0] if matches else None
 
 
@@ -127,10 +138,13 @@ def _all_tick_files(logs_dir: Path, symbol: str, *, max_files: int = 0) -> list[
     """Return matching tick log files (`max_files=0` returns all sorted chronologically by filename)."""
     safe_sym = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in symbol)
     pattern = "s1_ticks_XAUUSD*.jsonl" if safe_sym.upper().startswith("XAUUSD") else f"s1_ticks_{safe_sym}*.jsonl"
-    if max_files > 0:
-        matches = sorted(logs_dir.glob(pattern), key=lambda p: p.stat().st_mtime)
-        return matches[-max_files:]
-    return sorted(logs_dir.glob(pattern))
+    try:
+        if max_files > 0:
+            matches = sorted(logs_dir.glob(pattern), key=_safe_mtime)
+            return matches[-max_files:]
+        return sorted(logs_dir.glob(pattern))
+    except OSError:
+        return []
 
 
 def _symbol_tick_stats(logs_dir: Path, symbol: str, *, now_ts: float) -> dict[str, Any]:
@@ -575,7 +589,35 @@ class StudioDataReader:
         multi_raw = self._load_multi_snapshot()
         scan_quotes = self._load_scan_quotes()
         gold_orders = _tail_jsonl(self.logs_dir / "gold_demo_v5_orders.jsonl", max_lines=80)
-        multi_trades = _tail_jsonl(self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", max_lines=120)
+        gold_log_trades = _tail_jsonl(self.logs_dir / "gold_demo_v5_trades.jsonl", max_lines=200)
+        multi_trades = _tail_jsonl(self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", max_lines=500)
+
+        # Aggregate today's persistent closed trades from JSONL logs so restarts / power outages
+        # never wipe intraday PnL & trade counts from the Live Board or Summary Cards.
+        today_utc_prefix = datetime.fromtimestamp(now_ts, tz=timezone.utc).strftime("%Y-%m-%d")
+        today_multi_by_sym: dict[str, tuple[int, float]] = {}
+        seen_multi_keys: set[tuple[str, str, str, float, float]] = set()
+        for tr in multi_trades:
+            sym_t = str(tr.get("symbol") or "").strip()
+            if not sym_t:
+                continue
+            ts_str = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")
+            ts_val = _parse_iso_ts(ts_str)
+            day_str = (
+                datetime.fromtimestamp(ts_val, tz=timezone.utc).strftime("%Y-%m-%d")
+                if ts_val is not None
+                else ts_str[:10]
+            )
+            if day_str != today_utc_prefix:
+                continue
+            pnl_t = _safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0)
+            exit_t = round(_safe_float(tr.get("exit_price"), 0.0), 4)
+            dedup_k = (sym_t, ts_str[:19], str(tr.get("side") or "").upper(), exit_t, round(pnl_t, 2))
+            if dedup_k in seen_multi_keys:
+                continue
+            seen_multi_keys.add(dedup_k)
+            prev_c, prev_p = today_multi_by_sym.get(sym_t, (0, 0.0))
+            today_multi_by_sym[sym_t] = (prev_c + 1, round(prev_p + pnl_t, 2))
 
         # 1) Gold summary
         gold_tick = _symbol_tick_stats(self.logs_dir, "XAUUSD_i", now_ts=now_ts)
@@ -711,8 +753,17 @@ class StudioDataReader:
             q = (sdata or {}).get("quote") or {}
             meta = (sdata or {}).get("meta") or {}
             price = _safe_float(q.get("bid"), tstat["last_bid"]) or scan_quotes.get(sym, 0.0)
-            pnl = round(_safe_float(acct.get("net_profit_usd"), 0.0) + _safe_float(acct.get("floating_pnl_usd"), 0.0), 2)
-            tcnt = int(acct.get("trades_count") or 0)
+            session_cnt = int(acct.get("trades_count") or 0)
+            session_realized = _safe_float(acct.get("net_profit_usd"), 0.0)
+            floating = _safe_float(acct.get("floating_pnl_usd"), 0.0)
+            log_cnt, log_pnl = today_multi_by_sym.get(sym, (0, 0.0))
+            if log_cnt > session_cnt:
+                # Process restarted today (e.g. after power loss): restore today's persisted closed PnL
+                tcnt = log_cnt
+                pnl = round(log_pnl + floating, 2)
+            else:
+                tcnt = session_cnt
+                pnl = round(session_realized + floating, 2)
             role_txt = str((sdata or {}).get("role") or default_role).upper()
             opens_here = (sdata or {}).get("open_positions") or []
             radar_raw = (sdata or {}).get("radar")
@@ -782,8 +833,46 @@ class StudioDataReader:
                 "pnl_usd": None,
                 "detail": f"ticket={row.get('ticket', '')} {row.get('reason', row.get('error', ''))}".strip(),
             })
-        all_closed_trades: list[dict[str, Any]] = list(gold_recent_trades) + list(multi_trades)
-        for tr in all_closed_trades[-60:]:
+        # Merge persistent Gold closed trades (deduplicated) so Gold history also survives restarts
+        gold_seen: set[tuple[str, str, float, float]] = set()
+        merged_gold_trades: list[dict[str, Any]] = []
+        for tr in list(gold_log_trades) + list(gold_recent_trades):
+            if not isinstance(tr, dict):
+                continue
+            ts_s = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")[:19]
+            pnl_g = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
+            exit_g = round(_safe_float(tr.get("exit_price"), 0.0), 3)
+            k_g = (ts_s, str(tr.get("side") or "").upper(), exit_g, pnl_g)
+            if k_g in gold_seen:
+                continue
+            gold_seen.add(k_g)
+            merged_gold_trades.append({"symbol": "XAUUSD_i", **tr})
+        today_gold_cnt = 0
+        today_gold_pnl = 0.0
+        for tr in merged_gold_trades:
+            ts_str = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")
+            ts_val = _parse_iso_ts(ts_str)
+            day_str = (
+                datetime.fromtimestamp(ts_val, tz=timezone.utc).strftime("%Y-%m-%d")
+                if ts_val is not None
+                else ts_str[:10]
+            )
+            if day_str == today_utc_prefix:
+                today_gold_cnt += 1
+                today_gold_pnl = round(
+                    today_gold_pnl + _safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0),
+                    2,
+                )
+        if today_gold_cnt > gold_trades_cnt:
+            gold_trades_cnt = today_gold_cnt
+            gold_pnl = today_gold_pnl
+            if board and board[0]["symbol"] == "XAUUSD_i":
+                board[0]["trades"] = gold_trades_cnt
+                board[0]["pnl_usd"] = gold_pnl
+
+        all_closed_trades: list[dict[str, Any]] = merged_gold_trades + list(multi_trades)
+        recent_for_feed: list[dict[str, Any]] = merged_gold_trades[-30:] + list(multi_trades)[-60:]
+        for tr in recent_for_feed:
             pnl = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
             tr_sym = str(tr.get("symbol") or "XAUUSD_i")
             tr_venue = str(
@@ -1957,6 +2046,15 @@ def create_studio_server(
             self._send_bytes(raw, "application/json; charset=utf-8", status=status)
 
         def do_GET(self) -> None:  # noqa: N802
+            try:
+                self._handle_get()
+            except Exception as exc:
+                self._send_json(
+                    {"ok": False, "error": f"{type(exc).__name__}: {exc}"},
+                    status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                )
+
+        def _handle_get(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path
             qs = parse_qs(parsed.query)

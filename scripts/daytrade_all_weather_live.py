@@ -13,6 +13,7 @@ Strictly paper-only (`ORDERS=0`, `TRADE_MCP_ALLOW_TRADING=false`). Zero broker o
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import signal
@@ -57,10 +58,37 @@ def _ensure_in_reports_or_logs(path: Path) -> Path:
 
 
 def _write_atomic_json(path: Path, payload: dict[str, Any]) -> None:
+    """Write JSON resiliently across Linux/ext4 as well as NTFS/exFAT/FUSE mounts."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp_path, path)
+    text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    tmp_path = path.with_name(f"{path.stem}_{os.getpid()}.tmp")
+    try:
+        try:
+            tmp_path.write_text(text, encoding="utf-8")
+            os.replace(tmp_path, path)
+            return
+        except OSError:
+            pass
+        # Fallback 1: direct overwrite (handles NTFS/exFAT FUSE mounts where os.replace raises EINVAL)
+        try:
+            path.write_text(text, encoding="utf-8")
+            return
+        except OSError:
+            pass
+        # Fallback 2: unlink dirty/corrupted target inode after power loss, then replace/recreate
+        with contextlib.suppress(OSError):
+            path.unlink()
+        if tmp_path.is_file():
+            try:
+                tmp_path.rename(path)
+                return
+            except OSError:
+                pass
+        path.write_text(text, encoding="utf-8")
+    finally:
+        with contextlib.suppress(OSError):
+            if tmp_path.exists():
+                tmp_path.unlink()
 
 
 def _server_now(feed: ReadOnlyNativeFeed) -> tuple[float, datetime]:
@@ -437,7 +465,10 @@ def main(argv: list[str] | None = None) -> int:
                     reconnect_count=reconnect_count,
                     consecutive_errors=consecutive_errors,
                 )
-                _write_atomic_json(report_path, snap_now)
+                try:
+                    _write_atomic_json(report_path, snap_now)
+                except OSError as exc:
+                    print(f"[WARN] report write failed ({report_path.name}): {exc}", flush=True)
 
             _print_mt5_panel(
                 suite,
@@ -456,7 +487,8 @@ def main(argv: list[str] | None = None) -> int:
                 tick_path.parent.mkdir(parents=True, exist_ok=True)
                 fd = os.open(str(tick_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
                 tick_fh = os.fdopen(fd, "a", encoding="utf-8")
-                os.chmod(tick_path, 0o600)
+                with contextlib.suppress(OSError):
+                    os.chmod(tick_path, 0o600)
 
             last_rec_quote: tuple[float, float] | None = None
             last_rec_change_ts = 0.0

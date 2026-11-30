@@ -2021,11 +2021,21 @@
     async function fetchState() {
       try {
         const resp = await fetch("/api/state", { cache: "no-store" });
-        if (!resp.ok) return;
+        if (!resp.ok) {
+          let errMsg = `HTTP ${resp.status}`;
+          try {
+            const errData = await resp.json();
+            if (errData && errData.error) errMsg = errData.error;
+          } catch (_) {}
+          document.getElementById("clockTxt").textContent = `State error: ${errMsg}`;
+          document.getElementById("liveDot").classList.add("idle");
+          return;
+        }
         const data = await resp.json();
         renderState(data);
         document.getElementById("liveDot").classList.remove("idle");
       } catch (e) {
+        document.getElementById("clockTxt").textContent = `Connecting... (${e && e.message ? e.message : "offline"})`;
         document.getElementById("liveDot").classList.add("idle");
       }
     }
