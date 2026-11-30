@@ -66,3 +66,11 @@ export_tick_window.py --day 2026-11-30 --from 16:30 --to 19:05 --out ~/trade-mcp
 audit_missed_impulses.py --analysis-dir ...1630-1905 --journal ...{multi_symbol,gold_demo}_trades.jsonl --min-pct 0.25
 audit_trend_gate.py     --analysis-dir ...1630-1905 --journal ... --lookback 900
 ```
+
+## ۷) ابزار آدیت G1/G2/G4 — آمادهٔ اجرا (هنوز هیچ نتیجه‌ای نداریم)
+
+- `scripts/audit_sl_floor.py` — بازپخشِ تیک‌های ۱ ثانیه‌ای با SL بازتر: `cf_dist = max(SL_اصلی, k×ATR_1m)` با ATR از midهای ۱ دقیقه‌ای (Wilder) و افقِ `--minutes` (پیش‌فرض ۱۵). برای هر k: چند معامله cf‑stop می‌خورند، چند تا تا بازگشت به قیمت ورود زنده می‌مانند (`be_reclaimed`)، و ΔPnL نسبت به واقعیت (خروجی‌های TP/ratchet/BE بازشبیه‌سازی نمی‌شوند؛ معاملاتِ نخورده به‌صورت MTM گزارش می‌شوند — کران است، نه بک‌تست). vp از median امروزِ ژورنال در $/واحد‑قیمت محاسبه می‌شود.
+- `scripts/audit_entry_gates.py` — در لحظهٔ ورود: اسپرد (٪ و مطلق)، سن آخرین تیک، frozen‑run در ۶۰ ثانیه‌ی قبل، `speed60` (٪ حرکت ۶۰ ثانیه‌ی قبل — همان کمیتی که dynamic sizing باید با آن مقیاس شود) + what‑if skip‑gateها (frozen/spread/age و ترکیبی) و باکت‌های speed60 در برابر PnL (ورودی خام G4).
+- G4 (فرمول dynamic lot در production) در این اسکریپت‌ها محاسبه نمی‌شود چون فرمول تولید را نداریم؛ نیازمند paste تابع‌های `compute_dynamic_l1_lot` / `compute_dynamic_add_lot` + پروفایل `VSNAP6_24H` است.
+- هیچ‌کدام هنوز روی دادهٔ واقعی اجرا نشده‌اند. اول همین پنجرهٔ امروز (`2026-11-30_1630-1905`)، بعد چندروزه (`export_tick_window.py` برای روزهای قبل).
+- اجرای G1/G2 قبل از Studio الزامی است؛ نتیجهٔ «خوب» یعنی Δ مثبت روی زیرمجموعهٔ hard‑SL در چند روز، نه یک بعدازظهر.
