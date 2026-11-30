@@ -1,0 +1,250 @@
+--- a/scripts/run_trading_studio.py
++++ b/scripts/run_trading_studio.py
+@@ -14,7 +14,9 @@
+ from __future__ import annotations
+ 
+ import argparse
++import errno
+ import signal
++import subprocess
+ import sys
+ import webbrowser
+ from pathlib import Path
+@@ -27,6 +29,59 @@
+ from trade_mcp.studio_app import StudioDataReader, create_studio_server  # noqa: E402
+ 
+ 
++def _git_head_sha() -> str:
++    """Short git SHA of the code this process is running (best effort)."""
++    try:
++        out = subprocess.check_output(
++            ["git", "rev-parse", "--short", "HEAD"],
++            cwd=str(ROOT),
++            stderr=subprocess.DEVNULL,
++            timeout=5,
++        )
++        sha = out.decode("utf-8", "replace").strip()
++        return sha
++    except Exception:
++        return ""
++
++
++def _print_port_in_use_help(host: str, port: int) -> None:
++    """Friendly, actionable guidance instead of a raw traceback (errno 98)."""
++    bar = "=" * 68
++    lines = [
++        bar,
++        f" [STUDIO] Port {port} is already in use (EADDRINUSE).",
++        bar,
++        " The Studio is ALREADY RUNNING on this machine — usually the very",
++        " process whose dashboard you have open in the browser. A second copy",
++        " can never bind the same port. Nothing is broken; do NOT panic-restart.",
++        "",
++        " HOW TO SEE WHO HOLDS THE PORT:",
++        f"   ss -ltnp | grep {port}",
++        f"   sudo lsof -iTCP:{port} -sTCP:LISTEN -P",
++        f"   fuser {port}/tcp",
++        "",
++        " IF YOU WANT THE OLD INSTANCE (e.g. it runs old code before `git pull`):",
++        "   1) In the Studio UI press:  Stop Gold Demo  and  Stop 21 Symbols",
++        "      (check that Open Positions == 0 before stopping)",
++        "   2) Stop the old Studio process (Ctrl+C in its terminal, or:",
++        f"      kill <PID>   or   fuser -k {port}/tcp )",
++        "   3) Start the new build again:",
++        f"      python3 scripts/run_trading_studio.py --port {port}",
++        "      or simply:  scripts/restart_trading_studio.sh "
++        f"{port} --yes",
++        "",
++        " NOTE: stopping the Studio halts 1-second tick recording AND the Gold",
++        " MT5 Demo order manager. Only do it on purpose.",
++        "",
++        f" IF YOU JUST WANT A READ-ONLY LOOK AT THE SAME DATA, use another port:",
++        f"   python3 scripts/run_trading_studio.py --port {port + 1} --read-only",
++        " (never press Start in that copy — two writers would manage the same",
++        "  MT5 Demo account and duplicate orders)",
++        bar,
++    ]
++    print("\n".join(lines), file=sys.stderr, flush=True)
++
++
+ def main(argv: list[str] | None = None) -> int:
+     parser = argparse.ArgumentParser(description="All-Weather V5 Live Trading Studio Web App")
+     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1; use 0.0.0.0 for LAN/preview)")
+@@ -48,12 +103,21 @@
+         print(StudioDataReader(ROOT).build_text_report())
+         return 0
+ 
+-    server, _, supervisor = create_studio_server(
+-        root=ROOT,
+-        host=args.host,
+-        port=args.port,
+-        read_only=args.read_only,
+-    )
++    build_sha = _git_head_sha()
++
++    try:
++        server, _, supervisor = create_studio_server(
++            root=ROOT,
++            host=args.host,
++            port=args.port,
++            read_only=args.read_only,
++        )
++    except OSError as exc:
++        in_use = exc.errno == errno.EADDRINUSE or "Address already in use" in str(exc)
++        if in_use:
++            _print_port_in_use_help(args.host, args.port)
++            return 2
++        raise
+ 
+     def _shutdown(_sig: int, _frame: Any) -> None:
+         print("\n[STUDIO] Shutting down...", flush=True)
+@@ -66,8 +130,9 @@
+ 
+     url = f"http://{'127.0.0.1' if args.host in ('0.0.0.0', '::') else args.host}:{args.port}"
+     mode_lbl = "READ-ONLY MONITOR" if args.read_only else "LIVE CONTROLS ENABLED (LOCALHOST)"
++    build_lbl = f"  |  build git {build_sha}" if build_sha else ""
+     print("=" * 68, flush=True)
+-    print(f" ALL-WEATHER V5 TRADING STUDIO  |  {mode_lbl}", flush=True)
++    print(f" ALL-WEATHER V5 TRADING STUDIO  |  {mode_lbl}{build_lbl}", flush=True)
+     print(f" URL: {url}", flush=True)
+     print(" Press Ctrl+C to stop.", flush=True)
+     print("=" * 68, flush=True)
+--- a/scripts/restart_trading_studio.sh
++++ b/scripts/restart_trading_studio.sh
+@@ -0,0 +1,136 @@
++#!/usr/bin/env bash
++# Safe restart helper for the All-Weather V5 Trading Studio.
++#
++# WHY THIS EXISTS
++#   The Studio keeps its Python code in memory. After `git pull` the files on
++#   disk are new, but a still-running Studio keeps trading the OLD build
++#   (this is exactly how the 2026-11-30 gold losses happened: the running
++#   instance was the pre-M5 "V5 Pure (Default · Best)" build while the
++#   repository already contained the proven `v5_m5_pullback` default).
++#   Restarting is therefore mandatory after every pull — but a second
++#   `run_trading_studio.py` cannot bind the port (Errno 98) until the old
++#   process is gone.
++#
++# WHAT IT DOES
++#   1. Finds the process(es) listening on the port.
++#   2. Shows their command lines. Kills ONLY those whose command line looks
++#      like this repo's Studio (run_trading_studio.py / trade_mcp) — it will
++#      never touch an unrelated application that happens to hold the port.
++#   3. Sends SIGTERM (graceful; the Studio's own handler stops the Gold MT5
++#      Demo worker and the 21-symbol Paper recorder cleanly), waits for the
++#      port to free up.
++#   4. Relaunches the Studio with the CURRENT code:
++#        python3 scripts/run_trading_studio.py --port <PORT>
++#
++# USAGE
++#   scripts/restart_trading_studio.sh                # dry-run, prints the plan
++#   scripts/restart_trading_studio.sh 8795 --yes     # actually restart
++#
++# SAFETY
++#   - Without --yes it only prints what it would do.
++#   - Stopping the Studio stops MT5 Demo order management AND 1-second tick
++#     recording for all 22 symbols. Prefer doing it when Open Positions == 0.
++#   - This script never enables live/real trading. Gold stays MT5 DEMO-ONLY.
++
++set -u
++
++PORT="8795"
++ASSUME_YES="0"
++for arg in "$@"; do
++    case "$arg" in
++        --yes) ASSUME_YES="1" ;;
++        ''|*[!0-9]*)
++            echo "Unknown argument: $arg" >&2
++            echo "Usage: $0 [PORT] [--yes]" >&2
++            exit 2
++            ;;
++        *) PORT="$arg" ;;
++    esac
++done
++
++REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
++cd "$REPO_ROOT" || { echo "Cannot cd to repo root: $REPO_ROOT" >&2; exit 1; }
++
++find_pids() {
++    # ss(8) output looks like: ... users:(("python3",pid=1234,fd=5)) ...
++    if command -v ss >/dev/null 2>&1; then
++        ss -ltnp 2>/dev/null | grep -E "[:.]${PORT}\b" | grep -oE "pid=[0-9]+" | cut -d= -f2 | sort -u
++        return 0
++    fi
++    if command -v lsof >/dev/null 2>&1; then
++        lsof -nP -tiTCP:"${PORT}" -sTCP:LISTEN 2>/dev/null | sort -u
++        return 0
++    fi
++    if command -v fuser >/dev/null 2>&1; then
++        fuser "${PORT}/tcp" 2>/dev/null | tr -s ' ' '\n' | grep -E '^[0-9]+$' | sort -u
++        return 0
++    fi
++    return 1
++}
++
++cmdline_of() {
++    tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null || ps -p "$1" -o args= 2>/dev/null || echo "?"
++}
++
++echo "== All-Weather V5 Trading Studio — safe restart =="
++echo "Repo root : $REPO_ROOT"
++echo "Port      : $PORT"
++echo "Build now : $(git rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
++echo
++
++mapfile -t PIDS < <(find_pids) || { echo "Could not probe the port (no ss/lsof/fuser)." >&2; exit 1; }
++
++if [ "${#PIDS[@]}" -eq 0 ] || { [ "${#PIDS[@]}" -eq 1 ] && [ -z "${PIDS[0]}" ]; }; then
++    echo "Port $PORT is FREE. Starting the Studio..."
++    if [ "$ASSUME_YES" = "1" ]; then
++        exec python3 scripts/run_trading_studio.py --port "$PORT"
++    fi
++    echo "(dry-run) Would run: python3 scripts/run_trading_studio.py --port $PORT"
++    exit 0
++fi
++
++STUDIO_PIDS=()
++FOREIGN_PIDS=()
++for pid in "${PIDS[@]}"; do
++    [ -z "$pid" ] && continue
++    cmd="$(cmdline_of "$pid")"
++    echo "PID $pid -> $cmd"
++    if [[ "$cmd" == *run_trading_studio.py* || "$cmd" == *trade_mcp* ]]; then
++        STUDIO_PIDS+=("$pid")
++    else
++        FOREIGN_PIDS+=("$pid")
++    fi
++done
++echo
++
++if [ "${#FOREIGN_PIDS[@]}" -gt 0 ]; then
++    echo "REFUSING to kill: ${FOREIGN_PIDS[*]} — these do not look like this repo's Studio." >&2
++    echo "Free port $PORT yourself or start the Studio on another port:" >&2
++    echo "  python3 scripts/run_trading_studio.py --port $((PORT + 1)) --read-only" >&2
++    exit 3
++fi
++
++if [ "$ASSUME_YES" != "1" ]; then
++    echo "DRY-RUN — would gracefully stop Studio PID(s): ${STUDIO_PIDS[*]}"
++    echo "then start: python3 scripts/run_trading_studio.py --port $PORT"
++    echo "Re-run with --yes to actually do it."
++    exit 0
++fi
++
++echo "Stopping Studio PID(s): ${STUDIO_PIDS[*]} (SIGTERM, graceful)..."
++for pid in "${STUDIO_PIDS[@]}"; do
++    kill "$pid" 2>/dev/null || true
++done
++
++for i in $(seq 1 30); do
++    sleep 0.5
++    mapfile -t LEFT < <(find_pids) || LEFT=()
++    if [ "${#LEFT[@]}" -eq 0 ] || { [ "${#LEFT[@]}" -eq 1 ] && [ -z "${LEFT[0]}" ]; }; then
++        echo "Port $PORT is free after ~$((i * 500)) ms."
++        echo "Starting Studio with current build..."
++        exec python3 scripts/run_trading_studio.py --port "$PORT"
++    fi
++done
++
++echo "Port $PORT did not free up in 15s — not force-killing. Check the process(es) above." >&2
++exit 4
