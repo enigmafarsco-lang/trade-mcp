@@ -313,6 +313,7 @@ def main() -> int:
     ap.add_argument("--out", default="", help="output dir (default reports/analysis/<day>_<from>-<to>)")
     ap.add_argument("--symbols", default="", help="comma-separated symbol filter (default: all recorded)")
     ap.add_argument("--max-rows", type=int, default=400_000, help="keep at most this many raw rows total (default 400k)")
+    ap.add_argument("--logs-dir", default="", help="where s1_ticks_*.jsonl live (default: <repo>/logs; e.g. point at the NTFS archive read-only)")
     args = ap.parse_args()
 
     try:
@@ -325,7 +326,7 @@ def main() -> int:
         print("--to must be after --from", file=sys.stderr)
         return 2
 
-    logs_dir = ROOT / "logs"
+    logs_dir = Path(args.logs_dir).expanduser() if args.logs_dir else ROOT / "logs"
     tag = f"{args.day}_{args.from_hhmm.replace(':', '')}-{args.to_hhmm.replace(':', '')}"
     out_dir = Path(args.out) if args.out else ROOT / "reports" / "analysis" / tag
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -29,11 +29,29 @@ import sys
 from pathlib import Path
 
 
+def _span_minutes(window: Path) -> float:
+    try:
+        meta = json.loads((window / "summary.json").read_text(encoding="utf-8"))
+        def mins(x):
+            h, m = (int(v) for v in str(x).split(":")[:2])
+            return h * 60 + m
+        return float(mins(meta.get("to_utc", "24:00")) - mins(meta.get("from_utc", "00:00")))
+    except Exception:
+        return 0.0
+
+
 def find_window(root: Path, day: str):
-    cands = sorted(p for p in root.glob(f"{day}_*") if p.is_dir() and (p / "summary.json").exists())
+    cands = [p for p in sorted(root.glob(f"{day}_*")) if p.is_dir() and (p / "summary.json").exists()]
     if not cands:
-        cands = sorted(p for p in root.glob(f"{day}*") if p.is_dir() and (p / "summary.json").exists())
-    return cands[0] if cands else None
+        cands = [p for p in sorted(root.glob(f"{day}*")) if p.is_dir() and (p / "summary.json").exists()]
+    if not cands:
+        return None
+    if len(cands) > 1:
+        best = max(cands, key=_span_minutes)
+        spans = ", ".join(f"{p.name}={_span_minutes(p):.0f}m" for p in cands)
+        print(f"[window] {day}: {len(cands)} candidates ({spans}) -> using widest: {best.name}")
+        return best
+    return cands[0]
 
 
 def run_json(script: Path, window: Path, journals: list[Path], extra: list[str]) -> dict | None:
@@ -61,6 +79,10 @@ def main() -> int:
     ap.add_argument("--days", required=True, help="comma-separated YYYY-MM-DD list")
     ap.add_argument("--export-missing", action="store_true",
                     help="export a full-day window via export_tick_window.py when missing")
+    ap.add_argument("--logs-dir", default=None,
+                    help="pass-through to export_tick_window.py --logs-dir (e.g. the NTFS tick archive, read-only)")
+    ap.add_argument("--window", action="append", default=[],
+                    help="explicit per-day window override: --window 2026-11-30=reports/analysis/2026-11-30_1630-1905 (repeatable)")
     ap.add_argument("--k", default="1.0,1.5,2.0")
     ap.add_argument("--minutes", type=float, default=15.0)
     args = ap.parse_args()
@@ -70,13 +92,23 @@ def main() -> int:
     gates_script = repo / "scripts" / "audit_entry_gates.py"
     exporter = repo / "scripts" / "export_tick_window.py"
 
+    overrides = {}
+    for item in args.window:
+        if "=" not in item:
+            print(f"[warn] bad --window (expected day=path): {item}")
+            continue
+        d, p = item.split("=", 1)
+        overrides[d.strip()] = Path(p.strip())
+
     days = [d.strip() for d in args.days.split(",") if d.strip()]
     rows = []
     for day in days:
-        window = find_window(args.analysis_root, day)
+        window = overrides.get(day) or find_window(args.analysis_root, day)
         if window is None and args.export_missing:
             out = args.analysis_root / f"{day}_0000-2359"
             cmd = [sys.executable, str(exporter), "--day", day, "--from", "00:00", "--to", "23:59", "--out", str(out)]
+            if args.logs_dir:
+                cmd += ["--logs-dir", args.logs_dir]
             print(f"[export] {' '.join(cmd)}")
             subprocess.run(cmd, check=False)
             window = find_window(args.analysis_root, day)
