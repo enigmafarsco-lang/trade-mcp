@@ -26,6 +26,7 @@ import argparse
 import concurrent.futures
 import math
 import os
+import re
 import sys
 import time
 from dataclasses import replace
@@ -575,24 +576,31 @@ def run_audit(
     if mock:
         segs_by_sym, target_day = _make_mock_segments()
     else:
+        canon_by_safe = {re.sub(r"[^A-Za-z0-9_.-]+", "_", k): k for k in specs}
         discovered = discover_recorded_symbol_files(logs_dir)
         segs_by_sym = {}
         latest_ts = 0.0
-        for sym, files in sorted(discovered.items()):
-            segs, _raw, _kept = load_deduplicated_symbol_segments(files, gap_split_sec=120.0, dedupe_sec=0.22)
-            valid = [s for s in segs if len(s) >= 30]
+        for raw_sym, files in sorted(discovered.items()):
+            sym = canon_by_safe.get(raw_sym, raw_sym)
+            segs, _stats = load_deduplicated_symbol_segments(files, gap_split_sec=120.0, dedupe_sec=0.22)
+            # Strip heavy m1_ctx dicts into compact 3-tuples for low-overhead worker IPC
+            valid = [
+                [(float(row[0]), float(row[1]), float(row[2])) for row in s]
+                for s in segs
+                if len(s) >= 30
+            ]
             if not valid:
                 continue
             segs_by_sym[sym] = valid
             for s in valid:
-                latest_ts = max(latest_ts, _unpack_tick(s[-1])[0])
+                latest_ts = max(latest_ts, s[-1][0])
         if not target_day and latest_ts > 0.0:
             target_day = _day_str(latest_ts)
         if today_only and target_day:
             filtered: dict[str, list[list[Any]]] = {}
             for sym, segs in segs_by_sym.items():
                 day_segs = [
-                    [row for row in s if _day_str(_unpack_tick(row)[0]) == target_day]
+                    [row for row in s if _day_str(row[0]) == target_day]
                     for s in segs
                 ]
                 day_segs = [s for s in day_segs if len(s) >= 30]

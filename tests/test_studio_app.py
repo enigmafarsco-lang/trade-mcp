@@ -1131,3 +1131,25 @@ def test_missed_trends_audit_and_fast_crypto_wave(tmp_path: Path) -> None:
     diag = amt.diagnose_crypto_scan100_blocks("ETHEREUM_i", [eth_seg], target_day=day)
     assert diag["scan100_ticks"] > 0
     assert diag["peak_m5_norm"] >= 2.0
+
+    # Also verify REAL disk JSONL loading path (mock=False) + ProcessPoolExecutor + space-named ETF filename mapping
+    logs_dir = tmp_path / "real_logs"
+    logs_dir.mkdir(parents=True)
+    mock_segs, _ = amt._make_mock_segments()
+    (logs_dir / "s1_ticks_NAS100_i_20261130.jsonl").write_text(
+        "\n".join(json.dumps({"ts": t, "bid": b, "ask": a}) for t, b, a in mock_segs["NAS100_i"][0][:120]) + "\n",
+        encoding="utf-8",
+    )
+    (logs_dir / "s1_ticks_SOXX_ETF_CFD_i_20261130.jsonl").write_text(
+        "\n".join(
+            json.dumps({"ts": t0 + s, "bid": round(225.0 + 0.005 * s, 2), "ask": round(225.15 + 0.005 * s, 2)})
+            for s in range(120)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    disk_rep = amt.run_audit(logs_dir=logs_dir, target_day="", risk_mult=1.0, mock=False, workers=2, verbose=False)
+    assert disk_rep["orders_submitted"] == 0
+    assert disk_rep["symbols_count"] == 2
+    assert "SOXX ETF CFD_i" in disk_rep["variants"]["BASE_V5_CURRENT"]["per_symbol"]
+    assert "NAS100_i" in disk_rep["variants"]["BASE_V5_CURRENT"]["per_symbol"]
