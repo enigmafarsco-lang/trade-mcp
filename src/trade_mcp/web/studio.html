@@ -525,8 +525,8 @@
       </select>
       <button id="btnGoldStart" class="btn-demo" onclick="startGoldDemo()">Start Gold MT5 Demo</button>
       <button id="btnGoldStop" class="btn-stop" style="display:none" onclick="runControl({action:'stop_gold'})">Stop Gold Demo</button>
-      <button id="btnMultiStart" class="btn-paper" onclick="runControl({action:'start_multi', preset:'all'})">Start All 12 Paper + Log</button>
-      <button id="btnMultiStop" class="btn-stop" style="display:none" onclick="runControl({action:'stop_multi'})">Stop 12 Symbols</button>
+      <button id="btnMultiStart" class="btn-paper" onclick="runControl({action:'start_multi', preset:'all'})">Start All 21 Paper + Log</button>
+      <button id="btnMultiStop" class="btn-stop" style="display:none" onclick="runControl({action:'stop_multi'})">Stop 21 Symbols</button>
       <button id="btnCopyReport" class="btn-report" onclick="copyStudioReport()">Copy Report</button>
     </div>
   </header>
@@ -550,13 +550,13 @@
 
       <div class="card">
         <div class="card-head">
-          <span class="card-title">Other 12 Symbols (Paper)</span>
+          <span class="card-title">Other 21 Symbols (Paper)</span>
           <span id="multiPill" class="pill pill-paper">PAPER</span>
         </div>
         <div id="multiPnl" class="big-pnl flat">$0.00</div>
         <div class="meta-row">
           <span>NAS100 + XAGUSD: <b id="provenPnl" class="num">$0.00</b></span>
-          <span>All 12 Total: <b id="all12Pnl" class="num">$0.00</b></span>
+          <span>All 21 Total: <b id="all12Pnl" class="num">$0.00</b></span>
           <span>Trades: <b id="multiTrades" class="num">0</b></span>
         </div>
       </div>
@@ -582,7 +582,7 @@
     <!-- Main Studio View Tabs -->
     <nav class="view-nav">
       <button id="tabBtnLive" class="view-btn active" onclick="switchView('live')">Live Charts (Candles + 1s Ticks) &amp; Board</button>
-      <button id="tabBtnPnl" class="view-btn" onclick="switchView('pnl')">Profit / Loss Curves (Gold Demo + Gold Paper + All 12 Paper)</button>
+      <button id="tabBtnPnl" class="view-btn" onclick="switchView('pnl')">Profit / Loss Curves (Gold Demo + Gold Paper + All 21 Paper)</button>
     </nav>
 
     <!-- ================= TAB 1: LIVE CHARTS & BOARD ================= -->
@@ -663,10 +663,10 @@
       <!-- Lower 2-Column Workspace -->
       <div class="workspace">
         <div class="col">
-          <!-- All 13 Symbols Board -->
+          <!-- All 22 Symbols Board -->
           <div class="card">
             <div class="card-head">
-              <span class="card-title">All 13 Symbols Live Board</span>
+              <span class="card-title">All 22 Symbols Live Board</span>
               <span class="sub-clock">Click any row to open its Candles + 1s Ticks</span>
             </div>
             <div class="table-scroll">
@@ -722,7 +722,7 @@
         </div>
         <div class="log-tabs">
           <button class="sym-tab active" data-worker="gold_demo" onclick="selectLogTab('gold_demo', this)">Gold MT5 Demo</button>
-          <button class="sym-tab" data-worker="multi_paper" onclick="selectLogTab('multi_paper', this)">All 12 Symbols Paper</button>
+          <button class="sym-tab" data-worker="multi_paper" onclick="selectLogTab('multi_paper', this)">All 21 Symbols Paper</button>
           <button class="sym-tab" data-worker="preflight" onclick="selectLogTab('preflight', this)">MT5 Preflight Check</button>
         </div>
         <div id="logBox" class="log-box">Studio ready. Click "Check MT5 Demo" or start a runner above (or run from terminal — live reports sync automatically).</div>
@@ -1810,9 +1810,9 @@
       const tPnl = document.getElementById("totalPnl");
       tPnl.textContent = fmtUsd(sum.combined_pnl_usd);
       tPnl.className = `big-pnl ${pnlCls(sum.combined_pnl_usd)}`;
-      document.getElementById("recPill").textContent = `LOG ${sum.recording_active_symbols || 0}/${sum.total_symbols || 13}`;
+      document.getElementById("recPill").textContent = `LOG ${sum.recording_active_symbols || 0}/${sum.total_symbols || 22}`;
       document.getElementById("totalOpen").textContent = sum.total_open_positions || 0;
-      document.getElementById("recCount").textContent = `${sum.recording_active_symbols || 0} / ${sum.total_symbols || 13}`;
+      document.getElementById("recCount").textContent = `${sum.recording_active_symbols || 0} / ${sum.total_symbols || 22}`;
 
       document.getElementById("bucketsGrid").innerHTML = (s.time_buckets || []).map(b => `
         <div class="bucket-card">
@@ -1936,7 +1936,7 @@
 
       document.getElementById("supStatusTxt").textContent = ro
         ? "Preview / Monitor Mode (controls run on your local PC)"
-        : `Gold: ${gRun ? "RUNNING" : "Stopped"} | 12 Symbols: ${mRun ? "RUNNING" : "Stopped"}`;
+        : `Gold: ${gRun ? "RUNNING" : "Stopped"} | 21 Symbols: ${mRun ? "RUNNING" : "Stopped"}`;
     }
 
     function renderPnlView(data) {
@@ -2105,7 +2105,7 @@
         } else {
           const labels = {
             gold_demo: "Gold MT5 Demo",
-            multi_paper: "All 12 Symbols Paper",
+            multi_paper: "All 21 Symbols Paper",
             preflight: "MT5 Preflight Check",
           };
           box.textContent = `No output yet for ${labels[selectedLogWorker] || selectedLogWorker}. Click a button above to launch it here, or run from terminal (live data syncs automatically).`;

@@ -121,7 +121,7 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path) -> No
         assert state["multi"]["proven_pnl_usd"] == 29.35
         assert state["summary"]["combined_pnl_usd"] == 84.55
         assert state["summary"]["recording_active_symbols"] == 1
-        assert len(state["symbols_board"]) == 13
+        assert len(state["symbols_board"]) == 22
         assert len(state["open_positions"]) == 1
         assert len(state["activity_feed"]) >= 3
         assert state["time_buckets"][0]["label"] == "Last 5 Hours"
@@ -258,7 +258,7 @@ def test_studio_candles_ticks_and_per_symbol_pnl_curves(tmp_path: Path) -> None:
         p_all = json.loads(raw_all)
         assert p_all["symbol"] == "ALL"
         assert p_all["summary"]["total_pnl_usd"] == 48.90
-        assert len(p_all["per_symbol"]) == 15  # ALL + Gold Demo + Gold Paper + 12 symbols
+        assert len(p_all["per_symbol"]) == 24  # ALL + Gold Demo + Gold Paper + 21 symbols
         assert any(x["symbol"] == "XAUUSD_i_PAPER" and x["venue"] == "PAPER" for x in p_all["per_symbol"])
         assert p_all["points"][-1]["cum_pnl_usd"] == 48.90
 
@@ -745,7 +745,7 @@ def test_corrupted_snapshot_after_power_loss_never_crashes_state(tmp_path: Path)
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=5) as resp:
             assert resp.status == 200
             st = json.loads(resp.read().decode("utf-8"))
-        assert len(st["symbols_board"]) == 13
+        assert len(st["symbols_board"]) == 22
         assert st["gold"]["source"] == "none"
         assert st["multi"]["active"] is False
     finally:
@@ -1023,6 +1023,73 @@ def test_scan_all_alpari_v5_mock_and_classifier(tmp_path: Path) -> None:
     assert live_rep["orders_submitted"] == 0
     assert live_rep["live_symbols_count"] == 1
     assert live_rep["backtested_count"] == 1
+
+
+def test_expanded_22_symbol_studio_preserves_original_13_and_handles_spaces(tmp_path: Path) -> None:
+    """Adding 9 Alpari gems keeps all original 13 intact, handles spaces in ETF/stock names, and converts AUDJPY via USDJPY."""
+    import sys
+
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    import daytrade_multi_symbol_live as msl
+
+    from trade_mcp.multi_symbol_aw_v4 import DEFAULT_ALPARI_SPECS
+    from trade_mcp.studio_app import ALL_STUDIO_SYMBOLS, StudioDataReader
+
+    orig_13 = {
+        "XAUUSD_i", "NAS100_i", "XAGUSD_i", "US500_i", "GER40_i", "US30_i",
+        "WTI_i", "BITCOIN_i", "ETHEREUM_i", "USDJPY_i", "GBPUSD_i", "GBPJPY_i", "EURJPY_i",
+    }
+    new_9 = {
+        "AUDJPY_i", "BRENTF7_i", "CRUDEF7_i", "DJCJPC_i",
+        "SOXX ETF CFD_i", "TQQQUS ETF CFD_i", "UPRO ETF CFD_i",
+        "MICRON TECH CFD_i", "PALANTIR TECH CFD_i",
+    }
+    studio_syms = {s for s, _, _ in ALL_STUDIO_SYMBOLS}
+    assert orig_13.issubset(studio_syms)
+    assert new_9.issubset(studio_syms)
+    assert len(studio_syms) == 22
+
+    active, watch = msl.PRESET_DEFINITIONS["all"]
+    preset_all = set(active) | set(watch)
+    assert (orig_13 - {"XAUUSD_i"}).issubset(preset_all)
+    assert new_9.issubset(preset_all)
+    assert len(preset_all) == 21
+
+    # Exact USD/unit conversion for AUDJPY_i using live USDJPY_i rate (NOT AUDJPY mid!)
+    overridden = msl._override_specs_from_live_rows(
+        DEFAULT_ALPARI_SPECS,
+        [
+            {"name": "USDJPY_i", "bid": 160.0, "currency_base": "USD", "currency_profit": "JPY", "trade_contract_size": 100000.0, "digits": 3},
+            {"name": "AUDJPY_i", "bid": 104.0, "currency_base": "AUD", "currency_profit": "JPY", "trade_contract_size": 100000.0, "digits": 3},
+            {"name": "SOXX ETF CFD_i", "bid": 225.0, "currency_base": "USD", "currency_profit": "USD", "trade_contract_size": 10.0, "trade_tick_size": 0.01, "trade_tick_value": 0.10, "digits": 2},
+        ],
+    )
+    assert abs(overridden["AUDJPY_i"].usd_per_price_unit(104.0) - (100000.0 / 160.0)) < 0.01
+    assert abs(overridden["SOXX ETF CFD_i"].usd_per_price_unit(225.0) - 10.0) < 0.01
+
+    # Tick log path sanitization + Studio candles/ticks lookup for space-containing ETF symbol
+    logs = tmp_path / "logs"
+    logs.mkdir(parents=True)
+    t0 = 1796030000.0
+    tick_file = logs / "s1_ticks_SOXX_ETF_CFD_i_20261130.jsonl"
+    tick_file.write_text(
+        "\n".join(
+            json.dumps({"ts": t0 + i * 5.0, "bid": round(225.0 + 0.02 * i, 2), "ask": round(225.15 + 0.02 * i, 2)})
+            for i in range(40)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    reader = StudioDataReader(tmp_path, enable_mt5_history=False)
+    st = reader.build_state()
+    soxx_row = next(r for r in st["symbols_board"] if r["symbol"] == "SOXX ETF CFD_i")
+    assert soxx_row["log_file"] == "s1_ticks_SOXX_ETF_CFD_i_20261130.jsonl"
+    assert soxx_row["price"] > 225.0
+    candles = reader.build_candles("SOXX ETF CFD_i", tf="M1", limit=100)
+    assert candles["count"] >= 3
+
 
 
 

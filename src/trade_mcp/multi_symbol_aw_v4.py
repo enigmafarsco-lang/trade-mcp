@@ -51,9 +51,12 @@ class AlpariSymbolSpec:
     volume_min: float = 0.01
     volume_step: float = 0.01
     active_hours_srv: tuple[int, ...] | None = None  # None = 24h
+    usd_per_unit_override: float = 0.0  # Exact MT5 tick_value/tick_size or FX-converted $/1.0 move when available
 
     def usd_per_price_unit(self, mid_price: float, *, eur_usd: float = 1.08) -> float:
         """Exact USD value of a +1.00 price move at 1.00 lot."""
+        if self.usd_per_unit_override > 0.0 and math.isfinite(self.usd_per_unit_override):
+            return float(self.usd_per_unit_override)
         cp = self.currency_profit.upper()
         if cp == "USD":
             return float(self.contract_size)
@@ -68,7 +71,7 @@ class AlpariSymbolSpec:
         return float(self.contract_size)
 
 
-# Verified Alpari MT5 defaults (overridden automatically by reports/paper_live/alpari_wave_symbols_scan.json when present)
+# Verified Alpari MT5 defaults (overridden automatically by live MT5 specs & scan JSON reports when present)
 DEFAULT_ALPARI_SPECS: dict[str, AlpariSymbolSpec] = {
     "XAUUSD_i": AlpariSymbolSpec("XAUUSD_i", "METAL", 100.0, "USD", 2, 0.01, 0.01, None),
     "XAGUSD_i": AlpariSymbolSpec("XAGUSD_i", "METAL", 5000.0, "USD", 3, 0.01, 0.01, None),
@@ -84,56 +87,80 @@ DEFAULT_ALPARI_SPECS: dict[str, AlpariSymbolSpec] = {
     "GBPUSD_i": AlpariSymbolSpec("GBPUSD_i", "FX", 100000.0, "USD", 5, 0.01, 0.01, tuple(range(9, 20))),
     "GBPJPY_i": AlpariSymbolSpec("GBPJPY_i", "FX", 100000.0, "JPY", 3, 0.01, 0.01, tuple(range(2, 20))),
     "EURJPY_i": AlpariSymbolSpec("EURJPY_i", "FX", 100000.0, "JPY", 3, 0.01, 0.01, tuple(range(2, 20))),
+    # High-ATR/Spread Alpari gems added alongside existing 13 symbols (zero removals)
+    "AUDJPY_i": AlpariSymbolSpec("AUDJPY_i", "FX", 100000.0, "JPY", 3, 0.01, 0.01, tuple(range(2, 20))),
+    "BRENTF7_i": AlpariSymbolSpec("BRENTF7_i", "ENERGY", 1000.0, "USD", 2, 0.01, 0.01, tuple(range(9, 22))),
+    "CRUDEF7_i": AlpariSymbolSpec("CRUDEF7_i", "ENERGY", 1000.0, "USD", 2, 0.01, 0.01, tuple(range(9, 22))),
+    "DJCJPC_i": AlpariSymbolSpec("DJCJPC_i", "INDEX", 1.0, "USD", 1, 0.01, 0.01, tuple(range(2, 16))),
+    "SOXX ETF CFD_i": AlpariSymbolSpec("SOXX ETF CFD_i", "STOCK", 1.0, "USD", 2, 0.01, 0.01, tuple(range(15, 23))),
+    "TQQQUS ETF CFD_i": AlpariSymbolSpec("TQQQUS ETF CFD_i", "STOCK", 1.0, "USD", 2, 0.01, 0.01, tuple(range(15, 23))),
+    "UPRO ETF CFD_i": AlpariSymbolSpec("UPRO ETF CFD_i", "STOCK", 1.0, "USD", 2, 0.01, 0.01, tuple(range(15, 23))),
+    "MICRON TECH CFD_i": AlpariSymbolSpec("MICRON TECH CFD_i", "STOCK", 1.0, "USD", 2, 0.01, 0.01, tuple(range(15, 23))),
+    "PALANTIR TECH CFD_i": AlpariSymbolSpec("PALANTIR TECH CFD_i", "STOCK", 1.0, "USD", 2, 0.01, 0.01, tuple(range(15, 23))),
 }
 
 
 def load_alpari_specs(scan_json: Path | None = None) -> dict[str, AlpariSymbolSpec]:
-    """Load Alpari symbol specs, merging live scan JSON on top of verified defaults."""
+    """Load Alpari symbol specs, merging live scan JSON reports on top of verified defaults."""
     specs = dict(DEFAULT_ALPARI_SPECS)
-    if scan_json is None or not scan_json.exists():
-        return specs
-    try:
-        payload = json.loads(scan_json.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return specs
-    for row in payload.get("candidates", []):
-        if not isinstance(row, dict):
-            continue
-        sym = str(row.get("symbol") or "").strip()
-        if not sym:
-            continue
-        base = specs.get(sym)
-        csize = float(row.get("contract_size") or (base.contract_size if base else 1.0))
-        cprof = str(row.get("currency_profit") or (base.currency_profit if base else "USD")).upper()
-        digits = int(row.get("digits") if row.get("digits") is not None else (base.digits if base else 2))
-        role = str(row.get("role") or "").upper()
-        if base is not None:
-            aclass = base.asset_class
-            hrs = base.active_hours_srv
-            vmin = base.volume_min
-            vstep = base.volume_step
-        else:
-            if "INDEX" in role:
-                aclass, hrs = "INDEX", tuple(range(10, 23))
-            elif "ENERGY" in role:
-                aclass, hrs = "ENERGY", tuple(range(9, 22))
-            elif "CRYPTO" in role:
-                aclass, hrs = "CRYPTO", None
-            elif "METAL" in role:
-                aclass, hrs = "METAL", None
+
+    def _merge_file(path: Path) -> None:
+        if not path.exists():
+            return
+        try:
+            payload = json.loads(path.read_bytes().decode("utf-8", errors="replace"))
+        except (OSError, ValueError, json.JSONDecodeError):
+            return
+        if not isinstance(payload, dict):
+            return
+        rows = payload.get("candidates") or payload.get("ranked_results") or []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            sym = str(row.get("symbol") or "").strip()
+            if not sym:
+                continue
+            base = specs.get(sym)
+            csize = float(row.get("contract_size") or (base.contract_size if base else 1.0))
+            cprof = str(row.get("currency_profit") or (base.currency_profit if base else "USD")).upper()
+            digits = int(row.get("digits") if row.get("digits") is not None else (base.digits if base else 2))
+            vmin = float(row.get("volume_min") or (base.volume_min if base else 0.01))
+            vstep = float(row.get("volume_step") or (base.volume_step if base else 0.01))
+            usd_ov = float(row.get("usd_per_price_unit") or (base.usd_per_unit_override if base else 0.0))
+            role = str(row.get("asset_class") or row.get("role") or "").upper()
+            if base is not None:
+                aclass = base.asset_class
+                hrs = base.active_hours_srv
             else:
-                aclass, hrs = "FX", tuple(range(9, 20))
-            vmin, vstep = 0.01, 0.01
-        specs[sym] = AlpariSymbolSpec(
-            symbol=sym,
-            asset_class=aclass,
-            contract_size=csize,
-            currency_profit=cprof,
-            digits=digits,
-            volume_min=vmin,
-            volume_step=vstep,
-            active_hours_srv=hrs,
-        )
+                if "INDEX" in role:
+                    aclass, hrs = "INDEX", tuple(range(10, 23))
+                elif "ENERGY" in role:
+                    aclass, hrs = "ENERGY", tuple(range(9, 22))
+                elif "CRYPTO" in role:
+                    aclass, hrs = "CRYPTO", None
+                elif "METAL" in role:
+                    aclass, hrs = "METAL", None
+                elif "STOCK" in role:
+                    aclass, hrs = "STOCK", tuple(range(15, 23))
+                else:
+                    aclass, hrs = "FX", tuple(range(9, 20))
+            specs[sym] = AlpariSymbolSpec(
+                symbol=sym,
+                asset_class=aclass,
+                contract_size=max(csize, 1e-6),
+                currency_profit=cprof or "USD",
+                digits=max(0, min(6, digits)),
+                volume_min=max(vmin, 0.01),
+                volume_step=max(vstep, 0.01),
+                active_hours_srv=hrs,
+                usd_per_unit_override=usd_ov if usd_ov > 0.0 else 0.0,
+            )
+
+    if scan_json is not None:
+        _merge_file(scan_json)
+        # Also pick up full-broker 200-symbol V5 scan specs if present alongside scan_json
+        _merge_file(scan_json.parent / "alpari_all_v5_scan.json")
+        _merge_file(scan_json.parents[1].parent / "logs" / "studio_state" / "alpari_all_v5_scan.json")
     return specs
 
 

@@ -220,7 +220,7 @@ def test_gold_demo_live_cli_mock_and_multi_symbol_all_preset(tmp_path: Path, mon
     assert "PROFIT / LOSS:" in out_all
     snap_all = json.loads(rep_all.read_text(encoding="utf-8"))
     assert snap_all["orders_submitted"] == 0
-    assert len(snap_all["symbols"]) == 12
+    assert len(snap_all["symbols"]) == 21
     assert "NAS100_i" in snap_all["symbols"]
     assert "GBPJPY_i" in snap_all["symbols"]
     assert "BITCOIN_i" in snap_all["symbols"]

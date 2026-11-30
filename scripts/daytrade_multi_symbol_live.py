@@ -94,6 +94,16 @@ ACTIVE_MEDIAN_SPREAD_DEFAULTS: dict[str, float] = {
     "GBPJPY_i": 0.052,    # Verified from Alpari scan
     "EURJPY_i": 0.046,    # Verified from Alpari scan
     "XAUUSD_i": 0.40,     # S = 1.00 (Gold reference)
+    # High-ATR/Spread Alpari gems from 200-symbol live scan (added alongside existing 13; tightened dynamically by live spread)
+    "AUDJPY_i": 0.025,
+    "BRENTF7_i": 0.05,
+    "CRUDEF7_i": 0.05,
+    "DJCJPC_i": 5.0,
+    "SOXX ETF CFD_i": 0.15,
+    "TQQQUS ETF CFD_i": 0.09,
+    "UPRO ETF CFD_i": 0.13,
+    "MICRON TECH CFD_i": 0.99,
+    "PALANTIR TECH CFD_i": 0.19,
 }
 
 PRESET_DEFINITIONS: dict[str, tuple[list[str], list[str]]] = {
@@ -113,6 +123,16 @@ PRESET_DEFINITIONS: dict[str, tuple[list[str], list[str]]] = {
             "GBPUSD_i",
             "GBPJPY_i",
             "EURJPY_i",
+            # Newly added high-ATR/Spread Alpari gems (zero removals)
+            "AUDJPY_i",
+            "BRENTF7_i",
+            "CRUDEF7_i",
+            "DJCJPC_i",
+            "SOXX ETF CFD_i",
+            "TQQQUS ETF CFD_i",
+            "UPRO ETF CFD_i",
+            "MICRON TECH CFD_i",
+            "PALANTIR TECH CFD_i",
         ],
     ),
 }
@@ -172,6 +192,22 @@ def _load_reference_spreads() -> dict[str, float]:
                     spreads[sym] = sp
         except (OSError, json.JSONDecodeError):
             pass
+    for full_scan in (
+        ROOT / "reports" / "paper_live" / "alpari_all_v5_scan.json",
+        ROOT / "logs" / "studio_state" / "alpari_all_v5_scan.json",
+    ):
+        if full_scan.exists():
+            try:
+                payload = json.loads(full_scan.read_bytes().decode("utf-8", errors="replace"))
+                for row in payload.get("ranked_results", []):
+                    if not isinstance(row, dict):
+                        continue
+                    sym = str(row.get("symbol") or "").strip()
+                    sp = _safe_float(row.get("spread"), 0.0)
+                    if sym and sp > 0.0 and sym not in AUDITED_MEDIAN_SYMBOLS:
+                        spreads[sym] = sp
+            except (OSError, ValueError, json.JSONDecodeError):
+                pass
     audit_path = ROOT / "reports" / "paper_live" / "multi_symbol_wave_audit.json"
     if audit_path.exists():
         try:
@@ -211,6 +247,20 @@ def _override_specs_from_live_rows(
     live_rows: list[dict[str, Any]],
 ) -> dict[str, AlpariSymbolSpec]:
     out = dict(specs)
+    # Harvest live FX rates (EURUSD, GBPUSD, USDJPY, ...) first for exact cross-currency $/unit
+    fx_rates: dict[str, float] = {}
+    for row in live_rows:
+        if not isinstance(row, dict):
+            continue
+        bid_f = _safe_float(find(row, "bid"), 0.0)
+        cb = str(find(row, "currency_base", "base_currency") or "").upper().strip()
+        cp = str(find(row, "currency_profit", "profit_currency") or "").upper().strip()
+        if bid_f > 0.0 and cb and cp:
+            if cp == "USD" and cb in {"EUR", "GBP", "AUD", "NZD"}:
+                fx_rates[f"{cb}_USD"] = bid_f
+            elif cb == "USD" and cp in {"JPY", "CAD", "CHF"}:
+                fx_rates[f"USD_{cp}"] = bid_f
+
     for row in live_rows:
         if not isinstance(row, dict):
             continue
@@ -220,9 +270,28 @@ def _override_specs_from_live_rows(
         base = out.get(sym)
         csize = _safe_float(find(row, "trade_contract_size", "contract_size"), base.contract_size if base else 1.0)
         cprof = str(find(row, "currency_profit", "profit_currency") or (base.currency_profit if base else "USD")).upper()
+        cbase = str(find(row, "currency_base", "base_currency") or "").upper()
         digits = int(_safe_float(find(row, "digits"), base.digits if base else 2))
+        point = _safe_float(find(row, "point"), 10.0 ** (-max(0, min(6, digits))))
+        tsize = _safe_float(find(row, "trade_tick_size", "tick_size"), point)
+        tval = _safe_float(find(row, "trade_tick_value", "tick_value"), 0.0)
+        bid_f = _safe_float(find(row, "bid"), 0.0)
         vmin = _safe_float(find(row, "volume_min"), base.volume_min if base else 0.01)
         vstep = _safe_float(find(row, "volume_step"), base.volume_step if base else 0.01)
+
+        usd_ov = base.usd_per_unit_override if base else 0.0
+        if tval > 0.0 and tsize > 0.0:
+            usd_ov = tval / tsize
+        elif csize > 0.0 and cprof:
+            if cprof == "USD":
+                usd_ov = csize
+            elif cbase == "USD" and bid_f > 0.0:
+                usd_ov = csize / bid_f
+            elif f"{cprof}_USD" in fx_rates:
+                usd_ov = csize * fx_rates[f"{cprof}_USD"]
+            elif f"USD_{cprof}" in fx_rates and fx_rates[f"USD_{cprof}"] > 0.0:
+                usd_ov = csize / fx_rates[f"USD_{cprof}"]
+
         out[sym] = AlpariSymbolSpec(
             symbol=sym,
             asset_class=base.asset_class if base else "OTHER",
@@ -232,6 +301,7 @@ def _override_specs_from_live_rows(
             volume_min=max(vmin, 0.01),
             volume_step=max(vstep, 0.01),
             active_hours_srv=base.active_hours_srv if base else None,
+            usd_per_unit_override=usd_ov if usd_ov > 0.0 else 0.0,
         )
     return out
 
@@ -904,6 +974,22 @@ def main(argv: list[str] | None = None) -> int:
                     # First-time engine calibration using live MT5 contract specs & 200 M1 bars
                     if not engines:
                         live_rows = _fetch_all_symbols_rows(feed, include_hidden=True, limit=1000)
+                        # Auto-subscribe any target symbol not yet visible in Market Watch (non-trading)
+                        # so all 21 symbols stream in ONE fast bulk quote call every 0.50s.
+                        visible_names = {
+                            str(find(r, "name", "symbol", "symbol_name") or "").strip()
+                            for r in live_rows
+                            if isinstance(r, dict) and bool(find(r, "visible", "select") or False)
+                        }
+                        subbed_any = False
+                        for sym in all_syms:
+                            if sym not in visible_names:
+                                with contextlib.suppress(Exception):
+                                    feed.client.call_tool("add_marketwatch_symbol", {"symbol": sym})
+                                    subbed_any = True
+                        if subbed_any:
+                            time.sleep(1.0)
+                            live_rows = _fetch_all_symbols_rows(feed, include_hidden=True, limit=1000)
                         specs = _override_specs_from_live_rows(specs, live_rows)
                         quotes0 = _fetch_batch_quotes(feed, all_syms)
                         for sym in all_syms:

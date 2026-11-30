@@ -82,7 +82,8 @@ def _open_private_append(path: Path) -> Any:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     fh = os.fdopen(fd, "a", encoding="utf-8")
-    os.chmod(path, 0o600)
+    with contextlib.suppress(OSError):
+        os.chmod(path, 0o600)
     return fh
 
 

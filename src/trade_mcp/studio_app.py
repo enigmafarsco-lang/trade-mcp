@@ -46,6 +46,16 @@ ALL_STUDIO_SYMBOLS: tuple[tuple[str, str, str], ...] = (
     ("GBPUSD_i", "GBP / USD", "WATCH"),
     ("GBPJPY_i", "GBP / JPY", "WATCH"),
     ("EURJPY_i", "EUR / JPY", "WATCH"),
+    # Newly added high-ATR/Spread Alpari gems (running Paper + 1s Tick Recorder alongside existing 13)
+    ("AUDJPY_i", "AUD / JPY", "WATCH"),
+    ("BRENTF7_i", "Brent Oil Fut", "WATCH"),
+    ("CRUDEF7_i", "Crude Oil Fut", "WATCH"),
+    ("DJCJPC_i", "Japan Index", "WATCH"),
+    ("SOXX ETF CFD_i", "SOXX Semis ETF", "WATCH"),
+    ("TQQQUS ETF CFD_i", "TQQQ 3x NASDAQ", "WATCH"),
+    ("UPRO ETF CFD_i", "UPRO 3x S&P500", "WATCH"),
+    ("MICRON TECH CFD_i", "Micron Tech", "WATCH"),
+    ("PALANTIR TECH CFD_i", "Palantir Tech", "WATCH"),
 )
 
 CANDLE_TIMEFRAMES: dict[str, int] = {
@@ -658,17 +668,18 @@ class StudioDataReader:
         return None
 
     def _load_scan_quotes(self) -> dict[str, float]:
-        scan = _read_json(self.reports_dir / "alpari_wave_symbols_scan.json")
-        if not scan:
-            return {}
         out: dict[str, float] = {}
-        rows = scan.get("candidates") or scan.get("symbols") or scan.get("top") or []
-        if isinstance(rows, list):
-            for r in rows:
-                if isinstance(r, dict) and r.get("symbol"):
-                    px = _safe_float(r.get("bid", r.get("price", 0.0)), 0.0)
-                    if px > 0.0:
-                        out[str(r["symbol"])] = px
+        for fname in ("alpari_wave_symbols_scan.json", "alpari_all_v5_scan.json"):
+            scan = self._read_latest_snapshot(fname)
+            if not scan:
+                continue
+            rows = scan.get("candidates") or scan.get("ranked_results") or scan.get("symbols") or scan.get("top") or []
+            if isinstance(rows, list):
+                for r in rows:
+                    if isinstance(r, dict) and r.get("symbol"):
+                        px = _safe_float(r.get("bid", r.get("price", 0.0)), 0.0)
+                        if px > 0.0:
+                            out[str(r["symbol"])] = px
         return out
 
     def build_state(self, supervisor: ProcessSupervisor | None = None) -> dict[str, Any]:
@@ -1863,7 +1874,7 @@ class StudioDataReader:
         per_symbol.append({
             "symbol": "ALL",
             "display_symbol": "ALL",
-            "name": "All 13 Symbols",
+            "name": f"All {len(ALL_STUDIO_SYMBOLS)} Symbols",
             "role": "ALL",
             "venue": "DEMO + PAPER",
             "trades": total_trades_all,
@@ -2031,7 +2042,7 @@ class StudioDataReader:
             lines.append(f"  {b['label']}: {_usd(b['pnl_usd'])} ({b['trades']} trades)")
 
         lines.append("")
-        lines.append("[3] ALL 13 SYMBOLS BOARD")
+        lines.append(f"[3] ALL {len(ALL_STUDIO_SYMBOLS)} SYMBOLS BOARD")
         for r in st["symbols_board"]:
             log_txt = f"SAVING {r['log_size_kb']}KB" if r["recording_active"] else (f"{r['log_size_kb']}KB" if r["log_file"] else "NO_LOG")
             rd = r.get("radar") or {}
@@ -2096,7 +2107,7 @@ class StudioDataReader:
         lines.append(
             f"PROFIT / LOSS: Gold {_usd(g['pnl_usd'])} | "
             f"NAS100+XAGUSD {_usd(m['proven_pnl_usd'])} | "
-            f"All-12 {_usd(m['all_pnl_usd'])} | "
+            f"All-{len(ALL_STUDIO_SYMBOLS) - 1} {_usd(m['all_pnl_usd'])} | "
             f"Total {_usd(sm['combined_pnl_usd'])}"
         )
         return "\n".join(lines)
