@@ -37,8 +37,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-OPEN_KEYS = ("opened_utc", "open_time", "entry_time", "created_utc", "open")
-CLOSE_KEYS = ("closed_utc", "close_time", "exit_time", "closed")
+OPEN_KEYS = ("opened_utc", "opened_at", "open_time", "open_at", "entry_time", "entry_ts", "created_utc", "open")
+CLOSE_KEYS = ("closed_utc", "closed_at", "close_time", "exit_time", "exit_ts", "closed")
 ENTRY_KEYS = ("avg_entry", "entry_price", "open_price", "price_open", "entry")
 EXIT_KEYS = ("exit_price", "close_price", "price_close", "exit")
 PNL_KEYS = ("net_pnl_usd", "pnl_usd", "profit_usd", "pnl", "profit")
@@ -184,6 +184,10 @@ def main() -> int:
             exitp = _num(_first(r, EXIT_KEYS))
             o = open_dt.timestamp() if open_dt else None
             c = close_dt.timestamp() if close_dt else None
+            if o is None and c is not None:
+                hold = _num(r.get("hold_seconds") or r.get("hold_sec"))
+                if hold is not None:
+                    o = c - hold
             if o is None:
                 o = c
             if c is None:
