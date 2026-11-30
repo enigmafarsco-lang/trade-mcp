@@ -111,7 +111,7 @@ def health_ok(args) -> tuple[bool, str]:
             return (resp.status == 200 and '"error"' not in body, f"http {resp.status}")
         r = subprocess.run(["pgrep", "-f", args.pgrep_pattern],
                            capture_output=True, timeout=10)
-        return (r.returncode == 0, "pgrep terminal64.exe" if r.returncode == 0 else "pgrep: not found")
+        return (r.returncode == 0, "terminal64.exe running" if r.returncode == 0 else "terminal64.exe NOT running")
     except FileNotFoundError:
         return (False, "pgrep missing — install procps or use --health-cmd/--health-http")
     except Exception as exc:  # noqa: BLE001 — any probe error means "unknown", treated as down
