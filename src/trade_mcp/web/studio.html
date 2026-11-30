@@ -259,8 +259,28 @@
     }
     .chart-wrap.tall { height: 345px; }
     .chart-wrap.bars { height: 155px; }
-    canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+    canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+    canvas.mode-pan { cursor: grab; }
     canvas.dragging { cursor: grabbing; }
+    .mode-switch {
+      display: inline-flex;
+      background: #0d1524;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .mode-switch .zoom-btn {
+      border: none;
+      background: transparent;
+      padding: 3px 8px;
+      font-size: 11px;
+    }
+    .mode-switch .zoom-btn.active {
+      background: rgba(56, 189, 248, 0.22);
+      color: #e0f2fe;
+      border-radius: 5px;
+    }
     .chart-empty {
       position: absolute;
       inset: 0;
@@ -571,7 +591,13 @@
       <div class="card" style="padding:12px 15px">
         <div class="card-head" style="margin-bottom:8px">
           <span class="card-title">Active Symbol for Charts — <span id="activeSymTitle" class="num" style="color:var(--text)">XAUUSD_i</span></span>
-          <span class="sub-clock">Mouse wheel = Zoom In/Out &nbsp;|&nbsp; Drag = Scroll History</span>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <div class="mode-switch" title="Choose left-drag action (hold Shift to temporarily swap)">
+              <button class="zoom-btn active drag-mode-box" onclick="setDragMode('box')">Select Zoom</button>
+              <button class="zoom-btn drag-mode-pan" onclick="setDragMode('pan')">Pan</button>
+            </div>
+            <span id="chartInteractHint" class="sub-clock">Drag = Select Area to Zoom &nbsp;|&nbsp; Wheel = Zoom at Cursor &nbsp;|&nbsp; Dbl-Click = Reset</span>
+          </div>
         </div>
         <div id="symTabs" class="sym-tabs"></div>
       </div>
@@ -736,6 +762,10 @@
               <span>Trades: <b id="pnlHeroTrades" class="num">0</b> (<span id="pnlHeroWL" class="num">0W / 0L</span>)</span>
             </div>
             <div class="zoom-group">
+              <div class="mode-switch" style="margin-right:4px" title="Choose left-drag action (hold Shift to swap)">
+                <button class="zoom-btn active drag-mode-box" onclick="setDragMode('box')">Select Zoom</button>
+                <button class="zoom-btn drag-mode-pan" onclick="setDragMode('pan')">Pan</button>
+              </div>
               <button class="zoom-btn" title="Zoom In" onclick="zoomChart('pnl', 0.7)">+</button>
               <button class="zoom-btn" title="Zoom Out" onclick="zoomChart('pnl', 1.45)">−</button>
               <button class="zoom-btn" title="Reset Zoom" onclick="resetZoom('pnl')">Reset</button>
@@ -811,12 +841,31 @@
     let latestPnl = null;
     let pnlLoading = false;
 
-    /* ==================== SHARED ZOOM & PAN VIEWPORT STATE ==================== */
+    /* ==================== SHARED ZOOM, BOX-SELECT & PAN VIEWPORT STATE ==================== */
+    let chartDragMode = "box"; // "box" (drag region to zoom) | "pan" (drag to scroll history)
+    const boxSelect = { candle: null, tick: null, pnl: null };
+
     const viewports = {
-      candle: { start: 0, count: 100, defaultCount: 100, minCount: 12, stickRight: true },
-      tick:   { start: 0, count: 180, defaultCount: 180, minCount: 15, stickRight: true },
-      pnl:    { start: 0, count: 9999, defaultCount: 9999, minCount: 6, stickRight: true },
+      candle: { start: 0, count: 120, defaultCount: 120, minCount: 5, stickRight: true },
+      tick:   { start: 0, count: 180, defaultCount: 180, minCount: 10, stickRight: true },
+      pnl:    { start: 0, count: 9999, defaultCount: 9999, minCount: 2, stickRight: true },
     };
+
+    function setDragMode(mode) {
+      chartDragMode = mode === "pan" ? "pan" : "box";
+      document.querySelectorAll(".drag-mode-box").forEach(b => b.classList.toggle("active", chartDragMode === "box"));
+      document.querySelectorAll(".drag-mode-pan").forEach(b => b.classList.toggle("active", chartDragMode === "pan"));
+      ["candleChart", "tickChart", "pnlLineChart", "pnlBarsChart"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle("mode-pan", chartDragMode === "pan");
+      });
+      const hint = document.getElementById("chartInteractHint");
+      if (hint) {
+        hint.innerHTML = chartDragMode === "box"
+          ? "Drag = Select Area to Zoom &nbsp;|&nbsp; Shift+Drag = Pan &nbsp;|&nbsp; Wheel = Zoom at Cursor &nbsp;|&nbsp; Dbl-Click = Reset"
+          : "Drag = Pan History &nbsp;|&nbsp; Shift+Drag = Select Area to Zoom &nbsp;|&nbsp; Wheel = Zoom at Cursor &nbsp;|&nbsp; Dbl-Click = Reset";
+      }
+    }
 
     function syncViewport(vp, total) {
       if (total <= 0) { vp.start = 0; return { s: 0, e: 0 }; }
@@ -826,24 +875,45 @@
       s = Math.max(0, Math.min(total - c, s));
       vp.start = s;
       vp.count = c;
-      if (s + c >= total) vp.stickRight = true;
       return { s, e: s + c };
     }
 
-    function zoomViewport(key, factor, anchorRatio = 0.85) {
+    function zoomViewport(key, factor, anchorRatio = 0.5) {
       const vp = viewports[key];
       const total = getChartTotalCount(key);
       if (total <= 2) return;
       const cur = syncViewport(vp, total);
       const curCount = cur.e - cur.s;
       const minC = Math.min(vp.minCount, total);
-      const newCount = Math.max(minC, Math.min(total, Math.round(curCount * factor)));
-      const anchorIdx = cur.s + anchorRatio * curCount;
-      let newStart = Math.round(anchorIdx - anchorRatio * newCount);
+      let newCount = Math.round(curCount * factor);
+      if (factor < 1 && newCount >= curCount && curCount > minC) newCount = curCount - 1;
+      if (factor > 1 && newCount <= curCount && curCount < total) newCount = curCount + 1;
+      newCount = Math.max(minC, Math.min(total, newCount));
+      const anchorIdx = cur.s + anchorRatio * Math.max(1, curCount - 1);
+      let newStart = Math.round(anchorIdx - anchorRatio * Math.max(1, newCount - 1));
       newStart = Math.max(0, Math.min(total - newCount, newStart));
       vp.start = newStart;
       vp.count = newCount;
-      vp.stickRight = (newStart + newCount >= total - 1);
+      vp.stickRight = (newCount >= total) || (vp.stickRight && newStart + newCount >= total);
+      redrawChart(key);
+    }
+
+    function boxZoomViewport(key, visStartIdx, visEndIdx) {
+      const vp = viewports[key];
+      const total = getChartTotalCount(key);
+      if (total <= 2) return;
+      const cur = syncViewport(vp, total);
+      const lo = Math.max(0, Math.min(visStartIdx, visEndIdx));
+      const hi = Math.min(cur.e - cur.s - 1, Math.max(visStartIdx, visEndIdx));
+      const minC = Math.min(vp.minCount, total);
+      const rawCount = (hi - lo) + 1;
+      let newCount = Math.max(minC, Math.min(total, rawCount));
+      const mid = cur.s + (lo + hi) * 0.5;
+      let newStart = Math.round(mid - newCount * 0.5);
+      newStart = Math.max(0, Math.min(total - newCount, newStart));
+      vp.start = newStart;
+      vp.count = newCount;
+      vp.stickRight = false;
       redrawChart(key);
     }
 
@@ -855,12 +925,50 @@
       const c = cur.e - cur.s;
       const newStart = Math.max(0, Math.min(total - c, cur.s + deltaItems));
       vp.start = newStart;
-      vp.stickRight = (newStart + c >= total - 1);
+      vp.stickRight = (newStart + c >= total);
       redrawChart(key);
     }
 
     function zoomChart(key, factor) {
-      zoomViewport(key, factor, 0.85);
+      zoomViewport(key, factor, 0.5);
+    }
+
+    function drawSelectionOverlay(ctx, sel, geom, padT, plotH, labelFn) {
+      if (!sel || !geom || !geom.count) return;
+      const xMin = Math.max(geom.padL, Math.min(sel.x0, sel.x1));
+      const xMax = Math.min(geom.padL + geom.plotW, Math.max(sel.x0, sel.x1));
+      if ((xMax - xMin) < 3) return;
+      ctx.save();
+      ctx.fillStyle = "rgba(56, 189, 248, 0.18)";
+      ctx.fillRect(xMin, padT, xMax - xMin, plotH);
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(xMin, padT); ctx.lineTo(xMin, padT + plotH);
+      ctx.moveTo(xMax, padT); ctx.lineTo(xMax, padT + plotH);
+      ctx.stroke();
+      const i0 = geomToIdx(geom, xMin);
+      const i1 = geomToIdx(geom, xMax);
+      const txt = labelFn ? labelFn(Math.min(i0, i1), Math.max(i0, i1)) : `${Math.abs(i1 - i0) + 1} items`;
+      ctx.font = "bold 11px ui-monospace, monospace";
+      const tw = ctx.measureText(txt).width + 14;
+      const bx = Math.max(geom.padL + 2, Math.min(geom.padL + geom.plotW - tw - 2, (xMin + xMax - tw) * 0.5));
+      ctx.fillStyle = "rgba(8, 12, 20, 0.92)";
+      ctx.fillRect(bx, padT + 4, tw, 20);
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, padT + 4, tw, 20);
+      ctx.fillStyle = "#e0f2fe";
+      ctx.fillText(txt, bx + 7, padT + 18);
+      ctx.restore();
+    }
+
+    function geomToIdx(g, mx) {
+      if (!g || !g.count) return 0;
+      const raw = g.slotW
+        ? Math.floor((mx - g.padL) / Math.max(1, g.slotW))
+        : Math.round(((mx - g.padL) / Math.max(1, g.plotW)) * Math.max(0, g.count - 1));
+      return Math.max(0, Math.min(g.count - 1, raw));
     }
 
     function resetZoom(key) {
@@ -1006,7 +1114,8 @@
       zLbl.textContent = `${bars.length}/${allBars.length}`;
 
       const lastBar = bars[bars.length - 1];
-      metaEl.textContent = `O ${fmtPrice(lastBar.o)}  H ${fmtPrice(lastBar.h)}  L ${fmtPrice(lastBar.l)}  C ${fmtPrice(lastBar.c)} (${lastBar.time})`;
+      const srcTag = data.source ? ` · ${data.source}` : "";
+      metaEl.textContent = `O ${fmtPrice(lastBar.o)}  H ${fmtPrice(lastBar.h)}  L ${fmtPrice(lastBar.l)}  C ${fmtPrice(lastBar.c)} (${lastBar.time}${srcTag})`;
 
       const { ctx, W, H } = setupCanvas(canvas);
       const padL = 12, padR = 72, padT = 18, padB = 26;
@@ -1104,6 +1213,11 @@
         hoverEl.style.display = "none";
       }
       canvas._geom = { padL, plotW, slotW, count: bars.length };
+      if (boxSelect.candle && boxSelect.candle.canvasId === "candleChart") {
+        drawSelectionOverlay(ctx, boxSelect.candle, canvas._geom, padT, plotH, (i0, i1) =>
+          `${bars[i0].time} → ${bars[i1].time} (${i1 - i0 + 1} bars)`
+        );
+      }
     }
 
     /* ==================== 2. 1-SECOND LIVE TICK CHART (+ ZOOM/PAN) ==================== */
@@ -1251,6 +1365,11 @@
         hoverEl.style.display = "none";
       }
       canvas._geom = { padL, plotW, count: pts.length };
+      if (boxSelect.tick && boxSelect.tick.canvasId === "tickChart") {
+        drawSelectionOverlay(ctx, boxSelect.tick, canvas._geom, padT, plotH, (i0, i1) =>
+          `${pts[i0].time} → ${pts[i1].time} (${i1 - i0 + 1}s)`
+        );
+      }
     }
 
     /* ==================== 3. PROFIT / LOSS CURVE & BARS (+ ZOOM/PAN) ==================== */
@@ -1398,6 +1517,11 @@
         hoverEl.style.display = "none";
       }
       lineCanvas._geom = { padL, plotW, count: pts.length };
+      if (boxSelect.pnl && boxSelect.pnl.canvasId === "pnlLineChart") {
+        drawSelectionOverlay(ctx, boxSelect.pnl, lineCanvas._geom, padT, plotH, (i0, i1) =>
+          `${pts[i0].time} → ${pts[i1].time} (${i1 - i0 + 1} pts)`
+        );
+      }
 
       // --- B) Per-Trade Bar Chart (synced to viewport!) ---
       const tradePts = pts.filter(p => p.i > 0 && !p.is_open);
@@ -1434,13 +1558,18 @@
           bctx.fillRect(x, yMid, bw, Math.max(2, h));
         }
       });
-      barsCanvas._geom = { padL: bPadL, plotW: bW, count: tradePts.length };
+      barsCanvas._geom = { padL: bPadL, plotW: bW, slotW: slot, count: tradePts.length };
+      if (boxSelect.pnl && boxSelect.pnl.canvasId === "pnlBarsChart") {
+        drawSelectionOverlay(bctx, boxSelect.pnl, barsCanvas._geom, bPadT, bH, (i0, i1) =>
+          `${tradePts[i0].time} → ${tradePts[i1].time} (${i1 - i0 + 1} tr)`
+        );
+      }
     }
 
-    /* ==================== INTERACTIVE WHEEL ZOOM + DRAG PAN + HOVER ==================== */
+    /* ==================== INTERACTIVE BOX-SELECT ZOOM + WHEEL ZOOM + DRAG PAN + HOVER ==================== */
     function bindInteractiveCanvas(canvasId, vpKey, mode) {
       const c = document.getElementById(canvasId);
-      let dragging = false;
+      let activeDrag = null; // "box" | "pan" | null
       let dragStartX = 0;
       let dragAccumPx = 0;
 
@@ -1448,29 +1577,75 @@
         e.preventDefault();
         const rect = c.getBoundingClientRect();
         const g = c._geom || { padL: 12, plotW: rect.width - 80 };
-        const ratio = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left - g.padL) / Math.max(1, g.plotW)));
-        const factor = e.deltaY < 0 ? 0.76 : 1.32;
+        const ratio = Math.max(0.0, Math.min(1.0, (e.clientX - rect.left - g.padL) / Math.max(1, g.plotW)));
+        const factor = e.deltaY < 0 ? 0.78 : 1.28;
         zoomViewport(vpKey, factor, ratio);
       }, { passive: false });
 
+      c.addEventListener("dblclick", e => {
+        e.preventDefault();
+        resetZoom(vpKey);
+      });
+
       c.addEventListener("mousedown", e => {
         if (e.button !== 0) return;
-        dragging = true;
-        dragStartX = e.clientX;
-        dragAccumPx = 0;
-        c.classList.add("dragging");
+        const rect = c.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        // Effective mode: default = chartDragMode; holding Shift swaps Box <-> Pan
+        const wantBox = e.shiftKey ? (chartDragMode !== "box") : (chartDragMode === "box");
+        if (wantBox) {
+          activeDrag = "box";
+          boxSelect[vpKey] = { canvasId, x0: mx, x1: mx };
+        } else {
+          activeDrag = "pan";
+          dragStartX = e.clientX;
+          dragAccumPx = 0;
+          c.classList.add("dragging");
+        }
       });
 
       window.addEventListener("mouseup", () => {
-        if (!dragging) return;
-        dragging = false;
-        c.classList.remove("dragging");
+        if (!activeDrag) return;
+        if (activeDrag === "box") {
+          const sel = boxSelect[vpKey];
+          boxSelect[vpKey] = null;
+          activeDrag = null;
+          const g = c._geom;
+          if (sel && g && g.count && Math.abs(sel.x1 - sel.x0) >= 6) {
+            const xMin = Math.max(g.padL, Math.min(sel.x0, sel.x1));
+            const xMax = Math.min(g.padL + g.plotW, Math.max(sel.x0, sel.x1));
+            const i0 = geomToIdx(g, xMin);
+            const i1 = geomToIdx(g, xMax);
+            if (canvasId === "pnlBarsChart" && latestPnl && latestPnl.points) {
+              // Map bar indices back into visible pnl viewport indices (skipping i===0 start node if shown)
+              const vp = viewports.pnl;
+              const offset = (vp.start === 0 && latestPnl.points[0] && latestPnl.points[0].i === 0) ? 1 : 0;
+              boxZoomViewport(vpKey, i0 + offset, i1 + offset);
+            } else {
+              boxZoomViewport(vpKey, i0, i1);
+            }
+          } else {
+            redrawChart(vpKey);
+          }
+        } else {
+          activeDrag = null;
+          c.classList.remove("dragging");
+        }
       });
 
       window.addEventListener("mousemove", e => {
-        if (!dragging) return;
+        if (!activeDrag) return;
         const g = c._geom;
         if (!g || !g.count) return;
+        if (activeDrag === "box") {
+          const rect = c.getBoundingClientRect();
+          const mx = Math.max(g.padL, Math.min(g.padL + g.plotW, e.clientX - rect.left));
+          if (boxSelect[vpKey]) {
+            boxSelect[vpKey].x1 = mx;
+            redrawChart(vpKey);
+          }
+          return;
+        }
         const dx = e.clientX - dragStartX;
         dragStartX = e.clientX;
         dragAccumPx += dx;
@@ -1483,7 +1658,7 @@
       });
 
       c.addEventListener("mousemove", e => {
-        if (dragging) return;
+        if (activeDrag) return;
         const g = c._geom;
         if (!g || !g.count) return;
         const rect = c.getBoundingClientRect();
@@ -1495,7 +1670,7 @@
       });
 
       c.addEventListener("mouseleave", () => {
-        if (!dragging) redrawChart(vpKey, -1);
+        if (!activeDrag) redrawChart(vpKey, -1);
       });
     }
 

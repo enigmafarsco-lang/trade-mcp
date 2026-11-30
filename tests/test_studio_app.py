@@ -604,6 +604,103 @@ def test_crypto_wave_v5_profits_on_btc_and_eth_rallies_and_skips_chop(tmp_path: 
         server.server_close()
 
 
+def test_studio_candles_merge_mt5_history_and_gold_live_radar(tmp_path: Path) -> None:
+    """Opening Studio after hours offline must immediately show MT5 historical candles merged with live ticks,
+    and Gold's live V5 Radar must reflect real 60s/5m movement rather than hardcoded 0.0/6.0.
+    """
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir(parents=True)
+
+    # Local ticks only exist for the latest 2 minutes (e.g. recorder just started at 09:20)
+    t_now = time.time()
+    m_now = (int(t_now) // 60) * 60
+    with (logs_dir / "s1_ticks_XAUUSD_i_20261130.jsonl").open("w", encoding="utf-8") as fh:
+        for i in range(90):
+            ts = float(m_now - 89 + i)
+            mid = 3660.0 + (3.6 * i / 89.0)
+            fh.write(json.dumps({"ts": ts, "bid": round(mid - 0.18, 2), "ask": round(mid + 0.18, 2)}) + "\n")
+
+    server, reader, sup = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    try:
+        # Inject 60 prior M1 bars simulating MT5 broker history (08:20..09:19) before local recorder started
+        mt5_hist = {
+            m_now - 60 * (60 - k): [3650.0 + k * 0.1, 3651.0 + k * 0.1, 3649.5 + k * 0.1, 3650.5 + k * 0.1, 40.0]
+            for k in range(60)
+        }
+        reader._fetch_mt5_candles = lambda sym, tf_key, lim: dict(mt5_hist)  # type: ignore[method-assign]
+
+        res = reader.build_candles("XAUUSD_i", tf="M1", limit=200)
+        assert res["source"] == "MT5 + LIVE TICKS"
+        assert res["count"] >= 61
+        assert res["candles"][0]["t"] == m_now - 3600
+        assert res["candles"][-1]["t"] == m_now
+
+        # Live Gold V5 Radar computes real 60s move (~$2.4 / $6.0 -> ~40%+)
+        st = reader.build_state(sup)
+        gold_row = st["symbols_board"][0]
+        assert gold_row["symbol"] == "XAUUSD_i"
+        assert gold_row["radar"]["status"] == "SCANNING"
+        assert abs(gold_row["radar"]["move_60s"]) >= 2.0
+        assert gold_row["radar"]["pct_to_trigger"] >= 35
+    finally:
+        server.server_close()
+
+
+def test_crypto_wave_v5_catches_monday_open_drop_under_wide_spread(tmp_path: Path) -> None:
+    """Monday 09:20 spread spikes ($69.84 BTC / $2.66 ETH) must stay anchored to active medians ($48 / $1.75)
+    so 09:30 sharp London-open crypto drops trigger profitably even with live $59.5 / $2.20 spreads.
+    """
+    import math
+    import sys
+
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    from daytrade_multi_symbol_live import _load_reference_spreads, _select_live_ref_spread
+
+    refs = _load_reference_spreads()
+    assert _select_live_ref_spread("BITCOIN_i", refs, 69.84) == 48.0
+    assert _select_live_ref_spread("ETHEREUM_i", refs, 2.66) == 1.75
+    assert _select_live_ref_spread("BITCOIN_i", refs, 42.25) == 42.25
+    assert _select_live_ref_spread("ETHEREUM_i", refs, 1.35) == 1.35
+
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir(parents=True)
+    t_mon = 1796023200.0
+
+    def _write_path(path: Path, pts: list[tuple[int, float]], spread: float, noise: float) -> None:
+        with path.open("w", encoding="utf-8") as fh:
+            for idx in range(len(pts) - 1):
+                ta, pa = pts[idx]
+                tb, pb = pts[idx + 1]
+                n = max(1, tb - ta)
+                for k in range(n):
+                    mid = pa + (pb - pa) * (k / n) + noise * math.sin((ta + k) * 0.25)
+                    fh.write(json.dumps({
+                        "ts": t_mon + ta + k,
+                        "bid": round(mid - spread / 2.0, 2),
+                        "ask": round(mid + spread / 2.0, 2),
+                    }) + "\n")
+
+    btc_mon = [(0, 59800.0), (1200, 59810.0), (1500, 59795.0), (1800, 59445.0), (2100, 59120.0), (2400, 59050.0), (2800, 59300.0)]
+    eth_mon = [(0, 1669.0), (1200, 1668.0), (1500, 1668.0), (1800, 1656.0), (2100, 1644.0), (2400, 1640.0), (2800, 1650.0)]
+    _write_path(logs_dir / "s1_ticks_BITCOIN_i_20261130.jsonl", btc_mon, spread=59.54, noise=8.0)
+    _write_path(logs_dir / "s1_ticks_ETHEREUM_i_20261130.jsonl", eth_mon, spread=2.20, noise=0.20)
+
+    server, reader, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    try:
+        btc_res = reader.build_pnl_curve("BITCOIN_i", mode="replay", risk_mult=2.0)
+        assert btc_res["summary"]["trades"] >= 1
+        assert btc_res["summary"]["total_pnl_usd"] > 5.0
+
+        eth_res = reader.build_pnl_curve("ETHEREUM_i", mode="replay", risk_mult=2.0)
+        assert eth_res["summary"]["trades"] >= 1
+        assert eth_res["summary"]["total_pnl_usd"] > 5.0
+    finally:
+        server.server_close()
+
+
+
 
 
 

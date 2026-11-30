@@ -405,19 +405,124 @@ class ProcessSupervisor:
 
 
 class StudioDataReader:
-    """Aggregates live Gold Demo, Multi-Symbol Paper, Order Logs, and Tick Charts."""
+    """Aggregates live Gold Demo, Multi-Symbol Paper, Order Logs, MT5 History, and Tick Charts."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, enable_mt5_history: bool = True) -> None:
         self.root = root.resolve()
         self.reports_dir = self.root / "reports" / "paper_live"
         self.logs_dir = self.root / "logs"
+        self.enable_mt5_history = bool(enable_mt5_history)
         self._m1_lock = threading.Lock()
         # path_str -> {"offset": int, "m1": dict[int, list[float]]}
         # Each m1 bucket is [open, high, low, close, tick_count]
         self._m1_cache: dict[str, dict[str, Any]] = {}
+        self._mt5_lock = threading.Lock()
+        # (sym_upper, tf_key) -> (fetched_mono, dict[bucket_ts, [o, h, l, c, vol]])
+        self._mt5_candles_cache: dict[tuple[str, str], tuple[float, dict[int, list[float]]]] = {}
+        self._mt5_backoff_until: float = 0.0
         self._replay_lock = threading.Lock()
         # (sym_upper, risk_key) -> {"sig": tuple, "ts": float, "trades": list, "ticks": int}
         self._replay_cache: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def _fetch_mt5_candles(self, symbol: str, tf_key: str, limit: int) -> dict[int, list[float]]:
+        """Best-effort read-only historical OHLC bar fetch from local MT5 Bridge (cached, non-blocking).
+
+        Allows Candlestick charts to immediately show prior hours/days (e.g. Monday 01:00..09:20)
+        even when the local tick recorder was off. Silently returns {} if MT5 is offline or disabled.
+        """
+        if not self.enable_mt5_history:
+            return {}
+        now_m = time.monotonic()
+        tf_sec = CANDLE_TIMEFRAMES.get(tf_key, 300)
+        ttl = 20.0 if tf_sec <= 300 else 60.0
+        ckey = (symbol.upper(), tf_key)
+
+        with self._mt5_lock:
+            cached = self._mt5_candles_cache.get(ckey)
+            if cached is not None and (now_m - cached[0]) < ttl:
+                return dict(cached[1])
+            if now_m < self._mt5_backoff_until:
+                return dict(cached[1]) if cached is not None else {}
+
+        bridge = None
+        bars_map: dict[int, list[float]] = {}
+        try:
+            from trade_mcp.bridge.client import MT5
+            from trade_mcp.bridge.native import NativeBridge
+            from trade_mcp.config import Config, load_dotenv
+            from trade_mcp.network import loopback_native
+
+            load_dotenv(self.root / ".env")
+            cfg = Config.from_env()
+            if cfg.bridge_mode != "native":
+                return {}
+            with loopback_native():
+                bridge = NativeBridge(
+                    url=cfg.mcp_url,
+                    token=cfg.mcp_token,
+                    timeout=2.5,
+                    default_symbol=symbol,
+                )
+                mt5 = MT5(bridge, default_symbol=symbol)
+                rows = mt5.candles(symbol, timeframe=tf_key, count=min(max(limit, 300), 1000))
+            for r in rows or []:
+                if not isinstance(r, dict):
+                    continue
+                t_raw = int(_safe_float(r.get("time"), 0.0))
+                op = _safe_float(r.get("open"), 0.0)
+                hi = _safe_float(r.get("high"), 0.0)
+                lo = _safe_float(r.get("low"), 0.0)
+                cl = _safe_float(r.get("close"), 0.0)
+                vol = _safe_float(r.get("tick_volume"), 1.0)
+                if t_raw <= 0 or op <= 0.0 or cl <= 0.0:
+                    continue
+                tb = (t_raw // tf_sec) * tf_sec
+                bars_map[tb] = [op, max(op, hi, lo, cl), min(op, hi, lo, cl), cl, max(1.0, vol)]
+            if bars_map:
+                with self._mt5_lock:
+                    self._mt5_candles_cache[ckey] = (time.monotonic(), bars_map)
+                    if len(self._mt5_candles_cache) > 64:
+                        oldest = next(iter(self._mt5_candles_cache))
+                        if oldest != ckey:
+                            self._mt5_candles_cache.pop(oldest, None)
+            return dict(bars_map)
+        except Exception:
+            with self._mt5_lock:
+                self._mt5_backoff_until = time.monotonic() + 25.0
+                cached = self._mt5_candles_cache.get(ckey)
+                return dict(cached[1]) if cached is not None else {}
+        finally:
+            if bridge is not None:
+                with contextlib.suppress(Exception):
+                    bridge.close()
+
+    def _gold_tail_moves(self) -> tuple[float, float]:
+        """Compute live (move_60s, move_5m) from Gold's newest tick file tail for live V5 Radar."""
+        p = _latest_tick_file(self.logs_dir, "XAUUSD_i")
+        if p is None:
+            return 0.0, 0.0
+        rows = _tail_jsonl(p, max_lines=600, max_bytes=131_072)
+        pts: list[tuple[float, float]] = []
+        for r in rows:
+            ts = _safe_float(r.get("ts"), 0.0)
+            b = _safe_float(r.get("bid"), 0.0)
+            a = _safe_float(r.get("ask"), 0.0)
+            if ts > 0.0 and b > 0.0 and a >= b:
+                pts.append((ts, 0.5 * (b + a)))
+        if len(pts) < 2:
+            return 0.0, 0.0
+        t_now, p_now = pts[-1]
+
+        def _mv(win: float) -> float:
+            cut = t_now - win
+            ref = pts[0][1]
+            for ts, px in reversed(pts):
+                ref = px
+                if ts <= cut:
+                    break
+            return round(p_now - ref, 3)
+
+        return _mv(60.0), _mv(300.0)
 
     def _load_gold_snapshot(self) -> tuple[str, dict[str, Any] | None]:
         # Strictly load ONLY V5 reports — never pollute the V5 Studio with obsolete V2/V3/V4 files
@@ -562,15 +667,20 @@ class StudioDataReader:
         non_gold_trades = 0
         recording_symbols_count = 1 if gold_tick["recording_active"] else 0
 
+        g_m60, g_m5 = self._gold_tail_moves() if gold_tick["recording_active"] else (0.0, 0.0)
+        g_pct = min(100, int(round(max(abs(g_m60) / 6.0, abs(g_m5) / 8.0) * 100.0)))
         gold_radar = {
             "status": "IN_TRADE" if gold_open else ("SCANNING" if gold_tick["recording_active"] else "IDLE"),
-            "move_60s": 0.0,
+            "window_label": "60s",
+            "move_primary": g_m60,
+            "need_primary": 6.0,
+            "move_60s": g_m60,
             "need_60s": 6.0,
-            "move_5m": 0.0,
+            "move_5m": g_m5,
             "need_5m": 8.0,
             "live_spread": round(max(0.0, gold_ask - gold_bid), 2),
             "ref_spread": 0.40,
-            "pct_to_trigger": 0,
+            "pct_to_trigger": g_pct,
         }
         board: list[dict[str, Any]] = [
             {
@@ -863,13 +973,18 @@ class StudioDataReader:
                     cur[3] = vals[3]
                     cur[4] += vals[4]
 
-        agg: dict[int, list[float]] = {}
+        # 1) Start with MT5 broker historical candles (prior hours/days even when local recorder was off)
+        mt5_agg = self._fetch_mt5_candles(sym, tf_key, lim)
+        agg: dict[int, list[float]] = {tb: list(vals) for tb, vals in mt5_agg.items()}
+
+        # 2) Overlay local recorded tick-log bars (fills missing buckets and live-updates newest candle)
+        local_agg: dict[int, list[float]] = {}
         for m1_ts in sorted(merged_m1.keys()):
             op, hi, lo, cl, cnt = merged_m1[m1_ts]
             tb = (m1_ts // tf_sec) * tf_sec
-            cur = agg.get(tb)
+            cur = local_agg.get(tb)
             if cur is None:
-                agg[tb] = [op, hi, lo, cl, cnt]
+                local_agg[tb] = [op, hi, lo, cl, cnt]
             else:
                 if hi > cur[1]:
                     cur[1] = hi
@@ -877,6 +992,18 @@ class StudioDataReader:
                     cur[2] = lo
                 cur[3] = cl
                 cur[4] += cnt
+
+        newest_local_tb = max(local_agg.keys()) if local_agg else -1
+        for tb, vals in local_agg.items():
+            cur = agg.get(tb)
+            if cur is None:
+                agg[tb] = list(vals)
+            elif tb == newest_local_tb:
+                # Merge live ticks into the active rightmost candle without overwriting MT5 open
+                cur[1] = max(cur[1], vals[1])
+                cur[2] = min(cur[2], vals[2])
+                cur[3] = vals[3]
+                cur[4] = max(cur[4], vals[4])
 
         keys = sorted(agg.keys())[-lim:]
         multi_day = bool(keys and (keys[-1] - keys[0]) >= 64800)
@@ -898,10 +1025,15 @@ class StudioDataReader:
         if candles:
             markers = self._collect_markers(sym, float(candles[0]["t"]), float(candles[-1]["t"] + tf_sec))
 
+        src_label = (
+            "MT5 + LIVE TICKS" if (mt5_agg and local_agg)
+            else ("MT5 HISTORY" if mt5_agg else "TICK LOG")
+        )
         return {
             "symbol": sym,
             "tf": tf_key,
             "tf_sec": tf_sec,
+            "source": src_label,
             "files_count": len(files),
             "file": files[-1].name if files else None,
             "count": len(candles),
@@ -1259,6 +1391,12 @@ class StudioDataReader:
                 cal_window = seg[: min(len(seg), 600)]
                 spreads_obs = sorted(max(0.0, t[2] - t[1]) for t in cal_window if t[2] > t[1])
                 ref_sp = spreads_obs[len(spreads_obs) // 2] if spreads_obs else 0.40
+                # Anchor crypto calibration spread against brief Monday-open spikes (exact parity with live runner)
+                sym_up = base_sym.upper()
+                if sym_up == "BITCOIN_I" and ref_sp > 48.0:
+                    ref_sp = 48.0
+                elif sym_up == "ETHEREUM_I" and ref_sp > 1.75:
+                    ref_sp = 1.75
                 mid_t = cal_window[len(cal_window) // 2]
                 mid_px = 0.5 * (mid_t[1] + mid_t[2])
                 price_scale = max(ref_sp / GOLD_REF_SPREAD, 1e-5)
@@ -1792,7 +1930,7 @@ def create_studio_server(
     port: int = 8795,
     read_only: bool = False,
 ) -> tuple[ThreadingHTTPServer, StudioDataReader, ProcessSupervisor]:
-    reader = StudioDataReader(root)
+    reader = StudioDataReader(root, enable_mt5_history=not read_only)
     supervisor = ProcessSupervisor(root, read_only=read_only)
     html_path = WEB_DIR / "studio.html"
 

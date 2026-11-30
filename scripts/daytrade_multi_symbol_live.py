@@ -87,8 +87,8 @@ ACTIVE_MEDIAN_SPREAD_DEFAULTS: dict[str, float] = {
     "GER40_i": 3.60,      # S = 9.00 (208,248 active ticks)
     "US30_i": 7.10,       # Verified from Alpari scan
     "WTI_i": 0.07,        # Verified from Alpari scan
-    "BITCOIN_i": 90.35,   # Verified from Alpari scan
-    "ETHEREUM_i": 3.69,   # Verified from Alpari scan
+    "BITCOIN_i": 48.0,    # Active-session median (prevents $70-$90 open spikes inflating thresholds)
+    "ETHEREUM_i": 1.75,   # Active-session median (prevents $2.66-$3.69 open spikes inflating thresholds)
     "USDJPY_i": 0.015,    # Verified from Alpari scan
     "GBPUSD_i": 0.00021,  # Verified from Alpari scan
     "GBPJPY_i": 0.052,    # Verified from Alpari scan

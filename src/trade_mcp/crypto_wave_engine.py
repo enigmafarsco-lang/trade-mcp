@@ -42,15 +42,16 @@ class CryptoWaveConfig:
     max_legs: int = 1
     allow_partial_split: bool = True
 
-    # Mode A1: Early 5m base breakout (aligned with prior 10m+ trend, anti-chase guarded)
-    min_5m_move: float = 2.00          # 5.0x ref_spread (~$211 BTC @ $42.25 sp, ~$6.75 ETH @ $1.35 sp)
+    # Mode A1: Early 5m base breakout (aligned with prior 10m+ trend OR sharp session-open impulse)
+    min_5m_move: float = 2.00          # 5.0x ref_spread (~$240 BTC @ $48 ref, ~$8.75 ETH @ $1.75 ref)
     min_5m_eff: float = 0.52           # clean directional path, rejects chop
     min_90s_confirm: float = 0.65      # active momentum still pushing in breakout direction
     min_15m_range: float = 2.10        # real expansion, not flat micro-noise
     breakout_ext_tol: float = 0.45     # near 15m extreme
     min_30m_align_5m: float = 0.70     # 30m must already lean same way
-    min_prior_10m_follow: float = 0.45  # prior 10m (t-15m..t-5m) must already lean same way (kills 1-candle stop-hunts!)
-    strong_5m_override: float = 3.00   # unless the 5m impulse itself is a massive >=7.5x spread shock
+    min_prior_10m_follow: float = 0.50  # prior 10m (t-15m..t-5m) already leans same way
+    strong_5m_override: float = 2.55   # sharp session-open drop/pump out of a flat base (>=6.375x ref_spread)
+    strong_5m_override_eff: float = 0.58  # must be clean directional push, not a choppy wick
 
     # Mode A2: Sustained 15m trend breakout
     min_15m_move: float = 3.00         # 7.5x ref_spread
@@ -95,7 +96,7 @@ class CryptoWaveConfig:
     block_counter_60m: float = 8.00
     block_counter_120m: float = 12.00
     max_15m_exhaustion: float = 9.00
-    max_spread_price: float = 0.72       # 1.8x ref_spread
+    max_spread_price: float = 0.90       # 2.25x ref_spread (allows normal Monday open spreads, blocks rollover spikes)
     min_history_sec: float = 900.0       # require 15m of history (satisfied immediately via M1 seed)
     cooldown_win_sec: float = 240.0      # 4m cooldown after a winner (anti-chase already blocks peaks)
     cooldown_loss_sec: float = 600.0     # 10m cooldown after a loser
@@ -511,7 +512,10 @@ class CryptoWaveEngine:
                 and m90 >= self.cfg.min_90s_confirm
                 and (hi15 - mid) <= self.cfg.breakout_ext_tol
                 and (span30 < 15 or m30 >= self.cfg.min_30m_align_5m)
-                and (prior_10m >= self.cfg.min_prior_10m_follow or m5 >= self.cfg.strong_5m_override)
+                and (
+                    prior_10m >= self.cfg.min_prior_10m_follow
+                    or (m5 >= self.cfg.strong_5m_override and eff5 >= self.cfg.strong_5m_override_eff)
+                )
             ):
                 ext60 = mid - lo60
                 old_ceil = (now_min - hi120_min) >= self.cfg.ceiling_120m_min_age_min
@@ -525,7 +529,10 @@ class CryptoWaveEngine:
                 and m90 <= -self.cfg.min_90s_confirm
                 and (mid - lo15) <= self.cfg.breakout_ext_tol
                 and (span30 < 15 or m30 <= -self.cfg.min_30m_align_5m)
-                and (prior_10m <= -self.cfg.min_prior_10m_follow or m5 <= -self.cfg.strong_5m_override)
+                and (
+                    prior_10m <= -self.cfg.min_prior_10m_follow
+                    or (m5 <= -self.cfg.strong_5m_override and eff5 >= self.cfg.strong_5m_override_eff)
+                )
             ):
                 ext60 = hi60 - mid
                 old_floor = (now_min - lo120_min) >= self.cfg.ceiling_120m_min_age_min
