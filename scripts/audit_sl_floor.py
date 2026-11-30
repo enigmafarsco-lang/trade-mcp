@@ -459,9 +459,16 @@ def main() -> int:
     print("  * If almost everything is still `cf_stopped=False` AND `be_reclaimed=True`, G1 likely helps;")
     print("    if cf_stopped≈n with larger losses, G1 hurts. Multi-day windows decide, not one afternoon.")
     if args.json:
+        def _in_win(r):
+            o = r.get("o"); c = r.get("c") or o
+            if o is None:
+                return False
+            return o < win_end and (c if c is not None else o) >= win_start
         obj = {
             "day": day, "from_utc": from_hhmm, "to_utc": to_hhmm,
-            "trades_parsed": len(results), "hard_total": sum(1 for r in results if r.get("exit_class") == "sl"),
+            "trades_parsed": len(results),
+            "hard_total": sum(1 for r in results if r.get("exit_class") == "sl"),
+            "hard_in_window": sum(1 for r in results if r.get("exit_class") == "sl" and _in_win(r)),
             "replayable": sum(1 for r in results if r.get("cf")), "sl_derived": n_derived, "k": k_stats,
         }
         print("JSON_RESULTS " + json.dumps(obj, ensure_ascii=False))

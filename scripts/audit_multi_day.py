@@ -133,7 +133,7 @@ def main() -> int:
         comb = g.get("COMBINED", {})
         cn, cnet, lw = comb.get("n", 0), comb.get("net_delta", 0.0) or 0.0, comb.get("lost_winners", 0.0) or 0.0
         pnl = r["gates"].get("pnl_with_ticks", 0.0) or 0.0
-        hard, repl = r["sl"].get("hard_total", 0), r["sl"].get("replayable", 0)
+        hard, repl = r["sl"].get("hard_in_window", r["sl"].get("hard_total", 0)), r["sl"].get("replayable", 0)
         print(f"{r['day']:<12}{hard:>5}{repl:>5}{k10:>9.2f}{k15:>9.2f}{k20:>9.2f} | {frz:>9.2f}{spr:>9.2f}{cn:>6}{cnet:>10.2f}{lw:>9.2f} | {pnl:>10.2f}")
         tot["k1.0"] += k10; tot["k1.5"] += k15; tot["k2.0"] += k20
         tot["frz"] += frz; tot["spr"] += spr; tot["comb_n"] += cn; tot["comb_net"] += cnet
