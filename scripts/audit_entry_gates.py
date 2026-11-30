@@ -140,6 +140,7 @@ def main() -> int:
     ap.add_argument("--max-spread-pct", type=float, default=0.05, help="what-if gate: skip if spread >= P percent of mid (default 0.05)")
     ap.add_argument("--max-age", type=float, default=5.0, help="what-if gate: skip if last tick before entry is older than S seconds (default 5)")
     ap.add_argument("--day", default=None)
+    ap.add_argument("--json", action="store_true", help="emit a machine-readable JSON_RESULTS line at the end (used by audit_multi_day.py)")
     args = ap.parse_args()
 
     summary_path = args.analysis_dir / "summary.json"
@@ -256,11 +257,14 @@ def main() -> int:
               f"{(t['spread_pct'] or 0):>8.4f}{(t['age'] if t['age'] is not None else float('nan')):>7.2f}"
               f"{(t['frozen'] if t['frozen'] is not None else -1):>4}{t['n_ticks_60']:>5}{(t['speed60'] or 0):>9.4f}")
 
+    gate_stats: dict[str, dict] = {}
+
     def _gate(pred, label):
         skipped = [t for t in trades if t["spread"] is not None and pred(t)]
         losers = sum((t["pnl"] or 0) for t in skipped if (t["pnl"] or 0) < 0)
         winners = sum((t["pnl"] or 0) for t in skipped if (t["pnl"] or 0) > 0)
         delta = -losers - winners
+        gate_stats[label] = {"n": len(skipped), "saved_losses": -losers, "lost_winners": winners, "net_delta": delta}
         print(f"  gate[{label}]: skip n={len(skipped):3d}  saved_losses={-losers:+.2f}  lost_winners={winners:+.2f}  net_ΔPNL={delta:+.2f}")
         return skipped
 
@@ -295,6 +299,15 @@ def main() -> int:
     print("  To finish G4, paste:  (a) compute_dynamic_l1_lot  (b) compute_dynamic_add_lot")
     print("  and the output of:  grep -rn 'dynamic_sizing\\|VSNAP6_24H' ~/trade-mcp-live --include=*.py | head -50")
     print("  Also useful:  grep -rn 'compute_dynamic' ~/trade-mcp-live --include=*.py -A 25 | head -80")
+    if args.json:
+        in_win = [t for t in trades if t["spread"] is not None]
+        obj = {
+            "day": day, "from_utc": from_hhmm, "to_utc": to_hhmm,
+            "trades_parsed": len(trades), "with_ticks": len(in_win),
+            "pnl_with_ticks": sum((t["pnl"] or 0.0) for t in in_win),
+            "gates": gate_stats,
+        }
+        print("JSON_RESULTS " + json.dumps(obj, ensure_ascii=False))
     return 0
 
 

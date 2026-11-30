@@ -222,6 +222,7 @@ def main() -> int:
     ap.add_argument("--day", default=None)
     ap.add_argument("--inspect", action="store_true")
     ap.add_argument("--verbose", action="store_true", help="print one row per trade per k")
+    ap.add_argument("--json", action="store_true", help="emit a machine-readable JSON_RESULTS line at the end (used by audit_multi_day.py)")
     args = ap.parse_args()
 
     ks = [float(x) for x in args.k.split(",") if x.strip()]
@@ -409,6 +410,7 @@ def main() -> int:
         results.append(res)
 
     # ---- report ----
+    k_stats: dict[str, dict] = {}
     n_derived = sum(1 for r in results if r.get("sl_derived"))
     if n_derived:
         print(f"SL derived from exit price for {n_derived} hard-SL trades (journal has no SL key; d0 marginally overstated by slippage)")
@@ -418,6 +420,7 @@ def main() -> int:
     skipped = [r for r in results if r.get("skip")]
     for k in ks:
         print(f"\n--- SL floor k={k}  (cf_dist = max(orig, {k}×ATR_1m), horizon={args.minutes:.0f}m) ---")
+        k_stats[str(k)] = {}
         for label, subset in (("hard-SL exits", [r for r in results if r.get("exit_class") == "sl" and k in r.get("cf", {})]),
                               ("all replayable ", [r for r in results if k in r.get("cf", {})])):
             n = len(subset)
@@ -432,6 +435,9 @@ def main() -> int:
             mtm = n - stopped
             print(f"  {label:<16}: n={n:3d}  cf_stopped={stopped:3d} (MTM rest={mtm:3d})  be_reclaimed={reclaim:3d}")
             print(f"                   ΣPnL_actual={pnl_act:+.2f}  ΣPnL_cf(MTM)={pnl_cf:+.2f}  Δ={delta:+.2f}")
+            if label.startswith("hard"):
+                k_stats[str(k)] = {"n": n, "stopped": stopped, "reclaim": reclaim,
+                                   "pnl_actual": pnl_act, "pnl_cf": pnl_cf, "delta": delta}
         if args.verbose:
             print(f"  {'time':>19} {'symbol':<16}{'side':<5}{'pnl$':>8}{'cls':>8}{'stopped':>8}{'Δ$':>8}{'reclaim':>8}")
             for r in results:
@@ -452,6 +458,13 @@ def main() -> int:
     print("    wider than a true k×ATR floor; this biases Δ downward for those trades, not upward.")
     print("  * If almost everything is still `cf_stopped=False` AND `be_reclaimed=True`, G1 likely helps;")
     print("    if cf_stopped≈n with larger losses, G1 hurts. Multi-day windows decide, not one afternoon.")
+    if args.json:
+        obj = {
+            "day": day, "from_utc": from_hhmm, "to_utc": to_hhmm,
+            "trades_parsed": len(results), "hard_total": sum(1 for r in results if r.get("exit_class") == "sl"),
+            "replayable": sum(1 for r in results if r.get("cf")), "sl_derived": n_derived, "k": k_stats,
+        }
+        print("JSON_RESULTS " + json.dumps(obj, ensure_ascii=False))
     return 0
 
 

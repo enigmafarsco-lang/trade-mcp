@@ -74,3 +74,15 @@ audit_trend_gate.py     --analysis-dir ...1630-1905 --journal ... --lookback 900
 - G4 (فرمول dynamic lot در production) در این اسکریپت‌ها محاسبه نمی‌شود چون فرمول تولید را نداریم؛ نیازمند paste تابع‌های `compute_dynamic_l1_lot` / `compute_dynamic_add_lot` + پروفایل `VSNAP6_24H` است.
 - هیچ‌کدام هنوز روی دادهٔ واقعی اجرا نشده‌اند. اول همین پنجرهٔ امروز (`2026-11-30_1630-1905`)، بعد چندروزه (`export_tick_window.py` برای روزهای قبل).
 - اجرای G1/G2 قبل از Studio الزامی است؛ نتیجهٔ «خوب» یعنی Δ مثبت روی زیرمجموعهٔ hard‑SL در چند روز، نه یک بعدازظهر.
+
+## ۸) ران چند روزه برای همه‌ی کاندیدها (گیت «مثبت بودن» قبل از Studio)
+
+- `scripts/audit_sl_floor.py` و `scripts/audit_entry_gates.py` اکنون پرچم `--json` دارند (خط `JSON_RESULTS {...}`).
+- جدید: `scripts/audit_multi_day.py` — روی چند روز به‌ترتیب هر دو آدیت را اجرا می‌کند و یک جدول تجمیعی می‌دهد (kها برای G1؛ frozen/spread/combined gateها برای G2؛ مجموع PnL تیک‌ها). با `--export-missing` پنجره‌های نداشته را خودش با `export_tick_window.py` می‌سازد (پیش‌فرض ۰۰:۰۰–۲۳:۵۹؛ اگر بیشتر از `--max-rows` شد، stride زده و در summary.json ثبت می‌شود).
+- نمونه (روی دستگاه کاربر):
+```
+python3 scripts/audit_multi_day.py --analysis-root reports/analysis \
+  --journal logs/gold_demo_v5_trades.jsonl --journal logs/multi_symbol_aw_v5_trades.jsonl \
+  --days 2026-11-25,2026-11-26,2026-11-27,2026-11-28,2026-11-29,2026-11-30 --export-missing
+```
+- قانون صدور مجوز برای Studio: فقط اگر `comb_net` (G2) مثبت و `lostWin≈۰` باشد، یا `kΔ` (G1) در بیشتر روزها مثبت باشد؛ بعد shadow A/B؛ بعد تأیید صریح کاربر. نتیجه‌ی منفی امروزِ G1 روی این قانون می‌ماند و اعمال نمی‌شود.
