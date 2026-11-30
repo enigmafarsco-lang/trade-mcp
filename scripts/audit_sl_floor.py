@@ -278,7 +278,7 @@ def main() -> int:
     if args.inspect:
         return 0
     print(f"=== window {day} {from_hhmm}-{to_hhmm} UTC | trades parsed={len(trades)} from {total_lines} lines ===")
-    print(f"SL keys detected in journals: {sorted(sl_key_seen) or 'NONE — pass --inspect and paste the key histogram'}")
+    print(f"SL keys detected in journals: {sorted(sl_key_seen) or 'NONE — SL derived from exit price for hard-SL exits'}")
 
     # ---- pass 1: symbol value-per-point (median) from journal itself ----
     vp_samples: dict[str, list[float]] = {}
@@ -344,6 +344,19 @@ def main() -> int:
         d0 = abs(e - sl0) if sl0 is not None else None
         res["d0"] = d0
         res["exit_class"] = _classify_exit(t["reason"], t["exit"], sl0, d0)
+        # Journals on this system do NOT store the SL price. For trades whose
+        # exit is classified as hard-SL, the exit price IS the stop level
+        # (up to slippage, which marginally overstates d0) — derive it so the
+        # counterfactual can run at all. Other exit classes are left alone.
+        sl_derived = False
+        if sl0 is None and res["exit_class"] == "sl" and t["exit"] is not None:
+            sl0 = t["exit"]
+            sl_derived = True
+            d0 = abs(e - sl0)
+            res["sl_derived"] = True
+            res["d0"] = d0
+        else:
+            res["sl_derived"] = False
         res["partial_window"] = bool(o < win_start or t_end > win_end)
         # break-even reclaim: mid touched entry within horizon AFTER original close
         reclaim = False
@@ -355,7 +368,7 @@ def main() -> int:
                         break
         res["be_reclaimed"] = reclaim
         if sl0 is None:
-            res["skip"] = "no-sl-in-journal"
+            res["skip"] = "no-sl-in-journal(and exit not hard-SL)"
             results.append(res)
             continue
         if atr is None:
@@ -396,6 +409,9 @@ def main() -> int:
         results.append(res)
 
     # ---- report ----
+    n_derived = sum(1 for r in results if r.get("sl_derived"))
+    if n_derived:
+        print(f"SL derived from exit price for {n_derived} hard-SL trades (journal has no SL key; d0 marginally overstated by slippage)")
     skipped = [r for r in results if r.get("skip")]
     for k in ks:
         print(f"\n--- SL floor k={k}  (cf_dist = max(orig, {k}×ATR_1m), horizon={args.minutes:.0f}m) ---")
@@ -429,6 +445,8 @@ def main() -> int:
         print(f"  skip[{reason}] = {n}")
     print("\n--- honesty notes ---")
     print("  * Δ>0 means the wider floor would have paid vs the real tight SL (MTM bound, no TP/ratchet replay).")
+    print("  * sl_derived trades (journal has no SL key): d0 = |entry − exit| ≥ true SL distance ⇒ CF floor slightly")
+    print("    wider than a true k×ATR floor; this biases Δ downward for those trades, not upward.")
     print("  * If almost everything is still `cf_stopped=False` AND `be_reclaimed=True`, G1 likely helps;")
     print("    if cf_stopped≈n with larger losses, G1 hurts. Multi-day windows decide, not one afternoon.")
     return 0
