@@ -516,13 +516,24 @@ def test_radar_summary_reports_scanning_and_market_closed_accurately() -> None:
         nas.on_tick(t0 + 40 + i, 26029.2, 26033.1, ctx)
     assert nas.radar_summary(26029.2, 26033.1)["status"] == "MARKET_CLOSED"
 
-    # 2) Crypto symbol (ETHEREUM_i @ $1.45 spread) automatically activates CryptoWaveEngine (5m/15m radar)
+    # 2) Default model is `v5_pure` (proven best on 2.33M real ticks); CryptoWaveEngine stays preserved & switchable
+    eth_default = NormalizedAllWeatherV5(
+        symbol="ETHEREUM_i",
+        price_scale=1.45 / 0.40,
+        usd_per_price_unit=5.0,
+        lot_scale=6.0,
+        digits=2,
+    )
+    assert eth_default.wave_model == "v5_pure"
+    assert eth_default.crypto_engine is None
+
     eth = NormalizedAllWeatherV5(
         symbol="ETHEREUM_i",
         price_scale=1.45 / 0.40,
         usd_per_price_unit=5.0,
         lot_scale=6.0,
         digits=2,
+        wave_model="v5_crypto_wave",
     )
     assert eth.crypto_engine is not None
     for i in range(30):
@@ -534,6 +545,26 @@ def test_radar_summary_reports_scanning_and_market_closed_accurately() -> None:
     assert abs(rd_eth["need_primary"] - (2.00 * 1.45 / 0.40)) < 0.05
     assert abs(rd_eth["ref_spread"] - 1.45) < 0.02
     assert 50 <= rd_eth["pct_to_trigger"] <= 60
+
+    # 3) Switching to `v5_med_wave_all` enables medium wave on non-Gold while keeping Gold XAUUSD_i untouched
+    nas_mw = NormalizedAllWeatherV5(
+        symbol="NAS100_i",
+        price_scale=3.90 / 0.40,
+        usd_per_price_unit=1.0,
+        lot_scale=1.0,
+        digits=1,
+        wave_model="v5_med_wave_all",
+    )
+    xau_mw = NormalizedAllWeatherV5(
+        symbol="XAUUSD_i",
+        price_scale=1.0,
+        usd_per_price_unit=100.0,
+        lot_scale=1.0,
+        digits=2,
+        wave_model="v5_med_wave_all",
+    )
+    assert nas_mw.crypto_engine is not None
+    assert xau_mw.crypto_engine is None
 
 
 def test_crypto_wave_v5_profits_on_btc_and_eth_rallies_and_skips_chop(tmp_path: Path) -> None:
@@ -589,14 +620,21 @@ def test_crypto_wave_v5_profits_on_btc_and_eth_rallies_and_skips_chop(tmp_path: 
 
     server, reader, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
     try:
-        btc_res = reader.build_pnl_curve("BITCOIN_i", mode="replay", risk_mult=2.0)
+        # Default model is `v5_pure` (proven best on 2.33M real ticks)
+        btc_pure = reader.build_pnl_curve("BITCOIN_i", mode="replay", risk_mult=2.0)
+        assert btc_pure["wave_model"] == "v5_pure"
+
+        # Preserved `v5_crypto_wave` model stays 100% switchable on demand
+        btc_res = reader.build_pnl_curve("BITCOIN_i", mode="replay", risk_mult=2.0, wave_model="v5_crypto_wave")
+        assert btc_res["wave_model"] == "v5_crypto_wave"
         assert btc_res["summary"]["trades"] >= 1
         assert btc_res["summary"]["total_pnl_usd"] > 8.0
         # Confirm Sunday BTC got its true 2x risk-parity lot (0.04, not Friday's poisoned 0.02)
         assert any(t["volume"] >= 0.04 for t in btc_res["trades_list"])
         assert btc_res["points"][-1]["cum_pnl_usd"] == btc_res["summary"]["total_pnl_usd"]
 
-        eth_res = reader.build_pnl_curve("ETHEREUM_i", mode="replay", risk_mult=2.0)
+        eth_res = reader.build_pnl_curve("ETHEREUM_i", mode="replay", risk_mult=2.0, wave_model="v5_crypto_wave")
+        assert eth_res["wave_model"] == "v5_crypto_wave"
         assert eth_res["summary"]["trades"] >= 1
         assert eth_res["summary"]["total_pnl_usd"] > 15.0
         assert eth_res["summary"]["losses"] == 0
@@ -717,13 +755,17 @@ def test_crypto_wave_v5_catches_monday_open_drop_under_wide_spread(tmp_path: Pat
 
     server, reader, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
     try:
-        btc_res = reader.build_pnl_curve("BITCOIN_i", mode="replay", risk_mult=2.0)
+        btc_res = reader.build_pnl_curve("BITCOIN_i", mode="replay", risk_mult=2.0, wave_model="v5_crypto_wave")
         assert btc_res["summary"]["trades"] >= 1
         assert btc_res["summary"]["total_pnl_usd"] > 5.0
 
-        eth_res = reader.build_pnl_curve("ETHEREUM_i", mode="replay", risk_mult=2.0)
+        eth_res = reader.build_pnl_curve("ETHEREUM_i", mode="replay", risk_mult=2.0, wave_model="v5_crypto_wave")
         assert eth_res["summary"]["trades"] >= 1
         assert eth_res["summary"]["total_pnl_usd"] > 5.0
+
+        st = reader.build_state()
+        assert st["multi"]["wave_model"] == "v5_pure"
+        assert [m["id"] for m in st["available_models"]] == ["v5_pure", "v5_crypto_wave", "v5_med_wave_all"]
     finally:
         server.server_close()
 

@@ -488,7 +488,6 @@ def backtest_symbol_v5_on_m1(
         risk_multiplier=float(risk_mult),
         allow_partial_split=True,
         active_hours_srv=_default_active_hours(asset_class, symbol),
-        enable_crypto_wave=(asset_class == "CRYPTO"),
     )
 
     # Compute rolling ATR estimate for conservative spread widening on volatility spike bars

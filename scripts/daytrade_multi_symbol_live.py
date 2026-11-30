@@ -65,13 +65,16 @@ from record_multi_ticks_live import (  # noqa: E402
 from trade_mcp.bridge.native import find  # noqa: E402
 from trade_mcp.config import Config, load_dotenv  # noqa: E402
 from trade_mcp.multi_symbol_aw_v4 import (  # noqa: E402
+    DEFAULT_WAVE_MODEL,
     GOLD_REF_SL_RISK_USD,
     GOLD_REF_SPREAD,
+    WAVE_MODEL_CHOICES,
     AlpariSymbolSpec,
     NormalizedAllWeatherV5,
     analyze_scale_free_m1_context,
     compute_risk_parity_lot_scale,
     load_alpari_specs,
+    normalize_wave_model,
 )
 
 
@@ -330,8 +333,10 @@ def build_symbol_engine(
     capital_usd: float,
     risk_mult: float,
     session_hours_only: bool = False,
+    wave_model: str = DEFAULT_WAVE_MODEL,
 ) -> tuple[NormalizedAllWeatherV5, dict[str, Any]]:
     """Build a risk-parity-calibrated `NormalizedAllWeatherV5` engine for one symbol."""
+    wm = normalize_wave_model(wave_model)
     price_scale = max(ref_spread / GOLD_REF_SPREAD, 1e-5)
     usd_per_unit = spec.usd_per_price_unit(mid_price)
     lot_scale, q_vsnap_lot, actual_sl_usd, min_lot_clamped = compute_risk_parity_lot_scale(
@@ -353,10 +358,12 @@ def build_symbol_engine(
         active_hours_srv=active_hrs,
         allow_partial_split=allow_partial,
         risk_multiplier=1.0,  # risk_mult is already baked cleanly into quantized lot_scale
+        wave_model=wm,
     )
     meta = {
         "symbol": symbol,
         "asset_class": spec.asset_class,
+        "wave_model": wm,
         "ref_spread": round(ref_spread, max(2, spec.digits + 1)),
         "price_scale": round(price_scale, 5),
         "usd_per_unit": round(usd_per_unit, 4),
@@ -546,6 +553,7 @@ def _build_snapshot(
     reconnect_count: int,
     consecutive_errors: int,
     mode: str,
+    wave_model: str = DEFAULT_WAVE_MODEL,
 ) -> dict[str, Any]:
     per_sym: dict[str, Any] = {}
     for role, syms in (("proven", active_syms), ("watchlist", watch_syms)):
@@ -573,6 +581,7 @@ def _build_snapshot(
         "paper_only": True,
         "orders_submitted": 0,
         "engine_version": "v5",
+        "wave_model": normalize_wave_model(wave_model),
         "preset": preset,
         "risk_multiplier": risk_mult,
         "started_utc": started_utc,
@@ -653,6 +662,7 @@ def _run_mock(args: argparse.Namespace, report_path: Path | None) -> int:
             capital_usd=args.capital,
             risk_mult=args.risk_mult,
             session_hours_only=args.session_hours_only,
+            wave_model=args.model,
         )
         engines[sym] = eng
         metas[sym] = meta
@@ -699,6 +709,7 @@ def _run_mock(args: argparse.Namespace, report_path: Path | None) -> int:
             reconnect_count=0,
             consecutive_errors=0,
             mode="mock",
+            wave_model=args.model,
         )
         _write_atomic_json(report_path, snap)
     return 0
@@ -750,6 +761,7 @@ def _run_replay(args: argparse.Namespace, report_path: Path | None) -> int:
             capital_usd=args.capital,
             risk_mult=args.risk_mult,
             session_hours_only=args.session_hours_only,
+            wave_model=args.model,
         )
         engines[sym] = eng
         metas[sym] = meta
@@ -826,6 +838,7 @@ def _run_replay(args: argparse.Namespace, report_path: Path | None) -> int:
             reconnect_count=0,
             consecutive_errors=0,
             mode="replay",
+            wave_model=args.model,
         )
         _write_atomic_json(report_path, snap)
         print(f"Saved replay report -> {report_path}")
@@ -840,7 +853,13 @@ def main(argv: list[str] | None = None) -> int:
         "--preset",
         default="proven",
         choices=tuple(PRESET_DEFINITIONS.keys()),
-        help="Symbol preset: 'proven' (NAS100_i+XAGUSD_i), 'top4' (4 symbols), or 'all' (all 12 non-Gold Alpari symbols)",
+        help="Symbol preset: 'proven' (NAS100_i+XAGUSD_i), 'top4' (4 symbols), or 'all' (all 21 non-Gold Alpari symbols)",
+    )
+    parser.add_argument(
+        "--model",
+        default=DEFAULT_WAVE_MODEL,
+        choices=WAVE_MODEL_CHOICES,
+        help="Strategy model: 'v5_pure' (default, proven best on 2.33M real ticks), 'v5_crypto_wave' (BTC/ETH CryptoWave), or 'v5_med_wave_all' (medium wave on all non-Gold)",
     )
     parser.add_argument(
         "--symbols",
@@ -1008,6 +1027,7 @@ def main(argv: list[str] | None = None) -> int:
                                 capital_usd=args.capital,
                                 risk_mult=args.risk_mult,
                                 session_hours_only=args.session_hours_only,
+                                wave_model=args.model,
                             )
                             engines[sym] = eng
                             metas[sym] = meta
@@ -1135,6 +1155,7 @@ def main(argv: list[str] | None = None) -> int:
                                     reconnect_count=reconnect_count,
                                     consecutive_errors=consecutive_errors,
                                     mode="live",
+                                    wave_model=args.model,
                                 )
                                 try:
                                     _write_atomic_json(report_path, snap)
@@ -1185,6 +1206,7 @@ def main(argv: list[str] | None = None) -> int:
                     reconnect_count=reconnect_count,
                     consecutive_errors=consecutive_errors,
                     mode="live_stopped",
+                    wave_model=args.model,
                 )
                 _write_atomic_json(report_path, snap)
             except Exception:

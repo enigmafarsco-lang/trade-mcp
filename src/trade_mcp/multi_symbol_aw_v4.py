@@ -39,6 +39,22 @@ def is_crypto_symbol(symbol: str) -> bool:
     return up.startswith(("BITCOIN", "ETHEREUM", "BTC", "ETH"))
 
 
+WAVE_MODEL_CHOICES: tuple[str, ...] = ("v5_pure", "v5_crypto_wave", "v5_med_wave_all")
+DEFAULT_WAVE_MODEL: str = "v5_pure"
+WAVE_MODEL_LABELS: dict[str, str] = {
+    "v5_pure": "V5 Pure (Default · Best)",
+    "v5_crypto_wave": "V5 + Crypto Wave (BTC/ETH)",
+    "v5_med_wave_all": "V5 + Med Wave (All Non-Gold)",
+}
+
+
+def normalize_wave_model(model: str | None) -> str:
+    key = str(model or "").strip().lower()
+    if key in WAVE_MODEL_CHOICES:
+        return key
+    return DEFAULT_WAVE_MODEL
+
+
 @dataclass(frozen=True)
 class AlpariSymbolSpec:
     """Broker contract economics for one Alpari MT5 symbol."""
@@ -362,6 +378,7 @@ class NormalizedAllWeatherV4:
     teleport_cooldown_sec: float = 90.0
     engine_version: str = "v4"
     risk_multiplier: float = 1.0
+    wave_model: str = DEFAULT_WAVE_MODEL
     enable_crypto_wave: bool | None = None
     suite_mutator: Callable[[AllWeatherPaperSuite], None] | None = None
 
@@ -385,8 +402,16 @@ class NormalizedAllWeatherV4:
             raise ValueError(f"price_scale must be > 0, got {self.price_scale!r}")
         if self.usd_per_price_unit <= 0.0 or not math.isfinite(self.usd_per_price_unit):
             raise ValueError(f"usd_per_price_unit must be > 0, got {self.usd_per_price_unit!r}")
+        self.wave_model = normalize_wave_model(self.wave_model)
         if self.enable_crypto_wave is None:
-            self.enable_crypto_wave = (self.engine_version == "v5") and is_crypto_symbol(self.symbol)
+            if self.engine_version != "v5" or self.wave_model == "v5_pure":
+                self.enable_crypto_wave = False
+            elif self.wave_model == "v5_crypto_wave":
+                self.enable_crypto_wave = is_crypto_symbol(self.symbol)
+            elif self.wave_model == "v5_med_wave_all":
+                self.enable_crypto_wave = not self.symbol.upper().startswith("XAUUSD")
+            else:
+                self.enable_crypto_wave = False
         self._init_suite()
 
     def _apply_engine_overrides(self) -> None:

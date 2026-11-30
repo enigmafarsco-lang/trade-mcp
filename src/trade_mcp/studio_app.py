@@ -30,6 +30,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from trade_mcp.multi_symbol_aw_v4 import (
+    DEFAULT_WAVE_MODEL,
+    WAVE_MODEL_CHOICES,
+    WAVE_MODEL_LABELS,
+    normalize_wave_model,
+)
+
 WEB_DIR = Path(__file__).with_name("web")
 
 ALL_STUDIO_SYMBOLS: tuple[tuple[str, str, str], ...] = (
@@ -490,14 +497,21 @@ class ProcessSupervisor:
             preset = str(body.get("preset") or "all").strip()
             if preset not in ("proven", "top4", "all"):
                 preset = "all"
+            wm = normalize_wave_model(body.get("model"))
             cmd = [
                 py,
                 str(self.root / "scripts" / "daytrade_multi_symbol_live.py"),
                 "--preset",
                 preset,
+                "--model",
+                wm,
                 "--record",
             ]
-            return self.start_worker("multi_paper", cmd, cmd_label=f"Multi-Symbol Paper (--preset {preset} + Record)")
+            return self.start_worker(
+                "multi_paper",
+                cmd,
+                cmd_label=f"Multi-Symbol Paper (--preset {preset} --model {wm} + Record)",
+            )
         if action == "stop_multi":
             return self.stop_worker("multi_paper")
         return {"ok": False, "error": f"Unknown action: {action}"}
@@ -522,7 +536,7 @@ class StudioDataReader:
         self._mt5_last_error: str = ""
         self._replay_lock = threading.Lock()
         # (sym_upper, risk_key) -> {"sig": tuple, "ts": float, "trades": list, "ticks": int}
-        self._replay_cache: dict[tuple[str, str], dict[str, Any]] = {}
+        self._replay_cache: dict[tuple[str, str, str], dict[str, Any]] = {}
 
     def _fetch_mt5_candles(self, symbol: str, tf_key: str, limit: int) -> dict[int, list[float]]:
         """Best-effort read-only historical OHLC bar fetch from local MT5 Bridge (cached, non-blocking).
@@ -1013,12 +1027,18 @@ class StudioDataReader:
             "multi": {
                 "active": multi_raw is not None,
                 "preset": (multi_raw or {}).get("preset", "all"),
+                "wave_model": normalize_wave_model((multi_raw or {}).get("wave_model")),
+                "wave_model_label": WAVE_MODEL_LABELS[normalize_wave_model((multi_raw or {}).get("wave_model"))],
                 "updated_utc": (multi_raw or {}).get("updated_utc"),
                 "proven_pnl_usd": proven_pnl,
                 "all_pnl_usd": all_non_gold_pnl,
                 "trades": non_gold_trades,
                 "open_count": len(multi_open),
             },
+            "available_models": [
+                {"id": m, "label": WAVE_MODEL_LABELS[m], "is_default": (m == DEFAULT_WAVE_MODEL)}
+                for m in WAVE_MODEL_CHOICES
+            ],
             "summary": {
                 "combined_pnl_usd": round(gold_pnl + proven_pnl, 2),
                 "recording_active_symbols": recording_symbols_count,
@@ -1485,14 +1505,21 @@ class StudioDataReader:
                     segs.append(kept)
         return segs
 
-    def _replay_symbol_v5(self, symbol: str, *, risk_mult: float = 1.0) -> dict[str, Any]:
+    def _replay_symbol_v5(
+        self,
+        symbol: str,
+        *,
+        risk_mult: float = 1.0,
+        wave_model: str = DEFAULT_WAVE_MODEL,
+    ) -> dict[str, Any]:
         """Run cached V5 Paper Replay (`COMBO_AW_V5_24H`) on ALL recorded real ticks for one symbol."""
         base_sym = "XAUUSD_i" if symbol.upper() in ("XAUUSD_I", "XAUUSD_I_PAPER") else symbol
         rm = max(0.5, min(3.0, float(risk_mult)))
         rm_key = f"{rm:.2g}"
+        wm = normalize_wave_model(wave_model)
         files = _all_tick_files(self.logs_dir, base_sym, max_files=0)
         sig = tuple((p.name, p.stat().st_size) for p in files if p.is_file())
-        cache_key = (base_sym.upper(), rm_key)
+        cache_key = (base_sym.upper(), rm_key, wm)
         now = time.time()
 
         with self._replay_lock:
@@ -1608,6 +1635,7 @@ class StudioDataReader:
                     initial_capital_usd=1000.0,
                     allow_partial_split=allow_partial,
                     risk_multiplier=1.0,  # risk_mult is baked into quantized risk-parity lot_scale
+                    wave_model=wm,
                 )
                 m1_bars: list[list[float]] = []
                 cur_min: int | None = None
@@ -1666,18 +1694,20 @@ class StudioDataReader:
         *,
         mode: str = "live",
         risk_mult: float = 1.0,
+        wave_model: str = DEFAULT_WAVE_MODEL,
         supervisor: ProcessSupervisor | None = None,
     ) -> dict[str, Any]:
-        """Build cumulative Profit/Loss curve for ALL, Gold MT5 Demo, Gold Paper, or any of the 12 Paper symbols.
+        """Build cumulative Profit/Loss curve for ALL, Gold MT5 Demo, Gold Paper, or any Paper symbol.
 
         Supports:
-          - mode="live": live MT5 Demo + live Paper sessions (Gold Demo, Gold Paper, and all 12 Paper symbols)
+          - mode="live": live MT5 Demo + live Paper sessions (Gold Demo, Gold Paper, and all 21 Paper symbols)
           - mode="replay": exact V5 Paper Replay (`COMBO_AW_V5_24H`) on recorded real tick logs (`logs/s1_ticks_*.jsonl`)
         """
         sel = (symbol or "ALL").strip() or "ALL"
         sel_upper = sel.upper()
         mode_key = "replay" if str(mode or "live").strip().lower() == "replay" else "live"
         rm = max(0.5, min(3.0, _safe_float(risk_mult, 1.0)))
+        wm = normalize_wave_model(wave_model)
 
         if mode_key == "replay":
             # Build symbol selector list using cached replays (replaying the requested symbol on demand)
@@ -1693,10 +1723,10 @@ class StudioDataReader:
             if req_upper == "ALL":
                 for _, base_s, _, _ in replay_symbols:
                     if _all_tick_files(self.logs_dir, base_s, max_files=0):
-                        self._replay_symbol_v5(base_s, risk_mult=rm)
+                        self._replay_symbol_v5(base_s, risk_mult=rm, wave_model=wm)
             else:
                 target_base = "XAUUSD_i" if req_upper == "XAUUSD_I_PAPER" else req_sym
-                self._replay_symbol_v5(target_base, risk_mult=rm)
+                self._replay_symbol_v5(target_base, risk_mult=rm, wave_model=wm)
 
             per_symbol: list[dict[str, Any]] = []
             sym_entries: list[dict[str, Any]] = []
@@ -1708,7 +1738,7 @@ class StudioDataReader:
 
             for card_sym, base_s, nice_name, role in replay_symbols:
                 with self._replay_lock:
-                    cached = self._replay_cache.get((base_s.upper(), rm_key))
+                    cached = self._replay_cache.get((base_s.upper(), rm_key, wm))
                 has_files = bool(_all_tick_files(self.logs_dir, base_s, max_files=0))
                 trs = list(cached["trades"]) if cached is not None else []
                 wins = sum(1 for t in trs if t["pnl_usd"] > 0)
@@ -1770,9 +1800,11 @@ class StudioDataReader:
             return {
                 "mode": "replay",
                 "risk_mult": rm,
+                "wave_model": wm,
+                "wave_model_label": WAVE_MODEL_LABELS[wm],
                 "symbol": sel_meta["symbol"],
                 "name": sel_meta["name"],
-                "venue": f"V5 PAPER REPLAY ({rm:.2g}x)",
+                "venue": f"V5 PAPER REPLAY · {WAVE_MODEL_LABELS[wm]} ({rm:.2g}x)",
                 "role": sel_meta["role"],
                 "replayed_ticks": int(sel_meta.get("replayed_ticks", 0)),
                 "replayed_files": int(sel_meta.get("replayed_files", 0)),
@@ -2185,7 +2217,8 @@ def create_studio_server(
                 sym = (qs.get("symbol") or ["ALL"])[0]
                 mode = (qs.get("mode") or ["live"])[0]
                 rm = _safe_float((qs.get("risk_mult") or ["1.0"])[0], 1.0)
-                self._send_json(reader.build_pnl_curve(sym, mode=mode, risk_mult=rm, supervisor=supervisor))
+                wm = normalize_wave_model((qs.get("model") or [DEFAULT_WAVE_MODEL])[0])
+                self._send_json(reader.build_pnl_curve(sym, mode=mode, risk_mult=rm, wave_model=wm, supervisor=supervisor))
                 return
             if path == "/api/logs":
                 worker = (qs.get("worker") or ["gold_demo"])[0]

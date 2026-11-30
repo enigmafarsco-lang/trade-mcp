@@ -525,7 +525,12 @@
       </select>
       <button id="btnGoldStart" class="btn-demo" onclick="startGoldDemo()">Start Gold MT5 Demo</button>
       <button id="btnGoldStop" class="btn-stop" style="display:none" onclick="runControl({action:'stop_gold'})">Stop Gold Demo</button>
-      <button id="btnMultiStart" class="btn-paper" onclick="runControl({action:'start_multi', preset:'all'})">Start All 21 Paper + Log</button>
+      <select id="multiModelSelect" title="21-Symbol Strategy Model (Gold Demo stays untouched)">
+        <option value="v5_pure" selected>Model: V5 Pure (Default · Best)</option>
+        <option value="v5_crypto_wave">Model: V5 + Crypto Wave (BTC/ETH)</option>
+        <option value="v5_med_wave_all">Model: V5 + Med Wave (All Non-Gold)</option>
+      </select>
+      <button id="btnMultiStart" class="btn-paper" onclick="startMultiPaper()">Start All 21 Paper + Log</button>
       <button id="btnMultiStop" class="btn-stop" style="display:none" onclick="runControl({action:'stop_multi'})">Stop 21 Symbols</button>
       <button id="btnCopyReport" class="btn-report" onclick="copyStudioReport()">Copy Report</button>
     </div>
@@ -558,6 +563,7 @@
           <span>NAS100 + XAGUSD: <b id="provenPnl" class="num">$0.00</b></span>
           <span>All 21 Total: <b id="all12Pnl" class="num">$0.00</b></span>
           <span>Trades: <b id="multiTrades" class="num">0</b></span>
+          <span>Model: <b id="multiModelLbl" class="num">V5 Pure (Default · Best)</b></span>
         </div>
       </div>
 
@@ -740,6 +746,11 @@
             <select id="replayRiskSelect" style="display:none" onchange="fetchPnlCurve()">
               <option value="1.0">Replay 1x</option>
               <option value="2.0" selected>Replay 2x</option>
+            </select>
+            <select id="replayModelSelect" style="display:none" onchange="fetchPnlCurve()" title="Compare preserved strategy models on recorded ticks">
+              <option value="v5_pure" selected>V5 Pure (Default · Best)</option>
+              <option value="v5_crypto_wave">V5 + Crypto Wave (BTC/ETH)</option>
+              <option value="v5_med_wave_all">V5 + Med Wave (All Non-Gold)</option>
             </select>
           </div>
           <span id="pnlModeHint" class="sub-clock">Includes Gold MT5 Demo, Gold Paper, and all 12 Paper symbols</span>
@@ -1045,9 +1056,10 @@
       document.getElementById("pnlModeLive").classList.toggle("active", mode === "live");
       document.getElementById("pnlModeReplay").classList.toggle("active", mode === "replay");
       document.getElementById("replayRiskSelect").style.display = (mode === "replay") ? "inline-block" : "none";
+      document.getElementById("replayModelSelect").style.display = (mode === "replay") ? "inline-block" : "none";
       document.getElementById("pnlModeHint").textContent = mode === "replay"
-        ? "Replaying exact V5 Paper strategy on recorded real tick logs (click Gold Paper or any symbol)"
-        : "Includes Gold MT5 Demo, Gold Paper, and all 12 Paper symbols";
+        ? "Replaying exact V5 Paper strategy on recorded real tick logs (switch model anytime above)"
+        : "Includes Gold MT5 Demo, Gold Paper, and all 21 Paper symbols";
       if (mode === "replay" && (selectedPnlSymbol === "ALL" || selectedPnlSymbol === "XAUUSD_i")) {
         selectedPnlSymbol = "XAUUSD_i_PAPER";
       }
@@ -1722,6 +1734,11 @@
       selectLogTab("gold_demo", document.querySelector('[data-worker="gold_demo"]'));
     }
 
+    async function startMultiPaper() {
+      const model = (document.getElementById("multiModelSelect").value || "v5_pure").trim();
+      await runControl({ action: "start_multi", preset: "all", model });
+    }
+
     async function runControl(payload) {
       try {
         const resp = await fetch("/api/control", {
@@ -1805,6 +1822,7 @@
       document.getElementById("provenPnl").textContent = fmtUsd(m.proven_pnl_usd);
       document.getElementById("all12Pnl").textContent = fmtUsd(m.all_pnl_usd);
       document.getElementById("multiTrades").textContent = m.trades || 0;
+      document.getElementById("multiModelLbl").textContent = m.wave_model_label || "V5 Pure (Default · Best)";
 
       const sum = s.summary || {};
       const tPnl = document.getElementById("totalPnl");
@@ -2063,14 +2081,15 @@
     async function fetchPnlCurve() {
       const reqId = ++pnlReqSeq;
       const rm = Number(document.getElementById("replayRiskSelect").value || 2.0);
+      const wm = (document.getElementById("replayModelSelect").value || "v5_pure").trim();
       if (pnlMode === "replay") {
         pnlLoading = true;
         document.getElementById("pnlEmpty").style.display = "flex";
-        document.getElementById("pnlEmptyMsg").textContent = `Computing V5 Paper Replay for ${selectedPnlSymbol}...`;
+        document.getElementById("pnlEmptyMsg").textContent = `Computing V5 Paper Replay (${wm}) for ${selectedPnlSymbol}...`;
         document.getElementById("pnlQuickReplayBtn").style.display = "none";
       }
       try {
-        const url = `/api/pnl_curve?symbol=${encodeURIComponent(selectedPnlSymbol)}&mode=${encodeURIComponent(pnlMode)}&risk_mult=${encodeURIComponent(rm)}`;
+        const url = `/api/pnl_curve?symbol=${encodeURIComponent(selectedPnlSymbol)}&mode=${encodeURIComponent(pnlMode)}&risk_mult=${encodeURIComponent(rm)}&model=${encodeURIComponent(wm)}`;
         const resp = await fetch(url, { cache: "no-store" });
         if (reqId !== pnlReqSeq) return;
         if (!resp.ok) {
