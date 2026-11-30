@@ -420,6 +420,7 @@ class StudioDataReader:
         # (sym_upper, tf_key) -> (fetched_mono, dict[bucket_ts, [o, h, l, c, vol]])
         self._mt5_candles_cache: dict[tuple[str, str], tuple[float, dict[int, list[float]]]] = {}
         self._mt5_backoff_until: float = 0.0
+        self._mt5_last_error: str = ""
         self._replay_lock = threading.Lock()
         # (sym_upper, risk_key) -> {"sig": tuple, "ts": float, "trades": list, "ticks": int}
         self._replay_cache: dict[tuple[str, str], dict[str, Any]] = {}
@@ -434,7 +435,7 @@ class StudioDataReader:
             return {}
         now_m = time.monotonic()
         tf_sec = CANDLE_TIMEFRAMES.get(tf_key, 300)
-        ttl = 20.0 if tf_sec <= 300 else 60.0
+        ttl = 25.0 if tf_sec <= 300 else 60.0
         ckey = (symbol.upper(), tf_key)
 
         with self._mt5_lock:
@@ -450,21 +451,20 @@ class StudioDataReader:
             from trade_mcp.bridge.client import MT5
             from trade_mcp.bridge.native import NativeBridge
             from trade_mcp.config import Config, load_dotenv
-            from trade_mcp.network import loopback_native
 
             load_dotenv(self.root / ".env")
             cfg = Config.from_env()
-            if cfg.bridge_mode != "native":
+            host_only = (urlparse(cfg.mcp_url).hostname or "").strip().lower()
+            if not cfg.mcp_url or host_only not in ("127.0.0.1", "localhost", "::1"):
                 return {}
-            with loopback_native():
-                bridge = NativeBridge(
-                    url=cfg.mcp_url,
-                    token=cfg.mcp_token,
-                    timeout=2.5,
-                    default_symbol=symbol,
-                )
-                mt5 = MT5(bridge, default_symbol=symbol)
-                rows = mt5.candles(symbol, timeframe=tf_key, count=min(max(limit, 300), 1000))
+            bridge = NativeBridge(
+                url=cfg.mcp_url,
+                token=cfg.mcp_token,
+                timeout=8.0,
+                default_symbol=symbol,
+            )
+            mt5 = MT5(bridge, default_symbol=symbol)
+            rows = mt5.candles(symbol, timeframe=tf_key, count=min(max(limit, 300), 600))
             for r in rows or []:
                 if not isinstance(r, dict):
                     continue
@@ -480,15 +480,17 @@ class StudioDataReader:
                 bars_map[tb] = [op, max(op, hi, lo, cl), min(op, hi, lo, cl), cl, max(1.0, vol)]
             if bars_map:
                 with self._mt5_lock:
+                    self._mt5_last_error = ""
                     self._mt5_candles_cache[ckey] = (time.monotonic(), bars_map)
                     if len(self._mt5_candles_cache) > 64:
                         oldest = next(iter(self._mt5_candles_cache))
                         if oldest != ckey:
                             self._mt5_candles_cache.pop(oldest, None)
             return dict(bars_map)
-        except Exception:
+        except Exception as exc:
             with self._mt5_lock:
-                self._mt5_backoff_until = time.monotonic() + 25.0
+                self._mt5_last_error = f"{type(exc).__name__}: {exc}"
+                self._mt5_backoff_until = time.monotonic() + 15.0
                 cached = self._mt5_candles_cache.get(ckey)
                 return dict(cached[1]) if cached is not None else {}
         finally:

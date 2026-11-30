@@ -620,16 +620,43 @@ def test_studio_candles_merge_mt5_history_and_gold_live_radar(tmp_path: Path) ->
             mid = 3660.0 + (3.6 * i / 89.0)
             fh.write(json.dumps({"ts": ts, "bid": round(mid - 0.18, 2), "ask": round(mid + 0.18, 2)}) + "\n")
 
-    server, reader, sup = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    server, reader, sup = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=False)
     try:
-        # Inject 60 prior M1 bars simulating MT5 broker history (08:20..09:19) before local recorder started
-        mt5_hist = {
-            m_now - 60 * (60 - k): [3650.0 + k * 0.1, 3651.0 + k * 0.1, 3649.5 + k * 0.1, 3650.5 + k * 0.1, 40.0]
-            for k in range(60)
-        }
-        reader._fetch_mt5_candles = lambda sym, tf_key, lim: dict(mt5_hist)  # type: ignore[method-assign]
+        # Exercise the REAL _fetch_mt5_candles() path (Config.from_env + NativeBridge + MT5.candles)
+        # using a fake NativeBridge returning 60 prior M1 bars (08:20..09:19) before local recorder started.
+        import trade_mcp.bridge.native as native_mod
 
-        res = reader.build_candles("XAUUSD_i", tf="M1", limit=200)
+        fake_rates = [
+            {
+                "time": m_now - 60 * (60 - k),
+                "open": 3650.0 + k * 0.1,
+                "high": 3651.0 + k * 0.1,
+                "low": 3649.5 + k * 0.1,
+                "close": 3650.5 + k * 0.1,
+                "tick_volume": 40.0,
+            }
+            for k in range(60)
+        ]
+
+        class _FakeNativeBridge:
+            def __init__(self, **kwargs: object) -> None:
+                self.kwargs = kwargs
+
+            def request(self, cmd: str, **params: object) -> dict[str, object]:
+                assert cmd == "rates"
+                return {"rates": fake_rates}
+
+            def close(self) -> None:
+                return None
+
+        orig_nb = native_mod.NativeBridge
+        native_mod.NativeBridge = _FakeNativeBridge  # type: ignore[misc]
+        try:
+            res = reader.build_candles("XAUUSD_i", tf="M1", limit=200)
+        finally:
+            native_mod.NativeBridge = orig_nb  # type: ignore[misc]
+
+        assert reader._mt5_last_error == ""
         assert res["source"] == "MT5 + LIVE TICKS"
         assert res["count"] >= 61
         assert res["candles"][0]["t"] == m_now - 3600
