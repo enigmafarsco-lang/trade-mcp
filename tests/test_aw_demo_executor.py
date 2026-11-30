@@ -224,3 +224,51 @@ def test_gold_demo_live_cli_mock_and_multi_symbol_all_preset(tmp_path: Path, mon
     assert "NAS100_i" in snap_all["symbols"]
     assert "GBPJPY_i" in snap_all["symbols"]
     assert "BITCOIN_i" in snap_all["symbols"]
+
+
+def test_demo_close_already_closed_by_broker_sl_not_error(tmp_path: Path) -> None:
+    from trade_mcp.aw_demo_executor import TrackedTicket
+
+    class _AlreadyClosedBridge:
+        def close_position(self, ticket: int) -> dict[str, object]:
+            raise RuntimeError(f"position {ticket} not found (already closed)")
+
+    cfg = DemoExecutionConfig(
+        symbol="XAUUSD_i",
+        dry_run=False,
+        orders_log_path=tmp_path / "actions.jsonl",
+    )
+    ex = AllWeatherDemoExecutor(bridge=_AlreadyClosedBridge(), cfg=cfg)
+    tt = TrackedTicket(
+        ticket=408188105,
+        engine="VSNAP6_24H",
+        wave_id=1,
+        role="runner",
+        side="sell",
+        volume=0.02,
+        open_price=3642.94,
+        last_sl=3645.74,
+        comment="aw5|VSNAP6_24H|w1|runner",
+        opened_ts=1000.0,
+    )
+    assert ex._close_ticket(tt, reason="close_all") is True
+    log_txt = (tmp_path / "actions.jsonl").read_text(encoding="utf-8")
+    assert "DEMO_ALREADY_CLOSED" in log_txt
+    assert "CLOSE_ERROR" not in log_txt
+
+
+def test_candle_trend_lab_mock_runs_all_10_models(tmp_path: Path) -> None:
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    import audit_candle_trend_models as ctm
+
+    out_p = tmp_path / "candle_lab.json"
+    rc = ctm.main(["--mock", "--out", str(out_p)])
+    assert rc == 0
+    rep = json.loads(out_p.read_text(encoding="utf-8"))
+    assert rep["orders_submitted"] == 0
+    assert len(rep["models"]) == 10
+    assert rep["models"]["3_M5_DONCHIAN_TURTLE"]["gold_all"]["trades"] >= 2
+    assert rep["models"]["2_M5_SUPERTREND_FAST"]["non_gold_all"]["trades"] >= 1
+

@@ -544,6 +544,25 @@ class AllWeatherDemoExecutor:
             self._log_action("DEMO_CLOSE_OK", {"ticket": tt.ticket, "engine": tt.engine, "reason": reason, "result": res})
             return True
         except Exception as exc:
+            err_low = str(exc).lower()
+            already_gone = any(
+                tok in err_low
+                for tok in (
+                    "not found",
+                    "does not exist",
+                    "already closed",
+                    "no position",
+                    "invalid ticket",
+                    "position closed",
+                    "10036",
+                )
+            )
+            if already_gone:
+                self._log_action(
+                    "DEMO_ALREADY_CLOSED",
+                    {"ticket": tt.ticket, "engine": tt.engine, "reason": reason, "detail": str(exc)},
+                )
+                return True
             self._log_action("CLOSE_ERROR", {"ticket": tt.ticket, "engine": tt.engine, "reason": reason, "error": str(exc)})
             return False
 
