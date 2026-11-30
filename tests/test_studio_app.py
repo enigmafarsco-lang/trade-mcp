@@ -946,6 +946,85 @@ def test_scan_all_alpari_v5_mock_and_classifier(tmp_path: Path) -> None:
     assert by_sym["BRN_i"]["backtest"]["net_pnl_usd"] > 0.0
     assert by_sym["NAS100_i"]["backtest"]["net_pnl_usd"] > 0.0
 
+    # Also exercise run_live_scan() wiring with real ReadOnlyNativeFeed signature + client.connect()/close()
+    import daytrade_m1_paper_window as dmpw
+
+    calls: list[str] = []
+
+    class _FakeClient:
+        def connect(self) -> None:
+            calls.append("connect")
+
+        def close(self) -> None:
+            calls.append("close")
+
+        def call_tool(self, name: str, params: dict[str, Any]) -> dict[str, Any]:
+            del name, params
+            return {}
+
+    class _FakeFeed:
+        def __init__(self, url: str, token: str, symbol: str, timeout: float = 15.0) -> None:
+            assert isinstance(url, str) and isinstance(token, str) and symbol == "XAUUSD_i" and timeout > 0
+            self.client = _FakeClient()
+
+        def _call(self, tool: str, params: dict[str, Any]) -> dict[str, Any]:
+            del params
+            if tool == "get_time_information":
+                return {"trade_server_time": "2026-11-30T10:00:00"}
+            if tool == "get_marketwatch_symbols":
+                return {
+                    "symbols": [
+                        {
+                            "name": "UK100_i",
+                            "bid": 8350.0,
+                            "ask": 8351.2,
+                            "digits": 1,
+                            "point": 0.1,
+                            "trade_contract_size": 1.0,
+                            "currency_profit": "GBP",
+                            "description": "FTSE 100 Index",
+                        }
+                    ]
+                }
+            if tool == "get_chart_history":
+                from datetime import datetime, timedelta
+
+                dt0 = datetime(2026, 11, 30, 8, 0, 0)
+                return {
+                    "bars": [
+                        {
+                            "time": (dt0 + timedelta(minutes=i)).isoformat(timespec="seconds"),
+                            "open": 8350.0,
+                            "high": 8354.0,
+                            "low": 8348.0,
+                            "close": 8351.0,
+                            "tick_volume": 40,
+                        }
+                        for i in range(90)
+                    ]
+                }
+            return {}
+
+    orig_feed = scanner.ReadOnlyNativeFeed
+    scanner.ReadOnlyNativeFeed = _FakeFeed  # type: ignore[assignment]
+    try:
+        live_rep = scanner.run_live_scan(
+            days=1,
+            top_backtest=15,
+            min_atr_spread=0.1,
+            risk_mult=1.0,
+            subscribe_hidden=False,
+            max_subscribe=0,
+        )
+    finally:
+        scanner.ReadOnlyNativeFeed = orig_feed
+        del dmpw
+    assert calls == ["connect", "close"]
+    assert live_rep["orders_submitted"] == 0
+    assert live_rep["live_symbols_count"] == 1
+    assert live_rep["backtested_count"] == 1
+
+
 
 
 

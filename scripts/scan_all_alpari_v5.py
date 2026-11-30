@@ -638,11 +638,13 @@ def _fetch_m1_bars_window(
     now_dt: datetime,
     days: int,
 ) -> list[list[float]]:
-    """Fetch `days` days of M1 bars cleanly in 24-hour chunks (avoids broker per-call bar caps)."""
+    """Fetch `days` days of M1 bars cleanly in 20-hour chunks (stays well below 1500-bar broker cap)."""
     merged: dict[int, list[float]] = {}
-    for d_off in range(days, 0, -1):
-        dt_from = now_dt - timedelta(days=d_off)
-        dt_to = now_dt - timedelta(days=d_off - 1) + timedelta(minutes=2)
+    total_hours = int(days) * 24
+    chunk_h = 20
+    for h_off in range(total_hours, 0, -chunk_h):
+        dt_from = now_dt - timedelta(hours=h_off)
+        dt_to = now_dt - timedelta(hours=max(0, h_off - chunk_h)) + timedelta(minutes=2)
         try:
             body = feed._call(
                 "get_chart_history",
@@ -651,7 +653,7 @@ def _fetch_m1_bars_window(
                     "period": "M1",
                     "datetime_from": dt_from.isoformat(timespec="seconds"),
                     "datetime_to": dt_to.isoformat(timespec="seconds"),
-                    "limit": 1500,
+                    "limit": 1250,
                 },
             )
             bars, _ = compact_bars(body)
@@ -667,9 +669,9 @@ def _fetch_m1_quick_probe(
     *,
     symbol: str,
     now_dt: datetime,
-    hours: int = 8,
+    hours: int = 96,
 ) -> list[list[float]]:
-    """Fast single-call M1 probe to measure real `ATR/Spread` across all ~202 broker symbols."""
+    """Fast single-call M1 probe (looks back 96h so Monday morning still captures Friday's bars)."""
     dt_from = now_dt - timedelta(hours=hours)
     dt_to = now_dt + timedelta(minutes=2)
     try:
@@ -680,7 +682,7 @@ def _fetch_m1_quick_probe(
                 "period": "M1",
                 "datetime_from": dt_from.isoformat(timespec="seconds"),
                 "datetime_to": dt_to.isoformat(timespec="seconds"),
-                "limit": 500,
+                "limit": 400,
             },
         )
         bars, _ = compact_bars(body)
@@ -981,7 +983,8 @@ def run_live_scan(
     load_dotenv()
     cfg = Config.from_env()
     with loopback_native():
-        feed = ReadOnlyNativeFeed(cfg, symbol="XAUUSD_i")
+        feed = ReadOnlyNativeFeed(cfg.mcp_url, cfg.mcp_token, "XAUUSD_i", timeout=20.0)
+        feed.client.connect()
         try:
             now_dt = _fetch_server_now(feed)
             print(f"[SCAN] Server time: {now_dt.isoformat(sep=' ')} | Discovering ALL Alpari MT5 symbols...", flush=True)
@@ -996,12 +999,12 @@ def run_live_scan(
                 flush=True,
             )
 
-            # Phase 2: Quick 8-hour M1 probe on ALL live symbols to measure real ATR/Spread
+            # Phase 2: Quick 96-hour M1 probe on ALL live symbols (spans weekends!) to measure real ATR/Spread
             probed: list[tuple[dict[str, Any], dict[str, float]]] = []
             print(f"[SCAN] Phase 2: Fast wave-anatomy probe across {len(live_syms)} live symbols...", flush=True)
             for idx, info in enumerate(live_syms, 1):
                 sym = info["symbol"]
-                bars_q = _fetch_m1_quick_probe(feed, symbol=sym, now_dt=now_dt, hours=12)
+                bars_q = _fetch_m1_quick_probe(feed, symbol=sym, now_dt=now_dt, hours=96)
                 anat_q = compute_wave_anatomy(bars_q, info["spread"])
                 probed.append((info, anat_q))
                 if idx % 25 == 0 or idx == len(live_syms):
@@ -1089,7 +1092,8 @@ def run_live_scan(
                     flush=True,
                 )
         finally:
-            feed.close()
+            with contextlib.suppress(Exception):
+                feed.client.close()
 
     return _assemble_report(
         mode="live_mt5_readonly",
