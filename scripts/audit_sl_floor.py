@@ -412,20 +412,23 @@ def main() -> int:
     n_derived = sum(1 for r in results if r.get("sl_derived"))
     if n_derived:
         print(f"SL derived from exit price for {n_derived} hard-SL trades (journal has no SL key; d0 marginally overstated by slippage)")
+    n_hard = sum(1 for r in results if r.get("exit_class") == "sl")
+    n_rep = sum(1 for r in results if r.get("cf"))
+    print(f"hard-SL total={n_hard}  replayable={n_rep}  (morning trades before window open are counted in replayable=0 due to missing pre-entry ATR)")
     skipped = [r for r in results if r.get("skip")]
     for k in ks:
         print(f"\n--- SL floor k={k}  (cf_dist = max(orig, {k}×ATR_1m), horizon={args.minutes:.0f}m) ---")
-        for label, subset in (("hard-SL exits", [r for r in results if r.get("exit_class") == "sl"]),
-                              ("all replayable ", [r for r in results if r.get("cf")])):
+        for label, subset in (("hard-SL exits", [r for r in results if r.get("exit_class") == "sl" and k in r.get("cf", {})]),
+                              ("all replayable ", [r for r in results if k in r.get("cf", {})])):
             n = len(subset)
             if n == 0:
                 print(f"  {label:<16}: n=0")
                 continue
-            stopped = sum(1 for r in subset if r["cf"].get(k, {}).get("stopped"))
+            stopped = sum(1 for r in subset if r["cf"][k]["stopped"])
             reclaim = sum(1 for r in subset if r["be_reclaimed"])
-            pnl_cf = sum(r["cf"][k]["pnl_cf"] for r in subset if k in r["cf"])
+            pnl_cf = sum(r["cf"][k]["pnl_cf"] for r in subset)
             pnl_act = sum((r["pnl"] or 0.0) for r in subset)
-            delta = sum((r["cf"][k]["delta"] or 0.0) for r in subset if k in r["cf"])
+            delta = sum((r["cf"][k]["delta"] or 0.0) for r in subset)
             mtm = n - stopped
             print(f"  {label:<16}: n={n:3d}  cf_stopped={stopped:3d} (MTM rest={mtm:3d})  be_reclaimed={reclaim:3d}")
             print(f"                   ΣPnL_actual={pnl_act:+.2f}  ΣPnL_cf(MTM)={pnl_cf:+.2f}  Δ={delta:+.2f}")
