@@ -214,6 +214,7 @@ def bank_guard() -> Callable[[Any, float, float, float, Any, Any], str | None]:
 
 def _build_arm_engine(symbol: str, mid_px: float, arm: str, rm: float):
     eng = build_engine(symbol, mid_px, rm)
+    eng.cfg.gap_reset_sec = 86400.0  # offline recorder stores CHANGED quotes only; no fake gap resets
     flags = arm_flags(arm)
     eng.cfg.m1_counter_veto = bool(flags.get("m1_counter_veto", False))
     eng.cfg.m1_counter_exit = bool(flags.get("m1_counter_exit", False))

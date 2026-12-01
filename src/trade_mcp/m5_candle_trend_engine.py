@@ -119,6 +119,11 @@ class M5CandleTrendConfig:
     # NOTE: MT5 M1 bars may be Bid-based while live mids are (bid+ask)/2; match the
     # price basis before enabling on a live account.
     seed_current_bucket: bool = False
+    # Seconds of silence after which a flat engine resets its buffers. Live polls
+    # the broker continuously (no such gaps in market hours), but the tick RECORDING
+    # only stores CHANGED quotes, so offline replays can manufacture fake 120s+
+    # holes; set e.g. 86400 there to stay faithful to what live experienced.
+    gap_reset_sec: float = 120.0
     # Generic experiment hooks (default None = byte-identical behaviour for production).
     # entry_guard(eng, m1_context, bar) -> True blocks a pending entry this bar.
     # bar_exit_guard(eng, ts, bid, ask, bar, m1_context) -> reason string closes the basket.
@@ -737,7 +742,7 @@ class M5CandleTrendEngine:
             return events
 
         # Detect discontinuous gap (>120s) without closing already-open live trades unless needed
-        if self._last_ts > 0.0 and (float(ts) - self._last_ts) > 120.0 and self.basket is None:
+        if self._last_ts > 0.0 and (float(ts) - self._last_ts) > float(self.cfg.gap_reset_sec) and self.basket is None:
             self.reset_buffers()
         self._last_ts = float(ts)
 
