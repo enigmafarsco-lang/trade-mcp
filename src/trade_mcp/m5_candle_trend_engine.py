@@ -25,6 +25,19 @@ from datetime import datetime, timezone
 from typing import Any
 
 
+def _m1_against(side: str, ctx: dict[str, Any] | None) -> bool:
+    """True when the M1 bias is strictly opposite `side` (bias 0 / missing = unknown -> False)."""
+    if not isinstance(ctx, dict):
+        return False
+    try:
+        bias = int(ctx.get("bias") or 0)
+    except (TypeError, ValueError):
+        return False
+    if side == "buy":
+        return bias < 0
+    return bias > 0
+
+
 def _iso_utc(ts: float) -> str:
     return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat(timespec="seconds")
 
@@ -74,6 +87,16 @@ class M5CandleTrendConfig:
     max_lot_cap: float = 0.0          # optional hard cap (e.g. Gold safety ceiling on quiet ATR)
     active_server_hours: tuple[int, ...] | None = None
     partial_arm_price: float = 0.0    # single clean MT5 ticket (no 50/50 split needed)
+    # M1 counter-trend guard (gold review 2026-12-01, second finding: five bearish M1
+    # candles / counter-direction M1 slope while the engine held a BUY — it rode
+    # -$6.33 to the hard stop although M1 said the tape was down).
+    #   * m1_counter_veto: never open a NEW basket against the M1 bias.
+    #     (bias 0 / missing context = no information -> entry allowed; strictly causal)
+    #   * m1_counter_exit: close an already-open basket immediately when the M1 bias
+    #     is opposite the position side, instead of sitting to the hard stop.
+    # m1_context is built from CLOSED M1 bars only, so both paths stay strictly causal.
+    m1_counter_veto: bool = True
+    m1_counter_exit: bool = True
     # Momentum-death exits (gold review 2026-12-01: leg ended, momentum faded /
     # direction reversed — engine then sat through its own hard stop).
     # Close immediately when Supertrend flips against an open basket, or after
@@ -499,6 +522,7 @@ class M5CandleTrendEngine:
         bar: tuple[int, float, float, float, float],
         *,
         external_has_open: bool,
+        m1_context: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []
         _, o, h, lo, c = bar
@@ -603,6 +627,11 @@ class M5CandleTrendEngine:
 
         # 4) Open new position if flat and no sibling engine holds an open trade
         if cand_side and self.basket is None and not external_has_open and float(ts) >= self.cooldown_until:
+            # M1 counter-trend veto: EMA_PB/ST_FLIP signal is still only the M5 layer;
+            # if the tape on M1 says the opposite side, stand aside instead of
+            # buying/selling straight into the counter-move.
+            if bool(self.cfg.m1_counter_veto) and _m1_against(cand_side, m1_context):
+                return events
             sl_dist = max(float(self.cfg.sl_atr_mult) * atr, float(self.cfg.min_sl_spread_mult) * spread)
             ev = self._open_position(ts=ts, bid=bid, ask=ask, side=cand_side, sl_dist=sl_dist, trigger=trig_lbl)
             if ev is not None:
@@ -620,7 +649,7 @@ class M5CandleTrendEngine:
         external_has_open: bool = False,
     ) -> list[dict[str, Any]]:
         """Process one live/replayed native Bid/Ask tick strictly causally."""
-        _ = m1_context
+        ctx: dict[str, Any] | None = m1_context if isinstance(m1_context, dict) else None
         events: list[dict[str, Any]] = []
         if bid <= 0.0 or ask <= 0.0 or ask < bid:
             return events
@@ -686,6 +715,10 @@ class M5CandleTrendEngine:
                     "wave_id": int(b["wave_id"]),
                     "stop": float(b["stop"]),
                 })
+            # M1 counter-trend exit: close immediately when M1 flips to the opposite
+            # side of an open basket instead of riding to the hard stop.
+            if self.basket is not None and bool(self.cfg.m1_counter_exit) and _m1_against(str(self.basket["side"]), ctx):
+                events.extend(self.close_open(ts, bid, ask, reason="m1_counter_exit"))
 
         # 2) Causal M5 candle builder
         bkt = (int(ts) // int(self.cfg.bar_sec)) * int(self.cfg.bar_sec)
@@ -697,7 +730,7 @@ class M5CandleTrendEngine:
             self._cur_bucket = bkt
             self._bo = self._bh = self._bl = self._bc = mid
             events.extend(
-                self._on_bar_close(ts, bid, ask, closed_bar, external_has_open=external_has_open)
+                self._on_bar_close(ts, bid, ask, closed_bar, external_has_open=external_has_open, m1_context=ctx)
             )
         else:
             if mid > self._bh:
