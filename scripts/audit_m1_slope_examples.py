@@ -331,6 +331,8 @@ def main(argv: list[str] | None = None) -> int:
                     default=["S_OLD", "S_EXIT", "T_IMP_ENTRY", "T_IMP_CUT", "T_IMP_BOTH", "S_FIXB"])
     ap.add_argument("--fresh-per-day", action="store_true",
                     help="emulate the studio's morning restarts: fresh engine each UTC day, re-seeded from M1 history")
+    ap.add_argument("--dump-trades", metavar="SYMBOL", default=None,
+                    help="print every replay trade for SYMBOL (wave, opened UTC, side, exit, pnl)")
     args = ap.parse_args(argv)
 
     logs_dirs = [Path(d) for d in args.logs_dir]
@@ -383,6 +385,18 @@ def main(argv: list[str] | None = None) -> int:
             res = results[arm][symbol]
             days = " ".join(f"{d}:{v:+.2f}" for d, v in sorted(res["per_day"].items()))
             print(f"{arm:8s} {symbol:12s} {days:40s} {res['total']:>+10.2f}")
+    if args.dump_trades:
+        sym = args.dump_trades
+        for arm in arms:
+            trades = results[arm][sym]["trades"]
+            print("\n" + "=" * 100)
+            print(f"DUMP {sym} — arm={arm} — {len(trades)} trades")
+            print("=" * 100)
+            for t in trades:
+                hm = datetime.fromtimestamp(float(t["opened_at"]), tz=timezone.utc).strftime("%m-%d %H:%M:%S")
+                cm = datetime.fromtimestamp(float(t.get("closed_at", 0.0)), tz=timezone.utc).strftime("%H:%M:%S") if t.get("closed_at") else "  ?  "
+                print(f"  w{int(t.get('wave_id', 0)):<3d} {str(t.get('side')):4s} open {hm} → {str(t.get('exit_reason')):18s} net {float(t['net_pnl_usd']):+.2f}$")
+
     print("\n* eof_day = در آخرین تیک روز بسته شد (فقط برای حساب‌داری)")
     print("قاعده: فقط وقتی مثال‌های خودت (بالا) بهتر شدند سراغ تست بیشتر می‌رویم؛ نمی‌رویم سراسری.")
     return 0
