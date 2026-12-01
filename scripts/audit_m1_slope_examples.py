@@ -77,7 +77,8 @@ def discover(logs_dirs: list[Path], symbol: str) -> list[Path]:
     """
     import re
     rx = re.compile(rf"^s1_ticks_{re.escape(symbol)}_(\d{{8}})(T\d{{6}}Z)?\.jsonl$")
-    seen: dict[Path, tuple] = {}
+    seen: dict[str, tuple[Path, int]] = {}
+    skipped: list[tuple[str, Path, int]] = []
     for logs_dir in logs_dirs:
         if not logs_dir.is_dir():
             print(f"هشدار: پوشهٔ لاگ پیدا نشد: {logs_dir}")
@@ -92,8 +93,16 @@ def discover(logs_dirs: list[Path], symbol: str) -> list[Path]:
                 continue
             if size < 2048:  # skip 0-byte / stub weekend files
                 continue
-            seen[f.resolve()] = (m.group(1), m.group(2) or "", size)
-    return [f for f, _ in sorted(seen.items(), key=lambda kv: (kv[1][0], kv[1][1]))]
+            prev = seen.get(f.name)
+            if prev is None or size > prev[1]:
+                if prev is not None:
+                    skipped.append((f.name, prev[0], prev[1]))
+                seen[f.name] = (f, size)
+            else:
+                skipped.append((f.name, f, size))
+    for name, f, size in skipped:
+        print(f"    (نسخهٔ کوچک‌تر همان فایل نادیده گرفته شد: {f}  {size/1e6:.1f} MB)")
+    return sorted((v[0] for v in seen.values()), key=lambda p: p.name)
 
 
 def load_ticks(files: list[Path]) -> list[tuple[float, float, float]]:
