@@ -187,6 +187,8 @@ def arm_flags(arm: str) -> dict[str, object]:
         "TR_DST_12": {"_cfg": {"trail_dist_atr": 1.2}},
         "TR_DST_22": {"_cfg": {"trail_dist_atr": 2.2}},
         "BE_TIGHT": {"_cfg": {"be_arm_atr": 1.0, "trail_dist_atr": 1.2}},
+        "TR_DST_30": {"_cfg": {"trail_dist_atr": 3.0}},
+        "TR_WIDE_LATE": {"_cfg": {"trail_arm_atr": 3.0, "trail_dist_atr": 2.2}},
     }[arm]
 
 

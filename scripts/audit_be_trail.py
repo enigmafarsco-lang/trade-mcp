@@ -24,6 +24,8 @@ Arms (override with --arms):
   TR_DST_12  tighter chandelier (1.2xATR, was 1.6)
   TR_DST_22  wider chandelier (2.2xATR)
   BE_TIGHT   BE_ARM_10 + TR_DST_12 combined
+  TR_DST_30  widest chandelier probe (3.0xATR)
+  TR_WIDE_LATE  arm later (3.0xATR) + dist 2.2xATR
 
 Usage (on the user's machine):
     PYTHONPATH=src python3 scripts/audit_be_trail.py \\
@@ -46,7 +48,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from audit_m1_slope_examples import discover, load_ticks, replay_symbol  # noqa: E402
 
 DEFAULT_SWEEP = ["BE_ARM_10", "BE_ARM_20", "BE_LOCK_00", "BE_LOCK_05",
-                 "TR_ARM_16", "TR_ARM_30", "TR_DST_12", "TR_DST_22", "BE_TIGHT"]
+                 "TR_ARM_16", "TR_ARM_30", "TR_DST_12", "TR_DST_22", "BE_TIGHT",
+                 "TR_DST_30", "TR_WIDE_LATE"]
 
 
 def _usd_unit(symbol: str, override: float | None) -> float:
