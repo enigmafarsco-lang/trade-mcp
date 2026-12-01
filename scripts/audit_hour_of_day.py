@@ -65,7 +65,18 @@ def _to_float(v) -> float | None:
         return None
 
 
-def _bucket(trades, label, focus):
+def _day_bounds(since: str | None, until: str | None):
+    def _ts(s, end=False):
+        d = datetime.strptime(s, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        return d.timestamp() + (86400.0 if end else 0.0)
+    return (_ts(since) if since else None, _ts(until, end=True) if until else None)
+
+
+def _bucket(trades, label, focus, lo=None, hi=None):
+    if lo is not None or hi is not None:
+        trades = [t for t in trades
+                  if (lo is None or float(t.get("opened_at") or 0.0) >= lo)
+                  and (hi is None or float(t.get("opened_at") or 0.0) < hi)]
     per: dict[int, list[float]] = defaultdict(list)
     for t in trades:
         ep = t.get("opened_at")
@@ -101,6 +112,8 @@ def main() -> int:
     ap.add_argument("--risk-mult", type=float, default=1.0)
     ap.add_argument("--focus", default="10-11", help="ساعت‌های focus به‌صورت start-end (UTC)، پیش‌فرض 10-11")
     ap.add_argument("--ledger", default=None, help="مسیر JSONL ژورنال زندهٔ معاملات")
+    ap.add_argument("--since", default=None, help="فیلتر تاریخ شروع (UTC) مثال: 2026-12-01")
+    ap.add_argument("--until", default=None, help="فیلتر تاریخ پایان (UTC، شامل خود آن روز) مثال: 2026-12-31")
     args = ap.parse_args()
 
     try:
@@ -109,6 +122,8 @@ def main() -> int:
     except ValueError:
         print("فرمت --focus نامعتبر است (مثال: 10-11)")
         return 2
+
+    lo, hi = _day_bounds(args.since, args.until)
 
     if args.ledger:
         path = Path(args.ledger)
@@ -132,7 +147,7 @@ def main() -> int:
                     continue
                 trades.append({"opened_at": ep, "net_pnl_usd": pnl})
         print(f"ledger: {path.name} → {len(trades)} معامله خوانده شد، {skipped} خط نادیده گرفته شد\n")
-        _bucket(trades, f"LIVE LEDGER {path.name}", focus)
+        _bucket(trades, f"LIVE LEDGER {path.name}" + (f" [{args.since or '⋯'}..{args.until or '⋯'}]" if (args.since or args.until) else ""), focus, lo, hi)
 
     if args.logs_dir:
         logs = [Path(d) for d in args.logs_dir]
@@ -143,7 +158,7 @@ def main() -> int:
                     print(f"{symbol}: فایلی نیست\n")
                     continue
                 res = replay_symbol(symbol, files, arm, args.risk_mult)
-                _bucket(res["trades"], f"REPLAY {arm} {symbol}", focus)
+                _bucket(res["trades"], f"REPLAY {arm} {symbol}" + (f" [{args.since or '⋯'}..{args.until or '⋯'}]" if (args.since or args.until) else ""), focus, lo, hi)
 
     print("توجه‌ها: replay فاز-واگرا است (indicative فقط)؛ روز ۱۲-۰۱ یک نمونه است؛ "
           "هر قانون ساعت/رژیم فقط بعد از تأیید روی ژورنال زنده + ۴–۵ روز ریپلی + تأیید تو مجاز است.")
