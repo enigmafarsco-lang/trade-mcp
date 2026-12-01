@@ -186,8 +186,68 @@ def v20():
     return {"name": "V20 time_stop_8", "desc": "اگر بعد از 8 کندل هنوز زیر آب/صفر → خروج time_stop", "bar_exit_guard": bx}
 
 
+# ---------- Combo variants built on module-level guard factories (fresh state per pass) ----------
+
+def eg_ema_sep():
+    def eg(eng, side, ctx, bar):
+        ef, es, atr = eng._ema_f, eng._ema_s, eng._atr
+        if ef is None or es is None or not atr:
+            return True
+        return abs(float(ef) - float(es)) < 0.6 * float(atr)
+    return eg
+
+def eg_pullback_resume():
+    def eg(eng, side, ctx, bar):
+        if not isinstance(ctx, dict):
+            return True
+        want = 1 if side == "buy" else -1
+        return not (bool(ctx.get("pullback_resume")) and int(ctx.get("bias") or 0) == want)
+    return eg
+
+def eg_upper_third():
+    def eg(eng, side, ctx, bar):
+        o, h, lo, c = bar[1], bar[2], bar[3], bar[4]
+        rng = max(h - lo, 1e-9)
+        pos = (c - lo) / rng
+        return pos < 0.66 if side == "buy" else pos > 0.34
+    return eg
+
+def eg_align_2x():
+    state = {"run": 0}
+
+    def eg(eng, side, ctx, bar):
+        bias = int((ctx or {}).get("bias") or 0) if isinstance(ctx, dict) else 0
+        want = 1 if side == "buy" else -1
+        state["run"] = state["run"] + 1 if bias == want else 0
+        return state["run"] < 2
+    return eg
+
+def compose_entry(*factories):
+    guards = [f() for f in factories]
+
+    def eg(eng, side, ctx, bar):
+        return any(g(eng, side, ctx, bar) for g in guards)
+    return eg
+
+def v21():
+    return {"name": "V21 pb_resume+upper3rd", "desc": "ترکیب V15+V16 (دو فیلتر ورود)", "entry_guard": compose_entry(eg_pullback_resume, eg_upper_third)}
+
+def v22():
+    return {"name": "V22 ema_sep+upper3rd", "desc": "ترکیب V13+V16", "entry_guard": compose_entry(eg_ema_sep, eg_upper_third)}
+
+def v23():
+    return {"name": "V23 sep+3rd+resume", "desc": "ترکیب V13+V16+V15 (هر سه فیلتر ورود)", "entry_guard": compose_entry(eg_ema_sep, eg_upper_third, eg_pullback_resume)}
+
+def v24():
+    return {"name": "V24 align2x+upper3rd", "desc": "ترکیب V11+V16 (تأیید M1 + کیفیت کندل)", "entry_guard": compose_entry(eg_align_2x, eg_upper_third)}
+
+def v25():
+    return {"name": "V25 pb_resume+align2x", "desc": "ترکیب V15+V11 (هر دو فیلتر M1)", "entry_guard": compose_entry(eg_pullback_resume, eg_align_2x)}
+
+
 VARIANTS: list[Callable[[], dict[str, Any]]] = [v01, v02, v03, v04, v05, v06, v07, v08, v09, v10,
-                                               v11, v12, v13, v14, v15, v16, v17, v18, v19, v20]
+                                               v11, v12, v13, v14, v15, v16, v17, v18, v19, v20,
+                                               v21, v22, v23, v24, v25]
 
 
 def replay_pass(segs, symbol: str, *, risk_mult: float, capital: float, variant_factory):
