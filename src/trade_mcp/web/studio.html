@@ -1282,13 +1282,13 @@
         const label = (win ? "+" : "") + (p.pnl_usd || 0).toFixed(2);
         ctx.font = "bold 10px ui-monospace, monospace";
         const tw = ctx.measureText(label).width + 8;
-        let mx = Math.min(W - padR - tw / 2, Math.max(padL + tw / 2, (x1 + x2) / 2));
+        const lmx = Math.min(W - padR - tw / 2, Math.max(padL + tw / 2, (x1 + x2) / 2));
         const my = (y1 + y2) / 2;
         ctx.fillStyle = "rgba(8,12,20,0.80)";
-        ctx.fillRect(mx - tw / 2, my - 17, tw, 13);
+        ctx.fillRect(lmx - tw / 2, my - 17, tw, 13);
         ctx.fillStyle = win ? "#34d399" : "#fb7185";
         ctx.textAlign = "center";
-        ctx.fillText(label, mx, my - 7.5);
+        ctx.fillText(label, lmx, my - 7.5);
         ctx.textAlign = "left";
         ctx.restore();
       });
