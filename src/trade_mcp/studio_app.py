@@ -1,0 +1,2297 @@
+"""All-Weather V5 Live Trading Studio Backend (zero third-party dependencies).
+
+Serves a real-time web Studio UI showing:
+  - Gold (XAUUSD_i) MT5 Demo live balance, open tickets, orders, and session profit/loss,
+  - All 12 non-Gold symbols live V5 paper trading & tick recording status,
+  - Click-to-inspect live tick price charts (rebuilt directly from logs/s1_ticks_*.jsonl),
+  - Clean time-window profit/loss breakdown (Last 5 Hours, Morning, Afternoon, Yesterday),
+  - Live chronological order/trade feed + built-in 1-click Preflight / Start / Stop controls
+    and real-time terminal log viewer (disabled automatically in read-only mode).
+"""
+
+from __future__ import annotations
+
+import atexit
+import contextlib
+import hashlib
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from collections import deque
+from datetime import datetime, timezone
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from trade_mcp.multi_symbol_aw_v4 import (
+    DEFAULT_GOLD_MODEL,
+    DEFAULT_WAVE_MODEL,
+    GOLD_MODEL_CHOICES,
+    WAVE_MODEL_CHOICES,
+    WAVE_MODEL_LABELS,
+    normalize_gold_model,
+    normalize_wave_model,
+)
+
+WEB_DIR = Path(__file__).with_name("web")
+
+ALL_STUDIO_SYMBOLS: tuple[tuple[str, str, str], ...] = (
+    ("XAUUSD_i", "Gold", "DEMO"),
+    ("NAS100_i", "NASDAQ 100", "PROVEN"),
+    ("XAGUSD_i", "Silver", "PROVEN"),
+    ("US500_i", "S&P 500", "WATCH"),
+    ("GER40_i", "DAX 40", "WATCH"),
+    ("US30_i", "Dow 30", "WATCH"),
+    ("WTI_i", "Crude Oil", "WATCH"),
+    ("BITCOIN_i", "Bitcoin", "WATCH"),
+    ("ETHEREUM_i", "Ethereum", "WATCH"),
+    ("USDJPY_i", "USD / JPY", "WATCH"),
+    ("GBPUSD_i", "GBP / USD", "WATCH"),
+    ("GBPJPY_i", "GBP / JPY", "WATCH"),
+    ("EURJPY_i", "EUR / JPY", "WATCH"),
+    # Newly added high-ATR/Spread Alpari gems (running Paper + 1s Tick Recorder alongside existing 13)
+    ("AUDJPY_i", "AUD / JPY", "WATCH"),
+    ("BRENTF7_i", "Brent Oil Fut", "WATCH"),
+    ("CRUDEF7_i", "Crude Oil Fut", "WATCH"),
+    ("DJCJPC_i", "Japan Index", "WATCH"),
+    ("SOXX ETF CFD_i", "SOXX Semis ETF", "WATCH"),
+    ("TQQQUS ETF CFD_i", "TQQQ 3x NASDAQ", "WATCH"),
+    ("UPRO ETF CFD_i", "UPRO 3x S&P500", "WATCH"),
+    ("MICRON TECH CFD_i", "Micron Tech", "WATCH"),
+    ("PALANTIR TECH CFD_i", "Palantir Tech", "WATCH"),
+)
+
+CANDLE_TIMEFRAMES: dict[str, int] = {
+    "M1": 60,
+    "M5": 300,
+    "M15": 900,
+    "M30": 1800,
+    "H1": 3600,
+    "H4": 14400,
+}
+
+
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    try:
+        x = float(val)
+        return x if (x == x and abs(x) != float("inf")) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        if not path.is_file():
+            return None
+        raw = path.read_bytes().decode("utf-8", errors="replace")
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else None
+    except (OSError, UnicodeDecodeError, ValueError, json.JSONDecodeError):
+        return None
+
+
+def studio_state_fallback_paths(root: Path, filename: str) -> list[Path]:
+    """Secondary writable locations used automatically if reports/paper_live/ is corrupted (e.g. NTFS Errno 22)."""
+    try:
+        root_key = hashlib.sha1(str(root.resolve()).encode("utf-8")).hexdigest()[:10]
+    except OSError:
+        root_key = hashlib.sha1(str(root).encode("utf-8")).hexdigest()[:10]
+    return [
+        root / "logs" / "studio_state" / filename,
+        Path(tempfile.gettempdir()) / f"trade_mcp_studio_{root_key}" / filename,
+    ]
+
+
+def _write_json_single_target(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.stem}_{os.getpid()}.tmp")
+    try:
+        try:
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, path)
+            return
+        except OSError:
+            pass
+        try:
+            path.write_text(text, encoding="utf-8")
+            return
+        except OSError:
+            pass
+        with contextlib.suppress(OSError):
+            path.unlink()
+        if tmp.is_file():
+            try:
+                tmp.rename(path)
+                return
+            except OSError:
+                pass
+        path.write_text(text, encoding="utf-8")
+    finally:
+        with contextlib.suppress(OSError):
+            if tmp.exists():
+                tmp.unlink()
+
+
+_FALLBACK_NOTICE_LOGGED: set[str] = set()
+
+
+def write_resilient_json(path: Path, payload: dict[str, Any], *, root: Path | None = None) -> Path:
+    """Write JSON atomically to `path`, falling back to healthy state directories on NTFS/FUSE OSError."""
+    text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    last_exc: OSError | None = None
+    try:
+        _write_json_single_target(path, text)
+        return path
+    except OSError as exc:
+        last_exc = exc
+
+    if root is not None:
+        for alt in studio_state_fallback_paths(root, path.name):
+            try:
+                _write_json_single_target(alt, text)
+                notice_key = f"{path}->{alt}"
+                if notice_key not in _FALLBACK_NOTICE_LOGGED:
+                    _FALLBACK_NOTICE_LOGGED.add(notice_key)
+                    print(
+                        f"[INFO] {path.parent} unavailable ({last_exc}); using fallback state path: {alt}",
+                        flush=True,
+                    )
+                return alt
+            except OSError as exc2:
+                last_exc = exc2
+    assert last_exc is not None
+    raise last_exc
+
+
+def _tail_jsonl(path: Path, max_lines: int = 200, max_bytes: int = 262_144) -> list[dict[str, Any]]:
+    """Fast O(1) tail reader for JSONL logs (never reads huge multi-day files into RAM)."""
+    if not path.is_file():
+        return []
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as fh:
+            if size > max_bytes:
+                fh.seek(size - max_bytes)
+                fh.readline()  # discard partial first line
+            raw = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    rows: list[dict[str, Any]] = []
+    for line in raw.splitlines()[-max_lines:]:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+            if isinstance(obj, dict):
+                rows.append(obj)
+        except json.JSONDecodeError:
+            continue
+    return rows
+
+
+def _parse_iso_ts(val: Any) -> float | None:
+    if isinstance(val, (int, float)):
+        return float(val) if float(val) > 1_000_000_000 else None
+    if not isinstance(val, str) or not val.strip():
+        return None
+    txt = val.strip().replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(txt).timestamp()
+    except ValueError:
+        return None
+
+
+def _safe_mtime(path: Path) -> float:
+    try:
+        return float(path.stat().st_mtime)
+    except OSError:
+        return 0.0
+
+
+def _latest_tick_file(logs_dir: Path, symbol: str) -> Path | None:
+    safe_sym = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in symbol)
+    try:
+        matches = sorted(
+            logs_dir.glob(f"s1_ticks_{safe_sym}*.jsonl"),
+            key=_safe_mtime,
+            reverse=True,
+        )
+    except OSError:
+        return None
+    return matches[0] if matches else None
+
+
+def _all_tick_files(logs_dir: Path, symbol: str, *, max_files: int = 0) -> list[Path]:
+    """Return matching tick log files (`max_files=0` returns all sorted chronologically by filename)."""
+    safe_sym = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in symbol)
+    pattern = "s1_ticks_XAUUSD*.jsonl" if safe_sym.upper().startswith("XAUUSD") else f"s1_ticks_{safe_sym}*.jsonl"
+    try:
+        if max_files > 0:
+            matches = sorted(logs_dir.glob(pattern), key=_safe_mtime)
+            return matches[-max_files:]
+        return sorted(logs_dir.glob(pattern))
+    except OSError:
+        return []
+
+
+def _symbol_tick_stats(logs_dir: Path, symbol: str, *, now_ts: float) -> dict[str, Any]:
+    """Read live tick file freshness, size, last quote, and tiny 24-pt sparkline."""
+    p = _latest_tick_file(logs_dir, symbol)
+    if p is None:
+        return {
+            "has_log": False,
+            "recording_active": False,
+            "file": None,
+            "size_kb": 0.0,
+            "age_sec": None,
+            "last_bid": 0.0,
+            "last_ask": 0.0,
+            "sparkline": [],
+        }
+    try:
+        st = p.stat()
+        size_kb = round(st.st_size / 1024.0, 1)
+        age_sec = round(max(0.0, now_ts - st.st_mtime), 1)
+    except OSError:
+        return {
+            "has_log": False,
+            "recording_active": False,
+            "file": p.name,
+            "size_kb": 0.0,
+            "age_sec": None,
+            "last_bid": 0.0,
+            "last_ask": 0.0,
+            "sparkline": [],
+        }
+    tail = _tail_jsonl(p, max_lines=160, max_bytes=48_000)
+    mids: list[float] = []
+    last_bid = 0.0
+    last_ask = 0.0
+    for row in tail:
+        b = _safe_float(row.get("bid"), 0.0)
+        a = _safe_float(row.get("ask"), 0.0)
+        if b > 0.0 and a >= b:
+            last_bid, last_ask = b, a
+            mids.append(0.5 * (b + a))
+    # Downsample to 24 points for crisp table sparkline
+    spark: list[float] = []
+    if mids:
+        step = max(1, len(mids) // 24)
+        spark = [round(mids[i], 5) for i in range(0, len(mids), step)][-24:]
+        if spark[-1] != round(mids[-1], 5):
+            spark.append(round(mids[-1], 5))
+    return {
+        "has_log": True,
+        "recording_active": age_sec <= 90.0,
+        "file": p.name,
+        "size_kb": size_kb,
+        "age_sec": age_sec,
+        "last_bid": last_bid,
+        "last_ask": last_ask,
+        "sparkline": spark,
+    }
+
+
+def _compute_time_buckets(trades: list[dict[str, Any]], *, ref_ts: float | None = None) -> list[dict[str, Any]]:
+    """Group closed trades into simple human time windows (Last 5 Hours, Today Morning, Afternoon, Yesterday, Earlier)."""
+    parsed: list[tuple[float, float]] = []
+    for t in trades:
+        pnl = _safe_float(t.get("net_pnl_usd", t.get("pnl_usd", 0.0)), 0.0)
+        ts = _parse_iso_ts(t.get("closed_utc") or t.get("exit_utc") or t.get("recorded_utc") or t.get("ts"))
+        if ts is not None:
+            parsed.append((ts, pnl))
+    if not parsed:
+        return [
+            {"label": "Last 5 Hours", "trades": 0, "pnl_usd": 0.0},
+            {"label": "Latest Morning", "trades": 0, "pnl_usd": 0.0},
+            {"label": "Latest Afternoon", "trades": 0, "pnl_usd": 0.0},
+            {"label": "Previous Day", "trades": 0, "pnl_usd": 0.0},
+        ]
+
+    anchor = ref_ts if ref_ts is not None else max(x[0] for x in parsed)
+    anchor_dt = datetime.fromtimestamp(anchor, tz=timezone.utc)
+    day_str = anchor_dt.strftime("%Y-%m-%d")
+    prev_day_str = datetime.fromtimestamp(anchor - 86400.0, tz=timezone.utc).strftime("%Y-%m-%d")
+
+    last_5h = [p for ts, p in parsed if ts >= anchor - 5 * 3600.0]
+    morning = [
+        p for ts, p in parsed
+        if datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d") == day_str
+        and datetime.fromtimestamp(ts, tz=timezone.utc).hour < 12
+    ]
+    afternoon = [
+        p for ts, p in parsed
+        if datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d") == day_str
+        and datetime.fromtimestamp(ts, tz=timezone.utc).hour >= 12
+    ]
+    prev_day = [
+        p for ts, p in parsed
+        if datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d") == prev_day_str
+    ]
+    earlier = [
+        p for ts, p in parsed
+        if datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d") not in (day_str, prev_day_str)
+    ]
+
+    buckets = [
+        {"label": "Last 5 Hours", "trades": len(last_5h), "pnl_usd": round(sum(last_5h), 2)},
+        {"label": f"Morning ({day_str})", "trades": len(morning), "pnl_usd": round(sum(morning), 2)},
+        {"label": f"Afternoon ({day_str})", "trades": len(afternoon), "pnl_usd": round(sum(afternoon), 2)},
+        {"label": f"Previous Day ({prev_day_str})", "trades": len(prev_day), "pnl_usd": round(sum(prev_day), 2)},
+    ]
+    if earlier:
+        buckets.append({"label": "Earlier Days", "trades": len(earlier), "pnl_usd": round(sum(earlier), 2)})
+    return buckets
+
+
+class ProcessSupervisor:
+    """Optional local worker manager allowing 1-click Preflight / Start / Stop from the Studio UI."""
+
+    def __init__(self, root: Path, *, read_only: bool = False) -> None:
+        self.root = root.resolve()
+        self.read_only = bool(read_only)
+        self._lock = threading.RLock()
+        self._procs: dict[str, subprocess.Popen[str]] = {}
+        self._logs: dict[str, deque[str]] = {
+            "gold_demo": deque(maxlen=250),
+            "multi_paper": deque(maxlen=250),
+            "preflight": deque(maxlen=120),
+        }
+        self._meta: dict[str, dict[str, Any]] = {}
+        atexit.register(self.stop_all)
+
+    def _python_exe(self) -> str:
+        venv_py = self.root / ".venv" / "bin" / "python"
+        return str(venv_py) if venv_py.is_file() else sys.executable
+
+    def _pump_output(self, worker: str, proc: subprocess.Popen[str]) -> None:
+        buf = self._logs.setdefault(worker, deque(maxlen=250))
+        if proc.stdout is None:
+            return
+        try:
+            for line in proc.stdout:
+                txt = line.rstrip("\r\n")
+                if txt:
+                    buf.append(txt)
+        except Exception:
+            pass
+        finally:
+            rc = proc.wait()
+            with self._lock:
+                if worker in self._meta:
+                    self._meta[worker]["exit_code"] = rc
+                    self._meta[worker]["stopped_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            out: dict[str, Any] = {"read_only": self.read_only, "workers": {}}
+            for name in ("gold_demo", "multi_paper", "preflight"):
+                proc = self._procs.get(name)
+                alive = bool(proc is not None and proc.poll() is None)
+                meta = dict(self._meta.get(name) or {})
+                out["workers"][name] = {
+                    "running": alive,
+                    "pid": proc.pid if alive and proc is not None else None,
+                    "started_utc": meta.get("started_utc"),
+                    "exit_code": None if alive else meta.get("exit_code"),
+                    "cmd_label": meta.get("cmd_label", ""),
+                }
+            return out
+
+    def get_logs(self, worker: str) -> list[str]:
+        with self._lock:
+            return list(self._logs.get(worker, deque()))
+
+    def start_worker(self, worker: str, cmd: list[str], *, cmd_label: str) -> dict[str, Any]:
+        if self.read_only:
+            return {"ok": False, "error": "Studio is in read-only mode"}
+        with self._lock:
+            existing = self._procs.get(worker)
+            if existing is not None and existing.poll() is None:
+                return {"ok": False, "error": f"{worker} is already running (pid {existing.pid})"}
+            self._logs.setdefault(worker, deque(maxlen=250)).clear()
+            self._logs[worker].append(f"[STUDIO] Launching: {cmd_label}")
+            env = dict(os.environ)
+            env["PYTHONUNBUFFERED"] = "1"
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(self.root),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                env=env,
+            )
+            self._procs[worker] = proc
+            self._meta[worker] = {
+                "started_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "exit_code": None,
+                "cmd_label": cmd_label,
+            }
+            t = threading.Thread(target=self._pump_output, args=(worker, proc), daemon=True)
+            t.start()
+            return {"ok": True, "worker": worker, "pid": proc.pid}
+
+    def stop_worker(self, worker: str) -> dict[str, Any]:
+        if self.read_only:
+            return {"ok": False, "error": "Studio is in read-only mode"}
+        with self._lock:
+            proc = self._procs.get(worker)
+            if proc is None or proc.poll() is not None:
+                return {"ok": True, "worker": worker, "already_stopped": True}
+            self._logs.setdefault(worker, deque(maxlen=250)).append(f"[STUDIO] Stopping {worker}...")
+            with contextlib.suppress(Exception):
+                proc.send_signal(signal.SIGINT)
+        # Wait briefly outside lock so SIGINT graceful shutdown flushes JSON & closes handles
+        try:
+            proc.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(Exception):
+                proc.terminate()
+                proc.wait(timeout=2.0)
+        if proc.poll() is None:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        return {"ok": True, "worker": worker, "stopped": True}
+
+    def stop_all(self) -> None:
+        for name in list(self._procs.keys()):
+            with contextlib.suppress(Exception):
+                proc = self._procs[name]
+                if proc.poll() is None:
+                    proc.terminate()
+
+    def handle_action(self, body: dict[str, Any]) -> dict[str, Any]:
+        if self.read_only:
+            return {"ok": False, "error": "Controls disabled in read-only preview mode."}
+        action = str(body.get("action") or "").strip()
+        py = self._python_exe()
+        if action == "preflight":
+            return self.start_worker(
+                "preflight",
+                [py, str(self.root / "scripts" / "daytrade_gold_demo_live.py"), "--preflight"],
+                cmd_label="daytrade_gold_demo_live.py --preflight",
+            )
+        if action == "start_gold":
+            rm = max(0.5, min(3.0, _safe_float(body.get("risk_mult"), 1.0)))
+            dry_run = bool(body.get("dry_run", False))
+            gm = normalize_gold_model(body.get("model"))
+            cmd = [
+                py,
+                str(self.root / "scripts" / "daytrade_gold_demo_live.py"),
+                "--risk-mult",
+                f"{rm:.2g}",
+                "--model",
+                gm,
+                "--record",
+            ]
+            if not dry_run:
+                cmd.append("--execute-demo")
+            lbl = f"Gold {'DRY-RUN' if dry_run else 'MT5 DEMO LIVE'} ({rm:.2g}x · {gm} + Record)"
+            return self.start_worker("gold_demo", cmd, cmd_label=lbl)
+        if action == "stop_gold":
+            return self.stop_worker("gold_demo")
+        if action == "start_multi":
+            preset = str(body.get("preset") or "all").strip()
+            if preset not in ("proven", "top4", "all"):
+                preset = "all"
+            wm = normalize_wave_model(body.get("model"))
+            cmd = [
+                py,
+                str(self.root / "scripts" / "daytrade_multi_symbol_live.py"),
+                "--preset",
+                preset,
+                "--model",
+                wm,
+                "--record",
+            ]
+            return self.start_worker(
+                "multi_paper",
+                cmd,
+                cmd_label=f"Multi-Symbol Paper (--preset {preset} --model {wm} + Record)",
+            )
+        if action == "stop_multi":
+            return self.stop_worker("multi_paper")
+        return {"ok": False, "error": f"Unknown action: {action}"}
+
+
+class StudioDataReader:
+    """Aggregates live Gold Demo, Multi-Symbol Paper, Order Logs, MT5 History, and Tick Charts."""
+
+    def __init__(self, root: Path, *, enable_mt5_history: bool = True) -> None:
+        self.root = root.resolve()
+        self.reports_dir = self.root / "reports" / "paper_live"
+        self.logs_dir = self.root / "logs"
+        self.enable_mt5_history = bool(enable_mt5_history)
+        self._m1_lock = threading.Lock()
+        # path_str -> {"offset": int, "m1": dict[int, list[float]]}
+        # Each m1 bucket is [open, high, low, close, tick_count]
+        self._m1_cache: dict[str, dict[str, Any]] = {}
+        self._mt5_lock = threading.Lock()
+        # (sym_upper, tf_key) -> (fetched_mono, dict[bucket_ts, [o, h, l, c, vol]])
+        self._mt5_candles_cache: dict[tuple[str, str], tuple[float, dict[int, list[float]]]] = {}
+        self._mt5_backoff_until: float = 0.0
+        self._mt5_last_error: str = ""
+        self._replay_lock = threading.Lock()
+        # (sym_upper, risk_key) -> {"sig": tuple, "ts": float, "trades": list, "ticks": int}
+        self._replay_cache: dict[tuple[str, str, str], dict[str, Any]] = {}
+
+    def _fetch_mt5_candles(self, symbol: str, tf_key: str, limit: int) -> dict[int, list[float]]:
+        """Best-effort read-only historical OHLC bar fetch from local MT5 Bridge (cached, non-blocking).
+
+        Allows Candlestick charts to immediately show prior hours/days (e.g. Monday 01:00..09:20)
+        even when the local tick recorder was off. Silently returns {} if MT5 is offline or disabled.
+        """
+        if not self.enable_mt5_history:
+            return {}
+        now_m = time.monotonic()
+        tf_sec = CANDLE_TIMEFRAMES.get(tf_key, 300)
+        ttl = 25.0 if tf_sec <= 300 else 60.0
+        ckey = (symbol.upper(), tf_key)
+
+        with self._mt5_lock:
+            cached = self._mt5_candles_cache.get(ckey)
+            if cached is not None and (now_m - cached[0]) < ttl:
+                return dict(cached[1])
+            if now_m < self._mt5_backoff_until:
+                return dict(cached[1]) if cached is not None else {}
+
+        bridge = None
+        bars_map: dict[int, list[float]] = {}
+        try:
+            from trade_mcp.bridge.client import MT5
+            from trade_mcp.bridge.native import NativeBridge
+            from trade_mcp.config import Config, load_dotenv
+
+            load_dotenv(self.root / ".env")
+            cfg = Config.from_env()
+            host_only = (urlparse(cfg.mcp_url).hostname or "").strip().lower()
+            if not cfg.mcp_url or host_only not in ("127.0.0.1", "localhost", "::1"):
+                return {}
+            bridge = NativeBridge(
+                url=cfg.mcp_url,
+                token=cfg.mcp_token,
+                timeout=8.0,
+                default_symbol=symbol,
+            )
+            mt5 = MT5(bridge, default_symbol=symbol)
+            rows = mt5.candles(symbol, timeframe=tf_key, count=min(max(limit, 300), 600))
+            for r in rows or []:
+                if not isinstance(r, dict):
+                    continue
+                t_raw = int(_safe_float(r.get("time"), 0.0))
+                op = _safe_float(r.get("open"), 0.0)
+                hi = _safe_float(r.get("high"), 0.0)
+                lo = _safe_float(r.get("low"), 0.0)
+                cl = _safe_float(r.get("close"), 0.0)
+                vol = _safe_float(r.get("tick_volume"), 1.0)
+                if t_raw <= 0 or op <= 0.0 or cl <= 0.0:
+                    continue
+                tb = (t_raw // tf_sec) * tf_sec
+                bars_map[tb] = [op, max(op, hi, lo, cl), min(op, hi, lo, cl), cl, max(1.0, vol)]
+            if bars_map:
+                with self._mt5_lock:
+                    self._mt5_last_error = ""
+                    self._mt5_candles_cache[ckey] = (time.monotonic(), bars_map)
+                    if len(self._mt5_candles_cache) > 64:
+                        oldest = next(iter(self._mt5_candles_cache))
+                        if oldest != ckey:
+                            self._mt5_candles_cache.pop(oldest, None)
+            return dict(bars_map)
+        except Exception as exc:
+            with self._mt5_lock:
+                self._mt5_last_error = f"{type(exc).__name__}: {exc}"
+                self._mt5_backoff_until = time.monotonic() + 15.0
+                cached = self._mt5_candles_cache.get(ckey)
+                return dict(cached[1]) if cached is not None else {}
+        finally:
+            if bridge is not None:
+                with contextlib.suppress(Exception):
+                    bridge.close()
+
+    def _gold_tail_moves(self) -> tuple[float, float]:
+        """Compute live (move_60s, move_5m) from Gold's newest tick file tail for live V5 Radar."""
+        p = _latest_tick_file(self.logs_dir, "XAUUSD_i")
+        if p is None:
+            return 0.0, 0.0
+        rows = _tail_jsonl(p, max_lines=600, max_bytes=131_072)
+        pts: list[tuple[float, float]] = []
+        for r in rows:
+            ts = _safe_float(r.get("ts"), 0.0)
+            b = _safe_float(r.get("bid"), 0.0)
+            a = _safe_float(r.get("ask"), 0.0)
+            if ts > 0.0 and b > 0.0 and a >= b:
+                pts.append((ts, 0.5 * (b + a)))
+        if len(pts) < 2:
+            return 0.0, 0.0
+        t_now, p_now = pts[-1]
+
+        def _mv(win: float) -> float:
+            cut = t_now - win
+            ref = pts[0][1]
+            for ts, px in reversed(pts):
+                ref = px
+                if ts <= cut:
+                    break
+            return round(p_now - ref, 3)
+
+        return _mv(60.0), _mv(300.0)
+
+    def _read_latest_snapshot(self, filename: str) -> dict[str, Any] | None:
+        """Read the newest valid JSON snapshot across reports/paper_live and healthy fallback state dirs."""
+        candidates = [self.reports_dir / filename, *studio_state_fallback_paths(self.root, filename)]
+        best_data: dict[str, Any] | None = None
+        best_mtime = -1.0
+        for p in candidates:
+            d = _read_json(p)
+            if d is None:
+                continue
+            mt = _safe_mtime(p)
+            if best_data is None or mt >= best_mtime:
+                best_data = d
+                best_mtime = mt
+        return best_data
+
+    def _load_gold_snapshot(self) -> tuple[str, dict[str, Any] | None]:
+        # Strictly load ONLY V5 reports — never pollute the V5 Studio with obsolete V2/V3/V4 files
+        demo_data = self._read_latest_snapshot("gold_demo_v5_live.json")
+        if demo_data is not None and str(demo_data.get("engine_version", "v5")).lower() == "v5":
+            return "demo", demo_data
+        for name in ("all_weather_live_v5.json", "all_weather_live_r2x.json", "all_weather_live.json"):
+            d = self._read_latest_snapshot(name)
+            if d is None:
+                continue
+            acct = d.get("account") or {}
+            port = str(acct.get("portfolio") or "").upper()
+            eng_ver = str(d.get("engine_version") or "").lower()
+            if "V5" in port or eng_ver == "v5":
+                return "paper_v5", d
+        return "none", None
+
+    def _load_multi_snapshot(self) -> dict[str, Any] | None:
+        for name in ("multi_symbol_aw_v5_live.json", "multi_symbol_aw_v5_live_r2x.json"):
+            d = self._read_latest_snapshot(name)
+            if d is None:
+                continue
+            schema = str(d.get("schema") or "").lower()
+            eng_ver = str(d.get("engine_version") or "").lower()
+            if "v5" in schema or eng_ver == "v5":
+                return d
+        return None
+
+    def _load_scan_quotes(self) -> dict[str, float]:
+        out: dict[str, float] = {}
+        for fname in ("alpari_wave_symbols_scan.json", "alpari_all_v5_scan.json"):
+            scan = self._read_latest_snapshot(fname)
+            if not scan:
+                continue
+            rows = scan.get("candidates") or scan.get("ranked_results") or scan.get("symbols") or scan.get("top") or []
+            if isinstance(rows, list):
+                for r in rows:
+                    if isinstance(r, dict) and r.get("symbol"):
+                        px = _safe_float(r.get("bid", r.get("price", 0.0)), 0.0)
+                        if px > 0.0:
+                            out[str(r["symbol"])] = px
+        return out
+
+    def build_state(self, supervisor: ProcessSupervisor | None = None) -> dict[str, Any]:
+        now_ts = time.time()
+        gold_source, gold_raw = self._load_gold_snapshot()
+        multi_raw = self._load_multi_snapshot()
+        scan_quotes = self._load_scan_quotes()
+        gold_orders = _tail_jsonl(self.logs_dir / "gold_demo_v5_orders.jsonl", max_lines=80)
+        gold_log_trades = _tail_jsonl(self.logs_dir / "gold_demo_v5_trades.jsonl", max_lines=200)
+        multi_trades = _tail_jsonl(self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", max_lines=500)
+
+        # Aggregate today's persistent closed trades from JSONL logs so restarts / power outages
+        # never wipe intraday PnL & trade counts from the Live Board or Summary Cards.
+        today_utc_prefix = datetime.fromtimestamp(now_ts, tz=timezone.utc).strftime("%Y-%m-%d")
+        today_multi_by_sym: dict[str, tuple[int, float]] = {}
+        seen_multi_keys: set[tuple[str, str, str, float, float]] = set()
+        for tr in multi_trades:
+            sym_t = str(tr.get("symbol") or "").strip()
+            if not sym_t:
+                continue
+            ts_str = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")
+            ts_val = _parse_iso_ts(ts_str)
+            day_str = (
+                datetime.fromtimestamp(ts_val, tz=timezone.utc).strftime("%Y-%m-%d")
+                if ts_val is not None
+                else ts_str[:10]
+            )
+            if day_str != today_utc_prefix:
+                continue
+            pnl_t = _safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0)
+            exit_t = round(_safe_float(tr.get("exit_price"), 0.0), 4)
+            dedup_k = (sym_t, ts_str[:19], str(tr.get("side") or "").upper(), exit_t, round(pnl_t, 2))
+            if dedup_k in seen_multi_keys:
+                continue
+            seen_multi_keys.add(dedup_k)
+            prev_c, prev_p = today_multi_by_sym.get(sym_t, (0, 0.0))
+            today_multi_by_sym[sym_t] = (prev_c + 1, round(prev_p + pnl_t, 2))
+
+        # 1) Gold summary
+        gold_tick = _symbol_tick_stats(self.logs_dir, "XAUUSD_i", now_ts=now_ts)
+        gold_open: list[dict[str, Any]] = []
+        gold_recent_trades: list[dict[str, Any]] = []
+        gold_pnl = 0.0
+        gold_balance = 0.0
+        gold_equity = 0.0
+        gold_bid = gold_tick["last_bid"] or scan_quotes.get("XAUUSD_i", 0.0)
+        gold_ask = gold_tick["last_ask"] or gold_bid
+        gold_trades_cnt = 0
+        gold_mode_label = "V5 READY"
+        gold_login = None
+        gold_server = ""
+        gold_updated = None
+        gold_orders_filled = 0
+        gold_daily_halted = False
+        gold_risk_mult = 1.0
+
+        if gold_source == "demo" and gold_raw is not None:
+            da = gold_raw.get("demo_account") or {}
+            sh = gold_raw.get("strategy_shadow") or {}
+            ls = gold_raw.get("live_state") or {}
+            gold_mode_label = "DRY-RUN" if gold_raw.get("dry_run") else "MT5 DEMO LIVE"
+            if gold_raw.get("mode") == "stopped":
+                gold_mode_label = "DEMO STOPPED"
+            gold_login = da.get("login")
+            gold_server = str(da.get("server") or "")
+            gold_balance = round(_safe_float(da.get("balance_usd"), 0.0), 2)
+            gold_equity = round(_safe_float(da.get("equity_usd"), gold_balance), 2)
+            gold_pnl = round(_safe_float(da.get("session_pnl_usd"), 0.0), 2)
+            gold_trades_cnt = int(sh.get("trades_count") or gold_raw.get("orders_filled") or 0)
+            gold_orders_filled = int(gold_raw.get("orders_filled") or 0)
+            gold_daily_halted = bool(gold_raw.get("daily_loss_halted", False))
+            gold_risk_mult = _safe_float(gold_raw.get("risk_multiplier"), 1.0)
+            gold_updated = gold_raw.get("updated_utc")
+            if _safe_float(ls.get("bid"), 0.0) > 0.0:
+                gold_bid = _safe_float(ls.get("bid"), gold_bid)
+                gold_ask = _safe_float(ls.get("ask"), gold_ask)
+            for t in gold_raw.get("open_tickets") or []:
+                if isinstance(t, dict):
+                    gold_open.append({
+                        "symbol": "XAUUSD_i",
+                        "venue": "MT5 DEMO",
+                        "ticket": t.get("ticket"),
+                        "side": str(t.get("side", "")).upper(),
+                        "volume": _safe_float(t.get("volume"), 0.0),
+                        "entry": _safe_float(t.get("open_price"), 0.0),
+                        "sl": _safe_float(t.get("sl"), 0.0),
+                        "engine": str(t.get("engine") or ""),
+                        "pnl_usd": None,
+                    })
+            for tr in gold_raw.get("recent_trades") or []:
+                if isinstance(tr, dict):
+                    gold_recent_trades.append({"symbol": "XAUUSD_i", **tr})
+        elif gold_source == "paper_v5" and gold_raw is not None:
+            acct = gold_raw.get("account") or {}
+            ls = gold_raw.get("live_state") or {}
+            gold_mode_label = "V5 PAPER LIVE"
+            gold_balance = round(_safe_float(acct.get("balance_usd"), 1000.0), 2)
+            gold_equity = round(_safe_float(acct.get("equity_usd"), gold_balance), 2)
+            gold_pnl = round(_safe_float(acct.get("net_profit_usd"), 0.0), 2)
+            gold_trades_cnt = int(acct.get("trades_count") or 0)
+            gold_risk_mult = _safe_float(acct.get("risk_multiplier"), 1.0)
+            gold_updated = gold_raw.get("updated_utc")
+            if _safe_float(ls.get("bid"), 0.0) > 0.0:
+                gold_bid = _safe_float(ls.get("bid"), gold_bid)
+                gold_ask = _safe_float(ls.get("ask"), gold_ask)
+            for p in gold_raw.get("open_positions") or []:
+                if isinstance(p, dict):
+                    gold_open.append({
+                        "symbol": "XAUUSD_i",
+                        "venue": "PAPER",
+                        "ticket": None,
+                        "side": str(p.get("side", "")).upper(),
+                        "volume": _safe_float(p.get("volume"), 0.0),
+                        "entry": _safe_float(p.get("avg_entry"), 0.0),
+                        "sl": _safe_float(p.get("stop"), 0.0),
+                        "engine": str(p.get("engine_label") or p.get("engine") or ""),
+                        "pnl_usd": round(_safe_float(p.get("pnl_usd"), 0.0), 2),
+                    })
+            for t in gold_raw.get("recent_trades") or []:
+                if isinstance(t, dict):
+                    gold_recent_trades.append({"symbol": "XAUUSD_i", **t})
+
+        # 2) Multi-Symbol (All 12 non-Gold symbols) summary + unified 13-symbol board
+        multi_symbols_map = (multi_raw or {}).get("symbols") or {}
+        multi_open: list[dict[str, Any]] = []
+        proven_pnl = 0.0
+        all_non_gold_pnl = 0.0
+        non_gold_trades = 0
+        recording_symbols_count = 1 if gold_tick["recording_active"] else 0
+
+        g_m60, g_m5 = self._gold_tail_moves() if gold_tick["recording_active"] else (0.0, 0.0)
+        g_pct = min(100, int(round(max(abs(g_m60) / 6.0, abs(g_m5) / 8.0) * 100.0)))
+        gold_radar = {
+            "status": "IN_TRADE" if gold_open else ("SCANNING" if gold_tick["recording_active"] else "IDLE"),
+            "window_label": "60s",
+            "move_primary": g_m60,
+            "need_primary": 6.0,
+            "move_60s": g_m60,
+            "need_60s": 6.0,
+            "move_5m": g_m5,
+            "need_5m": 8.0,
+            "live_spread": round(max(0.0, gold_ask - gold_bid), 2),
+            "ref_spread": 0.40,
+            "pct_to_trigger": g_pct,
+        }
+        board: list[dict[str, Any]] = [
+            {
+                "symbol": "XAUUSD_i",
+                "name": "Gold",
+                "role": "DEMO",
+                "mode": gold_mode_label,
+                "price": gold_bid,
+                "trades": gold_trades_cnt,
+                "open_count": len(gold_open),
+                "pnl_usd": gold_pnl,
+                "recording_active": gold_tick["recording_active"],
+                "log_file": gold_tick["file"],
+                "log_size_kb": gold_tick["size_kb"],
+                "sparkline": gold_tick["sparkline"],
+                "radar": gold_radar,
+            }
+        ]
+
+        for sym, nice_name, default_role in ALL_STUDIO_SYMBOLS[1:]:
+            tstat = _symbol_tick_stats(self.logs_dir, sym, now_ts=now_ts)
+            if tstat["recording_active"]:
+                recording_symbols_count += 1
+            sdata = multi_symbols_map.get(sym) if isinstance(multi_symbols_map, dict) else None
+            acct = (sdata or {}).get("account") or {}
+            q = (sdata or {}).get("quote") or {}
+            meta = (sdata or {}).get("meta") or {}
+            price = _safe_float(q.get("bid"), tstat["last_bid"]) or scan_quotes.get(sym, 0.0)
+            session_cnt = int(acct.get("trades_count") or 0)
+            session_realized = _safe_float(acct.get("net_profit_usd"), 0.0)
+            floating = _safe_float(acct.get("floating_pnl_usd"), 0.0)
+            log_cnt, log_pnl = today_multi_by_sym.get(sym, (0, 0.0))
+            if log_cnt > session_cnt:
+                # Process restarted today (e.g. after power loss): restore today's persisted closed PnL
+                tcnt = log_cnt
+                pnl = round(log_pnl + floating, 2)
+            else:
+                tcnt = session_cnt
+                pnl = round(session_realized + floating, 2)
+            role_txt = str((sdata or {}).get("role") or default_role).upper()
+            opens_here = (sdata or {}).get("open_positions") or []
+            radar_raw = (sdata or {}).get("radar")
+            if isinstance(radar_raw, dict) and radar_raw.get("status"):
+                radar = radar_raw
+            else:
+                ps = _safe_float(meta.get("price_scale"), 0.0)
+                sp_ref = _safe_float(meta.get("ref_spread"), 0.0)
+                sp_live = _safe_float(q.get("spread"), 0.0)
+                frz_skips = int(acct.get("frozen_ticks_skipped") or 0)
+                st_fb = "IN_TRADE" if opens_here else ("MARKET_CLOSED" if frz_skips > 0 else ("SCANNING" if sdata is not None else "IDLE"))
+                radar = {
+                    "status": st_fb,
+                    "move_60s": 0.0,
+                    "need_60s": round(6.0 * ps, 4) if ps > 0 else 0.0,
+                    "move_5m": 0.0,
+                    "need_5m": round(8.0 * ps, 4) if ps > 0 else 0.0,
+                    "live_spread": sp_live,
+                    "ref_spread": sp_ref,
+                    "pct_to_trigger": 0,
+                }
+            for p in opens_here:
+                if isinstance(p, dict):
+                    multi_open.append({
+                        "symbol": sym,
+                        "venue": "PAPER",
+                        "ticket": None,
+                        "side": str(p.get("side", "")).upper(),
+                        "volume": _safe_float(p.get("volume"), 0.0),
+                        "entry": _safe_float(p.get("avg_entry"), 0.0),
+                        "sl": _safe_float(p.get("stop"), 0.0),
+                        "engine": str(p.get("engine_label") or p.get("engine") or ""),
+                        "pnl_usd": round(_safe_float(p.get("pnl_usd"), 0.0), 2),
+                    })
+            if role_txt == "PROVEN":
+                proven_pnl = round(proven_pnl + pnl, 2)
+            all_non_gold_pnl = round(all_non_gold_pnl + pnl, 2)
+            non_gold_trades += tcnt
+            board.append({
+                "symbol": sym,
+                "name": nice_name,
+                "role": role_txt,
+                "mode": "PAPER LIVE" if sdata is not None else "IDLE",
+                "price": price,
+                "trades": tcnt,
+                "open_count": len(opens_here),
+                "pnl_usd": pnl,
+                "recording_active": tstat["recording_active"],
+                "log_file": tstat["file"],
+                "log_size_kb": tstat["size_kb"],
+                "sparkline": tstat["sparkline"],
+                "radar": radar,
+            })
+
+        # 3) Unified Activity Feed (Demo orders + Closed trades across all symbols)
+        feed: list[dict[str, Any]] = []
+        for row in gold_orders[-40:]:
+            act = str(row.get("action") or "")
+            feed.append({
+                "ts_utc": str(row.get("ts_utc") or ""),
+                "symbol": str(row.get("symbol") or "XAUUSD_i"),
+                "venue": "MT5 DEMO" if not row.get("dry_run") else "DRY-RUN",
+                "kind": act,
+                "side": str(row.get("side") or "").upper(),
+                "volume": _safe_float(row.get("volume"), 0.0),
+                "price": _safe_float(row.get("open_price", row.get("sl", 0.0)), 0.0),
+                "pnl_usd": None,
+                "detail": f"ticket={row.get('ticket', '')} {row.get('reason', row.get('error', ''))}".strip(),
+            })
+        # Merge persistent Gold closed trades (deduplicated) so Gold history also survives restarts
+        gold_seen: set[tuple[str, str, float, float]] = set()
+        merged_gold_trades: list[dict[str, Any]] = []
+        for tr in list(gold_log_trades) + list(gold_recent_trades):
+            if not isinstance(tr, dict):
+                continue
+            ts_s = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")[:19]
+            pnl_g = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
+            exit_g = round(_safe_float(tr.get("exit_price"), 0.0), 3)
+            k_g = (ts_s, str(tr.get("side") or "").upper(), exit_g, pnl_g)
+            if k_g in gold_seen:
+                continue
+            gold_seen.add(k_g)
+            merged_gold_trades.append({"symbol": "XAUUSD_i", **tr})
+        today_gold_cnt = 0
+        today_gold_pnl = 0.0
+        for tr in merged_gold_trades:
+            ts_str = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")
+            ts_val = _parse_iso_ts(ts_str)
+            day_str = (
+                datetime.fromtimestamp(ts_val, tz=timezone.utc).strftime("%Y-%m-%d")
+                if ts_val is not None
+                else ts_str[:10]
+            )
+            if day_str == today_utc_prefix:
+                today_gold_cnt += 1
+                today_gold_pnl = round(
+                    today_gold_pnl + _safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0),
+                    2,
+                )
+        if today_gold_cnt > gold_trades_cnt:
+            gold_trades_cnt = today_gold_cnt
+            gold_pnl = today_gold_pnl
+            if board and board[0]["symbol"] == "XAUUSD_i":
+                board[0]["trades"] = gold_trades_cnt
+                board[0]["pnl_usd"] = gold_pnl
+
+        all_closed_trades: list[dict[str, Any]] = merged_gold_trades + list(multi_trades)
+        recent_for_feed: list[dict[str, Any]] = merged_gold_trades[-30:] + list(multi_trades)[-60:]
+        for tr in recent_for_feed:
+            pnl = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
+            tr_sym = str(tr.get("symbol") or "XAUUSD_i")
+            tr_venue = str(
+                tr.get("venue") or ("MT5 DEMO" if tr_sym.upper() == "XAUUSD_I" and gold_source == "demo" else "PAPER")
+            )
+            feed.append({
+                "ts_utc": str(tr.get("closed_utc") or tr.get("recorded_utc") or ""),
+                "symbol": tr_sym,
+                "venue": tr_venue,
+                "kind": "WIN" if pnl > 0 else "LOSS",
+                "side": str(tr.get("side") or "").upper(),
+                "volume": _safe_float(tr.get("total_volume", tr.get("lot", 0.0)), 0.0),
+                "price": _safe_float(tr.get("exit_price", 0.0), 0.0),
+                "pnl_usd": pnl,
+                "detail": f"{tr.get('avg_entry', '')} -> {tr.get('exit_price', '')}",
+            })
+        feed.sort(key=lambda x: x.get("ts_utc", ""), reverse=True)
+
+        gold_wm = normalize_gold_model((gold_raw or {}).get("wave_model"))
+        return {
+            "updated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "gold": {
+                "source": gold_source,
+                "mode": gold_mode_label,
+                "symbol": "XAUUSD_i",
+                "login": gold_login,
+                "server": gold_server,
+                "risk_mult": gold_risk_mult,
+                "wave_model": gold_wm,
+                "wave_model_label": WAVE_MODEL_LABELS[gold_wm],
+                "price": gold_bid,
+                "spread": round(max(0.0, gold_ask - gold_bid), 2),
+                "balance_usd": gold_balance,
+                "equity_usd": gold_equity,
+                "pnl_usd": gold_pnl,
+                "trades": gold_trades_cnt,
+                "orders_filled": gold_orders_filled,
+                "daily_loss_halted": gold_daily_halted,
+                "open_count": len(gold_open),
+                "updated_utc": gold_updated,
+            },
+            "multi": {
+                "active": multi_raw is not None,
+                "preset": (multi_raw or {}).get("preset", "all"),
+                "wave_model": normalize_wave_model((multi_raw or {}).get("wave_model")),
+                "wave_model_label": WAVE_MODEL_LABELS[normalize_wave_model((multi_raw or {}).get("wave_model"))],
+                "updated_utc": (multi_raw or {}).get("updated_utc"),
+                "proven_pnl_usd": proven_pnl,
+                "all_pnl_usd": all_non_gold_pnl,
+                "trades": non_gold_trades,
+                "open_count": len(multi_open),
+            },
+            "available_models": [
+                {"id": m, "label": WAVE_MODEL_LABELS[m], "is_default": (m == DEFAULT_WAVE_MODEL)}
+                for m in WAVE_MODEL_CHOICES
+            ],
+            "available_gold_models": [
+                {"id": m, "label": WAVE_MODEL_LABELS[m], "is_default": (m == DEFAULT_GOLD_MODEL)}
+                for m in GOLD_MODEL_CHOICES
+            ],
+            "summary": {
+                "combined_pnl_usd": round(gold_pnl + proven_pnl, 2),
+                "recording_active_symbols": recording_symbols_count,
+                "total_symbols": len(ALL_STUDIO_SYMBOLS),
+                "total_open_positions": len(gold_open) + len(multi_open),
+            },
+            "open_positions": gold_open + multi_open,
+            "symbols_board": board,
+            "time_buckets": _compute_time_buckets(all_closed_trades),
+            "activity_feed": feed[:50],
+            "supervisor": supervisor.status() if supervisor is not None else {"read_only": True, "workers": {}},
+        }
+
+    def _collect_markers(self, sym: str, t_min: float, t_max: float) -> list[dict[str, Any]]:
+        markers: list[dict[str, Any]] = []
+        if sym.upper() == "XAUUSD_I":
+            demo_orders = _tail_jsonl(self.logs_dir / "gold_demo_v5_orders.jsonl", max_lines=200)
+            for row in demo_orders:
+                act = str(row.get("action") or "")
+                if "OPEN" not in act and "CLOSE" not in act:
+                    continue
+                ots = _parse_iso_ts(row.get("ts_utc"))
+                px = _safe_float(row.get("open_price", row.get("price", 0.0)), 0.0)
+                if ots is not None and px > 0.0 and t_min <= ots <= t_max:
+                    markers.append({
+                        "ts": ots,
+                        "price": px,
+                        "side": str(row.get("side") or "").upper(),
+                        "pnl_usd": 1.0 if "OPEN" in act else 0.0,
+                    })
+            gold_tr = _tail_jsonl(self.logs_dir / "gold_demo_v5_trades.jsonl", max_lines=200)
+            for tr in gold_tr:
+                cts = _parse_iso_ts(tr.get("closed_utc") or tr.get("recorded_utc"))
+                px = _safe_float(tr.get("exit_price"), 0.0)
+                if cts is not None and px > 0.0 and t_min <= cts <= t_max:
+                    markers.append({
+                        "ts": cts,
+                        "price": px,
+                        "side": str(tr.get("side") or "").upper(),
+                        "pnl_usd": round(_safe_float(tr.get("net_pnl_usd"), 0.0), 2),
+                    })
+        multi_tr = _tail_jsonl(self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", max_lines=300)
+        for tr in multi_tr:
+            if str(tr.get("symbol") or "").upper() != sym.upper():
+                continue
+            cts = _parse_iso_ts(tr.get("closed_utc") or tr.get("recorded_utc"))
+            px = _safe_float(tr.get("exit_price"), 0.0)
+            if cts is not None and px > 0.0 and t_min <= cts <= t_max:
+                markers.append({
+                    "ts": cts,
+                    "price": px,
+                    "side": str(tr.get("side") or "").upper(),
+                    "pnl_usd": round(_safe_float(tr.get("net_pnl_usd"), 0.0), 2),
+                })
+        return markers
+
+    def _update_file_m1_candles(self, path: Path) -> dict[int, list[float]]:
+        """Incrementally parse newly appended tick lines into M1 OHLC buckets (O(delta))."""
+        key = str(path)
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return {}
+        with self._m1_lock:
+            entry = self._m1_cache.get(key)
+            if entry is None or size < int(entry["offset"]):
+                entry = {"offset": 0, "m1": {}}
+                self._m1_cache[key] = entry
+            if size == int(entry["offset"]):
+                return dict(entry["m1"])
+            offset = int(entry["offset"])
+            m1_map: dict[int, list[float]] = entry["m1"]
+            try:
+                with path.open("rb") as fh:
+                    fh.seek(offset)
+                    while True:
+                        pos_before = fh.tell()
+                        raw_line = fh.readline()
+                        if not raw_line:
+                            break
+                        if not raw_line.endswith(b"\n"):
+                            fh.seek(pos_before)
+                            break
+                        s = raw_line.strip()
+                        if not s:
+                            continue
+                        try:
+                            row = json.loads(s)
+                        except json.JSONDecodeError:
+                            continue
+                        if not isinstance(row, dict):
+                            continue
+                        b = _safe_float(row.get("bid"), 0.0)
+                        a = _safe_float(row.get("ask"), 0.0)
+                        ts = _safe_float(row.get("ts"), 0.0)
+                        if b <= 0.0 or a < b or ts <= 0.0:
+                            continue
+                        px = 0.5 * (b + a)
+                        bucket = (int(ts) // 60) * 60
+                        cur = m1_map.get(bucket)
+                        if cur is None:
+                            m1_map[bucket] = [px, px, px, px, 1.0]
+                        else:
+                            if px > cur[1]:
+                                cur[1] = px
+                            if px < cur[2]:
+                                cur[2] = px
+                            cur[3] = px
+                            cur[4] += 1.0
+                    entry["offset"] = fh.tell()
+            except OSError:
+                pass
+            # Bound cache entries to avoid unbounded memory growth over weeks
+            if len(self._m1_cache) > 96:
+                oldest_k = next(iter(self._m1_cache))
+                if oldest_k != key:
+                    self._m1_cache.pop(oldest_k, None)
+            return dict(m1_map)
+
+    def build_candles(self, symbol: str, *, tf: str = "M5", limit: int = 600) -> dict[str, Any]:
+        """Build OHLC candlestick bars (M1, M5, M15, M30, H1, H4) from recorded tick logs."""
+        sym = symbol.strip() or "XAUUSD_i"
+        tf_key = str(tf or "M5").strip().upper()
+        if tf_key not in CANDLE_TIMEFRAMES:
+            tf_key = "M5"
+        tf_sec = CANDLE_TIMEFRAMES[tf_key]
+        lim = max(20, min(1500, int(limit)))
+
+        files = _all_tick_files(self.logs_dir, sym, max_files=14)
+        merged_m1: dict[int, list[float]] = {}
+        for p in files:
+            part = self._update_file_m1_candles(p)
+            for b_ts, vals in part.items():
+                cur = merged_m1.get(b_ts)
+                if cur is None:
+                    merged_m1[b_ts] = list(vals)
+                else:
+                    if vals[1] > cur[1]:
+                        cur[1] = vals[1]
+                    if vals[2] < cur[2]:
+                        cur[2] = vals[2]
+                    cur[3] = vals[3]
+                    cur[4] += vals[4]
+
+        # 1) Start with MT5 broker historical candles (prior hours/days even when local recorder was off)
+        mt5_agg = self._fetch_mt5_candles(sym, tf_key, lim)
+        agg: dict[int, list[float]] = {tb: list(vals) for tb, vals in mt5_agg.items()}
+
+        # 2) Overlay local recorded tick-log bars (fills missing buckets and live-updates newest candle)
+        local_agg: dict[int, list[float]] = {}
+        for m1_ts in sorted(merged_m1.keys()):
+            op, hi, lo, cl, cnt = merged_m1[m1_ts]
+            tb = (m1_ts // tf_sec) * tf_sec
+            cur = local_agg.get(tb)
+            if cur is None:
+                local_agg[tb] = [op, hi, lo, cl, cnt]
+            else:
+                if hi > cur[1]:
+                    cur[1] = hi
+                if lo < cur[2]:
+                    cur[2] = lo
+                cur[3] = cl
+                cur[4] += cnt
+
+        newest_local_tb = max(local_agg.keys()) if local_agg else -1
+        for tb, vals in local_agg.items():
+            cur = agg.get(tb)
+            if cur is None:
+                agg[tb] = list(vals)
+            elif tb == newest_local_tb:
+                # Merge live ticks into the active rightmost candle without overwriting MT5 open
+                cur[1] = max(cur[1], vals[1])
+                cur[2] = min(cur[2], vals[2])
+                cur[3] = vals[3]
+                cur[4] = max(cur[4], vals[4])
+
+        keys = sorted(agg.keys())[-lim:]
+        multi_day = bool(keys and (keys[-1] - keys[0]) >= 64800)
+        fmt = "%m-%d %H:%M" if (tf_sec >= 3600 or multi_day) else "%H:%M"
+        candles: list[dict[str, Any]] = []
+        for tb in keys:
+            op, hi, lo, cl, cnt = agg[tb]
+            candles.append({
+                "t": tb,
+                "time": datetime.fromtimestamp(tb, tz=timezone.utc).strftime(fmt),
+                "o": round(op, 5),
+                "h": round(hi, 5),
+                "l": round(lo, 5),
+                "c": round(cl, 5),
+                "ticks": int(cnt),
+            })
+
+        markers: list[dict[str, Any]] = []
+        if candles:
+            markers = self._collect_markers(sym, float(candles[0]["t"]), float(candles[-1]["t"] + tf_sec))
+
+        src_label = (
+            "MT5 + LIVE TICKS" if (mt5_agg and local_agg)
+            else ("MT5 HISTORY" if mt5_agg else "TICK LOG")
+        )
+        return {
+            "symbol": sym,
+            "tf": tf_key,
+            "tf_sec": tf_sec,
+            "source": src_label,
+            "files_count": len(files),
+            "file": files[-1].name if files else None,
+            "count": len(candles),
+            "candles": candles,
+            "markers": markers,
+        }
+
+    def build_ticks(self, symbol: str, *, max_points: int = 900) -> dict[str, Any]:
+        """Return second-by-second live tick series + spread + markers for any symbol."""
+        sym = symbol.strip() or "XAUUSD_i"
+        lim = max(30, min(1800, int(max_points)))
+        p = _latest_tick_file(self.logs_dir, sym)
+        raw_pts: list[dict[str, Any]] = []
+        if p is not None:
+            rows = _tail_jsonl(p, max_lines=4500, max_bytes=786_432)
+            for r in rows:
+                b = _safe_float(r.get("bid"), 0.0)
+                a = _safe_float(r.get("ask"), 0.0)
+                ts = _safe_float(r.get("ts"), 0.0)
+                if b > 0.0 and a >= b and ts > 0.0:
+                    raw_pts.append({
+                        "ts": ts,
+                        "sec": int(ts),
+                        "bid": round(b, 5),
+                        "ask": round(a, 5),
+                        "price": round(0.5 * (b + a), 5),
+                    })
+
+        # Keep true 1-second resolution (latest quote in each second); preserve raw ticks if < 20 distinct seconds
+        by_sec: dict[int, dict[str, Any]] = {}
+        for pt in raw_pts:
+            by_sec[pt["sec"]] = pt
+        if len(by_sec) >= 20:
+            ordered = [by_sec[k] for k in sorted(by_sec.keys())[-lim:]]
+        else:
+            ordered = raw_pts[-lim:]
+
+        points: list[dict[str, Any]] = [
+            {
+                "ts": pt["ts"],
+                "time": datetime.fromtimestamp(pt["ts"], tz=timezone.utc).strftime("%H:%M:%S"),
+                "bid": pt["bid"],
+                "ask": pt["ask"],
+                "price": pt["price"],
+            }
+            for pt in ordered
+        ]
+
+        markers: list[dict[str, Any]] = []
+        if points:
+            markers = self._collect_markers(sym, float(points[0]["ts"]), float(points[-1]["ts"]))
+
+        last_bid = points[-1]["bid"] if points else 0.0
+        last_ask = points[-1]["ask"] if points else 0.0
+        return {
+            "symbol": sym,
+            "file": p.name if p is not None else None,
+            "count": len(points),
+            "last_bid": last_bid,
+            "last_ask": last_ask,
+            "spread": round(max(0.0, last_ask - last_bid), 5),
+            "points": points,
+            "markers": markers,
+        }
+
+    def build_chart(self, symbol: str, *, max_points: int = 240) -> dict[str, Any]:
+        """Backward-compatible live tick chart endpoint (delegates to build_ticks)."""
+        return self.build_ticks(symbol, max_points=max_points)
+
+    def _load_all_closed_trades(self) -> list[dict[str, Any]]:
+        """Collect deduplicated V5 closed trades across Gold MT5 Demo + all 12 Paper symbols."""
+        trades: list[dict[str, Any]] = []
+        seen_gold: set[tuple[str, str, float]] = set()
+
+        def _add_gold(tr: dict[str, Any], default_venue: str) -> None:
+            ts_str = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")
+            side = str(tr.get("side") or "").upper()
+            pnl = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
+            key = (ts_str, side, pnl)
+            if key in seen_gold:
+                return
+            seen_gold.add(key)
+            trades.append({
+                "symbol": "XAUUSD_i",
+                "venue": str(tr.get("venue") or default_venue),
+                "side": side,
+                "pnl_usd": pnl,
+                "closed_utc": ts_str,
+                "ts": _parse_iso_ts(ts_str) or 0.0,
+                "entry": _safe_float(tr.get("avg_entry"), 0.0),
+                "exit": _safe_float(tr.get("exit_price"), 0.0),
+                "volume": _safe_float(tr.get("total_volume", tr.get("lot", 0.0)), 0.0),
+            })
+
+        for row in _tail_jsonl(self.logs_dir / "gold_demo_v5_trades.jsonl", max_lines=2000, max_bytes=1_048_576):
+            _add_gold(row, "MT5 DEMO")
+
+        gold_src, gold_raw = self._load_gold_snapshot()
+        if gold_raw is not None:
+            venue_lbl = "MT5 DEMO" if (gold_src == "demo" and not gold_raw.get("dry_run")) else ("DRY-RUN" if gold_src == "demo" else "PAPER")
+            for tr in gold_raw.get("recent_trades") or []:
+                if isinstance(tr, dict):
+                    _add_gold(tr, venue_lbl)
+
+        for row in _tail_jsonl(self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", max_lines=2000, max_bytes=1_048_576):
+            sym = str(row.get("symbol") or "").strip()
+            if not sym:
+                continue
+            ts_str = str(row.get("closed_utc") or row.get("recorded_utc") or "")
+            trades.append({
+                "symbol": sym,
+                "venue": "PAPER",
+                "side": str(row.get("side") or "").upper(),
+                "pnl_usd": round(_safe_float(row.get("net_pnl_usd", row.get("pnl_usd", 0.0)), 0.0), 2),
+                "closed_utc": ts_str,
+                "ts": _parse_iso_ts(ts_str) or 0.0,
+                "entry": _safe_float(row.get("avg_entry"), 0.0),
+                "exit": _safe_float(row.get("exit_price"), 0.0),
+                "volume": _safe_float(row.get("total_volume", row.get("lot", 0.0)), 0.0),
+            })
+
+        trades.sort(key=lambda x: (x["ts"], x["closed_utc"]))
+        return trades
+
+    def _load_gold_paper_closed_trades(self) -> list[dict[str, Any]]:
+        """Collect V5 Paper closed trades for Gold (separate from Gold MT5 Demo live trades)."""
+        trades: list[dict[str, Any]] = []
+        seen: set[tuple[str, str, float]] = set()
+
+        def _add(tr: dict[str, Any]) -> None:
+            ts_str = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")
+            side = str(tr.get("side") or "").upper()
+            pnl = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
+            key = (ts_str, side, pnl)
+            if key in seen:
+                return
+            seen.add(key)
+            trades.append({
+                "symbol": "XAUUSD_i_PAPER",
+                "display_symbol": "XAUUSD_i",
+                "venue": "PAPER",
+                "side": side,
+                "pnl_usd": pnl,
+                "closed_utc": ts_str,
+                "ts": _parse_iso_ts(ts_str) or 0.0,
+                "entry": _safe_float(tr.get("avg_entry"), 0.0),
+                "exit": _safe_float(tr.get("exit_price"), 0.0),
+                "volume": _safe_float(tr.get("total_volume", tr.get("lot", 0.0)), 0.0),
+            })
+
+        for row in _tail_jsonl(self.logs_dir / "gold_paper_v5_trades.jsonl", max_lines=2000, max_bytes=1_048_576):
+            _add(row)
+
+        for name in ("all_weather_live_v5.json", "all_weather_live_r2x.json", "all_weather_live.json"):
+            d = self._read_latest_snapshot(name)
+            if d is None:
+                continue
+            acct = d.get("account") or {}
+            port = str(acct.get("portfolio") or "").upper()
+            eng_ver = str(d.get("engine_version") or "").lower()
+            if "V5" not in port and eng_ver != "v5":
+                continue
+            for tr in d.get("recent_trades") or []:
+                if isinstance(tr, dict):
+                    _add(tr)
+
+        # Also include Gold Demo V5 shadow strategy paper trades (exact paper mirror alongside Demo orders)
+        demo_d = self._read_latest_snapshot("gold_demo_v5_live.json")
+        if demo_d is not None and str(demo_d.get("engine_version", "v5")).lower() == "v5":
+            for tr in demo_d.get("recent_trades") or []:
+                if isinstance(tr, dict):
+                    _add(tr)
+
+        trades.sort(key=lambda x: (x["ts"], x["closed_utc"]))
+        return trades
+
+    @staticmethod
+    def _load_dedup_tick_segments(
+        files: list[Path],
+        *,
+        gap_split_sec: float = 120.0,
+        dedupe_sec: float = 0.22,
+        freeze_split_sec: float = 300.0,
+    ) -> list[list[tuple[float, float, float]]]:
+        """Load deduplicated (`>=0.22s`), freeze-stripped tick segments matching `audit_and_fix_gold_bugs`."""
+        raw_ticks: list[tuple[float, float, float]] = []
+        for p in files:
+            try:
+                with p.open("rb") as fh:
+                    for raw_line in fh:
+                        s = raw_line.strip()
+                        if not s:
+                            continue
+                        try:
+                            row = json.loads(s)
+                        except json.JSONDecodeError:
+                            continue
+                        if not isinstance(row, dict):
+                            continue
+                        b = _safe_float(row.get("bid"), 0.0)
+                        a = _safe_float(row.get("ask"), 0.0)
+                        ts = _safe_float(row.get("ts"), 0.0)
+                        if b > 0.0 and a >= b and ts > 0.0:
+                            raw_ticks.append((ts, b, a))
+            except OSError:
+                continue
+        if not raw_ticks:
+            return []
+
+        raw_ticks.sort(key=lambda r: r[0])
+
+        # Deduplicate overlapping recorders (~0.30s cadence -> keep 1 tick per >= dedupe_sec)
+        deduped: list[tuple[float, float, float]] = []
+        last_kept_ts = -1e18
+        for ts, bid, ask in raw_ticks:
+            if (ts - last_kept_ts) >= dedupe_sec:
+                deduped.append((ts, bid, ask))
+                last_kept_ts = ts
+
+        # Split at disconnects / overnight rollover gaps > gap_split_sec
+        segs_raw: list[list[tuple[float, float, float]]] = []
+        cur: list[tuple[float, float, float]] = []
+        for row in deduped:
+            if cur and (row[0] - cur[-1][0]) > gap_split_sec:
+                segs_raw.append(cur)
+                cur = [row]
+            else:
+                cur.append(row)
+        if cur:
+            segs_raw.append(cur)
+
+        # Split across any >= freeze_split_sec identical-quote freeze and strip frozen trailing tails
+        # (bit-for-bit identical to _trim_frozen_segment_tails on trailing Friday->Saturday freezes,
+        # and also splits cleanly if a recorder ran continuously across an entire weekend).
+        segs: list[list[tuple[float, float, float]]] = []
+        for seg in segs_raw:
+            n = len(seg)
+            if n < 2:
+                if seg:
+                    segs.append(seg)
+                continue
+            seg_start = 0
+            run_start = 0
+            for i in range(1, n):
+                if seg[i][1] != seg[run_start][1] or seg[i][2] != seg[run_start][2]:
+                    if (seg[i - 1][0] - seg[run_start][0]) >= freeze_split_sec:
+                        kept = seg[seg_start : run_start + 1]
+                        if kept:
+                            segs.append(kept)
+                        seg_start = i
+                    run_start = i
+            if (seg[n - 1][0] - seg[run_start][0]) >= freeze_split_sec:
+                kept = seg[seg_start : run_start + 1]
+                if kept:
+                    segs.append(kept)
+            else:
+                kept = seg[seg_start:]
+                if kept:
+                    segs.append(kept)
+        return segs
+
+    def _replay_symbol_v5(
+        self,
+        symbol: str,
+        *,
+        risk_mult: float = 1.0,
+        wave_model: str = DEFAULT_WAVE_MODEL,
+    ) -> dict[str, Any]:
+        """Run cached V5 Paper Replay (`COMBO_AW_V5_24H`) on ALL recorded real ticks for one symbol."""
+        base_sym = "XAUUSD_i" if symbol.upper() in ("XAUUSD_I", "XAUUSD_I_PAPER") else symbol
+        rm = max(0.5, min(3.0, float(risk_mult)))
+        rm_key = f"{rm:.2g}"
+        wm = normalize_wave_model(wave_model)
+        files = _all_tick_files(self.logs_dir, base_sym, max_files=0)
+        sig = tuple((p.name, p.stat().st_size) for p in files if p.is_file())
+        cache_key = (base_sym.upper(), rm_key, wm)
+        now = time.time()
+
+        with self._replay_lock:
+            cached = self._replay_cache.get(cache_key)
+            if cached is not None and (cached["sig"] == sig or (now - float(cached["ts"])) < 180.0):
+                return cached
+
+        if not files:
+            empty = {"sig": sig, "ts": now, "trades": [], "ticks": 0, "files": 0}
+            with self._replay_lock:
+                self._replay_cache[cache_key] = empty
+            return empty
+
+        from trade_mcp.all_weather_paper import AllWeatherPaperSuite
+        from trade_mcp.multi_symbol_aw_v4 import (
+            GOLD_REF_SL_RISK_USD,
+            GOLD_REF_SPREAD,
+            AlpariSymbolSpec,
+            NormalizedAllWeatherV5,
+            analyze_scale_free_m1_context,
+            compute_risk_parity_lot_scale,
+            load_alpari_specs,
+        )
+        from trade_mcp.s1_velocity_surfer import _mini_m1_context, analyze_m1_sr_context
+
+        segs = self._load_dedup_tick_segments(
+            files,
+            gap_split_sec=120.0,
+            dedupe_sec=0.22,
+            freeze_split_sec=300.0,
+        )
+        total_ticks = sum(len(s) for s in segs)
+        if total_ticks < 60:
+            empty = {"sig": sig, "ts": now, "trades": [], "ticks": total_ticks, "files": len(files)}
+            with self._replay_lock:
+                self._replay_cache[cache_key] = empty
+            return empty
+
+        raw_trades: list[dict[str, Any]] = []
+        if base_sym.upper() == "XAUUSD_I":
+            gold_wm = normalize_gold_model(wm) if wm in GOLD_MODEL_CHOICES else "v5_pure"
+            suite = AllWeatherPaperSuite(
+                initial_capital_usd=1000.0,
+                risk_multiplier=rm,
+                engine_version="v5",
+                wave_model=gold_wm,
+            )
+            for si, seg in enumerate(segs):
+                if si > 0:
+                    suite.reset_file_state()
+                synth_bars: list[list[float]] = []
+                cur_bar: dict[str, Any] | None = None
+                last_min = -1
+                cached_m1: dict[str, Any] = {"bias": 0, "label": "WARMING_UP", "support": None, "resistance": None}
+                for ts, bid, ask in seg:
+                    mid = 0.5 * (bid + ask)
+                    min_ep = (int(ts) // 60) * 60
+                    if cur_bar is None:
+                        cur_bar = {"ts": float(min_ep), "o": mid, "h": mid, "l": mid, "c": mid}
+                    elif min_ep > int(cur_bar["ts"]):
+                        synth_bars.append([cur_bar["ts"], cur_bar["o"], cur_bar["h"], cur_bar["l"], cur_bar["c"], 1.0])
+                        if len(synth_bars) > 200:
+                            synth_bars = synth_bars[-200:]
+                        cur_bar = {"ts": float(min_ep), "o": mid, "h": mid, "l": mid, "c": mid}
+                    else:
+                        if mid > cur_bar["h"]:
+                            cur_bar["h"] = mid
+                        if mid < cur_bar["l"]:
+                            cur_bar["l"] = mid
+                        cur_bar["c"] = mid
+                    if min_ep != last_min:
+                        last_min = min_ep
+                        cached_m1 = (
+                            analyze_m1_sr_context(synth_bars, server_now_ts=ts)
+                            if len(synth_bars) >= 25
+                            else _mini_m1_context(synth_bars)
+                        )
+                    suite.on_tick(ts=ts, bid=bid, ask=ask, m1_context=cached_m1)
+                lt, lb, la = seg[-1]
+                suite.close_all_open(ts=lt, bid=lb, ask=la, reason="eof_segment")
+            raw_trades = list(suite.trades_closed)
+        else:
+            specs = load_alpari_specs(self.reports_dir / "alpari_wave_symbols_scan.json")
+            spec = specs.get(base_sym, AlpariSymbolSpec(base_sym, "OTHER", 1.0, "USD", 2))
+            raw_trades = []
+            for seg in segs:
+                if len(seg) < 30:
+                    continue
+                # Calibrate each continuous session segment causally from its opening ticks
+                # (matches live startup calibration and prevents Friday $90 BTC spread from
+                # poisoning Sunday $42 BTC spread across multi-day tick logs).
+                cal_window = seg[: min(len(seg), 600)]
+                spreads_obs = sorted(max(0.0, t[2] - t[1]) for t in cal_window if t[2] > t[1])
+                ref_sp = spreads_obs[len(spreads_obs) // 2] if spreads_obs else 0.40
+                # Anchor crypto calibration spread against brief Monday-open spikes (exact parity with live runner)
+                sym_up = base_sym.upper()
+                if sym_up == "BITCOIN_I" and ref_sp > 48.0:
+                    ref_sp = 48.0
+                elif sym_up == "ETHEREUM_I" and ref_sp > 1.75:
+                    ref_sp = 1.75
+                mid_t = cal_window[len(cal_window) // 2]
+                mid_px = 0.5 * (mid_t[1] + mid_t[2])
+                price_scale = max(ref_sp / GOLD_REF_SPREAD, 1e-5)
+                usd_per_unit = spec.usd_per_price_unit(mid_px)
+                lot_scale, q_vsnap_lot, _, _ = compute_risk_parity_lot_scale(
+                    price_scale=price_scale,
+                    usd_per_price_unit=usd_per_unit,
+                    target_vsnap_sl_usd=GOLD_REF_SL_RISK_USD * rm,
+                    volume_min=spec.volume_min,
+                    volume_step=spec.volume_step,
+                )
+                allow_partial = q_vsnap_lot >= (2.0 * spec.volume_min - 1e-9)
+                eng = NormalizedAllWeatherV5(
+                    symbol=base_sym,
+                    price_scale=price_scale,
+                    usd_per_price_unit=usd_per_unit,
+                    lot_scale=lot_scale,
+                    digits=spec.digits,
+                    volume_min=spec.volume_min,
+                    volume_step=spec.volume_step,
+                    initial_capital_usd=1000.0,
+                    allow_partial_split=allow_partial,
+                    risk_multiplier=1.0,  # risk_mult is baked into quantized risk-parity lot_scale
+                    m5_risk_multiplier=rm,
+                    wave_model=wm,
+                )
+                m1_bars: list[list[float]] = []
+                cur_min: int | None = None
+                bo = bh = bl = bc = 0.0
+                cur_ctx: dict[str, Any] = {"bias": 0, "label": "INSUFFICIENT_M1", "support": None, "resistance": None, "atr_m1": 0.0}
+                for ts, bid, ask in seg:
+                    mid = 0.5 * (bid + ask)
+                    m = (int(ts) // 60) * 60
+                    if cur_min is None:
+                        cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
+                    elif m != cur_min:
+                        m1_bars.append([float(cur_min), bo, bh, bl, bc, 1.0])
+                        if len(m1_bars) > 220:
+                            m1_bars = m1_bars[-220:]
+                        cur_ctx = analyze_scale_free_m1_context(m1_bars)
+                        cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
+                    else:
+                        if mid > bh:
+                            bh = mid
+                        if mid < bl:
+                            bl = mid
+                        bc = mid
+                    eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=cur_ctx)
+                lt, lb, la = seg[-1]
+                eng.close_open(ts=lt, bid=lb, ask=la, reason="eof_segment")
+                raw_trades.extend(eng.waves_closed)
+
+        norm_trades: list[dict[str, Any]] = []
+        out_sym = "XAUUSD_i_PAPER" if base_sym.upper() == "XAUUSD_I" else base_sym
+        for tr in raw_trades:
+            ts_str = str(tr.get("closed_utc") or tr.get("exit_utc") or "")
+            ts_val = _parse_iso_ts(ts_str) or _safe_float(tr.get("closed_at", tr.get("exit_ts")), 0.0)
+            if not ts_str and ts_val > 0:
+                ts_str = datetime.fromtimestamp(ts_val, tz=timezone.utc).isoformat(timespec="seconds")
+            norm_trades.append({
+                "symbol": out_sym,
+                "display_symbol": base_sym,
+                "venue": "PAPER REPLAY",
+                "side": str(tr.get("side") or "").upper(),
+                "pnl_usd": round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2),
+                "closed_utc": ts_str,
+                "ts": ts_val,
+                "entry": _safe_float(tr.get("avg_entry"), 0.0),
+                "exit": _safe_float(tr.get("exit_price"), 0.0),
+                "volume": _safe_float(tr.get("total_volume", tr.get("lot", 0.0)), 0.0),
+            })
+        norm_trades.sort(key=lambda x: (x["ts"], x["closed_utc"]))
+        result = {"sig": sig, "ts": now, "trades": norm_trades, "ticks": total_ticks, "files": len(files)}
+        with self._replay_lock:
+            self._replay_cache[cache_key] = result
+        return result
+
+    def build_pnl_curve(
+        self,
+        symbol: str = "ALL",
+        *,
+        mode: str = "live",
+        risk_mult: float = 1.0,
+        wave_model: str = DEFAULT_WAVE_MODEL,
+        supervisor: ProcessSupervisor | None = None,
+    ) -> dict[str, Any]:
+        """Build cumulative Profit/Loss curve for ALL, Gold MT5 Demo, Gold Paper, or any Paper symbol.
+
+        Supports:
+          - mode="live": live MT5 Demo + live Paper sessions (Gold Demo, Gold Paper, and all 21 Paper symbols)
+          - mode="replay": exact V5 Paper Replay (`COMBO_AW_V5_24H`) on recorded real tick logs (`logs/s1_ticks_*.jsonl`)
+        """
+        sel = (symbol or "ALL").strip() or "ALL"
+        sel_upper = sel.upper()
+        mode_key = "replay" if str(mode or "live").strip().lower() == "replay" else "live"
+        rm = max(0.5, min(3.0, _safe_float(risk_mult, 1.0)))
+        wm = normalize_wave_model(wave_model)
+
+        if mode_key == "replay":
+            # Build symbol selector list using cached replays (replaying the requested symbol on demand)
+            req_sym = "XAUUSD_i_PAPER" if sel_upper in ("XAUUSD_I", "XAUUSD_I_PAPER") else sel
+            req_upper = req_sym.upper()
+            rm_key = f"{rm:.2g}"
+
+            replay_symbols: list[tuple[str, str, str, str]] = [
+                ("XAUUSD_i_PAPER", "XAUUSD_i", "Gold (Paper)", "PAPER"),
+            ] + [(s, s, nm, role) for s, nm, role in ALL_STUDIO_SYMBOLS[1:]]
+
+            # Ensure requested symbol (or all recorded symbols if ALL) is replayed & cached
+            if req_upper == "ALL":
+                for _, base_s, _, _ in replay_symbols:
+                    if _all_tick_files(self.logs_dir, base_s, max_files=0):
+                        self._replay_symbol_v5(base_s, risk_mult=rm, wave_model=wm)
+            else:
+                target_base = "XAUUSD_i" if req_upper == "XAUUSD_I_PAPER" else req_sym
+                self._replay_symbol_v5(target_base, risk_mult=rm, wave_model=wm)
+
+            per_symbol: list[dict[str, Any]] = []
+            sym_entries: list[dict[str, Any]] = []
+            all_replayed: list[dict[str, Any]] = []
+            tot_tr = tot_w = tot_l = 0
+            tot_pnl = 0.0
+            tot_ticks = 0
+            tot_files = 0
+
+            for card_sym, base_s, nice_name, role in replay_symbols:
+                with self._replay_lock:
+                    cached = self._replay_cache.get((base_s.upper(), rm_key, wm))
+                has_files = bool(_all_tick_files(self.logs_dir, base_s, max_files=0))
+                trs = list(cached["trades"]) if cached is not None else []
+                wins = sum(1 for t in trs if t["pnl_usd"] > 0)
+                losses = sum(1 for t in trs if t["pnl_usd"] <= 0)
+                pnl_s = round(sum(t["pnl_usd"] for t in trs), 2)
+                c_ticks = int(cached.get("ticks", 0)) if cached is not None else 0
+                c_files = int(cached.get("files", 0)) if cached is not None else 0
+                if cached is not None:
+                    all_replayed.extend(trs)
+                    tot_tr += len(trs)
+                    tot_w += wins
+                    tot_l += losses
+                    tot_pnl = round(tot_pnl + pnl_s, 2)
+                    tot_ticks += c_ticks
+                    tot_files += c_files
+                sym_entries.append({
+                    "symbol": card_sym,
+                    "display_symbol": base_s,
+                    "name": nice_name,
+                    "role": role,
+                    "venue": "V5 REPLAY",
+                    "trades": len(trs),
+                    "wins": wins,
+                    "losses": losses,
+                    "pnl_usd": pnl_s,
+                    "cached": cached is not None,
+                    "has_ticks": has_files,
+                    "replayed_ticks": c_ticks,
+                    "replayed_files": c_files,
+                })
+
+            all_replayed.sort(key=lambda x: (x["ts"], x["closed_utc"]))
+            per_symbol.append({
+                "symbol": "ALL",
+                "display_symbol": "ALL",
+                "name": "All Recorded Symbols",
+                "role": "ALL",
+                "venue": "V5 REPLAY",
+                "trades": tot_tr,
+                "wins": tot_w,
+                "losses": tot_l,
+                "pnl_usd": tot_pnl,
+                "replayed_ticks": tot_ticks,
+                "replayed_files": tot_files,
+            })
+            per_symbol.extend(sym_entries)
+
+            if req_upper == "ALL":
+                chosen = all_replayed
+                sel_meta = per_symbol[0]
+            else:
+                chosen = [t for t in all_replayed if t["symbol"].upper() == req_upper]
+                sel_meta = next((x for x in sym_entries if x["symbol"].upper() == req_upper), per_symbol[0])
+
+            realized_sum = round(sum(t["pnl_usd"] for t in chosen), 2)
+            wins_cnt = sum(1 for t in chosen if t["pnl_usd"] > 0)
+            losses_cnt = sum(1 for t in chosen if t["pnl_usd"] <= 0)
+            points = self._build_equity_points(chosen, sel_meta=sel_meta, floating_diff=0.0)
+            return {
+                "mode": "replay",
+                "risk_mult": rm,
+                "wave_model": wm,
+                "wave_model_label": WAVE_MODEL_LABELS[wm],
+                "symbol": sel_meta["symbol"],
+                "name": sel_meta["name"],
+                "venue": f"V5 PAPER REPLAY · {WAVE_MODEL_LABELS[wm]} ({rm:.2g}x)",
+                "role": sel_meta["role"],
+                "replayed_ticks": int(sel_meta.get("replayed_ticks", 0)),
+                "replayed_files": int(sel_meta.get("replayed_files", 0)),
+                "summary": {
+                    "total_pnl_usd": realized_sum,
+                    "realized_pnl_usd": realized_sum,
+                    "floating_pnl_usd": 0.0,
+                    "trades": len(chosen),
+                    "wins": wins_cnt,
+                    "losses": losses_cnt,
+                },
+                "by_day": self._build_by_day_breakdown(chosen),
+                "points": points,
+                "trades_list": list(reversed(chosen[-200:])),
+                "per_symbol": per_symbol,
+            }
+
+        # ================= LIVE SESSION MODE =================
+        st = self.build_state(supervisor)
+        all_trades = self._load_all_closed_trades()
+        gold_paper_trades = self._load_gold_paper_closed_trades()
+        board_map = {r["symbol"].upper(): r for r in st["symbols_board"]}
+
+        per_symbol = []
+        total_trades_all = 0
+        total_wins_all = 0
+        total_losses_all = 0
+        total_pnl_all = 0.0
+
+        sym_entries = []
+        # 1) Gold MT5 DEMO
+        g_demo_tr = [t for t in all_trades if t["symbol"].upper() == "XAUUSD_I"]
+        g_board = board_map.get("XAUUSD_I") or {}
+        gd_wins = sum(1 for t in g_demo_tr if t["pnl_usd"] > 0)
+        gd_losses = sum(1 for t in g_demo_tr if t["pnl_usd"] <= 0)
+        gd_real = round(sum(t["pnl_usd"] for t in g_demo_tr), 2)
+        gd_live = round(_safe_float(g_board.get("pnl_usd"), gd_real), 2)
+        gd_pnl = gd_live if (g_board.get("open_count", 0) > 0 or abs(gd_live) > 0.0) else gd_real
+        gd_cnt = max(len(g_demo_tr), int(g_board.get("trades") or 0))
+        total_trades_all += gd_cnt
+        total_wins_all += gd_wins
+        total_losses_all += gd_losses
+        total_pnl_all = round(total_pnl_all + gd_pnl, 2)
+        sym_entries.append({
+            "symbol": "XAUUSD_i",
+            "display_symbol": "XAUUSD_i",
+            "name": "Gold (MT5 Demo)",
+            "role": "DEMO",
+            "venue": "MT5 DEMO",
+            "trades": gd_cnt,
+            "wins": gd_wins,
+            "losses": gd_losses,
+            "pnl_usd": gd_pnl,
+        })
+
+        # 2) Gold PAPER (V5) — dedicated selectable card!
+        gp_wins = sum(1 for t in gold_paper_trades if t["pnl_usd"] > 0)
+        gp_losses = sum(1 for t in gold_paper_trades if t["pnl_usd"] <= 0)
+        gp_pnl = round(sum(t["pnl_usd"] for t in gold_paper_trades), 2)
+        sym_entries.append({
+            "symbol": "XAUUSD_i_PAPER",
+            "display_symbol": "XAUUSD_i",
+            "name": "Gold (Paper)",
+            "role": "PAPER",
+            "venue": "PAPER",
+            "trades": len(gold_paper_trades),
+            "wins": gp_wins,
+            "losses": gp_losses,
+            "pnl_usd": gp_pnl,
+        })
+
+        # 3) All 12 non-Gold Paper symbols
+        for sym, nice_name, default_role in ALL_STUDIO_SYMBOLS[1:]:
+            s_tr = [t for t in all_trades if t["symbol"].upper() == sym.upper()]
+            b_row = board_map.get(sym.upper()) or {}
+            wins = sum(1 for t in s_tr if t["pnl_usd"] > 0)
+            losses = sum(1 for t in s_tr if t["pnl_usd"] <= 0)
+            realized = round(sum(t["pnl_usd"] for t in s_tr), 2)
+            live_pnl = round(_safe_float(b_row.get("pnl_usd"), realized), 2)
+            shown_pnl = live_pnl if (b_row and (b_row.get("open_count", 0) > 0 or abs(live_pnl) > 0.0)) else realized
+            shown_trades = max(len(s_tr), int(b_row.get("trades") or 0))
+            role_txt = str(b_row.get("role") or default_role).upper()
+            total_trades_all += shown_trades
+            total_wins_all += wins
+            total_losses_all += losses
+            total_pnl_all = round(total_pnl_all + shown_pnl, 2)
+            sym_entries.append({
+                "symbol": sym,
+                "display_symbol": sym,
+                "name": nice_name,
+                "role": role_txt,
+                "venue": "PAPER",
+                "trades": shown_trades,
+                "wins": wins,
+                "losses": losses,
+                "pnl_usd": shown_pnl,
+            })
+
+        per_symbol.append({
+            "symbol": "ALL",
+            "display_symbol": "ALL",
+            "name": f"All {len(ALL_STUDIO_SYMBOLS)} Symbols",
+            "role": "ALL",
+            "venue": "DEMO + PAPER",
+            "trades": total_trades_all,
+            "wins": total_wins_all,
+            "losses": total_losses_all,
+            "pnl_usd": total_pnl_all,
+        })
+        per_symbol.extend(sym_entries)
+
+        if sel_upper == "ALL":
+            chosen = all_trades
+            sel_meta = per_symbol[0]
+            live_total_pnl = total_pnl_all
+        elif sel_upper == "XAUUSD_I_PAPER":
+            chosen = gold_paper_trades
+            sel_meta = sym_entries[1]
+            live_total_pnl = gp_pnl
+        else:
+            chosen = [t for t in all_trades if t["symbol"].upper() == sel_upper]
+            sel_meta = next((x for x in sym_entries if x["symbol"].upper() == sel_upper), {
+                "symbol": sel,
+                "display_symbol": sel,
+                "name": sel,
+                "role": "WATCH",
+                "venue": "MT5 DEMO" if sel_upper == "XAUUSD_I" else "PAPER",
+                "trades": len(chosen),
+                "wins": 0,
+                "losses": 0,
+                "pnl_usd": 0.0,
+            })
+            live_total_pnl = float(sel_meta["pnl_usd"])
+
+        realized_sum = round(sum(t["pnl_usd"] for t in chosen), 2)
+        floating_diff = round(live_total_pnl - realized_sum, 2)
+        wins_cnt = sum(1 for t in chosen if t["pnl_usd"] > 0)
+        losses_cnt = sum(1 for t in chosen if t["pnl_usd"] <= 0)
+        points = self._build_equity_points(chosen, sel_meta=sel_meta, floating_diff=floating_diff)
+
+        return {
+            "mode": "live",
+            "risk_mult": rm,
+            "symbol": sel_meta["symbol"],
+            "name": sel_meta["name"],
+            "venue": sel_meta["venue"],
+            "role": sel_meta["role"],
+            "summary": {
+                "total_pnl_usd": round(live_total_pnl, 2),
+                "realized_pnl_usd": realized_sum,
+                "floating_pnl_usd": floating_diff,
+                "trades": max(len(chosen), int(sel_meta.get("trades") or 0)),
+                "wins": wins_cnt,
+                "losses": losses_cnt,
+            },
+            "by_day": self._build_by_day_breakdown(chosen),
+            "points": points,
+            "trades_list": list(reversed(chosen[-200:])),
+            "per_symbol": per_symbol,
+        }
+
+    @staticmethod
+    def _build_by_day_breakdown(chosen: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        buckets: dict[str, dict[str, Any]] = {}
+        for t in chosen:
+            ts_str = str(t.get("closed_utc") or "")
+            day = ts_str[:10] if len(ts_str) >= 10 else "Session"
+            b = buckets.setdefault(day, {"day": day, "trades": 0, "wins": 0, "losses": 0, "pnl_usd": 0.0})
+            pnl = float(t.get("pnl_usd") or 0.0)
+            b["trades"] += 1
+            if pnl > 0:
+                b["wins"] += 1
+            else:
+                b["losses"] += 1
+            b["pnl_usd"] = round(b["pnl_usd"] + pnl, 2)
+        return [buckets[k] for k in sorted(buckets.keys())]
+
+    @staticmethod
+    def _build_equity_points(
+        chosen: list[dict[str, Any]],
+        *,
+        sel_meta: dict[str, Any],
+        floating_diff: float,
+    ) -> list[dict[str, Any]]:
+        points: list[dict[str, Any]] = []
+        if not chosen and abs(floating_diff) < 0.01:
+            return points
+        start_ts = chosen[0]["ts"] if (chosen and chosen[0]["ts"] > 0) else time.time()
+        points.append({
+            "i": 0,
+            "ts": start_ts,
+            "time": "Start",
+            "symbol": sel_meta.get("display_symbol") or sel_meta["symbol"],
+            "venue": sel_meta["venue"],
+            "side": "",
+            "trade_pnl_usd": 0.0,
+            "cum_pnl_usd": 0.0,
+            "is_open": False,
+        })
+        cum = 0.0
+        for idx, t in enumerate(chosen, start=1):
+            cum = round(cum + t["pnl_usd"], 2)
+            t_lbl = t["closed_utc"][5:16].replace("T", " ") if len(t["closed_utc"]) >= 16 else f"#{idx}"
+            points.append({
+                "i": idx,
+                "ts": t["ts"],
+                "time": t_lbl,
+                "symbol": t.get("display_symbol") or t["symbol"],
+                "venue": t["venue"],
+                "side": t["side"],
+                "trade_pnl_usd": t["pnl_usd"],
+                "cum_pnl_usd": cum,
+                "is_open": False,
+            })
+        if abs(floating_diff) >= 0.01:
+            points.append({
+                "i": len(points),
+                "ts": time.time(),
+                "time": "LIVE",
+                "symbol": sel_meta.get("display_symbol") or sel_meta["symbol"],
+                "venue": sel_meta["venue"],
+                "side": "OPEN",
+                "trade_pnl_usd": floating_diff,
+                "cum_pnl_usd": round(cum + floating_diff, 2),
+                "is_open": True,
+            })
+        return points
+
+    def build_text_report(self, supervisor: ProcessSupervisor | None = None) -> str:
+        """Build a clean, copy-paste-ready snapshot of every Studio section for review."""
+        st = self.build_state(supervisor)
+
+        def _usd(v: Any) -> str:
+            x = _safe_float(v, 0.0)
+            return f"+${x:,.2f}" if x > 0 else (f"-${abs(x):,.2f}" if x < 0 else "$0.00")
+
+        g = st["gold"]
+        m = st["multi"]
+        sm = st["summary"]
+        workers = (st.get("supervisor") or {}).get("workers") or {}
+
+        lines: list[str] = [
+            f"=== ALL-WEATHER V5 STUDIO REPORT ({st['updated_utc']}) ===",
+            (
+                f"Workers: Gold={'RUN' if (workers.get('gold_demo') or {}).get('running') else 'OFF'} | "
+                f"12-Symbols={'RUN' if (workers.get('multi_paper') or {}).get('running') else 'OFF'} | "
+                f"Recording Logs: {sm['recording_active_symbols']}/{sm['total_symbols']}"
+            ),
+            "",
+            "[1] GOLD (XAUUSD_i — MT5 DEMO)",
+            (
+                f"  Mode: {g['mode']} | Risk: {g['risk_mult']}x | Price: {g['price']} | "
+                f"Account: {g['login'] or '-'} ({g['server'] or '-'})"
+            ),
+            (
+                f"  Balance: ${g['balance_usd']:,.2f} | Equity: ${g['equity_usd']:,.2f} | "
+                f"Orders Filled: {g['orders_filled']} | Open: {g['open_count']} | "
+                f"Trades: {g['trades']} | Profit/Loss: {_usd(g['pnl_usd'])}"
+            ),
+        ]
+        if g.get("daily_loss_halted"):
+            lines.append("  WARNING: Daily loss limit reached — new entries paused.")
+
+        lines.append("")
+        lines.append("[2] TIME PERIOD PROFIT / LOSS")
+        for b in st["time_buckets"]:
+            lines.append(f"  {b['label']}: {_usd(b['pnl_usd'])} ({b['trades']} trades)")
+
+        lines.append("")
+        lines.append(f"[3] ALL {len(ALL_STUDIO_SYMBOLS)} SYMBOLS BOARD")
+        for r in st["symbols_board"]:
+            log_txt = f"SAVING {r['log_size_kb']}KB" if r["recording_active"] else (f"{r['log_size_kb']}KB" if r["log_file"] else "NO_LOG")
+            rd = r.get("radar") or {}
+            rd_st = str(rd.get("status") or "IDLE")
+            win_lbl = str(rd.get("window_label") or "60s")
+            mv_p = abs(_safe_float(rd.get("move_primary", rd.get("move_60s")), 0.0))
+            nd_p = _safe_float(rd.get("need_primary", rd.get("need_60s")), 0.0)
+            if rd_st == "SCANNING" and nd_p > 0:
+                rd_txt = (
+                    f"SCAN {int(rd.get('pct_to_trigger', 0))}% "
+                    f"({win_lbl}={mv_p:.2f}/{nd_p:.2f} "
+                    f"sp={_safe_float(rd.get('ref_spread'), 0.0):.2f})"
+                )
+            elif rd_st == "MARKET_CLOSED":
+                rd_txt = "CLOSED"
+            else:
+                rd_txt = rd_st
+            lines.append(
+                f"  {r['symbol']:11s} | {r['role']:9s} | px={r['price']} | {rd_txt:30s} | "
+                f"log={log_txt:15s} | trades={r['trades']:<3d} | PnL={_usd(r['pnl_usd'])}"
+            )
+
+        lines.append("")
+        lines.append(f"[4] OPEN POSITIONS ({len(st['open_positions'])})")
+        if st["open_positions"]:
+            for p in st["open_positions"]:
+                tkt = f" #{p['ticket']}" if p.get("ticket") else ""
+                pnl_s = "LIVE" if p.get("pnl_usd") is None else _usd(p["pnl_usd"])
+                lines.append(
+                    f"  {p['symbol']} [{p['venue']}{tkt}] {p['side']} {p['volume']:.2f} "
+                    f"@ {p['entry']} | SL={p['sl']} | {pnl_s}"
+                )
+        else:
+            lines.append("  None")
+
+        lines.append("")
+        feed = st["activity_feed"][:15]
+        lines.append(f"[5] RECENT ORDERS & TRADES (last {len(feed)})")
+        if feed:
+            for ev in feed:
+                t = str(ev.get("ts_utc") or "")[:19].replace("T", " ")
+                val_s = _usd(ev["pnl_usd"]) if ev.get("pnl_usd") is not None else str(ev.get("kind") or "")
+                lines.append(
+                    f"  {t} | {ev['symbol']} [{ev['venue']}] {ev['side']} {ev['volume']:.2f} | {val_s} | {ev['detail']}"
+                )
+        else:
+            lines.append("  None yet")
+
+        if supervisor is not None:
+            term_lines: list[str] = []
+            for w in ("preflight", "gold_demo", "multi_paper"):
+                wl = supervisor.get_logs(w)[-8:]
+                if wl:
+                    term_lines.append(f"  -- {w} --")
+                    term_lines.extend(f"    {ln}" for ln in wl)
+            if term_lines:
+                lines.append("")
+                lines.append("[6] TERMINAL LOG TAIL")
+                lines.extend(term_lines)
+
+        lines.append("")
+        lines.append(
+            f"PROFIT / LOSS: Gold {_usd(g['pnl_usd'])} | "
+            f"NAS100+XAGUSD {_usd(m['proven_pnl_usd'])} | "
+            f"All-{len(ALL_STUDIO_SYMBOLS) - 1} {_usd(m['all_pnl_usd'])} | "
+            f"Total {_usd(sm['combined_pnl_usd'])}"
+        )
+        return "\n".join(lines)
+
+
+def create_studio_server(
+    *,
+    root: Path,
+    host: str = "127.0.0.1",
+    port: int = 8795,
+    read_only: bool = False,
+) -> tuple[ThreadingHTTPServer, StudioDataReader, ProcessSupervisor]:
+    reader = StudioDataReader(root, enable_mt5_history=not read_only)
+    supervisor = ProcessSupervisor(root, read_only=read_only)
+    html_path = WEB_DIR / "studio.html"
+
+    class StudioHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            del format, args
+
+        def _send_bytes(self, body: bytes, content_type: str, status: int = 200) -> None:
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                # Browser canceled/refreshed an in-flight request; harmless on localhost.
+                return
+
+        def _send_json(self, payload: dict[str, Any], status: int = 200) -> None:
+            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self._send_bytes(raw, "application/json; charset=utf-8", status=status)
+
+        def do_GET(self) -> None:  # noqa: N802
+            try:
+                self._handle_get()
+            except Exception as exc:
+                self._send_json(
+                    {"ok": False, "error": f"{type(exc).__name__}: {exc}"},
+                    status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                )
+
+        def _handle_get(self) -> None:
+            parsed = urlparse(self.path)
+            path = parsed.path
+            qs = parse_qs(parsed.query)
+            if path in ("/", "/index.html", "/studio"):
+                if not html_path.is_file():
+                    self._send_bytes(b"studio.html missing", "text/plain", status=500)
+                    return
+                self._send_bytes(html_path.read_bytes(), "text/html; charset=utf-8")
+                return
+            if path == "/api/state":
+                self._send_json(reader.build_state(supervisor))
+                return
+            if path == "/api/chart":
+                sym = (qs.get("symbol") or ["XAUUSD_i"])[0]
+                self._send_json(reader.build_chart(sym))
+                return
+            if path == "/api/candles":
+                sym = (qs.get("symbol") or ["XAUUSD_i"])[0]
+                tf = (qs.get("tf") or ["M5"])[0]
+                lim = int(_safe_float((qs.get("limit") or ["600"])[0], 600))
+                self._send_json(reader.build_candles(sym, tf=tf, limit=lim))
+                return
+            if path == "/api/ticks":
+                sym = (qs.get("symbol") or ["XAUUSD_i"])[0]
+                lim = int(_safe_float((qs.get("limit") or ["900"])[0], 900))
+                self._send_json(reader.build_ticks(sym, max_points=lim))
+                return
+            if path == "/api/pnl_curve":
+                sym = (qs.get("symbol") or ["ALL"])[0]
+                mode = (qs.get("mode") or ["live"])[0]
+                rm = _safe_float((qs.get("risk_mult") or ["1.0"])[0], 1.0)
+                wm = normalize_wave_model((qs.get("model") or [DEFAULT_WAVE_MODEL])[0])
+                self._send_json(reader.build_pnl_curve(sym, mode=mode, risk_mult=rm, wave_model=wm, supervisor=supervisor))
+                return
+            if path == "/api/logs":
+                worker = (qs.get("worker") or ["gold_demo"])[0]
+                self._send_json({"worker": worker, "lines": supervisor.get_logs(worker)})
+                return
+            if path == "/api/report":
+                txt = reader.build_text_report(supervisor)
+                self._send_json({"ok": True, "report": txt})
+                return
+            self._send_json({"ok": False, "error": "not_found"}, status=HTTPStatus.NOT_FOUND)
+
+        def do_POST(self) -> None:  # noqa: N802
+            parsed = urlparse(self.path)
+            if parsed.path != "/api/control":
+                self._send_json({"ok": False, "error": "not_found"}, status=HTTPStatus.NOT_FOUND)
+                return
+            if supervisor.read_only:
+                self._send_json(
+                    {"ok": False, "error": "Studio is running in read-only mode."},
+                    status=HTTPStatus.FORBIDDEN,
+                )
+                return
+            client_ip = str(self.client_address[0] or "")
+            if client_ip not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                self._send_json(
+                    {"ok": False, "error": "Process controls are restricted to localhost."},
+                    status=HTTPStatus.FORBIDDEN,
+                )
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(min(length, 16_384)) if length > 0 else b"{}"
+            try:
+                body = json.loads(raw.decode("utf-8"))
+                if not isinstance(body, dict):
+                    body = {}
+            except json.JSONDecodeError:
+                body = {}
+            res = supervisor.handle_action(body)
+            self._send_json(res, status=200 if res.get("ok") else 400)
+
+    class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+        allow_reuse_address = True
+        daemon_threads = True
+
+        def handle_error(self, request: Any, client_address: Any) -> None:
+            import sys
+
+            exc = sys.exc_info()[1]
+            if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+                return
+            super().handle_error(request, client_address)
+
+    server = ReusableThreadingHTTPServer((host, int(port)), StudioHandler)
+    return server, reader, supervisor

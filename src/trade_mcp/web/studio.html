@@ -1,0 +1,2178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>All-Weather V5 Trading Studio</title>
+  <style>
+    :root {
+      --bg: #080c14;
+      --bg-elev: #0f1623;
+      --bg-card: #131c2c;
+      --bg-hover: #192438;
+      --border: #223047;
+      --text: #e6edf7;
+      --muted: #8ea0bc;
+      --green: #10b981;
+      --green-bg: rgba(16, 185, 129, 0.14);
+      --red: #f43f5e;
+      --red-bg: rgba(244, 63, 94, 0.14);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.16);
+      --blue: #38bdf8;
+      --blue-bg: rgba(56, 189, 248, 0.15);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .pos { color: var(--green); }
+    .neg { color: var(--red); }
+    .flat { color: var(--muted); }
+
+    /* Topbar */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(8, 12, 20, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--green); box-shadow: 0 0 10px var(--green);
+      animation: pulse 2s infinite;
+    }
+    .dot.idle { background: var(--amber); box-shadow: 0 0 8px var(--amber); animation: none; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.88); }
+    }
+    .brand h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.4px; }
+    .sub-clock { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    select, button {
+      font-family: var(--sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text);
+      padding: 7px 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    button:hover:not(:disabled) { background: var(--bg-hover); border-color: #354b6e; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-demo { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.45); color: #fbbf24; }
+    .btn-demo:hover:not(:disabled) { background: rgba(245, 158, 11, 0.28); }
+    .btn-paper { background: rgba(56, 189, 248, 0.15); border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
+    .btn-paper:hover:not(:disabled) { background: rgba(56, 189, 248, 0.26); }
+    .btn-report { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.45); color: #34d399; }
+    .btn-report:hover:not(:disabled) { background: rgba(16, 185, 129, 0.28); }
+    .btn-stop { background: rgba(244, 63, 94, 0.16); border-color: rgba(244, 63, 94, 0.45); color: #fda4af; }
+    .btn-stop:hover:not(:disabled) { background: rgba(244, 63, 94, 0.28); }
+
+    main {
+      max-width: 1520px;
+      margin: 0 auto;
+      padding: 16px 20px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    /* Hero Cards */
+    .hero-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 960px) { .hero-grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 15px 17px;
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .card-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+    .pill-demo { background: var(--amber-bg); color: #fbbf24; }
+    .pill-paper { background: var(--blue-bg); color: #7dd3fc; }
+    .pill-ok { background: var(--green-bg); color: #34d399; }
+    .pill-warn { background: var(--red-bg); color: #fda4af; }
+    .pill-idle { background: rgba(148, 163, 184, 0.14); color: var(--muted); }
+
+    .big-pnl {
+      font-family: var(--mono);
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      margin: 2px 0 8px;
+    }
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+    .meta-row b { color: var(--text); font-weight: 600; }
+
+    /* Time Buckets Strip */
+    .buckets-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+    }
+    .bucket-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .bucket-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .bucket-sub { font-size: 11px; color: #64748b; }
+    .bucket-val { font-family: var(--mono); font-size: 16px; font-weight: 700; }
+
+    /* Main Studio View Switcher */
+    .view-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 6px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .view-btn {
+      padding: 9px 18px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .view-btn:hover { background: var(--bg-card); color: var(--text); }
+    .view-btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(56, 189, 248, 0.55);
+      color: #e0f2fe;
+    }
+    .view-pane { display: none; flex-direction: column; gap: 16px; }
+    .view-pane.active { display: flex; }
+
+    /* Dual Price Charts Grid */
+    .dual-charts {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: 14px;
+    }
+    @media (max-width: 1120px) { .dual-charts { grid-template-columns: 1fr; } }
+
+    .chart-toolbar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .tf-group, .zoom-group { display: inline-flex; gap: 3px; align-items: center; flex-wrap: wrap; }
+    .tf-btn, .zoom-btn {
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-family: var(--mono);
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      line-height: 1.2;
+    }
+    .zoom-btn { min-width: 28px; text-align: center; font-weight: 700; color: var(--text); }
+    .tf-btn.active {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: var(--amber);
+      color: #fde68a;
+    }
+    .zoom-badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      padding: 0 4px;
+    }
+
+    .chart-wrap {
+      position: relative;
+      height: 315px;
+      width: 100%;
+      background: #0a101b;
+      border: 1px solid #1b273b;
+      border-radius: 10px;
+      overflow: hidden;
+      user-select: none;
+      touch-action: none;
+    }
+    .chart-wrap.tall { height: 345px; }
+    .chart-wrap.bars { height: 155px; }
+    canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+    canvas.mode-pan { cursor: grab; }
+    canvas.dragging { cursor: grabbing; }
+    .mode-switch {
+      display: inline-flex;
+      background: #0d1524;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .mode-switch .zoom-btn {
+      border: none;
+      background: transparent;
+      padding: 3px 8px;
+      font-size: 11px;
+    }
+    .mode-switch .zoom-btn.active {
+      background: rgba(56, 189, 248, 0.22);
+      color: #e0f2fe;
+      border-radius: 5px;
+    }
+    .chart-empty {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+      padding: 18px;
+      background: rgba(10, 16, 27, 0.65);
+    }
+    .chart-hover {
+      position: absolute;
+      top: 8px;
+      left: 10px;
+      background: rgba(8, 12, 20, 0.88);
+      border: 1px solid #283a56;
+      border-radius: 7px;
+      padding: 4px 9px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: #dbeafe;
+      pointer-events: none;
+      display: none;
+      z-index: 5;
+    }
+
+    .sym-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .sym-tab {
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-family: var(--mono);
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .sym-tab.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--blue);
+      color: var(--text);
+    }
+
+    /* Main 2-column lower workspace */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1120px) { .workspace { grid-template-columns: 1fr; } }
+    .col { display: flex; flex-direction: column; gap: 16px; }
+
+    /* PnL Mode Bar & Symbol Selector Chips */
+    .pnl-mode-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .mode-switch { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .mode-btn {
+      padding: 7px 14px;
+      border-radius: 8px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 12.5px;
+    }
+    .mode-btn.active {
+      background: rgba(16, 185, 129, 0.20);
+      border-color: rgba(16, 185, 129, 0.6);
+      color: #6ee7b7;
+    }
+    .pnl-sym-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(162px, 1fr));
+      gap: 9px;
+    }
+    .pnl-chip {
+      text-align: left;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      cursor: pointer;
+    }
+    .pnl-chip:hover { background: var(--bg-hover); border-color: #354b6e; }
+    .pnl-chip.active {
+      background: rgba(56, 189, 248, 0.15);
+      border-color: var(--blue);
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.3);
+    }
+    .pnl-chip-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .pnl-chip-val { font-family: var(--mono); font-size: 15px; font-weight: 800; }
+    .pnl-chip-sub { font-size: 11px; color: var(--muted); }
+
+    /* Tables */
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    th.r, td.r { text-align: right; }
+    td {
+      padding: 9px 10px;
+      border-bottom: 1px solid rgba(34, 48, 71, 0.55);
+      white-space: nowrap;
+    }
+    tbody tr { cursor: pointer; transition: background 0.12s; }
+    tbody tr:hover { background: var(--bg-hover); }
+    tbody tr.selected { background: rgba(56, 189, 248, 0.10); }
+
+    /* Lists */
+    .list-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+    .item-row {
+      background: var(--bg-elev);
+      border: 1px solid rgba(34, 48, 71, 0.75);
+      border-radius: 9px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .item-top { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .item-sub { font-size: 11.5px; color: var(--muted); font-family: var(--mono); }
+    .empty-note { color: var(--muted); font-size: 13px; padding: 12px 4px; text-align: center; }
+
+    /* Live Console Drawer */
+    .log-tabs { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    .log-box {
+      background: #06090f;
+      border: 1px solid #1b273b;
+      border-radius: 9px;
+      padding: 12px;
+      height: 185px;
+      overflow-y: auto;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      background: #1e293b;
+      border: 1px solid #475569;
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 40;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 14, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      width: min(820px, 100%);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .modal-text {
+      width: 100%;
+      height: 360px;
+      background: #06090f;
+      color: #e2e8f0;
+      border: 1px solid #1b273b;
+      border-radius: 8px;
+      padding: 10px;
+      font-family: var(--mono);
+      font-size: 12px;
+      resize: vertical;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span id="liveDot" class="dot"></span>
+      <div>
+        <h1>All-Weather V5 Trading Studio</h1>
+        <div id="clockTxt" class="sub-clock">Connecting...</div>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="btnPreflight" onclick="runControl({action:'preflight'})">Check MT5 Demo</button>
+      <select id="riskSelect" title="Gold Demo Risk Multiplier">
+        <option value="1.0">Gold 1x</option>
+        <option value="2.0">Gold 2x</option>
+      </select>
+      <select id="goldModelSelect" title="Gold MT5 Demo Strategy Model">
+        <option value="v5_m5_pullback" selected>Gold: V5 + M5 Pullback Pro (Default)</option>
+        <option value="v5_m5_supertrend">Gold: V5 + M5 Supertrend Flip</option>
+        <option value="m5_pullback_only">Gold: M5 Pullback Pro Only (No Spike)</option>
+        <option value="m5_supertrend_only">Gold: M5 Supertrend Flip Only</option>
+        <option value="v5_pure">Gold: V5 Pure (Classic Shock+ZScore)</option>
+      </select>
+      <button id="btnGoldStart" class="btn-demo" onclick="startGoldDemo()">Start Gold MT5 Demo</button>
+      <button id="btnGoldStop" class="btn-stop" style="display:none" onclick="runControl({action:'stop_gold'})">Stop Gold Demo</button>
+      <select id="multiModelSelect" title="21-Symbol Strategy Model (all prior models preserved)">
+        <option value="v5_m5_pullback" selected>21-Sym: V5 + M5 Pullback Pro (Default · Best)</option>
+        <option value="v5_m5_supertrend">21-Sym: V5 + M5 Supertrend Flip (Reversal)</option>
+        <option value="m5_pullback_only">21-Sym: M5 Pullback Pro Only (No Spike Chase)</option>
+        <option value="m5_supertrend_only">21-Sym: M5 Supertrend Flip Only (Auto Flip)</option>
+        <option value="v5_pure">21-Sym: V5 Pure (Classic Shock + ZScore)</option>
+        <option value="v5_crypto_wave">21-Sym: V5 + Crypto Wave (BTC/ETH)</option>
+        <option value="v5_med_wave_all">21-Sym: V5 + Med Wave (All Non-Gold)</option>
+      </select>
+      <button id="btnMultiStart" class="btn-paper" onclick="startMultiPaper()">Start All 21 Paper + Log</button>
+      <button id="btnMultiStop" class="btn-stop" style="display:none" onclick="runControl({action:'stop_multi'})">Stop 21 Symbols</button>
+      <button id="btnCopyReport" class="btn-report" onclick="copyStudioReport()">Copy Report</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 3 Hero Profit / Loss Cards -->
+    <section class="hero-grid">
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">Gold (XAUUSD_i)</span>
+          <span id="goldPill" class="pill pill-demo">V5 READY</span>
+        </div>
+        <div id="goldPnl" class="big-pnl flat">$0.00</div>
+        <div class="meta-row">
+          <span>Price: <b id="goldPrice" class="num">-</b></span>
+          <span>Balance: <b id="goldBal" class="num">-</b></span>
+          <span>Open: <b id="goldOpenCnt" class="num">0</b></span>
+          <span>Trades: <b id="goldTrades" class="num">0</b></span>
+          <span>Model: <b id="goldModelLbl" class="num">V5 + M5 Pullback Pro (Default · Best)</b></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">Other 21 Symbols (Paper)</span>
+          <span id="multiPill" class="pill pill-paper">PAPER</span>
+        </div>
+        <div id="multiPnl" class="big-pnl flat">$0.00</div>
+        <div class="meta-row">
+          <span>NAS100 + XAGUSD: <b id="provenPnl" class="num">$0.00</b></span>
+          <span>All 21 Total: <b id="all12Pnl" class="num">$0.00</b></span>
+          <span>Trades: <b id="multiTrades" class="num">0</b></span>
+          <span>Model: <b id="multiModelLbl" class="num">V5 + M5 Pullback Pro (Default · Best)</b></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">Total Profit / Loss</span>
+          <span id="recPill" class="pill pill-ok">LOG 0/13</span>
+        </div>
+        <div id="totalPnl" class="big-pnl flat">$0.00</div>
+        <div class="meta-row">
+          <span>Open Positions: <b id="totalOpen" class="num">0</b></span>
+          <span>Recording Logs: <b id="recCount" class="num">0 / 13</b></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Time Period Profit/Loss Strip -->
+    <section>
+      <div id="bucketsGrid" class="buckets-grid"></div>
+    </section>
+
+    <!-- Main Studio View Tabs -->
+    <nav class="view-nav">
+      <button id="tabBtnLive" class="view-btn active" onclick="switchView('live')">Live Charts (Candles + 1s Ticks) &amp; Board</button>
+      <button id="tabBtnPnl" class="view-btn" onclick="switchView('pnl')">Profit / Loss Curves (Gold Demo + Gold Paper + All 21 Paper)</button>
+    </nav>
+
+    <!-- ================= TAB 1: LIVE CHARTS & BOARD ================= -->
+    <section id="viewLive" class="view-pane active">
+      <!-- Shared Symbol Picker for Both Charts -->
+      <div class="card" style="padding:12px 15px">
+        <div class="card-head" style="margin-bottom:8px">
+          <span class="card-title">Active Symbol for Charts — <span id="activeSymTitle" class="num" style="color:var(--text)">XAUUSD_i</span></span>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <div class="mode-switch" title="Choose left-drag action (hold Shift to temporarily swap)">
+              <button class="zoom-btn active drag-mode-box" onclick="setDragMode('box')">Select Zoom</button>
+              <button class="zoom-btn drag-mode-pan" onclick="setDragMode('pan')">Pan</button>
+            </div>
+            <span id="chartInteractHint" class="sub-clock">Drag = Select Area to Zoom &nbsp;|&nbsp; Wheel = Zoom at Cursor &nbsp;|&nbsp; Dbl-Click = Reset</span>
+          </div>
+        </div>
+        <div id="symTabs" class="sym-tabs"></div>
+      </div>
+
+      <!-- Dual Price Charts: Candlesticks (M1..H4) + 1s Live Ticks -->
+      <div class="dual-charts">
+        <!-- Candlestick Chart -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <span class="card-title">Candlestick Chart — <span id="candleSymLabel" class="num" style="color:var(--text)">XAUUSD_i</span></span>
+              <div id="candleMeta" class="sub-clock">Loading candles...</div>
+            </div>
+            <div class="chart-toolbar">
+              <div class="tf-group" id="tfButtons">
+                <button class="tf-btn" data-tf="M1" onclick="selectTf('M1')">M1</button>
+                <button class="tf-btn active" data-tf="M5" onclick="selectTf('M5')">M5</button>
+                <button class="tf-btn" data-tf="M15" onclick="selectTf('M15')">M15</button>
+                <button class="tf-btn" data-tf="M30" onclick="selectTf('M30')">M30</button>
+                <button class="tf-btn" data-tf="H1" onclick="selectTf('H1')">H1</button>
+                <button class="tf-btn" data-tf="H4" onclick="selectTf('H4')">H4</button>
+              </div>
+              <div class="zoom-group">
+                <button class="zoom-btn" title="Zoom In" onclick="zoomChart('candle', 0.7)">+</button>
+                <button class="zoom-btn" title="Zoom Out" onclick="zoomChart('candle', 1.45)">−</button>
+                <button class="zoom-btn" title="Reset Zoom" onclick="resetZoom('candle')">Reset</button>
+                <span id="candleZoomLbl" class="zoom-badge"></span>
+              </div>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="candleChart"></canvas>
+            <div id="candleHover" class="chart-hover"></div>
+            <div id="candleEmpty" class="chart-empty">No candles yet for this symbol — candles build automatically from recorded ticks.</div>
+          </div>
+        </div>
+
+        <!-- 1-Second Live Tick Chart -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <span class="card-title">1-Second Live Tick Chart — <span id="tickSymLabel" class="num" style="color:var(--text)">XAUUSD_i</span></span>
+              <div id="tickMeta" class="sub-clock">Waiting for ticks...</div>
+            </div>
+            <div class="chart-toolbar">
+              <span id="tickSpreadPill" class="pill pill-idle">SPREAD -</span>
+              <div class="zoom-group">
+                <button class="zoom-btn" title="Zoom In" onclick="zoomChart('tick', 0.7)">+</button>
+                <button class="zoom-btn" title="Zoom Out" onclick="zoomChart('tick', 1.45)">−</button>
+                <button class="zoom-btn" title="Reset Zoom" onclick="resetZoom('tick')">Reset</button>
+                <span id="tickZoomLbl" class="zoom-badge"></span>
+              </div>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="tickChart"></canvas>
+            <div id="tickHover" class="chart-hover"></div>
+            <div id="tickEmpty" class="chart-empty">Waiting for live second-by-second ticks...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lower 2-Column Workspace -->
+      <div class="workspace">
+        <div class="col">
+          <!-- All 22 Symbols Board -->
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">All 22 Symbols Live Board</span>
+              <span class="sub-clock">Click any row to open its Candles + 1s Ticks</span>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Symbol</th>
+                    <th>Mode</th>
+                    <th class="r">Price</th>
+                    <th>Trend</th>
+                    <th>V5 Radar</th>
+                    <th>Tick Log</th>
+                    <th class="r">Trades</th>
+                    <th class="r">Profit / Loss</th>
+                  </tr>
+                </thead>
+                <tbody id="boardBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="col">
+          <!-- Open Positions -->
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">Open Positions</span>
+              <span id="openBadge" class="pill pill-idle">0 OPEN</span>
+            </div>
+            <div id="openList" class="list-box">
+              <div class="empty-note">No open positions right now.</div>
+            </div>
+          </div>
+
+          <!-- Live Activity Feed -->
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">Live Orders &amp; Closed Trades</span>
+              <span class="sub-clock">Newest first</span>
+            </div>
+            <div id="feedList" class="list-box">
+              <div class="empty-note">Waiting for orders or closed trades...</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Terminal Logs Drawer -->
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">Live Terminal Output</span>
+          <span id="supStatusTxt" class="sub-clock">Ready</span>
+        </div>
+        <div class="log-tabs">
+          <button class="sym-tab active" data-worker="gold_demo" onclick="selectLogTab('gold_demo', this)">Gold MT5 Demo</button>
+          <button class="sym-tab" data-worker="multi_paper" onclick="selectLogTab('multi_paper', this)">All 21 Symbols Paper</button>
+          <button class="sym-tab" data-worker="preflight" onclick="selectLogTab('preflight', this)">MT5 Preflight Check</button>
+        </div>
+        <div id="logBox" class="log-box">Studio ready. Click "Check MT5 Demo" or start a runner above (or run from terminal — live reports sync automatically).</div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 2: PROFIT / LOSS CURVES (DEMO + PAPER + REPLAY) ================= -->
+    <section id="viewPnl" class="view-pane">
+      <!-- Mode Toggle + Clickable Symbol Picker -->
+      <div class="card">
+        <div class="pnl-mode-bar">
+          <div class="mode-switch">
+            <button id="pnlModeLive" class="mode-btn active" onclick="setPnlMode('live')">Live Session (Demo + Paper)</button>
+            <button id="pnlModeReplay" class="mode-btn" onclick="setPnlMode('replay')">V5 Paper Replay (Recorded Ticks)</button>
+            <select id="replayRiskSelect" style="display:none" onchange="fetchPnlCurve()">
+              <option value="1.0">Replay 1x</option>
+              <option value="2.0" selected>Replay 2x</option>
+            </select>
+            <select id="replayModelSelect" style="display:none" onchange="fetchPnlCurve()" title="Compare all strategy models on recorded ticks">
+              <option value="v5_m5_pullback" selected>V5 + M5 Pullback Pro (Default · Best)</option>
+              <option value="v5_m5_supertrend">V5 + M5 Supertrend Flip (Reversal Rider)</option>
+              <option value="m5_pullback_only">M5 Pullback Pro Only (No Spike Chase)</option>
+              <option value="m5_supertrend_only">M5 Supertrend Flip Only (Auto Flip)</option>
+              <option value="v5_pure">V5 Pure (Classic Shock + ZScore)</option>
+              <option value="v5_crypto_wave">V5 + Crypto Wave (BTC/ETH)</option>
+              <option value="v5_med_wave_all">V5 + Med Wave (All Non-Gold)</option>
+            </select>
+          </div>
+          <span id="pnlModeHint" class="sub-clock">Includes Gold MT5 Demo, Gold Paper, and all 12 Paper symbols</span>
+        </div>
+        <div id="pnlSymGrid" class="pnl-sym-grid"></div>
+      </div>
+
+      <!-- Main Cumulative Profit / Loss Curve Card -->
+      <div class="card">
+        <div class="card-head">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <span class="card-title" style="font-size:13px">Profit / Loss Curve — <span id="pnlCurveTitle" class="num" style="color:var(--text)">ALL</span></span>
+            <span id="pnlVenuePill" class="pill pill-demo">DEMO + PAPER</span>
+          </div>
+          <div class="chart-toolbar">
+            <div class="meta-row" style="margin-right:8px">
+              <span>Profit / Loss: <b id="pnlHeroTotal" class="num">$0.00</b></span>
+              <span>Realized: <b id="pnlHeroRealized" class="num">$0.00</b></span>
+              <span>Open: <b id="pnlHeroFloat" class="num">$0.00</b></span>
+              <span>Trades: <b id="pnlHeroTrades" class="num">0</b> (<span id="pnlHeroWL" class="num">0W / 0L</span>)</span>
+            </div>
+            <div class="zoom-group">
+              <div class="mode-switch" style="margin-right:4px" title="Choose left-drag action (hold Shift to swap)">
+                <button class="zoom-btn active drag-mode-box" onclick="setDragMode('box')">Select Zoom</button>
+                <button class="zoom-btn drag-mode-pan" onclick="setDragMode('pan')">Pan</button>
+              </div>
+              <button class="zoom-btn" title="Zoom In" onclick="zoomChart('pnl', 0.7)">+</button>
+              <button class="zoom-btn" title="Zoom Out" onclick="zoomChart('pnl', 1.45)">−</button>
+              <button class="zoom-btn" title="Reset Zoom" onclick="resetZoom('pnl')">Reset</button>
+              <span id="pnlZoomLbl" class="zoom-badge"></span>
+            </div>
+          </div>
+        </div>
+        <div id="pnlByDayStrip" class="buckets-grid" style="margin-bottom:10px"></div>
+        <div class="chart-wrap tall">
+          <canvas id="pnlLineChart"></canvas>
+          <div id="pnlHover" class="chart-hover"></div>
+          <div id="pnlEmpty" class="chart-empty">
+            <span id="pnlEmptyMsg">No closed trades recorded yet in Live Session.</span>
+            <button id="pnlQuickReplayBtn" class="btn-report" onclick="openGoldPaperReplay()">View V5 Paper Replay on Recorded Ticks (Gold &amp; Others)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Per-Trade Profit / Loss Bars + Trade History -->
+      <div class="workspace">
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Each Trade Profit / Loss ($)</span>
+            <div class="zoom-group">
+              <span class="sub-clock" style="margin-right:6px">Synced with curve zoom</span>
+              <button class="zoom-btn" title="Zoom In" onclick="zoomChart('pnl', 0.7)">+</button>
+              <button class="zoom-btn" title="Zoom Out" onclick="zoomChart('pnl', 1.45)">−</button>
+              <button class="zoom-btn" title="Reset Zoom" onclick="resetZoom('pnl')">Reset</button>
+            </div>
+          </div>
+          <div class="chart-wrap bars">
+            <canvas id="pnlBarsChart"></canvas>
+            <div id="pnlBarsEmpty" class="chart-empty">No closed trades yet.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Closed Trades for <span id="pnlListSym" class="num" style="color:var(--text)">ALL</span></span>
+            <span class="sub-clock">Newest first</span>
+          </div>
+          <div id="pnlTradesList" class="list-box" style="max-height:220px">
+            <div class="empty-note">No closed trades yet for this symbol.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <div id="reportModal" class="modal-backdrop" onclick="if(event.target===this)closeReportModal()">
+    <div class="modal-box">
+      <div class="card-head" style="margin-bottom:0">
+        <span class="card-title">Studio Full Report (Select All &amp; Copy)</span>
+        <button onclick="closeReportModal()">Close</button>
+      </div>
+      <textarea id="reportArea" class="modal-text" readonly></textarea>
+    </div>
+  </div>
+
+  <script>
+    let activeView = "live";
+    let selectedSymbol = "XAUUSD_i";
+    let selectedTf = "M5";
+    let selectedPnlSymbol = "ALL";
+    let pnlMode = "live"; // "live" | "replay"
+    let selectedLogWorker = "gold_demo";
+    let lastBoardSymbols = [];
+
+    let latestCandles = null;
+    let latestTicks = null;
+    let latestPnl = null;
+    let pnlLoading = false;
+
+    /* ==================== SHARED ZOOM, BOX-SELECT & PAN VIEWPORT STATE ==================== */
+    let chartDragMode = "box"; // "box" (drag region to zoom) | "pan" (drag to scroll history)
+    const boxSelect = { candle: null, tick: null, pnl: null };
+
+    const viewports = {
+      candle: { start: 0, count: 120, defaultCount: 120, minCount: 5, stickRight: true },
+      tick:   { start: 0, count: 180, defaultCount: 180, minCount: 10, stickRight: true },
+      pnl:    { start: 0, count: 9999, defaultCount: 9999, minCount: 2, stickRight: true },
+    };
+
+    function setDragMode(mode) {
+      chartDragMode = mode === "pan" ? "pan" : "box";
+      document.querySelectorAll(".drag-mode-box").forEach(b => b.classList.toggle("active", chartDragMode === "box"));
+      document.querySelectorAll(".drag-mode-pan").forEach(b => b.classList.toggle("active", chartDragMode === "pan"));
+      ["candleChart", "tickChart", "pnlLineChart", "pnlBarsChart"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle("mode-pan", chartDragMode === "pan");
+      });
+      const hint = document.getElementById("chartInteractHint");
+      if (hint) {
+        hint.innerHTML = chartDragMode === "box"
+          ? "Drag = Select Area to Zoom &nbsp;|&nbsp; Shift+Drag = Pan &nbsp;|&nbsp; Wheel = Zoom at Cursor &nbsp;|&nbsp; Dbl-Click = Reset"
+          : "Drag = Pan History &nbsp;|&nbsp; Shift+Drag = Select Area to Zoom &nbsp;|&nbsp; Wheel = Zoom at Cursor &nbsp;|&nbsp; Dbl-Click = Reset";
+      }
+    }
+
+    function syncViewport(vp, total) {
+      if (total <= 0) { vp.start = 0; return { s: 0, e: 0 }; }
+      const minC = Math.min(vp.minCount, total);
+      let c = Math.max(minC, Math.min(total, Math.round(vp.count)));
+      let s = vp.stickRight ? (total - c) : Math.round(vp.start);
+      s = Math.max(0, Math.min(total - c, s));
+      vp.start = s;
+      vp.count = c;
+      return { s, e: s + c };
+    }
+
+    function zoomViewport(key, factor, anchorRatio = 0.5) {
+      const vp = viewports[key];
+      const total = getChartTotalCount(key);
+      if (total <= 2) return;
+      const cur = syncViewport(vp, total);
+      const curCount = cur.e - cur.s;
+      const minC = Math.min(vp.minCount, total);
+      let newCount = Math.round(curCount * factor);
+      if (factor < 1 && newCount >= curCount && curCount > minC) newCount = curCount - 1;
+      if (factor > 1 && newCount <= curCount && curCount < total) newCount = curCount + 1;
+      newCount = Math.max(minC, Math.min(total, newCount));
+      const anchorIdx = cur.s + anchorRatio * Math.max(1, curCount - 1);
+      let newStart = Math.round(anchorIdx - anchorRatio * Math.max(1, newCount - 1));
+      newStart = Math.max(0, Math.min(total - newCount, newStart));
+      vp.start = newStart;
+      vp.count = newCount;
+      vp.stickRight = (newCount >= total) || (vp.stickRight && newStart + newCount >= total);
+      redrawChart(key);
+    }
+
+    function boxZoomViewport(key, visStartIdx, visEndIdx) {
+      const vp = viewports[key];
+      const total = getChartTotalCount(key);
+      if (total <= 2) return;
+      const cur = syncViewport(vp, total);
+      const lo = Math.max(0, Math.min(visStartIdx, visEndIdx));
+      const hi = Math.min(cur.e - cur.s - 1, Math.max(visStartIdx, visEndIdx));
+      const minC = Math.min(vp.minCount, total);
+      const rawCount = (hi - lo) + 1;
+      let newCount = Math.max(minC, Math.min(total, rawCount));
+      const mid = cur.s + (lo + hi) * 0.5;
+      let newStart = Math.round(mid - newCount * 0.5);
+      newStart = Math.max(0, Math.min(total - newCount, newStart));
+      vp.start = newStart;
+      vp.count = newCount;
+      vp.stickRight = false;
+      redrawChart(key);
+    }
+
+    function panViewport(key, deltaItems) {
+      const vp = viewports[key];
+      const total = getChartTotalCount(key);
+      if (total <= 2) return;
+      const cur = syncViewport(vp, total);
+      const c = cur.e - cur.s;
+      const newStart = Math.max(0, Math.min(total - c, cur.s + deltaItems));
+      vp.start = newStart;
+      vp.stickRight = (newStart + c >= total);
+      redrawChart(key);
+    }
+
+    function zoomChart(key, factor) {
+      zoomViewport(key, factor, 0.5);
+    }
+
+    function drawSelectionOverlay(ctx, sel, geom, padT, plotH, labelFn) {
+      if (!sel || !geom || !geom.count) return;
+      const xMin = Math.max(geom.padL, Math.min(sel.x0, sel.x1));
+      const xMax = Math.min(geom.padL + geom.plotW, Math.max(sel.x0, sel.x1));
+      if ((xMax - xMin) < 3) return;
+      ctx.save();
+      ctx.fillStyle = "rgba(56, 189, 248, 0.18)";
+      ctx.fillRect(xMin, padT, xMax - xMin, plotH);
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(xMin, padT); ctx.lineTo(xMin, padT + plotH);
+      ctx.moveTo(xMax, padT); ctx.lineTo(xMax, padT + plotH);
+      ctx.stroke();
+      const i0 = geomToIdx(geom, xMin);
+      const i1 = geomToIdx(geom, xMax);
+      const txt = labelFn ? labelFn(Math.min(i0, i1), Math.max(i0, i1)) : `${Math.abs(i1 - i0) + 1} items`;
+      ctx.font = "bold 11px ui-monospace, monospace";
+      const tw = ctx.measureText(txt).width + 14;
+      const bx = Math.max(geom.padL + 2, Math.min(geom.padL + geom.plotW - tw - 2, (xMin + xMax - tw) * 0.5));
+      ctx.fillStyle = "rgba(8, 12, 20, 0.92)";
+      ctx.fillRect(bx, padT + 4, tw, 20);
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, padT + 4, tw, 20);
+      ctx.fillStyle = "#e0f2fe";
+      ctx.fillText(txt, bx + 7, padT + 18);
+      ctx.restore();
+    }
+
+    function geomToIdx(g, mx) {
+      if (!g || !g.count) return 0;
+      const raw = g.slotW
+        ? Math.floor((mx - g.padL) / Math.max(1, g.slotW))
+        : Math.round(((mx - g.padL) / Math.max(1, g.plotW)) * Math.max(0, g.count - 1));
+      return Math.max(0, Math.min(g.count - 1, raw));
+    }
+
+    function resetZoom(key) {
+      const vp = viewports[key];
+      vp.count = vp.defaultCount;
+      vp.stickRight = true;
+      redrawChart(key);
+    }
+
+    function getChartTotalCount(key) {
+      if (key === "candle") return (latestCandles && latestCandles.candles) ? latestCandles.candles.length : 0;
+      if (key === "tick") return (latestTicks && latestTicks.points) ? latestTicks.points.length : 0;
+      if (key === "pnl") return (latestPnl && latestPnl.points) ? latestPnl.points.length : 0;
+      return 0;
+    }
+
+    function redrawChart(key, hoverIdx = -1) {
+      if (key === "candle" && latestCandles) drawCandleChart(latestCandles, hoverIdx);
+      if (key === "tick" && latestTicks) drawTickChart(latestTicks, hoverIdx);
+      if (key === "pnl" && latestPnl) drawPnlCharts(latestPnl, hoverIdx);
+    }
+
+    function fmtUsd(v) {
+      const n = Number(v || 0);
+      const abs = Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return (n > 0 ? "+$" : n < 0 ? "-$" : "$") + abs;
+    }
+    function esc(s) {
+      return String(s == null ? "" : s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+    function pnlCls(v) {
+      const n = Number(v || 0);
+      return n > 0 ? "pos" : n < 0 ? "neg" : "flat";
+    }
+    function fmtPrice(v) {
+      const n = Number(v || 0);
+      if (!n) return "-";
+      if (n < 5) return n.toFixed(5);
+      if (n < 100) return n.toFixed(3);
+      if (n < 5000) return n.toFixed(2);
+      return n.toFixed(1);
+    }
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove("show"), 3200);
+    }
+
+    function switchView(view) {
+      activeView = view;
+      document.getElementById("viewLive").classList.toggle("active", view === "live");
+      document.getElementById("viewPnl").classList.toggle("active", view === "pnl");
+      document.getElementById("tabBtnLive").classList.toggle("active", view === "live");
+      document.getElementById("tabBtnPnl").classList.toggle("active", view === "pnl");
+      if (view === "live") {
+        setTimeout(() => {
+          if (latestCandles) drawCandleChart(latestCandles);
+          if (latestTicks) drawTickChart(latestTicks);
+        }, 30);
+      } else {
+        fetchPnlCurve();
+      }
+    }
+
+    function setPnlMode(mode) {
+      pnlMode = mode;
+      document.getElementById("pnlModeLive").classList.toggle("active", mode === "live");
+      document.getElementById("pnlModeReplay").classList.toggle("active", mode === "replay");
+      document.getElementById("replayRiskSelect").style.display = (mode === "replay") ? "inline-block" : "none";
+      document.getElementById("replayModelSelect").style.display = (mode === "replay") ? "inline-block" : "none";
+      document.getElementById("pnlModeHint").textContent = mode === "replay"
+        ? "Replaying exact V5 Paper strategy on recorded real tick logs (switch model anytime above)"
+        : "Includes Gold MT5 Demo, Gold Paper, and all 21 Paper symbols";
+      if (mode === "replay" && (selectedPnlSymbol === "ALL" || selectedPnlSymbol === "XAUUSD_i")) {
+        selectedPnlSymbol = "XAUUSD_i_PAPER";
+      }
+      resetZoom("pnl");
+      fetchPnlCurve();
+    }
+
+    function openGoldPaperReplay() {
+      selectedPnlSymbol = "XAUUSD_i_PAPER";
+      setPnlMode("replay");
+    }
+
+    function sparkSvg(vals) {
+      if (!vals || vals.length < 2) return '<span class="flat">—</span>';
+      const w = 78, h = 22;
+      const mn = Math.min(...vals), mx = Math.max(...vals);
+      const span = (mx - mn) || 1;
+      const pts = vals.map((v, i) => {
+        const x = (i / (vals.length - 1)) * w;
+        const y = h - 2 - ((v - mn) / span) * (h - 4);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(" ");
+      const up = vals[vals.length - 1] >= vals[0];
+      const col = up ? "#10b981" : "#f43f5e";
+      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline fill="none" stroke="${col}" stroke-width="1.8" points="${pts}" /></svg>`;
+    }
+
+    function setupCanvas(canvas) {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const W = Math.max(260, rect.width);
+      const H = Math.max(120, rect.height);
+      canvas.width = Math.floor(W * dpr);
+      canvas.height = Math.floor(H * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, W, H };
+    }
+
+    /* ==================== 1. CANDLESTICK CHART (M1..H4 + ZOOM/PAN) ==================== */
+    function drawCandleChart(data, hoverIdx = -1) {
+      latestCandles = data;
+      const canvas = document.getElementById("candleChart");
+      const emptyEl = document.getElementById("candleEmpty");
+      const metaEl = document.getElementById("candleMeta");
+      const hoverEl = document.getElementById("candleHover");
+      const zLbl = document.getElementById("candleZoomLbl");
+      document.getElementById("candleSymLabel").textContent = `${data.symbol || selectedSymbol} (${data.tf || selectedTf})`;
+
+      const allBars = data.candles || [];
+      if (!allBars.length) {
+        emptyEl.style.display = "flex";
+        hoverEl.style.display = "none";
+        zLbl.textContent = "";
+        metaEl.textContent = data.file ? `${data.file} (building ${data.tf} bars...)` : "No tick log yet";
+        const { ctx, W, H } = setupCanvas(canvas);
+        ctx.clearRect(0, 0, W, H);
+        return;
+      }
+      emptyEl.style.display = "none";
+
+      const { s, e } = syncViewport(viewports.candle, allBars.length);
+      const bars = allBars.slice(s, e);
+      zLbl.textContent = `${bars.length}/${allBars.length}`;
+
+      const lastBar = bars[bars.length - 1];
+      const srcTag = data.source ? ` · ${data.source}` : "";
+      metaEl.textContent = `O ${fmtPrice(lastBar.o)}  H ${fmtPrice(lastBar.h)}  L ${fmtPrice(lastBar.l)}  C ${fmtPrice(lastBar.c)} (${lastBar.time}${srcTag})`;
+
+      const { ctx, W, H } = setupCanvas(canvas);
+      const padL = 12, padR = 72, padT = 18, padB = 26;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      let mn = Math.min(...bars.map(b => b.l));
+      let mx = Math.max(...bars.map(b => b.h));
+      const pad = (mx - mn) * 0.10 || (mn * 0.0008) || 1;
+      mn -= pad; mx += pad;
+
+      const slotW = plotW / Math.max(1, bars.length);
+      const bodyW = Math.max(2, Math.min(22, slotW * 0.68));
+      const xOf = i => padL + (i + 0.5) * slotW;
+      const yOf = p => padT + (1 - (p - mn) / (mx - mn)) * plotH;
+
+      // Grid + price axis
+      ctx.strokeStyle = "rgba(148,163,184,0.11)";
+      ctx.lineWidth = 1;
+      ctx.font = "11px ui-monospace, monospace";
+      ctx.fillStyle = "#8ea0bc";
+      for (let g = 0; g <= 4; g++) {
+        const y = padT + (g / 4) * plotH;
+        const val = mx - (g / 4) * (mx - mn);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+        ctx.fillText(fmtPrice(val), W - padR + 6, y + 4);
+      }
+
+      // OHLC Candlesticks
+      bars.forEach((b, i) => {
+        const x = xOf(i);
+        const yO = yOf(b.o), yC = yOf(b.c), yH = yOf(b.h), yL = yOf(b.l);
+        const bull = b.c >= b.o;
+        const col = bull ? "#10b981" : "#f43f5e";
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath(); ctx.moveTo(x, yH); ctx.lineTo(x, yL); ctx.stroke();
+        const top = Math.min(yO, yC);
+        const bh = Math.max(1.8, Math.abs(yC - yO));
+        ctx.fillStyle = col;
+        ctx.fillRect(x - bodyW / 2, top, bodyW, bh);
+      });
+
+      // Live last-close dashed horizontal line + right price tag
+      const lastY = yOf(lastBar.c);
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(56,189,248,0.6)";
+      ctx.beginPath(); ctx.moveTo(padL, lastY); ctx.lineTo(W - padR, lastY); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = "#0ea5e9";
+      ctx.fillRect(W - padR + 2, lastY - 9, padR - 4, 18);
+      ctx.fillStyle = "#080c14";
+      ctx.font = "bold 10.5px ui-monospace, monospace";
+      ctx.fillText(fmtPrice(lastBar.c), W - padR + 6, lastY + 3.5);
+
+      // Trade markers
+      const tfSec = data.tf_sec || 300;
+      (data.markers || []).forEach(m => {
+        let bestIdx = -1;
+        for (let i = 0; i < bars.length; i++) {
+          if (m.ts >= bars[i].t && m.ts < bars[i].t + tfSec) { bestIdx = i; break; }
+        }
+        if (bestIdx < 0) return;
+        const x = xOf(bestIdx), y = yOf(m.price);
+        ctx.beginPath(); ctx.arc(x, y, 4.8, 0, Math.PI * 2);
+        ctx.fillStyle = m.pnl_usd >= 0 ? "#10b981" : "#f43f5e";
+        ctx.fill();
+        ctx.strokeStyle = "#080c14"; ctx.lineWidth = 1.5; ctx.stroke();
+      });
+
+      // X-axis time labels
+      ctx.fillStyle = "#64748b";
+      ctx.font = "10.5px ui-monospace, monospace";
+      const labelIdx = bars.length <= 2
+        ? [0, bars.length - 1]
+        : [0, Math.floor(bars.length * 0.33), Math.floor(bars.length * 0.66), bars.length - 1];
+      [...new Set(labelIdx)].forEach(idx => {
+        const x = Math.min(W - padR - 54, Math.max(padL, xOf(idx) - 22));
+        ctx.fillText(bars[idx].time, x, H - 8);
+      });
+
+      // Hover crosshair + OHLC readout
+      if (hoverIdx >= 0 && hoverIdx < bars.length) {
+        const b = bars[hoverIdx];
+        const x = xOf(hoverIdx);
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = "rgba(226,232,240,0.45)";
+        ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
+        ctx.restore();
+        hoverEl.style.display = "block";
+        hoverEl.textContent = `${b.time}  O:${fmtPrice(b.o)}  H:${fmtPrice(b.h)}  L:${fmtPrice(b.l)}  C:${fmtPrice(b.c)}`;
+      } else {
+        hoverEl.style.display = "none";
+      }
+      canvas._geom = { padL, plotW, slotW, count: bars.length };
+      if (boxSelect.candle && boxSelect.candle.canvasId === "candleChart") {
+        drawSelectionOverlay(ctx, boxSelect.candle, canvas._geom, padT, plotH, (i0, i1) =>
+          `${bars[i0].time} → ${bars[i1].time} (${i1 - i0 + 1} bars)`
+        );
+      }
+    }
+
+    /* ==================== 2. 1-SECOND LIVE TICK CHART (+ ZOOM/PAN) ==================== */
+    function drawTickChart(data, hoverIdx = -1) {
+      latestTicks = data;
+      const canvas = document.getElementById("tickChart");
+      const emptyEl = document.getElementById("tickEmpty");
+      const metaEl = document.getElementById("tickMeta");
+      const spEl = document.getElementById("tickSpreadPill");
+      const hoverEl = document.getElementById("tickHover");
+      const zLbl = document.getElementById("tickZoomLbl");
+      document.getElementById("tickSymLabel").textContent = data.symbol || selectedSymbol;
+
+      const allPts = data.points || [];
+      if (allPts.length < 2) {
+        emptyEl.style.display = "flex";
+        hoverEl.style.display = "none";
+        zLbl.textContent = "";
+        spEl.textContent = "SPREAD -";
+        metaEl.textContent = data.file ? `${data.file} (waiting for ticks)` : "No tick log yet";
+        const { ctx, W, H } = setupCanvas(canvas);
+        ctx.clearRect(0, 0, W, H);
+        return;
+      }
+      emptyEl.style.display = "none";
+
+      const { s, e } = syncViewport(viewports.tick, allPts.length);
+      const pts = allPts.slice(s, e);
+      zLbl.textContent = `${pts.length}s`;
+
+      const lastPt = pts[pts.length - 1];
+      const spTxt = data.spread ? fmtPrice(data.spread) : "0";
+      spEl.textContent = `SPREAD ${spTxt}`;
+      metaEl.textContent = `Bid ${fmtPrice(lastPt.bid)} / Ask ${fmtPrice(lastPt.ask)} (${lastPt.time})`;
+
+      const { ctx, W, H } = setupCanvas(canvas);
+      const padL = 12, padR = 72, padT = 18, padB = 26;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      let mn = Math.min(...pts.map(p => p.bid));
+      let mx = Math.max(...pts.map(p => p.ask));
+      const margin = (mx - mn) * 0.12 || (mn * 0.0005) || 1;
+      mn -= margin; mx += margin;
+
+      const xOf = i => padL + (i / Math.max(1, pts.length - 1)) * plotW;
+      const yOf = p => padT + (1 - (p - mn) / (mx - mn)) * plotH;
+
+      // Grid
+      ctx.strokeStyle = "rgba(148,163,184,0.11)";
+      ctx.lineWidth = 1;
+      ctx.font = "11px ui-monospace, monospace";
+      ctx.fillStyle = "#8ea0bc";
+      for (let g = 0; g <= 4; g++) {
+        const y = padT + (g / 4) * plotH;
+        const val = mx - (g / 4) * (mx - mn);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+        ctx.fillText(fmtPrice(val), W - padR + 6, y + 4);
+      }
+
+      // Ask line
+      ctx.beginPath();
+      pts.forEach((pt, i) => {
+        const x = xOf(i), y = yOf(pt.ask);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = "rgba(148,163,184,0.32)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Bid area gradient
+      const up = pts[pts.length - 1].price >= pts[0].price;
+      const strokeCol = up ? "#10b981" : "#f43f5e";
+      const grad = ctx.createLinearGradient(0, padT, 0, H - padB);
+      grad.addColorStop(0, up ? "rgba(16,185,129,0.26)" : "rgba(244,63,94,0.26)");
+      grad.addColorStop(1, "rgba(10,16,27,0.0)");
+
+      ctx.beginPath();
+      pts.forEach((pt, i) => {
+        const x = xOf(i), y = yOf(pt.bid);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.lineTo(xOf(pts.length - 1), H - padB);
+      ctx.lineTo(xOf(0), H - padB);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Bid line
+      ctx.beginPath();
+      pts.forEach((pt, i) => {
+        const x = xOf(i), y = yOf(pt.bid);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Live tip dot + price tag
+      const lx = xOf(pts.length - 1), ly = yOf(lastPt.bid);
+      ctx.beginPath(); ctx.arc(lx, ly, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = strokeCol; ctx.fill();
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.4; ctx.stroke();
+
+      ctx.fillStyle = strokeCol;
+      ctx.fillRect(W - padR + 2, ly - 9, padR - 4, 18);
+      ctx.fillStyle = "#080c14";
+      ctx.font = "bold 10.5px ui-monospace, monospace";
+      ctx.fillText(fmtPrice(lastPt.bid), W - padR + 6, ly + 3.5);
+
+      // Markers
+      const t0 = pts[0].ts, t1 = pts[pts.length - 1].ts;
+      const tSpan = Math.max(1, t1 - t0);
+      (data.markers || []).forEach(m => {
+        if (m.ts < t0 || m.ts > t1) return;
+        const x = padL + ((m.ts - t0) / tSpan) * plotW;
+        const y = yOf(m.price);
+        ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = m.pnl_usd >= 0 ? "#10b981" : "#f43f5e";
+        ctx.fill();
+        ctx.strokeStyle = "#080c14"; ctx.lineWidth = 1.4; ctx.stroke();
+      });
+
+      // X-axis seconds labels
+      ctx.fillStyle = "#64748b";
+      ctx.font = "10.5px ui-monospace, monospace";
+      [0, Math.floor(pts.length / 2), pts.length - 1].forEach(idx => {
+        const x = Math.min(W - padR - 54, Math.max(padL, xOf(idx) - 24));
+        ctx.fillText(pts[idx].time, x, H - 8);
+      });
+
+      if (hoverIdx >= 0 && hoverIdx < pts.length) {
+        const pt = pts[hoverIdx];
+        const x = xOf(hoverIdx), y = yOf(pt.bid);
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = "rgba(226,232,240,0.45)";
+        ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
+        ctx.restore();
+        ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = "#38bdf8"; ctx.fill();
+        hoverEl.style.display = "block";
+        hoverEl.textContent = `${pt.time}  Bid:${fmtPrice(pt.bid)}  Ask:${fmtPrice(pt.ask)}`;
+      } else {
+        hoverEl.style.display = "none";
+      }
+      canvas._geom = { padL, plotW, count: pts.length };
+      if (boxSelect.tick && boxSelect.tick.canvasId === "tickChart") {
+        drawSelectionOverlay(ctx, boxSelect.tick, canvas._geom, padT, plotH, (i0, i1) =>
+          `${pts[i0].time} → ${pts[i1].time} (${i1 - i0 + 1}s)`
+        );
+      }
+    }
+
+    /* ==================== 3. PROFIT / LOSS CURVE & BARS (+ ZOOM/PAN) ==================== */
+    function drawPnlCharts(data, hoverIdx = -1) {
+      latestPnl = data;
+      const lineCanvas = document.getElementById("pnlLineChart");
+      const barsCanvas = document.getElementById("pnlBarsChart");
+      const emptyLine = document.getElementById("pnlEmpty");
+      const emptyBars = document.getElementById("pnlBarsEmpty");
+      const hoverEl = document.getElementById("pnlHover");
+      const zLbl = document.getElementById("pnlZoomLbl");
+
+      const allPts = data.points || [];
+      if (allPts.length < 2) {
+        emptyLine.style.display = "flex";
+        emptyBars.style.display = "flex";
+        hoverEl.style.display = "none";
+        zLbl.textContent = "";
+        const nTicks = Number(data.replayed_ticks || 0);
+        const nFiles = Number(data.replayed_files || 0);
+        let msg = "No closed trades yet in Live Session (non-crypto markets open Monday).";
+        if (pnlLoading) {
+          msg = "Running V5 Paper Replay on recorded real ticks...";
+        } else if (pnlMode === "replay") {
+          if (nFiles === 0) {
+            msg = `No recorded tick files found yet for ${data.symbol}.`;
+          } else if (nTicks < 60) {
+            msg = `${data.symbol}: ${nFiles} file(s) found, but only ${nTicks} active tick(s) after removing weekend/closed-market frozen quotes — live weekday ticks are needed for trades.`;
+          } else {
+            msg = `Replayed ${nTicks.toLocaleString()} live ticks (${nFiles} file(s)) for ${data.symbol} — 0 trades met V5 entry criteria yet.`;
+          }
+        }
+        document.getElementById("pnlEmptyMsg").textContent = msg;
+        document.getElementById("pnlQuickReplayBtn").style.display = (!pnlLoading && pnlMode === "live") ? "inline-block" : "none";
+        const g1 = setupCanvas(lineCanvas); g1.ctx.clearRect(0, 0, g1.W, g1.H);
+        const g2 = setupCanvas(barsCanvas); g2.ctx.clearRect(0, 0, g2.W, g2.H);
+        return;
+      }
+      emptyLine.style.display = "none";
+
+      const { s, e } = syncViewport(viewports.pnl, allPts.length);
+      const pts = allPts.slice(s, e);
+      zLbl.textContent = `${Math.max(0, pts.length - (s === 0 ? 1 : 0))}/${Math.max(1, allPts.length - 1)} tr`;
+
+      // --- A) Cumulative Profit / Loss Curve ---
+      const { ctx, W, H } = setupCanvas(lineCanvas);
+      const padL = 14, padR = 78, padT = 20, padB = 28;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      const vals = pts.map(p => p.cum_pnl_usd);
+      let mn = Math.min(0, ...vals);
+      let mx = Math.max(0, ...vals);
+      const margin = (mx - mn) * 0.14 || 10;
+      mn -= margin; mx += margin;
+
+      const xOf = i => padL + (i / Math.max(1, pts.length - 1)) * plotW;
+      const yOf = v => padT + (1 - (v - mn) / (mx - mn)) * plotH;
+      const yZero = yOf(0);
+
+      // Grid
+      ctx.strokeStyle = "rgba(148,163,184,0.11)";
+      ctx.lineWidth = 1;
+      ctx.font = "11px ui-monospace, monospace";
+      ctx.fillStyle = "#8ea0bc";
+      for (let g = 0; g <= 4; g++) {
+        const y = padT + (g / 4) * plotH;
+        const val = mx - (g / 4) * (mx - mn);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+        ctx.fillText(fmtUsd(val), W - padR + 6, y + 4);
+      }
+
+      // $0.00 Baseline
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = "rgba(226,232,240,0.42)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(padL, yZero); ctx.lineTo(W - padR, yZero); ctx.stroke();
+      ctx.restore();
+
+      const lastVal = vals[vals.length - 1];
+      const strokeCol = lastVal >= 0 ? "#10b981" : "#f43f5e";
+
+      const grad = ctx.createLinearGradient(0, padT, 0, H - padB);
+      grad.addColorStop(0, lastVal >= 0 ? "rgba(16,185,129,0.28)" : "rgba(244,63,94,0.10)");
+      grad.addColorStop(1, lastVal >= 0 ? "rgba(16,185,129,0.02)" : "rgba(244,63,94,0.28)");
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        const x = xOf(i), y = yOf(p.cum_pnl_usd);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.lineTo(xOf(pts.length - 1), yZero);
+      ctx.lineTo(xOf(0), yZero);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        const x = xOf(i), y = yOf(p.cum_pnl_usd);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      pts.forEach((p, i) => {
+        if (p.i === 0) return;
+        const x = xOf(i), y = yOf(p.cum_pnl_usd);
+        ctx.beginPath();
+        ctx.arc(x, y, p.is_open ? 5 : (pts.length < 40 ? 4 : 2.8), 0, Math.PI * 2);
+        ctx.fillStyle = p.is_open ? "#f59e0b" : (p.trade_pnl_usd >= 0 ? "#10b981" : "#f43f5e");
+        ctx.fill();
+      });
+
+      const ly = yOf(lastVal);
+      ctx.fillStyle = strokeCol;
+      ctx.fillRect(W - padR + 2, ly - 9, padR - 4, 18);
+      ctx.fillStyle = "#080c14";
+      ctx.font = "bold 10.5px ui-monospace, monospace";
+      ctx.fillText(fmtUsd(lastVal), W - padR + 6, ly + 3.5);
+
+      ctx.fillStyle = "#64748b";
+      ctx.font = "10.5px ui-monospace, monospace";
+      [0, Math.floor(pts.length / 2), pts.length - 1].forEach(idx => {
+        const x = Math.min(W - padR - 64, Math.max(padL, xOf(idx) - 20));
+        ctx.fillText(pts[idx].time, x, H - 8);
+      });
+
+      if (hoverIdx >= 0 && hoverIdx < pts.length) {
+        const p = pts[hoverIdx];
+        const x = xOf(hoverIdx), y = yOf(p.cum_pnl_usd);
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = "rgba(226,232,240,0.45)";
+        ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
+        ctx.restore();
+        ctx.beginPath(); ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = "#38bdf8"; ctx.fill();
+        hoverEl.style.display = "block";
+        hoverEl.textContent = p.i === 0
+          ? `Start | Total: $0.00`
+          : `${p.time} | ${p.symbol} ${p.side} | Trade: ${fmtUsd(p.trade_pnl_usd)} | Total: ${fmtUsd(p.cum_pnl_usd)}`;
+      } else {
+        hoverEl.style.display = "none";
+      }
+      lineCanvas._geom = { padL, plotW, count: pts.length };
+      if (boxSelect.pnl && boxSelect.pnl.canvasId === "pnlLineChart") {
+        drawSelectionOverlay(ctx, boxSelect.pnl, lineCanvas._geom, padT, plotH, (i0, i1) =>
+          `${pts[i0].time} → ${pts[i1].time} (${i1 - i0 + 1} pts)`
+        );
+      }
+
+      // --- B) Per-Trade Bar Chart (synced to viewport!) ---
+      const tradePts = pts.filter(p => p.i > 0 && !p.is_open);
+      if (!tradePts.length) {
+        emptyBars.style.display = "flex";
+        const g2 = setupCanvas(barsCanvas); g2.ctx.clearRect(0, 0, g2.W, g2.H);
+        return;
+      }
+      emptyBars.style.display = "none";
+      const { ctx: bctx, W: BW, H: BH } = setupCanvas(barsCanvas);
+      const bPadL = 10, bPadR = 68, bPadT = 12, bPadB = 14;
+      const bW = BW - bPadL - bPadR;
+      const bH = BH - bPadT - bPadB;
+      const maxAbs = Math.max(1, ...tradePts.map(t => Math.abs(t.trade_pnl_usd)));
+      const yMid = bPadT + bH / 2;
+
+      bctx.strokeStyle = "rgba(148,163,184,0.28)";
+      bctx.beginPath(); bctx.moveTo(bPadL, yMid); bctx.lineTo(BW - bPadR, yMid); bctx.stroke();
+      bctx.font = "10.5px ui-monospace, monospace";
+      bctx.fillStyle = "#8ea0bc";
+      bctx.fillText(fmtUsd(maxAbs), BW - bPadR + 5, bPadT + 8);
+      bctx.fillText("$0.00", BW - bPadR + 5, yMid + 3.5);
+      bctx.fillText(fmtUsd(-maxAbs), BW - bPadR + 5, BH - bPadB);
+
+      const slot = bW / tradePts.length;
+      const bw = Math.max(2, Math.min(20, slot * 0.72));
+      tradePts.forEach((t, i) => {
+        const x = bPadL + (i + 0.5) * slot - bw / 2;
+        const h = (Math.abs(t.trade_pnl_usd) / maxAbs) * (bH / 2 - 4);
+        bctx.fillStyle = t.trade_pnl_usd >= 0 ? "#10b981" : "#f43f5e";
+        if (t.trade_pnl_usd >= 0) {
+          bctx.fillRect(x, yMid - h, bw, Math.max(2, h));
+        } else {
+          bctx.fillRect(x, yMid, bw, Math.max(2, h));
+        }
+      });
+      barsCanvas._geom = { padL: bPadL, plotW: bW, slotW: slot, count: tradePts.length };
+      if (boxSelect.pnl && boxSelect.pnl.canvasId === "pnlBarsChart") {
+        drawSelectionOverlay(bctx, boxSelect.pnl, barsCanvas._geom, bPadT, bH, (i0, i1) =>
+          `${tradePts[i0].time} → ${tradePts[i1].time} (${i1 - i0 + 1} tr)`
+        );
+      }
+    }
+
+    /* ==================== INTERACTIVE BOX-SELECT ZOOM + WHEEL ZOOM + DRAG PAN + HOVER ==================== */
+    function bindInteractiveCanvas(canvasId, vpKey, mode) {
+      const c = document.getElementById(canvasId);
+      let activeDrag = null; // "box" | "pan" | null
+      let dragStartX = 0;
+      let dragAccumPx = 0;
+
+      c.addEventListener("wheel", e => {
+        e.preventDefault();
+        const rect = c.getBoundingClientRect();
+        const g = c._geom || { padL: 12, plotW: rect.width - 80 };
+        const ratio = Math.max(0.0, Math.min(1.0, (e.clientX - rect.left - g.padL) / Math.max(1, g.plotW)));
+        const factor = e.deltaY < 0 ? 0.78 : 1.28;
+        zoomViewport(vpKey, factor, ratio);
+      }, { passive: false });
+
+      c.addEventListener("dblclick", e => {
+        e.preventDefault();
+        resetZoom(vpKey);
+      });
+
+      c.addEventListener("mousedown", e => {
+        if (e.button !== 0) return;
+        const rect = c.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        // Effective mode: default = chartDragMode; holding Shift swaps Box <-> Pan
+        const wantBox = e.shiftKey ? (chartDragMode !== "box") : (chartDragMode === "box");
+        if (wantBox) {
+          activeDrag = "box";
+          boxSelect[vpKey] = { canvasId, x0: mx, x1: mx };
+        } else {
+          activeDrag = "pan";
+          dragStartX = e.clientX;
+          dragAccumPx = 0;
+          c.classList.add("dragging");
+        }
+      });
+
+      window.addEventListener("mouseup", () => {
+        if (!activeDrag) return;
+        if (activeDrag === "box") {
+          const sel = boxSelect[vpKey];
+          boxSelect[vpKey] = null;
+          activeDrag = null;
+          const g = c._geom;
+          if (sel && g && g.count && Math.abs(sel.x1 - sel.x0) >= 6) {
+            const xMin = Math.max(g.padL, Math.min(sel.x0, sel.x1));
+            const xMax = Math.min(g.padL + g.plotW, Math.max(sel.x0, sel.x1));
+            const i0 = geomToIdx(g, xMin);
+            const i1 = geomToIdx(g, xMax);
+            if (canvasId === "pnlBarsChart" && latestPnl && latestPnl.points) {
+              // Map bar indices back into visible pnl viewport indices (skipping i===0 start node if shown)
+              const vp = viewports.pnl;
+              const offset = (vp.start === 0 && latestPnl.points[0] && latestPnl.points[0].i === 0) ? 1 : 0;
+              boxZoomViewport(vpKey, i0 + offset, i1 + offset);
+            } else {
+              boxZoomViewport(vpKey, i0, i1);
+            }
+          } else {
+            redrawChart(vpKey);
+          }
+        } else {
+          activeDrag = null;
+          c.classList.remove("dragging");
+        }
+      });
+
+      window.addEventListener("mousemove", e => {
+        if (!activeDrag) return;
+        const g = c._geom;
+        if (!g || !g.count) return;
+        if (activeDrag === "box") {
+          const rect = c.getBoundingClientRect();
+          const mx = Math.max(g.padL, Math.min(g.padL + g.plotW, e.clientX - rect.left));
+          if (boxSelect[vpKey]) {
+            boxSelect[vpKey].x1 = mx;
+            redrawChart(vpKey);
+          }
+          return;
+        }
+        const dx = e.clientX - dragStartX;
+        dragStartX = e.clientX;
+        dragAccumPx += dx;
+        const pxPerItem = Math.max(2, g.plotW / Math.max(1, g.count));
+        const shift = Math.trunc(-dragAccumPx / pxPerItem);
+        if (shift !== 0) {
+          dragAccumPx += shift * pxPerItem;
+          panViewport(vpKey, shift);
+        }
+      });
+
+      c.addEventListener("mousemove", e => {
+        if (activeDrag) return;
+        const g = c._geom;
+        if (!g || !g.count) return;
+        const rect = c.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const idx = mode === "bars"
+          ? Math.floor((mx - g.padL) / Math.max(1, g.slotW))
+          : Math.round(((mx - g.padL) / Math.max(1, g.plotW)) * (g.count - 1));
+        if (idx >= 0 && idx < g.count) redrawChart(vpKey, idx);
+      });
+
+      c.addEventListener("mouseleave", () => {
+        if (!activeDrag) redrawChart(vpKey, -1);
+      });
+    }
+
+    /* ==================== SELECTION & CONTROLS ==================== */
+    function selectSymbol(sym) {
+      selectedSymbol = sym;
+      document.getElementById("activeSymTitle").textContent = sym;
+      resetZoom("candle");
+      resetZoom("tick");
+      renderSymTabs();
+      fetchCandles();
+      fetchTicks();
+    }
+
+    function selectTf(tf) {
+      selectedTf = tf;
+      document.querySelectorAll("#tfButtons .tf-btn").forEach(b => {
+        b.classList.toggle("active", b.dataset.tf === tf);
+      });
+      resetZoom("candle");
+      fetchCandles();
+    }
+
+    function selectPnlSymbol(sym) {
+      selectedPnlSymbol = sym;
+      resetZoom("pnl");
+      fetchPnlCurve();
+    }
+
+    function renderSymTabs() {
+      const box = document.getElementById("symTabs");
+      box.innerHTML = lastBoardSymbols.map(s =>
+        `<button class="sym-tab ${s === selectedSymbol ? "active" : ""}" onclick="selectSymbol('${esc(s)}')">${esc(s)}</button>`
+      ).join("");
+    }
+
+    function selectLogTab(worker, btn) {
+      selectedLogWorker = worker;
+      document.querySelectorAll(".log-tabs .sym-tab").forEach(b => b.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+      fetchLogs();
+    }
+
+    async function startGoldDemo() {
+      const rm = Number(document.getElementById("riskSelect").value || 1.0);
+      const gm = (document.getElementById("goldModelSelect").value || "v5_m5_pullback").trim();
+      const ok = confirm(`Start LIVE MT5 DEMO trading on Gold (XAUUSD_i) at ${rm}x risk with model [${gm}] + tick recording? (Strictly Demo-only; refuses real accounts.)`);
+      if (!ok) return;
+      await runControl({ action: "start_gold", risk_mult: rm, model: gm, dry_run: false });
+      selectLogTab("gold_demo", document.querySelector('[data-worker="gold_demo"]'));
+    }
+
+    async function startMultiPaper() {
+      const model = (document.getElementById("multiModelSelect").value || "v5_m5_pullback").trim();
+      await runControl({ action: "start_multi", preset: "all", model });
+    }
+
+    async function runControl(payload) {
+      try {
+        const resp = await fetch("/api/control", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          showToast(data.error || "Action blocked");
+          return;
+        }
+        showToast(`Done: ${payload.action}`);
+        if (payload.action === "preflight") {
+          selectLogTab("preflight", document.querySelector('[data-worker="preflight"]'));
+        } else if (payload.action === "start_multi") {
+          selectLogTab("multi_paper", document.querySelector('[data-worker="multi_paper"]'));
+        }
+        fetchState();
+        setTimeout(fetchLogs, 600);
+      } catch (e) {
+        showToast("Connection error");
+      }
+    }
+
+    function closeReportModal() {
+      document.getElementById("reportModal").classList.remove("open");
+    }
+
+    async function copyStudioReport() {
+      try {
+        const resp = await fetch("/api/report", { cache: "no-store" });
+        const data = await resp.json();
+        const txt = (data && data.report) || "";
+        if (!txt) { showToast("Report empty"); return; }
+        let copied = false;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          try { await navigator.clipboard.writeText(txt); copied = true; } catch (_) {}
+        }
+        if (!copied) {
+          const ta = document.createElement("textarea");
+          ta.value = txt;
+          ta.style.position = "fixed"; ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.focus(); ta.select();
+          try { copied = document.execCommand("copy"); } catch (_) {}
+          document.body.removeChild(ta);
+        }
+        if (copied) {
+          showToast("Report copied! Paste it in chat (Ctrl+V).");
+        } else {
+          const area = document.getElementById("reportArea");
+          area.value = txt;
+          document.getElementById("reportModal").classList.add("open");
+          area.focus(); area.select();
+        }
+      } catch (e) {
+        showToast("Could not build report");
+      }
+    }
+
+    /* ==================== STATE & PNL RENDERING ==================== */
+    function renderState(s) {
+      document.getElementById("clockTxt").textContent = `Updated ${s.updated_utc.replace("T", " ").replace("+00:00", " UTC")}`;
+
+      const g = s.gold || {};
+      const gPnl = document.getElementById("goldPnl");
+      gPnl.textContent = fmtUsd(g.pnl_usd);
+      gPnl.className = `big-pnl ${pnlCls(g.pnl_usd)}`;
+      document.getElementById("goldPill").textContent = g.mode || "V5 READY";
+      document.getElementById("goldPrice").textContent = fmtPrice(g.price);
+      document.getElementById("goldBal").textContent = g.balance_usd ? `$${Number(g.balance_usd).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2})}` : "-";
+      document.getElementById("goldOpenCnt").textContent = g.open_count || 0;
+      document.getElementById("goldTrades").textContent = g.trades || 0;
+      document.getElementById("goldModelLbl").textContent = g.wave_model_label || "V5 + M5 Pullback Pro (Default · Best)";
+
+      const m = s.multi || {};
+      const mPnl = document.getElementById("multiPnl");
+      mPnl.textContent = fmtUsd(m.proven_pnl_usd);
+      mPnl.className = `big-pnl ${pnlCls(m.proven_pnl_usd)}`;
+      document.getElementById("multiPill").textContent = m.active ? "PAPER LIVE" : "PAPER IDLE";
+      document.getElementById("provenPnl").textContent = fmtUsd(m.proven_pnl_usd);
+      document.getElementById("all12Pnl").textContent = fmtUsd(m.all_pnl_usd);
+      document.getElementById("multiTrades").textContent = m.trades || 0;
+      document.getElementById("multiModelLbl").textContent = m.wave_model_label || "V5 + M5 Pullback Pro (Default · Best)";
+
+      const sum = s.summary || {};
+      const tPnl = document.getElementById("totalPnl");
+      tPnl.textContent = fmtUsd(sum.combined_pnl_usd);
+      tPnl.className = `big-pnl ${pnlCls(sum.combined_pnl_usd)}`;
+      document.getElementById("recPill").textContent = `LOG ${sum.recording_active_symbols || 0}/${sum.total_symbols || 22}`;
+      document.getElementById("totalOpen").textContent = sum.total_open_positions || 0;
+      document.getElementById("recCount").textContent = `${sum.recording_active_symbols || 0} / ${sum.total_symbols || 22}`;
+
+      document.getElementById("bucketsGrid").innerHTML = (s.time_buckets || []).map(b => `
+        <div class="bucket-card">
+          <div>
+            <div class="bucket-label">${esc(b.label)}</div>
+            <div class="bucket-sub">${b.trades} trade${b.trades === 1 ? "" : "s"}</div>
+          </div>
+          <div class="bucket-val ${pnlCls(b.pnl_usd)}">${fmtUsd(b.pnl_usd)}</div>
+        </div>
+      `).join("");
+
+      const board = s.symbols_board || [];
+      lastBoardSymbols = board.map(r => r.symbol);
+      renderSymTabs();
+      document.getElementById("boardBody").innerHTML = board.map(r => {
+        const modePill = r.role === "DEMO"
+          ? `<span class="pill pill-demo">MT5 DEMO</span>`
+          : r.role === "PROVEN"
+            ? `<span class="pill pill-paper">PAPER</span>`
+            : `<span class="pill pill-idle">WATCH</span>`;
+        const logCell = r.recording_active
+          ? `<span class="pill pill-ok">SAVING ${r.log_size_kb} KB</span>`
+          : r.log_file
+            ? `<span class="sub-clock">${r.log_size_kb} KB</span>`
+            : `<span class="flat">—</span>`;
+        const rd = r.radar || {};
+        const rdSt = rd.status || "IDLE";
+        const rdPct = Number(rd.pct_to_trigger || 0);
+        const winLbl = rd.window_label || "60s";
+        const mvP = Math.abs(Number(rd.move_primary ?? rd.move_60s ?? 0));
+        const ndP = Number(rd.need_primary ?? rd.need_60s ?? 0);
+        const mv5 = Math.abs(Number(rd.move_5m || 0));
+        const nd5 = Number(rd.need_5m || 0);
+        const mv15 = Math.abs(Number(rd.move_15m || 0));
+        const nd15 = Number(rd.need_15m || 0);
+        const spRef = Number(rd.ref_spread || 0);
+        const tip = nd15 > 0
+          ? `5m: ${mv5.toFixed(2)} / ${nd5.toFixed(2)} | 15m: ${mv15.toFixed(2)} / ${nd15.toFixed(2)} | Ref spread: ${spRef}`
+          : (ndP > 0 ? `60s: ${mvP.toFixed(2)} / ${ndP.toFixed(2)} | 5m: ${mv5.toFixed(2)} / ${nd5.toFixed(2)} | Ref spread: ${spRef}` : rdSt);
+        let radarCell = `<span class="pill pill-idle">IDLE</span>`;
+        if (rdSt === "IN_TRADE") {
+          radarCell = `<span class="pill pill-ok" title="${esc(tip)}">IN TRADE</span>`;
+        } else if (rdSt === "MARKET_CLOSED") {
+          radarCell = `<span class="pill pill-idle" title="Market closed (frozen quote)">CLOSED</span>`;
+        } else if (rdSt === "SCANNING") {
+          const pCls = rdPct >= 70 ? "pill-warn" : "pill-paper";
+          const dec = ndP < 1 ? 3 : 1;
+          const sub = ndP > 0 ? ` <span class="sub-clock">${esc(winLbl)} ${mvP.toFixed(dec)}/${ndP.toFixed(dec)}</span>` : "";
+          radarCell = `<span class="pill ${pCls}" title="${esc(tip)}">SCAN ${rdPct}%</span>${sub}`;
+        } else if (rdSt === "WARMUP" || rdSt === "COOLDOWN") {
+          radarCell = `<span class="pill pill-warn" title="${esc(tip)}">${esc(rdSt)}</span>`;
+        }
+        return `
+          <tr class="${r.symbol === selectedSymbol ? "selected" : ""}" onclick="selectSymbol('${esc(r.symbol)}')">
+            <td><b>${esc(r.symbol)}</b> <span class="sub-clock">${esc(r.name)}</span></td>
+            <td>${modePill}</td>
+            <td class="r num">${fmtPrice(r.price)}</td>
+            <td>${sparkSvg(r.sparkline)}</td>
+            <td>${radarCell}</td>
+            <td>${logCell}</td>
+            <td class="r num">${r.trades}</td>
+            <td class="r num ${pnlCls(r.pnl_usd)}"><b>${fmtUsd(r.pnl_usd)}</b></td>
+          </tr>
+        `;
+      }).join("");
+
+      const opens = s.open_positions || [];
+      const oBadge = document.getElementById("openBadge");
+      oBadge.textContent = `${opens.length} OPEN`;
+      oBadge.className = `pill ${opens.length ? "pill-ok" : "pill-idle"}`;
+      document.getElementById("openList").innerHTML = opens.length ? opens.map(p => `
+        <div class="item-row">
+          <div class="item-main">
+            <div class="item-top">
+              <b>${esc(p.symbol)}</b>
+              <span class="pill ${p.side === "BUY" ? "pill-ok" : "pill-warn"}">${esc(p.side)} ${Number(p.volume).toFixed(2)}</span>
+              <span class="pill ${p.venue === "MT5 DEMO" ? "pill-demo" : "pill-paper"}">${esc(p.venue)}</span>
+            </div>
+            <div class="item-sub">Entry ${fmtPrice(p.entry)} | SL ${fmtPrice(p.sl)}${p.ticket ? ` | #${esc(p.ticket)}` : ""}</div>
+          </div>
+          <div class="num ${pnlCls(p.pnl_usd)}"><b>${p.pnl_usd === null ? "LIVE" : fmtUsd(p.pnl_usd)}</b></div>
+        </div>
+      `).join("") : '<div class="empty-note">No open positions right now.</div>';
+
+      const feed = s.activity_feed || [];
+      document.getElementById("feedList").innerHTML = feed.length ? feed.map(ev => {
+        const rightHtml = ev.pnl_usd !== null && ev.pnl_usd !== undefined
+          ? `<b class="num ${pnlCls(ev.pnl_usd)}">${fmtUsd(ev.pnl_usd)}</b>`
+          : `<span class="pill pill-demo">${esc(ev.kind)}</span>`;
+        const t = (ev.ts_utc || "").slice(11, 19);
+        return `
+          <div class="item-row">
+            <div class="item-main">
+              <div class="item-top">
+                <span class="sub-clock">${esc(t)}</span>
+                <b>${esc(ev.symbol)}</b>
+                <span>${esc(ev.side || "")} ${ev.volume ? Number(ev.volume).toFixed(2) : ""}</span>
+                <span class="pill ${ev.venue === "MT5 DEMO" ? "pill-demo" : "pill-paper"}">${esc(ev.venue)}</span>
+              </div>
+              <div class="item-sub">${esc(ev.detail || "")}</div>
+            </div>
+            <div>${rightHtml}</div>
+          </div>
+        `;
+      }).join("") : '<div class="empty-note">No orders or closed trades recorded yet.</div>';
+
+      const sup = s.supervisor || {};
+      const ro = Boolean(sup.read_only);
+      const workers = sup.workers || {};
+      const gRun = Boolean((workers.gold_demo || {}).running);
+      const mRun = Boolean((workers.multi_paper || {}).running);
+
+      document.getElementById("btnPreflight").disabled = ro;
+      document.getElementById("riskSelect").disabled = ro || gRun;
+      document.getElementById("btnGoldStart").disabled = ro;
+      document.getElementById("btnGoldStart").style.display = gRun ? "none" : "inline-block";
+      document.getElementById("btnGoldStop").style.display = gRun ? "inline-block" : "none";
+      document.getElementById("btnMultiStart").disabled = ro;
+      document.getElementById("btnMultiStart").style.display = mRun ? "none" : "inline-block";
+      document.getElementById("btnMultiStop").style.display = mRun ? "inline-block" : "none";
+
+      document.getElementById("supStatusTxt").textContent = ro
+        ? "Preview / Monitor Mode (controls run on your local PC)"
+        : `Gold: ${gRun ? "RUNNING" : "Stopped"} | 21 Symbols: ${mRun ? "RUNNING" : "Stopped"}`;
+    }
+
+    function renderPnlView(data) {
+      const grid = document.getElementById("pnlSymGrid");
+      grid.innerHTML = (data.per_symbol || []).map(item => {
+        const active = item.symbol.toUpperCase() === (data.symbol || "ALL").toUpperCase();
+        const pillCls = item.venue === "MT5 DEMO" ? "pill-demo" : (item.symbol === "ALL" ? "pill-ok" : "pill-paper");
+        const dispSym = item.display_symbol || item.symbol;
+        const valText = (data.mode === "replay" && item.cached === false && item.symbol !== "ALL")
+          ? (item.has_ticks ? "Click to run" : "No ticks")
+          : fmtUsd(item.pnl_usd);
+        const valCls = (data.mode === "replay" && item.cached === false && item.symbol !== "ALL") ? "flat" : pnlCls(item.pnl_usd);
+        return `
+          <button class="pnl-chip ${active ? "active" : ""}" onclick="selectPnlSymbol('${esc(item.symbol)}')">
+            <div class="pnl-chip-top">
+              <span>${esc(dispSym)}</span>
+              <span class="pill ${pillCls}" style="padding:1px 6px;font-size:10px">${esc(item.venue)}</span>
+            </div>
+            <div class="pnl-chip-val ${valCls}">${valText}</div>
+            <div class="pnl-chip-sub">${esc(item.name)} · ${item.trades} tr</div>
+          </button>
+        `;
+      }).join("");
+
+      const sm = data.summary || {};
+      const dispTitle = (data.symbol === "XAUUSD_i_PAPER") ? "XAUUSD_i" : data.symbol;
+      document.getElementById("pnlCurveTitle").textContent = `${dispTitle} — ${data.name}`;
+      document.getElementById("pnlListSym").textContent = `${dispTitle} (${data.venue})`;
+      const vp = document.getElementById("pnlVenuePill");
+      vp.textContent = data.venue || "PAPER";
+      vp.className = `pill ${data.venue === "MT5 DEMO" ? "pill-demo" : (data.symbol === "ALL" ? "pill-ok" : "pill-paper")}`;
+
+      const totEl = document.getElementById("pnlHeroTotal");
+      totEl.textContent = fmtUsd(sm.total_pnl_usd);
+      totEl.className = `num ${pnlCls(sm.total_pnl_usd)}`;
+      document.getElementById("pnlHeroRealized").textContent = fmtUsd(sm.realized_pnl_usd);
+      document.getElementById("pnlHeroFloat").textContent = fmtUsd(sm.floating_pnl_usd);
+      document.getElementById("pnlHeroTrades").textContent = sm.trades || 0;
+      document.getElementById("pnlHeroWL").textContent = `${sm.wins || 0}W / ${sm.losses || 0}L`;
+
+      const byDayEl = document.getElementById("pnlByDayStrip");
+      const days = data.by_day || [];
+      if (days.length) {
+        byDayEl.style.display = "grid";
+        byDayEl.innerHTML = days.map(d => `
+          <div class="bucket">
+            <div class="bucket-lbl">${esc(d.day)}</div>
+            <div class="bucket-val ${pnlCls(d.pnl_usd)}">${fmtUsd(d.pnl_usd)}</div>
+            <div class="bucket-sub">${d.trades} trades · ${d.wins}W / ${d.losses}L</div>
+          </div>
+        `).join("");
+      } else {
+        byDayEl.style.display = "none";
+        byDayEl.innerHTML = "";
+      }
+
+      const listEl = document.getElementById("pnlTradesList");
+      const trs = data.trades_list || [];
+      listEl.innerHTML = trs.length ? trs.map(t => {
+        const tm = (t.closed_utc || "").slice(5, 19).replace("T", " ");
+        const symOut = t.display_symbol || t.symbol;
+        return `
+          <div class="item-row">
+            <div class="item-main">
+              <div class="item-top">
+                <span class="sub-clock">${esc(tm)}</span>
+                <b>${esc(symOut)}</b>
+                <span class="pill ${t.side === "BUY" ? "pill-ok" : "pill-warn"}">${esc(t.side)}</span>
+                <span class="pill ${t.venue === "MT5 DEMO" ? "pill-demo" : "pill-paper"}">${esc(t.venue)}</span>
+              </div>
+              <div class="item-sub">${fmtPrice(t.entry)} → ${fmtPrice(t.exit)} (${Number(t.volume || 0).toFixed(2)} lot)</div>
+            </div>
+            <b class="num ${pnlCls(t.pnl_usd)}">${fmtUsd(t.pnl_usd)}</b>
+          </div>
+        `;
+      }).join("") : '<div class="empty-note">No closed trades yet for this symbol.</div>';
+
+      drawPnlCharts(data);
+    }
+
+    /* ==================== POLLING ==================== */
+    async function fetchState() {
+      try {
+        const resp = await fetch("/api/state", { cache: "no-store" });
+        if (!resp.ok) {
+          let errMsg = `HTTP ${resp.status}`;
+          try {
+            const errData = await resp.json();
+            if (errData && errData.error) errMsg = errData.error;
+          } catch (_) {}
+          document.getElementById("clockTxt").textContent = `State error: ${errMsg}`;
+          document.getElementById("liveDot").classList.add("idle");
+          return;
+        }
+        const data = await resp.json();
+        renderState(data);
+        document.getElementById("liveDot").classList.remove("idle");
+      } catch (e) {
+        document.getElementById("clockTxt").textContent = `Connecting... (${e && e.message ? e.message : "offline"})`;
+        document.getElementById("liveDot").classList.add("idle");
+      }
+    }
+
+    async function fetchCandles() {
+      try {
+        const resp = await fetch(`/api/candles?symbol=${encodeURIComponent(selectedSymbol)}&tf=${encodeURIComponent(selectedTf)}&limit=600`, { cache: "no-store" });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (activeView === "live") drawCandleChart(data); else latestCandles = data;
+      } catch (e) {}
+    }
+
+    async function fetchTicks() {
+      try {
+        const resp = await fetch(`/api/ticks?symbol=${encodeURIComponent(selectedSymbol)}&limit=900`, { cache: "no-store" });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (activeView === "live") drawTickChart(data); else latestTicks = data;
+      } catch (e) {}
+    }
+
+    let pnlReqSeq = 0;
+
+    async function fetchPnlCurve() {
+      const reqId = ++pnlReqSeq;
+      const rm = Number(document.getElementById("replayRiskSelect").value || 2.0);
+      const wm = (document.getElementById("replayModelSelect").value || "v5_m5_pullback").trim();
+      if (pnlMode === "replay") {
+        pnlLoading = true;
+        document.getElementById("pnlEmpty").style.display = "flex";
+        document.getElementById("pnlEmptyMsg").textContent = `Computing V5 Paper Replay (${wm}) for ${selectedPnlSymbol}...`;
+        document.getElementById("pnlQuickReplayBtn").style.display = "none";
+      }
+      try {
+        const url = `/api/pnl_curve?symbol=${encodeURIComponent(selectedPnlSymbol)}&mode=${encodeURIComponent(pnlMode)}&risk_mult=${encodeURIComponent(rm)}&model=${encodeURIComponent(wm)}`;
+        const resp = await fetch(url, { cache: "no-store" });
+        if (reqId !== pnlReqSeq) return;
+        if (!resp.ok) {
+          pnlLoading = false;
+          document.getElementById("pnlEmpty").style.display = "flex";
+          document.getElementById("pnlEmptyMsg").textContent = `Failed to load curve for ${selectedPnlSymbol} (HTTP ${resp.status}).`;
+          showToast(`Error loading ${selectedPnlSymbol} curve (HTTP ${resp.status})`, true);
+          return;
+        }
+        const data = await resp.json();
+        if (reqId !== pnlReqSeq) return;
+        pnlLoading = false;
+        renderPnlView(data);
+      } catch (e) {
+        if (reqId === pnlReqSeq) {
+          pnlLoading = false;
+          document.getElementById("pnlEmpty").style.display = "flex";
+          document.getElementById("pnlEmptyMsg").textContent = `Connection error loading ${selectedPnlSymbol}.`;
+        }
+      }
+    }
+
+    async function fetchLogs() {
+      try {
+        const resp = await fetch(`/api/logs?worker=${encodeURIComponent(selectedLogWorker)}`, { cache: "no-store" });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const box = document.getElementById("logBox");
+        if (data.lines && data.lines.length) {
+          box.textContent = data.lines.join("\n");
+          box.scrollTop = box.scrollHeight;
+        } else {
+          const labels = {
+            gold_demo: "Gold MT5 Demo",
+            multi_paper: "All 21 Symbols Paper",
+            preflight: "MT5 Preflight Check",
+          };
+          box.textContent = `No output yet for ${labels[selectedLogWorker] || selectedLogWorker}. Click a button above to launch it here, or run from terminal (live data syncs automatically).`;
+        }
+      } catch (e) {}
+    }
+
+    bindInteractiveCanvas("candleChart", "candle", "bars");
+    bindInteractiveCanvas("tickChart", "tick", "line");
+    bindInteractiveCanvas("pnlLineChart", "pnl", "line");
+    bindInteractiveCanvas("pnlBarsChart", "pnl", "line");
+
+    window.addEventListener("resize", () => {
+      if (activeView === "live") {
+        if (latestCandles) drawCandleChart(latestCandles);
+        if (latestTicks) drawTickChart(latestTicks);
+      } else if (latestPnl) {
+        drawPnlCharts(latestPnl);
+      }
+    });
+
+    fetchState();
+    fetchCandles();
+    fetchTicks();
+    fetchLogs();
+    setInterval(fetchState, 2000);
+    setInterval(() => { if (activeView === "live") fetchTicks(); }, 2000);
+    setInterval(() => { if (activeView === "live") fetchCandles(); }, 4000);
+    setInterval(() => { if (activeView === "pnl" && pnlMode === "live") fetchPnlCurve(); }, 3000);
+    setInterval(fetchLogs, 2500);
+  </script>
+</body>
+</html>
