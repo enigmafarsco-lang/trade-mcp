@@ -182,7 +182,8 @@ def print_trade(idx, t, ticks, ledger_row, usd_unit_v: float, bars_n: int):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--logs-dir", nargs="*", default=[])
-    ap.add_argument("--ledger", default=None)
+    ap.add_argument("--ledger", nargs="+", default=None,
+                   help="یک یا چند فایل ژورنال/لاگ معامله (مثلاً gold_demo_v5_trades.jsonl و multi_symbol_aw_v5_trades.jsonl با هم)")
     ap.add_argument("--example", action="append", default=None, help="نام مثال (قابل تکرار)؛ پیش‌فرض: همهٔ EXAMPLES")
     ap.add_argument("--all", action="store_true", help="همهٔ ردیف‌های ژورنال در بازه (با --since/--until/--symbol/--limit)")
     ap.add_argument("--since", default=None)
@@ -193,7 +194,9 @@ def main() -> int:
     ap.add_argument("--bars", type=int, default=8)
     args = ap.parse_args()
 
-    ledger_rows = load_ledger(args.ledger) if args.ledger else []
+    ledger_rows = []
+    for _lf in (args.ledger or []):
+        ledger_rows.extend(load_ledger(_lf))
     tick_cache: dict[str, list] = {}
 
     def ticks_for(sym):

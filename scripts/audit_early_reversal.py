@@ -164,7 +164,9 @@ def _sl_touch_proxy(ticks, side, opened_at, stop):
 
 
 def print_example_blocks(args):
-    ledger_rows = load_ledger(args.ledger) if args.ledger else []
+    ledger_rows = []
+    for _lf in (args.ledger or []):
+        ledger_rows.extend(load_ledger(_lf))
     wanted = args.example or [ex[0] for ex in EXAMPLES]
     tick_cache: dict[str, list] = {}
 
@@ -282,7 +284,8 @@ def run_replay_aggregate(args):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--logs-dir", nargs="*", default=[], required=False)
-    ap.add_argument("--ledger", default=None)
+    ap.add_argument("--ledger", nargs="+", default=None,
+                   help="یک یا چند فایل ژورنال/لاگ معامله (مثلاً gold_demo_v5_trades.jsonl و multi_symbol_aw_v5_trades.jsonl با هم)")
     ap.add_argument("--example", action="append", default=None)
     ap.add_argument("--symbols", nargs="*", default=["XAUUSD_i", "US30_i", "NAS100_i"])
     ap.add_argument("--examples-only", action="store_true")
