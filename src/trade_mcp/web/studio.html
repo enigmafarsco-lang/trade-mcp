@@ -902,7 +902,7 @@
     const boxSelect = { candle: null, tick: null, pnl: null };
 
     const viewports = {
-      candle: { start: 0, count: 120, defaultCount: 120, minCount: 5, stickRight: true },
+      candle: { start: 0, count: 9999, defaultCount: 9999, minCount: 5, stickRight: true },
       tick:   { start: 0, count: 180, defaultCount: 180, minCount: 10, stickRight: true },
       pnl:    { start: 0, count: 9999, defaultCount: 9999, minCount: 2, stickRight: true },
     };
@@ -1250,15 +1250,17 @@
       };
       const xForTs = (ts) => {
         const idx = barIdxFor(ts);
-        if (idx === -1) return padL + slotW * 0.5;
-        if (idx >= bars.length) return padL + (bars.length - 0.5) * slotW;
+        if (idx === -1 || idx >= bars.length) return null;   // outside the visible slice -> skip
         return xOf(idx);
       };
       const sideCol = (s) => (String(s).toUpperCase() === "BUY" ? "#10b981" : "#f43f5e");
       (data.pairs || []).forEach(p => {
         if (!isFinite(p.open_ts) || !isFinite(p.close_ts)) return;
-        const x1 = xForTs(p.open_ts), y1 = yOf(p.open_price);
-        const x2 = xForTs(p.close_ts), y2 = yOf(p.close_price);
+        if (p.open_price < mn || p.open_price > mx || p.close_price < mn || p.close_price > mx) return;
+        const x1 = xForTs(p.open_ts), x2 = xForTs(p.close_ts);
+        if (x1 === null || x2 === null) return;
+        const y1 = yOf(p.open_price);
+        const y2 = yOf(p.close_price);
         const col = sideCol(p.side);
         const win = (p.pnl_usd || 0) >= 0;
         ctx.save();
