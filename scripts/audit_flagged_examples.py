@@ -66,7 +66,7 @@ def build_m1(ticks):
     return bars
 
 
-def evaluate(ex, ticks, move_atr=1.2, loss_atr=0.4):
+def evaluate(ex, ticks, move_atr=1.2, loss_atr=0.4, max_min=None):
     name, sym, entry_ts, side, avg_entry, stop, vol, usd_unit, actual = ex
     sgn = 1 if side == "buy" else -1
     sl_dist = abs(float(avg_entry) - float(stop))
@@ -94,6 +94,7 @@ def evaluate(ex, ticks, move_atr=1.2, loss_atr=0.4):
 
     tick_upto = None
     verdict = None
+    late_verdict = None  # first fire ignoring the time window (for comparison)
     timeline = []
     for i in range(close_idx + 1, len(m1)):
         bar_end = float(m1[i][0]) + 60.0
@@ -112,15 +113,21 @@ def evaluate(ex, ticks, move_atr=1.2, loss_atr=0.4):
         pnl = -loss * vol * usd_unit  # loss>0 means position against us
         timeline.append((int(m1[i][0]), mark, loss, impulse, pnl))
         if impulse == -sgn and loss >= loss_gate:
-            verdict = (int(m1[i][0]), mark, pnl, i)
-            tick_upto = ts
-            break
+            age_min = (bar_end - entry_ts) / 60.0
+            in_window = (max_min is None) or (age_min <= float(max_min))
+            if in_window:
+                verdict = (int(m1[i][0]), mark, pnl, i)
+                tick_upto = ts
+                break
+            if late_verdict is None:
+                late_verdict = (int(m1[i][0]), mark, pnl)
         if pnl > 0 and loss < -loss_gate:
             pass
     return {
         "name": name, "sym": sym, "actual_pnl": actual, "sl_dist": sl_dist,
         "atr_entry_est": round(atr_entry, 4), "loss_gate": round(loss_gate, 4),
-        "verdict": verdict, "timeline": timeline, "tick_upto": tick_upto,
+        "verdict": verdict, "late_verdict": late_verdict,
+        "timeline": timeline, "tick_upto": tick_upto,
     }
 
 
@@ -129,6 +136,8 @@ def main() -> int:
     ap.add_argument("--logs-dir", nargs="+", default=[str(ROOT / "logs")])
     ap.add_argument("--move-atr", type=float, default=1.2)
     ap.add_argument("--loss-atr", type=float, default=0.4)
+    ap.add_argument("--max-min", type=float, default=None,
+                    help="اگر داده شود، impulse-cut فقط در N دقیقهٔ اول پوزیشن فایر می‌کند (فرضیهٔ پنجرهٔ زمانی)")
     args = ap.parse_args()
 
     logs = [Path(d) for d in args.logs_dir]
@@ -148,7 +157,7 @@ def main() -> int:
             print(f"--- {name}: داده‌ای نیست")
             continue
         entry_day = datetime.fromtimestamp(ex[2], tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
-        res = evaluate(ex, ticks, move_atr=args.move_atr, loss_atr=args.loss_atr)
+        res = evaluate(ex, ticks, move_atr=args.move_atr, loss_atr=args.loss_atr, max_min=args.max_min)
         print(f"--- {name}  {ex[1]}  {entry_day}  {ex[3].upper()} @ {ex[4]}  actual {ex[8]:+.2f}$ ---")
         if "error" in res:
             print(f"    خطا: {res['error']}")
@@ -164,7 +173,12 @@ def main() -> int:
             m_ts, mark, pnl, _i = res["verdict"]
             hm = datetime.fromtimestamp(m_ts, tz=timezone.utc).strftime("%H:%M")
             delta = pnl - ex[8]
-            print(f"    >>> قطع در {hm} @ {mark:.2f} → pnl {pnl:+.2f}$   (واقعی {ex[8]:+.2f}$؛ تغییر {delta:+.2f}$)")
+            window = f" (پنجره {args.max_min} دقیقه)" if args.max_min else ""
+            print(f"    >>> قطع در {hm} @ {mark:.2f}{window} → pnl {pnl:+.2f}$   (واقعی {ex[8]:+.2f}$؛ تغییر {delta:+.2f}$)")
+        elif res.get("late_verdict"):
+            m_ts, mark, pnl = res["late_verdict"]
+            hm = datetime.fromtimestamp(m_ts, tz=timezone.utc).strftime("%H:%M")
+            print(f"    >>> با پنجرهٔ {args.max_min} دقیقه‌ای قطع نمی‌شد؛ بدون پنجره در {hm} @ {mark:.2f} → pnl {pnl:+.2f}$ می‌بود")
         else:
             print(f"    >>> impulse-cut فایر نشد (پوزیشن برنده بود/شرط‌ها کامل نشد) → همان خروج واقعی {ex[8]:+.2f}$")
         print()
