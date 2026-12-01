@@ -22,7 +22,14 @@ Arms (all strictly causal, same tick stream):
          AND unrealized >= +0.5 x atr_entry at a closed M5 bar
 
 stdout only. Usage:
-    PYTHONPATH=src python3 scripts/audit_m1_slope_examples.py --logs-dir ~/trade-mcp-live/logs --symbols XAUUSD_i US30_i NAS100_i
+    PYTHONPATH=src python3 scripts/audit_m1_slope_examples.py \
+        --logs-dir /media/joshua/SATA500/Trade/trade-mcp/logs ~/trade-mcp-live/logs \
+        --symbols XAUUSD_i US30_i NAS100_i
+
+Accepts MULTIPLE --logs-dir values; merges full-day AND timestamped segment
+files (s1_ticks_XAUUSD_i_20261127T122420Z.jsonl), drops exact-duplicate ticks
+from overlapping recorders, and warm-starts one continuous engine across all
+days (per_day buckets by UTC date). Weekend 0-byte/stub files are skipped.
 """
 
 from __future__ import annotations
@@ -57,42 +64,64 @@ EXAMPLES: dict[str, tuple[str, str, float, str]] = {
 }
 
 
-def discover(logs_dir: Path, symbol: str) -> list[Path]:
+FILE_RX = None  # built lazily in discover()
+
+
+def discover(logs_dirs: list[Path], symbol: str) -> list[Path]:
+    """Find every tick file for the symbol across all logs dirs.
+
+    Handles BOTH naming styles produced by the recorder:
+      s1_ticks_XAUUSD_i_20261126.jsonl            (full-day capture)
+      s1_ticks_XAUUSD_i_20261127T122420Z.jsonl    (timestamped segment, often
+                                                    overlapping — merged by ts)
+    """
     import re
-    rx = re.compile(rf"^s1_ticks_{re.escape(symbol)}_(\d{{8}})\.jsonl$")
-    out = []
-    if not logs_dir.is_dir():
-        return out
-    for f in logs_dir.glob(f"s1_ticks_{symbol}_*.jsonl"):
-        m = rx.match(f.name)
-        if m:
-            out.append((m.group(1), f))
-    return [f for _d, f in sorted(out)]
-
-
-def load_ticks(file: Path) -> list[tuple[float, float, float]]:
-    raw: list[tuple[float, float, float]] = []
-    with file.open("r", encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            s = line.strip()
-            if not s:
+    rx = re.compile(rf"^s1_ticks_{re.escape(symbol)}_(\d{{8}})(T\d{{6}}Z)?\.jsonl$")
+    seen: dict[Path, tuple] = {}
+    for logs_dir in logs_dirs:
+        if not logs_dir.is_dir():
+            print(f"هشدار: پوشهٔ لاگ پیدا نشد: {logs_dir}")
+            continue
+        for f in logs_dir.glob(f"s1_ticks_{symbol}_*.jsonl"):
+            m = rx.match(f.name)
+            if not m:
                 continue
             try:
-                row = json.loads(s)
-                ts = float(row["ts"]); bid = float(row["bid"]); ask = float(row["ask"])
-            except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                size = f.stat().st_size
+            except OSError:
                 continue
-            if ts > 0 and bid > 0 and ask >= bid:
-                raw.append((ts, bid, ask))
+            if size < 2048:  # skip 0-byte / stub weekend files
+                continue
+            seen[f.resolve()] = (m.group(1), m.group(2) or "", size)
+    return [f for f, _ in sorted(seen.items(), key=lambda kv: (kv[1][0], kv[1][1]))]
+
+
+def load_ticks(files: list[Path]) -> list[tuple[float, float, float]]:
+    raw: list[tuple[float, float, float]] = []
+    for file in files:
+        with file.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    row = json.loads(s)
+                    ts = float(row["ts"]); bid = float(row["bid"]); ask = float(row["ask"])
+                except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if ts > 0 and bid > 0 and ask >= bid:
+                    raw.append((ts, bid, ask))
     raw.sort(key=lambda t: t[0])
-    # dedupe 0.22s like production loader
-    dedup: list[tuple[float, float, float]] = []
-    last = -1e18
+    # drop exact duplicates produced by overlapping recorder segments
+    merged: list[tuple[float, float, float]] = []
+    prev: tuple[float, float, float] | None = None
     for item in raw:
-        if item[0] - last >= 0.22:
-            dedup.append(item)
-            last = item[0]
-    return dedup
+        key = (round(item[0], 2), item[1], item[2])
+        if prev is not None and (round(prev[0], 2), prev[1], prev[2]) == key:
+            continue
+        merged.append(item)
+        prev = item
+    return merged
 
 
 def build_engine(symbol: str, mid_px: float, rm: float) -> M5CandleTrendEngine:
@@ -163,11 +192,12 @@ def bank_guard() -> Callable[[Any, float, float, float, Any, Any], str | None]:
 
 def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float) -> dict[str, Any]:
     mid_px = 0.0
-    for f in files:
-        ticks_peek = load_ticks(f)
-        if ticks_peek:
-            mid_px = 0.5 * (ticks_peek[len(ticks_peek) // 2][1] + ticks_peek[len(ticks_peek) // 2][2])
-            break
+    probe = load_ticks(files)
+    if probe:
+        mid = 0.5 * (probe[len(probe) // 2][1] + probe[len(probe) // 2][2])
+        mid_px = mid
+    else:
+        return {"trades": [], "per_day": {}, "total": 0.0}
     eng = build_engine(symbol, mid_px, rm)
     veto, exit_ = arm_flags(arm)
     eng.cfg.m1_counter_veto = veto
@@ -186,33 +216,38 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float) -> dict[s
     trades: list[dict] = []
     last_ts, last_bid, last_ask = 0.0, mid_px, mid_px
     per_day: dict[str, float] = {}
-    for file in files:
-        ticks = load_ticks(file)
-        day = file.stem.rsplit("_", 1)[-1]
-        day_iso = f"{day[:4]}-{day[4:6]}-{day[6:]}"
-        day_start_realized = eng.realized_pnl_usd
-        for ts, bid, ask in ticks:
-            mid = 0.5 * (bid + ask)
-            m = int(ts // 60) * 60
-            if cur_min is None:
-                cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
-            elif m != cur_min:
-                m1_bars.append([float(cur_min), bo, bh, bl, bc, 1.0])
-                if len(m1_bars) > 200:
-                    m1_bars = m1_bars[-200:]
-                ctx = ctx_fn(m1_bars, ts)
-                cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
-            else:
-                if mid > bh:
-                    bh = mid
-                if mid < bl:
-                    bl = mid
-                bc = mid
-            for ev in eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=ctx):
-                if ev.get("type") == "CLOSE_ALL" and isinstance(ev.get("wave"), dict):
-                    trades.append(ev["wave"])
-            last_ts, last_bid, last_ask = ts, bid, ask
-        per_day[day_iso] = round(eng.realized_pnl_usd - day_start_realized, 2)
+    cur_day = None
+    day_start_realized = eng.realized_pnl_usd
+    for ts, bid, ask in probe:
+        day_iso = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+        if cur_day is None:
+            cur_day = day_iso
+        elif day_iso != cur_day:
+            per_day[cur_day] = round(eng.realized_pnl_usd - day_start_realized, 2)
+            cur_day = day_iso
+            day_start_realized = eng.realized_pnl_usd
+        mid = 0.5 * (bid + ask)
+        m = int(ts // 60) * 60
+        if cur_min is None:
+            cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
+        elif m != cur_min:
+            m1_bars.append([float(cur_min), bo, bh, bl, bc, 1.0])
+            if len(m1_bars) > 200:
+                m1_bars = m1_bars[-200:]
+            ctx = ctx_fn(m1_bars, ts)
+            cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
+        else:
+            if mid > bh:
+                bh = mid
+            if mid < bl:
+                bl = mid
+            bc = mid
+        for ev in eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=ctx):
+            if ev.get("type") == "CLOSE_ALL" and isinstance(ev.get("wave"), dict):
+                trades.append(ev["wave"])
+        last_ts, last_bid, last_ask = ts, bid, ask
+    if cur_day is not None:
+        per_day[cur_day] = round(eng.realized_pnl_usd - day_start_realized, 2)
     if eng.basket is not None:
         for ev in eng.close_open(last_ts, last_bid, last_ask, reason="eof_day"):
             if ev.get("type") == "CLOSE_ALL" and isinstance(ev.get("wave"), dict):
@@ -220,7 +255,10 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float) -> dict[s
     return {"trades": trades, "per_day": per_day, "total": round(eng.realized_pnl_usd, 2)}
 
 
-def match_example(trades: list[dict], symbol: str, day_iso: str, secs_of_day: float, side: str) -> dict | None:
+def match_example(trades: list[dict], symbol: str, day_iso: str, secs_of_day: float, side: str) -> tuple[dict | None, str]:
+    """Match a flagged example. On the named day first; if absent, scan ALL
+    days in the merged stream for the same UTC wall-clock time.
+    Returns (trade, note) where note describes the match ('' if exact day)."""
     day0 = datetime(int(day_iso[:4]), int(day_iso[5:7]), int(day_iso[8:10]), tzinfo=timezone.utc).timestamp()
     target = day0 + secs_of_day
     best, best_dt = None, 6 * 60 + 1  # ±6 minutes
@@ -230,20 +268,38 @@ def match_example(trades: list[dict], symbol: str, day_iso: str, secs_of_day: fl
         dt = abs(float(t.get("opened_at", 0.0)) - target)
         if dt < best_dt:
             best, best_dt = t, dt
-    return best
+    if best is not None:
+        return best, ""
+    best, best_dt = None, 6 * 60 + 1
+    for t in trades:
+        if str(t.get("symbol")) != symbol or str(t.get("side")) != side:
+            continue
+        ots = float(t.get("opened_at", 0.0))
+        hhmm = datetime.fromtimestamp(ots, tz=timezone.utc)
+        dt = abs((hhmm.hour * 3600 + hhmm.minute * 60 + hhmm.second) - secs_of_day)
+        if dt < best_dt:
+            best, best_dt = t, dt
+    if best is not None:
+        matched_day = datetime.fromtimestamp(float(best["opened_at"]), tz=timezone.utc).strftime("%Y-%m-%d")
+        return best, f"روزِ مثال نبود؛ نزدیک‌ترین در {matched_day}"
+    return None, ""
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Per-example M1 slope scorecard (user-flagged trades only).")
-    ap.add_argument("--logs-dir", default=str(ROOT / "logs"))
+    ap.add_argument("--logs-dir", nargs="+", default=[str(ROOT / "logs")],
+                       help="یک یا چند پوشهٔ لاگ (فایل‌های قطعه‌ای T…Z هم merge می‌شوند)")
     ap.add_argument("--symbols", nargs="*", default=["XAUUSD_i", "US30_i", "NAS100_i"])
     ap.add_argument("--risk-mult", type=float, default=1.0)
     ap.add_argument("--arms", nargs="*", default=["S_OLD", "S_EXIT", "S_LOCK", "S_VETO", "S_FIX", "S_FIXB"])
     args = ap.parse_args(argv)
 
-    files_by_symbol = {s: discover(Path(args.logs_dir), s) for s in args.symbols}
+    logs_dirs = [Path(d) for d in args.logs_dir]
+    files_by_symbol = {s: discover(logs_dirs, s) for s in args.symbols}
     for s, fs in files_by_symbol.items():
-        print(f"{s}: {len(fs)} روز فایل تیک پیدا شد: {[f.name for f in fs]}")
+        print(f"{s}: {len(fs)} فایل تیک merge می‌شود:")
+        for f in fs:
+            print(f"    - {f.name}  ({f.stat().st_size/1e6:.1f} MB)")
     arms = args.arms
 
     results: dict[str, dict[str, Any]] = {}
@@ -265,14 +321,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n--- {ex_name}  {symbol} {day} {side.upper()} ~{int(secs//3600):02d}:{int(secs%3600//60):02d} ---")
         any_hit = False
         for arm in arms:
-            t = match_example(results[arm][symbol]["trades"], symbol, day, secs, side)
+            t, note = match_example(results[arm][symbol]["trades"], symbol, day, secs, side)
             if t is None:
                 print(f"  {arm:6s}: (در این arm سیگنال متناظری نشد / زمانش فرق کرد)")
                 continue
             any_hit = True
             eof = " باز ماند*" if t.get("eof_day") else ""
-            hm = datetime.fromtimestamp(float(t["opened_at"]), tz=timezone.utc).strftime("%H:%M:%S")
-            print(f"  {arm:6s}: BUY/SELL {hm} → {t.get('exit_reason')}{eof}  net {float(t['net_pnl_usd']):+.2f}$  (wave {t.get('wave_id')})")
+            note = f"  [{note}]" if note else ""
+            hm = datetime.fromtimestamp(float(t["opened_at"]), tz=timezone.utc).strftime("%m-%d %H:%M:%S")
+            print(f"  {arm:6s}: {str(t.get('side')).upper():4s} {hm} → {t.get('exit_reason')}{eof}  net {float(t['net_pnl_usd']):+.2f}$  (wave {t.get('wave_id')}){note}")
         if not any_hit:
             print("  (هیچ arm ای این مثال را بازتولید نکرد — state/feed متفاوت با live؛ نتیجه را پایین روزانه ببین)")
 
