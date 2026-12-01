@@ -126,3 +126,66 @@ def test_impulse_veto_blocks_new_buy_into_bearish_impulse():
     imp = int(ctx["impulse"])
     blocked = (imp < 0) or (imp > 0)
     assert blocked
+
+
+# ---- Commit B: current-bucket M5 seeding (finding 4) ----
+import time
+
+from trade_mcp.m5_candle_trend_engine import build_m5_pullback_config, M5CandleTrendEngine
+
+
+def _cfg(**kw):
+    cfg = build_m5_pullback_config(
+        symbol="XAUUSD_i", usd_per_price_unit=100.0,
+        volume_min=0.01, volume_step=0.01, digits=2,
+        risk_multiplier=1.0, active_server_hours=None,
+    )
+    for k, v in kw.items():
+        setattr(cfg, k, v)
+    return cfg
+
+
+def test_seed_current_bucket_builds_partial_candle():
+    t0 = 1796100000  # arbitrary aligned epoch
+    cur_bkt = (t0 // 300) * 300
+    bars = []
+    # two closed M1 bars fully inside the current 5m bucket
+    for i in range(2):
+        m_ts = cur_bkt + i * 60
+        bars.append([float(m_ts), 100.0 + i, 101.5 + i, 99.5 + i, 101.0 + i, 1.0])
+    cfg = _cfg(seed_current_bucket=True)
+    eng = M5CandleTrendEngine(cfg=cfg, initial_capital_usd=1000.0)
+    n = eng.seed_m1_bars(bars, server_now_ts=float(cur_bkt + 125))
+    assert eng._cur_bucket == cur_bkt
+    assert eng._bo == 100.0
+    assert eng._bh == 102.5
+    assert eng._bl == 99.5
+    assert eng._bc == 102.0
+
+
+def test_seed_current_bucket_off_by_default_is_noop():
+    t0 = 1796100000
+    cur_bkt = (t0 // 300) * 300
+    bars = [[float(cur_bkt), 100.0, 101.5, 99.5, 101.0, 1.0]]
+    eng = M5CandleTrendEngine(cfg=_cfg(), initial_capital_usd=1000.0)
+    eng.seed_m1_bars(bars, server_now_ts=float(cur_bkt + 61))
+    assert eng._cur_bucket is None
+
+
+def test_seed_current_bucket_ignores_unclosed_m1_and_respects_live_progress():
+    t0 = 1796100000
+    cur_bkt = (t0 // 300) * 300
+    bars = [
+        [float(cur_bkt), 100.0, 101.5, 99.5, 101.0, 1.0],
+        [float(cur_bkt + 60), 101.0, 103.0, 100.5, 102.5, 1.0],  # closes at +120
+    ]
+    cfg = _cfg(seed_current_bucket=True)
+    eng = M5CandleTrendEngine(cfg=cfg, initial_capital_usd=1000.0)
+    # now = cur_bkt + 90 → the second M1 (closes at +120) is NOT closed yet
+    eng.seed_m1_bars(bars, server_now_ts=float(cur_bkt + 90))
+    assert eng._bo == 100.0
+    assert eng._bc == 101.0
+    # once live ticks built the bucket, re-seeding must not clobber it
+    eng.on_tick(ts=float(cur_bkt + 95), bid=105.0, ask=105.2, m1_context=None)
+    eng.seed_m1_bars(bars, server_now_ts=float(cur_bkt + 130))
+    assert eng._bh >= 105.0

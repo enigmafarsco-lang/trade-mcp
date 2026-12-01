@@ -848,6 +848,29 @@ def _run_replay(args: argparse.Namespace, report_path: Path | None) -> int:
     return 0
 
 
+def _has_open_position(eng) -> bool:
+    """Best-effort: does any engine inside this symbol wrapper hold an open basket?"""
+    if eng is None:
+        return False
+    try:
+        m5 = getattr(eng, "m5_engine", None)
+        if m5 is not None and getattr(m5, "basket", None) is not None:
+            return True
+        suite = getattr(eng, "suite", None)
+        candidates = []
+        if suite is not None:
+            candidates = [getattr(suite, n, None) for n in (
+                "fast_shock_engine", "shock_engine", "macro_engine", "calm_engine", "crypto_engine",
+            )]
+        else:
+            candidates = [getattr(eng, n, None) for n in (
+                "fast_shock_engine", "shock_engine", "macro_engine", "calm_engine", "crypto_engine",
+            )]
+        return any(e is not None and getattr(e, "basket", None) is not None for e in candidates)
+    except Exception:
+        return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Unified Multi-Symbol All-Weather V5 Live Paper Monitor & Tick Recorder (ORDERS=0)"
@@ -1054,6 +1077,8 @@ def main(argv: list[str] | None = None) -> int:
                     m1_rr_idx = 0
                     m1_step_sec = max(2.5, 24.0 / max(1, len(all_syms)))
                     last_clock_mono = time.monotonic()
+                    last_pos_m1_mono = 0.0
+                    last_min_marker = -1
 
                     while not stop_requested:
                         loop_t0 = time.monotonic()
@@ -1063,22 +1088,46 @@ def main(argv: list[str] | None = None) -> int:
                             break
 
                         try:
-                            # Staggered round-robin M1 refresh (1 symbol at a time) so 12-symbol tick polling stays fast
-                            if (loop_t0 - last_m1_mono) >= m1_step_sec and all_syms:
-                                if (loop_t0 - last_clock_mono) >= 20.0:
-                                    srv_ts, srv_dt = _server_now(feed)
-                                    clock_offset = srv_ts - time.time()
-                                    last_clock_mono = loop_t0
-                                else:
-                                    srv_ts = time.time() + clock_offset
-                                    srv_dt = datetime.fromtimestamp(srv_ts, tz=timezone.utc).replace(tzinfo=None)
-                                sym_m1 = all_syms[m1_rr_idx % len(all_syms)]
-                                m1_rr_idx += 1
+                            # M1 refresh policy (fixed 2026-12-01, reviewer finding 3):
+                            #   1) symbols WITH open positions refresh every ~5s
+                            #   2) right after each minute roll, everyone else refreshes once
+                            #   3) fallback: staggered round-robin so warmup never stalls
+                            if (loop_t0 - last_clock_mono) >= 20.0:
+                                srv_ts, srv_dt = _server_now(feed)
+                                clock_offset = srv_ts - time.time()
+                                last_clock_mono = loop_t0
+                            else:
+                                srv_ts = time.time() + clock_offset
+                                srv_dt = datetime.fromtimestamp(srv_ts, tz=timezone.utc).replace(tzinfo=None)
+
+                            def _refresh_m1(sym_m1: str) -> None:
                                 try:
                                     bars = _fetch_m1_bars_4h(feed, symbol=sym_m1, now_label=srv_dt, limit=200)
                                     m1_ctxs[sym_m1] = analyze_scale_free_m1_context(bars, server_now_ts=srv_ts)
                                 except Exception:
                                     pass
+
+                            pos_syms = [
+                                s for s in all_syms
+                                if _has_open_position(engines.get(s))
+                            ]
+                            if pos_syms and (loop_t0 - last_pos_m1_mono) >= 5.0:
+                                for s in pos_syms:
+                                    _refresh_m1(s)
+                                last_pos_m1_mono = loop_t0
+                                last_m1_mono = loop_t0
+
+                            cur_min_marker = int(srv_ts // 60)
+                            if cur_min_marker != last_min_marker:
+                                for s in all_syms:
+                                    if s not in pos_syms:
+                                        _refresh_m1(s)
+                                last_min_marker = cur_min_marker
+                                last_m1_mono = loop_t0
+                            elif not pos_syms and (loop_t0 - last_m1_mono) >= m1_step_sec and all_syms:
+                                sym_m1 = all_syms[m1_rr_idx % len(all_syms)]
+                                m1_rr_idx += 1
+                                _refresh_m1(sym_m1)
                                 last_m1_mono = loop_t0
 
                             quotes = _fetch_batch_quotes(feed, all_syms)

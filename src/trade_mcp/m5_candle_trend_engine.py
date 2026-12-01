@@ -112,6 +112,13 @@ class M5CandleTrendConfig:
     m1_impulse_move_atr: float = 1.2     # net 3-bar move vs ATR for a confirmed impulse
     m1_exit_loss_atr: float = 0.4        # only cut when underwater by >= this x atr_entry
     m1_reentry_cooldown_sec: float = 600.0
+    # M5 current-bucket seeding (gold review 2026-12-01, finding 4): when True,
+    # seed_m1_bars() also builds the in-progress M5 candle from the strictly-closed
+    # M1 bars of the CURRENT 5-minute bucket, so the first live tick does not start
+    # a half-open candle at the current price. Default False = byte-identical.
+    # NOTE: MT5 M1 bars may be Bid-based while live mids are (bid+ask)/2; match the
+    # price basis before enabling on a live account.
+    seed_current_bucket: bool = False
     # Generic experiment hooks (default None = byte-identical behaviour for production).
     # entry_guard(eng, m1_context, bar) -> True blocks a pending entry this bar.
     # bar_exit_guard(eng, ts, bid, ask, bar, m1_context) -> reason string closes the basket.
@@ -348,6 +355,9 @@ class M5CandleTrendEngine:
             grouped.setdefault(bkt, []).append((ts_m1, o, h, lo, c))
 
         if not grouped:
+            # Still allow current-bucket seeding even when no closed history exists.
+            if bool(getattr(self.cfg, "seed_current_bucket", False)):
+                self._seed_current_bucket(m1_bars, cur_bkt=cur_bkt, server_now_ts=float(server_now_ts))
             return 0
         self.reset_buffers()
         count = 0
@@ -359,8 +369,47 @@ class M5CandleTrendEngine:
             bc = rows[-1][4]
             self._ingest_closed_bar_indicators((bkt, bo, bh, bl, bc))
             count += 1
+        if bool(getattr(self.cfg, "seed_current_bucket", False)):
+            self._seed_current_bucket(m1_bars, cur_bkt=cur_bkt, server_now_ts=float(server_now_ts))
         self.seeded_m5_bars = count
         return count
+
+    def _seed_current_bucket(
+        self,
+        m1_bars: list[list[float]],
+        *,
+        cur_bkt: int,
+        server_now_ts: float,
+    ) -> None:
+        """Build the in-progress M5 candle from strictly-closed M1 bars of this bucket.
+
+        Only applies when the bucket has not started yet (fresh start); never
+        overwrites an in-progress bucket built from live ticks.
+        """
+        if self._cur_bucket is not None:
+            return
+        bar_sec = int(self.cfg.bar_sec)
+        cur_rows: list[tuple[float, float, float, float, float]] = []
+        for row in m1_bars:
+            if len(row) < 5:
+                continue
+            ts_m1 = float(row[0])
+            if (ts_m1 + 60.0) > (float(server_now_ts) + 1.0):
+                continue  # M1 not closed yet
+            bkt = (int(ts_m1) // bar_sec) * bar_sec
+            if bkt != cur_bkt:
+                continue
+            o, h, lo, c = float(row[1]), float(row[2]), float(row[3]), float(row[4])
+            if o > 0.0 and h > 0.0 and lo > 0.0 and c > 0.0:
+                cur_rows.append((ts_m1, o, h, lo, c))
+        if not cur_rows:
+            return
+        rows = sorted(cur_rows, key=lambda r: r[0])
+        self._cur_bucket = int(cur_bkt)
+        self._bo = rows[0][1]
+        self._bh = max(r[2] for r in rows)
+        self._bl = min(r[3] for r in rows)
+        self._bc = rows[-1][4]
 
     def _usd_unit(self) -> float:
         return max(1e-9, float(self.cfg.usd_per_price_unit))
