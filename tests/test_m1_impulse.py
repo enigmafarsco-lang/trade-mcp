@@ -189,3 +189,24 @@ def test_seed_current_bucket_ignores_unclosed_m1_and_respects_live_progress():
     eng.on_tick(ts=float(cur_bkt + 95), bid=105.0, ask=105.2, m1_context=None)
     eng.seed_m1_bars(bars, server_now_ts=float(cur_bkt + 130))
     assert eng._bh >= 105.0
+
+
+def test_impulse_exit_respects_max_min_window():
+    opened = 1796000000.0
+    ctx = {"bias": -1, "label": "BEAR_TREND", "impulse": -1, "atr_m1": 2.0}
+    # 20 minutes after open, 10-minute window -> impulse cut must NOT fire
+    eng = _make_buy_engine(m1_impulse_exit=True, m1_impulse_exit_max_min=10.0)
+    events = eng.on_tick(ts=opened + 20 * 60.0, bid=3998.5, ask=3998.7, m1_context=ctx)
+    reasons = [ev.get("wave", {}).get("exit_reason") for ev in events if ev.get("type") == "CLOSE_ALL"]
+    assert "m1_impulse_cut" not in reasons
+    assert eng.basket is not None
+    # 5 minutes after open, same 10-minute window -> cut fires
+    eng = _make_buy_engine(m1_impulse_exit=True, m1_impulse_exit_max_min=10.0)
+    events = eng.on_tick(ts=opened + 5 * 60.0, bid=3998.5, ask=3998.7, m1_context=ctx)
+    reasons = [ev.get("wave", {}).get("exit_reason") for ev in events if ev.get("type") == "CLOSE_ALL"]
+    assert "m1_impulse_cut" in reasons
+    # default 0.0 (no window) keeps the old behaviour even far after open
+    eng = _make_buy_engine(m1_impulse_exit=True)
+    events = eng.on_tick(ts=opened + 120 * 60.0, bid=3998.5, ask=3998.7, m1_context=ctx)
+    reasons = [ev.get("wave", {}).get("exit_reason") for ev in events if ev.get("type") == "CLOSE_ALL"]
+    assert "m1_impulse_cut" in reasons

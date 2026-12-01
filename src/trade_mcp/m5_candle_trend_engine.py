@@ -111,6 +111,8 @@ class M5CandleTrendConfig:
     m1_impulse_exit: bool = False
     m1_impulse_move_atr: float = 1.2     # net 3-bar move vs ATR for a confirmed impulse
     m1_exit_loss_atr: float = 0.4        # only cut when underwater by >= this x atr_entry
+    m1_impulse_exit_max_min: float = 0.0  # 0 = no time window (byte-identical live default);
+                                          # >0 = impulse-cut only within first N minutes of the basket
     m1_reentry_cooldown_sec: float = 600.0
     # M5 current-bucket seeding (gold review 2026-12-01, finding 4): when True,
     # seed_m1_bars() also builds the in-progress M5 candle from the strictly-closed
@@ -817,8 +819,12 @@ class M5CandleTrendEngine:
                 mark_ix = bid if sgn == 1 else ask
                 atr_ix = float(self.basket.get("atr_entry") or 0.0)
                 loss_ix = (float(self.basket["avg_entry"]) - mark_ix) * sgn
+                window_min = float(self.cfg.m1_impulse_exit_max_min or 0.0)
+                age_min = (float(ts) - float(self.basket.get("opened_at") or ts)) / 60.0
+                outside_window = window_min > 0.0 and age_min > window_min
                 if (
-                    int(ctx.get("impulse") or 0) == -sgn
+                    not outside_window
+                    and int(ctx.get("impulse") or 0) == -sgn
                     and atr_ix > 0.0
                     and loss_ix >= float(self.cfg.m1_exit_loss_atr) * atr_ix
                 ):
