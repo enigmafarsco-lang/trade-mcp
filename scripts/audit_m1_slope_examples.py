@@ -23,6 +23,15 @@ Arms (all strictly causal, same tick stream):
   T_IMP_45  T_IMP_CUT but only inside the first 45 minutes of the basket
          (NAS_0425 tick-verdict: unwindowed cut fired at minute 69 and would
          have turned a +5.50$ winner into -1.81$; unvalidated hypothesis)
+  MS_EXIT   M1 fast-slope guard, loser arm only (third outside reviewer 2026-12-01/02):
+            on a CLOSED M1 bar, if the fast 3-close OLS slope in M1-ATR units is against
+            the position AND the position is down >= 0.30x its INITIAL stop distance ->
+            close (reason m1_slope_exit). No tuning allowed; see §17 of the evidence pack.
+  MS_BANK   Same fast slope, winner arm only: peak >= 1.0 x ATR(entry) AND gave back >= 35%
+            of the peak -> close (m1_slope_bank). Suspect a-priori (TSLOPE died here).
+  MS_VETO   Entry arm only: no NEW basket while the fast slope is against its side.
+  MS_ALL    All three together (exit + bank + entry veto).
+            All four arms are default-off audit arms; the engine never carries the code.
   TSLOPE    early EXIT when a rolling 30-sample (10s mid) OLS slope t-value
          flips hard against the position AND total 5-minute drift <= -0.25R
          AND unrealized gain <= -0.35R. Default-OFF audit arm (2026-12-01,
@@ -194,6 +203,85 @@ def _slope_t(window: list[float]) -> tuple[float, float]:
     return b, t
 
 
+def ms_state(bars: list[list[float]], spread: float, run_need: int = 2, thr: float = 0.30) -> dict[str, Any]:
+    """Third-reviewer fast slope from CLOSED M1 bars: OLS slope of last 3 closes (= (c2-c0)/2)
+    in M1-ATR units (14-bar mean h-l, floored at 2x spread) + run of consecutive lower/higher
+    closes. fail-open (dir 0) on thin history. Strictly causal."""
+    if len(bars) < 4:
+        return {"dir": 0, "slope_atr": 0.0, "run_dn": 0, "run_up": 0}
+    closes = [float(b[4]) for b in bars]
+    win = bars[-14:]
+    atr_m1 = sum(float(b[2]) - float(b[3]) for b in win) / len(win)
+    atr_m1 = max(atr_m1, 2.0 * float(spread), 1e-9)
+    slope = (closes[-1] - closes[-3]) / 2.0
+    s_atr = slope / atr_m1
+    run_dn = run_up = 0
+    for i in range(len(closes) - 1, 0, -1):
+        if closes[i] < closes[i - 1]:
+            if run_up:
+                break
+            run_dn += 1
+        elif closes[i] > closes[i - 1]:
+            if run_dn:
+                break
+            run_up += 1
+        else:
+            break
+    need = max(1, int(run_need))
+    d = 0
+    if run_dn >= need and s_atr <= -thr:
+        d = -1
+    elif run_up >= need and s_atr >= thr:
+        d = 1
+    return {"dir": d, "slope_atr": round(s_atr, 4), "run_dn": run_dn, "run_up": run_up}
+
+
+def ms_against(side: str, state: dict[str, Any]) -> bool:
+    d = int((state or {}).get("dir", 0))
+    return (d < 0) if side == "buy" else (d > 0)
+
+
+def ms_close_reason(eng, bars: list[list[float]], state: dict[str, Any],
+                    sl_track: dict[int, tuple[float, float]], mode: str,
+                    bid: float, ask: float) -> str | None:
+    """Evaluate the exit/bank condition for the OPEN basket on an M1 bar close.
+
+    mode: 'exit' (loser cut at loss >= 0.30 x INITIAL stop distance),
+          'bank' (winner bank at peak >= 1.0 x ATR(entry) with >= 35% giveback).
+    Only judges on M1 bars that formed at/after the entry minute."""
+    b = eng.basket
+    if b is None or not state:
+        return None
+    side = str(b.get("side"))
+    if not ms_against(side, state):
+        return None
+    entry_min = (int(float(b.get("opened_at", 0.0))) // 60) * 60
+    bars_since = sum(1 for m in bars if float(m[0]) >= entry_min)
+    if bars_since < 2:
+        return None
+    sgn = 1.0 if side == "buy" else -1.0
+    avg = float(b["avg_entry"])
+    mark = bid if side == "buy" else ask
+    fav_now = (mark - avg) * sgn
+    peak = (float(b.get("best_px", avg)) - avg) * sgn
+    atr_e = float(b.get("atr_entry") or 0.0)
+    wid = int(b.get("wave_id", -1))
+    track = sl_track.get(wid)
+    if track is not None and abs(float(track[1]) - float(b.get("opened_at", 0.0))) <= 1e-6:
+        sl_dist = float(track[0])
+    else:  # fresh_per_day reuses wave ids — distrust them, fall back to ATR-based SL
+        sl_dist = atr_e * float(eng.cfg.sl_atr_mult) if atr_e > 0 else 0.0
+    if mode == "exit":
+        if fav_now < 0.0 and sl_dist > 0.0 and -fav_now >= 0.30 * sl_dist:
+            return "m1_slope_exit"
+        return None
+    # bank
+    if fav_now >= 0.0 and atr_e > 0.0 and peak >= 1.0 * atr_e:
+        if (peak - fav_now) >= 0.35 * peak:
+            return "m1_slope_bank"
+    return None
+
+
 def arm_flags(arm: str) -> dict[str, object]:
     """Flag overrides per arm. Engine defaults are now all-off, so S_OLD = {}.
 
@@ -238,6 +326,16 @@ def arm_flags(arm: str) -> dict[str, object]:
         # NOT an engine feature: replay_symbol implements the exit inline so the
         # production engine file stays byte-identical. Default-off audit arm.
         "TSLOPE": {"_tslope": True},
+        # --- third outside reviewer, M1 fast-slope guard (2026-12-02), split into 3 arms.
+        #     Default-off audit arms only; engine untouched. Numbers chosen a-priori by the
+        #     reviewer (run>=2 closes, |slope|>=0.30 M1-ATR, loss>=0.30 x initial SL,
+        #     bank at peak>=1.0x ATR(entry) with >=35% giveback). NOT validated;
+        #     gate identical to every other arm: 11-26/11-27 must not worsen and 12-01 must
+        #     not worsen vs S_OLD on the FREEZE; one run, no tuning after the fact.
+        "MS_EXIT": {"_ms": "exit"},
+        "MS_BANK": {"_ms": "bank"},
+        "MS_VETO": {"_ms": "veto"},
+        "MS_ALL": {"_ms": "all"},
     }[arm]
 
 
@@ -277,7 +375,7 @@ def bank_guard() -> Callable[[Any, float, float, float, Any, Any], str | None]:
     return bx
 
 
-def _build_arm_engine(symbol: str, mid_px: float, arm: str, rm: float):
+def _build_arm_engine(symbol: str, mid_px: float, arm: str, rm: float, ms_box: dict | None = None):
     eng = build_engine(symbol, mid_px, rm)
     eng.cfg.gap_reset_sec = 86400.0  # offline recorder stores CHANGED quotes only; no fake gap resets
     flags = arm_flags(arm)
@@ -294,6 +392,13 @@ def _build_arm_engine(symbol: str, mid_px: float, arm: str, rm: float):
     if isinstance(flags.get("_cfg"), dict):
         for k, v in flags["_cfg"].items():
             setattr(eng.cfg, str(k), float(v))
+    ms_mode = flags.get("_ms")
+    if ms_mode in ("veto", "all") and ms_box is not None:
+        # Entry veto: block a NEW basket while the fast M1 slope is against its side.
+        def _ms_veto(eng, side, ctx, bar, _box=ms_box):
+            d = int((_box or {}).get("dir", 0))
+            return (d < 0) if side == "buy" else (d > 0)
+        eng.cfg.entry_guard = _ms_veto
     return eng
 
 
@@ -304,8 +409,13 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
         mid = 0.5 * (probe[len(probe) // 2][1] + probe[len(probe) // 2][2])
         mid_px = mid
     else:
-        return {"trades": [], "per_day": {}, "total": 0.0}
-    eng = _build_arm_engine(symbol, mid_px, arm, rm)
+        return {"trades": [], "per_day": {}, "total": 0.0, "ms": {"fires": 0, "pnl": 0.0, "reasons": []}}
+    tslope_on = bool(arm_flags(arm).get("_tslope"))
+    ms_mode = arm_flags(arm).get("_ms")
+    ms_box: dict[str, Any] = {"dir": 0, "state": {"dir": 0}}
+    ms_stats: dict[str, Any] = {"fires": 0, "pnl": 0.0, "reasons": []}
+    sl_track: dict[int, tuple[float, float]] = {}  # wave_id -> (initial SL dist, opened_at)
+    eng = _build_arm_engine(symbol, mid_px, arm, rm, ms_box=ms_box)
 
     ctx_fn = make_m1_ctx_fn(symbol)
     m1_bars: list[list[float]] = []
@@ -314,7 +424,6 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
     ctx: dict[str, Any] = {"bias": 0, "label": "INSUFFICIENT_M1", "support": None, "resistance": None, "atr_m1": 0.0,
                            "pullback_resume": False, "last_close": 0.0}
     trades: list[dict] = []
-    tslope_on = bool(arm_flags(arm).get("_tslope"))
     mids_window: list[float] = []
     last_sample = [0.0]
     r_track: dict[str, Any] = {"wave_id": None, "r_px": 0.0}
@@ -332,11 +441,18 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
             if fresh_per_day:
                 # Emulate the studio's morning restart(s): fresh engine, re-seeded
                 # from the closed M1 history we already have (live seeds from MT5).
-                eng = _build_arm_engine(symbol, mid_px, arm, rm)
+                eng = _build_arm_engine(symbol, mid_px, arm, rm, ms_box=ms_box)
                 eng.realized_pnl_usd = 0.0
                 eng.seed_m1_bars(m1_bars, server_now_ts=ts)
             day_start_realized = 0.0 if fresh_per_day else eng.realized_pnl_usd
         mid = 0.5 * (bid + ask)
+        if last_ts > 0.0 and (ts - last_ts) > 300.0:
+            # Recorder stores CHANGED quotes only — a >5min silence is a data/tape gap.
+            # Never let an M1 «consecutive closes» run span it; restart the M1 window.
+            m1_bars.clear()
+            cur_min = None
+            ms_box["dir"] = 0
+            ms_box["state"] = {"dir": 0}
         m = int(ts // 60) * 60
         if cur_min is None:
             cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
@@ -345,6 +461,23 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
             if len(m1_bars) > 200:
                 m1_bars = m1_bars[-200:]
             ctx = ctx_fn(m1_bars, ts)
+            if ms_mode:
+                ms_box["state"] = ms_state(m1_bars, spread=max(0.0, ask - bid))
+                ms_box["dir"] = ms_box["state"]["dir"]
+                if eng.basket is not None:
+                    want = ["exit", "bank"] if ms_mode == "all" else [ms_mode]
+                    for md in want:
+                        if md == "veto":
+                            continue
+                        reason = ms_close_reason(eng, m1_bars, ms_box["state"], sl_track, md, bid, ask)
+                        if reason:
+                            for ev2 in eng.close_open(ts, bid, ask, reason=reason):
+                                if ev2.get("type") == "CLOSE_ALL" and isinstance(ev2.get("wave"), dict):
+                                    trades.append(ev2["wave"])
+                                    ms_stats["fires"] += 1
+                                    ms_stats["pnl"] = round(ms_stats["pnl"] + float(ev2["wave"].get("net_pnl_usd") or 0.0), 2)
+                                    ms_stats["reasons"].append(reason)
+                            break
             cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
         else:
             if mid > bh:
@@ -353,6 +486,11 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
                 bl = mid
             bc = mid
         for ev in eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=ctx):
+            if ev.get("type") == "OPEN_L1" and ev.get("wave_id") is not None:
+                try:
+                    sl_track[int(ev["wave_id"])] = (abs(float(ev.get("entry", 0.0)) - float(ev.get("stop", 0.0))), float(ts))
+                except (TypeError, ValueError):
+                    pass
             if ev.get("type") == "CLOSE_ALL" and isinstance(ev.get("wave"), dict):
                 trades.append(ev["wave"])
         if tslope_on:
@@ -393,7 +531,7 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
     if cur_day is not None:
         per_day[cur_day] = round(eng.realized_pnl_usd - day_start_realized, 2)
     total = round(sum(per_day.values()), 2) if fresh_per_day else round(eng.realized_pnl_usd, 2)
-    return {"trades": trades, "per_day": per_day, "total": total}
+    return {"trades": trades, "per_day": per_day, "total": total, "ms": ms_stats}
 
 
 def match_example(trades: list[dict], symbol: str, day_iso: str, secs_of_day: float, side: str) -> tuple[dict | None, str]:
@@ -501,6 +639,22 @@ def main(argv: list[str] | None = None) -> int:
                 hm = datetime.fromtimestamp(float(t["opened_at"]), tz=timezone.utc).strftime("%m-%d %H:%M:%S")
                 cm = datetime.fromtimestamp(float(t.get("closed_at", 0.0)), tz=timezone.utc).strftime("%H:%M:%S") if t.get("closed_at") else "  ?  "
                 print(f"  w{int(t.get('wave_id', 0)):<3d} {str(t.get('side')):4s} open {hm} → {str(t.get('exit_reason')):18s} net {float(t['net_pnl_usd']):+.2f}$")
+
+    ms_arms = [a for a in arms if arm_flags(a).get("_ms")]
+    if ms_arms:
+        print("\n" + "=" * 100)
+        print("MS (M1 fast-slope guard) — fires و جمع سود/زیان معاملات بسته‌شده با گارد")
+        print("=" * 100)
+        for arm in ms_arms:
+            for symbol in args.symbols:
+                ms = results[arm][symbol].get("ms", {"fires": 0, "pnl": 0.0, "reasons": []})
+                from collections import Counter
+                rc = Counter(ms.get("reasons", []))
+                rc_s = ", ".join(f"{k}x{v}" for k, v in sorted(rc.items())) or "—"
+                print(f"{arm:8s} {symbol:12s} fires={ms.get('fires', 0):3d}  Σpnl(guard-closed)={ms.get('pnl', 0.0):+.2f}$  reasons: {rc_s}")
+        print("\ngate از قبل قفل‌شده (اجرا فقط روی فریز؛ بدون تنظیم بعد از دیدن عدد):")
+        print("  ۱۱-۲۶ و ۱۱-۲۷ نباید بدتر شوند؛ ۱۲-۰۱ نباید بدتر شود؛ fires و جمع روزانه گزارش شود؛")
+        print("  یک‌بار اجرا؛ هر نتیجه فقط شواهد است — هیچ arm بدون default-OFF engine test + walk-forward + Copy Report + «بله»ی مالک")
 
     if "TSLOPE" in arms:
         for symbol in args.symbols:

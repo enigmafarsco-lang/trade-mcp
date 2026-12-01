@@ -356,3 +356,31 @@ mkdir -p ~/trade-mcp-freeze-20261202 && cp -a /media/joshua/SATA500/Trade/trade-
 - دستور اجرا (فقط خواندنی):
   `PYTHONPATH=src python3 scripts/audit_gold_replay_match.py --logs-dir ~/trade-mcp-freeze-20261202/logs --journal ~/trade-mcp-live/logs/gold_demo_v5_trades.jsonl --arms S_OLD,CSE3_ATR6`
 - **این ابزار چیزی deploy نمی‌کند.** گیت‌های طلا سرجایشان‌اند (shadow + Copy Report + «بله»). هدفش تصمیم است: آیا ریپلی برای A/B طلا قابل اعتماد است یا نه.
+
+## ۱۷-۳) armهای آفلاین MS_* (M1 fast-slope guard بازبین ۳) — ساخته و قفل‌معیار (۲۰۲۶-۱۲-۰۲)
+
+بازبین (پیام دومش) تأیید کرد که این یک **مدل آماری نیست**: شش عدد دستی (run≥2 · |slope|≥0.30M1-ATR از (c_last−c_−3)/2 · loss≥0.30×SL اولیه · peak≥1.0×ATR(entry) با giveback≥35%). نکات فنی او وارد پیاده‌سازی armها شد:
+- **نشتی روی شکاف داده:** سکوت >۳۰۰s در استریم → پنجرهٔ M1 پاک می‌شود؛ «متوالی» از روی شکاف نمی‌ردد.
+- **کندل اول ناتمام:** فقط کندل‌های **بسته‌شدهٔ** M1 شمرده می‌شوند (ms_state با ≥۴ کندل بسته fail-open است؛ خروج با ≥۲ کندل M1ِ بعد از ورود).
+
+**armهای اضافه‌شده به `scripts/audit_m1_slope_examples.py` (engine دست‌نخورده، همه default-off):**
+`MS_EXIT` (فقط خروج لُسر) · `MS_BANK` (فقط برداشت سود) · `MS_VETO` (فقط وتوی ورود) · `MS_ALL` (هر سه).
+MS_EXIT/MS_BANK داخل stream علّی، هنگام **کلوز کندل M1** اعمال می‌شوند (`m1_slope_exit`/`m1_slope_bank`) و SL اولیه از رویداد OPEN_L1 ثبت می‌شود (با فرش‌per_day تداخل wave_id → fallback به ATR×sl_atr_mult).
+گزارش armها: **fires** و **Σpnl معاملات بسته‌شده با گارد** + histogram دلایل + جدول روزانه/Total — چاپ می‌شود.
+
+**گیت‌ها (قفل قبل از هر اجرا — بدون تنظیم بعد از دیدن عدد):**
+1. ۱۱-۲۶ و ۱۱-۲۷ نباید بدتر شوند · ۱۲-۰۱ نباید بدتر شود · fireها و جمع روزانه گزارش شود.
+2. یک‌بار اجرا روی `~/trade-mcp-freeze-20261202/logs` · صفر تنظیم · هر نتیجه فقط شواهد است.
+3. حتی نتیجهٔ مثبت = فقط gate موتور (default-OFF engine test + walk-forward) + Copy Report + «بله»ی مالک. هیچ‌چیز به موتور/استودیو/لایو نمی‌رود.
+4. طلا فقط بعد از خروجی موافق ابزار تطبیق §۱۷-۲ قابل A/B است؛ در غیر این صورت shadow-only.
+5. فیلتر رژیم (VR/Hurst/R²/z) → فقط با دادهٔ بعد از ۲۰۲۶-۱۲-۰۲ و یک آمار + یک آستانهٔ نظری. ساخته نشده.
+
+**چه چیزی انجام نشد:** اجرا روی فریز (دادهٔ فریز در sandbox نیست؛ فقط روی ماشین مالک) · تغییر engine · commit/merge پچ بازبین · هیچ عددگرایی بعد از اجرا. تست‌های واحد armها (ms_state / ms_close_reason / بازوها) روی تیک مصنوعی اجرا و درست‌رفتار شدند؛ روی دادهٔ واقعی هیچ ادعایی وجود ندارد.
+
+دستور اجرا (ماشین مالک؛ فقط خواندنی):
+```
+PYTHONPATH=src python3 scripts/audit_m1_slope_examples.py \
+  --logs-dir ~/trade-mcp-freeze-20261202/logs \
+  --symbols XAUUSD_i US30_i NAS100_i \
+  --arms S_OLD MS_EXIT MS_BANK MS_VETO MS_ALL 2>&1 | tee /tmp/ms_arms.txt
+```
