@@ -20,6 +20,7 @@ so the engine is 100% ready from tick #1).
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -151,7 +152,7 @@ def build_m5_pullback_config(
 ) -> M5CandleTrendConfig:
     rm = max(0.25, float(risk_multiplier))
     is_gold = symbol.upper().startswith("XAUUSD")
-    return M5CandleTrendConfig(
+    cfg = M5CandleTrendConfig(
         name="M5_EMA_PULLBACK_PRO",
         mode="ema_pullback",
         bar_sec=300,
@@ -182,6 +183,20 @@ def build_m5_pullback_config(
         max_lot_cap=round(0.06 * rm, 2) if is_gold else 0.0,
         active_server_hours=active_server_hours,
     )
+    if is_gold:
+        # MT5 Demo shadow staging knobs (2026-12-01, evidence pack §9/§10):
+        # TRADE_MCP_GOLD_M5_COUNTER_STREAK=3 and TRADE_MCP_GOLD_M5_ATR_LEN=6 stage the
+        # leading candidate offline-replay arm for a Demo-only shadow run. Both are
+        # OFF unless explicitly set in the process environment, in which case nothing
+        # about the engine changes at all (byte-identical defaults). They affect only
+        # XAUUSD* (GOLD DEMO); the 21-symbol paper board is not gold and is untouched.
+        cse = os.environ.get("TRADE_MCP_GOLD_M5_COUNTER_STREAK", "").strip()
+        atl = os.environ.get("TRADE_MCP_GOLD_M5_ATR_LEN", "").strip()
+        if cse:
+            cfg.counter_streak_exit_bars = int(float(cse))
+        if atl:
+            cfg.atr_len = int(float(atl))
+    return cfg
 
 
 def build_m5_supertrend_config(
