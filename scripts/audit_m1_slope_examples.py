@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Per-example scorecard for the M5 counter-trend bug — NOT a pooled study.
+
+Replays the EXACT second-tick files the user's flagged trades came from, with a
+chained (warm-start) engine across all available days of the symbol, and the SAME
+M1 analyzer that each live path uses (gold -> analyze_m1_sr_context, everything
+else -> analyze_scale_free_m1_context). Reports every arm on the named examples:
+
+  GOLD_1055  XAUUSD_i 2026-12-01 BUY 10:55 (hard_sl -$6.33)   [user report]
+  US30_1000  US30_i    2026-12-01 BUY 10:00 (hard_sl -$5.85)   [user report]
+  NAS_2210   NAS100_i  2026-11-30 SELL 22:10 (MFE +9.1 -> -$5.69 hard_sl)
+  NAS_0425   NAS100_i  2026-12-01 BUY 04:25 (MFE +124 -> +$5.50/+61.1)
+  NAS_1910   NAS100_i  2026-11-30 BUY 19:10 (trail_sl +3.20; gave back +88)
+
+Arms (all strictly causal, same tick stream):
+  S_OLD  deployed behaviour (M1 flags off)
+  S_EXIT immediate M1 counter-exit (v1 attempt; shown for honesty)
+  S_LOCK immediate M1 counter-exit + re-entry LOCKOUT until M1 bias realigns
+  S_VETO entry veto only (block entries when M1 bias is opposite)
+  S_FIX  S_LOCK + S_VETO (full candidate)
+  S_FIXB S_FIX + partial bank: exit a winner when M1 bias flips against you
+         AND unrealized >= +0.5 x atr_entry at a closed M5 bar
+
+stdout only. Usage:
+    PYTHONPATH=src python3 scripts/audit_m1_slope_examples.py --logs-dir ~/trade-mcp-live/logs --symbols XAUUSD_i US30_i NAS100_i
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from trade_mcp.m1_momentum import clean_ohlcv_bars  # noqa: E402
+from trade_mcp.multi_symbol_aw_v4 import DEFAULT_ALPARI_SPECS, analyze_scale_free_m1_context  # noqa: E402
+from trade_mcp.m5_candle_trend_engine import (  # noqa: E402
+    M5CandleTrendEngine,
+    build_m5_pullback_config,
+)
+from trade_mcp.s1_velocity_surfer import analyze_m1_sr_context  # noqa: E402
+
+TICK_GLOB = "logs"  # not used directly; discovery via glob below
+
+EXAMPLES: dict[str, tuple[str, str, float, str]] = {
+    "GOLD_1055": ("XAUUSD_i", "2026-12-01", 10 * 3600 + 55 * 60, "buy"),
+    "US30_1000": ("US30_i", "2026-12-01", 10 * 3600 + 0 * 60, "buy"),
+    "NAS_2210": ("NAS100_i", "2026-11-30", 22 * 3600 + 10 * 60, "sell"),
+    "NAS_0425": ("NAS100_i", "2026-12-01", 4 * 3600 + 25 * 60, "buy"),
+    "NAS_1910": ("NAS100_i", "2026-11-30", 19 * 3600 + 10 * 60, "buy"),
+}
+
+
+def discover(logs_dir: Path, symbol: str) -> list[Path]:
+    import re
+    rx = re.compile(rf"^s1_ticks_{re.escape(symbol)}_(\d{{8}})\.jsonl$")
+    out = []
+    if not logs_dir.is_dir():
+        return out
+    for f in logs_dir.glob(f"s1_ticks_{symbol}_*.jsonl"):
+        m = rx.match(f.name)
+        if m:
+            out.append((m.group(1), f))
+    return [f for _d, f in sorted(out)]
+
+
+def load_ticks(file: Path) -> list[tuple[float, float, float]]:
+    raw: list[tuple[float, float, float]] = []
+    with file.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                row = json.loads(s)
+                ts = float(row["ts"]); bid = float(row["bid"]); ask = float(row["ask"])
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if ts > 0 and bid > 0 and ask >= bid:
+                raw.append((ts, bid, ask))
+    raw.sort(key=lambda t: t[0])
+    # dedupe 0.22s like production loader
+    dedup: list[tuple[float, float, float]] = []
+    last = -1e18
+    for item in raw:
+        if item[0] - last >= 0.22:
+            dedup.append(item)
+            last = item[0]
+    return dedup
+
+
+def build_engine(symbol: str, mid_px: float, rm: float) -> M5CandleTrendEngine:
+    if symbol.upper().startswith("XAUUSD"):
+        cfg = build_m5_pullback_config(symbol=symbol, usd_per_price_unit=100.0,
+                                       volume_min=0.01, volume_step=0.01, digits=2,
+                                       risk_multiplier=rm, active_server_hours=None)
+    elif symbol in DEFAULT_ALPARI_SPECS:
+        spec = DEFAULT_ALPARI_SPECS[symbol]
+        cfg = build_m5_pullback_config(symbol=symbol,
+                                       usd_per_price_unit=spec.usd_per_price_unit(mid_px),
+                                       volume_min=spec.volume_min, volume_step=spec.volume_step,
+                                       digits=int(spec.digits), risk_multiplier=rm,
+                                       active_server_hours=None)
+    else:
+        cfg = build_m5_pullback_config(symbol=symbol, usd_per_price_unit=1.0,
+                                       volume_min=0.01, volume_step=0.01, digits=2,
+                                       risk_multiplier=rm, active_server_hours=None)
+    return M5CandleTrendEngine(cfg=cfg, initial_capital_usd=1000.0)
+
+
+def make_m1_ctx_fn(symbol: str) -> Callable[[list[list[float]], float], dict[str, Any]]:
+    if symbol.upper().startswith("XAUUSD"):
+        return lambda bars, ts: analyze_m1_sr_context(bars, server_now_ts=ts)
+    return lambda bars, ts: analyze_scale_free_m1_context(bars, server_now_ts=ts)
+
+
+def arm_flags(arm: str) -> tuple[bool, bool]:
+    return {"S_OLD": (False, False), "S_EXIT": (False, True), "S_LOCK": (False, True),
+            "S_VETO": (True, False), "S_FIX": (True, True), "S_FIXB": (True, True)}[arm]
+
+
+def lockout_guard() -> Callable[[Any, str, Any, Any], bool]:
+    state = {"locked": False}
+
+    def eg(eng, side, ctx, bar):
+        bias = int((ctx or {}).get("bias") or 0) if isinstance(ctx, dict) else 0
+        against = (bias < 0) if side == "buy" else (bias > 0)
+        if bias != 0:
+            # bias realigned with (or against) the side: update lockout
+            state["locked"] = against
+        return state["locked"] and against
+
+    return eg
+
+
+def bank_guard() -> Callable[[Any, float, float, float, Any, Any], str | None]:
+    def bx(eng, ts, bid, ask, bar, ctx):
+        basket = eng.basket
+        if basket is None:
+            return None
+        bias = int((ctx or {}).get("bias") or 0) if isinstance(ctx, dict) else 0
+        against = (bias < 0) if basket["side"] == "buy" else (bias > 0)
+        if not against:
+            return None
+        atr_e = float(basket.get("atr_entry") or 0.0)
+        if atr_e <= 0.0:
+            return None
+        d = (float(basket["best_px"]) - float(basket["avg_entry"])) if basket["side"] == "buy" else (
+            float(basket["avg_entry"]) - float(basket["best_px"]))
+        # partial bank: already favorable >= +0.5 x atr at entry's metric best
+        if d >= 0.5 * atr_e:
+            return "m1_flip_bank"
+        return None
+
+    return bx
+
+
+def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float) -> dict[str, Any]:
+    mid_px = 0.0
+    for f in files:
+        ticks_peek = load_ticks(f)
+        if ticks_peek:
+            mid_px = 0.5 * (ticks_peek[len(ticks_peek) // 2][1] + ticks_peek[len(ticks_peek) // 2][2])
+            break
+    eng = build_engine(symbol, mid_px, rm)
+    veto, exit_ = arm_flags(arm)
+    eng.cfg.m1_counter_veto = veto
+    eng.cfg.m1_counter_exit = exit_
+    if arm in ("S_LOCK", "S_FIX", "S_FIXB"):
+        eng.cfg.entry_guard = lockout_guard()
+    if arm == "S_FIXB":
+        eng.cfg.bar_exit_guard = bank_guard()
+
+    ctx_fn = make_m1_ctx_fn(symbol)
+    m1_bars: list[list[float]] = []
+    cur_min = None
+    bo = bh = bl = bc = 0.0
+    ctx: dict[str, Any] = {"bias": 0, "label": "INSUFFICIENT_M1", "support": None, "resistance": None, "atr_m1": 0.0,
+                           "pullback_resume": False, "last_close": 0.0}
+    trades: list[dict] = []
+    last_ts, last_bid, last_ask = 0.0, mid_px, mid_px
+    per_day: dict[str, float] = {}
+    for file in files:
+        ticks = load_ticks(file)
+        day = file.stem.rsplit("_", 1)[-1]
+        day_iso = f"{day[:4]}-{day[4:6]}-{day[6:]}"
+        day_start_realized = eng.realized_pnl_usd
+        for ts, bid, ask in ticks:
+            mid = 0.5 * (bid + ask)
+            m = int(ts // 60) * 60
+            if cur_min is None:
+                cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
+            elif m != cur_min:
+                m1_bars.append([float(cur_min), bo, bh, bl, bc, 1.0])
+                if len(m1_bars) > 200:
+                    m1_bars = m1_bars[-200:]
+                ctx = ctx_fn(m1_bars, ts)
+                cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
+            else:
+                if mid > bh:
+                    bh = mid
+                if mid < bl:
+                    bl = mid
+                bc = mid
+            for ev in eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=ctx):
+                if ev.get("type") == "CLOSE_ALL" and isinstance(ev.get("wave"), dict):
+                    trades.append(ev["wave"])
+            last_ts, last_bid, last_ask = ts, bid, ask
+        per_day[day_iso] = round(eng.realized_pnl_usd - day_start_realized, 2)
+    if eng.basket is not None:
+        for ev in eng.close_open(last_ts, last_bid, last_ask, reason="eof_day"):
+            if ev.get("type") == "CLOSE_ALL" and isinstance(ev.get("wave"), dict):
+                w = dict(ev["wave"]); w["eof_day"] = True; trades.append(w)
+    return {"trades": trades, "per_day": per_day, "total": round(eng.realized_pnl_usd, 2)}
+
+
+def match_example(trades: list[dict], symbol: str, day_iso: str, secs_of_day: float, side: str) -> dict | None:
+    day0 = datetime(int(day_iso[:4]), int(day_iso[5:7]), int(day_iso[8:10]), tzinfo=timezone.utc).timestamp()
+    target = day0 + secs_of_day
+    best, best_dt = None, 6 * 60 + 1  # ±6 minutes
+    for t in trades:
+        if str(t.get("symbol")) != symbol or str(t.get("side")) != side:
+            continue
+        dt = abs(float(t.get("opened_at", 0.0)) - target)
+        if dt < best_dt:
+            best, best_dt = t, dt
+    return best
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Per-example M1 slope scorecard (user-flagged trades only).")
+    ap.add_argument("--logs-dir", default=str(ROOT / "logs"))
+    ap.add_argument("--symbols", nargs="*", default=["XAUUSD_i", "US30_i", "NAS100_i"])
+    ap.add_argument("--risk-mult", type=float, default=1.0)
+    ap.add_argument("--arms", nargs="*", default=["S_OLD", "S_EXIT", "S_LOCK", "S_VETO", "S_FIX", "S_FIXB"])
+    args = ap.parse_args(argv)
+
+    files_by_symbol = {s: discover(Path(args.logs_dir), s) for s in args.symbols}
+    for s, fs in files_by_symbol.items():
+        print(f"{s}: {len(fs)} روز فایل تیک پیدا شد: {[f.name for f in fs]}")
+    arms = args.arms
+
+    results: dict[str, dict[str, Any]] = {}
+    for arm in arms:
+        results[arm] = {}
+        for symbol in args.symbols:
+            files = files_by_symbol[symbol]
+            if not files:
+                results[arm][symbol] = {"trades": [], "per_day": {}, "total": 0.0}
+                continue
+            results[arm][symbol] = replay_symbol(symbol, files, arm, args.risk_mult)
+
+    print("\n" + "=" * 118)
+    print("EXAMPLE CHECK — معاملاتِ پرچم‌زدهٔ خودت (هر arm جدا؛ eof_day = باز ماند)")
+    print("=" * 118)
+    for ex_name, (symbol, day, secs, side) in EXAMPLES.items():
+        if symbol not in args.symbols:
+            continue
+        print(f"\n--- {ex_name}  {symbol} {day} {side.upper()} ~{int(secs//3600):02d}:{int(secs%3600//60):02d} ---")
+        any_hit = False
+        for arm in arms:
+            t = match_example(results[arm][symbol]["trades"], symbol, day, secs, side)
+            if t is None:
+                print(f"  {arm:6s}: (در این arm سیگنال متناظری نشد / زمانش فرق کرد)")
+                continue
+            any_hit = True
+            eof = " باز ماند*" if t.get("eof_day") else ""
+            hm = datetime.fromtimestamp(float(t["opened_at"]), tz=timezone.utc).strftime("%H:%M:%S")
+            print(f"  {arm:6s}: BUY/SELL {hm} → {t.get('exit_reason')}{eof}  net {float(t['net_pnl_usd']):+.2f}$  (wave {t.get('wave_id')})")
+        if not any_hit:
+            print("  (هیچ arm ای این مثال را بازتولید نکرد — state/feed متفاوت با live؛ نتیجه را پایین روزانه ببین)")
+
+    print("\n" + "=" * 118)
+    print("DAY TOTALS PER ARM (زنجیره‌ایwarm across days)")
+    print("=" * 118)
+    header = f"{'ARM':8s} {'SYMBOL':12s} {'روزانه':40s} {'TOTAL':>10s}"
+    print(header)
+    for arm in arms:
+        for symbol in args.symbols:
+            res = results[arm][symbol]
+            days = " ".join(f"{d}:{v:+.2f}" for d, v in sorted(res["per_day"].items()))
+            print(f"{arm:8s} {symbol:12s} {days:40s} {res['total']:>+10.2f}")
+    print("\n* eof_day = در آخرین تیک روز بسته شد (فقط برای حساب‌داری)")
+    print("قاعده: فقط وقتی مثال‌های خودت (بالا) بهتر شدند سراغ تست بیشتر می‌رویم؛ نمی‌رویم سراسری.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
