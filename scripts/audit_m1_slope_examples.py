@@ -23,6 +23,21 @@ Arms (all strictly causal, same tick stream):
   T_IMP_45  T_IMP_CUT but only inside the first 45 minutes of the basket
          (NAS_0425 tick-verdict: unwindowed cut fired at minute 69 and would
          have turned a +5.50$ winner into -1.81$; unvalidated hypothesis)
+  TSLOPE    early EXIT when a rolling 30-sample (10s mid) OLS slope t-value
+         flips hard against the position AND total 5-minute drift <= -0.25R
+         AND unrealized gain <= -0.35R. Default-OFF audit arm (2026-12-01,
+         from an outside research pass: "Trend Scanning"). NOT validated —
+         honest caveats: thresholds were picked a-priori by that pass and its
+         own reported gold number (t=-5.87) does NOT clear its -6.0 bar, so the
+         5-trade table was hindsight-selected and gold likely never fires;
+         t is a uniformity score, NOT a probability (prices autocorrelate);
+         CUSUM was a no-op and is not implemented. The window here is a GLOBAL
+         rolling one (warm BEFORE entries, unlike the quick test) and the exit
+         closes INSIDE the causal stream, so re-entries are counted.
+         Kaminski & Lo, "When Do Stop-Loss Rules Stop Losses?" (daily data —
+         only a warning for scalps): stop-loss helps under trending returns,
+         hurts under mean-reversion. Gate unchanged: 11-26/11-27 must not go
+         negative and 12-01 must not worsen, else the arm is rejected.
 
 stdout only. Usage:
     PYTHONPATH=src python3 scripts/audit_m1_slope_examples.py \
@@ -39,6 +54,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -161,6 +177,19 @@ def make_m1_ctx_fn(symbol: str) -> Callable[[list[list[float]], float], dict[str
     return lambda bars, ts: analyze_scale_free_m1_context(bars, server_now_ts=ts)
 
 
+def _slope_t(window: list[float]) -> tuple[float, float]:
+    """OLS slope (per sample) and t-value of that slope over `window`.
+    t is a uniformity score, not a statistical probability."""
+    n = len(window)
+    mx = (n - 1) / 2.0
+    my = sum(window) / n
+    sxx = sum((i - mx) ** 2 for i in range(n))
+    b = sum((i - mx) * (y - my) for i, y in enumerate(window)) / sxx
+    sse = sum((y - my - b * (i - mx)) ** 2 for i, y in enumerate(window))
+    t = b / math.sqrt(sse / (n - 2) / sxx) if sse > 0 else 0.0
+    return b, t
+
+
 def arm_flags(arm: str) -> dict[str, object]:
     """Flag overrides per arm. Engine defaults are now all-off, so S_OLD = {}.
 
@@ -201,6 +230,10 @@ def arm_flags(arm: str) -> dict[str, object]:
         "CSE_2": {"_cfg": {"counter_streak_exit_bars": 2}},
         "CSE_4": {"_cfg": {"counter_streak_exit_bars": 4}},
         "CSE3_ATR6": {"_cfg": {"counter_streak_exit_bars": 3, "atr_len": 6}},
+        # --- trend-scanning exit probe (2026-12-01 outside research pass) ---
+        # NOT an engine feature: replay_symbol implements the exit inline so the
+        # production engine file stays byte-identical. Default-off audit arm.
+        "TSLOPE": {"_tslope": True},
     }[arm]
 
 
@@ -277,6 +310,10 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
     ctx: dict[str, Any] = {"bias": 0, "label": "INSUFFICIENT_M1", "support": None, "resistance": None, "atr_m1": 0.0,
                            "pullback_resume": False, "last_close": 0.0}
     trades: list[dict] = []
+    tslope_on = bool(arm_flags(arm).get("_tslope"))
+    mids_window: list[float] = []
+    last_sample = [0.0]
+    r_track: dict[str, Any] = {"wave_id": None, "r_px": 0.0}
     last_ts, last_bid, last_ask = 0.0, mid_px, mid_px
     per_day: dict[str, float] = {}
     cur_day = None
@@ -314,6 +351,33 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
         for ev in eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=ctx):
             if ev.get("type") == "CLOSE_ALL" and isinstance(ev.get("wave"), dict):
                 trades.append(ev["wave"])
+        if tslope_on:
+            # GLOBAL rolling window (warm before entries): 30 mid samples, 10s apart.
+            if ts - last_sample[0] >= 10.0:
+                mids_window.append(mid)
+                if len(mids_window) > 30:
+                    mids_window.pop(0)
+                last_sample[0] = ts
+            b = eng.basket
+            if b is None:
+                r_track["wave_id"] = None
+                r_track["r_px"] = 0.0
+            else:
+                if r_track["wave_id"] != b.get("wave_id"):
+                    # basket just opened: capture the INITIAL stop distance (R)
+                    r_track["wave_id"] = b.get("wave_id")
+                    r_track["r_px"] = abs(float(b.get("avg_entry")) - float(b.get("stop")))
+                r = float(r_track["r_px"])
+                side = 1.0 if b.get("side") == "buy" else -1.0
+                gain_px = (mid - float(b.get("avg_entry"))) * side
+                if len(mids_window) >= 30 and r > 0.0:
+                    slope, t_val = _slope_t(mids_window)
+                    if (side * t_val <= -6.0
+                            and side * slope * (len(mids_window) - 1) <= -0.25 * r
+                            and gain_px <= -0.35 * r):
+                        for ev in eng.close_open(ts, bid, ask, reason="tslope_exit"):
+                            if ev.get("type") == "CLOSE_ALL" and isinstance(ev.get("wave"), dict):
+                                trades.append(ev["wave"])
         last_ts, last_bid, last_ask = ts, bid, ask
     if cur_day is not None:
         per_day[cur_day] = round(eng.realized_pnl_usd - day_start_realized, 2)
@@ -430,6 +494,14 @@ def main(argv: list[str] | None = None) -> int:
                 hm = datetime.fromtimestamp(float(t["opened_at"]), tz=timezone.utc).strftime("%m-%d %H:%M:%S")
                 cm = datetime.fromtimestamp(float(t.get("closed_at", 0.0)), tz=timezone.utc).strftime("%H:%M:%S") if t.get("closed_at") else "  ?  "
                 print(f"  w{int(t.get('wave_id', 0)):<3d} {str(t.get('side')):4s} open {hm} → {str(t.get('exit_reason')):18s} net {float(t['net_pnl_usd']):+.2f}$")
+
+    if "TSLOPE" in arms:
+        for symbol in args.symbols:
+            tt = results["TSLOPE"][symbol]["trades"]
+            fires = [t for t in tt if str(t.get("exit_reason")) == "tslope_exit"]
+            tot = sum(float(t.get("net_pnl_usd") or 0.0) for t in fires)
+            print(f"TSLOPE {symbol}: fires={len(fires)}  Σ pnl of tslope-closed trades={tot:+.2f}$  "
+                  f"(فقط امکانی آزمایشی است؛ هیچ کدام از این‌ها بدون gate اعمال نمی‌شود)")
 
     print("\n* eof_day = در آخرین تیک روز بسته شد (فقط برای حساب‌داری)")
     print("قاعده: فقط وقتی مثال‌های خودت (بالا) بهتر شدند سراغ تست بیشتر می‌رویم؛ نمی‌رویم سراسری.")

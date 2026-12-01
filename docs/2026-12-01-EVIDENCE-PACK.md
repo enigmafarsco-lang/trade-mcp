@@ -229,3 +229,23 @@ PYTHONPATH=src python3 -m pytest tests/test_gold_momentum_death_stage.py -q
 ## ۱۳) نصب جراحی knobهای GOLD Demo (بدون `cp` کور) — ۲۰۲۶-۱۲-۰۱ شب
 
 دیف 189 خطیِ لایو-only decode شد: **فقط ۴ خط `>`** — (الف) `return M5CandleTrendConfig(` که در شاخه `cfg = …` شده (همان rename خود ما)، (ب) `if … > 120.0 …` ثایت hardcoded در snapshot قدیمی (پیش‌فرض شاخه `gap_reset_sec=120.0` = byte-identical)، (ج) `self._on_bar_close(ts, bid, ask, closed_bar, external_has_open=external_has_open)` (drift فرمت/آرگومان‌ها). **هیچ کد پنهان و لایو-onlys وجود ندارد.** با این حال جایگزینی کامل رد شد و به‌جای آن `scripts/apply_gold_stage_knobs.py` ساخته شد: فقط ۳ anchor را می‌سازد (import os / rename / knob block قبل از `def build_m5_supertrend_config(`)، پیش‌فرض dry-run؛ هر anchor ازدست‌رفته ⇒ abort بدون نوشتن؛ idempotent؛ بک‌آپ `.bak-<ts>` نگه می‌دارد؛ roundtrip خودکار روی reconstruction از فایل کامیت‌شده **byte-identical** سبز شد و parse-check دارد.
+
+## ۱۴) بازبین بیرونی شماره ۲: TSLOPE (Trend Scanning) — arm آفلاین اضافه شد (۲۰۲۶-۱۲-۰۱)
+
+**خواستهٔ بازبین:** تست «شیب رگرسیون + t-value» (Trend Scanning) به‌عنوان محافظ خروج زودهنگام. یافته‌های او (با حفظ صداقت): CUSUM در تست سریع عمل نکرد (پیاده نشد)؛ Page-Hinkley/River و کالمن تست نشده؛ تست ۵ معامله‌ای **هیندسایت** بود (فقط بعد از دیدن ضررها انتخاب شده) و جدولش با آستانه‌های خودش هم نمی‌خواند (t طلا −5.87 < ستوانهٔ خروج خودش −6.0) — پس «طلا کمکی نگرفت چون پنجرهٔ ۵ دقیقه فقط از ورود پر می‌شد». هشدار Kaminski & Lo (*When Do Stop-Loss Rules Stop Losses?*، دادهٔ روزانه ⇒ فقط هشدار برای اسکالپ): حد ضرر در بازده‌های ادامه‌دار کمک می‌کند و در بازار برگشتی ضرر می‌زند. `t` در اینجا امتیاز یکنواختی شیب است، نه احتمال آماری.
+
+**پیاده‌سازی (همین commit):**
+- arm جدید `TSLOPE` در `scripts/audit_m1_slope_examples.py` — **آفلاین، default-off**؛ موتور production دست نخورده (md5 موتور لایو/شاخه تأییدشده = `78da72f…`؛ نام این arm در `arm_flags` فقط فلگ `_tslope` می‌گذارد و `_build_arm_engine` نادیده‌اش می‌گیرد).
+- خروج **داخل stream علّی** replay اعمال می‌شود (با `eng.close_open(…, reason="tslope_exit")` مثل مسیر `eof_day`) ⇒ state موتور سازگار می‌ماند و **ورود دوباره بعد از خروج شمرده می‌شود** (برخلاف تست سریع).
+- پنجرهٔ GLOBALِ ۳۰ نمونهٔ ۱۰ثانیه‌ای از mid — **قبل از ورود هم گرم است** (مشکل «پنجره فقط از ورود پر می‌شد» برای طلا حل شد).
+- R هر باش = فاصلهٔ استاپِ اولیهٔ آن باش (در لحظهٔ باز شدن باش گرفته می‌شود).
+- آستانه‌ها دقیقاً همان انتخاب a-priori بازبین: `side*t ≤ −6.0` و `side*b*(n−1) ≤ −0.25R` و `gain ≤ −0.35R` — **عمداً تغییر داده نشدند**.
+- smoke test روی fixture مصنوعیِ ریپو (`logs/s1_ticks_TEST_*.jsonl`) اجرا شد: مسیر کامل کار کرد (fires ثبت شد، گزارش چاپ شد). **اعداد fixture بی‌ارزش‌اند** — فقط plumbing تأیید شد.
+
+**گیت (همان‌که قبلاً اعلام شد): روی لاگ‌های ادغام‌شدهٔ کاربر، ۱۱-۲۶ و ۱۱-۲۷ منفی نشوند و ۱۲-۰۱ بدتر نشود؛ وگرنه رد می‌شود. حتی قبول هم با تست default-OFF در سطح موتور + walk-forward + «بله»ی مالک؛ بدون آن هیچ سیمی به استودیو نیست. اجرا روی ماشین کاربر:**
+```bash
+cd /media/joshua/SATA500/Trade/trade-mcp && git pull origin arena/eda8c090-trade-mcp
+PYTHONPATH=src python3 scripts/audit_m1_slope_examples.py \
+  --logs-dir /media/joshua/SATA500/Trade/trade-mcp/logs ~/trade-mcp-live/logs \
+  --symbols XAUUSD_i US30_i NAS100_i --arms S_OLD TSLOPE 2>&1 | tee /tmp/tslope.txt
+```
