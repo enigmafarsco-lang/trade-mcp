@@ -15,7 +15,9 @@ import atexit
 import contextlib
 import hashlib
 import json
+import math
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -41,6 +43,8 @@ from trade_mcp.multi_symbol_aw_v4 import (
 )
 
 WEB_DIR = Path(__file__).with_name("web")
+TICK_ARCHIVE_RE = re.compile(r"^s1_ticks_(.+?)_(\d{8})\.jsonl$")
+_math_isfinite = math.isfinite
 
 ALL_STUDIO_SYMBOLS: tuple[tuple[str, str, str], ...] = (
     ("XAUUSD_i", "Gold", "DEMO"),
@@ -1322,6 +1326,171 @@ class StudioDataReader:
             "markers": markers,
         }
 
+    def build_offline_ticks(self, symbol: str, *, start_ts: float, end_ts: float, max_points: int = 1500) -> dict[str, Any]:
+        """Read-only replay of the recorded 1-second tick archive for any symbol.
+
+        Streams logs/s1_ticks_<SYM>_*.jsonl, keeps only rows with
+        start_ts <= ts < end_ts, buckets to whole seconds, then stride-samples to
+        at most max_points. Also reports archive-quality stats (coverage, max gap,
+        gaps > 60s, max frozen run, worst spread) so you can see exactly when the
+        recorder stopped or the feed froze. No MT5, no orders, no journal writes.
+        """
+        sym = symbol.strip() or "XAUUSD_i"
+        lim = max(60, min(6000, int(max_points)))
+        t0, t1 = float(start_ts), float(end_ts)
+        if not (_math_isfinite(t0) and _math_isfinite(t1) and t1 > t0):
+            return {"ok": False, "error": "invalid range: need start < end (epoch seconds)", "symbol": sym}
+        if (t1 - t0) > 4 * 86400.0:
+            return {"ok": False, "error": "range too large (max 96h)", "symbol": sym}
+        files = _all_tick_files(self.logs_dir, sym)
+
+        # Pass 1: aggregate stats over the window (cheap scan, no point storage)
+        rows_in_win = 0
+        first_ts = None
+        last_ts = None
+        prev_ts = None
+        max_gap = 0.0
+        max_gap_at = None
+        gap_count = 0
+        frozen_run = 0
+        frozen_max = 0
+        prev_q = None
+        spr_max = 0.0
+        spr_sum = 0.0
+        bad_rows = 0
+        by_sec: dict[int, tuple[float, float, float]] = {}
+        for p in files:
+            try:
+                fh = p.open("r", encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            with fh:
+                for line in fh:
+                    s = line.strip()
+                    if not s:
+                        continue
+                    try:
+                        r = json.loads(s)
+                        ts = float(r["ts"]); b = float(r["bid"]); a = float(r["ask"])
+                    except Exception:
+                        bad_rows += 1
+                        continue
+                    if not (t0 <= ts < t1):
+                        continue
+                    if not (_math_isfinite(ts) and _math_isfinite(b) and _math_isfinite(a)) or b <= 0.0 or a < b:
+                        bad_rows += 1
+                        continue
+                    rows_in_win += 1
+                    if first_ts is None or ts < first_ts:
+                        first_ts = ts
+                    if last_ts is None or ts > last_ts:
+                        last_ts = ts
+                    if prev_ts is not None:
+                        gap = ts - prev_ts
+                        if gap > max_gap:
+                            max_gap = gap
+                            max_gap_at = ts
+                        if gap > 60.0:
+                            gap_count += 1
+                    # Frozen runs are counted on raw tick equality (same bid&ask)
+                    if prev_q == (b, a):
+                        frozen_run += 1
+                        if frozen_run > frozen_max:
+                            frozen_max = frozen_run
+                    else:
+                        frozen_run = 1
+                        prev_q = (b, a)
+                    prev_ts = ts
+                    if last_ts is not None:
+                        spr = (a - b)
+                        mid = 0.5 * (a + b)
+                        if mid > 0.0:
+                            sp = spr / mid * 100.0
+                            if sp > spr_max:
+                                spr_max = sp
+                        spr_sum += spr
+                    by_sec[int(ts)] = (ts, b, a)
+
+        # Stride-sample the per-second buckets to at most lim points
+        secs = sorted(by_sec.keys())
+        if len(secs) > lim:
+            step = len(secs) / lim
+            picked = [secs[int(i * step)] for i in range(lim)]
+            secs = sorted(set(picked))
+        points: list[dict[str, Any]] = []
+        for sec in secs:
+            ts, b, a = by_sec[sec]
+            points.append({
+                "ts": ts,
+                "time": datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%H:%M:%S"),
+                "bid": round(b, 5),
+                "ask": round(a, 5),
+                "price": round(0.5 * (b + a), 5),
+            })
+
+        mid_spr_pct = 0.0
+        if rows_in_win:
+            total_mid = 0.0
+            # avg spread % over sampled points is enough for display
+            cnt = 0
+            for pt in points:
+                m = 0.5 * (pt["bid"] + pt["ask"])
+                if m > 0:
+                    total_mid += (pt["ask"] - pt["bid"]) / m * 100.0
+                    cnt += 1
+            mid_spr_pct = (total_mid / cnt) if cnt else 0.0
+
+        return {
+            "ok": True,
+            "symbol": sym,
+            "start": t0,
+            "end": t1,
+            "count": rows_in_win,
+            "points": points,
+            "files": [p.name for p in files],
+            "files_count": len(files),
+            "first_ts": first_ts,
+            "last_ts": last_ts,
+            "max_gap_sec": round(max_gap, 1),
+            "max_gap_at": (datetime.fromtimestamp(max_gap_at, tz=timezone.utc).strftime("%H:%M:%S") if max_gap_at else None),
+            "gaps_over_60s": gap_count,
+            "frozen_max_run": frozen_max,
+            "spread_avg_pct": round(mid_spr_pct, 4),
+            "spread_max_pct": round(spr_max, 4),
+            "bad_rows": bad_rows,
+        }
+
+    def build_offline_symbols(self) -> dict[str, Any]:
+        """List symbols that have recorded tick archives + their file day range (cheap file-name scan)."""
+        rows: dict[str, dict[str, Any]] = {}
+        try:
+            for p in sorted(self.logs_dir.glob("s1_ticks_*.jsonl")):
+                m = TICK_ARCHIVE_RE.match(p.name)
+                if not m:
+                    continue
+                sym, day = m.group(1), m.group(2)
+                info = rows.setdefault(sym, {"symbol": sym, "files": 0, "bytes": 0, "days": []})
+                info["files"] += 1
+                try:
+                    info["bytes"] += int(p.stat().st_size)
+                except OSError:
+                    pass
+                info["days"].append(day)
+        except OSError:
+            pass
+        items = []
+        for sym in sorted(rows):
+            info = rows[sym]
+            days = sorted(set(info["days"]))
+            items.append({
+                "symbol": sym,
+                "files": info["files"],
+                "bytes": info["bytes"],
+                "first_day": days[0] if days else None,
+                "last_day": days[-1] if days else None,
+            })
+        return {"ok": True, "symbols": items}
+
     def build_chart(self, symbol: str, *, max_points: int = 240) -> dict[str, Any]:
         """Backward-compatible live tick chart endpoint (delegates to build_ticks)."""
         return self.build_ticks(symbol, max_points=max_points)
@@ -2234,6 +2403,31 @@ def create_studio_server(
                 sym = (qs.get("symbol") or ["XAUUSD_i"])[0]
                 lim = int(_safe_float((qs.get("limit") or ["900"])[0], 900))
                 self._send_json(reader.build_ticks(sym, max_points=lim))
+                return
+            if path == "/api/offline_symbols":
+                self._send_json(reader.build_offline_symbols())
+                return
+            if path == "/api/offline_ticks":
+                sym = (qs.get("symbol") or ["XAUUSD_i"])[0]
+                f_raw = (qs.get("from") or [""])[0]
+                t_raw = (qs.get("to") or [""])[0]
+                lim = int(_safe_float((qs.get("max_points") or ["1500"])[0], 1500))
+
+                def _as_epoch(v: str) -> float | None:
+                    v = v.strip()
+                    try:
+                        return float(v)
+                    except ValueError:
+                        pass
+                    parsed = _parse_iso_ts(v)
+                    return parsed
+
+                start_ts = _as_epoch(f_raw)
+                end_ts = _as_epoch(t_raw)
+                if start_ts is None or end_ts is None:
+                    self._send_json({"ok": False, "error": "from/to must be epoch seconds or ISO8601"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json(reader.build_offline_ticks(sym, start_ts=start_ts, end_ts=end_ts, max_points=lim))
                 return
             if path == "/api/pnl_curve":
                 sym = (qs.get("symbol") or ["ALL"])[0]

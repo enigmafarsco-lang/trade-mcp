@@ -601,6 +601,7 @@
     <nav class="view-nav">
       <button id="tabBtnLive" class="view-btn active" onclick="switchView('live')">Live Charts (Candles + 1s Ticks) &amp; Board</button>
       <button id="tabBtnPnl" class="view-btn" onclick="switchView('pnl')">Profit / Loss Curves (Gold Demo + Gold Paper + All 21 Paper)</button>
+      <button id="tabBtnOffline" class="view-btn" onclick="switchView('offline')">Offline Archive (Saved 1s Ticks)</button>
     </nav>
 
     <!-- ================= TAB 1: LIVE CHARTS & BOARD ================= -->
@@ -840,6 +841,34 @@
         </div>
       </div>
     </section>
+    <!-- ================= TAB 3: OFFLINE ARCHIVE REPLAY ================= -->
+    <section id="viewOffline" class="view-pane">
+      <div class="card" style="padding:12px 15px">
+        <div class="card-head" style="margin-bottom:8px;align-items:flex-start;flex-wrap:wrap">
+          <div>
+            <span class="card-title">Offline Archive — Saved 1-Second Ticks <span class="pill pill-paper" style="margin-left:6px">READ-ONLY</span></span>
+            <div class="sub-clock">Replays <code>logs/s1_ticks_&lt;SYM&gt;_*.jsonl</code> for any recorded symbol &amp; time range. Shows coverage, gaps and frozen runs — exactly when the recorder stopped or the feed froze. No orders, no MT5.</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+          <label class="sub-clock">Symbol<br><select id="offlineSymSelect" style="min-width:200px"></select></label>
+          <label class="sub-clock">From (local)<br><input type="datetime-local" id="offlineFrom" step="60"></label>
+          <label class="sub-clock">To (local)<br><input type="datetime-local" id="offlineTo" step="60"></label>
+          <button class="zoom-btn" onclick="offlineQuickRange('night')">Last Night 22:00 → 08:00</button>
+          <button class="zoom-btn" onclick="offlineQuickRange('24h')">Last 24h</button>
+          <button class="btn-report" onclick="fetchOffline()">Load Archive</button>
+        </div>
+        <div id="offlineStats" class="meta-row" style="margin-top:10px"></div>
+        <div id="offlineGapNote" class="sub-clock" style="margin-top:6px"></div>
+      </div>
+      <div class="card">
+        <div class="chart-wrap tall">
+          <canvas id="offlineChart"></canvas>
+          <div id="offlineEmpty" class="chart-empty"><span id="offlineEmptyMsg">Choose a symbol and time range, then press “Load Archive”.</span></div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <div id="toast" class="toast"></div>
@@ -1055,15 +1084,19 @@
       activeView = view;
       document.getElementById("viewLive").classList.toggle("active", view === "live");
       document.getElementById("viewPnl").classList.toggle("active", view === "pnl");
+      document.getElementById("viewOffline").classList.toggle("active", view === "offline");
       document.getElementById("tabBtnLive").classList.toggle("active", view === "live");
       document.getElementById("tabBtnPnl").classList.toggle("active", view === "pnl");
+      document.getElementById("tabBtnOffline").classList.toggle("active", view === "offline");
       if (view === "live") {
         setTimeout(() => {
           if (latestCandles) drawCandleChart(latestCandles);
           if (latestTicks) drawTickChart(latestTicks);
         }, 30);
-      } else {
+      } else if (view === "pnl") {
         fetchPnlCurve();
+      } else if (view === "offline" && !offlineData) {
+        fetchOffline();
       }
     }
 
@@ -1702,6 +1735,166 @@
       });
     }
 
+    /* ==================== OFFLINE ARCHIVE REPLAY (read-only) ==================== */
+    let offlineData = null;
+
+    function _offIsoLocal(d) {
+      const p = n => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
+
+    async function initOfflineSelect() {
+      const sel = document.getElementById("offlineSymSelect");
+      if (!sel || sel.options.length) return;
+      try {
+        const resp = await fetch("/api/offline_symbols", { cache: "no-store" });
+        const data = await resp.json();
+        const items = (data && data.symbols) || [];
+        for (const it of items) {
+          const op = document.createElement("option");
+          op.value = op.textContent = it.symbol;
+          op.title = `${it.files} file(s) · ${it.first_day || "?"} → ${it.last_day || "?"}`;
+          sel.appendChild(op);
+        }
+      } catch (e) { /* fall back to static list */ }
+      if (!sel.options.length) {
+        ["XAUUSD_i","NAS100_i","US500_i","US30_i","GER40_i","DJCJPC_i","XAGUSD_i","WTI_i","BRENTF7_i","CRUDEF7_i","GBPUSD_i","GBPJPY_i","USDJPY_i","EURJPY_i","AUDJPY_i","BITCOIN_i","ETHEREUM_i","PALANTIR_TECH_CFD_i","MICRON_TECH_CFD_i","SOXX_ETF_CFD_i","TQQQUS_ETF_CFD_i","UPRO_ETF_CFD_i"].forEach(s => {
+          const op = document.createElement("option");
+          op.value = op.textContent = s;
+          sel.appendChild(op);
+        });
+      }
+      if ([...sel.options].some(o => o.value === "XAUUSD_i")) sel.value = "XAUUSD_i";
+      offlineQuickRange("night");
+    }
+
+    function offlineQuickRange(kind) {
+      const from = document.getElementById("offlineFrom");
+      const to = document.getElementById("offlineTo");
+      if (!from || !to) return;
+      const now = new Date();
+      if (kind === "night") {
+        const end = new Date(now);
+        end.setHours(8, 0, 0, 0);
+        if (now < end) end.setDate(end.getDate() - 1);
+        const start = new Date(end);
+        start.setDate(start.getDate() - 1);
+        start.setHours(22, 0, 0, 0);
+        from.value = _offIsoLocal(start);
+        to.value = _offIsoLocal(end);
+      } else {
+        from.value = _offIsoLocal(new Date(now.getTime() - 24 * 3600 * 1000));
+        to.value = _offIsoLocal(now);
+      }
+    }
+
+    async function fetchOffline() {
+      const sel = document.getElementById("offlineSymSelect");
+      const fEl = document.getElementById("offlineFrom");
+      const tEl = document.getElementById("offlineTo");
+      const stats = document.getElementById("offlineStats");
+      const note = document.getElementById("offlineGapNote");
+      const empty = document.getElementById("offlineEmpty");
+      const msg = document.getElementById("offlineEmptyMsg");
+      if (!sel || !fEl || !tEl) return;
+      const t0 = Math.floor(new Date(fEl.value).getTime() / 1000);
+      const t1 = Math.floor(new Date(tEl.value).getTime() / 1000);
+      if (!isFinite(t0) || !isFinite(t1) || t1 <= t0) {
+        showToast("Invalid time range (from must be before to)", true);
+        return;
+      }
+      empty.style.display = "flex";
+      msg.textContent = "Loading archive… (10h of 1s ticks can take a few seconds)";
+      try {
+        const url = `/api/offline_ticks?symbol=${encodeURIComponent(sel.value)}&from=${t0}&to=${t1}&max_points=1800`;
+        const resp = await fetch(url, { cache: "no-store" });
+        const data = await resp.json();
+        if (!resp.ok || data.ok === false) {
+          msg.textContent = `Failed: ${(data && data.error) || ("HTTP " + resp.status)}`;
+          return;
+        }
+        offlineData = data;
+        empty.style.display = "none";
+        const fmtTs = ts => (ts ? new Date(ts * 1000).toLocaleString() : "—");
+        stats.innerHTML = `
+          <span>Ticks: <b class="num">${(data.count || 0).toLocaleString()}</b></span>
+          <span>Files: <b class="num">${data.files_count || 0}</b></span>
+          <span>Span: <b class="num">${data.first_ts ? Math.round(data.last_ts - data.first_ts).toLocaleString() : 0}s</b></span>
+          <span>Max gap: <b class="num">${(data.max_gap_sec ?? 0).toFixed(1)}s</b>${data.max_gap_at ? " at " + esc(data.max_gap_at) : ""}</span>
+          <span>Gaps &gt;60s: <b class="num">${data.gaps_over_60s ?? 0}</b></span>
+          <span>Frozen max run: <b class="num">${data.frozen_max_run ?? 0}</b></span>
+          <span>Avg spread: <b class="num">${(data.spread_avg_pct ?? 0).toFixed(4)}%</b></span>
+          <span>Max spread: <b class="num">${(data.spread_max_pct ?? 0).toFixed(4)}%</b></span>`;
+        note.textContent = `First tick ${fmtTs(data.first_ts)} → last tick ${fmtTs(data.last_ts)}. Red bands mark silence >60s (feed/recorder stopped there).`;
+        drawOfflineChart();
+      } catch (e) {
+        msg.textContent = `Error: ${(e && e.message) || e}`;
+      }
+    }
+
+    function drawOfflineChart() {
+      const data = offlineData;
+      const canvas = document.getElementById("offlineChart");
+      const empty = document.getElementById("offlineEmpty");
+      if (!canvas) return;
+      const pts = (data && data.points) || [];
+      if (!pts.length) {
+        empty.style.display = "flex";
+        document.getElementById("offlineEmptyMsg").textContent = "No ticks recorded in this range.";
+        return;
+      }
+      empty.style.display = "none";
+      const { ctx, W, H } = setupCanvas(canvas);
+      ctx.clearRect(0, 0, W, H);
+      const padL = 58, padR = 12, padT = 12, padB = 22;
+      const plotW = Math.max(10, W - padL - padR), plotH = Math.max(10, H - padT - padB);
+      let mn = Infinity, mx = -Infinity;
+      for (const p of pts) { if (p.price < mn) mn = p.price; if (p.price > mx) mx = p.price; }
+      const padPad = (mx - mn) * 0.06 || Math.max(mx * 0.0005, 1e-6);
+      mn -= padPad; mx += padPad;
+      const t0 = pts[0].ts, t1 = pts[pts.length - 1].ts;
+      const tspan = Math.max(1, t1 - t0);
+      const xOf = ts => padL + ((ts - t0) / tspan) * plotW;
+      const yOf = v => padT + (1 - (v - mn) / (mx - mn)) * plotH;
+      // red bands where the recorder went silent for >60s
+      for (let i = 1; i < pts.length; i++) {
+        if (pts[i].ts - pts[i - 1].ts > 60) {
+          ctx.fillStyle = "rgba(244, 63, 94, 0.16)";
+          ctx.fillRect(xOf(pts[i - 1].ts), padT, Math.max(2, xOf(pts[i].ts) - xOf(pts[i - 1].ts)), plotH);
+        }
+      }
+      // gridlines + y labels
+      ctx.lineWidth = 1;
+      ctx.font = "10px ui-monospace, monospace";
+      for (let g = 0; g <= 4; g++) {
+        const v = mn + ((mx - mn) * g) / 4;
+        const y = yOf(v);
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.15)";
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+        ctx.fillStyle = "rgba(226, 232, 240, 0.7)";
+        ctx.fillText(fmtPrice(v), 4, y + 3);
+      }
+      // x labels: first / middle / last (local time)
+      const tLbl = ts => new Date(ts * 1000).toLocaleTimeString();
+      ctx.fillStyle = "rgba(148, 163, 184, 0.9)";
+      ctx.fillText(tLbl(t0), padL, H - 8);
+      const midT = tLbl(pts[Math.floor(pts.length / 2)].ts);
+      ctx.fillText(midT, padL + plotW / 2 - ctx.measureText(midT).width / 2, H - 8);
+      const endT = tLbl(t1);
+      ctx.fillText(endT, padL + plotW - ctx.measureText(endT).width, H - 8);
+      // price line + soft area fill
+      ctx.beginPath();
+      pts.forEach((p, i) => { const x = xOf(p.ts), y = yOf(p.price); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.lineTo(xOf(t1), yOf(mn));
+      ctx.lineTo(xOf(t0), yOf(mn));
+      ctx.closePath();
+      ctx.fillStyle = "rgba(56, 189, 248, 0.10)";
+      ctx.fill();
+    }
+
     /* ==================== SELECTION & CONTROLS ==================== */
     function selectSymbol(sym) {
       selectedSymbol = sym;
@@ -2159,11 +2352,14 @@
       if (activeView === "live") {
         if (latestCandles) drawCandleChart(latestCandles);
         if (latestTicks) drawTickChart(latestTicks);
-      } else if (latestPnl) {
+      } else if (activeView === "pnl" && latestPnl) {
         drawPnlCharts(latestPnl);
+      } else if (activeView === "offline" && offlineData) {
+        drawOfflineChart();
       }
     });
 
+    initOfflineSelect();
     fetchState();
     fetchCandles();
     fetchTicks();
