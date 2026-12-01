@@ -20,6 +20,7 @@ so the engine is 100% ready from tick #1).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -95,8 +96,15 @@ class M5CandleTrendConfig:
     #   * m1_counter_exit: close an already-open basket immediately when the M1 bias
     #     is opposite the position side, instead of sitting to the hard stop.
     # m1_context is built from CLOSED M1 bars only, so both paths stay strictly causal.
+    # NOTE (offline A/B 2026-12-01): immediate counter-exit whipsaws re-entries; veto
+    # never fired at signal time. Both stay available but the variant lab is the arbiter.
     m1_counter_veto: bool = True
     m1_counter_exit: bool = True
+    # Generic experiment hooks (default None = byte-identical behaviour for production).
+    # entry_guard(eng, m1_context, bar) -> True blocks a pending entry this bar.
+    # bar_exit_guard(eng, ts, bid, ask, bar, m1_context) -> reason string closes the basket.
+    entry_guard: Callable[["M5CandleTrendEngine", str, dict[str, Any] | None, tuple[int, float, float, float, float]], bool] | None = None
+    bar_exit_guard: Callable[["M5CandleTrendEngine", float, float, float, tuple[int, float, float, float, float], dict[str, Any] | None], str | None] | None = None
     # Momentum-death exits (gold review 2026-12-01: leg ended, momentum faded /
     # direction reversed — engine then sat through its own hard stop).
     # Close immediately when Supertrend flips against an open basket, or after
@@ -538,6 +546,13 @@ class M5CandleTrendEngine:
         ema_s = float(self._ema_s or c)
         ema_s_slope = ema_s - float(self._prev_ema_s if self._prev_ema_s is not None else ema_s)
 
+        # 0) Optional experiment hook: custom closed-bar exit (variant lab only; None in production)
+        if self.basket is not None and self.cfg.bar_exit_guard is not None:
+            reason = self.cfg.bar_exit_guard(self, ts, bid, ask, bar, m1_context)
+            if reason:
+                events.extend(self.close_open(ts, bid, ask, reason=str(reason)))
+                return events
+
         # 1) Closed-bar position management (Supertrend stop tighten + max hold)
         if self.basket is not None:
             b = self.basket
@@ -631,6 +646,8 @@ class M5CandleTrendEngine:
             # if the tape on M1 says the opposite side, stand aside instead of
             # buying/selling straight into the counter-move.
             if bool(self.cfg.m1_counter_veto) and _m1_against(cand_side, m1_context):
+                return events
+            if self.cfg.entry_guard is not None and self.cfg.entry_guard(self, cand_side, m1_context, bar):
                 return events
             sl_dist = max(float(self.cfg.sl_atr_mult) * atr, float(self.cfg.min_sl_spread_mult) * spread)
             ev = self._open_position(ts=ts, bid=bid, ask=ask, side=cand_side, sl_dist=sl_dist, trigger=trig_lbl)
