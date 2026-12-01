@@ -347,3 +347,12 @@ mkdir -p ~/trade-mcp-freeze-20261202 && cp -a /media/joshua/SATA500/Trade/trade-
 - بنابراین روشن شدنِ تست کامل ردش نمی‌کند و ابهامِ «۲۶ تست» برای این شاخه جواب داده شد. ولی اعداد خودش برای طلا/US30 همچنان هیندسایت‌روی‌همان‌روز هستند.
 
 **تصمیم بدون تغییر:** arm آفلاین `scripts/audit_m1_slope_examples.py` + اجرای واحد روی فریز (`~/trade-mcp-freeze-20261202/logs`) + معیارهای §۱۷ + Copy Report + «بله» — پیش‌نیازهای قبل از هر چیز دیگری. هیچ‌کدام انجام نشده.
+
+## ۱۷-۲) ابزار تطبیق ریپلی↔ژورنال طلا ساخته و راستی‌آزمایی شد (۲۰۲۶-۱۲-۰۲)
+
+- فایل: `scripts/audit_gold_replay_match.py` (read-only؛ هیچ‌جا نمی‌نویسد مگر `--out`؛ به MT5/لایو وصل نمی‌شود).
+- کار: ریپلی طلا روی تیک‌های داده‌شده (armهای `S_OLD` و `CSE3_ATR6`) + ژورنال `gold_demo_v5_trades.jsonl`؛ تطبیق یک‌به‌یکِ side + ورود ±tolerance (پیش‌فرض ۳۰۰s)؛ گزارشِ نرخ تطابق، |Δentry time|، |Δentry/exit price|، Δpnl$ (و به ازای ۱.۰ volume)، توافق exit_reason و علامت PnL، تفکیک روزانه، و لیست‌های unmatched دو طرف. معاملات خارج پوشش فریز جدا گزارش و در نرخ تطابق شمرده نمی‌شوند.
+- راستی‌آزمایی در sandbox (تیک مصنوعی + ژورنالِ ساخته‌شده از خودِ ریپلی): تطابق ۱۰۰٪ با Δ=۰؛ با ژورنال jittered (+۱۲۰s/+۲pt) نرخ ۱۰۰٪ با Δentry=۱۲۰s/۲.۰۰pt دقیق؛ مسیرهای out-of-coverage و empty-OK هم تست شدند. با دادهٔ واقعی فقط روی همان ماشینی اجرا شود که فریز را دارد.
+- دستور اجرا (فقط خواندنی):
+  `PYTHONPATH=src python3 scripts/audit_gold_replay_match.py --logs-dir ~/trade-mcp-freeze-20261202/logs --journal ~/trade-mcp-live/logs/gold_demo_v5_trades.jsonl --arms S_OLD,CSE3_ATR6`
+- **این ابزار چیزی deploy نمی‌کند.** گیت‌های طلا سرجایشان‌اند (shadow + Copy Report + «بله»). هدفش تصمیم است: آیا ریپلی برای A/B طلا قابل اعتماد است یا نه.
