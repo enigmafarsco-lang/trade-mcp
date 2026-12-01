@@ -27,9 +27,10 @@ Arms (all strictly causal, same tick stream):
          flips hard against the position AND total 5-minute drift <= -0.25R
          AND unrealized gain <= -0.35R. Default-OFF audit arm (2026-12-01,
          from an outside research pass: "Trend Scanning"). NOT validated —
-         honest caveats: thresholds were picked a-priori by that pass and its
-         own reported gold number (t=-5.87) does NOT clear its -6.0 bar, so the
-         5-trade table was hindsight-selected and gold likely never fires;
+         honest caveats: thresholds were picked a-priori by that pass and
+         its quick 5-trade table was hindsight-selected; its reported
+         "t=5.87" figure was later clarified by the reviewer itself to be a
+         DOLLAR loss, not a t-value, so no t-vs-bar reading survives;
          t is a uniformity score, NOT a probability (prices autocorrelate);
          CUSUM was a no-op and is not implemented. The window here is a GLOBAL
          rolling one (warm BEFORE entries, unlike the quick test) and the exit
@@ -38,6 +39,9 @@ Arms (all strictly causal, same tick stream):
          only a warning for scalps): stop-loss helps under trending returns,
          hurts under mean-reversion. Gate unchanged: 11-26/11-27 must not go
          negative and 12-01 must not worsen, else the arm is rejected.
+         RESULT (user's merged-log run, 2026-12-01): REJECTED — ALL delta
+         -69.22$; 11-27 XAU +91.51->+45.78, US30 +22.75->-2.36 (negative);
+         12-01 NAS worse. Do not re-tune on seen data; fresh OOS + owner YES.
 
 stdout only. Usage:
     PYTHONPATH=src python3 scripts/audit_m1_slope_examples.py \
@@ -379,12 +383,15 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
                             if ev.get("type") == "CLOSE_ALL" and isinstance(ev.get("wave"), dict):
                                 trades.append(ev["wave"])
         last_ts, last_bid, last_ask = ts, bid, ask
-    if cur_day is not None:
-        per_day[cur_day] = round(eng.realized_pnl_usd - day_start_realized, 2)
     if eng.basket is not None:
+        # eof_day close MUST happen before the final per-day flush, otherwise
+        # the open-at-end-of-data trade's P&L lands in TOTAL but vanishes from
+        # per_day (merged-log day sums disagreed with TOTAL by exactly that P&L).
         for ev in eng.close_open(last_ts, last_bid, last_ask, reason="eof_day"):
             if ev.get("type") == "CLOSE_ALL" and isinstance(ev.get("wave"), dict):
                 w = dict(ev["wave"]); w["eof_day"] = True; trades.append(w)
+    if cur_day is not None:
+        per_day[cur_day] = round(eng.realized_pnl_usd - day_start_realized, 2)
     total = round(sum(per_day.values()), 2) if fresh_per_day else round(eng.realized_pnl_usd, 2)
     return {"trades": trades, "per_day": per_day, "total": total}
 
