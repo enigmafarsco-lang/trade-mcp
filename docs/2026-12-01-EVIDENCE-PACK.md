@@ -213,3 +213,8 @@ PYTHONPATH=src python3 -m pytest tests/test_gold_momentum_death_stage.py -q
 - صاحب سیستم سپس **همهٔ پوزیشن‌ها (طلا دمو + paper) را خودش بست، ضبط تیک و وب را خاموش کرد**. هیچ پوزیشنی توسط این سشن بسته نشد.
 - `logs/studio.out` دو traceback بی‌آزار (EADDRINUSE) اضافه شده دارد؛ منبع کد دست نخورده است.
 - نتیجهٔ آموزشی: هرگز دستور «در حال اجرا» با placeholder کور نمی‌دهم؛ هیچ جایگزینی روی فایل لایو بدون diff کامل تأییدشده انجام نمی‌شود؛ و فعال‌سازی هر knob فقط پس از پایانِ کاملِ صف (Open==0 + تأیید مالک) با pid دقیق انجام می‌شود.
+
+
+## ۱۳) نصب جراحی knobهای GOLD Demo (بدون `cp` کور) — ۲۰۲۶-۱۲-۰۱ شب
+
+دیف 189 خطیِ لایو-only decode شد: **فقط ۴ خط `>`** — (الف) `return M5CandleTrendConfig(` که در شاخه `cfg = …` شده (همان rename خود ما)، (ب) `if … > 120.0 …` ثایت hardcoded در snapshot قدیمی (پیش‌فرض شاخه `gap_reset_sec=120.0` = byte-identical)، (ج) `self._on_bar_close(ts, bid, ask, closed_bar, external_has_open=external_has_open)` (drift فرمت/آرگومان‌ها). **هیچ کد پنهان و لایو-onlys وجود ندارد.** با این حال جایگزینی کامل رد شد و به‌جای آن `scripts/apply_gold_stage_knobs.py` ساخته شد: فقط ۳ anchor را می‌سازد (import os / rename / knob block قبل از `def build_m5_supertrend_config(`)، پیش‌فرض dry-run؛ هر anchor ازدست‌رفته ⇒ abort بدون نوشتن؛ idempotent؛ بک‌آپ `.bak-<ts>` نگه می‌دارد؛ roundtrip خودکار روی reconstruction از فایل کامیت‌شده **byte-identical** سبز شد و parse-check دارد.
