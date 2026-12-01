@@ -74,6 +74,12 @@ class M5CandleTrendConfig:
     max_lot_cap: float = 0.0          # optional hard cap (e.g. Gold safety ceiling on quiet ATR)
     active_server_hours: tuple[int, ...] | None = None
     partial_arm_price: float = 0.0    # single clean MT5 ticket (no 50/50 split needed)
+    # Momentum-death exits (gold review 2026-12-01: leg ended, momentum faded /
+    # direction reversed — engine then sat through its own hard stop).
+    # Close immediately when Supertrend flips against an open basket, or after
+    # N consecutive counter-direction CLOSED M5 bars. Strictly causal.
+    st_flip_exit: bool = True
+    counter_streak_exit_bars: int = 5   # 0 disables
 
 
 def build_m5_pullback_config(
@@ -191,6 +197,7 @@ class M5CandleTrendEngine:
     _st_upper: float = field(default=0.0, init=False, repr=False)
     _st_lower: float = field(default=0.0, init=False, repr=False)
     _last_ts: float = field(default=0.0, init=False, repr=False)
+    _counter_streak: int = field(default=0, init=False, repr=False)
 
     # Account / position state (standard suite contract)
     basket: dict[str, Any] | None = field(default=None, init=False)
@@ -222,6 +229,7 @@ class M5CandleTrendEngine:
         self._st_upper = 0.0
         self._st_lower = 0.0
         self._last_ts = 0.0
+        self._counter_streak = 0
         self.basket = None
         self.pending = None
         self.cooldown_until = 0.0
@@ -375,6 +383,7 @@ class M5CandleTrendEngine:
             return None
         b = self.basket
         self.basket = None
+        self._counter_streak = 0
         side = str(b["side"])
         exit_px = bid if side == "buy" else ask
         diff = (exit_px - float(b["avg_entry"])) if side == "buy" else (float(b["avg_entry"]) - exit_px)
@@ -453,6 +462,7 @@ class M5CandleTrendEngine:
         stop = round((entry - sl_dist) if side == "buy" else (entry + sl_dist), d + 1)
         wid = self.next_wave_id
         self.next_wave_id += 1
+        self._counter_streak = 0
         self.basket = {
             "wave_id": wid,
             "side": side,
@@ -536,6 +546,22 @@ class M5CandleTrendEngine:
                         })
             if self.basket is not None and int(b["bars_held"]) >= int(self.cfg.max_hold_bars):
                 events.extend(self.close_open(ts, bid, ask, reason="max_bars"))
+
+            # 1b) Momentum-death exits (strictly causal, evaluated on closed M5 bars):
+            #   * Supertrend flipped against an open basket -> the leg is over.
+            #   * N consecutive counter-direction closed bars -> momentum is gone.
+            # Either way, cut the trade instead of riding into the hard stop.
+            if self.basket is not None:
+                counter_bar = (c > o) if b["side"] == "sell" else (c < o)
+                self._counter_streak = (int(self._counter_streak) + 1) if counter_bar else 0
+                st_against = (
+                    (b["side"] == "buy" and self._prev_st_dir == 1 and self._st_dir == -1)
+                    or (b["side"] == "sell" and self._prev_st_dir == -1 and self._st_dir == 1)
+                )
+                if bool(self.cfg.st_flip_exit) and st_against:
+                    events.extend(self.close_open(ts, bid, ask, reason="trend_flip"))
+                elif int(self.cfg.counter_streak_exit_bars) > 0 and int(self._counter_streak) >= int(self.cfg.counter_streak_exit_bars):
+                    events.extend(self.close_open(ts, bid, ask, reason="counter_streak"))
 
         # 2) Closed-bar signal evaluation (strictly causal)
         cand_side = ""

@@ -1461,3 +1461,57 @@ def test_trade_report_endpoint_prints_entry_to_exit_ticks(tmp_path: Path) -> Non
         server.shutdown()
         thread.join(timeout=2)
         server.server_close()
+
+
+def test_m5_engine_momentum_death_exits_cut_losing_trade() -> None:
+    """2026-12-01 gold regression: a leg ends / momentum reverses with a position
+    still open. The engine must close the basket (trend_flip or counter_streak),
+    not sit through its own hard stop."""
+
+    from trade_mcp.m5_candle_trend_engine import M5CandleTrendEngine, build_m5_pullback_config
+
+    def warm_downtrend_engine(**cfg_overrides) -> "M5CandleTrendEngine":
+        cfg = build_m5_pullback_config(symbol="NAS100_i", usd_per_price_unit=1.0, digits=1)
+        for k, v in cfg_overrides.items():
+            setattr(cfg, k, v)
+        eng = M5CandleTrendEngine(cfg=cfg, initial_capital_usd=1000.0)
+        import math
+        t0 = 1796101200.0  # arbitrary fixed epoch aligned to M5 buckets
+        cur = t0
+        px = 26900.0
+        for i in range(30):
+            px_end = px - 3.0
+            for s in range(0, 300, 60):
+                eng.on_tick(ts=cur + s, bid=px + (px_end - px) * (s / 300.0), ask=px + (px_end - px) * (s / 300.0) + 0.5)
+            px = px_end
+            cur += 300
+        return eng, cur, px
+
+    def open_sell_and_run_counter_bars(eng, cur, px):
+        eng._atr = 4.0
+        ev = eng._open_position(ts=cur, bid=px, ask=px + 0.5, side="sell", sl_dist=8.0, trigger="EMA_PB")
+        assert ev is not None
+        for j in range(6):  # 6 rising (counter-direction) M5 bars, +1.2 each
+            bar_o = px
+            bar_c = px + 1.2
+            for s in range(0, 300, 60):
+                eng.on_tick(ts=cur + (j + 1) * 300 + s, bid=bar_o + (bar_c - bar_o) * (s / 300.0),
+                            ask=bar_o + (bar_c - bar_o) * (s / 300.0) + 0.5)
+            px = bar_c
+        return eng
+
+    # 1) Defaults (st_flip_exit + counter_streak): the losing sell is cut early
+    eng, cur, px = warm_downtrend_engine()
+    open_sell_and_run_counter_bars(eng, cur, px)
+    assert eng.basket is None, "momentum-death exit should have closed the position"
+    assert eng.trades_closed, "expected a recorded close"
+    rec = eng.trades_closed[-1]
+    assert rec["exit_reason"] in ("trend_flip", "counter_streak")
+    assert rec["exit_reason"] != "hard_sl"
+    # 5-6 rising bars x +1.2 = ~+$6-7 adverse move; the early cut keeps us far from the -$8 stop
+    assert rec["net_pnl_usd"] > -7.0
+
+    # 2) Knobs disabled: position survives the same bars (old behaviour, for comparison)
+    eng2, cur2, px2 = warm_downtrend_engine(st_flip_exit=False, counter_streak_exit_bars=0)
+    open_sell_and_run_counter_bars(eng2, cur2, px2)
+    assert eng2.basket is not None and not eng2.trades_closed
