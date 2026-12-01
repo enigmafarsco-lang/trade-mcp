@@ -189,6 +189,16 @@ def arm_flags(arm: str) -> dict[str, object]:
         "BE_TIGHT": {"_cfg": {"be_arm_atr": 1.0, "trail_dist_atr": 1.2}},
         "TR_DST_30": {"_cfg": {"trail_dist_atr": 3.0}},
         "TR_WIDE_LATE": {"_cfg": {"trail_arm_atr": 3.0, "trail_dist_atr": 2.2}},
+        # --- item 7-queue (2026-12-01 late): the two built-in reversal protections,
+        #     tested as overrides. The M5 Supertrend ST exit (st_flip_exit=True) is the
+        #     ONLY momentum-death exit in the live config, and it never fired on the
+        #     flagged holds because st_mult=2.2 on ATR10 is slow. Test faster regimes
+        #     and tighter counter-streak exits. Same gate as everything else. ---
+        "STS_15": {"_cfg": {"st_mult": 1.5}},
+        "STS_18": {"_cfg": {"st_mult": 1.8}},
+        "ATRL_6": {"_cfg": {"atr_len": 6}},
+        "CSE_3": {"_cfg": {"counter_streak_exit_bars": 3}},
+        "CSE_2": {"_cfg": {"counter_streak_exit_bars": 2}},
     }[arm]
 
 
