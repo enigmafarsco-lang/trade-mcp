@@ -43,6 +43,25 @@ from trade_mcp.multi_symbol_aw_v4 import (
 )
 
 WEB_DIR = Path(__file__).with_name("web")
+STUDIO_VERSION = "v5.2-2026-12-01"
+
+def studio_build_label(root: Path) -> str:
+    """Short git SHA of the checkout serving this Studio, else STUDIO_VERSION."""
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        )
+        sha = (out.stdout or "").strip()
+        if out.returncode == 0 and sha:
+            return sha
+    except Exception:
+        pass
+    return STUDIO_VERSION
+
 TICK_ARCHIVE_RE = re.compile(r"^s1_ticks_(.+?)_(\d{8})\.jsonl$")
 _math_isfinite = math.isfinite
 
@@ -532,6 +551,7 @@ class StudioDataReader:
 
     def __init__(self, root: Path, *, enable_mt5_history: bool = True) -> None:
         self.root = root.resolve()
+        self.studio_build = studio_build_label(self.root)
         self.reports_dir = self.root / "reports" / "paper_live"
         self.logs_dir = self.root / "logs"
         self.enable_mt5_history = bool(enable_mt5_history)
@@ -1017,6 +1037,7 @@ class StudioDataReader:
         gold_wm = normalize_gold_model((gold_raw or {}).get("wave_model"))
         return {
             "updated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "studio_build": self.studio_build,
             "gold": {
                 "source": gold_source,
                 "mode": gold_mode_label,
@@ -2530,6 +2551,7 @@ class StudioDataReader:
 
         lines: list[str] = [
             f"=== ALL-WEATHER V5 STUDIO REPORT ({st['updated_utc']}) ===",
+            f"Studio build: {self.studio_build}",
             (
                 f"Workers: Gold={'RUN' if (workers.get('gold_demo') or {}).get('running') else 'OFF'} | "
                 f"12-Symbols={'RUN' if (workers.get('multi_paper') or {}).get('running') else 'OFF'} | "

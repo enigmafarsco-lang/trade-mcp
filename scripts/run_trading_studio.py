@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from trade_mcp.studio_app import StudioDataReader, create_studio_server  # noqa: E402
+from trade_mcp.studio_app import StudioDataReader, create_studio_server, studio_build_label  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -68,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     mode_lbl = "READ-ONLY MONITOR" if args.read_only else "LIVE CONTROLS ENABLED (LOCALHOST)"
     print("=" * 68, flush=True)
     print(f" ALL-WEATHER V5 TRADING STUDIO  |  {mode_lbl}", flush=True)
+    print(f" BUILD: {studio_build_label(ROOT)}  (backend+frontend from this checkout)", flush=True)
     print(f" URL: {url}", flush=True)
     print(" Press Ctrl+C to stop.", flush=True)
     print("=" * 68, flush=True)

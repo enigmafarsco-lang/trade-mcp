@@ -518,6 +518,7 @@
         <h1>All-Weather V5 Trading Studio</h1>
         <div id="clockTxt" class="sub-clock">Connecting...</div>
       </div>
+      <span id="buildBadge" class="pill pill-paper" style="align-self:center;margin-left:10px" title="Build of the checkout serving this Studio (git short SHA)">build …</span>
     </div>
     <div class="controls">
       <button id="btnPreflight" onclick="runControl({action:'preflight'})">Check MT5 Demo</button>
@@ -2226,6 +2227,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     /* ==================== STATE & PNL RENDERING ==================== */
     function renderState(s) {
       document.getElementById("clockTxt").textContent = `Updated ${s.updated_utc.replace("T", " ").replace("+00:00", " UTC")}`;
+      const buildBadge = document.getElementById("buildBadge");
+      if (buildBadge && s.studio_build) buildBadge.textContent = "build " + s.studio_build;
 
       const g = s.gold || {};
       const gPnl = document.getElementById("goldPnl");
