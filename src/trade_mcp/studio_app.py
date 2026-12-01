@@ -1069,6 +1069,50 @@ class StudioDataReader:
             "supervisor": supervisor.status() if supervisor is not None else {"read_only": True, "workers": {}},
         }
 
+    def _collect_trade_pairs(self, sym: str, t_min: float, t_max: float) -> list[dict[str, Any]]:
+        """Per-wave round-trips (open->close) from the paper-suite trade logs.
+
+        One entry per completed wave: entry ts/price, exit ts/price, side, net
+        P&L, engine, hold time, exit reason — which is exactly what the candle
+        chart needs to draw a line for every trade from start to close.
+        """
+        pairs: list[dict[str, Any]] = []
+        sources: list[tuple[Path, str | None]] = []
+        if sym.upper() == "XAUUSD_I":
+            sources.append((self.logs_dir / "gold_demo_v5_trades.jsonl", None))
+        sources.append((self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", sym.upper()))
+        for path, want_symbol in sources:
+            for tr in _tail_jsonl(path, max_lines=400):
+                if want_symbol is not None and str(tr.get("symbol") or "").upper() != want_symbol:
+                    continue
+                open_ts = _parse_iso_ts(tr.get("opened_utc"))
+                if open_ts is None:
+                    open_ts = _safe_float(tr.get("opened_at"), 0.0) or None
+                close_ts = _parse_iso_ts(tr.get("closed_utc"))
+                if close_ts is None:
+                    close_ts = _safe_float(tr.get("closed_at"), 0.0) or None
+                open_px = _safe_float(tr.get("avg_entry") or tr.get("leg1_entry"), 0.0)
+                close_px = _safe_float(tr.get("exit_price"), 0.0)
+                if open_ts is None or close_ts is None or open_px <= 0.0 or close_px <= 0.0:
+                    continue
+                if close_ts < t_min or open_ts > t_max:
+                    continue
+                pairs.append({
+                    "open_ts": float(open_ts),
+                    "close_ts": float(close_ts),
+                    "open_price": round(open_px, 5),
+                    "close_price": round(close_px, 5),
+                    "side": str(tr.get("side") or "").upper(),
+                    "pnl_usd": round(_safe_float(tr.get("net_pnl_usd"), 0.0), 2),
+                    "engine": str(tr.get("engine") or tr.get("regime") or ""),
+                    "wave_id": tr.get("wave_id"),
+                    "reason": str(tr.get("exit_reason") or ""),
+                    "volume": _safe_float(tr.get("total_volume"), 0.0),
+                    "hold_sec": _safe_float(tr.get("hold_seconds"), 0.0),
+                })
+        pairs.sort(key=lambda p: p["open_ts"])
+        return pairs
+
     def _collect_markers(self, sym: str, t_min: float, t_max: float) -> list[dict[str, Any]]:
         markers: list[dict[str, Any]] = []
         if sym.upper() == "XAUUSD_I":
@@ -1251,6 +1295,9 @@ class StudioDataReader:
         markers: list[dict[str, Any]] = []
         if candles:
             markers = self._collect_markers(sym, float(candles[0]["t"]), float(candles[-1]["t"] + tf_sec))
+        pairs: list[dict[str, Any]] = []
+        if keys:
+            pairs = self._collect_trade_pairs(sym, float(keys[0]), float(keys[-1] + tf_sec))
 
         src_label = (
             "MT5 + LIVE TICKS" if (mt5_agg and local_agg)
@@ -1266,6 +1313,7 @@ class StudioDataReader:
             "count": len(candles),
             "candles": candles,
             "markers": markers,
+            "pairs": pairs,
         }
 
     def build_ticks(self, symbol: str, *, max_points: int = 900) -> dict[str, Any]:

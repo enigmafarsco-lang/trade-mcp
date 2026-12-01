@@ -1329,3 +1329,56 @@ def test_m5_candle_trend_engine_and_all_7_switchable_models(tmp_path: Path) -> N
     finally:
         server.server_close()
 
+
+
+def test_candles_endpoint_exposes_trade_pairs(tmp_path: Path) -> None:
+    rep_dir = tmp_path / "reports" / "paper_live"
+    logs_dir = tmp_path / "logs"
+    rep_dir.mkdir(parents=True)
+    logs_dir.mkdir(parents=True)
+    now = time.time()
+    with (logs_dir / "gold_demo_v5_trades.jsonl").open("w", encoding="utf-8") as fh:
+        fh.write(json.dumps({
+            "recorded_utc": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(now - 5)),
+            "symbol": "XAUUSD_i",
+            "venue": "MT5 DEMO",
+            "wave_id": 7,
+            "engine": "M5_EMA_PULLBACK_PRO",
+            "side": "sell",
+            "regime": "EMA_PB",
+            "opened_utc": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(now - 50)),
+            "opened_at": now - 50,
+            "closed_utc": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(now - 5)),
+            "closed_at": now - 5,
+            "avg_entry": 4152.0,
+            "exit_price": 4155.5,
+            "net_pnl_usd": -10.5,
+            "hold_seconds": 45,
+            "total_volume": 0.02,
+        }) + "\n")
+    with (logs_dir / "s1_ticks_XAUUSD_i_20261130.jsonl").open("w", encoding="utf-8") as fh:
+        for i in range(90):
+            px = 4148.0 + i * 0.08
+            fh.write(json.dumps({"ts": now - 90 + i, "bid": round(px, 2), "ask": round(px + 0.36, 2)}) + "\n")
+
+    server, _, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+    thread.start()
+    try:
+        st_c, raw_c = _http_get(f"http://127.0.0.1:{port}/api/candles?symbol=XAUUSD_i&tf=M1&limit=120")
+        assert st_c == 200
+        candle = json.loads(raw_c)
+        assert len(candle.get("pairs") or []) == 1
+        pair = candle["pairs"][0]
+        assert pair["side"] == "SELL"
+        assert pair["pnl_usd"] == -10.5
+        assert pair["open_price"] == 4152.0
+        assert pair["close_price"] == 4155.5
+        assert pair["engine"] == "M5_EMA_PULLBACK_PRO"
+        assert pair["hold_sec"] == 45
+        assert pair["close_ts"] > pair["open_ts"]
+    finally:
+        server.shutdown()
+        thread.join(timeout=2)
+        server.server_close()

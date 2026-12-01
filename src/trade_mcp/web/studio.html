@@ -1150,6 +1150,11 @@
 
     /* ==================== 1. CANDLESTICK CHART (M1..H4 + ZOOM/PAN) ==================== */
     function drawCandleChart(data, hoverIdx = -1) {
+      const fmtLocalT = (t) => {
+        const d = new Date(t * 1000);
+        return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+      };
+      const fmtLocalDT = (t) => new Date(t * 1000).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
       latestCandles = data;
       const canvas = document.getElementById("candleChart");
       const emptyEl = document.getElementById("candleEmpty");
@@ -1176,7 +1181,7 @@
 
       const lastBar = bars[bars.length - 1];
       const srcTag = data.source ? ` · ${data.source}` : "";
-      metaEl.textContent = `O ${fmtPrice(lastBar.o)}  H ${fmtPrice(lastBar.h)}  L ${fmtPrice(lastBar.l)}  C ${fmtPrice(lastBar.c)} (${lastBar.time}${srcTag})`;
+      metaEl.textContent = `O ${fmtPrice(lastBar.o)}  H ${fmtPrice(lastBar.h)}  L ${fmtPrice(lastBar.l)}  C ${fmtPrice(lastBar.c)} (${fmtLocalDT(lastBar.t)}${srcTag})`;
 
       const { ctx, W, H } = setupCanvas(canvas);
       const padL = 12, padR = 72, padT = 18, padB = 26;
@@ -1233,22 +1238,74 @@
       ctx.font = "bold 10.5px ui-monospace, monospace";
       ctx.fillText(fmtPrice(lastBar.c), W - padR + 6, lastY + 3.5);
 
-      // Trade markers
+      // Trade spans: BUY=green / SELL=red, dashed line from open to close,
+      // filled dot = entry, hollow dot = exit, $P&L label at the midpoint.
       const tfSec = data.tf_sec || 300;
-      (data.markers || []).forEach(m => {
-        let bestIdx = -1;
+      const multiDay = bars.length > 1 && (bars[bars.length - 1].t - bars[0].t) >= 64800;
+      const barIdxFor = (ts) => {
         for (let i = 0; i < bars.length; i++) {
-          if (m.ts >= bars[i].t && m.ts < bars[i].t + tfSec) { bestIdx = i; break; }
+          if (ts >= bars[i].t && ts < bars[i].t + tfSec) return i;
         }
-        if (bestIdx < 0) return;
-        const x = xOf(bestIdx), y = yOf(m.price);
-        ctx.beginPath(); ctx.arc(x, y, 4.8, 0, Math.PI * 2);
-        ctx.fillStyle = m.pnl_usd >= 0 ? "#10b981" : "#f43f5e";
-        ctx.fill();
-        ctx.strokeStyle = "#080c14"; ctx.lineWidth = 1.5; ctx.stroke();
+        return ts < bars[0].t ? -1 : bars.length;
+      };
+      const xForTs = (ts) => {
+        const idx = barIdxFor(ts);
+        if (idx === -1) return padL + slotW * 0.5;
+        if (idx >= bars.length) return padL + (bars.length - 0.5) * slotW;
+        return xOf(idx);
+      };
+      const sideCol = (s) => (String(s).toUpperCase() === "BUY" ? "#10b981" : "#f43f5e");
+      (data.pairs || []).forEach(p => {
+        if (!isFinite(p.open_ts) || !isFinite(p.close_ts)) return;
+        const x1 = xForTs(p.open_ts), y1 = yOf(p.open_price);
+        const x2 = xForTs(p.close_ts), y2 = yOf(p.close_price);
+        const col = sideCol(p.side);
+        const win = (p.pnl_usd || 0) >= 0;
+        ctx.save();
+        ctx.globalAlpha = 0.92;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        ctx.setLineDash([]);
+        // entry dot (filled) — side color
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(x1, y1, 4.8, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#080c14"; ctx.lineWidth = 1.4; ctx.stroke();
+        // exit dot (hollow) — side color ring over dark core
+        ctx.beginPath(); ctx.arc(x2, y2, 4.8, 0, Math.PI * 2);
+        ctx.fillStyle = "#0b1220"; ctx.fill();
+        ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+        // P&L label above the midpoint
+        const label = (win ? "+" : "") + (p.pnl_usd || 0).toFixed(2);
+        ctx.font = "bold 10px ui-monospace, monospace";
+        const tw = ctx.measureText(label).width + 8;
+        let mx = Math.min(W - padR - tw / 2, Math.max(padL + tw / 2, (x1 + x2) / 2));
+        const my = (y1 + y2) / 2;
+        ctx.fillStyle = "rgba(8,12,20,0.80)";
+        ctx.fillRect(mx - tw / 2, my - 17, tw, 13);
+        ctx.fillStyle = win ? "#34d399" : "#fb7185";
+        ctx.textAlign = "center";
+        ctx.fillText(label, mx, my - 7.5);
+        ctx.textAlign = "left";
+        ctx.restore();
       });
+      // Legend (top-left, inside the plot area)
+      ctx.font = "10px ui-monospace, monospace";
+      ctx.fillStyle = "#10b981"; ctx.fillText("● BUY", padL + 4, 13);
+      ctx.fillStyle = "#f43f5e"; ctx.fillText("● SELL", padL + 52, 13);
+      ctx.fillStyle = "#94a3b8"; ctx.fillText("○ EXIT", padL + 102, 13);
+      ctx.fillText("label = P&L ($)", padL + 152, 13);
 
-      // X-axis time labels
+      // X-axis time labels (local wall-clock, not UTC)
+      const multiDayAxis = bars.length > 1 && (bars[bars.length - 1].t - bars[0].t) >= 64800;
+      const axisTime = (t) => {
+        const d = new Date(t * 1000);
+        const p = n => String(n).padStart(2, "0");
+        return multiDayAxis
+          ? `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`
+          : `${p(d.getHours())}:${p(d.getMinutes())}`;
+      };
       ctx.fillStyle = "#64748b";
       ctx.font = "10.5px ui-monospace, monospace";
       const labelIdx = bars.length <= 2
@@ -1256,7 +1313,7 @@
         : [0, Math.floor(bars.length * 0.33), Math.floor(bars.length * 0.66), bars.length - 1];
       [...new Set(labelIdx)].forEach(idx => {
         const x = Math.min(W - padR - 54, Math.max(padL, xOf(idx) - 22));
-        ctx.fillText(bars[idx].time, x, H - 8);
+        ctx.fillText(axisTime(bars[idx].t), x, H - 8);
       });
 
       // Hover crosshair + OHLC readout
@@ -1269,14 +1326,14 @@
         ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
         ctx.restore();
         hoverEl.style.display = "block";
-        hoverEl.textContent = `${b.time}  O:${fmtPrice(b.o)}  H:${fmtPrice(b.h)}  L:${fmtPrice(b.l)}  C:${fmtPrice(b.c)}`;
+        hoverEl.textContent = `${fmtLocalDT(b.t)}  O:${fmtPrice(b.o)}  H:${fmtPrice(b.h)}  L:${fmtPrice(b.l)}  C:${fmtPrice(b.c)}`;
       } else {
         hoverEl.style.display = "none";
       }
       canvas._geom = { padL, plotW, slotW, count: bars.length };
       if (boxSelect.candle && boxSelect.candle.canvasId === "candleChart") {
         drawSelectionOverlay(ctx, boxSelect.candle, canvas._geom, padT, plotH, (i0, i1) =>
-          `${bars[i0].time} → ${bars[i1].time} (${i1 - i0 + 1} bars)`
+          `${fmtLocalDT(bars[i0].t)} → ${fmtLocalDT(bars[i1].t)} (${i1 - i0 + 1} bars)`
         );
       }
     }
