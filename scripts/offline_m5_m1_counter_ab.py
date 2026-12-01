@@ -62,14 +62,18 @@ def discover_files(logs_dir: Path) -> dict[str, dict[str, Path]]:
     return out
 
 
+NEW_MODE_FLAGS = {"on": (True, True), "veto_only": (True, False), "exit_only": (False, True)}
+
+
 def build_engine(symbol: str, mid_px: float, *, model: str, risk_mult: float, arm: str,
-                 capital: float = 1000.0) -> M5CandleTrendEngine:
+                 new_mode: str = "on", capital: float = 1000.0) -> M5CandleTrendEngine:
     """Construct the M5 engine exactly the way the live workers do (per symbol family).
 
     arm: "old" -> M1 counter-trend guard DISABLED (deployed behaviour)
-         "new" -> M1 counter-trend guard ENABLED (this fix)
+         "new" -> M1 counter-trend guard ENABLED per --new mode
     """
-    flags = {"m1_counter_veto": arm == "new", "m1_counter_exit": arm == "new"}
+    veto, exit_ = NEW_MODE_FLAGS.get(new_mode, (True, True)) if arm == "new" else (False, False)
+    flags = {"m1_counter_veto": veto, "m1_counter_exit": exit_}
     if symbol.upper().startswith("XAUUSD"):
         # Gold demo path (AllWeatherPaperSuite -> M5 engine)
         kw = dict(symbol=symbol, usd_per_price_unit=100.0, volume_min=0.01, volume_step=0.01,
@@ -92,7 +96,7 @@ def build_engine(symbol: str, mid_px: float, *, model: str, risk_mult: float, ar
 
 
 def replay_day(file: Path, symbol: str, *, model: str, risk_mult: float, arm: str,
-               capital: float) -> tuple[list[dict], dict, float, float]:
+               new_mode: str = "on", capital: float = 1000.0) -> tuple[list[dict], dict, float, float]:
     """One full pass over one day file. Returns (closed_trades, meta, last_ts, last_mid)."""
     segs, raw_cnt = load_deduplicated_symbol_segments([file], gap_split_sec=120.0, freeze_split_sec=300.0)
     all_t = [t for seg in segs for t in seg]
@@ -101,7 +105,7 @@ def replay_day(file: Path, symbol: str, *, model: str, risk_mult: float, arm: st
     first_seg = next(iter(segs))
     mid_tick = first_seg[len(first_seg) // 2]
     mid_px = 0.5 * (mid_tick[1] + mid_tick[2])
-    eng = build_engine(symbol, mid_px, model=model, risk_mult=risk_mult, arm=arm, capital=capital)
+    eng = build_engine(symbol, mid_px, model=model, risk_mult=risk_mult, arm=arm, new_mode=new_mode, capital=capital)
 
     trades: list[dict] = []
     last_ts, last_bid, last_ask = 0.0, mid_px, mid_px
@@ -165,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", default="ema_pullback", choices=("ema_pullback", "supertrend_flip"))
     ap.add_argument("--risk-mult", type=float, default=1.0)
     ap.add_argument("--capital", type=float, default=1000.0)
+    ap.add_argument("--new", dest="new_mode", default="on", choices=("on", "veto_only", "exit_only"),
+                    help="What the NEW arm enables: on= veto+counter-exit (as shipped), veto_only= entry veto only, exit_only= counter-exit only")
     args = ap.parse_args(argv)
 
     files = discover_files(Path(args.logs_dir))
@@ -176,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     print("OFFLINE A/B — M5_EMA_PULLBACK_PRO: OLD (deployed) vs NEW (M1 veto + M1 counter-exit)")
-    print(f"logs-dir={args.logs_dir}  model={args.model}  risk={args.risk_mult:g}x  |  ORDERS=0")
+    print(f"logs-dir={args.logs_dir}  model={args.model}  risk={args.risk_mult:g}x  new={args.new_mode}  |  ORDERS=0")
     print("* «باز ماند» = موقع آخرین تیک روز بسته شد (فقط برای حساب‌داری)")
     print("=" * 118)
 
@@ -185,8 +191,8 @@ def main(argv: list[str] | None = None) -> int:
     for symbol in sorted(files):
         for day in sorted(files[symbol]):
             file = files[symbol][day]
-            old, meta_o, _, _ = replay_day(file, symbol, model=args.model, risk_mult=args.risk_mult, arm="old", capital=args.capital)
-            new, meta_n, _, _ = replay_day(file, symbol, model=args.model, risk_mult=args.risk_mult, arm="new", capital=args.capital)
+            old, meta_o, _, _ = replay_day(file, symbol, model=args.model, risk_mult=args.risk_mult, arm="old", new_mode=args.new_mode, capital=args.capital)
+            new, meta_n, _, _ = replay_day(file, symbol, model=args.model, risk_mult=args.risk_mult, arm="new", new_mode=args.new_mode, capital=args.capital)
             human_day = f"{day[:4]}-{day[4:6]}-{day[6:]}"
             if meta_o.get("skipped"):
                 print(f"\n=== {symbol} | {human_day} | SKIP — تیک فعال کافی نیست ({meta_o.get('active_ticks', 0)}) از فایل {file.name}")
