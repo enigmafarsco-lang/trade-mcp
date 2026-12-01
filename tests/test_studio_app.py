@@ -1382,3 +1382,82 @@ def test_candles_endpoint_exposes_trade_pairs(tmp_path: Path) -> None:
         server.shutdown()
         thread.join(timeout=2)
         server.server_close()
+
+
+def test_trade_report_endpoint_prints_entry_to_exit_ticks(tmp_path: Path) -> None:
+    rep_dir = tmp_path / "reports" / "paper_live"
+    logs_dir = tmp_path / "logs"
+    rep_dir.mkdir(parents=True)
+    logs_dir.mkdir(parents=True)
+    now = time.time()
+    opened = now - 120.0
+    closed = now - 15.0
+    with (logs_dir / "gold_demo_v5_trades.jsonl").open("w", encoding="utf-8") as fh:
+        fh.write(json.dumps({
+            "recorded_utc": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(closed + 1)),
+            "symbol": "XAUUSD_i",
+            "venue": "MT5 DEMO",
+            "wave_id": 9,
+            "engine": "M5_EMA_PULLBACK_PRO",
+            "side": "sell",
+            "regime": "EMA_PB",
+            "opened_utc": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(opened)),
+            "opened_at": opened,
+            "closed_utc": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(closed)),
+            "closed_at": closed,
+            "avg_entry": 3600.0,
+            "exit_price": 3609.0,
+            "net_pnl_usd": -9.0,
+            "hold_seconds": 105,
+            "total_volume": 0.01,
+            "exit_reason": "hard_sl",
+        }) + "\n")
+    with (logs_dir / "s1_ticks_XAUUSD_i_20261130.jsonl").open("w", encoding="utf-8") as fh:
+        ts = opened - 70.0
+        i = 0
+        while ts < closed + 20.0:
+            px = 3600.0 + (ts - opened) * 0.085 if ts >= opened else 3599.0 + ((i * 37) % 5) * 0.1
+            px = round(px, 2)
+            fh.write(json.dumps({"ts": round(ts, 2), "bid": px, "ask": round(px + 0.25, 2)}) + "\n")
+            ts += 1.0
+            i += 1
+
+    server, _, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+    thread.start()
+    try:
+        st_c, raw_c = _http_get(
+            f"http://127.0.0.1:{port}/api/trade-report?symbol=XAUUSD_i&open_ts={opened}&close_ts={closed}"
+        )
+        assert st_c == 200
+        data = json.loads(raw_c)
+        assert data.get("ok"), data
+        report = data["report"]
+        for needle in (
+            "TRADE REPORT — XAUUSD_i",
+            ">>> ENTRY SELL",
+            ">>> EXIT",
+            "MFE (best unrealized)",
+            "MAE (worst unrealized)",
+            "RAW JOURNAL ROW",
+            "PER-SECOND QUOTES",
+            "hard_sl",
+            "wave_id=9",
+        ):
+            assert needle in report, f"missing {needle!r}"
+        assert data["ticks_in_window"] > 100
+        # unknown trade time -> ok False (not a 500)
+        st_e, raw_e = _http_get(f"http://127.0.0.1:{port}/api/trade-report?symbol=XAUUSD_i&open_ts=1")
+        assert st_e == 200
+        assert json.loads(raw_e).get("ok") is False
+        # missing open_ts -> 400
+        try:
+            _http_get(f"http://127.0.0.1:{port}/api/trade-report?symbol=XAUUSD_i")
+            raise AssertionError("expected HTTP 400 for missing open_ts")
+        except urllib.error.HTTPError as err:
+            assert err.code == 400
+    finally:
+        server.shutdown()
+        thread.join(timeout=2)
+        server.server_close()

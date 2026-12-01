@@ -1508,6 +1508,249 @@ class StudioDataReader:
             "bad_rows": bad_rows,
         }
 
+    def build_trade_report(self, symbol: str, open_ts: float, close_ts: float | None = None) -> dict[str, Any]:
+        """Forensic 1-second tick report for ONE closed trade (chart click).
+
+        Finds the journal row, then scans the recorded 1s tick files for the
+        holding window (plus 60s lead-in and 20s trail-out) and prints a
+        plain-text report: raw journal row verbatim, excursion statistics
+        (MFE/MAE with timestamps), and every per-second quote. Designed to be
+        copied from the Studio "Trade Report" tab straight into a chat.
+        """
+        sym = (symbol or "XAUUSD_i").strip() or "XAUUSD_i"
+        try:
+            t_open = float(open_ts)
+        except Exception:
+            t_open = 0.0
+        if not _math_isfinite(t_open) or t_open <= 0.0:
+            return {"ok": False, "error": "open_ts must be epoch seconds"}
+        t_close: float | None = None
+        if close_ts is not None:
+            try:
+                c = float(close_ts)
+                if _math_isfinite(c) and c > 0.0:
+                    t_close = c
+            except Exception:
+                t_close = None
+
+        # ---- locate the journal row for this trade ----------------------------
+        sources: list[tuple[Path, str | None]] = []
+        if sym.upper() == "XAUUSD_I":
+            sources.append((self.logs_dir / "gold_demo_v5_trades.jsonl", None))
+        sources.append((self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", sym.upper()))
+        best_row: dict[str, Any] | None = None
+        best_dist = float("inf")
+        for path, want_symbol in sources:
+            for tr in _tail_jsonl(path, max_lines=4000, max_bytes=8 * 1024 * 1024):
+                if not isinstance(tr, dict):
+                    continue
+                if want_symbol is not None and str(tr.get("symbol") or "").upper() != want_symbol:
+                    continue
+                o_ts = _parse_iso_ts(tr.get("opened_utc"))
+                if o_ts is None:
+                    o_ts = _safe_float(tr.get("opened_at"), 0.0) or None
+                if o_ts is None:
+                    continue
+                d = abs(o_ts - t_open)
+                if d < best_dist:
+                    best_dist = d
+                    best_row = tr
+        if best_row is None or best_dist > 5.0:
+            return {
+                "ok": False,
+                "error": f"no journal row found for symbol {sym} with opened_utc within 5s of {t_open}",
+                "nearest_open_ts": (_parse_iso_ts(best_row.get("opened_utc")) if best_row else None),
+            }
+        row = best_row
+        row_open = _parse_iso_ts(row.get("opened_utc")) or _safe_float(row.get("opened_at"), t_open) or t_open
+        row_close = _parse_iso_ts(row.get("closed_utc")) or _safe_float(row.get("closed_at"), 0.0) or t_close
+        if t_close is None:
+            t_close = row_close
+        if t_close is None or t_close <= row_open:
+            return {"ok": False, "error": "could not resolve close time for this trade"}
+
+        side = str(row.get("side") or "").upper() or "?"
+        entry = _safe_float(row.get("avg_entry") or row.get("leg1_entry"), 0.0)
+        exit_px = _safe_float(row.get("exit_price"), 0.0)
+        pnl = _safe_float(row.get("net_pnl_usd"), 0.0)
+        vol = _safe_float(row.get("total_volume"), 0.0)
+        eng = str(row.get("engine") or row.get("regime") or "")
+        reason = str(row.get("exit_reason") or "")
+        wave = row.get("wave_id")
+        hold = _safe_float(row.get("hold_seconds"), 0.0) or (t_close - row_open)
+        is_buy = side == "BUY"
+
+        # ---- scan recorded 1s ticks for the forensic window -------------------
+        t0, t1 = row_open - 60.0, t_close + 20.0
+        files = _all_tick_files(self.logs_dir, sym)
+        by_sec: dict[int, dict[str, float]] = {}
+        rows_in_win = 0
+        bad_rows = 0
+        for p in files:
+            try:
+                fh = p.open("r", encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            with fh:
+                for line in fh:
+                    s = line.strip()
+                    if not s:
+                        continue
+                    try:
+                        r = json.loads(s)
+                        ts = float(r["ts"]); b = float(r["bid"]); a = float(r["ask"])
+                    except Exception:
+                        bad_rows += 1
+                        continue
+                    if not (t0 <= ts < t1):
+                        continue
+                    if not (_math_isfinite(ts) and _math_isfinite(b) and _math_isfinite(a)) or b <= 0.0 or a < b:
+                        bad_rows += 1
+                        continue
+                    rows_in_win += 1
+                    sec = int(ts)
+                    bk = by_sec.get(sec)
+                    if bk is None:
+                        by_sec[sec] = {
+                            "first_bid": b, "last_bid": b, "last_ask": a,
+                            "min_bid": b, "max_bid": b, "min_ask": a, "max_ask": a,
+                            "n": 1.0,
+                        }
+                    else:
+                        bk["last_bid"] = b
+                        bk["last_ask"] = a
+                        if b < bk["min_bid"]:
+                            bk["min_bid"] = b
+                        if b > bk["max_bid"]:
+                            bk["max_bid"] = b
+                        if a < bk["min_ask"]:
+                            bk["min_ask"] = a
+                        if a > bk["max_ask"]:
+                            bk["max_ask"] = a
+                        bk["n"] += 1.0
+
+        secs = sorted(by_sec.keys())
+
+        # ---- excursions over the holding window (entry -> exit) ----------------
+        def _signed(px: float) -> float:
+            return (px - entry) if is_buy else (entry - px)
+
+        mfe_val = 0.0
+        mfe_ts = None
+        mae_val = 0.0
+        mae_ts = None
+        best_bid = None
+        best_bid_ts = None
+        worst_bid = None
+        worst_bid_ts = None
+        hold_secs = [sec for sec in secs if row_open <= sec < t_close]
+        for sec in hold_secs:
+            bk = by_sec[sec]
+            fav_px = bk["max_bid"] if is_buy else bk["min_bid"]
+            adv_px = bk["min_bid"] if is_buy else bk["max_bid"]
+            fav = _signed(fav_px)
+            adv = _signed(adv_px)  # negative when under water
+            if fav > mfe_val:
+                mfe_val, mfe_ts = fav, float(sec)
+            if adv < mae_val:
+                mae_val, mae_ts = adv, float(sec)
+            if is_buy:
+                if best_bid is None or bk["max_bid"] > best_bid:
+                    best_bid, best_bid_ts = bk["max_bid"], float(sec)
+                if worst_bid is None or bk["min_bid"] < worst_bid:
+                    worst_bid, worst_bid_ts = bk["min_bid"], float(sec)
+            else:
+                if best_bid is None or bk["min_bid"] < best_bid:
+                    best_bid, best_bid_ts = bk["min_bid"], float(sec)
+                if worst_bid is None or bk["max_bid"] > worst_bid:
+                    worst_bid, worst_bid_ts = bk["max_bid"], float(sec)
+
+        def _bid_at(sec_target: int) -> float | None:
+            if not secs:
+                return None
+            cand = [sec for sec in secs if sec <= sec_target]
+            if cand:
+                sec = cand[-1]
+            else:
+                sec = secs[0]
+            return by_sec[sec]["last_bid"]
+
+        q_marks: list[tuple[str, float | None]] = []
+        for frac, lbl in ((0.25, "25%"), (0.50, "50%"), (0.75, "75%")):
+            q_marks.append((lbl, _bid_at(int(row_open + frac * (t_close - row_open)))))
+
+        left_on_table = None
+        if best_bid is not None:
+            left_on_table = (_signed(best_bid) - _signed(exit_px))  # how much favorite move was NOT banked
+
+        # ---- render the text report -------------------------------------------
+        def _utc(ts: float) -> str:
+            return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+        def _hms(ts: float) -> str:
+            return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%H:%M:%S")
+
+        def _fmt(v: float | None, nd: int = 3) -> str:
+            return "—" if v is None else f"{v:.{nd}f}"
+
+        L: list[str] = []
+        add = L.append
+        add(f"TRADE REPORT — {sym}   generated {_utc(time.time())} UTC")
+        add("=" * 74)
+        add(f"ENGINE  {eng or '?'}   REGIME {row.get('regime') or '?'}   wave_id={wave}")
+        add(f"SIDE    {side}   VOLUME {vol}   VENUE {row.get('venue') or '?'}")
+        add(f"OPENED  {_utc(row_open)}Z   CLOSED  {_utc(t_close)}Z   HOLD {hold:.0f}s")
+        add(f"ENTRY   {_fmt(entry)}   EXIT {_fmt(exit_px)}   DELTA {exit_px - entry:+.3f} ({'adverse' if (_signed(exit_px) < 0) else 'favorable'} for your side)")
+        add(f"NET P&L {pnl:+.2f} USD   REASON {reason or '?'}")
+        add("")
+        add("RAW JOURNAL ROW (verbatim):")
+        add(json.dumps(row, ensure_ascii=False, sort_keys=True))
+        add("-" * 74)
+        add(f"WINDOW  {_hms(t0)}Z -> {_hms(t1)}Z  (60s before entry + hold + 20s after exit)")
+        add(f"TICKS   {rows_in_win} rows in window · {len(hold_secs)} holding seconds with data · bad_rows={bad_rows}")
+        add(f"FILES   {len(files)} tick file(s) scanned: {', '.join(p.name for p in files[-3:])}")
+        add("-" * 74)
+        add("EXCURSIONS (hold window only)")
+        add(f"MFE (best unrealized)    {mfe_val:+.3f} price @ {_hms(mfe_ts) if mfe_ts else '—'}Z   (+{(mfe_ts - row_open) if mfe_ts else 0:.0f}s after entry)")
+        add(f"MAE (worst unrealized)   {mae_val:+.3f} price @ {_hms(mae_ts) if mae_ts else '—'}Z   (+{(mae_ts - row_open) if mae_ts else 0:.0f}s after entry)")
+        add(f"Best  bid after entry    {_fmt(best_bid)} @ {_hms(best_bid_ts) if best_bid_ts else '—'}Z")
+        add(f"Worst bid after entry    {_fmt(worst_bid)} @ {_hms(worst_bid_ts) if worst_bid_ts else '—'}Z")
+        add("Price @ 25/50/75% of hold:  " + " / ".join(f"{lbl}={_fmt(px)}" for lbl, px in q_marks))
+        if left_on_table is not None:
+            add(f"Favorable move NOT banked (exit vs best): {left_on_table:+.3f} price")
+        add("-" * 74)
+        add("PER-SECOND QUOTES (UTC)   spr=spread  d=bid-ENTRY  n=ticks in second")
+        add(f"time       bid        ask        spr      dEntry     n")
+        open_sec, close_sec = int(row_open), int(t_close)
+        for sec in secs:
+            bk = by_sec[sec]
+            lb, la = bk["last_bid"], bk["last_ask"]
+            spr = la - lb
+            d_entry = lb - entry
+            line = f"{_hms(sec)}  {lb:9.3f}  {la:9.3f}  {spr:7.3f}  {d_entry:+8.3f}  {int(bk['n']):4d}"
+            if sec == open_sec:
+                line = f">>> ENTRY {side} @ {_fmt(entry)}   " + line
+            elif sec == close_sec:
+                line = f">>> EXIT  {reason or ''} @ {_fmt(exit_px)}   " + line
+            add(line)
+        add("=" * 74)
+        add("END OF REPORT")
+        report = "\n".join(L)
+        return {
+            "ok": True,
+            "symbol": sym,
+            "open_ts": row_open,
+            "close_ts": t_close,
+            "wave_id": wave,
+            "pnl_usd": pnl,
+            "reason": reason,
+            "ticks_in_window": rows_in_win,
+            "seconds_with_data": len(secs),
+            "mfe": round(mfe_val, 5),
+            "mae": round(mae_val, 5),
+            "report": report,
+        }
+
     def build_offline_symbols(self) -> dict[str, Any]:
         """List symbols that have recorded tick archives + their file day range (cheap file-name scan)."""
         rows: dict[str, dict[str, Any]] = {}
@@ -2491,6 +2734,28 @@ def create_studio_server(
             if path == "/api/report":
                 txt = reader.build_text_report(supervisor)
                 self._send_json({"ok": True, "report": txt})
+                return
+            if path == "/api/trade-report":
+                sym = (qs.get("symbol") or ["XAUUSD_i"])[0]
+                o_raw = (qs.get("open_ts") or [""])[0].strip()
+                c_raw = (qs.get("close_ts") or [""])[0].strip()
+
+                def _as_epoch(v: str) -> float | None:
+                    try:
+                        e = float(v)
+                        if _math_isfinite(e) and e > 0.0:
+                            return e
+                    except (ValueError, TypeError):
+                        pass
+                    parsed_ts = _parse_iso_ts(v)
+                    return parsed_ts
+
+                open_e = _as_epoch(o_raw)
+                if open_e is None:
+                    self._send_json({"ok": False, "error": "open_ts must be epoch seconds or ISO8601"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                close_e = _as_epoch(c_raw) if c_raw else None
+                self._send_json(reader.build_trade_report(sym, open_e, close_e))
                 return
             self._send_json({"ok": False, "error": "not_found"}, status=HTTPStatus.NOT_FOUND)
 

@@ -87,6 +87,8 @@
     .btn-paper:hover:not(:disabled) { background: rgba(56, 189, 248, 0.26); }
     .btn-report { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.45); color: #34d399; }
     .btn-report:hover:not(:disabled) { background: rgba(16, 185, 129, 0.28); }
+    #reportModeBtn.active { background: rgba(56,189,248,0.28); border-color: rgba(56,189,248,0.6); color: #7dd3fc; }
+    .trade-report-pre { font-family: var(--mono); font-size: 11px; line-height: 1.5; color: #dbe6fb; background: #0b1220; border: 1px solid rgba(148,163,184,0.18); border-radius: 10px; padding: 12px 14px; max-height: 68vh; overflow: auto; white-space: pre; user-select: text; }
     .btn-stop { background: rgba(244, 63, 94, 0.16); border-color: rgba(244, 63, 94, 0.45); color: #fda4af; }
     .btn-stop:hover:not(:disabled) { background: rgba(244, 63, 94, 0.28); }
 
@@ -602,6 +604,7 @@
       <button id="tabBtnLive" class="view-btn active" onclick="switchView('live')">Live Charts (Candles + 1s Ticks) &amp; Board</button>
       <button id="tabBtnPnl" class="view-btn" onclick="switchView('pnl')">Profit / Loss Curves (Gold Demo + Gold Paper + All 21 Paper)</button>
       <button id="tabBtnOffline" class="view-btn" onclick="switchView('offline')">Offline Archive (Saved 1s Ticks)</button>
+      <button id="tabBtnReport" class="view-btn" onclick="switchView('report')">Trade Report (1s Ticks, Entry → Exit)</button>
     </nav>
 
     <!-- ================= TAB 1: LIVE CHARTS & BOARD ================= -->
@@ -643,6 +646,7 @@
                 <button class="zoom-btn" title="Zoom In" onclick="zoomChart('candle', 0.7)">+</button>
                 <button class="zoom-btn" title="Zoom Out" onclick="zoomChart('candle', 1.45)">−</button>
                 <button class="zoom-btn" title="Reset Zoom" onclick="resetZoom('candle')">Reset</button>
+                <button class="zoom-btn" id="reportModeBtn" title="Trade Report mode: click a BUY/SELL span on the chart to open its 1-second tick report" onclick="toggleReportMode()">🧾 Trade Report</button>
                 <span id="candleZoomLbl" class="zoom-badge"></span>
               </div>
             </div>
@@ -869,6 +873,29 @@
       </div>
     </section>
 
+    <!-- ================= TAB 4: TRADE REPORT ================= -->
+    <section id="viewReport" class="view-pane">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <span class="card-title">Trade Report — 1-Second Ticks, Entry → Exit</span>
+            <div id="tradeReportMeta" class="sub-clock">On the candle chart, press “Trade Report” next to the zoom controls, then click any trade dot / dashed line.</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button id="copyTradeReportBtn" class="btn-report" onclick="copyTradeReport()">Copy Report</button>
+            <button class="zoom-btn" onclick="switchView('live')">← Back to Chart</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <pre id="tradeReportOut" class="trade-report-pre">No trade selected yet.
+1. Open the Live Charts tab.
+2. Press “Trade Report” (candle chart toolbar, next to Reset Zoom).
+3. Click the entry dot, exit dot, or dashed line of the trade you want.
+The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions and entry→exit markers) prints here — selectable &amp; copyable.</pre>
+      </div>
+    </section>
+
   </main>
 
   <div id="toast" class="toast"></div>
@@ -896,6 +923,7 @@
     let latestTicks = null;
     let latestPnl = null;
     let pnlLoading = false;
+    let reportMode = false;
 
     /* ==================== SHARED ZOOM, BOX-SELECT & PAN VIEWPORT STATE ==================== */
     let chartDragMode = "box"; // "box" (drag region to zoom) | "pan" (drag to scroll history)
@@ -1085,9 +1113,11 @@
       document.getElementById("viewLive").classList.toggle("active", view === "live");
       document.getElementById("viewPnl").classList.toggle("active", view === "pnl");
       document.getElementById("viewOffline").classList.toggle("active", view === "offline");
+      document.getElementById("viewReport").classList.toggle("active", view === "report");
       document.getElementById("tabBtnLive").classList.toggle("active", view === "live");
       document.getElementById("tabBtnPnl").classList.toggle("active", view === "pnl");
       document.getElementById("tabBtnOffline").classList.toggle("active", view === "offline");
+      document.getElementById("tabBtnReport").classList.toggle("active", view === "report");
       if (view === "live") {
         setTimeout(() => {
           if (latestCandles) drawCandleChart(latestCandles);
@@ -1709,6 +1739,7 @@
 
       c.addEventListener("mousedown", e => {
         if (e.button !== 0) return;
+        if (reportMode && canvasId === "candleChart") return; // let the click handler decide
         const rect = c.getBoundingClientRect();
         const mx = e.clientX - rect.left;
         // Effective mode: default = chartDragMode; holding Shift swaps Box <-> Pan
@@ -1792,6 +1823,129 @@
       c.addEventListener("mouseleave", () => {
         if (!activeDrag) redrawChart(vpKey, -1);
       });
+    }
+
+    /* ==================== TRADE REPORT (click a trade on the candle chart) ==================== */
+    function toggleReportMode(force) {
+      reportMode = (typeof force === "boolean") ? force : !reportMode;
+      const btn = document.getElementById("reportModeBtn");
+      if (btn) btn.classList.toggle("active", reportMode);
+      const canvas = document.getElementById("candleChart");
+      if (canvas) canvas.style.cursor = reportMode ? "crosshair" : "";
+      const hint = document.getElementById("chartInteractHint");
+      if (hint) {
+        hint.textContent = reportMode
+          ? "Trade Report mode: click a trade dot / dashed line on the candle chart"
+          : "Drag = Select Area to Zoom | Wheel = Zoom at Cursor | Dbl-Click = Reset";
+      }
+      showToast(reportMode ? "Trade Report mode ON — click a BUY/SELL span on the candle chart" : "Trade Report mode off");
+    }
+
+    function candlePairHit(clientX, clientY) {
+      const canvas = document.getElementById("candleChart");
+      if (!canvas || !latestCandles) return null;
+      const data = latestCandles;
+      const allBars = data.candles || [];
+      const pairs = data.pairs || [];
+      if (!allBars.length || !pairs.length) return null;
+      const rect = canvas.getBoundingClientRect();
+      const mx = clientX - rect.left, my = clientY - rect.top;
+      const { s, e } = syncViewport(viewports.candle, allBars.length);
+      const bars = allBars.slice(s, e);
+      const W = Math.max(260, rect.width), H = Math.max(120, rect.height);
+      const padL = 12, padR = 72, padT = 18, padB = 26;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      let mn = Math.min(...bars.map(b => b.l)), mxx = Math.max(...bars.map(b => b.h));
+      const pad = (mxx - mn) * 0.10 || (mn * 0.0008) || 1;
+      mn -= pad; mxx += pad;
+      const slotW = plotW / Math.max(1, bars.length);
+      const xOf = i => padL + (i + 0.5) * slotW;
+      const yOf = p => padT + (1 - (p - mn) / (mxx - mn)) * plotH;
+      const tfSec = data.tf_sec || 300;
+      const barIdxFor = (ts) => {
+        for (let i = 0; i < bars.length; i++) {
+          if (ts >= bars[i].t && ts < bars[i].t + tfSec) return i;
+        }
+        return ts < bars[0].t ? -1 : bars.length;
+      };
+      const xForTs = (ts) => {
+        const idx = barIdxFor(ts);
+        return (idx === -1 || idx >= bars.length) ? null : xOf(idx);
+      };
+      let best = null, bestD = Infinity;
+      for (const p of pairs) {
+        if (!isFinite(p.open_ts) || !isFinite(p.close_ts)) continue;
+        if (p.open_price < mn || p.open_price > mxx || p.close_price < mn || p.close_price > mxx) continue;
+        const x1 = xForTs(p.open_ts), x2 = xForTs(p.close_ts);
+        if (x1 === null || x2 === null) continue;
+        const y1 = yOf(p.open_price), y2 = yOf(p.close_price);
+        const dx = x2 - x1, dy = y2 - y1;
+        const len2 = dx * dx + dy * dy;
+        let t = len2 > 0 ? ((mx - x1) * dx + (my - y1) * dy) / len2 : 0;
+        t = Math.max(0, Math.min(1, t));
+        let d = Math.hypot(mx - (x1 + t * dx), my - (y1 + t * dy));
+        // Endpoints (the dots) are easier to hit than the line
+        d = Math.min(d, Math.hypot(mx - x1, my - y1) - 6, Math.hypot(mx - x2, my - y2) - 6);
+        if (d < 9 && d < bestD) { bestD = d; best = p; }
+      }
+      return best;
+    }
+
+    async function openTradeReport(p) {
+      const sym = (latestCandles && latestCandles.symbol) || selectedSymbol;
+      const meta = document.getElementById("tradeReportMeta");
+      const out = document.getElementById("tradeReportOut");
+      switchView("report");
+      toggleReportMode(false);
+      const opened = p.open_ts ? new Date(p.open_ts * 1000).toLocaleString() : "?";
+      meta.textContent = `Loading: wave ${p.wave_id ?? "?"} ${p.side || ""} opened ${opened} …`;
+      out.textContent = "Loading 1-second ticks from the recorded archive…";
+      try {
+        const url = `/api/trade-report?symbol=${encodeURIComponent(sym)}&open_ts=${p.open_ts}&close_ts=${p.close_ts}`;
+        const resp = await fetch(url, { cache: "no-store" });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          out.textContent = "Failed: " + ((data && data.error) || ("HTTP " + resp.status));
+          meta.textContent = "Report failed — see message below";
+          return;
+        }
+        out.textContent = data.report || "(empty report)";
+        const pnl = Number(data.pnl_usd || 0);
+        meta.textContent = `wave ${data.wave_id ?? "?"} · ${p.side || ""} · ${data.reason || ""} · P&L ${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} USD · ${data.ticks_in_window} ticks in window · seconds with data: ${data.seconds_with_data}`;
+      } catch (err) {
+        out.textContent = "Error: " + ((err && err.message) || err);
+        meta.textContent = "Report failed — see message below";
+      }
+    }
+
+    function _fallbackCopyText(text, done) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("Trade report copied to clipboard");
+      } catch (e) {
+        showToast("Copy failed — select the text and press Ctrl+C");
+      }
+      ta.remove();
+    }
+
+    function copyTradeReport() {
+      const out = document.getElementById("tradeReportOut");
+      const text = (out && out.textContent) || "";
+      if (!text.trim()) { showToast("Nothing to copy yet"); return; }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(
+          () => showToast("Trade report copied to clipboard"),
+          () => _fallbackCopyText(text, null)
+        );
+      } else {
+        _fallbackCopyText(text, null);
+      }
     }
 
     /* ==================== OFFLINE ARCHIVE REPLAY (read-only) ==================== */
@@ -2403,6 +2557,16 @@
     }
 
     bindInteractiveCanvas("candleChart", "candle", "bars");
+    document.getElementById("candleChart").addEventListener("click", e => {
+      if (!reportMode) return;
+      e.preventDefault();
+      const hit = candlePairHit(e.clientX, e.clientY);
+      if (!hit) {
+        showToast("No trade near that point — click a dot or dashed line");
+        return;
+      }
+      openTradeReport(hit);
+    });
     bindInteractiveCanvas("tickChart", "tick", "line");
     bindInteractiveCanvas("pnlLineChart", "pnl", "line");
     bindInteractiveCanvas("pnlBarsChart", "pnl", "line");
