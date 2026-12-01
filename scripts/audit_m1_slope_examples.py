@@ -199,6 +199,8 @@ def arm_flags(arm: str) -> dict[str, object]:
         "ATRL_6": {"_cfg": {"atr_len": 6}},
         "CSE_3": {"_cfg": {"counter_streak_exit_bars": 3}},
         "CSE_2": {"_cfg": {"counter_streak_exit_bars": 2}},
+        "CSE_4": {"_cfg": {"counter_streak_exit_bars": 4}},
+        "CSE3_ATR6": {"_cfg": {"counter_streak_exit_bars": 3, "atr_len": 6}},
     }[arm]
 
 
