@@ -212,14 +212,7 @@ def bank_guard() -> Callable[[Any, float, float, float, Any, Any], str | None]:
     return bx
 
 
-def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float) -> dict[str, Any]:
-    mid_px = 0.0
-    probe = load_ticks(files)
-    if probe:
-        mid = 0.5 * (probe[len(probe) // 2][1] + probe[len(probe) // 2][2])
-        mid_px = mid
-    else:
-        return {"trades": [], "per_day": {}, "total": 0.0}
+def _build_arm_engine(symbol: str, mid_px: float, arm: str, rm: float):
     eng = build_engine(symbol, mid_px, rm)
     flags = arm_flags(arm)
     eng.cfg.m1_counter_veto = bool(flags.get("m1_counter_veto", False))
@@ -230,6 +223,18 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float) -> dict[s
         eng.cfg.entry_guard = lockout_guard()
     if flags.get("_bank"):
         eng.cfg.bar_exit_guard = bank_guard()
+    return eng
+
+
+def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per_day: bool = False) -> dict[str, Any]:
+    mid_px = 0.0
+    probe = load_ticks(files)
+    if probe:
+        mid = 0.5 * (probe[len(probe) // 2][1] + probe[len(probe) // 2][2])
+        mid_px = mid
+    else:
+        return {"trades": [], "per_day": {}, "total": 0.0}
+    eng = _build_arm_engine(symbol, mid_px, arm, rm)
 
     ctx_fn = make_m1_ctx_fn(symbol)
     m1_bars: list[list[float]] = []
@@ -249,7 +254,13 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float) -> dict[s
         elif day_iso != cur_day:
             per_day[cur_day] = round(eng.realized_pnl_usd - day_start_realized, 2)
             cur_day = day_iso
-            day_start_realized = eng.realized_pnl_usd
+            if fresh_per_day:
+                # Emulate the studio's morning restart(s): fresh engine, re-seeded
+                # from the closed M1 history we already have (live seeds from MT5).
+                eng = _build_arm_engine(symbol, mid_px, arm, rm)
+                eng.realized_pnl_usd = 0.0
+                eng.seed_m1_bars(m1_bars, server_now_ts=ts)
+            day_start_realized = 0.0 if fresh_per_day else eng.realized_pnl_usd
         mid = 0.5 * (bid + ask)
         m = int(ts // 60) * 60
         if cur_min is None:
@@ -276,7 +287,8 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float) -> dict[s
         for ev in eng.close_open(last_ts, last_bid, last_ask, reason="eof_day"):
             if ev.get("type") == "CLOSE_ALL" and isinstance(ev.get("wave"), dict):
                 w = dict(ev["wave"]); w["eof_day"] = True; trades.append(w)
-    return {"trades": trades, "per_day": per_day, "total": round(eng.realized_pnl_usd, 2)}
+    total = round(sum(per_day.values()), 2) if fresh_per_day else round(eng.realized_pnl_usd, 2)
+    return {"trades": trades, "per_day": per_day, "total": total}
 
 
 def match_example(trades: list[dict], symbol: str, day_iso: str, secs_of_day: float, side: str) -> tuple[dict | None, str]:
@@ -317,6 +329,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--risk-mult", type=float, default=1.0)
     ap.add_argument("--arms", nargs="*",
                     default=["S_OLD", "S_EXIT", "T_IMP_ENTRY", "T_IMP_CUT", "T_IMP_BOTH", "S_FIXB"])
+    ap.add_argument("--fresh-per-day", action="store_true",
+                    help="emulate the studio's morning restarts: fresh engine each UTC day, re-seeded from M1 history")
     args = ap.parse_args(argv)
 
     logs_dirs = [Path(d) for d in args.logs_dir]
@@ -335,7 +349,8 @@ def main(argv: list[str] | None = None) -> int:
             if not files:
                 results[arm][symbol] = {"trades": [], "per_day": {}, "total": 0.0}
                 continue
-            results[arm][symbol] = replay_symbol(symbol, files, arm, args.risk_mult)
+            results[arm][symbol] = replay_symbol(symbol, files, arm, args.risk_mult,
+                                                 fresh_per_day=args.fresh_per_day)
 
     print("\n" + "=" * 118)
     print("EXAMPLE CHECK — معاملاتِ پرچم‌زدهٔ خودت (هر arm جدا؛ eof_day = باز ماند)")
