@@ -82,7 +82,15 @@ def evaluate(ex, ticks, move_atr=1.2, loss_atr=0.4):
             close_idx = i
             break
     if close_idx is None:
-        return {"name": name, "error": "entry minute not found in tick stream"}
+        def _fmt(t):
+            if t is None:
+                return "—"
+            return datetime.fromtimestamp(t, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        j = bisect_left(tick_ts, int(entry_ts))
+        prev_t = tick_ts[j - 1] if j > 0 else None
+        next_t = tick_ts[j] if j < len(tick_ts) else None
+        return {"name": name, "error": (f"entry minute not found in tick stream; "
+                                        f"آخرین تیک قبل: {_fmt(prev_t)} | اولین تیک بعد: {_fmt(next_t)}")}
 
     tick_upto = None
     verdict = None
@@ -160,6 +168,35 @@ def main() -> int:
         else:
             print(f"    >>> impulse-cut فایر نشد (پوزیشن برنده بود/شرط‌ها کامل نشد) → همان خروج واقعی {ex[8]:+.2f}$")
         print()
+
+    errored = set()
+    for ex in EXAMPLES:
+        sym = ex[1]
+        ticks = cache.get(sym) or []
+        if not ticks:
+            continue
+        entry_min = int(ex[2] // 60) * 60
+        j = bisect_left([t[0] for t in ticks], entry_min)
+        if j < len(ticks) and int(ticks[j][0] // 60) * 60 == entry_min:
+            continue
+        errored.add(sym)
+    for sym in sorted(errored):
+        cov: dict[str, list[float]] = {}
+        for t, *_ in cache[sym]:
+            d = datetime.fromtimestamp(t, tz=timezone.utc).strftime("%Y-%m-%d")
+            e = cov.get(d)
+            if e is None:
+                cov[d] = [t, t, 1]
+            else:
+                if t < e[0]: e[0] = t
+                if t > e[1]: e[1] = t
+                e[2] += 1
+        print()
+        print(f"=== پوشش تِیک‌های {sym} (روز → اولین/آخرین UTC, تعداد) ===")
+        for d, (t0, t1, n) in sorted(cov.items()):
+            f0 = datetime.fromtimestamp(t0, tz=timezone.utc).strftime("%H:%M")
+            f1 = datetime.fromtimestamp(t1, tz=timezone.utc).strftime("%H:%M")
+            print(f"    {d}: {f0}-{f1} UTC  ({n} tick)")
 
     print("جمع‌بندی: فقط مثال‌هایی که «قطع زودتر» نشان می‌دهند و ضررش هنوز قابل‌توجه است موجه‌اند؛")
     print("مثال‌های برنده نباید لمس شوند — اگر لمس شدند، پارامترها غلط‌اند.")
