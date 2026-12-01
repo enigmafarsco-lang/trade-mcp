@@ -88,18 +88,30 @@ class M5CandleTrendConfig:
     max_lot_cap: float = 0.0          # optional hard cap (e.g. Gold safety ceiling on quiet ATR)
     active_server_hours: tuple[int, ...] | None = None
     partial_arm_price: float = 0.0    # single clean MT5 ticket (no 50/50 split needed)
-    # M1 counter-trend guard (gold review 2026-12-01, second finding: five bearish M1
+    # M1 counter-trend guards (gold review 2026-12-01, second finding: five bearish M1
     # candles / counter-direction M1 slope while the engine held a BUY — it rode
     # -$6.33 to the hard stop although M1 said the tape was down).
     #   * m1_counter_veto: never open a NEW basket against the M1 bias.
     #     (bias 0 / missing context = no information -> entry allowed; strictly causal)
     #   * m1_counter_exit: close an already-open basket immediately when the M1 bias
     #     is opposite the position side, instead of sitting to the hard stop.
-    # m1_context is built from CLOSED M1 bars only, so both paths stay strictly causal.
-    # NOTE (offline A/B 2026-12-01): immediate counter-exit whipsaws re-entries; veto
-    # never fired at signal time. Both stay available but the variant lab is the arbiter.
-    m1_counter_veto: bool = True
-    m1_counter_exit: bool = True
+    #   * m1_impulse_veto / m1_impulse_exit: use the fast 3-bar "impulse" field
+    #     (compute_m1_impulse, exposed by both live M1 analyzers) instead of the
+    #     lagging EMA bias. The impulse exit only cuts when the position is already
+    #     underwater by >= m1_exit_loss_atr x atr_entry and enters a
+    #     m1_reentry_cooldown_sec cooldown, so it cannot churn winners or re-enter
+    #     straight into the same counter-move.
+    # m1_context is built from CLOSED M1 bars only, so all paths stay strictly causal.
+    # Offline A/B 2026-12-01: immediate counter-exit whipsaws re-entries (-48.20$);
+    # veto never fired. Both default OFF; impulse guards default OFF too — enable
+    # deliberately and validate on the flagged example trades first.
+    m1_counter_veto: bool = False
+    m1_counter_exit: bool = False
+    m1_impulse_veto: bool = False
+    m1_impulse_exit: bool = False
+    m1_impulse_move_atr: float = 1.2     # net 3-bar move vs ATR for a confirmed impulse
+    m1_exit_loss_atr: float = 0.4        # only cut when underwater by >= this x atr_entry
+    m1_reentry_cooldown_sec: float = 600.0
     # Generic experiment hooks (default None = byte-identical behaviour for production).
     # entry_guard(eng, m1_context, bar) -> True blocks a pending entry this bar.
     # bar_exit_guard(eng, ts, bid, ask, bar, m1_context) -> reason string closes the basket.
@@ -645,7 +657,11 @@ class M5CandleTrendEngine:
             # M1 counter-trend veto: EMA_PB/ST_FLIP signal is still only the M5 layer;
             # if the tape on M1 says the opposite side, stand aside instead of
             # buying/selling straight into the counter-move.
-            if bool(self.cfg.m1_counter_veto) and _m1_against(cand_side, m1_context):
+            if bool(self.cfg.m1_impulse_veto) and isinstance(m1_context, dict):
+                imp = int(m1_context.get("impulse") or 0)
+                if (imp < 0 and cand_side == "buy") or (imp > 0 and cand_side == "sell"):
+                    return events
+            elif bool(self.cfg.m1_counter_veto) and _m1_against(cand_side, m1_context):
                 return events
             if self.cfg.entry_guard is not None and self.cfg.entry_guard(self, cand_side, m1_context, bar):
                 return events
@@ -736,6 +752,27 @@ class M5CandleTrendEngine:
             # side of an open basket instead of riding to the hard stop.
             if self.basket is not None and bool(self.cfg.m1_counter_exit) and _m1_against(str(self.basket["side"]), ctx):
                 events.extend(self.close_open(ts, bid, ask, reason="m1_counter_exit"))
+            # Impulse-confirmed exit: cut only a real 3-bar counter-impulse while
+            # already underwater; then stand aside for m1_reentry_cooldown_sec.
+            if (
+                bool(self.cfg.m1_impulse_exit)
+                and self.basket is not None
+                and isinstance(ctx, dict)
+            ):
+                sgn = 1 if self.basket["side"] == "buy" else -1
+                mark_ix = bid if sgn == 1 else ask
+                atr_ix = float(self.basket.get("atr_entry") or 0.0)
+                loss_ix = (float(self.basket["avg_entry"]) - mark_ix) * sgn
+                if (
+                    int(ctx.get("impulse") or 0) == -sgn
+                    and atr_ix > 0.0
+                    and loss_ix >= float(self.cfg.m1_exit_loss_atr) * atr_ix
+                ):
+                    events.extend(self.close_open(ts, bid, ask, reason="m1_impulse_cut"))
+                    self.cooldown_until = max(
+                        float(self.cooldown_until),
+                        float(ts) + float(self.cfg.m1_reentry_cooldown_sec),
+                    )
 
         # 2) Causal M5 candle builder
         bkt = (int(ts) // int(self.cfg.bar_sec)) * int(self.cfg.bar_sec)

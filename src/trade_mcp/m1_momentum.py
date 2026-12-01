@@ -3027,5 +3027,23 @@ def evaluate_m5_regime_filters(
     }
 
 
+def compute_m1_impulse(closed_bars: list[list[float]], atr: float, *, move_atr: float = 1.2) -> int:
+    """Fast 3-bar counter-move detector on STRICTLY CLOSED M1 bars.
 
-
+    Returns -1 for a strong bearish impulse (3 consecutive bearish closes with a
+    net move below -move_atr x ATR), +1 for the mirror bullish case, else 0.
+    Causal and additive by design: analyzers expose it as a separate "impulse"
+    key so entry filters and exits can react to an actual impulse instead of a
+    lagging EMA-bias flip (gold review 2026-12-01: bias stayed BULL_TREND through
+    5 consecutive red M1 candles during the {-6.33$ XAUUSD} loss).
+    """
+    last = list(closed_bars[-3:]) if closed_bars else []
+    if len(last) < 3 or atr is None or not math.isfinite(float(atr)) or float(atr) <= 0.0:
+        return 0
+    move = float(last[-1][4]) - float(last[0][1])
+    scale = float(move_atr) * float(atr)
+    if all(float(b[4]) < float(b[1]) for b in last) and move < -scale:
+        return -1
+    if all(float(b[4]) > float(b[1]) for b in last) and move > scale:
+        return 1
+    return 0

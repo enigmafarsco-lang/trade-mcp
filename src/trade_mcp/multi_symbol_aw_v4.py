@@ -26,7 +26,7 @@ from typing import Any
 
 from trade_mcp.all_weather_paper import AllWeatherPaperSuite
 from trade_mcp.crypto_wave_engine import CryptoWaveConfig, CryptoWaveEngine
-from trade_mcp.m1_momentum import atr_series, clean_ohlcv_bars, ema_series
+from trade_mcp.m1_momentum import atr_series, clean_ohlcv_bars, compute_m1_impulse, ema_series
 from trade_mcp.m5_candle_trend_engine import (
     M5CandleTrendEngine,
     build_m5_pullback_config,
@@ -275,6 +275,7 @@ def analyze_scale_free_m1_context(
             "atr_m1": 0.0,
             "pullback_resume": False,
             "last_close": 0.0,
+            "impulse": 0,
         }
 
     # Causal short-history warmup for minutes 4..24 (mirrors Gold's _mini_m1_context without Gold constants)
@@ -304,6 +305,7 @@ def analyze_scale_free_m1_context(
             "atr_m1": round(atr_est, 6),
             "pullback_resume": False,
             "last_close": round(c, 6),
+            "impulse": 0,
         }
 
     window = closed[-60:]
@@ -372,6 +374,7 @@ def analyze_scale_free_m1_context(
         "atr_m1": round(atr_now, 6),
         "pullback_resume": pb_resume,
         "last_close": round(c, 6),
+        "impulse": int(compute_m1_impulse(window, atr_now)),
     }
 
 

@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .m1_momentum import atr_series, clean_ohlcv_bars, ema_series
+from .m1_momentum import atr_series, clean_ohlcv_bars, compute_m1_impulse, ema_series
 
 
 def _iso_utc(ts: float) -> str:
@@ -143,6 +143,7 @@ def analyze_m1_sr_context(
             "atr_m1": 0.0,
             "pullback_resume": False,
             "last_close": 0.0,
+            "impulse": 0,
         }
 
     window = closed[-60:]
@@ -212,6 +213,7 @@ def analyze_m1_sr_context(
         "atr_m1": round(atr_now, 3),
         "pullback_resume": pb_resume,
         "last_close": round(c, 2),
+        "impulse": int(compute_m1_impulse(window, atr_now)),
     }
 
 

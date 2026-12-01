@@ -158,9 +158,22 @@ def make_m1_ctx_fn(symbol: str) -> Callable[[list[list[float]], float], dict[str
     return lambda bars, ts: analyze_scale_free_m1_context(bars, server_now_ts=ts)
 
 
-def arm_flags(arm: str) -> tuple[bool, bool]:
-    return {"S_OLD": (False, False), "S_EXIT": (False, True), "S_LOCK": (False, True),
-            "S_VETO": (True, False), "S_FIX": (True, True), "S_FIXB": (True, True)}[arm]
+def arm_flags(arm: str) -> dict[str, object]:
+    """Flag overrides per arm. Engine defaults are now all-off, so S_OLD = {}.
+
+    S_* = raw counter-bias guards (documented, known weak/harmful).
+    T_* = new 3-bar impulse guards (gold review 2026-12-01)."""
+    return {
+        "S_OLD": {},
+        "S_EXIT": {"m1_counter_exit": True},
+        "S_LOCK": {"m1_counter_exit": True, "_lockout": True},
+        "S_VETO": {"m1_counter_veto": True},
+        "S_FIX": {"m1_counter_veto": True, "m1_counter_exit": True, "_lockout": True},
+        "S_FIXB": {"m1_counter_veto": True, "m1_counter_exit": True, "_bank": True},
+        "T_IMP_ENTRY": {"m1_impulse_veto": True},
+        "T_IMP_CUT": {"m1_impulse_exit": True},
+        "T_IMP_BOTH": {"m1_impulse_veto": True, "m1_impulse_exit": True},
+    }[arm]
 
 
 def lockout_guard() -> Callable[[Any, str, Any, Any], bool]:
@@ -208,12 +221,14 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float) -> dict[s
     else:
         return {"trades": [], "per_day": {}, "total": 0.0}
     eng = build_engine(symbol, mid_px, rm)
-    veto, exit_ = arm_flags(arm)
-    eng.cfg.m1_counter_veto = veto
-    eng.cfg.m1_counter_exit = exit_
-    if arm in ("S_LOCK", "S_FIX", "S_FIXB"):
+    flags = arm_flags(arm)
+    eng.cfg.m1_counter_veto = bool(flags.get("m1_counter_veto", False))
+    eng.cfg.m1_counter_exit = bool(flags.get("m1_counter_exit", False))
+    eng.cfg.m1_impulse_veto = bool(flags.get("m1_impulse_veto", False))
+    eng.cfg.m1_impulse_exit = bool(flags.get("m1_impulse_exit", False))
+    if flags.get("_lockout"):
         eng.cfg.entry_guard = lockout_guard()
-    if arm == "S_FIXB":
+    if flags.get("_bank"):
         eng.cfg.bar_exit_guard = bank_guard()
 
     ctx_fn = make_m1_ctx_fn(symbol)
@@ -300,7 +315,8 @@ def main(argv: list[str] | None = None) -> int:
                        help="یک یا چند پوشهٔ لاگ (فایل‌های قطعه‌ای T…Z هم merge می‌شوند)")
     ap.add_argument("--symbols", nargs="*", default=["XAUUSD_i", "US30_i", "NAS100_i"])
     ap.add_argument("--risk-mult", type=float, default=1.0)
-    ap.add_argument("--arms", nargs="*", default=["S_OLD", "S_EXIT", "S_LOCK", "S_VETO", "S_FIX", "S_FIXB"])
+    ap.add_argument("--arms", nargs="*",
+                    default=["S_OLD", "S_EXIT", "T_IMP_ENTRY", "T_IMP_CUT", "T_IMP_BOTH", "S_FIXB"])
     args = ap.parse_args(argv)
 
     logs_dirs = [Path(d) for d in args.logs_dir]
