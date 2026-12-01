@@ -20,6 +20,9 @@ Arms (all strictly causal, same tick stream):
   S_FIX  S_LOCK + S_VETO (full candidate)
   S_FIXB S_FIX + partial bank: exit a winner when M1 bias flips against you
          AND unrealized >= +0.5 x atr_entry at a closed M5 bar
+  T_IMP_45  T_IMP_CUT but only inside the first 45 minutes of the basket
+         (NAS_0425 tick-verdict: unwindowed cut fired at minute 69 and would
+         have turned a +5.50$ winner into -1.81$; unvalidated hypothesis)
 
 stdout only. Usage:
     PYTHONPATH=src python3 scripts/audit_m1_slope_examples.py \
@@ -173,6 +176,7 @@ def arm_flags(arm: str) -> dict[str, object]:
         "T_IMP_ENTRY": {"m1_impulse_veto": True},
         "T_IMP_CUT": {"m1_impulse_exit": True},
         "T_IMP_BOTH": {"m1_impulse_veto": True, "m1_impulse_exit": True},
+        "T_IMP_45": {"m1_impulse_exit": True, "_max_min": 45.0},
     }[arm]
 
 
@@ -224,6 +228,8 @@ def _build_arm_engine(symbol: str, mid_px: float, arm: str, rm: float):
         eng.cfg.entry_guard = lockout_guard()
     if flags.get("_bank"):
         eng.cfg.bar_exit_guard = bank_guard()
+    if flags.get("_max_min") is not None:
+        eng.cfg.m1_impulse_exit_max_min = float(flags["_max_min"])
     return eng
 
 
@@ -329,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--symbols", nargs="*", default=["XAUUSD_i", "US30_i", "NAS100_i"])
     ap.add_argument("--risk-mult", type=float, default=1.0)
     ap.add_argument("--arms", nargs="*",
-                    default=["S_OLD", "S_EXIT", "T_IMP_ENTRY", "T_IMP_CUT", "T_IMP_BOTH", "S_FIXB"])
+                    default=["S_OLD", "S_EXIT", "T_IMP_ENTRY", "T_IMP_CUT", "T_IMP_BOTH", "T_IMP_45", "S_FIXB"])
     ap.add_argument("--fresh-per-day", action="store_true",
                     help="emulate the studio's morning restarts: fresh engine each UTC day, re-seeded from M1 history")
     ap.add_argument("--dump-trades", metavar="SYMBOL", default=None,
