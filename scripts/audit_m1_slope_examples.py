@@ -177,6 +177,16 @@ def arm_flags(arm: str) -> dict[str, object]:
         "T_IMP_CUT": {"m1_impulse_exit": True},
         "T_IMP_BOTH": {"m1_impulse_veto": True, "m1_impulse_exit": True},
         "T_IMP_45": {"m1_impulse_exit": True, "_max_min": 45.0},
+        # --- item 6 (BE/trail A/B, 2026-12-01): numeric engine-cfg overrides ---
+        "BE_ARM_10": {"_cfg": {"be_arm_atr": 1.0}},
+        "BE_ARM_20": {"_cfg": {"be_arm_atr": 2.0}},
+        "BE_LOCK_00": {"_cfg": {"be_lock_atr": 0.0}},
+        "BE_LOCK_05": {"_cfg": {"be_lock_atr": 0.5}},
+        "TR_ARM_16": {"_cfg": {"trail_arm_atr": 1.6}},
+        "TR_ARM_30": {"_cfg": {"trail_arm_atr": 3.0}},
+        "TR_DST_12": {"_cfg": {"trail_dist_atr": 1.2}},
+        "TR_DST_22": {"_cfg": {"trail_dist_atr": 2.2}},
+        "BE_TIGHT": {"_cfg": {"be_arm_atr": 1.0, "trail_dist_atr": 1.2}},
     }[arm]
 
 
@@ -230,6 +240,9 @@ def _build_arm_engine(symbol: str, mid_px: float, arm: str, rm: float):
         eng.cfg.bar_exit_guard = bank_guard()
     if flags.get("_max_min") is not None:
         eng.cfg.m1_impulse_exit_max_min = float(flags["_max_min"])
+    if isinstance(flags.get("_cfg"), dict):
+        for k, v in flags["_cfg"].items():
+            setattr(eng.cfg, str(k), float(v))
     return eng
 
 
