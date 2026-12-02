@@ -567,8 +567,16 @@
       <button id="btnMultiStart" class="btn-paper" onclick="startMultiPaper()">Start All 21 Paper + Log</button>
       <button id="btnMultiStop" class="btn-stop" style="display:none" onclick="runControl({action:'stop_multi'})">Stop 21 Symbols</button>
       <button id="btnCopyReport" class="btn-report" onclick="copyStudioReport()">Copy Report</button>
+      <button id="btnShutdown" class="btn-stop" title="Stop all workers, close the HTTP port, and shut down Studio" onclick="shutdownStudio()">⏻ Shutdown Studio</button>
     </div>
   </header>
+  <div id="shutdownOverlay" style="display:none;position:fixed;inset:0;z-index:100;background:rgba(4,7,12,.94);align-items:center;justify-content:center;text-align:center;padding:24px">
+    <div style="max-width:560px;border:1px solid var(--border);border-radius:14px;background:var(--bg-card);padding:28px 30px">
+      <h2 style="margin:0 0 10px">Studio stopped</h2>
+      <p id="shutdownMsg" style="color:var(--muted);margin:0 0 18px">Workers stopped and the Studio HTTP port is closed. You can close this tab.</p>
+      <button onclick="location.reload()">Try reconnect</button>
+    </div>
+  </div>
 
   <main>
     <!-- 3 Hero Profit / Loss Cards -->
@@ -2310,6 +2318,50 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       await runControl({ action: "start_multi", preset: "all", model });
     }
 
+    let studioShuttingDown = false;
+    const studioPollers = [];
+
+    function stopStudioPolling() {
+      while (studioPollers.length) clearInterval(studioPollers.pop());
+    }
+
+    function showShutdownOverlay(message) {
+      studioShuttingDown = true;
+      stopStudioPolling();
+      const overlay = document.getElementById("shutdownOverlay");
+      if (message) document.getElementById("shutdownMsg").textContent = message;
+      overlay.style.display = "flex";
+      document.getElementById("liveDot").classList.add("idle");
+      document.getElementById("clockTxt").textContent = "Studio stopped";
+      const btn = document.getElementById("btnShutdown");
+      if (btn) btn.disabled = true;
+    }
+
+    async function shutdownStudio() {
+      if (studioShuttingDown) return;
+      const ok = confirm("همه‌ی workerها متوقف شوند و سرور Studio و پورت آن بسته شود؟\n\nپس از آن این صفحه دیگر به‌روزرسانی نمی‌شود.");
+      if (!ok) return;
+      const btn = document.getElementById("btnShutdown");
+      if (btn) { btn.disabled = true; btn.textContent = "Shutting down..."; }
+      let message = "Studio در حال خاموش‌شدن است؛ اگر صفحه وصل نشد یعنی پورت بسته شده است.";
+      try {
+        const resp = await fetch("/api/shutdown", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+          message = "همه‌ی workerها متوقف شدند و پورت Studio بسته شد. می‌توانید این تب را ببندید.";
+        } else {
+          message = data.error || message;
+        }
+      } catch (e) {
+        message = "ارتباط با Studio قطع شد؛ سرور و پورت آن بسته شده‌اند. می‌توانید این تب را ببندید.";
+      }
+      showShutdownOverlay(message);
+    }
+
     async function runControl(payload) {
       try {
         const resp = await fetch("/api/control", {
@@ -3300,12 +3352,14 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     fetchTicks();
     fetchSlope();
     fetchLogs();
-    setInterval(fetchState, 2000);
-    setInterval(() => { if (activeView === "live") fetchTicks(); }, 2000);
-    setInterval(() => { if (activeView === "live") fetchCandles(); }, 4000);
-    setInterval(() => { if (activeView === "live") fetchSlope(); }, 4000);
-    setInterval(() => { if (activeView === "pnl" && pnlMode === "live") fetchPnlCurve(); }, 3000);
-    setInterval(fetchLogs, 2500);
+    studioPollers.push(
+      setInterval(() => { if (!studioShuttingDown) fetchState(); }, 2000),
+      setInterval(() => { if (!studioShuttingDown && activeView === "live") fetchTicks(); }, 2000),
+      setInterval(() => { if (!studioShuttingDown && activeView === "live") fetchCandles(); }, 4000),
+      setInterval(() => { if (!studioShuttingDown && activeView === "live") fetchSlope(); }, 4000),
+      setInterval(() => { if (!studioShuttingDown && activeView === "pnl" && pnlMode === "live") fetchPnlCurve(); }, 3000),
+      setInterval(() => { if (!studioShuttingDown) fetchLogs(); }, 2500),
+    );
   </script>
 </body>
 </html>

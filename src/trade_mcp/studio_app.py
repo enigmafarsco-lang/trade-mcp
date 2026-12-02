@@ -534,11 +534,28 @@ class ProcessSupervisor:
         return {"ok": True, "worker": worker, "stopped": True}
 
     def stop_all(self) -> None:
+        """Stop every Studio-owned worker and wait for its process to exit.
+
+        Called from the Studio shutdown endpoint, launcher signals and atexit.
+        Waiting here is important: a browser-initiated shutdown must not leave
+        worker children (or the listening socket) behind after the UI is gone.
+        """
         for name in list(self._procs.keys()):
             with contextlib.suppress(Exception):
-                proc = self._procs[name]
-                if proc.poll() is None:
+                proc = self._procs.get(name)
+                if proc is None or proc.poll() is not None:
+                    continue
+                if self.read_only:
                     proc.terminate()
+                    continue
+                self.stop_worker(name)
+        if self.read_only:
+            # read-only supervisors never launch workers, but adopt nothing and
+            # still give any externally supplied process a brief chance to exit.
+            for proc in list(self._procs.values()):
+                with contextlib.suppress(Exception):
+                    if proc.poll() is None:
+                        proc.wait(timeout=2.0)
 
     def handle_action(self, body: dict[str, Any]) -> dict[str, Any]:
         if self.read_only:
@@ -3056,9 +3073,35 @@ def create_studio_server(
     supervisor = ProcessSupervisor(root, read_only=read_only)
     html_path = WEB_DIR / "studio.html"
 
+    shutdown_started = threading.Event()
+
+    def _shutdown_server() -> None:
+        """Stop workers and the HTTP listener from a helper thread.
+
+        ``BaseHTTPRequestHandler`` runs on a ``serve_forever`` worker thread;
+        calling ``server.shutdown()`` on that same thread would deadlock.
+        """
+        if shutdown_started.is_set():
+            return
+        shutdown_started.set()
+        with contextlib.suppress(Exception):
+            supervisor.stop_all()
+        with contextlib.suppress(Exception):
+            server.shutdown()
+
     class StudioHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             del format, args
+
+        def _require_localhost(self) -> bool:
+            client_ip = str(self.client_address[0] or "")
+            if client_ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                return True
+            self._send_json(
+                {"ok": False, "error": "Process controls are restricted to localhost."},
+                status=HTTPStatus.FORBIDDEN,
+            )
+            return False
 
         def _send_bytes(self, body: bytes, content_type: str, status: int = 200) -> None:
             try:
@@ -3189,6 +3232,17 @@ def create_studio_server(
 
         def do_POST(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
+            if parsed.path == "/api/shutdown":
+                if not self._require_localhost():
+                    return
+                self._send_json({
+                    "ok": True,
+                    "shutting_down": True,
+                    "message": "Studio workers and HTTP server are shutting down.",
+                })
+                # Let the response flush before serve_forever() exits.
+                threading.Timer(0.20, _shutdown_server).start()
+                return
             if parsed.path != "/api/control":
                 self._send_json({"ok": False, "error": "not_found"}, status=HTTPStatus.NOT_FOUND)
                 return
@@ -3198,12 +3252,7 @@ def create_studio_server(
                     status=HTTPStatus.FORBIDDEN,
                 )
                 return
-            client_ip = str(self.client_address[0] or "")
-            if client_ip not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
-                self._send_json(
-                    {"ok": False, "error": "Process controls are restricted to localhost."},
-                    status=HTTPStatus.FORBIDDEN,
-                )
+            if not self._require_localhost():
                 return
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(min(length, 16_384)) if length > 0 else b"{}"

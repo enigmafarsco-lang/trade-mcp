@@ -1685,3 +1685,39 @@ def test_paper_close_without_worker_is_rejected_not_queued(tmp_path: Path, monke
     resumed = StudioDataReader(tmp_path, enable_mt5_history=False).build_state()
     assert len(resumed["open_positions"]) == 1
     assert resumed["saved_paper_positions"] == []
+
+
+def test_studio_shutdown_button_endpoint_stops_server_and_frees_port(tmp_path: Path) -> None:
+    """The UI must be able to shut down workers + HTTP listener without pkill/fuser."""
+    import socket
+
+    server, _reader, sup = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    try:
+        status, html = _http_get(f"http://127.0.0.1:{port}/")
+        assert status == 200
+        assert 'id="btnShutdown"' in html
+        assert "shutdownStudio()" in html
+        assert "/api/shutdown" in html
+        assert "studioPollers" in html
+
+        stopped: list[str] = []
+        sup.stop_all = lambda: stopped.append("all")  # type: ignore[method-assign]
+        status, raw = _http_post(f"http://127.0.0.1:{port}/api/shutdown", {})
+        assert status == 200
+        payload = json.loads(raw)
+        assert payload["ok"] is True
+        assert payload["shutting_down"] is True
+        thread.join(timeout=5)
+        assert not thread.is_alive(), "serve_forever must exit after /api/shutdown"
+        assert stopped == ["all"], "shutdown must stop supervised worker processes first"
+        server.server_close()
+
+        # The listening socket must actually be released, not just the UI hidden.
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(("127.0.0.1", port))
+    finally:
+        server.server_close()
