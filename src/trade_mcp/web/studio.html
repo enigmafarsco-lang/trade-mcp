@@ -685,6 +685,7 @@
         </div>
         </div>
 
+        <div class="chart-col">
         <!-- 1-Second Live Tick Chart -->
         <div class="card">
           <div class="card-head">
@@ -707,6 +708,25 @@
             <div id="tickHover" class="chart-hover"></div>
             <div id="tickEmpty" class="chart-empty">Waiting for live second-by-second ticks...</div>
           </div>
+        </div>
+
+        <!-- Tick Acceleration: v = ΔP/Δt per tick, a = Δv/Δt (raw + EMA5) -->
+        <div class="card" id="accelCard">
+          <div class="card-head">
+            <div>
+              <span class="card-title">Acceleration — <span id="accelSymLabel" class="num" style="color:var(--text)">XAUUSD_i</span></span>
+              <div id="accelMeta" class="sub-clock">Loading ticks...</div>
+            </div>
+            <div class="chart-toolbar">
+              <span id="accelChip" class="pill pill-idle" style="display:none"></span>
+            </div>
+          </div>
+          <div class="chart-wrap bars" style="height:130px">
+            <canvas id="accelChart"></canvas>
+            <div id="accelHover" class="chart-hover"></div>
+            <div id="accelEmpty" class="chart-empty">Needs recorded ticks — they build live while the workers run.</div>
+          </div>
+        </div>
         </div>
       </div>
 
@@ -2515,6 +2535,119 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       }
     }
 
+    /* ==================== TICK ACCELERATION (v = ΔP/Δt, a = Δv/Δt) ==================== */
+    function computeAccelSeries(points) {
+      const n = points.length;
+      const raw = new Array(n).fill(null);
+      const ema = new Array(n).fill(null);
+      const vel = new Array(n).fill(0);
+      for (let i = 1; i < n; i++) {
+        const dt = Math.max(1e-9, points[i].ts - points[i - 1].ts);
+        vel[i] = (points[i].price - points[i - 1].price) / dt;
+      }
+      for (let i = 2; i < n; i++) {
+        const dt = Math.max(1e-9, points[i].ts - points[i - 1].ts);
+        raw[i] = (vel[i] - vel[i - 1]) / dt;
+      }
+      let e = null;
+      const k = 2 / (5 + 1); // EMA(5) for readability; raw stays as faint bars
+      for (let i = 0; i < n; i++) {
+        const r = raw[i];
+        if (r === null) continue;
+        e = e === null ? r : r * k + e * (1 - k);
+        ema[i] = e;
+      }
+      return { raw, ema, vel };
+    }
+
+    function drawAccelChart() {
+      const data = latestTicks;
+      const canvas = document.getElementById("accelChart");
+      if (!canvas) return;
+      const emptyEl = document.getElementById("accelEmpty");
+      const metaEl = document.getElementById("accelMeta");
+      const symLbl = document.getElementById("accelSymLabel");
+      const chip = document.getElementById("accelChip");
+      symLbl.textContent = `${(data && data.symbol) || selectedSymbol} · 1s ticks`;
+      const points = (data && data.points) || [];
+      if (points.length < 8) {
+        emptyEl.style.display = "flex";
+        const cleared = setupCanvas(canvas);
+        cleared.ctx.clearRect(0, 0, cleared.W, cleared.H);
+        metaEl.textContent = "Waiting for ticks...";
+        if (chip) chip.style.display = "none";
+        return;
+      }
+      emptyEl.style.display = "none";
+      const { raw, ema, vel } = computeAccelSeries(points);
+      const defined = [];
+      for (let i = 0; i < ema.length; i++) if (ema[i] !== null) defined.push(ema[i]);
+      let amax = 1e-9;
+      for (const a0 of defined) amax = Math.max(amax, Math.abs(a0));
+      amax *= 1.3;
+
+      const { ctx, W, H } = setupCanvas(canvas);
+      ctx.clearRect(0, 0, W, H);
+      const padL = 52, padR = 10, padT = 10, padB = 16;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const n = points.length;
+      const xFor = (i) => padL + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+      const yFor = (v) => {
+        const cl = Math.max(-amax, Math.min(amax, v));
+        return padT + (1 - (cl + amax) / (2 * amax)) * plotH;
+      };
+      const zeroY = yFor(0);
+      const cxPerBar = Math.max(1, plotW / n);
+
+      // zero line
+      ctx.strokeStyle = "rgba(142,160,188,0.55)";
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.moveTo(padL, zeroY); ctx.lineTo(W - padR, zeroY); ctx.stroke();
+      ctx.setLineDash([]);
+      // left labels
+      const fmtA = (v) => (Math.abs(v) < 0.01 ? v.toExponential(1) : v.toFixed(3));
+      ctx.font = "10px ui-monospace, monospace";
+      ctx.fillStyle = "#8ea0bc";
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText(`+${fmtA(amax)}`, 2, padT + 2);
+      ctx.fillText("0", 2, zeroY);
+      ctx.fillText(`-${fmtA(amax)}`, 2, H - padB - 2);
+
+      // raw acceleration bars (faint, clipped to plot)
+      for (let i = 2; i < n; i++) {
+        const a0 = raw[i];
+        if (a0 === null) continue;
+        const x = xFor(i);
+        const y = yFor(a0);
+        ctx.fillStyle = a0 >= 0 ? "rgba(16,185,129,0.42)" : "rgba(244,63,94,0.42)";
+        const top = Math.min(y, zeroY), hgt = Math.max(1, Math.abs(zeroY - y));
+        ctx.fillRect(x - cxPerBar / 2, top, Math.max(1, cxPerBar * 0.8), hgt);
+      }
+      // EMA(5) acceleration line
+      ctx.lineWidth = 2;
+      for (let i = 1; i < n; i++) {
+        const a0 = ema[i - 1], a1 = ema[i];
+        if (a0 === null || a1 === null) continue;
+        const up = (a0 + a1) / 2 >= 0;
+        ctx.strokeStyle = up ? "#10b981" : "#f43f5e";
+        ctx.beginPath(); ctx.moveTo(xFor(i - 1), yFor(a0)); ctx.lineTo(xFor(i), yFor(a1)); ctx.stroke();
+      }
+      // time axis: first / last
+      ctx.fillStyle = "#8ea0bc";
+      ctx.textAlign = "left"; ctx.fillText(fmtSlopeT(points[0].ts), padL, H - 7);
+      ctx.textAlign = "right"; ctx.fillText(fmtSlopeT(points[n - 1].ts), W - padR, H - 7);
+
+      const lastV = vel[n - 1];
+      const lastA = ema[n - 1];
+      metaEl.textContent = `v ${lastV >= 0 ? "+" : ""}${lastV.toFixed(3)}/s · a(EMA5) ${lastA === null ? "—" : (lastA >= 0 ? "+" : "") + fmtA(lastA)}/s² · n=${n} (1s ticks)`;
+      if (chip) {
+        const up = (lastA === null ? lastV : lastA) >= 0;
+        chip.style.display = "inline-block";
+        chip.textContent = up ? "ACCEL UP" : "ACCEL DN";
+        chip.className = `pill ${up ? "pill-ok" : "pill-warn"}`;
+      }
+    }
+
     /* ==================== M1 SLOPE CHART (OLS 20-bar, % of price per bar) ==================== */
     function computeSlopeSeries(closes, period = 20) {
       const out = new Array(closes.length).fill(null);
@@ -2768,6 +2901,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         if (!resp.ok) return;
         const data = await resp.json();
         if (activeView === "live") drawTickChart(data); else latestTicks = data;
+        drawAccelChart();
       } catch (e) {}
     }
 
