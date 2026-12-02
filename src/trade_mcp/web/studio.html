@@ -346,6 +346,8 @@
     }
 
     /* Main 2-column lower workspace */
+    .dual-charts.half { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    @media (max-width: 1120px) { .dual-charts.half { grid-template-columns: 1fr; } }
     .workspace {
       display: grid;
       grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
@@ -687,7 +689,7 @@
               <button class="zoom-btn" id="slopeCloseBtn" title="بستن تیکت‌های بازِ MT5 DEMO طلا — با تأیید شما؛ فقط حساب DEMO تأییدشده" style="display:none;background:var(--red);border-color:transparent;color:#fff;font-weight:700" onclick="closeOpenGoldPosition()">بستن معامله</button>
             </div>
           </div>
-          <div class="chart-wrap bars">
+          <div class="chart-wrap bars" style="height:150px">
             <canvas id="slopeChart"></canvas>
             <div id="slopeHover" class="chart-hover"></div>
             <div id="slopeEmpty" class="chart-empty">M1 slope needs M1 candles — they build automatically from recorded ticks (or from MT5 history when online).</div>
@@ -697,7 +699,8 @@
         </div>
         </div>
 
-        <div class="chart-col">
+      <!-- 1-Second Ticks (half page) + ALL open positions beside it -->
+      <div class="dual-charts half">
         <!-- 1-Second Live Tick Chart -->
         <div class="card">
           <div class="card-head">
@@ -722,6 +725,20 @@
           </div>
         </div>
 
+          <!-- Open Positions -->
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">Open Positions</span>
+              <span id="openBadge" class="pill pill-idle">0 OPEN</span>
+            </div>
+            <div id="openList" class="list-box">
+              <div class="empty-note">No open positions right now.</div>
+            </div>
+          </div>
+
+      </div>
+
+      <!-- Acceleration — compact strip -->
         <!-- Tick Acceleration: v = ΔP/Δt per tick, a = Δv/Δt (raw + EMA5) -->
         <div class="card" id="accelCard">
           <div class="card-head">
@@ -741,15 +758,12 @@
               <div id="accelReversal" class="pill pill-warn" style="display:none;margin-top:2px">REVERSAL — برگش خروج را چک کن</div>
             </div>
           </div>
-          <div class="chart-wrap bars" style="height:110px">
+          <div class="chart-wrap bars" style="height:84px">
             <canvas id="accelChart"></canvas>
             <div id="accelHover" class="chart-hover"></div>
             <div id="accelEmpty" class="chart-empty">Needs recorded ticks — they build live while the workers run.</div>
           </div>
         </div>
-        </div>
-      </div>
-
       <!-- Lower 2-Column Workspace -->
       <div class="workspace">
         <div class="col">
@@ -782,17 +796,6 @@
         </div>
 
         <div class="col">
-          <!-- Open Positions -->
-          <div class="card">
-            <div class="card-head">
-              <span class="card-title">Open Positions</span>
-              <span id="openBadge" class="pill pill-idle">0 OPEN</span>
-            </div>
-            <div id="openList" class="list-box">
-              <div class="empty-note">No open positions right now.</div>
-            </div>
-          </div>
-
           <!-- Live Activity Feed -->
           <div class="card">
             <div class="card-head">
@@ -2258,6 +2261,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       renderSymTabs();
       fetchCandles();
       fetchTicks();
+      renderOpenWhatif(latestState);
     }
 
     function selectTf(tf) {
@@ -2849,8 +2853,9 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     async function renderOpenWhatif(s) {
       const el = document.getElementById("openWhatif");
       if (!el) return;
-      const opens = ((s && s.open_positions) || []).filter(p => Number(p && p.entry) > 0);
-      if (!opens.length) { el.style.display = "none"; el.innerHTML = ""; __openWhatifSig = ""; return; }
+      const curSym = String(selectedSymbol || "").toUpperCase();
+      const opens = ((s && s.open_positions) || []).filter(p => Number(p && p.entry) > 0 && String(p.symbol || "").toUpperCase() === curSym);
+      if (!opens.length) { el.innerHTML = `<div class="ow-head">اگر نبسته بودی — ${esc(curSym)}: معاملهٔ بازی روی این نماد ندارید</div>`; el.style.display = "block"; __openWhatifSig = ""; return; }
       const setSig = opens.map(p => `${p.symbol}:${p.side}:${p.entry}:${p.open_ts || "?"}`).join("|");
       const nowMs = Date.now();
       if (setSig === __openWhatifSig && nowMs - __openWhatifAt < 5000) return;
@@ -2875,7 +2880,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       if (setSig !== __openWhatifSig) return;   // position set changed while awaiting
       const sUsd = (v) => `${v >= 0 ? "+" : "-"}$${Math.abs(Number(v) || 0).toFixed(2)}`;
       const sPts = (v) => `${(Number(v) || 0) >= 0 ? "+" : ""}${Number(v).toFixed(4)}pt`;
-      let html = `<div class="ow-head">اگر نبسته بودی — معاملات باز (${opens.length}) · اندازه‌گیری از لحظهٔ ورود تا آخرین تیک</div>`;
+      let html = `<div class="ow-head">اگر نبسته بودی — ${esc(curSym)} معاملات باز (${opens.length}) · اندازه‌گیری از لحظهٔ ورود تا آخرین تیک</div>`;
       for (const { p, d, err } of results) {
         const side = String(p.side || "").toUpperCase();
         const col = side === "BUY" ? "var(--green)" : "var(--red)";
