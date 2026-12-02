@@ -242,7 +242,7 @@ def _fetch_all_symbols_rows(feed: ReadOnlyNativeFeed, *, include_hidden: bool = 
     return [r for r in records(raw, "symbols", "market_watch", "data", "items") if isinstance(r, dict)]
 
 
-def _fetch_batch_quotes(feed: ReadOnlyNativeFeed, symbols: list[str]) -> dict[str, dict[str, float]]:
+def _fetch_batch_quotes(feed: ReadOnlyNativeFeed, symbols: list[str], *, individual_fallback: bool = True) -> dict[str, dict[str, float]]:
     """Fetch live Bid/Ask for all target symbols in 1 batch call + fallback per missing symbol."""
     out: dict[str, dict[str, float]] = {}
     target_set = set(symbols)
@@ -259,6 +259,9 @@ def _fetch_batch_quotes(feed: ReadOnlyNativeFeed, symbols: list[str]) -> dict[st
                     pass
     except Exception:
         pass
+
+    if not individual_fallback:
+        return out
 
     # Fallback individual lookup for any symbol not visible in Market Watch
     for sym in symbols:

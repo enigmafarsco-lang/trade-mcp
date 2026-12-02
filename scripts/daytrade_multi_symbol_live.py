@@ -33,6 +33,8 @@ import contextlib
 import json
 import os
 import signal
+import threading
+from queue import Queue, Empty, Full
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -380,6 +382,73 @@ def build_symbol_engine(
     return eng, meta
 
 
+class _BackgroundM1Refresh:
+    """Bounded read-only history worker; never mutates trading engines.
+
+    A separate connection is owned exclusively by this daemon. Main-loop reads
+    and submissions are nonblocking; at most one queued task per symbol.
+    """
+
+    def __init__(self, feed_factory: Any, symbols: list[str]):
+        self._factory = feed_factory
+        self._jobs: Queue = Queue(maxsize=max(1, len(symbols)))
+        self._results: Queue = Queue()
+        self._pending: set[str] = set()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="paper-m1-history")
+        self._thread.start()
+
+    def submit(self, symbol: str, now_label: datetime, server_ts: float) -> None:
+        if symbol in self._pending or self._stop.is_set():
+            return
+        try:
+            self._jobs.put_nowait((symbol, now_label, server_ts))
+        except Full:
+            return
+        self._pending.add(symbol)
+
+    def collect(self) -> dict[str, Any]:
+        updates = {}
+        while True:
+            try:
+                symbol, ctx = self._results.get_nowait()
+            except Empty:
+                return updates
+            self._pending.discard(symbol)
+            if ctx is not None:
+                updates[symbol] = ctx
+
+    def close(self) -> None:
+        # Do not wait for a slow network call on engine shutdown/reconnect.
+        self._stop.set()
+
+    def _run(self) -> None:
+        feed = None
+        try:
+            while not self._stop.is_set():
+                try:
+                    symbol, label, stamp = self._jobs.get(timeout=0.1)
+                except Empty:
+                    continue
+                ctx = None
+                try:
+                    if feed is None:
+                        feed = self._factory()
+                        feed.client.connect()
+                    bars = _fetch_m1_bars_4h(feed, symbol=symbol, now_label=label, limit=200)
+                    ctx = analyze_scale_free_m1_context(bars, server_now_ts=stamp)
+                except Exception:
+                    if feed is not None:
+                        with contextlib.suppress(Exception):
+                            feed.client.close()
+                    feed = None
+                self._results.put((symbol, ctx))
+        finally:
+            if feed is not None:
+                with contextlib.suppress(Exception):
+                    feed.client.close()
+
+
 def _apply_studio_paper_closes(
     *,
     close_req_path: Path,
@@ -395,7 +464,7 @@ def _apply_studio_paper_closes(
     """Apply Studio manual-close requests for PAPER positions.
 
     The Studio writes one JSON line per click to logs/paper_close_requests.jsonl.
-    We poll that file every loop (~0.5s). A request closes whatever open position
+    We poll that file each quote loop (network latency is not bounded). A request closes whatever open position
     the engine holds on that symbol, through the engine's OWN close path — the
     result lands in the trades log with reason=STUDIO_PAPER_CLOSE, exactly like a
     normal engine close. Returns True if at least one position was closed
@@ -423,12 +492,13 @@ def _apply_studio_paper_closes(
                 rid = str(req.get("id") or line)
                 if rid in seen_ids:
                     continue
-                seen_ids.add(rid)
                 rts = _safe_float(req.get("ts"), 0.0)
                 rsym = str(req.get("symbol") or "").strip()
                 if not rsym:
+                    seen_ids.add(rid)
                     continue
                 if rts > 0.0 and rts < engine_started_unix - 5.0:
+                    seen_ids.add(rid)
                     # Written before this engine session started — stale; never
                     # close a position opened later with an old button click.
                     print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: stale request ignored", flush=True)
@@ -437,13 +507,11 @@ def _apply_studio_paper_closes(
                 q = quotes.get(rsym)
                 if q is not None:
                     bid_r, ask_r = float(q.get("bid", 0.0)), float(q.get("ask", 0.0))
-                elif rsym in last_quotes:
-                    bid_r, ask_r = last_quotes[rsym]
                 else:
-                    print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: no quote yet — ignored", flush=True)
+                    print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: no quote yet — pending", flush=True)
                     continue
                 if eng is None or bid_r <= 0.0 or ask_r < bid_r:
-                    print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: engine/quote not ready — ignored", flush=True)
+                    print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: engine/quote not ready — pending", flush=True)
                     continue
                 evs = eng.close_open(now_ts, bid_r, ask_r, reason="STUDIO_PAPER_CLOSE")
                 role = "PROVEN" if rsym in active_syms else "WATCH"
@@ -458,7 +526,8 @@ def _apply_studio_paper_closes(
                             w["recorded_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
                             trades_fh.write(json.dumps(w, ensure_ascii=False) + "\n")
                             trades_fh.flush()
-                closed_any = True
+                seen_ids.add(rid)
+                closed_any = closed_any or any(ev.get("type") == "CLOSE_ALL" for ev in evs)
                 n_closed = len(getattr(eng, "waves_closed", []) or [])
                 print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: done (waves_closed total={n_closed})", flush=True)
     except OSError as exc:
@@ -1098,6 +1167,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         while not stop_requested:
             feed: ReadOnlyNativeFeed | None = None
+            history_worker = None
             try:
                 with loopback_native():
                     feed = ReadOnlyNativeFeed(cfg.mcp_url, cfg.mcp_token, all_syms[0], timeout=20.0)
@@ -1163,6 +1233,10 @@ def main(argv: list[str] | None = None) -> int:
                             )
                         last_m1_mono = time.monotonic()
 
+                    history_worker = _BackgroundM1Refresh(
+                        lambda: ReadOnlyNativeFeed(cfg.mcp_url, cfg.mcp_token, all_syms[0], timeout=8.0),
+                        all_syms,
+                    )
                     m1_rr_idx = 0
                     m1_step_sec = max(2.5, 24.0 / max(1, len(all_syms)))
                     last_clock_mono = time.monotonic()
@@ -1177,7 +1251,8 @@ def main(argv: list[str] | None = None) -> int:
                             break
 
                         try:
-                            # M1 refresh policy (fixed 2026-12-01, reviewer finding 3):
+                            # History scheduling only: network reads run off the quote/close loop.
+                            # M1 refresh policy:
                             #   1) symbols WITH open positions refresh every ~5s
                             #   2) right after each minute roll, everyone else refreshes once
                             #   3) fallback: staggered round-robin so warmup never stalls
@@ -1190,12 +1265,9 @@ def main(argv: list[str] | None = None) -> int:
                                 srv_dt = datetime.fromtimestamp(srv_ts, tz=timezone.utc).replace(tzinfo=None)
 
                             def _refresh_m1(sym_m1: str) -> None:
-                                try:
-                                    bars = _fetch_m1_bars_4h(feed, symbol=sym_m1, now_label=srv_dt, limit=200)
-                                    m1_ctxs[sym_m1] = analyze_scale_free_m1_context(bars, server_now_ts=srv_ts)
-                                except Exception:
-                                    pass
+                                history_worker.submit(sym_m1, srv_dt, srv_ts)
 
+                            m1_ctxs.update(history_worker.collect())
                             pos_syms = [
                                 s for s in all_syms
                                 if _has_open_position(engines.get(s))
@@ -1219,7 +1291,7 @@ def main(argv: list[str] | None = None) -> int:
                                 _refresh_m1(sym_m1)
                                 last_m1_mono = loop_t0
 
-                            quotes = _fetch_batch_quotes(feed, all_syms)
+                            quotes = _fetch_batch_quotes(feed, all_syms, individual_fallback=False)
                             now_ts = time.time() + clock_offset
                             utc_day = datetime.now(timezone.utc).strftime("%Y%m%d")
                             _rotate_tick_files(utc_day)
@@ -1339,6 +1411,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"[RECONNECT #{reconnect_count}] Feed error: {exc} — retrying in 3s...", flush=True)
                 time.sleep(3.0)
             finally:
+                if history_worker is not None:
+                    history_worker.close()
                 if feed is not None:
                     with contextlib.suppress(Exception):
                         feed.client.close()

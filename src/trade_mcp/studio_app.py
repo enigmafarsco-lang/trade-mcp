@@ -2841,7 +2841,7 @@ def close_paper_position(root: Path, body: dict[str, Any]) -> dict[str, Any]:
     """Queue a MANUAL close of a PAPER position on ONE symbol (never MT5).
 
     Writes one request line to logs/paper_close_requests.jsonl. The running
-    multi-symbol engine polls it (~0.5s) and closes at market through its own
+    multi-symbol engine polls it on quote-loop iterations and closes through its own
     close path — the result is journaled with reason=STUDIO_PAPER_CLOSE exactly
     like a normal engine close, and the next live report has the symbol flat.
     Returns immediately; the close itself happens asynchronously in the engine.
