@@ -20,6 +20,7 @@ for (const [name, tf] of [['Candles','M5'], ['Ticks',null], ['Slope','M1']]) {
     });
     vm.runInContext(`let selectedSymbol='NAS100_i', selectedTf='M5', activeView='live';
       let candleReqSeq=0, tickReqSeq=0, slopeReqSeq=0;
+      let chartSelectionEpoch=0, candleAppliedSeq=0, tickAppliedSeq=0, slopeAppliedSeq=0;
       let latestCandles=null, latestTicks=null, latestSlope=null, latestPairs=[];
       ${source('fetch'+name)}`, ctx);
     const run = () => vm.runInContext(`fetch${name}()`, ctx);
@@ -38,10 +39,21 @@ for (const [name, tf] of [['Candles','M5'], ['Ticks',null], ['Slope','M1']]) {
     assert.equal(painted.length,2);
     const wrong=run(); reply(4,'NAS100_i'); await wrong;
     assert.equal(painted.length,2);
+    // A slow response remains usable while the next poll is still pending.
+    const slow=run(), nextPoll=run();
+    reply(5,'XAUUSD_i'); await slow;
+    assert.equal(painted.length,3);
+    reply(6,'XAUUSD_i'); await nextPoll;
+    assert.equal(painted.length,4);
+    // Selection generation rejects even an A → B → A round trip.
+    const obsolete=run();
+    vm.runInContext('chartSelectionEpoch += 2',ctx);
+    reply(7,'XAUUSD_i'); await obsolete;
+    assert.equal(painted.length,4);
     if (name==='Candles') {
       const changed=run(); vm.runInContext("selectedTf='M1'",ctx);
-      reply(5,'XAUUSD_i'); await changed;
-      assert.equal(painted.length,2);
+      reply(8,'XAUUSD_i'); await changed;
+      assert.equal(painted.length,4);
     }
   });
 }
@@ -56,6 +68,7 @@ test('symbol click clears previous charts and refreshes all three immediately', 
     fetchSlope:()=>calls.push(['fetchSlope'])});
   vm.runInContext(`let selectedSymbol='NAS100_i', selectedTf='M1', latestState=null;
     let candleReqSeq=0,tickReqSeq=0,slopeReqSeq=0;
+    let chartSelectionEpoch=0;
     let latestCandles={},latestTicks={},latestSlope={},latestPairs=[1];
     ${source('selectSymbol')}
     selectSymbol('XAUUSD_i');`,ctx);

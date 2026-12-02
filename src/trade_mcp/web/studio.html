@@ -981,6 +981,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     let latestState = null;
     let latestSlope = null;
     let candleReqSeq = 0, tickReqSeq = 0, slopeReqSeq = 0;
+    let chartSelectionEpoch = 0;
+    let candleAppliedSeq = 0, tickAppliedSeq = 0, slopeAppliedSeq = 0;
     let slopeWindow = 20;   // visible closed candles in the line chart (wheel = ±5, dblclick = 20)
     let pnlLoading = false;
     let reportMode = false;
@@ -1260,7 +1262,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         emptyEl.style.display = "flex";
         hoverEl.style.display = "none";
         zLbl.textContent = "";
-        metaEl.textContent = data.file ? `${data.file} (building ${data.tf} bars...)` : "No tick log yet";
+        metaEl.textContent = data.file ? `${data.file} (building ${data.tf} bars...)` : "دادهٔ کندل دریافت نشده؛ در انتظار پاسخ سرور";
         const { ctx, W, H } = setupCanvas(canvas);
         ctx.clearRect(0, 0, W, H);
         return;
@@ -1519,7 +1521,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         hoverEl.style.display = "none";
         zLbl.textContent = "";
         spEl.textContent = "SPREAD -";
-        metaEl.textContent = data.file ? `${data.file} (waiting for ticks)` : "No tick log yet";
+        metaEl.textContent = data.file ? `${data.file} (waiting for ticks)` : "دادهٔ کندل دریافت نشده؛ در انتظار پاسخ سرور";
         const { ctx, W, H } = setupCanvas(canvas);
         ctx.clearRect(0, 0, W, H);
         return;
@@ -2243,6 +2245,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     /* ==================== SELECTION & CONTROLS ==================== */
     function selectSymbol(sym) {
       selectedSymbol = sym;
+      ++chartSelectionEpoch;
       // Invalidate in-flight responses, including an A → B → A selection.
       ++candleReqSeq; ++tickReqSeq; ++slopeReqSeq;
       latestCandles = null;
@@ -2895,11 +2898,13 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     async function fetchSlope() {
       const reqId = ++slopeReqSeq;
       const symbol = selectedSymbol;
+      const epoch = chartSelectionEpoch;
       try {
         const resp = await fetch(`/api/candles?symbol=${encodeURIComponent(symbol)}&tf=M1&limit=320`, { cache: "no-store" });
         if (!resp.ok) return;
         const data = await resp.json();
-        if (reqId !== slopeReqSeq || symbol !== selectedSymbol || data.symbol !== symbol || data.tf !== "M1") return;
+        if (epoch !== chartSelectionEpoch || reqId < slopeAppliedSeq || symbol !== selectedSymbol || data.symbol !== symbol || data.tf !== "M1") return;
+        slopeAppliedSeq = reqId;
         data._slopes = candleBodySlopes(data.candles || []);
         latestSlope = data;
         drawSlopeChart();
@@ -3158,12 +3163,14 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     async function fetchCandles() {
       const reqId = ++candleReqSeq;
       const symbol = selectedSymbol;
+      const epoch = chartSelectionEpoch;
       const tf = selectedTf;
       try {
         const resp = await fetch(`/api/candles?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}&limit=600`, { cache: "no-store" });
         if (!resp.ok) return;
         const data = await resp.json();
-        if (reqId !== candleReqSeq || symbol !== selectedSymbol || data.symbol !== symbol || tf !== selectedTf || data.tf !== tf) return;
+        if (epoch !== chartSelectionEpoch || reqId < candleAppliedSeq || symbol !== selectedSymbol || data.symbol !== symbol || tf !== selectedTf || data.tf !== tf) return;
+        candleAppliedSeq = reqId;
         if (activeView === "live") drawCandleChart(data); else { latestCandles = data; latestPairs = data.pairs || []; }
         renderWhatif();
       } catch (e) {}
@@ -3172,11 +3179,13 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     async function fetchTicks() {
       const reqId = ++tickReqSeq;
       const symbol = selectedSymbol;
+      const epoch = chartSelectionEpoch;
       try {
         const resp = await fetch(`/api/ticks?symbol=${encodeURIComponent(symbol)}&limit=900`, { cache: "no-store" });
         if (!resp.ok) return;
         const data = await resp.json();
-        if (reqId !== tickReqSeq || symbol !== selectedSymbol || data.symbol !== symbol) return;
+        if (epoch !== chartSelectionEpoch || reqId < tickAppliedSeq || symbol !== selectedSymbol || data.symbol !== symbol) return;
+        tickAppliedSeq = reqId;
         if (activeView === "live") drawTickChart(data); else latestTicks = data;
         updateAccelGauge();
       } catch (e) {}
