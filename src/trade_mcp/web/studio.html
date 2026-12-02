@@ -224,6 +224,8 @@
     .accel-read { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .accel-read-val { font: 700 20px var(--mono); }
     .accel-read-lbl { font-size: 9px; color: var(--muted); letter-spacing: .08em; }
+    .accel-mini { display: flex; align-items: center; gap: 8px; padding: 2px 8px; border: 1px solid rgba(148,163,184,0.18); border-radius: 8px; background: rgba(16,24,40,0.45); }
+    @media (max-width: 1200px) { .accel-mini { display: none; } }
     .ow-head { font-size: 9px; color: var(--muted); letter-spacing: .08em; margin: 2px 0 3px; }
     .ow-row { border-top: 1px solid rgba(148,163,184,0.13); padding: 3px 0; }
     .chart-col {
@@ -633,6 +635,14 @@
         <div class="card-head" style="margin-bottom:8px">
           <span class="card-title">Active Symbol for Charts — <span id="activeSymTitle" class="num" style="color:var(--text)">XAUUSD_i</span></span>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <div id="accelMini" class="accel-mini" title="شتاب (EMA5) روی تیک‌های ثانیه‌ای — فقط نمایش">
+              <canvas id="accelGauge" style="width:118px;height:52px"></canvas>
+              <div class="accel-read">
+                <div id="accelReadVal" class="accel-read-val" style="font-size:15px">—</div>
+                <div id="accelReadLbl" class="accel-read-lbl">شتاب · EMA5</div>
+                <div id="accelReversal" class="pill pill-warn" style="display:none;font-size:8px;padding:1px 6px">REVERSAL</div>
+              </div>
+            </div>
             <div class="mode-switch" title="Choose left-drag action (hold Shift to temporarily swap)">
               <button class="zoom-btn active drag-mode-box" onclick="setDragMode('box')">Select Zoom</button>
               <button class="zoom-btn drag-mode-pan" onclick="setDragMode('pan')">Pan</button>
@@ -738,32 +748,6 @@
 
       </div>
 
-      <!-- Acceleration — compact strip -->
-        <!-- Tick Acceleration: v = ΔP/Δt per tick, a = Δv/Δt (raw + EMA5) -->
-        <div class="card" id="accelCard">
-          <div class="card-head">
-            <div>
-              <span class="card-title">Acceleration — <span id="accelSymLabel" class="num" style="color:var(--text)">XAUUSD_i</span></span>
-              <div id="accelMeta" class="sub-clock">Loading ticks...</div>
-            </div>
-            <div class="chart-toolbar">
-              <span id="accelChip" class="pill pill-idle" style="display:none"></span>
-            </div>
-          </div>
-          <div class="accel-head-row">
-            <canvas id="accelGauge" style="width:150px;height:66px"></canvas>
-            <div class="accel-read">
-              <div id="accelReadVal" class="accel-read-val">0.00</div>
-              <div id="accelReadLbl" class="accel-read-lbl">ACCELERATION · EMA5</div>
-              <div id="accelReversal" class="pill pill-warn" style="display:none;margin-top:2px">REVERSAL — برگش خروج را چک کن</div>
-            </div>
-          </div>
-          <div class="chart-wrap bars" style="height:84px">
-            <canvas id="accelChart"></canvas>
-            <div id="accelHover" class="chart-hover"></div>
-            <div id="accelEmpty" class="chart-empty">Needs recorded ticks — they build live while the workers run.</div>
-          </div>
-        </div>
       <!-- Lower 2-Column Workspace -->
       <div class="workspace">
         <div class="col">
@@ -2478,7 +2462,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       oBadge.textContent = `${opens.length} OPEN`;
       oBadge.className = `pill ${opens.length ? "pill-ok" : "pill-idle"}`;
       document.getElementById("openList").innerHTML = opens.length ? opens.map(p => `
-        <div class="item-row">
+        <div class="item-row open-row" data-sym="${esc(p.symbol)}" title="چارت‌های این نماد را باز کن (کندل / تیک ۱ثانیه‌ای / شیب و ...)" style="cursor:pointer">
           <div class="item-main">
             <div class="item-top">
               <b>${esc(p.symbol)}</b>
@@ -2561,7 +2545,9 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       if (!box) return;
       box.addEventListener("click", (ev) => {
         const btn = ev.target.closest(".paper-close-btn");
-        if (btn) paperCloseSymbol(btn.getAttribute("data-sym"));
+        if (btn) { ev.stopPropagation(); paperCloseSymbol(btn.getAttribute("data-sym")); return; }
+        const row = ev.target.closest(".open-row");
+        if (row) selectSymbol(row.getAttribute("data-sym"));
       });
     })();
 
@@ -2696,7 +2682,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const c = document.getElementById("accelGauge");
       if (!c) return;
       const dpr = window.devicePixelRatio || 1;
-      const W = 150, H = 66;
+      const W = 118, H = 52;
       if (c.width !== Math.floor(W * dpr)) { c.width = Math.floor(W * dpr); c.height = Math.floor(H * dpr); }
       const ctx = c.getContext("2d");
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2723,94 +2709,31 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       ctx.strokeStyle = "#e6edf7"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, Math.PI * 2); ctx.stroke();
     }
 
-    function drawAccelChart() {
+    function updateAccelGauge() {
       const data = latestTicks;
-      const canvas = document.getElementById("accelChart");
-      if (!canvas) return;
-      const emptyEl = document.getElementById("accelEmpty");
-      const metaEl = document.getElementById("accelMeta");
-      const symLbl = document.getElementById("accelSymLabel");
-      const chip = document.getElementById("accelChip");
-      symLbl.textContent = `${(data && data.symbol) || selectedSymbol} · 1s ticks`;
       const points = (data && data.points) || [];
+      const readEl = document.getElementById("accelReadVal");
+      const readLbl = document.getElementById("accelReadLbl");
+      const revEl = document.getElementById("accelReversal");
       if (points.length < 8) {
-        emptyEl.style.display = "flex";
-        const cleared = setupCanvas(canvas);
-        cleared.ctx.clearRect(0, 0, cleared.W, cleared.H);
-        metaEl.textContent = "Waiting for ticks...";
-        if (chip) chip.style.display = "none";
+        if (readEl) { readEl.textContent = "—"; readEl.style.color = "var(--muted)"; }
+        if (readLbl) readLbl.textContent = "شتاب · EMA5 · در انتظار تیک";
+        if (revEl) revEl.style.display = "none";
+        drawAccelGauge(0, 1);
         return;
       }
-      emptyEl.style.display = "none";
-      const { raw, ema, vel } = computeAccelSeries(points);
+      const { ema, vel } = computeAccelSeries(points);
       const defined = [];
       for (let i = 0; i < ema.length; i++) if (ema[i] !== null) defined.push(ema[i]);
       let amax = 1e-9;
       for (const a0 of defined) amax = Math.max(amax, Math.abs(a0));
       amax *= 1.3;
-
-      const { ctx, W, H } = setupCanvas(canvas);
-      ctx.clearRect(0, 0, W, H);
-      const padL = 52, padR = 10, padT = 10, padB = 16;
-      const plotW = W - padL - padR, plotH = H - padT - padB;
       const n = points.length;
-      const xFor = (i) => padL + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
-      const yFor = (v) => {
-        const cl = Math.max(-amax, Math.min(amax, v));
-        return padT + (1 - (cl + amax) / (2 * amax)) * plotH;
-      };
-      const zeroY = yFor(0);
-      const cxPerBar = Math.max(1, plotW / n);
-
-      // zero line
-      ctx.strokeStyle = "rgba(142,160,188,0.55)";
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath(); ctx.moveTo(padL, zeroY); ctx.lineTo(W - padR, zeroY); ctx.stroke();
-      ctx.setLineDash([]);
-      // left labels
-      const fmtA = (v) => (Math.abs(v) < 0.01 ? v.toExponential(1) : v.toFixed(3));
-      ctx.font = "10px ui-monospace, monospace";
-      ctx.fillStyle = "#8ea0bc";
-      ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      ctx.fillText(`+${fmtA(amax)}`, 2, padT + 2);
-      ctx.fillText("0", 2, zeroY);
-      ctx.fillText(`-${fmtA(amax)}`, 2, H - padB - 2);
-
-      // raw acceleration bars (faint, clipped to plot)
-      for (let i = 2; i < n; i++) {
-        const a0 = raw[i];
-        if (a0 === null) continue;
-        const x = xFor(i);
-        const y = yFor(a0);
-        ctx.fillStyle = a0 >= 0 ? "rgba(16,185,129,0.42)" : "rgba(244,63,94,0.42)";
-        const top = Math.min(y, zeroY), hgt = Math.max(1, Math.abs(zeroY - y));
-        ctx.fillRect(x - cxPerBar / 2, top, Math.max(1, cxPerBar * 0.8), hgt);
-      }
-      // EMA(5) acceleration line
-      ctx.lineWidth = 2;
-      for (let i = 1; i < n; i++) {
-        const a0 = ema[i - 1], a1 = ema[i];
-        if (a0 === null || a1 === null) continue;
-        const up = (a0 + a1) / 2 >= 0;
-        ctx.strokeStyle = up ? "#10b981" : "#f43f5e";
-        ctx.beginPath(); ctx.moveTo(xFor(i - 1), yFor(a0)); ctx.lineTo(xFor(i), yFor(a1)); ctx.stroke();
-      }
-      // time axis: first / last
-      ctx.fillStyle = "#8ea0bc";
-      ctx.textAlign = "left"; ctx.fillText(fmtSlopeT(points[0].ts), padL, H - 7);
-      ctx.textAlign = "right"; ctx.fillText(fmtSlopeT(points[n - 1].ts), W - padR, H - 7);
-
       const lastV = vel[n - 1];
       const lastA = ema[n - 1];
-      metaEl.textContent = `v ${lastV >= 0 ? "+" : ""}${lastV.toFixed(3)}/s · a(EMA5) ${lastA === null ? "—" : (lastA >= 0 ? "+" : "") + fmtA(lastA)}/s² · n=${n} (1s ticks)`;
-      if (chip) {
-        const up = (lastA === null ? lastV : lastA) >= 0;
-        chip.style.display = "inline-block";
-        chip.textContent = up ? "ACCEL UP" : "ACCEL DN";
-        chip.className = `pill ${up ? "pill-ok" : "pill-warn"}`;
-      }
+      const fmtA = (v) => (Math.abs(v) < 0.01 ? v.toExponential(1) : v.toFixed(3));
       // reversal cue vs previous reading (display only — never trades)
-      const aEff = lastA === null ? lastV : lastA;
+      const aEff = lastA === null ? (lastV || 0) : lastA;
       const sSign = Math.sign(aEff);
       if (__prevAccelSign !== 0 && sSign !== 0 && sSign !== __prevAccelSign) {
         if (((latestState && latestState.open_positions) || []).some(slopeMatchesSymbol)) {
@@ -2818,18 +2741,14 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         }
       }
       if (sSign !== 0) __prevAccelSign = sSign;
-      const revEl = document.getElementById("accelReversal");
       if (revEl) revEl.style.display = Date.now() < __reversalUntil ? "inline-block" : "none";
-      const readEl = document.getElementById("accelReadVal");
       if (readEl) {
         readEl.textContent = `${aEff >= 0 ? "+" : ""}${fmtA(aEff)}`;
         readEl.style.color = aEff >= 0 ? "var(--green)" : "var(--red)";
       }
-      const readLbl = document.getElementById("accelReadLbl");
-      if (readLbl) readLbl.textContent = `ACCELERATION · EMA5 · ±${fmtA(amax)}/s²`;
+      if (readLbl) readLbl.textContent = `شتاب · EMA5 · ±${fmtA(amax)}/s²`;
       drawAccelGauge(aEff, amax);
     }
-
 
     let latestPairs = [];
     let __whatifSig = "";
@@ -2892,6 +2811,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const nowMs = Date.now();
       if (setSig === __openWhatifSig && nowMs - __openWhatifAt < 5000) return;
       __openWhatifSig = setSig; __openWhatifAt = nowMs;
+      const fmtMove = (v) => { const a = Math.abs(Number(v) || 0); const dp = a >= 10 ? 2 : (a >= 1 ? 3 : 4); return `${Number(v) >= 0 ? "+" : "-"}${a.toFixed(dp)}`; };
       const results = await Promise.all(opens.map(async (p) => {
         const ot = Number(p.open_ts);
         if (!isFinite(ot) || ot <= 0) return { p, err: "زمان ورود نامشخص" };
@@ -2910,25 +2830,41 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         } catch (e) { return { p, err: "خطا در خواندن تیک‌ها" }; }
       }));
       if (setSig !== __openWhatifSig) return;   // position set changed while awaiting
-      const sUsd = (v) => `${v >= 0 ? "+" : "-"}$${Math.abs(Number(v) || 0).toFixed(2)}`;
-      const sPts = (v) => `${(Number(v) || 0) >= 0 ? "+" : ""}${Number(v).toFixed(4)}pt`;
-      let html = `<div class="ow-head">اگر نبسته بودی — ${esc(curSym)} معاملات باز (${opens.length}) · اندازه‌گیری از لحظهٔ ورود تا آخرین تیک</div>`;
+      const isGoldSym = (sym) => String(sym).toUpperCase().startsWith("XAUUSD");
+      let html = `<div class="ow-head">اگر نبسته بودی — معاملات باز ${esc(curSym)} (${opens.length}) · از لحظهٔ ورود تا آخرین تیک</div>`;
       for (const { p, d, err } of results) {
         const side = String(p.side || "").toUpperCase();
-        const col = side === "BUY" ? "var(--green)" : "var(--red)";
-        const venue = p.venue === "MT5 DEMO" ? "DEMO" : "PAPER";
-        const head = `<b>${esc(String(p.symbol))}</b> <span style="color:${col}">${esc(side)}</span> <span class="sub-clock">${venue} ${Number(p.volume || 0).toFixed(2)} @ ${fmtPrice(p.entry)}</span>`;
-        if (err) { html += `<div class="ow-row">${head} · <span class="sub-clock">${esc(err)}</span></div>`; continue; }
-        const peakT = d.peak_ts ? new Date(d.peak_ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }) : "?";
-        const isGold = String(p.symbol).toUpperCase().startsWith("XAUUSD");
-        if (isGold && d.pnl_usd) {
-          const left = Math.max(0, Number(d.delta_peak_usd) || 0);
-          html += `<div class="ow-row">${head} · اوج <b>${sUsd(d.pnl_usd.to_peak)}</b> @ ${esc(peakT)} · حالا <b>${sUsd(d.pnl_usd.to_now)}</b> · جا از اوج <b>$${left.toFixed(2)}</b></div>`;
+        const venue = p.venue === "MT5 DEMO" ? "MT5 DEMO" : "PAPER";
+        const pnl = (p.pnl_usd === null || p.pnl_usd === undefined) ? null : Number(p.pnl_usd);
+        const rightHtml = pnl === null
+          ? `<span class="pill pill-paper">LIVE</span>`
+          : `<b class="num ${pnlCls(pnl)}">${fmtUsd(pnl)}</b>`;
+        let detail;
+        if (err) {
+          detail = `<div class="item-sub">${esc(err)}</div>`;
         } else {
-          const mp = d.moves_points || { to_peak: 0, to_now: 0 };
-          const left = Math.max(0, (Number(mp.to_peak) || 0) - (Number(mp.to_now) || 0));
-          html += `<div class="ow-row">${head} · اوج <b>${sPts(mp.to_peak)}</b> @ ${esc(peakT)} · حالا <b>${sPts(mp.to_now)}</b> · جا <b>${left.toFixed(4)}pt</b></div>`;
+          const peakT = d.peak_ts ? new Date(d.peak_ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }) : "?";
+          if (isGoldSym(p.symbol) && d.pnl_usd) {
+            detail = `<div class="item-sub">اوج <b>+$${Math.max(0, d.pnl_usd.to_peak).toFixed(2)}</b> @ ${esc(peakT)} · حالا <b>${d.pnl_usd.to_now >= 0 ? "+" : "-"}$${Math.abs(d.pnl_usd.to_now).toFixed(2)}</b> · جا از اوج <b>$${Math.max(0, d.delta_peak_usd).toFixed(2)}</b></div>`;
+          } else {
+            const mp = d.moves_points || { to_peak: 0, to_now: 0 };
+            const left = Math.max(0, (Number(mp.to_peak) || 0) - (Number(mp.to_now) || 0));
+            detail = `<div class="item-sub">اوج <b>${fmtMove(mp.to_peak)}pt</b> @ ${esc(peakT)} · حالا <b>${fmtMove(mp.to_now)}pt</b> · جا از اوج <b>${left.toFixed(4)}pt</b></div>`;
+          }
         }
+        html += `
+        <div class="item-row">
+          <div class="item-main">
+            <div class="item-top">
+              <b>${esc(String(p.symbol))}</b>
+              <span class="pill ${side === "BUY" ? "pill-ok" : "pill-warn"}">${esc(side)} ${Number(p.volume || 0).toFixed(2)}</span>
+              <span class="pill ${venue === "MT5 DEMO" ? "pill-demo" : "pill-paper"}">${esc(venue)}</span>
+            </div>
+            <div class="item-sub">Entry ${fmtPrice(p.entry)} | SL ${fmtPrice(p.sl)}</div>
+            ${detail}
+          </div>
+          <div>${rightHtml}</div>
+        </div>`;
       }
       el.innerHTML = html;
       el.style.display = "block";
@@ -3185,7 +3121,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         if (!resp.ok) return;
         const data = await resp.json();
         if (activeView === "live") drawTickChart(data); else latestTicks = data;
-        drawAccelChart();
+        updateAccelGauge();
       } catch (e) {}
     }
 
