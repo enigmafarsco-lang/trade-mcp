@@ -980,6 +980,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     let latestPnl = null;
     let latestState = null;
     let latestSlope = null;
+    let candleReqSeq = 0, tickReqSeq = 0, slopeReqSeq = 0;
     let slopeWindow = 20;   // visible closed candles in the line chart (wheel = ±5, dblclick = 20)
     let pnlLoading = false;
     let reportMode = false;
@@ -1239,6 +1240,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
 
     /* ==================== 1. CANDLESTICK CHART (M1..H4 + ZOOM/PAN) ==================== */
     function drawCandleChart(data, hoverIdx = -1) {
+      if (data.symbol !== selectedSymbol || data.tf !== selectedTf) return;
       const fmtLocalT = (t) => {
         const d = new Date(t * 1000);
         return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
@@ -1501,6 +1503,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
 
     /* ==================== 2. 1-SECOND LIVE TICK CHART (+ ZOOM/PAN) ==================== */
     function drawTickChart(data, hoverIdx = -1) {
+      if (data.symbol !== selectedSymbol) return;
       latestTicks = data;
       const canvas = document.getElementById("tickChart");
       const emptyEl = document.getElementById("tickEmpty");
@@ -2240,12 +2243,23 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     /* ==================== SELECTION & CONTROLS ==================== */
     function selectSymbol(sym) {
       selectedSymbol = sym;
+      // Invalidate in-flight responses, including an A → B → A selection.
+      ++candleReqSeq; ++tickReqSeq; ++slopeReqSeq;
+      latestCandles = null;
+      latestTicks = null;
+      latestSlope = null;
+      latestPairs = [];
+      drawCandleChart({symbol: sym, tf: selectedTf, candles: []});
+      drawTickChart({symbol: sym, points: []});
+      drawSlopeChart();
+      updateAccelGauge();
       document.getElementById("activeSymTitle").textContent = sym;
       resetZoom("candle");
       resetZoom("tick");
       renderSymTabs();
       fetchCandles();
       fetchTicks();
+      fetchSlope();
       renderOpenWhatif(latestState);
     }
 
@@ -2879,10 +2893,13 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     }
 
     async function fetchSlope() {
+      const reqId = ++slopeReqSeq;
+      const symbol = selectedSymbol;
       try {
-        const resp = await fetch(`/api/candles?symbol=${encodeURIComponent(selectedSymbol)}&tf=M1&limit=320`, { cache: "no-store" });
+        const resp = await fetch(`/api/candles?symbol=${encodeURIComponent(symbol)}&tf=M1&limit=320`, { cache: "no-store" });
         if (!resp.ok) return;
         const data = await resp.json();
+        if (reqId !== slopeReqSeq || symbol !== selectedSymbol || data.symbol !== symbol || data.tf !== "M1") return;
         data._slopes = candleBodySlopes(data.candles || []);
         latestSlope = data;
         drawSlopeChart();
@@ -2958,7 +2975,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     }
 
     function drawSlopeChart() {
-      const data = latestSlope;
+      const data = latestSlope && latestSlope.symbol === selectedSymbol ? latestSlope : null;
       const canvas = document.getElementById("slopeChart");
       if (!canvas) return;
       const emptyEl = document.getElementById("slopeEmpty");
@@ -3139,20 +3156,27 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     }
 
     async function fetchCandles() {
+      const reqId = ++candleReqSeq;
+      const symbol = selectedSymbol;
+      const tf = selectedTf;
       try {
-        const resp = await fetch(`/api/candles?symbol=${encodeURIComponent(selectedSymbol)}&tf=${encodeURIComponent(selectedTf)}&limit=600`, { cache: "no-store" });
+        const resp = await fetch(`/api/candles?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}&limit=600`, { cache: "no-store" });
         if (!resp.ok) return;
         const data = await resp.json();
+        if (reqId !== candleReqSeq || symbol !== selectedSymbol || data.symbol !== symbol || tf !== selectedTf || data.tf !== tf) return;
         if (activeView === "live") drawCandleChart(data); else { latestCandles = data; latestPairs = data.pairs || []; }
         renderWhatif();
       } catch (e) {}
     }
 
     async function fetchTicks() {
+      const reqId = ++tickReqSeq;
+      const symbol = selectedSymbol;
       try {
-        const resp = await fetch(`/api/ticks?symbol=${encodeURIComponent(selectedSymbol)}&limit=900`, { cache: "no-store" });
+        const resp = await fetch(`/api/ticks?symbol=${encodeURIComponent(symbol)}&limit=900`, { cache: "no-store" });
         if (!resp.ok) return;
         const data = await resp.json();
+        if (reqId !== tickReqSeq || symbol !== selectedSymbol || data.symbol !== symbol) return;
         if (activeView === "live") drawTickChart(data); else latestTicks = data;
         updateAccelGauge();
       } catch (e) {}
@@ -3257,6 +3281,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     fetchState();
     fetchCandles();
     fetchTicks();
+    fetchSlope();
     fetchLogs();
     setInterval(fetchState, 2000);
     setInterval(() => { if (activeView === "live") fetchTicks(); }, 2000);
