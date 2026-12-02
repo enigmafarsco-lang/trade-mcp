@@ -687,7 +687,7 @@
           </div>
         </div>
 
-        <!-- M1 Slope Chart (M1 candles · OLS 20-bar slope, % of price per bar) -->
+        <!-- M1 Slope Chart (LINE · value = signed candle body close−open, pts) -->
         <div class="card" id="slopeCard">
           <div class="card-head">
             <div>
@@ -702,7 +702,7 @@
           <div class="chart-wrap bars" style="height:150px">
             <canvas id="slopeChart"></canvas>
             <div id="slopeHover" class="chart-hover"></div>
-            <div id="slopeEmpty" class="chart-empty">شیب هر کندل = بدنهٔ کندل ÷ زمان کندل (pts/min) — فقط کندل‌های بسته‌شده، ۵ کندل آخر. کندل‌ها از تیک‌های ثبت‌شده ساخته می‌شوند.</div>
+            <div id="slopeEmpty" class="chart-empty">هر نقطه = بدنهٔ همان کندل (close−open؛ صعودی ⇒ مثبت) — فقط کندل‌های بسته‌شده. ۲۰ کندل آخر؛ با اسکرول روی چارت زوم می‌کنی (۵ تا ۵ تا)، دبل‌کلیک = برگشت به ۲۰. کندل‌ها از تیک‌های ثبت‌شده ساخته می‌شوند.</div>
           </div>
           <div id="slopeWhatif" class="sub-clock" style="display:none;padding:4px 12px 6px;line-height:1.5"></div>
           <div id="openWhatif" style="display:none;padding:2px 12px 12px;font-size:11px;line-height:1.75;max-height:240px;overflow:auto"></div>
@@ -980,6 +980,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     let latestPnl = null;
     let latestState = null;
     let latestSlope = null;
+    let slopeWindow = 20;   // visible closed candles in the line chart (wheel = ±5, dblclick = 20)
     let pnlLoading = false;
     let reportMode = false;
 
@@ -2870,12 +2871,11 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       el.style.display = "block";
     }
 
-    /* ==================== M1 SLOPE CHART (OLS 20-bar, % of price per bar) ==================== */
-    /* Per-candle slope = candle BODY / candle TIME, in price points per minute.
-       A candle enters the series only when it CLOSES (rolling view of the last 5 closed M1 candles). */
-    function candleBodySlopes(candles, tfSec) {
-      const tfMin = Math.max(1e-9, (Number(tfSec) || 60) / 60);
-      return (candles || []).map(c => (c && isFinite(c.o) && isFinite(c.c)) ? (c.c - c.o) / tfMin : null);
+    /* ==================== M1 SLOPE CHART (LINE — value = signed candle body, pts) ==================== */
+    /* Per-candle point = candle BODY = close − open, in price points (bullish ⇒ positive).
+       A candle enters the series only when it CLOSES (rolling view of the last 20 closed M1 candles). */
+    function candleBodySlopes(candles) {
+      return (candles || []).map(c => (c && isFinite(c.o) && isFinite(c.c)) ? (c.c - c.o) : null);
     }
 
     async function fetchSlope() {
@@ -2883,7 +2883,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const resp = await fetch(`/api/candles?symbol=${encodeURIComponent(selectedSymbol)}&tf=M1&limit=320`, { cache: "no-store" });
         if (!resp.ok) return;
         const data = await resp.json();
-        data._slopes = candleBodySlopes(data.candles || [], data.tf_sec || 60);
+        data._slopes = candleBodySlopes(data.candles || []);
         latestSlope = data;
         drawSlopeChart();
       } catch (e) {}
@@ -2935,11 +2935,11 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const fmtLast = (v) => {
           const a = Math.abs(Number(v) || 0);
           const dp = a >= 1 ? 3 : (a >= 0.01 ? 4 : 6);
-          return `${Number(v) >= 0 ? "+" : "-"}${a.toFixed(dp)} pts/min`;
+          return `${Number(v) >= 0 ? "+" : "-"}${a.toFixed(dp)} pts`;
         };
         metaEl.textContent = (lastVal !== null && lastVal !== undefined)
-          ? `شیب کندل (بدنه÷زمان) · آخرین: ${fmtLast(lastVal)} · ۵ کندل بسته‌شدهٔ آخر — پوزیشن باز ندارد`
-          : "شیب کندل (بدنه÷زمان) — ۵ کندل بسته‌شدهٔ M1 — پوزیشن باز ندارد";
+          ? `شیب کندل (بدنه) · آخرین: ${fmtLast(lastVal)} · ${slopeWindow} کندل بسته‌شدهٔ آخر — پوزیشن باز ندارد`
+          : `شیب کندل (بدنه) — ${slopeWindow} کندل بسته‌شدهٔ M1 — پوزیشن باز ندارد`;
         return;
       }
       const p0 = opens[0];
@@ -2975,7 +2975,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const t = Number(candles[i].t);
         if (isFinite(t) && t + tfSec <= nowSec + 1) closedIdx.push(i);
       }
-      const seg = closedIdx.slice(-5)
+      const seg = closedIdx.slice(-slopeWindow)
         .map(i => ({ i, t: Number(candles[i].t), v: slopes[i] }))
         .filter(p => p.v !== null && p.v !== undefined && isFinite(p.v));
       if (!seg.length) {
@@ -2998,13 +2998,11 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       amax *= 1.28;
       const yFor = (v) => padT + (1 - (v + amax) / (2 * amax)) * plotH;
       const zeroY = yFor(0);
-      const slot = plotW / seg.length;
-      const barW = Math.min(46, slot * 0.58);
-      const xFor = (k) => padL + slot * (k + 0.5);
+      const xFor = (k) => seg.length === 1 ? padL + plotW / 2 : padL + (plotW * k) / (seg.length - 1);
 
       const fmtV = (v) => {
         const a = Math.abs(v);
-        const dp = a >= 10 ? 1 : (a >= 1 ? 3 : (a >= 0.01 ? 4 : 6));
+        const dp = a >= 100 ? 1 : (a >= 10 ? 2 : (a >= 1 ? 3 : (a >= 0.01 ? 4 : 6)));
         return (v >= 0 ? "+" : "-") + a.toFixed(dp);
       };
 
@@ -3019,27 +3017,44 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         ctx.setLineDash([]);
         ctx.fillStyle = "#8ea0bc"; ctx.textAlign = "left";
         const av = Math.abs(gv);
-        ctx.fillText((gv >= 0 ? "+" : "-") + av.toFixed(av >= 1 ? 3 : 5), 2, gy);
+        ctx.fillText((gv >= 0 ? "+" : "-") + av.toFixed(av >= 100 ? 1 : (av >= 1 ? 3 : 5)), 2, gy);
       }
 
-      // bars: candle body / candle time (points per minute)
+      // line: one point per closed M1 candle, value = signed body (pts)
+      const labelEvery = seg.length > 12 ? 4 : (seg.length > 6 ? 2 : 1);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (let k = 0; k < seg.length; k++) {
+        const x = xFor(k), y = yFor(seg[k].v);
+        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
       for (let k = 0; k < seg.length; k++) {
         const p = seg[k];
         const x = xFor(k);
         const y = yFor(p.v);
         const up = p.v >= 0;
-        const top = Math.min(y, zeroY), hgt = Math.max(2, Math.abs(zeroY - y));
+        const isEdge = (k === seg.length - 1);
         ctx.fillStyle = up ? "#10b981" : "#f43f5e";
-        ctx.fillRect(x - barW / 2, top, barW, hgt);
-        ctx.font = "bold 9px ui-monospace, monospace";
-        ctx.fillStyle = up ? "#34d399" : "#fb7185";
-        ctx.textBaseline = up ? "bottom" : "top";
-        ctx.textAlign = "center";
-        ctx.fillText(fmtV(p.v), x, up ? top - 2 : top + hgt + 2);
-        ctx.font = "9px ui-monospace, monospace";
-        ctx.fillStyle = "#64748b";
-        ctx.textBaseline = "alphabetic";
-        ctx.fillText(fmtSlopeT(p.t), x, H - 4);
+        ctx.beginPath(); ctx.arc(x, y, isEdge ? 4.2 : 3, 0, Math.PI * 2); ctx.fill();
+        if (isEdge) { ctx.strokeStyle = "#e0f2fe"; ctx.lineWidth = 1.4; ctx.stroke(); }
+        if (k % labelEvery === 0 || isEdge) {
+          ctx.font = "bold 9px ui-monospace, monospace";
+          ctx.fillStyle = up ? "#34d399" : "#fb7185";
+          ctx.textBaseline = up ? "bottom" : "top";
+          ctx.textAlign = "center";
+          ctx.fillText(fmtV(p.v), x, up ? y - 5 : y + 5);
+        }
+        if (k % 5 === 0 || isEdge) {
+          ctx.font = "9px ui-monospace, monospace";
+          ctx.fillStyle = "#64748b";
+          ctx.textBaseline = "alphabetic";
+          ctx.textAlign = "center";
+          ctx.fillText(fmtSlopeT(p.t), x, H - 4);
+        }
       }
 
       const last = seg[seg.length - 1];
@@ -3181,6 +3196,19 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       } catch (e) {}
     }
 
+    const slopeCv = document.getElementById("slopeChart");
+    if (slopeCv) {
+      slopeCv.addEventListener("wheel", e => {
+        e.preventDefault();
+        slopeWindow = e.deltaY < 0 ? Math.max(5, slopeWindow - 5) : Math.min(20, slopeWindow + 5);
+        drawSlopeChart();
+      }, { passive: false });
+      slopeCv.addEventListener("dblclick", e => {
+        e.preventDefault();
+        slopeWindow = 20;
+        drawSlopeChart();
+      });
+    }
     bindInteractiveCanvas("candleChart", "candle", "bars");
     document.getElementById("candleChart").addEventListener("click", e => {
       if (!reportMode) return;
