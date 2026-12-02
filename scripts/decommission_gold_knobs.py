@@ -55,6 +55,8 @@ DEFAULT_ROOTS = [
     "~/.zshrc", "~/.zprofile", "~/.xprofile", "~/.env",
     "/etc/cron.d", "/etc/cron.hourly", "/etc/cron.daily", "/etc/crontab",
 ]
+# این‌ها فقط گزارش می‌شوند؛ هرگز ویرایش نمی‌شوند (تاریخچه، فایل منبع، مستندات):
+REPORT_ONLY_NAMES = {".bash_history", ".zsh_history", ".python_history", ".node_repl_history"}
 
 
 def is_binary(p: Path, sniff: int = 4096) -> bool:
@@ -188,6 +190,12 @@ def main() -> int:
         else:
             return []
         for f in candidates:
+            if f.name in REPORT_ONLY_NAMES or f.name.endswith(".bak") or ".decom-" in f.name:
+                # بک‌آپ‌های decommission و تاریخچهٔ شل: فقط گزارش، هرگز ویرایش نشود
+                hits = scan_file(f)
+                if hits:
+                    skipped_manual.append((f, hits))
+                continue
             sfx = f.suffix.lower()
             if sfx in SKIP_SUFFIX:
                 hits = scan_file(f)
