@@ -1606,3 +1606,53 @@ def test_close_paper_request_is_queued_and_validated(tmp_path: Path) -> None:
         server.shutdown()
         thread.join(timeout=2)
         server.server_close()
+
+
+def test_gold_candles_survive_corrupt_encoding_and_resume_append(tmp_path: Path) -> None:
+    from trade_mcp.studio_app import StudioDataReader
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    path = logs / "s1_ticks_XAUUSD_i_20261202.jsonl"
+    first = json.dumps({"ts": 1796212800, "bid": 3630, "ask": 3630.4}).encode() + b"\n"
+    second = json.dumps({"ts": 1796212820, "bid": 3631, "ask": 3631.4}).encode() + b"\n"
+    # Reproduces JSON's UTF-32-BE auto-detection crash on corrupt byte lines.
+    corrupt = b'\x00\x00\x00{\xff\xff\xff\xff\n'
+    try:
+        json.loads(corrupt)
+    except UnicodeDecodeError:
+        pass
+    else:
+        raise AssertionError("fixture must reproduce the reported decoding error")
+    path.write_bytes(first + corrupt + second)
+    before = path.read_bytes()
+    reader = StudioDataReader(tmp_path, enable_mt5_history=False)
+    data = reader.build_candles("XAUUSD_i", tf="M1", limit=20)
+    assert data["count"] == 1
+    assert data["invalid_rows"] == 1
+    assert abs(data["candles"][0]["o"] - 3630.2) < 1e-6
+    assert abs(data["candles"][0]["c"] - 3631.2) < 1e-6
+    assert path.read_bytes() == before  # no destructive archive rewrite
+    assert reader.build_candles("XAUUSD_i", tf="M1")["invalid_rows"] == 1
+    next_row = json.dumps({"ts": 1796212860, "bid": 3632, "ask": 3632.4}).encode()
+    with path.open("ab") as fh:
+        fh.write(next_row)  # forming line must wait for its newline
+    assert reader.build_candles("XAUUSD_i", tf="M1")["count"] == 1
+    with path.open("ab") as fh:
+        fh.write(b"\n")
+    assert reader.build_candles("XAUUSD_i", tf="M1")["count"] == 2
+
+    server, _, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        status, raw = _http_get(f"http://127.0.0.1:{server.server_address[1]}/api/candles?symbol=XAUUSD_i&tf=M1&limit=20")
+        assert status == 200
+        payload = json.loads(raw)
+        assert payload["symbol"] == "XAUUSD_i"
+        assert payload["count"] == 2
+        assert payload["invalid_rows"] == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

@@ -1276,7 +1276,7 @@ class StudioDataReader:
         with self._m1_lock:
             entry = self._m1_cache.get(key)
             if entry is None or size < int(entry["offset"]):
-                entry = {"offset": 0, "m1": {}}
+                entry = {"offset": 0, "m1": {}, "invalid_rows": 0}
                 self._m1_cache[key] = entry
             if size == int(entry["offset"]):
                 return dict(entry["m1"])
@@ -1297,8 +1297,9 @@ class StudioDataReader:
                         if not s:
                             continue
                         try:
-                            row = json.loads(s)
-                        except json.JSONDecodeError:
+                            row = json.loads(s.decode("utf-8"))
+                        except (json.JSONDecodeError, UnicodeError):
+                            entry["invalid_rows"] = int(entry.get("invalid_rows", 0)) + 1
                             continue
                         if not isinstance(row, dict):
                             continue
@@ -1340,8 +1341,11 @@ class StudioDataReader:
 
         files = _all_tick_files(self.logs_dir, sym, max_files=14)
         merged_m1: dict[int, list[float]] = {}
+        invalid_rows = 0
         for p in files:
             part = self._update_file_m1_candles(p)
+            with self._m1_lock:
+                invalid_rows += int(self._m1_cache.get(str(p), {}).get("invalid_rows", 0))
             for b_ts, vals in part.items():
                 cur = merged_m1.get(b_ts)
                 if cur is None:
@@ -1419,6 +1423,7 @@ class StudioDataReader:
             "tf_sec": tf_sec,
             "source": src_label,
             "files_count": len(files),
+            "invalid_rows": invalid_rows,
             "file": files[-1].name if files else None,
             "count": len(candles),
             "candles": candles,
@@ -2120,8 +2125,8 @@ class StudioDataReader:
                         if not s:
                             continue
                         try:
-                            row = json.loads(s)
-                        except json.JSONDecodeError:
+                            row = json.loads(s.decode("utf-8"))
+                        except (json.JSONDecodeError, UnicodeError):
                             continue
                         if not isinstance(row, dict):
                             continue
