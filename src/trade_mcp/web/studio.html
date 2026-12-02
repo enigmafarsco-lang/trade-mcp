@@ -2486,7 +2486,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
               <b>${esc(p.symbol)}</b>
               <span class="pill ${p.side === "BUY" ? "pill-ok" : "pill-warn"}">${esc(p.side)} ${Number(p.volume).toFixed(2)}</span>
               <span class="pill ${p.venue === "MT5 DEMO" ? "pill-demo" : "pill-paper"}">${esc(p.venue)}</span>
-              ${p.venue === "PAPER" ? `<button class="zoom-btn paper-close-btn" data-sym="${esc(p.symbol)}" title="بستن این معامله پیپر در قیمت فعلی بازار — موتور پیپر ظرف ~۱ ثانیه آن را می‌بندد و سود/زیان در ژورنال ثبت می‌شود" style="background:var(--red);border-color:transparent;color:#fff;font-weight:700">بستن</button>` : ""}
+              ${p.venue === "PAPER" ? `<button class="zoom-btn paper-close-btn" data-sym="${esc(p.symbol)}" title="بستن این معامله پیپر در قیمت فعلی بازار — درخواست به موتور ارسال می‌شود؛ بسته‌شدن فوری تضمین نیست" style="background:var(--red);border-color:transparent;color:#fff;font-weight:700">بستن</button>` : ""}
             </div>
             <div class="item-sub">Entry ${fmtPrice(p.entry)} | SL ${fmtPrice(p.sl)}${p.ticket ? ` | #${esc(p.ticket)}` : ""}</div>
           </div>
@@ -2539,7 +2539,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     async function paperCloseSymbol(sym) {
       const label = String(sym || "");
       if (!label) return;
-      const ok = confirm(`بستن معاملهٔ پیپر ${label} در قیمت فعلی بازار؟\n\nاستودیو فقط درخواست را ثبت می‌کند؛ موتور پیپر ظرف ~۱ ثانیه آن را می‌بندد و سود/زیان در همان لحظه در ژورنال/لاگ نوشته می‌شود.`);
+      const ok = confirm(`بستن معاملهٔ پیپر ${label} در قیمت فعلی بازار؟\n\nاستودیو فقط درخواست را ثبت می‌کند؛ تا ثبت خروج در ژورنال، معامله باز است؛ تأخیر ممکن است قیمت و سود/زیان را تغییر دهد.`);
       if (!ok) return;
       try {
         const resp = await fetch("/api/control", {
@@ -2551,7 +2551,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         if (!resp.ok || !data.ok) {
           showToast(data.error || "درخواست بستن ثبت نشد");
         } else {
-          showToast(data.note || "ثبت شد — موتور پیپر ~۱ ثانیه دیگر می‌بندد");
+          showToast(data.note || "درخواست ثبت شد؛ هنوز تأیید بسته‌شدن نیست");
         }
       } catch (e) {
         showToast(`ارسال نشد: ${e && e.message ? e.message : e}`);
@@ -2947,7 +2947,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         } else if (paperOpens.length) {
           btn.style.display = "inline-block";
           btn.textContent = paperOpens.length > 1 ? `بستن معامله (${paperOpens.length} PAPER)` : "بستن معامله (PAPER)";
-          btn.title = "بستن معاملهٔ پیپر همین نماد در قیمت فعلی — موتور پیپر ظرف ~۱ ثانیه آن را می‌بندد";
+          btn.title = "بستن معاملهٔ پیپر همین نماد در قیمت فعلی — درخواست بستن ثبت می‌شود؛ بسته‌شدن فوری تضمین نیست";
           btn.onclick = () => paperCloseSymbol(selectedSymbol);
         } else {
           btn.style.display = "none";

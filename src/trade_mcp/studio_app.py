@@ -2868,7 +2868,7 @@ def close_paper_position(root: Path, body: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "error": f"cannot write request file: {exc}"}
     return {
         "ok": True,
-        "note": f"درخواست بستن {sym} ثبت شد — موتور پیپر در ~۱ ثانیه در قیمت بازار می‌بندد و سود/زیان در ژورنال می‌نشیند.",
+        "note": f"درخواست بستن {sym} ثبت شد؛ این تأیید بسته‌شدن نیست. تا ثبت خروج در ژورنال، معامله باز است و قیمت می‌تواند تغییر کند.",
         "request": req,
     }
 
