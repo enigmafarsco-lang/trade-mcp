@@ -77,3 +77,41 @@ test('symbol click clears previous charts and refreshes all three immediately', 
   assert.equal(vm.runInContext('latestSlope',ctx),null);
   assert.equal(vm.runInContext('candleReqSeq + tickReqSeq + slopeReqSeq',ctx),3);
 });
+
+test('MT5 clock inputs/rendering do not depend on browser timezone', () => {
+  const label = '2026-12-02T01:10:15';
+  const stamp = Date.parse(label+'Z')/1000;
+  const elements = {offlineSymSelect:{selectedOptions:[{dataset:{lastChart:stamp}}]}, offlineFrom:{}, offlineTo:{}};
+  const ctx = vm.createContext({document:{getElementById:id=>elements[id]}});
+  vm.runInContext(`${source('chartDateTime')}\n${source('fmtSlopeT')}\n${source('offlineQuickRange')}`, ctx);
+  assert.equal(ctx.chartDateTime(stamp), '2026-12-02 01:10:15');
+  assert.equal(ctx.fmtSlopeT(stamp), '01:10');
+  ctx.offlineQuickRange('24h');
+  assert.equal(elements.offlineTo.value, '2026-12-02T01:11'); // upper bound is exclusive
+  assert.equal(elements.offlineFrom.value, '2026-12-01T01:11');
+  elements.offlineSymSelect.selectedOptions[0].dataset.lastChart = '';
+  ctx.offlineQuickRange('24h');
+  assert.equal(elements.offlineTo.value, ''); // unknown, not host 'now'
+});
+
+test('PAPER button queues only the displayed worker session; read-only, cancel and Gold do not post', async () => {
+  const reqs = [], toasts = [];
+  let confirm = false;
+  const state = {multi:{active:true,worker_session_id:'test-run'}, supervisor:{read_only:false}};
+  const ctx = vm.createContext({latestState:state, confirm:()=>confirm, showToast:text=>toasts.push(text),
+    fetchState(){},setTimeout(){}, fetch:async(url, opts)=>{
+      reqs.push([url,JSON.parse(opts.body)]);
+      return {ok:true,json:async()=>({ok:true,status:'queued'})};
+    }});
+  vm.runInContext(source('paperCloseSymbol'),ctx);
+  await ctx.paperCloseSymbol('NAS100_i');
+  confirm = true;
+  state.supervisor.read_only = true;
+  await ctx.paperCloseSymbol('NAS100_i');
+  state.supervisor.read_only = false;
+  await ctx.paperCloseSymbol('XAUUSD_i');
+  assert.equal(reqs.length,0);
+  await ctx.paperCloseSymbol('NAS100_i');
+  assert.deepEqual(reqs,[['/api/control',{action:'close_paper',symbol:'NAS100_i',worker_session_id:'test-run'}]]);
+  assert.match(toasts[0],/تأیید بسته‌شدن نیست/);
+});

@@ -229,7 +229,7 @@ def test_gold_demo_live_cli_mock_and_multi_symbol_all_preset(tmp_path: Path, mon
 def test_demo_close_already_closed_by_broker_sl_not_error(tmp_path: Path) -> None:
     from trade_mcp.aw_demo_executor import TrackedTicket
 
-    class _AlreadyClosedBridge:
+    class _AlreadyClosedBridge(_import_gold_demo_cli()._StatefulMockDemoBroker):
         def close_position(self, ticket: int) -> dict[str, object]:
             raise RuntimeError(f"position {ticket} not found (already closed)")
 
@@ -239,6 +239,7 @@ def test_demo_close_already_closed_by_broker_sl_not_error(tmp_path: Path) -> Non
         orders_log_path=tmp_path / "actions.jsonl",
     )
     ex = AllWeatherDemoExecutor(bridge=_AlreadyClosedBridge(), cfg=cfg)
+    ex.initialize()
     tt = TrackedTicket(
         ticket=408188105,
         engine="VSNAP6_24H",
@@ -272,3 +273,105 @@ def test_candle_trend_lab_mock_runs_all_10_models(tmp_path: Path) -> None:
     assert rep["models"]["3_M5_DONCHIAN_TURTLE"]["gold_all"]["trades"] >= 2
     assert rep["models"]["2_M5_SUPERTREND_FAST"]["non_gold_all"]["trades"] >= 1
 
+
+
+def test_demo_scope_and_account_switch_block_broker_writes(tmp_path: Path) -> None:
+    cli = _import_gold_demo_cli()
+    broker = cli._StatefulMockDemoBroker()
+    with pytest.raises(DemoSafetyError, match="XAUUSD_i"):
+        verify_demo_preflight(broker, "NAS100_i")
+    ex = AllWeatherDemoExecutor(broker, DemoExecutionConfig(dry_run=False, orders_log_path=tmp_path / 'orders.jsonl'))
+    ex.initialize()
+    suite = AllWeatherPaperSuite(engine_version="v5")
+    ex.handle_events([dict(type="OPEN_L1", engine="VSNAP6_24H", side="buy", leg_lot=0.04,
+                           entry=3500.36, stop=3497.56, wave_id=1)],
+                     suite=suite, bid=3500., ask=3500.36, ts=1000.)
+    owned = ex.all_tracked_tickets()
+    assert len(owned) == 2
+    broker.trade_mode = "real"  # switched after preflight and open
+    with pytest.raises(DemoSafetyError):
+        ex.close_owned_positions(reason="close_on_exit")
+    with pytest.raises(DemoSafetyError):
+        ex._modify_ticket_sl(owned[0], 3499., bid=3503., ask=3503.36, ts=1100., force=True)
+    with pytest.raises(DemoSafetyError):
+        ex.handle_events([dict(type="CLOSE_ALL", engine="VSNAP6_24H")], suite=suite,
+                         bid=3503., ask=3503.36, ts=1100.)
+    assert ex.closes_sent == ex.sl_modifies == 0
+    assert ex.all_tracked_tickets() == owned and len(broker.positions()) == 2
+
+
+def test_studio_gold_close_verifies_report_against_current_demo_positions(tmp_path: Path, monkeypatch) -> None:
+    from trade_mcp.studio_app import close_gold_demo_positions
+
+    calls = []
+    class Demo:
+        def account_info(self, fresh):
+            assert fresh
+            return dict(trade_mode="demo", login=123, server="Alpari-MT5-Demo")
+
+        def positions(self):
+            return [dict(ticket=5, symbol="XAUUSD_i", comment="manual"),
+                    dict(ticket=6, symbol="EURUSD_i", comment="aw5:fake"),
+                    dict(ticket=7, symbol="XAUUSD_i", comment="aw5:verified")]
+
+        def close_position(self, ticket, volume):
+            calls.append((ticket, volume))
+            return dict(retcode=10009)
+
+        def close(self):
+            pass
+
+    demo = Demo()
+    monkeypatch.setattr('trade_mcp.bridge.client.MT5', lambda *a, **k: demo)
+    path = tmp_path / 'reports' / 'paper_live' / 'gold_demo_v5_live.json'
+    path.parent.mkdir(parents=True)
+    report = dict(schema="gold_demo_v5_live_v1", mode="demo_live", dry_run=False, demo_only=True,
+                  symbol="XAUUSD_i", demo_account=demo.account_info(True), open_tickets=[
+                      dict(ticket=5, comment="aw5:other"), dict(ticket=6, comment="aw5:fake"),
+                      dict(ticket=7, comment="aw5:verified")])
+    path.write_text(json.dumps(report))
+    assert not close_gold_demo_positions(tmp_path, expected_tickets=[7])["ok"] and not calls
+    res = close_gold_demo_positions(tmp_path)
+    assert not res['ok'] and res['closed'] == [7] and calls == [(7, 0.)]
+    report['demo_account']['login'] = 124
+    path.write_text(json.dumps(report))
+    assert not close_gold_demo_positions(tmp_path)['ok'] and len(calls) == 1
+    monkeypatch.setattr(demo, 'account_info', lambda fresh: dict(trade_mode='real', login=124, server='Live'))
+    assert not close_gold_demo_positions(tmp_path)['ok'] and len(calls) == 1
+
+
+@pytest.mark.parametrize('reply', [dict(retcode=10021), dict(retcode=10010), dict(retcode=10009, reported_retcode=0)])
+def test_no_success_ack_or_ticket_removal_on_unconfirmed_demo_close(tmp_path, monkeypatch, reply):
+    cli = _import_gold_demo_cli()
+    broker = cli._StatefulMockDemoBroker()
+    logs = tmp_path / 'actions.jsonl'
+    executor = AllWeatherDemoExecutor(broker, DemoExecutionConfig(dry_run=False, orders_log_path=logs))
+    executor.initialize()
+    suite = AllWeatherPaperSuite(engine_version='v5')
+    tick = dict(suite=suite, bid=3500, ask=3500.36, ts=1000)
+    engine = 'VSNAP6_24H'
+    executor.handle_events([dict(type='OPEN_L1', engine=engine, side='buy', leg_lot=.04,
+                                 entry=3500.36, stop=3497.56, wave_id=1)], **tick)
+    owned = list(executor.engine_tickets[engine])
+    monkeypatch.setattr(broker, 'close_position', lambda **k: reply)
+    assert not executor.handle_events([dict(type='PARTIAL_TP', engine=engine, closed_volume=.02, stop=3499)], **tick)
+    assert not executor.handle_events([dict(type='CLOSE_ALL', engine=engine)], **tick)
+    assert executor.close_owned_positions() == 0
+    assert executor.engine_tickets[engine] == owned and len(broker.positions()) == 2
+    assert 'DEMO_CLOSE_OK' not in logs.read_text() and 'CLOSE_ERROR' in logs.read_text()
+
+
+def test_netting_reduction_without_owned_position_never_opens_an_opposite_trade(monkeypatch):
+    cli = _import_gold_demo_cli()
+    broker = cli._StatefulMockDemoBroker(netting=True)
+    suite = AllWeatherPaperSuite(engine_version='v5')
+    ex = AllWeatherDemoExecutor(broker, DemoExecutionConfig(dry_run=False))
+    ex.initialize()
+    tick = dict(suite=suite, bid=3500, ask=3500.36, ts=1000)
+    ex.handle_events([dict(type='OPEN_L1', engine='VSNAP6_24H', side='buy', leg_lot=.04,
+                           entry=3500.36, stop=3497.56, wave_id=1)], **tick)
+    tt, = ex.all_tracked_tickets()
+    broker.close_position(ticket=tt.ticket)  # simulates broker-side SL between quote and P50
+    monkeypatch.setattr(broker, 'open_order', lambda **k: pytest.fail('must not open opposite exposure'))
+    assert not ex.handle_events([dict(type='PARTIAL_TP', engine='VSNAP6_24H', closed_volume=.02, stop=3499)], **tick)
+    assert not broker.positions()

@@ -65,6 +65,9 @@ from record_multi_ticks_live import (  # noqa: E402
 )
 
 from trade_mcp.bridge.native import find  # noqa: E402
+from trade_mcp.market_time import ChartClock  # noqa: E402
+from trade_mcp.paper_closes import PaperCloseQueue  # noqa: E402
+from trade_mcp.worker_lock import WorkerAlreadyRunning, live_worker_lock  # noqa: E402
 from trade_mcp.config import Config, load_dotenv  # noqa: E402
 from trade_mcp.multi_symbol_aw_v4 import (  # noqa: E402
     DEFAULT_WAVE_MODEL,
@@ -243,7 +246,7 @@ def _fetch_m1_bars_4h(feed: ReadOnlyNativeFeed, *, symbol: str, now_label: datet
             "limit": limit,
         },
     )
-    bars, _ = compact_bars(body)
+    bars, _ = compact_bars(body, clock=getattr(feed, "chart_clock", None))
     return bars
 
 
@@ -382,6 +385,9 @@ def build_symbol_engine(
     return eng, meta
 
 
+_M1Update = tuple[dict[str, Any], list[list[float]], float]
+
+
 class _BackgroundM1Refresh:
     """Bounded read-only history worker; never mutates trading engines.
 
@@ -398,25 +404,25 @@ class _BackgroundM1Refresh:
         self._thread = threading.Thread(target=self._run, daemon=True, name="paper-m1-history")
         self._thread.start()
 
-    def submit(self, symbol: str, now_label: datetime, server_ts: float) -> None:
+    def submit(self, symbol: str, now_label: datetime, server_ts: float, clock: ChartClock | None = None) -> None:
         if symbol in self._pending or self._stop.is_set():
             return
         try:
-            self._jobs.put_nowait((symbol, now_label, server_ts))
+            self._jobs.put_nowait((symbol, now_label, server_ts, clock))
         except Full:
             return
         self._pending.add(symbol)
 
-    def collect(self) -> dict[str, Any]:
+    def collect(self) -> dict[str, _M1Update]:
         updates = {}
         while True:
             try:
-                symbol, ctx = self._results.get_nowait()
+                symbol, result = self._results.get_nowait()
             except Empty:
                 return updates
             self._pending.discard(symbol)
-            if ctx is not None:
-                updates[symbol] = ctx
+            if result is not None:
+                updates[symbol] = result
 
     def close(self) -> None:
         # Do not wait for a slow network call on engine shutdown/reconnect.
@@ -427,111 +433,103 @@ class _BackgroundM1Refresh:
         try:
             while not self._stop.is_set():
                 try:
-                    symbol, label, stamp = self._jobs.get(timeout=0.1)
+                    symbol, label, stamp, clock = self._jobs.get(timeout=0.1)
                 except Empty:
                     continue
-                ctx = None
+                result = None
                 try:
                     if feed is None:
                         feed = self._factory()
                         feed.client.connect()
+                    feed.chart_clock = clock
                     bars = _fetch_m1_bars_4h(feed, symbol=symbol, now_label=label, limit=200)
-                    ctx = analyze_scale_free_m1_context(bars, server_now_ts=stamp)
+                    result = (analyze_scale_free_m1_context(bars, server_now_ts=stamp), bars, stamp)
                 except Exception:
                     if feed is not None:
                         with contextlib.suppress(Exception):
                             feed.client.close()
                     feed = None
-                self._results.put((symbol, ctx))
+                self._results.put((symbol, result))
         finally:
             if feed is not None:
                 with contextlib.suppress(Exception):
                     feed.client.close()
 
 
-def _apply_studio_paper_closes(
-    *,
-    close_req_path: Path,
-    engines: dict[str, Any],
-    quotes: dict[str, Any],
-    last_quotes: dict[str, tuple[float, float]],
-    active_syms: list[str],
-    trades_fh: Any,
-    now_ts: float,
-    engine_started_unix: float,
-    seen_ids: set[str],
-) -> bool:
-    """Apply Studio manual-close requests for PAPER positions.
+def _apply_m1_updates(
+    updates: dict[str, _M1Update], engines: dict[str, NormalizedAllWeatherV5],
+    metas: dict[str, dict[str, Any]], contexts: dict[str, dict[str, Any]], seeded_counts: dict[str, int],
+) -> None:
+    """Only the quote thread seeds an engine, once its first successful history arrives."""
+    for sym, (ctx, bars, as_of) in updates.items():
+        contexts[sym] = ctx
+        if seeded_counts.get(sym, 0) == 0 and sym in engines:
+            try:
+                seeded_counts[sym] = engines[sym].seed_m1_bars(
+                    bars, server_now_ts=as_of, spread=metas[sym]["ref_spread"])
+            except (TypeError, ValueError, ArithmeticError) as exc:
+                print(f"[WARN] {sym} M1 warmup pending: {exc}", file=sys.stderr, flush=True)
 
-    The Studio writes one JSON line per click to logs/paper_close_requests.jsonl.
-    We poll that file each quote loop (network latency is not bounded). A request closes whatever open position
-    the engine holds on that symbol, through the engine's OWN close path — the
-    result lands in the trades log with reason=STUDIO_PAPER_CLOSE, exactly like a
-    normal engine close. Returns True if at least one position was closed
-    (caller then forces an immediate report snapshot).
-    """
-    try:
-        size = close_req_path.stat().st_size if close_req_path.exists() else 0
-    except OSError:
-        return False
-    if size <= 0:
-        return False
+
+def _apply_studio_paper_closes(
+    *, queue: PaperCloseQueue, engines: dict[str, Any], quotes: dict[str, Any],
+    active_syms: list[str], monitored: set[str], trades_fh: Any, now_ts: float,
+    engine_started_unix: float, worker_session_id: str | None = None,
+) -> bool:
+    """Consume requests only with a fresh quote, on the engine thread. Never call MT5."""
     closed_any = False
     try:
-        with close_req_path.open("r", encoding="utf-8", errors="ignore") as fh:
-            if size > 262_144:
-                fh.seek(size - 262_144)
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    req = json.loads(line)
-                except Exception:
-                    continue
-                rid = str(req.get("id") or line)
-                if rid in seen_ids:
-                    continue
-                rts = _safe_float(req.get("ts"), 0.0)
-                rsym = str(req.get("symbol") or "").strip()
-                if not rsym:
-                    seen_ids.add(rid)
-                    continue
-                if rts > 0.0 and rts < engine_started_unix - 5.0:
-                    seen_ids.add(rid)
-                    # Written before this engine session started — stale; never
-                    # close a position opened later with an old button click.
-                    print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: stale request ignored", flush=True)
-                    continue
-                eng = engines.get(rsym)
-                q = quotes.get(rsym)
-                if q is not None:
-                    bid_r, ask_r = float(q.get("bid", 0.0)), float(q.get("ask", 0.0))
-                else:
-                    print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: no quote yet — pending", flush=True)
-                    continue
-                if eng is None or bid_r <= 0.0 or ask_r < bid_r:
-                    print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: engine/quote not ready — pending", flush=True)
-                    continue
-                evs = eng.close_open(now_ts, bid_r, ask_r, reason="STUDIO_PAPER_CLOSE")
-                role = "PROVEN" if rsym in active_syms else "WATCH"
-                for ev in evs:
-                    _print_trade_event(rsym, role, ev, ts=now_ts, sym_realized=eng.realized_pnl_usd)
-                    if ev.get("type") == "CLOSE_ALL":
-                        w = ev.get("wave")
-                        if isinstance(w, dict):
-                            w = dict(w)
-                            w["role"] = role
-                            w["reason"] = "STUDIO_PAPER_CLOSE"
-                            w["recorded_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-                            trades_fh.write(json.dumps(w, ensure_ascii=False) + "\n")
-                            trades_fh.flush()
-                seen_ids.add(rid)
-                closed_any = closed_any or any(ev.get("type") == "CLOSE_ALL" for ev in evs)
-                n_closed = len(getattr(eng, "waves_closed", []) or [])
-                print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: done (waves_closed total={n_closed})", flush=True)
+        for req in queue.poll():
+            sym = str(req.get("symbol") or "").strip()
+            stamp = _safe_float(req.get("ts"))
+            if not sym or stamp <= 0:
+                queue.finish(req, "rejected", reason="invalid_request")
+                continue
+            if req.get("worker_session_id") is not None and req["worker_session_id"] != worker_session_id:
+                queue.finish(req, "stale", reason="different_worker_session")
+                continue
+            if req.get("worker_session_id") is None and stamp < engine_started_unix:
+                queue.finish(req, "stale", reason="request_predates_worker")
+                continue
+            if sym not in monitored or sym.upper() == "XAUUSD_I":
+                queue.finish(req, "rejected", reason="symbol_not_monitored")
+                continue
+            eng, quote = engines.get(sym), quotes.get(sym) or {}
+            bid, ask = _safe_float(quote.get("bid")), _safe_float(quote.get("ask"))
+            if eng is None or not (0 < bid <= ask):
+                continue  # Pending. Never substitute the previous tick or a snapshot price.
+            if not eng._has_open_position():
+                queue.finish(req, "no_open_position")
+                continue
+            queue.begin(req)
+            fills = []
+            try:
+                events = eng.close_open(now_ts, bid, ask, reason="STUDIO_PAPER_CLOSE")
+                role = "PROVEN" if sym in active_syms else "WATCH"
+                for ev in events:
+                    if ev.get("type") != "CLOSE_ALL":
+                        continue
+                    wave = dict(ev["wave"])
+                    wave.update(symbol=sym, role=role, reason="STUDIO_PAPER_CLOSE", request_id=req["id"],
+                                recorded_utc=datetime.now(timezone.utc).isoformat(timespec="milliseconds"))
+                    trades_fh.write(json.dumps(wave, ensure_ascii=False) + "\n")
+                    trades_fh.flush()
+                    os.fsync(trades_fh.fileno())
+                    fills.append({key: wave.get(key) for key in (
+                        "engine", "wave_id", "side", "total_volume", "exit_price", "net_pnl_usd")})
+                    closed_any = True
+                    _print_trade_event(sym, role, ev, ts=now_ts, sym_realized=eng.realized_pnl_usd)
+            except Exception as exc:
+                # A close may have changed engine state before the exception. Do not retry it.
+                queue.finish(req, "unconfirmed", reason=str(exc), journaled_fills=fills)
+                continue
+            if fills and not eng._has_open_position():
+                queue.finish(req, "closed", fills=fills, engine_ts=now_ts, quote_bid=bid, quote_ask=ask,
+                             net_pnl_usd=round(sum(_safe_float(f["net_pnl_usd"]) for f in fills), 2))
+            else:
+                queue.finish(req, "unconfirmed", reason="incomplete_engine_exit", journaled_fills=fills)
     except OSError as exc:
-        print(f"[WARN] close-request poll failed: {exc}", flush=True)
+        print(f"[WARN] PAPER close journal: {exc}", file=sys.stderr, flush=True)
     return closed_any
 
 
@@ -714,6 +712,7 @@ def _build_snapshot(
     reconnect_count: int,
     consecutive_errors: int,
     mode: str,
+    worker_session_id: str | None = None,
     wave_model: str = DEFAULT_WAVE_MODEL,
 ) -> dict[str, Any]:
     per_sym: dict[str, Any] = {}
@@ -738,6 +737,8 @@ def _build_snapshot(
             }
     return {
         "schema": "multi_symbol_aw_v5_live_v1",
+        "engine_time_basis": "mt5_chart",
+        "worker_session_id": worker_session_id,
         "mode": mode,
         "paper_only": True,
         "orders_submitted": 0,
@@ -891,7 +892,7 @@ def _run_replay(args: argparse.Namespace, report_path: Path | None) -> int:
     rec_counts: dict[str, int] = {}
     seeded_counts: dict[str, int] = {}
     started_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    latest_ts = time.time()
+    latest_ts = 0.0  # archived engine/chart time, not the replay host clock
 
     print("=" * 96)
     print(f"MULTI-SYMBOL ALL-WEATHER V5 OFFLINE REPLAY  |  preset={args.preset}  |  risk={args.risk_mult:.2g}x  |  ORDERS=0")
@@ -1006,29 +1007,6 @@ def _run_replay(args: argparse.Namespace, report_path: Path | None) -> int:
     return 0
 
 
-def _has_open_position(eng) -> bool:
-    """Best-effort: does any engine inside this symbol wrapper hold an open basket?"""
-    if eng is None:
-        return False
-    try:
-        m5 = getattr(eng, "m5_engine", None)
-        if m5 is not None and getattr(m5, "basket", None) is not None:
-            return True
-        suite = getattr(eng, "suite", None)
-        candidates = []
-        if suite is not None:
-            candidates = [getattr(suite, n, None) for n in (
-                "fast_shock_engine", "shock_engine", "macro_engine", "calm_engine", "crypto_engine",
-            )]
-        else:
-            candidates = [getattr(eng, n, None) for n in (
-                "fast_shock_engine", "shock_engine", "macro_engine", "calm_engine", "crypto_engine",
-            )]
-        return any(e is not None and getattr(e, "basket", None) is not None for e in candidates)
-    except Exception:
-        return False
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Unified Multi-Symbol All-Weather V5 Live Paper Monitor & Tick Recorder (ORDERS=0)"
@@ -1094,6 +1072,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.replay:
         return _run_replay(args, report_path)
 
+    try:
+        with live_worker_lock(ROOT, "multi_paper") as session:
+            return _run_live(args, report_path, session)
+    except WorkerAlreadyRunning as exc:
+        print(f"[BLOCKED] {exc}", file=sys.stderr, flush=True)
+        return 2
+
+
+def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) -> int:
+    engine_started_unix = time.time()
     trades_log_path = _ensure_in_reports_or_logs(
         Path(args.trades_log) if args.trades_log else (ROOT / "logs" / "multi_symbol_aw_v5_trades.jsonl")
     )
@@ -1110,6 +1098,8 @@ def main(argv: list[str] | None = None) -> int:
         stop_requested = True
 
     signal.signal(signal.SIGINT, _handle_signal)
+    if hasattr(signal, "SIGBREAK"):  # Windows Studio sends CTRL_BREAK_EVENT to the child group
+        signal.signal(signal.SIGBREAK, _handle_signal)
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, _handle_signal)
 
@@ -1129,17 +1119,16 @@ def main(argv: list[str] | None = None) -> int:
     tick_fhs: dict[str, Any] = {}
     open_day = ""
 
+    close_queue = PaperCloseQueue(ROOT / "logs")
+    monitored = set(all_syms)
     trades_fh = _open_private_append(trades_log_path)
-    close_req_path = ROOT / "logs" / "paper_close_requests.jsonl"
-    close_req_seen: set[str] = set()
-    engine_started_unix = time.time()
     reconnect_count = 0
     consecutive_errors = 0
     start_mono = time.monotonic()
     last_status_mono = 0.0
     last_report_mono = 0.0
     last_m1_mono = 0.0
-    clock_offset = 0.0
+    chart_origin = 0.0
 
     def _rotate_tick_files(utc_day: str) -> None:
         nonlocal open_day
@@ -1176,10 +1165,10 @@ def main(argv: list[str] | None = None) -> int:
                     feed = ReadOnlyNativeFeed(cfg.mcp_url, cfg.mcp_token, all_syms[0], timeout=20.0)
                     feed.client.connect()
                     srv_ts, srv_dt = _server_now(feed)
-                    clock_offset = srv_ts - time.time()
+                    chart_origin = srv_ts - time.monotonic()
 
                     # First-time engine calibration using live MT5 contract specs & 200 M1 bars
-                    if not engines:
+                    if any(sym not in engines for sym in all_syms):
                         live_rows = _fetch_all_symbols_rows(feed, include_hidden=True, limit=1000)
                         # Auto-subscribe any target symbol not yet visible in Market Watch (non-trading)
                         # so all 21 symbols stream in ONE fast bulk quote call every 0.50s.
@@ -1200,6 +1189,8 @@ def main(argv: list[str] | None = None) -> int:
                         specs = _override_specs_from_live_rows(specs, live_rows)
                         quotes0 = _fetch_batch_quotes(feed, all_syms)
                         for sym in all_syms:
+                            if sym in engines:
+                                continue  # Preserve initialized accounts on a partial startup/reconnect.
                             q0 = quotes0.get(sym)
                             bid0 = float(q0["bid"]) if q0 else 0.0
                             ask0 = float(q0["ask"]) if q0 else 0.0
@@ -1242,6 +1233,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     m1_rr_idx = 0
                     m1_step_sec = max(2.5, 24.0 / max(1, len(all_syms)))
+                    anchor_ts, anchor_label = srv_ts, srv_dt
                     last_clock_mono = time.monotonic()
                     last_pos_m1_mono = 0.0
                     last_min_marker = -1
@@ -1261,19 +1253,20 @@ def main(argv: list[str] | None = None) -> int:
                             #   3) fallback: staggered round-robin so warmup never stalls
                             if (loop_t0 - last_clock_mono) >= 20.0:
                                 srv_ts, srv_dt = _server_now(feed)
-                                clock_offset = srv_ts - time.time()
+                                chart_origin = srv_ts - time.monotonic()
+                                anchor_ts, anchor_label = srv_ts, srv_dt
                                 last_clock_mono = loop_t0
                             else:
-                                srv_ts = time.time() + clock_offset
-                                srv_dt = datetime.fromtimestamp(srv_ts, tz=timezone.utc).replace(tzinfo=None)
+                                srv_ts = time.monotonic() + chart_origin
+                                srv_dt = anchor_label + timedelta(seconds=srv_ts - anchor_ts)
 
                             def _refresh_m1(sym_m1: str) -> None:
-                                history_worker.submit(sym_m1, srv_dt, srv_ts)
+                                history_worker.submit(sym_m1, srv_dt, srv_ts, feed.chart_clock)
 
-                            m1_ctxs.update(history_worker.collect())
+                            _apply_m1_updates(history_worker.collect(), engines, metas, m1_ctxs, seeded_counts)
                             pos_syms = [
                                 s for s in all_syms
-                                if _has_open_position(engines.get(s))
+                                if s in engines and engines[s]._has_open_position()
                             ]
                             if pos_syms and (loop_t0 - last_pos_m1_mono) >= 5.0:
                                 for s in pos_syms:
@@ -1295,7 +1288,7 @@ def main(argv: list[str] | None = None) -> int:
                                 last_m1_mono = loop_t0
 
                             quotes = _fetch_batch_quotes(feed, all_syms, individual_fallback=False)
-                            now_ts = time.time() + clock_offset
+                            now_ts = time.monotonic() + chart_origin
                             utc_day = datetime.now(timezone.utc).strftime("%Y%m%d")
                             _rotate_tick_files(utc_day)
                             consecutive_errors = 0
@@ -1303,17 +1296,15 @@ def main(argv: list[str] | None = None) -> int:
                             # Studio manual PAPER close (button in Studio UI) — engine
                             # executes via its own close path so P&L lands in the log.
                             if _apply_studio_paper_closes(
-                                close_req_path=close_req_path,
+                                queue=close_queue, monitored=monitored,
                                 engines=engines,
                                 quotes=quotes,
-                                last_quotes=last_quotes,
                                 active_syms=active_syms,
                                 trades_fh=trades_fh,
                                 now_ts=now_ts,
-                                engine_started_unix=engine_started_unix,
-                                seen_ids=close_req_seen,
+                                engine_started_unix=engine_started_unix, worker_session_id=session,
                             ):
-                                last_report_mono = 0.0   # force immediate snapshot so Studio shows flat NOW
+                                last_report_mono = -float("inf")  # publish even if host just booted
 
                             for sym in all_syms:
                                 q = quotes.get(sym)
@@ -1386,6 +1377,7 @@ def main(argv: list[str] | None = None) -> int:
                                     reconnect_count=reconnect_count,
                                     consecutive_errors=consecutive_errors,
                                     mode="live",
+                                    worker_session_id=session,
                                     wave_model=args.model,
                                 )
                                 try:
@@ -1420,8 +1412,12 @@ def main(argv: list[str] | None = None) -> int:
                     with contextlib.suppress(Exception):
                         feed.client.close()
     finally:
+        try:
+            close_queue.flush()
+        except OSError as exc:
+            print(f"[WARN] PAPER close result not persisted: {exc}", file=sys.stderr, flush=True)
         # Final atomic snapshot + clean file handles (never leave half-written JSON)
-        now_ts = time.time() + clock_offset
+        now_ts = time.monotonic() + chart_origin
         if report_path is not None and engines:
             try:
                 snap = _build_snapshot(
@@ -1439,6 +1435,7 @@ def main(argv: list[str] | None = None) -> int:
                     reconnect_count=reconnect_count,
                     consecutive_errors=consecutive_errors,
                     mode="live_stopped",
+                    worker_session_id=session,
                     wave_model=args.model,
                 )
                 _write_atomic_json(report_path, snap)

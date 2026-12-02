@@ -28,10 +28,11 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from daytrade_m1_paper_window import ReadOnlyNativeFeed  # noqa: E402
-from daytrade_mt5_readonly_check import Blocked, compact_bars, loopback_native, timestamp  # noqa: E402
+from daytrade_mt5_readonly_check import Blocked, compact_bars, engine_clock, loopback_native  # noqa: E402
 
 from trade_mcp.all_weather_paper import AllWeatherPaperSuite  # noqa: E402
-from trade_mcp.bridge.native import McpError, find, to_epoch  # noqa: E402
+from trade_mcp.bridge.native import McpError  # noqa: E402
+from trade_mcp.market_time import tick_clocks  # noqa: E402
 from trade_mcp.config import Config, load_dotenv  # noqa: E402
 from trade_mcp.daytrade_paper import resolve_pricing_basis  # noqa: E402
 from trade_mcp.s1_dual_radar import make_synthetic_dual_session  # noqa: E402
@@ -64,12 +65,7 @@ def _write_atomic_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 def _server_now(feed: ReadOnlyNativeFeed) -> tuple[float, datetime]:
-    clock = feed._call("get_time_information", {})
-    raw_time = find(clock, "trade_server_time") or find(clock, "trade_server_last_known_time")
-    dt = timestamp(raw_time)
-    if dt is None:
-        raise Blocked("timestamp_unverified")
-    return float(to_epoch(raw_time)), dt.replace(tzinfo=None)
+    return engine_clock(feed, feed._call("get_time_information", {}))
 
 
 def _fetch_m1_bars(feed: ReadOnlyNativeFeed, *, now_label: datetime, limit: int = 200) -> list[list[float]]:
@@ -85,7 +81,7 @@ def _fetch_m1_bars(feed: ReadOnlyNativeFeed, *, now_label: datetime, limit: int 
             "limit": limit,
         },
     )
-    bars, _ = compact_bars(body)
+    bars, _ = compact_bars(body, clock=getattr(feed, "chart_clock", None))
     return bars
 
 
@@ -95,6 +91,11 @@ def _fmt_hhmmss(ts: float) -> str:
 
 def _fmt_usd(val: float) -> str:
     return f"+${val:,.2f}" if val >= 0 else f"-${abs(val):,.2f}"
+
+
+def _profit_line(acct: dict[str, Any]) -> str:
+    return (f"NET PROFIT: {_fmt_usd(acct['net_profit_usd'])}  |  "
+            f"Realized: {_fmt_usd(acct['realized_pnl_usd'])}  |  Floating: {_fmt_usd(acct['floating_pnl_usd'])}")
 
 
 def _print_trade_event(ev: dict[str, Any], *, ts: float, realized_profit: float) -> None:
@@ -168,7 +169,7 @@ def _print_mt5_panel(
         flush=True,
     )
     print(
-        f"Balance: ${acct['equity_usd']:,.2f}  |  Trades: {acct['trades_count']}  |  Status: {st['headline']}",
+        f"Balance: ${acct['balance_usd']:,.2f}  |  Equity: ${acct['equity_usd']:,.2f}  |  Trades: {acct['trades_count']}  |  Status: {st['headline']}",
         flush=True,
     )
     if opens:
@@ -180,7 +181,7 @@ def _print_mt5_panel(
                 flush=True,
             )
     print("-" * 68, flush=True)
-    print(f"PROFIT: {_fmt_usd(acct['net_profit_usd'])}", flush=True)
+    print(_profit_line(acct), flush=True)
     print(bar, flush=True)
 
 
@@ -190,7 +191,7 @@ def _print_final_summary(suite: AllWeatherPaperSuite, *, title: str, bid: float,
     print(title)
     print(f"{'=' * 68}")
     print(
-        f"Balance:  ${acct['equity_usd']:,.2f}  (Start: ${acct['initial_capital_usd']:,.2f}  |  RiskMult: {acct['risk_multiplier']:.2g}x)\n"
+        f"Balance:  ${acct['balance_usd']:,.2f}  |  Equity: ${acct['equity_usd']:,.2f}  (Start: ${acct['initial_capital_usd']:,.2f}  |  RiskMult: {acct['risk_multiplier']:.2g}x)\n"
         f"Trades:   {acct['trades_count']}"
     )
     print("-" * 68)
@@ -199,7 +200,7 @@ def _print_final_summary(suite: AllWeatherPaperSuite, *, title: str, bid: float,
         epnl = sum(float(t["net_pnl_usd"]) for t in e_trades)
         print(f"  {eng_name:18s} | {len(e_trades):2d} trades | {_fmt_usd(epnl):>10s}")
     print("-" * 68)
-    print(f"PROFIT:   {_fmt_usd(acct['net_profit_usd'])}")
+    print(_profit_line(acct))
     print("=" * 68, flush=True)
 
 
@@ -393,7 +394,7 @@ def main(argv: list[str] | None = None) -> int:
             suite.set_multiplier(float(mult))
 
             srv_ts0, srv_dt0 = _server_now(feed)
-            clock_offset = srv_ts0 - time.time()
+            chart_origin = srv_ts0 - time.monotonic()
             last_bid, last_ask = float(quote["bid"]), float(quote["ask"])
 
             # Warm start calm engine from strictly closed MT5 M1 bars
@@ -472,7 +473,7 @@ def main(argv: list[str] | None = None) -> int:
                     try:
                         if (loop_t0 - last_m1_mono) >= 15.0:
                             srv_ts, srv_dt = _server_now(feed)
-                            clock_offset = srv_ts - time.time()
+                            chart_origin = srv_ts - time.monotonic()
                             m1_bars = _fetch_m1_bars(feed, now_label=srv_dt, limit=200)
                             m1_ctx = analyze_m1_sr_context(m1_bars, server_now_ts=srv_ts)
                             last_m1_mono = loop_t0
@@ -485,7 +486,7 @@ def main(argv: list[str] | None = None) -> int:
 
                         last_bid, last_ask = bid_now, ask_now
                         consecutive_errors = 0
-                        now_ts = time.time() + clock_offset
+                        now_ts = time.monotonic() + chart_origin
                         ticks_processed += 1
 
                         if tick_fh is not None:
@@ -500,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
                                 tick_fh.write(
                                     json.dumps(
                                         {
-                                            "ts": round(now_ts, 3),
+                                            **tick_clocks(now_ts),
                                             "bid": bid_now,
                                             "ask": ask_now,
                                             "m1": {
@@ -526,6 +527,7 @@ def main(argv: list[str] | None = None) -> int:
                                 realized_profit=suite.realized_pnl_usd,
                             )
                             if ev.get("type") == "CLOSE_ALL" and isinstance(ev.get("wave"), dict):
+                                ev["wave"]["recorded_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
                                 append_jsonl_private(trades_log_path, ev["wave"])
                                 _flush_report("running", _fmt_hhmmss(now_ts))
                                 last_report_mono = time.monotonic()
@@ -571,7 +573,7 @@ def main(argv: list[str] | None = None) -> int:
                 if tick_fh is not None:
                     tick_fh.flush()
                     tick_fh.close()
-                _flush_report("stopped", _fmt_hhmmss(time.time() + clock_offset))
+                _flush_report("stopped", _fmt_hhmmss(time.monotonic() + chart_origin))
                 _print_final_summary(
                     suite,
                     title=f"STOPPED — ALL-WEATHER PAPER SUMMARY ({args.symbol}, ORDERS=0)",

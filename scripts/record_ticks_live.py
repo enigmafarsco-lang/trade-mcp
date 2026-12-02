@@ -29,9 +29,10 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from daytrade_m1_paper_window import ReadOnlyNativeFeed  # noqa: E402
-from daytrade_mt5_readonly_check import Blocked, compact_bars, loopback_native, timestamp  # noqa: E402
+from daytrade_mt5_readonly_check import Blocked, compact_bars, engine_clock, loopback_native  # noqa: E402
 
-from trade_mcp.bridge.native import McpError, find, to_epoch  # noqa: E402
+from trade_mcp.bridge.native import McpError  # noqa: E402
+from trade_mcp.market_time import tick_clocks  # noqa: E402
 from trade_mcp.config import Config, load_dotenv  # noqa: E402
 from trade_mcp.s1_velocity_surfer import analyze_m1_sr_context  # noqa: E402
 
@@ -54,12 +55,7 @@ def _open_private_append(path: Path) -> Any:
 
 
 def _server_now(feed: ReadOnlyNativeFeed) -> tuple[float, datetime]:
-    clock = feed._call("get_time_information", {})
-    raw_time = find(clock, "trade_server_time") or find(clock, "trade_server_last_known_time")
-    dt = timestamp(raw_time)
-    if dt is None:
-        raise Blocked("timestamp_unverified")
-    return float(to_epoch(raw_time)), dt.replace(tzinfo=None)
+    return engine_clock(feed, feed._call("get_time_information", {}))
 
 
 def _fetch_m1_bars(feed: ReadOnlyNativeFeed, *, now_label: datetime, limit: int = 200) -> list[list[float]]:
@@ -75,7 +71,7 @@ def _fetch_m1_bars(feed: ReadOnlyNativeFeed, *, now_label: datetime, limit: int 
             "limit": limit,
         },
     )
-    bars, _ = compact_bars(body)
+    bars, _ = compact_bars(body, clock=getattr(feed, "chart_clock", None))
     return bars
 
 
@@ -83,7 +79,7 @@ def _format_tick_line(now_ts: float, bid: float, ask: float, m1_ctx: dict[str, A
     return (
         json.dumps(
             {
-                "ts": round(now_ts, 3),
+                **tick_clocks(now_ts),
                 "bid": bid,
                 "ask": ask,
                 "m1": {
@@ -132,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
             feed = ReadOnlyNativeFeed(app_cfg.mcp_url, app_cfg.mcp_token, args.symbol, timeout=15.0)
             _, quote = feed.connect()
             srv_ts0, _ = _server_now(feed)
-            clock_offset = srv_ts0 - time.time()
+            chart_origin = srv_ts0 - time.monotonic()
 
             t_start = time.monotonic()
             deadline = (t_start + args.minutes * 60.0) if args.minutes > 0 else None
@@ -173,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
 
                         if (loop_t0 - last_m1_mono) >= args.m1_refresh_seconds or last_m1_mono == 0.0:
                             srv_ts, srv_dt = _server_now(feed)
-                            clock_offset = srv_ts - time.time()
+                            chart_origin = srv_ts - time.monotonic()
                             m1_bars = _fetch_m1_bars(feed, now_label=srv_dt, limit=200)
                             m1_ctx = analyze_m1_sr_context(m1_bars, server_now_ts=srv_ts)
                             last_m1_mono = loop_t0
@@ -184,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
                             time.sleep(max(0.5, args.poll_seconds))
                             continue
 
-                        now_ts = time.time() + clock_offset
+                        now_ts = time.monotonic() + chart_origin
                         consecutive_errors = 0
                         unchanged = (bid_now == last_bid and ask_now == last_ask and (now_ts - last_written_ts) < 1.0)
                         last_bid, last_ask = bid_now, ask_now

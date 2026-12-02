@@ -27,11 +27,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from daytrade_mt5_readonly_check import (  # noqa: E402
     Blocked,
     compact_bars,
+    engine_clock,
     exact_symbol,
     local_terminal_url,
     loopback_native,
     reported_spec,
-    timestamp,
 )
 from daytrade_mt5_readonly_check import quote as parse_quote  # noqa: E402
 
@@ -47,6 +47,7 @@ from trade_mcp.daytrade_paper import (  # noqa: E402
     DaytradePaperSession,
     small_profit_guard_defaults,
 )
+from trade_mcp.market_time import ChartClock  # noqa: E402
 from trade_mcp.mcpclient import McpError, McpHttpClient  # noqa: E402
 
 ALLOWED_READ_TOOLS = frozenset({
@@ -89,6 +90,7 @@ class ReadOnlyNativeFeed:
         self.symbol = symbol
         self.client = McpHttpClient(url, token, timeout=timeout)
         self.client._opener = build_opener(ProxyHandler({}), NoRedirect())
+        self.chart_clock: ChartClock | None = None
         self._clock_cache: tuple[float, Any] | None = None
         self.tool_calls: dict[str, int] = {k: 0 for k in ALLOWED_READ_TOOLS}
 
@@ -129,13 +131,7 @@ class ReadOnlyNativeFeed:
         if self._clock_cache is None or now - self._clock_cache[0] >= 30.0:
             self._clock_cache = (now, self._call("get_time_information", {}))
         clock = self._clock_cache[1]
-        value = find(clock, "trade_server_time")
-        if value is None:
-            value = find(clock, "trade_server_last_known_time")
-        dt = timestamp(value)
-        if dt is None:
-            raise Blocked("timestamp_unverified")
-        label = dt.replace(tzinfo=None)
+        _, label = engine_clock(self, clock)
         start, end = label - timedelta(minutes=minutes), label + timedelta(minutes=2)
         data = self._call("get_chart_history", {
             "symbol": self.symbol,
@@ -144,7 +140,7 @@ class ReadOnlyNativeFeed:
             "datetime_to": end.isoformat(timespec="seconds"),
             "limit": limit,
         })
-        bars, _ = compact_bars(data)
+        bars, _ = compact_bars(data, clock=self.chart_clock)
         return bars
 
 

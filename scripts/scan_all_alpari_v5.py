@@ -48,7 +48,7 @@ from daytrade_mt5_readonly_check import (  # noqa: E402
     compact_bars,
     exact_symbol,
     loopback_native,
-    timestamp,
+    engine_clock,
 )
 
 from trade_mcp.bridge.native import find, records  # noqa: E402
@@ -619,15 +619,8 @@ def assign_verdict(symbol: str, anatomy: dict[str, float], bt: dict[str, Any]) -
 
 
 def _fetch_server_now(feed: ReadOnlyNativeFeed) -> datetime:
-    try:
-        clock = feed._call("get_time_information", {})
-        raw_t = find(clock, "trade_server_time") or find(clock, "trade_server_last_known_time")
-        dt = timestamp(raw_t)
-        if dt is not None:
-            return dt.replace(tzinfo=None)
-    except Exception:
-        pass
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    _, label = engine_clock(feed, feed._call("get_time_information", {}))
+    return label
 
 
 def _fetch_m1_bars_window(
@@ -655,7 +648,7 @@ def _fetch_m1_bars_window(
                     "limit": 1250,
                 },
             )
-            bars, _ = compact_bars(body)
+            bars, _ = compact_bars(body, clock=getattr(feed, "chart_clock", None))
             for b in bars:
                 merged[int(float(b[0]))] = b
         except Exception:
@@ -684,7 +677,7 @@ def _fetch_m1_quick_probe(
                 "limit": 400,
             },
         )
-        bars, _ = compact_bars(body)
+        bars, _ = compact_bars(body, clock=getattr(feed, "chart_clock", None))
         return bars
     except Exception:
         return []

@@ -1173,19 +1173,18 @@ class TickRobustZScoreEngine:
 
     def seed_closed_bars(self, bars: list[dict[str, float]]) -> int:
         """Warm up M1 Z-Score / ADX / ATR history causally from closed historical M1 bars."""
-        count = 0
-        for b in bars:
-            self._push_closed_bar(
-                {
-                    "bar_id": float(b.get("bar_id", count)),
-                    "o": float(b["o"]),
-                    "h": float(b["h"]),
-                    "l": float(b["l"]),
-                    "c": float(b["c"]),
-                }
-            )
-            count += 1
-        return count
+        # Late startup history is a prefix, never a replacement for live bars.
+        first = self._bars[0] if self._bars else self._cur_bar
+        prefix = [b for b in bars if first is None or b["bar_id"] < first["bar_id"]]
+        if not prefix or len(self._bars) == self._bars.maxlen:
+            return 0
+        live = list(self._bars)
+        if live:
+            for history in (self._bars, self._tr_hist, self._atr_hist, self._plus_dm, self._minus_dm, self._dx_hist):
+                history.clear()
+        for bar in prefix + live:
+            self._push_closed_bar(bar)
+        return len(prefix)
 
     def live_status(self, ts: float | None = None) -> dict[str, Any]:
         """Human-readable 24h market radar status for ZSCORE_MR."""

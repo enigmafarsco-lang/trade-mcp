@@ -23,6 +23,7 @@ import json
 import math
 import os
 import time
+import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -138,10 +139,14 @@ def _call_close(bridge: Any, **kwargs: Any) -> dict[str, Any]:
 
 def verify_demo_preflight(bridge: Any, symbol: str) -> dict[str, Any]:
     """Run a strictly read-only preflight verifying MT5 Demo account, symbol specs, and order tools."""
+    if symbol != "XAUUSD_i":
+        raise DemoSafetyError("Gold Demo executor is restricted to XAUUSD_i")
     account = bridge.account_info(fresh=True)
     assert_demo_account(account)
 
     sym_info = bridge.symbol_info(symbol)
+    if not sym_info or sym_info.get("symbol") != symbol:
+        raise DemoSafetyError("SAFETY BLOCK: broker did not return the exact Gold symbol")
     positions = bridge.positions()
 
     available_tools: set[str] = set()
@@ -249,6 +254,7 @@ class AllWeatherDemoExecutor:
     account_login: int = 0
     account_server: str = ""
 
+    _run_tag: str = field(default_factory=lambda: uuid.uuid4().hex[:10], init=False, repr=False)
     _seq: int = field(default=0, init=False, repr=False)
     _last_reconcile_mono: float = field(default=0.0, init=False, repr=False)
     _dry_ticket_counter: int = field(default=900000, init=False, repr=False)
@@ -256,6 +262,8 @@ class AllWeatherDemoExecutor:
     def initialize(self) -> dict[str, Any]:
         """Verify Demo account + symbol specs and record starting Demo balance."""
         info = verify_demo_preflight(self.bridge, self.cfg.symbol)
+        if not info["ok"]:
+            raise DemoSafetyError("SAFETY BLOCK: Gold Demo preflight did not pass")
         acct = info["account"]
         sinfo = info["symbol_info"]
         self.digits = int(sinfo["digits"])
@@ -272,6 +280,15 @@ class AllWeatherDemoExecutor:
         self.broker_floating_usd = round(self.broker_equity_usd - self.broker_balance_usd, 2)
         self._persist_state()
         return info
+
+    def verified_session_account(self) -> dict[str, Any]:
+        """Refuse all broker writes after a real/unknown account or login/server switch."""
+        acct = self.bridge.account_info(fresh=True)
+        assert_demo_account(acct)
+        if (self.cfg.symbol != "XAUUSD_i" or str(acct["login"]) != str(self.account_login)
+                or acct["server"] != self.account_server):
+            raise DemoSafetyError("SAFETY BLOCK: Gold Demo symbol or account changed since preflight")
+        return acct
 
     @property
     def session_pnl_usd(self) -> float:
@@ -291,8 +308,9 @@ class AllWeatherDemoExecutor:
     def _next_comment(self, eng_name: str, wave_id: int, role: str) -> str:
         self._seq += 1
         tag = ENGINE_SHORT_TAGS.get(eng_name, eng_name[:3].upper())
-        # MT5 comment limit is 31 chars; keep compact & globally unique within session
-        raw = f"{self.cfg.comment_prefix}:{tag}:w{int(wave_id)}:{role}:{self._seq}"
+        # A ticket from a previous run can still be open. Put the unique
+        # portion first so the MT5 31-character limit cannot truncate it.
+        raw = f"{self.cfg.comment_prefix}:{self._run_tag}:{self._seq:x}:{tag}:w{int(wave_id)}:{role}"
         return raw[:31]
 
     def _quantize_volume(self, raw_vol: float) -> float:
@@ -367,32 +385,33 @@ class AllWeatherDemoExecutor:
             return True
         return False
 
-    def _resolve_live_ticket(self, res: dict[str, Any], *, comment: str, side: str) -> int:
-        """Resolve exact MT5 position_ticket via live positions comment match, falling back to result ticket."""
-        cand = int(res.get("ticket") or res.get("order") or res.get("deal") or 0)
-        try:
-            positions = self.bridge.positions()
-            for p in positions:
-                if (
-                    str(p.get("symbol") or "").upper() == self.cfg.symbol.upper()
-                    and str(p.get("comment") or "") == comment
-                ):
-                    t_id = int(p.get("ticket") or 0)
-                    if t_id > 0:
-                        return t_id
-            # Netting fallback: if broker merged into existing same-symbol same-side position
-            if cand > 0 and any(int(p.get("ticket") or 0) == cand for p in positions):
-                return cand
-            same = [
-                p for p in positions
-                if str(p.get("symbol") or "").upper() == self.cfg.symbol.upper()
-                and str(p.get("type") or "").lower() == side.lower()
-            ]
-            if len(same) == 1 and int(same[0].get("ticket") or 0) > 0:
-                return int(same[0]["ticket"])
-        except Exception:
-            pass
-        return cand
+    def _resolve_live_ticket(self, *, comment: str, side: str, eng_name: str, wave_id: int,
+                             volume: float, hedging: bool) -> int:
+        """Require position evidence, not a deal/order number or same-side guess."""
+        for pos in self.bridge.positions():
+            if pos.get("symbol") != self.cfg.symbol or pos.get("type") != side:
+                continue
+            tid = int(pos.get("ticket") or 0)
+            if tid > 0 and pos.get("comment") == comment:
+                return tid
+            # Netting brokers may preserve the first leg's comment. Verify
+            # the same tracked wave and the expected increase in its volume.
+            if not hedging and any(tt.wave_id == wave_id and self._matches_position(tt, pos)
+                                   and abs(float(pos.get("volume") or 0) - tt.volume - volume) < 1e-6
+                                   for tt in self.engine_tickets.get(eng_name, [])):
+                return tid
+        raise DemoSafetyError("Gold fill reported but position identity unverified; inspect MT5")
+
+    def _matches_position(self, tt: TrackedTicket, pos: dict[str, Any]) -> bool:
+        return (str(pos.get("ticket")) == str(tt.ticket) and pos.get("symbol") == self.cfg.symbol
+                and pos.get("type") == tt.side and tt.comment.startswith("aw5:")
+                and pos.get("comment") == tt.comment)
+
+    def _owned_position(self, tt: TrackedTicket) -> dict[str, Any] | None:
+        pos = next((p for p in self.bridge.positions() if str(p.get("ticket")) == str(tt.ticket)), None)
+        if pos is not None and (not self._matches_position(tt, pos) or float(pos.get("volume") or 0) > tt.volume + 1e-6):
+            raise DemoSafetyError(f"SAFETY BLOCK: cannot verify ownership of Gold ticket {tt.ticket}")
+        return pos
 
     def _send_open_order(
         self,
@@ -441,14 +460,25 @@ class AllWeatherDemoExecutor:
             self._log_action("DRY_OPEN", asdict(tt))
             return tt
 
-        # Hard re-verification before EVERY real Demo open
-        acct = self.bridge.account_info(fresh=True)
-        assert_demo_account(acct)
+        acct = self.verified_session_account()
         self.broker_balance_usd = float(acct.get("balance") or self.broker_balance_usd)
         self.broker_equity_usd = float(acct.get("equity") or self.broker_equity_usd)
         self.broker_floating_usd = round(self.broker_equity_usd - self.broker_balance_usd, 2)
         if self._check_daily_loss_circuit_breaker():
             return None
+
+        # On netting (or unknown margin mode), an order could change an
+        # unrelated Gold position, even with a unique order comment.
+        mode = str(acct.get("margin_mode")).lower().removeprefix("account_margin_mode_")
+        hedging = mode in ("2", "retail_hedging", "hedging")
+        if not hedging:
+            ours = self.engine_tickets.get(eng_name, [])
+            for pos in self.bridge.positions():
+                if pos.get("symbol") == self.cfg.symbol and not any(
+                    tt.side == side and tt.wave_id == wave_id and self._matches_position(tt, pos) for tt in ours
+                ):
+                    self._log_action("BLOCK_UNRELATED_POSITION", {"engine": eng_name})
+                    return None
 
         self.orders_sent += 1
         try:
@@ -470,7 +500,10 @@ class AllWeatherDemoExecutor:
             return None
 
         retcode = int(res.get("retcode") or 0)
-        if retcode not in (10009, 10008):
+        if retcode in (10008, 10010):
+            self._log_action("OPEN_UNCONFIRMED", {"engine": eng_name, "comment": comment, "result": res})
+            raise DemoSafetyError(f"Gold order not fully filled (retcode={retcode}); inspect MT5")
+        if retcode != 10009:
             self.orders_rejected += 1
             self._log_action(
                 "OPEN_REJECTED",
@@ -478,7 +511,12 @@ class AllWeatherDemoExecutor:
             )
             return None
 
-        live_ticket = self._resolve_live_ticket(res, comment=comment, side=side)
+        try:
+            live_ticket = self._resolve_live_ticket(comment=comment, side=side, eng_name=eng_name,
+                                                    wave_id=wave_id, volume=q_vol, hedging=hedging)
+        except Exception as exc:
+            self._log_action("OPEN_UNCONFIRMED", {"engine": eng_name, "comment": comment, "result": res})
+            raise DemoSafetyError("Gold fill reported but position identity unverified; inspect MT5") from exc
         fill_px = float(res.get("price") or ref_px)
         self.orders_filled += 1
         tt = TrackedTicket(
@@ -519,6 +557,9 @@ class AllWeatherDemoExecutor:
             self._log_action("DRY_SL_MODIFY", {"ticket": tt.ticket, "engine": tt.engine, "sl": san})
             return True
 
+        self.verified_session_account()
+        if self._owned_position(tt) is None:
+            return False
         try:
             res = _call_modify(self.bridge, ticket=tt.ticket, sl=san, tp=0.0)
             retcode = int(res.get("retcode") or 0)
@@ -538,31 +579,23 @@ class AllWeatherDemoExecutor:
             self.closes_sent += 1
             self._log_action("DRY_CLOSE", {"ticket": tt.ticket, "engine": tt.engine, "reason": reason})
             return True
+        self.verified_session_account()
+        if self._owned_position(tt) is None:
+            self._log_action("DEMO_ALREADY_CLOSED", {"ticket": tt.ticket, "reason": reason})
+            return True
         try:
             res = _call_close(self.bridge, ticket=tt.ticket)
             self.closes_sent += 1
+            code = int(res.get("reported_retcode", res.get("retcode")) or 0)
+            if code == 10036:  # TRADE_RETCODE_POSITION_CLOSED
+                self._log_action("DEMO_ALREADY_CLOSED", {"ticket": tt.ticket, "reason": reason})
+                return True
+            if code != 10009:  # a non-throwing reply is not necessarily a fill
+                self._log_action("CLOSE_ERROR", {"ticket": tt.ticket, "reason": reason, "result": res})
+                return False
             self._log_action("DEMO_CLOSE_OK", {"ticket": tt.ticket, "engine": tt.engine, "reason": reason, "result": res})
             return True
         except Exception as exc:
-            err_low = str(exc).lower()
-            already_gone = any(
-                tok in err_low
-                for tok in (
-                    "not found",
-                    "does not exist",
-                    "already closed",
-                    "no position",
-                    "invalid ticket",
-                    "position closed",
-                    "10036",
-                )
-            )
-            if already_gone:
-                self._log_action(
-                    "DEMO_ALREADY_CLOSED",
-                    {"ticket": tt.ticket, "engine": tt.engine, "reason": reason, "detail": str(exc)},
-                )
-                return True
             self._log_action("CLOSE_ERROR", {"ticket": tt.ticket, "engine": tt.engine, "reason": reason, "error": str(exc)})
             return False
 
@@ -607,7 +640,9 @@ class AllWeatherDemoExecutor:
                     and getattr(getattr(eng_obj, "cfg", None), "partial_arm_price", 0.0) > 0.0
                     and leg_lot + 1e-9 >= (2.0 * self.volume_min)
                 )
-                opened: list[TrackedTicket] = []
+                opened = self.engine_tickets.setdefault(eng_name, [])
+                if opened:
+                    raise DemoSafetyError(f"SAFETY BLOCK: {eng_name} still has tracked exposure")
                 if wants_partial:
                     half = self._quantize_volume(leg_lot * 0.5)
                     if half > 0.0:
@@ -617,6 +652,7 @@ class AllWeatherDemoExecutor:
                         )
                         if t1 is not None:
                             opened.append(t1)
+                            self._persist_state()  # first leg is owned even if second verification fails
                             t2 = self._send_open_order(
                                 eng_name=eng_name, wave_id=wave_id, role="runner", side=side,
                                 volume=half, sl=sl, bid=bid, ask=ask, ts=ts,
@@ -636,7 +672,6 @@ class AllWeatherDemoExecutor:
                         opened.append(t1)
 
                 if opened:
-                    self.engine_tickets.setdefault(eng_name, []).extend(opened)
                     t_ids = ",".join(str(x.ticket) for x in opened)
                     tot_v = sum(x.volume for x in opened)
                     mode_lbl = "DRY" if self.cfg.dry_run else "MT5 DEMO"
@@ -691,7 +726,8 @@ class AllWeatherDemoExecutor:
                 tp_leg = next((x for x in existing if x.role == "tp50"), None)
                 if tp_leg is not None and len(existing) >= 2:
                     # Hedging account: close the dedicated tp50 half-ticket cleanly
-                    self._close_ticket(tp_leg, reason="partial_tp_50pct")
+                    if not self._close_ticket(tp_leg, reason="partial_tp_50pct"):
+                        continue
                     existing.remove(tp_leg)
                     for rem in existing:
                         self._modify_ticket_sl(rem, new_sl, bid=bid, ask=ask, ts=ts, force=True)
@@ -707,8 +743,15 @@ class AllWeatherDemoExecutor:
                     q_close = self._quantize_volume(min(closed_vol, sole.volume - self.volume_min))
                     if q_close > 0.0:
                         if not self.cfg.dry_run:
+                            acct = self.verified_session_account()
+                            mode = str(acct.get("margin_mode")).lower().removeprefix("account_margin_mode_")
+                            pos = self._owned_position(sole)
+                            if (mode not in ("0", "retail_netting", "netting", "1", "exchange")
+                                    or not pos or not 0 < q_close < float(pos.get("volume") or 0)):
+                                self._log_action("BLOCK_UNVERIFIED_NETTING_REDUCTION", {"ticket": sole.ticket})
+                                continue
                             try:
-                                _call_open(
+                                partial = _call_open(
                                     self.bridge,
                                     symbol=self.cfg.symbol,
                                     side=opp_side,
@@ -718,8 +761,11 @@ class AllWeatherDemoExecutor:
                                     comment=self._next_comment(eng_name, sole.wave_id, "p50"),
                                 )
                                 self.closes_sent += 1
+                                if int(partial.get("reported_retcode", partial.get("retcode")) or 0) != 10009:
+                                    raise ValueError(f"partial close not confirmed: {partial.get('retcode')}")
                             except Exception as exc:
                                 self._log_action("NETTING_P50_ERROR", {"ticket": sole.ticket, "error": str(exc)})
+                                continue
                         sole.volume = round(max(self.volume_min, sole.volume - q_close), 4)
                         self._modify_ticket_sl(sole, new_sl, bid=bid, ask=ask, ts=ts, force=True)
                         mode_lbl = "DRY" if self.cfg.dry_run else "MT5 DEMO"
@@ -727,21 +773,14 @@ class AllWeatherDemoExecutor:
                 self._persist_state()
 
             elif etype == "CLOSE_ALL":
-                existing = self.engine_tickets.pop(eng_name, [])
+                existing = self.engine_tickets.get(eng_name, [])
                 if not existing:
                     continue
-                live_ids: set[int] | None = None
-                if not self.cfg.dry_run:
-                    try:
-                        live_ids = {int(p.get("ticket") or 0) for p in self.bridge.positions()}
-                    except Exception:
-                        live_ids = None
                 closed_ids: list[str] = []
-                for tt in existing:
-                    if live_ids is not None and tt.ticket not in live_ids:
-                        continue  # Already closed by broker-side SL
+                for tt in list(existing):
                     if self._close_ticket(tt, reason=str((ev.get("wave") or {}).get("close_reason", "close_all"))):
                         closed_ids.append(str(tt.ticket))
+                        existing.remove(tt)
                 if closed_ids:
                     mode_lbl = "DRY" if self.cfg.dry_run else "MT5 DEMO"
                     notes.append(f"[{mode_lbl}] CLOSE {eng_name} ticket={','.join(closed_ids)}")
@@ -777,8 +816,7 @@ class AllWeatherDemoExecutor:
         notes: list[str] = []
 
         try:
-            acct = self.bridge.account_info(fresh=True)
-            assert_demo_account(acct)
+            acct = self.verified_session_account()
             self.broker_balance_usd = float(acct.get("balance") or self.broker_balance_usd)
             self.broker_equity_usd = float(acct.get("equity") or self.broker_equity_usd)
             self.broker_floating_usd = round(self.broker_equity_usd - self.broker_balance_usd, 2)
@@ -824,9 +862,11 @@ class AllWeatherDemoExecutor:
         """Close ONLY tracked `aw5:` Demo positions opened by this bot (never touches manual trades)."""
         closed = 0
         for eng_name, tickets in list(self.engine_tickets.items()):
-            for tt in tickets:
+            for tt in list(tickets):
                 if self._close_ticket(tt, reason=reason):
+                    tickets.remove(tt)
                     closed += 1
-            self.engine_tickets.pop(eng_name, None)
+            if not tickets:
+                self.engine_tickets.pop(eng_name, None)
         self._persist_state()
         return closed

@@ -33,10 +33,10 @@ from daytrade_mt5_readonly_check import (  # noqa: E402
     Blocked,
     compact_bars,
     loopback_native,
-    timestamp,
+    engine_clock,
 )
 
-from trade_mcp.bridge.native import McpError, find, to_epoch  # noqa: E402
+from trade_mcp.bridge.native import McpError  # noqa: E402
 from trade_mcp.champions_paper_engine import (  # noqa: E402
     ChampionsPaperEngine,
     append_trade_journal,
@@ -105,12 +105,7 @@ def _write_live_report(
 
 
 def _server_now(feed: ReadOnlyNativeFeed) -> tuple[float, datetime]:
-    clock = feed._call("get_time_information", {})
-    raw = find(clock, "trade_server_time") or find(clock, "trade_server_last_known_time")
-    dt = timestamp(raw)
-    if dt is None:
-        raise Blocked("timestamp_unverified")
-    return float(to_epoch(raw)), dt.replace(tzinfo=None)
+    return engine_clock(feed, feed._call("get_time_information", {}))
 
 
 def _fetch_recent_bars(
@@ -133,7 +128,7 @@ def _fetch_recent_bars(
             "limit": limit,
         },
     )
-    bars, _ = compact_bars(body)
+    bars, _ = compact_bars(body, clock=getattr(feed, "chart_clock", None))
     return bars
 
 

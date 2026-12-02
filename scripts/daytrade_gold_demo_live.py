@@ -43,7 +43,7 @@ if str(ROOT / "src") not in sys.path:
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
-from daytrade_mt5_readonly_check import compact_bars, loopback_native, timestamp  # noqa: E402
+from daytrade_mt5_readonly_check import compact_bars, engine_clock, loopback_native  # noqa: E402
 
 from trade_mcp.all_weather_paper import AllWeatherPaperSuite  # noqa: E402
 from trade_mcp.aw_demo_executor import (  # noqa: E402
@@ -54,7 +54,9 @@ from trade_mcp.aw_demo_executor import (  # noqa: E402
     verify_demo_preflight,
 )
 from trade_mcp.bridge.client import MT5  # noqa: E402
-from trade_mcp.bridge.native import NativeBridge, find, to_epoch  # noqa: E402
+from trade_mcp.bridge.native import NativeBridge  # noqa: E402
+from trade_mcp.worker_lock import WorkerAlreadyRunning, live_worker_lock  # noqa: E402
+from trade_mcp.market_time import tick_clocks  # noqa: E402
 from trade_mcp.config import Config, load_dotenv  # noqa: E402
 from trade_mcp.multi_symbol_aw_v4 import (  # noqa: E402
     DEFAULT_GOLD_MODEL,
@@ -103,13 +105,7 @@ def _daily_gold_tick_path(symbol: str, utc_day: str) -> Path:
 
 
 def _server_now(bridge: NativeBridge) -> tuple[float, datetime]:
-    clock = bridge.call("get_time_information", {})
-    raw_time = find(clock, "trade_server_time") or find(clock, "trade_server_last_known_time")
-    dt = timestamp(raw_time)
-    if dt is None:
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
-        return time.time(), now
-    return float(to_epoch(raw_time)), dt.replace(tzinfo=None)
+    return engine_clock(bridge, bridge.call("get_time_information", {}))
 
 
 def _fetch_m1_bars(bridge: NativeBridge, *, symbol: str, now_label: datetime, limit: int = 200) -> list[list[float]]:
@@ -125,7 +121,7 @@ def _fetch_m1_bars(bridge: NativeBridge, *, symbol: str, now_label: datetime, li
             "limit": limit,
         },
     )
-    bars, _ = compact_bars(body)
+    bars, _ = compact_bars(body, clock=getattr(bridge, "chart_clock", None))
     return bars
 
 
@@ -188,6 +184,7 @@ def _build_report(
     ticks_recorded: int,
     reconnect_count: int,
     consecutive_errors: int,
+    worker_session_id: str | None = None,
 ) -> dict[str, Any]:
     acct_sim = suite.account_summary(bid, ask)
     return {
@@ -197,6 +194,8 @@ def _build_report(
         "dry_run": executor.cfg.dry_run,
         "symbol": symbol,
         "engine_version": "v5",
+        "engine_time_basis": "mt5_chart",
+        "worker_session_id": worker_session_id,
         "wave_model": suite.wave_model,
         "risk_multiplier": risk_mult,
         "started_utc": started_utc,
@@ -235,6 +234,7 @@ def _build_report(
                 "side": t.side,
                 "volume": t.volume,
                 "open_price": t.open_price,
+                "opened_ts": t.opened_ts,
                 "sl": t.last_sl,
                 "comment": t.comment,
             }
@@ -308,6 +308,7 @@ class _StatefulMockDemoBroker:
             "company": "Alpari",
             "currency": "USD",
             "trade_mode": self.trade_mode,
+            "margin_mode": "retail_netting" if self.netting else "retail_hedging",
             "trade_allowed": True,
             "trade_expert": True,
             "balance": self.balance,
@@ -521,7 +522,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="MT5 DEMO-ONLY Live Executor & Tick Recorder for Gold COMBO_AW_V5_24H"
     )
-    parser.add_argument("--symbol", default="XAUUSD_i", help="Gold broker symbol (default XAUUSD_i)")
+    parser.add_argument("--symbol", default="XAUUSD_i", choices=("XAUUSD_i",), help="Gold broker symbol (default XAUUSD_i)")
     parser.add_argument("--risk-mult", type=float, default=1.0, help="Lot multiplier (default 1.0; e.g. 1.0 or 2.0)")
     parser.add_argument(
         "--model",
@@ -566,6 +567,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.mock:
         return _run_mock(args, report_path)
 
+    try:
+        with live_worker_lock(ROOT, "gold_demo") as session:
+            return _run_live(args, report_path, session)
+    except WorkerAlreadyRunning as exc:
+        print(f"[BLOCKED] {exc}", file=sys.stderr, flush=True)
+        return 2
+
+
+def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) -> int:
     load_dotenv(ROOT / ".env")
     cfg = Config.from_env()
     dry_run = not bool(args.execute_demo)
@@ -578,6 +588,8 @@ def main(argv: list[str] | None = None) -> int:
         stop_requested = True
 
     signal.signal(signal.SIGINT, _handle_sig)
+    if hasattr(signal, "SIGBREAK"):  # Windows Studio sends CTRL_BREAK_EVENT to the child group
+        signal.signal(signal.SIGBREAK, _handle_sig)
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, _handle_sig)
 
@@ -613,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
     last_bid = 0.0
     last_ask = 0.0
     last_srv_str = ""
-    clock_offset = 0.0
+    chart_origin = 0.0
     m1_ctx: dict[str, Any] = {"bias": 0, "label": "WARMUP", "support": None, "resistance": None, "atr_m1": 0.0}
     start_mono = time.monotonic()
     last_status_mono = 0.0
@@ -647,8 +659,9 @@ def main(argv: list[str] | None = None) -> int:
                     mt5 = MT5(bridge, default_symbol=args.symbol)
 
                     if executor is None:
-                        executor = AllWeatherDemoExecutor(bridge=mt5, cfg=exec_cfg)
-                        pref = executor.initialize()
+                        candidate = AllWeatherDemoExecutor(bridge=mt5, cfg=exec_cfg)
+                        pref = candidate.initialize()
+                        executor = candidate
                         acct = pref["account"]
                         print(
                             f" [VERIFIED DEMO] #{acct['login']} ({acct['server']}) | "
@@ -660,10 +673,10 @@ def main(argv: list[str] | None = None) -> int:
                     else:
                         # Re-verify Demo account after reconnect and bind refreshed MT5 client
                         executor.bridge = mt5
-                        assert_demo_account(mt5.account_info(fresh=True))
+                        executor.verified_session_account()
 
                     srv_ts, srv_dt = _server_now(bridge)
-                    clock_offset = srv_ts - time.time()
+                    chart_origin = srv_ts - time.monotonic()
                     if suite.seeded_m1_bars == 0:
                         try:
                             bars = _fetch_m1_bars(bridge, symbol=args.symbol, now_label=srv_dt, limit=200)
@@ -686,9 +699,11 @@ def main(argv: list[str] | None = None) -> int:
                         try:
                             if (loop_t0 - last_m1_mono) >= 15.0:
                                 srv_ts, srv_dt = _server_now(bridge)
-                                clock_offset = srv_ts - time.time()
+                                chart_origin = srv_ts - time.monotonic()
                                 bars = _fetch_m1_bars(bridge, symbol=args.symbol, now_label=srv_dt, limit=200)
                                 m1_ctx = analyze_m1_sr_context(bars, server_now_ts=srv_ts)
+                                if suite.seeded_m1_bars == 0:
+                                    suite.seed_m1_bars(bars, server_now_ts=srv_ts, spread=max(0.0, last_ask - last_bid))
                                 last_m1_mono = loop_t0
 
                             q = mt5.tick(args.symbol)
@@ -699,7 +714,7 @@ def main(argv: list[str] | None = None) -> int:
 
                             last_bid, last_ask = bid_now, ask_now
                             consecutive_errors = 0
-                            now_ts = time.time() + clock_offset
+                            now_ts = time.monotonic() + chart_origin
                             last_srv_str = _fmt_hms(now_ts)
                             ticks_processed += 1
 
@@ -718,7 +733,7 @@ def main(argv: list[str] | None = None) -> int:
                                         tick_fh.write(
                                             json.dumps(
                                                 {
-                                                    "ts": round(now_ts, 3),
+                                                    **tick_clocks(now_ts),
                                                     "bid": bid_now,
                                                     "ask": ask_now,
                                                     "m1": {
@@ -748,8 +763,8 @@ def main(argv: list[str] | None = None) -> int:
                                 trades_log_path.parent.mkdir(parents=True, exist_ok=True)
                                 with trades_log_path.open("a", encoding="utf-8") as tfh:
                                     for tr in suite.trades_closed[logged_trades_count:]:
+                                        tr.setdefault("recorded_utc", datetime.now(timezone.utc).isoformat(timespec="seconds"))
                                         row_tr = {
-                                            "recorded_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                                             "symbol": args.symbol,
                                             "venue": "MT5 DEMO" if not dry_run else "DRY-RUN",
                                             **tr,
@@ -777,6 +792,7 @@ def main(argv: list[str] | None = None) -> int:
                                         report_path,
                                         _build_report(
                                             mode="dry_run" if dry_run else "demo_live",
+                                            worker_session_id=session,
                                             symbol=args.symbol,
                                             risk_mult=args.risk_mult,
                                             started_utc=started_utc,
@@ -847,6 +863,7 @@ def main(argv: list[str] | None = None) -> int:
                         report_path,
                         _build_report(
                             mode="stopped",
+                            worker_session_id=session,
                             symbol=args.symbol,
                             risk_mult=args.risk_mult,
                             started_utc=started_utc,
@@ -865,7 +882,7 @@ def main(argv: list[str] | None = None) -> int:
                 symbol=args.symbol,
                 bid=last_bid,
                 ask=last_ask,
-                srv_time=last_srv_str or _fmt_hms(time.time()),
+                srv_time=last_srv_str or "clock unavailable",
                 suite=suite,
                 executor=executor,
                 risk_mult=args.risk_mult,

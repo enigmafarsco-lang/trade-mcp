@@ -32,9 +32,10 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from daytrade_m1_paper_window import ReadOnlyNativeFeed  # noqa: E402
-from daytrade_mt5_readonly_check import Blocked, compact_bars, loopback_native, timestamp  # noqa: E402
+from daytrade_mt5_readonly_check import Blocked, compact_bars, engine_clock, loopback_native  # noqa: E402
 
-from trade_mcp.bridge.native import McpError, find, to_epoch  # noqa: E402
+from trade_mcp.bridge.native import McpError  # noqa: E402
+from trade_mcp.market_time import tick_clocks  # noqa: E402
 from trade_mcp.config import Config, load_dotenv  # noqa: E402
 from trade_mcp.daytrade_paper import resolve_pricing_basis  # noqa: E402
 from trade_mcp.s1_velocity_surfer import (  # noqa: E402
@@ -179,14 +180,7 @@ def _write_atomic_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 def _server_now(feed: ReadOnlyNativeFeed) -> tuple[float, datetime]:
-    clock = feed._call("get_time_information", {})
-    raw_time = find(clock, "trade_server_time") or find(clock, "trade_server_last_known_time")
-    dt = timestamp(raw_time)
-    if dt is None:
-        raise Blocked("timestamp_unverified")
-    # CRITICAL: use to_epoch(raw_time) — NOT dt.timestamp() — so naive broker wall-clock times
-    # stay in the exact same epoch reference as compact_bars() regardless of host OS timezone!
-    return float(to_epoch(raw_time)), dt.replace(tzinfo=None)
+    return engine_clock(feed, feed._call("get_time_information", {}))
 
 
 def _fetch_m1_bars(feed: ReadOnlyNativeFeed, *, now_label: datetime, limit: int = 200) -> list[list[float]]:
@@ -202,7 +196,7 @@ def _fetch_m1_bars(feed: ReadOnlyNativeFeed, *, now_label: datetime, limit: int 
             "limit": limit,
         },
     )
-    bars, _ = compact_bars(body)
+    bars, _ = compact_bars(body, clock=getattr(feed, "chart_clock", None))
     return bars
 
 
@@ -580,7 +574,7 @@ def main(argv: list[str] | None = None) -> int:
 
             # Keep server clock offset so we don't have to call get_time_information on every 0.3s tick
             srv_ts0, _ = _server_now(feed)
-            clock_offset = srv_ts0 - time.time()
+            chart_origin = srv_ts0 - time.monotonic()
             _flush_report("running")
             last_report_mono = time.monotonic()
 
@@ -597,7 +591,7 @@ def main(argv: list[str] | None = None) -> int:
                     try:
                         if (loop_t0 - last_m1_mono) >= 15.0 or last_m1_mono == 0.0:
                             srv_ts, srv_dt = _server_now(feed)
-                            clock_offset = srv_ts - time.time()
+                            chart_origin = srv_ts - time.monotonic()
                             m1_bars = _fetch_m1_bars(feed, now_label=srv_dt, limit=200)
                             m1_ctx = analyze_m1_sr_context(m1_bars, server_now_ts=srv_ts)
                             last_m1_mono = loop_t0
@@ -609,14 +603,14 @@ def main(argv: list[str] | None = None) -> int:
                             continue
                         last_bid, last_ask = bid_now, ask_now
                         consecutive_errors = 0
-                        now_ts = time.time() + clock_offset
+                        now_ts = time.monotonic() + chart_origin
                         ticks_processed += 1
 
                         if tick_fh is not None:
                             tick_fh.write(
                                 json.dumps(
                                     {
-                                        "ts": round(now_ts, 3),
+                                        **tick_clocks(now_ts),
                                         "bid": last_bid,
                                         "ask": last_ask,
                                         "m1": {
@@ -679,7 +673,7 @@ def main(argv: list[str] | None = None) -> int:
             # Close any virtual basket cleanly on exit
             if eng.basket is not None and last_bid > 0 and last_ask > 0:
                 ex = last_bid if eng.basket["side"] == "buy" else last_ask
-                w = eng._close_basket(ex, time.time() + clock_offset, "session_stop")
+                w = eng._close_basket(ex, time.monotonic() + chart_origin, "session_stop")
                 _print_event({"type": "CLOSE_ALL", "wave": w})
                 append_jsonl_private(journal_path, w)
 

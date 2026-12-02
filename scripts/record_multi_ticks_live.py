@@ -37,10 +37,11 @@ from daytrade_mt5_readonly_check import (  # noqa: E402
     Blocked,
     compact_bars,
     loopback_native,
-    timestamp,
+    engine_clock,
 )
 
-from trade_mcp.bridge.native import McpError, find, records, to_epoch  # noqa: E402
+from trade_mcp.bridge.native import McpError, find, records  # noqa: E402
+from trade_mcp.market_time import tick_clocks  # noqa: E402
 from trade_mcp.config import Config, load_dotenv  # noqa: E402
 from trade_mcp.s1_velocity_surfer import analyze_m1_sr_context  # noqa: E402
 from trade_mcp.studio_app import write_resilient_json  # noqa: E402
@@ -180,12 +181,7 @@ def discover_wave_symbols(
 
 
 def _server_now(feed: ReadOnlyNativeFeed) -> tuple[float, datetime]:
-    clock = feed._call("get_time_information", {})
-    raw_time = find(clock, "trade_server_time") or find(clock, "trade_server_last_known_time")
-    dt = timestamp(raw_time)
-    if dt is None:
-        raise Blocked("timestamp_unverified")
-    return float(to_epoch(raw_time)), dt.replace(tzinfo=None)
+    return engine_clock(feed, feed._call("get_time_information", {}))
 
 
 def _fetch_m1_bars(feed: ReadOnlyNativeFeed, *, symbol: str, now_label: datetime, limit: int = 120) -> list[list[float]]:
@@ -201,7 +197,7 @@ def _fetch_m1_bars(feed: ReadOnlyNativeFeed, *, symbol: str, now_label: datetime
             "limit": limit,
         },
     )
-    bars, _ = compact_bars(body)
+    bars, _ = compact_bars(body, clock=getattr(feed, "chart_clock", None))
     return bars
 
 
@@ -287,7 +283,7 @@ def _format_tick_line(now_ts: float, bid: float, ask: float, m1_ctx: dict[str, A
     return (
         json.dumps(
             {
-                "ts": round(now_ts, 3),
+                **tick_clocks(now_ts),
                 "bid": bid,
                 "ask": ask,
                 "m1": {
@@ -389,7 +385,7 @@ def main(argv: list[str] | None = None) -> int:
             feed = ReadOnlyNativeFeed(app_cfg.mcp_url, app_cfg.mcp_token, "XAUUSD_i", timeout=20.0)
             feed.client.connect()
             srv_ts0, srv_dt0 = _server_now(feed)
-            clock_offset = srv_ts0 - time.time()
+            chart_origin = srv_ts0 - time.monotonic()
 
             # 1) SCAN MODE: discover exact Alpari symbols, live spreads, and M1 ATR/Spread wave score
             mode, preset_symbols = resolve_recorder_mode(args)
@@ -582,7 +578,7 @@ def main(argv: list[str] | None = None) -> int:
 
                         if (loop_t0 - last_m1_mono) >= args.m1_refresh_seconds or last_m1_mono == 0.0:
                             srv_ts, srv_dt = _server_now(feed)
-                            clock_offset = srv_ts - time.time()
+                            chart_origin = srv_ts - time.monotonic()
                             for sym in target_symbols:
                                 try:
                                     bars = _fetch_m1_bars(feed, symbol=sym, now_label=srv_dt, limit=150)
@@ -592,7 +588,7 @@ def main(argv: list[str] | None = None) -> int:
                             last_m1_mono = loop_t0
 
                         quotes = _fetch_batch_quotes(feed, target_symbols)
-                        now_ts = time.time() + clock_offset
+                        now_ts = time.monotonic() + chart_origin
                         consecutive_errors = 0
                         for sym in target_symbols:
                             q = quotes.get(sym)

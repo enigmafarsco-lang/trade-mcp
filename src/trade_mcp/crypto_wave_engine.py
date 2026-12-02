@@ -165,30 +165,35 @@ class CryptoWaveEngine:
         """Warm up 15m/30m/45m/60m/120m history from closed normalized MT5 M1 bars (strictly causal)."""
         if not norm_bars:
             return 0
-        closed = [b for b in norm_bars if len(b) >= 5 and (float(b[0]) + 60.0) <= (server_now_ts + 1.0)]
+        closed = [b for b in norm_bars if len(b) >= 5 and (float(b[0]) + 60.0) <= server_now_ts]
         closed.sort(key=lambda b: float(b[0]))
-        seeded = 0
+        minutes = []
+        seconds = []
+        first_min = self._min_hist[0][0] if self._min_hist else None
+        first_sec = self._sec_ts[0] if self._sec_ts else None
         for b in closed[-130:]:
             bar_ts = int(float(b[0]))
-            o, h, lo, c = float(b[1]), float(b[2]), float(b[3]), float(b[4])
+            o, h, lo, c = map(float, b[1:5])
             if c <= 0.0:
                 continue
-            m_id = bar_ts // 60
-            bh = max(o, h, lo, c)
-            bl = min(o, h, lo, c)
-            self._min_hist.append((m_id, bh, bl, c))
-            self._last_min = m_id
-            # Seed 30-minute second-level timeline with 4 causal points per bar (0s, 20s, 40s, 59s)
-            if (server_now_ts - float(bar_ts)) <= 1850.0:
-                pts = ((0, o), (20, bl if c >= o else bh), (40, bh if c >= o else bl), (59, c))
-                for off, px in pts:
-                    sec_i = bar_ts + off
-                    if sec_i > self._last_sec:
-                        self._sec_ts.append(sec_i)
-                        self._sec_px.append(px)
-                        self._last_sec = sec_i
-            seeded += 1
-        return seeded
+            bh, bl = max(o, h, lo, c), min(o, h, lo, c)
+            if first_min is None or bar_ts // 60 < first_min:
+                minutes.append((bar_ts // 60, bh, bl, c))
+            if server_now_ts - bar_ts <= 1850 and (first_sec is None or bar_ts + 59 < first_sec):
+                for off, px in ((0, o), (20, bl if c >= o else bh), (40, bh if c >= o else bl), (59, c)):
+                    seconds.append((bar_ts + off, px))
+        # Prepend into free capacity only: never evict a newer live sample.
+        min_room = self._min_hist.maxlen - len(self._min_hist)
+        sec_room = self._sec_ts.maxlen - len(self._sec_ts)
+        if minutes and min_room:
+            self._min_hist.extendleft(reversed(minutes[-min_room:]))
+            self._last_min = self._min_hist[-1][0]
+        if seconds and sec_room:
+            for stamp, price in reversed(seconds[-sec_room:]):
+                self._sec_ts.appendleft(stamp)
+                self._sec_px.appendleft(price)
+            self._last_sec = self._sec_ts[-1]
+        return min(len(minutes), min_room)
 
     def _pnl_usd(self, side: str, entry: float, exit_px: float, volume: float) -> float:
         diff = (exit_px - entry) if side == "BUY" else (entry - exit_px)

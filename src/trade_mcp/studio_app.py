@@ -24,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from collections import deque
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -42,8 +43,12 @@ from trade_mcp.multi_symbol_aw_v4 import (
     normalize_wave_model,
 )
 
+from trade_mcp.market_time import CHART_TIME, parse_timestamp
+from trade_mcp import paper_closes
+from trade_mcp.worker_lock import LIVE_WORKERS, READY_PREFIX, worker_running, worker_session
+
 WEB_DIR = Path(__file__).with_name("web")
-STUDIO_VERSION = "v5.2-2026-12-01"
+STUDIO_VERSION = "v5.15-worker-recovery"
 
 def studio_build_label(root: Path) -> str:
     """Short git SHA of the checkout serving this Studio.
@@ -262,9 +267,16 @@ def _parse_iso_ts(val: Any) -> float | None:
         return None
     txt = val.strip().replace("Z", "+00:00")
     try:
-        return datetime.fromisoformat(txt).timestamp()
+        dt = datetime.fromisoformat(txt)
+        return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).timestamp()
     except ValueError:
         return None
+
+
+def _ledger_utc(row: dict[str, Any]) -> str:
+    """Wall-clock receipt for UTC accounting. Engine fields ending in _utc are legacy chart labels."""
+    dt = parse_timestamp(row.get("recorded_utc"))
+    return dt.astimezone(timezone.utc).isoformat(timespec="seconds") if dt and dt.utcoffset() is not None else ""
 
 
 def _safe_mtime(path: Path) -> float:
@@ -399,25 +411,20 @@ def _symbol_tick_stats(logs_dir: Path, symbol: str, *, now_ts: float) -> dict[st
 def _compute_time_buckets(trades: list[dict[str, Any]], *, ref_ts: float | None = None) -> list[dict[str, Any]]:
     """Group closed trades into simple human time windows (Last 5 Hours, Today Morning, Afternoon, Yesterday, Earlier)."""
     parsed: list[tuple[float, float]] = []
+    unverified: list[float] = []
     for t in trades:
         pnl = _safe_float(t.get("net_pnl_usd", t.get("pnl_usd", 0.0)), 0.0)
-        ts = _parse_iso_ts(t.get("closed_utc") or t.get("exit_utc") or t.get("recorded_utc") or t.get("ts"))
+        ts = _parse_iso_ts(_ledger_utc(t))
         if ts is not None:
             parsed.append((ts, pnl))
-    if not parsed:
-        return [
-            {"label": "Last 5 Hours", "trades": 0, "pnl_usd": 0.0},
-            {"label": "Latest Morning", "trades": 0, "pnl_usd": 0.0},
-            {"label": "Latest Afternoon", "trades": 0, "pnl_usd": 0.0},
-            {"label": "Previous Day", "trades": 0, "pnl_usd": 0.0},
-        ]
-
-    anchor = ref_ts if ref_ts is not None else max(x[0] for x in parsed)
+        else:
+            unverified.append(pnl)
+    anchor = ref_ts if ref_ts is not None else time.time()
     anchor_dt = datetime.fromtimestamp(anchor, tz=timezone.utc)
     day_str = anchor_dt.strftime("%Y-%m-%d")
     prev_day_str = datetime.fromtimestamp(anchor - 86400.0, tz=timezone.utc).strftime("%Y-%m-%d")
 
-    last_5h = [p for ts, p in parsed if ts >= anchor - 5 * 3600.0]
+    last_5h = [p for ts, p in parsed if anchor - 5 * 3600.0 <= ts <= anchor]
     morning = [
         p for ts, p in parsed
         if datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d") == day_str
@@ -445,6 +452,8 @@ def _compute_time_buckets(trades: list[dict[str, Any]], *, ref_ts: float | None 
     ]
     if earlier:
         buckets.append({"label": "Earlier Days", "trades": len(earlier), "pnl_usd": round(sum(earlier), 2)})
+    if unverified:
+        buckets.append({"label": "UTC unverified", "trades": len(unverified), "pnl_usd": round(sum(unverified), 2)})
     return buckets
 
 
@@ -465,10 +474,10 @@ class ProcessSupervisor:
         atexit.register(self.stop_all)
 
     def _python_exe(self) -> str:
-        venv_py = self.root / ".venv" / "bin" / "python"
+        venv_py = self.root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         return str(venv_py) if venv_py.is_file() else sys.executable
 
-    def _pump_output(self, worker: str, proc: subprocess.Popen[str]) -> None:
+    def _pump_output(self, worker: str, proc: subprocess.Popen[str], startup: threading.Event) -> None:
         buf = self._logs.setdefault(worker, deque(maxlen=250))
         if proc.stdout is None:
             return
@@ -477,12 +486,15 @@ class ProcessSupervisor:
                 txt = line.rstrip("\r\n")
                 if txt:
                     buf.append(txt)
+                if txt == READY_PREFIX + worker:
+                    startup.set()
         except Exception:
             pass
         finally:
             rc = proc.wait()
+            startup.set()
             with self._lock:
-                if worker in self._meta:
+                if self._procs.get(worker) is proc:
                     self._meta[worker]["exit_code"] = rc
                     self._meta[worker]["stopped_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -493,8 +505,15 @@ class ProcessSupervisor:
                 proc = self._procs.get(name)
                 alive = bool(proc is not None and proc.poll() is None)
                 meta = dict(self._meta.get(name) or {})
+                external = False
+                if not alive and name in LIVE_WORKERS:
+                    with contextlib.suppress(OSError):
+                        external = worker_running(self.root, name)
+                if external:
+                    meta = {}  # Never attribute a previous child's PID/exit metadata to an external owner.
                 out["workers"][name] = {
-                    "running": alive,
+                    "running": alive or external,
+                    "external": external,
                     "pid": proc.pid if alive and proc is not None else None,
                     "started_utc": meta.get("started_utc"),
                     "exit_code": None if alive else meta.get("exit_code"),
@@ -513,28 +532,50 @@ class ProcessSupervisor:
             existing = self._procs.get(worker)
             if existing is not None and existing.poll() is None:
                 return {"ok": False, "error": f"{worker} is already running (pid {existing.pid})"}
+            if worker in LIVE_WORKERS:
+                try:
+                    if worker_running(self.root, worker):
+                        return {"ok": False, "error": f"{worker} is running outside this Studio"}
+                except OSError as exc:
+                    return {"ok": False, "error": f"Cannot check {worker} lock: {exc}"}
             self._logs.setdefault(worker, deque(maxlen=250)).clear()
             self._logs[worker].append(f"[STUDIO] Launching: {cmd_label}")
             env = dict(os.environ)
             env["PYTHONUNBUFFERED"] = "1"
-            proc = subprocess.Popen(
-                cmd,
-                cwd=str(self.root),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
-                env=env,
-            )
+            env["PYTHONIOENCODING"] = "utf-8"
+            env["TRADE_MCP_STUDIO_STARTING"] = worker
+            try:
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(self.root),
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+                    bufsize=1,
+                    env=env,
+                )
+            except OSError as exc:
+                self._logs[worker].append(f"[STUDIO] Launch failed: {exc}")
+                return {"ok": False, "worker": worker, "error": f"Cannot launch {worker}: {exc}"}
             self._procs[worker] = proc
             self._meta[worker] = {
                 "started_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "exit_code": None,
                 "cmd_label": cmd_label,
             }
-            t = threading.Thread(target=self._pump_output, args=(worker, proc), daemon=True)
-            t.start()
-            return {"ok": True, "worker": worker, "pid": proc.pid}
+            startup = threading.Event()
+            threading.Thread(target=self._pump_output, args=(worker, proc, startup), daemon=True).start()
+        if worker in LIVE_WORKERS:
+            # Simultaneous starts from two Studios can both pass the advisory
+            # pre-check. The *child's* atomic acquisition decides the winner.
+            if not startup.wait(5.0):
+                return {"ok": True, "worker": worker, "pid": proc.pid, "status": "starting"}
+            if proc.poll() is not None:
+                return {"ok": False, "worker": worker, "error": "Worker failed to start; see its log."}
+        return {"ok": True, "worker": worker, "pid": proc.pid}
 
     def stop_worker(self, worker: str) -> dict[str, Any]:
         if self.read_only:
@@ -542,10 +583,12 @@ class ProcessSupervisor:
         with self._lock:
             proc = self._procs.get(worker)
             if proc is None or proc.poll() is not None:
+                if worker in LIVE_WORKERS and worker_running(self.root, worker):
+                    return {"ok": False, "error": "This worker is owned by another process; stop it there."}
                 return {"ok": True, "worker": worker, "already_stopped": True}
             self._logs.setdefault(worker, deque(maxlen=250)).append(f"[STUDIO] Stopping {worker}...")
             with contextlib.suppress(Exception):
-                proc.send_signal(signal.SIGINT)
+                proc.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
         # Wait briefly outside lock so SIGINT graceful shutdown flushes JSON & closes handles
         try:
             proc.wait(timeout=5.0)
@@ -556,6 +599,9 @@ class ProcessSupervisor:
         if proc.poll() is None:
             with contextlib.suppress(Exception):
                 proc.kill()
+                proc.wait(timeout=2.0)
+        if proc.poll() is None:
+            return {"ok": False, "error": f"{worker} has not exited"}
         return {"ok": True, "worker": worker, "stopped": True}
 
     def stop_all(self) -> None:
@@ -634,7 +680,7 @@ class ProcessSupervisor:
         if action == "stop_multi":
             return self.stop_worker("multi_paper")
         if action == "close_gold":
-            return close_gold_demo_positions(self.root)
+            return close_gold_demo_positions(self.root, expected_tickets=body.get("tickets"))
         if action == "close_paper":
             return close_paper_position(self.root, body)
         return {"ok": False, "error": f"Unknown action: {action}"}
@@ -648,6 +694,7 @@ class StudioDataReader:
         self.studio_build = studio_build_label(self.root)
         self.reports_dir = self.root / "reports" / "paper_live"
         self.logs_dir = self.root / "logs"
+        self.paper_closes = paper_closes.PaperCloseHistory(self.logs_dir)
         self.enable_mt5_history = bool(enable_mt5_history)
         self._m1_lock = threading.Lock()
         # path_str -> {"offset": int, "m1": dict[int, list[float]]}
@@ -706,7 +753,7 @@ class StudioDataReader:
             for r in rows or []:
                 if not isinstance(r, dict):
                     continue
-                t_raw = int(_safe_float(r.get("time"), 0.0))
+                t_raw = int(_safe_float(r.get("time_chart", r.get("time")), 0.0))
                 op = _safe_float(r.get("open"), 0.0)
                 hi = _safe_float(r.get("high"), 0.0)
                 lo = _safe_float(r.get("low"), 0.0)
@@ -825,7 +872,9 @@ class StudioDataReader:
         now_ts = time.time()
         gold_source, gold_raw = self._load_gold_snapshot()
         multi_raw = self._load_multi_snapshot()
-        paper_running = _paper_worker_running(self.root)
+        paper_session = _live_session(self.root, "multi_paper")
+        paper_running = bool(paper_session and multi_raw and multi_raw.get("worker_session_id") == paper_session
+                             and multi_raw.get("mode") == "live")
         scan_quotes = self._load_scan_quotes()
         gold_orders = _tail_jsonl(self.logs_dir / "gold_demo_v5_orders.jsonl", max_lines=80)
         # Map ticket -> OPEN timestamp so open positions can be pinned on charts
@@ -839,7 +888,7 @@ class StudioDataReader:
                 _tk = int(_row.get("ticket"))
             except (TypeError, ValueError):
                 continue
-            _ts = _parse_iso_ts(_row.get("ts_utc"))
+            _ts = _parse_iso_ts(_row.get("opened_ts"))
             if _ts is not None:
                 gold_open_ts[_tk] = _ts
         gold_log_trades = _tail_jsonl(self.logs_dir / "gold_demo_v5_trades.jsonl", max_lines=200)
@@ -854,18 +903,13 @@ class StudioDataReader:
             sym_t = str(tr.get("symbol") or "").strip()
             if not sym_t:
                 continue
-            ts_str = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")
-            ts_val = _parse_iso_ts(ts_str)
-            day_str = (
-                datetime.fromtimestamp(ts_val, tz=timezone.utc).strftime("%Y-%m-%d")
-                if ts_val is not None
-                else ts_str[:10]
-            )
+            ts_str = _ledger_utc(tr)
+            day_str = ts_str[:10]
             if day_str != today_utc_prefix:
                 continue
             pnl_t = _safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0)
             exit_t = round(_safe_float(tr.get("exit_price"), 0.0), 4)
-            dedup_k = (sym_t, ts_str[:19], str(tr.get("side") or "").upper(), exit_t, round(pnl_t, 2))
+            dedup_k = (sym_t, str(tr.get("closed_utc") or ts_str)[:19], str(tr.get("side") or "").upper(), exit_t, round(pnl_t, 2))
             if dedup_k in seen_multi_keys:
                 continue
             seen_multi_keys.add(dedup_k)
@@ -896,9 +940,13 @@ class StudioDataReader:
             sh = gold_raw.get("strategy_shadow") or {}
             ls = gold_raw.get("live_state") or {}
             gold_mode_label = "DRY-RUN" if gold_raw.get("dry_run") else "MT5 DEMO LIVE"
-            gold_stopped = gold_raw.get("mode") == "stopped"
+            session = _live_session(self.root, "gold_demo")
+            gold_stopped = (gold_raw.get("mode") not in ("demo_live", "dry_run")
+                            or not session or gold_raw.get("worker_session_id") != session)
             if gold_stopped:
-                gold_mode_label = "DEMO STOPPED"
+                gold_mode_label = "DRY-RUN SNAPSHOT" if gold_raw.get("dry_run") else "DEMO STOPPED"
+                if str(gold_raw.get("mode", "")).startswith("mock"):
+                    gold_mode_label = "MOCK SNAPSHOT"
             gold_login = da.get("login")
             gold_server = str(da.get("server") or "")
             gold_balance = round(_safe_float(da.get("balance_usd"), 0.0), 2)
@@ -929,7 +977,7 @@ class StudioDataReader:
                         _pnl_f = round(_diff * _vol * 100.0, 2)
                     ticket_row = {
                         "symbol": "XAUUSD_i",
-                        "venue": "MT5 DEMO",
+                        "venue": "DRY-RUN" if gold_raw.get("dry_run") else "MT5 DEMO",
                         "ticket": t.get("ticket"),
                         "side": _side,
                         "volume": _vol,
@@ -937,7 +985,7 @@ class StudioDataReader:
                         "sl": _safe_float(t.get("sl"), 0.0),
                         "engine": str(t.get("engine") or ""),
                         "pnl_usd": _pnl_f,
-                        "open_ts": (gold_open_ts.get(_ticket_i) if _ticket_i is not None else None),
+                        "open_ts": _parse_iso_ts(t.get("opened_ts")) or gold_open_ts.get(_ticket_i),
                     }
                     if gold_stopped:
                         # A stopped worker is not monitoring these broker tickets.
@@ -1135,13 +1183,8 @@ class StudioDataReader:
         today_gold_cnt = 0
         today_gold_pnl = 0.0
         for tr in merged_gold_trades:
-            ts_str = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")
-            ts_val = _parse_iso_ts(ts_str)
-            day_str = (
-                datetime.fromtimestamp(ts_val, tz=timezone.utc).strftime("%Y-%m-%d")
-                if ts_val is not None
-                else ts_str[:10]
-            )
+            ts_str = _ledger_utc(tr)
+            day_str = ts_str[:10]
             if day_str == today_utc_prefix:
                 today_gold_cnt += 1
                 today_gold_pnl = round(
@@ -1174,7 +1217,8 @@ class StudioDataReader:
                 tr.get("venue") or ("MT5 DEMO" if tr_sym.upper() == "XAUUSD_I" and gold_source == "demo" else "PAPER")
             )
             feed.append({
-                "ts_utc": str(tr.get("closed_utc") or tr.get("recorded_utc") or ""),
+                "ts_utc": _ledger_utc(tr),
+                "chart_time": tr.get("closed_utc"),
                 "symbol": tr_sym,
                 "venue": tr_venue,
                 "kind": "WIN" if pnl > 0 else "LOSS",
@@ -1214,6 +1258,7 @@ class StudioDataReader:
             },
             "multi": {
                 "active": paper_running,
+                "worker_session_id": paper_session if paper_running else None,
                 "snapshot_only": multi_raw is not None and not paper_running,
                 "preset": (multi_raw or {}).get("preset", "all"),
                 "wave_model": normalize_wave_model((multi_raw or {}).get("wave_model")),
@@ -1245,6 +1290,7 @@ class StudioDataReader:
             },
             "open_positions": gold_open + multi_open,
             "saved_paper_positions": saved_paper_positions,
+            "paper_close_requests": self.paper_closes.read(),
             "symbols_board": board,
             # "Last 5 Hours" must mean the last five hours from now, not the
             # last five hours ending at a stale trade in an old journal.
@@ -1305,7 +1351,7 @@ class StudioDataReader:
                 act = str(row.get("action") or "")
                 if "OPEN" not in act and "CLOSE" not in act:
                     continue
-                ots = _parse_iso_ts(row.get("ts_utc"))
+                ots = _parse_iso_ts(row.get("engine_ts") or (row.get("opened_ts") if "OPEN" in act else None))
                 px = _safe_float(row.get("open_price", row.get("price", 0.0)), 0.0)
                 if ots is not None and px > 0.0 and t_min <= ots <= t_max:
                     markers.append({
@@ -1316,7 +1362,7 @@ class StudioDataReader:
                     })
             gold_tr = _tail_jsonl(self.logs_dir / "gold_demo_v5_trades.jsonl", max_lines=200)
             for tr in gold_tr:
-                cts = _parse_iso_ts(tr.get("closed_utc") or tr.get("recorded_utc"))
+                cts = _parse_iso_ts(tr.get("closed_at") or tr.get("closed_utc"))
                 px = _safe_float(tr.get("exit_price"), 0.0)
                 if cts is not None and px > 0.0 and t_min <= cts <= t_max:
                     markers.append({
@@ -1329,7 +1375,7 @@ class StudioDataReader:
         for tr in multi_tr:
             if str(tr.get("symbol") or "").upper() != sym.upper():
                 continue
-            cts = _parse_iso_ts(tr.get("closed_utc") or tr.get("recorded_utc"))
+            cts = _parse_iso_ts(tr.get("closed_at") or tr.get("closed_utc"))
             px = _safe_float(tr.get("exit_price"), 0.0)
             if cts is not None and px > 0.0 and t_min <= cts <= t_max:
                 markers.append({
@@ -1382,6 +1428,7 @@ class StudioDataReader:
                         ts = _safe_float(row.get("ts"), 0.0)
                         if b <= 0.0 or a < b or ts <= 0.0:
                             continue
+                        entry["clock_pair"] = (ts, _safe_float(row.get("received_ts_utc")))
                         px = 0.5 * (b + a)
                         bucket = (int(ts) // 60) * 60
                         cur = m1_map.get(bucket)
@@ -1416,10 +1463,16 @@ class StudioDataReader:
         files = _all_tick_files(self.logs_dir, sym, max_files=14)
         merged_m1: dict[int, list[float]] = {}
         invalid_rows = 0
+        chart_now = None
         for p in files:
             part = self._update_file_m1_candles(p)
             with self._m1_lock:
-                invalid_rows += int(self._m1_cache.get(str(p), {}).get("invalid_rows", 0))
+                entry = self._m1_cache.get(str(p), {})
+                invalid_rows += int(entry.get("invalid_rows", 0))
+                stamp, received = entry.get("clock_pair", (0, 0))
+                age = time.time() - received
+                if received and 0 <= age <= 60:
+                    chart_now = stamp + age
             for b_ts, vals in part.items():
                 cur = merged_m1.get(b_ts)
                 if cur is None:
@@ -1495,6 +1548,8 @@ class StudioDataReader:
             "symbol": sym,
             "tf": tf_key,
             "tf_sec": tf_sec,
+            "time_basis": CHART_TIME,
+            "chart_now_ts": chart_now,
             "source": src_label,
             "files_count": len(files),
             "invalid_rows": invalid_rows,
@@ -1560,6 +1615,7 @@ class StudioDataReader:
             "last_ask": last_ask,
             "spread": round(max(0.0, last_ask - last_bid), 5),
             "points": points,
+            "time_basis": CHART_TIME,
             "markers": markers,
         }
 
@@ -1779,6 +1835,7 @@ class StudioDataReader:
         return {
             "ok": True,
             "symbol": sym,
+            "time_basis": CHART_TIME,
             "start": t0,
             "end": t1,
             "count": rows_in_win,
@@ -1987,27 +2044,27 @@ class StudioDataReader:
         add("=" * 74)
         add(f"ENGINE  {eng or '?'}   REGIME {row.get('regime') or '?'}   wave_id={wave}")
         add(f"SIDE    {side}   VOLUME {vol}   VENUE {row.get('venue') or '?'}")
-        add(f"OPENED  {_utc(row_open)}Z   CLOSED  {_utc(t_close)}Z   HOLD {hold:.0f}s")
+        add(f"MT5 CHART CLOCK · OPENED  {_utc(row_open)}   CLOSED  {_utc(t_close)}   HOLD {hold:.0f}s")
         add(f"ENTRY   {_fmt(entry)}   EXIT {_fmt(exit_px)}   DELTA {exit_px - entry:+.3f} ({'adverse' if (_signed(exit_px) < 0) else 'favorable'} for your side)")
         add(f"NET P&L {pnl:+.2f} USD   REASON {reason or '?'}")
         add("")
         add("RAW JOURNAL ROW (verbatim):")
         add(json.dumps(row, ensure_ascii=False, sort_keys=True))
         add("-" * 74)
-        add(f"WINDOW  {_hms(t0)}Z -> {_hms(t1)}Z  (60s before entry + hold + 20s after exit)")
+        add(f"WINDOW  {_hms(t0)} -> {_hms(t1)}  (60s before entry + hold + 20s after exit)")
         add(f"TICKS   {rows_in_win} rows in window · {len(hold_secs)} holding seconds with data · bad_rows={bad_rows}")
         add(f"FILES   {len(files)} tick file(s) scanned: {', '.join(p.name for p in files[-3:])}")
         add("-" * 74)
         add("EXCURSIONS (hold window only)")
-        add(f"MFE (best unrealized)    {mfe_val:+.3f} price @ {_hms(mfe_ts) if mfe_ts else '—'}Z   (+{(mfe_ts - row_open) if mfe_ts else 0:.0f}s after entry)")
-        add(f"MAE (worst unrealized)   {mae_val:+.3f} price @ {_hms(mae_ts) if mae_ts else '—'}Z   (+{(mae_ts - row_open) if mae_ts else 0:.0f}s after entry)")
-        add(f"Best  bid after entry    {_fmt(best_bid)} @ {_hms(best_bid_ts) if best_bid_ts else '—'}Z")
-        add(f"Worst bid after entry    {_fmt(worst_bid)} @ {_hms(worst_bid_ts) if worst_bid_ts else '—'}Z")
+        add(f"MFE (best unrealized)    {mfe_val:+.3f} price @ {_hms(mfe_ts) if mfe_ts else '—'}   (+{(mfe_ts - row_open) if mfe_ts else 0:.0f}s after entry)")
+        add(f"MAE (worst unrealized)   {mae_val:+.3f} price @ {_hms(mae_ts) if mae_ts else '—'}   (+{(mae_ts - row_open) if mae_ts else 0:.0f}s after entry)")
+        add(f"Best  bid after entry    {_fmt(best_bid)} @ {_hms(best_bid_ts) if best_bid_ts else '—'}")
+        add(f"Worst bid after entry    {_fmt(worst_bid)} @ {_hms(worst_bid_ts) if worst_bid_ts else '—'}")
         add("Price @ 25/50/75% of hold:  " + " / ".join(f"{lbl}={_fmt(px)}" for lbl, px in q_marks))
         if left_on_table is not None:
             add(f"Favorable move NOT banked (exit vs best): {left_on_table:+.3f} price")
         add("-" * 74)
-        add("PER-SECOND QUOTES (UTC)   spr=spread  d=bid-ENTRY  n=ticks in second")
+        add("PER-SECOND QUOTES (MT5 chart clock)   spr=spread  d=bid-ENTRY  n=ticks in second")
         add(f"time       bid        ask        spr      dEntry     n")
         open_sec, close_sec = int(row_open), int(t_close)
         for sec in secs:
@@ -2061,10 +2118,12 @@ class StudioDataReader:
         for sym in sorted(rows):
             info = rows[sym]
             days = sorted(set(info["days"]))
+            tail = _tail_jsonl(self.logs_dir / f"s1_ticks_{sym}_{days[-1]}.jsonl", max_lines=5, max_bytes=8192)
             items.append({
                 "symbol": sym,
                 "files": info["files"],
                 "bytes": info["bytes"],
+                "last_chart_ts": tail[-1].get("ts") if tail else None,
                 "first_day": days[0] if days else None,
                 "last_day": days[-1] if days else None,
             })
@@ -2080,10 +2139,10 @@ class StudioDataReader:
         seen_gold: set[tuple[str, str, float]] = set()
 
         def _add_gold(tr: dict[str, Any], default_venue: str) -> None:
-            ts_str = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")
+            ts_str = _ledger_utc(tr)
             side = str(tr.get("side") or "").upper()
             pnl = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
-            key = (ts_str, side, pnl)
+            key = (str(tr.get("closed_utc") or ts_str), side, pnl)
             if key in seen_gold:
                 return
             seen_gold.add(key)
@@ -2093,6 +2152,7 @@ class StudioDataReader:
                 "side": side,
                 "pnl_usd": pnl,
                 "closed_utc": ts_str,
+                "chart_time": tr.get("closed_utc"),
                 "ts": _parse_iso_ts(ts_str) or 0.0,
                 "entry": _safe_float(tr.get("avg_entry"), 0.0),
                 "exit": _safe_float(tr.get("exit_price"), 0.0),
@@ -2113,13 +2173,14 @@ class StudioDataReader:
             sym = str(row.get("symbol") or "").strip()
             if not sym:
                 continue
-            ts_str = str(row.get("closed_utc") or row.get("recorded_utc") or "")
+            ts_str = _ledger_utc(row)
             trades.append({
                 "symbol": sym,
                 "venue": "PAPER",
                 "side": str(row.get("side") or "").upper(),
                 "pnl_usd": round(_safe_float(row.get("net_pnl_usd", row.get("pnl_usd", 0.0)), 0.0), 2),
                 "closed_utc": ts_str,
+                "chart_time": row.get("closed_utc"),
                 "ts": _parse_iso_ts(ts_str) or 0.0,
                 "entry": _safe_float(row.get("avg_entry"), 0.0),
                 "exit": _safe_float(row.get("exit_price"), 0.0),
@@ -2135,10 +2196,10 @@ class StudioDataReader:
         seen: set[tuple[str, str, float]] = set()
 
         def _add(tr: dict[str, Any]) -> None:
-            ts_str = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")
+            ts_str = _ledger_utc(tr)
             side = str(tr.get("side") or "").upper()
             pnl = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
-            key = (ts_str, side, pnl)
+            key = (str(tr.get("closed_utc") or ts_str), side, pnl)
             if key in seen:
                 return
             seen.add(key)
@@ -2149,6 +2210,7 @@ class StudioDataReader:
                 "side": side,
                 "pnl_usd": pnl,
                 "closed_utc": ts_str,
+                "chart_time": tr.get("closed_utc"),
                 "ts": _parse_iso_ts(ts_str) or 0.0,
                 "entry": _safe_float(tr.get("avg_entry"), 0.0),
                 "exit": _safe_float(tr.get("exit_price"), 0.0),
@@ -2741,7 +2803,7 @@ class StudioDataReader:
         buckets: dict[str, dict[str, Any]] = {}
         for t in chosen:
             ts_str = str(t.get("closed_utc") or "")
-            day = ts_str[:10] if len(ts_str) >= 10 else "Session"
+            day = ts_str[:10] if len(ts_str) >= 10 else "UTC unverified"
             b = buckets.setdefault(day, {"day": day, "trades": 0, "wins": 0, "losses": 0, "pnl_usd": 0.0})
             pnl = float(t.get("pnl_usd") or 0.0)
             b["trades"] += 1
@@ -2896,7 +2958,8 @@ class StudioDataReader:
         lines.append(f"[5] RECENT ORDERS & TRADES (last {len(feed)})")
         if feed:
             for ev in feed:
-                t = str(ev.get("ts_utc") or "")[:19].replace("T", " ")
+                t = str(ev.get("ts_utc") or ev.get("chart_time") or "")[:19].replace("T", " ")
+                t += " UTC" if ev.get("ts_utc") else " MT5"
                 val_s = _usd(ev["pnl_usd"]) if ev.get("pnl_usd") is not None else str(ev.get("kind") or "")
                 lines.append(
                     f"  {t} | {ev['symbol']} [{ev['venue']}] {ev['side']} {ev['volume']:.2f} | {val_s} | {ev['detail']}"
@@ -2926,33 +2989,11 @@ class StudioDataReader:
         return "\n".join(lines)
 
 
-def _paper_worker_running(root: Path) -> bool:
-    """Find an actual local paper worker for this checkout, not a saved report."""
-    expected = (root / "scripts" / "daytrade_multi_symbol_live.py").resolve()
+def _live_session(root: Path, worker: str) -> str | None:
     try:
-        processes = list(Path("/proc").iterdir())
+        return worker_session(root, worker)
     except OSError:
-        return False  # Unknown must never be advertised as a live engine.
-    for proc in processes:
-        if not proc.name.isdigit():
-            continue
-        try:
-            args = (proc / "cmdline").read_bytes().split(b"\0")
-            if b"--mock" in args or b"--replay" in args:
-                continue
-            # argv[0] is the Python interpreter; inspect the script argument only.
-            for raw in args[1:]:
-                arg = os.fsdecode(raw)
-                if Path(arg).name != "daytrade_multi_symbol_live.py":
-                    continue
-                script = Path(arg)
-                if not script.is_absolute():
-                    script = (proc / "cwd").resolve() / script
-                if script.resolve() == expected:
-                    return True
-        except (OSError, ValueError):
-            continue
-    return False
+        return None  # An unreadable lock is not evidence of a live portfolio.
 
 
 def close_paper_position(root: Path, body: dict[str, Any]) -> dict[str, Any]:
@@ -2961,7 +3002,7 @@ def close_paper_position(root: Path, body: dict[str, Any]) -> dict[str, Any]:
     Writes one request line to logs/paper_close_requests.jsonl. The running
     multi-symbol engine polls it on quote-loop iterations and closes through its own
     close path — the result is journaled with reason=STUDIO_PAPER_CLOSE exactly
-    like a normal engine close, and the next live report has the symbol flat.
+    like a normal engine close. A later strategy entry is a distinct position.
     Returns immediately; the close itself happens asynchronously in the engine.
     """
     sym = str(body.get("symbol") or "").strip()
@@ -2970,30 +3011,32 @@ def close_paper_position(root: Path, body: dict[str, Any]) -> dict[str, Any]:
     known = {name for name, _nm, _role in ALL_STUDIO_SYMBOLS[1:]}   # gold stays on the MT5 DEMO path
     if sym not in known:
         return {"ok": False, "error": f"symbol {sym!r} is not a PAPER symbol"}
-    if not _paper_worker_running(root):
+    session = _live_session(root, "multi_paper")
+    if not session:
         return {"ok": False, "error": "موتور پیپر اجرا نیست؛ درخواست بستن ثبت نشد. پوزیشن‌های گزارش قبلی، تأیید معاملهٔ فعال نیستند."}
+    if body.get("worker_session_id", session) != session:
+        return {"ok": False, "error": "نشست موتور عوض شده است؛ صفحه را تازه کنید."}
     now = time.time()
     req = {
-        "id": f"{now:.3f}-{os.getpid()}",
+        "id": uuid.uuid4().hex,
+        "worker_session_id": session,
         "symbol": sym,
         "ts": now,
         "requested_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
-    path = root / "logs" / "paper_close_requests.jsonl"
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(req, ensure_ascii=False) + "\n")
+        paper_closes.append_row(root / "logs" / paper_closes.REQUESTS, req)
     except OSError as exc:
         return {"ok": False, "error": f"cannot write request file: {exc}"}
     return {
         "ok": True,
         "note": f"درخواست بستن {sym} ثبت شد؛ این تأیید بسته‌شدن نیست. تا ثبت خروج در ژورنال، معامله باز است و قیمت می‌تواند تغییر کند.",
+        "status": "queued",
         "request": req,
     }
 
 
-def close_gold_demo_positions(root: Path) -> dict[str, Any]:
+def close_gold_demo_positions(root: Path, *, expected_tickets: list[int] | None = None) -> dict[str, Any]:
     """Close engine-tracked MT5 DEMO gold tickets — ONLY via the Studio close button.
 
     Never automatic. Steps:
@@ -3010,17 +3053,18 @@ def close_gold_demo_positions(root: Path) -> dict[str, Any]:
         return {"ok": False, "error": msg, "closed": [], "results": []}
 
     root = Path(root)
-    candidates = [root / "reports" / "paper_live" / "gold_demo_v5_live.json", *studio_state_fallback_paths(root, "gold_demo_v5_live.json")]
-    data: dict[str, Any] | None = None
-    for p in candidates:
-        data = _read_json(p)
-        if data:
-            break
+    data = StudioDataReader(root, enable_mt5_history=False)._read_latest_snapshot("gold_demo_v5_live.json")
     if not data:
         return _err("Gold live report not found — Gold استارت نخورده یا گزارشی ثبت نشده است؛ بستن انجام نشد.")
-    if bool(data.get("dry_run")):
+    if data.get("dry_run") is not False:
         return _err("Gold در حالت DRY-RUN اجرا می‌شود؛ هیچ سفارش واقعی ارسال نمی‌شود. با --execute-demo استارت بزنید.")
+    if (data.get("demo_only") is not True or data.get("symbol") != "XAUUSD_i"
+            or data.get("mode") not in ("demo_live", "stopped")):
+        return _err("گزارش مربوط به اجرای DEMO طلا نیست؛ بستن انجام نشد.")
     tickets = [t for t in (data.get("open_tickets") or []) if isinstance(t, dict)]
+    if expected_tickets is not None and (not isinstance(expected_tickets, list) or
+            {str(t) for t in expected_tickets} != {str(t.get("ticket")) for t in tickets}):
+        return _err("فهرست تیکت‌ها بعد از تأیید عوض شده است؛ صفحه را تازه کنید.")
     if not tickets:
         return {"ok": True, "closed": [], "results": [], "note": "هیچ تیکت بازی در گزارش طلا نیست؛ چیزی برای بستن وجود ندارد."}
 
@@ -3069,29 +3113,40 @@ def close_gold_demo_positions(root: Path) -> dict[str, Any]:
             continue
         entry["ticket"] = ticket_i
         try:
-            res = mt5.close_position(ticket_i, 0.0)
-            retcode = res.get("retcode") if isinstance(res, dict) else None
-            entry.update({"ok": True, "retcode": retcode})
-            closed.append(ticket_i)
-        except Exception as exc:
-            err_low = str(exc).lower()
-            already_gone = any(
-                tok in err_low
-                for tok in ("not found", "does not exist", "already closed", "no position", "invalid ticket", "position closed", "10036")
-            )
-            if already_gone:
-                entry.update({"ok": True, "retcode": 10036, "note": "already_closed"})
-                closed.append(ticket_i)
+            # A saved report alone cannot authorize a close on a different
+            # account, another symbol, or an unrelated/manual position.
+            current = mt5.account_info(fresh=True)
+            assert_demo_account(current)
+            reported = data.get("demo_account") or {}
+            if str(current["login"]) != str(reported.get("login")) or current["server"] != reported.get("server"):
+                raise ValueError("Demo account does not match the Gold report")
+            pos = next((p for p in mt5.positions() if str(p.get("ticket")) == str(ticket_i)), None)
+            if pos is None:
+                entry.update({"ok": True, "status": "no_open_position"})
+            elif (pos.get("symbol") != "XAUUSD_i" or not str(pos.get("comment") or "").startswith("aw5:")
+                    or pos["comment"] != t.get("comment")):
+                raise ValueError("not an owned Gold Demo position")
             else:
-                entry.update({"ok": False, "error": str(exc)})
-                all_ok = False
+                res = mt5.close_position(ticket=ticket_i, volume=0.0)
+                retcode = res.get("reported_retcode", res.get("retcode")) if isinstance(res, dict) else None
+                if retcode in (10036, "10036"):
+                    entry.update({"ok": True, "status": "already_closed", "retcode": retcode})
+                elif retcode in (10009, "10009"):
+                    entry.update({"ok": True, "status": "closed", "retcode": retcode})
+                    closed.append(ticket_i)
+                else:
+                    raise ValueError(f"close not confirmed (retcode={retcode})")
+        except Exception as exc:
+            entry.update({"ok": False, "error": str(exc)})
+            all_ok = False
         results.append(entry)
         try:
             logs_dir.mkdir(parents=True, exist_ok=True)
             row = {
                 "ts_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "symbol": "XAUUSD_i",
-                "action": "STUDIO_CLOSE" if entry.get("ok") else "STUDIO_CLOSE_ERROR",
+                "action": ("STUDIO_CLOSE" if entry.get("status") == "closed" else
+                           "STUDIO_ALREADY_FLAT" if entry.get("ok") else "STUDIO_CLOSE_ERROR"),
                 "side": entry["side"],
                 "volume": entry["volume"],
                 "ticket": ticket_i,
@@ -3194,6 +3249,14 @@ def create_studio_server(
                 return
             if path == "/api/state":
                 self._send_json(reader.build_state(supervisor))
+                return
+            if path == "/api/paper-close":
+                rid = (qs.get("id") or [""])[0]
+                rows = reader.paper_closes.read(request_id=rid)
+                if rows:
+                    self._send_json(rows[0])
+                else:
+                    self._send_json({"ok": False, "error": "unknown request id"}, status=HTTPStatus.NOT_FOUND)
                 return
             if path == "/api/chart":
                 sym = (qs.get("symbol") or ["XAUUSD_i"])[0]

@@ -710,7 +710,7 @@
           <div class="chart-wrap bars" style="height:150px">
             <canvas id="slopeChart"></canvas>
             <div id="slopeHover" class="chart-hover"></div>
-            <div id="slopeEmpty" class="chart-empty">هر نقطه = بدنهٔ همان کندل M1 (close−open؛ صعودی ⇒ مثبت). ۲۰ کندل آخر — کندل زنده هم آخر خط است (نقطه‌ی توخالی). زمان‌ها UTC مثل کندل‌چارت. با اسکرول زوم می‌کنی (۵ تا ۵ تا)، دبل‌کلیک = ۲۰.</div>
+            <div id="slopeEmpty" class="chart-empty">هر نقطه = بدنهٔ همان کندل M1 (close−open؛ صعودی ⇒ مثبت). ۲۰ کندل آخر — کندل زنده هم آخر خط است (نقطه‌ی توخالی). زمان‌ها به ساعت چارت MT5 هستند. با اسکرول زوم می‌کنی (۵ تا ۵ تا)، دبل‌کلیک = ۲۰.</div>
           </div>
           <div id="slopeWhatif" class="sub-clock" style="display:none;padding:4px 12px 6px;line-height:1.5"></div>
           <div id="openWhatif" style="display:none;padding:2px 12px 12px;font-size:11px;line-height:1.75;max-height:240px;overflow:auto"></div>
@@ -752,6 +752,7 @@
             <div id="openList" class="list-box">
               <div class="empty-note">No open positions right now.</div>
             </div>
+            <div id="paperCloseResults" aria-live="polite"></div>
             <div id="savedPaperPositions" class="list-box" style="display:none"></div>
           </div>
 
@@ -921,8 +922,8 @@
         </div>
         <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
           <label class="sub-clock">Symbol<br><select id="offlineSymSelect" style="min-width:200px"></select></label>
-          <label class="sub-clock">From (local)<br><input type="datetime-local" id="offlineFrom" step="60"></label>
-          <label class="sub-clock">To (local)<br><input type="datetime-local" id="offlineTo" step="60"></label>
+          <label class="sub-clock">From (MT5 chart)<br><input type="datetime-local" id="offlineFrom" step="60"></label>
+          <label class="sub-clock">To (MT5 chart)<br><input type="datetime-local" id="offlineTo" step="60"></label>
           <button class="zoom-btn" onclick="offlineQuickRange('night')">Last Night 22:00 → 08:00</button>
           <button class="zoom-btn" onclick="offlineQuickRange('24h')">Last 24h</button>
           <button class="btn-report" onclick="fetchOffline()">Load Archive</button>
@@ -1250,13 +1251,15 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     }
 
     /* ==================== 1. CANDLESTICK CHART (M1..H4 + ZOOM/PAN) ==================== */
+    // Chart keys encode MT5 clock labels. Use UTC *accessors* to render them
+    // verbatim, never convert those coordinates to the browser's timezone.
+    function chartDateTime(ts) {
+      const d = new Date(ts * 1000);
+      return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 19).replace("T", " ") : "?";
+    }
+    function chartHms(ts) { return chartDateTime(ts).slice(11); }
     function drawCandleChart(data, hoverIdx = -1) {
       if (data.symbol !== selectedSymbol || data.tf !== selectedTf) return;
-      const fmtLocalT = (t) => {
-        const d = new Date(t * 1000);
-        return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-      };
-      const fmtLocalDT = (t) => new Date(t * 1000).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
       latestCandles = data;
       latestPairs = data.pairs || [];
       const canvas = document.getElementById("candleChart");
@@ -1284,7 +1287,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
 
       const lastBar = bars[bars.length - 1];
       const srcTag = data.source ? ` · ${data.source}` : "";
-      metaEl.textContent = `O ${fmtPrice(lastBar.o)}  H ${fmtPrice(lastBar.h)}  L ${fmtPrice(lastBar.l)}  C ${fmtPrice(lastBar.c)} (${fmtLocalDT(lastBar.t)}${srcTag})`;
+      metaEl.textContent = `O ${fmtPrice(lastBar.o)}  H ${fmtPrice(lastBar.h)}  L ${fmtPrice(lastBar.l)}  C ${fmtPrice(lastBar.c)} (MT5 ${chartDateTime(lastBar.t)}${srcTag})`;
 
       const { ctx, W, H } = setupCanvas(canvas);
       const padL = 12, padR = 72, padT = 18, padB = 26;
@@ -1471,14 +1474,14 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       ctx.fillText("label = P&L ($)", padL + 178, 13);
       ctx.fillStyle = "#e6edf7"; ctx.fillText("— OPEN (entry→last tick)", padL + 288, 13);
 
-      // X-axis time labels (local wall-clock, not UTC)
+      // Same chart clock as the ticks, candles, slope and trade pairs.
       const multiDayAxis = bars.length > 1 && (bars[bars.length - 1].t - bars[0].t) >= 64800;
       const axisTime = (t) => {
         const d = new Date(t * 1000);
         const p = n => String(n).padStart(2, "0");
         return multiDayAxis
-          ? `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`
-          : `${p(d.getHours())}:${p(d.getMinutes())}`;
+          ? `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`
+          : `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
       };
       ctx.fillStyle = "#64748b";
       ctx.font = "10.5px ui-monospace, monospace";
@@ -1500,14 +1503,14 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
         ctx.restore();
         hoverEl.style.display = "block";
-        hoverEl.textContent = `${fmtLocalDT(b.t)}  O:${fmtPrice(b.o)}  H:${fmtPrice(b.h)}  L:${fmtPrice(b.l)}  C:${fmtPrice(b.c)}`;
+        hoverEl.textContent = `${chartDateTime(b.t)}  O:${fmtPrice(b.o)}  H:${fmtPrice(b.h)}  L:${fmtPrice(b.l)}  C:${fmtPrice(b.c)}`;
       } else {
         hoverEl.style.display = "none";
       }
       canvas._geom = { padL, plotW, slotW, count: bars.length };
       if (boxSelect.candle && boxSelect.candle.canvasId === "candleChart") {
         drawSelectionOverlay(ctx, boxSelect.candle, canvas._geom, padT, plotH, (i0, i1) =>
-          `${fmtLocalDT(bars[i0].t)} → ${fmtLocalDT(bars[i1].t)} (${i1 - i0 + 1} bars)`
+          `${chartDateTime(bars[i0].t)} → ${chartDateTime(bars[i1].t)} (${i1 - i0 + 1} bars)`
         );
       }
     }
@@ -2040,7 +2043,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const out = document.getElementById("tradeReportOut");
       switchView("report");
       toggleReportMode(false);
-      const opened = p.open_ts ? new Date(p.open_ts * 1000).toLocaleString() : "?";
+      const opened = p.open_ts ? chartDateTime(p.open_ts) + " MT5" : "?";
       meta.textContent = `Loading: wave ${p.wave_id ?? "?"} ${p.side || ""} opened ${opened} …`;
       out.textContent = "Loading 1-second ticks from the recorded archive…";
       try {
@@ -2094,11 +2097,6 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     /* ==================== OFFLINE ARCHIVE REPLAY (read-only) ==================== */
     let offlineData = null;
 
-    function _offIsoLocal(d) {
-      const p = n => String(n).padStart(2, "0");
-      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-    }
-
     async function initOfflineSelect() {
       const sel = document.getElementById("offlineSymSelect");
       if (!sel || sel.options.length) return;
@@ -2109,6 +2107,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         for (const it of items) {
           const op = document.createElement("option");
           op.value = op.textContent = it.symbol;
+          op.dataset.lastChart = it.last_chart_ts || "";
           op.title = `${it.files} file(s) · ${it.first_day || "?"} → ${it.last_day || "?"}`;
           sel.appendChild(op);
         }
@@ -2128,19 +2127,23 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const from = document.getElementById("offlineFrom");
       const to = document.getElementById("offlineTo");
       if (!from || !to) return;
-      const now = new Date();
+      const last = Number(document.getElementById("offlineSymSelect")?.selectedOptions[0]?.dataset.lastChart);
+      if (!(last > 0)) { from.value = ""; to.value = ""; return; }
+      const now = new Date(last * 1000);
       if (kind === "night") {
         const end = new Date(now);
-        end.setHours(8, 0, 0, 0);
-        if (now < end) end.setDate(end.getDate() - 1);
+        end.setUTCHours(8, 0, 0, 0);
+        if (now < end) end.setUTCDate(end.getUTCDate() - 1);
         const start = new Date(end);
-        start.setDate(start.getDate() - 1);
-        start.setHours(22, 0, 0, 0);
-        from.value = _offIsoLocal(start);
-        to.value = _offIsoLocal(end);
+        start.setUTCDate(start.getUTCDate() - 1);
+        start.setUTCHours(22, 0, 0, 0);
+        from.value = start.toISOString().slice(0,16);
+        to.value = end.toISOString().slice(0,16);
       } else {
-        from.value = _offIsoLocal(new Date(now.getTime() - 24 * 3600 * 1000));
-        to.value = _offIsoLocal(now);
+        // The archive interval is half-open; include the final recorded minute.
+        const end = (Math.floor(now.getTime() / 60000) + 1) * 60000;
+        from.value = new Date(end - 24 * 3600 * 1000).toISOString().slice(0,16);
+        to.value = new Date(end).toISOString().slice(0,16);
       }
     }
 
@@ -2153,8 +2156,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const empty = document.getElementById("offlineEmpty");
       const msg = document.getElementById("offlineEmptyMsg");
       if (!sel || !fEl || !tEl) return;
-      const t0 = Math.floor(new Date(fEl.value).getTime() / 1000);
-      const t1 = Math.floor(new Date(tEl.value).getTime() / 1000);
+      const t0 = Math.floor(new Date(fEl.value + "Z").getTime() / 1000);
+      const t1 = Math.floor(new Date(tEl.value + "Z").getTime() / 1000);
       if (!isFinite(t0) || !isFinite(t1) || t1 <= t0) {
         showToast("Invalid time range (from must be before to)", true);
         return;
@@ -2171,7 +2174,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         }
         offlineData = data;
         empty.style.display = "none";
-        const fmtTs = ts => (ts ? new Date(ts * 1000).toLocaleString() : "—");
+        const fmtTs = ts => (ts ? chartDateTime(ts) : "—");
         stats.innerHTML = `
           <span>Ticks: <b class="num">${(data.count || 0).toLocaleString()}</b></span>
           <span>Files: <b class="num">${data.files_count || 0}</b></span>
@@ -2230,8 +2233,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         ctx.fillStyle = "rgba(226, 232, 240, 0.7)";
         ctx.fillText(fmtPrice(v), 4, y + 3);
       }
-      // x labels: first / middle / last (local time)
-      const tLbl = ts => new Date(ts * 1000).toLocaleTimeString();
+      // x labels: first / middle / last (MT5 chart clock)
+      const tLbl = chartHms;
       ctx.fillStyle = "rgba(148, 163, 184, 0.9)";
       ctx.fillText(tLbl(t0), padL, H - 8);
       const midT = tLbl(pts[Math.floor(pts.length / 2)].ts);
@@ -2374,7 +2377,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           showToast(data.error || "Action blocked");
           return;
         }
-        showToast(`Done: ${payload.action}`);
+        showToast(data.status === "starting" ? "Worker starting; see its log" : `Done: ${payload.action}`);
         if (payload.action === "preflight") {
           selectLogTab("preflight", document.querySelector('[data-worker="preflight"]'));
         } else if (payload.action === "start_multi") {
@@ -2539,7 +2542,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
               <b>${esc(p.symbol)}</b>
               <span class="pill ${p.side === "BUY" ? "pill-ok" : "pill-warn"}">${esc(p.side)} ${Number(p.volume).toFixed(2)}</span>
               <span class="pill ${p.venue === "MT5 DEMO" ? "pill-demo" : "pill-paper"}">${esc(p.venue)}</span>
-              ${p.venue === "PAPER" ? `<button class="zoom-btn paper-close-btn" data-sym="${esc(p.symbol)}" title="بستن این معامله پیپر در قیمت فعلی بازار — درخواست به موتور ارسال می‌شود؛ بسته‌شدن فوری تضمین نیست" style="background:var(--red);border-color:transparent;color:#fff;font-weight:700">بستن</button>` : ""}
+              ${p.venue === "PAPER" && p.symbol !== "XAUUSD_i" && !s.supervisor?.read_only ? `<button class="zoom-btn paper-close-btn" data-sym="${esc(p.symbol)}" title="بستن این معامله پیپر در قیمت فعلی بازار — درخواست به موتور ارسال می‌شود؛ بسته‌شدن فوری تضمین نیست" style="background:var(--red);border-color:transparent;color:#fff;font-weight:700">بستن</button>` : ""}
             </div>
             <div class="item-sub">Entry ${fmtPrice(p.entry)} | SL ${fmtPrice(p.sl)}${p.ticket ? ` | #${esc(p.ticket)}` : ""}</div>
           </div>
@@ -2547,6 +2550,18 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         </div>
       `).join("") : '<div class="empty-note">No open positions right now.</div>';
 
+      const outcomes = s.paper_close_requests || [];
+      const closeLabels = {queued: "در صف؛ خروج تأیید نشده", processing: "در حال پردازش؛ خروج تأیید نشده",
+        closed: "خروج در ژورنال ثبت شد", no_open_position: "موتور پوزیشن بازی نداشت",
+        stale: "درخواست مربوط به اجرای قبلی بود؛ اجرا نشد", rejected: "درخواست رد شد",
+        unavailable: "ژورنال نتیجه قابل خواندن نیست", unconfirmed: "نتیجه نامشخص؛ ژورنال را بررسی کنید"};
+      document.getElementById("paperCloseResults").innerHTML = outcomes.length ?
+        `<div class="item-sub">آخرین درخواست‌های بستن PAPER</div>` + outcomes.map(r => {
+          const label = !s.supervisor?.workers?.multi_paper?.running && ["queued", "processing"].includes(r.status)
+            ? "موتور متوقف است؛ هنوز نتیجهٔ نهایی ثبت نشده" : (closeLabels[r.status] || r.status);
+          const fills = (r.fills || []).map(f => `${esc(f.side)} @ ${fmtPrice(f.exit_price)}`).join(" · ");
+          return `<div class="item-sub" title="${esc(r.id)}">${esc(r.symbol)} · ${esc(label)} · ${esc((r.processed_utc || r.requested_utc || "").slice(11,19))} UTC${r.status === "closed" ? ` · ${fills} · ${fmtUsd(r.net_pnl_usd)}` : ""}</div>`;
+        }).join("") : "";
       const savedBox = document.getElementById("savedPaperPositions");
       const saved = s.saved_paper_positions || [];
       savedBox.style.display = saved.length ? "block" : "none";
@@ -2554,12 +2569,17 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         `<div class="empty-note">موتور پیپر خاموش است — ${saved.length} پوزیشن در آخرین گزارش ذخیره شده؛ نه فعال تأییدشده و نه بسته‌شده. این فهرست فقط آرشیو است. زمان گزارش: ${esc((s.multi || {}).updated_utc || "نامشخص")}</div>` +
         saved.map(p => `<div class="item-row"><div class="item-main"><b>${esc(p.symbol)}</b> · ${esc(p.side)} ${Number(p.volume).toFixed(2)}<div class="item-sub">SAVED SNAPSHOT · Entry ${fmtPrice(p.entry)} · آخرین سود/زیان ذخیره‌شده: ${fmtUsd(p.pnl_usd)}</div></div></div>`).join("") : "";
 
+      if (g.saved_open_tickets?.length) {
+        savedBox.style.display = "block";
+        savedBox.insertAdjacentHTML("beforeend", `<div class="empty-note">تیکت‌های طلا در آخرین گزارش: ${g.saved_open_tickets.map(t => "#" + esc(t.ticket)).join(", ")} · وضعیت فعلی تأیید نشده؛ در MT5 بررسی کنید.</div>`);
+      }
+
       const feed = s.activity_feed || [];
       document.getElementById("feedList").innerHTML = feed.length ? feed.map(ev => {
         const rightHtml = ev.pnl_usd !== null && ev.pnl_usd !== undefined
           ? `<b class="num ${pnlCls(ev.pnl_usd)}">${fmtUsd(ev.pnl_usd)}</b>`
           : `<span class="pill pill-demo">${esc(ev.kind)}</span>`;
-        const t = (ev.ts_utc || "").slice(11, 19);
+        const t = ev.ts_utc ? `${ev.ts_utc.slice(11, 19)} UTC` : `${(ev.chart_time || "").slice(11, 19)} MT5`;
         return `
           <div class="item-row">
             <div class="item-main">
@@ -2584,28 +2604,30 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
 
       document.getElementById("btnPreflight").disabled = ro;
       document.getElementById("riskSelect").disabled = ro || gRun;
+      document.getElementById("btnGoldStop").disabled = ro || Boolean(workers.gold_demo?.external);
       document.getElementById("btnGoldStart").disabled = ro;
       document.getElementById("btnGoldStart").style.display = gRun ? "none" : "inline-block";
       document.getElementById("btnGoldStop").style.display = gRun ? "inline-block" : "none";
+      document.getElementById("btnMultiStop").disabled = ro || Boolean(workers.multi_paper?.external);
       document.getElementById("btnMultiStart").disabled = ro;
       document.getElementById("btnMultiStart").style.display = mRun ? "none" : "inline-block";
       document.getElementById("btnMultiStop").style.display = mRun ? "inline-block" : "none";
 
       document.getElementById("supStatusTxt").textContent = ro
         ? "Preview / Monitor Mode (controls run on your local PC)"
-        : `Gold: ${gRun ? "RUNNING" : "Stopped"} | 21 Symbols: ${mRun ? "RUNNING" : "Stopped"}`;
+        : `Gold: ${workers.gold_demo?.external ? "External" : gRun ? "RUNNING" : "Stopped"} | 21 Symbols: ${workers.multi_paper?.external ? "External" : mRun ? "RUNNING" : "Stopped"}`;
     }
 
     async function paperCloseSymbol(sym) {
       const label = String(sym || "");
-      if (!label) return;
+      if (!label || label === "XAUUSD_i" || latestState?.supervisor?.read_only || !latestState?.multi?.active) return;
       const ok = confirm(`بستن معاملهٔ پیپر ${label} در قیمت فعلی بازار؟\n\nاستودیو فقط درخواست را ثبت می‌کند؛ تا ثبت خروج در ژورنال، معامله باز است؛ تأخیر ممکن است قیمت و سود/زیان را تغییر دهد.`);
       if (!ok) return;
       try {
         const resp = await fetch("/api/control", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "close_paper", symbol: label }),
+          body: JSON.stringify({ action: "close_paper", symbol: label, worker_session_id: latestState.multi.worker_session_id }),
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok || !data.ok) {
@@ -2686,7 +2708,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const listEl = document.getElementById("pnlTradesList");
       const trs = data.trades_list || [];
       listEl.innerHTML = trs.length ? trs.map(t => {
-        const tm = (t.closed_utc || "").slice(5, 19).replace("T", " ");
+        const tm = (t.closed_utc || t.chart_time || "").slice(5, 19).replace("T", " ")
+          + (data.mode === "replay" || !t.closed_utc ? " MT5" : " UTC");
         const symOut = t.display_symbol || t.symbol;
         return `
           <div class="item-row">
@@ -2866,7 +2889,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const d = await resp.json();
         if (!d.ok) { el.style.display = "none"; return; }
         if ((d.n_ticks | 0) === 0) { el.textContent = "اگر نبسته بودی: تیک ثبت‌شده‌ای از ورود نیست"; el.style.display = "block"; return; }
-        const peakT = new Date((d.peak_ts || 0) * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+        const peakT = chartHms(d.peak_ts || 0);
         if (d.pnl_usd) {
           el.innerHTML = `اگر نبسته بودی (از ورود): اوج ≤ <b>${fmtUsd(d.pnl_usd.to_peak)}</b> @ ${esc(peakT)} · تا حالا <b>${fmtUsd(d.pnl_usd.to_now)}</b> · اختلاف با معامله‌ای که بستی: <b>${fmtUsd(d.delta_peak_usd)}</b>`;
         } else {
@@ -2921,7 +2944,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         if (err) {
           detail = `<div class="item-sub">${esc(err)}</div>`;
         } else {
-          const peakT = d.peak_ts ? new Date(d.peak_ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }) : "?";
+          const peakT = d.peak_ts ? chartHms(d.peak_ts) : "?";
           if (isGoldSym(p.symbol) && d.pnl_usd) {
             detail = `<div class="item-sub">اوج <b>+$${Math.max(0, d.pnl_usd.to_peak).toFixed(2)}</b> @ ${esc(peakT)} · حالا <b>${d.pnl_usd.to_now >= 0 ? "+" : "-"}$${Math.abs(d.pnl_usd.to_now).toFixed(2)}</b> · جا از اوج <b>$${Math.max(0, d.delta_peak_usd).toFixed(2)}</b></div>`;
           } else {
@@ -2978,7 +3001,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     function fmtSlopeT(t) {
       const d = new Date(t * 1000);
       const p2 = (x) => String(x).padStart(2, "0");
-      return `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;  // UTC — same clock as the candlestick x-axis
+      return `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;  // MT5 chart label, not host-local time
     }
 
     function slopeRoundRect(ctx, x, y, w, h, r) {
@@ -2998,13 +3021,14 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       if (!opens) opens = ((latestState && latestState.open_positions) || []).filter(slopeMatchesSymbol);
       const demoOpens = opens.filter(p => p.venue === "MT5 DEMO");
       const paperOpens = opens.filter(p => p.venue === "PAPER");
+      const canClose = latestState && !latestState.supervisor?.read_only;
       if (btn) {
-        if (demoOpens.length) {
+        if (canClose && demoOpens.length && selectedSymbol === "XAUUSD_i") {
           btn.style.display = "inline-block";
           btn.textContent = demoOpens.length > 1 ? `بستن معامله (${demoOpens.length})` : "بستن معامله";
           btn.title = "بستن تیکت‌های بازِ MT5 DEMO طلا — با تأیید شما؛ فقط حساب DEMO تأییدشده";
           btn.onclick = closeOpenGoldPosition;
-        } else if (paperOpens.length) {
+        } else if (canClose && latestState.multi?.active && paperOpens.length && selectedSymbol !== "XAUUSD_i") {
           btn.style.display = "inline-block";
           btn.textContent = paperOpens.length > 1 ? `بستن معامله (${paperOpens.length} PAPER)` : "بستن معامله (PAPER)";
           btn.title = "بستن معاملهٔ پیپر همین نماد در قیمت فعلی — درخواست بستن ثبت می‌شود؛ بسته‌شدن فوری تضمین نیست";
@@ -3051,7 +3075,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const candles = (data && data.candles) || [];
       const slopes = (data && data._slopes) || [];
       const tfSec = Number(data && data.tf_sec) || 60;
-      const nowSec = Date.now() / 1000;
+      const nowSec = data?.chart_now_ts;
       // one point per M1 candle — the LAST candle is the live, still-forming one (drawn hollow)
       const allIdx = [];
       for (let i = 0; i < candles.length; i++) {
@@ -3059,7 +3083,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         if (isFinite(t)) allIdx.push(i);
       }
       const seg = allIdx.slice(-slopeWindow)
-        .map(i => ({ i, t: Number(candles[i].t), v: slopes[i], live: (Number(candles[i].t) + tfSec) > nowSec + 1 }))
+        .map(i => ({ i, t: Number(candles[i].t), v: slopes[i], live: Number.isFinite(nowSec) && candles[i].t <= nowSec && nowSec < candles[i].t + tfSec }))
         .filter(p => p.v !== null && p.v !== undefined && isFinite(p.v));
       if (!seg.length) {
         emptyEl.style.display = "flex";
@@ -3204,7 +3228,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const resp = await fetch("/api/control", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "close_gold" }),
+          body: JSON.stringify({ action: "close_gold", tickets: opens.map(p => p.ticket) }),
         });
         const data = await resp.json();
         if (!resp.ok || !data.ok) {

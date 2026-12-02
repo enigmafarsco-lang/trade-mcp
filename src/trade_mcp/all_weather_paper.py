@@ -423,9 +423,14 @@ class AllWeatherPaperSuite:
             })
         if closed:
             self.calm_engine.seed_closed_bars(closed[-120:])
-            if self.fast_shock_engine is not None:
-                self.fast_shock_engine.seed_htf_bars(closed[-125:])
-            self.macro_engine.seed_htf_bars(closed[-125:])
+            for eng in (self.fast_shock_engine, self.macro_engine):
+                if eng is None:
+                    continue
+                # Late M1 history supplies a prefix to HTF lookbacks, never an
+                # alternative price for a minute already observed on the tape.
+                first_min = (eng._min_hist[0][0] // 60 if eng._min_hist
+                             else eng._cur_min[0] if eng._cur_min else cur_bar_id)
+                eng.seed_htf_bars([b for b in closed if b["bar_id"] < first_min][-125:])
             self.seeded_m1_bars = len(closed[-120:])
         if self.m5_trend_engine is not None:
             self.m5_trend_engine.seed_m1_bars(m1_bars, server_now_ts=server_now_ts)

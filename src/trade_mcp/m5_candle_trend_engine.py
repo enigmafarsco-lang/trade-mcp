@@ -289,6 +289,14 @@ class M5CandleTrendEngine:
         """Reset candle & indicator buffers across >120s data gaps while keeping account PnL history."""
         self._cur_bucket = None
         self._bo = self._bh = self._bl = self._bc = 0.0
+        self._reset_closed_indicators()
+        self._last_ts = 0.0
+        self._counter_streak = 0
+        self.basket = None
+        self.pending = None
+        self.cooldown_until = 0.0
+
+    def _reset_closed_indicators(self) -> None:
         self._bars.clear()
         self._ema_f = None
         self._prev_ema_f = None
@@ -300,11 +308,6 @@ class M5CandleTrendEngine:
         self._prev_st_dir = 0
         self._st_upper = 0.0
         self._st_lower = 0.0
-        self._last_ts = 0.0
-        self._counter_streak = 0
-        self.basket = None
-        self.pending = None
-        self.cooldown_until = 0.0
 
     def _in_session(self, ts: float) -> bool:
         if not self.cfg.active_server_hours:
@@ -366,7 +369,7 @@ class M5CandleTrendEngine:
                 continue
             ts_m1 = float(row[0])
             # Strictly closed M1 bars belonging to strictly closed M5 buckets before cur_bkt
-            if (ts_m1 + 60.0) > (float(server_now_ts) + 1.0):
+            if (ts_m1 + 60.0) > float(server_now_ts):
                 continue
             bkt = (int(ts_m1) // bar_sec) * bar_sec
             if bkt >= cur_bkt:
@@ -381,20 +384,27 @@ class M5CandleTrendEngine:
             if bool(getattr(self.cfg, "seed_current_bucket", False)):
                 self._seed_current_bucket(m1_bars, cur_bkt=cur_bkt, server_now_ts=float(server_now_ts))
             return 0
-        self.reset_buffers()
-        count = 0
-        for bkt in sorted(grouped.keys())[-80:]:
+        first = self._bars[0][0] if self._bars else self._cur_bucket
+        keys = [k for k in sorted(grouped)[-80:] if first is None or k < first]
+        if not keys or len(self._bars) >= 120:
+            return self.seeded_m5_bars
+        # Replay only closed indicators in chronological order. The forming candle,
+        # signal, basket, cool-down, trade ledger and gap guard are live state.
+        live = list(self._bars)
+        self._reset_closed_indicators()
+        for bkt in keys:
             rows = sorted(grouped[bkt], key=lambda r: r[0])
             bo = rows[0][1]
             bh = max(r[2] for r in rows)
             bl = min(r[3] for r in rows)
             bc = rows[-1][4]
             self._ingest_closed_bar_indicators((bkt, bo, bh, bl, bc))
-            count += 1
+        for bar in live:
+            self._ingest_closed_bar_indicators(bar)
         if bool(getattr(self.cfg, "seed_current_bucket", False)):
             self._seed_current_bucket(m1_bars, cur_bkt=cur_bkt, server_now_ts=float(server_now_ts))
-        self.seeded_m5_bars = count
-        return count
+        self.seeded_m5_bars = len(keys)
+        return self.seeded_m5_bars
 
     def _seed_current_bucket(
         self,
@@ -416,7 +426,7 @@ class M5CandleTrendEngine:
             if len(row) < 5:
                 continue
             ts_m1 = float(row[0])
-            if (ts_m1 + 60.0) > (float(server_now_ts) + 1.0):
+            if (ts_m1 + 60.0) > float(server_now_ts):
                 continue  # M1 not closed yet
             bkt = (int(ts_m1) // bar_sec) * bar_sec
             if bkt != cur_bkt:

@@ -141,16 +141,17 @@ class CalmRegimeEngine:
 
     def seed_closed_bars(self, bars: list[dict[str, float]]) -> None:
         """Optionally warm up indicators from strictly closed historical OHLC bars (live startup)."""
-        for b in bars:
-            self._push_closed_bar(
-                {
-                    "bar_id": float(b.get("bar_id", 0)),
-                    "o": float(b["o"]),
-                    "h": float(b["h"]),
-                    "l": float(b["l"]),
-                    "c": float(b["c"]),
-                }
-            )
+        # Late startup history is a prefix, never a replacement for live bars.
+        first = self._bars[0] if self._bars else self._cur_bar
+        prefix = [b for b in bars if first is None or b["bar_id"] < first["bar_id"]]
+        if not prefix or len(self._bars) == self._bars.maxlen:
+            return
+        live = list(self._bars)
+        if live:
+            self._bars.clear()
+            self._ema_fast = self._ema_slow = self._prev_ema_slow = self._atr = None
+        for bar in prefix + live:
+            self._push_closed_bar(bar)
 
     def _reset_buffers(self) -> None:
         self._bars.clear()

@@ -8,6 +8,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from trade_mcp.studio_app import create_studio_server
 
 
@@ -30,7 +32,8 @@ def _http_post(url: str, payload: dict) -> tuple[int, str]:
         return err.code, err.read().decode("utf-8")
 
 
-def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path) -> None:
+def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("trade_mcp.studio_app._live_session", lambda root, name: "fixture" if name == "gold_demo" else None)
     rep_dir = tmp_path / "reports" / "paper_live"
     logs_dir = tmp_path / "logs"
     rep_dir.mkdir(parents=True)
@@ -41,6 +44,7 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path) -> No
         json.dumps({
             "schema": "gold_demo_v5_live_v1",
             "mode": "demo_live",
+            "worker_session_id": "fixture",
             "dry_run": False,
             "risk_multiplier": 1.0,
             "orders_filled": 4,
@@ -57,8 +61,8 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path) -> No
                 {"ticket": 50011, "engine": "VSNAP6_24H", "role": "runner", "side": "buy", "volume": 0.01, "open_price": 4150.20, "sl": 4149.60}
             ],
             "recent_trades": [
-                {"side": "buy", "net_pnl_usd": 31.40, "closed_utc": "2026-11-30T09:50:00+00:00", "avg_entry": 4142.0, "exit_price": 4148.2, "total_volume": 0.05},
-                {"side": "sell", "net_pnl_usd": 23.80, "closed_utc": "2026-11-30T10:05:00+00:00", "avg_entry": 4151.0, "exit_price": 4147.0, "total_volume": 0.05},
+                {"side": "buy", "net_pnl_usd": 31.40, "recorded_utc": "2026-11-30T09:50:00Z", "closed_utc": "2026-11-30T09:50:00+00:00", "avg_entry": 4142.0, "exit_price": 4148.2, "total_volume": 0.05},
+                {"side": "sell", "net_pnl_usd": 23.80, "recorded_utc": "2026-11-30T10:05:00Z", "closed_utc": "2026-11-30T10:05:00+00:00", "avg_entry": 4151.0, "exit_price": 4147.0, "total_volume": 0.05},
             ],
             "live_state": {"bid": 4153.10, "ask": 4153.48},
         }),
@@ -100,6 +104,7 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path) -> No
     with (logs_dir / "gold_demo_v5_orders.jsonl").open("w", encoding="utf-8") as fh:
         fh.write(json.dumps({
             "ts_utc": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(now - 20)),
+            "opened_ts": now - 20,
             "action": "DEMO_OPEN_OK",
             "dry_run": False,
             "symbol": "XAUUSD_i",
@@ -861,7 +866,7 @@ def test_intraday_trades_survive_power_outage_restart(tmp_path: Path) -> None:
         {"symbol": "GER40_i", "side": "SELL", "net_pnl_usd": 2.84, "exit_price": 19220.0, "closed_utc": f"{today}T10:10:00+00:00"},
     ]
     (logs / "multi_symbol_aw_v5_trades.jsonl").write_text(
-        "\n".join(json.dumps(r) for r in persisted) + "\n",
+        "\n".join(json.dumps({**r, "recorded_utc": r["closed_utc"]}) for r in persisted) + "\n",
         encoding="utf-8",
     )
     # Simulate restarted multi_paper process with 0 in-memory trades
@@ -869,6 +874,7 @@ def test_intraday_trades_survive_power_outage_restart(tmp_path: Path) -> None:
         json.dumps(
             {
                 "schema": "multi_symbol_aw_v5_live",
+            "mode": "live", "worker_session_id": "fixture",
                 "engine_version": "v5",
                 "preset": "all",
                 "updated_utc": f"{today}T10:45:00+00:00",
@@ -900,6 +906,7 @@ def test_intraday_trades_survive_power_outage_restart(tmp_path: Path) -> None:
         json.dumps(
             {
                 "schema": "multi_symbol_aw_v5_live",
+            "mode": "live", "worker_session_id": "fixture",
                 "engine_version": "v5",
                 "preset": "all",
                 "updated_utc": f"{today}T10:46:00+00:00",
@@ -953,7 +960,7 @@ def test_write_atomic_json_falls_back_on_errno22(tmp_path: Path, monkeypatch: An
 
 
 def test_fallback_state_dir_when_reports_dir_corrupted(tmp_path: Path, monkeypatch: Any) -> None:
-    monkeypatch.setattr("trade_mcp.studio_app._paper_worker_running", lambda root: True)
+    monkeypatch.setattr("trade_mcp.studio_app._live_session", lambda root, name: "fixture")
     """When reports/paper_live/ rejects ALL writes ([Errno 22] dirty NTFS directory), writers fall back to logs/studio_state and Studio hydrates live state."""
     from trade_mcp import studio_app
 
@@ -975,6 +982,7 @@ def test_fallback_state_dir_when_reports_dir_corrupted(tmp_path: Path, monkeypat
         {
             "engine_version": "v5",
             "mode": "demo_live",
+            "worker_session_id": "fixture",
             "dry_run": False,
             "demo_account": {"login": 53291684, "server": "Alpari-MT5-Demo", "balance_usd": 1616.26, "equity_usd": 1616.26, "session_pnl_usd": 0.0},
             "strategy_shadow": {"trades_count": 0},
@@ -986,6 +994,7 @@ def test_fallback_state_dir_when_reports_dir_corrupted(tmp_path: Path, monkeypat
         reports / "multi_symbol_aw_v5_live.json",
         {
             "schema": "multi_symbol_aw_v5_live",
+            "mode": "live", "worker_session_id": "fixture",
             "engine_version": "v5",
             "preset": "all",
             "symbols": {
@@ -1491,7 +1500,6 @@ def test_m5_engine_momentum_death_exits_cut_losing_trade() -> None:
         for k, v in cfg_overrides.items():
             setattr(cfg, k, v)
         eng = M5CandleTrendEngine(cfg=cfg, initial_capital_usd=1000.0)
-        import math
         t0 = 1796101200.0  # arbitrary fixed epoch aligned to M5 buckets
         cur = t0
         px = 26900.0
@@ -1586,7 +1594,7 @@ def test_whatif_endpoint_counterfactual_for_closed_trade(tmp_path: Path) -> None
 
 
 def test_close_paper_request_is_queued_and_validated(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr("trade_mcp.studio_app._paper_worker_running", lambda root: True)
+    monkeypatch.setattr("trade_mcp.studio_app._live_session", lambda root, name: "fixture")
     logs_dir = tmp_path / "logs"
     rep_dir = tmp_path / "reports" / "paper_live"
     logs_dir.mkdir(parents=True)
@@ -1607,6 +1615,11 @@ def test_close_paper_request_is_queued_and_validated(tmp_path: Path, monkeypatch
         req = json.loads(lines[0])
         assert req["symbol"] == "NAS100_i"
         assert req["ts"] > 0
+        code, outcome = _http_get(f"http://127.0.0.1:{port}/api/paper-close?id={req['id']}")
+        assert code == 200 and json.loads(outcome)["status"] == "queued"
+        with pytest.raises(urllib.error.HTTPError) as missing:
+            _http_get(f"http://127.0.0.1:{port}/api/paper-close?id=unknown")
+        assert missing.value.code == 404
 
         # gold is NOT a paper symbol — must be refused (gold uses the MT5 DEMO path)
         st_g, raw_g = _http_post(f"http://127.0.0.1:{port}/api/control", {"action": "close_paper", "symbol": "XAUUSD_i"})
@@ -1677,13 +1690,13 @@ def test_gold_candles_survive_corrupt_encoding_and_resume_append(tmp_path: Path)
 
 def test_paper_close_without_worker_is_rejected_not_queued(tmp_path: Path, monkeypatch) -> None:
     from trade_mcp.studio_app import close_paper_position, StudioDataReader
-    monkeypatch.setattr("trade_mcp.studio_app._paper_worker_running", lambda root: False)
+    monkeypatch.setattr("trade_mcp.studio_app._live_session", lambda root, name: None)
     result = close_paper_position(tmp_path, {"symbol": "AUDJPY_i"})
     assert not result["ok"]
     assert not (tmp_path / "logs" / "paper_close_requests.jsonl").exists()
     reports = tmp_path / "reports" / "paper_live"
     reports.mkdir(parents=True)
-    snapshot = {"engine_version":"v5", "symbols":{"NAS100_i":{
+    snapshot = {"engine_version":"v5", "mode":"live", "worker_session_id":"fixture", "symbols":{"NAS100_i":{
         "open_positions":[{"side":"buy", "volume":0.15, "avg_entry":27302.1, "stop":27264.8}],
         "radar":{"status":"IN TRADE"}}}}
     (reports / "multi_symbol_aw_v5_live.json").write_text(json.dumps(snapshot))
@@ -1696,7 +1709,7 @@ def test_paper_close_without_worker_is_rejected_not_queued(tmp_path: Path, monke
     assert state["saved_paper_positions"][0]["symbol"] == "NAS100_i"
     assert state["multi"]["open_count"] == 0
     assert not (tmp_path / "logs" / "multi_symbol_aw_v5_trades.jsonl").exists()
-    monkeypatch.setattr("trade_mcp.studio_app._paper_worker_running", lambda root: True)
+    monkeypatch.setattr("trade_mcp.studio_app._live_session", lambda root, name: "fixture")
     resumed = StudioDataReader(tmp_path, enable_mt5_history=False).build_state()
     assert len(resumed["open_positions"]) == 1
     assert resumed["saved_paper_positions"] == []

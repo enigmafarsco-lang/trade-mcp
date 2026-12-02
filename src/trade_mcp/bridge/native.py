@@ -30,6 +30,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ..config import TF_SECONDS
+from ..market_time import ChartClock, to_epoch
 from ..mcpclient import McpError, McpHttpClient
 from .base import BridgeError
 
@@ -214,33 +215,9 @@ def records(payload: Any, *preferred: str, depth: int = 4) -> list[dict[str, Any
     return [item for item in items or [] if isinstance(item, dict)]
 
 
-def to_epoch(value: Any) -> int:
-    """Accept epoch seconds, epoch milliseconds, or an ISO/naive datetime string."""
-    if value is None or isinstance(value, bool):
-        return 0
-    if isinstance(value, (int, float)):
-        number = int(value)
-        return number // 1000 if number > 100_000_000_000 else number
-    text = str(value).strip()
-    if not text:
-        return 0
-    if re.fullmatch(r"\d+", text):
-        return to_epoch(int(text))
-    parsed: datetime | None = None
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y.%m.%d %H:%M:%S", "%Y.%m.%d %H:%M"):
-            try:
-                parsed = datetime.strptime(text, fmt)
-                break
-            except ValueError:
-                continue
-    if parsed is None:
-        return 0
-    if parsed.tzinfo is None:  # server-time values are treated as UTC
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return int(parsed.timestamp())
+def chart_clock_from_info(clock: Any) -> ChartClock:
+    return ChartClock.from_wire(find(clock, "trade_server_time") or find(clock, "trade_server_last_known_time"),
+                                find(clock, "utc_time"))
 
 
 def iso(dt: datetime) -> str:
@@ -333,7 +310,7 @@ class NativeBridge:
         self._errors = 0
         self._last_error = ""
         self.last_raw: dict[str, Any] = {}
-        self._history_clock: tuple[float, int] | None = None
+        self._history_clock: tuple[float, ChartClock] | None = None
 
     # ------------------------------------------------------------- plumbing
     @property
@@ -496,6 +473,7 @@ class NativeBridge:
             "trade_allowed": as_bool(find(raw, "trade_allowed"), True),
             "trade_expert": as_bool(find(raw, "trade_expert", "expert_trading_allowed"), True),
             "trade_mode": mode if mode in {"demo", "real", "contest"} else "real",
+            "margin_mode": find(account, "margin_mode", "account_margin_mode"),
         }
 
     # ------------------------------------------------------------- symbols
@@ -644,28 +622,25 @@ class NativeBridge:
         step = TF_SECONDS.get(period, 900)
         # Ask for a generous window so weekends/holidays cannot starve the response.
         # History timestamps are broker wall-clock time, not the host's UTC.
-        # Cache only the clock offset, not the last market price/tick.
+        # Cache a server clock sample, not a quote. Never re-interpret a naive
+        # broker label in the workstation timezone.
         clock = self._history_clock
         if clock is None or time.monotonic() - clock[0] > 60:
-            clock_raw = self.call("get_time_information")
-            utc = to_epoch(find(clock_raw, "utc_time"))
-            # A workstation timezone is not the broker timezone. Never infer one
-            # from local_time. A stale/non-timezone-like server delta is unknown.
-            server = to_epoch(find(clock_raw, "trade_server_time")) or to_epoch(
-                find(clock_raw, "trade_server_last_known_time"))
-            delta = server-utc if server and utc else None
-            known = (delta is not None and abs(delta) <= 14*3600
-                     and abs(delta-round(delta/900)*900) <= 2)
-            offset = round(delta/900)*900 if known else 0
-            self._history_clock_verified = known
-            self._history_clock = (time.monotonic(), offset)
-        now = datetime.now(timezone.utc) + timedelta(seconds=self._history_clock[1])
+            sample = chart_clock_from_info(self.call("get_time_information"))
+            self._history_clock = (time.monotonic(), sample)
+        sampled_at, sample = self._history_clock
+        if sample.server is not None:
+            now = sample.server.replace(tzinfo=None) + timedelta(seconds=time.monotonic() - sampled_at)
+        else:
+            # Older bridges may expose only UTC. Keep rates readable, but do
+            # not claim an offset/verified UTC for the returned naive history.
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
         start = now - timedelta(seconds=step * (bars + 5) * 3)
         raw = self.call(
             "get_chart_history",
             {
-                "datetime_from": iso(start),
-                "datetime_to": iso(now + timedelta(seconds=step)),
+                "datetime_from": start.isoformat(timespec="seconds"),
+                "datetime_to": (now + timedelta(seconds=step)).isoformat(timespec="seconds"),
                 "symbol": wanted,
                 "period": period,
                 # The tool may return the FIRST N records in the interval.
@@ -681,9 +656,14 @@ class NativeBridge:
             closed = as_float(find(row, "close"))
             if not opened and not closed:
                 continue
+            raw_time = find(row, "time", "datetime", "date", "timestamp")
+            chart_time, utc_time = sample.history_times(raw_time)
             out.append(
                 {
-                    "time": to_epoch(find(row, "time", "datetime", "date", "timestamp")),
+                    "time": to_epoch(raw_time),  # legacy field; consumers may depend on its exact encoding
+                    "time_chart": chart_time,
+                    "time_utc": utc_time,
+                    "time_source": "broker_history_clock_normalized" if utc_time is not None else "broker_clock_unverified",
                     "open": opened,
                     "high": as_float(find(row, "high")),
                     "low": as_float(find(row, "low")),
@@ -693,19 +673,6 @@ class NativeBridge:
                     "spread": as_int(find(row, "spread"), 0),
                 }
             )
-        # Keep legacy broker chart timestamps, but give UTC-sensitive consumers an
-        # explicit normalized value. Never subtract the offset from timezone-aware data.
-        explicit_utc = {}
-        for row in rows:
-            raw_time = find(row, "time", "datetime", "date", "timestamp")
-            stamp = to_epoch(raw_time)
-            text = str(raw_time).strip()
-            aware = bool(re.search(r"(?:Z|[+-]\d{2}:?\d{2})$", text))
-            explicit_utc[stamp] = stamp if aware else (stamp-self._history_clock[1]
-                if getattr(self, '_history_clock_verified', False) else None)
-        for bar in out:
-            bar["time_utc"] = explicit_utc[bar["time"]]
-            bar["time_source"] = "broker_history_clock_normalized" if bar["time_utc"] is not None else "broker_clock_unverified"
         out = sorted({bar["time"]: bar for bar in out if bar["time"] > 0}.values(),
                      key=lambda bar: bar["time"])[-bars:]
         if not out:
@@ -840,10 +807,12 @@ class NativeBridge:
         order = as_int(find(raw, "order", "order_ticket"), 0)
         deal = as_int(find(raw, "deal", "deal_ticket"), 0)
         ok = as_bool(find(raw, "ok", "success"), False)
+        reported_retcode = retcode
         if retcode == 0 and (ok or order or deal):
             retcode = 10009  # TRADE_RETCODE_DONE
         return {
             "retcode": retcode,
+            "reported_retcode": reported_retcode,  # zero means legacy inference, not broker fill evidence
             "retcode_text": as_text(
                 find(raw, "retcode_text", "description", "message", "comment"),
                 "done" if retcode == 10009 else "unknown",

@@ -40,9 +40,10 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from publish_runtime_report import sanitize  # noqa: E402
 
-from trade_mcp.bridge.native import find, records, terminal_connection, to_epoch  # noqa: E402
+from trade_mcp.bridge.native import chart_clock_from_info, find, records, terminal_connection, to_epoch  # noqa: E402
 from trade_mcp.config import Config, load_dotenv  # noqa: E402
 from trade_mcp.daytrade import m1_rows  # noqa: E402
+from trade_mcp.market_time import ChartClock, parse_timestamp as timestamp  # noqa: E402
 from trade_mcp.mcpclient import McpError, McpHttpClient  # noqa: E402
 
 RAW_LIMITS = {"terminal_get_info": 1, "get_time_information": 1,
@@ -115,20 +116,13 @@ def number(value: Any) -> float:
     return result
 
 
-def timestamp(value: Any) -> datetime | None:
-    # Numbers and timezone-less strings are not assumed to be UTC.
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    try:
-        return datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        for fmt in ("%Y.%m.%d %H:%M:%S", "%Y.%m.%d %H:%M"):
-            try:
-                return datetime.strptime(text, fmt)
-            except ValueError:
-                continue
-    return None
+def engine_clock(source: Any, info: Any) -> tuple[float, datetime]:
+    """Pair the legacy engine epoch with the broker's displayed history-window label."""
+    clock = chart_clock_from_info(info)
+    if clock.server is None:
+        raise Blocked("timestamp_unverified")
+    source.chart_clock = clock
+    return float(to_epoch(clock.server)), clock.server.replace(tzinfo=None)
 
 
 def aware(value: datetime | None) -> bool:
@@ -178,7 +172,7 @@ def reported_spec(row: dict[str, Any]) -> dict[str, float]:
     return spec
 
 
-def compact_bars(body: Any) -> tuple[list[list[float]], list[Any]]:
+def compact_bars(body: Any, *, clock: ChartClock | None = None) -> tuple[list[list[float]], list[Any]]:
     raw = records(body, "candles", "rates", "bars", "history", "data")
     if not raw:
         raise Blocked("empty_data")
@@ -190,7 +184,9 @@ def compact_bars(body: Any) -> tuple[list[list[float]], list[Any]]:
             raw_time = find(row, "time", "datetime", "date", "timestamp")
             dt = timestamp(raw_time)
             kinds.add("aware" if aware(dt) else "naive" if dt is not None else "opaque")
-            stamp = to_epoch(raw_time)
+            stamp = clock.history_times(raw_time)[0] if clock else to_epoch(raw_time)
+            if stamp is None:
+                raise Blocked("timestamp_unverified")
             vals = [number(find(row, "open")), number(find(row, "high")),
                     number(find(row, "low")), number(find(row, "close")),
                     number(find(row, "tick_volume", "volume", "tick_count"))]
