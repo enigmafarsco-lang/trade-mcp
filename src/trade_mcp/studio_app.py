@@ -119,6 +119,31 @@ def _safe_float(val: Any, default: float = 0.0) -> float:
         return default
 
 
+def _account_realized_pnl(account: dict[str, Any]) -> float:
+    """Return closed-trade P&L without floating P&L.
+
+    V5 account snapshots expose ``realized_pnl_usd`` explicitly.  Older/foreign
+    snapshots may only have ``net_profit_usd``; use that as a fallback, but
+    never add floating twice to an equity-inclusive legacy value when a
+    dedicated realized field is present.
+    """
+    if not isinstance(account, dict):
+        return 0.0
+    if "realized_pnl_usd" in account:
+        return _safe_float(account.get("realized_pnl_usd"), 0.0)
+    # Legacy snapshots did not always carry a realized field.  Balance minus
+    # initial capital is the unambiguous closed-P&L identity when available
+    # (works for both the base suite's equity-inclusive net and the wrapper's
+    # older realized-only net).  Otherwise retain the historical fallback.
+    if "balance_usd" in account and "initial_capital_usd" in account:
+        return round(
+            _safe_float(account.get("balance_usd"), 0.0)
+            - _safe_float(account.get("initial_capital_usd"), 0.0),
+            2,
+        )
+    return _safe_float(account.get("net_profit_usd"), 0.0)
+
+
 def _read_json(path: Path) -> dict[str, Any] | None:
     try:
         if not path.is_file():
@@ -850,6 +875,7 @@ class StudioDataReader:
         # 1) Gold summary
         gold_tick = _symbol_tick_stats(self.logs_dir, "XAUUSD_i", now_ts=now_ts)
         gold_open: list[dict[str, Any]] = []
+        gold_saved_tickets: list[dict[str, Any]] = []
         gold_recent_trades: list[dict[str, Any]] = []
         gold_pnl = 0.0
         gold_balance = 0.0
@@ -870,7 +896,8 @@ class StudioDataReader:
             sh = gold_raw.get("strategy_shadow") or {}
             ls = gold_raw.get("live_state") or {}
             gold_mode_label = "DRY-RUN" if gold_raw.get("dry_run") else "MT5 DEMO LIVE"
-            if gold_raw.get("mode") == "stopped":
+            gold_stopped = gold_raw.get("mode") == "stopped"
+            if gold_stopped:
                 gold_mode_label = "DEMO STOPPED"
             gold_login = da.get("login")
             gold_server = str(da.get("server") or "")
@@ -900,7 +927,7 @@ class StudioDataReader:
                     if _entry > 0.0 and _vol > 0.0 and _px_now > 0.0:
                         _diff = (_px_now - _entry) if _side == "BUY" else (_entry - _px_now)
                         _pnl_f = round(_diff * _vol * 100.0, 2)
-                    gold_open.append({
+                    ticket_row = {
                         "symbol": "XAUUSD_i",
                         "venue": "MT5 DEMO",
                         "ticket": t.get("ticket"),
@@ -911,7 +938,15 @@ class StudioDataReader:
                         "engine": str(t.get("engine") or ""),
                         "pnl_usd": _pnl_f,
                         "open_ts": (gold_open_ts.get(_ticket_i) if _ticket_i is not None else None),
-                    })
+                    }
+                    if gold_stopped:
+                        # A stopped worker is not monitoring these broker tickets.
+                        # Preserve the evidence, but never present it as a live,
+                        # currently managed Studio position.
+                        ticket_row["snapshot_only"] = True
+                        gold_saved_tickets.append(ticket_row)
+                    else:
+                        gold_open.append(ticket_row)
             for tr in gold_raw.get("recent_trades") or []:
                 if isinstance(tr, dict):
                     gold_recent_trades.append({"symbol": "XAUUSD_i", **tr})
@@ -921,7 +956,7 @@ class StudioDataReader:
             gold_mode_label = "V5 PAPER LIVE"
             gold_balance = round(_safe_float(acct.get("balance_usd"), 1000.0), 2)
             gold_equity = round(_safe_float(acct.get("equity_usd"), gold_balance), 2)
-            gold_pnl = round(_safe_float(acct.get("net_profit_usd"), 0.0), 2)
+            gold_pnl = round(_account_realized_pnl(acct), 2)
             gold_trades_cnt = int(acct.get("trades_count") or 0)
             gold_risk_mult = _safe_float(acct.get("risk_multiplier"), 1.0)
             gold_updated = gold_raw.get("updated_utc")
@@ -1000,7 +1035,7 @@ class StudioDataReader:
             meta = (sdata or {}).get("meta") or {}
             price = _safe_float(q.get("bid"), tstat["last_bid"]) or scan_quotes.get(sym, 0.0)
             session_cnt = int(acct.get("trades_count") or 0)
-            session_realized = _safe_float(acct.get("net_profit_usd"), 0.0)
+            session_realized = _account_realized_pnl(acct)
             floating = _safe_float(acct.get("floating_pnl_usd"), 0.0)
             log_cnt, log_pnl = today_multi_by_sym.get(sym, (0, 0.0))
             if log_cnt > session_cnt:
@@ -1173,6 +1208,8 @@ class StudioDataReader:
                 "orders_filled": gold_orders_filled,
                 "daily_loss_halted": gold_daily_halted,
                 "open_count": len(gold_open),
+                "snapshot_open_count": len(gold_saved_tickets),
+                "saved_open_tickets": gold_saved_tickets,
                 "updated_utc": gold_updated,
             },
             "multi": {
@@ -1196,7 +1233,12 @@ class StudioDataReader:
                 for m in GOLD_MODEL_CHOICES
             ],
             "summary": {
-                "combined_pnl_usd": round(gold_pnl + proven_pnl, 2),
+                # Total must reconcile Gold + every non-gold symbol.  The
+                # proven-only figure remains available separately for the
+                # NAS100/XAGUSD card; omitting the watchlist made the header
+                # disagree with the board by the watchlist P&L.
+                "combined_pnl_usd": round(gold_pnl + all_non_gold_pnl, 2),
+                "proven_combined_pnl_usd": round(gold_pnl + proven_pnl, 2),
                 "recording_active_symbols": recording_symbols_count,
                 "total_symbols": len(ALL_STUDIO_SYMBOLS),
                 "total_open_positions": len(gold_open) + len(multi_open),
@@ -1204,7 +1246,9 @@ class StudioDataReader:
             "open_positions": gold_open + multi_open,
             "saved_paper_positions": saved_paper_positions,
             "symbols_board": board,
-            "time_buckets": _compute_time_buckets(all_closed_trades),
+            # "Last 5 Hours" must mean the last five hours from now, not the
+            # last five hours ending at a stale trade in an old journal.
+            "time_buckets": _compute_time_buckets(all_closed_trades, ref_ts=now_ts),
             "activity_feed": feed[:50],
             "supervisor": supervisor.status() if supervisor is not None else {"read_only": True, "workers": {}},
         }
@@ -2777,7 +2821,7 @@ class StudioDataReader:
             f"Studio build: {self.studio_build}",
             (
                 f"Workers: Gold={'RUN' if (workers.get('gold_demo') or {}).get('running') else 'OFF'} | "
-                f"12-Symbols={'RUN' if (workers.get('multi_paper') or {}).get('running') else 'OFF'} | "
+                f"All-{len(ALL_STUDIO_SYMBOLS) - 1}={'RUN' if (workers.get('multi_paper') or {}).get('running') else 'OFF'} | "
                 f"Recording Logs: {sm['recording_active_symbols']}/{sm['total_symbols']}"
             ),
             "",
@@ -2794,6 +2838,16 @@ class StudioDataReader:
         ]
         if g.get("daily_loss_halted"):
             lines.append("  WARNING: Daily loss limit reached — new entries paused.")
+        if g.get("saved_open_tickets"):
+            lines.append(
+                f"  STOPPED SNAPSHOT: {len(g['saved_open_tickets'])} broker ticket(s) from the last "
+                "Gold report are NOT monitored; verify them in MT5. They are not counted as live positions."
+            )
+            for tkt in g["saved_open_tickets"]:
+                lines.append(
+                    f"    #{tkt.get('ticket')} {tkt.get('side')} {tkt.get('volume')} @ {tkt.get('entry')} "
+                    f"(SL {tkt.get('sl')})"
+                )
 
         lines.append("")
         lines.append("[2] TIME PERIOD PROFIT / LOSS")

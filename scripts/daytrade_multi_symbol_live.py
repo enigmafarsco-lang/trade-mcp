@@ -595,7 +595,10 @@ def _compute_portfolio_totals(
             continue
         bid, ask = last_quotes.get(sym, (0.0, 0.0))
         acct = eng.account_summary(bid, ask)
-        realized += float(acct["net_profit_usd"])
+        # ``net_profit_usd`` historically meant equity-inclusive P&L in the
+        # base suite but realized-only P&L when auxiliary engines exist.
+        # Always aggregate the explicit realized field and add floating once.
+        realized += float(acct.get("realized_pnl_usd", acct["net_profit_usd"]))
         floating += float(acct["floating_pnl_usd"])
         trades += int(acct["trades_count"])
         wins += int(acct["wins"])
@@ -665,7 +668,7 @@ def _print_dashboard(
             d = eng.digits
             acct = eng.account_summary(bid, ask)
             radar = eng.radar_summary(bid, ask)
-            sym_total = float(acct["net_profit_usd"]) + float(acct["floating_pnl_usd"])
+            sym_total = float(acct.get("realized_pnl_usd", acct["net_profit_usd"])) + float(acct["floating_pnl_usd"])
             label = sym if role == "PROVEN" else f"{sym} (watch)"
             st_lbl = radar["status"]
             if st_lbl == "MARKET_CLOSED":

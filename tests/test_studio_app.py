@@ -82,6 +82,12 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path) -> No
                     "account": {"net_profit_usd": 13.43, "floating_pnl_usd": 0.0, "trades_count": 2},
                     "open_positions": [],
                 },
+                "US500_i": {
+                    "role": "watch",
+                    "quote": {"bid": 6100.0, "ask": 6100.5},
+                    "account": {"net_profit_usd": -12.50, "floating_pnl_usd": 0.0, "trades_count": 1},
+                    "open_positions": [],
+                },
             },
         }),
         encoding="utf-8",
@@ -119,13 +125,21 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path) -> No
         assert state["gold"]["mode"] == "MT5 DEMO LIVE"
         assert state["gold"]["pnl_usd"] == 55.2
         assert state["multi"]["proven_pnl_usd"] == 29.35
-        assert state["summary"]["combined_pnl_usd"] == 84.55
+        assert state["multi"]["all_pnl_usd"] == 16.85
+        # Total = Gold + all 21 non-gold symbols (incl. watchlist), not just
+        # NAS100/XAGUSD.  The old assertion encoded the omitted-watchlist bug.
+        assert state["summary"]["combined_pnl_usd"] == 72.05
+        assert state["summary"]["proven_combined_pnl_usd"] == 84.55
         assert state["summary"]["recording_active_symbols"] == 1
         assert len(state["symbols_board"]) == 22
         assert len(state["open_positions"]) == 1
         assert len(state["activity_feed"]) >= 3
         assert state["time_buckets"][0]["label"] == "Last 5 Hours"
-        assert state["time_buckets"][0]["pnl_usd"] == 55.2
+        # The fixture trades are from 2026-11-30; on the current clock they
+        # belong to Earlier Days, not a trade-anchored "last" five hours.
+        assert state["time_buckets"][0]["pnl_usd"] == 0.0
+        assert state["time_buckets"][0]["trades"] == 0
+        assert any(b["label"] == "Earlier Days" and b["pnl_usd"] == 55.2 for b in state["time_buckets"])
 
         st_chart, raw_chart = _http_get(f"{base}/api/chart?symbol=XAUUSD_i")
         assert st_chart == 200
@@ -143,7 +157,8 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path) -> No
         rep_obj = json.loads(raw_rep)
         assert rep_obj["ok"] is True
         assert "ALL-WEATHER V5 STUDIO REPORT" in rep_obj["report"]
-        assert "PROFIT / LOSS: Gold +$55.20 | NAS100+XAGUSD +$29.35" in rep_obj["report"]
+        assert "PROFIT / LOSS: Gold +$55.20 | NAS100+XAGUSD +$29.35 | All-21 +$16.85 | Total +$72.05" in rep_obj["report"]
+        assert "Workers: Gold=OFF | All-21=OFF" in rep_obj["report"]
         assert "R/DD" not in rep_obj["report"]
 
         # Controls MUST be blocked cleanly (403) in read_only mode
@@ -1721,3 +1736,92 @@ def test_studio_shutdown_button_endpoint_stops_server_and_frees_port(tmp_path: P
             sock.bind(("127.0.0.1", port))
     finally:
         server.server_close()
+
+
+def test_account_summary_realized_and_floating_are_never_double_counted(tmp_path: Path) -> None:
+    """Auxiliary engines must not turn net_profit_usd into a double-counted total."""
+    from trade_mcp.multi_symbol_aw_v4 import NormalizedAllWeatherV5
+    from trade_mcp.studio_app import StudioDataReader, _account_realized_pnl
+
+    # Legacy/base-style account: net is equity-inclusive, so the helper must
+    # derive closed P&L from balance - initial rather than add floating again.
+    legacy = {
+        "initial_capital_usd": 1000.0,
+        "balance_usd": 1010.0,
+        "equity_usd": 1020.0,
+        "net_profit_usd": 20.0,
+        "floating_pnl_usd": 10.0,
+    }
+    assert _account_realized_pnl(legacy) == 10.0
+    assert _account_realized_pnl({"net_profit_usd": 20.0, "floating_pnl_usd": 0.0}) == 20.0
+
+    eng = NormalizedAllWeatherV5(
+        symbol="NAS100_i",
+        price_scale=10.0,
+        usd_per_price_unit=1.0,
+        lot_scale=1.0,
+        wave_model="v5_m5_pullback",
+    )
+    # Simulate one already-closed wave and one open mark without depending on
+    # a strategy entry path.
+    eng.suite.realized_pnl_usd = 10.0
+    eng.suite.trades_closed.append({"net_pnl_usd": 10.0})
+    eng.floating_pnl_usd = lambda bid, ask: 10.0  # type: ignore[method-assign]
+    acct = eng.account_summary(100.0, 100.5)
+    assert acct["realized_pnl_usd"] == 10.0
+    assert acct["net_profit_usd"] == 20.0
+    assert acct["floating_pnl_usd"] == 10.0
+    assert _account_realized_pnl(acct) == 10.0
+
+    root = tmp_path
+    reports = root / "reports" / "paper_live"
+    reports.mkdir(parents=True)
+    (reports / "multi_symbol_aw_v5_live.json").write_text(json.dumps({
+        "schema": "multi_symbol_aw_v5_live_v1",
+        "updated_utc": "2026-12-02T10:00:00+00:00",
+        "symbols": {
+            "NAS100_i": {
+                "role": "proven",
+                "quote": {"bid": 100.0, "ask": 100.5},
+                "account": {
+                    "initial_capital_usd": 1000.0,
+                    "balance_usd": 1010.0,
+                    "equity_usd": 1020.0,
+                    "net_profit_usd": 20.0,
+                    "floating_pnl_usd": 10.0,
+                    "trades_count": 1,
+                },
+                "open_positions": [],
+            },
+        },
+    }))
+    state = StudioDataReader(root, enable_mt5_history=False).build_state()
+    row = next(r for r in state["symbols_board"] if r["symbol"] == "NAS100_i")
+    assert row["pnl_usd"] == 20.0  # 10 realized + 10 floating, not 30
+
+
+def test_stopped_gold_tickets_are_saved_snapshot_not_live_positions(tmp_path: Path) -> None:
+    reports = tmp_path / "reports" / "paper_live"
+    reports.mkdir(parents=True)
+    (reports / "gold_demo_v5_live.json").write_text(json.dumps({
+        "schema": "gold_demo_v5_live_v1",
+        "mode": "stopped",
+        "dry_run": False,
+        "updated_utc": "2026-12-02T10:00:00+00:00",
+        "demo_account": {"login": 1, "server": "Demo", "session_pnl_usd": 5.0},
+        "open_tickets": [
+            {"ticket": 777, "side": "buy", "volume": 0.02, "open_price": 4200.0, "sl": 4195.0}
+        ],
+        "recent_trades": [],
+    }))
+    from trade_mcp.studio_app import StudioDataReader
+    state = StudioDataReader(tmp_path, enable_mt5_history=False).build_state()
+    assert state["gold"]["mode"] == "DEMO STOPPED"
+    assert state["gold"]["open_count"] == 0
+    assert state["gold"]["snapshot_open_count"] == 1
+    assert state["gold"]["saved_open_tickets"][0]["ticket"] == 777
+    assert state["summary"]["total_open_positions"] == 0
+    assert not [p for p in state["open_positions"] if p.get("ticket") == 777]
+    report = StudioDataReader(tmp_path, enable_mt5_history=False).build_text_report()
+    assert "STOPPED SNAPSHOT" in report
+    assert "NOT monitored" in report

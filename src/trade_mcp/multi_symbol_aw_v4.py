@@ -654,29 +654,33 @@ class NormalizedAllWeatherV4:
     def account_summary(self, bid: float = 0.0, ask: float = 0.0) -> dict[str, Any]:
         s = self.price_scale
         acct = self.suite.account_summary(bid / s if bid > 0 else 0.0, ask / s if ask > 0 else 0.0)
-        if self.crypto_engine is not None or self.m5_engine is not None:
-            realized = self.realized_pnl_usd
-            flt = self.floating_pnl_usd(bid, ask) if (bid > 0.0 and ask > 0.0) else 0.0
-            wins = sum(1 for w in self.waves_closed if float(w.get("net_pnl_usd", 0.0)) > 0.0)
-            losses = len(self.waves_closed) - wins
-            eq = float(self.initial_capital_usd)
-            pk = eq
-            dd = 0.0
-            for w in self.waves_closed:
-                eq += float(w.get("net_pnl_usd", 0.0))
-                if eq > pk:
-                    pk = eq
-                if (pk - eq) > dd:
-                    dd = pk - eq
-            acct["realized_pnl_usd"] = round(realized, 2)
-            acct["net_profit_usd"] = round(realized, 2)
-            acct["floating_pnl_usd"] = round(flt, 2)
-            acct["balance_usd"] = round(float(self.initial_capital_usd) + realized, 2)
-            acct["equity_usd"] = round(float(self.initial_capital_usd) + realized + flt, 2)
-            acct["trades_count"] = len(self.waves_closed)
-            acct["wins"] = wins
-            acct["losses"] = losses
-            acct["max_dd_usd"] = round(dd if self._m5_only else max(float(acct.get("max_dd_usd", 0.0)), dd), 2)
+        # ``net_profit_usd`` from the base suite is equity-inclusive
+        # (realized + floating).  The wrapper owns auxiliary crypto/M5 engines,
+        # so expose one unambiguous pair: ``realized_pnl_usd`` is closed P&L
+        # only and ``floating_pnl_usd`` is the open mark.  Consumers must total
+        # those two, never add floating to an already equity-inclusive net.
+        realized = self.realized_pnl_usd
+        flt = self.floating_pnl_usd(bid, ask) if (bid > 0.0 and ask > 0.0) else 0.0
+        wins = sum(1 for w in self.waves_closed if float(w.get("net_pnl_usd", 0.0)) > 0.0)
+        losses = len(self.waves_closed) - wins
+        eq = float(self.initial_capital_usd)
+        pk = eq
+        dd = 0.0
+        for w in self.waves_closed:
+            eq += float(w.get("net_pnl_usd", 0.0))
+            if eq > pk:
+                pk = eq
+            if (pk - eq) > dd:
+                dd = pk - eq
+        acct["realized_pnl_usd"] = round(realized, 2)
+        acct["net_profit_usd"] = round(realized + flt, 2)
+        acct["floating_pnl_usd"] = round(flt, 2)
+        acct["balance_usd"] = round(float(self.initial_capital_usd) + realized, 2)
+        acct["equity_usd"] = round(float(self.initial_capital_usd) + realized + flt, 2)
+        acct["trades_count"] = len(self.waves_closed)
+        acct["wins"] = wins
+        acct["losses"] = losses
+        acct["max_dd_usd"] = round(dd if self._m5_only else max(float(acct.get("max_dd_usd", 0.0)), dd), 2)
         acct["symbol"] = self.symbol
         acct["wave_model"] = self.wave_model
         acct["price_scale"] = round(self.price_scale, 4)
