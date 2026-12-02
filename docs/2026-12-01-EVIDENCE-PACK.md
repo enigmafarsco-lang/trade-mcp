@@ -562,3 +562,10 @@ PYTHONPATH=src python3 scripts/audit_m1_slope_examples.py \
 ```
 
 **(د)** دادهٔ بعد از ۲۰۲۶-۱۲-۰۲ را **دست‌نخورده** نگه دار (هیچ اجرا/arm تازه‌ای رویش نریز تا وقتی قفل‌معیار اپریوری بسته شود).
+
+## ۱۷-۹) ابزار تفکیک موتور (۲۰۲۶-۱۲-۰۲) — `scripts/audit_gold_engine_pnl.py`
+
+به‌جای «اسکریپت پیستی»، همین را به ریپو اضافه کردم تا تو فقط **یک دستور** اجرا کنی:
+`python3 scripts/audit_gold_engine_pnl.py --journal ~/trade-mcp-live/logs/gold_demo_v5_trades.jsonl --flag-usd 100`
+خروجی: Σ/n/W-L/avg/best/worst به تفکیک `engine` + Σ روزانهٔ هر موتور + تفکیک M5 (« knobهای طلا فقط همین‌جاست ») در برابر بقیه + دامپ کامل ردیف‌های بزرگ (|pnl| ≥ 100، از جمله ردیفِ +250.92$ ۲۰۲۶-۱۱-۳۰ ۱۶:۵۴:۱۸). فقط خواندنی است؛ چیزی deploy نمی‌کند.
+(تست‌شده روی `logs/multi_symbol_aw_v5_trades.jsonl` ریت موک.)
