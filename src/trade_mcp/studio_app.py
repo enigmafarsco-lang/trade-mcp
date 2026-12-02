@@ -1103,6 +1103,16 @@ class StudioDataReader:
                 board[0]["trades"] = gold_trades_cnt
                 board[0]["pnl_usd"] = gold_pnl
 
+        # A stopped worker's baskets are historical evidence, not live positions.
+        # Preserve them separately; never fabricate an exit or rewrite the journal.
+        saved_paper_positions = []
+        if not paper_running:
+            saved_paper_positions = [dict(p, snapshot_only=True) for p in multi_open]
+            multi_open = []
+            for row in board[1:]:
+                row["open_count"] = 0
+                row["radar"] = {"status": "STOPPED · SAVED SNAPSHOT", "pct_to_trigger": 0}
+
         all_closed_trades: list[dict[str, Any]] = merged_gold_trades + list(multi_trades)
         recent_for_feed: list[dict[str, Any]] = merged_gold_trades[-30:] + list(multi_trades)[-60:]
         for tr in recent_for_feed:
@@ -1175,6 +1185,7 @@ class StudioDataReader:
                 "total_open_positions": len(gold_open) + len(multi_open),
             },
             "open_positions": gold_open + multi_open,
+            "saved_paper_positions": saved_paper_positions,
             "symbols_board": board,
             "time_buckets": _compute_time_buckets(all_closed_trades),
             "activity_feed": feed[:50],

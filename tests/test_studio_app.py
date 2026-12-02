@@ -1668,7 +1668,20 @@ def test_paper_close_without_worker_is_rejected_not_queued(tmp_path: Path, monke
     assert not (tmp_path / "logs" / "paper_close_requests.jsonl").exists()
     reports = tmp_path / "reports" / "paper_live"
     reports.mkdir(parents=True)
-    (reports / "multi_symbol_aw_v5_live.json").write_text('{"engine_version":"v5"}')
+    snapshot = {"engine_version":"v5", "symbols":{"NAS100_i":{
+        "open_positions":[{"side":"buy", "volume":0.15, "avg_entry":27302.1, "stop":27264.8}],
+        "radar":{"status":"IN TRADE"}}}}
+    (reports / "multi_symbol_aw_v5_live.json").write_text(json.dumps(snapshot))
     state = StudioDataReader(tmp_path, enable_mt5_history=False).build_state()
     assert not state["multi"]["active"]
     assert all(row["mode"] != "PAPER LIVE" for row in state["symbols_board"][1:])
+
+    assert not [p for p in state["open_positions"] if p["venue"] == "PAPER"]
+    assert len(state["saved_paper_positions"]) == 1
+    assert state["saved_paper_positions"][0]["symbol"] == "NAS100_i"
+    assert state["multi"]["open_count"] == 0
+    assert not (tmp_path / "logs" / "multi_symbol_aw_v5_trades.jsonl").exists()
+    monkeypatch.setattr("trade_mcp.studio_app._paper_worker_running", lambda root: True)
+    resumed = StudioDataReader(tmp_path, enable_mt5_history=False).build_state()
+    assert len(resumed["open_positions"]) == 1
+    assert resumed["saved_paper_positions"] == []

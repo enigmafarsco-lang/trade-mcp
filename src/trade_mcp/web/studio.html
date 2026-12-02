@@ -744,6 +744,7 @@
             <div id="openList" class="list-box">
               <div class="empty-note">No open positions right now.</div>
             </div>
+            <div id="savedPaperPositions" class="list-box" style="display:none"></div>
           </div>
 
       </div>
@@ -2494,6 +2495,13 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         </div>
       `).join("") : '<div class="empty-note">No open positions right now.</div>';
 
+      const savedBox = document.getElementById("savedPaperPositions");
+      const saved = s.saved_paper_positions || [];
+      savedBox.style.display = saved.length ? "block" : "none";
+      savedBox.innerHTML = saved.length ?
+        `<div class="empty-note">موتور پیپر خاموش است — ${saved.length} پوزیشن در آخرین گزارش ذخیره شده؛ نه فعال تأییدشده و نه بسته‌شده. این فهرست فقط آرشیو است. زمان گزارش: ${esc((s.multi || {}).updated_utc || "نامشخص")}</div>` +
+        saved.map(p => `<div class="item-row"><div class="item-main"><b>${esc(p.symbol)}</b> · ${esc(p.side)} ${Number(p.volume).toFixed(2)}<div class="item-sub">SAVED SNAPSHOT · Entry ${fmtPrice(p.entry)} · آخرین سود/زیان ذخیره‌شده: ${fmtUsd(p.pnl_usd)}</div></div></div>`).join("") : "";
+
       const feed = s.activity_feed || [];
       document.getElementById("feedList").innerHTML = feed.length ? feed.map(ev => {
         const rightHtml = ev.pnl_usd !== null && ev.pnl_usd !== undefined
@@ -2975,7 +2983,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const tTxt = p0.open_ts ? fmtSlopeT(Number(p0.open_ts)) : "?";
       const venueTxt = p0.venue === "MT5 DEMO"
         ? `tickets ${demoOpens.map(p => "#" + (p.ticket || "?")).join(", ")}`
-        : `${p0.venue || "PAPER"} (بستن از UI پشتیبانی نمی‌شود)`;
+        : `${p0.venue || "PAPER"}`;
       metaEl.textContent = `OPEN ${p0.side} ${Number(p0.volume).toFixed(2)} @ ${fmtPrice(p0.entry)} · SL ${fmtPrice(p0.sl)} · open ${tTxt} · P/L ${pnlTxt} · ${venueTxt}`;
     }
 
