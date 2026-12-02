@@ -1287,8 +1287,15 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
 
+      // Open positions on this symbol — their entries must always fit the y-range (dot must be on the chart)
+      const openHere = ((latestState && latestState.open_positions) || [])
+        .filter(p => String(p.symbol || "").toUpperCase() === String(data.symbol || selectedSymbol).toUpperCase());
       let mn = Math.min(...bars.map(b => b.l));
       let mx = Math.max(...bars.map(b => b.h));
+      openHere.forEach(p => {
+        const e0 = Number(p.entry);
+        if (isFinite(e0) && e0 > 0) { if (e0 < mn) mn = e0; if (e0 > mx) mx = e0; }
+      });
       const pad = (mx - mn) * 0.10 || (mn * 0.0008) || 1;
       mn -= pad; mx += pad;
 
@@ -1391,12 +1398,74 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         ctx.textAlign = "left";
         ctx.restore();
       });
+      // Open trades: filled entry dot + SOLID side-colored line from entry to the
+      // last recorded 1s tick (right edge of the latest bar), live floating P&L at the end.
+      const lastIdx = bars.length - 1;
+      const xEnd = xOf(lastIdx);
+      openHere.forEach((p, oIdx) => {
+        const entry = Number(p.entry);
+        if (!isFinite(entry) || entry <= 0) return;
+        const rawTs = Number(p.open_ts);
+        const haveTs = isFinite(rawTs) && rawTs > 0;
+        let x1 = haveTs ? xForTs(rawTs) : null;
+        let clampedLeft = false;
+        if (x1 === null) {
+          if (haveTs && rawTs >= lastBar.t + (data.tf_sec || 300)) { x1 = xEnd; clampedLeft = false; }   // clock skew — pin at right edge
+          else { x1 = padL + 4; clampedLeft = true; }             // opened before the visible window — pin to the left edge
+        }
+        const y1 = yOf(entry);
+        const y2 = yOf(lastBar.c);
+        const col = sideCol(p.side);
+        const pnl = (p.pnl_usd === null || p.pnl_usd === undefined) ? null : Number(p.pnl_usd);
+        const pnlTxt = pnl === null ? "LIVE" : `${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}`;
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.2;
+        ctx.shadowColor = col;
+        ctx.shadowBlur = 7;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(xEnd, y2); ctx.stroke();
+        ctx.shadowBlur = 0;
+        // entry dot (filled, light ring) — clamped entries get a small left-triangle pin
+        if (clampedLeft) {
+          ctx.fillStyle = col;
+          ctx.beginPath(); ctx.moveTo(x1 - 4, y1); ctx.lineTo(x1 + 6, y1 - 6.5); ctx.lineTo(x1 + 6, y1 + 6.5); ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = "#080c14"; ctx.lineWidth = 1.3; ctx.stroke();
+        } else {
+          ctx.fillStyle = col;
+          ctx.beginPath(); ctx.arc(x1, y1, 5.6, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "#f8fafc"; ctx.lineWidth = 1.6; ctx.stroke();
+        }
+        // open-end hollow dot at the last second tick
+        ctx.beginPath(); ctx.arc(xEnd, y2, 5.6, 0, Math.PI * 2);
+        ctx.fillStyle = "#0b1220"; ctx.fill();
+        ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.stroke();
+        // live P&L label near the open end
+        if (pnl !== null) {
+          ctx.font = "bold 10.5px ui-monospace, monospace";
+          const tw = ctx.measureText(pnlTxt).width + 10;
+          let lx = xEnd - tw - 10; if (lx < padL + 4) lx = xEnd + 4;
+          const ly = Math.max(padT + 4, y2 - 24);
+          ctx.fillStyle = "rgba(8,12,20,0.85)";
+          ctx.fillRect(lx, ly, tw, 15);
+          ctx.fillStyle = pnl >= 0 ? "#34d399" : "#fb7185";
+          ctx.textAlign = "left"; ctx.textBaseline = "middle";
+          ctx.fillText(pnlTxt, lx + 5, ly + 8);
+        }
+        // OPEN tag above the entry dot
+        ctx.font = "9px ui-monospace, monospace";
+        ctx.fillStyle = col;
+        ctx.textAlign = "center";
+        ctx.fillText("OPEN", Math.max(padL + 14, Math.min(W - padR - 14, x1)), Math.max(padT + 2, y1 - 12));
+        ctx.restore();
+      });
+
       // Legend (top-left, inside the plot area)
       ctx.font = "10px ui-monospace, monospace";
       ctx.fillStyle = "#10b981"; ctx.fillText("● BUY", padL + 4, 13);
       ctx.fillStyle = "#f43f5e"; ctx.fillText("● SELL", padL + 52, 13);
-      ctx.fillStyle = "#94a3b8"; ctx.fillText("○ EXIT", padL + 102, 13);
-      ctx.fillText("label = P&L ($)", padL + 152, 13);
+      ctx.fillStyle = "#94a3b8"; ctx.fillText("○ EXIT/NOW", padL + 102, 13);
+      ctx.fillText("label = P&L ($)", padL + 178, 13);
+      ctx.fillStyle = "#e6edf7"; ctx.fillText("— OPEN (entry→last tick)", padL + 288, 13);
 
       // X-axis time labels (local wall-clock, not UTC)
       const multiDayAxis = bars.length > 1 && (bars[bars.length - 1].t - bars[0].t) >= 64800;
