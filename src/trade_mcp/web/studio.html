@@ -216,6 +216,14 @@
       grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
       gap: 14px;
     }
+    .mv { font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+    .mv.up { color: var(--green); }
+    .mv.down { color: var(--red); }
+    .mv.flat { color: var(--muted); }
+    .accel-head-row { display: flex; align-items: center; gap: 14px; padding: 6px 12px 2px; }
+    .accel-read { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .accel-read-val { font: 700 20px var(--mono); }
+    .accel-read-lbl { font-size: 9px; color: var(--muted); letter-spacing: .08em; }
     .chart-col {
       display: flex;
       flex-direction: column;
@@ -682,6 +690,7 @@
             <div id="slopeHover" class="chart-hover"></div>
             <div id="slopeEmpty" class="chart-empty">M1 slope needs M1 candles — they build automatically from recorded ticks (or from MT5 history when online).</div>
           </div>
+          <div id="slopeWhatif" class="sub-clock" style="display:none;padding:4px 12px 10px;line-height:1.5"></div>
         </div>
         </div>
 
@@ -721,7 +730,15 @@
               <span id="accelChip" class="pill pill-idle" style="display:none"></span>
             </div>
           </div>
-          <div class="chart-wrap bars" style="height:130px">
+          <div class="accel-head-row">
+            <canvas id="accelGauge" style="width:150px;height:66px"></canvas>
+            <div class="accel-read">
+              <div id="accelReadVal" class="accel-read-val">0.00</div>
+              <div id="accelReadLbl" class="accel-read-lbl">ACCELERATION · EMA5</div>
+              <div id="accelReversal" class="pill pill-warn" style="display:none;margin-top:2px">REVERSAL — برگش خروج را چک کن</div>
+            </div>
+          </div>
+          <div class="chart-wrap bars" style="height:110px">
             <canvas id="accelChart"></canvas>
             <div id="accelHover" class="chart-hover"></div>
             <div id="accelEmpty" class="chart-empty">Needs recorded ticks — they build live while the workers run.</div>
@@ -746,6 +763,8 @@
                     <th>Symbol</th>
                     <th>Mode</th>
                     <th class="r">Price</th>
+                    <th>Slope</th>
+                    <th>Accel</th>
                     <th>Trend</th>
                     <th>V5 Radar</th>
                     <th>Tick Log</th>
@@ -1235,6 +1254,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       };
       const fmtLocalDT = (t) => new Date(t * 1000).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
       latestCandles = data;
+      latestPairs = data.pairs || [];
       const canvas = document.getElementById("candleChart");
       const emptyEl = document.getElementById("candleEmpty");
       const metaEl = document.getElementById("candleMeta");
@@ -2365,6 +2385,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
             <td><b>${esc(r.symbol)}</b> <span class="sub-clock">${esc(r.name)}</span></td>
             <td>${modePill}</td>
             <td class="r num">${fmtPrice(r.price)}</td>
+            <td>${slopeGlyph(r.slope_pct_min)}</td>
+            <td>${accelGlyph(r.accel)}</td>
             <td>${sparkSvg(r.sparkline)}</td>
             <td>${radarCell}</td>
             <td>${logCell}</td>
@@ -2560,6 +2582,38 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       return { raw, ema, vel };
     }
 
+
+    function drawAccelGauge(aVal, scale) {
+      const c = document.getElementById("accelGauge");
+      if (!c) return;
+      const dpr = window.devicePixelRatio || 1;
+      const W = 150, H = 66;
+      if (c.width !== Math.floor(W * dpr)) { c.width = Math.floor(W * dpr); c.height = Math.floor(H * dpr); }
+      const ctx = c.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      const cx = W / 2, cy = H - 6, r = 46;
+      const zones = [
+        { a0: Math.PI, a1: Math.PI * 1.333, color: "rgba(244,63,94,0.6)" },
+        { a0: Math.PI * 1.333, a1: Math.PI * 1.667, color: "rgba(142,160,188,0.35)" },
+        { a0: Math.PI * 1.667, a1: Math.PI * 2, color: "rgba(16,185,129,0.6)" },
+      ];
+      ctx.lineWidth = 11; ctx.lineCap = "butt";
+      for (const z of zones) { ctx.strokeStyle = z.color; ctx.beginPath(); ctx.arc(cx, cy, r, z.a0, z.a1); ctx.stroke(); }
+      // zero tick at top center
+      ctx.strokeStyle = "rgba(230,237,247,0.8)"; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r - 7); ctx.lineTo(cx, cy - r + 3); ctx.stroke();
+      const norm = Math.max(-1, Math.min(1, aVal / Math.max(1e-12, scale)));
+      const ang = 1.5 * Math.PI + norm * (Math.PI / 2);
+      const nx = cx + Math.cos(ang) * (r - 9), ny = cy + Math.sin(ang) * (r - 9);
+      ctx.strokeStyle = norm >= 0 ? "#34d399" : "#fb7185";
+      ctx.lineWidth = 3; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(nx, ny); ctx.stroke();
+      ctx.fillStyle = "#0a101b"; ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#e6edf7"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, Math.PI * 2); ctx.stroke();
+    }
+
     function drawAccelChart() {
       const data = latestTicks;
       const canvas = document.getElementById("accelChart");
@@ -2646,6 +2700,74 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         chip.textContent = up ? "ACCEL UP" : "ACCEL DN";
         chip.className = `pill ${up ? "pill-ok" : "pill-warn"}`;
       }
+      // reversal cue vs previous reading (display only — never trades)
+      const aEff = lastA === null ? lastV : lastA;
+      const sSign = Math.sign(aEff);
+      if (__prevAccelSign !== 0 && sSign !== 0 && sSign !== __prevAccelSign) {
+        if (((latestState && latestState.open_positions) || []).some(slopeMatchesSymbol)) {
+          __reversalUntil = Date.now() + 8000;
+        }
+      }
+      if (sSign !== 0) __prevAccelSign = sSign;
+      const revEl = document.getElementById("accelReversal");
+      if (revEl) revEl.style.display = Date.now() < __reversalUntil ? "inline-block" : "none";
+      const readEl = document.getElementById("accelReadVal");
+      if (readEl) {
+        readEl.textContent = `${aEff >= 0 ? "+" : ""}${fmtA(aEff)}`;
+        readEl.style.color = aEff >= 0 ? "var(--green)" : "var(--red)";
+      }
+      const readLbl = document.getElementById("accelReadLbl");
+      if (readLbl) readLbl.textContent = `ACCELERATION · EMA5 · ±${fmtA(amax)}/s²`;
+      drawAccelGauge(aEff, amax);
+    }
+
+
+    let latestPairs = [];
+    let __whatifSig = "";
+    let __prevAccelSign = 0;
+    let __reversalUntil = 0;
+    function slopeGlyph(v) {
+      const x = Number(v || 0), t = 0.005;
+      const cls = x > t ? "up" : x < -t ? "down" : "flat";
+      const arrow = x > t ? "▲" : x < -t ? "▼" : "▬";
+      return `<span class="mv ${cls}" title="tick-slope %/min (tail of recorded ticks) — not M1">${arrow} ${Math.abs(x).toFixed(3)}</span>`;
+    }
+    function accelGlyph(v) {
+      const x = Number(v || 0);
+      const cls = x > 0 ? "up" : x < 0 ? "down" : "flat";
+      const arrow = x > 0 ? "▲" : x < 0 ? "▼" : "▬";
+      const f = Math.abs(x) < 0.01 ? x.toExponential(1) : x.toFixed(3);
+      return `<span class="mv ${cls}" title="tick acceleration (tail of recorded ticks)">${arrow} ${f}</span>`;
+    }
+    async function renderWhatif() {
+      const el = document.getElementById("slopeWhatif");
+      if (!el) return;
+      const pairs = latestPairs || [];
+      if (!pairs.length) { el.textContent = ""; el.style.display = "none"; return; }
+      const p = pairs[pairs.length - 1];
+      const sig = `${p.close_ts}/${p.side}/${p.open_price}/${p.pnl_usd}`;
+      if (sig === __whatifSig) return;
+      __whatifSig = sig;
+      try {
+        const q = new URLSearchParams({
+          symbol: selectedSymbol, side: p.side || "BUY",
+          entry_price: String(p.open_price), entry_ts: String(Math.floor(p.open_ts)),
+          close_ts: String(Math.floor(p.close_ts)), volume: String(p.volume || 0),
+          banked: String(p.pnl_usd || 0),
+        });
+        const resp = await fetch(`/api/whatif?${q.toString()}`, { cache: "no-store" });
+        if (!resp.ok) { el.style.display = "none"; return; }
+        const d = await resp.json();
+        if (!d.ok) { el.style.display = "none"; return; }
+        if ((d.n_ticks | 0) === 0) { el.textContent = "اگر نبسته بودی: تیک ثبت‌شده‌ای از ورود نیست"; el.style.display = "block"; return; }
+        const peakT = new Date((d.peak_ts || 0) * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+        if (d.pnl_usd) {
+          el.innerHTML = `اگر نبسته بودی (از ورود): اوج ≤ <b>${fmtUsd(d.pnl_usd.to_peak)}</b> @ ${esc(peakT)} · تا حالا <b>${fmtUsd(d.pnl_usd.to_now)}</b> · اختلاف با معامله‌ای که بستی: <b>${fmtUsd(d.delta_peak_usd)}</b>`;
+        } else {
+          el.innerHTML = `اگر نبسته بودی (از ورود): اوج ≤ <b>${Number(d.moves_points.to_peak).toFixed(4)}pt</b> @ ${esc(peakT)} · تا حالا <b>${Number(d.moves_points.to_now).toFixed(4)}pt</b>`;
+        }
+        el.style.display = "block";
+      } catch (e) { el.style.display = "none"; }
     }
 
     /* ==================== M1 SLOPE CHART (OLS 20-bar, % of price per bar) ==================== */
@@ -2891,7 +3013,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const resp = await fetch(`/api/candles?symbol=${encodeURIComponent(selectedSymbol)}&tf=${encodeURIComponent(selectedTf)}&limit=600`, { cache: "no-store" });
         if (!resp.ok) return;
         const data = await resp.json();
-        if (activeView === "live") drawCandleChart(data); else latestCandles = data;
+        if (activeView === "live") drawCandleChart(data); else { latestCandles = data; latestPairs = data.pairs || []; }
+        renderWhatif();
       } catch (e) {}
     }
 

@@ -1515,3 +1515,44 @@ def test_m5_engine_momentum_death_exits_cut_losing_trade() -> None:
     eng2, cur2, px2 = warm_downtrend_engine(st_flip_exit=False, counter_streak_exit_bars=0)
     open_sell_and_run_counter_bars(eng2, cur2, px2)
     assert eng2.basket is not None and not eng2.trades_closed
+
+
+def test_whatif_endpoint_counterfactual_for_closed_trade(tmp_path: Path) -> None:
+    logs_dir = tmp_path / "logs"
+    rep_dir = tmp_path / "reports" / "paper_live"
+    logs_dir.mkdir(parents=True)
+    rep_dir.mkdir(parents=True)
+    now = time.time()
+    # BUY entered at 4150, ticks rising steadily -> holding would have captured more
+    with (logs_dir / "s1_ticks_XAUUSD_i_20261130.jsonl").open("w", encoding="utf-8") as fh:
+        for i in range(90):
+            px = 4148.0 + i * 0.1
+            fh.write(json.dumps({"ts": now - 90 + i, "bid": round(px, 2), "ask": round(px + 0.3, 2)}) + "\n")
+
+    server, _, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+    thread.start()
+    try:
+        q = (f"symbol=XAUUSD_i&side=BUY&entry_price=4150.0&entry_ts={now - 80}"
+             f"&close_ts={now - 10}&volume=0.01&banked=2.0")
+        st, raw = _http_get(f"http://127.0.0.1:{port}/api/whatif?{q}")
+        assert st == 200
+        d = json.loads(raw)
+        assert d["ok"] is True
+        assert d["n_ticks"] > 0
+        # BUY favorable move must be positive and peak >= now
+        assert d["moves_points"]["to_peak"] >= d["moves_points"]["to_now"] > 0.0
+        # USD at 100 oz per lot: peak move * 0.01 lot * 100
+        assert abs(d["pnl_usd"]["to_peak"] - d["moves_points"]["to_peak"] * 1.0) < 0.02
+        assert abs(d["delta_peak_usd"] - (d["pnl_usd"]["to_peak"] - 2.0)) < 0.02
+        # board exposes accel/slope for every symbol
+        st_s, raw_s = _http_get(f"http://127.0.0.1:{port}/api/state")
+        assert st_s == 200
+        state = json.loads(raw_s)
+        xau = next(r for r in state.get("symbols_board", []) if r.get("symbol") == "XAUUSD_i")
+        assert "vel" in xau and "accel" in xau and "slope_pct_min" in xau
+    finally:
+        server.shutdown()
+        thread.join(timeout=2)
+        server.server_close()

@@ -278,6 +278,9 @@ def _symbol_tick_stats(logs_dir: Path, symbol: str, *, now_ts: float) -> dict[st
             "last_bid": 0.0,
             "last_ask": 0.0,
             "sparkline": [],
+            "vel": 0.0,
+            "accel": 0.0,
+            "slope_pct_min": 0.0,
         }
     try:
         st = p.stat()
@@ -293,17 +296,49 @@ def _symbol_tick_stats(logs_dir: Path, symbol: str, *, now_ts: float) -> dict[st
             "last_bid": 0.0,
             "last_ask": 0.0,
             "sparkline": [],
+            "vel": 0.0,
+            "accel": 0.0,
+            "slope_pct_min": 0.0,
         }
     tail = _tail_jsonl(p, max_lines=160, max_bytes=48_000)
     mids: list[float] = []
+    ts_list: list[float] = []
     last_bid = 0.0
     last_ask = 0.0
     for row in tail:
         b = _safe_float(row.get("bid"), 0.0)
         a = _safe_float(row.get("ask"), 0.0)
+        t = _parse_iso_ts(row.get("ts")) if isinstance(row.get("ts"), str) else _safe_float(row.get("ts"), 0.0)
         if b > 0.0 and a >= b:
             last_bid, last_ask = b, a
             mids.append(0.5 * (b + a))
+            ts_list.append(t if t > 0 else float(len(mids)))
+    # Board-wide short-window tick velocity / acceleration / slope (from the same tail)
+    vel = 0.0
+    accel = 0.0
+    slope_pct_min = 0.0
+    try:
+        n = len(mids)
+        if n >= 6:
+            i0 = max(0, n - 6)
+            dt5 = max(1e-9, ts_list[-1] - ts_list[i0])
+            v_rec = (mids[-1] - mids[i0]) / dt5
+            j0 = max(0, n - 12)
+            dt5p = max(1e-9, ts_list[i0] - ts_list[j0])
+            v_prev = (mids[i0] - mids[j0]) / dt5p
+            mid_dt = max(1e-9, (ts_list[-1] - ts_list[j0]) / 2.0)
+            vel = v_rec
+            accel = (v_rec - v_prev) / mid_dt
+            # OLS slope over the whole tail, normalised %/minute
+            xs = list(range(n))
+            mean_x = sum(xs) / n
+            mean_y = sum(mids) / n
+            num = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, mids))
+            den = sum((x - mean_x) ** 2 for x in xs)
+            if den:
+                slope_pct_min = (num / den) * 60.0 / max(1e-12, abs(mean_y)) * 100.0
+    except Exception:
+        pass
     # Downsample to 24 points for crisp table sparkline
     spark: list[float] = []
     if mids:
@@ -320,6 +355,9 @@ def _symbol_tick_stats(logs_dir: Path, symbol: str, *, now_ts: float) -> dict[st
         "last_bid": last_bid,
         "last_ask": last_ask,
         "sparkline": spark,
+        "vel": vel,
+        "accel": accel,
+        "slope_pct_min": slope_pct_min,
     }
 
 
@@ -566,6 +604,7 @@ class StudioDataReader:
         self._mt5_candles_cache: dict[tuple[str, str], tuple[float, dict[int, list[float]]]] = {}
         self._mt5_backoff_until: float = 0.0
         self._mt5_last_error: str = ""
+        self._whatif_cache: dict[tuple[str, str, float, float], tuple[float, dict[str, Any]]] = {}
         self._replay_lock = threading.Lock()
         # (sym_upper, risk_key) -> {"sig": tuple, "ts": float, "trades": list, "ticks": int}
         self._replay_cache: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -915,6 +954,9 @@ class StudioDataReader:
                 "log_size_kb": gold_tick["size_kb"],
                 "sparkline": gold_tick["sparkline"],
                 "radar": gold_radar,
+                "vel": round(gold_tick.get("vel", 0.0), 6),
+                "accel": round(gold_tick.get("accel", 0.0), 6),
+                "slope_pct_min": round(gold_tick.get("slope_pct_min", 0.0), 5),
             }
         ]
 
@@ -991,6 +1033,9 @@ class StudioDataReader:
                 "log_size_kb": tstat["size_kb"],
                 "sparkline": tstat["sparkline"],
                 "radar": radar,
+                "vel": round(tstat.get("vel", 0.0), 6),
+                "accel": round(tstat.get("accel", 0.0), 6),
+                "slope_pct_min": round(tstat.get("slope_pct_min", 0.0), 5),
             })
 
         # 3) Unified Activity Feed (Demo orders + Closed trades across all symbols)
@@ -1426,6 +1471,100 @@ class StudioDataReader:
             "points": points,
             "markers": markers,
         }
+
+
+    def build_whatif(self, symbol: str, *, side: str, entry_ts: float, entry_price: float,
+                     close_ts: float, volume: float, banked_pnl: float) -> dict[str, Any]:
+        """Counterfactual for a CLOSED trade: if it had stayed open from entry until now.
+
+        Read-only scan of the 1-second tick archive; cached for 20 s. Reports the
+        favorable extreme (points and, for XAUUSD, USD at 100 oz/lot) and the P&L now,
+        next to the actually-banked P&L — i.e. what was left on the table by closing.
+        """
+        sym = symbol.strip() or "XAUUSD_i"
+        side_u = (side or "BUY").strip().upper()
+        if side_u not in ("BUY", "SELL"):
+            return {"ok": False, "error": "side must be BUY or SELL"}
+        try:
+            entry_price = float(entry_price)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "entry_price must be a number"}
+        if entry_price <= 0.0:
+            return {"ok": False, "error": "entry_price must be > 0"}
+        entry_ts = float(entry_ts or 0.0)
+        close_ts = float(close_ts or 0.0)
+        volume = max(0.0, float(volume or 0.0))
+        banked = float(banked_pnl or 0.0)
+        key = (sym.upper(), side_u, round(entry_ts, 1), round(close_ts, 1))
+        now_m = time.monotonic()
+        cached = self._whatif_cache.get(key)
+        if cached and (now_m - cached[0]) < 20.0:
+            return dict(cached[1])
+
+        files = _all_tick_files(self.logs_dir, sym, max_files=30)
+        is_gold = sym.upper().startswith("XAUUSD")
+        mult = 100.0 if is_gold else 1.0
+        peak_px: float | None = None
+        peak_ts: float | None = None
+        last_px: float | None = None
+        n_rows = 0
+        t_min = entry_ts if entry_ts > 0.0 else 0.0
+        for fp in files:
+            try:
+                with fp.open("r", encoding="utf-8", errors="ignore") as fh:
+                    for line in fh:
+                        try:
+                            r = json.loads(line)
+                            ts = _safe_float(r.get("ts"), 0.0)
+                            if ts < t_min:
+                                continue
+                            b = _safe_float(r.get("bid"), 0.0)
+                            a = _safe_float(r.get("ask"), 0.0)
+                        except (json.JSONDecodeError, TypeError, ValueError):
+                            continue
+                        if b <= 0.0 or a < b:
+                            continue
+                        mid = 0.5 * (b + a)
+                        n_rows += 1
+                        last_px = mid
+                        if side_u == "BUY":
+                            if peak_px is None or mid > peak_px:
+                                peak_px, peak_ts = mid, ts
+                        else:
+                            if peak_px is None or mid < peak_px:
+                                peak_px, peak_ts = mid, ts
+            except OSError:
+                continue
+        if n_rows == 0 or peak_px is None or last_px is None:
+            out: dict[str, Any] = {"ok": True, "symbol": sym, "side": side_u, "n_ticks": 0,
+                                   "banked_pnl": round(banked, 2),
+                                   "note": "No recorded ticks since entry — nothing to compare."}
+            self._whatif_cache[key] = (now_m, dict(out))
+            return out
+        fav_peak = (peak_px - entry_price) if side_u == "BUY" else (entry_price - peak_px)
+        fav_now = (last_px - entry_price) if side_u == "BUY" else (entry_price - last_px)
+        pnl_peak = fav_peak * volume * mult
+        pnl_now = fav_now * volume * mult
+        out = {
+            "ok": True,
+            "symbol": sym,
+            "side": side_u,
+            "n_ticks": n_rows,
+            "entry_price": round(entry_price, 6),
+            "peak_price": round(peak_px, 6),
+            "peak_ts": peak_ts,
+            "last_price": round(last_px, 6),
+            "volume": volume,
+            "moves_points": {"to_peak": round(fav_peak, 6), "to_now": round(fav_now, 6)},
+            "pnl_usd": ({"to_peak": round(pnl_peak, 2), "to_now": round(pnl_now, 2)} if is_gold else None),
+            "banked_pnl": round(banked, 2),
+            "delta_peak_usd": (round(pnl_peak - banked, 2) if is_gold else None),
+            "contract_note": "USD uses 100 oz per lot (XAUUSD). Other symbols: compare in price points.",
+        }
+        self._whatif_cache[key] = (now_m, dict(out))
+        if len(self._whatif_cache) > 128:
+            self._whatif_cache.pop(next(iter(self._whatif_cache)), None)
+        return out
 
     def build_offline_ticks(self, symbol: str, *, start_ts: float, end_ts: float, max_points: int = 1500) -> dict[str, Any]:
         """Read-only replay of the recorded 1-second tick archive for any symbol.
@@ -2871,6 +3010,16 @@ def create_studio_server(
                 sym = (qs.get("symbol") or ["XAUUSD_i"])[0]
                 lim = int(_safe_float((qs.get("limit") or ["900"])[0], 900))
                 self._send_json(reader.build_ticks(sym, max_points=lim))
+                return
+            if path == "/api/whatif":
+                sym = (qs.get("symbol") or ["XAUUSD_i"])[0]
+                side = (qs.get("side") or ["BUY"])[0]
+                ep = _safe_float((qs.get("entry_price") or ["0"])[0], 0.0)
+                ets = _safe_float((qs.get("entry_ts") or ["0"])[0], 0.0)
+                cts = _safe_float((qs.get("close_ts") or ["0"])[0], 0.0)
+                vol = _safe_float((qs.get("volume") or ["0"])[0], 0.0)
+                banked = _safe_float((qs.get("banked") or ["0"])[0], 0.0)
+                self._send_json(reader.build_whatif(sym, side=side, entry_ts=ets, entry_price=ep, close_ts=cts, volume=vol, banked_pnl=banked))
                 return
             if path == "/api/offline_symbols":
                 self._send_json(reader.build_offline_symbols())
