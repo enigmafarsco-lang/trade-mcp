@@ -2394,7 +2394,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const mPnl = document.getElementById("multiPnl");
       mPnl.textContent = fmtUsd(m.proven_pnl_usd);
       mPnl.className = `big-pnl ${pnlCls(m.proven_pnl_usd)}`;
-      document.getElementById("multiPill").textContent = m.active ? "PAPER LIVE" : "PAPER IDLE";
+      document.getElementById("multiPill").textContent = m.active ? "PAPER LIVE" : (m.snapshot_only ? "PAPER STOPPED · SAVED SNAPSHOT" : "PAPER IDLE");
       document.getElementById("provenPnl").textContent = fmtUsd(m.proven_pnl_usd);
       document.getElementById("all12Pnl").textContent = fmtUsd(m.all_pnl_usd);
       document.getElementById("multiTrades").textContent = m.trades || 0;

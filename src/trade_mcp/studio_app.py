@@ -783,6 +783,7 @@ class StudioDataReader:
         now_ts = time.time()
         gold_source, gold_raw = self._load_gold_snapshot()
         multi_raw = self._load_multi_snapshot()
+        paper_running = _paper_worker_running(self.root)
         scan_quotes = self._load_scan_quotes()
         gold_orders = _tail_jsonl(self.logs_dir / "gold_demo_v5_orders.jsonl", max_lines=80)
         # Map ticket -> OPEN timestamp so open positions can be pinned on charts
@@ -1035,7 +1036,7 @@ class StudioDataReader:
                 "symbol": sym,
                 "name": nice_name,
                 "role": role_txt,
-                "mode": "PAPER LIVE" if sdata is not None else "IDLE",
+                "mode": "PAPER LIVE" if paper_running else ("PAPER SNAPSHOT" if sdata is not None else "IDLE"),
                 "price": price,
                 "trades": tcnt,
                 "open_count": len(opens_here),
@@ -1148,7 +1149,8 @@ class StudioDataReader:
                 "updated_utc": gold_updated,
             },
             "multi": {
-                "active": multi_raw is not None,
+                "active": paper_running,
+                "snapshot_only": multi_raw is not None and not paper_running,
                 "preset": (multi_raw or {}).get("preset", "all"),
                 "wave_model": normalize_wave_model((multi_raw or {}).get("wave_model")),
                 "wave_model_label": WAVE_MODEL_LABELS[normalize_wave_model((multi_raw or {}).get("wave_model"))],
@@ -2842,6 +2844,35 @@ class StudioDataReader:
         return "\n".join(lines)
 
 
+def _paper_worker_running(root: Path) -> bool:
+    """Find an actual local paper worker for this checkout, not a saved report."""
+    expected = (root / "scripts" / "daytrade_multi_symbol_live.py").resolve()
+    try:
+        processes = list(Path("/proc").iterdir())
+    except OSError:
+        return False  # Unknown must never be advertised as a live engine.
+    for proc in processes:
+        if not proc.name.isdigit():
+            continue
+        try:
+            args = (proc / "cmdline").read_bytes().split(b"\0")
+            if b"--mock" in args or b"--replay" in args:
+                continue
+            # argv[0] is the Python interpreter; inspect the script argument only.
+            for raw in args[1:]:
+                arg = os.fsdecode(raw)
+                if Path(arg).name != "daytrade_multi_symbol_live.py":
+                    continue
+                script = Path(arg)
+                if not script.is_absolute():
+                    script = (proc / "cwd").resolve() / script
+                if script.resolve() == expected:
+                    return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
 def close_paper_position(root: Path, body: dict[str, Any]) -> dict[str, Any]:
     """Queue a MANUAL close of a PAPER position on ONE symbol (never MT5).
 
@@ -2857,6 +2888,8 @@ def close_paper_position(root: Path, body: dict[str, Any]) -> dict[str, Any]:
     known = {name for name, _nm, _role in ALL_STUDIO_SYMBOLS[1:]}   # gold stays on the MT5 DEMO path
     if sym not in known:
         return {"ok": False, "error": f"symbol {sym!r} is not a PAPER symbol"}
+    if not _paper_worker_running(root):
+        return {"ok": False, "error": "موتور پیپر اجرا نیست؛ درخواست بستن ثبت نشد. پوزیشن‌های گزارش قبلی، تأیید معاملهٔ فعال نیستند."}
     now = time.time()
     req = {
         "id": f"{now:.3f}-{os.getpid()}",

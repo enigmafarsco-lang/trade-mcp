@@ -938,6 +938,7 @@ def test_write_atomic_json_falls_back_on_errno22(tmp_path: Path, monkeypatch: An
 
 
 def test_fallback_state_dir_when_reports_dir_corrupted(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setattr("trade_mcp.studio_app._paper_worker_running", lambda root: True)
     """When reports/paper_live/ rejects ALL writes ([Errno 22] dirty NTFS directory), writers fall back to logs/studio_state and Studio hydrates live state."""
     from trade_mcp import studio_app
 
@@ -1569,7 +1570,8 @@ def test_whatif_endpoint_counterfactual_for_closed_trade(tmp_path: Path) -> None
         server.server_close()
 
 
-def test_close_paper_request_is_queued_and_validated(tmp_path: Path) -> None:
+def test_close_paper_request_is_queued_and_validated(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("trade_mcp.studio_app._paper_worker_running", lambda root: True)
     logs_dir = tmp_path / "logs"
     rep_dir = tmp_path / "reports" / "paper_live"
     logs_dir.mkdir(parents=True)
@@ -1656,3 +1658,17 @@ def test_gold_candles_survive_corrupt_encoding_and_resume_append(tmp_path: Path)
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_paper_close_without_worker_is_rejected_not_queued(tmp_path: Path, monkeypatch) -> None:
+    from trade_mcp.studio_app import close_paper_position, StudioDataReader
+    monkeypatch.setattr("trade_mcp.studio_app._paper_worker_running", lambda root: False)
+    result = close_paper_position(tmp_path, {"symbol": "AUDJPY_i"})
+    assert not result["ok"]
+    assert not (tmp_path / "logs" / "paper_close_requests.jsonl").exists()
+    reports = tmp_path / "reports" / "paper_live"
+    reports.mkdir(parents=True)
+    (reports / "multi_symbol_aw_v5_live.json").write_text('{"engine_version":"v5"}')
+    state = StudioDataReader(tmp_path, enable_mt5_history=False).build_state()
+    assert not state["multi"]["active"]
+    assert all(row["mode"] != "PAPER LIVE" for row in state["symbols_board"][1:])
