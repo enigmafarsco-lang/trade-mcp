@@ -1,0 +1,94 @@
+{
+  "schema": "all_weather_pro_m1_paper_v1",
+  "paper_only": true,
+  "orders_submitted": 0,
+  "symbol": "XAUUSD_i",
+  "status": "running",
+  "started_utc": "2026-11-26T17:35:39+00:00",
+  "updated_utc": "2026-11-26T17:35:39+00:00",
+  "server_time": "19:35:38",
+  "elapsed_minutes": 0.0,
+  "account": {
+    "paper_only": true,
+    "orders_submitted": 0,
+    "portfolio": "COMBO_AW_V3_24H",
+    "risk_multiplier": 1.0,
+    "initial_capital_usd": 1000.0,
+    "balance_usd": 1000.0,
+    "equity_usd": 1000.0,
+    "floating_pnl_usd": 0.0,
+    "realized_pnl_usd": 0.0,
+    "net_profit_usd": 0.0,
+    "max_dd_usd": 0.0,
+    "equity_max_dd_usd": 0.0,
+    "trades_count": 0,
+    "wins": 0,
+    "losses": 0,
+    "win_rate_pct": 0.0,
+    "pf": null,
+    "avg_win_usd": 0.0,
+    "avg_loss_usd": 0.0,
+    "open_positions_count": 0,
+    "seeded_m1_bars": 120
+  },
+  "market_status": {
+    "headline": "DAY-24H TRENDING (ADX=60>22 — FastShock6/MacroWave hunting | Z=-1.14)",
+    "calm_profile": "ZSCORE_MR_24H",
+    "in_session": true,
+    "bars_ready": 120,
+    "atr_m1": 0.97,
+    "move_60s": 0.18,
+    "move_15m": -0.77,
+    "eff_8m": 0.0,
+    "ema_dir": "DOWN"
+  },
+  "open_positions": [],
+  "by_engine": {
+    "NEWS_SHOCK": {
+      "strategy": "SHOCK10_DYN_RUN",
+      "trades": 0,
+      "wins": 0,
+      "losses": 0,
+      "realized_pnl_usd": 0,
+      "floating_pnl_usd": 0.0,
+      "net_profit_usd": 0.0
+    },
+    "FAST_SHOCK6": {
+      "strategy": "VSNAP6_24H",
+      "trades": 0,
+      "wins": 0,
+      "losses": 0,
+      "realized_pnl_usd": 0,
+      "floating_pnl_usd": 0.0,
+      "net_profit_usd": 0.0
+    },
+    "MACRO_WAVE": {
+      "strategy": "MACRO_WAVE_DYN",
+      "trades": 0,
+      "wins": 0,
+      "losses": 0,
+      "realized_pnl_usd": 0,
+      "floating_pnl_usd": 0.0,
+      "net_profit_usd": 0.0
+    },
+    "ZSCORE_MR": {
+      "strategy": "ZSCORE_MR_24H",
+      "trades": 0,
+      "wins": 0,
+      "losses": 0,
+      "realized_pnl_usd": 0,
+      "floating_pnl_usd": 0.0,
+      "net_profit_usd": 0.0
+    }
+  },
+  "recent_trades": [],
+  "live_state": {
+    "bid": 3568.34,
+    "ask": 3568.76,
+    "spread": 0.42,
+    "ticks_processed": 0,
+    "ticks_recorded": 0,
+    "reconnect_count": 0,
+    "consecutive_errors": 0
+  }
+}
