@@ -1552,6 +1552,17 @@ def test_whatif_endpoint_counterfactual_for_closed_trade(tmp_path: Path) -> None
         state = json.loads(raw_s)
         xau = next(r for r in state.get("symbols_board", []) if r.get("symbol") == "XAUUSD_i")
         assert "vel" in xau and "accel" in xau and "slope_pct_min" in xau
+        # live mode (close_ts=0): same counterfactual but for an OPEN trade
+        ql = (f"symbol=XAUUSD_i&side=BUY&entry_price=4150.0&entry_ts={now - 80}"
+              f"&close_ts=0&volume=0.01&banked=0")
+        st_l, raw_l = _http_get(f"http://127.0.0.1:{port}/api/whatif?{ql}")
+        assert st_l == 200
+        dl = json.loads(raw_l)
+        assert dl["ok"] is True
+        assert dl["mode"] == "live"
+        assert dl["moves_points"]["to_peak"] >= dl["moves_points"]["to_now"] > 0.0
+        assert dl["delta_peak_usd"] is not None and dl["delta_peak_usd"] >= 0.0
+        assert dl["delta_peak_points"] >= 0.0
     finally:
         server.shutdown()
         thread.join(timeout=2)

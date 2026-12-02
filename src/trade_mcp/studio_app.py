@@ -46,7 +46,11 @@ WEB_DIR = Path(__file__).with_name("web")
 STUDIO_VERSION = "v5.2-2026-12-01"
 
 def studio_build_label(root: Path) -> str:
-    """Short git SHA of the checkout serving this Studio, else STUDIO_VERSION."""
+    """Short git SHA of the checkout serving this Studio.
+
+    Falls back to the committed `.studio-build` marker (so non-git live copies
+    like ~/trade-mcp-live still show exactly which build they run), then STUDIO_VERSION.
+    """
     try:
         out = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],
@@ -59,6 +63,12 @@ def studio_build_label(root: Path) -> str:
         if out.returncode == 0 and sha:
             return sha
     except Exception:
+        pass
+    try:
+        marker = (Path(root) / ".studio-build").read_text(encoding="utf-8").strip()
+        if marker:
+            return marker
+    except OSError:
         pass
     return STUDIO_VERSION
 
@@ -1483,6 +1493,7 @@ class StudioDataReader:
         """
         sym = symbol.strip() or "XAUUSD_i"
         side_u = (side or "BUY").strip().upper()
+        live = float(close_ts or 0.0) <= 0.0
         if side_u not in ("BUY", "SELL"):
             return {"ok": False, "error": "side must be BUY or SELL"}
         try:
@@ -1495,13 +1506,14 @@ class StudioDataReader:
         close_ts = float(close_ts or 0.0)
         volume = max(0.0, float(volume or 0.0))
         banked = float(banked_pnl or 0.0)
-        key = (sym.upper(), side_u, round(entry_ts, 1), round(close_ts, 1))
+        key = (sym.upper(), side_u, round(entry_ts, 1), "live" if live else round(close_ts, 1))
         now_m = time.monotonic()
+        ttl = 5.0 if live else 20.0
         cached = self._whatif_cache.get(key)
-        if cached and (now_m - cached[0]) < 20.0:
+        if cached and (now_m - cached[0]) < ttl:
             return dict(cached[1])
 
-        files = _all_tick_files(self.logs_dir, sym, max_files=30)
+        files = _all_tick_files(self.logs_dir, sym, max_files=(2 if live else 30))
         is_gold = sym.upper().startswith("XAUUSD")
         mult = 100.0 if is_gold else 1.0
         peak_px: float | None = None
@@ -1545,10 +1557,12 @@ class StudioDataReader:
         fav_now = (last_px - entry_price) if side_u == "BUY" else (entry_price - last_px)
         pnl_peak = fav_peak * volume * mult
         pnl_now = fav_now * volume * mult
+        delta_pts = round(fav_peak - fav_now, 6)
         out = {
             "ok": True,
             "symbol": sym,
             "side": side_u,
+            "mode": "live" if live else "closed",
             "n_ticks": n_rows,
             "entry_price": round(entry_price, 6),
             "peak_price": round(peak_px, 6),
@@ -1557,8 +1571,9 @@ class StudioDataReader:
             "volume": volume,
             "moves_points": {"to_peak": round(fav_peak, 6), "to_now": round(fav_now, 6)},
             "pnl_usd": ({"to_peak": round(pnl_peak, 2), "to_now": round(pnl_now, 2)} if is_gold else None),
-            "banked_pnl": round(banked, 2),
-            "delta_peak_usd": (round(pnl_peak - banked, 2) if is_gold else None),
+            "banked_pnl": (0.0 if live else round(banked, 2)),
+            "delta_peak_usd": ((round(pnl_peak - pnl_now, 2) if live else round(pnl_peak - banked, 2)) if is_gold else None),
+            "delta_peak_points": delta_pts,
             "contract_note": "USD uses 100 oz per lot (XAUUSD). Other symbols: compare in price points.",
         }
         self._whatif_cache[key] = (now_m, dict(out))
