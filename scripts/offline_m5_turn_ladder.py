@@ -2,7 +2,8 @@
 """Stateful offline M5 component experiment. No bridge, workers, dotenv, orders or input writes.
 
 Compare a 2x2 exit/re-arm experiment, then price L2 and L3 on exactly the same
-TURN_FRESH path. A replay is not a replication of the hybrid worker or a Deal.
+TURN_FRESH path. --field-test also searches independently for new M1/S1 entries
+and measures actual close-ledger outcomes separately. A replay is not a worker or a Deal.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ SYMBOLS = sorted(
 )
 POLICIES = ("NATIVE180", "FRESH5", "TURN180", "TURN_FRESH")
 ARMS = (*POLICIES, "PLUS2", "PLUS23", "EQUAL23")
+SCAN_ARMS = ("SCAN_L1", "SCAN_PLUS23", "SCAN_EQUAL23")
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +40,14 @@ class LegacyQuote(lab.Quote):
 
 
 def legacy_rows(
-    path: Path, size: int, start: float, until: float | None, *, full_file=False, meta=None
+    path: Path,
+    size: int,
+    start: float,
+    until: float | None,
+    *,
+    full_file=False,
+    allow_untagged_day=False,
+    meta=None,
 ):
     """Unzoned, old-shape rows only. Never splice old and new clock regimes.
 
@@ -84,7 +93,7 @@ def legacy_rows(
             segment += 1
         high, cut = max(high, ts), False
         rows.append(LegacyQuote(ts, None, bid, ask, segment))
-    if full_file:
+    if full_file or allow_untagged_day:
         return rows, "old-schema file only; file date, not a UTC window"
     return [], "old-only/unbounded prefix; no in-window receipt anchor"
 
@@ -161,8 +170,48 @@ class Costs:
     lot_cap: float | None = None
 
 
+class ModelCloses:
+    """In-stream modeled lifecycle, separate from observed ledger facts. No signal feedback."""
+
+    def __init__(self, keep_examples=False):
+        self.counts = dict(hold_gt_300=0, green_to_loss=0, loss_5_to_7=0)
+        self.keep_examples = keep_examples
+        self.examples = []
+        self.example = None
+        self.green = False
+        self.opened = 0.0
+
+    def start(self, q, side, leg):
+        self.green = False
+        self.opened = q.ts if q.receipt is None else q.receipt
+        self.example = None
+        if self.keep_examples and len(self.examples) < 2:  # first entries, not best trades
+            self.example = dict(
+                side="BUY" if side == 1 else "SELL",
+                lot=leg.lot,
+                entry=leg.price,
+                chart=lab.chart_label(q.ts),
+                utc=lab.utc(q.receipt) if q.receipt is not None else None,
+            )
+            self.examples.append(self.example)
+
+    def finish(self, q, pnl, reason, censored):
+        age = (q.ts if q.receipt is None else q.receipt) - self.opened
+        if not censored:
+            self.counts["hold_gt_300"] += int(age > 300)
+            self.counts["green_to_loss"] += int(self.green and pnl < 0)
+            self.counts["loss_5_to_7"] += int(-7 <= pnl <= -5)
+        if self.example is not None:
+            self.example.update(
+                result="open_at_boundary" if censored else reason,
+                age_s=round(age, 3),
+                observed_mark_usd=pnl,
+            )
+
+
 class Score:
-    def __init__(self):
+    def __init__(self, review: ModelCloses | None = None):
+        self.review = review
         self.closed = self.win = self.censored = self.early = self.turn = self.l2 = self.l3 = 0
         self.net = self.end_marks = self.stress_cost = self.dd = self.worst = 0.0
         self.seg_realized = self.seg_peak = 0.0
@@ -215,8 +264,10 @@ class Arm:
     """An actual native M5 engine. Extra units are a ledger, not changes to L1/SL."""
 
     def __init__(self, name, spec, costs, scores):
-        self.turn = name in ("TURN180", "TURN_FRESH")
-        self.fresh = name in ("FRESH5", "TURN_FRESH")
+        self.scan = name == "SCAN_L1"
+        self.last_scan_minute = -1
+        self.turn = self.scan or name in ("TURN180", "TURN_FRESH")
+        self.fresh = self.scan or name in ("FRESH5", "TURN_FRESH")
         self.spec, self.costs = spec, costs
         self.projections = [Projection(1, scores[name])]
         if name == "TURN_FRESH":
@@ -225,6 +276,13 @@ class Arm:
                     Projection(2, scores["PLUS2"]),
                     Projection(3, scores["PLUS23"]),
                     Projection(3, scores["EQUAL23"], equal_lots=True),
+                ]
+            )
+        if self.scan:
+            self.projections.extend(
+                [
+                    Projection(3, scores["SCAN_PLUS23"]),
+                    Projection(3, scores["SCAN_EQUAL23"], equal_lots=True),
                 ]
             )
         # Pinned 1x defaults, no environment-based Gold staging overrides. Unit
@@ -268,6 +326,44 @@ class Arm:
                 self.counts["not_fresh"] += 1
                 return True
         return False
+
+    def scan_entry(self, q: lab.Quote, sig: Signal) -> dict | None:
+        """Independent L1 search. At most one decision per completed M1. No journal input."""
+        if (
+            not sig.direction
+            or not sig.m1_growing
+            or sig.direction != sig.tick_direction
+            or sig.last_minute == self.last_scan_minute
+        ):
+            return None
+        self.last_scan_minute = sig.last_minute
+        c, eng, cfg = self.counts, self.eng, self.eng.cfg
+        c["scan_candidates"] += 1
+        prev = eng.trades_closed[-1] if eng.trades_closed else None
+        atr = eng._atr or 0.0
+        if len(eng._bars) < max(cfg.ema_slow, cfg.atr_len + 2) or atr <= 0:
+            c["scan_cold"] += 1  # same historical M5 risk warmup, not an M5 entry trigger
+        elif eng.basket is not None:
+            c["scan_occupied"] += 1  # winner-only adds evaluated separately; no duplicate L1
+        elif prev and (q.ts <= prev["closed_at"] or sig.first_minute < prev["closed_at"]):
+            c["scan_stale_after_close"] += 1
+        elif self.unit is None or q.spread <= 0 or atr < cfg.min_atr_spread_mult * q.spread:
+            c["scan_no_fx_or_bad_spread"] += 1
+        else:
+            side = "buy" if sig.direction == 1 else "sell"
+            dist = max(cfg.sl_atr_mult * atr, cfg.min_sl_spread_mult * q.spread)
+            ev = eng._open_position(
+                ts=q.ts, bid=q.bid, ask=q.ask, side=side, sl_dist=dist, trigger="OFFLINE_M1_S1_SCAN"
+            )
+            if ev is None:
+                c["scan_size_risk_veto"] += 1
+            else:
+                c["scan_entries"] += 1
+                c["scan_" + side] += 1
+                if prev:
+                    c["scan_reentries"] += 1
+                return ev
+        return None
 
     def _pnl(self, legs: list[Leg], mark: float, unit=None, *, flat_lot=None) -> float:
         unit = self.entry_unit if unit is None else unit
@@ -340,11 +436,16 @@ class Arm:
             return
         self.counts["add_veto_" + why] += 1
 
-    def snapshot(self, q, *, settle=False, censored=False):
+    def snapshot(self, q, *, settle=False, censored=False, reason=None):
         for view in self.projections:
             score, legs = view.score, self.legs[: view.limit]
             flat_lot = legs[0].lot if view.equal_lots else None
             pnl = self._pnl(legs, q.mark(self.side), flat_lot=flat_lot)
+            if score.review is not None:
+                if settle:
+                    score.review.finish(q, lab.money(pnl), reason, censored)
+                else:
+                    score.review.green |= lab.money(pnl) > 0
             if settle:
                 score.settle(
                     pnl,
@@ -359,7 +460,14 @@ class Arm:
         if self.eng.basket is None and unit is not None:
             self.eng.cfg.usd_per_price_unit = self.eng.cfg.multiplier = unit
         bias = sig.direction if self.legs and sig.first_minute >= self.legs[0].ts else 0
-        evs = self.eng.on_tick(ts=q.ts, bid=q.bid, ask=q.ask, m1_context={"bias": bias})
+        # For SCAN only, switch off the native entry source, not its stop/exit/ATR code.
+        evs = self.eng.on_tick(
+            ts=q.ts, bid=q.bid, ask=q.ask, m1_context={"bias": bias}, external_has_open=self.scan
+        )
+        if self.scan:
+            ev = self.scan_entry(q, sig)
+            if ev is not None:
+                evs.append(ev)
         for ev in evs:
             if ev["type"] == "OPEN_L1":
                 self.side = 1 if ev["side"] == "buy" else -1
@@ -367,6 +475,9 @@ class Arm:
                 self.last_attempt = self.last_m1_candidate = -1
                 b = self.eng.basket
                 self.legs = [Leg(q.ts, b["avg_entry"], b["total_volume"], q.spread)]
+                for view in self.projections:
+                    if view.score.review is not None:
+                        view.score.review.start(q, self.side, self.legs[0])
                 self.risk = min(
                     self.eng.cfg.target_sl_usd,
                     abs(b["avg_entry"] - b["stop"]) * unit * b["total_volume"],
@@ -378,7 +489,7 @@ class Arm:
                 first = self.legs[0]
                 key = (self.entry_index, self.side, first.price, first.lot)
                 self.closed_l1[key] = (i, lab.money(self._pnl([first], q.mark(self.side))))
-                self.snapshot(q, settle=True)
+                self.snapshot(q, settle=True, reason=ev["wave"]["exit_reason"])
                 if ev["wave"]["exit_reason"] == "m1_counter_exit":
                     for view in self.projections:
                         view.score.turn += 1
@@ -410,9 +521,19 @@ def compare_exit_times(base: dict, turn: dict) -> Counter:
 
 
 def replay(
-    rows: list[lab.Quote], spec: lab.AlpariSymbolSpec, fx: dict[str, lab.Rates], costs: Costs
+    rows: list[lab.Quote],
+    spec: lab.AlpariSymbolSpec,
+    fx: dict[str, lab.Rates],
+    costs: Costs,
+    *,
+    field_test=False,
 ):
-    scores = {name: Score() for name in ARMS}
+    names = (*ARMS, *SCAN_ARMS) if field_test else ARMS
+    scores = {
+        name: Score(ModelCloses(keep_examples=name == "SCAN_L1") if field_test else None)
+        for name in names
+    }
+    policies = (*POLICIES, "SCAN_L1") if field_test else POLICIES
     reference, counts, arms = [], defaultdict(Counter), {}
     prev = None
     change_ts = trade_from = 0.0
@@ -448,7 +569,7 @@ def replay(
             end()
             arms = {}
             if not frozen:
-                arms = {n: Arm(n, spec, costs, scores) for n in POLICIES}
+                arms = {n: Arm(n, spec, costs, scores) for n in policies}
                 features = TapeSignal(spec.digits)
                 segments += 1
                 # Discard a partial initial M5; allow only natural closed-bar warmup.
@@ -468,19 +589,29 @@ def replay(
         prev = q
     end()
     arms_out = {a: v.summary() for a, v in scores.items()}
+    comparisons = [
+        ("NATIVE180", "TURN180"),
+        ("NATIVE180", "FRESH5"),
+        ("TURN180", "TURN_FRESH"),
+        ("TURN_FRESH", "PLUS2"),
+        ("PLUS2", "PLUS23"),
+        ("EQUAL23", "PLUS23"),
+    ]
+    extra = {}
+    if field_test:
+        comparisons.extend(
+            [("TURN_FRESH", "SCAN_L1"), ("SCAN_L1", "SCAN_PLUS23"), ("SCAN_EQUAL23", "SCAN_PLUS23")]
+        )
+        extra = dict(
+            modeled_closes={n: sc.review.counts for n, sc in scores.items()},
+            scan_examples=scores["SCAN_L1"].review.examples,
+        )
     effects = {
         f"{b}-{a}": {
             field: lab.money(arms_out[b][field] - arms_out[a][field])
             for field in ("net_closed", "marked", "stress_marked", "max_segment_dd")
         }
-        for a, b in [
-            ("NATIVE180", "TURN180"),
-            ("NATIVE180", "FRESH5"),
-            ("TURN180", "TURN_FRESH"),
-            ("TURN_FRESH", "PLUS2"),
-            ("PLUS2", "PLUS23"),
-            ("EQUAL23", "PLUS23"),
-        ]
+        for a, b in comparisons
     }
     return dict(
         segments=segments,
@@ -501,6 +632,7 @@ def replay(
         arms=arms_out,
         effects=effects,
         gates=dict(counts),
+        **extra,
     ), reference
 
 
@@ -556,6 +688,122 @@ def compare_reference(waves, reference, rows, digits):
     )
 
 
+def close_counts(waves):
+    """Journal facts need no reconstructed tape; these durations are chart LABEL differences."""
+    band = [w for w in waves if -7 <= w.pnl <= -5]
+    return dict(
+        closed=len(waves),
+        wins=sum(w.pnl > 0 for w in waves),
+        losses=sum(w.pnl < 0 for w in waves),
+        flat=sum(w.pnl == 0 for w in waves),
+        chart_hold_gt_300=sum(w.closed - w.opened > 300 for w in waves),
+        loss_5_to_7=len(band),
+        band_exit_reasons=dict(Counter(w.reason for w in band)),
+    )
+
+
+def open_path_observation(w, tape, spec, rates, seen_at):
+    """Ex post measurement, never a signal. Only [open, close); no synthetic broker offsets."""
+    path = lab.matched_path(w, tape, spec, rates)
+    if isinstance(path, str):
+        return path
+    lo, hi, unit = path
+    rows = tape.rows
+    entry = rows[lo].fill(w.side)
+    green_s, ever, at_instant = 0.0, False, None
+    for i in range(lo, hi):
+        q = rows[i]
+        green = lab.money(w.side * (q.mark(w.side) - entry) * w.lot * unit) > 0
+        later = rows[i + 1].receipt
+        if green:
+            ever = True
+            green_s += later - q.receipt
+        if seen_at is not None and q.receipt <= seen_at < later:
+            at_instant = green  # last available bid/ask at that UTC, NOT the next mark
+    return dict(
+        engine=w.engine,
+        pnl=w.pnl,
+        hold_s=rows[hi].receipt - rows[lo].receipt,
+        open_marks=hi > lo,
+        green_s=green_s,
+        ever_green=ever,
+        at_instant=at_instant,
+    )
+
+
+def path_counts(paths):
+    seconds = sum(d["hold_s"] for d in paths)
+    at = [d for d in paths if d["at_instant"] is not None]
+    return dict(
+        matched=len(paths),
+        receipt_hold_gt_300=sum(d["hold_s"] > 300 for d in paths),
+        with_open_marks=sum(d["open_marks"] for d in paths),
+        ever_green=sum(d["ever_green"] for d in paths),
+        green_to_loss=sum(d["ever_green"] and d["pnl"] < 0 for d in paths),
+        green_to_loss_5_to_7=sum(d["ever_green"] and -7 <= d["pnl"] <= -5 for d in paths),
+        green_position_seconds_pct=round(100 * sum(d["green_s"] for d in paths) / seconds, 2)
+        if seconds > 0
+        else None,
+        observed_position_seconds=round(seconds, 3),
+        seen_open=len(at),
+        seen_green=sum(d["at_instant"] for d in at),
+        seen_green_then_loss=sum(d["at_instant"] and d["pnl"] < 0 for d in at),
+        seen_green_then_loss_5_to_7=sum(d["at_instant"] and -7 <= d["pnl"] <= -5 for d in at),
+    )
+
+
+def observed_ledgers(waves, paths, excluded, symbols, sizes):
+    out = {}
+    for venue, gold in [("PAPER", False), ("GOLD_SHADOW", True)]:
+        ws = [w for sym, group in waves.items() if (sym == lab.GOLD) == gold for w in group]
+        ds = paths[venue]
+        out[venue] = dict(
+            available=lab.JOURNALS[0 if gold else 1] in sizes,
+            journal=close_counts(ws),
+            selected_journal=sum(w.symbol in symbols for w in ws),
+            path=path_counts(ds),
+            excluded=dict(excluded[venue]),
+            by_engine={
+                e: dict(
+                    journal=close_counts([w for w in ws if w.engine == e]),
+                    path=path_counts([d for d in ds if d["engine"] == e]),
+                )
+                for e in sorted({w.engine for w in ws})
+            },
+        )
+    return out
+
+
+def display_recorded(out):
+    print(
+        "RECORDED = actual strategy ledgers, all registered symbols. PATH = selected symbols with strict fills/UTC only. Not Deal history."
+    )
+    for venue, group in out["recorded"].items():
+        if not group["available"]:
+            print(f"  {venue}: missing journal")
+            continue
+        for engine, v in [
+            ("ALL", group["journal"]),
+            *((e, r["journal"]) for e, r in group["by_engine"].items()),
+        ]:
+            print(
+                f"  JOURNAL {venue} {engine}: N/W/L/flat={v['closed']}/{v['wins']}/{v['losses']}/{v['flat']} "
+                f"chart-hold>5min={v['chart_hold_gt_300']} loss$5-7={v['loss_5_to_7']} reasons={v['band_exit_reasons']}"
+            )
+        p = group["path"]
+        print(
+            f"  PATH {venue}: matched/selected={p['matched']}/{group['selected_journal']} UTC-hold>5min={p['receipt_hold_gt_300']} "
+            f"ever-green/with-open-marks={p['ever_green']}/{p['with_open_marks']} green->loss={p['green_to_loss']} "
+            f"of-which-loss$5-7={p['green_to_loss_5_to_7']} green-position-seconds%={p['green_position_seconds_pct']} excluded={group['excluded']}"
+        )
+        if out["seen_at_utc"]:
+            print(
+                f"  SEEN {venue} {out['seen_at_utc']}: green/open={p['seen_green']}/{p['seen_open']}; "
+                f"later losses among those green={p['seen_green_then_loss']} (loss$5-7={p['seen_green_then_loss_5_to_7']}). "
+                "Matched eventually-closed subset only; NOT the full open screen."
+            )
+
+
 DEFAULT_COSTS = Costs()
 
 
@@ -568,6 +816,9 @@ def study(
     include_prefix=False,
     specs_file=None,
     costs=DEFAULT_COSTS,
+    field_test=False,
+    seen_at=None,
+    completed_file_day=False,
 ):
     if not logs.is_dir():
         raise ValueError("log directory missing (one source root per experiment)")
@@ -578,6 +829,10 @@ def study(
     clocked = until is not None
     if include_prefix and not clocked:
         raise ValueError("legacy-prefix needs a verified receipt cutoff")
+    if seen_at is not None and not (field_test and clocked and start <= seen_at < until):
+        raise ValueError("observation must be in the verified field-test window, before cutoff")
+    if completed_file_day and until != start + 86400:
+        raise ValueError("a prior file-day requires a whole UTC window for its verified part")
     syms = sorted(set(symbols))
 
     def tape_name(s):
@@ -606,12 +861,18 @@ def study(
         symbols={},
     )
     waves = defaultdict(list)
+    paths, rejected = defaultdict(list), defaultdict(Counter)
+    if field_test:
+        out["scope"] = (
+            "standalone M5 and M1/S1 entry-search research; modeled results separate from recorded strategy closes"
+        )
+        out["seen_at_utc"] = lab.utc(seen_at) if seen_at is not None else None
     if clocked:
         for n in lab.JOURNALS:
             if n in sizes:
                 meta = Counter()
                 for w in lab.read_journal(logs / n, sizes[n], start, until, meta):
-                    if w.engine == M5 and w.symbol in syms:
+                    if field_test or (w.engine == M5 and w.symbol in syms):
                         waves[w.symbol].append(w)
                 out["files"][n] = dict(meta)
     fx = {}
@@ -625,21 +886,41 @@ def study(
     for sym in syms:
         n = tape_name(sym)
         result = out["symbols"][sym] = {}
+        ws = waves[sym]
+        venue = "GOLD_SHADOW" if sym == lab.GOLD else "PAPER"
         if not sizes.get(n):
             result["skip"] = "empty tape" if n in sizes else "no day tape in this source"
+            if field_test and ws:
+                rejected[venue][result["skip"]] += len(ws)
             continue
         for domain in (["VERIFIED"] if clocked else []) + (
             ["LEGACY_CHART"] if include_prefix or not clocked else []
         ):
             if domain == "VERIFIED":
-                t = lab.Tape(logs / n, sizes[n], start, until, set())
+                endpoints = (
+                    {round(x, 3) for w in ws for x in (w.opened, w.closed)} if field_test else set()
+                )
+                t = lab.Tape(logs / n, sizes[n], start, until, endpoints)
+                if field_test:
+                    for w in ws:
+                        fact = open_path_observation(w, t, specs[sym], fx, seen_at)
+                        if isinstance(fact, str):
+                            rejected[venue][fact] += 1
+                        else:
+                            paths[venue].append(fact)
                 rows, note = t.rows, "UTC receipt window"
                 out["files"][n] = dict(t.meta)
                 del t
             else:
                 meta = Counter()
                 rows, note = legacy_rows(
-                    logs / n, sizes[n], start, until, full_file=not clocked, meta=meta
+                    logs / n,
+                    sizes[n],
+                    start,
+                    until,
+                    full_file=not clocked,
+                    allow_untagged_day=completed_file_day,
+                    meta=meta,
                 )
                 if not clocked:
                     out["files"][n] = dict(meta, pinned_bytes=sizes[n])
@@ -664,14 +945,16 @@ def study(
                     "missing independent USD conversion; pre-period --specs required for legacy cross"
                 )
                 continue
-            data, ref = replay(rows, spec, rates, costs)
+            data, ref = replay(rows, spec, rates, costs, field_test=field_test)
             group.update(data)
             journal = lab.JOURNALS[0 if sym == lab.GOLD else 1]
             group["parity"] = (
-                compare_reference(waves[sym], ref, rows, spec.digits)
+                compare_reference([w for w in ws if w.engine == M5], ref, rows, spec.digits)
                 if domain == "VERIFIED" and journal in sizes
                 else None
             )
+    if field_test and clocked:
+        out["recorded"] = observed_ledgers(waves, paths, rejected, syms, sizes)
     return out
 
 
@@ -682,6 +965,8 @@ def display(out):
     print(
         "Cens=end-of-segment open baskets (not fills); marked=closed + boundary marks. DD within observed segments only."
     )
+    if "recorded" in out:
+        display_recorded(out)
     for sym, groups in out["symbols"].items():
         if "skip" in groups:
             print(f"{sym}: {groups['skip']}")
@@ -702,19 +987,30 @@ def display(out):
                     else "not available"
                 )
             )
+            shape = d.get("modeled_closes")
             print(
                 "  arm           N   W   closed$  cens    mark$   total$  stress$    segDD  <180  turn  L2 L3"
+                + ("  >5m G->loss loss$5-7" if shape else "")
             )
             for a, v in d["arms"].items():
                 print(
                     f"  {a:10s} {v['closed']:4d} {v['wins']:3d} {v['net_closed']:9.2f} {v['censored']:3d} {v['end_marks']:8.2f} "
                     f"{v['marked']:8.2f} {v['stress_marked']:8.2f} {v['max_segment_dd']:8.2f} {v['early_entries']:5d} "
                     f"{v['m1_exits']:5d} {v['l2']:3d} {v['l3']:2d}"
+                    + (
+                        f" {shape[a]['hold_gt_300']:4d} {shape[a]['green_to_loss']:7d} {shape[a]['loss_5_to_7']:8d}"
+                        if shape
+                        else ""
+                    )
                 )
             print(
                 "  EFFECT (delta marked $, includes boundary marks): "
                 + ", ".join(f"{label}={r['marked']:+.2f}" for label, r in d["effects"].items())
             )
+            if "SCAN_L1" in d["gates"]:
+                print(f"  SCAN (new entry decisions; one per M1): {dict(d['gates']['SCAN_L1'])}")
+                for example in d["scan_examples"]:
+                    print(f"  SCAN sample (simulated L1): {example}")
             pairs = d["turn180_common"]
             print(
                 f"  SAME simulated L1 (TURN180 vs NATIVE180): both closed={pairs['common_closed_L1']}, "
@@ -725,6 +1021,13 @@ def display(out):
                 f"  TURN_FRESH checks: {dict(d['gates']['TURN_FRESH'])}; segments={d['segments']}; "
                 f"warm/engine quotes={d['warm_ticks']}/{d['engine_ticks']}"
             )
+
+
+def day_instant(day: date, text: str) -> float:
+    cut = time.fromisoformat(text.replace("Z", "+00:00"))
+    if cut.utcoffset() not in (None, timedelta(0)):
+        raise ValueError("expected UTC (not server/chart time)")
+    return datetime.combine(day, cut, timezone.utc).timestamp()
 
 
 def main(argv=None):
@@ -763,39 +1066,77 @@ def main(argv=None):
         type=Path,
         help="Independent pre-period numeric calibration, same schema as offline_m1_basket_audit",
     )
+    p.add_argument(
+        "--field-test",
+        action="store_true",
+        help="Audit actual journal exits and compare an independent M1+S1 L1 search on the recorded prices",
+    )
+    p.add_argument(
+        "--seen-at-utc",
+        help="Optional observed screen time HH:MM:SS: mark the matched eventually-closed subset at this instant",
+    )
+    p.add_argument(
+        "--previous-days",
+        type=int,
+        default=0,
+        help="Also test N prior file-days separately (0..14, same root, --field-test); no pooling, cross-day seed or UTC inference",
+    )
     p.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
     try:
-        until = None
-        if a.before_utc is not None:
-            cut = time.fromisoformat(a.before_utc.replace("Z", "+00:00"))
-            if cut.utcoffset() not in (None, timedelta(0)):
-                raise ValueError("expected a UTC cutoff")
-            until = datetime.combine(a.day, cut, timezone.utc).timestamp()
+        until = day_instant(a.day, a.before_utc) if a.before_utc is not None else None
+        seen = day_instant(a.day, a.seen_at_utc) if a.seen_at_utc is not None else None
+        start = datetime.combine(a.day, time.min, timezone.utc).timestamp()
+        if seen is not None and not (a.field_test and until is not None and start <= seen < until):
+            raise ValueError("--seen-at-utc requires --field-test and must precede --before-utc")
+        if not 0 <= a.previous_days <= 14 or (
+            a.previous_days and not (a.field_test and until is not None)
+        ):
+            raise ValueError("--previous-days (0..14) requires --field-test with --before-utc")
         if lab.number(a.fee_per_lot) < 0 or (
             a.max_total_lot is not None and lab.number(a.max_total_lot) <= 0
         ):
             raise ValueError("invalid cost/cap")
-        out = study(
-            a.logs_dir.expanduser(),
-            a.day,
-            until,
-            a.symbols,
-            include_prefix=a.legacy_prefix,
-            specs_file=a.specs,
-            costs=Costs(a.fee_per_lot, a.max_total_lot),
-        )
+        days = []
+        for offset in range(a.previous_days, -1, -1):
+            day = a.day - timedelta(days=offset)
+            end = (
+                datetime.combine(day + timedelta(days=1), time.min, timezone.utc).timestamp()
+                if offset
+                else until
+            )
+            days.append(
+                study(
+                    a.logs_dir.expanduser(),
+                    day,
+                    end,
+                    a.symbols,
+                    include_prefix=a.legacy_prefix,
+                    specs_file=a.specs,
+                    costs=Costs(a.fee_per_lot, a.max_total_lot),
+                    field_test=a.field_test,
+                    seen_at=None if offset else seen,
+                    completed_file_day=offset > 0,
+                )
+            )
     except (TypeError, ValueError, OverflowError, OSError) as exc:
         p.exit(2, f"Offline M5 experiment: {exc}\n")
     if a.json:
-        print(json.dumps(out, allow_nan=False, indent=2))
+        print(
+            json.dumps(
+                {"orders_submitted": 0, "separate_days": days} if a.previous_days else days[0],
+                allow_nan=False,
+                indent=2,
+            )
+        )
     else:
-        display(out)
+        for report in days:
+            display(report)
     return (
         0
         if any(
             isinstance(d, dict) and d.get("engine_ticks")
-            for groups in out["symbols"].values()
+            for groups in days[-1]["symbols"].values()
             for d in groups.values()
         )
         else 2

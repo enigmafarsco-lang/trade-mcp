@@ -377,10 +377,10 @@ class Outcome:
     blocked: bool = False
 
 
-def evaluate(
-    w: Wave, tape: Tape, spec: AlpariSymbolSpec, fx: dict[str, Rates], limits: Limits, siblings=()
-):
-    """Evaluate SAME recorded wave in every arm. Future fields are for scope/parity only."""
+def matched_path(
+    w: Wave, tape: Tape, spec: AlpariSymbolSpec, fx: dict[str, Rates]
+) -> tuple[int, int, float] | str:
+    """Exact executable single-leg path and independent USD unit, or a reason to abstain."""
     if not w.simple:
         return "partial/multileg/unknown path"
     if not legal(w.lot, spec):
@@ -405,6 +405,23 @@ def evaluate(
     gross = s * (last.mark(s) - entry) * v * unit
     if abs(w.pnl - gross) > max(0.02, 0.01 * abs(w.pnl)):
         return "USD baseline mismatch"
+
+    return lo, hi, unit
+
+
+def evaluate(
+    w: Wave, tape: Tape, spec: AlpariSymbolSpec, fx: dict[str, Rates], limits: Limits, siblings=()
+):
+    """Evaluate SAME recorded wave in every arm. Future fields are for scope/parity only."""
+    path = matched_path(w, tape, spec, fx)
+    if isinstance(path, str):
+        return path
+    lo, hi, unit = path
+    rows = tape.rows
+    first, last = rows[lo], rows[hi]
+    s, v = w.side, w.lot
+    entry = first.fill(s)
+    gross = s * (last.mark(s) - entry) * v * unit
 
     # Warm observation only, no simulated trades in the prefix. Covers previous
     # complete M5 even for an entry in its last minute or after a short restart.

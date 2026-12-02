@@ -392,3 +392,263 @@ def test_cli_requires_an_explicit_clock_scope_and_does_not_load_backups(tmp_path
         with pytest.raises(SystemExit) as e:
             sim.main([*cmd, *args])
         assert e.value.code == 2
+
+
+def scan_only_path(side=1, last=711):
+    # Range warmup with no native pullback entries. There is a later M1/S1 setup
+    # two minutes into an M5, not on its close; a fresh opposite one follows the exit.
+    warm = [
+        quote(300 * j + t, 108.4 + 0.023 * min(t, 300 - t), side)
+        for j in range(21)
+        for t in range(0, 300, 10)
+    ]
+    return warm + [
+        quote(
+            N + t,
+            bid(t) if t <= 480 else bid(480) - 0.02 * (t - 480) - 0.00045 * (t - 480) ** 2,
+            side,
+        )
+        for t in range(last + 1)
+    ]
+
+
+@pytest.mark.parametrize("s", [1, -1], ids=["first-buy", "first-sell"])
+def test_field_scan_discovers_new_entries_when_native_never_opens(s):
+    path = scan_only_path(s)
+    old, _ = run(path)
+    d, ref = sim.replay(path, SPEC, {}, sim.DEFAULT_COSTS, field_test=True)
+    assert (
+        not ref
+        and not d["arms"]["TURN_FRESH"]["censored"]
+        and not d["arms"]["TURN_FRESH"]["closed"]
+    )
+    assert {k: v for k, v in d["arms"].items() if k in old["arms"]} == old["arms"]
+    g = d["gates"]["SCAN_L1"]
+    a = d["arms"]["SCAN_L1"]
+    assert (
+        g["scan_candidates"],
+        g["scan_entries"],
+        g["scan_occupied"],
+        g["scan_stale_after_close"],
+    ) == (8, 2, 5, 1)
+    assert (
+        g["scan_buy"] == g["scan_sell"] == g["scan_reentries"] == 1
+    )  # one new L1, no duplicate while occupied
+    assert a["closed"] == a["m1_exits"] == a["early_entries"] == a["censored"] == 1
+    # Independent cash check at executable quotes, including second entry not yet closed.
+    entry = quote(N + 120, bid(120), s).fill(s)
+    exit_px = quote(N + 480, bid(480), s).mark(s)
+    assert a["net_closed"] == pytest.approx(round(s * (exit_px - entry), 2))
+    for k in ("SCAN_PLUS23", "SCAN_EQUAL23"):
+        assert d["arms"][k]["l2"] == d["arms"][k]["l3"] == d["arms"][k]["m1_exits"] == 1
+    assert d["effects"]["SCAN_PLUS23-SCAN_EQUAL23"]["marked"] > 0
+    first, second = d["scan_examples"]
+    assert first["utc"] == sim.lab.utc(U + N + 120.25) and first["chart"] == sim.lab.chart_label(
+        T + N + 120
+    )
+    assert first["age_s"] == 360 and first["result"] == "m1_counter_exit"
+    assert second["utc"] == sim.lab.utc(U + N + 600.25) and second["result"] == "open_at_boundary"
+    assert d["modeled_closes"]["SCAN_L1"] == {
+        "hold_gt_300": 1,
+        "green_to_loss": 0,
+        "loss_5_to_7": 0,
+    }
+
+
+def test_model_giveback_and_loss_band_are_measured_after_cost_at_executable_close():
+    rows = scan_only_path(last=220)
+    entry = quote(N + 120, bid(120)).ask
+    d, _ = sim.replay(
+        [*rows, quote(N + 221, entry - 5.60)], SPEC, {}, sim.Costs(1), field_test=True
+    )
+    assert d["modeled_closes"]["SCAN_L1"] == dict(hold_gt_300=0, green_to_loss=1, loss_5_to_7=1)
+    assert d["scan_examples"][0]["observed_mark_usd"] == pytest.approx(-5.61)
+
+
+def test_scan_needs_seconds_history_and_a_causal_dollar_unit():
+    path = scan_only_path(last=120)
+    d, _ = sim.replay(
+        [q for q in path if q.ts != T + N + 116], SPEC, {}, sim.DEFAULT_COSTS, field_test=True
+    )
+    assert d["gates"]["SCAN_L1"]["scan_entries"] == 0  # hole in the last 11 observed seconds
+    rates = sim.lab.Rates(type("FXTape", (), {"rows": [quote(N + 121, 161)]})())
+    d, _ = sim.replay(
+        path,
+        sim.lab.DEFAULT_ALPARI_SPECS["GBPJPY_i"],
+        {"USDJPY_i": rates},
+        sim.DEFAULT_COSTS,
+        field_test=True,
+    )
+    assert (
+        d["gates"]["SCAN_L1"]["scan_no_fx_or_bad_spread"] == 1
+        and not d["arms"]["SCAN_L1"]["censored"]
+    )
+
+
+def two_closed_rows(logs):
+    # Only 21s of green in 320 position-seconds. Second winner is never green
+    # before its actual exit. Cutoff, tag, price and USD parity are NOT optional.
+    times = [0, 10, 30, 31, *range(60, 301, 30), 310, 320]
+    rows = [
+        quote(t, 100.56 if 10 <= t < 31 else 94.46 if t == 310 else 94.82 if t == 320 else 100)
+        for t in times
+    ]
+    write_jsonl(daily(logs), (row(q) for q in rows))
+
+    def wave(lo, hi, net):
+        a, b = rows[times.index(lo)], rows[times.index(hi)]
+        return dict(
+            symbol=SPEC.symbol,
+            side="buy",
+            engine=sim.M5,
+            legs_count=1,
+            total_volume=0.01,
+            opened_at=a.ts,
+            closed_at=b.ts,
+            recorded_utc=sim.lab.utc(b.receipt),
+            avg_entry=a.ask,
+            exit_price=b.bid,
+            net_pnl_usd=net,
+            exit_reason="hard_sl" if net < 0 else "trail_sl",
+        )
+
+    a, b = wave(0, 310, -5.60), wave(310, 320, +0.30)
+    partial = b | {
+        "opened_at": T + 20,
+        "legs_count": 2,
+        "engine": "OTHER",
+        "net_pnl_usd": -7,
+        "exit_reason": "partial",
+    }
+    write_jsonl(
+        logs / sim.lab.JOURNALS[0],
+        [a, b, partial, a, a | {"recorded_utc": sim.lab.utc(U + 321), "net_pnl_usd": -99}],
+    )
+    write_jsonl(logs / sim.lab.JOURNALS[1], [a | {"symbol": "WTI_i", "net_pnl_usd": -5}])
+
+
+def test_journal_denominators_vs_same_open_path_and_reconstructed_screen_time(tmp_path):
+    two_closed_rows(tmp_path)
+
+    def observed(sec):
+        return sim.study(
+            tmp_path,
+            DAY,
+            U + 321,
+            [SPEC.symbol],
+            field_test=True,
+            seen_at=U + sec,
+            costs=sim.Costs(4.0),
+        )["recorded"]
+
+    r = observed(30.75)
+    group = r["GOLD_SHADOW"]
+    j = group["journal"]
+    p = group["path"]
+    assert (j["closed"], j["wins"], j["losses"], j["chart_hold_gt_300"], j["loss_5_to_7"]) == (
+        3,
+        1,
+        2,
+        1,
+        2,
+    )
+    assert j["band_exit_reasons"] == {"partial": 1, "hard_sl": 1} and group["selected_journal"] == 3
+    assert group["excluded"] == {"partial/multileg/unknown path": 1}
+    assert (
+        p["matched"],
+        p["receipt_hold_gt_300"],
+        p["with_open_marks"],
+        p["ever_green"],
+        p["green_to_loss"],
+        p["green_to_loss_5_to_7"],
+    ) == (2, 1, 2, 1, 1, 1)
+    assert p["observed_position_seconds"] == 320 and p[
+        "green_position_seconds_pct"
+    ] == pytest.approx(6.56)
+    assert (
+        p["seen_open"]
+        == p["seen_green"]
+        == p["seen_green_then_loss"]
+        == p["seen_green_then_loss_5_to_7"]
+        == 1
+    )
+    # First quote AFTER seen_at must not be used. Simultaneous close/open transfers
+    # membership to the new wave; the last fill itself isn't an open snapshot.
+    assert observed(31.25)["GOLD_SHADOW"]["path"]["seen_green"] == 0
+    q = observed(310.25)["GOLD_SHADOW"]["path"]
+    assert q["seen_open"] == 1 and not q["seen_green"]
+    assert not observed(320.25)["GOLD_SHADOW"]["path"]["seen_open"]
+    assert (
+        r["PAPER"]["journal"]["loss_5_to_7"] == 1
+        and r["PAPER"]["selected_journal"] == r["PAPER"]["path"]["matched"] == 0
+    )
+    assert group["by_engine"]["OTHER"]["path"]["matched"] == 0
+
+
+def test_old_or_unreproducible_prices_count_as_ledger_closes_not_observed_giveback(tmp_path):
+    two_closed_rows(tmp_path)
+    p = daily(tmp_path)
+    old = [json.loads(s) for s in p.read_text().splitlines()]
+    old[0].pop("received_ts_utc")
+    old[0].pop("ts_basis")
+    # Remove the old endpoint and corrupt the second fill independently.
+    old[-1]["bid"] = 94.80
+    write_jsonl(p, old)
+    report = sim.study(tmp_path, DAY, U + 321, [SPEC.symbol], field_test=True, include_prefix=True)
+    g = report["recorded"]["GOLD_SHADOW"]
+    assert g["journal"]["closed"] == 3 and g["path"]["matched"] == 0
+    assert g["excluded"] == {
+        sim.lab.ENDPOINT_FAILURE: 1,
+        "fill price mismatch": 1,
+        "partial/multileg/unknown path": 1,
+    }
+    assert report["symbols"][SPEC.symbol]["LEGACY_CHART"]["parity"] is None
+
+
+def test_multiday_field_cli_never_joins_legacy_and_utc_or_counts_prior_day_as_target(
+    tmp_path, capsys
+):
+    prev = tmp_path / "s1_ticks_XAUUSD_i_20201231.jsonl"
+    write_jsonl(prev, [row(quote(-86400, 100), False)])
+    write_jsonl(daily(tmp_path), [row(quote(0, 101)), row(quote(1, 120))])
+    two_days = [
+        "--logs-dir",
+        str(tmp_path),
+        "--symbols",
+        SPEC.symbol,
+        "--day",
+        "2021-01-01",
+        "--previous-days",
+        "1",
+        "--field-test",
+        "--legacy-prefix",
+        "--before-utc",
+        "00:00:01.250",
+        "--seen-at-utc",
+        "00:00:00.750",
+        "--json",
+    ]
+    assert sim.main(two_days) == 0
+    r = json.loads(capsys.readouterr().out)
+    previous, today = r["separate_days"]
+    assert (
+        len(r["separate_days"]) == 2
+        and previous["day_file"] == "2020-12-31"
+        and today["day_file"] == "2021-01-01"
+    )
+    pg = previous["symbols"][SPEC.symbol]
+    assert pg["LEGACY_CHART"]["ticks"] == 1 and not pg["VERIFIED"]["ticks"]
+    assert previous["seen_at_utc"] is None and pg["LEGACY_CHART"]["parity"] is None
+    tg = today["symbols"][SPEC.symbol]
+    assert tg["VERIFIED"]["ticks"] == 1 and not tg["LEGACY_CHART"]["ticks"]
+    write_jsonl(daily(tmp_path), [row(quote(0, 101), False)])
+    assert sim.main(two_days) == 2
+    assert (
+        json.loads(capsys.readouterr().out)["separate_days"][1]["symbols"][SPEC.symbol][
+            "LEGACY_CHART"
+        ]["ticks"]
+        == 0
+    )
+    with pytest.raises(SystemExit) as e:
+        sim.main([*two_days, "--seen-at-utc", "00:00:01.250"])
+    assert e.value.code == 2
