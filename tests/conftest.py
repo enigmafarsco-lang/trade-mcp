@@ -27,3 +27,23 @@ def mock_app(tmp_path, monkeypatch):
     yield app
     app.close()
     reset_app()
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_trading_environment(monkeypatch):
+    """Keep legacy script-level env mutations from leaking between test files.
+
+    Several V5 scripts set ``TRADE_MCP_PAPER_TRADING``/``ALLOW_TRADING`` at
+    module import or inside ``main()`` and only restore the value they happened
+    to observe.  The result used to depend on alphabetical collection order
+    (for example guard-cost and MCP proposal tests saw ``paper_trading=true``).
+    Each test now starts from the documented safe defaults; tests that need a
+    flag must still set it explicitly with ``monkeypatch``.
+    """
+    for key in (
+        "TRADE_MCP_PAPER_TRADING",
+        "PAPER_TRADING",
+        "TRADE_MCP_ALLOW_TRADING",
+        "ALLOW_TRADING",
+    ):
+        monkeypatch.delenv(key, raising=False)
