@@ -151,6 +151,33 @@ def main(argv: list[str] | None = None) -> int:
         log(f"{eng:22s} {int(n):3d} {s:+10.2f} {int(w):3.0f}/{int(l):<3.0f} {wr:5.0f}% {s / n:+8.2f} {best[eng][0]:+9.2f} {worst[eng][0]:+9.2f}")
     log(f"{'—' * 22}")
     log(f"جمع کل PnL ژورنال: {total_sum:+.2f}$   (ردیف‌های بدون engine: {n_missing_engine})")
+    log("")
+
+    # --- paper_only vs real fills split ---
+    po: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(lambda: [0, 0.0]))
+    for r in rows:
+        pnl = _pnl(r)
+        if pnl is None:
+            continue
+        pf = r.get("paper_only")
+        key = "paper" if pf is True else ("live" if pf is False else "unknown")
+        cell = po[_engine(r)][key]
+        cell[0] += 1
+        cell[1] += pnl
+    log("تفکیک paper_only / واقعی (فیلد `paper_only` — واقعیتِ اینکه سود/ضرر واقعاً به حساب دمو رسیده یا نه):")
+    any_flag = False
+    for eng in sorted(po):
+        parts = []
+        for key in ("live", "paper", "unknown"):
+            if key in po[eng]:
+                n, s = po[eng][key]
+                parts.append(f"{key}={int(n)} ({s:+.2f}$)")
+        if parts:
+            any_flag = True
+            log(f"  {eng:22s} " + " | ".join(parts))
+    if not any_flag:
+        log("  (هیچ ردیفی فیلد paper_only ندارد)")
+    log("")
 
     m5 = agg.get("M5_EMA_PULLBACK_PRO", [0, 0.0, 0.0, 0.0, 0.0])[1]
     other = total_sum - m5

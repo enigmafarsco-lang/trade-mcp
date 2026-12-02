@@ -46,6 +46,17 @@ PYTHONPATH=src python3 scripts/audit_m1_slope_examples.py \
 - چه چیزی از آن می‌خواهیم: تعداد معاملات بسته‌شدهٔ طلا بعد از ری‌استارت، Win/Loss، مجموع PnL، «orders_submitted=0»، وضعیت knobها (اگر در گزارش هست)، و اینکه آیا رفتار از ۱۲-۰۱ تغییر کرده یا نه.
 - نصب/حذف چیزی ممنوع: تصمیم keep/rollback فقط با این گزارش + «بلهٔ» صریح تو.
 
+## گام ۳٫۵ — decommission دو knob طلا (فقط بعد از flat شدن طلا) — commit b1xxxxx
+```bash
+cd /media/joshua/SATA500/Trade/trade-mcp && git pull origin arena/eda8c090-trade-mcp
+python3 scripts/decommission_gold_knobs.py            # فقط اسکن — ببین کجا تنظیم شده‌اند
+python3 scripts/decommission_gold_knobs.py --yes      # اصلاح با پشتیبان خودکار (.decom-<ts>.bak)
+python3 scripts/decommission_gold_knobs.py --yes --crontab   # فقط اگر در کرون‌تب هم بود
+# سپس استودیو را ری‌استارت کن و تأیید کن:
+tr '\0' '\n' < /proc/<studio_pid>/environ | grep TRADE_MCP_GOLD   # باید خالی باشد
+```
+(تست‌شده روی فیکسچر سناریو؛ هیچ deploy/restartی انجام نمی‌دهد؛ *.py/.md دست‌نخورده می‌مانند؛ /etc هرگز نوشته نمی‌شود.)
+
 ## گام ۴ — لایهٔ اختیاری امنیت برق دستگاه (مالک اجرا می‌کند؛ سیستمی)
 ```bash
 # ۴ خط، هرکدام یک دستور جدا:
