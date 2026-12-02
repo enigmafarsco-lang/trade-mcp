@@ -216,6 +216,12 @@
       grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
       gap: 14px;
     }
+    .chart-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
     @media (max-width: 1120px) { .dual-charts { grid-template-columns: 1fr; } }
 
     .chart-toolbar {
@@ -659,6 +665,26 @@
           </div>
         </div>
 
+        <!-- M1 Slope Chart (M1 candles · OLS 20-bar slope, % of price per bar) -->
+        <div class="card" id="slopeCard">
+          <div class="card-head">
+            <div>
+              <span class="card-title">M1 Slope — <span id="slopeSymLabel" class="num" style="color:var(--text)">XAUUSD_i</span></span>
+              <div id="slopeMeta" class="sub-clock">Loading M1 slope...</div>
+            </div>
+            <div class="chart-toolbar">
+              <span id="slopePnlChip" class="pill pill-idle" style="display:none"></span>
+              <button class="zoom-btn" id="slopeCloseBtn" title="بستن تیکت‌های بازِ MT5 DEMO طلا — با تأیید شما؛ فقط حساب DEMO تأییدشده" style="display:none;background:var(--red);border-color:transparent;color:#fff;font-weight:700" onclick="closeOpenGoldPosition()">بستن معامله</button>
+            </div>
+          </div>
+          <div class="chart-wrap bars">
+            <canvas id="slopeChart"></canvas>
+            <div id="slopeHover" class="chart-hover"></div>
+            <div id="slopeEmpty" class="chart-empty">M1 slope needs M1 candles — they build automatically from recorded ticks (or from MT5 history when online).</div>
+          </div>
+        </div>
+        </div>
+
         <!-- 1-Second Live Tick Chart -->
         <div class="card">
           <div class="card-head">
@@ -923,6 +949,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     let latestCandles = null;
     let latestTicks = null;
     let latestPnl = null;
+    let latestState = null;
+    let latestSlope = null;
     let pnlLoading = false;
     let reportMode = false;
 
@@ -2226,6 +2254,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
 
     /* ==================== STATE & PNL RENDERING ==================== */
     function renderState(s) {
+      latestState = s;
+      drawSlopeChart();
       document.getElementById("clockTxt").textContent = `Updated ${s.updated_utc.replace("T", " ").replace("+00:00", " UTC")}`;
       const buildBadge = document.getElementById("buildBadge");
       if (buildBadge && s.studio_build) buildBadge.textContent = "build " + s.studio_build;
@@ -2485,6 +2515,244 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       }
     }
 
+    /* ==================== M1 SLOPE CHART (OLS 20-bar, % of price per bar) ==================== */
+    function computeSlopeSeries(closes, period = 20) {
+      const out = new Array(closes.length).fill(null);
+      const xs = Array.from({ length: period }, (_, i) => i);
+      const meanX = xs.reduce((a, b) => a + b, 0) / period;
+      let denom = 0;
+      for (const x of xs) denom += (x - meanX) * (x - meanX);
+      if (!denom) return out;
+      for (let i = period - 1; i < closes.length; i++) {
+        const w = closes.slice(i - period + 1, i + 1);
+        const meanY = w.reduce((a, b) => a + b, 0) / period;
+        if (!meanY) { out[i] = 0; continue; }
+        let num = 0;
+        for (let j = 0; j < period; j++) num += (xs[j] - meanX) * (w[j] - meanY);
+        out[i] = (num / denom / meanY) * 100.0;
+      }
+      return out;
+    }
+
+    async function fetchSlope() {
+      try {
+        const resp = await fetch(`/api/candles?symbol=${encodeURIComponent(selectedSymbol)}&tf=M1&limit=320`, { cache: "no-store" });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        data._slopes = computeSlopeSeries((data.candles || []).map(c => c.c), 20);
+        latestSlope = data;
+        drawSlopeChart();
+      } catch (e) {}
+    }
+
+    function slopeMatchesSymbol(p) {
+      return String(p.symbol || "").toUpperCase() === String(selectedSymbol || "").toUpperCase();
+    }
+
+    function fmtSlopeT(t) {
+      const d = new Date(t * 1000);
+      return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+    }
+
+    function slopeRoundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    function renderSlopeChrome(opens, lastVal) {
+      const metaEl = document.getElementById("slopeMeta");
+      const chip = document.getElementById("slopePnlChip");
+      const btn = document.getElementById("slopeCloseBtn");
+      if (!opens) opens = ((latestState && latestState.open_positions) || []).filter(slopeMatchesSymbol);
+      const demoOpens = opens.filter(p => p.venue === "MT5 DEMO");
+      if (btn) {
+        btn.style.display = demoOpens.length ? "inline-block" : "none";
+        btn.textContent = demoOpens.length > 1 ? `بستن معامله (${demoOpens.length})` : "بستن معامله";
+      }
+      if (!opens.length) {
+        if (chip) chip.style.display = "none";
+        metaEl.textContent = (lastVal !== null && lastVal !== undefined)
+          ? `M1 OLS(20) slope · آخرین: ${lastVal >= 0 ? "+" : ""}${lastVal.toFixed(3)}%/کندل — پوزیشن باز ندارد`
+          : "M1 OLS(20) slope — پوزیشن باز ندارد";
+        return;
+      }
+      const p0 = opens[0];
+      const pnlTxt = (p0.pnl_usd === null || p0.pnl_usd === undefined) ? "LIVE" : fmtUsd(p0.pnl_usd);
+      if (chip) {
+        chip.style.display = "inline-block";
+        chip.textContent = `${p0.side} ${Number(p0.volume).toFixed(2)} · ${pnlTxt}`;
+        chip.className = `pill ${p0.pnl_usd === null || p0.pnl_usd === undefined ? "pill-paper" : (Number(p0.pnl_usd) >= 0 ? "pill-ok" : "pill-warn")}`;
+      }
+      const tTxt = p0.open_ts ? fmtSlopeT(Number(p0.open_ts)) : "?";
+      const venueTxt = p0.venue === "MT5 DEMO"
+        ? `tickets ${demoOpens.map(p => "#" + (p.ticket || "?")).join(", ")}`
+        : `${p0.venue || "PAPER"} (بستن از UI پشتیبانی نمی‌شود)`;
+      metaEl.textContent = `OPEN ${p0.side} ${Number(p0.volume).toFixed(2)} @ ${fmtPrice(p0.entry)} · SL ${fmtPrice(p0.sl)} · open ${tTxt} · P/L ${pnlTxt} · ${venueTxt}`;
+    }
+
+    function drawSlopeChart() {
+      const data = latestSlope;
+      const canvas = document.getElementById("slopeChart");
+      if (!canvas) return;
+      const emptyEl = document.getElementById("slopeEmpty");
+      const metaEl = document.getElementById("slopeMeta");
+      const symLbl = document.getElementById("slopeSymLabel");
+      symLbl.textContent = `${(data && data.symbol) || selectedSymbol} · M1`;
+
+      const candles = (data && data.candles) || [];
+      const slopes = (data && data._slopes) || [];
+      const pts = [];
+      for (let i = 0; i < candles.length; i++) {
+        const v = slopes[i];
+        if (v === null || v === undefined || !isFinite(v)) continue;
+        pts.push({ i, v });
+      }
+      if (candles.length < 25 || pts.length < 5) {
+        emptyEl.style.display = "flex";
+        const cleared = setupCanvas(canvas);
+        cleared.ctx.clearRect(0, 0, cleared.W, cleared.H);
+        metaEl.textContent = "Waiting for M1 candles...";
+        renderSlopeChrome(null, null);
+        return;
+      }
+      emptyEl.style.display = "none";
+
+      const { ctx, W, H } = setupCanvas(canvas);
+      ctx.clearRect(0, 0, W, H);
+      const padL = 52, padR = 10, padT = 12, padB = 20;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+
+      let mn = 0, mx = 0;
+      for (const p of pts) { if (p.v < mn) mn = p.v; if (p.v > mx) mx = p.v; }
+      const span = Math.max(1e-9, mx - mn);
+      mn -= span * 0.18; mx += span * 0.18;
+
+      const xFor = (i) => padL + (candles.length <= 1 ? plotW / 2 : (i / (candles.length - 1)) * plotW);
+      const yFor = (v) => padT + (1 - (v - mn) / (mx - mn)) * plotH;
+      const zeroY = yFor(0);
+
+      // zero line + faint min/max guides + left axis labels
+      ctx.font = "10px ui-monospace, monospace";
+      ctx.textBaseline = "middle";
+      for (const gv of [mx, 0, mn]) {
+        const gy = yFor(gv);
+        ctx.strokeStyle = gv === 0 ? "rgba(142,160,188,0.55)" : "rgba(34,48,71,0.9)";
+        ctx.setLineDash(gv === 0 ? [5, 5] : []);
+        ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(W - padR, gy); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.fillStyle = "#8ea0bc";
+      ctx.textAlign = "left";
+      ctx.fillText(`${mx.toFixed(3)}%`, 2, yFor(mx));
+      ctx.fillText("0.000%", 2, yFor(0));
+      ctx.fillText(`${mn.toFixed(3)}%`, 2, yFor(mn));
+
+      // two-tone area fill to zero + segment-colored line
+      for (let k = 1; k < pts.length; k++) {
+        const a = pts[k - 1], b = pts[k];
+        if (b.i - a.i > 1) continue; // gap (missing M1 bar)
+        const x1 = xFor(a.i), x2 = xFor(b.i), y1 = yFor(a.v), y2 = yFor(b.v);
+        const up = (a.v + b.v) / 2 >= 0;
+        ctx.fillStyle = up ? "rgba(16,185,129,0.13)" : "rgba(244,63,94,0.13)";
+        ctx.beginPath();
+        ctx.moveTo(x1, zeroY); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x2, zeroY);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = up ? "#10b981" : "#f43f5e";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      }
+
+      // time axis: first / middle / last
+      ctx.fillStyle = "#8ea0bc";
+      ctx.textAlign = "left"; ctx.fillText(fmtSlopeT(candles[0].t), padL, H - 9);
+      ctx.textAlign = "center"; ctx.fillText(fmtSlopeT(candles[Math.floor(candles.length / 2)].t), padL + plotW / 2, H - 9);
+      ctx.textAlign = "right"; ctx.fillText(fmtSlopeT(candles[candles.length - 1].t), W - padR, H - 9);
+
+      const last = pts[pts.length - 1];
+      const lx = xFor(last.i), ly = yFor(last.v);
+
+      // open positions of the selected symbol — entry dot + chord to latest + on-chart P/L
+      const opens = ((latestState && latestState.open_positions) || []).filter(slopeMatchesSymbol);
+      for (let pi = 0; pi < opens.length; pi++) {
+        const p = opens[pi];
+        if (p.open_ts === null || p.open_ts === undefined || !isFinite(Number(p.open_ts))) continue;
+        const ot = Number(p.open_ts);
+        let idx = 0, best = Infinity;
+        for (let i = 0; i < candles.length; i++) {
+          const d = Math.abs(candles[i].t - ot);
+          if (d < best) { best = d; idx = i; }
+        }
+        const sv = (slopes[idx] !== null && slopes[idx] !== undefined && isFinite(slopes[idx])) ? slopes[idx] : last.v;
+        const ex = xFor(idx), ey = yFor(sv);
+        const isBuy = String(p.side).toUpperCase() === "BUY";
+        const sideCol = isBuy ? "#10b981" : "#f43f5e";
+        // chord: entry point -> latest moment
+        ctx.strokeStyle = sideCol;
+        ctx.globalAlpha = 0.85;
+        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(lx, ly); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        // endpoint hollow circle at latest moment
+        ctx.strokeStyle = sideCol; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.stroke();
+        // entry triangle dot
+        const r = 6;
+        ctx.fillStyle = sideCol;
+        ctx.strokeStyle = "#0a101b"; ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        if (isBuy) { ctx.moveTo(ex, ey - r); ctx.lineTo(ex - r, ey + r * 0.8); ctx.lineTo(ex + r, ey + r * 0.8); }
+        else { ctx.moveTo(ex, ey + r); ctx.lineTo(ex - r, ey - r * 0.8); ctx.lineTo(ex + r, ey - r * 0.8); }
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        // live P/L pill inside the chart (top-right, stacked)
+        const pnlTxt = (p.pnl_usd === null || p.pnl_usd === undefined) ? "LIVE" : fmtUsd(p.pnl_usd);
+        const pnlNum = (p.pnl_usd === null || p.pnl_usd === undefined) ? 0 : Number(p.pnl_usd);
+        ctx.font = "bold 12px ui-monospace, monospace";
+        const bw = ctx.measureText(pnlTxt).width + 18, bh = 20;
+        const bx = W - 10 - bw, by = padT + 2 + pi * 24;
+        ctx.fillStyle = pnlNum >= 0 ? "rgba(16,185,129,0.22)" : "rgba(244,63,94,0.22)";
+        ctx.strokeStyle = pnlNum >= 0 ? "#10b981" : "#f43f5e";
+        slopeRoundRect(ctx, bx, by, bw, bh, 6); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = pnlNum >= 0 ? "#34d399" : "#fb7185";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(pnlTxt, bx + bw / 2, by + bh / 2 + 0.5);
+      }
+
+      renderSlopeChrome(opens, last.v);
+    }
+
+    async function closeOpenGoldPosition() {
+      const opens = ((latestState && latestState.open_positions) || []).filter(p => p.venue === "MT5 DEMO" && slopeMatchesSymbol(p));
+      if (!opens.length) { showToast("پوزیشن MT5 DEMO بازی روی این نماد نیست"); return; }
+      const list = opens.map(p => `#${p.ticket || "?"} ${p.side} ${Number(p.volume).toFixed(2)} @ ${fmtPrice(p.entry)} (SL ${fmtPrice(p.sl)})`).join("\n");
+      const ok = confirm(`بستن پوزیشن MT5 DEMO طلا — فقط روی حساب DEMO تأییدشده اجرا می‌شود:\n\n${list}\n\nتأیید می‌کنید؟`);
+      if (!ok) return;
+      try {
+        const resp = await fetch("/api/control", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "close_gold" }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          showToast(data.error || "بستن انجام نشد");
+        } else {
+          showToast(data.note || `بسته شد: ${(data.closed || []).join(", ")}`);
+        }
+      } catch (e) {
+        showToast(`بستن انجام نشد: ${e && e.message ? e.message : e}`);
+      }
+      fetchState();
+      setTimeout(fetchCandles, 700);
+      setTimeout(fetchSlope, 700);
+    }
+
     async function fetchCandles() {
       try {
         const resp = await fetch(`/api/candles?symbol=${encodeURIComponent(selectedSymbol)}&tf=${encodeURIComponent(selectedTf)}&limit=600`, { cache: "no-store" });
@@ -2593,6 +2861,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     setInterval(fetchState, 2000);
     setInterval(() => { if (activeView === "live") fetchTicks(); }, 2000);
     setInterval(() => { if (activeView === "live") fetchCandles(); }, 4000);
+    setInterval(() => { if (activeView === "live") fetchSlope(); }, 4000);
     setInterval(() => { if (activeView === "pnl" && pnlMode === "live") fetchPnlCurve(); }, 3000);
     setInterval(fetchLogs, 2500);
   </script>

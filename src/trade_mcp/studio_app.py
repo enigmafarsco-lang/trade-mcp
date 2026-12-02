@@ -543,6 +543,8 @@ class ProcessSupervisor:
             )
         if action == "stop_multi":
             return self.stop_worker("multi_paper")
+        if action == "close_gold":
+            return close_gold_demo_positions(self.root)
         return {"ok": False, "error": f"Unknown action: {action}"}
 
 
@@ -732,6 +734,20 @@ class StudioDataReader:
         multi_raw = self._load_multi_snapshot()
         scan_quotes = self._load_scan_quotes()
         gold_orders = _tail_jsonl(self.logs_dir / "gold_demo_v5_orders.jsonl", max_lines=80)
+        # Map ticket -> OPEN timestamp so open positions can be pinned on charts
+        gold_open_ts: dict[int, float] = {}
+        for _row in gold_orders:
+            if not isinstance(_row, dict):
+                continue
+            if "OPEN" not in str(_row.get("action") or ""):
+                continue
+            try:
+                _tk = int(_row.get("ticket"))
+            except (TypeError, ValueError):
+                continue
+            _ts = _parse_iso_ts(_row.get("ts_utc"))
+            if _ts is not None:
+                gold_open_ts[_tk] = _ts
         gold_log_trades = _tail_jsonl(self.logs_dir / "gold_demo_v5_trades.jsonl", max_lines=200)
         multi_trades = _tail_jsonl(self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", max_lines=500)
 
@@ -802,16 +818,30 @@ class StudioDataReader:
                 gold_ask = _safe_float(ls.get("ask"), gold_ask)
             for t in gold_raw.get("open_tickets") or []:
                 if isinstance(t, dict):
+                    _side = str(t.get("side", "")).upper()
+                    _vol = _safe_float(t.get("volume"), 0.0)
+                    _entry = _safe_float(t.get("open_price"), 0.0)
+                    try:
+                        _ticket_i = int(t.get("ticket"))
+                    except (TypeError, ValueError):
+                        _ticket_i = None
+                    # XAUUSD contract = 100 oz per lot; exit side uses bid for BUY, ask for SELL
+                    _px_now = gold_bid if _side == "BUY" else gold_ask
+                    _pnl_f = None
+                    if _entry > 0.0 and _vol > 0.0 and _px_now > 0.0:
+                        _diff = (_px_now - _entry) if _side == "BUY" else (_entry - _px_now)
+                        _pnl_f = round(_diff * _vol * 100.0, 2)
                     gold_open.append({
                         "symbol": "XAUUSD_i",
                         "venue": "MT5 DEMO",
                         "ticket": t.get("ticket"),
-                        "side": str(t.get("side", "")).upper(),
-                        "volume": _safe_float(t.get("volume"), 0.0),
-                        "entry": _safe_float(t.get("open_price"), 0.0),
+                        "side": _side,
+                        "volume": _vol,
+                        "entry": _entry,
                         "sl": _safe_float(t.get("sl"), 0.0),
                         "engine": str(t.get("engine") or ""),
-                        "pnl_usd": None,
+                        "pnl_usd": _pnl_f,
+                        "open_ts": (gold_open_ts.get(_ticket_i) if _ticket_i is not None else None),
                     })
             for tr in gold_raw.get("recent_trades") or []:
                 if isinstance(tr, dict):
@@ -841,6 +871,7 @@ class StudioDataReader:
                         "sl": _safe_float(p.get("stop"), 0.0),
                         "engine": str(p.get("engine_label") or p.get("engine") or ""),
                         "pnl_usd": round(_safe_float(p.get("pnl_usd"), 0.0), 2),
+                        "open_ts": _parse_iso_ts(p.get("opened_utc")),
                     })
             for t in gold_raw.get("recent_trades") or []:
                 if isinstance(t, dict):
@@ -940,6 +971,7 @@ class StudioDataReader:
                         "sl": _safe_float(p.get("stop"), 0.0),
                         "engine": str(p.get("engine_label") or p.get("engine") or ""),
                         "pnl_usd": round(_safe_float(p.get("pnl_usd"), 0.0), 2),
+                        "open_ts": _parse_iso_ts(p.get("opened_utc")),
                     })
             if role_txt == "PROVEN":
                 proven_pnl = round(proven_pnl + pnl, 2)
@@ -2647,6 +2679,129 @@ class StudioDataReader:
             f"Total {_usd(sm['combined_pnl_usd'])}"
         )
         return "\n".join(lines)
+
+
+def close_gold_demo_positions(root: Path) -> dict[str, Any]:
+    """Close engine-tracked MT5 DEMO gold tickets — ONLY via the Studio close button.
+
+    Never automatic. Steps:
+      1. Load the live gold V5 report; collect tracked open tickets.
+      2. Connect to the LOCAL native MT5 bridge and verify the account is DEMO
+         (assert_demo_account — hard, non-negotiable; real/unknown accounts abort everything).
+      3. Close each tracked ticket through the same bridge path the live worker uses.
+      4. Append one audit row per ticket to logs/gold_demo_v5_orders.jsonl (best effort).
+
+    PAPER positions are never touched (no out-of-band close channel exists for them).
+    """
+
+    def _err(msg: str) -> dict[str, Any]:
+        return {"ok": False, "error": msg, "closed": [], "results": []}
+
+    root = Path(root)
+    candidates = [root / "reports" / "paper_live" / "gold_demo_v5_live.json", *studio_state_fallback_paths(root, "gold_demo_v5_live.json")]
+    data: dict[str, Any] | None = None
+    for p in candidates:
+        data = _read_json(p)
+        if data:
+            break
+    if not data:
+        return _err("Gold live report not found — Gold استارت نخورده یا گزارشی ثبت نشده است؛ بستن انجام نشد.")
+    if bool(data.get("dry_run")):
+        return _err("Gold در حالت DRY-RUN اجرا می‌شود؛ هیچ سفارش واقعی ارسال نمی‌شود. با --execute-demo استارت بزنید.")
+    tickets = [t for t in (data.get("open_tickets") or []) if isinstance(t, dict)]
+    if not tickets:
+        return {"ok": True, "closed": [], "results": [], "note": "هیچ تیکت بازی در گزارش طلا نیست؛ چیزی برای بستن وجود ندارد."}
+
+    logs_dir = root / "logs"
+    bridge = None
+    mt5 = None
+    try:
+        from trade_mcp.bridge.client import MT5
+        from trade_mcp.bridge.native import NativeBridge
+        from trade_mcp.config import Config, load_dotenv
+        from trade_mcp.aw_demo_executor import assert_demo_account
+
+        load_dotenv(root / ".env")
+        cfg = Config.from_env()
+        host_only = (urlparse(cfg.mcp_url).hostname or "").strip().lower()
+        if not cfg.mcp_url or host_only not in ("127.0.0.1", "localhost", "::1"):
+            return _err("Bridge محلی (127.0.0.1) نیست؛ بستن انجام نشد.")
+        bridge = NativeBridge(url=cfg.mcp_url, token=cfg.mcp_token, timeout=10.0, default_symbol="XAUUSD_i")
+        mt5 = MT5(bridge, default_symbol="XAUUSD_i")
+        account = mt5.account_info(fresh=True)
+        assert_demo_account(account)  # raises DemoSafetyError unless the account is a verified DEMO
+    except Exception as exc:
+        try:
+            if mt5 is not None:
+                mt5.close()
+        except Exception:
+            pass
+        return _err(f"تأیید حساب DEMO ممکن نشد؛ هیچ تیکتی بسته نشد. ({type(exc).__name__}: {exc})")
+
+    closed: list[int] = []
+    results: list[dict[str, Any]] = []
+    all_ok = True
+    for t in tickets:
+        entry: dict[str, Any] = {
+            "ticket": t.get("ticket"),
+            "side": str(t.get("side") or "").upper(),
+            "volume": _safe_float(t.get("volume"), 0.0),
+            "open_price": _safe_float(t.get("open_price"), 0.0),
+        }
+        try:
+            ticket_i = int(t.get("ticket"))
+        except (TypeError, ValueError):
+            entry.update({"ok": False, "error": "bad_ticket"})
+            results.append(entry)
+            all_ok = False
+            continue
+        entry["ticket"] = ticket_i
+        try:
+            res = mt5.close_position(ticket_i, 0.0)
+            retcode = res.get("retcode") if isinstance(res, dict) else None
+            entry.update({"ok": True, "retcode": retcode})
+            closed.append(ticket_i)
+        except Exception as exc:
+            err_low = str(exc).lower()
+            already_gone = any(
+                tok in err_low
+                for tok in ("not found", "does not exist", "already closed", "no position", "invalid ticket", "position closed", "10036")
+            )
+            if already_gone:
+                entry.update({"ok": True, "retcode": 10036, "note": "already_closed"})
+                closed.append(ticket_i)
+            else:
+                entry.update({"ok": False, "error": str(exc)})
+                all_ok = False
+        results.append(entry)
+        try:
+            logs_dir.mkdir(parents=True, exist_ok=True)
+            row = {
+                "ts_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "symbol": "XAUUSD_i",
+                "action": "STUDIO_CLOSE" if entry.get("ok") else "STUDIO_CLOSE_ERROR",
+                "side": entry["side"],
+                "volume": entry["volume"],
+                "ticket": ticket_i,
+                "open_price": entry["open_price"],
+                "reason": "manual_studio_button",
+                "detail": json.dumps({k: v for k, v in entry.items() if k not in ("side", "volume", "open_price")}, ensure_ascii=False),
+            }
+            with (logs_dir / "gold_demo_v5_orders.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except Exception:
+            pass  # audit trail is best-effort and must never block a close
+    try:
+        mt5.close()
+    except Exception:
+        pass
+    return {
+        "ok": all_ok,
+        "closed": closed,
+        "results": results,
+        "error": None if all_ok else "برخی تیکت‌ها بسته نشدند؛ خروجی results را ببینید.",
+        "note": f"{len(closed)} تیکت بسته شد." if closed else "هیچ تیکتی بسته نشد.",
+    }
 
 
 def create_studio_server(
