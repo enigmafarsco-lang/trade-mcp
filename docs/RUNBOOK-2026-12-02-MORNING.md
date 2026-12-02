@@ -16,24 +16,26 @@ ls ~/trade-mcp-freeze-20261202/logs/*.jsonl | wc -l                           # 
 ```
 - چه چیزی می‌خواهم: خروجی هر دو. «همان پاس سابق» یا هر خطای جدید.
 
-## گام ۱ — تطبیق ریپلی↔ژورنال طلا (§17-2)
+## گام ۱ — تطبیق ریپلی↔ژورنال طلا (§17-2، نسخهٔ فیلترشده §17-6)
 ```bash
 PYTHONPATH=src python3 scripts/audit_gold_replay_match.py \
   --logs-dir ~/trade-mcp-freeze-20261202/logs \
   --journal ~/trade-mcp-live/logs/gold_demo_v5_trades.jsonl \
-  --arms S_OLD,CSE3_ATR6 2>&1 | tee /tmp/gold_match.txt
+  --arms S_OLD,CSE3_ATR6 --engine M5_EMA_PULLBACK_PRO 2>&1 | tee /tmp/gold_match2.txt
 ```
+(اگر خطای «هیچ ردیفی باقی نماند» دیدی یا فیلد engine چیز دیگری بود، ۳ خط اولِ یکی از ردیف‌های ژورنال را بفرست تا فلتر درست شود — بدون آن همان ۲۰٫۸٪ می‌آید که گمراه‌کننده است.)
 - هدف: آیا ریپلی اصلاً ژورنال طلا را بازتولید می‌کند؟ اگر match rate پایین بود، **هیچ A/B طلایی معتبر نیست** و تصمیم‌های طلا فقط با shadow زنده + Copy Report گرفته می‌شود.
 - برایم بفرست: `/tmp/gold_match.txt` کامل (حاوی قیمت/زمان‌های معامله است؛ هیچ شناسهٔ حساب/تیکت ندارد — با خیال راحت پیست کن).
 - انتظار من: چیزی نمی‌دانم — همین عدم‌اطمینان دلیل گام است.
 
-## گام ۲ — اجرای armهای MS روی فریز (§17-3) — **یک‌بار اجرا؛ بدون تنظیم**
+## گام ۲ — اجرای armها روی فریز (§17-3 §17-6) — **یک‌بار اجرا؛ بدون تنظیم**
 ```bash
 PYTHONPATH=src python3 scripts/audit_m1_slope_examples.py \
   --logs-dir ~/trade-mcp-freeze-20261202/logs \
   --symbols XAUUSD_i US30_i NAS100_i \
-  --arms S_OLD MS_EXIT MS_BANK MS_VETO MS_ALL 2>&1 | tee /tmp/ms_arms.txt
+  --arms S_OLD AR1_E MS_EXIT MS_BANK MS_VETO MS_ALL --trade-table 2>&1 | tee /tmp/ms_arms2.txt
 ```
+(`--trade-table` جدول ردیف‌به‌ردیف معامله‌به‌معامله با Σ هر روز را می‌دهد. MS_* همگی رد شده‌اند؛ AR1_E فقط «اشاره» است — حکمش با دادهٔ تازه بعد از ۱۲-۰۲ است.)
 - هدف: سهمِ جدأ هر مؤلفهٔ گارد (خروج لُسر / برداشت سود / وتو) نسبت به مبنای S_OLD.
 - **گیت‌های قفل‌شده (بدون استثنا):** ۱۱-۲۶ و ۱۱-۲۷ نباید بدتر شوند؛ ۱۲-۰۱ نباید بدتر شود؛ فقط یک‌بار اجرا؛ هر نتیجه (حتی مثبت) فقط شواهد است — تا موتور default-OFF + walk-forward + Copy Report + «بلهٔ صریح»، هیچ arm سیم نمی‌شود. MS_BANK مشکوک‌ترین است (درس TSLOPE / روز ترند ۱۱-۲۷).
 - برایم بفرست: `/tmp/ms_arms.txt` کامل.

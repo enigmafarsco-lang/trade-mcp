@@ -114,6 +114,7 @@ def load_journal(path: Path) -> tuple[list[dict[str, Any]], int]:
                 bad += 1
                 continue
             rec: dict[str, Any] = {
+                "engine": str(row.get("engine") or row.get("engine_name") or row.get("engine_tag") or "").strip(),
                 "side": side,
                 "opened_at": float(ts_open),
                 "entry": _num(row.get("avg_entry") if row.get("avg_entry") is not None else row.get("entry_price")),
@@ -225,6 +226,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--risk-mult", type=float, default=1.0)
     ap.add_argument("--tol-sec", type=float, default=300.0,
                     help="حداکثر اختلاف زمان ورود برای قبول تطابق (پیش‌فرض ۳۰۰ ثانیه)")
+    ap.add_argument("--engine", default="",
+                    help="فقط ردیف‌های ژورنال با این engine را بشمار (مثلاً M5_EMA_PULLBACK_PRO برای حذف خروج‌های V5 که ریپلی نمی‌سازد)؛ خالی = همه")
+    ap.add_argument("--all-replay-unmatched", action="store_true",
+                    help="همهٔ معاملات بدون‌متناظر ریپلی را لیست کن (پیش‌فرض: فقط پنجرهٔ ژورنال؛ قبل از آن در ژورنال وجود ندارد)")
     ap.add_argument("--out", type=Path, default=None, help="نوشتن گزارش در فایل (پیش‌فرض: stdout)")
     args = ap.parse_args(argv)
 
@@ -261,11 +266,23 @@ def main(argv: list[str] | None = None) -> int:
     log(f"journal trades: {len(journal)}  (ردیف‌های نامعتبر/بدون timestamp: {bad})")
 
     in_cov = [r for r in journal if cov_lo - 86400 <= r["opened_at"] <= cov_hi + 86400]
-    out_cov = [r for r in journal if r not in in_cov]
+    out_cov = [r for r in journal if not (cov_lo - 86400 <= r["opened_at"] <= cov_hi + 86400)]
     if out_cov:
         log(f"خارج از پوشش فریز: {len(out_cov)} معامله (در match rate شمرده نمی‌شوند):")
         for r in out_cov:
             log(f"    {_iso(r['opened_at'])}  {r['side'].upper():4s}  wave {r.get('wave_id')}")
+
+    engine_filter = args.engine.strip()
+    if engine_filter:
+        want = engine_filter.lower()
+        kept = [r for r in in_cov if str(r.get("engine", "")).lower() == want]
+        skipped = [r for r in in_cov if str(r.get("engine", "")).lower() != want]
+        from collections import Counter
+        ecnt = Counter((r.get("engine") or "<missing>") for r in skipped)
+        log(f"فیلتر engine == {engine_filter}: {len(kept)} از {len(in_cov)} ردیف نگه داشته شد؛ {len(skipped)} کنار گذاشته شدند (شامل خروج‌های V5/موتورهای دیگر که ریپلی نمی‌سازد)")
+        if ecnt:
+            log("  تفکیک ردیف‌های کنارگذاشته‌شده بر حسب engine: " + ", ".join(f"{k}={v}" for k, v in sorted(ecnt.items())))
+        in_cov = kept
 
     days = sorted({datetime.fromtimestamp(r["opened_at"], tz=UTC).strftime("%Y-%m-%d") for r in in_cov})
     log(f"روزهای ژورنال در پوشش: {', '.join(days) if days else '—'}")
@@ -302,7 +319,17 @@ def main(argv: list[str] | None = None) -> int:
             for r in unmatched_j:
                 log(f"      {_iso(r['opened_at'])}  {r['side'].upper():4s}  entry {r['entry']}  pnl {r['pnl']}$  reason {r['reason']}")
         if unmatched_r:
-            log(f"  ریپلیِ بدونِ متناظر ({len(unmatched_r)}):")
+            if not args.all_replay_unmatched and in_cov:
+                j_lo = min(r["opened_at"] for r in in_cov)
+                j_hi = max(r["opened_at"] for r in in_cov)
+                lo_d = datetime.fromtimestamp(j_lo, tz=UTC).strftime("%Y-%m-%d")
+                hi_d = datetime.fromtimestamp(j_hi, tz=UTC).strftime("%Y-%m-%d")
+                shown = [t for t in unmatched_r
+                         if lo_d <= datetime.fromtimestamp(float(t["opened_at"]), tz=UTC).strftime("%Y-%m-%d") <= hi_d]
+                log(f"  ریپلیِ بدونِ متناظر (فقط در پنجرهٔ ژورنال {lo_d}→{hi_d}): {len(shown)}   ((خارج از پنجره: {len(unmatched_r) - len(shown)} — قبل از شروع ژورنال؛ گزارش نشد))")
+                unmatched_r = shown
+            else:
+                log(f"  ریپلیِ بدونِ متناظر ({len(unmatched_r)}):")
             for t in unmatched_r:
                 log(f"      {_iso(t['opened_at'])}  {str(t.get('side')).upper():4s}  entry {t.get('avg_entry')}  pnl {t.get('net_pnl_usd')}$  reason {t.get('exit_reason')}")
         log("")

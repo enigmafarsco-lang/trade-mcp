@@ -32,6 +32,15 @@ Arms (all strictly causal, same tick stream):
   MS_VETO   Entry arm only: no NEW basket while the fast slope is against its side.
   MS_ALL    All three together (exit + bank + entry veto).
             All four arms are default-off audit arms; the engine never carries the code.
+  AR1_E     ENTRY filter (outside reviewer 2026-12-02 follow-up, ONE statistic only):
+            lag-1 autocorrelation of M1 log returns on trailing CLOSED 1-minute bars
+            (need >= 60 returns; fail-open allow on thin history). A-priori threshold
+            tau = 2/sqrt(N) (two-sided 5% under an iid null; N = #returns used, cap 60).
+            Rule (chosen on theory, NOT on freeze fit): veto ALL new baskets only while
+            rho_1 < -tau (significantly mean-reverting microstructure — the chop regime
+            where trend-pullback entries are known to bleed). rho_1 >= -tau -> allow.
+            One statistic, one threshold, one run on the freeze, suggestive-only.
+            Vetoes are counted (ms_stats.vetoes). NEVER deployed without OOS + owner YES.
   TSLOPE    early EXIT when a rolling 30-sample (10s mid) OLS slope t-value
          flips hard against the position AND total 5-minute drift <= -0.25R
          AND unrealized gain <= -0.35R. Default-OFF audit arm (2026-12-01,
@@ -51,6 +60,9 @@ Arms (all strictly causal, same tick stream):
          RESULT (user's merged-log run, 2026-12-01): REJECTED — ALL delta
          -69.22$; 11-27 XAU +91.51->+45.78, US30 +22.75->-2.36 (negative);
          12-01 NAS worse. Do not re-tune on seen data; fresh OOS + owner YES.
+
+Per-trade audit: --trade-table prints EVERY replay trade per arm/symbol grouped by
+UTC day with per-day subtotals (جدول معامله‌به‌معامله) — for old-vs-new line-by-line review.
 
 stdout only. Usage:
     PYTHONPATH=src python3 scripts/audit_m1_slope_examples.py \
@@ -282,6 +294,30 @@ def ms_close_reason(eng, bars: list[list[float]], state: dict[str, Any],
     return None
 
 
+def ar1_autocorr(bars: list[list[float]]) -> tuple[float | None, int]:
+    """lag-1 autocorrelation of M1 log returns over the trailing CLOSED bars.
+
+    Needs >= 61 closes (>= 60 returns); returns (rho1, n_returns_used).
+    None on thin/impossible history (caller = fail-open, allow entries)."""
+    closes = [float(b[4]) for b in bars]
+    rets: list[float] = []
+    for i in range(1, len(closes)):
+        c0, c1 = closes[i - 1], closes[i]
+        if c0 > 0.0 and c1 > 0.0:
+            rets.append(math.log(c1 / c0))
+    n = len(rets)
+    if n < 60:
+        return None, n
+    r = rets[-60:]
+    n = len(r)
+    m = sum(r) / n
+    num = sum((r[i] - m) * (r[i + 1] - m) for i in range(n - 1))
+    den = sum((x - m) ** 2 for x in r)
+    if den <= 0.0:
+        return None, n
+    return num / den, n
+
+
 def arm_flags(arm: str) -> dict[str, object]:
     """Flag overrides per arm. Engine defaults are now all-off, so S_OLD = {}.
 
@@ -336,6 +372,12 @@ def arm_flags(arm: str) -> dict[str, object]:
         "MS_BANK": {"_ms": "bank"},
         "MS_VETO": {"_ms": "veto"},
         "MS_ALL": {"_ms": "all"},
+        # --- entry-regime probe (outside reviewer, 2026-12-02): ONE statistic,
+        #     ONE a-priori threshold (tau = 2/sqrt(60) = 0.258, iid two-sided 5%),
+        #     veto only on significantly NEGATIVE lag-1 autocorrelation (chop).
+        #     Entry filter, NOT an exit. Suggestive-only on the (already consumed)
+        #     freeze; verdict comes from fresh post-2026-12-02 data. ---
+        "AR1_E": {"_ar1": True},
     }[arm]
 
 
@@ -375,7 +417,9 @@ def bank_guard() -> Callable[[Any, float, float, float, Any, Any], str | None]:
     return bx
 
 
-def _build_arm_engine(symbol: str, mid_px: float, arm: str, rm: float, ms_box: dict | None = None):
+def _build_arm_engine(symbol: str, mid_px: float, arm: str, rm: float, ms_box: dict | None = None,
+                        ms_stats: dict | None = None, ar1_box: dict | None = None,
+                        ar1_stats: dict | None = None):
     eng = build_engine(symbol, mid_px, rm)
     eng.cfg.gap_reset_sec = 86400.0  # offline recorder stores CHANGED quotes only; no fake gap resets
     flags = arm_flags(arm)
@@ -395,10 +439,20 @@ def _build_arm_engine(symbol: str, mid_px: float, arm: str, rm: float, ms_box: d
     ms_mode = flags.get("_ms")
     if ms_mode in ("veto", "all") and ms_box is not None:
         # Entry veto: block a NEW basket while the fast M1 slope is against its side.
-        def _ms_veto(eng, side, ctx, bar, _box=ms_box):
+        def _ms_veto(eng, side, ctx, bar, _box=ms_box, _stats=ms_stats):
             d = int((_box or {}).get("dir", 0))
-            return (d < 0) if side == "buy" else (d > 0)
+            blocked = (d < 0) if side == "buy" else (d > 0)
+            if blocked and _stats is not None:
+                _stats["vetoes"] = int(_stats.get("vetoes", 0)) + 1
+            return blocked
         eng.cfg.entry_guard = _ms_veto
+    if flags.get("_ar1") and ar1_box is not None:
+        def _ar1_veto(eng, side, ctx, bar, _box=ar1_box, _stats=ar1_stats):
+            veto = bool((_box or {}).get("veto"))
+            if veto and _stats is not None:
+                _stats["vetoes"] = int(_stats.get("vetoes", 0)) + 1
+            return veto
+        eng.cfg.entry_guard = _ar1_veto
     return eng
 
 
@@ -410,12 +464,16 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
         mid_px = mid
     else:
         return {"trades": [], "per_day": {}, "total": 0.0, "ms": {"fires": 0, "pnl": 0.0, "reasons": []}}
-    tslope_on = bool(arm_flags(arm).get("_tslope"))
+    flags = arm_flags(arm)
+    tslope_on = bool(flags.get("_tslope"))
     ms_mode = arm_flags(arm).get("_ms")
     ms_box: dict[str, Any] = {"dir": 0, "state": {"dir": 0}}
-    ms_stats: dict[str, Any] = {"fires": 0, "pnl": 0.0, "reasons": []}
+    ms_stats: dict[str, Any] = {"fires": 0, "pnl": 0.0, "reasons": [], "vetoes": 0}
+    ar1_box: dict[str, Any] = {"rho": None, "n": 0, "veto": False}
+    ar1_stats: dict[str, Any] = {"vetoes": 0}
     sl_track: dict[int, tuple[float, float]] = {}  # wave_id -> (initial SL dist, opened_at)
-    eng = _build_arm_engine(symbol, mid_px, arm, rm, ms_box=ms_box)
+    eng = _build_arm_engine(symbol, mid_px, arm, rm, ms_box=ms_box,
+                            ms_stats=ms_stats, ar1_box=ar1_box, ar1_stats=ar1_stats)
 
     ctx_fn = make_m1_ctx_fn(symbol)
     m1_bars: list[list[float]] = []
@@ -441,7 +499,8 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
             if fresh_per_day:
                 # Emulate the studio's morning restart(s): fresh engine, re-seeded
                 # from the closed M1 history we already have (live seeds from MT5).
-                eng = _build_arm_engine(symbol, mid_px, arm, rm, ms_box=ms_box)
+                eng = _build_arm_engine(symbol, mid_px, arm, rm, ms_box=ms_box,
+                                        ms_stats=ms_stats, ar1_box=ar1_box, ar1_stats=ar1_stats)
                 eng.realized_pnl_usd = 0.0
                 eng.seed_m1_bars(m1_bars, server_now_ts=ts)
             day_start_realized = 0.0 if fresh_per_day else eng.realized_pnl_usd
@@ -453,6 +512,9 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
             cur_min = None
             ms_box["dir"] = 0
             ms_box["state"] = {"dir": 0}
+            ar1_box["rho"] = None
+            ar1_box["n"] = 0
+            ar1_box["veto"] = False
         m = int(ts // 60) * 60
         if cur_min is None:
             cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
@@ -461,6 +523,12 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
             if len(m1_bars) > 200:
                 m1_bars = m1_bars[-200:]
             ctx = ctx_fn(m1_bars, ts)
+            if flags.get("_ar1"):
+                rho, nret = ar1_autocorr(m1_bars)
+                tau = (2.0 / math.sqrt(nret)) if nret else 0.0
+                ar1_box["rho"] = None if rho is None else round(rho, 4)
+                ar1_box["n"] = nret
+                ar1_box["veto"] = bool(rho is not None and rho < -tau)
             if ms_mode:
                 ms_box["state"] = ms_state(m1_bars, spread=max(0.0, ask - bid))
                 ms_box["dir"] = ms_box["state"]["dir"]
@@ -531,7 +599,7 @@ def replay_symbol(symbol: str, files: list[Path], arm: str, rm: float, fresh_per
     if cur_day is not None:
         per_day[cur_day] = round(eng.realized_pnl_usd - day_start_realized, 2)
     total = round(sum(per_day.values()), 2) if fresh_per_day else round(eng.realized_pnl_usd, 2)
-    return {"trades": trades, "per_day": per_day, "total": total, "ms": ms_stats}
+    return {"trades": trades, "per_day": per_day, "total": total, "ms": ms_stats, "ar1": ar1_stats}
 
 
 def match_example(trades: list[dict], symbol: str, day_iso: str, secs_of_day: float, side: str) -> tuple[dict | None, str]:
@@ -576,6 +644,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="emulate the studio's morning restarts: fresh engine each UTC day, re-seeded from M1 history")
     ap.add_argument("--dump-trades", metavar="SYMBOL", default=None,
                     help="print every replay trade for SYMBOL (wave, opened UTC, side, exit, pnl)")
+    ap.add_argument("--trade-table", action="store_true",
+                    help="print EVERY replay trade per arm/symbol grouped by UTC day with per-day subtotals (جدول معامله‌به‌معامله)")
     args = ap.parse_args(argv)
 
     logs_dirs = [Path(d) for d in args.logs_dir]
@@ -628,6 +698,46 @@ def main(argv: list[str] | None = None) -> int:
             res = results[arm][symbol]
             days = " ".join(f"{d}:{v:+.2f}" for d, v in sorted(res["per_day"].items()))
             print(f"{arm:8s} {symbol:12s} {days:40s} {res['total']:>+10.2f}")
+    if args.trade_table:
+        for arm in arms:
+            for symbol in args.symbols:
+                tt = results[arm][symbol].get("trades", []) or []
+                tt = sorted(tt, key=lambda t: float(t.get("opened_at", 0.0)))
+                print("\n" + "=" * 100)
+                print(f"TRADE TABLE {symbol} — arm={arm} — {len(tt)} trades (جدول معامله‌به‌معامله؛ روزها UTC)")
+                print("=" * 100)
+                cur_day: str | None = None
+                day_sum = 0.0
+
+                def _close_day(day: str, amount: float) -> None:
+                    print(f"    Σ {day}: {amount:+.2f}$")
+
+                for t in tt:
+                    d = datetime.fromtimestamp(float(t["opened_at"]), tz=timezone.utc)
+                    day = d.strftime("%Y-%m-%d")
+                    if cur_day is None:
+                        cur_day = day
+                    elif day != cur_day:
+                        _close_day(cur_day, day_sum)
+                        cur_day, day_sum = day, 0.0
+                    hm = d.strftime("%m-%d %H:%M")
+                    day_sum += float(t.get("net_pnl_usd") or 0.0)
+                    eof = " باز ماند*" if t.get("eof_day") else ""
+                    print(f"  w{int(t.get('wave_id', 0)):<3d} {str(t.get('side')).upper():4s} open {hm} → {str(t.get('exit_reason')):18s} net {float(t['net_pnl_usd']):+.2f}${eof}")
+                if cur_day is not None:
+                    _close_day(cur_day, day_sum)
+
+    ar1_arms = [a for a in arms if arm_flags(a).get("_ar1")]
+    if ar1_arms:
+        print("\n" + "=" * 100)
+        print("AR1 (M1 lag-1 autocorrelation, ENTRY filter) — vetoes (یک آمار، یک آستانهٔ نظری، یک اجرا)")
+        print("=" * 100)
+        for arm in ar1_arms:
+            for symbol in args.symbols:
+                ar1 = results[arm][symbol].get("ar1", {"vetoes": 0})
+                print(f"{arm:8s} {symbol:12s} vetoes={ar1.get('vetoes', 0):3d}  (قانون: rho_1 < -2/sqrt(N)، N=60، پنهان‌کردن در شمارش خروج‌ها NO)")
+        print("گیت: همان §17-3 — ۱۱-۲۶/۱۱-۲۷ و ۱۲-۰۱ بدتر نشوند؛ هر نتیجه فقط suggestive (فریز مصرف‌شده)؛ قضاوت با دادهٔ تازه بعد از ۲۰۲۶-۱۲-۰۲ است.")
+
     if args.dump_trades:
         sym = args.dump_trades
         for arm in arms:
@@ -647,11 +757,11 @@ def main(argv: list[str] | None = None) -> int:
         print("=" * 100)
         for arm in ms_arms:
             for symbol in args.symbols:
-                ms = results[arm][symbol].get("ms", {"fires": 0, "pnl": 0.0, "reasons": []})
+                ms = results[arm][symbol].get("ms", {"fires": 0, "pnl": 0.0, "reasons": [], "vetoes": 0})
                 from collections import Counter
                 rc = Counter(ms.get("reasons", []))
                 rc_s = ", ".join(f"{k}x{v}" for k, v in sorted(rc.items())) or "—"
-                print(f"{arm:8s} {symbol:12s} fires={ms.get('fires', 0):3d}  Σpnl(guard-closed)={ms.get('pnl', 0.0):+.2f}$  reasons: {rc_s}")
+                print(f"{arm:8s} {symbol:12s} fires={ms.get('fires', 0):3d}  vetoes={ms.get('vetoes', 0):3d}  Σpnl(guard-closed)={ms.get('pnl', 0.0):+.2f}$  reasons: {rc_s}")
         print("\ngate از قبل قفل‌شده (اجرا فقط روی فریز؛ بدون تنظیم بعد از دیدن عدد):")
         print("  ۱۱-۲۶ و ۱۱-۲۷ نباید بدتر شوند؛ ۱۲-۰۱ نباید بدتر شود؛ fires و جمع روزانه گزارش شود؛")
         print("  یک‌بار اجرا؛ هر نتیجه فقط شواهد است — هیچ arm بدون default-OFF engine test + walk-forward + Copy Report + «بله»ی مالک")
