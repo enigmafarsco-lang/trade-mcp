@@ -46,7 +46,8 @@ from pathlib import Path
 VARS = ("TRADE_MCP_GOLD_M5_COUNTER_STREAK", "TRADE_MCP_GOLD_M5_ATR_LEN")
 TOKEN_RX = re.compile(r"\s*(export\s+)?TRADE_MCP_GOLD_M5_(COUNTER_STREAK|ATR_LEN)\s*=\s*[^\s]*")
 SKIP_SUFFIX = {".py", ".md", ".pyc", ".so", ".png", ".jpg", ".gz", ".parquet", ".zip"}
-SKIP_DIRS = {".git", "node_modules", "__pycache__", "dist", "build", ".venv", ".cache"}
+SKIP_DIRS = {".git", "node_modules", "__pycache__", "dist", "build", ".venv", ".cache",
+             "logs", "recordings", "backups", "archive", "archives"}
 MAX_FILE_BYTES = 2_000_000  # لاگ/فایل بزرگ: فقط اولین ۲MB برای ردیابی متغیرها خوانده می‌شود
 # دامنهٔ هدفمند: فقط جاهایی که واقعاً استارت/پیکربندی ابزارها نوشته می‌شود؛ نه کل خانه.
 DEFAULT_ROOTS = [
@@ -190,6 +191,8 @@ def main() -> int:
         else:
             return []
         for f in candidates:
+            if not f.is_file():
+                continue  # فقط فایل‌های عادی؛ نام‌پَیپ/اسپیشال فایل‌ها خارج
             if f.name in REPORT_ONLY_NAMES or f.name.endswith(".bak") or ".decom-" in f.name:
                 # بک‌آپ‌های decommission و تاریخچهٔ شل: فقط گزارش، هرگز ویرایش نشود
                 hits = scan_file(f)
