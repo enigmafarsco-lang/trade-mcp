@@ -2,7 +2,7 @@
 
 Serves a real-time web Studio UI showing:
   - Gold (XAUUSD_i) MT5 Demo live balance, open tickets, orders, and session profit/loss,
-  - All 12 non-Gold symbols live V5 paper trading & tick recording status,
+  - All 21 non-Gold symbols live V5 paper trading & tick recording status,
   - Click-to-inspect live tick price charts (rebuilt directly from logs/s1_ticks_*.jsonl),
   - Clean time-window profit/loss breakdown (Last 5 Hours, Morning, Afternoon, Yesterday),
   - Live chronological order/trade feed + built-in 1-click Preflight / Start / Stop controls
@@ -45,10 +45,12 @@ from trade_mcp.multi_symbol_aw_v4 import (
 
 from trade_mcp.market_time import CHART_TIME, parse_timestamp
 from trade_mcp import paper_closes
+from trade_mcp.gold_broker_day import BrokerDayHistory
+from trade_mcp.studio_journal import ExcursionIndex, TradeJournal
 from trade_mcp.worker_lock import LIVE_WORKERS, READY_PREFIX, worker_running, worker_session
 
 WEB_DIR = Path(__file__).with_name("web")
-STUDIO_VERSION = "v5.15-worker-recovery"
+STUDIO_VERSION = "v5.16-studio-ledgers"
 
 def studio_build_label(root: Path) -> str:
     """Short git SHA of the checkout serving this Studio.
@@ -147,6 +149,59 @@ def _account_realized_pnl(account: dict[str, Any]) -> float:
             2,
         )
     return _safe_float(account.get("net_profit_usd"), 0.0)
+
+
+def _strategy_pnl(tr: dict) -> float:
+    return round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd"))), 2)
+
+
+def _unique_strategy_rows(rows: list, symbol: str | None = None) -> list[dict]:
+    # The snapshot may repeat the journal's last waves. A second engine closing
+    # at the same second/price/P&L is not a duplicate of the first one.
+    out, seen = [], set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        sym = symbol or str(row.get("symbol") or "").strip()
+        key = (sym, str(row.get("engine")), str(row.get("wave_id")), str(row.get("opened_utc")),
+               str(row.get("closed_utc") or row.get("recorded_utc")), str(row.get("side")).upper(),
+               _safe_float(row.get("exit_price")), _strategy_pnl(row))
+        if sym and key not in seen:
+            seen.add(key)
+            out.append({**row, "symbol": sym} if symbol else row)
+    return out
+
+
+def _entry_state(*, session: str | None, matched: bool, monitored: bool, updated: str | None,
+                 now: float, data: dict, seeded: int | None, radar: str | None) -> dict:
+    received = data.get("last_quote_received_ts")
+    if not session:
+        status = "STOPPED"
+    elif not matched:
+        status = "AWAITING_REPORT"
+    elif not monitored:
+        status = "NOT_MONITORED"
+    elif not updated or now - (_parse_iso_ts(updated) or 0) > 90:
+        status = "REPORT_STALE"
+    elif data.get("feed_status") in ("FEED_ERROR", "NO_QUOTE", "WARMUP"):
+        status = data["feed_status"]
+    elif received and now - _safe_float(received) > 60:
+        status = "QUOTE_STALE"
+    elif data.get("initial_history_pending"):
+        status = "WARMUP"
+    elif data.get("ticks_processed") == 0:
+        status = "NO_QUOTE"
+    elif radar in ("WARMUP", "COOLDOWN", "MARKET_CLOSED", "IN_TRADE"):
+        status = radar
+    elif data.get("ticks_processed"):
+        status = "SCANNING"
+    else:
+        status = "UNKNOWN"
+    if not matched or not monitored:
+        data, seeded, received = {}, None, None  # no counters from a different run
+    return {"status": status, "ticks_processed": data.get("ticks_processed"),
+            "ticks_recorded": data.get("ticks_recorded"), "seeded_m1_bars": seeded,
+            "updated_utc": updated, "last_quote_received_ts": received}
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
@@ -395,7 +450,7 @@ def _symbol_tick_stats(logs_dir: Path, symbol: str, *, now_ts: float) -> dict[st
             spark.append(round(mids[-1], 5))
     return {
         "has_log": True,
-        "recording_active": age_sec <= 90.0,
+        "recording_active": bool(mids) and age_sec <= 90.0,
         "file": p.name,
         "size_kb": size_kb,
         "age_sec": age_sec,
@@ -695,6 +750,9 @@ class StudioDataReader:
         self.reports_dir = self.root / "reports" / "paper_live"
         self.logs_dir = self.root / "logs"
         self.paper_closes = paper_closes.PaperCloseHistory(self.logs_dir)
+        self.broker_history = BrokerDayHistory(self.root)
+        self._journals = {name: TradeJournal(self.logs_dir / (name + "_trades.jsonl"))
+                          for name in ("gold_demo_v5", "gold_paper_v5", "multi_symbol_aw_v5")}
         self.enable_mt5_history = bool(enable_mt5_history)
         self._m1_lock = threading.Lock()
         # path_str -> {"offset": int, "m1": dict[int, list[float]]}
@@ -705,7 +763,7 @@ class StudioDataReader:
         self._mt5_candles_cache: dict[tuple[str, str], tuple[float, dict[int, list[float]]]] = {}
         self._mt5_backoff_until: float = 0.0
         self._mt5_last_error: str = ""
-        self._whatif_cache: dict[tuple[str, str, float, float], tuple[float, dict[str, Any]]] = {}
+        self._excursions = ExcursionIndex()
         self._replay_lock = threading.Lock()
         # (sym_upper, risk_key) -> {"sig": tuple, "ts": float, "trades": list, "ticks": int}
         self._replay_cache: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -842,16 +900,14 @@ class StudioDataReader:
                 return "paper_v5", d
         return "none", None
 
-    def _load_multi_snapshot(self) -> dict[str, Any] | None:
+    def _load_multi_snapshot(self, session: str | None = None) -> dict[str, Any] | None:
+        snapshots = []
         for name in ("multi_symbol_aw_v5_live.json", "multi_symbol_aw_v5_live_r2x.json"):
             d = self._read_latest_snapshot(name)
-            if d is None:
-                continue
-            schema = str(d.get("schema") or "").lower()
-            eng_ver = str(d.get("engine_version") or "").lower()
-            if "v5" in schema or eng_ver == "v5":
-                return d
-        return None
+            if d and ("v5" in str(d.get("schema")).lower() or str(d.get("engine_version")).lower() == "v5"):
+                snapshots.append(d)
+        return max(snapshots, default=None, key=lambda d: (
+            bool(session and session == d.get("worker_session_id")), _parse_iso_ts(d.get("updated_utc")) or 0.0))
 
     def _load_scan_quotes(self) -> dict[str, float]:
         out: dict[str, float] = {}
@@ -868,11 +924,12 @@ class StudioDataReader:
                             out[str(r["symbol"])] = px
         return out
 
-    def build_state(self, supervisor: ProcessSupervisor | None = None) -> dict[str, Any]:
+    def build_state(self, supervisor: ProcessSupervisor | None = None, *, _for_curve: bool = False) -> dict[str, Any]:
         now_ts = time.time()
         gold_source, gold_raw = self._load_gold_snapshot()
-        multi_raw = self._load_multi_snapshot()
+        gold_session = _live_session(self.root, "gold_demo")
         paper_session = _live_session(self.root, "multi_paper")
+        multi_raw = self._load_multi_snapshot(paper_session)
         paper_running = bool(paper_session and multi_raw and multi_raw.get("worker_session_id") == paper_session
                              and multi_raw.get("mode") == "live")
         scan_quotes = self._load_scan_quotes()
@@ -891,36 +948,28 @@ class StudioDataReader:
             _ts = _parse_iso_ts(_row.get("opened_ts"))
             if _ts is not None:
                 gold_open_ts[_tk] = _ts
-        gold_log_trades = _tail_jsonl(self.logs_dir / "gold_demo_v5_trades.jsonl", max_lines=200)
-        multi_trades = _tail_jsonl(self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", max_lines=500)
-
-        # Aggregate today's persistent closed trades from JSONL logs so restarts / power outages
-        # never wipe intraday PnL & trade counts from the Live Board or Summary Cards.
-        today_utc_prefix = datetime.fromtimestamp(now_ts, tz=timezone.utc).strftime("%Y-%m-%d")
-        today_multi_by_sym: dict[str, tuple[int, float]] = {}
-        seen_multi_keys: set[tuple[str, str, str, float, float]] = set()
-        for tr in multi_trades:
-            sym_t = str(tr.get("symbol") or "").strip()
-            if not sym_t:
-                continue
-            ts_str = _ledger_utc(tr)
-            day_str = ts_str[:10]
-            if day_str != today_utc_prefix:
-                continue
-            pnl_t = _safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0)
-            exit_t = round(_safe_float(tr.get("exit_price"), 0.0), 4)
-            dedup_k = (sym_t, str(tr.get("closed_utc") or ts_str)[:19], str(tr.get("side") or "").upper(), exit_t, round(pnl_t, 2))
-            if dedup_k in seen_multi_keys:
-                continue
-            seen_multi_keys.add(dedup_k)
-            prev_c, prev_p = today_multi_by_sym.get(sym_t, (0, 0.0))
-            today_multi_by_sym[sym_t] = (prev_c + 1, round(prev_p + pnl_t, 2))
+        gold_trades = _unique_strategy_rows(
+            self._journals["gold_demo_v5"].read() + self._journals["gold_paper_v5"].read()
+            + list((gold_raw or {}).get("recent_trades") or []), "XAUUSD_i")
+        multi_trades = _unique_strategy_rows(self._journals["multi_symbol_aw_v5"].read())
+        now_utc = datetime.fromtimestamp(now_ts, timezone.utc)
+        today_utc = now_utc.date().isoformat()
+        today_by_sym: dict[str, tuple[int, float]] = {}
+        for tr in gold_trades + multi_trades:
+            if _ledger_utc(tr)[:10] == today_utc:
+                sym = tr["symbol"]
+                count, pnl = today_by_sym.get(sym, (0, 0.0))
+                today_by_sym[sym] = count + 1, round(pnl + _strategy_pnl(tr), 2)
 
         # 1) Gold summary
         gold_tick = _symbol_tick_stats(self.logs_dir, "XAUUSD_i", now_ts=now_ts)
         gold_open: list[dict[str, Any]] = []
         gold_saved_tickets: list[dict[str, Any]] = []
-        gold_recent_trades: list[dict[str, Any]] = []
+        saved_paper_positions: list[dict[str, Any]] = []
+        gold_stopped = True
+        sh = (gold_raw or {}).get("strategy_shadow") or {}
+        ls = (gold_raw or {}).get("live_state") or {}
+        broker_day = {"status": "unavailable", "deals": None, "net_usd": None}
         gold_pnl = 0.0
         gold_balance = 0.0
         gold_equity = 0.0
@@ -937,12 +986,9 @@ class StudioDataReader:
 
         if gold_source == "demo" and gold_raw is not None:
             da = gold_raw.get("demo_account") or {}
-            sh = gold_raw.get("strategy_shadow") or {}
-            ls = gold_raw.get("live_state") or {}
             gold_mode_label = "DRY-RUN" if gold_raw.get("dry_run") else "MT5 DEMO LIVE"
-            session = _live_session(self.root, "gold_demo")
             gold_stopped = (gold_raw.get("mode") not in ("demo_live", "dry_run")
-                            or not session or gold_raw.get("worker_session_id") != session)
+                            or not gold_session or gold_raw.get("worker_session_id") != gold_session)
             if gold_stopped:
                 gold_mode_label = "DRY-RUN SNAPSHOT" if gold_raw.get("dry_run") else "DEMO STOPPED"
                 if str(gold_raw.get("mode", "")).startswith("mock"):
@@ -952,8 +998,10 @@ class StudioDataReader:
             gold_balance = round(_safe_float(da.get("balance_usd"), 0.0), 2)
             gold_equity = round(_safe_float(da.get("equity_usd"), gold_balance), 2)
             gold_pnl = round(_safe_float(da.get("session_pnl_usd"), 0.0), 2)
-            gold_trades_cnt = int(sh.get("trades_count") or gold_raw.get("orders_filled") or 0)
-            gold_orders_filled = int(gold_raw.get("orders_filled") or 0)
+            gold_trades_cnt = gold_orders_filled = int(gold_raw.get("orders_filled") or 0)
+            if (self.enable_mt5_history and not gold_stopped and gold_raw.get("dry_run") is False
+                    and gold_session and gold_login and gold_server):
+                broker_day = self.broker_history.get(gold_session, str(gold_login), gold_server, now_utc)
             gold_daily_halted = bool(gold_raw.get("daily_loss_halted", False))
             gold_risk_mult = _safe_float(gold_raw.get("risk_multiplier"), 1.0)
             gold_updated = gold_raw.get("updated_utc")
@@ -995,13 +1043,10 @@ class StudioDataReader:
                         gold_saved_tickets.append(ticket_row)
                     else:
                         gold_open.append(ticket_row)
-            for tr in gold_raw.get("recent_trades") or []:
-                if isinstance(tr, dict):
-                    gold_recent_trades.append({"symbol": "XAUUSD_i", **tr})
         elif gold_source == "paper_v5" and gold_raw is not None:
             acct = gold_raw.get("account") or {}
             ls = gold_raw.get("live_state") or {}
-            gold_mode_label = "V5 PAPER LIVE"
+            gold_mode_label = "V5 PAPER SNAPSHOT"
             gold_balance = round(_safe_float(acct.get("balance_usd"), 1000.0), 2)
             gold_equity = round(_safe_float(acct.get("equity_usd"), gold_balance), 2)
             gold_pnl = round(_account_realized_pnl(acct), 2)
@@ -1013,7 +1058,8 @@ class StudioDataReader:
                 gold_ask = _safe_float(ls.get("ask"), gold_ask)
             for p in gold_raw.get("open_positions") or []:
                 if isinstance(p, dict):
-                    gold_open.append({
+                    saved_paper_positions.append({
+                        "snapshot_only": True, "updated_utc": gold_updated,
                         "symbol": "XAUUSD_i",
                         "venue": "PAPER",
                         "ticket": None,
@@ -1025,11 +1071,8 @@ class StudioDataReader:
                         "pnl_usd": round(_safe_float(p.get("pnl_usd"), 0.0), 2),
                         "open_ts": _parse_iso_ts(p.get("opened_utc")),
                     })
-            for t in gold_raw.get("recent_trades") or []:
-                if isinstance(t, dict):
-                    gold_recent_trades.append({"symbol": "XAUUSD_i", **t})
 
-        # 2) Multi-Symbol (All 12 non-Gold symbols) summary + unified 13-symbol board
+        # 2) All non-Gold PAPER symbols (proven + watchlist).
         multi_symbols_map = (multi_raw or {}).get("symbols") or {}
         multi_open: list[dict[str, Any]] = []
         proven_pnl = 0.0
@@ -1052,13 +1095,29 @@ class StudioDataReader:
             "ref_spread": 0.40,
             "pct_to_trigger": g_pct,
         }
+        g_entry = _entry_state(session=gold_session, matched=not gold_stopped, monitored=True,
+                               updated=gold_updated, now=now_ts, data=ls, seeded=sh.get("seeded_m1_bars"),
+                               radar=(sh.get("radar") or {}).get("entry_status", gold_radar["status"]))
+        g_entry["engine_detail"] = (sh.get("radar") or {}).get("headline") if not gold_stopped else None
+        gold_display_price = gold_bid
+        if gold_session and (gold_stopped or g_entry["status"] in ("FEED_ERROR", "NO_QUOTE", "REPORT_STALE", "QUOTE_STALE")
+                             or not ls.get("bid")):
+            gold_display_price = None
+        if not gold_stopped and g_entry["status"] == "IN_TRADE" and not gold_open:
+            g_entry["status"] = "SHADOW_ONLY"
+        if not gold_stopped and gold_daily_halted:
+            g_entry["status"] = "GUARD_ERROR" if (gold_raw.get("daily_guard") or {}).get("error") else "DAILY_LOSS_HALT"
+        elif not gold_stopped and gold_raw.get("trade_permitted") is False and not gold_raw.get("dry_run"):
+            g_entry["status"] = "TRADE_DISABLED"
+        if not gold_stopped:
+            gold_radar["status"] = g_entry["status"]
         board: list[dict[str, Any]] = [
             {
                 "symbol": "XAUUSD_i",
-                "name": "Gold",
+                "name": "Gold · session",
                 "role": "DEMO",
                 "mode": gold_mode_label,
-                "price": gold_bid,
+                "price": gold_display_price,
                 "trades": gold_trades_cnt,
                 "open_count": len(gold_open),
                 "pnl_usd": gold_pnl,
@@ -1067,6 +1126,7 @@ class StudioDataReader:
                 "log_size_kb": gold_tick["size_kb"],
                 "sparkline": gold_tick["sparkline"],
                 "radar": gold_radar,
+                "entry_state": g_entry,
                 "vel": round(gold_tick.get("vel", 0.0), 6),
                 "accel": round(gold_tick.get("accel", 0.0), 6),
                 "slope_pct_min": round(gold_tick.get("slope_pct_min", 0.0), 5),
@@ -1085,8 +1145,10 @@ class StudioDataReader:
             session_cnt = int(acct.get("trades_count") or 0)
             session_realized = _account_realized_pnl(acct)
             floating = _safe_float(acct.get("floating_pnl_usd"), 0.0)
-            log_cnt, log_pnl = today_multi_by_sym.get(sym, (0, 0.0))
-            if log_cnt > session_cnt:
+            log_cnt, log_pnl = today_by_sym.get(sym, (0, 0.0))
+            # Never smuggle yesterday's session closes into an identified UTC day.
+            started_day = str((multi_raw or {}).get("started_utc") or "")[:10]
+            if log_cnt > session_cnt or (started_day and started_day != today_utc):
                 # Process restarted today (e.g. after power loss): restore today's persisted closed PnL
                 tcnt = log_cnt
                 pnl = round(log_pnl + floating, 2)
@@ -1114,6 +1176,18 @@ class StudioDataReader:
                     "ref_spread": sp_ref,
                     "pct_to_trigger": 0,
                 }
+            entry = _entry_state(session=paper_session, matched=paper_running, monitored=sdata is not None,
+                                 updated=(multi_raw or {}).get("updated_utc"), now=now_ts, data=sdata or {},
+                                 seeded=(sdata or {}).get("seeded_m1_bars"), radar=radar.get("status"))
+            if "m5_ready" in radar and paper_running:
+                entry["engine_detail"] = (f"M5 {radar.get('m5_trend', '')}" if radar["m5_ready"] else
+                                          f"M5 WARM {radar.get('m5_bars')}/{radar.get('m5_bars_need')}")
+            if paper_running and entry["status"] in ("NO_QUOTE", "QUOTE_STALE", "NOT_MONITORED", "REPORT_STALE"):
+                # No fresh quote: never promote a calibration/scan/old tape price to live.
+                price = None
+                radar = {**radar, "status": entry["status"]}
+            elif paper_running and (sdata or {}).get("initial_history_pending"):
+                radar = {**radar, "status": "WARMUP"}
             for p in opens_here:
                 if isinstance(p, dict):
                     multi_open.append({
@@ -1146,6 +1220,7 @@ class StudioDataReader:
                 "log_size_kb": tstat["size_kb"],
                 "sparkline": tstat["sparkline"],
                 "radar": radar,
+                "entry_state": entry,
                 "vel": round(tstat.get("vel", 0.0), 6),
                 "accel": round(tstat.get("accel", 0.0), 6),
                 "slope_pct_min": round(tstat.get("slope_pct_min", 0.0), 5),
@@ -1166,56 +1241,21 @@ class StudioDataReader:
                 "pnl_usd": None,
                 "detail": f"ticket={row.get('ticket', '')} {row.get('reason', row.get('error', ''))}".strip(),
             })
-        # Merge persistent Gold closed trades (deduplicated) so Gold history also survives restarts
-        gold_seen: set[tuple[str, str, float, float]] = set()
-        merged_gold_trades: list[dict[str, Any]] = []
-        for tr in list(gold_log_trades) + list(gold_recent_trades):
-            if not isinstance(tr, dict):
-                continue
-            ts_s = str(tr.get("closed_utc") or tr.get("recorded_utc") or "")[:19]
-            pnl_g = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
-            exit_g = round(_safe_float(tr.get("exit_price"), 0.0), 3)
-            k_g = (ts_s, str(tr.get("side") or "").upper(), exit_g, pnl_g)
-            if k_g in gold_seen:
-                continue
-            gold_seen.add(k_g)
-            merged_gold_trades.append({"symbol": "XAUUSD_i", **tr})
-        today_gold_cnt = 0
-        today_gold_pnl = 0.0
-        for tr in merged_gold_trades:
-            ts_str = _ledger_utc(tr)
-            day_str = ts_str[:10]
-            if day_str == today_utc_prefix:
-                today_gold_cnt += 1
-                today_gold_pnl = round(
-                    today_gold_pnl + _safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0),
-                    2,
-                )
-        if today_gold_cnt > gold_trades_cnt:
-            gold_trades_cnt = today_gold_cnt
-            gold_pnl = today_gold_pnl
-            if board and board[0]["symbol"] == "XAUUSD_i":
-                board[0]["trades"] = gold_trades_cnt
-                board[0]["pnl_usd"] = gold_pnl
-
         # A stopped worker's baskets are historical evidence, not live positions.
         # Preserve them separately; never fabricate an exit or rewrite the journal.
-        saved_paper_positions = []
         if not paper_running:
-            saved_paper_positions = [dict(p, snapshot_only=True) for p in multi_open]
+            saved_paper_positions.extend(dict(p, snapshot_only=True, updated_utc=multi_raw.get("updated_utc")) for p in multi_open)
             multi_open = []
             for row in board[1:]:
                 row["open_count"] = 0
                 row["radar"] = {"status": "STOPPED · SAVED SNAPSHOT", "pct_to_trigger": 0}
 
-        all_closed_trades: list[dict[str, Any]] = merged_gold_trades + list(multi_trades)
-        recent_for_feed: list[dict[str, Any]] = merged_gold_trades[-30:] + list(multi_trades)[-60:]
+        all_closed_trades: list[dict[str, Any]] = gold_trades + list(multi_trades)
+        recent_for_feed: list[dict[str, Any]] = gold_trades[-30:] + list(multi_trades)[-60:]
         for tr in recent_for_feed:
             pnl = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
             tr_sym = str(tr.get("symbol") or "XAUUSD_i")
-            tr_venue = str(
-                tr.get("venue") or ("MT5 DEMO" if tr_sym.upper() == "XAUUSD_I" and gold_source == "demo" else "PAPER")
-            )
+            tr_venue = "STRATEGY SHADOW" if tr_sym == "XAUUSD_i" else "PAPER"
             feed.append({
                 "ts_utc": _ledger_utc(tr),
                 "chart_time": tr.get("closed_utc"),
@@ -1230,6 +1270,7 @@ class StudioDataReader:
             })
         feed.sort(key=lambda x: x.get("ts_utc", ""), reverse=True)
 
+        shadow_n, shadow_net = today_by_sym.get("XAUUSD_i", (0, 0.0))
         gold_wm = normalize_gold_model((gold_raw or {}).get("wave_model"))
         return {
             "updated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -1243,13 +1284,18 @@ class StudioDataReader:
                 "risk_mult": gold_risk_mult,
                 "wave_model": gold_wm,
                 "wave_model_label": WAVE_MODEL_LABELS[gold_wm],
-                "price": gold_bid,
+                "price": gold_display_price,
                 "spread": round(max(0.0, gold_ask - gold_bid), 2),
                 "balance_usd": gold_balance,
                 "equity_usd": gold_equity,
                 "pnl_usd": gold_pnl,
                 "trades": gold_trades_cnt,
                 "orders_filled": gold_orders_filled,
+                "orders_rejected": int((gold_raw or {}).get("orders_rejected") or 0),
+                "last_entry_event": (gold_raw or {}).get("last_entry_event") or {},
+                "daily_guard": (gold_raw or {}).get("daily_guard") or {},
+                "strategy_today": {"trades": shadow_n, "realized_usd": shadow_net, "day_utc": today_utc},
+                "broker_today": {k: v for k, v in broker_day.items() if k != "rows"},
                 "daily_loss_halted": gold_daily_halted,
                 "open_count": len(gold_open),
                 "snapshot_open_count": len(gold_saved_tickets),
@@ -1291,6 +1337,8 @@ class StudioDataReader:
             "open_positions": gold_open + multi_open,
             "saved_paper_positions": saved_paper_positions,
             "paper_close_requests": self.paper_closes.read(),
+            **({"_strategy_rows": all_closed_trades, "_broker_rows": broker_day.get("rows", []),
+                "_shadow_positions": sh.get("open_positions", []) if not gold_stopped else []} if _for_curve else {}),
             "symbols_board": board,
             # "Last 5 Hours" must mean the last five hours from now, not the
             # last five hours ending at a stale trade in an old journal.
@@ -1624,7 +1672,7 @@ class StudioDataReader:
                      close_ts: float, volume: float, banked_pnl: float) -> dict[str, Any]:
         """Counterfactual for a CLOSED trade: if it had stayed open from entry until now.
 
-        Read-only scan of the 1-second tick archive; cached for 20 s. Reports the
+        Read-only incremental scan of the 1-second tick archive using bid exits for BUY, ask for SELL. Reports the
         favorable extreme (points and, for XAUUSD, USD at 100 oz/lot) and the P&L now,
         next to the actually-banked P&L — i.e. what was left on the table by closing.
         """
@@ -1643,53 +1691,15 @@ class StudioDataReader:
         close_ts = float(close_ts or 0.0)
         volume = max(0.0, float(volume or 0.0))
         banked = float(banked_pnl or 0.0)
-        key = (sym.upper(), side_u, round(entry_ts, 1), "live" if live else round(close_ts, 1))
-        now_m = time.monotonic()
-        ttl = 5.0 if live else 20.0
-        cached = self._whatif_cache.get(key)
-        if cached and (now_m - cached[0]) < ttl:
-            return dict(cached[1])
-
         files = _all_tick_files(self.logs_dir, sym, max_files=(2 if live else 30))
         is_gold = sym.upper().startswith("XAUUSD")
         mult = 100.0 if is_gold else 1.0
-        peak_px: float | None = None
-        peak_ts: float | None = None
-        last_px: float | None = None
-        n_rows = 0
-        t_min = entry_ts if entry_ts > 0.0 else 0.0
-        for fp in files:
-            try:
-                with fp.open("r", encoding="utf-8", errors="ignore") as fh:
-                    for line in fh:
-                        try:
-                            r = json.loads(line)
-                            ts = _safe_float(r.get("ts"), 0.0)
-                            if ts < t_min:
-                                continue
-                            b = _safe_float(r.get("bid"), 0.0)
-                            a = _safe_float(r.get("ask"), 0.0)
-                        except (json.JSONDecodeError, TypeError, ValueError):
-                            continue
-                        if b <= 0.0 or a < b:
-                            continue
-                        mid = 0.5 * (b + a)
-                        n_rows += 1
-                        last_px = mid
-                        if side_u == "BUY":
-                            if peak_px is None or mid > peak_px:
-                                peak_px, peak_ts = mid, ts
-                        else:
-                            if peak_px is None or mid < peak_px:
-                                peak_px, peak_ts = mid, ts
-            except OSError:
-                continue
-        if n_rows == 0 or peak_px is None or last_px is None:
-            out: dict[str, Any] = {"ok": True, "symbol": sym, "side": side_u, "n_ticks": 0,
-                                   "banked_pnl": round(banked, 2),
-                                   "note": "No recorded ticks since entry — nothing to compare."}
-            self._whatif_cache[key] = (now_m, dict(out))
-            return out
+        ticks = self._excursions.read(files, entry_ts, side_u == "BUY")
+        if not ticks.peak or not ticks.last:
+            return {"ok": True, "symbol": sym, "side": side_u, "n_ticks": 0, "banked_pnl": round(banked, 2),
+                    "note": "No recorded ticks since entry — nothing to compare."}
+        peak_px, peak_ts = ticks.peak
+        last_px, last_ts = ticks.last
         fav_peak = (peak_px - entry_price) if side_u == "BUY" else (entry_price - peak_px)
         fav_now = (last_px - entry_price) if side_u == "BUY" else (entry_price - last_px)
         pnl_peak = fav_peak * volume * mult
@@ -1700,22 +1710,20 @@ class StudioDataReader:
             "symbol": sym,
             "side": side_u,
             "mode": "live" if live else "closed",
-            "n_ticks": n_rows,
+            "n_ticks": ticks.count,
             "entry_price": round(entry_price, 6),
             "peak_price": round(peak_px, 6),
             "peak_ts": peak_ts,
             "last_price": round(last_px, 6),
+            "last_ts": last_ts,
             "volume": volume,
             "moves_points": {"to_peak": round(fav_peak, 6), "to_now": round(fav_now, 6)},
             "pnl_usd": ({"to_peak": round(pnl_peak, 2), "to_now": round(pnl_now, 2)} if is_gold else None),
             "banked_pnl": (0.0 if live else round(banked, 2)),
             "delta_peak_usd": ((round(pnl_peak - pnl_now, 2) if live else round(pnl_peak - banked, 2)) if is_gold else None),
             "delta_peak_points": delta_pts,
-            "contract_note": "USD uses 100 oz per lot (XAUUSD). Other symbols: compare in price points.",
+            "contract_note": "Bid/ask exit estimate, before fees or slippage. USD uses 100 oz/lot for Gold; other symbols in points.",
         }
-        self._whatif_cache[key] = (now_m, dict(out))
-        if len(self._whatif_cache) > 128:
-            self._whatif_cache.pop(next(iter(self._whatif_cache)), None)
         return out
 
     def build_offline_ticks(self, symbol: str, *, start_ts: float, end_ts: float, max_points: int = 1500) -> dict[str, Any]:
@@ -2043,7 +2051,7 @@ class StudioDataReader:
         add(f"TRADE REPORT — {sym}   generated {_utc(time.time())} UTC")
         add("=" * 74)
         add(f"ENGINE  {eng or '?'}   REGIME {row.get('regime') or '?'}   wave_id={wave}")
-        add(f"SIDE    {side}   VOLUME {vol}   VENUE {row.get('venue') or '?'}")
+        add(f"SIDE    {side}   VOLUME {vol}   VENUE {'STRATEGY SHADOW' if sym == 'XAUUSD_i' else 'PAPER'}")
         add(f"MT5 CHART CLOCK · OPENED  {_utc(row_open)}   CLOSED  {_utc(t_close)}   HOLD {hold:.0f}s")
         add(f"ENTRY   {_fmt(entry)}   EXIT {_fmt(exit_px)}   DELTA {exit_px - entry:+.3f} ({'adverse' if (_signed(exit_px) < 0) else 'favorable'} for your side)")
         add(f"NET P&L {pnl:+.2f} USD   REASON {reason or '?'}")
@@ -2132,116 +2140,6 @@ class StudioDataReader:
     def build_chart(self, symbol: str, *, max_points: int = 240) -> dict[str, Any]:
         """Backward-compatible live tick chart endpoint (delegates to build_ticks)."""
         return self.build_ticks(symbol, max_points=max_points)
-
-    def _load_all_closed_trades(self) -> list[dict[str, Any]]:
-        """Collect deduplicated V5 closed trades across Gold MT5 Demo + all 12 Paper symbols."""
-        trades: list[dict[str, Any]] = []
-        seen_gold: set[tuple[str, str, float]] = set()
-
-        def _add_gold(tr: dict[str, Any], default_venue: str) -> None:
-            ts_str = _ledger_utc(tr)
-            side = str(tr.get("side") or "").upper()
-            pnl = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
-            key = (str(tr.get("closed_utc") or ts_str), side, pnl)
-            if key in seen_gold:
-                return
-            seen_gold.add(key)
-            trades.append({
-                "symbol": "XAUUSD_i",
-                "venue": str(tr.get("venue") or default_venue),
-                "side": side,
-                "pnl_usd": pnl,
-                "closed_utc": ts_str,
-                "chart_time": tr.get("closed_utc"),
-                "ts": _parse_iso_ts(ts_str) or 0.0,
-                "entry": _safe_float(tr.get("avg_entry"), 0.0),
-                "exit": _safe_float(tr.get("exit_price"), 0.0),
-                "volume": _safe_float(tr.get("total_volume", tr.get("lot", 0.0)), 0.0),
-            })
-
-        for row in _tail_jsonl(self.logs_dir / "gold_demo_v5_trades.jsonl", max_lines=2000, max_bytes=1_048_576):
-            _add_gold(row, "MT5 DEMO")
-
-        gold_src, gold_raw = self._load_gold_snapshot()
-        if gold_raw is not None:
-            venue_lbl = "MT5 DEMO" if (gold_src == "demo" and not gold_raw.get("dry_run")) else ("DRY-RUN" if gold_src == "demo" else "PAPER")
-            for tr in gold_raw.get("recent_trades") or []:
-                if isinstance(tr, dict):
-                    _add_gold(tr, venue_lbl)
-
-        for row in _tail_jsonl(self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", max_lines=2000, max_bytes=1_048_576):
-            sym = str(row.get("symbol") or "").strip()
-            if not sym:
-                continue
-            ts_str = _ledger_utc(row)
-            trades.append({
-                "symbol": sym,
-                "venue": "PAPER",
-                "side": str(row.get("side") or "").upper(),
-                "pnl_usd": round(_safe_float(row.get("net_pnl_usd", row.get("pnl_usd", 0.0)), 0.0), 2),
-                "closed_utc": ts_str,
-                "chart_time": row.get("closed_utc"),
-                "ts": _parse_iso_ts(ts_str) or 0.0,
-                "entry": _safe_float(row.get("avg_entry"), 0.0),
-                "exit": _safe_float(row.get("exit_price"), 0.0),
-                "volume": _safe_float(row.get("total_volume", row.get("lot", 0.0)), 0.0),
-            })
-
-        trades.sort(key=lambda x: (x["ts"], x["closed_utc"]))
-        return trades
-
-    def _load_gold_paper_closed_trades(self) -> list[dict[str, Any]]:
-        """Collect V5 Paper closed trades for Gold (separate from Gold MT5 Demo live trades)."""
-        trades: list[dict[str, Any]] = []
-        seen: set[tuple[str, str, float]] = set()
-
-        def _add(tr: dict[str, Any]) -> None:
-            ts_str = _ledger_utc(tr)
-            side = str(tr.get("side") or "").upper()
-            pnl = round(_safe_float(tr.get("net_pnl_usd", tr.get("pnl_usd", 0.0)), 0.0), 2)
-            key = (str(tr.get("closed_utc") or ts_str), side, pnl)
-            if key in seen:
-                return
-            seen.add(key)
-            trades.append({
-                "symbol": "XAUUSD_i_PAPER",
-                "display_symbol": "XAUUSD_i",
-                "venue": "PAPER",
-                "side": side,
-                "pnl_usd": pnl,
-                "closed_utc": ts_str,
-                "chart_time": tr.get("closed_utc"),
-                "ts": _parse_iso_ts(ts_str) or 0.0,
-                "entry": _safe_float(tr.get("avg_entry"), 0.0),
-                "exit": _safe_float(tr.get("exit_price"), 0.0),
-                "volume": _safe_float(tr.get("total_volume", tr.get("lot", 0.0)), 0.0),
-            })
-
-        for row in _tail_jsonl(self.logs_dir / "gold_paper_v5_trades.jsonl", max_lines=2000, max_bytes=1_048_576):
-            _add(row)
-
-        for name in ("all_weather_live_v5.json", "all_weather_live_r2x.json", "all_weather_live.json"):
-            d = self._read_latest_snapshot(name)
-            if d is None:
-                continue
-            acct = d.get("account") or {}
-            port = str(acct.get("portfolio") or "").upper()
-            eng_ver = str(d.get("engine_version") or "").lower()
-            if "V5" not in port and eng_ver != "v5":
-                continue
-            for tr in d.get("recent_trades") or []:
-                if isinstance(tr, dict):
-                    _add(tr)
-
-        # Also include Gold Demo V5 shadow strategy paper trades (exact paper mirror alongside Demo orders)
-        demo_d = self._read_latest_snapshot("gold_demo_v5_live.json")
-        if demo_d is not None and str(demo_d.get("engine_version", "v5")).lower() == "v5":
-            for tr in demo_d.get("recent_trades") or []:
-                if isinstance(tr, dict):
-                    _add(tr)
-
-        trades.sort(key=lambda x: (x["ts"], x["closed_utc"]))
-        return trades
 
     @staticmethod
     def _load_dedup_tick_segments(
@@ -2654,148 +2552,62 @@ class StudioDataReader:
                 "per_symbol": per_symbol,
             }
 
-        # ================= LIVE SESSION MODE =================
-        st = self.build_state(supervisor)
-        all_trades = self._load_all_closed_trades()
-        gold_paper_trades = self._load_gold_paper_closed_trades()
-        board_map = {r["symbol"].upper(): r for r in st["symbols_board"]}
-
+        # Strategy curves have one ledger horizon: all recorded waves + the
+        # explicit marks on currently managed PAPER baskets. Broker deal cash
+        # flow is a separate (UTC day, account + symbol) series, never added.
+        st = self.build_state(supervisor, _for_curve=True)
+        by_sym: dict[str, list[dict]] = {}
+        for tr in st["_strategy_rows"]:
+            sym = tr["symbol"]
+            utc = _ledger_utc(tr)
+            key = "XAUUSD_i_PAPER" if sym == "XAUUSD_i" else sym
+            by_sym.setdefault(key.upper(), []).append({
+                "symbol": key, "display_symbol": sym, "venue": "PAPER", "side": str(tr.get("side", "")).upper(),
+                "closed_utc": utc, "chart_time": tr.get("closed_utc"), "ts": _parse_iso_ts(utc) or 0.0,
+                "pnl_usd": _strategy_pnl(tr), "entry": _safe_float(tr.get("avg_entry")),
+                "exit": _safe_float(tr.get("exit_price")), "volume": _safe_float(tr.get("total_volume", tr.get("lot"))),
+            })
+        marks = {"XAUUSD_I_PAPER": sum(_safe_float(p.get("pnl_usd")) for p in st["_shadow_positions"])}
+        for pos in st["open_positions"]:
+            if pos["venue"] == "PAPER":
+                key = "XAUUSD_I_PAPER" if pos["symbol"] == "XAUUSD_i" else pos["symbol"].upper()
+                marks[key] = marks.get(key, 0) + _safe_float(pos["pnl_usd"])
+        by_sym["ALL"] = [row for rows in by_sym.values() for row in rows]
+        marks["ALL"] = sum(marks.values())
+        broker = st["gold"]["broker_today"]
+        by_sym["XAUUSD_I"] = st["_broker_rows"]
         per_symbol = []
-        total_trades_all = 0
-        total_wins_all = 0
-        total_losses_all = 0
-        total_pnl_all = 0.0
-
-        sym_entries = []
-        # 1) Gold MT5 DEMO
-        g_demo_tr = [t for t in all_trades if t["symbol"].upper() == "XAUUSD_I"]
-        g_board = board_map.get("XAUUSD_I") or {}
-        gd_wins = sum(1 for t in g_demo_tr if t["pnl_usd"] > 0)
-        gd_losses = sum(1 for t in g_demo_tr if t["pnl_usd"] <= 0)
-        gd_real = round(sum(t["pnl_usd"] for t in g_demo_tr), 2)
-        gd_live = round(_safe_float(g_board.get("pnl_usd"), gd_real), 2)
-        gd_pnl = gd_live if (g_board.get("open_count", 0) > 0 or abs(gd_live) > 0.0) else gd_real
-        gd_cnt = max(len(g_demo_tr), int(g_board.get("trades") or 0))
-        total_trades_all += gd_cnt
-        total_wins_all += gd_wins
-        total_losses_all += gd_losses
-        total_pnl_all = round(total_pnl_all + gd_pnl, 2)
-        sym_entries.append({
-            "symbol": "XAUUSD_i",
-            "display_symbol": "XAUUSD_i",
-            "name": "Gold (MT5 Demo)",
-            "role": "DEMO",
-            "venue": "MT5 DEMO",
-            "trades": gd_cnt,
-            "wins": gd_wins,
-            "losses": gd_losses,
-            "pnl_usd": gd_pnl,
-        })
-
-        # 2) Gold PAPER (V5) — dedicated selectable card!
-        gp_wins = sum(1 for t in gold_paper_trades if t["pnl_usd"] > 0)
-        gp_losses = sum(1 for t in gold_paper_trades if t["pnl_usd"] <= 0)
-        gp_pnl = round(sum(t["pnl_usd"] for t in gold_paper_trades), 2)
-        sym_entries.append({
-            "symbol": "XAUUSD_i_PAPER",
-            "display_symbol": "XAUUSD_i",
-            "name": "Gold (Paper)",
-            "role": "PAPER",
-            "venue": "PAPER",
-            "trades": len(gold_paper_trades),
-            "wins": gp_wins,
-            "losses": gp_losses,
-            "pnl_usd": gp_pnl,
-        })
-
-        # 3) All 12 non-Gold Paper symbols
-        for sym, nice_name, default_role in ALL_STUDIO_SYMBOLS[1:]:
-            s_tr = [t for t in all_trades if t["symbol"].upper() == sym.upper()]
-            b_row = board_map.get(sym.upper()) or {}
-            wins = sum(1 for t in s_tr if t["pnl_usd"] > 0)
-            losses = sum(1 for t in s_tr if t["pnl_usd"] <= 0)
-            realized = round(sum(t["pnl_usd"] for t in s_tr), 2)
-            live_pnl = round(_safe_float(b_row.get("pnl_usd"), realized), 2)
-            shown_pnl = live_pnl if (b_row and (b_row.get("open_count", 0) > 0 or abs(live_pnl) > 0.0)) else realized
-            shown_trades = max(len(s_tr), int(b_row.get("trades") or 0))
-            role_txt = str(b_row.get("role") or default_role).upper()
-            total_trades_all += shown_trades
-            total_wins_all += wins
-            total_losses_all += losses
-            total_pnl_all = round(total_pnl_all + shown_pnl, 2)
-            sym_entries.append({
-                "symbol": sym,
-                "display_symbol": sym,
-                "name": nice_name,
-                "role": role_txt,
-                "venue": "PAPER",
-                "trades": shown_trades,
-                "wins": wins,
-                "losses": losses,
-                "pnl_usd": shown_pnl,
+        for key, label, role in [
+            ("ALL", "All strategy journals (Gold shadow + 21 PAPER)", "ALL"),
+            ("XAUUSD_i", "Gold broker deals today UTC (incl. manual)", "DEMO"),
+            ("XAUUSD_i_PAPER", "Gold strategy journal (not broker deals)", "PAPER"), *ALL_STUDIO_SYMBOLS[1:],
+        ]:
+            is_broker = role == "DEMO"
+            rows = by_sym.get(key.upper(), [])
+            realized = round(sum(t["pnl_usd"] for t in rows), 2)
+            floating = round(marks.get(key.upper(), 0.0), 2)
+            per_symbol.append({
+                "symbol": key, "display_symbol": key.removesuffix("_PAPER"), "name": label, "role": role,
+                "venue": "MT5 DEMO" if is_broker else "PAPER",
+                "trades": broker["deals"] if is_broker else len(rows),
+                "wins": None if is_broker else sum(t["pnl_usd"] > 0 for t in rows),
+                "losses": None if is_broker else sum(t["pnl_usd"] <= 0 for t in rows),
+                "realized_pnl_usd": broker["net_usd"] if is_broker else realized,
+                "floating_pnl_usd": None if is_broker else floating,
+                "pnl_usd": broker["net_usd"] if is_broker else round(realized + floating, 2),
             })
-
-        per_symbol.append({
-            "symbol": "ALL",
-            "display_symbol": "ALL",
-            "name": f"All {len(ALL_STUDIO_SYMBOLS)} Symbols",
-            "role": "ALL",
-            "venue": "DEMO + PAPER",
-            "trades": total_trades_all,
-            "wins": total_wins_all,
-            "losses": total_losses_all,
-            "pnl_usd": total_pnl_all,
-        })
-        per_symbol.extend(sym_entries)
-
-        if sel_upper == "ALL":
-            chosen = all_trades
-            sel_meta = per_symbol[0]
-            live_total_pnl = total_pnl_all
-        elif sel_upper == "XAUUSD_I_PAPER":
-            chosen = gold_paper_trades
-            sel_meta = sym_entries[1]
-            live_total_pnl = gp_pnl
-        else:
-            chosen = [t for t in all_trades if t["symbol"].upper() == sel_upper]
-            sel_meta = next((x for x in sym_entries if x["symbol"].upper() == sel_upper), {
-                "symbol": sel,
-                "display_symbol": sel,
-                "name": sel,
-                "role": "WATCH",
-                "venue": "MT5 DEMO" if sel_upper == "XAUUSD_I" else "PAPER",
-                "trades": len(chosen),
-                "wins": 0,
-                "losses": 0,
-                "pnl_usd": 0.0,
-            })
-            live_total_pnl = float(sel_meta["pnl_usd"])
-
-        realized_sum = round(sum(t["pnl_usd"] for t in chosen), 2)
-        floating_diff = round(live_total_pnl - realized_sum, 2)
-        wins_cnt = sum(1 for t in chosen if t["pnl_usd"] > 0)
-        losses_cnt = sum(1 for t in chosen if t["pnl_usd"] <= 0)
-        points = self._build_equity_points(chosen, sel_meta=sel_meta, floating_diff=floating_diff)
-
+        meta = next((m for m in per_symbol if m["symbol"].upper() == sel_upper), per_symbol[0])
+        key = meta["symbol"].upper()
+        chosen = sorted(by_sym.get(key, []), key=lambda t: (t["ts"], t.get("chart_time") or ""))
         return {
-            "mode": "live",
-            "risk_mult": rm,
-            "symbol": sel_meta["symbol"],
-            "name": sel_meta["name"],
-            "venue": sel_meta["venue"],
-            "role": sel_meta["role"],
-            "summary": {
-                "total_pnl_usd": round(live_total_pnl, 2),
-                "realized_pnl_usd": realized_sum,
-                "floating_pnl_usd": floating_diff,
-                "trades": max(len(chosen), int(sel_meta.get("trades") or 0)),
-                "wins": wins_cnt,
-                "losses": losses_cnt,
-            },
+            "mode": "live", "risk_mult": rm, "symbol": meta["symbol"], "name": meta["name"],
+            "venue": meta["venue"], "role": meta["role"],
+            "history_status": broker["status"] if key == "XAUUSD_I" else "strategy_journal",
+            "summary": {"total_pnl_usd": meta["pnl_usd"], **{k: meta[k] for k in
+                        ("realized_pnl_usd", "floating_pnl_usd", "trades", "wins", "losses")}},
             "by_day": self._build_by_day_breakdown(chosen),
-            "points": points,
-            "trades_list": list(reversed(chosen[-200:])),
-            "per_symbol": per_symbol,
+            "points": self._build_equity_points(chosen, sel_meta=meta, floating_diff=meta["floating_pnl_usd"] or 0.0),
+            "trades_list": list(reversed(chosen[-200:])), "per_symbol": per_symbol,
         }
 
     @staticmethod
@@ -2807,7 +2619,9 @@ class StudioDataReader:
             b = buckets.setdefault(day, {"day": day, "trades": 0, "wins": 0, "losses": 0, "pnl_usd": 0.0})
             pnl = float(t.get("pnl_usd") or 0.0)
             b["trades"] += 1
-            if pnl > 0:
+            if t.get("deal"):
+                b["wins"] = b["losses"] = None  # Cash postings are not round trips.
+            elif pnl > 0:
                 b["wins"] += 1
             else:
                 b["losses"] += 1
@@ -2894,12 +2708,17 @@ class StudioDataReader:
             ),
             (
                 f"  Balance: ${g['balance_usd']:,.2f} | Equity: ${g['equity_usd']:,.2f} | "
-                f"Orders Filled: {g['orders_filled']} | Open: {g['open_count']} | "
-                f"Trades: {g['trades']} | Profit/Loss: {_usd(g['pnl_usd'])}"
+                f"Session fills: {g['orders_filled']} | Rejected: {g['orders_rejected']} | Open: {g['open_count']} | "
+                f"Account session P/L: {_usd(g['pnl_usd'])}"
             ),
         ]
+        sh, deals = g["strategy_today"], g["broker_today"]
+        net = _usd(deals["net_usd"]) if deals["net_usd"] is not None else "unverified"
+        lines.append(f"  XAUUSD_i account Deals today UTC (incl. manual): {deals['status']} | "
+                     f"deals={deals['deals'] if deals['deals'] is not None else '?'} | net={net} | as of {deals.get('as_of_utc') or '-'}")
+        lines.append(f"  Gold strategy journal today UTC: {sh['trades']} closed / {_usd(sh['realized_usd'])} (not broker fills)")
         if g.get("daily_loss_halted"):
-            lines.append("  WARNING: Daily loss limit reached — new entries paused.")
+            lines.append(f"  WARNING: New entries blocked by UTC equity guard: {g['daily_guard']}")
         if g.get("saved_open_tickets"):
             lines.append(
                 f"  STOPPED SNAPSHOT: {len(g['saved_open_tickets'])} broker ticket(s) from the last "
@@ -2912,7 +2731,7 @@ class StudioDataReader:
                 )
 
         lines.append("")
-        lines.append("[2] TIME PERIOD PROFIT / LOSS")
+        lines.append("[2] STRATEGY JOURNALS BY UTC RECEIPT (Gold shadow + PAPER, not account P/L)")
         for b in st["time_buckets"]:
             lines.append(f"  {b['label']}: {_usd(b['pnl_usd'])} ({b['trades']} trades)")
 
@@ -2937,7 +2756,10 @@ class StudioDataReader:
                 rd_txt = rd_st
             lines.append(
                 f"  {r['symbol']:11s} | {r['role']:9s} | px={r['price']} | {rd_txt:30s} | "
-                f"log={log_txt:15s} | trades={r['trades']:<3d} | PnL={_usd(r['pnl_usd'])}"
+                f"log={log_txt:15s} | trades={r['trades']:<3d} | PnL={_usd(r['pnl_usd'])} | "
+                f"entry={r['entry_state']['status']} ticks={r['entry_state']['ticks_processed']} "
+                f"recorded={r['entry_state']['ticks_recorded']} seeded_M1={r['entry_state']['seeded_m1_bars']}"
+                + (f" | {rd_detail}" if (rd_detail := r["entry_state"].get("engine_detail")) else "")
             )
 
         lines.append("")
@@ -2984,7 +2806,7 @@ class StudioDataReader:
             f"PROFIT / LOSS: Gold {_usd(g['pnl_usd'])} | "
             f"NAS100+XAGUSD {_usd(m['proven_pnl_usd'])} | "
             f"All-{len(ALL_STUDIO_SYMBOLS) - 1} {_usd(m['all_pnl_usd'])} | "
-            f"Total {_usd(sm['combined_pnl_usd'])}"
+            f"Total {_usd(sm['combined_pnl_usd'])} (Demo session + PAPER board; not account P/L)"
         )
         return "\n".join(lines)
 

@@ -391,7 +391,7 @@ _M1Update = tuple[dict[str, Any], list[list[float]], float]
 class _BackgroundM1Refresh:
     """Bounded read-only history worker; never mutates trading engines.
 
-    A separate connection is owned exclusively by this daemon. Main-loop reads
+    Each reader exclusively owns its connection. Main-loop reads
     and submissions are nonblocking; at most one queued task per symbol.
     """
 
@@ -401,27 +401,34 @@ class _BackgroundM1Refresh:
         self._results: Queue = Queue()
         self._pending: set[str] = set()
         self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, daemon=True, name="paper-m1-history")
-        self._thread.start()
+        self._sub_retry: dict[str, float] = {}
+        # One slow contract must not serialize the initial warm-up for the portfolio.
+        for _ in range(min(2, len(symbols))):
+            threading.Thread(target=self._run, daemon=True, name="paper-m1-history").start()
 
-    def submit(self, symbol: str, now_label: datetime, server_ts: float, clock: ChartClock | None = None) -> None:
+    def submit(self, symbol: str, now_label: datetime, server_ts: float, clock: ChartClock | None = None,
+               *, missing_quote: bool = False) -> None:
         if symbol in self._pending or self._stop.is_set():
             return
         try:
-            self._jobs.put_nowait((symbol, now_label, server_ts, clock))
+            mono = time.monotonic()
+            subscribe = missing_quote and mono >= self._sub_retry.get(symbol, 0.0)
+            self._jobs.put_nowait((symbol, now_label, server_ts, clock, subscribe, missing_quote))
+            if subscribe:
+                self._sub_retry[symbol] = mono + 60.0
         except Full:
             return
         self._pending.add(symbol)
 
-    def collect(self) -> dict[str, _M1Update]:
+    def collect(self) -> dict[str, _M1Update | None]:
         updates = {}
         while True:
             try:
-                symbol, result = self._results.get_nowait()
+                symbol, result, attempted = self._results.get_nowait()
             except Empty:
                 return updates
             self._pending.discard(symbol)
-            if result is not None:
+            if attempted:
                 updates[symbol] = result
 
     def close(self) -> None:
@@ -433,7 +440,7 @@ class _BackgroundM1Refresh:
         try:
             while not self._stop.is_set():
                 try:
-                    symbol, label, stamp, clock = self._jobs.get(timeout=0.1)
+                    symbol, label, stamp, clock, subscribe, missing = self._jobs.get(timeout=0.1)
                 except Empty:
                     continue
                 result = None
@@ -442,14 +449,18 @@ class _BackgroundM1Refresh:
                         feed = self._factory()
                         feed.client.connect()
                     feed.chart_clock = clock
-                    bars = _fetch_m1_bars_4h(feed, symbol=symbol, now_label=label, limit=200)
-                    result = (analyze_scale_free_m1_context(bars, server_now_ts=stamp), bars, stamp)
+                    if subscribe:
+                        # Market Watch subscription only, never a substitute quote or order.
+                        feed.client.call_tool("add_marketwatch_symbol", {"symbol": symbol})
+                    if not missing:
+                        bars = _fetch_m1_bars_4h(feed, symbol=symbol, now_label=label, limit=200)
+                        result = (analyze_scale_free_m1_context(bars, server_now_ts=stamp), bars, stamp)
                 except Exception:
                     if feed is not None:
                         with contextlib.suppress(Exception):
                             feed.client.close()
                     feed = None
-                self._results.put((symbol, result))
+                self._results.put((symbol, result, not missing))
         finally:
             if feed is not None:
                 with contextlib.suppress(Exception):
@@ -457,11 +468,14 @@ class _BackgroundM1Refresh:
 
 
 def _apply_m1_updates(
-    updates: dict[str, _M1Update], engines: dict[str, NormalizedAllWeatherV5],
+    updates: dict[str, _M1Update | None], engines: dict[str, NormalizedAllWeatherV5],
     metas: dict[str, dict[str, Any]], contexts: dict[str, dict[str, Any]], seeded_counts: dict[str, int],
 ) -> None:
     """Only the quote thread seeds an engine, once its first successful history arrives."""
-    for sym, (ctx, bars, as_of) in updates.items():
+    for sym, update in updates.items():
+        if update is None:
+            continue
+        ctx, bars, as_of = update
         contexts[sym] = ctx
         if seeded_counts.get(sym, 0) == 0 and sym in engines:
             try:
@@ -648,7 +662,7 @@ def _print_dashboard(
 ) -> None:
     del metas, tick_counts, rec_counts
     t_str = _utc_iso(now_ts)[:19].replace("T", " ")
-    tot_active = _compute_portfolio_totals(active_syms, engines, last_quotes)
+    total = _compute_portfolio_totals(active_syms + watch_syms, engines, last_quotes)
     rec_lbl = "REC=ON" if recording else "REC=OFF"
     print(f"\n{'=' * 68}", flush=True)
     print(
@@ -661,6 +675,7 @@ def _print_dashboard(
         for sym in syms:
             eng = engines.get(sym)
             if eng is None:
+                print(f"{sym:18s} {'—':>10s} {'NO_QUOTE':>16s}", flush=True)
                 continue
             bid, ask = last_quotes.get(sym, (0.0, 0.0))
             d = eng.digits
@@ -692,7 +707,7 @@ def _print_dashboard(
                     flush=True,
                 )
     print("-" * 82, flush=True)
-    print(f" PROFIT / LOSS: {_fmt_usd(tot_active['total_pnl_usd'])}", flush=True)
+    print(f" SESSION PROFIT / LOSS: {_fmt_usd(total['total_pnl_usd'])} (all {len(active_syms + watch_syms)} PAPER symbols)", flush=True)
     print("=" * 82, flush=True)
 
 
@@ -713,6 +728,8 @@ def _build_snapshot(
     consecutive_errors: int,
     mode: str,
     worker_session_id: str | None = None,
+    quote_receipts: dict[str, float] | None = None,
+    initial_history: set[str] | None = None,
     wave_model: str = DEFAULT_WAVE_MODEL,
 ) -> dict[str, Any]:
     per_sym: dict[str, Any] = {}
@@ -720,6 +737,8 @@ def _build_snapshot(
         for sym in syms:
             eng = engines.get(sym)
             if eng is None:
+                per_sym[sym] = {"role": role, "ticks_processed": 0, "ticks_recorded": 0, "seeded_m1_bars": 0,
+                                "radar": {"status": "NO_QUOTE"}, "open_positions": []}
                 continue
             bid, ask = last_quotes.get(sym, (0.0, 0.0))
             acct = eng.account_summary(bid, ask)
@@ -730,6 +749,8 @@ def _build_snapshot(
                 "radar": eng.radar_summary(bid, ask),
                 "account": acct,
                 "open_positions": eng.open_positions(bid, ask),
+                "initial_history_pending": sym in (initial_history or ()),
+                "last_quote_received_ts": (quote_receipts or {}).get(sym),
                 "ticks_processed": tick_counts.get(sym, 0),
                 "ticks_recorded": rec_counts.get(sym, 0),
                 "seeded_m1_bars": seeded_counts.get(sym, 0),
@@ -1109,6 +1130,8 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
     engines: dict[str, NormalizedAllWeatherV5] = {}
     metas: dict[str, dict[str, Any]] = {}
     m1_ctxs: dict[str, dict[str, Any]] = {s: {"bias": 0, "label": "WARMUP", "support": None, "resistance": None, "atr_m1": 0.0} for s in all_syms}
+    initial_history: set[str] = set()
+    quote_receipts: dict[str, float] = {}
     last_quotes: dict[str, tuple[float, float]] = {}
     tick_counts: dict[str, int] = {s: 0 for s in all_syms}
     rec_counts: dict[str, int] = {s: 0 for s in all_syms}
@@ -1126,7 +1149,7 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
     consecutive_errors = 0
     start_mono = time.monotonic()
     last_status_mono = 0.0
-    last_report_mono = 0.0
+    last_report_mono = -float("inf")
     last_m1_mono = 0.0
     chart_origin = 0.0
 
@@ -1142,7 +1165,7 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
                 pass
         tick_fhs.clear()
         for sym in all_syms:
-            p = _daily_tick_path(sym, utc_day)
+            p = _daily_tick_path(sym, utc_day, logs_dir=ROOT / "logs")
             tick_fhs[sym] = _open_private_append(p)
         open_day = utc_day
         print(f"[REC] Recording ticks for {len(all_syms)} symbols into logs/s1_ticks_*_{utc_day}.jsonl", flush=True)
@@ -1167,65 +1190,10 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
                     srv_ts, srv_dt = _server_now(feed)
                     chart_origin = srv_ts - time.monotonic()
 
-                    # First-time engine calibration using live MT5 contract specs & 200 M1 bars
-                    if any(sym not in engines for sym in all_syms):
-                        live_rows = _fetch_all_symbols_rows(feed, include_hidden=True, limit=1000)
-                        # Auto-subscribe any target symbol not yet visible in Market Watch (non-trading)
-                        # so all 21 symbols stream in ONE fast bulk quote call every 0.50s.
-                        visible_names = {
-                            str(find(r, "name", "symbol", "symbol_name") or "").strip()
-                            for r in live_rows
-                            if isinstance(r, dict) and bool(find(r, "visible", "select") or False)
-                        }
-                        subbed_any = False
-                        for sym in all_syms:
-                            if sym not in visible_names:
-                                with contextlib.suppress(Exception):
-                                    feed.client.call_tool("add_marketwatch_symbol", {"symbol": sym})
-                                    subbed_any = True
-                        if subbed_any:
-                            time.sleep(1.0)
-                            live_rows = _fetch_all_symbols_rows(feed, include_hidden=True, limit=1000)
-                        specs = _override_specs_from_live_rows(specs, live_rows)
-                        quotes0 = _fetch_batch_quotes(feed, all_syms)
-                        for sym in all_syms:
-                            if sym in engines:
-                                continue  # Preserve initialized accounts on a partial startup/reconnect.
-                            q0 = quotes0.get(sym)
-                            bid0 = float(q0["bid"]) if q0 else 0.0
-                            ask0 = float(q0["ask"]) if q0 else 0.0
-                            mid0 = 0.5 * (bid0 + ask0) if bid0 > 0 else 100.0
-                            live_sp = max(0.0, ask0 - bid0) if bid0 > 0 else 0.0
-                            ref_sp = _select_live_ref_spread(sym, ref_spreads, live_sp)
-                            spec = specs.get(sym, AlpariSymbolSpec(sym, "OTHER", 1.0, "USD", 2))
-                            eng, meta = build_symbol_engine(
-                                sym,
-                                spec=spec,
-                                ref_spread=ref_sp,
-                                mid_price=mid0,
-                                capital_usd=args.capital,
-                                risk_mult=args.risk_mult,
-                                session_hours_only=args.session_hours_only,
-                                wave_model=args.model,
-                            )
-                            engines[sym] = eng
-                            metas[sym] = meta
-                            if bid0 > 0 and ask0 >= bid0:
-                                last_quotes[sym] = (bid0, ask0)
-                            try:
-                                bars = _fetch_m1_bars_4h(feed, symbol=sym, now_label=srv_dt, limit=200)
-                                m1_ctxs[sym] = analyze_scale_free_m1_context(bars, server_now_ts=srv_ts)
-                                seeded_counts[sym] = eng.seed_m1_bars(bars, server_now_ts=srv_ts, spread=ref_sp)
-                            except Exception as exc:
-                                print(f"[WARN] {sym} M1 seed failed: {exc}", flush=True)
-                            role = "PROVEN" if sym in active_syms else "WATCH"
-                            print(
-                                f"  [INIT {role:6s}] {sym:10s} | refSP={meta['ref_spread']} | S={meta['price_scale']} "
-                                f"| lot={meta['vsnap_lot']:.2f} (~${meta['sl_risk_usd']:.2f}/SL) "
-                                f"| seeded_M1={seeded_counts[sym]} | M1={m1_ctxs[sym]['label']}",
-                                flush=True,
-                            )
-                        last_m1_mono = time.monotonic()
+                    # One contract-spec read. Missing symbols are subscribed off-loop;
+                    # never wait for 21 individual quotes or history fetches here.
+                    if len(engines) < len(all_syms):
+                        specs = _override_specs_from_live_rows(specs, _fetch_all_symbols_rows(feed, include_hidden=True, limit=1000))
 
                     history_worker = _BackgroundM1Refresh(
                         lambda: ReadOnlyNativeFeed(cfg.mcp_url, cfg.mcp_token, all_syms[0], timeout=8.0),
@@ -1260,10 +1228,32 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
                                 srv_ts = time.monotonic() + chart_origin
                                 srv_dt = anchor_label + timedelta(seconds=srv_ts - anchor_ts)
 
-                            def _refresh_m1(sym_m1: str) -> None:
-                                history_worker.submit(sym_m1, srv_dt, srv_ts, feed.chart_clock)
+                            quotes = _fetch_batch_quotes(feed, all_syms, individual_fallback=False)
+                            for sym, q in quotes.items():
+                                if sym in engines:
+                                    continue
+                                # Calibrate only on an actual bid/ask, never a made-up midpoint.
+                                bid, ask = q["bid"], q["ask"]
+                                ref = _select_live_ref_spread(sym, ref_spreads, ask - bid)
+                                engines[sym], metas[sym] = build_symbol_engine(
+                                    sym, spec=specs.get(sym, AlpariSymbolSpec(sym, "OTHER", 1.0, "USD", 2)),
+                                    ref_spread=ref, mid_price=(bid + ask) / 2, capital_usd=args.capital,
+                                    risk_mult=args.risk_mult, session_hours_only=args.session_hours_only, wave_model=args.model)
+                                initial_history.add(sym)
 
-                            _apply_m1_updates(history_worker.collect(), engines, metas, m1_ctxs, seeded_counts)
+                            def _refresh_m1(sym_m1: str) -> None:
+                                history_worker.submit(sym_m1, srv_dt, srv_ts, feed.chart_clock, missing_quote=sym_m1 not in quotes)
+
+                            updates = history_worker.collect()
+                            _apply_m1_updates(updates, engines, metas, m1_ctxs, seeded_counts)
+                            # A failed first seed falls back to the engine's own live-bar
+                            # warm-up, just like the synchronous worker. A subscription
+                            # alone is never a history attempt. Successful late seed retries
+                            # still apply on this thread, without resetting live state.
+                            initial_history.difference_update(updates)
+                            for sym in all_syms:
+                                if sym in initial_history and sym in quotes:
+                                    _refresh_m1(sym)
                             pos_syms = [
                                 s for s in all_syms
                                 if s in engines and engines[s]._has_open_position()
@@ -1287,7 +1277,6 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
                                 _refresh_m1(sym_m1)
                                 last_m1_mono = loop_t0
 
-                            quotes = _fetch_batch_quotes(feed, all_syms, individual_fallback=False)
                             now_ts = time.monotonic() + chart_origin
                             utc_day = datetime.now(timezone.utc).strftime("%Y%m%d")
                             _rotate_tick_files(utc_day)
@@ -1314,7 +1303,7 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
                                 if bid_now <= 0.0 or ask_now < bid_now:
                                     continue
                                 last_quotes[sym] = (bid_now, ask_now)
-                                tick_counts[sym] += 1
+                                quote_receipts[sym] = time.time()
 
                                 # Throttled tick recording (10s throttle after 30s of identical frozen quote)
                                 if args.record and sym in tick_fhs:
@@ -1333,10 +1322,11 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
                                             tick_fhs[sym].flush()
 
                                 eng = engines.get(sym)
-                                if eng is None:
-                                    continue
+                                if eng is None or sym in initial_history:
+                                    continue  # record quotes while this symbol awaits its own first M1 result
                                 role = "PROVEN" if sym in active_syms else "WATCH"
                                 evs = eng.on_tick(now_ts, bid_now, ask_now, m1_ctxs[sym])
+                                tick_counts[sym] += 1
                                 for ev in evs:
                                     _print_trade_event(sym, role, ev, ts=now_ts, sym_realized=eng.realized_pnl_usd)
                                     if ev.get("type") == "CLOSE_ALL":
@@ -1377,7 +1367,7 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
                                     reconnect_count=reconnect_count,
                                     consecutive_errors=consecutive_errors,
                                     mode="live",
-                                    worker_session_id=session,
+                                    worker_session_id=session, quote_receipts=quote_receipts, initial_history=initial_history,
                                     wave_model=args.model,
                                 )
                                 try:
@@ -1418,7 +1408,7 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
             print(f"[WARN] PAPER close result not persisted: {exc}", file=sys.stderr, flush=True)
         # Final atomic snapshot + clean file handles (never leave half-written JSON)
         now_ts = time.monotonic() + chart_origin
-        if report_path is not None and engines:
+        if report_path is not None:
             try:
                 snap = _build_snapshot(
                     started_utc=started_utc,

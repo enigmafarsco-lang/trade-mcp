@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from .all_weather_paper import AllWeatherPaperSuite
+from .gold_daily_guard import GoldDailyGuard
 
 REQUIRED_NATIVE_TOOLS: tuple[str, ...] = (
     "get_trading_account_info",
@@ -119,6 +120,18 @@ def assert_demo_account(account: dict[str, Any]) -> None:
         raise DemoSafetyError("SAFETY BLOCK: MT5 account login/server could not be verified.")
 
 
+def _usd_balances(account: dict[str, Any]) -> tuple[float, float]:
+    if account.get("currency") != "USD" or account.get("account_money_verified") is False:
+        raise DemoSafetyError("USD balance and equity were not verified")
+    try:
+        values = [account[k] for k in ("balance", "equity")]
+        if any(isinstance(v, bool) or not math.isfinite(float(v)) for v in values):
+            raise ValueError
+        return float(values[0]), float(values[1])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise DemoSafetyError("USD balance and equity were not verified") from exc
+
+
 def _call_open(bridge: Any, **kwargs: Any) -> dict[str, Any]:
     if hasattr(bridge, "open_order"):
         return bridge.open_order(**kwargs)
@@ -143,6 +156,7 @@ def verify_demo_preflight(bridge: Any, symbol: str) -> dict[str, Any]:
         raise DemoSafetyError("Gold Demo executor is restricted to XAUUSD_i")
     account = bridge.account_info(fresh=True)
     assert_demo_account(account)
+    balance, equity = _usd_balances(account)
 
     sym_info = bridge.symbol_info(symbol)
     if not sym_info or sym_info.get("symbol") != symbol:
@@ -201,8 +215,8 @@ def verify_demo_preflight(bridge: Any, symbol: str) -> dict[str, Any]:
             "company": account.get("company"),
             "currency": account.get("currency"),
             "trade_mode": account.get("trade_mode"),
-            "balance": round(float(account.get("balance") or 0.0), 2),
-            "equity": round(float(account.get("equity") or 0.0), 2),
+            "balance": round(balance, 2),
+            "equity": round(equity, 2),
             "margin_free": round(float(account.get("margin_free") or 0.0), 2),
             "leverage": account.get("leverage"),
         },
@@ -245,7 +259,9 @@ class AllWeatherDemoExecutor:
     sl_modifies: int = 0
     closes_sent: int = 0
     broker_sl_reconciles: int = 0
-    daily_loss_halted: bool = False
+    _daily: GoldDailyGuard | None = field(default=None, init=False, repr=False)
+    trade_permitted: bool = True
+    last_entry_event: dict[str, Any] = field(default_factory=dict)
 
     start_balance_usd: float = 0.0
     broker_balance_usd: float = 0.0
@@ -259,8 +275,35 @@ class AllWeatherDemoExecutor:
     _last_reconcile_mono: float = field(default=0.0, init=False, repr=False)
     _dry_ticket_counter: int = field(default=900000, init=False, repr=False)
 
+    @property
+    def daily_loss_halted(self) -> bool:
+        return self._daily is None or self._daily.halted or bool(self._daily.error)
+
+    def daily_guard_report(self) -> dict[str, Any]:
+        return self._daily.report(self.broker_equity_usd) if self._daily else {"error": "not initialized"}
+
+    def _observe_account(self, acct: dict[str, Any]) -> None:
+        # Zero equity is a real loss, not a missing value. Do not reuse a stale
+        # mark before sending an open/add, or roll the day on a chart timestamp.
+        assert self._daily is not None
+        try:
+            balance, equity = _usd_balances(acct)
+        except DemoSafetyError as exc:
+            self._daily.error = str(exc)  # no new entries; keep protective/exit paths available
+            return
+        self.broker_balance_usd, self.broker_equity_usd = balance, equity
+        self.broker_floating_usd = round(equity - balance, 2)
+        self.trade_permitted = acct.get("trade_allowed") is not False and acct.get("trade_expert") is not False
+        was_halted = self._daily.halted
+        self._daily.observe(equity, self.cfg.max_daily_loss_usd)
+        if self._daily.halted and not was_halted:
+            self._log_action("DAILY_LOSS_HALT", self.daily_guard_report())
+            self._persist_state()
+
     def initialize(self) -> dict[str, Any]:
         """Verify Demo account + symbol specs and record starting Demo balance."""
+        if not math.isfinite(self.cfg.max_daily_loss_usd) or self.cfg.max_daily_loss_usd <= 0:
+            raise DemoSafetyError("Daily USD loss limit must be positive and finite")
         info = verify_demo_preflight(self.bridge, self.cfg.symbol)
         if not info["ok"]:
             raise DemoSafetyError("SAFETY BLOCK: Gold Demo preflight did not pass")
@@ -275,9 +318,8 @@ class AllWeatherDemoExecutor:
         self.account_login = int(acct["login"] or 0)
         self.account_server = str(acct["server"] or "")
         self.start_balance_usd = float(acct["balance"])
-        self.broker_balance_usd = float(acct["balance"])
-        self.broker_equity_usd = float(acct["equity"])
-        self.broker_floating_usd = round(self.broker_equity_usd - self.broker_balance_usd, 2)
+        self._daily = GoldDailyGuard(self.cfg.state_path, self.account_login, self.account_server, self.cfg.dry_run)
+        self._observe_account({**acct, "trade_allowed": info["trade_allowed"], "trade_expert": info["trade_expert"]})
         self._persist_state()
         return info
 
@@ -292,7 +334,7 @@ class AllWeatherDemoExecutor:
 
     @property
     def session_pnl_usd(self) -> float:
-        if self.start_balance_usd <= 0.0:
+        if self._daily is None:
             return 0.0
         return round(self.broker_equity_usd - self.start_balance_usd, 2)
 
@@ -338,6 +380,8 @@ class AllWeatherDemoExecutor:
         return sl
 
     def _log_action(self, action: str, payload: dict[str, Any]) -> None:
+        if (action.startswith(("OPEN_", "BLOCK_", "SKIP_")) or action in ("DEMO_OPEN_OK", "DRY_OPEN")):
+            self.last_entry_event = {"action": action, "utc": _iso_now()}
         if self.cfg.orders_log_path is None:
             return
         row = {
@@ -351,7 +395,7 @@ class AllWeatherDemoExecutor:
             _append_private_jsonl(self.cfg.orders_log_path, row)
 
     def _persist_state(self) -> None:
-        if self.cfg.state_path is None:
+        if self.cfg.state_path is None or (self._daily and self._daily.error):
             return
         payload = {
             "updated_utc": _iso_now(),
@@ -363,6 +407,7 @@ class AllWeatherDemoExecutor:
             "broker_balance_usd": self.broker_balance_usd,
             "broker_equity_usd": self.broker_equity_usd,
             "daily_loss_halted": self.daily_loss_halted,
+            "daily_guard": self.daily_guard_report(),
             "orders_sent": self.orders_sent,
             "orders_filled": self.orders_filled,
             "orders_rejected": self.orders_rejected,
@@ -374,16 +419,6 @@ class AllWeatherDemoExecutor:
         }
         with contextlib.suppress(OSError):
             _write_atomic_json(self.cfg.state_path, payload)
-
-    def _check_daily_loss_circuit_breaker(self) -> bool:
-        if self.daily_loss_halted:
-            return True
-        if self.cfg.max_daily_loss_usd > 0.0 and self.session_pnl_usd <= -abs(self.cfg.max_daily_loss_usd):
-            self.daily_loss_halted = True
-            self._log_action("DAILY_LOSS_HALT", {"session_pnl_usd": self.session_pnl_usd})
-            self._persist_state()
-            return True
-        return False
 
     def _resolve_live_ticket(self, *, comment: str, side: str, eng_name: str, wave_id: int,
                              volume: float, hedging: bool) -> int:
@@ -440,6 +475,13 @@ class AllWeatherDemoExecutor:
         comment = self._next_comment(eng_name, wave_id, role)
         ref_px = ask if side == "buy" else bid
 
+        acct = self.verified_session_account()
+        self._observe_account(acct)
+        if self.daily_loss_halted or (not self.cfg.dry_run and not self.trade_permitted):
+            self._log_action("BLOCK_ENTRY", {"engine": eng_name, "daily_guard": self.daily_guard_report(),
+                                             "trade_permitted": self.trade_permitted})
+            return None
+
         if self.cfg.dry_run:
             self._dry_ticket_counter += 1
             self.orders_sent += 1
@@ -459,13 +501,6 @@ class AllWeatherDemoExecutor:
             )
             self._log_action("DRY_OPEN", asdict(tt))
             return tt
-
-        acct = self.verified_session_account()
-        self.broker_balance_usd = float(acct.get("balance") or self.broker_balance_usd)
-        self.broker_equity_usd = float(acct.get("equity") or self.broker_equity_usd)
-        self.broker_floating_usd = round(self.broker_equity_usd - self.broker_balance_usd, 2)
-        if self._check_daily_loss_circuit_breaker():
-            return None
 
         # On netting (or unknown margin mode), an order could change an
         # unrelated Gold position, even with a unique order comment.
@@ -499,8 +534,8 @@ class AllWeatherDemoExecutor:
             )
             return None
 
-        retcode = int(res.get("retcode") or 0)
-        if retcode in (10008, 10010):
+        retcode = int(res.get("reported_retcode", res.get("retcode")) or 0)
+        if retcode in (0, 10008, 10010):
             self._log_action("OPEN_UNCONFIRMED", {"engine": eng_name, "comment": comment, "result": res})
             raise DemoSafetyError(f"Gold order not fully filled (retcode={retcode}); inspect MT5")
         if retcode != 10009:
@@ -617,9 +652,9 @@ class AllWeatherDemoExecutor:
                 continue
 
             if etype == "OPEN_L1":
-                if self._check_daily_loss_circuit_breaker():
+                if self.daily_loss_halted:
                     suite.close_engine(eng_name, ts=ts, bid=bid, ask=ask, reason="daily_loss_halt")
-                    notes.append(f"[HALT] Blocked {eng_name} open (daily loss limit reached)")
+                    notes.append(f"[HALT] Blocked {eng_name} open: {self.daily_guard_report()}")
                     continue
 
                 side = str(ev.get("side") or "").lower()
@@ -687,7 +722,7 @@ class AllWeatherDemoExecutor:
 
             elif etype == "FIRE_ADD":
                 existing = self.engine_tickets.get(eng_name, [])
-                if not existing or self._check_daily_loss_circuit_breaker():
+                if not existing or self.daily_loss_halted:
                     continue
                 side = str(ev.get("side") or existing[0].side).lower()
                 add_lot = float(ev.get("leg_lot") or 0.01)
@@ -817,10 +852,7 @@ class AllWeatherDemoExecutor:
 
         try:
             acct = self.verified_session_account()
-            self.broker_balance_usd = float(acct.get("balance") or self.broker_balance_usd)
-            self.broker_equity_usd = float(acct.get("equity") or self.broker_equity_usd)
-            self.broker_floating_usd = round(self.broker_equity_usd - self.broker_balance_usd, 2)
-            self._check_daily_loss_circuit_breaker()
+            self._observe_account(acct)
         except DemoSafetyError:
             raise
         except Exception:

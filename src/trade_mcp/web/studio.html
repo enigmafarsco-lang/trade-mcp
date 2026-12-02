@@ -33,6 +33,14 @@
       font-size: 14px;
       line-height: 1.45;
     }
+    html { scrollbar-gutter: stable; }
+    [hidden] { display: none !important; }
+    .position-panel { min-width: 0; }
+    .position-panel [dir="rtl"] { text-align: start; overflow-wrap: anywhere; }
+    .position-panel details { margin-block: 10px 2px; }
+    .position-panel details:not([open]) > .request-list { display: none; }
+    .position-panel summary { cursor: pointer; color: var(--muted); }
+    .position-panel .request-list { max-height: 150px; overflow-y: auto; scrollbar-gutter: stable; }
     .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
     .pos { color: var(--green); }
     .neg { color: var(--red); }
@@ -66,7 +74,8 @@
     }
     .brand h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.4px; }
     .sub-clock { color: var(--muted); font-size: 12px; font-family: var(--mono); }
-    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .controls { min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    select { max-width: 100%; }
     select, button {
       font-family: var(--sans);
       font-size: 12.5px;
@@ -107,8 +116,9 @@
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 14px;
     }
-    @media (max-width: 960px) { .hero-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 960px) { .hero-grid { grid-template-columns: minmax(0, 1fr); } }
     .card {
+      min-width: 0;
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: 12px;
@@ -234,7 +244,7 @@
       gap: 14px;
       min-width: 0;
     }
-    @media (max-width: 1120px) { .dual-charts { grid-template-columns: 1fr; } }
+    @media (max-width: 1120px) { .dual-charts { grid-template-columns: minmax(0, 1fr); } }
 
     .chart-toolbar {
       display: flex;
@@ -349,15 +359,15 @@
 
     /* Main 2-column lower workspace */
     .dual-charts.half { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    @media (max-width: 1120px) { .dual-charts.half { grid-template-columns: 1fr; } }
+    @media (max-width: 1120px) { .dual-charts.half { grid-template-columns: minmax(0, 1fr); } }
     .workspace {
       display: grid;
       grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
       gap: 16px;
       align-items: start;
     }
-    @media (max-width: 1120px) { .workspace { grid-template-columns: 1fr; } }
-    .col { display: flex; flex-direction: column; gap: 16px; }
+    @media (max-width: 1120px) { .workspace { grid-template-columns: minmax(0, 1fr); } }
+    .col { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 
     /* PnL Mode Bar & Symbol Selector Chips */
     .pnl-mode-bar {
@@ -586,12 +596,15 @@
           <span class="card-title">Gold (XAUUSD_i)</span>
           <span id="goldPill" class="pill pill-demo">V5 READY</span>
         </div>
+        <div id="goldPnlScope" class="item-sub">Demo account · session equity change</div>
         <div id="goldPnl" class="big-pnl flat">$0.00</div>
         <div class="meta-row">
           <span>Price: <b id="goldPrice" class="num">-</b></span>
           <span>Balance: <b id="goldBal" class="num">-</b></span>
           <span>Open: <b id="goldOpenCnt" class="num">0</b></span>
-          <span>Trades: <b id="goldTrades" class="num">0</b></span>
+          <span>Session fills: <b id="goldTrades" class="num">0</b></span>
+          <span>Deals طلا امروز UTC (شامل دستی): <b id="goldDeals">—</b></span>
+          <span>ژورنال استراتژی طلا امروز UTC: <b id="goldShadow">—</b></span>
           <span>Model: <b id="goldModelLbl" class="num">V5 + M5 Pullback Pro (Default · Best)</b></span>
         </div>
       </div>
@@ -612,19 +625,20 @@
 
       <div class="card">
         <div class="card-head">
-          <span class="card-title">Total Profit / Loss</span>
-          <span id="recPill" class="pill pill-ok">LOG 0/13</span>
+          <span class="card-title">Demo session + PAPER board (not account P/L)</span>
+          <span id="recPill" class="pill pill-ok">LOG 0/22</span>
         </div>
         <div id="totalPnl" class="big-pnl flat">$0.00</div>
         <div class="meta-row">
           <span>Open Positions: <b id="totalOpen" class="num">0</b></span>
-          <span>Recording Logs: <b id="recCount" class="num">0 / 13</b></span>
+          <span>Recording Logs: <b id="recCount" class="num">0 / 22</b></span>
         </div>
       </div>
     </section>
 
     <!-- Time Period Profit/Loss Strip -->
     <section>
+      <div class="item-sub">Strategy journals · Gold shadow + PAPER · UTC receipt windows (not MT5 Deals)</div>
       <div id="bucketsGrid" class="buckets-grid"></div>
     </section>
 
@@ -743,16 +757,20 @@
           </div>
         </div>
 
-          <!-- Open Positions -->
-          <div class="card">
+          <!-- Positions, entry diagnostics and request audit are separate. -->
+          <div class="card position-panel">
             <div class="card-head">
-              <span class="card-title">Open Positions</span>
-              <span id="openBadge" class="pill pill-idle">0 OPEN</span>
+              <span class="card-title">معاملات باز</span>
+              <span id="openBadge" class="pill pill-idle">—</span>
             </div>
-            <div id="openList" class="list-box">
-              <div class="empty-note">No open positions right now.</div>
-            </div>
-            <div id="paperCloseResults" aria-live="polite"></div>
+            <p id="openEmpty" class="empty-note" dir="rtl">در انتظار اولین گزارش…</p>
+            <div id="openList" class="list-box"></div>
+            <div id="entryState" class="item-sub" dir="rtl"></div>
+            <div id="paperCloseResults" dir="rtl" class="request-list" aria-live="polite"></div>
+            <details id="paperCloseArchive" dir="rtl" hidden>
+              <summary id="paperCloseArchiveTitle"></summary>
+              <div id="paperCloseArchiveRows" class="request-list"></div>
+            </details>
             <div id="savedPaperPositions" class="list-box" style="display:none"></div>
           </div>
 
@@ -1148,6 +1166,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     }
 
     function fmtUsd(v) {
+      if (v == null) return "—";
       const n = Number(v || 0);
       const abs = Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       return (n > 0 ? "+$" : n < 0 ? "-$" : "$") + abs;
@@ -1686,7 +1705,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         zLbl.textContent = "";
         const nTicks = Number(data.replayed_ticks || 0);
         const nFiles = Number(data.replayed_files || 0);
-        let msg = "No closed trades yet in Live Session (non-crypto markets open Monday).";
+        let msg = data.venue === "MT5 DEMO" ? (data.history_status === "verified" ? "No Gold broker deals today (UTC)." : "Broker deal history or net costs not verified.") : "No closed trades in this strategy journal.";
         if (pnlLoading) {
           msg = "Running V5 Paper Replay on recorded real ticks...";
         } else if (pnlMode === "replay") {
@@ -1699,6 +1718,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           }
         }
         document.getElementById("pnlEmptyMsg").textContent = msg;
+        emptyBars.textContent = msg;
         document.getElementById("pnlQuickReplayBtn").style.display = (!pnlLoading && pnlMode === "live") ? "inline-block" : "none";
         const g1 = setupCanvas(lineCanvas); g1.ctx.clearRect(0, 0, g1.W, g1.H);
         const g2 = setupCanvas(barsCanvas); g2.ctx.clearRect(0, 0, g2.W, g2.H);
@@ -2276,6 +2296,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       fetchTicks();
       fetchSlope();
       renderOpenWhatif(latestState);
+      if (latestState) renderEntryState(latestState);
+      document.getElementById("slopeWhatif").style.display = "none";
     }
 
     function selectTf(tf) {
@@ -2427,6 +2449,50 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     }
 
     /* ==================== STATE & PNL RENDERING ==================== */
+    function setText(el, text) {
+      if (el.textContent !== text) el.textContent = text;
+    }
+    function stableMarkup(el, markup) {
+      // Do not recreate a focused button, announce old results again, or reset
+      // a disclosure's scroll position on identical two-second state polls.
+      if (el._studioMarkup !== markup) { el.innerHTML = markup; el._studioMarkup = markup; }
+    }
+    function renderEntryState(s) {
+      const board = s.symbols_board || [];
+      const row = board.find(r => r.symbol === selectedSymbol), d = row?.entry_state || {};
+      const labels = {STOPPED:"موتور خاموش است", AWAITING_REPORT:"موتور روشن است؛ منتظر اولین گزارش این اجرا",
+        NOT_MONITORED:"این نماد در برنامهٔ این اجرا نیست", REPORT_STALE:"گزارش تازه نرسیده؛ وضعیت فعلی نامشخص است",
+        FEED_ERROR:"دریافت داده خطا دارد؛ ترمینال موتور را ببینید", NO_QUOTE:"قیمت معتبر برای این نماد نرسیده", QUOTE_STALE:"تیک تازه نرسیده", WARMUP:"در حال جمع‌آوری دادهٔ اولیه",
+        COOLDOWN:"وقفهٔ حفاظتی موتور", MARKET_CLOSED:"قیمت ثابت مانده؛ موتور ورود را متوقف کرده",
+        GUARD_ERROR:"اطلاعات سقف ضرر قابل تأیید نیست؛ ورود مسدود است", DAILY_LOSS_HALT:"سقف ضرر روزانه فعال است؛ ورود مسدود است",
+        SHADOW_ONLY:"فقط استراتژی طلا پوزیشن دارد؛ تیکت دمو گزارش نشده", TRADE_DISABLED:"اجازهٔ معاملهٔ دمو غیرفعال است", IN_TRADE:"در معامله", SCANNING:"در حال پایش؛ منتظر شرایط ورود"};
+      const last = row?.role === "DEMO" && s.gold?.last_entry_event;
+      const lastText = last?.action ? ` · آخرین رویداد ورود: <bdi>${esc(last.action)} ${(esc(last.utc) || "").slice(11,19)} UTC</bdi>` : "";
+      const counters = d.ticks_processed == null ? "" : ` · تیک: ${esc(d.ticks_processed)} · ذخیره: ${esc(d.ticks_recorded ?? "—")} · کندل اولیه M1: ${esc(d.seeded_m1_bars ?? "—")}`;
+      stableMarkup(document.getElementById("entryState"), `<bdi>${esc(selectedSymbol)}</bdi> · ${labels[d.status] || "شاهد کافی از موتور نیست"}${counters}${lastText}${d.engine_detail ? ` · <bdi>${esc(d.engine_detail)}</bdi>` : ""}`);
+    }
+    function renderCloseHistory(s) {
+      const current = [], old = [], session = s.multi?.worker_session_id;
+      const labels = {queued:"در صف؛ خروج تأیید نشده", processing:"در حال پردازش؛ خروج تأیید نشده",
+        closed:"خروج در ژورنال ثبت شد", no_open_position:"موتور پوزیشن بازی نداشت", stale:"درخواست اجرای قبلی؛ اجرا نشد",
+        rejected:"درخواست رد شد", unavailable:"ژورنال نتیجه قابل خواندن نیست", unconfirmed:"نتیجه نامشخص؛ ژورنال را بررسی کنید"};
+      for (const r of s.paper_close_requests || []) {
+        (session && session === r.worker_session_id && r.status !== "stale" ? current : old).push(r);
+      }
+      const line = r => {
+        const ts = (r.processed_utc || r.requested_utc || "").slice(0,19).replace("T", " ");
+        const fills = (r.fills || []).map(f => `${esc(f.side)} @ ${fmtPrice(f.exit_price)}`).join(" · ");
+        return `<div class="item-sub" title="${esc(r.id)}"><bdi>${esc(r.symbol)}</bdi> · ${esc(labels[r.status] || r.status)} · <bdi>${esc(ts)} UTC</bdi>${r.status === "closed" ? ` · <bdi>${fills} · ${fmtUsd(r.net_pnl_usd)}</bdi>` : ""}</div>`;
+      };
+      stableMarkup(document.getElementById("paperCloseResults"), current.length ?
+        `<b>درخواست‌های بستن PAPER همین اجرا</b>${current.map(line).join("")}` : "");
+      const archive = document.getElementById("paperCloseArchive");
+      archive.hidden = !old.length;
+      const stale = old.filter(r => r.status === "stale").length;
+      const uncertain = old.filter(r => ["unconfirmed","processing","queued","unavailable"].includes(r.status)).length;
+      setText(document.getElementById("paperCloseArchiveTitle"), `سوابق بستن PAPER (${old.length} از درخواست‌های اخیر${stale ? `؛ ${stale} منقضی و اجرا نشده` : ""}${uncertain ? `؛ ${uncertain} بدون نتیجهٔ قطعی` : ""})`);
+      stableMarkup(document.getElementById("paperCloseArchiveRows"), old.map(line).join(""));
+    }
     function renderState(s) {
       latestState = s;
       renderOpenWhatif(s);
@@ -2438,18 +2504,24 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const g = s.gold || {};
       const gPnl = document.getElementById("goldPnl");
       gPnl.textContent = fmtUsd(g.pnl_usd);
+      document.getElementById("goldPnlScope").textContent = g.source === "demo" ? "تغییر اکویتی حساب دمو نسبت به موجودی شروع این اجرا" : "گزارش استراتژی طلا";
+      const deals = g.broker_today || {}, shadow = g.strategy_today || {};
+      document.getElementById("goldDeals").textContent = deals.status === "verified"
+        ? `${deals.deals} deal · ${fmtUsd(deals.net_usd)} · ${(deals.as_of_utc || "").slice(11,19)} UTC`
+        : (deals.status === "incomplete" ? `${deals.deals} deal · خالص تأیید نشده` : (deals.status === "loading" ? "در حال خواندن" : "تأیید نشده"));
+      document.getElementById("goldShadow").textContent = `${shadow.trades ?? "—"} بسته · ${fmtUsd(shadow.realized_usd)} (شبیه‌سازی)`;
       gPnl.className = `big-pnl ${pnlCls(g.pnl_usd)}`;
       document.getElementById("goldPill").textContent = g.mode || "V5 READY";
       document.getElementById("goldPrice").textContent = fmtPrice(g.price);
-      document.getElementById("goldBal").textContent = g.balance_usd ? `$${Number(g.balance_usd).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2})}` : "-";
+      document.getElementById("goldBal").textContent = g.source !== "none" && g.balance_usd != null ? `$${Number(g.balance_usd).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2})}` : "-";
       document.getElementById("goldOpenCnt").textContent = g.open_count || 0;
       document.getElementById("goldTrades").textContent = g.trades || 0;
       document.getElementById("goldModelLbl").textContent = g.wave_model_label || "V5 + M5 Pullback Pro (Default · Best)";
 
       const m = s.multi || {};
       const mPnl = document.getElementById("multiPnl");
-      mPnl.textContent = fmtUsd(m.proven_pnl_usd);
-      mPnl.className = `big-pnl ${pnlCls(m.proven_pnl_usd)}`;
+      mPnl.textContent = fmtUsd(m.all_pnl_usd);
+      mPnl.className = `big-pnl ${pnlCls(m.all_pnl_usd)}`;
       document.getElementById("multiPill").textContent = m.active ? "PAPER LIVE" : (m.snapshot_only ? "PAPER STOPPED · SAVED SNAPSHOT" : "PAPER IDLE");
       document.getElementById("provenPnl").textContent = fmtUsd(m.proven_pnl_usd);
       document.getElementById("all12Pnl").textContent = fmtUsd(m.all_pnl_usd);
@@ -2479,7 +2551,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       renderSymTabs();
       document.getElementById("boardBody").innerHTML = board.map(r => {
         const modePill = r.role === "DEMO"
-          ? `<span class="pill pill-demo">MT5 DEMO</span>`
+          ? `<span class="pill pill-demo">${esc(r.mode)}</span>`
           : r.role === "PROVEN"
             ? `<span class="pill pill-paper">PAPER</span>`
             : `<span class="pill pill-idle">WATCH</span>`;
@@ -2502,7 +2574,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const tip = nd15 > 0
           ? `5m: ${mv5.toFixed(2)} / ${nd5.toFixed(2)} | 15m: ${mv15.toFixed(2)} / ${nd15.toFixed(2)} | Ref spread: ${spRef}`
           : (ndP > 0 ? `60s: ${mvP.toFixed(2)} / ${ndP.toFixed(2)} | 5m: ${mv5.toFixed(2)} / ${nd5.toFixed(2)} | Ref spread: ${spRef}` : rdSt);
-        let radarCell = `<span class="pill pill-idle">IDLE</span>`;
+        let radarCell = `<span class="pill pill-idle">${esc(rdSt)}</span>`;
         if (rdSt === "IN_TRADE") {
           radarCell = `<span class="pill pill-ok" title="${esc(tip)}">IN TRADE</span>`;
         } else if (rdSt === "MARKET_CLOSED") {
@@ -2535,7 +2607,11 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const oBadge = document.getElementById("openBadge");
       oBadge.textContent = `${opens.length} OPEN`;
       oBadge.className = `pill ${opens.length ? "pill-ok" : "pill-idle"}`;
-      document.getElementById("openList").innerHTML = opens.length ? opens.map(p => `
+      const openEmpty = document.getElementById("openEmpty");
+      openEmpty.hidden = opens.length !== 0;
+      if (!opens.length) setText(openEmpty, "در آخرین گزارش موتورهای استودیو، معاملهٔ بازِ تأییدشده‌ای نیست.");
+      renderEntryState(s);
+      stableMarkup(document.getElementById("openList"), opens.map(p => `
         <div class="item-row open-row" data-sym="${esc(p.symbol)}" title="چارت‌های این نماد را باز کن (کندل / تیک ۱ثانیه‌ای / شیب و ...)" style="cursor:pointer">
           <div class="item-main">
             <div class="item-top">
@@ -2548,31 +2624,16 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           </div>
           <div class="num ${pnlCls(p.pnl_usd)}"><b>${p.pnl_usd === null ? "LIVE" : fmtUsd(p.pnl_usd)}</b></div>
         </div>
-      `).join("") : '<div class="empty-note">No open positions right now.</div>';
-
-      const outcomes = s.paper_close_requests || [];
-      const closeLabels = {queued: "در صف؛ خروج تأیید نشده", processing: "در حال پردازش؛ خروج تأیید نشده",
-        closed: "خروج در ژورنال ثبت شد", no_open_position: "موتور پوزیشن بازی نداشت",
-        stale: "درخواست مربوط به اجرای قبلی بود؛ اجرا نشد", rejected: "درخواست رد شد",
-        unavailable: "ژورنال نتیجه قابل خواندن نیست", unconfirmed: "نتیجه نامشخص؛ ژورنال را بررسی کنید"};
-      document.getElementById("paperCloseResults").innerHTML = outcomes.length ?
-        `<div class="item-sub">آخرین درخواست‌های بستن PAPER</div>` + outcomes.map(r => {
-          const label = !s.supervisor?.workers?.multi_paper?.running && ["queued", "processing"].includes(r.status)
-            ? "موتور متوقف است؛ هنوز نتیجهٔ نهایی ثبت نشده" : (closeLabels[r.status] || r.status);
-          const fills = (r.fills || []).map(f => `${esc(f.side)} @ ${fmtPrice(f.exit_price)}`).join(" · ");
-          return `<div class="item-sub" title="${esc(r.id)}">${esc(r.symbol)} · ${esc(label)} · ${esc((r.processed_utc || r.requested_utc || "").slice(11,19))} UTC${r.status === "closed" ? ` · ${fills} · ${fmtUsd(r.net_pnl_usd)}` : ""}</div>`;
-        }).join("") : "";
+      `).join(""));
+      renderCloseHistory(s);
       const savedBox = document.getElementById("savedPaperPositions");
       const saved = s.saved_paper_positions || [];
-      savedBox.style.display = saved.length ? "block" : "none";
-      savedBox.innerHTML = saved.length ?
-        `<div class="empty-note">موتور پیپر خاموش است — ${saved.length} پوزیشن در آخرین گزارش ذخیره شده؛ نه فعال تأییدشده و نه بسته‌شده. این فهرست فقط آرشیو است. زمان گزارش: ${esc((s.multi || {}).updated_utc || "نامشخص")}</div>` +
-        saved.map(p => `<div class="item-row"><div class="item-main"><b>${esc(p.symbol)}</b> · ${esc(p.side)} ${Number(p.volume).toFixed(2)}<div class="item-sub">SAVED SNAPSHOT · Entry ${fmtPrice(p.entry)} · آخرین سود/زیان ذخیره‌شده: ${fmtUsd(p.pnl_usd)}</div></div></div>`).join("") : "";
-
-      if (g.saved_open_tickets?.length) {
-        savedBox.style.display = "block";
-        savedBox.insertAdjacentHTML("beforeend", `<div class="empty-note">تیکت‌های طلا در آخرین گزارش: ${g.saved_open_tickets.map(t => "#" + esc(t.ticket)).join(", ")} · وضعیت فعلی تأیید نشده؛ در MT5 بررسی کنید.</div>`);
-      }
+      const savedTickets = g.saved_open_tickets || [];
+      savedBox.style.display = (saved.length || savedTickets.length) ? "block" : "none";
+      stableMarkup(savedBox, (saved.length ?
+        `<div class="empty-note">${saved.length} پوزیشن در گزارش ذخیره شده؛ نه فعال تأییدشده و نه بسته‌شده. این فهرست فقط آرشیو است.</div>` +
+        saved.map(p => `<div class="item-row"><div class="item-main"><b>${esc(p.symbol)}</b> · ${esc(p.side)} ${Number(p.volume).toFixed(2)}<div class="item-sub">SAVED SNAPSHOT · ${esc(p.updated_utc || "")} · Entry ${fmtPrice(p.entry)} · آخرین سود/زیان ذخیره‌شده: ${fmtUsd(p.pnl_usd)}</div></div></div>`).join("") : "") +
+        (savedTickets.length ? `<div class="empty-note">تیکت‌های طلا در آخرین گزارش: ${savedTickets.map(t => "#" + esc(t.ticket)).join(", ")} · وضعیت فعلی تأیید نشده؛ در MT5 بررسی کنید.</div>` : ""));
 
       const feed = s.activity_feed || [];
       document.getElementById("feedList").innerHTML = feed.length ? feed.map(ev => {
@@ -2668,7 +2729,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
               <span class="pill ${pillCls}" style="padding:1px 6px;font-size:10px">${esc(item.venue)}</span>
             </div>
             <div class="pnl-chip-val ${valCls}">${valText}</div>
-            <div class="pnl-chip-sub">${esc(item.name)} · ${item.trades} tr</div>
+            <div class="pnl-chip-sub">${esc(item.name)} · ${item.trades ?? "—"} ${item.role === "DEMO" ? "deals" : "tr"}</div>
           </button>
         `;
       }).join("");
@@ -2686,8 +2747,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       totEl.className = `num ${pnlCls(sm.total_pnl_usd)}`;
       document.getElementById("pnlHeroRealized").textContent = fmtUsd(sm.realized_pnl_usd);
       document.getElementById("pnlHeroFloat").textContent = fmtUsd(sm.floating_pnl_usd);
-      document.getElementById("pnlHeroTrades").textContent = sm.trades || 0;
-      document.getElementById("pnlHeroWL").textContent = `${sm.wins || 0}W / ${sm.losses || 0}L`;
+      document.getElementById("pnlHeroTrades").textContent = sm.trades ?? "—";
+      document.getElementById("pnlHeroWL").textContent = data.role === "DEMO" ? "Deals (not round trips)" : `${sm.wins || 0}W / ${sm.losses || 0}L`;
 
       const byDayEl = document.getElementById("pnlByDayStrip");
       const days = data.by_day || [];
@@ -2697,7 +2758,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           <div class="bucket">
             <div class="bucket-lbl">${esc(d.day)}</div>
             <div class="bucket-val ${pnlCls(d.pnl_usd)}">${fmtUsd(d.pnl_usd)}</div>
-            <div class="bucket-sub">${d.trades} trades · ${d.wins}W / ${d.losses}L</div>
+            <div class="bucket-sub">${d.trades} ${data.role === "DEMO" ? "deals" : `trades · ${d.wins}W / ${d.losses}L`}</div>
           </div>
         `).join("");
       } else {
@@ -2720,18 +2781,20 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
                 <span class="pill ${t.side === "BUY" ? "pill-ok" : "pill-warn"}">${esc(t.side)}</span>
                 <span class="pill ${t.venue === "MT5 DEMO" ? "pill-demo" : "pill-paper"}">${esc(t.venue)}</span>
               </div>
-              <div class="item-sub">${fmtPrice(t.entry)} → ${fmtPrice(t.exit)} (${Number(t.volume || 0).toFixed(2)} lot)</div>
+              <div class="item-sub">${t.deal ? `Deal #${esc(t.deal)} @` : fmtPrice(t.entry) + " →"} ${fmtPrice(t.exit)} (${Number(t.volume || 0).toFixed(2)} lot)</div>
             </div>
             <b class="num ${pnlCls(t.pnl_usd)}">${fmtUsd(t.pnl_usd)}</b>
           </div>
         `;
-      }).join("") : '<div class="empty-note">No closed trades yet for this symbol.</div>';
+      }).join("") : `<div class="empty-note">${data.role === "DEMO" ? (data.history_status === "verified" ? "No Gold broker deals today (UTC)." : "Broker deal history or costs not verified.") : "No closed trades yet for this symbol."}</div>`;
 
       drawPnlCharts(data);
     }
 
     /* ==================== POLLING ==================== */
+    let stateReqSeq = 0, stateAppliedSeq = 0;
     async function fetchState() {
+      const seq = ++stateReqSeq;
       try {
         const resp = await fetch("/api/state", { cache: "no-store" });
         if (!resp.ok) {
@@ -2740,14 +2803,18 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
             const errData = await resp.json();
             if (errData && errData.error) errMsg = errData.error;
           } catch (_) {}
+          if (seq < stateAppliedSeq) return;
           document.getElementById("clockTxt").textContent = `State error: ${errMsg}`;
           document.getElementById("liveDot").classList.add("idle");
           return;
         }
         const data = await resp.json();
+        if (seq < stateAppliedSeq) return;
+        stateAppliedSeq = seq;
         renderState(data);
         document.getElementById("liveDot").classList.remove("idle");
       } catch (e) {
+        if (seq < stateAppliedSeq) return;
         document.getElementById("clockTxt").textContent = `Connecting... (${e && e.message ? e.message : "offline"})`;
         document.getElementById("liveDot").classList.add("idle");
       }
@@ -2852,7 +2919,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     }
 
     let latestPairs = [];
-    let __whatifSig = "";
+    let whatifKey = "", whatifAt = -Infinity, whatifSeq = 0;
     let __prevAccelSign = 0;
     let __reversalUntil = 0;
     function slopeGlyph(v) {
@@ -2872,11 +2939,17 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const el = document.getElementById("slopeWhatif");
       if (!el) return;
       const pairs = latestPairs || [];
-      if (!pairs.length) { el.textContent = ""; el.style.display = "none"; return; }
-      const p = pairs[pairs.length - 1];
-      const sig = `${p.close_ts}/${p.side}/${p.open_price}/${p.pnl_usd}`;
-      if (sig === __whatifSig) return;
-      __whatifSig = sig;
+      if (!pairs.length) { ++whatifSeq; whatifKey = ""; el.textContent = ""; el.style.display = "none"; return; }
+      const p = pairs.reduce((last, next) => Number(next.close_ts) >= Number(last.close_ts) ? next : last);
+      const symbol = selectedSymbol, epoch = chartSelectionEpoch;
+      const sig = [symbol, epoch, p.open_ts, p.close_ts, p.side, p.open_price, p.volume, p.pnl_usd].join("/");
+      // The closed wave is fixed; its hypothetical exit changes with the tape.
+      // Throttle tape reads and reject an obsolete/superseded response.
+      if (sig === whatifKey && Date.now() - whatifAt < 20000) return;
+      if (sig !== whatifKey) el.style.display = "none";
+      whatifKey = sig; whatifAt = Date.now();
+      const seq = ++whatifSeq;
+      const current = () => seq === whatifSeq && epoch === chartSelectionEpoch && symbol === selectedSymbol;
       try {
         const q = new URLSearchParams({
           symbol: selectedSymbol, side: p.side || "BUY",
@@ -2885,32 +2958,36 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           banked: String(p.pnl_usd || 0),
         });
         const resp = await fetch(`/api/whatif?${q.toString()}`, { cache: "no-store" });
-        if (!resp.ok) { el.style.display = "none"; return; }
+        if (!resp.ok) throw new Error("what-if request failed");
         const d = await resp.json();
-        if (!d.ok) { el.style.display = "none"; return; }
+        if (!current()) return;
+        if (!d.ok) throw new Error("invalid what-if");
         if ((d.n_ticks | 0) === 0) { el.textContent = "اگر نبسته بودی: تیک ثبت‌شده‌ای از ورود نیست"; el.style.display = "block"; return; }
         const peakT = chartHms(d.peak_ts || 0);
+        const lastT = d.last_ts ? chartHms(d.last_ts) : "—";
         if (d.pnl_usd) {
-          el.innerHTML = `اگر نبسته بودی (از ورود): اوج ≤ <b>${fmtUsd(d.pnl_usd.to_peak)}</b> @ ${esc(peakT)} · تا حالا <b>${fmtUsd(d.pnl_usd.to_now)}</b> · اختلاف با معامله‌ای که بستی: <b>${fmtUsd(d.delta_peak_usd)}</b>`;
+          el.innerHTML = `آخرین موج بستهٔ استراتژی · برآورد بدون کارمزد، اگر نگه می‌داشتی: اوج ثبت‌شده <b>${fmtUsd(d.pnl_usd.to_peak)}</b> @ ${esc(peakT)} · در آخرین تیک (${esc(lastT)} MT5) <b>${fmtUsd(d.pnl_usd.to_now)}</b> · اختلاف با معامله‌ای که بستی: <b>${fmtUsd(d.delta_peak_usd)}</b>`;
         } else {
-          el.innerHTML = `اگر نبسته بودی (از ورود): اوج ≤ <b>${Number(d.moves_points.to_peak).toFixed(4)}pt</b> @ ${esc(peakT)} · تا حالا <b>${Number(d.moves_points.to_now).toFixed(4)}pt</b>`;
+          el.innerHTML = `آخرین موج بستهٔ استراتژی · برآورد بدون کارمزد، اگر نگه می‌داشتی: اوج ثبت‌شده <b>${Number(d.moves_points.to_peak).toFixed(4)}pt</b> @ ${esc(peakT)} · در آخرین تیک (${esc(lastT)} MT5) <b>${Number(d.moves_points.to_now).toFixed(4)}pt</b>`;
         }
         el.style.display = "block";
-      } catch (e) { el.style.display = "none"; }
+      } catch (e) { if (current()) { whatifKey = ""; el.style.display = "none"; } }
     }
 
     /* ---- Live "what-if" list for OPEN trades on EVERY symbol (under the slope what-if line) ---- */
     let __openWhatifSig = "";
-    let __openWhatifAt = 0;
+    let __openWhatifAt = 0, openWhatifSeq = 0;
     async function renderOpenWhatif(s) {
       const el = document.getElementById("openWhatif");
       if (!el) return;
       const curSym = String(selectedSymbol || "").toUpperCase();
       const opens = ((s && s.open_positions) || []).filter(p => Number(p && p.entry) > 0 && String(p.symbol || "").toUpperCase() === curSym);
-      if (!opens.length) { el.innerHTML = `<div class="ow-head">اگر نبسته بودی — ${esc(curSym)}: معاملهٔ بازی روی این نماد ندارید</div>`; el.style.display = "block"; __openWhatifSig = ""; return; }
-      const setSig = opens.map(p => `${p.symbol}:${p.side}:${p.entry}:${p.open_ts || "?"}`).join("|");
+      if (!opens.length) { ++openWhatifSeq; el.style.display = "none"; __openWhatifSig = ""; return; }
+      const setSig = chartSelectionEpoch + "/" + opens.map(p => `${p.symbol}:${p.ticket}:${p.side}:${p.entry}:${p.volume}:${p.open_ts || "?"}`).join("|");
       const nowMs = Date.now();
       if (setSig === __openWhatifSig && nowMs - __openWhatifAt < 5000) return;
+      if (setSig !== __openWhatifSig) el.style.display = "none";
+      const seq = ++openWhatifSeq;
       __openWhatifSig = setSig; __openWhatifAt = nowMs;
       const fmtMove = (v) => { const a = Math.abs(Number(v) || 0); const dp = a >= 10 ? 2 : (a >= 1 ? 3 : 4); return `${Number(v) >= 0 ? "+" : "-"}${a.toFixed(dp)}`; };
       const results = await Promise.all(opens.map(async (p) => {
@@ -2930,9 +3007,9 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           return { p, d };
         } catch (e) { return { p, err: "خطا در خواندن تیک‌ها" }; }
       }));
-      if (setSig !== __openWhatifSig) return;   // position set changed while awaiting
+      if (seq !== openWhatifSeq || setSig !== __openWhatifSig) return;   // position set changed while awaiting
       const isGoldSym = (sym) => String(sym).toUpperCase().startsWith("XAUUSD");
-      let html = `<div class="ow-head">اگر نبسته بودی — معاملات باز ${esc(curSym)} (${opens.length}) · از لحظهٔ ورود تا آخرین تیک</div>`;
+      let html = `<div class="ow-head">مسیر قیمت — معاملات باز ${esc(curSym)} (${opens.length}) · از لحظهٔ ورود تا آخرین تیک</div>`;
       for (const { p, d, err } of results) {
         const side = String(p.side || "").toUpperCase();
         const venue = p.venue === "MT5 DEMO" ? "MT5 DEMO" : "PAPER";
@@ -3045,8 +3122,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           return `${Number(v) >= 0 ? "+" : "-"}${a.toFixed(dp)} pts`;
         };
         metaEl.textContent = (lastVal !== null && lastVal !== undefined)
-          ? `شیب کندل (بدنه) · آخرین: ${fmtLast(lastVal)} · ${slopeWindow} کندل آخر (کندل زنده = نقطه‌ی توخالی) — پوزیشن باز ندارد`
-          : `شیب کندل (بدنه) — ${slopeWindow} کندل آخر M1 (کندل زنده = نقطه‌ی توخالی) — پوزیشن باز ندارد`;
+          ? `شیب کندل (بدنه) · آخرین: ${fmtLast(lastVal)} · ${slopeWindow} کندل آخر (کندل زنده = نقطه‌ی توخالی)`
+          : `شیب کندل (بدنه) — ${slopeWindow} کندل آخر M1 (کندل زنده = نقطه‌ی توخالی)`;
         return;
       }
       const p0 = opens[0];

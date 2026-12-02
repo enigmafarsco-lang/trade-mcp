@@ -213,7 +213,7 @@ def test_studio_candles_ticks_and_per_symbol_pnl_curves(tmp_path: Path) -> None:
             px = 4150.0 + (sec * 0.01) + (0.4 if (sec % 20) < 10 else -0.3)
             fh.write(json.dumps({"ts": base_ts + sec, "bid": round(px, 2), "ask": round(px + 0.38, 2)}) + "\n")
 
-    # Seed Gold MT5 Demo closed trades + Multi-Symbol paper trades
+    # Legacy shadow waves were labelled MT5 DEMO by the worker; they are not broker deals.
     with (logs_dir / "gold_demo_v5_trades.jsonl").open("w", encoding="utf-8") as fh:
         fh.write(json.dumps({
             "symbol": "XAUUSD_i", "venue": "MT5 DEMO", "side": "buy",
@@ -286,14 +286,16 @@ def test_studio_candles_ticks_and_per_symbol_pnl_curves(tmp_path: Path) -> None:
         assert st_au == 200
         p_au = json.loads(raw_au)
         assert p_au["venue"] == "MT5 DEMO"
-        assert p_au["summary"]["total_pnl_usd"] == 30.50
-        assert p_au["summary"]["wins"] == 1 and p_au["summary"]["losses"] == 1
+        assert p_au["history_status"] == "unavailable"
+        assert p_au["summary"]["total_pnl_usd"] is None and p_au["points"] == []
 
         st_aup, raw_aup = _http_get(f"{base}/api/pnl_curve?symbol=XAUUSD_i_PAPER&mode=live")
         assert st_aup == 200
         p_aup = json.loads(raw_aup)
         assert p_aup["venue"] == "PAPER"
         assert p_aup["symbol"] == "XAUUSD_i_PAPER"
+        assert p_aup["summary"]["total_pnl_usd"] == 30.50
+        assert p_aup["summary"]["wins"] == p_aup["summary"]["losses"] == 1
 
         st_nq, raw_nq = _http_get(f"{base}/api/pnl_curve?symbol=NAS100_i&mode=live")
         assert st_nq == 200
@@ -997,9 +999,10 @@ def test_fallback_state_dir_when_reports_dir_corrupted(tmp_path: Path, monkeypat
             "mode": "live", "worker_session_id": "fixture",
             "engine_version": "v5",
             "preset": "all",
+            "updated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "symbols": {
                 "NAS100_i": {
-                    "role": "PROVEN",
+                    "role": "PROVEN", "ticks_processed": 125,
                     "quote": {"bid": 27047.9, "spread": 3.8},
                     "account": {"trades_count": 0, "net_profit_usd": 0.0, "floating_pnl_usd": 0.0},
                     "radar": {"status": "SCANNING", "pct_to_trigger": 45, "move_60s": 25.0, "need_60s": 55.0},

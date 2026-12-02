@@ -463,6 +463,10 @@ class NativeBridge:
             "company": as_text(find(raw, "company", "broker")),
             "currency": as_text(find(raw, "currency", "deposit_currency"), "USD"),
             "leverage": as_int(find(raw, "leverage")) if find(raw, "leverage") is not None else None,
+            # Preserve backwards-compatible numeric fields, but let the Gold
+            # equity breaker distinguish a real zero from a coercion default.
+            "account_money_verified": all(financial(find(raw, k)) is not None for k in ("balance", "equity"))
+                                      and bool(find(raw, "currency", "deposit_currency")),
             "balance": as_float(find(raw, "balance")),
             "equity": as_float(find(raw, "equity")),
             "margin": as_float(find(raw, "margin")),

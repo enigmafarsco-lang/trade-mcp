@@ -779,6 +779,11 @@ class NormalizedAllWeatherV4:
             nd_primary = need_5m
         elif self.m5_engine is not None:
             m5i = self.m5_engine.radar_info()
+            if self._m5_only and status == "SCANNING":
+                if self._last_ts < self.m5_engine.cooldown_until:
+                    status = "COOLDOWN"
+                elif not m5i["m5_ready"]:
+                    status = "WARMUP"
             atr_m5 = float(m5i.get("m5_atr") or 0.0)
             r5 = (abs(move_5m) / max(atr_m5 * 1.5, 1e-9)) if atr_m5 > 0.0 else 0.0
             r60 = (abs(move_60s) / need_60s) if need_60s > 1e-9 else 0.0

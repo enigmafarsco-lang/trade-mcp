@@ -97,8 +97,8 @@ class PaperCloseHistory:
             requests, results = self._rows[REQUESTS], self._rows[RESULTS]
             ids = [request_id] if request_id is not None else islice(reversed(requests), limit)
             return [
-                results.get(rid)
-                or {**requests[rid], "status": "unavailable" if unreadable else "queued"}
+                {**requests.get(rid, {}), "status": "unavailable" if unreadable else "queued", **results.get(rid, {}),
+                 "worker_session_id": requests.get(rid, {}).get("worker_session_id") or results.get(rid, {}).get("worker_session_id")}
                 for rid in ids
                 if rid in requests or rid in results
             ]
@@ -145,6 +145,7 @@ class PaperCloseQueue:
             "venue": "PAPER",
             "orders_submitted": 0,
             "requested_utc": req.get("requested_utc"),
+            "worker_session_id": req.get("worker_session_id"),
             "status": status,
             "processed_utc": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
             **extra,

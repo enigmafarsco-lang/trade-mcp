@@ -156,7 +156,7 @@ def _print_panel(
         flush=True,
     )
     if executor.daily_loss_halted:
-        print(" WARNING: Daily loss limit reached — new entries paused until restart.", flush=True)
+        print(f" ENTRY BLOCKED: UTC daily guard {executor.daily_guard_report()}", flush=True)
     if tracked:
         for tt in tracked:
             print(
@@ -185,6 +185,9 @@ def _build_report(
     reconnect_count: int,
     consecutive_errors: int,
     worker_session_id: str | None = None,
+    chart_ts: float | None = None,
+    last_quote_received_ts: float | None = None,
+    feed_status: str | None = None,
 ) -> dict[str, Any]:
     acct_sim = suite.account_summary(bid, ask)
     return {
@@ -207,6 +210,9 @@ def _build_report(
         "closes_sent": executor.closes_sent,
         "broker_sl_reconciles": executor.broker_sl_reconciles,
         "daily_loss_halted": executor.daily_loss_halted,
+        "daily_guard": executor.daily_guard_report(),
+        "trade_permitted": executor.trade_permitted,
+        "last_entry_event": executor.last_entry_event,
         "demo_account": {
             "login": executor.account_login,
             "server": executor.account_server,
@@ -218,6 +224,8 @@ def _build_report(
         },
         "strategy_shadow": {
             "trades_count": acct_sim["trades_count"],
+            "open_positions": suite.open_positions(bid, ask),
+            "radar": suite.live_status(chart_ts),
             "wins": acct_sim["wins"],
             "losses": acct_sim["losses"],
             "net_profit_usd": acct_sim["net_profit_usd"],
@@ -244,6 +252,8 @@ def _build_report(
             "bid": round(bid, 2),
             "ask": round(ask, 2),
             "ticks_processed": ticks_processed,
+            "last_quote_received_ts": last_quote_received_ts,
+            "feed_status": feed_status,
             "ticks_recorded": ticks_recorded,
             "reconnect_count": reconnect_count,
             "consecutive_errors": consecutive_errors,
@@ -629,8 +639,28 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
     m1_ctx: dict[str, Any] = {"bias": 0, "label": "WARMUP", "support": None, "resistance": None, "atr_m1": 0.0}
     start_mono = time.monotonic()
     last_status_mono = 0.0
-    last_report_mono = 0.0
+    last_report_mono = -float("inf")
+    last_quote_received = last_chart_ts = None
     last_m1_mono = 0.0
+
+    def publish(mode: str, *, feed_status: str | None = None, force: bool = False) -> None:
+        nonlocal last_report_mono
+        mono = time.monotonic()
+        if (report_path is None or executor is None or
+                (not force and mono - last_report_mono < args.report_seconds)):
+            return
+        try:
+            _write_atomic_json(report_path, _build_report(
+                mode=mode, worker_session_id=session, symbol=args.symbol, risk_mult=args.risk_mult,
+                started_utc=started_utc, bid=last_bid, ask=last_ask, suite=suite, executor=executor,
+                ticks_processed=ticks_processed, ticks_recorded=ticks_recorded, reconnect_count=reconnect_count,
+                consecutive_errors=consecutive_errors, chart_ts=last_chart_ts,
+                last_quote_received_ts=last_quote_received, feed_status=feed_status))
+        except OSError as exc:
+            print(f"[WARN] report write failed ({report_path.name}): {exc}", file=sys.stderr, flush=True)
+        last_report_mono = mono
+
+    live_mode = "dry_run" if dry_run else "demo_live"
 
     def _rotate_tick_file(utc_day: str) -> None:
         nonlocal tick_fh, open_day
@@ -675,6 +705,7 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
                         executor.bridge = mt5
                         executor.verified_session_account()
 
+                    publish(live_mode, feed_status="WARMUP")
                     srv_ts, srv_dt = _server_now(bridge)
                     chart_origin = srv_ts - time.monotonic()
                     if suite.seeded_m1_bars == 0:
@@ -708,13 +739,15 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
 
                             q = mt5.tick(args.symbol)
                             bid_now, ask_now = float(q.get("bid") or 0.0), float(q.get("ask") or 0.0)
-                            if bid_now <= 0.0 or ask_now < bid_now:
+                            if not (0 < bid_now <= ask_now <= 1e12):
+                                publish(live_mode, feed_status="NO_QUOTE")
                                 time.sleep(max(0.5, args.poll_seconds))
                                 continue
 
                             last_bid, last_ask = bid_now, ask_now
                             consecutive_errors = 0
                             now_ts = time.monotonic() + chart_origin
+                            last_quote_received, last_chart_ts = time.time(), now_ts
                             last_srv_str = _fmt_hms(now_ts)
                             ticks_processed += 1
 
@@ -766,8 +799,9 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
                                         tr.setdefault("recorded_utc", datetime.now(timezone.utc).isoformat(timespec="seconds"))
                                         row_tr = {
                                             "symbol": args.symbol,
-                                            "venue": "MT5 DEMO" if not dry_run else "DRY-RUN",
                                             **tr,
+                                            "venue": "STRATEGY SHADOW", "paper_only": True,
+                                            "worker_session_id": session,
                                         }
                                         tfh.write(json.dumps(row_tr, ensure_ascii=False) + "\n")
                                 logged_trades_count = len(suite.trades_closed)
@@ -786,37 +820,13 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
                                 )
                                 last_status_mono = loop_t0
 
-                            if report_path is not None and (loop_t0 - last_report_mono) >= args.report_seconds:
-                                try:
-                                    _write_atomic_json(
-                                        report_path,
-                                        _build_report(
-                                            mode="dry_run" if dry_run else "demo_live",
-                                            worker_session_id=session,
-                                            symbol=args.symbol,
-                                            risk_mult=args.risk_mult,
-                                            started_utc=started_utc,
-                                            bid=last_bid,
-                                            ask=last_ask,
-                                            suite=suite,
-                                            executor=executor,
-                                            ticks_processed=ticks_processed,
-                                            ticks_recorded=ticks_recorded,
-                                            reconnect_count=reconnect_count,
-                                            consecutive_errors=consecutive_errors,
-                                        ),
-                                    )
-                                except OSError as exc:
-                                    print(
-                                        f"[WARN] report write failed ({report_path.name}): {exc}",
-                                        flush=True,
-                                    )
-                                last_report_mono = loop_t0
+                            publish(live_mode, force=ticks_processed == 1)
 
                         except DemoSafetyError:
                             raise
                         except Exception as exc:
                             consecutive_errors += 1
+                            publish(live_mode, feed_status="FEED_ERROR")
                             print(f"[WARN] poll error ({consecutive_errors}): {exc}", flush=True)
                             if consecutive_errors >= 5:
                                 raise
@@ -857,26 +867,7 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
                     "with broker-side protective SL intact (pass --close-on-exit to auto-close).",
                     flush=True,
                 )
-            if report_path is not None:
-                with contextlib.suppress(Exception):
-                    _write_atomic_json(
-                        report_path,
-                        _build_report(
-                            mode="stopped",
-                            worker_session_id=session,
-                            symbol=args.symbol,
-                            risk_mult=args.risk_mult,
-                            started_utc=started_utc,
-                            bid=last_bid,
-                            ask=last_ask,
-                            suite=suite,
-                            executor=executor,
-                            ticks_processed=ticks_processed,
-                            ticks_recorded=ticks_recorded,
-                            reconnect_count=reconnect_count,
-                            consecutive_errors=consecutive_errors,
-                        ),
-                    )
+            publish("stopped", force=True)
             _print_panel(
                 mode_tag=f"{mode_tag} (STOPPED)",
                 symbol=args.symbol,

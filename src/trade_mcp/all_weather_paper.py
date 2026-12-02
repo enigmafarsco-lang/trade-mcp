@@ -699,16 +699,19 @@ class AllWeatherPaperSuite:
             for name in self.engine_order
             if self.engines[name].basket is not None
         ]
+        m5r = self.m5_trend_engine.radar_info() if self.m5_trend_engine is not None else {}
         if open_labels:
             headline = f"ACTIVE TRADE ({', '.join(open_labels)})"
-        elif self.m5_trend_engine is not None:
-            m5r = self.m5_trend_engine.radar_info()
+        elif m5r:
             m5_tag = f"{m5r['m5_engine']} {m5r['m5_trend']}" if m5r["m5_ready"] else f"M5 WARM {m5r['m5_bars']}/{m5r['m5_bars_need']}"
             headline = m5_tag if self._m5_only else f"{m5_tag} | {cs['reason']}"
         else:
             headline = str(cs["reason"])
         out: dict[str, Any] = {
             "headline": headline,
+            "entry_status": ("IN_TRADE" if open_labels else "MARKET_CLOSED" if self._is_frozen else
+                             "COOLDOWN" if ts is not None and ts < max(self._reopen_block_until, self._teleport_block_until) else
+                             "WARMUP" if self._m5_only and not m5r.get("m5_ready") else "SCANNING"),
             "calm_profile": self.calm_profile,
             "wave_model": self.wave_model,
             "in_session": bool(cs["in_session"]),
@@ -719,8 +722,7 @@ class AllWeatherPaperSuite:
             "eff_8m": float(cs["eff"]),
             "ema_dir": str(cs["ema_dir"]),
         }
-        if self.m5_trend_engine is not None:
-            out.update(self.m5_trend_engine.radar_info())
+        out.update(m5r)
         return out
 
     def snapshot(
