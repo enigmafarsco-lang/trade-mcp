@@ -3,7 +3,8 @@
 
 Compare a 2x2 exit/re-arm experiment, then price L2 and L3 on exactly the same
 TURN_FRESH path. --field-test also searches independently for new M1/S1 entries
-and measures actual close-ledger outcomes separately. A replay is not a worker or a Deal.
+and measures actual close-ledger outcomes separately. --owner-regimes adds forward-only
+scalp, basket, range, wave and session comparisons. A replay is not a worker or a Deal.
 """
 
 from __future__ import annotations
@@ -527,6 +528,7 @@ def replay(
     costs: Costs,
     *,
     field_test=False,
+    owner=None,
 ):
     names = (*ARMS, *SCAN_ARMS) if field_test else ARMS
     scores = {
@@ -536,6 +538,7 @@ def replay(
     policies = (*POLICIES, "SCAN_L1") if field_test else POLICIES
     reference, counts, arms = [], defaultdict(Counter), {}
     prev = None
+    prev_i = -1
     change_ts = trade_from = 0.0
     frozen = False
     segments = usable = warm_ticks = 0
@@ -548,6 +551,8 @@ def replay(
             for view in arm.projections:
                 view.score.seg_peak = view.score.seg_realized = 0.0
         if arms:
+            if owner is not None:
+                owner.end(prev_i, prev)
             reference.extend(arms["NATIVE180"].eng.trades_closed)
             same_entries.update(
                 compare_exit_times(arms["NATIVE180"].closed_l1, arms["TURN180"].closed_l1)
@@ -571,22 +576,34 @@ def replay(
             if not frozen:
                 arms = {n: Arm(n, spec, costs, scores) for n in policies}
                 features = TapeSignal(spec.digits)
+                if owner is not None:
+                    owner.begin()
                 segments += 1
                 # Discard a partial initial M5; allow only natural closed-bar warmup.
                 trade_from = (int(q.ts // 300) + (q.ts % 300 != 0)) * 300
         if arms:
             sig = features.update(q)
+            warm = False
+            native_entry = 0
             if q.ts >= trade_from:
                 unit = lab.usd_unit(spec, q, fx)
                 for arm in arms.values():
                     arm.step(i, q, sig, unit)
                 usable += 1
-                engine = arms["NATIVE180"].eng
-                warm_ticks += int(
+                native = arms["NATIVE180"]
+                engine = native.eng
+                warm = (
                     len(engine._bars) >= max(engine.cfg.ema_slow, engine.cfg.atr_len + 2)
                     and (engine._atr or 0) > 0
                 )
-        prev = q
+                warm_ticks += int(warm)
+                if owner is not None and native.legs and native.entry_index == i:
+                    native_entry = native.side
+            else:
+                unit = None  # Owner needs 30 closed M1s, necessarily past this partial first M5.
+            if owner is not None:
+                owner.step(i, q, sig, features.bars.m5, unit, warm, native_entry)
+        prev_i, prev = i, q
     end()
     arms_out = {a: v.summary() for a, v in scores.items()}
     comparisons = [
@@ -819,7 +836,12 @@ def study(
     field_test=False,
     seen_at=None,
     completed_file_day=False,
+    owner_regimes=False,
 ):
+    if owner_regimes:
+        import offline_owner_regimes as regimes  # optional: old isolated archives need no new file
+
+        field_test = True
     if not logs.is_dir():
         raise ValueError("log directory missing (one source root per experiment)")
     specs, spec_hash = (
@@ -867,6 +889,10 @@ def study(
             "standalone M5 and M1/S1 entry-search research; modeled results separate from recorded strategy closes"
         )
         out["seen_at_utc"] = lab.utc(seen_at) if seen_at is not None else None
+    if owner_regimes:
+        out["scope"] = (
+            "offline owner-rule and native M5 counterfactuals, NOT worker, broker or account P/L"
+        )
     if clocked:
         for n in lab.JOURNALS:
             if n in sizes:
@@ -896,6 +922,9 @@ def study(
         for domain in (["VERIFIED"] if clocked else []) + (
             ["LEGACY_CHART"] if include_prefix or not clocked else []
         ):
+            intervals = []
+            observed_entries = Counter()
+            handoffs = None
             if domain == "VERIFIED":
                 endpoints = (
                     {round(x, 3) for w in ws for x in (w.opened, w.closed)} if field_test else set()
@@ -908,6 +937,15 @@ def study(
                             rejected[venue][fact] += 1
                         else:
                             paths[venue].append(fact)
+                            if owner_regimes:
+                                lo, hi = (t.index[round(x, 3)] for x in (w.opened, w.closed))
+                                engine = (
+                                    w.engine if w.named_engine and w.engine != "UNKNOWN" else ""
+                                )
+                                intervals.append((lo, hi, engine))
+                                observed_entries[regimes.session(t.rows[lo])] += 1
+                    if owner_regimes and lab.JOURNALS[0 if sym == lab.GOLD else 1] in sizes:
+                        handoffs = lab.native_followups(ws, t)
                 rows, note = t.rows, "UTC receipt window"
                 out["files"][n] = dict(t.meta)
                 del t
@@ -945,7 +983,17 @@ def study(
                     "missing independent USD conversion; pre-period --specs required for legacy cross"
                 )
                 continue
-            data, ref = replay(rows, spec, rates, costs, field_test=field_test)
+            owner = regimes.Run(spec, costs) if owner_regimes else None
+            data, ref = replay(rows, spec, rates, costs, field_test=field_test, owner=owner)
+            if owner is not None:
+                model = group["owner"] = owner.report()
+                if handoffs is not None:
+                    # Ledger join is observational, strictly AFTER running all experiments.
+                    model["matched_ledger_at_ALIGN"] = regimes.ledger_overlap(
+                        owner.engines["ALIGN"].opportunities, intervals, M5
+                    )
+                    group["recorded_matched_entry_sessions"] = dict(observed_entries)
+                    group["recorded_next_closed_wave"] = handoffs
             group.update(data)
             journal = lab.JOURNALS[0 if sym == lab.GOLD else 1]
             group["parity"] = (
@@ -987,6 +1035,15 @@ def display(out):
                     else "not available"
                 )
             )
+            if "owner" in d:
+                import offline_owner_regimes as regimes
+
+                regimes.display(d["owner"])
+                if "recorded_next_closed_wave" in d:
+                    print(
+                        f"  JOURNAL matched entries by Tehran session: {d['recorded_matched_entry_sessions']}; "
+                        f"next observed closed wave: {d['recorded_next_closed_wave']['counts']}"
+                    )
             shape = d.get("modeled_closes")
             print(
                 "  arm           N   W   closed$  cens    mark$   total$  stress$    segDD  <180  turn  L2 L3"
@@ -1051,7 +1108,7 @@ def main(argv=None):
         action="store_true",
         help="Also replay old rows before first in-window dual-clock row, as a SEPARATE cohort",
     )
-    p.add_argument("--symbols", nargs="+", choices=SYMBOLS, default=SYMBOLS)
+    p.add_argument("--symbols", nargs="+", choices=sorted(lab.DEFAULT_ALPARI_SPECS))
     p.add_argument(
         "--fee-per-lot",
         type=float,
@@ -1072,6 +1129,11 @@ def main(argv=None):
         help="Audit actual journal exits and compare an independent M1+S1 L1 search on the recorded prices",
     )
     p.add_argument(
+        "--owner-regimes",
+        action="store_true",
+        help="Also run the owner scalp/trend/range/t1-t2/session experiment; implies --field-test",
+    )
+    p.add_argument(
         "--seen-at-utc",
         help="Optional observed screen time HH:MM:SS: mark the matched eventually-closed subset at this instant",
     )
@@ -1083,6 +1145,11 @@ def main(argv=None):
     )
     p.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
+    allowed_symbols = sorted(lab.DEFAULT_ALPARI_SPECS) if a.owner_regimes else SYMBOLS
+    if a.symbols and set(a.symbols) - set(allowed_symbols):
+        p.error("symbols outside the native M5 set require --owner-regimes")
+    a.symbols = a.symbols or allowed_symbols
+    a.field_test |= a.owner_regimes
     try:
         until = day_instant(a.day, a.before_utc) if a.before_utc is not None else None
         seen = day_instant(a.day, a.seen_at_utc) if a.seen_at_utc is not None else None
@@ -1117,6 +1184,7 @@ def main(argv=None):
                     field_test=a.field_test,
                     seen_at=None if offset else seen,
                     completed_file_day=offset > 0,
+                    owner_regimes=a.owner_regimes,
                 )
             )
     except (TypeError, ValueError, OverflowError, OSError) as exc:
@@ -1135,7 +1203,10 @@ def main(argv=None):
     return (
         0
         if any(
-            isinstance(d, dict) and d.get("engine_ticks")
+            isinstance(d, dict)
+            and (
+                d.get("owner", {}).get("warm_quotes") if a.owner_regimes else d.get("engine_ticks")
+            )
             for groups in days[-1]["symbols"].values()
             for d in groups.values()
         )
