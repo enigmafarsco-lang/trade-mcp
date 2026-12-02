@@ -193,7 +193,7 @@ def main() -> int:
         for f in candidates:
             if not f.is_file():
                 continue  # فقط فایل‌های عادی؛ نام‌پَیپ/اسپیشال فایل‌ها خارج
-            if f.name in REPORT_ONLY_NAMES or f.name.endswith(".bak") or ".decom-" in f.name:
+            if f.name in REPORT_ONLY_NAMES or ".bak" in f.name.lower() or ".decom-" in f.name.lower():
                 # بک‌آپ‌های decommission و تاریخچهٔ شل: فقط گزارش، هرگز ویرایش نشود
                 hits = scan_file(f)
                 if hits:
