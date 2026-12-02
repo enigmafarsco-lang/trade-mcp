@@ -1567,3 +1567,42 @@ def test_whatif_endpoint_counterfactual_for_closed_trade(tmp_path: Path) -> None
         server.shutdown()
         thread.join(timeout=2)
         server.server_close()
+
+
+def test_close_paper_request_is_queued_and_validated(tmp_path: Path) -> None:
+    logs_dir = tmp_path / "logs"
+    rep_dir = tmp_path / "reports" / "paper_live"
+    logs_dir.mkdir(parents=True)
+    rep_dir.mkdir(parents=True)
+
+    server, _, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=False)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+    thread.start()
+    try:
+        st, raw = _http_post(f"http://127.0.0.1:{port}/api/control", {"action": "close_paper", "symbol": "NAS100_i"})
+        assert st == 200
+        d = json.loads(raw)
+        assert d["ok"] is True
+        assert "NAS100_i" in d.get("note", "")
+        lines = (logs_dir / "paper_close_requests.jsonl").read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 1
+        req = json.loads(lines[0])
+        assert req["symbol"] == "NAS100_i"
+        assert req["ts"] > 0
+
+        # gold is NOT a paper symbol — must be refused (gold uses the MT5 DEMO path)
+        st_g, raw_g = _http_post(f"http://127.0.0.1:{port}/api/control", {"action": "close_paper", "symbol": "XAUUSD_i"})
+        assert st_g == 400
+        assert json.loads(raw_g)["ok"] is False
+
+        st_bad, raw_bad = _http_post(f"http://127.0.0.1:{port}/api/control", {"action": "close_paper", "symbol": "NAS100_i; rm -rf /"})
+        assert st_bad == 400
+
+        # file must still hold exactly the one valid request
+        lines = (logs_dir / "paper_close_requests.jsonl").read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 1
+    finally:
+        server.shutdown()
+        thread.join(timeout=2)
+        server.server_close()

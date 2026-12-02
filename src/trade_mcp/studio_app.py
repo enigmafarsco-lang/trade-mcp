@@ -593,6 +593,8 @@ class ProcessSupervisor:
             return self.stop_worker("multi_paper")
         if action == "close_gold":
             return close_gold_demo_positions(self.root)
+        if action == "close_paper":
+            return close_paper_position(self.root, body)
         return {"ok": False, "error": f"Unknown action: {action}"}
 
 
@@ -2833,6 +2835,42 @@ class StudioDataReader:
             f"Total {_usd(sm['combined_pnl_usd'])}"
         )
         return "\n".join(lines)
+
+
+def close_paper_position(root: Path, body: dict[str, Any]) -> dict[str, Any]:
+    """Queue a MANUAL close of a PAPER position on ONE symbol (never MT5).
+
+    Writes one request line to logs/paper_close_requests.jsonl. The running
+    multi-symbol engine polls it (~0.5s) and closes at market through its own
+    close path — the result is journaled with reason=STUDIO_PAPER_CLOSE exactly
+    like a normal engine close, and the next live report has the symbol flat.
+    Returns immediately; the close itself happens asynchronously in the engine.
+    """
+    sym = str(body.get("symbol") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_\- ]{1,40}", sym or ""):
+        return {"ok": False, "error": "symbol required (letters/digits/spaces/_/-)"}
+    known = {name for name, _nm, _role in ALL_STUDIO_SYMBOLS[1:]}   # gold stays on the MT5 DEMO path
+    if sym not in known:
+        return {"ok": False, "error": f"symbol {sym!r} is not a PAPER symbol"}
+    now = time.time()
+    req = {
+        "id": f"{now:.3f}-{os.getpid()}",
+        "symbol": sym,
+        "ts": now,
+        "requested_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    path = root / "logs" / "paper_close_requests.jsonl"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(req, ensure_ascii=False) + "\n")
+    except OSError as exc:
+        return {"ok": False, "error": f"cannot write request file: {exc}"}
+    return {
+        "ok": True,
+        "note": f"درخواست بستن {sym} ثبت شد — موتور پیپر در ~۱ ثانیه در قیمت بازار می‌بندد و سود/زیان در ژورنال می‌نشیند.",
+        "request": req,
+    }
 
 
 def close_gold_demo_positions(root: Path) -> dict[str, Any]:

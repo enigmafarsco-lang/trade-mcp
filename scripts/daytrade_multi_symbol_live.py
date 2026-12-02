@@ -380,6 +380,92 @@ def build_symbol_engine(
     return eng, meta
 
 
+def _apply_studio_paper_closes(
+    *,
+    close_req_path: Path,
+    engines: dict[str, Any],
+    quotes: dict[str, Any],
+    last_quotes: dict[str, tuple[float, float]],
+    active_syms: list[str],
+    trades_fh: Any,
+    now_ts: float,
+    engine_started_unix: float,
+    seen_ids: set[str],
+) -> bool:
+    """Apply Studio manual-close requests for PAPER positions.
+
+    The Studio writes one JSON line per click to logs/paper_close_requests.jsonl.
+    We poll that file every loop (~0.5s). A request closes whatever open position
+    the engine holds on that symbol, through the engine's OWN close path — the
+    result lands in the trades log with reason=STUDIO_PAPER_CLOSE, exactly like a
+    normal engine close. Returns True if at least one position was closed
+    (caller then forces an immediate report snapshot).
+    """
+    try:
+        size = close_req_path.stat().st_size if close_req_path.exists() else 0
+    except OSError:
+        return False
+    if size <= 0:
+        return False
+    closed_any = False
+    try:
+        with close_req_path.open("r", encoding="utf-8", errors="ignore") as fh:
+            if size > 262_144:
+                fh.seek(size - 262_144)
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    req = json.loads(line)
+                except Exception:
+                    continue
+                rid = str(req.get("id") or line)
+                if rid in seen_ids:
+                    continue
+                seen_ids.add(rid)
+                rts = _safe_float(req.get("ts"), 0.0)
+                rsym = str(req.get("symbol") or "").strip()
+                if not rsym:
+                    continue
+                if rts > 0.0 and rts < engine_started_unix - 5.0:
+                    # Written before this engine session started — stale; never
+                    # close a position opened later with an old button click.
+                    print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: stale request ignored", flush=True)
+                    continue
+                eng = engines.get(rsym)
+                q = quotes.get(rsym)
+                if q is not None:
+                    bid_r, ask_r = float(q.get("bid", 0.0)), float(q.get("ask", 0.0))
+                elif rsym in last_quotes:
+                    bid_r, ask_r = last_quotes[rsym]
+                else:
+                    print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: no quote yet — ignored", flush=True)
+                    continue
+                if eng is None or bid_r <= 0.0 or ask_r < bid_r:
+                    print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: engine/quote not ready — ignored", flush=True)
+                    continue
+                evs = eng.close_open(now_ts, bid_r, ask_r, reason="STUDIO_PAPER_CLOSE")
+                role = "PROVEN" if rsym in active_syms else "WATCH"
+                for ev in evs:
+                    _print_trade_event(rsym, role, ev, ts=now_ts, sym_realized=eng.realized_pnl_usd)
+                    if ev.get("type") == "CLOSE_ALL":
+                        w = ev.get("wave")
+                        if isinstance(w, dict):
+                            w = dict(w)
+                            w["role"] = role
+                            w["reason"] = "STUDIO_PAPER_CLOSE"
+                            w["recorded_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                            trades_fh.write(json.dumps(w, ensure_ascii=False) + "\n")
+                            trades_fh.flush()
+                closed_any = True
+                n_closed = len(getattr(eng, "waves_closed", []) or [])
+                print(f"[{_utc_iso(now_ts)[11:19]}] STUDIO_PAPER_CLOSE {rsym}: done (waves_closed total={n_closed})", flush=True)
+    except OSError as exc:
+        print(f"[WARN] close-request poll failed: {exc}", flush=True)
+    return closed_any
+
+
 def _print_trade_event(symbol: str, role: str, ev: dict[str, Any], *, ts: float, sym_realized: float) -> None:
     t_str = _utc_iso(ts)[11:19]
     etype = str(ev.get("type", ""))
@@ -972,6 +1058,9 @@ def main(argv: list[str] | None = None) -> int:
     open_day = ""
 
     trades_fh = _open_private_append(trades_log_path)
+    close_req_path = ROOT / "logs" / "paper_close_requests.jsonl"
+    close_req_seen: set[str] = set()
+    engine_started_unix = time.time()
     reconnect_count = 0
     consecutive_errors = 0
     start_mono = time.monotonic()
@@ -1135,6 +1224,21 @@ def main(argv: list[str] | None = None) -> int:
                             utc_day = datetime.now(timezone.utc).strftime("%Y%m%d")
                             _rotate_tick_files(utc_day)
                             consecutive_errors = 0
+
+                            # Studio manual PAPER close (button in Studio UI) — engine
+                            # executes via its own close path so P&L lands in the log.
+                            if _apply_studio_paper_closes(
+                                close_req_path=close_req_path,
+                                engines=engines,
+                                quotes=quotes,
+                                last_quotes=last_quotes,
+                                active_syms=active_syms,
+                                trades_fh=trades_fh,
+                                now_ts=now_ts,
+                                engine_started_unix=engine_started_unix,
+                                seen_ids=close_req_seen,
+                            ):
+                                last_report_mono = 0.0   # force immediate snapshot so Studio shows flat NOW
 
                             for sym in all_syms:
                                 q = quotes.get(sym)
