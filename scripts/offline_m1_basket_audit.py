@@ -18,9 +18,10 @@ import sys
 from bisect import bisect_right
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
+from statistics import median
 
 src = Path(__file__).resolve().parents[1] / "src"
 if (src / "trade_mcp").is_dir():
@@ -31,6 +32,7 @@ from trade_mcp.multi_symbol_aw_v4 import DEFAULT_ALPARI_SPECS, AlpariSymbolSpec 
 GOLD = "XAUUSD_i"
 JOURNALS = ("gold_demo_v5_trades.jsonl", "multi_symbol_aw_v5_trades.jsonl")
 ARMS = ("BASE", "VETO2", "ALIGN2", "EXIT2", "EXIT3", "GUARD1", "ADD1", "GUARD2", "ADD2")
+ENDPOINT_FAILURE = "missing/ambiguous exact fill tick"
 GAP = 30.0  # seconds; frozen recorder heartbeat is normally at most 10 s apart
 
 
@@ -92,21 +94,39 @@ class Quote:
 
 
 class Tape:
-    def __init__(self, path, size, start, until, endpoints):
+    def __init__(self, path, size, start, until, endpoints, *, diagnose=False):
         self.rows: list[Quote] = []
         self.index: dict[float, int] = {}
         self.meta = Counter()
         cut = True
         seg = 0
+        # Forensics only: remember *why* an exact label was rejected, never its
+        # price. In particular, do not invent a receipt for historical rows.
+        self.rejected_endpoints: dict[float, set[str]] = defaultdict(set)
+
+        def note_rejection(row, why):
+            try:
+                key = round(number(row.get("ts")), 3)
+            except (TypeError, ValueError, OverflowError):
+                return
+            if key in endpoints:
+                self.rejected_endpoints[key].add(why)
+
         for r in prefix_rows(path, size, self.meta):
             try:
                 if "received_ts_utc" not in r or r.get("ts_basis") != "mt5_chart":
                     self.meta["unverified_clock"] += 1
+                    if diagnose:
+                        old_shape = "ts_basis" not in r and "received_ts_utc" not in r and "ts" in r
+                        self.meta["both_clock_fields_absent"] += int(old_shape)
+                        note_rejection(r, "no_clock_fields" if old_shape else "unverified_clock")
                     cut = True
                     continue
                 receipt = number(r["received_ts_utc"])
                 if not start <= receipt < until:
                     self.meta["outside_window"] += 1
+                    if diagnose:
+                        note_rejection(r, "outside_utc_window")
                     cut = True
                     continue
                 ts, bid, ask = (number(r[k]) for k in ("ts", "bid", "ask"))
@@ -114,6 +134,8 @@ class Tape:
                     raise ValueError
             except (KeyError, ValueError, TypeError, OverflowError):
                 self.meta["bad_quote"] += 1
+                if diagnose:
+                    note_rejection(r, "bad_quote_or_clock")
                 cut = True
                 continue
             if self.rows:
@@ -152,6 +174,8 @@ class Wave:
     lot: float
     pnl: float
     simple: bool
+    reason: str = "unknown"
+    named_engine: bool = True
 
 
 def read_journal(path, size, start, until, meta):
@@ -199,7 +223,21 @@ def read_journal(path, size, start, until, meta):
                 and not r.get("partial_closed_vol")
                 and not r.get("banked_pnl_usd")
             )
-            w = Wave(symbol, engine, side, opened, closed, t, entry, exit_px, lot, pnl, simple)
+            w = Wave(
+                symbol,
+                engine,
+                side,
+                opened,
+                closed,
+                t,
+                entry,
+                exit_px,
+                lot,
+                pnl,
+                simple,
+                reason or "unknown",
+                bool(r.get("engine")),
+            )
         except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
             meta["invalid_day_row"] += 1
             continue
@@ -215,6 +253,12 @@ def read_journal(path, size, start, until, meta):
                 simple,
             ):
                 conflicts.add(key)
+            elif (w.reason, w.named_engine) != (old.reason, old.named_engine):
+                waves[key] = replace(
+                    old,
+                    reason=old.reason if old.reason == w.reason else "ambiguous",
+                    named_engine=old.named_engine or w.named_engine,
+                )
         else:
             waves[key] = w
     meta["conflicting_keys"] = len(conflicts)
@@ -344,7 +388,7 @@ def evaluate(
     rows = tape.rows
     lo, hi = (tape.index.get(round(t, 3), -1) for t in (w.opened, w.closed))
     if lo < 0 or hi < lo:
-        return "missing/ambiguous exact fill tick"
+        return ENDPOINT_FAILURE
     first, last = rows[lo], rows[hi]
     if first.segment != last.segment:
         return "gap/bad clock inside trade"
@@ -370,7 +414,7 @@ def evaluate(
     bars = Candles()
     fee = limits.fee_per_lot
     first_green = None
-    peak = -math.inf
+    peak, peak_receipt = -math.inf, first.receipt
     exit_at = {2: hi, 3: hi}
     adds = {1: None, 2: None}
     floor_exit = {1: hi, 2: hi}
@@ -384,7 +428,8 @@ def evaluate(
             continue
         mark = q.mark(s)
         cash = (s * (mark - entry) * unit - fee) * v
-        peak = max(peak, cash)
+        if cash > peak:
+            peak, peak_receipt = cash, q.receipt
         if money(cash) > 0 and first_green is None:
             first_green = q.ts
         if i == lo:
@@ -499,6 +544,8 @@ def evaluate(
         m1_at_entry=m1,
         m5_body_at_entry=m5,
         peak_l1_usd=round(peak, 2),
+        peak_l1_utc=utc(peak_receipt),
+        native_reason=w.reason,
         journal_usd=w.pnl,
         baseline_error_usd=round(gross - w.pnl, 4),
         sibling_open_at_signal=overlap_at_signal,
@@ -596,6 +643,153 @@ def load_specs(path):
     return specs, hashlib.sha256(blob).hexdigest()
 
 
+def chart_label(stamp):
+    """Render the numeric chart coordinate verbatim (no host TZ, no UTC suffix)."""
+    try:
+        return (
+            datetime.fromtimestamp(stamp, timezone.utc)
+            .replace(tzinfo=None)
+            .isoformat(timespec="milliseconds")
+        )
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def clock_observation(tape):
+    if tape is None:
+        return None
+    rows, meta = tape.rows, tape.meta
+
+    def pair(q):
+        return dict(
+            mt5_chart=chart_label(q.ts),
+            received_utc=utc(q.receipt),
+            chart_minus_receipt_s=round(q.ts - q.receipt, 3),
+        )
+
+    return dict(
+        verified_window_rows=len(rows),
+        segments=meta["segments"],
+        unverified_clock_file_rows=meta["unverified_clock"],
+        both_clock_fields_absent_file_rows=meta["both_clock_fields_absent"],
+        outside_window_file_rows=meta["outside_window"],
+        bad_quote_file_rows=meta["bad_quote"],
+        first=pair(rows[0]) if rows else None,
+        last=pair(rows[-1]) if rows else None,
+        chart_minus_receipt_range_s=[
+            round(fn(q.ts - q.receipt for q in rows), 3) for fn in (min, max)
+        ]
+        if rows
+        else None,
+    )
+
+
+def explain_endpoints(w, tape):
+    def status(t):
+        stamp = round(t, 3)
+        idx = tape.index.get(stamp)
+        if idx is not None:
+            return "ambiguous" if idx == -1 else "unique"
+        return "+".join(sorted(tape.rejected_endpoints.get(stamp, ()))) or "absent"
+
+    left, right = status(w.opened), status(w.closed)
+    if left == right == "unique":  # evaluate already rejected the ordering of the indices
+        return "both_unique_but_reversed"
+    return f"open={left}/close={right}"
+
+
+def native_followups(waves, tape, *, details=False):
+    """Next observed open among one symbol's *already closed* strategy waves.
+
+    Don't count two closes as the source of one next trade. Times here are
+    journal chart coordinates, not inferred open UTCs. This is descriptive,
+    not a signal test, no-entry verdict, or proof of an uninterrupted worker.
+    """
+    ordered = sorted(waves, key=lambda w: round(w.opened, 3))
+    starts = [round(w.opened, 3) for w in ordered]
+    n_open = Counter(starts)
+    n_close = Counter(round(w.closed, 3) for w in waves)
+    # Is another known interval still open at the source exit?
+    latest_ends = []
+    for w in ordered:
+        latest_ends.append(max(latest_ends[-1] if latest_ends else 0, round(w.closed, 3)))
+    offsets = [w.closed - w.recorded for w in waves]
+    offset_span = max(offsets) - min(offsets) if offsets else 0
+    counts, transitions, audit_rows = Counter(), defaultdict(list), []
+    for w in sorted(waves, key=lambda w: w.recorded):
+        end = round(w.closed, 3)
+        i = bisect_right(starts, end)
+        row = dict(
+            from_engine=w.engine, close_mt5=chart_label(w.closed), recorded_utc=utc(w.recorded)
+        )
+        if offset_span > GAP:
+            # Incompatible chart/receipt references somewhere on this symbol.
+            # Decline a timeline rather than splice a clock jump into a handoff.
+            status = "clock_uncertain"
+        elif n_close[end] > 1 or n_open[end] > int(round(w.opened, 3) == end):
+            status = "same_stamp_order_unknown"
+        elif latest_ends[i - 1] > end:
+            status = "already_open_at_exit"
+        elif i == len(ordered):
+            status = "no_later_closed_wave"
+        elif n_open[starts[i]] > 1:
+            status = "multiple_next_at_same_stamp"
+        else:
+            nxt = ordered[i]
+            obs_gap = None
+            clock_ok = w.recorded <= nxt.recorded + 1.1
+            if tape is not None:
+                a, b = (tape.index.get(t, -1) for t in (end, starts[i]))
+                if a >= 0:
+                    clock_ok &= -1.1 <= w.recorded - tape.rows[a].receipt <= GAP
+                if b >= 0:
+                    clock_ok &= tape.rows[b].receipt <= nxt.recorded + 1.1
+                if a >= 0 and b >= 0:
+                    q, r = tape.rows[a], tape.rows[b]
+                    clock_ok &= a < b and r.receipt >= q.receipt
+                    if clock_ok and q.segment == r.segment:
+                        obs_gap = round(r.receipt - q.receipt, 3)
+            if not clock_ok:
+                status = "clock_uncertain"
+            elif not (w.named_engine and nxt.named_engine) or "UNKNOWN" in (w.engine, nxt.engine):
+                status = "unknown_engine"
+            else:
+                status = "same_engine" if w.engine == nxt.engine else "other_engine"
+                row.update(
+                    to_engine=nxt.engine,
+                    next_open_mt5=chart_label(starts[i]),
+                    chart_gap_s=round(starts[i] - end, 3),
+                    paired_receipt_gap_s=obs_gap,
+                    same_side=nxt.side == w.side,
+                    next_journal_usd=nxt.pnl,
+                )
+                transitions[w.engine, nxt.engine].append(row)
+        counts[status] += 1
+        if details:
+            audit_rows.append(dict(row, status=status))
+    result = dict(
+        counts=dict(counts),
+        ledger_offset_span_s=round(offset_span, 3) if waves else None,
+        transitions=[
+            dict(
+                from_engine=a,
+                to_engine=b,
+                n=len(rs),
+                paired_stamps_n=sum(r["paired_receipt_gap_s"] is not None for r in rs),
+                median_chart_gap_s=round(median(r["chart_gap_s"] for r in rs), 3),
+                same_side_n=sum(r["same_side"] for r in rs),
+                wins=sum(r["next_journal_usd"] > 0 for r in rs),
+                losses=sum(r["next_journal_usd"] < 0 for r in rs),
+                next_journal_net=money(sum(r["next_journal_usd"] for r in rs)),
+            )
+            for (a, b), rs in sorted(transitions.items())
+        ],
+    )
+    if details:
+        result["rows"] = audit_rows
+    return result
+
+
 def study(
     logs: Path,
     day: date,
@@ -605,6 +799,7 @@ def study(
     *,
     details=False,
     specs_path=None,
+    diagnose=False,
 ):
     start = datetime.combine(day, time.min, timezone.utc).timestamp()
     if not logs.is_dir():
@@ -655,9 +850,10 @@ def study(
         matched = []
         name = tick_name(sym)
         tape = None
-        if ws and name in sizes and sizes[name]:
+        endpoints_failed = Counter()
+        if (ws or diagnose) and name in sizes and sizes[name]:
             endpoints = {round(t, 3) for w in ws for t in (w.opened, w.closed)}
-            tape = Tape(logs / name, sizes[name], start, until, endpoints)
+            tape = Tape(logs / name, sizes[name], start, until, endpoints, diagnose=diagnose)
             files[name] = dict(tape.meta)
         for w in ws:
             # A close-only journal cannot prove there are no unreported OPEN siblings.
@@ -667,6 +863,8 @@ def study(
             if isinstance(r, str):
                 reasons[r] += 1
                 excluded_usd[r] += w.pnl
+                if diagnose and r == ENDPOINT_FAILURE:
+                    endpoints_failed[explain_endpoints(w, tape)] += 1
             else:
                 matched.append(r)
         all_details.extend(matched)
@@ -682,10 +880,45 @@ def study(
             by_engine=dict(Counter(r["engine"] for r in matched)),
             arms=summary(matched),
         )
+        if diagnose:
+            symbols[sym]["diagnosis"] = dict(
+                clock=clock_observation(tape),
+                endpoint_failures=dict(endpoints_failed),
+                native_followups=native_followups(ws, tape, details=details),
+                green_to_red=[
+                    dict(
+                        engine=d["engine"],
+                        side=d["side"],
+                        peak=d["peak_l1_usd"],
+                        peak_utc=d["peak_l1_utc"],
+                        native_utc=d["native_exit_utc"],
+                        reason=d["native_reason"],
+                        journal=d["journal_usd"],
+                        base=d["outcomes"]["BASE"].pnl,
+                        exit2=d["outcomes"]["EXIT2"].pnl,
+                        exit3=d["outcomes"]["EXIT3"].pnl,
+                    )
+                    for d in matched
+                    if d["peak_l1_usd"] > 0 and d["outcomes"]["BASE"].pnl < 0
+                ],
+            )
         del tape
-    venues = {}
+    venues, diagnosis_totals = {}, {}
     for venue, gold in [("PAPER", False), ("GOLD_SHADOW", True)]:
         ds = [d for d in all_details if (d["symbol"] == GOLD) == gold]
+        if diagnose:
+            rows = [r for s, r in symbols.items() if (s == GOLD) == gold]
+            failures, next_counts = Counter(), Counter()
+            for row in rows:
+                d = row["diagnosis"]
+                failures.update(d["endpoint_failures"])
+                next_counts.update(d["native_followups"]["counts"])
+            diagnosis_totals[venue] = dict(
+                matched_n=len(ds),
+                journal_n=sum(r["journal_n"] for r in rows),
+                endpoint_failures=dict(failures),
+                next_counts=dict(next_counts),
+            )
         venues[venue] = dict(
             arms=summary(ds),
             m1_at_entry=dict(Counter(d["m1_at_entry"] for d in ds)),
@@ -715,6 +948,14 @@ def study(
         symbols=symbols,
         venues=venues,
     )
+    if diagnose:
+        result["diagnosis_totals"] = diagnosis_totals
+        result["diagnosis_scope"] = (
+            "CLOCK uses paired in-window ticks, not exchange fill time. ENDPOINT explains only exact-label "
+            "exclusions, never repairs them. GREEN→RED uses matched executable L1 marks. NEXT uses all valid "
+            "as-of closed strategy intervals per symbol; open or missing waves and unlogged signals are invisible. "
+            "Chart-only gaps are not verified UTC durations. Next-wave journal P/L is observed, not incremental."
+        )
     if details:
         result["waves"] = [
             dict(
@@ -773,6 +1014,64 @@ def display(out):
         )
 
 
+def display_diagnosis(out):
+    print(
+        f"{out['day']} before {out['before_utc']} (exclusive) | ORDERS=0 | "
+        f"matched {out['matched_n']}/{out['journal_n']} strategy closes; not broker Deals"
+    )
+    for name in out["missing_journals"]:
+        print(f"MISSING: {name}")
+    print(
+        "CLOCK: same recorded quote, MT5 label vs UTC receipt. Unverified rows count the whole file prefix."
+    )
+    print(
+        "NEXT: next known open among already CLOSED waves only; no_later_closed_wave is censored, not a veto."
+    )
+    for venue, totals in out["diagnosis_totals"].items():
+        print(
+            f"TOTAL {venue} {totals['matched_n']}/{totals['journal_n']} "
+            f"ENDPOINT={totals['endpoint_failures']} NEXT={totals['next_counts']}"
+        )
+    for sym, data in out["symbols"].items():
+        d = data["diagnosis"]
+        venue = "GOLD_SHADOW" if sym == GOLD else "PAPER"
+        print(
+            f"\n{sym} ({venue}): matched {data['matched_n']}/{data['journal_n']} · excluded {data['excluded']}"
+        )
+        c = d["clock"]
+        if c is None:
+            print("  CLOCK no tape" if data["tape_bytes"] is None else "  CLOCK empty tape")
+        else:
+            pair = c["last"]
+            print(
+                f"  CLOCK verified={c['verified_window_rows']} segments={c['segments']} "
+                f"unverified={c['unverified_clock_file_rows']} (both fields absent={c['both_clock_fields_absent_file_rows']}) "
+                f"outside={c['outside_window_file_rows']} bad={c['bad_quote_file_rows']}"
+            )
+            if pair:
+                print(
+                    f"    last {pair['mt5_chart']} MT5 / {pair['received_utc']} UTC · "
+                    f"chart minus receipt range (s) {c['chart_minus_receipt_range_s']}"
+                )
+        if d["endpoint_failures"]:
+            print(f"  ENDPOINT {d['endpoint_failures']}")
+        for r in d["green_to_red"]:
+            print(
+                f"  GREEN→RED {r['engine']} {r['side']}: {r['peak']:+.2f} @ {r['peak_utc'][11:23]} UTC "
+                f"→ BASE {r['base']:+.2f} @ {r['native_utc'][11:23]} UTC ({r['reason']}, journal {r['journal']:+.2f}); "
+                f"EXIT2 {r['exit2']:+.2f}, EXIT3 {r['exit3']:+.2f}"
+            )
+        if data["journal_n"]:
+            f = d["native_followups"]
+            print(f"  NEXT {f['counts']}")
+            for t in f["transitions"]:
+                print(
+                    f"    {t['from_engine']} → {t['to_engine']}: n={t['n']} paired stamps={t['paired_stamps_n']} "
+                    f"median chart gap={t['median_chart_gap_s']:g}s · same side={t['same_side_n']} · "
+                    f"next closed W/L={t['wins']}/{t['losses']} net={t['next_journal_net']:+.2f}"
+                )
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--logs-dir", type=Path, required=True)
@@ -793,6 +1092,12 @@ def main(argv=None):
         help="Optional pre-period numeric symbol calibration JSON (not an account snapshot)",
     )
     p.add_argument("--symbols", nargs="+", choices=sorted(DEFAULT_ALPARI_SPECS))
+    p.add_argument(
+        "--diagnose",
+        action="store_true",
+        help="Explain paired clock/endpoint coverage, matched green-to-red exits, and the next "
+        "observed same-symbol entry among as-of closed journal waves (no replay of missed signals)",
+    )
     p.add_argument(
         "--basket-risk-usd",
         type=float,
@@ -822,11 +1127,14 @@ def main(argv=None):
         ):
             raise ValueError("invalid costs/limits")
         start = datetime.combine(a.day, time.min, timezone.utc)
-        until = (
-            datetime.combine(a.day, time.fromisoformat(a.before_utc), timezone.utc).timestamp()
-            if a.before_utc
-            else start.timestamp() + 86400
-        )
+        until = start.timestamp() + 86400
+        if a.before_utc is not None:
+            cut = time.fromisoformat(a.before_utc.replace("Z", "+00:00"))
+            if cut.utcoffset() not in (None, timedelta(0)):
+                raise ValueError(
+                    "--before-utc is a UTC cutoff, not a local or MT5 chart time with an offset"
+                )
+            until = datetime.combine(a.day, cut, timezone.utc).timestamp()
         out = study(
             a.logs_dir.expanduser(),
             a.day,
@@ -835,11 +1143,14 @@ def main(argv=None):
             Limits(a.basket_risk_usd, a.fee_per_lot, a.max_total_lot, a.add_require_m5),
             details=a.details,
             specs_path=a.specs,
+            diagnose=a.diagnose,
         )
     except (OSError, ValueError, TypeError, OverflowError) as e:
         p.exit(2, f"Offline audit: {e}\n")
     if a.json or a.details:
         print(json.dumps(out, ensure_ascii=False, allow_nan=False, indent=2))
+    elif a.diagnose:
+        display_diagnosis(out)
     else:
         display(out)
     return 0 if out["matched_n"] else 2

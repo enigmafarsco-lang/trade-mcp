@@ -341,3 +341,203 @@ def test_normalized_paper_and_gold_shadow_remain_separate(tmp_path):
     assert out["venues"]["PAPER"]["arms"]["BASE"]["net"] == -7
     assert out["venues"]["GOLD_SHADOW"]["arms"]["BASE"]["net"] == -0.7
     assert out["venues"]["PAPER"]["by_engine"]["ZSCORE_MR_24H"]["ADD1"]["risk_veto"] == 1
+
+
+def test_diagnose_clock_pair_and_green_to_red_share_real_receipt_cutoff(tmp_path, capsys):
+    _, _, path, journal = capture(tmp_path)
+    end = UTC0 + 721
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    plain = lab.study(tmp_path, DAY, end, [lab.GOLD])
+    diag = lab.study(tmp_path, DAY, end, [lab.GOLD], diagnose=True)
+    assert plain["venues"] == diag["venues"] and diag["matched_n"] == 1  # no changed arm or cohort
+    d = diag["symbols"][lab.GOLD]["diagnosis"]
+    c = d["clock"]
+    assert c["verified_window_rows"] == 73 and c["outside_window_file_rows"] == 5
+    assert c["last"] == dict(
+        mt5_chart="2021-02-03T02:12:00.000",
+        received_utc=lab.utc(UTC0 + 720.25),
+        chart_minus_receipt_s=7199.75,
+    )
+    assert c["chart_minus_receipt_range_s"] == [7199.75, 7199.75] and d["endpoint_failures"] == {}
+    assert d["green_to_red"] == [
+        dict(
+            engine="M5_EMA_PULLBACK_PRO",
+            side="BUY",
+            peak=1.9,
+            peak_utc=lab.utc(UTC0 + 470.25),
+            native_utc=lab.utc(UTC0 + 720.25),
+            reason="native",
+            journal=-0.70,
+            base=-0.70,
+            exit2=1.10,
+            exit3=0.70,
+        )
+    ]
+    assert d["native_followups"]["counts"] == {"no_later_closed_wave": 1}
+    args = [
+        "--logs-dir",
+        str(tmp_path),
+        "--day",
+        DAY.isoformat(),
+        "--symbols",
+        lab.GOLD,
+        "--diagnose",
+    ]
+    assert lab.main(args) == 0
+    text = capsys.readouterr().out
+    assert all(k in text for k in ("ORDERS=0", "CLOCK", "GREEN→RED", "NEXT", "native"))
+    assert (
+        "MUST-NOT-PRINT" not in text
+        and {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before
+    )
+    assert diag["files"][path.name]["sha256"] == plain["files"][path.name]["sha256"]
+    assert diag["files"][journal.name]["duplicate_key"] == 1
+
+
+@pytest.mark.parametrize(
+    "failure,pair_reason",
+    [
+        ("legacy", "open=no_clock_fields/close=no_clock_fields"),
+        ("mixed", "open=unverified_clock/close=outside_utc_window"),
+        ("bad", "open=unique/close=bad_quote_or_clock"),
+        ("missing", "open=absent/close=unique"),
+        ("reused", "open=unique/close=ambiguous"),
+        ("both", "open=no_clock_fields+outside_utc_window/close=absent"),
+        ("reversed", "both_unique_but_reversed"),
+    ],
+)
+def test_diagnosis_splits_rejected_exact_labels_never_promotes_them(tmp_path, failure, pair_reason):
+    qs, _, path, _ = capture(tmp_path)
+    end = UTC0 + 800
+    if failure == "legacy":
+        for q in qs:
+            del q["ts_basis"], q["received_ts_utc"]
+    elif failure == "mixed":
+        del qs[30]["ts_basis"]
+        qs[72]["received_ts_utc"] = end  # exclusive
+    elif failure == "bad":
+        qs[72]["ask"] = None
+    elif failure == "missing":
+        del qs[30]
+    elif failure == "both":
+        del qs[72]
+        qs.append({**qs[30], "received_ts_utc": end})
+        del qs[30]["ts_basis"], qs[30]["received_ts_utc"]
+    elif failure == "reversed":
+        qs[30], qs[72] = qs[72], qs[30]
+    else:
+        qs.insert(72, {**qs[72], "ask": qs[72]["ask"] + 0.10})
+    jsonl(path, qs)
+    out = lab.study(tmp_path, DAY, end, [lab.GOLD], diagnose=True)
+    row = out["symbols"][lab.GOLD]
+    assert (
+        row["matched_n"] == 0 and row["excluded"] == {lab.ENDPOINT_FAILURE: 1} and row["arms"] == {}
+    )
+    assert row["diagnosis"]["endpoint_failures"] == {pair_reason: 1}
+    if failure == "legacy":
+        clock = row["diagnosis"]["clock"]
+        assert clock["last"] is None and clock["both_clock_fields_absent_file_rows"] == len(qs)
+
+
+def test_native_followups_use_all_asof_journal_closes_not_just_repriced_waves(tmp_path):
+    _, row, _, j = capture(tmp_path)
+
+    def wave(engine, t0, t1, **changes):
+        return {
+            **row,
+            "engine": engine,
+            "opened_at": T + t0,
+            "closed_at": T + t1,
+            "recorded_utc": lab.utc(UTC0 + t1 + 0.25),
+            **changes,
+        }
+
+    a = wave("M5", 10, 50, side="sell")
+    b = wave("FAST", 70, 100, legs_count=3, net_pnl_usd=1.0)
+    c = wave("CALM", 90, 120)
+    d = wave("CALM", 130, 160, net_pnl_usd=-2.0)
+    # The next basket is actually open at 185, but still isn't a CLOSE known at this cutoff.
+    later = wave("FUTURE", 170, 200)
+    jsonl(j, [b, a, b, d, c, later])  # out of file order and duplicated
+    jsonl(tmp_path / lab.JOURNALS[1], [{**a, "engine": "OTHER_SYMBOL", "symbol": "WTI_i"}])
+    out = lab.study(tmp_path, DAY, UTC0 + 200.25, [lab.GOLD, "WTI_i"], diagnose=True, details=True)
+    row = out["symbols"][lab.GOLD]
+    f = row["diagnosis"]["native_followups"]
+    assert (
+        row["journal_n"] == 4
+        and row["matched_n"] == 0
+        and out["files"][j.name]["duplicate_key"] == 1
+    )
+    assert f["counts"] == {
+        "other_engine": 1,
+        "already_open_at_exit": 1,
+        "same_engine": 1,
+        "no_later_closed_wave": 1,
+    }
+    assert sum(f["counts"].values()) == len(f["rows"]) == row["journal_n"]
+    assert out["diagnosis_totals"]["GOLD_SHADOW"]["next_counts"] == f["counts"]
+    assert out["diagnosis_totals"]["PAPER"]["next_counts"] == {"no_later_closed_wave": 1}
+    assert f["rows"][0]["to_engine"] == "FAST" and f["rows"][0]["paired_receipt_gap_s"] == 20
+    assert [t["next_journal_net"] for t in f["transitions"]] == [
+        -2,
+        1,
+    ]  # no double counting after overlap
+    assert f["transitions"][-1]["same_side_n"] == 0
+    assert "FUTURE" not in json.dumps(out) and "MUST-NOT-PRINT" not in json.dumps(out)
+    wti = out["symbols"]["WTI_i"]["diagnosis"]
+    assert wti["native_followups"]["counts"] == {"no_later_closed_wave": 1} and wti["clock"] is None
+
+
+def test_next_at_same_millisecond_ties_unknown_names_and_clock_changes_are_not_attributions():
+    w, _ = pair(market())
+
+    def wave(a, b, name="M5", **kw):
+        return replace(w, opened=T + a, closed=T + b, recorded=UTC0 + b, engine=name, **kw)
+
+    def counts(*ws):
+        return lab.native_followups(ws, None)["counts"]
+
+    a = wave(3, 10)
+    assert counts(a, wave(10.0001, 11, "X"))["same_stamp_order_unknown"] == 1
+    assert counts(a, wave(4, 10, "X"), wave(14, 19, "Y")) == {
+        "same_stamp_order_unknown": 2,
+        "no_later_closed_wave": 1,
+    }
+    assert counts(a, wave(12, 14, "X"), wave(12.0001, 18, "Y")) == {
+        "multiple_next_at_same_stamp": 1,
+        "already_open_at_exit": 1,
+        "no_later_closed_wave": 1,
+    }
+    assert counts(a, wave(13, 20, "FAST_SHOCK6", named_engine=False))["unknown_engine"] == 1
+    assert counts(a, replace(wave(13, 20), recorded=UTC0 + 3620)) == {"clock_uncertain": 2}
+
+
+def test_paired_receipts_cannot_prove_a_handoff_backwards_or_across_a_tape_break():
+    qs = market()
+    w, t = pair(qs, start=100, end=150)
+    n, _ = pair(qs, start=160, end=200, engine="OTHER")
+    qs[t.index[n.opened]] = replace(qs[t.index[n.opened]], receipt=UTC0 + 149)
+    assert lab.native_followups([w, n], t)["counts"]["clock_uncertain"] == 1
+    qs[t.index[n.opened]] = replace(qs[t.index[n.opened]], receipt=UTC0 + 160.25, segment=2)
+    tr = lab.native_followups([w, n], t)["transitions"][0]
+    assert tr["n"] == 1 and not tr["paired_stamps_n"]  # only journal chart-label evidence
+
+
+def test_cli_rejects_offset_in_utc_cutoff_instead_of_silently_treating_it_as_utc(tmp_path, capsys):
+    capture(tmp_path)
+    argv = [
+        "--day",
+        DAY.isoformat(),
+        "--logs-dir",
+        str(tmp_path),
+        "--symbols",
+        lab.GOLD,
+        "--diagnose",
+        "--json",
+        "--before-utc",
+    ]
+    with pytest.raises(SystemExit) as exc:
+        lab.main(argv + ["02:12:01+02:00"])
+    assert exc.value.code == 2 and "UTC cutoff" in capsys.readouterr().err
+    assert lab.main(argv + ["00:12:01Z"]) == 0
+    assert json.loads(capsys.readouterr().out)["before_utc"] == lab.utc(UTC0 + 721)
