@@ -47,7 +47,14 @@ VARS = ("TRADE_MCP_GOLD_M5_COUNTER_STREAK", "TRADE_MCP_GOLD_M5_ATR_LEN")
 TOKEN_RX = re.compile(r"\s*(export\s+)?TRADE_MCP_GOLD_M5_(COUNTER_STREAK|ATR_LEN)\s*=\s*[^\s]*")
 SKIP_SUFFIX = {".py", ".md", ".pyc", ".so", ".png", ".jpg", ".gz", ".parquet", ".zip"}
 SKIP_DIRS = {".git", "node_modules", "__pycache__", "dist", "build", ".venv", ".cache"}
-DEFAULT_ROOTS = ["~", "/etc/cron.d", "/etc/cron.hourly", "/etc/cron.daily", "/etc/crontab"]
+MAX_FILE_BYTES = 2_000_000  # لاگ/فایل بزرگ: فقط اولین ۲MB برای ردیابی متغیرها خوانده می‌شود
+# دامنهٔ هدفمند: فقط جاهایی که واقعاً استارت/پیکربندی ابزارها نوشته می‌شود؛ نه کل خانه.
+DEFAULT_ROOTS = [
+    "~/trade-mcp-live", "~/scripts", "~/bin", "~/.config", "~/Desktop",
+    "~/.bashrc", "~/.bash_profile", "~/.profile", "~/.bash_aliases",
+    "~/.zshrc", "~/.zprofile", "~/.xprofile", "~/.env",
+    "/etc/cron.d", "/etc/cron.hourly", "/etc/cron.daily", "/etc/crontab",
+]
 
 
 def is_binary(p: Path, sniff: int = 4096) -> bool:
@@ -61,7 +68,13 @@ def is_binary(p: Path, sniff: int = 4096) -> bool:
 
 def scan_file(p: Path) -> list[tuple[int, str]]:
     try:
-        text = p.read_text(encoding="utf-8", errors="ignore")
+        size = p.stat().st_size
+    except OSError:
+        return []
+    try:
+        with p.open("rb") as fh:
+            chunk = fh.read(MAX_FILE_BYTES if size > MAX_FILE_BYTES else -1)
+        text = chunk.decode("utf-8", errors="ignore")
     except OSError:
         return []
     hits = []
@@ -76,6 +89,11 @@ def line_is_systemd_env(line: str) -> bool:
 
 
 def apply_to_file(p: Path, hits: list[tuple[int, str]], stamp: str) -> str:
+    try:
+        if p.stat().st_size > MAX_FILE_BYTES:
+            return "skipped (فایل بزرگ‌تر از ۲ مگابایت — دستی ویرایشش کن)"
+    except OSError:
+        return "skipped (غیرقابل‌دسترسی)"
     text = p.read_text(encoding="utf-8", errors="ignore")
     lines = text.splitlines(keepends=True)
     changed = False
@@ -150,6 +168,10 @@ def main() -> int:
         roots.append(p)
 
     print(f"== decommission gold knobs — mode: {'APPLY' if args.yes else 'SCAN ONLY'} ==\n")
+    print("دامنهٔ اسکن:")
+    for r in roots:
+        print(f"    {r}")
+    print()
 
     findings: list[tuple[Path, list[tuple[int, str]]]] = []
     skipped_manual: list[tuple[Path, list[tuple[int, str]]]] = []
@@ -187,8 +209,10 @@ def main() -> int:
     for r in roots:
         walk(r)
 
+    started = time.time()
     if not findings and not skipped_manual:
         print("هیچ جا تنظیمی برای دو متغیر پیدا نشد — چیزی برای حذف نیست.\n")
+    print(f"(اسکن در {time.time() - started:.1f} ثانیه تمام شد؛ {len(findings) + len(skipped_manual)} فایل با رد/اشاره پیدا شد)\n")
     for f, hits in findings:
         print(f"--- {f}")
         for ln, line in hits:
