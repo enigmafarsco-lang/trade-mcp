@@ -917,6 +917,155 @@ def hypothesis_tests(
         "day_count": len(by_day),
     }
 
+
+def walk_forward_filter(rows: list[dict[str, Any]], *, symbols: bool = True, hours: bool = True,
+                        min_trades: int = 5) -> dict[str, Any]:
+    """The honest version of "drop the losing symbols/hours".
+
+    B/C/D pick the bad symbols by looking at ALL the days, then report what those same
+    days would have made without them. That is circular: the answer is inside the choice.
+    Here the filter may only use days BEFORE the one it is applied to -- pick, then test,
+    then move on. Whatever this prints is the number that is not a wish.
+    """
+    days = sorted({_day(r["closed"]) for r in rows})
+    if len(days) < 3:
+        return {"days": len(days), "skipped": "need at least 3 distinct days"}
+    per_day: dict[str, dict[str, float]] = {}
+    total_base = total_kept = 0.0
+    applied = 0
+    for day in days[1:]:
+        past = [r for r in rows if _day(r["closed"]) < day]
+        today = [r for r in rows if _day(r["closed"]) == day]
+        if not past or not today:
+            continue
+        bad_syms: set[str] = set()
+        bad_hours: set[int] = set()
+        if symbols:
+            agg: dict[str, list[float]] = defaultdict(list)
+            for r in past:
+                agg[r["symbol"]].append(r["pnl"])
+            bad_syms = {k for k, v in agg.items() if len(v) >= min_trades and sum(v) < 0}
+        if hours:
+            aggh: dict[int, list[float]] = defaultdict(list)
+            for r in past:
+                aggh[datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour].append(r["pnl"])
+            bad_hours = {k for k, v in aggh.items() if len(v) >= 3 and sum(v) < 0}
+        kept = [
+            r for r in today
+            if r["symbol"] not in bad_syms
+            and datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour not in bad_hours
+        ]
+        base = sum(r["pnl"] for r in today)
+        keep = sum(r["pnl"] for r in kept)
+        kept_share = (len(kept) / len(today)) if today else 0.0
+        per_day[day] = {
+            "kept_share": round(kept_share, 3),
+            "base": round(base, 2),
+            "kept": round(keep, 2),
+            "delta": round(keep - base, 2),
+            "blocked_symbols": len(bad_syms),
+            "blocked_hours": len(bad_hours),
+            "trades": len(today),
+            "kept_trades": len(kept),
+        }
+        total_base += base
+        total_kept += keep
+        applied += 1
+    deltas = [v["delta"] for v in per_day.values()]
+    shares = [v["kept_share"] for v in per_day.values()]
+    mean_share = sum(shares) / len(shares) if shares else 0.0
+    # A filter that blocks 90% of the day "makes money" by not trading. That is not a
+    # result, it is the tool deleting the record, so it is flagged instead of reported.
+    overfit = mean_share < 0.50
+    return {
+        "kept_share_mean": round(mean_share, 3),
+        "overfit_warning": (
+            f"the filter kept only {100 * mean_share:.0f}% of the trades; a variant that wins by "
+            "barely trading is overfitted, not fixed"
+        ) if overfit else None,
+        "days": len(days),
+        "applied_days": applied,
+        "net_base": round(total_base, 2),
+        "net_kept": round(total_kept, 2),
+        "delta": round(total_kept - total_base, 2),
+        "days_better": sum(1 for d in deltas if d > 0.01),
+        "days_worse": sum(1 for d in deltas if d < -0.01),
+        "days_inert": sum(1 for d in deltas if abs(d) <= 0.01),
+        "per_day": per_day,
+        "note": "filter chosen only from earlier days; this is the out-of-sample number",
+    }
+
+def variant_by_day(rows: list[dict[str, Any]], *, bad_symbols: tuple[str, ...],
+                   drop_hours: tuple[int, ...]) -> dict[str, Any]:
+    """Every hypothesis test, split by day: how many days it helps and how many it hurts.
+
+    A +$697 variant that helps on 2 days and hurts on 6 is not a fix, it is one lucky
+    day. This makes that visible instead of hiding it inside one total.
+    """
+    days = sorted({_day(r["closed"]) for r in rows})
+    base_by_day = {d: sum(r["pnl"] for r in rows if _day(r["closed"]) == d) for d in days}
+    profitable_rules = {r["reason"] for r in rows if sum(x["pnl"] for x in rows if x["reason"] == r["reason"]) > 0}
+    bs, dh = set(bad_symbols), set(drop_hours)
+    preds = {
+        "drop named symbols": lambda r: r["symbol"] not in bs,
+        "drop named hours": lambda r: datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour not in dh,
+        "drop both": lambda r: r["symbol"] not in bs
+        and datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour not in dh,
+        "keep profitable exit rules (look-ahead)": lambda r: r["reason"] in profitable_rules,
+        "drop the stop trades entirely": lambda r: r["reason"] not in STOP_REASONS,
+        "drop instant stops": lambda r: not (
+            r["reason"] in STOP_REASONS and not r.get("clock_skew")
+            and 0 <= r["closed"] - r["opened"] <= INSTANT_STOP_SEC
+        ),
+        "drop trades opened within 300s of a stop": lambda r: True,
+    }
+    out: dict[str, Any] = {}
+    for name, pred in preds.items():
+        if name.startswith("drop trades opened"):
+            continue
+        kept = [r for r in rows if pred(r)]
+        by_day = {d: sum(r["pnl"] for r in kept if _day(r["closed"]) == d) for d in days}
+        deltas = [by_day[d] - base_by_day[d] for d in days]
+        out[name] = {
+            "trades": len(kept),
+            "net": round(sum(by_day.values()), 2),
+            "delta": round(sum(deltas), 2),
+            "days_better": sum(1 for x in deltas if x > 0.01),
+            "days_worse": sum(1 for x in deltas if x < -0.01),
+            "worst_day_delta": round(min(deltas), 2) if deltas else 0.0,
+        }
+    return {"days": len(days), "base_net": round(sum(base_by_day.values()), 2), "variants": out}
+
+def print_walk_forward(wf: dict[str, Any], by_day: dict[str, Any]) -> None:
+    if not wf or wf.get("skipped"):
+        return
+    print()
+    print("=" * 120)
+    print("IS IT A FIX OR A WISH?  |  same filters, chosen only from the past, tested on the next day")
+    print("=" * 120)
+    print(f"  in-sample answer (B/C/D above) is circular: the filter was picked by looking at all "
+          f"{wf['days']} days.")
+    print(f"  out-of-sample: {wf['applied_days']} days, filter rebuilt each morning from earlier days only")
+    print(f"  baseline on those days ${wf['net_base']:+.2f}   with the filter ${wf['net_kept']:+.2f}"
+          f"   delta ${wf['delta']:+.2f}")
+    print(f"  days better: {wf['days_better']}   days worse: {wf['days_worse']}"
+          f"   days unchanged: {wf['days_inert']}"
+          f"   (filter kept {100 * wf['kept_share_mean']:.0f}% of trades)")
+    if wf.get("overfit_warning"):
+        print(f"  !! {wf['overfit_warning'].upper()}")
+    for day, d in wf["per_day"].items():
+        print(f"     {day}  base ${d['base']:>+8.2f}  kept ${d['kept']:>+8.2f}  delta ${d['delta']:>+8.2f}"
+              f"   blocked {d['blocked_symbols']} sym / {d['blocked_hours']} h")
+    v = by_day.get("variants") or {}
+    if v:
+        print(f"  -- day-by-day consistency of every variant (baseline ${by_day['base_net']:+.2f})")
+        print(f"     {'variant':42s} {'delta$':>9s} {'better':>7s} {'worse':>6s} {'worst day':>10s}")
+        for name, d in v.items():
+            print(f"     {name:42s} {d['delta']:>+9.2f} {d['days_better']:>7d} {d['days_worse']:>6d}"
+                  f" {d['worst_day_delta']:>+10.2f}")
+    print("  READ: a variant that is only better on a few days and worse on most is noise,")
+    print("        even when its total is positive. The walk-forward delta is the one to trust.")
+
 def print_hypotheses(tests: dict[str, Any]) -> None:
     if not tests.get("base", {}).get("trades"):
         return
@@ -1312,6 +1461,9 @@ def main(argv: list[str] | None = None) -> int:
             "instant": instant_stop_anatomy(rows),
             "worst_trades": worst_trades(rows),
             "hard_sl_cohort": hard_sl_cohort(rows),
+            "walk_forward": walk_forward_filter(rows),
+            "by_day": variant_by_day(rows, bad_symbols=tuple(args.bad_symbols),
+                                     drop_hours=tuple(args.drop_hours)),
         }
         if not args.json:
             print_ledger(report["ledger"], files)
@@ -1321,6 +1473,7 @@ def main(argv: list[str] | None = None) -> int:
             print_instant(report["instant"])
             print_worst(report["worst_trades"])
             print_hard_sl(report["hard_sl_cohort"])
+            print_walk_forward(report["walk_forward"], report["by_day"])
         else:
             print(json.dumps(report, indent=2, default=str))
     if args.json_out is not None:
