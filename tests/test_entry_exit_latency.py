@@ -739,3 +739,30 @@ def test_rows_that_close_before_they_open_are_not_fast_trades(tmp_path):
     rep = audit.ledger_report(rows)
     assert rep["clock_skew_rows"] == 1
     assert rep["hold_min_med"] == 15.0  # only the sane row counts
+
+
+def test_stop_distance_keeps_the_old_clamp_unless_the_atr_floor_is_armed():
+    from trade_mcp.quant_github_accel_lab import TickRobustZScoreConfig, _stop_distance
+
+    cfg = TickRobustZScoreConfig(min_sl_price=3.2, max_sl_price=4.8, sl_atr_mult=2.5)
+    # default: exactly the old expression, whatever the ATR
+    for atr in (0.2, 1.0, 3.0, 40.0):
+        assert _stop_distance(cfg, atr) == min(4.8, max(3.2, 2.5 * atr))
+
+    # armed: the stop can never sit closer than 1.1 ATR
+    cfg.min_sl_atr_mult = 1.1
+    assert _stop_distance(cfg, 0.5) == pytest.approx(3.2)   # clamp still applies
+    assert _stop_distance(cfg, 1.0) == pytest.approx(3.2)   # 1.1 ATR < dollar floor
+    assert _stop_distance(cfg, 2.0) == pytest.approx(4.8)   # 2.2 ATR floor, capped at 4.8
+    assert _stop_distance(cfg, 4.0) == pytest.approx(4.8)   # 4.4 ATR floor, capped
+
+
+def test_stop_floor_env_switch_is_off_by_default(monkeypatch):
+    from trade_mcp import all_weather_paper as aw
+
+    monkeypatch.delenv("TRADE_MCP_SL_MIN_ATR", raising=False)
+    assert aw._build_zscore_mr_24h_cfg().min_sl_atr_mult == 0.0
+    monkeypatch.setenv("TRADE_MCP_SL_MIN_ATR", "1.1")
+    assert aw._build_zscore_mr_24h_cfg().min_sl_atr_mult == 1.1
+    monkeypatch.setenv("TRADE_MCP_SL_MIN_ATR", "not a number")
+    assert aw._build_zscore_mr_24h_cfg().min_sl_atr_mult == 0.0

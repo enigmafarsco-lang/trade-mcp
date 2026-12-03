@@ -49,6 +49,26 @@ _LATENCY_ENV: tuple[tuple[str, str, type], ...] = (
     ("TRADE_MCP_M5_FRESH_BAR_AFTER_EXIT", "require_fresh_bar_after_exit", bool),
 )
 
+# Env -> stop-distance floor for the z-score / shock engines. Those place a flat dollar
+# stop ($3.20-$4.80 on gold), which the ledger showed is honoured (R=1.02) but sits
+# inside one bar's noise. Setting this to e.g. 1.1 makes the stop at least 1.1 x ATR.
+_STOP_ENV: tuple[tuple[str, str, type], ...] = (
+    ("TRADE_MCP_SL_MIN_ATR", "min_sl_atr_mult", float),
+)
+
+
+def env_stop_overrides() -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for env_name, key, kind in _STOP_ENV:
+        raw = (os.environ.get(env_name) or "").strip()
+        if not raw:
+            continue
+        try:
+            out[key] = kind(raw)
+        except (TypeError, ValueError):
+            continue
+    return out
+
 
 def env_latency_overrides() -> dict[str, Any]:
     """Latency settings explicitly requested through the process environment."""
@@ -135,7 +155,7 @@ def _build_zscore_mr_24h_cfg(*, leg_lot: float = 0.01, engine_version: str = "v5
     if engine_version in ("v4", "v5"):
         # Bug #4 + Risk-Parity Sizing: tight SL ($3.20..$4.80), causal 30m/60m breakout guard,
         # and ~$4.80/trade SL risk parity with SHOCK10 ($4.50), MACRO_WAVE ($4.50), and VSNAP6 ($5.60).
-        return TickRobustZScoreConfig(
+        return _apply_stop_overrides(TickRobustZScoreConfig(
             name="ZSCORE_MR_24H",
             bar_sec=60,
             entry_z=2.2,
@@ -155,8 +175,8 @@ def _build_zscore_mr_24h_cfg(*, leg_lot: float = 0.01, engine_version: str = "v5
             block_counter_30m=9.0,
             block_counter_60m=12.0,
             active_server_hours=None,
-        )
-    return TickRobustZScoreConfig(
+        ))
+    return _apply_stop_overrides(TickRobustZScoreConfig(
         name="ZSCORE_MR_24H",
         bar_sec=60,
         entry_z=2.2,
@@ -174,7 +194,15 @@ def _build_zscore_mr_24h_cfg(*, leg_lot: float = 0.01, engine_version: str = "v5
         night_sd_cost_mult=2.2,
         night_tp_cost_mult=3.2,
         active_server_hours=None,
-    )
+    ))
+
+
+def _apply_stop_overrides(cfg: Any) -> Any:
+    """Widen a flat-dollar stop to an ATR floor when the operator asks for it."""
+    overrides = env_stop_overrides()
+    if not overrides or not hasattr(cfg, "min_sl_atr_mult"):
+        return cfg
+    return replace(cfg, **overrides)
 
 
 def _scale_cfg_lots(cfg: Any, risk_multiplier: float) -> Any:

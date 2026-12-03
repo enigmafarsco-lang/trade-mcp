@@ -767,6 +767,18 @@ class RapidBurstAccelEngine:
 # 3) GITHUB TICK-ROBUST CLOSED-BAR Z-SCORE MEAN REVERSION (24H + NIGHT!)
 #    (Causal port of n30dyn4m1c/gold-pro-scalper & GoldReversionGuard)
 # =====================================================================
+def _stop_distance(cfg: Any, atr: float) -> float:
+    """Stop distance in price: the old dollar clamp, optionally floored by ATR.
+
+    `min_sl_atr_mult` is opt-in (default 0.0 = byte-for-byte the previous behaviour),
+    so the flat $3.20-$4.80 stop can be widened only on the symbols where the audit
+    showed it sits inside normal noise.
+    """
+    base = max(float(cfg.min_sl_price), float(cfg.sl_atr_mult) * float(atr))
+    floored = max(base, float(cfg.min_sl_atr_mult) * float(atr))
+    return min(float(cfg.max_sl_price), floored)
+
+
 @dataclass
 class TickRobustZScoreConfig:
     """Closed-bar Z-Score Mean Reversion built for real Every-Tick XAUUSD spreads."""
@@ -802,6 +814,11 @@ class TickRobustZScoreConfig:
     variable_lot_by_z: bool = True  # larger Z stretch -> slightly larger lot (bounded)
     max_lot: float = 0.04
     min_sl_price: float = 4.50
+    # Opt-in floor in ATR units. The dollar floor below is a flat number, so on a quiet
+    # gold tape it sits inside one bar's range and the stop is pure noise (measured:
+    # 333 stop-outs at a tight $5.76 cluster, R=1.02, i.e. honoured but meaningless).
+    # 0.0 keeps the old behaviour exactly.
+    min_sl_atr_mult: float = 0.0
     sl_atr_mult: float = 2.5
     max_sl_price: float = 8.50
     be_atr_mult: float = 1.0  # move SL to BE + spread once 1x ATR in profit
@@ -1135,7 +1152,7 @@ class TickRobustZScoreEngine:
                         macro_ok = False
 
                 if turn_ok and adx_ok and vol_ok and sd_ok and tp_ok and macro_ok:
-                    sl_dist = min(self.cfg.max_sl_price, max(self.cfg.min_sl_price, self.cfg.sl_atr_mult * ind["atr"]))
+                    sl_dist = _stop_distance(self.cfg, ind["atr"])
                     lot = self.cfg.leg_lot
                     if self.cfg.variable_lot_by_z:
                         z_mult = _clip(abs(z1) / eff_entry_z, 1.0, 2.0)
@@ -1538,6 +1555,7 @@ class DonchianBreakoutConfig:
 
     # Risk & trend-following trail
     min_sl_price: float = 2.40
+    min_sl_atr_mult: float = 0.0  # opt-in ATR floor; 0.0 = old behaviour
     sl_atr_mult: float = 2.0
     max_sl_price: float = 4.20
     be_arm_price: float = 1.60
@@ -1848,7 +1866,7 @@ class DonchianBreakoutEngine:
                         acc_ok = (not self.cfg.require_accel) or ((ph["accel"] * sdir) > 0.0 and (ph["vel_now"] * sdir) > 0.05)
                         if m30_ok and acc_ok:
                             atr = sum(list(self._tr_hist)[-self.cfg.atr_period :]) / self.cfg.atr_period
-                            sl_dist = min(self.cfg.max_sl_price, max(self.cfg.min_sl_price, self.cfg.sl_atr_mult * atr))
+                            sl_dist = _stop_distance(self.cfg, atr)
                             entry_px = ask if sdir == 1 else bid
                             lot = self.cfg.leg_lot
                             if self.cfg.variable_l1_lot and ph["ready"] > 0.5:
