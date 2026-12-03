@@ -41,3 +41,5 @@ inventory.json.gz
 owner-regimes-*.json.gz
 owner-log-map-*/
 owner-study.*/
+private-inputs.json
+t2-holdout.*/

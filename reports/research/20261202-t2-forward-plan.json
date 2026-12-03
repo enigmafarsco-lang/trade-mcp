@@ -1,0 +1,128 @@
+{
+  "calibration_before_utc_exclusive": "2026-12-02T17:14:08Z",
+  "calibration_day": "2026-12-02",
+  "calibration_sha256": "242185f83f5f105f3532110ee7c356058346cee14b8d02dc955db65a02eac41d",
+  "clock": "VERIFIED",
+  "costs": "same native bid/ask, default specs, fee 0, one extra entry spread per leg for stress",
+  "coverage": "report every planned cell; no replacement days, symbols, or seeds",
+  "days_utc": [
+    "2026-12-07",
+    "2026-12-08",
+    "2026-12-09",
+    "2026-12-10",
+    "2026-12-11"
+  ],
+  "end_utc_exclusive": "2026-12-12T00:00:00+00:00",
+  "frequency_check": "descriptive only: both active and ratio of larger to smaller entry count (T2 vs blind mean) <= 1.25; exclude no seeds",
+  "gate": "BLAKE2b-64(protocol|ISO file day|symbol|decimal seed|verified quote index), big-endian",
+  "min_warm_seconds": 1800,
+  "money_resolution": "individual arm levels rounded to cents; T2 minus mean sign unresolved within one cent",
+  "offers_by_symbol": {
+    "AUDJPY_i": {
+      "ALL_WAVES": 37,
+      "T2_LONGER": 11
+    },
+    "BITCOIN_i": {
+      "ALL_WAVES": 30,
+      "T2_LONGER": 9
+    },
+    "CRUDEF7_i": {
+      "ALL_WAVES": 26,
+      "T2_LONGER": 10
+    },
+    "DJCJPC_i": {
+      "ALL_WAVES": 27,
+      "T2_LONGER": 9
+    },
+    "ETHEREUM_i": {
+      "ALL_WAVES": 32,
+      "T2_LONGER": 9
+    },
+    "EURJPY_i": {
+      "ALL_WAVES": 38,
+      "T2_LONGER": 10
+    },
+    "GBPJPY_i": {
+      "ALL_WAVES": 33,
+      "T2_LONGER": 11
+    },
+    "GBPUSD_i": {
+      "ALL_WAVES": 28,
+      "T2_LONGER": 2
+    },
+    "GER40_i": {
+      "ALL_WAVES": 22,
+      "T2_LONGER": 9
+    },
+    "MICRON TECH CFD_i": {
+      "ALL_WAVES": 36,
+      "T2_LONGER": 11
+    },
+    "NAS100_i": {
+      "ALL_WAVES": 30,
+      "T2_LONGER": 10
+    },
+    "PALANTIR TECH CFD_i": {
+      "ALL_WAVES": 32,
+      "T2_LONGER": 7
+    },
+    "SOXX ETF CFD_i": {
+      "ALL_WAVES": 40,
+      "T2_LONGER": 10
+    },
+    "TQQQUS ETF CFD_i": {
+      "ALL_WAVES": 29,
+      "T2_LONGER": 6
+    },
+    "UPRO ETF CFD_i": {
+      "ALL_WAVES": 34,
+      "T2_LONGER": 7
+    },
+    "US30_i": {
+      "ALL_WAVES": 27,
+      "T2_LONGER": 7
+    },
+    "US500_i": {
+      "ALL_WAVES": 29,
+      "T2_LONGER": 3
+    },
+    "USDJPY_i": {
+      "ALL_WAVES": 35,
+      "T2_LONGER": 16
+    },
+    "WTI_i": {
+      "ALL_WAVES": 25,
+      "T2_LONGER": 10
+    },
+    "XAGUSD_i": {
+      "ALL_WAVES": 34,
+      "T2_LONGER": 7
+    },
+    "XAUUSD_i": {
+      "ALL_WAVES": 16,
+      "T2_LONGER": 4
+    }
+  },
+  "primary": "T2 stress_marked USD minus all-seed mean, per common observed warm hour, per symbol/day",
+  "probability": "T2_LONGER / ALL_WAVES pre-occupancy range signals in calibration, per symbol",
+  "protocol": "owner-t2-forward/v1",
+  "replay_sources_sha256": "47db75ba716a0f758813166cdc3774a0134811dd286b73c703eb061bd776cc11",
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ]
+}

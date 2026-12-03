@@ -1,4 +1,4 @@
-"""Predeclared discretion-to-rules experiment. Only called by offline_m5_turn_ladder.
+"""Predeclared discretion-to-rules experiment. Offline owner-rule replay and shared forward-only quote feed.
 
 All decisions run forward on observed quotes. No broker, files, journal inputs, training
 or order API. See docs/OFFLINE-OWNER-REGIMES-FA.md for assumptions and counterfactuals.
@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import math
 from collections import Counter, defaultdict, deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -406,7 +407,8 @@ def trigger(mode, f, fast, q, forming_open):
 
 
 class Engine:
-    def __init__(self, rule, spec, costs):
+    def __init__(self, rule, spec, costs, *, offer_gate: Callable[[int], bool] | None = None):
+        self.offer_gate = offer_gate  # optional offline thinning; sees ONLY the current quote index
         self.r, self.spec, self.costs = rule, spec, costs
         self.base = round(
             math.ceil(spec.volume_min / spec.volume_step - 1e-9) * spec.volume_step, 8
@@ -484,6 +486,9 @@ class Engine:
         self.last_signal = f.last  # one candidate per completed M1, including all rejected offers
         g = self.gates
         g["signals"] += 1
+        if self.offer_gate is not None and not self.offer_gate(i):
+            g["blind_skip"] += 1
+            return  # last_signal already consumed this offer; no intrabar redraw
         if r.name == "ALIGN":
             self.opportunities.append(i)  # ledger overlay ex post only
         if self.b is not None:
@@ -873,11 +878,11 @@ class WaveCheck:
             self.pending = None
 
 
-class Run:
-    """One symbol, file day and clock domain. The parent owns segmentation and shared features."""
+class EngineFeed:
+    """One symbol, file day and clock domain. Each supplied engine owns its basket state."""
 
-    def __init__(self, spec, costs):
-        self.engines = {r.name: Engine(r, spec, costs) for r in RULES}
+    def __init__(self, engines: dict[str, Engine]):
+        self.engines = engines
         self.waves = WaveCheck()
         self.exposure = defaultdict(Counter)
         self.frames = Counter()
@@ -952,6 +957,11 @@ class Run:
         for e in self.engines.values():
             e.end(i, q)
         self.waves.end()
+
+
+class Run(EngineFeed):
+    def __init__(self, spec, costs):
+        super().__init__({r.name: Engine(r, spec, costs) for r in RULES})
 
     def report(self):
         skipped = {"TEHRAN_1_2": "requires verified receipt"} if self.has_utc is False else {}

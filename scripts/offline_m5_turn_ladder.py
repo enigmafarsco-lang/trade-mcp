@@ -521,6 +521,25 @@ def compare_exit_times(base: dict, turn: dict) -> Counter:
     return out
 
 
+def observed_quotes(rows):
+    """Yield (original quote index, quote, cold-start) without bridging a gap or 5-minute freeze."""
+    prev = None
+    frozen = False
+    change_ts = 0.0
+    for i, q in enumerate(rows):
+        now = q.receipt if q.receipt is not None else q.ts
+        new = prev is None or q.segment != prev.segment
+        was_frozen = frozen
+        if new or (q.bid, q.ask) != (prev.bid, prev.ask):
+            change_ts = now
+            frozen = False
+        elif now - change_ts >= 300:
+            frozen = True
+        if not frozen:
+            yield i, q, new or was_frozen
+        prev = q
+
+
 def replay(
     rows: list[lab.Quote],
     spec: lab.AlpariSymbolSpec,
@@ -539,8 +558,7 @@ def replay(
     reference, counts, arms = [], defaultdict(Counter), {}
     prev = None
     prev_i = -1
-    change_ts = trade_from = 0.0
-    frozen = False
+    trade_from = 0.0
     segments = usable = warm_ticks = 0
     same_entries = Counter()
 
@@ -560,49 +578,37 @@ def replay(
             for name, arm in arms.items():
                 counts[name].update(arm.counts)
 
-    for i, q in enumerate(rows):
-        # On data loss or freeze, end the observed path and cold-start another.
-        # No P/L across the hole, and no fill or cooldown inherited over it.
-        now = q.receipt if q.receipt is not None else q.ts
-        new = prev is None or q.segment != prev.segment
-        if new or (q.bid, q.ask) != (prev.bid, prev.ask):
-            change_ts = now
-            frozen = False
-        elif now - change_ts >= 300:
-            frozen = True
-        if new or frozen or not arms:
+    for i, q, start_segment in observed_quotes(rows):
+        if start_segment:
             end()
-            arms = {}
-            if not frozen:
-                arms = {n: Arm(n, spec, costs, scores) for n in policies}
-                features = TapeSignal(spec.digits)
-                if owner is not None:
-                    owner.begin()
-                segments += 1
-                # Discard a partial initial M5; allow only natural closed-bar warmup.
-                trade_from = (int(q.ts // 300) + (q.ts % 300 != 0)) * 300
-        if arms:
-            sig = features.update(q)
-            warm = False
-            native_entry = 0
-            if q.ts >= trade_from:
-                unit = lab.usd_unit(spec, q, fx)
-                for arm in arms.values():
-                    arm.step(i, q, sig, unit)
-                usable += 1
-                native = arms["NATIVE180"]
-                engine = native.eng
-                warm = (
-                    len(engine._bars) >= max(engine.cfg.ema_slow, engine.cfg.atr_len + 2)
-                    and (engine._atr or 0) > 0
-                )
-                warm_ticks += int(warm)
-                if owner is not None and native.legs and native.entry_index == i:
-                    native_entry = native.side
-            else:
-                unit = None  # Owner needs 30 closed M1s, necessarily past this partial first M5.
+            arms = {n: Arm(n, spec, costs, scores) for n in policies}
+            features = TapeSignal(spec.digits)
             if owner is not None:
-                owner.step(i, q, sig, features.bars.m5, unit, warm, native_entry)
+                owner.begin()
+            segments += 1
+            # Discard a partial initial M5; allow only natural closed-bar warmup.
+            trade_from = (int(q.ts // 300) + (q.ts % 300 != 0)) * 300
+        sig = features.update(q)
+        warm = False
+        native_entry = 0
+        if q.ts >= trade_from:
+            unit = lab.usd_unit(spec, q, fx)
+            for arm in arms.values():
+                arm.step(i, q, sig, unit)
+            usable += 1
+            native = arms["NATIVE180"]
+            engine = native.eng
+            warm = (
+                len(engine._bars) >= max(engine.cfg.ema_slow, engine.cfg.atr_len + 2)
+                and (engine._atr or 0) > 0
+            )
+            warm_ticks += int(warm)
+            if owner is not None and native.legs and native.entry_index == i:
+                native_entry = native.side
+        else:
+            unit = None  # Owner needs 30 closed M1s, necessarily past this partial first M5.
+        if owner is not None:
+            owner.step(i, q, sig, features.bars.m5, unit, warm, native_entry)
         prev_i, prev = i, q
     end()
     arms_out = {a: v.summary() for a, v in scores.items()}

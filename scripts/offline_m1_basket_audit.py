@@ -17,6 +17,7 @@ import math
 import sys
 from bisect import bisect_right
 from collections import Counter, defaultdict, deque
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
@@ -49,10 +50,11 @@ def utc(stamp):
     return datetime.fromtimestamp(stamp, timezone.utc).isoformat(timespec="milliseconds")
 
 
-def prefix_rows(path, size, meta):
+def prefix_rows(path, size, meta, *, source=None):
     """Pin complete lines in the original append order; identify the input, not the machine."""
     h = hashlib.sha256()
-    with path.open("rb") as f:
+    handle = path.open("rb") if source is None else nullcontext(source)
+    with handle as f:
         left = size
         while left:
             line = f.readline(left)
@@ -94,7 +96,18 @@ class Quote:
 
 
 class Tape:
-    def __init__(self, path, size, start, until, endpoints, *, diagnose=False):
+    def __init__(
+        self,
+        path,
+        size,
+        start,
+        until,
+        endpoints,
+        *,
+        diagnose=False,
+        source=None,
+        expected_symbol=None,
+    ):
         self.rows: list[Quote] = []
         self.index: dict[float, int] = {}
         self.meta = Counter()
@@ -112,7 +125,7 @@ class Tape:
             if key in endpoints:
                 self.rejected_endpoints[key].add(why)
 
-        for r in prefix_rows(path, size, self.meta):
+        for r in prefix_rows(path, size, self.meta, source=source):
             try:
                 if "received_ts_utc" not in r or r.get("ts_basis") != "mt5_chart":
                     self.meta["unverified_clock"] += 1
@@ -129,8 +142,15 @@ class Tape:
                         note_rejection(r, "outside_utc_window")
                     cut = True
                     continue
+                if (
+                    expected_symbol is not None
+                    and r.get("symbol", expected_symbol) != expected_symbol
+                ):
+                    self.meta["wrong_symbol"] += 1
+                    cut = True
+                    continue
                 ts, bid, ask = (number(r[k]) for k in ("ts", "bid", "ask"))
-                if not (ts > 0 and 0 < bid <= ask <= 1e12):
+                if not (0 < ts < 253402300799 and 0 < bid <= ask <= 1e12):
                     raise ValueError
             except (KeyError, ValueError, TypeError, OverflowError):
                 self.meta["bad_quote"] += 1
