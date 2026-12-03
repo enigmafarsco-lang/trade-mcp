@@ -94,19 +94,34 @@
 
 ---
 
-## ۴) در خروجی جدیدت این سه خط را بفرست
+## ۴) یک بلوک کپی‌پیست: دانلود + بررسی + اجرا
+
+دفعه‌ی قبل فقط `cd` و اجرا شد و مرحله‌ی دانلود جا افتاد، برای همین خروجی همان نسخه‌ی
+قدیم بود. این را یک‌جا کپی کن:
 
 ```bash
-cd ~/lat-audit
-curl -sSL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/f85faf4326ca7b997db656639d1c699d196c909e" \
+mkdir -p ~/lat-audit && cd ~/lat-audit && mkdir -p reports
+
+curl -sSL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/f9806de1613877399f741e096bd9b6b8cdfcbf99" \
   | tar -xz --strip-components=1 --wildcards \
       '*/scripts/ab_stop_atr_replay.py' '*/scripts/audit_ledger.py' '*/src/trade_mcp/*'
-sha256sum scripts/audit_ledger.py | cut -c1-16     # باید: 2a4a5facc94707b0
+
+sha256sum scripts/audit_ledger.py | cut -c1-16      # باید بدهد: 289bb7c97c84ddd7
+python3 scripts/audit_ledger.py --version           # باید بدهد: 2026-12-03.4
 
 python3 scripts/audit_ledger.py --logs-dir ~/trade-mcp-live/logs \
   --bad-symbols AUDJPY_i US30_i DJCJPC_i GER40_i --drop-hours 2 3 4 \
   --json-out reports/ledger-next.json 2>&1 | tee reports/ledger-next.txt
 ```
+
+**چطور بفهمی نسخه درست است، بدون هش:** دو خط اول خروجی باید این باشد:
+
+```
+  script version 2026-12-03.4   |   blocks: HARD_SL COHORT, IS IT A FIX OR A WISH?, HOW TO READ THESE NUMBERS
+```
+
+اگر این خط نبود، نسخه قدیمی است. همین خط را برای همین گذاشتم.
+
 
 سه بخش را بفرست:
 1. `HARD_SL COHORT` (این بار باید باشد — هشت بررسی کن)
