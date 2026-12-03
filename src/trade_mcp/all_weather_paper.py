@@ -312,6 +312,7 @@ class AllWeatherPaperSuite:
     _daily_net_usd: float = field(default=0.0, init=False, repr=False)
     _daily_day: Any = field(default=None, init=False, repr=False)
     _stop_streak: int = field(default=0, init=False, repr=False)
+    _last_ts: float = field(default=0.0, init=False, repr=False)
     _eff_teleport_jump: float = field(default=0.0, init=False, repr=False)
     _last_quote: tuple[float, float] | None = field(default=None, init=False, repr=False)
     _last_change_ts: float = field(default=0.0, init=False, repr=False)
@@ -633,11 +634,7 @@ class AllWeatherPaperSuite:
         self.trades_closed.append(rec)
         # Risk caps: roll the day, accumulate the realised result, count consecutive
         # stops. Both caps are off by default so this only records.
-        last_ts = float(getattr(self, "_last_ts", 0.0) or 0.0)
-        day = datetime.fromtimestamp(last_ts, tz=timezone.utc).date() if last_ts else None
-        if day != self._daily_day:
-            self._daily_day = day
-            self._daily_net_usd = 0.0
+        self._roll_daily()
         self._daily_net_usd = round(self._daily_net_usd + pnl, 4)
         self._stop_streak = (self._stop_streak + 1) if self._hard_stop_reason(rec) else 0
         return rec
@@ -645,15 +642,20 @@ class AllWeatherPaperSuite:
     def _has_open_position(self) -> bool:
         return any(eng.basket is not None for eng in self.engines.values())
 
+    def _roll_daily(self) -> None:
+        """Move the realised P&L accumulator onto the day of the latest tick."""
+        last_ts = float(self._last_ts or 0.0)
+        day = datetime.fromtimestamp(last_ts, tz=timezone.utc).date() if last_ts else None
+        if day != self._daily_day:
+            self._daily_day = day
+            self._daily_net_usd = 0.0
+
     def _daily_loss_cap(self) -> float:
         """Extra $ risk allowed today, 0.0 when the cap is off or already reached."""
         cap = float(self.max_daily_loss_usd)
         if cap <= 0.0:
             return 0.0
-        last_ts = float(getattr(self, "_last_ts", 0.0) or 0.0)
-        day = datetime.fromtimestamp(last_ts, tz=timezone.utc).date() if last_ts else None
-        if day != self._daily_day:
-            return cap
+        self._roll_daily()
         return max(0.0, cap + self._daily_net_usd)
 
     def _hard_stop_reason(self, rec: dict[str, Any]) -> bool:
@@ -684,6 +686,10 @@ class AllWeatherPaperSuite:
     ) -> list[dict[str, Any]]:
         if bid <= 0.0 or ask <= 0.0 or ask < bid:
             return []
+        # The daily cap and the streak pause both need a clock. Without this the day
+        # never rolled and `_daily_loss_cap()` always answered "a fresh day, full
+        # budget", so TRADE_MCP_MAX_DAILY_LOSS_USD silently did nothing.
+        self._last_ts = float(ts)
         out_events: list[dict[str, Any]] = []
 
         # V5 Bug Fix #2: Suite-level stale-quote / market-close freeze & reopen-gap guard

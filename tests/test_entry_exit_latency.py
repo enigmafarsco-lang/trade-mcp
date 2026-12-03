@@ -797,3 +797,36 @@ def test_daily_loss_cap_and_stop_streak_are_recorded():
     assert cls.stop_streak_pause_sec == 0.0
     src = inspect.getsource(cls._record_closed_wave)
     assert "_daily_net_usd" in src and "_stop_streak" in src
+
+
+def test_daily_loss_cap_actually_engages(monkeypatch):
+    """The cap used to read a clock nobody set, so it answered "fresh day" forever."""
+    from trade_mcp import all_weather_paper as aw
+
+    monkeypatch.setenv("TRADE_MCP_MAX_DAILY_LOSS_USD", "50")
+    suite = aw.AllWeatherPaperSuite(initial_capital_usd=1000.0)
+    assert suite.max_daily_loss_usd == 50.0
+    suite.on_tick(ts=1_760_000_000.0, bid=2650.0, ask=2650.35, m1_context={"bias": 0})
+    assert suite._daily_loss_cap() == 50.0
+    suite._daily_net_usd = -60.0
+    assert suite._daily_loss_cap() == 0.0
+    suite._daily_net_usd = -20.0
+    assert suite._daily_loss_cap() == 30.0
+    suite._last_ts += 86_400.0
+    assert suite._daily_loss_cap() == 50.0
+
+
+def test_atr_floor_reaches_the_engine_that_actually_fires():
+    """FastSnap's fast_impulse arm is what VSNAP6 rides on real tape; it must be floored."""
+    from dataclasses import replace
+
+    from trade_mcp.fast_snap_engines import FastSnapEngine, fast_snap_profiles
+
+    cfg = dict(fast_snap_profiles(base_lot=0.02))["VSNAP_SHOCK_6"]
+    cfg = replace(cfg, active_server_hours=None, min_stop_atr_mult=1.5)
+    eng = FastSnapEngine(cfg=cfg, initial_capital_usd=1000.0)
+    eng.on_tick(ts=1_760_000_000.0, bid=2650.0, ask=2650.35, m1_context={"atr_price": 4.0})
+    assert eng.cfg._atr_hint == 4.0
+    from trade_mcp.fast_snap_engines import _floor_stop
+
+    assert _floor_stop(eng.cfg, eng.cfg.hard_stop_price) == 6.0
