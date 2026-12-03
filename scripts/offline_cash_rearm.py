@@ -31,6 +31,16 @@ FX = ("USDJPY_i", "EURJPY_i")
 PROTOCOL = "owner-cash-rearm/v1"
 
 
+@dataclass(frozen=True, slots=True)
+class Offer:
+    """Ordinary entry gates, evaluated from this quote; no position/clock gate here."""
+
+    side: int
+    unit: float
+    dist: float
+    risk: float  # planned entry-stop loss including the extra spread + round-trip fee
+
+
 @dataclass(slots=True)
 class Position:
     index: int
@@ -86,33 +96,27 @@ class Arm:
         self.last_exit = None
         self.stats.seg_bank = self.stats.seg_peak = 0.0
 
-    def step(self, i, q, f, roll, unit):
+    def manage(self, i, q, f, roll):
+        """Advance one already-open ticket; return its exit reason, never a new entry."""
         b = self.pos
-        if b is not None:
-            gain, pnl = b.value(q, self.costs.fee)
-            if gain <= b.stop_gain:
-                why = "locked_stop" if b.stop_gain >= 0 else "hard_stop"
-            elif self.target and pnl >= self.target - 1e-10:  # unrounded executable net USD
-                why = "cash_target"
-            elif roll and f.side == -b.side and f.run >= 2 and f.last - 60 >= b.opened:
-                why = "M1_turn"
-            else:
-                if gain >= b.dist:
-                    b.stop_gain = max(b.stop_gain, gain - b.dist)
-                self.stats.mark(pnl)
-                b.view.green |= lab.money(pnl) > 0
-                return
-            self.settle(i, q, why)
-            self.last_exit = Exit(q.receipt, q.ts, f.last, why)
-            return  # never close and reopen on one quote
+        gain, pnl = b.value(q, self.costs.fee)
+        if gain <= b.stop_gain:
+            why = "locked_stop" if b.stop_gain >= 0 else "hard_stop"
+        elif self.target and pnl >= self.target - 1e-10:  # unrounded executable net USD
+            why = "cash_target"
+        elif roll and f.side == -b.side and f.run >= 2 and f.last - 60 >= b.opened:
+            why = "M1_turn"
+        else:
+            if gain >= b.dist:
+                b.stop_gain = max(b.stop_gain, gain - b.dist)
+            self.stats.mark(pnl)
+            b.view.green |= lab.money(pnl) > 0
+            return
+        self.settle(i, q, why)
+        self.last_exit = Exit(q.receipt, q.ts, f.last, why)
+        return why
 
-        prev = self.last_exit
-        if prev and q.receipt < prev.receipt + 1.0:
-            return
-        # Only this matched control clips the entry evidence at the previous exit.
-        oldest = f.last - 60 * (self.entry_bars - 1)
-        if self.fresh and prev and oldest < prev.chart:
-            return
+    def offer(self, q, f, unit) -> Offer | None:
         # Deliberately no once-per-minute latch: reassess current costs and the latest
         # *closed* M1/M5 on each observed quote, even inside the same minute as a TP.
         side = f.side
@@ -128,6 +132,11 @@ class Arm:
             or not lab.legal(self.lot, self.spec)
         ):
             return
+        return Offer(side, unit, dist, risk)
+
+    def enter(self, i, q, f, offer):
+        side, unit, dist = offer.side, offer.unit, offer.dist
+        prev = self.last_exit
         v = owner.View(1, "base", self.stats)
         v.fill(self.lot, 0.0, q.spread, unit)
         b = self.pos = Position(
@@ -143,11 +152,26 @@ class Arm:
         if prev:
             gap = q.receipt - prev.receipt
             self.min_gap = gap if self.min_gap is None else min(gap, self.min_gap)
-            self.reused += int(oldest < prev.chart)
+            self.reused += int(f.last - 60 * (self.entry_bars - 1) < prev.chart)
             self.same_m1 += int(f.last == prev.last_m1)
             if prev.reason == "cash_target":
                 self.after_tp_same_m1 += int(f.last == prev.last_m1)
                 self.min_tp_gap = gap if self.min_tp_gap is None else min(gap, self.min_tp_gap)
+
+    def step(self, i, q, f, roll, unit):
+        if self.pos is not None:
+            self.manage(i, q, f, roll)
+            return  # never close and reopen on one quote
+        prev = self.last_exit
+        if prev and q.receipt < prev.receipt + 1.0:
+            return
+        # Only this matched control clips the entry evidence at the previous exit.
+        oldest = f.last - 60 * (self.entry_bars - 1)
+        if self.fresh and prev and oldest < prev.chart:
+            return
+        offer = self.offer(q, f, unit)
+        if offer is not None:
+            self.enter(i, q, f, offer)
 
     def summary(self):
         a = self.stats.summary()
@@ -179,12 +203,8 @@ class Arm:
         )
 
 
-def replay(rows, spec, fx, costs, entry_bars):
-    arms = [
-        Arm(spec, costs, fresh=fresh, target=t, entry_bars=entry_bars)
-        for fresh in (True, False)
-        for t in TARGETS
-    ]
+def feed_quotes(rows, spec, fx, arms):
+    """One immutable stream of closed-bar frames and as-of units for every supplied policy."""
     prev = last_warm = None
     warm = priced = 0
     seconds = 0.0
@@ -215,7 +235,19 @@ def replay(rows, spec, fx, costs, entry_bars):
             arm.end(*prev)
     coverage = dict(warm_quotes=warm, priced_warm_quotes=priced, warm_s=round(seconds, 3))
     if not warm or not priced:
-        return [coverage | dict(status="no_30_complete_m1" if not warm else "no_warm_fx")]
+        return coverage | dict(status="no_30_complete_m1" if not warm else "no_warm_fx")
+    return coverage | dict(status="modeled" if warm == priced else "modeled_partial_fx")
+
+
+def replay(rows, spec, fx, costs, entry_bars):
+    arms = [
+        Arm(spec, costs, fresh=fresh, target=t, entry_bars=entry_bars)
+        for fresh in (True, False)
+        for t in TARGETS
+    ]
+    coverage = feed_quotes(rows, spec, fx, arms)
+    if not coverage["status"].startswith("modeled"):
+        return [coverage]
     summaries = {a.name: a.summary() for a in arms}
     result = []
     for a in arms:
@@ -223,7 +255,6 @@ def replay(rows, spec, fx, costs, entry_bars):
         prefix = "FRESH" if a.fresh else "ROLL"
         result.append(
             coverage
-            | dict(status="modeled" if warm == priced else "modeled_partial_fx")
             | row
             | dict(
                 d_stress_vs_tp0=lab.money(
@@ -275,7 +306,17 @@ def read_tape(pin, s, start, until, manifest):
     return t, None
 
 
-def study(root: Path, day: date, cutoff: time | None, symbols, costs, entry_bars, *, progress=None):
+def study(
+    root: Path,
+    day: date,
+    cutoff: time | None,
+    symbols,
+    costs,
+    entry_bars,
+    *,
+    progress=None,
+    replay_cell=replay,
+):
     if date(2026, 12, 7) <= day <= date(2026, 12, 11):
         raise ValueError("Dec 7–11 are reserved for the separate T2 holdout")
     start = datetime.combine(day, time.min, timezone.utc)
@@ -309,7 +350,7 @@ def study(root: Path, day: date, cutoff: time | None, symbols, costs, entry_bars
             progress(f"[{i}/{len(names)}] {day} {s}")
         t, err = cached[s] if s in cached else read(s)
         spec = lab.DEFAULT_ALPARI_SPECS[s]
-        rows = [dict(status=err)] if err else replay(t.rows, spec, fx, costs, entry_bars)
+        rows = [dict(status=err)] if err else replay_cell(t.rows, spec, fx, costs, entry_bars)
         base = dict(
             day_utc=day.isoformat(),
             before_utc=until.isoformat(),
@@ -358,8 +399,8 @@ COLUMNS = (
 )
 
 
-def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__)
+def run_cli(argv, *, description, protocol, marker, columns, replay_cell, compact=None):
+    p = argparse.ArgumentParser(description=description)
     p.add_argument("--logs-dir", type=Path, required=True)
     p.add_argument("--day", type=date.fromisoformat, required=True)
     p.add_argument(
@@ -399,31 +440,46 @@ def main(argv=None):
             a.symbols,
             sim.Costs(a.fee_per_lot, a.max_total_lot),
             a.entry_m1,
+            replay_cell=replay_cell,
             progress=lambda msg: print(msg, file=sys.stderr, flush=True),
         )
-        out = Path(tempfile.mkdtemp(dir=tmp, prefix="cash-rearm."))
+        out = Path(tempfile.mkdtemp(dir=tmp, prefix=marker.lower().replace("_", "-") + "."))
         path = out / "summary.tsv"
         with path.open("x", newline="", encoding="utf-8") as f:
             os.fchmod(f.fileno(), 0o600)
-            writer = csv.DictWriter(f, COLUMNS, delimiter="\t", lineterminator="\n")
+            writer = csv.DictWriter(f, columns, delimiter="\t", lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
         with (out / "private-inputs.json").open("x", encoding="utf-8") as f:
             os.fchmod(f.fileno(), 0o600)
             json.dump(
-                dict(protocol=PROTOCOL, revision=os.environ.get("RESEARCH_REV"), files=manifest),
+                dict(protocol=protocol, revision=os.environ.get("RESEARCH_REV"), files=manifest),
                 f,
                 sort_keys=True,
                 allow_nan=False,
             )
             f.write("\n")
     except (ValueError, OSError, OverflowError) as exc:
-        p.exit(2, f"Offline cash re-arm: {exc}\n")
+        p.exit(2, f"Offline {protocol}: {exc}\n")
     print(f"SUMMARY={path}", file=sys.stderr)
-    print(f"BEGIN CASH_REARM {PROTOCOL}")
-    print(path.read_text(encoding="utf-8"), end="")
-    print("END CASH_REARM")
+    print(f"BEGIN {marker} {protocol}")
+    if compact is None:
+        print(path.read_text(encoding="utf-8"), end="")
+    else:
+        compact(rows, sys.stdout)
+    print(f"END {marker}")
     return 0 if any(r["status"].startswith("modeled") for r in rows) else 2
+
+
+def main(argv=None):
+    return run_cli(
+        argv,
+        description=__doc__,
+        protocol=PROTOCOL,
+        marker="CASH_REARM",
+        columns=COLUMNS,
+        replay_cell=replay,
+    )
 
 
 if __name__ == "__main__":
