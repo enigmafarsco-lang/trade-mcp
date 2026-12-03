@@ -15,6 +15,27 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+# A/B hygiene: this script must replay a CLEAN baseline. Any risk switch left exported in
+# the owner's shell (TRADE_MCP_STOP_STREAK_COUNT=4, TRADE_MCP_MAX_DAILY_LOSS_USD=50, ...)
+# would silently change both arms and make the comparison mean something else. The only
+# switch this script sets itself is TRADE_MCP_SL_MIN_ATR, per row.
+_SCRUBBED_ENV = (
+    "TRADE_MCP_SL_MIN_ATR",
+    "TRADE_MCP_MAX_DAILY_LOSS_USD",
+    "TRADE_MCP_STOP_STREAK_PAUSE_SEC",
+    "TRADE_MCP_STOP_STREAK_COUNT",
+    "TRADE_MCP_M5_RESEED_AFTER_GAP",
+)
+
+
+def _scrub_env() -> list[str]:
+    """Delete the risk switches from this process and report what was found."""
+    found = []
+    for name in _SCRUBBED_ENV:
+        if os.environ.pop(name, None) is not None:
+            found.append(name)
+    return found
+
 from trade_mcp.multi_symbol_aw_v4 import (  # noqa: E402
     DEFAULT_ALPARI_SPECS,
     GOLD_REF_SPREAD,
@@ -229,6 +250,11 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
 
 
 def main(argv: list[str] | None = None) -> int:
+    for name in _scrub_env():
+        print(
+            f"  [env] ignoring {name} from your shell: both arms must replay the same clean baseline",
+            file=sys.stderr,
+        )
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--logs-dir", type=Path, required=True)
     ap.add_argument("--symbol", default="XAUUSD_i")
