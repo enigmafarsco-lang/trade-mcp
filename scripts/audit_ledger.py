@@ -151,6 +151,7 @@ def read_ledger_rows(files: list[Path]) -> tuple[list[dict[str, Any]], dict[str,
                         "reason": str(_pick(row, LEDGER_REASON) or "?"),
                         "stop": _num(_pick(row, LEDGER_STOP)),
                         "peak": _mfe(row, side, _num(_pick(row, LEDGER_ENTRY))),
+                        "peak_key": _peak_key(row),
                         "atr": _num(_pick(row, LEDGER_ATR)),
                         "stop_dist": _num(_pick(row, LEDGER_STOP_DIST)),
                         "spread": _num(_pick(row, LEDGER_SPREAD)),
@@ -284,6 +285,13 @@ def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dic
         "by_hour": finish(by_hour),
     }
 
+def _peak_key(row: dict[str, Any]) -> str | None:
+    """Which field, if any, carried an in-trade peak? Explains 'not measurable'."""
+    for key in LEDGER_PEAK:
+        if row.get(key) is not None:
+            return key
+    return None
+
 def _mfe(row: dict[str, Any], side: str, entry: float) -> float:
     """Largest favourable excursion in price units, whichever way the journal stored it.
 
@@ -300,6 +308,56 @@ def _mfe(row: dict[str, Any], side: str, entry: float) -> float:
     if best > 0.5 * entry:
         return (best - entry) if side != "sell" else (entry - best)
     return best
+
+
+def journal_capability(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Which questions can this journal answer, and which are blocked by a missing field?
+
+    Every audit question costs a field. Reporting a total is not enough: if no row carries
+    a peak price, "the entry was bad" and "the exit gave it back" are the same row, and any
+    conclusion about stops is a guess dressed as a measurement.
+    """
+    n = len(rows) or 1
+    peak_key = Counter(r.get("peak_key") for r in rows if r.get("peak_key"))
+    return {
+        "rows": len(rows),
+        "with_stop_price": sum(1 for r in rows if r.get("stop", 0.0) > 0),
+        "with_peak": sum(1 for r in rows if r.get("peak_key")),
+        "with_atr": sum(1 for r in rows if r.get("atr", 0.0) > 0),
+        "with_precise_symbol": sum(1 for r in rows if not r.get("no_symbol")),
+        "peak_field": peak_key.most_common(3),
+        "pct_stop_price": round(100.0 * sum(1 for r in rows if r.get("stop", 0.0) > 0) / n, 1),
+        "pct_peak": round(100.0 * sum(1 for r in rows if r.get("peak_key")) / n, 1),
+        "pct_precise_symbol": round(100.0 * sum(1 for r in rows if not r.get("no_symbol")) / n, 1),
+    }
+
+def print_capability(cap: dict[str, Any]) -> None:
+    if not cap.get("rows"):
+        return
+    print()
+    print("=" * 120)
+    print("WHAT THIS JOURNAL CAN ANSWER  |  a missing field blocks a question, it does not answer it")
+    print("=" * 120)
+    print(f"  rows {cap['rows']}")
+    print(f"  stop price present   {cap['pct_stop_price']:>5.1f}%   -> a stop-distance stat describes "
+          f"{cap['with_stop_price']} rows, not all of them")
+    print(f"  peak / MFE present   {cap['pct_peak']:>5.1f}%   -> 'entered into a reversal' vs "
+          f"'gave the profit back' is {'ANSWERABLE' if cap['pct_peak'] > 50 else 'NOT ANSWERABLE'}")
+    print(f"  symbol present       {cap['pct_precise_symbol']:>5.1f}%   -> per-symbol ranking "
+          f"covers {cap['with_precise_symbol']} rows")
+    if cap["peak_field"]:
+        print(f"  peak field used: {', '.join(f'{k} ({v})' for k, v in cap['peak_field'])}")
+    missing = []
+    if cap["pct_peak"] <= 50:
+        missing.append("peak_favorable (in-trade MFE in price units)")
+    if cap["pct_precise_symbol"] < 100:
+        missing.append("symbol on the close record")
+    if cap["pct_stop_price"] < 100:
+        missing.append("stop price at entry on the close record")
+    if missing:
+        print("  to answer the open questions the journals must start writing:")
+        for m in missing:
+            print(f"     - {m}")
 
 def stop_anatomy(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Where the stop really was, relative to the entry that was really filled.
@@ -1424,12 +1482,13 @@ def print_stops(st: dict[str, Any]) -> None:
         print("  'entered into a reversal' and 'was green and gave it back' look identical.")
         print("  This is the one number that would separate a bad ENTRY from a bad EXIT.")
 
-LEDGER_REPORT_VERSION = "2026-12-03.6"
+LEDGER_REPORT_VERSION = "2026-12-03.7"
 # Printed in the header so an out-of-date copy is visible immediately, without a hash check.
 BLOCKS_IN_THIS_VERSION = (
     "HARD_SL COHORT",
     "IS IT A FIX OR A WISH?",
     "HOW TO READ THESE NUMBERS",
+    "WHAT THIS JOURNAL CAN ANSWER",
 )
 
 
@@ -1609,6 +1668,7 @@ def main(argv: list[str] | None = None) -> int:
             "instant": instant_stop_anatomy(rows),
             "worst_trades": worst_trades(rows),
             "hard_sl_cohort": hard_sl_cohort(rows),
+            "capability": journal_capability(rows),
             "walk_forward": walk_forward_filter(rows),
             "by_day": variant_by_day(rows, bad_symbols=tuple(args.bad_symbols),
                                      drop_hours=tuple(args.drop_hours)),
@@ -1616,6 +1676,7 @@ def main(argv: list[str] | None = None) -> int:
         report["verdict"] = verdict(report["tests"], report["walk_forward"])
         if not args.json:
             print_ledger(report["ledger"], files)
+            print_capability(report["capability"])
             print_hypotheses(report["tests"])
             print_stops(report["stops"])
             print_fills(report["fills"], report["ledger"])
