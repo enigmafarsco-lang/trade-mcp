@@ -32,6 +32,13 @@ def test_one_stale_burst_is_one_cut_but_several_backwards_steps(tmp_path, capsys
     out = capsys.readouterr().out
     assert "segment cuts 1" in out
     assert "backwards steps vs highest so far 6" in out
+    assert "warm-up after cuts blocks about 16 min" in out
+
+
+def test_overlapping_warmups_are_counted_once():
+    # [0, 960) and [60, 1020) merge into 1020 s; [5000, 5960) adds 960 s
+    assert fx._blocked_seconds([0.0, 60.0, 5000.0]) == 1020 + 960
+    assert fx._blocked_seconds([]) == 0.0
 
 
 def test_tagged_rows_are_excluded_unless_asked_for(tmp_path, capsys):

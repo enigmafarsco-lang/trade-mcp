@@ -19,6 +19,9 @@ from collections import Counter
 from datetime import datetime, timezone
 
 TOLERANCE = 1.5  # seconds; the same as the simulator and the LEGACY as-of series
+# After a cut the simulator clears its candle history (warm_m1 = 15 closed M1 candles by
+# default), so no entry is possible for about this long. Approximate: it ignores the M5 sign.
+WARMUP_AFTER_CUT_S = 16 * 60
 
 
 def _stamp(ts: float) -> str:
@@ -41,6 +44,8 @@ def main(argv: list[str]) -> int:
     last: float | None = None  # previous row, as the simulator compares
     steps: list[tuple[float, float]] = []
     cut_stamps: list[tuple[float, float]] = []
+    cut_times: list[float] = []
+    first_ts: float | None = None
     cut_hours: Counter[str] = Counter()
     try:
         for line in fh:
@@ -59,8 +64,11 @@ def main(argv: list[str]) -> int:
             rows += 1
             if highest is not None and ts < highest - TOLERANCE:
                 steps.append((highest, ts))
+            if first_ts is None:
+                first_ts = ts
             if last is not None and (ts < last - TOLERANCE or int(ts // 60) < int(last // 60)):
                 cut_stamps.append((last, ts))
+                cut_times.append(ts)
                 cut_hours[_stamp(ts)[11:13] + ":00"] += 1
             last = ts
             if highest is None or ts > highest:
@@ -72,7 +80,26 @@ def main(argv: list[str]) -> int:
     for before, after in cut_stamps[:6]:
         print(f"  cut: from {_stamp(before)} to {_stamp(after)}  ({before - after:,.1f}s behind)")
     print("cuts by UTC hour of the row that caused them:", dict(sorted(cut_hours.items())))
+    if cut_times and highest is not None and first_ts is not None:
+        blocked = _blocked_seconds(cut_times)
+        span = highest - first_ts
+        print(f"warm-up after cuts blocks about {blocked / 60:,.0f} min of a {span / 3600:,.1f} h span "
+              f"({100 * blocked / span:.0f}%, approximate)")
     return 0
+
+
+def _blocked_seconds(cut_times: list[float]) -> float:
+    """Total length of the union of [cut, cut + warm-up) intervals."""
+    total = 0.0
+    end = -1.0
+    for start in sorted(cut_times):
+        stop = start + WARMUP_AFTER_CUT_S
+        if start >= end:
+            total += WARMUP_AFTER_CUT_S
+        else:
+            total += stop - end
+        end = max(end, stop)
+    return total
 
 
 if __name__ == "__main__":
