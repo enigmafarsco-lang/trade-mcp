@@ -469,6 +469,9 @@ class Arm:
             ev = self.scan_entry(q, sig)
             if ev is not None:
                 evs.append(ev)
+        # Diagnostics: which gate swallowed a ready signal, and how far the original stop
+        # sat from the fill. Printed per symbol so "the entry never came" becomes a number.
+        self.eng.gate_total  # noqa: B018 - touching it proves the counter exists
         for ev in evs:
             if ev["type"] == "OPEN_L1":
                 self.side = 1 if ev["side"] == "buy" else -1
@@ -649,6 +652,14 @@ def replay(
         arms=arms_out,
         effects=effects,
         gates=dict(counts),
+        entry_gates={
+            "ready_signals": sum(int(getattr(a.eng, "gate_total", 0)) for a in arms.values()),
+            **{
+                k: int(v)
+                for a in arms.values()
+                for k, v in dict(getattr(a.eng, "gate_stats", {}) or {}).items()
+            },
+        },
         **extra,
     ), reference
 
@@ -1066,6 +1077,9 @@ def display(out):
             )
             if "SCAN_L1" in d["gates"]:
                 print(f"  SCAN (new entry decisions; one per M1): {dict(d['gates']['SCAN_L1'])}")
+            eg = d.get("entry_gates") or {}
+            if eg.get("ready_signals"):
+                print(f"  ENTRY GATES (ready signals: {eg['ready_signals']}): {eg}")
                 for example in d["scan_examples"]:
                     print(f"  SCAN sample (simulated L1): {example}")
             pairs = d["turn180_common"]

@@ -841,6 +841,55 @@ def fill_quality(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def instant_stop_anatomy(rows: list[dict[str, Any]], window: float | None = None) -> dict[str, Any]:
+    """Are the "stopped out in seconds" trades stopped, or filled badly?
+
+    A stop placed at `sl_dist` can only lose `sl_dist` (R=1). When those trades lose
+    2-3x the symbol's own typical stop loss, the size on them was larger - i.e. the loss
+    is a position-size effect on the fastest trades, not a bad stop level. That is a
+    completely different remedy (size, not stop), so the two are separated here instead
+    of being lumped into one "instant stop" number.
+    """
+    if window is None:
+        window = INSTANT_STOP_SEC
+    stop_median: dict[str, float] = {}
+    for sym in {r["symbol"] for r in rows}:
+        losses = sorted(-r["pnl"] for r in rows if r["symbol"] == sym and r["reason"] in STOP_REASONS and r["pnl"] < 0)
+        if losses:
+            stop_median[sym] = median(losses)
+    fast = [
+        r
+        for r in rows
+        if r["reason"] in STOP_REASONS
+        and not r.get("clock_skew")
+        and 0 <= r["closed"] - r["opened"] <= window
+    ]
+    ratios: list[float] = []
+    sizes_fast: list[float] = []
+    sizes_other: list[float] = []
+    for r in fast:
+        med = stop_median.get(r["symbol"], 0.0)
+        if med > 0 and r["pnl"] < 0:
+            ratios.append(-r["pnl"] / med)
+        if r.get("qty", 0.0) > 0:
+            sizes_fast.append(r["qty"])
+    fast_ids = {id(r) for r in fast}
+    for r in rows:
+        if id(r) in fast_ids or r["reason"] not in STOP_REASONS:
+            continue
+        if r.get("qty", 0.0) > 0:
+            sizes_other.append(r["qty"])
+    return {
+        "fast_trades": len(fast),
+        "fast_net": round(sum(r["pnl"] for r in fast), 2),
+        "x_normal_stop_median": round(median(ratios), 2) if ratios else None,
+        "x_normal_stop_rows": len(ratios),
+        "size_fast_median": round(median(sizes_fast), 3) if sizes_fast else None,
+        "size_slow_stop_median": round(median(sizes_other), 3) if sizes_other else None,
+        "size_rows": len(sizes_fast) + len(sizes_other),
+    }
+
+
 def worst_trades(rows: list[dict[str, Any]], limit: int = 10) -> list[dict[str, Any]]:
     """The individual trades that cost the most, with enough context to explain them.
 
@@ -1177,6 +1226,30 @@ def print_hypotheses(tests: dict[str, Any]) -> None:
         print(
             f"  F) keep only the profitable exit rules: net ${win['net']:+.2f} "
             f"on {win['trades']} trades (the losing rules are what to fix, not the winning ones)"
+        )
+
+
+def print_instant(inst: dict[str, Any]) -> None:
+    if not inst.get("fast_trades"):
+        return
+    print()
+    print("=" * 120)
+    print("INSTANT STOPS  |  a stop level problem, or a size problem on the fastest trades?")
+    print("=" * 120)
+    print(f"  {inst['fast_trades']} trades closed within {INSTANT_STOP_SEC / 60:.0f} min at a stop: ${inst['fast_net']:+.2f}")
+    if inst.get("x_normal_stop_median") is not None:
+        x = inst["x_normal_stop_median"]
+        verdict = (
+            "matches the stop distance -> the LEVEL is the problem (ATR floor helps)"
+            if x <= 1.25
+            else "far larger than the stop distance -> SIZE / slippage is the problem"
+        )
+        print(f"  their loss / the symbol's normal stop loss (median, {inst['x_normal_stop_rows']} rows): {x:.2f}x")
+        print(f"  => {verdict}")
+    if inst.get("size_rows"):
+        print(
+            f"  journal volume  fast stops median={inst['size_fast_median']}  "
+            f"other stops median={inst['size_slow_stop_median']}"
         )
 
 

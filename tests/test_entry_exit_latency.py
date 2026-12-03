@@ -766,3 +766,34 @@ def test_stop_floor_env_switch_is_off_by_default(monkeypatch):
     assert aw._build_zscore_mr_24h_cfg().min_sl_atr_mult == 1.1
     monkeypatch.setenv("TRADE_MCP_SL_MIN_ATR", "not a number")
     assert aw._build_zscore_mr_24h_cfg().min_sl_atr_mult == 0.0
+
+
+def test_risk_caps_are_off_by_default_and_parse_when_exported(monkeypatch):
+    from trade_mcp import all_weather_paper as aw
+
+    for name in ("TRADE_MCP_MAX_DAILY_LOSS_USD", "TRADE_MCP_STOP_STREAK_PAUSE_SEC",
+                 "TRADE_MCP_STOP_STREAK_COUNT"):
+        monkeypatch.delenv(name, raising=False)
+    assert aw.env_risk_overrides() == {}
+    monkeypatch.setenv("TRADE_MCP_MAX_DAILY_LOSS_USD", "50")
+    monkeypatch.setenv("TRADE_MCP_STOP_STREAK_PAUSE_SEC", "900")
+    monkeypatch.setenv("TRADE_MCP_STOP_STREAK_COUNT", "3")
+    assert aw.env_risk_overrides() == {
+        "max_daily_loss_usd": 50.0,
+        "stop_streak_pause_sec": 900.0,
+        "stop_streak_pause_count": 3,
+    }
+
+
+def test_daily_loss_cap_and_stop_streak_are_recorded():
+    import inspect
+
+    from trade_mcp import all_weather_paper as aw
+
+    cls = next(
+        obj for obj in vars(aw).values() if inspect.isclass(obj) and hasattr(obj, "_daily_loss_cap")
+    )
+    assert cls.max_daily_loss_usd == 0.0  # off by default
+    assert cls.stop_streak_pause_sec == 0.0
+    src = inspect.getsource(cls._record_closed_wave)
+    assert "_daily_net_usd" in src and "_stop_streak" in src

@@ -56,6 +56,26 @@ _STOP_ENV: tuple[tuple[str, str, type], ...] = (
     ("TRADE_MCP_SL_MIN_ATR", "min_sl_atr_mult", float),
 )
 
+# Env -> risk caps on the all-weather wave (both off unless exported).
+_RISK_ENV: tuple[tuple[str, str, type], ...] = (
+    ("TRADE_MCP_MAX_DAILY_LOSS_USD", "max_daily_loss_usd", float),
+    ("TRADE_MCP_STOP_STREAK_PAUSE_SEC", "stop_streak_pause_sec", float),
+    ("TRADE_MCP_STOP_STREAK_COUNT", "stop_streak_pause_count", int),
+)
+
+
+def env_risk_overrides() -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for env_name, key, kind in _RISK_ENV:
+        raw = (os.environ.get(env_name) or "").strip()
+        if not raw:
+            continue
+        try:
+            out[key] = kind(raw)
+        except (TypeError, ValueError):
+            continue
+    return out
+
 
 def env_stop_overrides() -> dict[str, Any]:
     out: dict[str, Any] = {}
@@ -281,6 +301,13 @@ class AllWeatherPaperSuite:
     _multiplier: float = 100.0
     _m5_last_seed: dict = field(default_factory=dict, init=False, repr=False)
     _eff_stale_freeze_sec: float = field(default=0.0, init=False, repr=False)
+    # Risk caps (both default OFF => byte-for-byte the previous behaviour).
+    max_daily_loss_usd: float = 0.0
+    stop_streak_pause_sec: float = 0.0
+    stop_streak_pause_count: int = 4
+    _daily_net_usd: float = field(default=0.0, init=False, repr=False)
+    _daily_day: Any = field(default=None, init=False, repr=False)
+    _stop_streak: int = field(default=0, init=False, repr=False)
     _eff_teleport_jump: float = field(default=0.0, init=False, repr=False)
     _last_quote: tuple[float, float] | None = field(default=None, init=False, repr=False)
     _last_change_ts: float = field(default=0.0, init=False, repr=False)
@@ -308,6 +335,11 @@ class AllWeatherPaperSuite:
         )
         self.stale_freeze_sec = self._eff_stale_freeze_sec
         self.max_single_tick_jump_price = self._eff_teleport_jump
+        # Operator risk caps: exported env only, so an unset variable keeps today's
+        # behaviour exactly. They are stored on the wave, not on an engine, because a
+        # lost day is a portfolio condition, not a per-model one.
+        for key, value in env_risk_overrides().items():
+            setattr(self, key, value)
         self.peak_balance_usd = float(self.initial_capital_usd)
         self.peak_equity_usd = float(self.initial_capital_usd)
         self._fast_name = (
@@ -593,10 +625,38 @@ class AllWeatherPaperSuite:
         rec["balance_after_usd"] = bal_after
         rec["total_profit_after_usd"] = self.realized_pnl_usd
         self.trades_closed.append(rec)
+        # Risk caps: roll the day, accumulate the realised result, count consecutive
+        # stops. Both caps are off by default so this only records.
+        last_ts = float(getattr(self, "_last_ts", 0.0) or 0.0)
+        day = datetime.fromtimestamp(last_ts, tz=timezone.utc).date() if last_ts else None
+        if day != self._daily_day:
+            self._daily_day = day
+            self._daily_net_usd = 0.0
+        self._daily_net_usd = round(self._daily_net_usd + pnl, 4)
+        self._stop_streak = (self._stop_streak + 1) if self._hard_stop_reason(rec) else 0
         return rec
 
     def _has_open_position(self) -> bool:
         return any(eng.basket is not None for eng in self.engines.values())
+
+    def _daily_loss_cap(self) -> float:
+        """Extra $ risk allowed today, 0.0 when the cap is off or already reached."""
+        cap = float(self.max_daily_loss_usd)
+        if cap <= 0.0:
+            return 0.0
+        last_ts = float(getattr(self, "_last_ts", 0.0) or 0.0)
+        day = datetime.fromtimestamp(last_ts, tz=timezone.utc).date() if last_ts else None
+        if day != self._daily_day:
+            return cap
+        return max(0.0, cap + self._daily_net_usd)
+
+    def _hard_stop_reason(self, rec: dict[str, Any]) -> bool:
+        return str(rec.get("exit_reason") or rec.get("reason") or "") in (
+            "hard_sl",
+            "hard_stop_loss",
+            "stop_loss",
+            "broker_sl_hit",
+        )
 
     def _suppress_entries_until(self, block_until: float) -> None:
         for eng in self.engines.values():
@@ -662,6 +722,13 @@ class AllWeatherPaperSuite:
         block_until = max(self._reopen_block_until, self._teleport_block_until)
         if block_until > 0.0 and ts < block_until:
             self._suppress_entries_until(block_until)
+
+        # Risk caps. A lost day or a stop streak that keeps repeating needs a pause that
+        # does not depend on any single engine's cooldown. Both are OFF by default.
+        if self.max_daily_loss_usd > 0.0 and self._daily_loss_cap() <= 0.0:
+            self._suppress_entries_until(float(ts) + 60.0)
+        if self.stop_streak_pause_sec > 0.0 and self._stop_streak >= self.stop_streak_pause_count:
+            self._suppress_entries_until(float(ts) + float(self.stop_streak_pause_sec))
 
         coord_v4 = (
             (not self._m5_only)
