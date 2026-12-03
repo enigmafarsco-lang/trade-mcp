@@ -65,6 +65,27 @@ def minute_path(prices, *, spread=0.4, per_minute=12, start_minute=0):
 # ---------------------------------------------------------------------------------------
 # input handling
 # ---------------------------------------------------------------------------------------
+def test_rates_drop_a_few_backwards_rows_without_disabling_the_series():
+    """A running 5% check used to switch the series off after a handful of early rows."""
+    r = wr.Rates(1.5)
+    for i in range(100):
+        r.add(1000.0 + i, 150.0)
+        if i % 50 == 10:  # 2 backwards rows out of 102: about 2%
+            r.add(1000.0 + i - 10, 150.0)
+    assert r.dropped == 2 and r.seen == 102
+    assert r.ok is True
+    assert r.bid_at(1050.0) == 150.0
+
+
+def test_rates_disable_the_series_when_the_clock_is_ambiguous_throughout():
+    r = wr.Rates(1.5)
+    for i in range(100):
+        r.add(1000.0 + i, 150.0)
+        r.add(1000.0 + i - 5, 150.0)  # every other row runs backwards
+    assert r.ok is False
+    assert r.bid_at(1050.0) is None
+
+
 def test_iter_rows_pins_the_prefix_and_counts_a_partial_tail(tmp_path):
     path = tmp_path / "t.jsonl"
     path.write_text('{"a": 1}\n{"a": 2}\n{"a": 3', encoding="utf-8")

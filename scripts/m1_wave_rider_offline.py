@@ -213,19 +213,22 @@ class Rates:
     def __init__(self, tolerance: float):
         self.t = array("d")
         self.b = array("d")
-        self.ok = True
         self.tolerance = tolerance  # seconds of backwards clock step that still counts as in order
         self.seen = 0
         self.dropped = 0
 
+    @property
+    def ok(self) -> bool:
+        """Decided on the final counts, once the whole reference tape has been read. A running
+        ratio would switch the series off early in the file, before the rest is seen."""
+        return self.seen > 0 and self.dropped <= 0.05 * self.seen
+
     def add(self, clock: float, bid: float) -> None:
         self.seen += 1
         if self.t and clock < self.t[-1] - self.tolerance:
-            # An out-of-order row has no place in an as-of series. Drop that row; give up on
-            # the whole series only when the clock is ambiguous throughout the file.
+            # An out-of-order row has no place in an as-of series: drop it. The series is
+            # unusable only when the clock runs backwards across more than 5% of its rows.
             self.dropped += 1
-            if self.dropped > 0.05 * self.seen:
-                self.ok = False
             return
         self.t.append(clock)
         self.b.append(bid)
