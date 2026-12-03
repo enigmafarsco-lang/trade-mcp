@@ -65,16 +65,32 @@ def minute_path(prices, *, spread=0.4, per_minute=12, start_minute=0):
 # ---------------------------------------------------------------------------------------
 # input handling
 # ---------------------------------------------------------------------------------------
-def test_rates_drop_a_few_backwards_rows_without_disabling_the_series():
+def test_rates_keep_a_few_backwards_rows_without_disabling_the_series():
     """A running 5% check used to switch the series off after a handful of early rows."""
     r = wr.Rates(1.5)
     for i in range(100):
         r.add(1000.0 + i, 150.0)
         if i % 50 == 10:  # 2 backwards rows out of 102: about 2%
             r.add(1000.0 + i - 10, 150.0)
-    assert r.dropped == 2 and r.seen == 102
+    r.finish()
+    assert r.out_of_order == 2 and r.seen == 102 and len(r.t) == 102
     assert r.ok is True
+    assert list(r.t) == sorted(r.t)
     assert r.bid_at(1050.0) == 150.0
+
+
+def test_rates_keep_a_forward_clock_spike_instead_of_dropping_the_hour_after_it():
+    """Comparing with the last KEPT row dropped 359 of 1,000 good rows after one one-hour spike."""
+    r = wr.Rates(1.5)
+    rows = [1000.0 + 10 * i for i in range(1000)]
+    rows[100] += 3600.0  # a single forward clock spike
+    for c in rows:
+        r.add(c, 150.0)
+    r.finish()
+    assert r.out_of_order == 1 and len(r.t) == 1000
+    assert r.ok is True
+    assert list(r.t) == sorted(r.t)
+    assert r.bid_at(1500.0) == 150.0  # ordinary rows inside the hour after the spike are still there
 
 
 def test_rates_disable_the_series_when_the_clock_is_ambiguous_throughout():
@@ -556,3 +572,35 @@ def test_stale_quotes_are_dropped_by_default_and_the_candle_history_is_kept(tmp_
     (cut,) = wr.run_file(path, path.stat().st_size, Counter(), cfg=wr.Config(stale="cut"), **args)
     assert "stale_dropped" not in cut.counts
     assert wr.Config().stale == "drop"
+
+
+def test_random_live_control_needs_a_moving_candle_and_matches_the_rule_trigger(tmp_path):
+    flat = write_tape(tmp_path / "s1_ticks_XAUUSD_i_20261203.jsonl",
+                      minute_path([(2000.0, 2000.0)] * 40, spread=0.4))
+    args = dict(day=DAY, spec=GOLD, arms=wr.build_arms(wr.Config()), dump=None, day_index=0, sym_index=0,
+                dom_base=0, fx={}, pools=None)
+    args["pools"] = {a.name: wr.Pool() for a in args["arms"]}
+    (all_minutes,) = wr.run_file(flat, flat.stat().st_size, Counter(), cfg=wr.Config(random_time=True), **args)
+    (live,) = wr.run_file(flat, flat.stat().st_size, Counter(), cfg=wr.Config(random_time=True, random_live=True),
+                          **args)
+    # Flat tape: every entry is in a zero-ATR market. The all-minutes control takes them, the live-matched one doesn't.
+    assert all_minutes.counts["zero_atr_entry"] >= 10
+    assert live.candidates == 0
+
+    moving = write_tape(tmp_path / "s1_ticks_XAUUSD_i_20261204.jsonl",
+                        minute_path([(2000.0, 2000.5), (2000.5, 2000.0)] * 20, spread=0.4))
+    (aligned,) = wr.run_file(moving, moving.stat().st_size, Counter(), cfg=wr.Config(), **args)
+    (live,) = wr.run_file(moving, moving.stat().st_size, Counter(), cfg=wr.Config(random_time=True, random_live=True),
+                          **args)
+    assert live.candidates >= 10
+    assert live.counts["zero_atr_entry"] == 0
+    assert aligned.candidates < live.candidates  # the rule also needs the M5 body to agree
+
+
+def test_report_identifies_the_code_and_labels_each_entry_rule():
+    rev = wr.code_revision()
+    assert rev.startswith("script sha256:") and len(rev) == len("script sha256:") + 12
+    assert "M5 body sign" in wr._entry_text(wr.Config())
+    assert "no M5 rule" in wr._entry_text(wr.Config(random_time=True))
+    assert "trigger" in wr._entry_text(wr.Config(random_time=True, random_live=True))
+    assert "OPPOSITE" in wr._entry_text(wr.Config(fade=True))

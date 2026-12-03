@@ -207,6 +207,22 @@ def parse_quote(row: dict, verified: bool, day_start: float, day_end: float):
     return ts, (ts if clock is None else clock), bid, ask
 
 
+def _entry_text(cfg: Config) -> str:
+    if cfg.random_time and cfg.random_live:
+        return "control: closed M1 candle with a body, ATR14>0 (the rule's trigger), side from a hash, no M5 rule"
+    if cfg.random_time:
+        return "control: every warm M1 minute, side from a hash, no M5 rule"
+    if cfg.fade:
+        return "diagnostic: OPPOSITE of the rule (M1 body sign == last closed M5 body sign, bid, chart clock)"
+    return f"{cfg.entry} (M1 body sign == last closed M5 body sign, bid, chart clock)"
+
+
+def code_revision() -> str:
+    """Identifies the code that produced a report. The SHA-256 of this file works from a
+    `git archive` copy too, where there is no .git directory."""
+    return "script sha256:" + hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
+
+
 def _coin_side(bucket: int) -> int:
     """Deterministic +1/-1 for an M1 bucket: the same run always makes the same control trades."""
     return 1 if hashlib.blake2b(str(bucket).encode(), digest_size=1).digest()[0] & 1 else -1
@@ -220,23 +236,32 @@ class Rates:
         self.b = array("d")
         self.tolerance = tolerance  # seconds of backwards clock step that still counts as in order
         self.seen = 0
-        self.dropped = 0
+        self.out_of_order = 0  # rows whose clock is earlier than the row before them in the file
+        self._last_raw: float | None = None
 
     @property
     def ok(self) -> bool:
         """Decided on the final counts, once the whole reference tape has been read. A running
         ratio would switch the series off early in the file, before the rest is seen."""
-        return self.seen > 0 and self.dropped <= 0.05 * self.seen
+        return self.seen > 0 and self.out_of_order <= 0.05 * self.seen
 
     def add(self, clock: float, bid: float) -> None:
+        """Keep every row. Comparing with the last KEPT row dropped a whole hour after a single
+        forward clock spike, so the spike is kept and the series is sorted once in finish()."""
         self.seen += 1
-        if self.t and clock < self.t[-1] - self.tolerance:
-            # An out-of-order row has no place in an as-of series: drop it. The series is
-            # unusable only when the clock runs backwards across more than 5% of its rows.
-            self.dropped += 1
-            return
+        if self._last_raw is not None and clock < self._last_raw - self.tolerance:
+            self.out_of_order += 1
+        self._last_raw = clock
         self.t.append(clock)
         self.b.append(bid)
+
+    def finish(self) -> None:
+        """Sort by clock (stable) once every file has been read. bid_at() needs a sorted series."""
+        if all(self.t[i] <= self.t[i + 1] for i in range(len(self.t) - 1)):
+            return
+        order = sorted(range(len(self.t)), key=self.t.__getitem__)
+        self.t = array("d", (self.t[i] for i in order))
+        self.b = array("d", (self.b[i] for i in order))
 
     def bid_at(self, now: float) -> float | None:
         if not self.ok or not self.t:
@@ -333,6 +358,8 @@ class Config:
     no_legacy: bool = False
     fade: bool = False  # diagnostic only: enter the OPPOSITE side of the rule under test
     random_time: bool = False  # control only: enter every warm M1 minute, side from a hash, no M5 rule
+    random_live: bool = False  # with random_time: enter only where the rule's trigger fires (closed M1
+    # candle with a body and ATR14 > 0), side from a hash, no M5 rule. Same market conditions as the rule.
 
 
 # --------------------------------------------------------------------------------------
@@ -981,13 +1008,15 @@ class DomainSim:
             return
         if not cfg.random_time and self.m5_sign == 0:
             return
+        if cfg.random_live and (closed is None or closed.sign == 0 or self.atr <= 0):
+            return  # same trigger as the rule: a closed M1 candle that moved, in a live market
         bucket = int(q.ts // 60) * 60
         if self.last_candidate_bucket == bucket:
             return
         eff_spread = max(q.ask - q.bid, self.spec.point)
         if cfg.random_time:
             side = _coin_side(bucket)
-            body = 0.0
+            body = closed.body if (cfg.random_live and closed is not None) else 0.0
             fresh_ref = q.ts
         elif cfg.entry == "closed":
             if closed is None:
@@ -1029,6 +1058,8 @@ class DomainSim:
         self.last_candidate_bucket = bucket
         res = self.res
         res.candidates += 1
+        if self.atr <= 0:
+            res.counts["zero_atr_entry"] += 1  # flat M1 range: sizing and stop are degenerate
         res.entry_atr.append(self.atr)
         res.lots.append(lot)
         res.spread_usd.append(eff_spread * lot * unit)
@@ -1160,6 +1191,7 @@ def load_fx_references(files) -> dict[str, dict[str, Rates]]:
             build_rates(path, size, Counter(), day=day, verified=clock == "VERIFIED", rates=rates)
     fx: dict[str, dict[str, Rates]] = {clock: {} for clock in DAY_NAMES}
     for (clock, symbol), rates in series.items():
+        rates.finish()
         if rates.t:
             fx[clock][symbol] = rates
     return fx
@@ -1240,12 +1272,14 @@ def print_report(ctx: dict, out) -> None:
         w("**** SYNTHETIC DEMO TAPES - the numbers below are NOT market results ****\n")
     if cfg.fade:
         w("**** DIAGNOSTIC FADE MODE: every entry is the OPPOSITE of the rule under test ****\n")
-    if cfg.random_time:
+    if cfg.random_time and cfg.random_live:
+        w("**** CONTROL (LIVE-MATCHED): RANDOM SIDE at the rule's trigger times, the M5/M1 rule is NOT applied ****\n")
+    elif cfg.random_time:
         w("**** CONTROL: RANDOM-TIME ENTRIES - every warm M1 minute, side from a hash, the M5/M1 rule is NOT applied ****\n")
     w(f"days: {', '.join(ctx['days'])}   files: {ctx['files_found']} found / {ctx['files_read']} read"
       f"   domains: {len(domains)} modeled, {len(ctx['skipped'])} without a usable result"
       f"   inputs: {ctx['total_bytes']:,} bytes, fingerprint {ctx['fingerprint']}\n")
-    w(f"entry: {cfg.entry} (M1 body sign == last closed M5 body sign, bid, chart clock) | warm-up {cfg.warm_m1} M1"
+    w(f"entry: {_entry_text(cfg)} | warm-up {cfg.warm_m1} M1"
       f" | one position per symbol | stop max({cfg.stop_atr}xATR14, {cfg.stop_spread}xspread)"
       f" | stale quotes: {cfg.stale}\n")
     lot_txt = (f"${cfg.atr_usd:.2f} per ATR14(M1)" if cfg.lot_mode == "atr"
@@ -1340,7 +1374,12 @@ def print_report(ctx: dict, out) -> None:
           f"  (cells {g['positive_cells']}/{g['cells']}, days {g['positive_days']}/{g['days']})\n")
     w(f"\n{ctx['arm_count']} exit arms were evaluated on the same entries; the best row is expected to look\n"
       "good by chance. Decide on day/symbol consistency, then re-run the chosen arm on unseen days.\n")
-    if cfg.random_time:
+    if cfg.random_time and cfg.random_live:
+        w("This control keeps the rule's trigger times and market conditions, and only the side is random.\n"
+          "It was added after the all-minutes control was found to enter in flat markets (ATR 0). It is a\n"
+          "sensitivity check, not part of the pre-set verdict. If the aligned rule does not beat it, the\n"
+          "M5 alignment adds nothing at the same entry times.\n")
+    elif cfg.random_time:
         w("This is a control: it shows what the same exits earn when entry timing and direction carry no\n"
           "information. If the aligned rule does not beat it on the same days, the rule adds nothing.\n")
     if cfg.fade:
@@ -1386,9 +1425,10 @@ def parse_args(argv):
     p.add_argument("--stale", choices=("drop", "cut"), default="drop",
                    help="a quote more than 1.5 s behind the previous one: drop it (default, corrected model) "
                         "or cut the segment (previous model, for comparison)")
-    p.add_argument("--side", choices=("aligned", "fade", "random-time"), default="aligned",
-                   help="fade = diagnostic: the opposite side of the rule; random-time = control: "
-                        "every warm M1 minute, side from a hash (default: aligned)")
+    p.add_argument("--side", choices=("aligned", "fade", "random-time", "random-live"), default="aligned",
+                   help="fade = diagnostic: the opposite side of the rule; random-time = control: every warm "
+                        "M1 minute, side from a hash; random-live = control at the rule's trigger times "
+                        "(live market only), side from a hash (default: aligned)")
     p.add_argument("--specs", help="JSON file with symbol spec overrides")
     p.add_argument("--out", help="JSON report path (default: a private file in the temp dir)")
     p.add_argument("--dump-trades", help="CSV of closed trades for the printed arms")
@@ -1418,7 +1458,8 @@ def main(argv=None) -> int:
         giveback=args.giveback, live_min_body_atr=args.live_min_body_atr,
         live_min_body_spread=args.live_min_body_spread, min_body_spread=args.min_body_spread,
         viable_spread_atr=args.viable_spread_atr, no_legacy=args.no_legacy, fade=args.side == "fade",
-        random_time=args.side == "random-time", stale=args.stale,
+        random_time=args.side in ("random-time", "random-live"), random_live=args.side == "random-live",
+        stale=args.stale,
     )
     try:
         specs = load_specs(args.specs)
@@ -1643,11 +1684,16 @@ def main(argv=None) -> int:
     for clock in DAY_NAMES:
         for symbol, rates in sorted(fx[clock].items()):
             fx_status.append({"clock": clock, "symbol": symbol, "rows": rates.seen,
-                              "kept": len(rates.t), "dropped": rates.dropped, "usable": rates.ok})
-            if rates.dropped or not rates.ok:
-                notes.append(f"FX reference {symbol} {clock}: {rates.dropped:,} of {rates.seen:,} rows had a clock "
-                             "that ran backwards and were dropped"
+                              "kept": len(rates.t), "out_of_order": rates.out_of_order, "usable": rates.ok})
+            if rates.out_of_order or not rates.ok:
+                notes.append(f"FX reference {symbol} {clock}: {rates.out_of_order:,} of {rates.seen:,} rows had a clock "
+                             "that ran backwards (kept, sorted by clock)"
                              + ("" if rates.ok else "; the clock is ambiguous, the series is not used"))
+    zero_atr = sum(d.counts.get("zero_atr_entry", 0) for d in domains)
+    cands = sum(d.candidates for d in domains)
+    if zero_atr:
+        notes.append(f"{zero_atr:,} of {cands:,} candidate entries ({100.0 * zero_atr / max(cands, 1):.1f}%) had "
+                     "ATR14(M1) = 0 (flat market): their lot sits at the minimum and their stop is the spread floor")
     legacy_domains = sum(d.clock == "LEGACY_CHART" for d in domains)
     if legacy_domains:
         notes.append(f"{legacy_domains} LEGACY_CHART domain(s) have no verified UTC clock; their candles use the "
@@ -1672,7 +1718,7 @@ def main(argv=None) -> int:
     report_path = Path(args.out) if args.out else Path(tempfile.gettempdir()) / f"m1-wave-rider-{stamp}.json"
     ctx = {
         "cfg": cfg, "ref_arm": ref_arm, "domains": domains, "days": [d.isoformat() for d in days],
-        "logs_dir": str(logs_dir), "rev": os.environ.get("RESEARCH_REV", "unknown"),
+        "logs_dir": str(logs_dir), "rev": os.environ.get("RESEARCH_REV") or code_revision(),
         "files_found": len(files), "files_read": len(files), "skipped": skipped,
         "total_bytes": total_bytes, "fingerprint": fingerprint.hexdigest()[:12],
         "min_lot": min(specs[s].volume_min for s in symbols),
