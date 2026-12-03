@@ -1367,11 +1367,22 @@ def print_stops(st: dict[str, Any]) -> None:
             f"over {st['peak_rows']} trades that were green at some point"
         )
 
+LEDGER_REPORT_VERSION = "2026-12-03.4"
+# Printed in the header so an out-of-date copy is visible immediately, without a hash check.
+BLOCKS_IN_THIS_VERSION = (
+    "HARD_SL COHORT",
+    "IS IT A FIX OR A WISH?",
+    "HOW TO READ THESE NUMBERS",
+)
+
+
 def print_ledger(report: dict[str, Any], files: list[Path]) -> None:
     print()
     print("=" * 120)
     print("REAL TRADE LEDGERS  |  what the live engine actually did  |  no replay, no assumptions")
     print("=" * 120)
+    print(f"  script version {LEDGER_REPORT_VERSION}"
+          f"   |   blocks: " + ", ".join(BLOCKS_IN_THIS_VERSION))
     for f in files:
         print(f"  input: {f}")
     if not report.get("trades"):
@@ -1496,6 +1507,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="print the journal schema and N sample rows per file, then stop")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--json-out", type=Path, default=None, help="also write the report here")
+    ap.add_argument("--version", action="version",
+                    version=f"audit_ledger.py {LEDGER_REPORT_VERSION} ({', '.join(BLOCKS_IN_THIS_VERSION)})")
     args = ap.parse_args(argv)
 
     if not args.logs_dir.is_dir():
