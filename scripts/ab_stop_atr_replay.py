@@ -1,0 +1,170 @@
+"""Offline A/B: replay real recorded ticks through the real engine.
+
+Answers "what would the change have done?" BEFORE it touches the live Studio, which is
+the only honest way to spend the ledger's information twice.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from trade_mcp.multi_symbol_aw_v4 import (  # noqa: E402
+    DEFAULT_ALPARI_SPECS,
+    NormalizedAllWeatherV5,
+)
+
+GOLD_POINT = 0.01          # one gold "point" in price terms
+GOLD_USD_PER_POINT = 1.0   # 0.01 lot on 100 oz => $1 per point
+
+
+def _spec(symbol: str):
+    spec = DEFAULT_ALPARI_SPECS.get(symbol)
+    return spec if spec is not None else None
+
+
+def _rows(path: Path):
+    with path.open("rb") as fh:
+        for line in fh:
+            if not line.endswith(b"\n"):
+                break
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict):
+                yield row
+
+
+def _get(row: dict, *keys, default=0.0):
+    for k in keys:
+        v = row.get(k)
+        if v is not None:
+            return v
+    return default
+
+
+def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5_supertrend") -> dict:
+    if stop_atr > 0:
+        os.environ["TRADE_MCP_SL_MIN_ATR"] = str(stop_atr)
+    else:
+        os.environ.pop("TRADE_MCP_SL_MIN_ATR", None)
+    spec = _spec(symbol)
+    digits = getattr(spec, "digits", 2) or 2
+    point = 10.0 ** (-int(digits))
+    contract = float(getattr(spec, "contract_size", 100.0) or 100.0)
+    # $ per one unit of price for the engine's minimum lot (0.01)
+    usd_per_price_unit = 0.01 * contract
+    eng = NormalizedAllWeatherV5(
+        symbol=symbol,
+        price_scale=point,
+        usd_per_price_unit=usd_per_price_unit,
+        initial_capital_usd=1000.0,
+        wave_model=wave_model,
+    )
+    ticks = closed = 0
+    reasons: Counter = Counter()
+    nets: list[float] = []
+    prev = None
+    for row in _rows(path):
+        ts = float(_get(row, "ts", "time", "receipt", default=0.0) or 0.0)
+        bid = float(_get(row, "bid", default=0.0) or 0.0)
+        ask = float(_get(row, "ask", default=0.0) or 0.0)
+        if ts <= 0 or bid <= 0 or ask <= 0:
+            continue
+        # A hole in the tape is a new segment, exactly like the live worker treats it.
+        if prev is not None and ts - prev > 120:
+            eng.reset_file_state()
+        if prev is None:
+            # The suite cannot signal before the M1/M5 history exists. Seed it once from
+            # the tape itself, exactly like the live worker's first history request.
+            first = float(ts)
+            # positional rows: (ts, open, high, low, close, volume), prices / price_scale
+            bars = []
+            for k in range(120, 0, -1):
+                bars.append([(first - 60 * k) / point, bid / point - 0.2, bid / point + 0.2,
+                             bid / point - 0.2, bid / point, 1.0])
+            eng.seed_m1_bars(bars, server_now_ts=first - 60, spread=0.35 / point)
+        prev = ts
+        ctx = {"bias": 0, "impulse": 0}
+        for ev in eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=ctx):
+            ticks += 1
+            if ev.get("type") == "CLOSE_ALL":
+                w = ev.get("wave") or {}
+                closed += 1
+                reasons[str(w.get("exit_reason") or "?")] += 1
+                nets.append(float(w.get("net_pnl_usd") or 0.0))
+    # the wrapper reports closes through `waves_closed`, one row per engine close
+    for w in eng.waves_closed:
+        reason = str(w.get("exit_reason") or "?")
+        if reason not in reasons:
+            closed += 1
+            reasons[reason] += 1
+            nets.append(float(w.get("net_pnl_usd") or 0.0))
+    wins = [n for n in nets if n > 0]
+    gl = -sum(n for n in nets if n < 0)
+    return {
+        "stop_atr": stop_atr,
+        "events": ticks,
+        "closed": closed,
+        "net": round(sum(nets), 2),
+        "wr": round(100.0 * len(wins) / closed, 1) if closed else 0.0,
+        "pf": round(sum(wins) / gl, 2) if gl > 0 else None,
+        "by_reason": dict(reasons.most_common()),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--logs-dir", type=Path, required=True)
+    ap.add_argument("--symbol", default="XAUUSD_i")
+    ap.add_argument("--symbols", nargs="*", default=None, help="replay every s1_ticks_<sym>_*.jsonl found")
+    ap.add_argument("--stop-atr", nargs="*", type=float, default=[0.0, 1.1, 1.5])
+    ap.add_argument("--limit-files", type=int, default=0)
+    ap.add_argument("--wave-model", default="v5_m5_supertrend",
+                    help="v5_m5_supertrend (default) | v5_m5_pullback | v5_pure")
+    ap.add_argument("--json-out", type=Path, default=None)
+    args = ap.parse_args(argv)
+
+    files_by_symbol: dict[str, list[Path]] = {}
+    for path in sorted(args.logs_dir.glob("s1_ticks_*.jsonl")):
+        parts = path.stem.split("_")
+        sym = "_".join(parts[2:-1]) if len(parts) > 3 else args.symbol
+        if args.symbols and sym not in set(args.symbols):
+            continue
+        files_by_symbol.setdefault(sym, []).append(path)
+    if not files_by_symbol:
+        print(f"no s1_ticks_*.jsonl in {args.logs_dir}", file=sys.stderr)
+        return 2
+
+    out = []
+    for sym, files in sorted(files_by_symbol.items()):
+        if args.limit_files:
+            files = files[-args.limit_files :]
+        for f in files:
+            print(f"\n== {sym}  {f.name}")
+            print(f"  {'stop floor':>12s} {'closed':>7s} {'net$':>10s} {'WR':>7s} {'PF':>6s}  top reasons")
+            for stop_atr in args.stop_atr:
+                r = replay(f, symbol=sym, stop_atr=stop_atr, wave_model=args.wave_model)
+                pf = "-" if r["pf"] is None else f"{r['pf']:.2f}"
+                reasons = ", ".join(f"{k}={v}" for k, v in list(r["by_reason"].items())[:3])
+                label = "OFF (today)" if stop_atr <= 0 else f"{stop_atr:.1f} ATR"
+                print(
+                    f"  {label:>12s} {r['closed']:>7d} {r['net']:>+10.2f} {r['wr']:>6.1f}% {pf:>6s}  {reasons}"
+                )
+                out.append({"file": f.name, "symbol": sym, **r})
+    if args.json_out:
+        args.json_out.parent.mkdir(parents=True, exist_ok=True)
+        args.json_out.write_text(json.dumps(out, indent=2), encoding="utf-8")
+        print(f"\nreport -> {args.json_out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
