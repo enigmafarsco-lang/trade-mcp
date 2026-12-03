@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 import sys
 from pathlib import Path
@@ -41,3 +42,15 @@ def test_replay_runs_on_a_demo_tape(tmp_path):
     assert scr.main(["--studio", os.environ["STUDIO_SRC"], "--logs-dir", str(tapes), "--days", "2026-12-01",
                      "--out", str(out)]) == 0
     assert out.exists()
+
+
+def test_stress_tape_widens_each_round_trip_by_k_spreads(tmp_path):
+    src = tmp_path / "in.jsonl"
+    src.write_text('{"ts": 100.0, "bid": 2000.0, "ask": 2000.4, "clock": 7}\n'
+                   '{"ts": 101.0, "bid": 2000.1}\n', encoding="utf-8")
+    dst = tmp_path / "out.jsonl"
+    scr.stress_tape(src, dst, 1.0)
+    rows = [json.loads(x) for x in dst.read_text(encoding="utf-8").splitlines()]
+    assert abs((rows[0]["ask"] - rows[0]["bid"]) - 0.8) < 1e-9  # spread doubled: 0.4 -> 0.8 (one extra spread)
+    assert rows[0]["clock"] == 7  # other fields are kept
+    assert rows[1] == {"ts": 101.0, "bid": 2000.1}  # a row without an ask passes through unchanged

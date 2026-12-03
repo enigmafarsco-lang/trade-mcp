@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import median
@@ -41,6 +42,26 @@ def load_studio(studio_root: str):
     return studio_replay
 
 
+def stress_tape(src: Path, dst: Path, k: float) -> None:
+    """Copy a tick file with the spread widened by k spreads: bid down k/2 spread, ask up k/2 spread.
+    A round trip then pays k extra spreads, the same as the wave-rider stress (one extra spread per trade
+    at k=1). Rows without a usable bid/ask are passed through unchanged, as the studio loader does."""
+    with src.open("r", encoding="utf-8") as fin, dst.open("w", encoding="utf-8") as fout:
+        for line in fin:
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                row = json.loads(s)
+                bid, ask = float(row["bid"]), float(row["ask"])
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                fout.write(line)
+                continue
+            half = 0.5 * k * max(0.0, ask - bid)
+            row["bid"], row["ask"] = bid - half, ask + half
+            fout.write(json.dumps(row) + "\n")
+
+
 def summarize(trades: list[dict]) -> dict:
     nets = [float(t.get("net_pnl_usd", 0.0)) for t in trades]
     wins = sum(1 for x in nets if x > 0)
@@ -61,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", choices=("ema_pullback", "supertrend_flip"), default="ema_pullback")
     p.add_argument("--symbols", nargs="*", help="optional subset of symbols, e.g. XAUUSD_i NAS100_i")
     p.add_argument("--out", required=True, help="JSON report path")
+    p.add_argument("--stress-spread", type=float, default=0.0,
+                   help="widen the spread by this many spreads per round trip (1.0 matches the wave-rider stress)")
     args = p.parse_args(argv)
 
     replay = load_studio(args.studio)
@@ -73,14 +96,20 @@ def main(argv: list[str] | None = None) -> int:
     trades_all: list[dict] = []
     cells: dict[tuple[str, str], list[dict]] = defaultdict(list)
     skipped: list[str] = []
+    tmp = tempfile.TemporaryDirectory(prefix="studio-stress-") if args.stress_spread > 0 else None
     for sym in sorted(files):
         if args.symbols and sym not in args.symbols:
             continue
         for day in sorted(files[sym]):
             if day not in days:
                 continue
+            path = files[sym][day]
+            if tmp is not None:
+                stressed = Path(tmp.name) / path.name
+                stress_tape(path, stressed, args.stress_spread)
+                path = stressed
             trades, meta, _, _ = replay.replay_day(
-                files[sym][day], sym, model=args.model, risk_mult=1.0, arm="old")  # arm old = deployed behaviour
+                path, sym, model=args.model, risk_mult=1.0, arm="old")  # arm old = deployed behaviour
             if meta.get("skipped"):
                 skipped.append(f"{sym} {day}")
                 continue
@@ -101,6 +130,7 @@ def main(argv: list[str] | None = None) -> int:
         "schema": "studio_replay_compare/1",
         "studio": str(Path(args.studio).expanduser().resolve()),
         "model": args.model,
+        "stress_spread": args.stress_spread,
         "arm": "old (M1 counter-trend guard off, as deployed)",
         "days": sorted(args.days),
         "skipped_cells": skipped,
@@ -114,7 +144,8 @@ def main(argv: list[str] | None = None) -> int:
             "cells_positive_ge_60pct": bool(by_cell) and positive_cells / len(by_cell) >= GATE_CELLS,
             "days_positive": f"{positive_days}/{len(by_day)}",
             "days_positive_ge_two_thirds": bool(by_day) and positive_days / len(by_day) >= GATE_DAYS,
-            "note": "stress net is not computed here; the wave-rider gate also needs it",
+            "note": ("stress net is the run with --stress-spread 1.0; the gate needs that run too"
+                     if args.stress_spread == 0 else f"this run is stressed by {args.stress_spread} spread(s)"),
         },
     }
     out = Path(args.out).expanduser()
