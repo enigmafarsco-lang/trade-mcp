@@ -429,25 +429,54 @@ TRADE_MCP_STOP_STREAK_COUNT=4
 
 ---
 
-## بازتولید — از یک کلون که روی شاخه‌ی دیگری است
+## بازتولید — بدون دست‌زدن به شاخه‌ی خودت
 
-اگر کلون محلی روی شاخه‌ی دیگری است (مثلاً `arena/5607d66c-trade-mcp`) و پچ‌های این
-شاخه را ندارد، **شاخه را عوض نکن**. یک worktree بساز و همان را به پایتون بده:
+روش اول (`git worktree`) یک بار به مشکل خورد: اگر پوشه‌ی `/tmp/aw-audit` قبلاً
+ثبت شده باشد، `rm -rf` آن را **از دفتر worktreeها خارج نمی‌کند** و دستور با
+`fatal: '/tmp/aw-audit' is a missing but already registered worktree` می‌ایستد.
+
+`git archive` این مشکل را ندارد: هیچ شاخه‌ای را checkout نمی‌کند، هیچ چیز در git
+ثبت نمی‌کند، و فقط یک کپی تمیز از یک کامیت مشخص در یک پوشه می‌ریزد.
 
 ```bash
-cd /media/joshua/SATA500/Trade/trade-mcp          # کلون موجود، هر شاخه‌ای
+cd /media/joshua/SATA500/Trade/trade-mcp        # کلون موجود، روی هر شاخه‌ای
 git fetch origin arena/2fa1e0cd-trade-mcp
-git worktree add /tmp/aw-audit $(git rev-parse FETCH_HEAD)   # HEAD = f7c0987
+rm -rf /tmp/aw-audit
+mkdir -p /tmp/aw-audit
 
-PYTHONPATH=/tmp/aw-audit/src python3 /tmp/aw-audit/scripts/ab_stop_atr_replay.py \
-  --logs-dir ~/trade-mcp-live/logs --stop-atr 0 1.1 1.5 2.0
+git archive $(git rev-parse FETCH_HEAD) | tar -x -C /tmp/aw-audit
+
+sha256sum /tmp/aw-audit/scripts/ab_stop_atr_replay.py \
+          /tmp/aw-audit/scripts/audit_ledger.py | cut -c1-16
 ```
 
-`git worktree add` شاخه‌ی فعال تو را **دست نمی‌زند** و چیزی را checkout نمی‌کند؛ فقط یک
-پوشه‌ی دوم در `/tmp` می‌سازد. برای پاک کردن: `git worktree remove /tmp/aw-audit`.
+باید **دقیقاً** این دو خط را ببینی؛ اگر نه، نسخه‌ی قدیمی است:
 
-> اگر این را نزنی و از `PYTHONPATH=src` کلون قدیمی استفاده کنی، اسکریپت **عمداً**
-> با پیام خطا می‌ایستد تا عدد تکراری «۰ و ۱.۱ هیچ فرقی نکردند» گمراهت نکند.
+```
+430cc7cf2dfe2b8d      <- ab_stop_atr_replay.py
+032583204c7353a6      <- audit_ledger.py
+```
+
+اگر باز هم `already registered worktree` دیدی (فقط در روش قدیمی)، یک بار
+`git worktree prune` بزن یا از `git worktree add -f` استفاده کن.
+
+### مهم: متغیرهای محیطی را برای A/B پاک کن
+
+اگر در شل تو `TRADE_MCP_STOP_STREAK_COUNT` یا `TRADE_MCP_MAX_DAILY_LOSS_USD` یا هر
+`TRADE_MCP_*` دیگری export شده باشد، **هر دو بازو** آلوده می‌شوند و مقایسه
+بی‌معنی می‌شود. اسکریپت از کامیت `6a4671a` خودش این‌ها را پاک می‌کند و می‌نویسد:
+
+```
+[env] ignoring TRADE_MCP_STOP_STREAK_COUNT from your shell: both arms must replay the same clean baseline
+```
+
+اگر این خط را دیدی، یعنی اسکریپت ورژن درست است و خودش را تمیز کرده. برای اطمینان
+بیشتر می‌توانی صریحاً هم پاک کنی:
+
+```bash
+unset TRADE_MCP_SL_MIN_ATR TRADE_MCP_MAX_DAILY_LOSS_USD \
+      TRADE_MCP_STOP_STREAK_PAUSE_SEC TRADE_MCP_STOP_STREAK_COUNT
+```
 
 ### پنج باگی که باعث می‌شد این A/B دروغ بگوید
 
