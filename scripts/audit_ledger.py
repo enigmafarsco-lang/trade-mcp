@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+"""Entry/exit latency + REAL TRADE LEDGER audit (standalone, read-only, ORDERS=0).
+
+One file, stock `python3` 3.10+, no checkout and no third-party package. It reads
+the closed-trade JSONL journals the Studio already writes
+(`logs/*trades*.jsonl`: gold_demo_v5_trades, multi_symbol_aw_v5_trades, ...) and
+answers three questions with the engine's ACTUAL trades:
+
+  * which EXIT REASON loses the money (stop vs trailing vs strategy close),
+  * which SYMBOL and which UTC HOUR lose it,
+  * how often the next trade opened inside the 180s cooldown (re-entry lockout).
+
+Nothing is replayed, so no assumption about the feed is involved. Rows whose P&L
+cannot belong to a real paper basket (a hold the engine cannot produce, or an
+exact repeat of symbol+close time+P&L) are reported and priced OUT of the
+`clean` totals instead of silently dominating the result.
+
+Usage
+-----
+  # every *trades*.jsonl in the logs directory
+  python3 audit_ledger.py --logs-dir ~/trade-mcp-live/logs
+
+  # one journal, machine-readable
+  python3 audit_ledger.py --ledger ~/trade-mcp-live/logs/gold_demo_v5_trades.jsonl --json
+
+  # Studio manual-close request -> result latency
+  python3 audit_ledger.py --logs-dir ~/trade-mcp-live/logs --close-journal
+
+Exit 2 = bad input / nothing to read. Exit 0 never means a strategy is profitable.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from statistics import median
+from typing import Any
+
+
+def _pick(row: dict[str, Any], keys: tuple[str, ...]) -> Any:
+    for k in keys:
+        if k in row and row[k] not in (None, ""):
+            return row[k]
+    return None
+
+def _epoch(value: Any) -> float:
+    """Accept ISO-8601 (with Z) or an epoch number; 0.0 when it cannot be parsed."""
+    if value is None:
+        return 0.0
+    try:
+        f = float(value)
+        return f if f > 1e9 else 0.0
+    except (TypeError, ValueError):
+        pass
+    s = str(value).strip().replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(s).timestamp()
+    except ValueError:
+        return 0.0
+
+def _num(value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+LEDGER_OPEN = ("opened_utc", "opened_at", "open_time", "open_at", "entry_time", "entry_ts", "created_utc")
+
+LEDGER_CLOSE = ("closed_utc", "closed_at", "close_time", "exit_time", "exit_ts")
+
+LEDGER_ENTRY = ("avg_entry", "entry_price", "open_price", "price_open", "entry")
+
+LEDGER_EXIT = ("exit_price", "close_price", "price_close", "exit")
+
+LEDGER_PNL = ("net_pnl_usd", "pnl_usd", "profit_usd", "pnl", "profit")
+
+LEDGER_SIDE = ("side", "type", "action")
+
+LEDGER_REASON = ("exit_reason", "close_reason", "reason")
+
+def max_plausible_hold_h() -> float:
+    """Longest hold a paper basket can survive: max_hold_bars x M5, plus a weekend gap."""
+    return 72.0
+
+def _journal_files(logs: Path, explicit: list[Path] | None) -> list[Path]:
+    if explicit:
+        return [f for f in explicit if f.is_file()]
+    return sorted(p for p in logs.glob("*trades*.jsonl") if p.is_file()) + sorted(
+        p for p in logs.glob("*journal*.jsonl") if p.is_file()
+    )
+
+def read_ledger_rows(files: list[Path]) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    rows: list[dict[str, Any]] = []
+    skipped: dict[str, int] = Counter()
+    for f in files:
+        with f.open("rb") as fh:
+            for line in fh:
+                if not line.endswith(b"\n"):
+                    skipped["torn_or_partial_line"] += 1
+                    break
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    skipped["unparsable_line"] += 1
+                    continue
+                if not isinstance(row, dict):
+                    skipped["not_an_object"] += 1
+                    continue
+                opened = _epoch(_pick(row, LEDGER_OPEN))
+                closed = _epoch(_pick(row, LEDGER_CLOSE))
+                if opened <= 0.0 or closed <= 0.0:
+                    skipped["no_open_or_close_timestamp"] += 1
+                    continue
+                rows.append(
+                    {
+                        "origin": "journal",
+                        "symbol": str(row.get("symbol") or row.get("sym") or "?"),
+                        "engine": str(row.get("engine") or row.get("model") or "?"),
+                        "side": str(_pick(row, LEDGER_SIDE) or "?").lower(),
+                        "opened": opened,
+                        "closed": closed,
+                        "entry": _num(_pick(row, LEDGER_ENTRY)),
+                        "exit": _num(_pick(row, LEDGER_EXIT)),
+                        "pnl": _num(_pick(row, LEDGER_PNL)),
+                        "reason": str(_pick(row, LEDGER_REASON) or "?"),
+                        "file": f.name,
+                    }
+                )
+    return rows, dict(skipped)
+
+def ledger_verify(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Independent per-record recount, so a disagreement can be localised immediately."""
+    per_file: dict[str, dict[str, Any]] = {}
+    per_reason: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        f = per_file.setdefault(r["file"], {"rows": 0, "net": 0.0})
+        f["rows"] += 1
+        f["net"] = round(f["net"] + r["pnl"], 2)
+        g = per_reason.setdefault(f"{r['file']}::{r['reason']}", {"rows": 0, "net": 0.0})
+        g["rows"] += 1
+        g["net"] = round(g["net"] + r["pnl"], 2)
+    return {"per_file": per_file, "per_reason": per_reason}
+
+def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dict[str, Any]:
+    """Outcome by exit reason, by symbol and by hour: the engine's actual record.
+
+    Unlike the tape replay this needs no assumptions about the feed, so it is the
+    honest place to ask "does the exit rule lose money, or is the entry the problem".
+    """
+    if not rows:
+        return {"trades": 0, "cooldown": cooldown}
+    rows = sorted(rows, key=lambda r: r["opened"])
+    by_reason: dict[str, dict[str, Any]] = {}
+    by_symbol: dict[str, dict[str, Any]] = {}
+    by_hour: dict[int, dict[str, Any]] = {}
+
+    def bump(bucket: dict[Any, dict[str, Any]], key: Any, pnl: float, hold: float) -> None:
+        b = bucket.setdefault(key, {"trades": 0, "net": 0.0, "wins": 0, "losses": 0, "holds": [], "size": 0.0})
+        b["trades"] += 1
+        b["net"] = round(b["net"] + pnl, 2)
+        b["wins"] += 1 if pnl > 0 else 0
+        b["losses"] += 1 if pnl < 0 else 0
+        b["holds"].append(hold)
+        b["size"] = round(b.get("size", 0.0) + abs(pnl), 2)
+
+    for r in rows:
+        hold = max(0.0, r["closed"] - r["opened"])
+        bump(by_reason, r["reason"], r["pnl"], hold)
+        bump(by_symbol, r["symbol"], r["pnl"], hold)
+        bump(by_hour, datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour, r["pnl"], hold)
+
+    def finish(bucket: dict[Any, dict[str, Any]]) -> list[dict[str, Any]]:
+        out = []
+        for key, b in bucket.items():
+            b = dict(b)
+            b["key"] = key
+            b["wr"] = round(100.0 * b["wins"] / b["trades"], 1)
+            hs = sorted(b.pop("holds"))
+            b["hold_min_med"] = round(hs[len(hs) // 2] / 60.0, 1) if hs else 0.0
+            out.append(b)
+        return sorted(out, key=lambda x: x["net"])
+
+    nets = [r["pnl"] for r in rows]
+    wins = [n for n in nets if n > 0]
+    gl = -sum(n for n in nets if n < 0)
+    holds = sorted(max(0.0, r["closed"] - r["opened"]) for r in rows)
+    lost = 0
+    by_symbol_rows: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_symbol_rows.setdefault(r["symbol"], []).append(r)
+    for seq in by_symbol_rows.values():
+        seq.sort(key=lambda r: r["opened"])
+        lost += sum(1 for a, b in zip(seq, seq[1:], strict=False) if b["opened"] - a["closed"] < cooldown)
+    # A "trade" that claims to have been open longer than a paper engine can hold a
+    # basket (max_hold_bars=36 x M5 = 3h, plus a weekend gap) is a re-imported broker
+    # reading, not a trade. Report it separately instead of letting it dominate.
+    max_hold_s = max_plausible_hold_h() * 3600.0
+    long_rows = [r for r in rows if (r["closed"] - r["opened"]) > max_hold_s]
+    dup_key: Counter = Counter((r["symbol"], round(r["closed"]), round(r["pnl"], 2)) for r in rows)
+    dup_rows = [r for r in rows if dup_key[(r["symbol"], round(r["closed"]), round(r["pnl"], 2))] > 1]
+    clean = [r for r in rows if r not in long_rows and r not in dup_rows]
+    clean_nets = [r["pnl"] for r in clean]
+    total_nets = [r["pnl"] for r in rows]
+    notes: list[str] = []
+    if len(rows) >= 70 and any(
+        key in ("hard_sl", "hard_stop_loss") and b["trades"] / len(rows) > 0.30
+        for key, b in by_reason.items()
+    ) and lost / max(1, len(rows)) > 0.6:
+        notes.append(
+            "one exit reason owns >30% of the trades AND most re-entries land inside the cooldown: "
+            "the same broker stop is probably being imported once per restart (reconcile-on-startup), "
+            "so these rows over-count. Treat the exit-reason split as INFLATED until de-duplicated."
+        )
+    if long_rows or dup_rows:
+        notes.append(
+            f"{len(long_rows)} row(s) claim a hold longer than {max_plausible_hold_h():.0f}h and "
+            f"{len(dup_rows)} row(s) repeat the same symbol+close time+P&L; they are priced OUT of "
+            "`clean_*` below. Check whether a broker reconciliation re-journals closed positions."
+        )
+    return {
+        "notes": notes,
+        "max_plausible_hold_h": max_plausible_hold_h(),
+        "suspicious_long_rows": len(long_rows),
+        "duplicate_rows": len(dup_rows),
+        "net_all_rows": round(sum(total_nets), 2),
+        "net_clean_rows": round(sum(clean_nets), 2),
+        "trades_clean": len(clean),
+        "trades": len(rows),
+        "net": round(sum(nets), 2),
+        "wr": round(100.0 * len(wins) / len(rows), 1),
+        "pf": round(sum(wins) / gl, 2) if gl > 0 else None,
+        "hold_min_med": round(holds[len(holds) // 2] / 60.0, 1) if holds else 0.0,
+        "cooldown": cooldown,
+        "reentry_inside_cooldown": lost,
+        "by_reason": finish(by_reason),
+        "by_symbol": finish(by_symbol),
+        "by_hour": finish(by_hour),
+    }
+
+def print_ledger(report: dict[str, Any], files: list[Path]) -> None:
+    print()
+    print("=" * 120)
+    print("REAL TRADE LEDGERS  |  what the live engine actually did  |  no replay, no assumptions")
+    print("=" * 120)
+    for f in files:
+        print(f"  input: {f}")
+    if not report.get("trades"):
+        print("  no closed trades with an open+close timestamp were found")
+        return
+    if report.get("trades"):
+        print(
+            f"  rows={report['trades']}  net=${report['net']:+.2f}   |   clean rows={report['trades_clean']}"
+            f"  net=${report['net_clean_rows']:+.2f}   |   duplicate rows={report['duplicate_rows']}"
+            f"  over-{report['max_plausible_hold_h']:.0f}h rows={report['suspicious_long_rows']}"
+        )
+    print(
+        f"  closed={report['trades']}  net=${report['net']:+.2f}  WR={report['wr']}%  PF={report['pf']}"
+        f"  hold_median={report['hold_min_med']}min  re-entry inside {report['cooldown']}s: "
+        f"{report['reentry_inside_cooldown']}"
+    )
+    for note in report.get("notes") or []:
+        print(f"  !! {note}")
+    for title, key in (
+        ("EXIT REASON (worst first)", "by_reason"),
+        ("SYMBOL (worst first)", "by_symbol"),
+        ("HOUR OF DAY, UTC close (worst first)", "by_hour"),
+    ):
+        print()
+        print(f"  {title}")
+        print(f"    {'name':30s} {'trades':>6s} {'net$':>10s} {'WR':>6s} {'wins':>5s} {'losses':>6s} {'hold_min':>9s}")
+        for b in report[key][:14]:
+            print(
+                f"    {str(b['key'])[:30]:30s} {b['trades']:>6d} {b['net']:>+10.2f} {b['wr']:>5.1f}% "
+                f"{b['wins']:>5d} {b['losses']:>6d} {b['hold_min_med']:>9.1f}"
+            )
+
+def close_latency(logs: Path) -> int:
+    req = logs / "paper_close_requests.jsonl"
+    res = logs / "paper_close_results.jsonl"
+    if not req.is_file() or not res.is_file():
+        print(f"\n[close-journal] missing {req.name} / {res.name} in {logs}")
+        return 2
+    stamp: dict[str, dict[str, dict]] = defaultdict(dict)
+    for path in (req, res):
+        with path.open("rb") as fh:
+            for line in fh:
+                if not line.endswith(b"\n"):
+                    break
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                rid = row.get("id")
+                if not isinstance(rid, str):
+                    continue
+                stamp[rid]["request" if "status" not in row else "result"] = row
+    lat: list[float] = []
+    statuses: Counter = Counter()
+    for rows in stamp.values():
+        asked, done = rows.get("request"), rows.get("result")
+        if not done:
+            continue
+        statuses[done.get("status", "?")] += 1
+        if not asked:
+            continue
+        try:
+            t0 = datetime.fromisoformat(str(asked["requested_utc"]).replace("Z", "+00:00")).timestamp()
+            t1 = datetime.fromisoformat(str(done["processed_utc"]).replace("Z", "+00:00")).timestamp()
+        except (KeyError, ValueError):
+            continue
+        lat.append(max(0.0, t1 - t0))
+    print()
+    print("=" * 120)
+    print("STUDIO MANUAL PAPER CLOSE LATENCY (request line -> result line)")
+    print("=" * 120)
+    print(f"statuses={statuses.most_common()}")
+    if not lat:
+        print("no completed request/result pairs found")
+        return 0
+    lat.sort()
+    print(
+        f"pairs={len(lat)}  p50={median(lat):.2f}s  p90={lat[int(0.9 * (len(lat) - 1))]:.2f}s  max={lat[-1]:.2f}s"
+    )
+    print("The close runs only on the engine quote loop; a missing/stale quote leaves it pending.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--logs-dir", type=Path, required=True, help="the Studio logs directory")
+    ap.add_argument("--ledger", nargs="*", type=Path, default=None,
+                    help="closed-trade JSONL journals (default: every *trades*.jsonl in --logs-dir)")
+    ap.add_argument("--close-journal", action="store_true",
+                    help="only the Studio manual-close request/result latency")
+    ap.add_argument("--json", action="store_true", help="machine-readable output")
+    ap.add_argument("--json-out", type=Path, default=None, help="also write the report here")
+    args = ap.parse_args(argv)
+
+    if not args.logs_dir.is_dir():
+        print(f"logs directory missing: {args.logs_dir}", file=sys.stderr)
+        return 2
+    if args.close_journal:
+        report = {"close_journal": close_latency(args.logs_dir)}
+    else:
+        files = _journal_files(args.logs_dir, args.ledger)
+        if not files:
+            print(f"no trade journals found in {args.logs_dir}; pass --ledger <file>", file=sys.stderr)
+            return 2
+        rows, skipped = read_ledger_rows(files)
+        report = {
+            "inputs": [str(f) for f in files],
+            "skipped": skipped,
+            "verify": ledger_verify(rows),
+            "ledger": ledger_report(rows),
+        }
+        if not args.json:
+            print_ledger(report["ledger"], files)
+        else:
+            print(json.dumps(report, indent=2, default=str))
+    if args.json_out is not None:
+        args.json_out.parent.mkdir(parents=True, exist_ok=True)
+        args.json_out.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+        print(f"\nreport -> {args.json_out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

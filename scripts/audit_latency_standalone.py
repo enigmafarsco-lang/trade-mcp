@@ -20,6 +20,22 @@ checkout. Two modes:
 Read-only: ORDERS=0, nothing is written next to the input tapes.
 Exit 2 means invalid input or no usable quotes -- never that a strategy is profitable.
 """
+
+#from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from statistics import median
+from typing import Any
+
+
 from __future__ import annotations
 
 import argparse
@@ -34,10 +50,13 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-try:  # tape replay only; the ledger mode never needs the repo
-    from audit_multi_symbol_waves import load_deduplicated_symbol_segments
-except ImportError:  # standalone: single file, no checkout on disk
-    load_deduplicated_symbol_segments = None  # type: ignore[assignment]  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
+# A pinned re-run of a pristine checkout must import THAT tree, not this one.
+if not os.environ.get("TRADE_MCP_AUDIT_PIN_PATH"):
+    sys.path.insert(0, str(ROOT / "src"))
+    sys.path.insert(0, str(ROOT / "scripts"))  # also under python -I -S
+
+from audit_multi_symbol_waves import load_deduplicated_symbol_segments  # noqa: E402
 
 try:
     from trade_mcp.m5_candle_trend_engine import (
@@ -49,11 +68,16 @@ try:
         DEFAULT_ALPARI_SPECS,
         analyze_scale_free_m1_context,
     )
-except ImportError:  # single-file ledger audit: no repo checkout, no engine needed
+except ImportError:  # single-file ledger audit: no checkout on disk, no engine needed
     M5CandleTrendEngine = None  # type: ignore[assignment]
     build_m5_pullback_config = build_m5_supertrend_config = None  # type: ignore[assignment]
     DEFAULT_ALPARI_SPECS: dict[str, Any] = {}  # type: ignore[no-redef]
     analyze_scale_free_m1_context = None  # type: ignore[assignment]
+
+try:  # tape replay only; the ledger mode never needs the repo
+    from audit_multi_symbol_waves import load_deduplicated_symbol_segments
+except ImportError:  # standalone: single file, no checkout on disk
+    load_deduplicated_symbol_segments = None  # type: ignore[assignment]
 
 MODELS = (
     {"ema_pullback": build_m5_pullback_config, "supertrend_flip": build_m5_supertrend_config}
@@ -444,7 +468,10 @@ LEDGER_ENTRY = ("avg_entry", "entry_price", "open_price", "price_open", "entry")
 LEDGER_EXIT = ("exit_price", "close_price", "price_close", "exit")
 LEDGER_PNL = ("net_pnl_usd", "pnl_usd", "profit_usd", "pnl", "profit")
 LEDGER_SIDE = ("side", "type", "action")
-LEDGER_REASON = ("exit_reason", "reason", "close_reason")
+# NOTE: ``reason`` must stay LAST. In the shipped journals ``reason`` is the
+# dispatch label (e.g. a CALM leg routed to a strategy close) while ``exit_reason``
+# is the real exit. Reading ``reason`` first silently renamed thousands of rows.
+LEDGER_REASON = ("exit_reason", "close_reason", "reason")
 
 
 def _pick(row: dict[str, Any], keys: tuple[str, ...]) -> Any:
@@ -509,6 +536,7 @@ def read_ledger_rows(files: list[Path]) -> tuple[list[dict[str, Any]], dict[str,
                     continue
                 rows.append(
                     {
+                        "origin": "journal",
                         "symbol": str(row.get("symbol") or row.get("sym") or "?"),
                         "engine": str(row.get("engine") or row.get("model") or "?"),
                         "side": str(_pick(row, LEDGER_SIDE) or "?").lower(),
@@ -522,6 +550,25 @@ def read_ledger_rows(files: list[Path]) -> tuple[list[dict[str, Any]], dict[str,
                     }
                 )
     return rows, dict(skipped)
+
+
+def max_plausible_hold_h() -> float:
+    """Longest hold a paper basket can survive: max_hold_bars x M5, plus a weekend gap."""
+    return 72.0
+
+
+def ledger_verify(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Independent per-record recount, so a disagreement can be localised immediately."""
+    per_file: dict[str, dict[str, Any]] = {}
+    per_reason: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        f = per_file.setdefault(r["file"], {"rows": 0, "net": 0.0})
+        f["rows"] += 1
+        f["net"] = round(f["net"] + r["pnl"], 2)
+        g = per_reason.setdefault(f"{r['file']}::{r['reason']}", {"rows": 0, "net": 0.0})
+        g["rows"] += 1
+        g["net"] = round(g["net"] + r["pnl"], 2)
+    return {"per_file": per_file, "per_reason": per_reason}
 
 
 def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dict[str, Any]:
@@ -574,6 +621,16 @@ def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dic
     for seq in by_symbol_rows.values():
         seq.sort(key=lambda r: r["opened"])
         lost += sum(1 for a, b in zip(seq, seq[1:], strict=False) if b["opened"] - a["closed"] < cooldown)
+    # A "trade" that claims to have been open longer than a paper engine can hold a
+    # basket (max_hold_bars=36 x M5 = 3h, plus a weekend gap) is a re-imported broker
+    # reading, not a trade. Report it separately instead of letting it dominate.
+    max_hold_s = max_plausible_hold_h() * 3600.0
+    long_rows = [r for r in rows if (r["closed"] - r["opened"]) > max_hold_s]
+    dup_key: Counter = Counter((r["symbol"], round(r["closed"]), round(r["pnl"], 2)) for r in rows)
+    dup_rows = [r for r in rows if dup_key[(r["symbol"], round(r["closed"]), round(r["pnl"], 2))] > 1]
+    clean = [r for r in rows if r not in long_rows and r not in dup_rows]
+    clean_nets = [r["pnl"] for r in clean]
+    total_nets = [r["pnl"] for r in rows]
     notes: list[str] = []
     if len(rows) >= 70 and any(
         key in ("hard_sl", "hard_stop_loss") and b["trades"] / len(rows) > 0.30
@@ -584,8 +641,20 @@ def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dic
             "the same broker stop is probably being imported once per restart (reconcile-on-startup), "
             "so these rows over-count. Treat the exit-reason split as INFLATED until de-duplicated."
         )
+    if long_rows or dup_rows:
+        notes.append(
+            f"{len(long_rows)} row(s) claim a hold longer than {max_plausible_hold_h():.0f}h and "
+            f"{len(dup_rows)} row(s) repeat the same symbol+close time+P&L; they are priced OUT of "
+            "`clean_*` below. Check whether a broker reconciliation re-journals closed positions."
+        )
     return {
         "notes": notes,
+        "max_plausible_hold_h": max_plausible_hold_h(),
+        "suspicious_long_rows": len(long_rows),
+        "duplicate_rows": len(dup_rows),
+        "net_all_rows": round(sum(total_nets), 2),
+        "net_clean_rows": round(sum(clean_nets), 2),
+        "trades_clean": len(clean),
         "trades": len(rows),
         "net": round(sum(nets), 2),
         "wr": round(100.0 * len(wins) / len(rows), 1),
@@ -609,6 +678,12 @@ def print_ledger(report: dict[str, Any], files: list[Path]) -> None:
     if not report.get("trades"):
         print("  no closed trades with an open+close timestamp were found")
         return
+    if report.get("trades"):
+        print(
+            f"  rows={report['trades']}  net=${report['net']:+.2f}   |   clean rows={report['trades_clean']}"
+            f"  net=${report['net_clean_rows']:+.2f}   |   duplicate rows={report['duplicate_rows']}"
+            f"  over-{report['max_plausible_hold_h']:.0f}h rows={report['suspicious_long_rows']}"
+        )
     print(
         f"  closed={report['trades']}  net=${report['net']:+.2f}  WR={report['wr']}%  PF={report['pf']}"
         f"  hold_median={report['hold_min_med']}min  re-entry inside {report['cooldown']}s: "
@@ -1004,6 +1079,7 @@ def main(argv: list[str] | None = None) -> int:
     ledger_files = _journal_files(args.logs_dir, args.ledger)
     ledger_rows, ledger_skipped = read_ledger_rows(ledger_files) if ledger_files else ([], {})
     ledger = {
+        "verify": ledger_verify(ledger_rows),
         "inputs": [str(f) for f in ledger_files],
         "skipped": ledger_skipped,
         **ledger_report(ledger_rows),
@@ -1108,5 +1184,7 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+if __name__ == "__main__":
+    raise SystemExit(main())
 if __name__ == "__main__":
     raise SystemExit(main())

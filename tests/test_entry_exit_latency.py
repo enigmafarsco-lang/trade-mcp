@@ -465,3 +465,50 @@ def test_ledger_flags_duplicate_stop_readings():
     ]
     notes = audit.ledger_report(rows, cooldown=180.0)["notes"]
     assert notes and "over-count" in notes[0]
+
+
+def test_ledger_prefers_exit_reason_over_the_dispatch_label():
+    """`reason` in the shipped journals is a leg label; `exit_reason` is the real exit."""
+    row = {"symbol": "XAUUSD_i", "opened_utc": _iso(T0), "closed_utc": _iso(T0 + 300),
+           "net_pnl_usd": -1.0, "exit_reason": "hard_stop_loss", "reason": "calm_leg_soft_exit"}
+    assert audit._pick(row, audit.LEDGER_REASON) == "hard_stop_loss"
+    # and it survives the whole reader
+    assert audit.LEDGER_REASON[0] == "exit_reason"
+
+
+def test_ledger_separates_implausible_and_clean_totals():
+    rows = [
+        {"symbol": "XAUUSD_i", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 3600,
+         "entry": 1.0, "exit": 1.0, "pnl": -5.0, "reason": "hard_sl", "file": "x"},
+        # 100h hold: cannot be a paper basket, must be priced out of the clean totals
+        {"symbol": "US30_i", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 360_000,
+         "entry": 1.0, "exit": 1.0, "pnl": -100.0, "reason": "hard_sl", "file": "x"},
+        # exact duplicate of the first row
+        {"symbol": "XAUUSD_i", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 3600,
+         "entry": 1.0, "exit": 1.0, "pnl": -5.0, "reason": "hard_sl", "file": "x"},
+    ]
+    rep = audit.ledger_report(rows)
+    assert rep["net_all_rows"] == -110.0
+    assert rep["suspicious_long_rows"] == 1
+    assert rep["duplicate_rows"] == 2
+    assert rep["net_clean_rows"] == 0.0 and rep["trades_clean"] == 0
+    assert any("priced OUT" in n for n in rep["notes"])
+
+
+def test_standalone_ledger_script_parses_and_reports(tmp_path, capsys):
+    """The one-file script must run with no repo on sys.path."""
+    import subprocess
+    import sys as _sys
+
+    script = Path(audit.__file__).resolve().parents[1] / "scripts" / "audit_ledger.py"
+    assert script.is_file()
+    _ledger_file(tmp_path, [
+        {"symbol": "XAUUSD_i", "opened_utc": _iso(T0), "closed_utc": _iso(T0 + 600),
+         "net_pnl_usd": 4.5, "exit_reason": "trail_sl", "side": "buy"},
+    ])
+    res = subprocess.run(
+        [_sys.executable, "-I", str(script), "--logs-dir", str(tmp_path)],
+        capture_output=True, text=True, timeout=120, cwd=str(tmp_path),
+    )
+    assert res.returncode == 0, res.stderr
+    assert "REAL TRADE LEDGERS" in res.stdout and "trail_sl" in res.stdout
