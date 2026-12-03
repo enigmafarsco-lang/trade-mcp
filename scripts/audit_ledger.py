@@ -523,16 +523,21 @@ def _group(rows: list[dict[str, Any]], key) -> dict[Any, list[dict[str, Any]]]:
 def _day(ts: float) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
 
-def _bucket(rows: list[dict[str, Any]]) -> dict[str, Any]:
+def _bucket(rows: list[dict[str, Any]], *, with_engine: bool = False) -> dict[str, Any]:
     nets = [r["pnl"] for r in rows]
     wins = [n for n in nets if n > 0]
     gl = -sum(n for n in nets if n < 0)
-    return {
+    out: dict[str, Any] = {
         "trades": len(rows),
         "net": round(sum(nets), 2),
         "wr": round(100.0 * len(wins) / len(rows), 1) if rows else 0.0,
         "pf": round(sum(wins) / gl, 2) if gl > 0 else None,
     }
+    if with_engine:
+        # A symbol filter is only actionable if the damage is concentrated in one engine.
+        # If -$300 of -$480 sits in CALM_M1_PRO_SESS, the engine is the fix, not the symbol.
+        out["engines"] = Counter(r.get("engine") or "-" for r in rows).most_common(6)
+    return out
 
 def _after_stop_reentry(rows: list[dict[str, Any]], window: float = 300.0) -> dict[str, Any]:
     """Did the trade open right after a stop on the SAME symbol lose again?
@@ -559,6 +564,51 @@ def _after_stop_reentry(rows: list[dict[str, Any]], window: float = 300.0) -> di
         "after_stop": _bucket(tagged),
         "other": _bucket(clean),
     }
+
+def feed_coverage(logs: Path, symbols: set[str], *, bucket_sec: float = 60.0) -> dict[str, Any]:
+    """For each symbol, which minutes of the day does the tick tape even exist?
+
+    This is the control group for `silence_after_close`. If the ticks are missing for
+    40 minutes, the engine had nothing to trade and "dead time" is not an engine bug.
+    Only `s1_ticks_<sym>_*.jsonl` files are read, and only their timestamps.
+    """
+    buckets: dict[str, set[int]] = defaultdict(set)
+    for path in logs.glob("s1_ticks_*.jsonl"):
+        parts = path.stem.split("_")
+        sym = "_".join(parts[2:-1]) if len(parts) > 3 else ""
+        if sym not in symbols:
+            continue
+        try:
+            with path.open("rb") as fh:
+                for line in fh:
+                    if not line.endswith(b"\n"):
+                        break
+                    try:
+                        ts = float(json.loads(line).get("ts") or 0.0)
+                    except (ValueError, AttributeError):
+                        continue
+                    if ts > 0.0:
+                        buckets[sym].add(int(ts // bucket_sec))
+        except OSError:
+            continue
+    out: dict[str, Any] = {}
+    for sym, secs in buckets.items():
+        ordered = sorted(secs)
+        gaps: list[float] = []
+        for a, b in zip(ordered, ordered[1:], strict=False):
+            if 1 < (b - a) <= 7200:  # ignore the overnight/weekend join
+                gaps.append((b - a) * bucket_sec)
+        gaps.sort()
+        if gaps:
+            mid = len(gaps) // 2
+            med = gaps[mid] if len(gaps) % 2 else 0.5 * (gaps[mid - 1] + gaps[mid])
+            out[sym] = {
+                "median_min": round(med / 60.0, 1),
+                "p90_min": round(gaps[int(0.9 * (len(gaps) - 1))] / 60.0, 1),
+                "holes_over_10min": sum(1 for g in gaps if g > 600.0),
+            }
+    return out
+
 
 def silence_after_close(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """How long each symbol actually goes without a trade after a close.
@@ -627,6 +677,7 @@ def hypothesis_tests(
     bad_symbols: tuple[str, ...] = (),
     drop_hours_utc: tuple[int, ...] = (),
     min_trades: int = 8,
+    feed: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Every cheap, structurally-justified variant measured on the SAME real trades.
 
@@ -654,7 +705,11 @@ def hypothesis_tests(
     by_reason = {rs: keep(lambda r, rs=rs: r["reason"] == rs) for rs in {r["reason"] for r in rows}}
 
     # 1) drop the named losing symbols
-    sym_drop = keep(lambda r: r["symbol"] not in set(bad_symbols)) if bad_symbols else dict(base, dropped=0)
+    sym_drop = (
+        _bucket([r for r in rows if r["symbol"] not in set(bad_symbols)], with_engine=True)
+        if bad_symbols
+        else dict(base, dropped=0, engines=[])
+    )
     sym_drop["dropped"] = base["trades"] - sym_drop["trades"]
 
     # 2) drop thin-hours windows
@@ -694,6 +749,7 @@ def hypothesis_tests(
         and r["closed"] - r["opened"] <= INSTANT_STOP_SEC
     ]
     instant_ids = {id(r) for r in instant}
+    instant_engines = Counter(r.get("engine") or "-" for r in instant).most_common(8)
     no_instant = _bucket([r for r in rows if id(r) not in instant_ids])
     no_instant["dropped"] = base["trades"] - no_instant["trades"]
     instant_symbols = Counter(r["symbol"] for r in instant).most_common(6)
@@ -729,10 +785,14 @@ def hypothesis_tests(
         "unknown_symbol_engines": Counter(r["engine"] for r in unknown).most_common(8),
         "worst_hours": sorted(by_hour.items(), key=lambda kv: kv[1]["net"])[:6],
         "by_hour": by_hour,
-        "instant_stop_cohort": {**_bucket(instant), "symbols": instant_symbols},
+        "instant_stop_cohort": {
+            **_bucket(instant),
+            "symbols": instant_symbols,
+            "by_engine": instant_engines,
+        },
         "drop_instant_stops": dict(no_instant, note="market orders filled at the far side of the spread"),
         "after_stop_reentry": _after_stop_reentry(rows),
-        "silence_after_close": silence_after_close(rows),
+        "silence_after_close": {**silence_after_close(rows), "feed": feed or {}},
         "stops_at_breakeven": breakeven,
         "worst_cells": _worst_cells(rows),
         "short_stops": {**_bucket(short_exit), "count": len(short_exit)},
@@ -782,6 +842,8 @@ def print_hypotheses(tests: dict[str, Any]) -> None:
             f"{inst['trades']} trades, ${inst['net']:+.2f}, WR {inst['wr']:.1f}%"
         )
         print(f"     worst symbols: {', '.join(f'{k}({v})' for k, v in inst['symbols'])}")
+        if inst.get("by_engine"):
+            print(f"     by engine: {', '.join(f'{k}({v})' for k, v in inst['by_engine'])}")
         print("     " + str((tests.get("drop_instant_stops") or {}).get("note", "")))
         drop = tests.get("drop_instant_stops") or {}
         if drop:
@@ -794,6 +856,12 @@ def print_hypotheses(tests: dict[str, Any]) -> None:
         print(
             f"  H) every stop exits at 0 instead of its loss: net ${be['net']:+.2f} "
             "(ARITHMETIC CEILING, not a forecast: a different stop changes which trades win)"
+        )
+    eng_b = (tests.get("drop_bad_symbols") or {}).get("engines") or []
+    if eng_b:
+        print(
+            "     what is left after dropping those symbols, by engine: "
+            + ", ".join(f"{k}({v})" for k, v in eng_b)
         )
     rr = (tests.get("after_stop_reentry") or {}).get("after_stop")
     oo = (tests.get("after_stop_reentry") or {}).get("other")
@@ -814,6 +882,18 @@ def print_hypotheses(tests: dict[str, Any]) -> None:
             f"{sil['over_60min']} over 60 min. Engine cooldowns are 15-240s, so a long gap here "
             "is the feed or the entry gate, not the cooldown."
         )
+        feed = sil.get("feed") or {}
+        if feed:
+            print("     CONTROL GROUP, same symbols measured on the raw tick tape:")
+            for sym, f in list(feed.items())[:6]:
+                print(
+                    f"       {sym:<24s} tick gaps: median {f['median_min']:>5.1f} min, "
+                    f"p90 {f['p90_min']:>6.1f} min, {f['holes_over_10min']} holes over 10 min"
+                )
+            print(
+                "     If the tape's own gaps look like the trade gaps, the engine was not idle -- "
+                "the feed was. Only the difference between the two lines is the engine's doing."
+            )
     unk = tests.get("unknown_symbol_rows") or {}
     if unk.get("trades"):
         print()
@@ -1101,7 +1181,15 @@ def main(argv: list[str] | None = None) -> int:
             "skipped": skipped,
             "verify": ledger_verify(rows),
             "ledger": ledger_report(rows),
-            "tests": hypothesis_tests(rows, bad_symbols=tuple(args.bad_symbols), drop_hours_utc=tuple(args.drop_hours)),
+            "tests": hypothesis_tests(
+                rows,
+                bad_symbols=tuple(args.bad_symbols),
+                drop_hours_utc=tuple(args.drop_hours),
+                feed=feed_coverage(
+                    args.logs_dir,
+                    {r["symbol"] for r in rows if r["symbol"] != UNKNOWN_SYMBOL},
+                ),
+            ),
             "stops": stop_anatomy(rows),
             "fills": fill_quality(rows),
             "instant": instant_stop_anatomy(rows),

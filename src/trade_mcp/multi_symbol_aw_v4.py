@@ -487,6 +487,7 @@ class NormalizedAllWeatherV4:
         # so disable duplicate inner suite-level freeze/teleport wrappers to prevent double-counting.
         self.suite = AllWeatherPaperSuite(
             initial_capital_usd=self.initial_capital_usd,
+            symbol=self.symbol,
             engine_version=self.engine_version,
             risk_multiplier=float(self.risk_multiplier),
             stale_freeze_sec=0.0,

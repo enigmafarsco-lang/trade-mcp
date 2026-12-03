@@ -128,7 +128,6 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
         os.environ.pop("TRADE_MCP_SL_MIN_ATR", None)
     spec = _spec(symbol)
     digits = getattr(spec, "digits", 2) or 2
-    point = 10.0 ** (-int(digits))
 
     # A symbol is normalized so that its *spread* equals gold's reference spread, NOT so
     # that one tick equals one point. Using `price_scale=point` (0.01 for gold) left every
@@ -160,6 +159,11 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
         file=sys.stderr,
     )
     _assert_stop_knob(eng)
+    if spread_obs <= 0.0:
+        raise SystemExit(
+            f"{path.name}: no Bid/Ask spread on any row, so this file has no usable quotes. "
+            "Replaying it would invent a strategy result out of a constant price."
+        )
     if stop_atr > 0:
         print(f"  [info] TRADE_MCP_SL_MIN_ATR={stop_atr} -> min_stop_atr_mult on every engine", file=sys.stderr)
     ticks = closed = 0
@@ -182,17 +186,18 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
             continue
         # A hole in the tape is a new segment, exactly like the live worker treats it.
         if prev is not None and ts - prev > 120:
-            eng.reset_file_state()
+            eng.reset_segment()
         if prev is None:
             # The suite cannot signal before the M1/M5 history exists. Seed it once from
             # the tape itself, exactly like the live worker's first history request.
             first = float(ts)
-            # positional rows: (ts, open, high, low, close, volume), prices / price_scale
+            # positional rows: (ts, open, high, low, close, volume). seed_m1_bars() divides
+            # by price_scale itself, so these must be in price units -- feeding points here
+            # is what made the first version of this script replay 100x-sized prices.
             bars = []
             for k in range(120, 0, -1):
-                bars.append([(first - 60 * k) / point, bid / point - 0.2, bid / point + 0.2,
-                             bid / point - 0.2, bid / point, 1.0])
-            eng.seed_m1_bars(bars, server_now_ts=first - 60, spread=0.35 / point)
+                bars.append([first - 60 * k, bid - 0.2, bid + 0.2, bid - 0.2, bid, 1.0])
+            eng.seed_m1_bars(bars, server_now_ts=first - 60, spread=max(spread_obs, 0.0))
         prev = ts
 
         # Roll the M1 bar forward from the same ticks, then re-derive the context once

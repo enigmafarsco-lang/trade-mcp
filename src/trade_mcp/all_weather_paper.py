@@ -266,6 +266,9 @@ class AllWeatherPaperSuite:
     """Unified MetaTrader-style paper account driving COMBO_AW_V5_24H + M5 Candle Trend (ORDERS=0)."""
 
     initial_capital_usd: float = 1000.0
+    # Instrument this suite is trading. It was hardcoded to XAUUSD_i in the calm path and
+    # every close record on a non-gold symbol was written without a symbol at all.
+    symbol: str = "XAUUSD_i"
     news_leg_lot: float = 0.01
     calm_leg_lot: float = 0.02
     max_legs: int = 6
@@ -440,7 +443,7 @@ class AllWeatherPaperSuite:
             )
             # The all-weather wave runs on gold only; tag the engine so every close
             # record names the instrument instead of leaving `symbol` empty.
-            self.calm_engine.cfg.symbol = "XAUUSD_i"
+            self.calm_engine.cfg.symbol = self.symbol
         if self._m5_mode == "ema_pullback":
             self.m5_trend_engine = M5CandleTrendEngine(
                 cfg=build_m5_pullback_config(
