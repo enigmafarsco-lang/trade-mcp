@@ -4,6 +4,8 @@ Reads only the untagged prefix of a tape (the rows the LEGACY_CHART domain uses)
 prints the first backwards steps plus how many fall in each UTC hour.
 
     python3 scripts/fx_backwards_check.py "$HOME/trade-mcp-live/logs/s1_ticks_USDJPY_i_20261201.jsonl"
+
+--all also reads the tagged (VERIFIED) rows, which the default stops before.
 """
 
 from __future__ import annotations
@@ -17,6 +19,8 @@ TOLERANCE = 1.5  # seconds, the same as the LEGACY as-of series
 
 
 def main(argv: list[str]) -> int:
+    read_all = "--all" in argv
+    argv = [a for a in argv if a != "--all"]
     if len(argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
@@ -36,7 +40,7 @@ def main(argv: list[str]) -> int:
                 except ValueError:
                     bad += 1
                     continue
-                if "ts_basis" in row or "received_ts_utc" in row:
+                if not read_all and ("ts_basis" in row or "received_ts_utc" in row):
                     break  # the LEGACY prefix ends at the first tagged row
                 try:
                     ts = float(row["ts"])
@@ -51,7 +55,7 @@ def main(argv: list[str]) -> int:
                     prev = ts
     finally:
         fh.close()
-    print(f"untagged rows {rows:,}  unreadable {bad:,}  backwards steps {len(jumps):,}")
+    print(f"rows {rows:,}  unreadable {bad:,}  backwards steps {len(jumps):,}")
     for before, after in jumps[:8]:
         print(f"  from {datetime.fromtimestamp(before, timezone.utc):%Y-%m-%d %H:%M:%S} "
               f"back to {datetime.fromtimestamp(after, timezone.utc):%Y-%m-%d %H:%M:%S}  "
