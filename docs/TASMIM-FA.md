@@ -76,14 +76,27 @@ MACRO_WAVE_DYN         21 معامله     −141.47   =  5.7%
 
 ## ۵) سه راه، با هزینه‌ی هر کدام
 
-### راه ۱: `TRADE_MCP_M5_MAX_BARS` — ارزان‌ترین آزمایش
+### راه ۱: ارزان‌ترین آزمایش، بدون تغییر هیچ کدی
 
-M5_EMA_PULLBACK_PRO با ۲۷۹ معامله‌ی استاپ و نگه‌داشت میانه ۱۵.۹ دقیقه. اول ببین
-چطور معامله می‌کند و آیا اصلاً باید باشد:
+M5_EMA_PULLBACK_PRO با ۲۷۹ معامله‌ی استاپ (۶۳٪) و نگه‌داشت میانه ۱۵.۹ دقیقه.
+قبل از هر تغییری، فقط بشمار که این موتور روی چه نمادهایی و چه ساعت‌هایی معامله می‌کند:
 
 ```bash
-grep -c "M5_EMA_PULLBACK_PRO" ~/trade-mcp-live/logs/*trades*.jsonl
+python3 - <<'EOF'
+import json, glob, collections
+c = collections.Counter(); h = collections.Counter()
+for f in glob.glob('/home/joshua/trade-mcp-live/logs/*trades*.jsonl'):
+    for line in open(f):
+        try: r = json.loads(line)
+        except Exception: continue
+        if (r.get('engine') or '') != 'M5_EMA_PULLBACK_PRO': continue
+        c[r.get('symbol') or '?'] += 1
+print('M5_EMA_PULLBACK_PRO by symbol:', c.most_common())
+EOF
 ```
+
+اگر تمرکز روی یک یا دو نماد بود، مشکل «موتور» نیست، «موتور + نماد» است و آن‌وقت
+بستن آن نماد برای آن موتور کافی است — ارزان‌تر از خاموش‌کردن کل موتور.
 
 **یک ادعای غلط که خودم زدم و پس گرفتم:** اول به نظرم رسید `self.cfg.max_hold_bars`
 در `m5_candle_trend_engine.py:806` تعریف نشده. چک کردم: در خط ۸۵ با مقدار پیش‌فرض
