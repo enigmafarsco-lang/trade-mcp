@@ -119,6 +119,27 @@ def _quote_stats(path: Path, sample: int = 200_000) -> dict[str, int]:
     return {"rows": rows, "quoted": quoted, "flat": flat, "distinct": len(seen)}
 
 
+_MID_CACHE: dict[str, float] = {}
+
+
+def _median_mid(path: Path, sample: int = 4000) -> float:
+    """Median mid price of the tape. Needed because FX profit currency is price-dependent."""
+    key = str(path)
+    if key in _MID_CACHE:
+        return _MID_CACHE[key]
+    mids: list[float] = []
+    for row in _rows(path):
+        bid = float(_get(row, "bid", default=0.0) or 0.0)
+        ask = float(_get(row, "ask", default=0.0) or 0.0)
+        if bid > 0.0 and ask > 0.0:
+            mids.append(0.5 * (bid + ask))
+            if len(mids) >= sample:
+                break
+    mids.sort()
+    _MID_CACHE[key] = mids[len(mids) // 2] if mids else 0.0
+    return _MID_CACHE[key]
+
+
 _SPREAD_CACHE: dict[str, float] = {}
 
 
@@ -214,7 +235,10 @@ def replay(
     # median observed spread / GOLD_REF_SPREAD.
     spread_obs = _median_spread(path)
     price_scale = max(spread_obs / GOLD_REF_SPREAD, 1e-5) if spread_obs > 0 else 1.0
-    usd_per_unit = spec.usd_per_price_unit(0.0)
+    # JPY-quoted pairs divide by the price, so passing 0.0 made one tick worth
+    # $100,000 instead of ~$1,015 -- a single trade then printed -$760. Use the real
+    # mid of the tape, exactly like the live runner does.
+    usd_per_unit = spec.usd_per_price_unit(_median_mid(path))
     lot_scale, _q_lot, _sl_usd, _clamped = compute_risk_parity_lot_scale(
         price_scale=price_scale,
         usd_per_price_unit=usd_per_unit,
