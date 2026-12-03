@@ -763,7 +763,10 @@ class AllWeatherPaperSuite:
                     e.basket is not None for n, e in self.engines.items() if n != eng_name
                 )
                 evs = eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=m1_context, external_has_open=other_open)
-            elif isinstance(eng, (FastSnapEngine, TickRobustZScoreEngine)):
+            elif isinstance(eng, FastSnapEngine):
+                evs = eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=m1_context)
+            elif isinstance(eng, TickRobustZScoreEngine):
+                # ZScore computes its own ATR from closed bars and has no m1 hook.
                 evs = eng.on_tick(ts=ts, bid=bid, ask=ask)
             else:
                 evs = eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=m1_context)

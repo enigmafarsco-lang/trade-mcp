@@ -468,7 +468,10 @@ class FastSnapEngine:
                 return None, 0.0, 0.0
 
             speed = abs(m60) if has_60 else abs(mf) * 1.5
-            return ("buy" if sdir == 1 else "sell"), self.cfg.hard_stop_price, speed
+            # This is the branch that actually fires on real tape (VSNAP_30S / SHOCK_6 /
+            # VSNAP6_24H), so it MUST carry the floor -- missing it here is why the
+            # earlier A/B read "identical rows" for every multiplier.
+            return ("buy" if sdir == 1 else "sell"), _floor_stop(self.cfg, self.cfg.hard_stop_price), speed
 
         if self.cfg.mode == "sweep_reversal":
             ok, prior_hi, prior_lo, rec_hi, rec_lo, rng, _, _ = self._rolling_extremes(
@@ -554,16 +557,33 @@ class FastSnapEngine:
                 if has_15 and (m15 * sdir) >= self.cfg.pb_resume_15s_move and eff15 >= self.cfg.pb_resume_15s_eff:
                     imp_speed = max(float(self._pb_arm["imp"]) * 0.65, abs(m60) if has_60 else 0.0)
                     self._pb_arm = None
-                    return ("buy" if sdir == 1 else "sell"), self.cfg.hard_stop_price, imp_speed
+                    return (
+                        ("buy" if sdir == 1 else "sell"),
+                        _floor_stop(self.cfg, self.cfg.hard_stop_price),
+                        imp_speed,
+                    )
             return None, 0.0, 0.0
 
         return None, 0.0, 0.0
 
-    def on_tick(self, *, ts: float, bid: float, ask: float) -> list[dict[str, Any]]:
+    def on_tick(
+        self,
+        *,
+        ts: float,
+        bid: float,
+        ask: float,
+        m1_context: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
         """Process one live/replayed Bid/Ask tick strictly causally (ORDERS=0)."""
         events: list[dict[str, Any]] = []
         if bid <= 0.0 or ask <= 0.0 or ask < bid:
             return events
+        # Opt-in ATR floor input: the flat $2.50-$4.20 stop has no idea how volatile
+        # the tape is, so it sits inside normal gold noise. 0.0 multiplier = unchanged.
+        if m1_context:
+            atr_ctx = m1_context.get("atr_price", m1_context.get("atr_m1"))
+            if atr_ctx:
+                self.cfg._atr_hint = float(atr_ctx)
 
         mid = 0.5 * (bid + ask)
         spread = ask - bid

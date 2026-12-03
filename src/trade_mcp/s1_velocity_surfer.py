@@ -618,7 +618,7 @@ class S1VelocitySurferEngine:
     ) -> list[dict[str, Any]]:
         """Process one live Bid/Ask sample (~0.25s-0.30s) and return execution/management events."""
         # Keep the opt-in ATR floor fed with the same ATR the M1 analysis just computed.
-        atr_ctx = (m1_context or {}).get("atr_price")
+        atr_ctx = (m1_context or {}).get("atr_price", (m1_context or {}).get("atr_m1"))
         if atr_ctx is not None:
             self.cfg._atr_hint = float(atr_ctx)
         events: list[dict[str, Any]] = []

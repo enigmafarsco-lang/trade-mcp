@@ -374,6 +374,7 @@ def analyze_scale_free_m1_context(
         "atr_m1": round(atr_now, 6),
         "pullback_resume": pb_resume,
         "last_close": round(c, 6),
+        "atr_price": float(atr_now),
         "impulse": int(compute_m1_impulse(window, atr_now)),
     }
 
@@ -382,7 +383,7 @@ def _scale_m1_context(m1_ctx: dict[str, Any], price_scale: float) -> dict[str, A
     if not m1_ctx or abs(price_scale - 1.0) < 1e-12:
         return m1_ctx
     out = dict(m1_ctx)
-    for k in ("support", "resistance", "atr_m1", "last_close"):
+    for k in ("support", "resistance", "atr_m1", "atr_price", "last_close"):
         val = out.get(k)
         if isinstance(val, (int, float)) and math.isfinite(val):
             out[k] = round(float(val) / price_scale, 6)

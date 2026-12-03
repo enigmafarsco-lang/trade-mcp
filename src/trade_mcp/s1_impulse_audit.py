@@ -519,6 +519,10 @@ class PullbackDipEngine:
         events: list[dict[str, Any]] = []
         if bid <= 0 or ask <= 0 or ask < bid:
             return events
+        # Opt-in ATR floor input (see PullbackDipConfig.min_stop_atr_mult).
+        atr_ctx = (m1_context or {}).get("atr_price", (m1_context or {}).get("atr_m1"))
+        if atr_ctx:
+            self.cfg._atr_hint = float(atr_ctx)
         mid = 0.5 * (bid + ask)
         spread = round(ask - bid, 5)
         sec = int(ts)

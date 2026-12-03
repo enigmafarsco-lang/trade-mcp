@@ -17,7 +17,10 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from trade_mcp.multi_symbol_aw_v4 import (  # noqa: E402
     DEFAULT_ALPARI_SPECS,
+    GOLD_REF_SPREAD,
     NormalizedAllWeatherV5,
+    analyze_scale_free_m1_context,
+    compute_risk_parity_lot_scale,
 )
 
 GOLD_POINT = 0.01          # one gold "point" in price terms
@@ -40,6 +43,22 @@ def _rows(path: Path):
                 continue
             if isinstance(row, dict):
                 yield row
+
+
+def _median_spread(path: Path, sample: int = 4000) -> float:
+    """Median observed Bid/Ask spread, the same anchor the live runner calibrates against."""
+    spreads: list[float] = []
+    for row in _rows(path):
+        bid = float(_get(row, "bid", default=0.0) or 0.0)
+        ask = float(_get(row, "ask", default=0.0) or 0.0)
+        if bid > 0.0 and ask > bid:
+            spreads.append(ask - bid)
+            if len(spreads) >= sample:
+                break
+    if not spreads:
+        return 0.0
+    spreads.sort()
+    return spreads[len(spreads) // 2]
 
 
 def _get(row: dict, *keys, default=0.0):
@@ -89,23 +108,51 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
     spec = _spec(symbol)
     digits = getattr(spec, "digits", 2) or 2
     point = 10.0 ** (-int(digits))
-    contract = float(getattr(spec, "contract_size", 100.0) or 100.0)
-    # $ per one unit of price for the engine's minimum lot (0.01)
-    usd_per_price_unit = 0.01 * contract
+
+    # A symbol is normalized so that its *spread* equals gold's reference spread, NOT so
+    # that one tick equals one point. Using `price_scale=point` (0.01 for gold) left every
+    # dollar threshold in the configs comparing against prices stretched 100x, which is why
+    # an honest replay of this tape produced 0-2 closes. Mirror the live runner instead:
+    # median observed spread / GOLD_REF_SPREAD.
+    spread_obs = _median_spread(path)
+    price_scale = max(spread_obs / GOLD_REF_SPREAD, 1e-5) if spread_obs > 0 else 1.0
+    usd_per_unit = spec.usd_per_price_unit(0.0)
+    lot_scale, _q_lot, _sl_usd, _clamped = compute_risk_parity_lot_scale(
+        price_scale=price_scale,
+        usd_per_price_unit=usd_per_unit,
+        volume_min=spec.volume_min,
+        volume_step=spec.volume_step,
+    )
     eng = NormalizedAllWeatherV5(
         symbol=symbol,
-        price_scale=point,
-        usd_per_price_unit=usd_per_price_unit,
+        price_scale=price_scale,
+        usd_per_price_unit=usd_per_unit,
+        lot_scale=lot_scale,
+        digits=digits,
+        volume_min=spec.volume_min,
+        volume_step=spec.volume_step,
         initial_capital_usd=1000.0,
         wave_model=wave_model,
+    )
+    print(
+        f"  [cal] spread_median={spread_obs:.3f} price_scale={price_scale:.4f} lot_scale={lot_scale}",
+        file=sys.stderr,
     )
     _assert_stop_knob(eng)
     if stop_atr > 0:
         print(f"  [info] TRADE_MCP_SL_MIN_ATR={stop_atr} -> min_stop_atr_mult on every engine", file=sys.stderr)
     ticks = closed = 0
+    atr_ticks = 0          # ticks that carried a real ATR into the stop logic
     reasons: Counter = Counter()
     nets: list[float] = []
     prev = None
+    # Causal M1 aggregation from the tape itself. Without this the floor has no ATR to
+    # compare against and would silently do nothing, which is exactly the bug the
+    # worker used to have.
+    m1_bars: list[list[float]] = []
+    cur_bucket: int | None = None
+    cur_bar: list[float] | None = None
+    m1_ctx: dict = {"bias": 0, "impulse": 0}
     for row in _rows(path):
         ts = float(_get(row, "ts", "time", "receipt", default=0.0) or 0.0)
         bid = float(_get(row, "bid", default=0.0) or 0.0)
@@ -126,8 +173,31 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
                              bid / point - 0.2, bid / point, 1.0])
             eng.seed_m1_bars(bars, server_now_ts=first - 60, spread=0.35 / point)
         prev = ts
-        ctx = {"bias": 0, "impulse": 0}
-        for ev in eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=ctx):
+
+        # Roll the M1 bar forward from the same ticks, then re-derive the context once
+        # per closed minute -- strictly causal, no lookahead.
+        bucket = int(ts // 60) * 60
+        mid_px = 0.5 * (bid + ask)
+        if cur_bar is None:
+            cur_bucket = bucket
+            cur_bar = [float(bucket), mid_px, mid_px, mid_px, mid_px, 1.0]
+        elif bucket > int(cur_bucket or 0):
+            m1_bars.append(cur_bar)
+            if len(m1_bars) > 120:
+                m1_bars = m1_bars[-120:]
+            cur_bucket = bucket
+            cur_bar = [float(bucket), mid_px, mid_px, mid_px, mid_px, 1.0]
+            if len(m1_bars) >= 4:
+                m1_ctx = analyze_scale_free_m1_context(m1_bars, server_now_ts=ts)
+        else:
+            cur_bar[2] = max(cur_bar[2], mid_px)
+            cur_bar[3] = min(cur_bar[3], mid_px)
+            cur_bar[4] = mid_px
+            cur_bar[5] += 1.0
+        if float(m1_ctx.get("atr_price") or 0.0) > 0.0:
+            atr_ticks += 1
+
+        for ev in eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=m1_ctx):
             ticks += 1
             if ev.get("type") == "CLOSE_ALL":
                 w = ev.get("wave") or {}
@@ -146,6 +216,10 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
     return {
         "stop_atr": stop_atr,
         "events": ticks,
+        "ticks_with_atr": atr_ticks,
+        # If this is huge the tape is being eaten by the flash-jump guard and the row
+        # says nothing about the stop.
+        "teleport_blocks": int(getattr(eng, "teleport_blocks", 0)),
         "closed": closed,
         "net": round(sum(nets), 2),
         "wr": round(100.0 * len(wins) / closed, 1) if closed else 0.0,
@@ -192,6 +266,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"  {label:>12s} {r['closed']:>7d} {r['net']:>+10.2f} {r['wr']:>6.1f}% {pf:>6s}  {reasons}"
                 )
+                if stop_atr > 0 and r["ticks_with_atr"] == 0:
+                    print(
+                        "  [warn] the floor never had an ATR to compare against on this file "
+                        "(0 ticks with M1 context) -- the row is not evidence either way",
+                        file=sys.stderr,
+                    )
                 out.append({"file": f.name, "symbol": sym, **r})
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
