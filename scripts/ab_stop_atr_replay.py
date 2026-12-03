@@ -81,6 +81,24 @@ def _rows(path: Path):
                 yield row
 
 
+def _thin(rows, frac: float):
+    """Keep every Nth tick. Cuts runtime ~linearly while preserving price path shape.
+
+    It changes the tape (fewer samples per second), so a fast run is for checking that
+    a change MOVES something and for spotting the shape of the answer -- not for the
+    final number. The script labels every row with the stride so this cannot be
+    forgotten.
+    """
+    if frac >= 0.999:
+        return rows
+    step = max(1, int(round(1.0 / max(frac, 1e-6))))
+    out = []
+    for i, row in enumerate(rows):
+        if i % step == 0:
+            out.append(row)
+    return out
+
+
 def _quote_stats(path: Path, sample: int = 200_000) -> dict[str, int]:
     """Why a file might be unusable: no quotes, or one frozen price."""
     rows = quoted = flat = 0
@@ -101,8 +119,18 @@ def _quote_stats(path: Path, sample: int = 200_000) -> dict[str, int]:
     return {"rows": rows, "quoted": quoted, "flat": flat, "distinct": len(seen)}
 
 
+_SPREAD_CACHE: dict[str, float] = {}
+
+
 def _median_spread(path: Path, sample: int = 4000) -> float:
-    """Median observed Bid/Ask spread, the same anchor the live runner calibrates against."""
+    """Median observed Bid/Ask spread, the same anchor the live runner calibrates against.
+
+    Cached per file: the four stop-floor arms of one file are identical tapes, and
+    re-reading a 200 MB log four times is what turned a 10 minute run into an hour.
+    """
+    key = str(path)
+    if key in _SPREAD_CACHE:
+        return _SPREAD_CACHE[key]
     spreads: list[float] = []
     for row in _rows(path):
         bid = float(_get(row, "bid", default=0.0) or 0.0)
@@ -111,10 +139,9 @@ def _median_spread(path: Path, sample: int = 4000) -> float:
             spreads.append(ask - bid)
             if len(spreads) >= sample:
                 break
-    if not spreads:
-        return 0.0
     spreads.sort()
-    return spreads[len(spreads) // 2]
+    _SPREAD_CACHE[key] = spreads[len(spreads) // 2] if spreads else 0.0
+    return _SPREAD_CACHE[key]
 
 
 def _get(row: dict, *keys, default=0.0):
@@ -156,7 +183,14 @@ def _assert_stop_knob(eng) -> None:
         )
 
 
-def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5_supertrend") -> dict:
+def replay(
+    path: Path,
+    *,
+    symbol: str,
+    stop_atr: float,
+    wave_model: str = "v5_m5_supertrend",
+    sample: float = 1.0,
+) -> dict:
     if stop_atr > 0:
         os.environ["TRADE_MCP_SL_MIN_ATR"] = str(stop_atr)
     else:
@@ -223,6 +257,16 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
     atr_ticks = 0          # ticks that carried a real ATR into the stop logic
     reasons: Counter = Counter()
     nets: list[float] = []
+    engines_seen: Counter = Counter()
+    mults_seen: set[float] = set()
+    for _name in ("fast_shock_engine", "shock_engine", "macro_engine", "calm_engine"):
+        _e = getattr(eng.suite, _name, None)
+        if _e is not None and hasattr(_e, "cfg"):
+            _m = getattr(_e.cfg, "min_stop_atr_mult", getattr(_e.cfg, "min_sl_atr_mult", None))
+            if _m is not None:
+                mults_seen.add(float(_m))
+    if eng.m5_engine is not None:
+        mults_seen.add(float(getattr(eng.m5_engine.cfg, "sl_atr_mult", 0.0)))
     prev = None
     # Causal M1 aggregation from the tape itself. Without this the floor has no ATR to
     # compare against and would silently do nothing, which is exactly the bug the
@@ -234,7 +278,7 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
     seeds = 0              # segments re-warmed from real bars seen earlier
     synthetic_warmups = 0  # segments that had no history at all
     seg_start = False
-    for row in _rows(path):
+    for row in _thin(_rows(path), sample):
         ts = float(_get(row, "ts", "time", "receipt", default=0.0) or 0.0)
         bid = float(_get(row, "bid", default=0.0) or 0.0)
         ask = float(_get(row, "ask", default=0.0) or 0.0)
@@ -296,6 +340,7 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
             ticks += 1
             if ev.get("type") == "CLOSE_ALL":
                 w = ev.get("wave") or {}
+                engines_seen[str(ev.get("engine_label") or ev.get("engine") or "?")] += 1
                 closed += 1
                 reasons[str(w.get("exit_reason") or "?")] += 1
                 nets.append(float(w.get("net_pnl_usd") or 0.0))
@@ -310,6 +355,7 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
     gl = -sum(n for n in nets if n < 0)
     return {
         "stop_atr": stop_atr,
+        "sample": sample,
         "events": ticks,
         "ticks_with_atr": atr_ticks,
         "segments": seeds + synthetic_warmups,
@@ -323,6 +369,10 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
         "wr": round(100.0 * len(wins) / closed, 1) if closed else 0.0,
         "pf": round(sum(wins) / gl, 2) if gl > 0 else None,
         "by_reason": dict(reasons.most_common()),
+        # Which engine actually traded, and with what stop multiplier. If M5 or VSNAP
+        # never appear, their stop code was never exercised and their row means nothing.
+        "engines": dict(engines_seen.most_common()),
+        "stop_mult_seen": sorted({round(float(m), 2) for m in mults_seen}),
     }
 
 
@@ -341,6 +391,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--wave-model", default="v5_m5_supertrend",
                     help="v5_m5_supertrend (default) | v5_m5_pullback | v5_pure")
     ap.add_argument("--json-out", type=Path, default=None)
+    ap.add_argument(
+        "--sample",
+        type=float,
+        default=1.0,
+        help="keep every Nth tick (0.3 = ~3x faster). For finding the shape of the "
+        "answer, NOT for the final number; every row is labelled with the stride.",
+    )
     args = ap.parse_args(argv)
 
     files_by_symbol: dict[str, list[Path]] = {}
@@ -358,12 +415,13 @@ def main(argv: list[str] | None = None) -> int:
     for sym, files in sorted(files_by_symbol.items()):
         if args.limit_files:
             files = files[-args.limit_files :]
-        for f in files:
-            print(f"\n== {sym}  {f.name}")
+        for _fi, f in enumerate(files, 1):
+            print(f"\n== {sym}  {f.name}   [{_fi}/{len(files)}]")
             print(f"  {'stop floor':>12s} {'closed':>7s} {'net$':>10s} {'WR':>7s} {'PF':>6s}  top reasons")
             for stop_atr in args.stop_atr:
                 try:
-                    r = replay(f, symbol=sym, stop_atr=stop_atr, wave_model=args.wave_model)
+                    r = replay(f, symbol=sym, stop_atr=stop_atr, wave_model=args.wave_model,
+                               sample=args.sample)
                 except SystemExit as exc:
                     # One dead file out of forty must not cost the owner the other thirty-nine.
                     print(f"  [skip] {exc}", file=sys.stderr)
@@ -371,9 +429,15 @@ def main(argv: list[str] | None = None) -> int:
                 pf = "-" if r["pf"] is None else f"{r['pf']:.2f}"
                 reasons = ", ".join(f"{k}={v}" for k, v in list(r["by_reason"].items())[:3])
                 label = "OFF (today)" if stop_atr <= 0 else f"{stop_atr:.1f} ATR"
+                if r["sample"] < 0.999:
+                    label += f"/{r['sample']:g}x"
                 print(
                     f"  {label:>12s} {r['closed']:>7d} {r['net']:>+10.2f} {r['wr']:>6.1f}% {pf:>6s}  {reasons}"
                 )
+                if r["closed"]:
+                    eng_txt = ", ".join(f"{k}({v})" for k, v in r["engines"].items())
+                    print(f"               engines that traded: {eng_txt}")
+                    print(f"               stop multipliers in play: {r['stop_mult_seen']}")
                 if r["closed"] == 0:
                     print(
                         f"  [note] 0 closes on {r['segments']} segment(s): the tape was cut into "
