@@ -481,36 +481,36 @@ CONTROL GROUP, same symbols measured on the raw tick tape:
 
 ---
 
-## بازتولید — بدون دست‌زدن به شاخه‌ی خودت
+## بازتولید — بدون دست‌زدن به پوشه‌ی گیت
 
-روش اول (`git worktree`) یک بار به مشکل خورد: اگر پوشه‌ی `/tmp/aw-audit` قبلاً
-ثبت شده باشد، `rm -rf` آن را **از دفتر worktreeها خارج نمی‌کند** و دستور با
-`fatal: '/tmp/aw-audit' is a missing but already registered worktree` می‌ایستد.
-
-`git archive` این مشکل را ندارد: هیچ شاخه‌ای را checkout نمی‌کند، هیچ چیز در git
-ثبت نمی‌کند، و فقط یک کپی تمیز از یک کامیت مشخص در یک پوشه می‌ریزد.
+**هیچ دستوری روی کلون گیت اجرا نمی‌شود.** نه `fetch`، نه `worktree`، نه `archive`.
+فقط سه چیز لازم است و هر سه دانلود می‌شوند: دو اسکریپت و پوشه‌ی `src/trade_mcp`.
+همه چیز داخل `~/lat-audit` خودت می‌نشیند و کلون روی شاخه‌ی خودش دست‌نخورده می‌ماند.
 
 ```bash
-cd /media/joshua/SATA500/Trade/trade-mcp        # کلون موجود، روی هر شاخه‌ای
-git fetch origin arena/2fa1e0cd-trade-mcp
-rm -rf /tmp/aw-audit
-mkdir -p /tmp/aw-audit
+mkdir -p ~/lat-audit && cd ~/lat-audit
 
-git archive $(git rev-parse FETCH_HEAD) | tar -x -C /tmp/aw-audit
+curl -sSL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/d2d748d177da57bfe1675dac58302b5a63f90aae" \
+  | tar -xz --strip-components=1 --wildcards \
+      '*/scripts/ab_stop_atr_replay.py' \
+      '*/scripts/audit_ledger.py' \
+      '*/src/trade_mcp/*'
 
-sha256sum /tmp/aw-audit/scripts/ab_stop_atr_replay.py \
-          /tmp/aw-audit/scripts/audit_ledger.py | cut -c1-16
+sha256sum scripts/ab_stop_atr_replay.py scripts/audit_ledger.py | cut -c1-16
 ```
 
-باید **دقیقاً** این دو خط را ببینی؛ اگر نه، نسخه‌ی قدیمی است:
+باید **دقیقاً** این دو خط باشد؛ اگر نه دانلود ناقص یا نسخه‌ی قدیمی است:
 
 ```
-17811d5717de28aa      <- ab_stop_atr_replay.py
-6d7c55c8fc2fae97      <- audit_ledger.py
+8e7dfc0fbbccc3b5      <- scripts/ab_stop_atr_replay.py
+6d7c55c8fc2fae97      <- scripts/audit_ledger.py
 ```
 
-اگر باز هم `already registered worktree` دیدی (فقط در روش قدیمی)، یک بار
-`git worktree prune` بزن یا از `git worktree add -f` استفاده کن.
+حجم کل ۲.۶ مگابایت و ۱۰۳ فایل است. **`PYTHONPATH` لازم نیست** — اسکریپت خودش
+`src/trade_mcp` را کنار خودش پیدا می‌کند.
+
+اگر `codeload` روی سیستم تو بلاک بود، آخرین خطای «فایل پیدا نشد» را بفرست تا
+روش دیگری بدهم.
 
 ### مهم: متغیرهای محیطی را برای A/B پاک کن
 
