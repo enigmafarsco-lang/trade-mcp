@@ -369,3 +369,65 @@ def test_main_skips_symbols_without_a_file_for_that_day(tmp_path, capsys):
     assert rc == 0
     err = capsys.readouterr().err
     assert "NAS100_i 2026-12-02" in err and "XAUUSD_i 2026-12-03" in err
+
+
+def _ledger_file(tmp_path, rows) -> Path:
+    p = tmp_path / "gold_demo_v5_trades.jsonl"
+    with p.open("w", encoding="utf-8") as fh:
+        for r in rows:
+            fh.write(json.dumps(r) + "\n")
+    return p
+
+
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def test_ledger_reads_iso_and_epoch_and_skips_broken_lines(tmp_path):
+    good = [
+        {"symbol": "XAUUSD_i", "opened_utc": _iso(T0), "closed_utc": _iso(T0 + 600),
+         "net_pnl_usd": 5.0, "exit_reason": "trail_sl", "side": "buy"},
+        {"symbol": "XAUUSD_i", "opened_at": T0 + 1000, "closed_at": T0 + 2000,
+         "pnl": -3.0, "reason": "hard_sl", "side": "sell"},
+    ]
+    path = _ledger_file(tmp_path, good)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write('{"symbol": "XAUUSD_i", "opened_utc": "2026-12-02T09:00:00Z"')  # torn, no newline
+    rows, skipped = audit.read_ledger_rows([path])
+    assert len(rows) == 2
+    assert rows[0]["opened"] == pytest.approx(T0)
+    assert rows[1]["opened"] == pytest.approx(T0 + 1000)
+    assert skipped.get("torn_or_partial_line") == 1
+
+
+def test_ledger_report_groups_by_reason_and_counts_cooldown_hits():
+    rows = [
+        {"symbol": "XAUUSD_i", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 600,
+         "entry": 1.0, "exit": 1.0, "pnl": 10.0, "reason": "trail_sl", "file": "x"},
+        {"symbol": "XAUUSD_i", "engine": "M5", "side": "buy", "opened": T0 + 660, "closed": T0 + 900,
+         "entry": 1.0, "exit": 1.0, "pnl": -4.0, "reason": "hard_sl", "file": "x"},
+        {"symbol": "GBPUSD_i", "engine": "M5", "side": "sell", "opened": T0 + 5000, "closed": T0 + 5600,
+         "entry": 1.0, "exit": 1.0, "pnl": -6.0, "reason": "hard_sl", "file": "x"},
+    ]
+    rep = audit.ledger_report(rows, cooldown=180.0)
+    assert rep["trades"] == 3 and rep["net"] == 0.0
+    assert rep["wr"] == pytest.approx(33.3)
+    assert rep["reentry_inside_cooldown"] == 1  # trade 2 opened 60s after trade 1 closed
+    reasons = {b["key"]: b for b in rep["by_reason"]}
+    assert reasons["hard_sl"]["net"] == -10.0
+    assert reasons["trail_sl"]["wr"] == 100.0
+    assert rep["by_reason"][0]["key"] == "hard_sl"  # worst first
+
+
+def test_ledger_only_mode_runs_without_tapes(tmp_path, capsys):
+    path = _ledger_file(tmp_path, [
+        {"symbol": "XAUUSD_i", "opened_utc": _iso(T0), "closed_utc": _iso(T0 + 300),
+         "net_pnl_usd": 2.5, "exit_reason": "trail_sl"},
+    ])
+    rc = audit.main(["--logs-dir", str(tmp_path), "--ledger-only"])
+    out = capsys.readouterr().out
+    assert rc == 0 and "REAL TRADE LEDGERS" in out and "trail_sl" in out
+    json_out = tmp_path / "rep.json"
+    assert audit.main(["--logs-dir", str(tmp_path), "--ledger", str(path), "--ledger-only",
+                       "--json-out", str(json_out)]) == 0
+    assert json.loads(json_out.read_text())["ledger"]["trades"] == 1

@@ -454,6 +454,181 @@ def reentry_lost(trades: list[Trade], cooldown: float) -> int:
 
 
 # --------------------------------------------------------------------------- #
+# REAL trade ledgers (ground truth: what the live engine actually did)
+# --------------------------------------------------------------------------- #
+LEDGER_OPEN = ("opened_utc", "opened_at", "open_time", "open_at", "entry_time", "entry_ts", "created_utc")
+LEDGER_CLOSE = ("closed_utc", "closed_at", "close_time", "exit_time", "exit_ts")
+LEDGER_ENTRY = ("avg_entry", "entry_price", "open_price", "price_open", "entry")
+LEDGER_EXIT = ("exit_price", "close_price", "price_close", "exit")
+LEDGER_PNL = ("net_pnl_usd", "pnl_usd", "profit_usd", "pnl", "profit")
+LEDGER_SIDE = ("side", "type", "action")
+LEDGER_REASON = ("exit_reason", "reason", "close_reason")
+
+
+def _pick(row: dict[str, Any], keys: tuple[str, ...]) -> Any:
+    for k in keys:
+        if k in row and row[k] not in (None, ""):
+            return row[k]
+    return None
+
+
+def _epoch(value: Any) -> float:
+    """Accept ISO-8601 (with Z) or an epoch number; 0.0 when it cannot be parsed."""
+    if value is None:
+        return 0.0
+    try:
+        f = float(value)
+        return f if f > 1e9 else 0.0
+    except (TypeError, ValueError):
+        pass
+    s = str(value).strip().replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(s).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _num(value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _journal_files(logs: Path, explicit: list[Path] | None) -> list[Path]:
+    if explicit:
+        return [f for f in explicit if f.is_file()]
+    return sorted(p for p in logs.glob("*trades*.jsonl") if p.is_file()) + sorted(
+        p for p in logs.glob("*journal*.jsonl") if p.is_file()
+    )
+
+
+def read_ledger_rows(files: list[Path]) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    rows: list[dict[str, Any]] = []
+    skipped: dict[str, int] = Counter()
+    for f in files:
+        with f.open("rb") as fh:
+            for line in fh:
+                if not line.endswith(b"\n"):
+                    skipped["torn_or_partial_line"] += 1
+                    break
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    skipped["unparsable_line"] += 1
+                    continue
+                if not isinstance(row, dict):
+                    skipped["not_an_object"] += 1
+                    continue
+                opened = _epoch(_pick(row, LEDGER_OPEN))
+                closed = _epoch(_pick(row, LEDGER_CLOSE))
+                if opened <= 0.0 or closed <= 0.0:
+                    skipped["no_open_or_close_timestamp"] += 1
+                    continue
+                rows.append(
+                    {
+                        "symbol": str(row.get("symbol") or row.get("sym") or "?"),
+                        "engine": str(row.get("engine") or row.get("model") or "?"),
+                        "side": str(_pick(row, LEDGER_SIDE) or "?").lower(),
+                        "opened": opened,
+                        "closed": closed,
+                        "entry": _num(_pick(row, LEDGER_ENTRY)),
+                        "exit": _num(_pick(row, LEDGER_EXIT)),
+                        "pnl": _num(_pick(row, LEDGER_PNL)),
+                        "reason": str(_pick(row, LEDGER_REASON) or "?"),
+                        "file": f.name,
+                    }
+                )
+    return rows, dict(skipped)
+
+
+def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dict[str, Any]:
+    """Outcome by exit reason, by symbol and by hour: the engine's actual record.
+
+    Unlike the tape replay this needs no assumptions about the feed, so it is the
+    honest place to ask "does the exit rule lose money, or is the entry the problem".
+    """
+    if not rows:
+        return {"trades": 0, "cooldown": cooldown}
+    rows = sorted(rows, key=lambda r: r["opened"])
+    by_reason: dict[str, dict[str, Any]] = {}
+    by_symbol: dict[str, dict[str, Any]] = {}
+    by_hour: dict[int, dict[str, Any]] = {}
+
+    def bump(bucket: dict[Any, dict[str, Any]], key: Any, pnl: float, hold: float) -> None:
+        b = bucket.setdefault(key, {"trades": 0, "net": 0.0, "wins": 0, "losses": 0, "hold_s": 0.0})
+        b["trades"] += 1
+        b["net"] = round(b["net"] + pnl, 2)
+        b["wins"] += 1 if pnl > 0 else 0
+        b["losses"] += 1 if pnl < 0 else 0
+        b["hold_s"] = round(b["hold_s"] + hold, 1)
+
+    for r in rows:
+        hold = max(0.0, r["closed"] - r["opened"])
+        bump(by_reason, r["reason"], r["pnl"], hold)
+        bump(by_symbol, r["symbol"], r["pnl"], hold)
+        bump(by_hour, datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour, r["pnl"], hold)
+
+    def finish(bucket: dict[Any, dict[str, Any]]) -> list[dict[str, Any]]:
+        out = []
+        for key, b in bucket.items():
+            b = dict(b)
+            b["key"] = key
+            b["wr"] = round(100.0 * b["wins"] / b["trades"], 1)
+            b["hold_min_med_src"] = b["hold_s"]
+            out.append(b)
+        return sorted(out, key=lambda x: x["net"])
+
+    nets = [r["pnl"] for r in rows]
+    wins = [n for n in nets if n > 0]
+    gl = -sum(n for n in nets if n < 0)
+    holds = sorted(max(0.0, r["closed"] - r["opened"]) for r in rows)
+    lost = sum(1 for a, b in zip(rows, rows[1:], strict=False) if b["opened"] - a["closed"] < cooldown)
+    return {
+        "trades": len(rows),
+        "net": round(sum(nets), 2),
+        "wr": round(100.0 * len(wins) / len(rows), 1),
+        "pf": round(sum(wins) / gl, 2) if gl > 0 else None,
+        "hold_min_med": round(holds[len(holds) // 2] / 60.0, 1) if holds else 0.0,
+        "cooldown": cooldown,
+        "reentry_inside_cooldown": lost,
+        "by_reason": finish(by_reason),
+        "by_symbol": finish(by_symbol),
+        "by_hour": finish(by_hour),
+    }
+
+
+def print_ledger(report: dict[str, Any], files: list[Path]) -> None:
+    print()
+    print("=" * 120)
+    print("REAL TRADE LEDGERS  |  what the live engine actually did  |  no replay, no assumptions")
+    print("=" * 120)
+    for f in files:
+        print(f"  input: {f}")
+    if not report.get("trades"):
+        print("  no closed trades with an open+close timestamp were found")
+        return
+    print(
+        f"  closed={report['trades']}  net=${report['net']:+.2f}  WR={report['wr']}%  PF={report['pf']}"
+        f"  hold_median={report['hold_min_med']}min  re-entry inside {report['cooldown']}s: "
+        f"{report['reentry_inside_cooldown']}"
+    )
+    for title, key in (
+        ("EXIT REASON (worst first)", "by_reason"),
+        ("SYMBOL (worst first)", "by_symbol"),
+        ("HOUR OF DAY, UTC close (worst first)", "by_hour"),
+    ):
+        print()
+        print(f"  {title}")
+        print(f"    {'name':30s} {'trades':>6s} {'net$':>10s} {'WR':>6s} {'wins':>5s} {'losses':>6s} {'hold_min':>9s}")
+        for b in report[key][:14]:
+            print(
+                f"    {str(b['key'])[:30]:30s} {b['trades']:>6d} {b['net']:>+10.2f} {b['wr']:>5.1f}% "
+                f"{b['wins']:>5d} {b['losses']:>6d} {b['hold_min_med_src'] / 60.0:>9.1f}"
+            )
+
+
+# --------------------------------------------------------------------------- #
 # variants (config-only; engine untouched)
 # --------------------------------------------------------------------------- #
 def variants() -> list[tuple[str, dict[str, Any], str]]:
@@ -804,6 +979,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--keep-candles-across-gaps", action="store_true", help="do not reset buffers on >120s silence")
     ap.add_argument("--pristine", type=Path, default=None, help="pinned checkout to A/B against")
     ap.add_argument("--close-journal", action="store_true")
+    ap.add_argument(
+        "--ledger", nargs="*", type=Path, default=None,
+        help="closed-trade JSONL journals (default: every *trades*.jsonl in --logs-dir)",
+    )
+    ap.add_argument(
+        "--ledger-only", action="store_true",
+        help="skip the tape replay; audit only the real trade journals",
+    )
     ap.add_argument("--no-variants", action="store_true", help="variants from --json-out only (skip the console table)")
     ap.add_argument("--json", action="store_true", help="print the machine-readable report only")
     ap.add_argument("--json-out", type=Path, default=None)
@@ -814,6 +997,27 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.close_journal:
         return close_latency(args.logs_dir)
+
+    ledger_files = _journal_files(args.logs_dir, args.ledger)
+    ledger_rows, ledger_skipped = read_ledger_rows(ledger_files) if ledger_files else ([], {})
+    ledger = {
+        "inputs": [str(f) for f in ledger_files],
+        "skipped": ledger_skipped,
+        **ledger_report(ledger_rows),
+    }
+    if args.ledger_only:
+        if not ledger_files:
+            print(f"no trade journals found in {args.logs_dir}; pass --ledger <file>", file=sys.stderr)
+            return 2
+        if not args.json and not args.no_variants:
+            print_ledger(ledger, ledger_files)
+        else:
+            print(json.dumps(ledger, indent=2, default=str))
+        if args.json_out is not None:
+            args.json_out.parent.mkdir(parents=True, exist_ok=True)
+            args.json_out.write_text(json.dumps({"ledger": ledger}, indent=2, default=str), encoding="utf-8")
+            print(f"\nreport -> {args.json_out}")
+        return 0
 
     recorded = discover(args.logs_dir)
     if not recorded:
@@ -837,6 +1041,7 @@ def main(argv: list[str] | None = None) -> int:
         print("no usable sessions (>=100 quotes) for the requested symbols/days", file=sys.stderr)
         return 2
 
+    report_ledger = ledger  # already built above
     reset_on_gap = not args.keep_candles_across_gaps
     rows = session_table(sessions, model=args.model, risk_mult=args.risk_mult, reset_on_gap=reset_on_gap)
     trades = [t for r in rows for t in r["trades"]]
@@ -855,6 +1060,7 @@ def main(argv: list[str] | None = None) -> int:
         "total": summarize(trades),
         "lateness": lateness(trades),
         "reentry_inside_cooldown": reentry_lost(trades, build_m5_pullback_config().cooldown_sec),
+        "ledger": report_ledger,
     }
     if args.variants:
         for r, s in zip(rows, sessions, strict=False):
@@ -887,6 +1093,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         print("=" * 120)
         print_report(rows, model=args.model, risk_mult=args.risk_mult, cooldown=build_m5_pullback_config().cooldown_sec)
+        if ledger_files:
+            print_ledger(ledger, ledger_files)
     else:
         print(json.dumps(report, indent=2, default=str))
 
