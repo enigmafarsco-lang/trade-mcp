@@ -699,3 +699,20 @@ def test_entry_gates_are_counted_without_changing_decisions():
     eng._bars.extend([(bar[0] - 900, 100.0, 100.2, 99.0, 100.0)] * 30)
     eng.gate_stats["sibling_engine_open"] += 0  # type: ignore[index]
     assert isinstance(eng.gate_stats, dict) or hasattr(eng.gate_stats, "most_common")
+
+
+def test_worst_trades_flags_a_loss_far_beyond_the_normal_stop():
+    rows = [
+        {"symbol": "XAUUSD_i", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 300,
+         "entry": 1.0, "exit": 1.0, "pnl": -6.0, "reason": "hard_sl", "file": "m"},
+        {"symbol": "XAUUSD_i", "engine": "M5", "side": "buy", "opened": T0 + 900, "closed": T0 + 1200,
+         "entry": 1.0, "exit": 1.0, "pnl": -5.0, "reason": "hard_sl", "file": "m"},
+        {"symbol": "XAUUSD_i", "engine": "M5", "side": "buy", "opened": T0 + 1800, "closed": T0 + 1900,
+         "entry": 1.0, "exit": 1.0, "pnl": -59.81, "reason": "hard_sl", "file": "m"},
+    ]
+    worst = audit.worst_trades(rows, limit=1)
+    assert worst[0]["net"] == -59.81
+    assert worst[0]["stop_median_for_symbol"] == 6.0  # median of 5.0, 6.0 and the outlier itself
+    # 59.81 / 6.0 = 10x the symbol's normal stop loss => not a stop
+    assert worst[0]["x_normal_stop"] == pytest.approx(9.97, abs=0.02)
+    assert worst[0]["gap_or_size_suspect"] is True

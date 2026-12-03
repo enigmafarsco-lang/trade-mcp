@@ -365,6 +365,74 @@ def stop_anatomy(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "spread_mult_rows": len(spread_mult),
     }
 
+def fill_quality(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Did the fill land where the engine thought it did?
+
+    Both engines take a market order but P&L is computed from `avg_entry`, so a wide
+    spread at entry is a loss that appears on the first tick. When the engine also
+    journals its own idea of the spread (`entry_spread_price`), the two are comparable:
+
+      drag_prices = |avg_entry - leg1_entry|      (fill error, in price units)
+
+    A cluster of stop-outs at a few dollars of loss is the signature of the stop being
+    only a couple of spreads away, not of the market being wrong.
+    """
+    drag: list[float] = []
+    per_file: dict[str, list[float]] = defaultdict(list)
+    for r in rows:
+        ref = r.get("leg1_entry") or 0.0
+        if ref <= 0.0 or r["entry"] <= 0.0:
+            continue
+        d = abs(r["entry"] - ref)
+        if d <= 0.0:
+            continue
+        drag.append(d)
+        per_file[r["file"]].append(d)
+    stop_losers = [
+        -r["pnl"]
+        for r in rows
+        if r["reason"] in STOP_REASONS and r["pnl"] < 0
+    ]
+    return {
+        "rows_with_two_entries": len(drag),
+        "fill_drag_median": round(median(drag), 4) if drag else None,
+        "fill_drag_p90": round(sorted(drag)[min(len(drag) - 1, 9 * len(drag) // 10)], 4) if drag else None,
+        "fill_drag_per_file": {
+            k: {"rows": len(v), "median": round(median(v), 4)} for k, v in sorted(per_file.items())
+        },
+        "stop_loss_median_usd": round(median(stop_losers), 2) if stop_losers else None,
+    }
+
+def worst_trades(rows: list[dict[str, Any]], limit: int = 10) -> list[dict[str, Any]]:
+    """The individual trades that cost the most, with enough context to explain them.
+
+    An average loss far above the symbol's median stop cannot be a stop: the stop was
+    placed there and honoured (R~1). It is either a gap through the stop or a position
+    whose size is out of line, and both look identical in an aggregate table.
+    """
+    stop_median_by_symbol: dict[str, float] = {}
+    for sym in {r["symbol"] for r in rows}:
+        losses = sorted(-r["pnl"] for r in rows if r["symbol"] == sym and r["reason"] in STOP_REASONS and r["pnl"] < 0)
+        if losses:
+            stop_median_by_symbol[sym] = median(losses)
+    out: list[dict[str, Any]] = []
+    for r in sorted(rows, key=lambda r: r["pnl"])[:limit]:
+        med = stop_median_by_symbol.get(r["symbol"], 0.0)
+        mult = round(-r["pnl"] / med, 2) if med > 0 and r["pnl"] < 0 else None
+        out.append(
+            {
+                "symbol": r["symbol"],
+                "utc": datetime.fromtimestamp(r["closed"], tz=timezone.utc).strftime("%m-%d %H:%M"),
+                "hold_min": round((r["closed"] - r["opened"]) / 60.0, 1),
+                "net": round(r["pnl"], 2),
+                "reason": r["reason"],
+                "stop_median_for_symbol": round(med, 2) if med else None,
+                "x_normal_stop": mult,
+                "gap_or_size_suspect": bool(mult is not None and mult >= 1.8),
+            }
+        )
+    return out
+
 def key_census(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Which journal keys actually exist, so nothing is guessed by name again."""
     per_file: dict[str, Counter] = {}
@@ -637,6 +705,41 @@ def print_hypotheses(tests: dict[str, Any]) -> None:
             f"on {win['trades']} trades (the losing rules are what to fix, not the winning ones)"
         )
 
+def print_fills(fq: dict[str, Any], ledger: dict[str, Any]) -> None:
+    if not fq.get("rows_with_two_entries"):
+        return
+    print()
+    print("=" * 120)
+    print("FILL QUALITY  |  did the fill land where the engine thought it did?")
+    print("=" * 120)
+    print(
+        f"  rows with both avg_entry and leg1_entry: {fq['rows_with_two_entries']}   "
+        f"fill drag median={fq['fill_drag_median']} price units  p90={fq['fill_drag_p90']}"
+    )
+    for fname, v in fq["fill_drag_per_file"].items():
+        print(f"    {fname:42s} rows={v['rows']:>4d}  median drag={v['median']}")
+    if fq.get("stop_loss_median_usd") is not None:
+        print(f"  median STOP loss: ${fq['stop_loss_median_usd']:.2f}")
+        cooldown_trades = ledger.get("reentry_inside_cooldown")
+        if cooldown_trades:
+            print(f"  trades entered while still cooling down: {cooldown_trades}")
+
+def print_worst(rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        return
+    print()
+    print("=" * 120)
+    print("WORST SINGLE TRADES  |  is the loss a stop, a gap, or a position that is too big?")
+    print("=" * 120)
+    print(f"  {'close (UTC)':12s} {'symbol':>12s} {'hold':>7s} {'net$':>9s} {'reason':>18s} {'vs symbol stop':>15s}")
+    for r in rows:
+        flag = "  <<< GAP/SIZE" if r.get("gap_or_size_suspect") else ""
+        ratio = "n/a" if r.get("x_normal_stop") is None else f"{r['x_normal_stop']:.1f}x"
+        print(
+            f"  {r['utc']:12s} {r['symbol']:>12s} {r['hold_min']:>6.1f}m {r['net']:>+9.2f} "
+            f"{r['reason']:>18s} {ratio:>15s}{flag}"
+        )
+
 def print_stops(st: dict[str, Any]) -> None:
     if not st.get("stop_rows"):
         return
@@ -826,11 +929,15 @@ def main(argv: list[str] | None = None) -> int:
             "ledger": ledger_report(rows),
             "tests": hypothesis_tests(rows, bad_symbols=tuple(args.bad_symbols), drop_hours_utc=tuple(args.drop_hours)),
             "stops": stop_anatomy(rows),
+            "fills": fill_quality(rows),
+            "worst_trades": worst_trades(rows),
         }
         if not args.json:
             print_ledger(report["ledger"], files)
             print_hypotheses(report["tests"])
             print_stops(report["stops"])
+            print_fills(report["fills"], report["ledger"])
+            print_worst(report["worst_trades"])
         else:
             print(json.dumps(report, indent=2, default=str))
     if args.json_out is not None:

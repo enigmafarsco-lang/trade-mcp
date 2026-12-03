@@ -827,6 +827,37 @@ def fill_quality(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def worst_trades(rows: list[dict[str, Any]], limit: int = 10) -> list[dict[str, Any]]:
+    """The individual trades that cost the most, with enough context to explain them.
+
+    An average loss far above the symbol's median stop cannot be a stop: the stop was
+    placed there and honoured (R~1). It is either a gap through the stop or a position
+    whose size is out of line, and both look identical in an aggregate table.
+    """
+    stop_median_by_symbol: dict[str, float] = {}
+    for sym in {r["symbol"] for r in rows}:
+        losses = sorted(-r["pnl"] for r in rows if r["symbol"] == sym and r["reason"] in STOP_REASONS and r["pnl"] < 0)
+        if losses:
+            stop_median_by_symbol[sym] = median(losses)
+    out: list[dict[str, Any]] = []
+    for r in sorted(rows, key=lambda r: r["pnl"])[:limit]:
+        med = stop_median_by_symbol.get(r["symbol"], 0.0)
+        mult = round(-r["pnl"] / med, 2) if med > 0 and r["pnl"] < 0 else None
+        out.append(
+            {
+                "symbol": r["symbol"],
+                "utc": datetime.fromtimestamp(r["closed"], tz=timezone.utc).strftime("%m-%d %H:%M"),
+                "hold_min": round((r["closed"] - r["opened"]) / 60.0, 1),
+                "net": round(r["pnl"], 2),
+                "reason": r["reason"],
+                "stop_median_for_symbol": round(med, 2) if med else None,
+                "x_normal_stop": mult,
+                "gap_or_size_suspect": bool(mult is not None and mult >= 1.8),
+            }
+        )
+    return out
+
+
 def key_census(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Which journal keys actually exist, so nothing is guessed by name again."""
     per_file: dict[str, Counter] = {}
@@ -1112,6 +1143,23 @@ def print_hypotheses(tests: dict[str, Any]) -> None:
         print(
             f"  F) keep only the profitable exit rules: net ${win['net']:+.2f} "
             f"on {win['trades']} trades (the losing rules are what to fix, not the winning ones)"
+        )
+
+
+def print_worst(rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        return
+    print()
+    print("=" * 120)
+    print("WORST SINGLE TRADES  |  is the loss a stop, a gap, or a position that is too big?")
+    print("=" * 120)
+    print(f"  {'close (UTC)':12s} {'symbol':>12s} {'hold':>7s} {'net$':>9s} {'reason':>18s} {'vs symbol stop':>15s}")
+    for r in rows:
+        flag = "  <<< GAP/SIZE" if r.get("gap_or_size_suspect") else ""
+        ratio = "n/a" if r.get("x_normal_stop") is None else f"{r['x_normal_stop']:.1f}x"
+        print(
+            f"  {r['utc']:12s} {r['symbol']:>12s} {r['hold_min']:>6.1f}m {r['net']:>+9.2f} "
+            f"{r['reason']:>18s} {ratio:>15s}{flag}"
         )
 
 
