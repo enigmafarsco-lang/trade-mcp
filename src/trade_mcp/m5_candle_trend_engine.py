@@ -21,6 +21,7 @@ so the engine is 100% ready from tick #1).
 from __future__ import annotations
 
 import os
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -301,6 +302,9 @@ class M5CandleTrendEngine:
     _st_lower: float = field(default=0.0, init=False, repr=False)
     _last_ts: float = field(default=0.0, init=False, repr=False)
     _counter_streak: int = field(default=0, init=False, repr=False)
+    # Diagnostics only: which gate swallowed a ready signal. Never read by the strategy.
+    gate_stats: Counter = field(default_factory=Counter, init=False, repr=False)
+    gate_total: int = field(default=0, init=False, repr=False)
     # Latency-control bookkeeping (inert unless the related knob is enabled)
     _live_m1: list[list[float]] = field(default_factory=list, init=False, repr=False)
     _live_m1_min: int | None = field(default=None, init=False, repr=False)
@@ -851,15 +855,31 @@ class M5CandleTrendEngine:
             events.extend(self.close_open(ts, bid, ask, reason="trend_flip"))
             self.cooldown_until = 0.0
 
-        # 4) Open new position if flat and no sibling engine holds an open trade.
-        #    The fresh-bar gate makes "you closed and never traded that symbol again"
-        #    impossible without re-introducing same-bar churn: the signal bar must
-        #    have STARTED after the previous exit.
         fresh_ok = (
             not bool(self.cfg.require_fresh_bar_after_exit)
             or int(bar[0]) > int(self._last_exit_bar)
             or float(self._last_exit_bar) <= 0.0
         )
+
+        # Every gate below can swallow a fully-formed signal without a trace, which is
+        # what "the entry came too late / never came" looks like from the outside. The
+        # counters are diagnostics only: nothing reads them back into the decision.
+        if cand_side and self.basket is None:
+            self.gate_total += 1
+            if external_has_open:
+                self.gate_stats["sibling_engine_open"] += 1
+            elif float(ts) < self.cooldown_until:
+                self.gate_stats["cooldown"] += 1
+            elif not fresh_ok:
+                self.gate_stats["not_fresh_bar"] += 1
+            else:
+                self.gate_stats["reached_open_path"] += 1
+
+        # 4) Open new position if flat and no sibling engine holds an open trade.
+        #    The fresh-bar gate makes "you closed and never traded that symbol again"
+        #    impossible without re-introducing same-bar churn: the signal bar must
+        #    have STARTED after the previous exit.
+
         if cand_side and self.basket is None and not external_has_open and float(ts) >= self.cooldown_until and fresh_ok:
             # M1 counter-trend veto: EMA_PB/ST_FLIP signal is still only the M5 layer;
             # if the tape on M1 says the opposite side, stand aside instead of
@@ -867,10 +887,13 @@ class M5CandleTrendEngine:
             if bool(self.cfg.m1_impulse_veto) and isinstance(m1_context, dict):
                 imp = int(m1_context.get("impulse") or 0)
                 if (imp < 0 and cand_side == "buy") or (imp > 0 and cand_side == "sell"):
+                    self.gate_stats["m1_impulse_veto"] += 1
                     return events
             elif bool(self.cfg.m1_counter_veto) and _m1_against(cand_side, m1_context):
+                self.gate_stats["m1_counter_veto"] += 1
                 return events
             if self.cfg.entry_guard is not None and self.cfg.entry_guard(self, cand_side, m1_context, bar):
+                self.gate_stats["entry_guard"] += 1
                 return events
             sl_dist = max(float(self.cfg.sl_atr_mult) * atr, float(self.cfg.min_sl_spread_mult) * spread)
             ev = self._open_position(ts=ts, bid=bid, ask=ask, side=cand_side, sl_dist=sl_dist, trigger=trig_lbl)

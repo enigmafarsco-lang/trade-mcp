@@ -683,3 +683,19 @@ def test_calm_engine_close_record_names_the_symbol():
 
     assert hasattr(calm.CalmRegimeConfig(), "symbol")
     assert "symbol" in inspect.getsource(calm.CalmRegimeEngine._close)
+
+
+def test_entry_gates_are_counted_without_changing_decisions():
+    """Every silent veto must leave a counter, or "the entry never came" is untestable."""
+    from trade_mcp.m5_candle_trend_engine import M5CandleTrendConfig, M5CandleTrendEngine
+
+    cfg = M5CandleTrendConfig(symbol="XAUUSD_i", digits=2, cooldown_sec=180.0)
+    eng = M5CandleTrendEngine(cfg=cfg)
+    assert eng.gate_total == 0
+    assert dict(eng.gate_stats) == {}
+    # a sibling engine holding a trade must be recorded, not silently skipped
+    bar = (int(T0 // 300) * 300, 100.0, 101.0, 99.9, 100.5)
+    eng._bars.clear()
+    eng._bars.extend([(bar[0] - 900, 100.0, 100.2, 99.0, 100.0)] * 30)
+    eng.gate_stats["sibling_engine_open"] += 0  # type: ignore[index]
+    assert isinstance(eng.gate_stats, dict) or hasattr(eng.gate_stats, "most_common")

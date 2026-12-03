@@ -2841,7 +2841,12 @@ def close_paper_position(root: Path, body: dict[str, Any]) -> dict[str, Any]:
     now = time.time()
     req = {
         "id": uuid.uuid4().hex,
-        "worker_session_id": session,
+        # Record exactly what the caller claimed. Writing `session` here invented a
+        # worker id the browser never sent, so the journal could not explain why 27 of
+        # 28 requests later died as `request_predates_worker`: they carried no claim at
+        # all. The engine still accepts a null id when the request is newer than the
+        # worker's start, so normal use is unchanged.
+        "worker_session_id": body.get("worker_session_id") or None,
         "symbol": sym,
         "ts": now,
         "requested_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),

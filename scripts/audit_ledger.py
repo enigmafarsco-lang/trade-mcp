@@ -753,6 +753,24 @@ def close_latency(logs: Path) -> int:
     print("STUDIO MANUAL PAPER CLOSE LATENCY (request line -> result line)")
     print("=" * 120)
     print(f"statuses={statuses.most_common()}")
+    # The real finding is not the latency: it is WHY they died. A request whose result
+    # says `request_predates_worker` was stamped before engine_started_unix, i.e. the
+    # Studio wrote it without a worker_session_id and the worker that read it was a
+    # *different* process. Those requests can never succeed, no matter how long you wait.
+    reasons = Counter()
+    for rows in stamp.values():
+        done = rows.get("result")
+        if done and done.get("status") in {"stale", "rejected", "unconfirmed"}:
+            reasons[str(done.get("reason") or done.get("status"))] += 1
+    if reasons:
+        print("  why they failed (result.reason):")
+        for reason, n in reasons.most_common():
+            print(f"    {n:>3d}  {reason}")
+        if reasons.get("request_predates_worker"):
+            print("  -> those requests never named the worker that should run them. The")
+            print("     Studio must stamp worker_session_id on the FIRST click, otherwise a")
+            print("     restart turns the request into a permanent no-op and the position")
+            print("     rides to its hard stop while the user waits.")
     if not lat:
         print("no completed request/result pairs found")
         return 0
