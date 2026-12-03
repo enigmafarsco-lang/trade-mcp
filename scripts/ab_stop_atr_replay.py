@@ -13,7 +13,14 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+# Works from three layouts without any PYTHONPATH chore:
+#   1. inside a checkout            -> <repo>/scripts/this.py      + <repo>/src
+#   2. a folder next to a `src`     -> ~/lat-audit/this.py         + ~/lat-audit/src
+#   3. a folder with a `trade_mcp`  -> ~/lat-audit/this.py         + ~/lat-audit
+for _cand in (ROOT / "src", ROOT):
+    if (_cand / "trade_mcp" / "__init__.py").exists():
+        sys.path.insert(0, str(_cand))
+        break
 
 # A/B hygiene: this script must replay a CLEAN baseline. Any risk switch left exported in
 # the owner's shell (TRADE_MCP_STOP_STREAK_COUNT=4, TRADE_MCP_MAX_DAILY_LOSS_USD=50, ...)
