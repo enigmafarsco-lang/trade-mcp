@@ -122,6 +122,34 @@ def test_hold_two_opposing_bodies_not_one_no_immediate_flip_rearm_and_time_lock(
     assert out["gates"]["ALIGN"]["flat_minute_without_setup"] > 0
 
 
+@pytest.mark.parametrize("side", [1, -1])
+def test_next_fresh_m1_can_trade_a_whole_new_cycle_while_control_is_still_open(side):
+    # No journal or scheduled 20-minute exit. The last quote hits the protective stop
+    # for the original STOP_ONLY position. Both engines see exactly the same quotes.
+    post = bars([0.02, 0.02, -0.12, -0.12, -0.12, 0.12, 0.12] + [-0.01] * 13)
+    t, move = post[-1]
+    post[-1] = (t, move - 4.0)
+    rows = shaped([0.02] * 30, post, side, wick=0.9)
+    run, report = replay(rows)
+
+    def closed_cycles(name):
+        paired = run.engines[name].stats[name].paired
+        return [
+            (rows[i].ts - (T + B), direction, rows[c.index].ts - (T + B))
+            for (i, direction), c in sorted(paired.items())
+        ]
+
+    assert closed_cycles("STOP_ONLY") == [(0, side, 20 * 60)]
+    # Flat after two opposite M1s at +4m. No flip on the exit quote. At +5m
+    # the *next* complete M1 and the just-closed M5 agree on the new side.
+    assert closed_cycles("ALIGN") == [(0, side, 4 * 60), (5 * 60, -side, 7 * 60)]
+    arms = report["arms"]
+    assert arms["STOP_ONLY"]["exits"] == {"hard_stop": 1}
+    assert arms["ALIGN"]["exits"] == {"M1_turn": 2}
+    assert arms["ALIGN"]["losses"] == 2  # count the new trade even when it loses
+    assert arms["ALIGN"]["reentries"] == 2 and arms["ALIGN"]["censored"] == 1
+
+
 def test_first_mark_is_spread_not_adverse_move_and_red_exit_can_destroy_a_recovery():
     rows = shaped([0.02] * 30, bars([0, 0, 0.5]))
     _, report = replay(rows)
