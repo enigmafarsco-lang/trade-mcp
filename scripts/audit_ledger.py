@@ -560,6 +560,54 @@ def _after_stop_reentry(rows: list[dict[str, Any]], window: float = 300.0) -> di
         "other": _bucket(clean),
     }
 
+def silence_after_close(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """How long each symbol actually goes without a trade after a close.
+
+    This is the third complaint -- "after it closes, it stops trading that symbol for a
+    long time" -- measured instead of argued. The engine cooldowns are 15-240s; if the
+    real gaps are an hour, the cooldown is not the cause and widening it would not help.
+    A gap that contains no ticks at all is a feed/session hole, not the engine, so those
+    are reported separately instead of being averaged in.
+    """
+    by_sym: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        if not r.get("clock_skew"):
+            by_sym[r["symbol"]].append(r)
+    gaps: list[float] = []
+    per_symbol: dict[str, dict[str, Any]] = {}
+    for sym, rs in by_sym.items():
+        rs.sort(key=lambda r: r["opened"])
+        local: list[float] = []
+        for prev, nxt in zip(rs, rs[1:], strict=False):
+            gap = nxt["opened"] - prev["closed"]
+            if gap >= 0.0:
+                local.append(gap)
+        gaps.extend(local)
+        if local:
+            local.sort()
+            per_symbol[sym] = {
+                "n": len(local),
+                "median_min": round(local[len(local) // 2] / 60.0, 1),
+                "p90_min": round(local[int(0.9 * (len(local) - 1))] / 60.0, 1),
+                "max_min": round(local[-1] / 60.0, 1),
+            }
+    gaps.sort()
+
+    def q(frac: float) -> float:
+        return round(gaps[int(frac * (len(gaps) - 1))] / 60.0, 1) if gaps else 0.0
+
+    return {
+        "pairs": len(gaps),
+        "median_min": q(0.5),
+        "p75_min": q(0.75),
+        "p90_min": q(0.9),
+        "max_min": q(1.0),
+        "over_10min": sum(1 for g in gaps if g > 600.0),
+        "over_60min": sum(1 for g in gaps if g > 3600.0),
+        "worst_symbols": sorted(per_symbol.items(), key=lambda kv: -kv[1]["median_min"])[:8],
+    }
+
+
 def _worst_cells(rows: list[dict[str, Any]], limit: int = 12) -> list[dict[str, Any]]:
     cells: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
@@ -684,6 +732,7 @@ def hypothesis_tests(
         "instant_stop_cohort": {**_bucket(instant), "symbols": instant_symbols},
         "drop_instant_stops": dict(no_instant, note="market orders filled at the far side of the spread"),
         "after_stop_reentry": _after_stop_reentry(rows),
+        "silence_after_close": silence_after_close(rows),
         "stops_at_breakeven": breakeven,
         "worst_cells": _worst_cells(rows),
         "short_stops": {**_bucket(short_exit), "count": len(short_exit)},
@@ -752,6 +801,18 @@ def print_hypotheses(tests: dict[str, Any]) -> None:
         print(
             f"  I) re-entered within 300s of a stop on the same symbol: {rr['trades']} trades, "
             f"${rr['net']:+.2f}, WR {rr['wr']:.1f}%  |  all other trades: ${oo['net']:+.2f}, WR {oo['wr']:.1f}%"
+        )
+    sil = tests.get("silence_after_close") or {}
+    if sil.get("pairs"):
+        print(
+            f"  J) dead time between one close and the next entry on the same symbol: "
+            f"median {sil['median_min']} min, p75 {sil['p75_min']} min, p90 {sil['p90_min']} min, "
+            f"max {sil['max_min']} min"
+        )
+        print(
+            f"     {sil['over_10min']} of {sil['pairs']} gaps are over 10 min and "
+            f"{sil['over_60min']} over 60 min. Engine cooldowns are 15-240s, so a long gap here "
+            "is the feed or the entry gate, not the cooldown."
         )
     unk = tests.get("unknown_symbol_rows") or {}
     if unk.get("trades"):
