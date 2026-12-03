@@ -100,6 +100,8 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
         wave_model=wave_model,
     )
     _assert_stop_knob(eng)
+    if stop_atr > 0:
+        print(f"  [info] TRADE_MCP_SL_MIN_ATR={stop_atr} -> min_stop_atr_mult on every engine", file=sys.stderr)
     ticks = closed = 0
     reasons: Counter = Counter()
     nets: list[float] = []
