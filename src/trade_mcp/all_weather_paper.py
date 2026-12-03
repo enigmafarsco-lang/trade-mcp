@@ -218,11 +218,15 @@ def _build_zscore_mr_24h_cfg(*, leg_lot: float = 0.01, engine_version: str = "v5
 
 
 def _apply_stop_overrides(cfg: Any) -> Any:
-    """Widen a flat-dollar stop to an ATR floor when the operator asks for it."""
+    """Set the ATR-floor multiplier on any engine config that supports it."""
     overrides = env_stop_overrides()
-    if not overrides or not hasattr(cfg, "min_sl_atr_mult"):
+    if not overrides:
         return cfg
-    return replace(cfg, **overrides)
+    if hasattr(cfg, "min_sl_atr_mult"):
+        return replace(cfg, **overrides)
+    if hasattr(cfg, "min_stop_atr_mult"):
+        return replace(cfg, min_stop_atr_mult=float(overrides["min_sl_atr_mult"]))
+    return cfg
 
 
 def _scale_cfg_lots(cfg: Any, risk_multiplier: float) -> Any:
@@ -375,7 +379,9 @@ class AllWeatherPaperSuite:
         rm = self.risk_multiplier
         self.shock_engine = S1VelocitySurferEngine(
             cfg=_scale_cfg_lots(
-                build_s1_profile_config("v2.6_SHOCK10_DYN", leg_lot=self.news_leg_lot, max_legs=self.max_legs),
+                _apply_stop_overrides(
+                    build_s1_profile_config("v2.6_SHOCK10_DYN", leg_lot=self.news_leg_lot, max_legs=self.max_legs)
+                ),
                 rm,
             ),
             initial_capital_usd=self.initial_capital_usd,
@@ -383,12 +389,12 @@ class AllWeatherPaperSuite:
         self.fast_shock_engine = (
             FastSnapEngine(
                 cfg=_scale_cfg_lots(
-                    _build_fast_shock6_cfg(
+                    _apply_stop_overrides(_build_fast_shock6_cfg(
                         leg_lot=self.calm_leg_lot,
                         all_24h=self.fast_shock_24h,
                         varlot=self.fast_shock_varlot,
                         engine_version=self.engine_version,
-                    ),
+                    )),
                     rm,
                 ),
                 initial_capital_usd=self.initial_capital_usd,
@@ -398,11 +404,11 @@ class AllWeatherPaperSuite:
         )
         self.macro_engine = PullbackDipEngine(
             cfg=_scale_cfg_lots(
-                _build_macro_wave_cfg(
+                _apply_stop_overrides(_build_macro_wave_cfg(
                     leg_lot=self.news_leg_lot,
                     max_legs=self.max_legs,
                     engine_version=self.engine_version,
-                ),
+                )),
                 rm,
             ),
             initial_capital_usd=self.initial_capital_usd,

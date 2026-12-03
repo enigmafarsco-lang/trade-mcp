@@ -157,6 +157,8 @@ def analyze_m1_sr_context(
     sup = min(b[3] for b in prev_sr)
     res = max(b[2] for b in prev_sr)
     atr_now = max(atr_vals[-1], 0.10)
+    # Expose the ATR the stop logic may floor against (opt-in, 0 multiplier = unused).
+    cfg._atr_hint = float(atr_now)
     c = float(last[4])
     o = float(last[1])
     h = float(last[2])
@@ -257,6 +259,8 @@ class S1SurferConfig:
     initial_stop_mult: float = 1.25
     min_stop_price: float = 1.50
     max_stop_price: float = 3.50
+    min_stop_atr_mult: float = 0.0  # opt-in ATR floor; 0.0 = today's behaviour
+    _atr_hint: float = 0.0
     decel_ratio: float = 0.28
     steep_decel_ratio: float = 0.45  # tighter decel exit after extreme blow-off
     decel_confirm_ticks: int = 2
@@ -1105,6 +1109,11 @@ class S1VelocitySurferEngine:
                     max(abs(move_3s) * self.cfg.initial_stop_mult, spread * 3.5, self.cfg.min_stop_price),
                     self.cfg.max_stop_price,
                 )
+                # Opt-in ATR floor, applied after the existing clamp so it can only widen.
+                _mult = float(getattr(self.cfg, "min_stop_atr_mult", 0.0) or 0.0)
+                _atr = float(getattr(self.cfg, "_atr_hint", 0.0) or 0.0)
+                if _mult > 0.0 and _atr > 0.0:
+                    sdist = max(sdist, _mult * _atr)
                 self.pending_order = {
                     "kind": "open",
                     "side": side,

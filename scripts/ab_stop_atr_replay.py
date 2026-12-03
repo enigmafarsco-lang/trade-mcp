@@ -61,13 +61,23 @@ def _assert_stop_knob(eng) -> None:
         engine = getattr(eng.suite, name, None) if hasattr(eng, "suite") else None
         if engine is not None and hasattr(engine, "cfg"):
             configs.append(engine.cfg)
-    missing = [c for c in configs if not hasattr(c, "min_sl_atr_mult")]
-    if missing:
+    def _has_knob(c) -> bool:
+        return hasattr(c, "min_sl_atr_mult") or hasattr(c, "min_stop_atr_mult")
+
+    missing = [c for c in configs if not _has_knob(c)]
+    if missing and not any(_has_knob(c) for c in configs):
         raise SystemExit(
-            "this checkout has no `min_sl_atr_mult` on the engine configs, so a stop floor "
+            "this checkout has no ATR-floor knob on ANY engine config, so a stop floor "
             "cannot be replayed.\nPoint PYTHONPATH at a checkout that contains commit "
-            "7cdb0df (see the worktree recipe in the audit docs) and run again.\n"
+            "9d8c6a4 (the worktree recipe is in the audit docs) and run again.\n"
             f"configs without the knob: {sorted({type(c).__name__ for c in missing})}"
+        )
+    if missing:
+        print(
+            "  [warn] no ATR-floor knob on: "
+            + ", ".join(sorted({type(c).__name__ for c in missing}))
+            + " -- those engines replay unchanged",
+            file=sys.stderr,
         )
 
 

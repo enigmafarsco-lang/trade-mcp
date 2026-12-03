@@ -25,6 +25,15 @@ def _iso_utc(ts: float) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat(timespec="seconds")
 
 
+def _floor_stop(cfg: Any, base: float) -> float:
+    """Apply the optional ATR floor to a flat-dollar stop (0.0 = unchanged)."""
+    mult = float(getattr(cfg, "min_stop_atr_mult", 0.0) or 0.0)
+    atr = float(getattr(cfg, "_atr_hint", 0.0) or 0.0)
+    if mult <= 0.0 or atr <= 0.0:
+        return base
+    return max(base, mult * atr)
+
+
 @dataclass
 class FastSnapConfig:
     """Configuration for a strictly causal Fast-Snap / V-Reversal / Acceleration tick engine."""
@@ -85,6 +94,10 @@ class FastSnapConfig:
     # Risk & profit management
     hard_stop_price: float = 2.50
     max_stop_price: float = 4.20
+    # Opt-in ATR floor (0.0 = today's behaviour). The stops above are flat dollars, which
+    # the ledger showed is honoured but sits inside one bar of gold noise.
+    min_stop_atr_mult: float = 0.0
+    _atr_hint: float = 0.0
     sl_min_breathing_room: float = 1.15
     be_arm_price: float = 1.25
     be_lock_profit: float = 0.15
@@ -475,7 +488,10 @@ class FastSnapEngine:
                     self.cfg.sweep_min_snap <= snap_down <= self.cfg.sweep_max_snap
                     and m15 <= -self.cfg.sweep_15s_move
                 ):
-                    sl_dist = min(self.cfg.max_stop_price, max(self.cfg.hard_stop_price, snap_down + 0.65))
+                    sl_dist = _floor_stop(
+                        self.cfg,
+                        min(self.cfg.max_stop_price, max(self.cfg.hard_stop_price, snap_down + 0.65)),
+                    )
                     return "sell", sl_dist, max(abs(m15) * 2.5, abs(m60) if has_60 else 0.0)
 
             # Bullish V-bottom sweep: swept/touched 40m low within last 75s, now snapping up sharply
@@ -485,7 +501,10 @@ class FastSnapEngine:
                     self.cfg.sweep_min_snap <= snap_up <= self.cfg.sweep_max_snap
                     and m15 >= self.cfg.sweep_15s_move
                 ):
-                    sl_dist = min(self.cfg.max_stop_price, max(self.cfg.hard_stop_price, snap_up + 0.65))
+                    sl_dist = _floor_stop(
+                        self.cfg,
+                        min(self.cfg.max_stop_price, max(self.cfg.hard_stop_price, snap_up + 0.65)),
+                    )
                     return "buy", sl_dist, max(abs(m15) * 2.5, abs(m60) if has_60 else 0.0)
             return None, 0.0, 0.0
 

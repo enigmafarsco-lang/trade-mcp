@@ -285,6 +285,8 @@ class PullbackDipConfig:
     max_spread_price: float = 0.90
     latency_sec: float = 0.25
     stop_price: float = 4.50  # fixed fallback stop when use_pivot_stop=False
+    min_stop_atr_mult: float = 0.0  # opt-in ATR floor; 0.0 = today's behaviour
+    _atr_hint: float = 0.0
     use_pivot_stop: bool = False  # causal structural stop right beyond the pullback pivot low/high
     pivot_lookback_sec: float = 45.0  # seconds to locate recent pullback trough/peak
     pivot_stop_buffer: float = 0.70  # $ clearance past pivot extreme
@@ -485,8 +487,12 @@ class PullbackDipEngine:
         return min(1.0, abs(mid - ref_trend) / path)
 
     def _compute_initial_stop(self, *, side: str, fill_px: float, sec: int) -> float:
+        mult = float(getattr(self.cfg, "min_stop_atr_mult", 0.0) or 0.0)
+        atr = float(getattr(self.cfg, "_atr_hint", 0.0) or 0.0)
+        floor = mult * atr if (mult > 0.0 and atr > 0.0) else 0.0
         if not self.cfg.use_pivot_stop:
-            return round(fill_px - self.cfg.stop_price, 4) if side == "buy" else round(fill_px + self.cfg.stop_price, 4)
+            dist = max(self.cfg.stop_price, floor)
+            return round(fill_px - dist, 4) if side == "buy" else round(fill_px + dist, 4)
 
         piv_cut = sec - int(self.cfg.pivot_lookback_sec)
         piv_lo = self._cur_sec[2] if self._cur_sec is not None else fill_px
@@ -501,12 +507,12 @@ class PullbackDipEngine:
         if side == "buy":
             raw_stop = piv_lo - self.cfg.pivot_stop_buffer
             raw_dist = fill_px - raw_stop
-            sdist = min(max(raw_dist, self.cfg.min_stop_price), self.cfg.max_stop_price)
+            sdist = max(min(max(raw_dist, self.cfg.min_stop_price), self.cfg.max_stop_price), floor)
             return round(fill_px - sdist, 4)
 
         raw_stop = piv_hi + self.cfg.pivot_stop_buffer
         raw_dist = raw_stop - fill_px
-        sdist = min(max(raw_dist, self.cfg.min_stop_price), self.cfg.max_stop_price)
+        sdist = max(min(max(raw_dist, self.cfg.min_stop_price), self.cfg.max_stop_price), floor)
         return round(fill_px + sdist, 4)
 
     def on_tick(self, *, ts: float, bid: float, ask: float, m1_context: dict[str, Any]) -> list[dict[str, Any]]:
