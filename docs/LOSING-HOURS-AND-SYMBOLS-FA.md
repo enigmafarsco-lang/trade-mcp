@@ -437,18 +437,53 @@ TRADE_MCP_STOP_STREAK_COUNT=4
 ```bash
 cd /media/joshua/SATA500/Trade/trade-mcp          # کلون موجود، هر شاخه‌ای
 git fetch origin arena/2fa1e0cd-trade-mcp
-git worktree add /tmp/aw-audit 7cdb0dfb4f454654f8bb112b996a0f30e4ca6d59
+git worktree add /tmp/aw-audit $(git rev-parse FETCH_HEAD)
 
-PYTHONPATH=/tmp/aw-audit/src python3 ~/lat-audit/ab_stop_atr_replay.py \
-  --logs-dir ~/trade-mcp-live/logs --stop-atr 0 1.1 1.5
+PYTHONPATH=/tmp/aw-audit/src python3 /tmp/aw-audit/scripts/ab_stop_atr_replay.py \
+  --logs-dir ~/trade-mcp-live/logs --stop-atr 0 1.1 1.5 2.0
 ```
 
 `git worktree add` شاخه‌ی فعال تو را **دست نمی‌زند** و چیزی را checkout نمی‌کند؛ فقط یک
 پوشه‌ی دوم در `/tmp` می‌سازد. برای پاک کردن: `git worktree remove /tmp/aw-audit`.
 
 > اگر این را نزنی و از `PYTHONPATH=src` کلون قدیمی استفاده کنی، اسکریپت **عمداً**
-> با پیام خطا می‌ایستد (`no min_sl_atr_mult on the engine configs`) تا عدد تکراری
-> «۰ و ۱.۱ هیچ فرقی نکردند» گمراهت نکند.
+> با پیام خطا می‌ایستد تا عدد تکراری «۰ و ۱.۱ هیچ فرقی نکردند» گمراهت نکند.
+
+### پنج باگی که باعث می‌شد این A/B دروغ بگوید
+
+تا قبل از کامیت `c561179` هر اجرای این ریپلی «همه‌ی ردیف‌ها یکسان» می‌داد — نه چون
+کف ATR بی‌اثر بود، بلکه چون اصلاً به کد استاپ نمی‌رسید:
+
+1. `FastSnapEngine.on_tick` پارامتر `m1_context` نداشت، پس `_atr_hint` هیچ‌وقت پر نمی‌شد.
+2. شاخه‌ی `fast_impulse` و `micro_pullback` مقدار `hard_stop_price` را **خام** برمی‌گرداند؛
+   فقط شاخه‌ی sweep کف گرفته بود. VSNAP6 روی تیپ واقعی همین مسیر را می‌رود.
+3. `analyze_m1_sr_context` روی یک `cfg` که در scope آن نبود مقدار می‌گذاشت.
+4. `analyze_scale_free_m1_context` فیلد `atr_price` را منتشر نمی‌کرد و
+   `_scale_m1_context` آن را مقیاس نمی‌کرد.
+5. خود ریپلی با `price_scale=point` (۰.۰۱) کالیبره می‌شد، نه با
+   `median_spread / GOLD_REF_SPREAD` مثل رانر زنده. یعنی قیمت‌ها ۱۰۰ برابر بزرگ‌تر
+   بازپخش می‌شدند و نتیجه «۰ کلوز» می‌شد.
+
+خروجی اکنون یک خط `[cal] spread_median=... price_scale=... lot_scale=...` دارد.
+اگر `price_scale` حدود ۰.۸ تا ۱.۲ نبود، یا اگر برای هر ردیف
+`[warn] the floor never had an ATR to compare against` دیدی، آن ردیف **شاهد نیست**.
+
+---
+
+## نتیجه‌ی A/B کف ATR (تِیپ مصنوعی، ۴ ساعت، ۴۵ کلوز)
+
+| کف استاپ | کلوز | net$ | WR | PF | hard_stop |
+|---|---|---|---|---|---|
+| OFF (امروز) | 45 | +893.61 | 71.1% | 10.27 | 13 |
+| 1.1×ATR | 44 | +658.55 | 72.7% | 4.38 | 12 |
+| 1.5×ATR | 39 | +697.56 | 82.1% | 5.47 | 7 |
+| 2.0×ATR | 39 | +639.68 | 82.1% | 4.08 | 7 |
+
+خواندن درست این جدول: **net$ کم شده چون برنده‌های بزرگ کوچک شده‌اند** (استاپ پهن‌تر
+یعنی هر برنده هم دیرتر به profit-floor می‌رسد)، ولی WR بالا رفته و تعداد استاپ‌خوردن
+تقریباً نصف شده (۱۳ → ۷). یعنی همین چیزی که در دفتر معاملات دیدیم: استاپ داخل نویز
+عادی طلا بود. تِیپ مصنوعی است، پس فقط برای «آیا مکانیزم کار می‌کند» معتبر است —
+عدد نهایی باید از `s1_ticks_*.jsonl` واقعی بیاید.
 
 ---
 
