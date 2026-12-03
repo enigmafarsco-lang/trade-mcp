@@ -157,8 +157,6 @@ def analyze_m1_sr_context(
     sup = min(b[3] for b in prev_sr)
     res = max(b[2] for b in prev_sr)
     atr_now = max(atr_vals[-1], 0.10)
-    # Expose the ATR the stop logic may floor against (opt-in, 0 multiplier = unused).
-    cfg._atr_hint = float(atr_now)
     c = float(last[4])
     o = float(last[1])
     h = float(last[2])
@@ -215,6 +213,7 @@ def analyze_m1_sr_context(
         "atr_m1": round(atr_now, 3),
         "pullback_resume": pb_resume,
         "last_close": round(c, 2),
+        "atr_price": float(atr_now),  # lets the stop logic floor against real ATR
         "impulse": int(compute_m1_impulse(window, atr_now)),
     }
 
@@ -618,6 +617,10 @@ class S1VelocitySurferEngine:
         m1_context: dict[str, Any],
     ) -> list[dict[str, Any]]:
         """Process one live Bid/Ask sample (~0.25s-0.30s) and return execution/management events."""
+        # Keep the opt-in ATR floor fed with the same ATR the M1 analysis just computed.
+        atr_ctx = (m1_context or {}).get("atr_price")
+        if atr_ctx is not None:
+            self.cfg._atr_hint = float(atr_ctx)
         events: list[dict[str, Any]] = []
         if bid <= 0 or ask <= 0 or ask < bid:
             return events
