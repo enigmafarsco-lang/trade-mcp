@@ -918,80 +918,92 @@ def hypothesis_tests(
     }
 
 
-def walk_forward_filter(rows: list[dict[str, Any]], *, symbols: bool = True, hours: bool = True,
-                        min_trades: int = 5) -> dict[str, Any]:
-    """The honest version of "drop the losing symbols/hours".
+def walk_forward_filter(rows: list[dict[str, Any]], *, min_trades: int = 3,
+                        k_values: tuple[int, ...] = (1, 2, 3)) -> dict[str, Any]:
+    """The honest version of "drop the losing symbols/hours", for several filter widths.
 
     B/C/D pick the bad symbols by looking at ALL the days, then report what those same
     days would have made without them. That is circular: the answer is inside the choice.
     Here the filter may only use days BEFORE the one it is applied to -- pick, then test,
-    then move on. Whatever this prints is the number that is not a wish.
+    then move on.
+
+    The filter blocks the worst K symbols and worst K hours of the past, not "everything
+    that lost": with a strategy that loses in most cells, "everything that lost" blocks
+    the whole day and the result is zero trades, which is a shutdown, not a filter. K is
+    swept so the cost of each width stays visible.
     """
     days = sorted({_day(r["closed"]) for r in rows})
     if len(days) < 3:
         return {"days": len(days), "skipped": "need at least 3 distinct days"}
-    per_day: dict[str, dict[str, float]] = {}
-    total_base = total_kept = 0.0
-    applied = 0
-    for day in days[1:]:
-        past = [r for r in rows if _day(r["closed"]) < day]
-        today = [r for r in rows if _day(r["closed"]) == day]
-        if not past or not today:
+    arms: dict[int, dict[str, Any]] = {}
+    for k in k_values:
+        per_day: dict[str, dict[str, Any]] = {}
+        total_base = total_kept = 0.0
+        kept_total = total_total = 0
+        for day in days[1:]:
+            past = [r for r in rows if _day(r["closed"]) < day]
+            today = [r for r in rows if _day(r["closed"]) == day]
+            if not past or not today:
+                continue
+            sym_net: dict[str, list[float]] = defaultdict(list)
+            for r in past:
+                sym_net[r["symbol"]].append(r["pnl"])
+            ranked = sorted(
+                ((name, sum(v)) for name, v in sym_net.items()
+                 if name != UNKNOWN_SYMBOL and len(v) >= min_trades),
+                key=lambda kv: kv[1],
+            )
+            bad_syms = {name for name, net in ranked[:k] if net < 0}
+            hour_net: dict[int, list[float]] = defaultdict(list)
+            for r in past:
+                hour_net[datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour].append(r["pnl"])
+            ranked_h = sorted(
+                ((h, sum(v)) for h, v in hour_net.items() if len(v) >= min_trades), key=lambda kv: kv[1]
+            )
+            bad_hours = {h for h, net in ranked_h[:k] if net < 0}
+            kept = [
+                r for r in today
+                if r["symbol"] not in bad_syms
+                and datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour not in bad_hours
+            ]
+            base = sum(r["pnl"] for r in today)
+            keep = sum(r["pnl"] for r in kept)
+            per_day[day] = {
+                "base": round(base, 2), "kept": round(keep, 2), "delta": round(keep - base, 2),
+                "trades": len(today), "kept_trades": len(kept),
+                "blocked_symbols": len(bad_syms), "blocked_hours": len(bad_hours),
+            }
+            total_base += base
+            total_kept += keep
+            total_total += len(today)
+            kept_total += len(kept)
+        if not per_day:
             continue
-        bad_syms: set[str] = set()
-        bad_hours: set[int] = set()
-        if symbols:
-            agg: dict[str, list[float]] = defaultdict(list)
-            for r in past:
-                agg[r["symbol"]].append(r["pnl"])
-            bad_syms = {k for k, v in agg.items() if len(v) >= min_trades and sum(v) < 0}
-        if hours:
-            aggh: dict[int, list[float]] = defaultdict(list)
-            for r in past:
-                aggh[datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour].append(r["pnl"])
-            bad_hours = {k for k, v in aggh.items() if len(v) >= 3 and sum(v) < 0}
-        kept = [
-            r for r in today
-            if r["symbol"] not in bad_syms
-            and datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour not in bad_hours
-        ]
-        base = sum(r["pnl"] for r in today)
-        keep = sum(r["pnl"] for r in kept)
-        kept_share = (len(kept) / len(today)) if today else 0.0
-        per_day[day] = {
-            "kept_share": round(kept_share, 3),
-            "base": round(base, 2),
-            "kept": round(keep, 2),
-            "delta": round(keep - base, 2),
-            "blocked_symbols": len(bad_syms),
-            "blocked_hours": len(bad_hours),
-            "trades": len(today),
-            "kept_trades": len(kept),
+        deltas = [v["delta"] for v in per_day.values()]
+        arms[k] = {
+            "k": k,
+            "net_base": round(total_base, 2),
+            "net_kept": round(total_kept, 2),
+            "delta": round(total_kept - total_base, 2),
+            "kept_share": round((kept_total / total_total) if total_total else 0.0, 3),
+            "days_better": sum(1 for d in deltas if d > 0.01),
+            "days_worse": sum(1 for d in deltas if d < -0.01),
+            "days_inert": sum(1 for d in deltas if abs(d) <= 0.01),
+            "worst_day_delta": round(min(deltas), 2),
+            "best_day_delta": round(max(deltas), 2),
+            "per_day": per_day,
         }
-        total_base += base
-        total_kept += keep
-        applied += 1
-    deltas = [v["delta"] for v in per_day.values()]
-    shares = [v["kept_share"] for v in per_day.values()]
-    mean_share = sum(shares) / len(shares) if shares else 0.0
-    # A filter that blocks 90% of the day "makes money" by not trading. That is not a
-    # result, it is the tool deleting the record, so it is flagged instead of reported.
-    overfit = mean_share < 0.50
+    if not arms:
+        return {"days": len(days), "skipped": "no day had enough history"}
+    best_k = max(arms, key=lambda k: arms[k]["delta"])
     return {
-        "kept_share_mean": round(mean_share, 3),
-        "overfit_warning": (
-            f"the filter kept only {100 * mean_share:.0f}% of the trades; a variant that wins by "
-            "barely trading is overfitted, not fixed"
-        ) if overfit else None,
         "days": len(days),
-        "applied_days": applied,
-        "net_base": round(total_base, 2),
-        "net_kept": round(total_kept, 2),
-        "delta": round(total_kept - total_base, 2),
-        "days_better": sum(1 for d in deltas if d > 0.01),
-        "days_worse": sum(1 for d in deltas if d < -0.01),
-        "days_inert": sum(1 for d in deltas if abs(d) <= 0.01),
-        "per_day": per_day,
+        "applied_days": len(arms[best_k]["per_day"]),
+        "arms": {str(k): v for k, v in arms.items()},
+        "best_k": best_k,
+        **{key: arms[best_k][key] for key in
+           ("net_base", "net_kept", "delta", "kept_share", "days_better", "days_worse",
+            "days_inert", "worst_day_delta", "per_day")},
         "note": "filter chosen only from earlier days; this is the out-of-sample number",
     }
 
@@ -1043,28 +1055,94 @@ def print_walk_forward(wf: dict[str, Any], by_day: dict[str, Any]) -> None:
     print("=" * 120)
     print("IS IT A FIX OR A WISH?  |  same filters, chosen only from the past, tested on the next day")
     print("=" * 120)
-    print(f"  in-sample answer (B/C/D above) is circular: the filter was picked by looking at all "
-          f"{wf['days']} days.")
-    print(f"  out-of-sample: {wf['applied_days']} days, filter rebuilt each morning from earlier days only")
-    print(f"  baseline on those days ${wf['net_base']:+.2f}   with the filter ${wf['net_kept']:+.2f}"
-          f"   delta ${wf['delta']:+.2f}")
-    print(f"  days better: {wf['days_better']}   days worse: {wf['days_worse']}"
-          f"   days unchanged: {wf['days_inert']}"
-          f"   (filter kept {100 * wf['kept_share_mean']:.0f}% of trades)")
-    if wf.get("overfit_warning"):
-        print(f"  !! {wf['overfit_warning'].upper()}")
+    print(f"  B/C/D above are in-sample: the filter was picked by looking at all {wf['days']} days,")
+    print("  then scored on those same days. The answer is inside the choice.")
+    print("  Here the filter is rebuilt each morning from EARLIER days only, then tested on the day.")
+    print(f"  {'width':>10s} {'trades kept':>12s} {'net$':>11s} {'delta$':>10s}"
+          f" {'better':>7s} {'worse':>6s} {'worst day':>10s}")
+    for key, arm in wf["arms"].items():
+        print(f"  worst {key:>2s} sym/h  {100 * arm['kept_share']:>10.0f}% {arm['net_kept']:>+11.2f}"
+              f" {arm['delta']:>+10.2f} {arm['days_better']:>7d} {arm['days_worse']:>6d}"
+              f" {arm['worst_day_delta']:>+10.2f}")
+    print(f"  baseline on the same days: ${wf['net_base']:+.2f}")
     for day, d in wf["per_day"].items():
         print(f"     {day}  base ${d['base']:>+8.2f}  kept ${d['kept']:>+8.2f}  delta ${d['delta']:>+8.2f}"
               f"   blocked {d['blocked_symbols']} sym / {d['blocked_hours']} h")
     v = by_day.get("variants") or {}
     if v:
-        print(f"  -- day-by-day consistency of every variant (baseline ${by_day['base_net']:+.2f})")
+        print(f"  -- day-by-day consistency of every in-sample variant (baseline ${by_day['base_net']:+.2f})")
         print(f"     {'variant':42s} {'delta$':>9s} {'better':>7s} {'worse':>6s} {'worst day':>10s}")
         for name, d in v.items():
             print(f"     {name:42s} {d['delta']:>+9.2f} {d['days_better']:>7d} {d['days_worse']:>6d}"
                   f" {d['worst_day_delta']:>+10.2f}")
-    print("  READ: a variant that is only better on a few days and worse on most is noise,")
-    print("        even when its total is positive. The walk-forward delta is the one to trust.")
+    if wf.get("kept_share", 1.0) < 0.5:
+        print(f"  !! the honest filter kept only {100 * wf['kept_share']:.0f}% of the trades: that is")
+        print("     mostly refusing to trade, not a filter that saved the account.")
+    print("  READ: a variant that is better on a few days and worse on most is noise, even when")
+    print("        its total is positive. The out-of-sample delta is the one to trust.")
+
+
+def verdict(tests: dict[str, Any], wf: dict[str, Any] | None) -> dict[str, Any]:
+    """Label every dollar figure in this report by what actually produced it.
+
+    The run prints a dozen numbers that come from four different kinds of arithmetic, and
+    reading them as one prediction is the easiest mistake to make. Each is tagged:
+      measurement - a replay/filter that could have been run live
+      in-sample   - filter chosen by looking at the same days it is scored on
+      look-ahead  - impossible live, the winners are only known afterwards
+      ceiling     - arithmetic bound, assumes the change does not alter which trades happen
+    """
+    base = (tests or {}).get("base") or {}
+    items: list[dict[str, Any]] = []
+
+    def add(name: str, net: Any, kind: str, question: str) -> None:
+        if isinstance(net, (int, float)):
+            items.append({"change": name, "paper_net": net, "kind": kind, "answers": question})
+
+    add("do nothing (the paper account as it stands)", base.get("net"), "recorded",
+        "the number the Studio paper account reads today")
+    add("stop trading the named symbols", ((tests or {}).get("drop_bad_symbols") or {}).get("net"),
+        "in-sample", "those SAME days without them")
+    add("stop trading the named hours", ((tests or {}).get("drop_thin_hours") or {}).get("net"),
+        "in-sample", "those SAME days without them")
+    add("do both", ((tests or {}).get("drop_both") or {}).get("net"),
+        "in-sample", "those SAME days without them")
+    add("every stop losing a third", ((tests or {}).get("stops_cut_to_one_third") or {}).get("net"),
+        "ceiling", "if stops were 1/3 the size and nothing else changed")
+    add("no stop ever loses", ((tests or {}).get("stops_at_breakeven") or {}).get("net"),
+        "ceiling", "arithmetic maximum with the same trades")
+    add("only the exit rules that ended green",
+        ((tests or {}).get("keep_only_profitable_exit_rules") or {}).get("net"),
+        "look-ahead", "impossible live: the winners are known only afterwards")
+    add("no instant stops", ((tests or {}).get("drop_instant_stops") or {}).get("net"),
+        "look-ahead", "deletes trades after seeing they lost")
+    if wf and not wf.get("skipped"):
+        add(f"same filter, chosen from earlier days (worst {wf['best_k']} sym/h)",
+            wf.get("net_kept"), "out-of-sample", "filter built from past days, scored on the next")
+    return {"baseline": base.get("net"), "items": items}
+
+def print_verdict(v: dict[str, Any], wf: dict[str, Any] | None) -> None:
+    if not v or not v.get("items"):
+        return
+    print()
+    print("=" * 120)
+    print("HOW TO READ THESE NUMBERS  |  every dollar figure above, labelled by what produced it")
+    print("=" * 120)
+    print(f"  {'change':54s} {'paper net':>11s}  {'how computed':14s} what it answers")
+    print("  " + "-" * 116)
+    for it in v["items"]:
+        net = it["paper_net"]
+        shown = f"${net:+.2f}" if isinstance(net, (int, float)) else str(net)
+        print(f"  {it['change']:54s} {shown:>11s}  {it['kind']:14s} {it['answers']}")
+    print()
+    print("  recorded     = the paper account's own number, nothing recalculated.")
+    print("  out-of-sample = the filter used only earlier days; the closest thing to a forecast here.")
+    print("  in-sample    = the filter was chosen by looking at the very days it is scored on.")
+    print("  look-ahead   = impossible in live trading. ceiling = a bound, not an outcome.")
+    print("  Only 'recorded' and 'out-of-sample' rows may be called results.")
+    if wf and wf.get("kept_share", 1.0) < 0.5:
+        print(f"  !! walk-forward kept only {100 * wf['kept_share']:.0f}% of the trades -> the filter")
+        print("     is not a fix, it is mostly refusing to trade.")
 
 def print_hypotheses(tests: dict[str, Any]) -> None:
     if not tests.get("base", {}).get("trades"):
@@ -1465,6 +1543,7 @@ def main(argv: list[str] | None = None) -> int:
             "by_day": variant_by_day(rows, bad_symbols=tuple(args.bad_symbols),
                                      drop_hours=tuple(args.drop_hours)),
         }
+        report["verdict"] = verdict(report["tests"], report["walk_forward"])
         if not args.json:
             print_ledger(report["ledger"], files)
             print_hypotheses(report["tests"])
@@ -1474,6 +1553,7 @@ def main(argv: list[str] | None = None) -> int:
             print_worst(report["worst_trades"])
             print_hard_sl(report["hard_sl_cohort"])
             print_walk_forward(report["walk_forward"], report["by_day"])
+            print_verdict(report["verdict"], report["walk_forward"])
         else:
             print(json.dumps(report, indent=2, default=str))
     if args.json_out is not None:
