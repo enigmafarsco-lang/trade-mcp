@@ -437,7 +437,7 @@ TRADE_MCP_STOP_STREAK_COUNT=4
 ```bash
 cd /media/joshua/SATA500/Trade/trade-mcp          # کلون موجود، هر شاخه‌ای
 git fetch origin arena/2fa1e0cd-trade-mcp
-git worktree add /tmp/aw-audit $(git rev-parse FETCH_HEAD)
+git worktree add /tmp/aw-audit $(git rev-parse FETCH_HEAD)   # HEAD = f7c0987
 
 PYTHONPATH=/tmp/aw-audit/src python3 /tmp/aw-audit/scripts/ab_stop_atr_replay.py \
   --logs-dir ~/trade-mcp-live/logs --stop-atr 0 1.1 1.5 2.0
