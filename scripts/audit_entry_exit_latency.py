@@ -626,19 +626,25 @@ def print_report(rows: list[dict], *, model: str, risk_mult: float, cooldown: fl
         print("  no trades: the tape is too short/quiet for an entry (or no set-up fired)")
 
 
-def print_variants(rows: list[dict], *, model: str, risk_mult: float) -> list[dict]:
+def variant_table(rows: list[dict], *, model: str, risk_mult: float, verbose: bool = True) -> list[dict]:
+    """Replay every variant on the same sessions. ``verbose=False`` only returns rows."""
     sessions = rows  # the sessions are carried in the report dicts
     base_net = summarize([t for r in rows for t in r["trades"]]).get("net", 0.0)
     out = []
-    print()
-    print("=" * 120)
-    print(f"ENTRY / EXIT VARIANTS on the same tapes  |  model={model}  |  risk={risk_mult:g}x  |  config patches only")
-    print("=" * 120)
-    print(
+
+    def emit(*a) -> None:
+        if verbose:
+            print(*a)
+
+    emit()
+    emit("=" * 120)
+    emit(f"ENTRY / EXIT VARIANTS on the same tapes  |  model={model}  |  risk={risk_mult:g}x  |  config patches only")
+    emit("=" * 120)
+    emit(
         f"{'variant':18s} {'net$':>9s} {'delta$':>9s} {'trades':>6s} {'WR':>6s} {'PF':>5s} "
         f"{'kept':>7s} {'giveback$':>10s}  description"
     )
-    print("-" * 120)
+    emit("-" * 120)
     for name, patch, desc in [("CURRENT", {}, "deployed defaults")] + variants():
         trades: list[Trade] = []
         for r in sessions:
@@ -663,13 +669,17 @@ def print_variants(rows: list[dict], *, model: str, risk_mult: float) -> list[di
         pf = "-" if row["pf"] is None else f"{row['pf']:.2f}"
         kept = "-" if row["kept_pct_of_peak"] is None else f"{row['kept_pct_of_peak']}%"
         gb = "-" if row["giveback"] is None else f"{row['giveback']:.2f}"
-        print(
+        emit(
             f"{name:18s} {money(row['net']):>9s} {money(row['delta']):>9s} {row['trades']:>6d} "
             f"{row['wr']:>5.1f}% {pf:>5s} {kept:>7s} {gb:>10s}  {desc}"
         )
-    print("-" * 120)
-    print("A variant is evidence about THIS tape only. Nothing here is wired into the engine.")
+    emit("-" * 120)
+    emit("A variant is evidence about THIS tape only. Nothing here is wired into the engine.")
     return out
+
+
+def print_variants(rows: list[dict], *, model: str, risk_mult: float) -> list[dict]:
+    return variant_table(rows, model=model, risk_mult=risk_mult, verbose=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -794,6 +804,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--keep-candles-across-gaps", action="store_true", help="do not reset buffers on >120s silence")
     ap.add_argument("--pristine", type=Path, default=None, help="pinned checkout to A/B against")
     ap.add_argument("--close-journal", action="store_true")
+    ap.add_argument("--no-variants", action="store_true", help="variants from --json-out only (skip the console table)")
     ap.add_argument("--json", action="store_true", help="print the machine-readable report only")
     ap.add_argument("--json-out", type=Path, default=None)
     args = ap.parse_args(argv)
@@ -848,7 +859,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.variants:
         for r, s in zip(rows, sessions, strict=False):
             r["_session"] = s
-        report["variants"] = print_variants(rows, model=args.model, risk_mult=args.risk_mult)
+        report["variants"] = variant_table(
+            rows, model=args.model, risk_mult=args.risk_mult,
+            verbose=not (args.json or args.no_variants),
+        )
         for r in rows:
             r.pop("_session", None)
 
