@@ -50,6 +50,27 @@ def _get(row: dict, *keys, default=0.0):
     return default
 
 
+def _assert_stop_knob(eng) -> None:
+    """Fail loudly if the checkout under PYTHONPATH predates the ATR floor.
+
+    Without this the replay would silently return identical rows for 0.0 and 1.1 and
+    look like "the change does nothing", which is the worst possible outcome here.
+    """
+    configs = []
+    for name in ("fast_shock_engine", "shock_engine", "macro_engine", "calm_engine", "crypto_engine"):
+        engine = getattr(eng.suite, name, None) if hasattr(eng, "suite") else None
+        if engine is not None and hasattr(engine, "cfg"):
+            configs.append(engine.cfg)
+    missing = [c for c in configs if not hasattr(c, "min_sl_atr_mult")]
+    if missing:
+        raise SystemExit(
+            "this checkout has no `min_sl_atr_mult` on the engine configs, so a stop floor "
+            "cannot be replayed.\nPoint PYTHONPATH at a checkout that contains commit "
+            "7cdb0df (see the worktree recipe in the audit docs) and run again.\n"
+            f"configs without the knob: {sorted({type(c).__name__ for c in missing})}"
+        )
+
+
 def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5_supertrend") -> dict:
     if stop_atr > 0:
         os.environ["TRADE_MCP_SL_MIN_ATR"] = str(stop_atr)
@@ -68,6 +89,7 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
         initial_capital_usd=1000.0,
         wave_model=wave_model,
     )
+    _assert_stop_knob(eng)
     ticks = closed = 0
     reasons: Counter = Counter()
     nets: list[float] = []

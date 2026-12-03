@@ -429,6 +429,29 @@ TRADE_MCP_STOP_STREAK_COUNT=4
 
 ---
 
+## بازتولید — از یک کلون که روی شاخه‌ی دیگری است
+
+اگر کلون محلی روی شاخه‌ی دیگری است (مثلاً `arena/5607d66c-trade-mcp`) و پچ‌های این
+شاخه را ندارد، **شاخه را عوض نکن**. یک worktree بساز و همان را به پایتون بده:
+
+```bash
+cd /media/joshua/SATA500/Trade/trade-mcp          # کلون موجود، هر شاخه‌ای
+git fetch origin arena/2fa1e0cd-trade-mcp
+git worktree add /tmp/aw-audit 7cdb0dfb4f454654f8bb112b996a0f30e4ca6d59
+
+PYTHONPATH=/tmp/aw-audit/src python3 ~/lat-audit/ab_stop_atr_replay.py \
+  --logs-dir ~/trade-mcp-live/logs --stop-atr 0 1.1 1.5
+```
+
+`git worktree add` شاخه‌ی فعال تو را **دست نمی‌زند** و چیزی را checkout نمی‌کند؛ فقط یک
+پوشه‌ی دوم در `/tmp` می‌سازد. برای پاک کردن: `git worktree remove /tmp/aw-audit`.
+
+> اگر این را نزنی و از `PYTHONPATH=src` کلون قدیمی استفاده کنی، اسکریپت **عمداً**
+> با پیام خطا می‌ایستد (`no min_sl_atr_mult on the engine configs`) تا عدد تکراری
+> «۰ و ۱.۱ هیچ فرقی نکردند» گمراهت نکند.
+
+---
+
 ## بازتولید
 
 ```bash
