@@ -214,11 +214,18 @@ class Rates:
         self.t = array("d")
         self.b = array("d")
         self.ok = True
-        self.tolerance = tolerance
+        self.tolerance = tolerance  # seconds of backwards clock step that still counts as in order
+        self.seen = 0
+        self.dropped = 0
 
     def add(self, clock: float, bid: float) -> None:
+        self.seen += 1
         if self.t and clock < self.t[-1] - self.tolerance:
-            self.ok = False  # ambiguous clock: the whole series is unusable
+            # An out-of-order row has no place in an as-of series. Drop that row; give up on
+            # the whole series only when the clock is ambiguous throughout the file.
+            self.dropped += 1
+            if self.dropped > 0.05 * self.seen:
+                self.ok = False
             return
         self.t.append(clock)
         self.b.append(bid)
@@ -312,6 +319,7 @@ class Config:
     viable_spread_atr: float = 1.0 / 3.0
     legacy_prefix: bool = True
     no_legacy: bool = False
+    fade: bool = False  # diagnostic only: enter the OPPOSITE side of the rule under test
 
 
 # --------------------------------------------------------------------------------------
@@ -712,7 +720,8 @@ class DomainResult:
     warm_minutes: int = 0
     spread_sum: float = 0.0
     zero_spread: int = 0
-    atr_samples: list[float] = field(default_factory=list)
+    atr_samples: list[float] = field(default_factory=list)  # every warm minute
+    entry_atr: list[float] = field(default_factory=list)  # only the minutes that produced an entry
     lots: list[float] = field(default_factory=list)
     spread_usd: list[float] = field(default_factory=list)
     stop_usd: list[float] = field(default_factory=list)
@@ -735,8 +744,14 @@ class DomainResult:
         return median(self.atr_samples) if self.atr_samples else 0.0
 
     @property
+    def median_entry_atr(self) -> float:
+        """ATR14(M1) at the entries; a day with static quotes outside the session has a
+        median of zero over all minutes, which says nothing about the minutes that traded."""
+        return median(self.entry_atr) if self.entry_atr else self.median_atr
+
+    @property
     def spread_atr(self) -> float:
-        atr = self.median_atr
+        atr = self.median_entry_atr
         return self.avg_spread / atr if atr > 0 else float("inf")
 
     def summary(self) -> dict:
@@ -745,6 +760,7 @@ class DomainResult:
             "status": self.status, "ticks": self.ticks, "segments": self.segments,
             "warm_minutes": self.warm_minutes, "avg_spread": round(self.avg_spread, 6),
             "median_atr_m1": round(self.median_atr, 6),
+            "median_atr_at_entries": round(self.median_entry_atr, 6),
             "spread_over_atr": round(self.spread_atr, 4) if math.isfinite(self.spread_atr) else None,
             "cost_viable": self.viable,
             "median_lot": median(self.lots) if self.lots else None,
@@ -937,6 +953,8 @@ class DomainSim:
             return spec.volume_min
         if cfg.lot_mode == "fixed":
             return cfg.lot
+        if atr <= 0 or unit <= 0:
+            return spec.volume_min
         raw = cfg.atr_usd / (atr * unit)
         lot = round(math.floor(raw / spec.volume_step + 1e-9) * spec.volume_step, 6)
         return min(max(lot, spec.volume_min), max(cfg.max_lot, spec.volume_min))
@@ -969,6 +987,8 @@ class DomainSim:
                 return
         if side == 0 or side != self.m5_sign:
             return
+        if cfg.fade:
+            side = -side  # diagnostic: the opposite of the rule under test
         unit = usd_unit(self.spec, q.clock, q.bid, self.fx)
         if unit is None:
             self.res.skipped_no_fx += 1
@@ -987,6 +1007,7 @@ class DomainSim:
         self.last_candidate_bucket = bucket
         res = self.res
         res.candidates += 1
+        res.entry_atr.append(self.atr)
         res.lots.append(lot)
         res.spread_usd.append(eff_spread * lot * unit)
         res.stop_usd.append(stop_dist * lot * unit)
@@ -1173,6 +1194,8 @@ def print_report(ctx: dict, out) -> None:
     w(f"rev: {ctx['rev']}   logs: {ctx['logs_dir']}\n")
     if ctx["demo"]:
         w("**** SYNTHETIC DEMO TAPES - the numbers below are NOT market results ****\n")
+    if cfg.fade:
+        w("**** DIAGNOSTIC FADE MODE: every entry is the OPPOSITE of the rule under test ****\n")
     w(f"days: {', '.join(ctx['days'])}   files: {ctx['files_found']} found / {ctx['files_read']} read"
       f"   domains: {len(domains)} modeled, {len(ctx['skipped'])} without a usable result"
       f"   inputs: {ctx['total_bytes']:,} bytes, fingerprint {ctx['fingerprint']}\n")
@@ -1189,7 +1212,7 @@ def print_report(ctx: dict, out) -> None:
 
     # [1] per symbol -------------------------------------------------------------------
     w(f"\n[1] PER SYMBOL (reference exit {ref}; pooled over days and clock domains)\n")
-    w(f"{'symbol':20s} {'dom':>5s} {'warm_m':>7s} {'spread':>9s} {'atr_m1':>9s} {'sp/atr':>6s} "
+    w(f"{'symbol':20s} {'dom':>5s} {'warm_m':>7s} {'spread':>9s} {'atr@ent':>9s} {'sp/atr':>6s} "
       f"{'lot':>7s} {'sp$':>6s} {'stop$':>6s} {'cand':>5s} {'trades':>6s} {'win%':>6s} {'net$':>9s} "
       f"{'avgW':>6s} {'avgL':>6s} {'PF':>5s}\n")
     for row in ctx["by_symbol"]:
@@ -1270,6 +1293,10 @@ def print_report(ctx: dict, out) -> None:
           f"  (cells {g['positive_cells']}/{g['cells']}, days {g['positive_days']}/{g['days']})\n")
     w(f"\n{ctx['arm_count']} exit arms were evaluated on the same entries; the best row is expected to look\n"
       "good by chance. Decide on day/symbol consistency, then re-run the chosen arm on unseen days.\n")
+    if cfg.fade:
+        w("The pre-set gate was defined for the aligned rule. In fade mode it only describes this\n"
+          "sample: the opposite side was chosen after seeing the aligned rule fail, so a PASS here\n"
+          "is a new hypothesis and needs days that were not used to form it.\n")
     for note in ctx["notes"]:
         w(f"NOTE: {note}\n")
     w(f"REPORT={ctx['report_path']}\n")
@@ -1306,6 +1333,8 @@ def parse_args(argv):
                    help="closed entry: require |M1 body| and |M5 body| >= this many spreads")
     p.add_argument("--viable-spread-atr", type=float, default=1.0 / 3.0)
     p.add_argument("--no-legacy", action="store_true", help="ignore rows without the verified clock fields")
+    p.add_argument("--side", choices=("aligned", "fade"), default="aligned",
+                   help="fade = diagnostic: enter the opposite side of the rule (default: aligned)")
     p.add_argument("--specs", help="JSON file with symbol spec overrides")
     p.add_argument("--out", help="JSON report path (default: a private file in the temp dir)")
     p.add_argument("--dump-trades", help="CSV of closed trades for the printed arms")
@@ -1334,7 +1363,7 @@ def main(argv=None) -> int:
         stop_spread=args.stop_spread, warm_m1=args.warm_m1, nowave_seconds=args.nowave_seconds,
         giveback=args.giveback, live_min_body_atr=args.live_min_body_atr,
         live_min_body_spread=args.live_min_body_spread, min_body_spread=args.min_body_spread,
-        viable_spread_atr=args.viable_spread_atr, no_legacy=args.no_legacy,
+        viable_spread_atr=args.viable_spread_atr, no_legacy=args.no_legacy, fade=args.side == "fade",
     )
     try:
         specs = load_specs(args.specs)
@@ -1412,7 +1441,7 @@ def main(argv=None) -> int:
             if symbol not in ("USDJPY_i", "EURJPY_i"):
                 continue
             for clock in DAY_NAMES:
-                rates = Rates(1.5 if clock == "LEGACY_CHART" else 0.0)
+                rates = Rates(1.5 if clock == "LEGACY_CHART" else 0.25)
                 build_rates(path, size, Counter(), day=day, verified=clock == "VERIFIED", rates=rates)
                 if rates.t:
                     fx[clock][symbol] = rates
@@ -1462,7 +1491,7 @@ def main(argv=None) -> int:
         lots = [x for d in ds for x in d.lots]
         sp_usd = [x for d in ds for x in d.spread_usd]
         st_usd = [x for d in ds for x in d.stop_usd]
-        atrs = sorted(x for d in ds for x in d.atr_samples)
+        atrs = sorted(x for d in ds for x in d.entry_atr)
         ticks = sum(d.ticks for d in ds)
         avg_spread = sum(d.spread_sum for d in ds) / ticks if ticks else 0.0
         med_atr = median(atrs) if atrs else 0.0
@@ -1563,6 +1592,15 @@ def main(argv=None) -> int:
         return gate(arm_stats[name], cs, ds)
 
     notes = []
+    fx_status = []
+    for clock in DAY_NAMES:
+        for symbol, rates in sorted(fx[clock].items()):
+            fx_status.append({"clock": clock, "symbol": symbol, "rows": rates.seen,
+                              "kept": len(rates.t), "dropped": rates.dropped, "usable": rates.ok})
+            if rates.dropped or not rates.ok:
+                notes.append(f"FX reference {symbol} {clock}: {rates.dropped:,} of {rates.seen:,} rows had a clock "
+                             "that ran backwards and were dropped"
+                             + ("" if rates.ok else "; the clock is ambiguous, the series is not used"))
     legacy_domains = sum(d.clock == "LEGACY_CHART" for d in domains)
     if legacy_domains:
         notes.append(f"{legacy_domains} LEGACY_CHART domain(s) have no verified UTC clock; their candles use the "
@@ -1616,6 +1654,7 @@ def main(argv=None) -> int:
         "arms_pooled": arm_stats,
         "wave": wave.summary(), "stability": stability, "walk_forward": walk_forward,
         "gate_reference": ctx["gate_ref"], "gate_best_arm": ctx["gate_best"],
+        "fx_reference": fx_status,
         "notes": notes,
     }
     fd = os.open(str(report_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
