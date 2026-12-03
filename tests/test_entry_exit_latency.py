@@ -550,3 +550,39 @@ def test_standalone_ledger_has_hypothesis_mode(tmp_path):
     )
     assert res.returncode == 0, res.stderr
     assert "HYPOTHESIS TESTS" in res.stdout and "drop the named losing symbols" in res.stdout
+
+
+def test_instant_stop_cohort_and_post_stop_reentry():
+    rows = [
+        {"symbol": "XAUUSD_i", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 60,
+         "entry": 1.0, "exit": 1.0, "pnl": -12.0, "reason": "hard_stop_loss", "file": "x"},
+        # re-opened 120s after that stop on the same symbol, loses again
+        {"symbol": "XAUUSD_i", "engine": "M5", "side": "buy", "opened": T0 + 180, "closed": T0 + 400,
+         "entry": 1.0, "exit": 1.0, "pnl": -7.0, "reason": "hard_sl", "file": "x"},
+        {"symbol": "EURUSD_i", "engine": "M5", "side": "buy", "opened": T0 + 500, "closed": T0 + 2000,
+         "entry": 1.0, "exit": 1.0, "pnl": 9.0, "reason": "trail_sl", "file": "x"},
+    ]
+    t = audit.hypothesis_tests(rows)
+    inst = t["instant_stop_cohort"]
+    assert inst["trades"] == 1 and inst["net"] == -12.0  # only the 60s one is "instant"
+    assert t["drop_instant_stops"]["net"] == -7.0 + 9.0
+    after = t["after_stop_reentry"]["after_stop"]
+    assert after["trades"] == 1 and after["net"] == -7.0
+    assert t["after_stop_reentry"]["other"]["net"] == -12.0 + 9.0
+    assert t["stops_at_breakeven"]["net"] == pytest.approx(-19.0 + 19.0 + 9.0)
+    assert t["day_count"] == 1
+
+
+def test_worst_cells_need_three_trades():
+    rows = [
+        {"symbol": "A", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 60,
+         "entry": 1.0, "exit": 1.0, "pnl": -50.0, "reason": "hard_sl", "file": "x"},
+        {"symbol": "B", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 60,
+         "entry": 1.0, "exit": 1.0, "pnl": -1.0, "reason": "hard_sl", "file": "x"},
+        {"symbol": "B", "engine": "M5", "side": "buy", "opened": T0 + 100, "closed": T0 + 160,
+         "entry": 1.0, "exit": 1.0, "pnl": -1.0, "reason": "hard_sl", "file": "x"},
+        {"symbol": "B", "engine": "M5", "side": "buy", "opened": T0 + 200, "closed": T0 + 260,
+         "entry": 1.0, "exit": 1.0, "pnl": -1.0, "reason": "hard_sl", "file": "x"},
+    ]
+    cells = audit.hypothesis_tests(rows)["worst_cells"]
+    assert [c["symbol"] for c in cells] == ["B"]  # A has only one trade

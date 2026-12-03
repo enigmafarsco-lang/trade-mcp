@@ -82,6 +82,10 @@ LEDGER_SIDE = ("side", "type", "action")
 
 LEDGER_REASON = ("exit_reason", "close_reason", "reason")
 
+STOP_REASONS = frozenset({"hard_sl", "hard_stop_loss", "stop_loss", "broker_sl_hit"})
+
+INSTANT_STOP_SEC = 180.0
+
 def max_plausible_hold_h() -> float:
     """Longest hold a paper basket can survive: max_hold_bars x M5, plus a weekend gap."""
     return 72.0
@@ -241,6 +245,15 @@ def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dic
         "by_hour": finish(by_hour),
     }
 
+def _group(rows: list[dict[str, Any]], key) -> dict[Any, list[dict[str, Any]]]:
+    out: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        out[key(r)].append(r)
+    return out
+
+def _day(ts: float) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+
 def _bucket(rows: list[dict[str, Any]]) -> dict[str, Any]:
     nets = [r["pnl"] for r in rows]
     wins = [n for n in nets if n > 0]
@@ -251,6 +264,43 @@ def _bucket(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "wr": round(100.0 * len(wins) / len(rows), 1) if rows else 0.0,
         "pf": round(sum(wins) / gl, 2) if gl > 0 else None,
     }
+
+def _after_stop_reentry(rows: list[dict[str, Any]], window: float = 300.0) -> dict[str, Any]:
+    """Did the trade open right after a stop on the SAME symbol lose again?
+
+    This is the "cooldown" question answered from the record instead of the config:
+    a 180s cooldown that the engine resets on the next bar is not a cooldown at all.
+    """
+    last: dict[str, dict[str, Any]] = {}
+    tagged: list[dict[str, Any]] = []
+    clean: list[dict[str, Any]] = []
+    for r in sorted(rows, key=lambda r: r["opened"]):
+        prev = last.get(r["symbol"])
+        if (
+            prev is not None
+            and prev["reason"] in STOP_REASONS
+            and 0.0 <= r["opened"] - prev["closed"] <= window
+        ):
+            tagged.append(r)
+        else:
+            clean.append(r)
+        last[r["symbol"]] = r
+    return {
+        "window_sec": window,
+        "after_stop": _bucket(tagged),
+        "other": _bucket(clean),
+    }
+
+def _worst_cells(rows: list[dict[str, Any]], limit: int = 12) -> list[dict[str, Any]]:
+    cells: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        cells[(r["symbol"], datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour)].append(r)
+    out = [
+        {"symbol": sym, "hour_utc": hr, **_bucket(rs)}
+        for (sym, hr), rs in cells.items()
+        if len(rs) >= 3
+    ]
+    return sorted(out, key=lambda c: c["net"])[:limit]
 
 def hypothesis_tests(
     rows: list[dict[str, Any]],
@@ -310,6 +360,22 @@ def hypothesis_tests(
     winners = {k: v for k, v in by_reason.items() if v["net"] > 0}
     keep_winners = _bucket([r for r in rows if r["reason"] in winners])
 
+    # 7) the instant-stop cohort: entered and stopped out almost immediately
+    instant = [r for r in rows if r["reason"] in STOP_REASONS and r["closed"] - r["opened"] <= INSTANT_STOP_SEC]
+    instant_ids = {id(r) for r in instant}
+    no_instant = _bucket([r for r in rows if id(r) not in instant_ids])
+    no_instant["dropped"] = base["trades"] - no_instant["trades"]
+    instant_symbols = Counter(r["symbol"] for r in instant).most_common(6)
+
+    # 8) all stops at breakeven: an arithmetic ceiling, not a forecast
+    stops_all = [r for r in rows if r["reason"] in STOP_REASONS]
+    breakeven = dict(base)
+    breakeven["net"] = round(base["net"] - sum(r["pnl"] for r in stops_all), 2)
+
+    # 9) concentration by day: one bad day or every day?
+    by_day = {d: _bucket(rs) for d, rs in _group(rows, lambda r: _day(r["closed"])).items()}
+    days_sorted = sorted(by_day.items(), key=lambda kv: kv[1]["net"])
+
     worst_symbols = sorted(by_symbol.items(), key=lambda kv: kv[1]["net"])[:6]
     return {
         "base": base,
@@ -321,6 +387,13 @@ def hypothesis_tests(
         "worst_symbols": [{"symbol": k, "min_trades": min_trades, **v} for k, v in worst_symbols],
         "worst_hours": sorted(by_hour.items(), key=lambda kv: kv[1]["net"])[:6],
         "by_hour": by_hour,
+        "instant_stop_cohort": {**_bucket(instant), "symbols": instant_symbols},
+        "drop_instant_stops": dict(no_instant, note="market orders filled at the far side of the spread"),
+        "after_stop_reentry": _after_stop_reentry(rows),
+        "stops_at_breakeven": breakeven,
+        "worst_cells": _worst_cells(rows),
+        "worst_days": [{"day": d, **v} for d, v in days_sorted[:5]],
+        "day_count": len(by_day),
     }
 
 def print_hypotheses(tests: dict[str, Any]) -> None:
@@ -357,6 +430,48 @@ def print_hypotheses(tests: dict[str, Any]) -> None:
             f"({cut['net'] - base['net']:+.2f})"
         )
         print("     " + cut["assumption"])
+    inst = tests.get("instant_stop_cohort") or {}
+    if inst.get("trades"):
+        print()
+        print(
+            f"  G) instant stops (stopped out within {INSTANT_STOP_SEC / 60:.0f} min of entry): "
+            f"{inst['trades']} trades, ${inst['net']:+.2f}, WR {inst['wr']:.1f}%"
+        )
+        print(f"     worst symbols: {', '.join(f'{k}({v})' for k, v in inst['symbols'])}")
+        print("     " + str((tests.get("drop_instant_stops") or {}).get("note", "")))
+        drop = tests.get("drop_instant_stops") or {}
+        if drop:
+            print(
+                f"     without them: {drop['trades']} trades, ${drop['net']:+.2f} "
+                f"({drop['net'] - base['net']:+.2f}), WR {drop['wr']:.1f}%"
+            )
+    be = tests.get("stops_at_breakeven") or {}
+    if be:
+        print(
+            f"  H) every stop exits at 0 instead of its loss: net ${be['net']:+.2f} "
+            "(ARITHMETIC CEILING, not a forecast: a different stop changes which trades win)"
+        )
+    rr = (tests.get("after_stop_reentry") or {}).get("after_stop")
+    oo = (tests.get("after_stop_reentry") or {}).get("other")
+    if rr and oo:
+        print(
+            f"  I) re-entered within 300s of a stop on the same symbol: {rr['trades']} trades, "
+            f"${rr['net']:+.2f}, WR {rr['wr']:.1f}%  |  all other trades: ${oo['net']:+.2f}, WR {oo['wr']:.1f}%"
+        )
+    cells = tests.get("worst_cells") or []
+    if cells:
+        print()
+        print(f"  WORST SYMBOL x HOUR CELLS (>=3 trades)  |  {tests.get('day_count')} trading days in the record")
+        for c in cells[:8]:
+            print(
+                f"    {c['symbol']:>14s} h{c['hour_utc']:02d}  {c['trades']:>3d} trades  "
+                f"${c['net']:>+9.2f}  WR {c['wr']:>5.1f}%"
+            )
+    days = tests.get("worst_days") or []
+    if days:
+        print("  WORST DAYS (UTC close date)")
+        for d in days[:5]:
+            print(f"    {d['day']}  {d['trades']:>3d} trades  ${d['net']:>+9.2f}  WR {d['wr']:>5.1f}%")
     win = tests.get("keep_only_profitable_exit_rules") or {}
     if win:
         print(
