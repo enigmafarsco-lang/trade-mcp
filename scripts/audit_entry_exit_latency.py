@@ -617,7 +617,8 @@ def print_report(rows: list[dict], *, model: str, risk_mult: float, cooldown: fl
         print(
             f"  recorder silence               : {silent:.1f} min over {len(rows)} session(s)\n"
             f"  engine warm-up after a reset   : {blocked:.1f} min ({warm} closed M5 bars = {warm * 5} min per reset)\n"
-            "  live workers re-seed M1 history only at STARTUP, never after a gap or feed reopen"
+            "  M1->M5 repair on a flat engine: reseed_after_gap (gap/reopen) + "
+            "maybe_reseed_m5() in the live workers"
         )
     if not all_trades:
         print()
