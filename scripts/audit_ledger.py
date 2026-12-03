@@ -310,6 +310,68 @@ def _mfe(row: dict[str, Any], side: str, entry: float) -> float:
     return best
 
 
+def stop_slip_geometry(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """How much of the stop loss is the stop LEVEL and how much is the breach past it?
+
+    Now that every M5 close row carries `stop_final`, a stop trade whose realised R is
+    above 1.0 lost MORE than its own stop distance. That excess is pure slip: the level
+    was right and the fill was late. Rewriting each breached stop to exactly R=1 gives
+    the ceiling of what a tighter exit mechanic (limit / market-on-touch / broker stop)
+    can recover -- without touching the stop distance itself.
+    """
+    out: dict[str, Any] = {"rows": 0}
+    slips: list[float] = []
+    usd_at_stop = 0.0
+    usd_actual = 0.0
+    breached = 0
+    for r in rows:
+        if r["reason"] not in STOP_REASONS or r.get("clock_skew"):
+            continue
+        entry, stop, exit_ = r["entry"], r["stop"], r["exit"]
+        if entry <= 0.0 or stop <= 0.0 or exit_ <= 0.0:
+            continue
+        risk = abs(entry - stop)
+        if risk <= 0.0:
+            continue
+        realised = (exit_ - entry) if r["side"] != "sell" else (entry - exit_)
+        r_mult = -realised / risk
+        out["rows"] += 1
+        usd_actual += r["pnl"]
+        # loss at the stop, preserving this trade's own $ per price unit
+        per_price = abs(r["pnl"]) / max(1e-12, abs(realised)) if realised else 0.0
+        usd_at_stop -= risk * per_price
+        if r_mult > 1.0:
+            breached += 1
+            slips.append(r_mult - 1.0)
+    if not out["rows"]:
+        return out
+    slips.sort()
+    out.update({
+        "breached": breached,
+        "breach_share": round(100.0 * breached / out["rows"], 1),
+        "slip_median_r": round(median(slips), 3) if slips else 0.0,
+        "slip_p90_r": round(slips[int(0.9 * (len(slips) - 1))], 3) if slips else 0.0,
+        "net_actual": round(usd_actual, 2),
+        "net_at_stop": round(usd_at_stop, 2),
+        "recoverable": round(usd_at_stop - usd_actual, 2),
+    })
+    return out
+
+def print_slip(sl: dict[str, Any]) -> None:
+    if not sl.get("rows"):
+        return
+    print()
+    print("=" * 120)
+    print("STOP BREACH COST  |  how much of the loss is the LEVEL and how much is the FILL?")
+    print("=" * 120)
+    print(f"  stop trades with entry+stop+exit: {sl['rows']}")
+    print(f"  filled past their own stop       : {sl['breached']}  ({sl['breach_share']}% of them)")
+    print(f"  extra slip beyond the stop       : median +{sl['slip_median_r']:.2f} R, p90 +{sl['slip_p90_r']:.2f} R")
+    print(f"  actual on those trades           : ${sl['net_actual']:+.2f}")
+    print(f"  same trades filled AT the stop   : ${sl['net_at_stop']:+.2f}")
+    print(f"  => recoverable by fill quality   : ${sl['recoverable']:+.2f}")
+    print("  this is a CEILING for better fills only; it does not change which trades happen.")
+
 def journal_capability(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Which questions can this journal answer, and which are blocked by a missing field?
 
@@ -1494,13 +1556,14 @@ def print_stops(st: dict[str, Any]) -> None:
         print("  'entered into a reversal' and 'was green and gave it back' look identical.")
         print("  This is the one number that would separate a bad ENTRY from a bad EXIT.")
 
-LEDGER_REPORT_VERSION = "2026-12-03.8"
+LEDGER_REPORT_VERSION = "2026-12-03.9"
 # Printed in the header so an out-of-date copy is visible immediately, without a hash check.
 BLOCKS_IN_THIS_VERSION = (
     "HARD_SL COHORT",
     "IS IT A FIX OR A WISH?",
     "HOW TO READ THESE NUMBERS",
     "WHAT THIS JOURNAL CAN ANSWER",
+    "STOP BREACH COST",
 )
 
 
@@ -1681,6 +1744,7 @@ def main(argv: list[str] | None = None) -> int:
             "worst_trades": worst_trades(rows),
             "hard_sl_cohort": hard_sl_cohort(rows),
             "capability": journal_capability(rows),
+            "slip": stop_slip_geometry(rows),
             "walk_forward": walk_forward_filter(rows),
             "by_day": variant_by_day(rows, bad_symbols=tuple(args.bad_symbols),
                                      drop_hours=tuple(args.drop_hours)),
@@ -1689,6 +1753,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.json:
             print_ledger(report["ledger"], files)
             print_capability(report["capability"])
+            print_slip(report["slip"])
             print_hypotheses(report["tests"])
             print_stops(report["stops"])
             print_fills(report["fills"], report["ledger"])
