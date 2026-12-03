@@ -431,3 +431,37 @@ def test_ledger_only_mode_runs_without_tapes(tmp_path, capsys):
     assert audit.main(["--logs-dir", str(tmp_path), "--ledger", str(path), "--ledger-only",
                        "--json-out", str(json_out)]) == 0
     assert json.loads(json_out.read_text())["ledger"]["trades"] == 1
+
+
+def test_ledger_bucket_hold_is_a_median_not_a_sum():
+    rows = [
+        {"symbol": "XAUUSD_i", "engine": "M5", "side": "buy", "opened": T0 + i * 10000,
+         "closed": T0 + i * 10000 + hold, "entry": 1.0, "exit": 1.0, "pnl": 1.0,
+         "reason": "trail_sl", "file": "x"}
+        for i, hold in enumerate([600, 1200, 18000])
+    ]
+    rep = audit.ledger_report(rows)
+    bucket = rep["by_reason"][0]
+    assert bucket["hold_min_med"] == pytest.approx(20.0)  # 1200s, not 19800s
+
+
+def test_ledger_reentry_is_counted_per_symbol_only():
+    rows = [
+        {"symbol": "XAUUSD_i", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 100,
+         "entry": 1.0, "exit": 1.0, "pnl": 1.0, "reason": "trail_sl", "file": "x"},
+        {"symbol": "GBPUSD_i", "engine": "M5", "side": "buy", "opened": T0 + 120, "closed": T0 + 300,
+         "entry": 1.0, "exit": 1.0, "pnl": 1.0, "reason": "trail_sl", "file": "x"},
+    ]
+    # different symbols, 20s apart in time: NOT a lost re-entry on the same symbol
+    assert audit.ledger_report(rows, cooldown=180.0)["reentry_inside_cooldown"] == 0
+
+
+def test_ledger_flags_duplicate_stop_readings():
+    rows = [
+        {"symbol": "XAUUSD_i", "engine": "M5", "side": "buy", "opened": T0 + i * 200,
+         "closed": T0 + i * 200 + 60, "entry": 1.0, "exit": 1.0, "pnl": -5.0,
+         "reason": "hard_sl", "file": "x"}
+        for i in range(80)
+    ]
+    notes = audit.ledger_report(rows, cooldown=180.0)["notes"]
+    assert notes and "over-count" in notes[0]

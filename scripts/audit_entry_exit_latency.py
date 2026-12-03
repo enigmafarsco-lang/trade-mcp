@@ -560,12 +560,13 @@ def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dic
     by_hour: dict[int, dict[str, Any]] = {}
 
     def bump(bucket: dict[Any, dict[str, Any]], key: Any, pnl: float, hold: float) -> None:
-        b = bucket.setdefault(key, {"trades": 0, "net": 0.0, "wins": 0, "losses": 0, "hold_s": 0.0})
+        b = bucket.setdefault(key, {"trades": 0, "net": 0.0, "wins": 0, "losses": 0, "holds": [], "size": 0.0})
         b["trades"] += 1
         b["net"] = round(b["net"] + pnl, 2)
         b["wins"] += 1 if pnl > 0 else 0
         b["losses"] += 1 if pnl < 0 else 0
-        b["hold_s"] = round(b["hold_s"] + hold, 1)
+        b["holds"].append(hold)
+        b["size"] = round(b.get("size", 0.0) + abs(pnl), 2)
 
     for r in rows:
         hold = max(0.0, r["closed"] - r["opened"])
@@ -579,7 +580,8 @@ def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dic
             b = dict(b)
             b["key"] = key
             b["wr"] = round(100.0 * b["wins"] / b["trades"], 1)
-            b["hold_min_med_src"] = b["hold_s"]
+            hs = sorted(b.pop("holds"))
+            b["hold_min_med"] = round(hs[len(hs) // 2] / 60.0, 1) if hs else 0.0
             out.append(b)
         return sorted(out, key=lambda x: x["net"])
 
@@ -587,8 +589,25 @@ def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dic
     wins = [n for n in nets if n > 0]
     gl = -sum(n for n in nets if n < 0)
     holds = sorted(max(0.0, r["closed"] - r["opened"]) for r in rows)
-    lost = sum(1 for a, b in zip(rows, rows[1:], strict=False) if b["opened"] - a["closed"] < cooldown)
+    lost = 0
+    by_symbol_rows: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_symbol_rows.setdefault(r["symbol"], []).append(r)
+    for seq in by_symbol_rows.values():
+        seq.sort(key=lambda r: r["opened"])
+        lost += sum(1 for a, b in zip(seq, seq[1:], strict=False) if b["opened"] - a["closed"] < cooldown)
+    notes: list[str] = []
+    if len(rows) >= 70 and any(
+        key in ("hard_sl", "hard_stop_loss") and b["trades"] / len(rows) > 0.30
+        for key, b in by_reason.items()
+    ) and lost / max(1, len(rows)) > 0.6:
+        notes.append(
+            "one exit reason owns >30% of the trades AND most re-entries land inside the cooldown: "
+            "the same broker stop is probably being imported once per restart (reconcile-on-startup), "
+            "so these rows over-count. Treat the exit-reason split as INFLATED until de-duplicated."
+        )
     return {
+        "notes": notes,
         "trades": len(rows),
         "net": round(sum(nets), 2),
         "wr": round(100.0 * len(wins) / len(rows), 1),
@@ -617,6 +636,8 @@ def print_ledger(report: dict[str, Any], files: list[Path]) -> None:
         f"  hold_median={report['hold_min_med']}min  re-entry inside {report['cooldown']}s: "
         f"{report['reentry_inside_cooldown']}"
     )
+    for note in report.get("notes") or []:
+        print(f"  !! {note}")
     for title, key in (
         ("EXIT REASON (worst first)", "by_reason"),
         ("SYMBOL (worst first)", "by_symbol"),
@@ -628,7 +649,7 @@ def print_ledger(report: dict[str, Any], files: list[Path]) -> None:
         for b in report[key][:14]:
             print(
                 f"    {str(b['key'])[:30]:30s} {b['trades']:>6d} {b['net']:>+10.2f} {b['wr']:>5.1f}% "
-                f"{b['wins']:>5d} {b['losses']:>6d} {b['hold_min_med_src'] / 60.0:>9.1f}"
+                f"{b['wins']:>5d} {b['losses']:>6d} {b['hold_min_med']:>9.1f}"
             )
 
 
