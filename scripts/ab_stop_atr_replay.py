@@ -48,9 +48,17 @@ GOLD_POINT = 0.01          # one gold "point" in price terms
 GOLD_USD_PER_POINT = 1.0   # 0.01 lot on 100 oz => $1 per point
 
 
-def _spec(symbol: str):
+def _spec(symbol: str, *, fallback=None):
+    """Known Alpari spec, else a gold-shaped fallback.
+
+    An unknown symbol (a ticker added to the broker last week, a crypto pair) must not
+    kill a run that is three files deep. The fallback is 2 digits / 0.01 lot / 100
+    contract, and the caller warns loudly so nobody mistakes the row for a measured one.
+    """
     spec = DEFAULT_ALPARI_SPECS.get(symbol)
-    return spec if spec is not None else None
+    if spec is not None:
+        return spec
+    return fallback
 
 
 def _rows(path: Path):
@@ -126,7 +134,13 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
         os.environ["TRADE_MCP_SL_MIN_ATR"] = str(stop_atr)
     else:
         os.environ.pop("TRADE_MCP_SL_MIN_ATR", None)
-    spec = _spec(symbol)
+    spec = _spec(symbol, fallback=DEFAULT_ALPARI_SPECS["XAUUSD_i"])
+    if symbol not in DEFAULT_ALPARI_SPECS:
+        print(
+            f"  [warn] {symbol} is not in DEFAULT_ALPARI_SPECS: assuming 2 digits, 0.01 lot "
+            "and a 100 contract. The row's $ figures are INDICATIVE, not measured.",
+            file=sys.stderr,
+        )
     digits = getattr(spec, "digits", 2) or 2
 
     # A symbol is normalized so that its *spread* equals gold's reference spread, NOT so
