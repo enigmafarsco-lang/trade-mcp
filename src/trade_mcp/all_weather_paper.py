@@ -371,6 +371,9 @@ class AllWeatherPaperSuite:
                 ),
                 initial_capital_usd=self.initial_capital_usd,
             )
+            # The all-weather wave runs on gold only; tag the engine so every close
+            # record names the instrument instead of leaving `symbol` empty.
+            self.calm_engine.cfg.symbol = "XAUUSD_i"
         if self._m5_mode == "ema_pullback":
             self.m5_trend_engine = M5CandleTrendEngine(
                 cfg=build_m5_pullback_config(

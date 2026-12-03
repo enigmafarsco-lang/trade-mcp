@@ -659,3 +659,27 @@ def test_stop_anatomy_reads_the_journalled_stop_distance():
     assert st["stop_rows_with_price"] == 1
     assert st["r_median"] == pytest.approx(1.0)
     assert st["spread_mult_median"] == pytest.approx(12.5)
+
+
+def test_rows_without_symbol_do_not_become_a_phantom_symbol():
+    rows = [
+        {"symbol": "XAUUSD_i", "engine": "CALM", "side": "buy", "opened": T0, "closed": T0 + 60,
+         "entry": 1.0, "exit": 1.0, "pnl": 10.0, "reason": "trail_sl", "file": "aw"},
+        {"symbol": audit.UNKNOWN_SYMBOL, "engine": "VSNAP6_24H", "side": "buy", "opened": T0,
+         "closed": T0 + 60, "entry": 1.0, "exit": 1.0, "pnl": -9.0, "reason": "hard_stop_loss",
+         "file": "aw"},
+    ]
+    t = audit.hypothesis_tests(rows)
+    assert [w["symbol"] for w in t["worst_symbols"]] == ["XAUUSD_i"]
+    assert t["unknown_symbol_rows"]["trades"] == 1
+    assert dict(t["unknown_symbol_engines"])["VSNAP6_24H"] == 1
+    assert t["worst_cells"] == []  # the unnamed row cannot form a cell
+
+
+def test_calm_engine_close_record_names_the_symbol():
+    import inspect
+
+    from trade_mcp import calm_regime_engines as calm
+
+    assert hasattr(calm.CalmRegimeConfig(), "symbol")
+    assert "symbol" in inspect.getsource(calm.CalmRegimeEngine._close)

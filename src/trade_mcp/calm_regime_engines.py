@@ -34,6 +34,7 @@ def _iso_utc(ts: float) -> str:
 
 @dataclass
 class CalmRegimeConfig:
+    symbol: str = "XAUUSD_i"  # journalled on every close so audits can attribute trades
     mode: str = "trend_reclaim"  # "trend_reclaim" | "range_bb"
     bar_sec: int = 180  # 60 (M1), 180 (M3), or 300 (M5)
     leg_lot: float = 0.02
@@ -216,6 +217,10 @@ class CalmRegimeEngine:
         self.realized_pnl_usd = round(self.realized_pnl_usd + pnl, 4)
         rec = {
             "wave_id": b["wave_id"],
+            # Without the symbol the close record cannot be attributed to an instrument,
+            # which made every offline per-symbol audit count these rows as an unnamed
+            # "?" symbol. Diagnostic only: nothing reads this back into the strategy.
+            "symbol": str(self.cfg.symbol or ""),
             "side": b["side"],
             "regime": b["regime"],
             "legs_count": len(b["legs"]),

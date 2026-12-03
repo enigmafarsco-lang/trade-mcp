@@ -94,6 +94,8 @@ LEDGER_QTY = ("total_volume", "volume", "lots", "qty")
 
 LEDGER_REASON = ("exit_reason", "close_reason", "reason")
 
+UNKNOWN_SYMBOL = "?<no symbol in journal>"
+
 STOP_REASONS = frozenset({"hard_sl", "hard_stop_loss", "stop_loss", "broker_sl_hit"})
 
 INSTANT_STOP_SEC = 180.0
@@ -135,7 +137,8 @@ def read_ledger_rows(files: list[Path]) -> tuple[list[dict[str, Any]], dict[str,
                 rows.append(
                     {
                         "origin": "journal",
-                        "symbol": str(row.get("symbol") or row.get("sym") or "?"),
+                        "symbol": str(row.get("symbol") or row.get("sym") or UNKNOWN_SYMBOL),
+                        "no_symbol": not bool(row.get("symbol") or row.get("sym")),
                         "engine": str(row.get("engine") or row.get("model") or "?"),
                         "side": side,
                         "opened": opened,
@@ -418,6 +421,8 @@ def _after_stop_reentry(rows: list[dict[str, Any]], window: float = 300.0) -> di
 def _worst_cells(rows: list[dict[str, Any]], limit: int = 12) -> list[dict[str, Any]]:
     cells: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
+        if r["symbol"] == UNKNOWN_SYMBOL:
+            continue
         cells[(r["symbol"], datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour)].append(r)
     out = [
         {"symbol": sym, "hour_utc": hr, **_bucket(rs)}
@@ -449,7 +454,13 @@ def hypothesis_tests(
     del hour
     hours = tuple(sorted({datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour for r in rows}))
     by_hour = {h: keep(lambda r, h=h: datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour == h) for h in hours}
-    by_symbol = {sym: keep(lambda r, sym=sym: r["symbol"] == sym) for sym in {r["symbol"] for r in rows}}
+    by_symbol = {
+        sym: keep(lambda r, sym=sym: r["symbol"] == sym)
+        for sym in {r["symbol"] for r in rows}
+        if sym != UNKNOWN_SYMBOL
+    }
+    unknown = [r for r in rows if r["symbol"] == UNKNOWN_SYMBOL]
+    unknown_bucket = _bucket(unknown)
     by_reason = {rs: keep(lambda r, rs=rs: r["reason"] == rs) for rs in {r["reason"] for r in rows}}
 
     # 1) drop the named losing symbols
@@ -517,7 +528,9 @@ def hypothesis_tests(
         "drop_both": both,
         "stops_cut_to_one_third": cut,
         "keep_only_profitable_exit_rules": keep_winners,
-        "worst_symbols": [{"symbol": k, "min_trades": min_trades, **v} for k, v in worst_symbols],
+        "worst_symbols": [{"symbol": k, **v} for k, v in worst_symbols],
+        "unknown_symbol_rows": unknown_bucket,
+        "unknown_symbol_engines": Counter(r["engine"] for r in unknown).most_common(8),
         "worst_hours": sorted(by_hour.items(), key=lambda kv: kv[1]["net"])[:6],
         "by_hour": by_hour,
         "instant_stop_cohort": {**_bucket(instant), "symbols": instant_symbols},
@@ -592,6 +605,17 @@ def print_hypotheses(tests: dict[str, Any]) -> None:
             f"  I) re-entered within 300s of a stop on the same symbol: {rr['trades']} trades, "
             f"${rr['net']:+.2f}, WR {rr['wr']:.1f}%  |  all other trades: ${oo['net']:+.2f}, WR {oo['wr']:.1f}%"
         )
+    unk = tests.get("unknown_symbol_rows") or {}
+    if unk.get("trades"):
+        print()
+        print(
+            f"  RISK) {unk['trades']} rows have no symbol in the journal: ${unk['net']:+.2f}, WR {unk['wr']:.1f}%"
+        )
+        eng = tests.get("unknown_symbol_engines") or []
+        if eng:
+            print(f"        engines: {', '.join(f'{k}({v})' for k, v in eng)}")
+        print("        they are EXCLUDED from the per-symbol ranking and from worst cells;")
+        print("        the all-weather journals must start writing `symbol` on the close record.")
     cells = tests.get("worst_cells") or []
     if cells:
         print()
