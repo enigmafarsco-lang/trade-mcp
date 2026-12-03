@@ -1,6 +1,6 @@
 # حکم: من اشتباه گفتم، عدد درست این است
 
-نسخه: `802e27e` · هش `3b774e5bc3698eb6` · اسکریپت `2026-12-03.6`
+نسخه: `9f156cc` · هش `1caf55c92c8c279f` · اسکریپت `2026-12-03.7`
 
 ---
 
@@ -49,8 +49,12 @@ VSNAP6_24H           stops  47  $  -559.83  (22.7%)  winners forgone $+534.78
 
 ## ۳) چیزی که دفتر نمی‌تواند جوابش را بدهد
 
-در `STOP ANATOMY` خط `in-trade peak` **هیچ بود**، نه صفر. دلیلش را پیدا کردم و
-حالا اسکریپت خودش می‌گوید:
+در `STOP ANATOMY` خروجی تو خط `in-trade peak` **اصلاً نبود**، نه صفر. آن خط فقط وقتی
+چاپ می‌شود که `peak_rows > 0` باشد. حالا دو چیز اضافه شده: پیام صریح
+`NOT MEASURABLE`، و یک بلوک تازه به نام `WHAT THIS JOURNAL CAN ANSWER` که با درصد
+می‌گوید چه چیزی قابل جواب است.
+
+متن پیام:
 
 ```
 in-trade peak: NOT MEASURABLE -- the journals record no peak/MFE price, so
@@ -73,7 +77,7 @@ in-trade peak: NOT MEASURABLE -- the journals record no peak/MFE price, so
 
 | # | چه | چرا | هزینه |
 |---|---|---|---|
-| ۱ | ثبت `peak_favorable` در ژورنال | تنها چیزی که ورود را از خروج جدا می‌کند | یک تغییر یک‌خطی در `_record_close` |
+| ۱ | ثبت `peak_favorable` در ژورنال | تنها چیزی که ورود را از خروج جدا می‌کند | **قبلاً هست** در M5؛ باید چک شود چرا در ژورنال زنده دیده نمی‌شود |
 | ۲ | ثبت `symbol` در ۵۴ ردیف بدون نماد | ۳۰۳ دلار استاپ روی نماد نامعلوم | یک تغییر یک‌خطی |
 | ۳ | ثبت `stop_price` در هر ردیف بسته | الان ۴ از ۳۷۳ | همان تابع |
 
@@ -93,20 +97,36 @@ in-trade peak: NOT MEASURABLE -- the journals record no peak/MFE price, so
 
 ---
 
-## ۶) دستور بعدی (بعد از افزودن فیلدها)
+## ۶) دستور بعدی
+
+اسکریپت جدید یک بلوک اضافه دارد که **قبل از هر تحلیلی** می‌گوید کدام سؤال جواب‌پذیر است:
+
+```
+WHAT THIS JOURNAL CAN ANSWER  |  a missing field blocks a question, it does not answer it
+  stop price present   X%   -> a stop-distance stat describes N rows, not all of them
+  peak / MFE present   X%   -> 'entered into a reversal' vs 'gave the profit back' is ANSWERABLE / NOT ANSWERABLE
+  symbol present       X%   -> per-symbol ranking covers N rows
+  to answer the open questions the journals must start writing:
+     - peak_favorable (in-trade MFE in price units)
+```
+
+آن سه درصد، تعیین می‌کند قدم بعدی چه باشد. اگر `peak / MFE` پایین بود، هیچ تحلیلی
+از «ورود بد در مقابل خروج بد» معتبر نیست و اول باید آن فیلد ثبت شود.
+
+
 
 ```bash
 mkdir -p ~/lat-audit && cd ~/lat-audit && mkdir -p reports
-curl -sSL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/802e27ea03110c2b1f4af1381016f348a7cb4b94" \
+curl -sSL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/9f156cc05a62df3b06dff8f595b61a654a13d3f7" \
   | tar -xz --strip-components=1 --wildcards \
       '*/scripts/ab_stop_atr_replay.py' '*/scripts/audit_ledger.py' '*/src/trade_mcp/*'
-sha256sum scripts/audit_ledger.py | cut -c1-16     # 3b774e5bc3698eb6
-python3 scripts/audit_ledger.py --version           # 2026-12-03.6
+sha256sum scripts/audit_ledger.py | cut -c1-16     # 1caf55c92c8c279f
+python3 scripts/audit_ledger.py --version           # 2026-12-03.7
 
 python3 scripts/audit_ledger.py --logs-dir ~/trade-mcp-live/logs \
   --bad-symbols AUDJPY_i US30_i DJCJPC_i GER40_i --drop-hours 2 3 4 \
-  2>&1 | tee reports/ledger-v6.txt
+  2>&1 | tee reports/ledger-v7.txt
 ```
 
-در `STOP ANATOMY` ببین `in-trade peak` عدد دارد یا پیام `NOT MEASURABLE`. اگر عدد
-داشت، آن وقت می‌توانیم بین «ورود» و «خروج» انتخاب کنیم.
+بخش `WHAT THIS JOURNAL CAN ANSWER` را بفرست — همین سه درصد کافی است تا بگویم قدم
+بعدی «فیلتر ورود» است یا «اصلاح خروج». بدون آن سه درصد، هر توصیه‌ای دوباره نصفه است.
