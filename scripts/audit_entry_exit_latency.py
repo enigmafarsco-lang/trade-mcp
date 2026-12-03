@@ -121,6 +121,7 @@ def tick_path(logs: Path, symbol: str, day: date) -> Path:
 
 
 def discover(logs: Path) -> dict[str, set[date]]:
+    """Recorded (symbol, day) pairs, keyed by the name inside the FILE, not always by space."""
     out: dict[str, set[date]] = defaultdict(set)
     for f in logs.glob("s1_ticks_*.jsonl"):
         stem = f.name[len("s1_ticks_") : -len(".jsonl")]
@@ -809,7 +810,18 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     days = [the_day(d) for d in (args.days or [max(max(v) for v in recorded.values())])]
     symbols = args.symbols or sorted(recorded)
-    sessions = [s for sym in symbols for d in days if (s := load_session(args.logs_dir, sym, d)) is not None]
+    # A day only exists for the symbols that were actually recorded on it, so ask
+    # per (symbol, day) instead of replaying every symbol for every requested day
+    # (the recorder keeps ~30 MB/symbol/day: a full history is minutes, not hours).
+    pairs = [(sym, d) for sym in symbols for d in days if tick_path(args.logs_dir, sym, d).is_file()]
+    missing = [(sym, d) for sym in symbols for d in days if (sym, d) not in pairs]
+    for sym, d in missing:
+        print(
+            f"[skip] {sym} {d}: no tape recorded for that day "
+            f"(have: {', '.join(str(x) for x in sorted(recorded.get(sym, set()))) or 'none'})",
+            file=sys.stderr,
+        )
+    sessions = [s for sym, d in pairs if (s := load_session(args.logs_dir, sym, d)) is not None]
     if not sessions:
         print("no usable sessions (>=100 quotes) for the requested symbols/days", file=sys.stderr)
         return 2

@@ -11,7 +11,6 @@ import sys
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -108,7 +107,7 @@ def test_giveback_exit_does_not_fire_inside_the_arm_threshold():
 # --------------------------------------------------------------------------- #
 # 2) gap re-seed
 # --------------------------------------------------------------------------- #
-def _warm_price_path() -> list[List[float]]:
+def _warm_price_path() -> list[list[float]]:
     out = []
     for m in range(61):
         base = 100.0 + 0.4 * m
@@ -126,7 +125,7 @@ def test_reseed_after_gap_restores_closed_bars_causally():
     seeded = engine(reseed_after_gap=True)
     # Feed the M1 rows into the live buffer the way ticks would build them.
     for row in rows:
-        ts, o, h, lo, c = row[0], row[1], row[2], row[3], row[4]
+        ts, o, c = row[0], row[1], row[4]
         for k in (0.0, 0.5):
             seeded.on_tick(ts=ts + k, bid=o, ask=o)
         seeded.on_tick(ts=ts + 59.0, bid=c, ask=c)
@@ -251,6 +250,16 @@ def test_feed_reopen_keeps_m5_state_but_plain_reset_rebuilds():
 # --------------------------------------------------------------------------- #
 # audit harness: tape in -> deterministic report out
 # --------------------------------------------------------------------------- #
+def make_tape_rows(hours: int = 2) -> list[dict]:
+    rows = []
+    for i in range(0, hours * 3600, 2):
+        ts = float(T0 + i)
+        px = 2000.0 + 0.01 * i + (0.5 if (i // 900) % 2 else 0.0)
+        rows.append({"ts": ts, "bid": px, "ask": px + 0.2, "ts_basis": "mt5_chart",
+                     "received_ts_utc": ts + 0.05, "symbol": "XAUUSD_i"})
+    return rows
+
+
 def _write_tape(path: Path, rows: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as fh:
@@ -349,3 +358,14 @@ def test_env_overrides_are_parsed_and_ignored_when_unset(monkeypatch):
     assert suite.m5_trend_engine.cfg.giveback_exit_atr == 1.0
     assert suite.m5_trend_engine.cfg.reseed_after_gap is True
     assert suite.m5_trend_engine.cfg.require_fresh_bar_after_exit is False
+
+
+def test_main_skips_symbols_without_a_file_for_that_day(tmp_path, capsys):
+    """A history sweep must not replay a symbol on a day it was never recorded."""
+    rows = make_tape_rows(hours=2)
+    _write_tape(tmp_path / "s1_ticks_XAUUSD_i_20261202.jsonl", rows)
+    _write_tape(tmp_path / "s1_ticks_NAS100_i_20261203.jsonl", rows)
+    rc = audit.main(["--logs-dir", str(tmp_path), "--days", "2026-12-02", "2026-12-03"])
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "NAS100_i 2026-12-02" in err and "XAUUSD_i 2026-12-03" in err
