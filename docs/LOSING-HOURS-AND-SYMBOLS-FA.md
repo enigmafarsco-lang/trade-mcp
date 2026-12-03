@@ -490,7 +490,7 @@ CONTROL GROUP, same symbols measured on the raw tick tape:
 ```bash
 mkdir -p ~/lat-audit && cd ~/lat-audit
 
-curl -sSL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/16bd83f3d5dc5b0d3a77d7ac6e33b0df1e0b4b3f" \
+curl -sSL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/02cae3e1816eda02ad750b01c2193b0b757f0edc" \
   | tar -xz --strip-components=1 --wildcards \
       '*/scripts/ab_stop_atr_replay.py' \
       '*/scripts/audit_ledger.py' \
