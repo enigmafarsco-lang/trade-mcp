@@ -467,6 +467,123 @@ def instant_stop_anatomy(rows: list[dict[str, Any]], window: float | None = None
         "size_rows": len(sizes_fast) + len(sizes_other),
     }
 
+
+def hard_sl_cohort(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Who owns the -$1,647 hard_sl cohort, and which single cut removes most of it?
+
+    The stop anatomy proved the stop *level* is only a small overshoot, yet hard_sl is
+    the biggest single loss line in the ledger at a 0% win rate. Two things can be true
+    at once: the stop is at the right distance AND the entries that reach it are wrong.
+    That makes this a question about *which* entries, so the cohort is broken down by
+    engine, symbol, hour, hold time and re-entry-after-stop, and every cut is scored as
+    "dollars removed minus dollars of winner killed" so a cut cannot look good by simply
+    deleting volume.
+    """
+    stop = [r for r in rows if r["reason"] in STOP_REASONS and not r.get("clock_skew")]
+    total_net = sum(r["pnl"] for r in rows)
+    stop_net = sum(r["pnl"] for r in stop)
+    winners = sum(r["pnl"] for r in rows if r["pnl"] > 0)
+    if not stop:
+        return {"trades": 0}
+
+    def deciles(key, label):
+        buckets = _group(stop, key)
+        out = []
+        for name, rs in buckets.items():
+            out.append(
+                {
+                    label: name,
+                    "trades": len(rs),
+                    "net": round(sum(r["pnl"] for r in rs), 2),
+                    "share_of_stop_loss": round(100.0 * sum(r["pnl"] for r in rs) / stop_net, 1)
+                    if stop_net
+                    else 0.0,
+                }
+            )
+        return sorted(out, key=lambda d: d["net"])
+
+    # Hold time: a stop after 2 minutes and a stop after 6 hours are different failures.
+    def hold_bucket(r) -> str:
+        m = (r["closed"] - r["opened"]) / 60.0
+        if m <= INSTANT_STOP_SEC / 60.0:
+            return f"<= {INSTANT_STOP_SEC / 60.0:.0f} min (instant)"
+        if m <= 15:
+            return "3-15 min"
+        if m <= 60:
+            return "15-60 min"
+        if m <= 240:
+            return "1-4 h"
+        return "> 4 h"
+
+    # Did an earlier stop on the same symbol fire shortly before this entry?
+    prior: dict[str, list[float]] = defaultdict(list)
+    chain: list[str] = []
+    for r in sorted(rows, key=lambda x: x["opened"]):
+        if r["reason"] in STOP_REASONS and not r.get("clock_skew"):
+            prior[r["symbol"]].append(r["closed"])
+        recent = [c for c in prior[r["symbol"]] if 0 <= r["opened"] - c <= 300.0]
+        if r["reason"] in STOP_REASONS and recent:
+            chain.append("stop")
+        elif r["reason"] in STOP_REASONS:
+            chain.append("first")
+    chain_counts = Counter(chain)
+
+    # One-symbol-at-a-time "what if we just did not trade it" scored honestly.
+    cut_rows = []
+    for sym in sorted({r["symbol"] for r in rows}):
+        hurt = [r for r in stop if r["symbol"] == sym]
+        help_ = [r for r in rows if r["symbol"] == sym and r["pnl"] > 0]
+        cut_rows.append(
+            {
+                "symbol": sym,
+                "stop_trades": len(hurt),
+                "stop_net": round(sum(r["pnl"] for r in hurt), 2),
+                "winner_given_up": round(sum(r["pnl"] for r in help_), 2),
+                "net_gain_if_dropped": round(-sum(r["pnl"] for r in hurt) - sum(r["pnl"] for r in help_), 2),
+            }
+        )
+    cut_rows.sort(key=lambda d: -d["net_gain_if_dropped"])
+
+    return {
+        "trades": len(stop),
+        "net": round(stop_net, 2),
+        "share_of_total_net": round(100.0 * stop_net / total_net, 1) if total_net else None,
+        "wr": round(100.0 * len([r for r in stop if r["pnl"] > 0]) / len(stop), 1),
+        "by_engine": deciles(lambda r: r["engine"], "engine"),
+        "by_symbol": deciles(lambda r: r["symbol"], "symbol"),
+        "by_hour": deciles(lambda r: f"{datetime.fromtimestamp(r['closed'], tz=timezone.utc).hour:02d}", "hour"),
+        "by_hold": deciles(hold_bucket, "hold"),
+        "chain": dict(chain_counts),
+        "cut_symbols": cut_rows,
+        "winners_total": round(winners, 2),
+    }
+
+def print_hard_sl(hs: dict[str, Any]) -> None:
+    if not hs.get("trades"):
+        return
+    print()
+    print("=" * 120)
+    print("HARD_SL COHORT  |  the stop is at the right distance -- so which entries reach it?")
+    print("=" * 120)
+    print(f"  {hs['trades']} stop trades   ${hs['net']:+.2f}   WR {hs['wr']:.1f}%"
+          f"   ({hs['share_of_total_net']}% of the whole ledger's net)")
+    for title, key in (("by engine", "by_engine"), ("by symbol", "by_symbol"),
+                       ("by close hour (UTC)", "by_hour"), ("by hold time", "by_hold")):
+        print(f"  -- {title}")
+        for d in hs[key][:8]:
+            name = d.get("engine") or d.get("symbol") or d.get("hour") or d.get("hold")
+            print(f"     {str(name):24s} {d['trades']:>4d} trades  ${d['net']:>+9.2f}"
+                  f"   {d['share_of_stop_loss']:>5.1f}% of stop loss")
+    ch = hs["chain"]
+    first, again = ch.get("first", 0), ch.get("stop", 0)
+    if first + again:
+        print(f"  -- first stop vs re-entry after a stop: first {first}   after a stop {again}"
+              f"  ({100.0 * again / (first + again):.0f}% are repeats)")
+    print("  -- drop-one-symbol, scored honestly (winner given up is subtracted):")
+    for d in hs["cut_symbols"][:6]:
+        print(f"     {d['symbol']:18s} stops {d['stop_trades']:>3d} ${d['stop_net']:>+9.2f}"
+              f"   winners forgone ${d['winner_given_up']:>+8.2f}   net gain if dropped ${d['net_gain_if_dropped']:>+9.2f}")
+
 def worst_trades(rows: list[dict[str, Any]], limit: int = 10) -> list[dict[str, Any]]:
     """The individual trades that cost the most, with enough context to explain them.
 
@@ -1194,6 +1311,7 @@ def main(argv: list[str] | None = None) -> int:
             "fills": fill_quality(rows),
             "instant": instant_stop_anatomy(rows),
             "worst_trades": worst_trades(rows),
+            "hard_sl_cohort": hard_sl_cohort(rows),
         }
         if not args.json:
             print_ledger(report["ledger"], files)
@@ -1202,6 +1320,7 @@ def main(argv: list[str] | None = None) -> int:
             print_fills(report["fills"], report["ledger"])
             print_instant(report["instant"])
             print_worst(report["worst_trades"])
+            print_hard_sl(report["hard_sl_cohort"])
         else:
             print(json.dumps(report, indent=2, default=str))
     if args.json_out is not None:
