@@ -74,6 +74,26 @@ def _rows(path: Path):
                 yield row
 
 
+def _quote_stats(path: Path, sample: int = 200_000) -> dict[str, int]:
+    """Why a file might be unusable: no quotes, or one frozen price."""
+    rows = quoted = flat = 0
+    seen: set[tuple[float, float]] = set()
+    for row in _rows(path):
+        rows += 1
+        bid = float(_get(row, "bid", default=0.0) or 0.0)
+        ask = float(_get(row, "ask", default=0.0) or 0.0)
+        if bid > 0.0 and ask > 0.0:
+            if ask > bid:
+                quoted += 1
+            else:
+                flat += 1
+            if len(seen) < 5000:
+                seen.add((bid, ask))
+        if rows >= sample:
+            break
+    return {"rows": rows, "quoted": quoted, "flat": flat, "distinct": len(seen)}
+
+
 def _median_spread(path: Path, sample: int = 4000) -> float:
     """Median observed Bid/Ask spread, the same anchor the live runner calibrates against."""
     spreads: list[float] = []
@@ -172,11 +192,23 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
         f"  [cal] spread_median={spread_obs:.3f} price_scale={price_scale:.4f} lot_scale={lot_scale}",
         file=sys.stderr,
     )
+    if price_scale > 50.0 or price_scale < 0.02:
+        print(
+            f"  [warn] price_scale={price_scale:.2f} is far from gold's 1.0. That is normal for "
+            "BTCUSDT-style quotes (huge spread) but suspicious for anything else; the config's "
+            "dollar thresholds are normalized by this number, so the row is only as good as it.",
+            file=sys.stderr,
+        )
     _assert_stop_knob(eng)
     if spread_obs <= 0.0:
+        stats = _quote_stats(path)
         raise SystemExit(
-            f"{path.name}: no Bid/Ask spread on any row, so this file has no usable quotes. "
-            "Replaying it would invent a strategy result out of a constant price."
+            f"{path.name}: no usable Bid/Ask spread.\n"
+            f"  rows with bid>0 and ask>bid: {stats['quoted']} of {stats['rows']}\n"
+            f"  rows where bid and ask are IDENTICAL (a frozen feed, not a market): {stats['flat']}\n"
+            f"  distinct prices in the file: {stats['distinct']}\n"
+            "A file like this is a disconnected feed writing a constant quote. Replaying it "
+            "would invent a strategy result out of a price that never moved."
         )
     if stop_atr > 0:
         print(f"  [info] TRADE_MCP_SL_MIN_ATR={stop_atr} -> min_stop_atr_mult on every engine", file=sys.stderr)
@@ -192,6 +224,9 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
     cur_bucket: int | None = None
     cur_bar: list[float] | None = None
     m1_ctx: dict = {"bias": 0, "impulse": 0}
+    seeds = 0              # segments re-warmed from real bars seen earlier
+    synthetic_warmups = 0  # segments that had no history at all
+    seg_start = False
     for row in _rows(path):
         ts = float(_get(row, "ts", "time", "receipt", default=0.0) or 0.0)
         bid = float(_get(row, "bid", default=0.0) or 0.0)
@@ -199,19 +234,32 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
         if ts <= 0 or bid <= 0 or ask <= 0:
             continue
         # A hole in the tape is a new segment, exactly like the live worker treats it.
+        # Every segment must then be re-seeded from the M1 bars we have ALREADY seen
+        # before it. reset_segment() throws the engine's candles and indicators away, so
+        # without a re-seed the engine needs a fresh 120-minute warm-up before it can
+        # signal once. That single omission is why this script reported 0 closes on real
+        # files whose live journals hold hundreds of trades.
         if prev is not None and ts - prev > 120:
             eng.reset_segment()
+            seg_start = True
         if prev is None:
-            # The suite cannot signal before the M1/M5 history exists. Seed it once from
-            # the tape itself, exactly like the live worker's first history request.
-            first = float(ts)
-            # positional rows: (ts, open, high, low, close, volume). seed_m1_bars() divides
-            # by price_scale itself, so these must be in price units -- feeding points here
-            # is what made the first version of this script replay 100x-sized prices.
-            bars = []
-            for k in range(120, 0, -1):
-                bars.append([first - 60 * k, bid - 0.2, bid + 0.2, bid - 0.2, bid, 1.0])
-            eng.seed_m1_bars(bars, server_now_ts=first - 60, spread=max(spread_obs, 0.0))
+            seg_start = True
+        if seg_start:
+            seg_start = False
+            # Only bars strictly older than the new segment: no lookahead.
+            hist = [b for b in m1_bars if b[0] + 60.0 <= ts]
+            if len(hist) >= 60:
+                eng.seed_m1_bars(hist[-120:], server_now_ts=hist[-1][0] + 60.0,
+                                 spread=max(spread_obs, 0.0))
+                seeds += 1
+            elif prev is None:
+                # Very first segment with no history yet: synthesise a flat warm-up so the
+                # engines can at least start, and say so, because this row is then weak.
+                bars = []
+                for k in range(120, 0, -1):
+                    bars.append([ts - 60 * k, bid - 0.2, bid + 0.2, bid - 0.2, bid, 1.0])
+                eng.seed_m1_bars(bars, server_now_ts=ts - 60, spread=max(spread_obs, 0.0))
+                synthetic_warmups += 1
         prev = ts
 
         # Roll the M1 bar forward from the same ticks, then re-derive the context once
@@ -257,6 +305,9 @@ def replay(path: Path, *, symbol: str, stop_atr: float, wave_model: str = "v5_m5
         "stop_atr": stop_atr,
         "events": ticks,
         "ticks_with_atr": atr_ticks,
+        "segments": seeds + synthetic_warmups,
+        "seeds_from_history": seeds,
+        "synthetic_warmups": synthetic_warmups,
         # If this is huge the tape is being eaten by the flash-jump guard and the row
         # says nothing about the stop.
         "teleport_blocks": int(getattr(eng, "teleport_blocks", 0)),
@@ -304,13 +355,26 @@ def main(argv: list[str] | None = None) -> int:
             print(f"\n== {sym}  {f.name}")
             print(f"  {'stop floor':>12s} {'closed':>7s} {'net$':>10s} {'WR':>7s} {'PF':>6s}  top reasons")
             for stop_atr in args.stop_atr:
-                r = replay(f, symbol=sym, stop_atr=stop_atr, wave_model=args.wave_model)
+                try:
+                    r = replay(f, symbol=sym, stop_atr=stop_atr, wave_model=args.wave_model)
+                except SystemExit as exc:
+                    # One dead file out of forty must not cost the owner the other thirty-nine.
+                    print(f"  [skip] {exc}", file=sys.stderr)
+                    break
                 pf = "-" if r["pf"] is None else f"{r['pf']:.2f}"
                 reasons = ", ".join(f"{k}={v}" for k, v in list(r["by_reason"].items())[:3])
                 label = "OFF (today)" if stop_atr <= 0 else f"{stop_atr:.1f} ATR"
                 print(
                     f"  {label:>12s} {r['closed']:>7d} {r['net']:>+10.2f} {r['wr']:>6.1f}% {pf:>6s}  {reasons}"
                 )
+                if r["closed"] == 0:
+                    print(
+                        f"  [note] 0 closes on {r['segments']} segment(s): the tape was cut into "
+                        f"{r['segments']} pieces by >120s holes ({r['synthetic_warmups']} with no "
+                        "history to warm up from). 0 here means 'this file never set up', not "
+                        "'the stop floor was inert'.",
+                        file=sys.stderr,
+                    )
                 if stop_atr > 0 and r["ticks_with_atr"] == 0:
                     print(
                         "  [warn] the floor never had an ATR to compare against on this file "
