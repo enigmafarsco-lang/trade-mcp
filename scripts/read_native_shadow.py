@@ -128,13 +128,26 @@ class Parent:
 
 
 class SymbolStudy:
-    def __init__(self, config, session, fee, stress, signal_side="opposite"):
+    def __init__(
+        self, config, session, fee, stress, signal_side="opposite", *, chart_only_day=None
+    ):
+        # Explicit offline file-day only. A completed capture always uses verified receipt clocks.
+        self.chart_only_day = chart_only_day
         self.signal_side = signal_side
         self.cfg, self.session, self.fee, self.stress = config, session, fee, stress
         self.c = Counter()
         self.parents = {}
         self.pairs = []
         self.prev = None
+
+    def elapsed_clock(self, f):
+        return f["ts"] if self.chart_only_day is not None else f["utc"]
+
+    def valid_receipt(self, f):
+        if self.chart_only_day is not None:
+            # The tape adapter restricts FILE dates before replay. Chart labels are not UTC.
+            return f["utc"] is None
+        return num(f["utc"]) and permitted(f["utc"])
 
     def decisions(self, f, post):
         c = self.c
@@ -199,8 +212,8 @@ class SymbolStudy:
     def frame(self, f):
         c, pre = self.c, set(f["before"])
         if (
-            not all(num(f[k]) for k in ("utc", "ts", "bid", "ask"))
-            or not permitted(f["utc"])
+            not all(num(f[k]) for k in ("ts", "bid", "ask"))
+            or not self.valid_receipt(f)
             or not 0 < f["bid"] <= f["ask"]
             or self.prev
             and f["seq"] <= self.prev["seq"]
@@ -224,7 +237,7 @@ class SymbolStudy:
                 old is None
                 or f["seq"] != old["seq"] + 1
                 or not 0 <= f["ts"] - old["ts"] <= GAP
-                or not 0 <= f["utc"] - old["utc"] <= GAP
+                or not 0 <= self.elapsed_clock(f) - self.elapsed_clock(old) <= GAP
             ):
                 w.bad.add("gap_or_clock")
         for key, p in post.items():
@@ -256,7 +269,7 @@ class SymbolStudy:
                 if key not in post or key in closes:
                     w.bad.add("closed_before_action")
                 elif (
-                    f["utc"] - d["utc"] > MAX_DELAY
+                    self.elapsed_clock(f) - self.elapsed_clock(d) > MAX_DELAY
                     or f["ts"] - d["ts"] > MAX_DELAY
                     or len(post) != 1
                     or blocked_frame(f)
@@ -293,7 +306,10 @@ class SymbolStudy:
                         "session": self.session,
                         "symbol": f["symbol"],
                         "venue": self.cfg["venue"],
-                        "day": utc_day(w.action["utc"]),
+                        "day": self.chart_only_day or utc_day(w.action["utc"]),
+                        "open_chart_ts": w.first["ts"],
+                        "action_chart_ts": w.action["ts"],
+                        "exit_chart_ts": f["ts"],
                         "decision": d,
                         "id": key,
                         "parent_engine": w.p["engine"],
@@ -324,9 +340,9 @@ class SymbolStudy:
         return max(1e-9, 0.51 * 10 ** -self.cfg["spec"]["digits"] + 0.000051 * scale)
 
     def verify_exit(self, w, f, rec):
-        if int(w.first["ts"] // 86400) != int(f["ts"] // 86400) or utc_day(
-            w.first["utc"]
-        ) != utc_day(f["utc"]):
+        if int(w.first["ts"] // 86400) != int(f["ts"] // 86400) or (
+            self.chart_only_day is None and utc_day(w.first["utc"]) != utc_day(f["utc"])
+        ):
             w.bad.add("overnight_carry_unpriced")
         if rec["exit_reason"] in ("market_freeze_halt", "limit_tp_mean") or rec[
             "exit_reason"

@@ -49,3 +49,7 @@ held-hedge.*/
 
 # Private fresh native-router research journals (never stage quotes).
 native-shadow-*.jsonl.gz
+
+# Private offline native replay handoffs (may include per-parent quotes).
+native-red-replay.*/
+private-pairs.jsonl
