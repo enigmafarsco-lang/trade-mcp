@@ -311,6 +311,10 @@ def build_arms(cfg: Config) -> list[Arm]:
 @dataclass(frozen=True)
 class Config:
     entry: str = "closed"
+    # "drop": a quote more than 1.5 s behind the previous one is a late duplicate. It is ignored
+    #         and the candle history is kept. "cut": it ends the segment, which clears the
+    #         candle history and blocks entries for about 16 M1 minutes (the previous model).
+    stale: str = "drop"
     lot_mode: str = "atr"
     atr_usd: float = 2.0
     lot: float = 0.01
@@ -858,6 +862,9 @@ class DomainSim:
             if (ts, clock, bid, ask) == (p.ts, p.clock, p.bid, p.ask):
                 self.res.counts["duplicates"] += 1
                 return
+            if ts < p.ts - 1.5 and self.cfg.stale == "drop":
+                self.res.counts["stale_dropped"] += 1
+                return
             if (not 0 <= clock - p.clock <= GAP or ts - p.ts > GAP or ts < p.ts - 1.5
                     or int(ts // 60) < int(p.ts // 60)):
                 self.cut = True
@@ -1239,7 +1246,8 @@ def print_report(ctx: dict, out) -> None:
       f"   domains: {len(domains)} modeled, {len(ctx['skipped'])} without a usable result"
       f"   inputs: {ctx['total_bytes']:,} bytes, fingerprint {ctx['fingerprint']}\n")
     w(f"entry: {cfg.entry} (M1 body sign == last closed M5 body sign, bid, chart clock) | warm-up {cfg.warm_m1} M1"
-      f" | one position per symbol | stop max({cfg.stop_atr}xATR14, {cfg.stop_spread}xspread)\n")
+      f" | one position per symbol | stop max({cfg.stop_atr}xATR14, {cfg.stop_spread}xspread)"
+      f" | stale quotes: {cfg.stale}\n")
     lot_txt = (f"${cfg.atr_usd:.2f} per ATR14(M1)" if cfg.lot_mode == "atr"
                else "minimum lot" if cfg.lot_mode == "min" else f"fixed {cfg.lot}")
     w(f"lot: {lot_txt} (min {ctx['min_lot']:.2f}, max {cfg.max_lot:g}) | fee ${cfg.fee_per_lot:g}/lot round turn"
@@ -1375,6 +1383,9 @@ def parse_args(argv):
                    help="closed entry: require |M1 body| and |M5 body| >= this many spreads")
     p.add_argument("--viable-spread-atr", type=float, default=1.0 / 3.0)
     p.add_argument("--no-legacy", action="store_true", help="ignore rows without the verified clock fields")
+    p.add_argument("--stale", choices=("drop", "cut"), default="drop",
+                   help="a quote more than 1.5 s behind the previous one: drop it (default, corrected model) "
+                        "or cut the segment (previous model, for comparison)")
     p.add_argument("--side", choices=("aligned", "fade", "random-time"), default="aligned",
                    help="fade = diagnostic: the opposite side of the rule; random-time = control: "
                         "every warm M1 minute, side from a hash (default: aligned)")
@@ -1407,7 +1418,7 @@ def main(argv=None) -> int:
         giveback=args.giveback, live_min_body_atr=args.live_min_body_atr,
         live_min_body_spread=args.live_min_body_spread, min_body_spread=args.min_body_spread,
         viable_spread_atr=args.viable_spread_atr, no_legacy=args.no_legacy, fade=args.side == "fade",
-        random_time=args.side == "random-time",
+        random_time=args.side == "random-time", stale=args.stale,
     )
     try:
         specs = load_specs(args.specs)

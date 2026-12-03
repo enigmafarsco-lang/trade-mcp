@@ -536,3 +536,23 @@ def test_random_time_control_enters_without_the_m5_rule(tmp_path):
     assert control.candidates >= 10  # about one entry per warm minute, no M5 agreement needed
     assert wr._coin_side(60) in (-1, 1)
     assert wr._coin_side(60) == wr._coin_side(60)  # reproducible
+
+
+def _stale_tape(tmp_path):
+    rows = [(T0 + 60 * m + 5 * k, 2000.0, 2000.4) for m in range(20) for k in range(12)]
+    cut_at = rows.index((T0 + 655, 2000.0, 2000.4))  # minute 10, the quote at 655 s
+    burst = [(T0 + 300 + 5 * k, 2000.0, 2000.4) for k in range(6)]  # six quotes 5 minutes old
+    rows = rows[:cut_at + 1] + burst + rows[cut_at + 1:]
+    return write_tape(tmp_path / "s1_ticks_XAUUSD_i_20261203.jsonl", rows)
+
+
+def test_stale_quotes_are_dropped_by_default_and_the_candle_history_is_kept(tmp_path):
+    path = _stale_tape(tmp_path)
+    arms = wr.build_arms(wr.Config())
+    args = dict(day=DAY, spec=GOLD, arms=arms, dump=None, day_index=0, sym_index=0, dom_base=0,
+                fx={}, pools={a.name: wr.Pool() for a in arms})
+    (dropped,) = wr.run_file(path, path.stat().st_size, Counter(), cfg=wr.Config(), **args)
+    assert dropped.counts["stale_dropped"] == 6
+    (cut,) = wr.run_file(path, path.stat().st_size, Counter(), cfg=wr.Config(stale="cut"), **args)
+    assert "stale_dropped" not in cut.counts
+    assert wr.Config().stale == "drop"
