@@ -471,11 +471,16 @@ window.addEventListener('mousemove', (e) => {
 
 window.addEventListener('resize', resizeCanvas);
 
-fetch('/api/data').then(r => r.json()).then(data => {
+fetch('/api/data').then(r => {
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}).then(data => {
   RAW = data;
   renderStatsAndTable();
   setTimeframe(1);
   resizeCanvas();
+}).catch(err => {
+  document.getElementById('sym-badge').textContent = 'Error: ' + err.message;
 });
 </script>
 </body>
