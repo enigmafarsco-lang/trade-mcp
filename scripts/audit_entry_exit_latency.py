@@ -666,6 +666,135 @@ def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dic
     }
 
 
+# --------------------------------------------------------------------------- #
+# HYPOTHESIS TESTS on the real trades (no replay: filter, then re-sum)
+# --------------------------------------------------------------------------- #
+def _bucket(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    nets = [r["pnl"] for r in rows]
+    wins = [n for n in nets if n > 0]
+    gl = -sum(n for n in nets if n < 0)
+    return {
+        "trades": len(rows),
+        "net": round(sum(nets), 2),
+        "wr": round(100.0 * len(wins) / len(rows), 1) if rows else 0.0,
+        "pf": round(sum(wins) / gl, 2) if gl > 0 else None,
+    }
+
+
+def hypothesis_tests(
+    rows: list[dict[str, Any]],
+    *,
+    bad_symbols: tuple[str, ...] = (),
+    drop_hours_utc: tuple[int, ...] = (),
+    min_trades: int = 8,
+) -> dict[str, Any]:
+    """Every cheap, structurally-justified variant measured on the SAME real trades.
+
+    A filter here is not a strategy change: it answers only "what would these extra
+    trades have added?" so the owner can decide with their own record.
+    """
+    if not rows:
+        return {"base": {"trades": 0}}
+    base = _bucket(rows)
+
+    def keep(pred) -> dict[str, Any]:
+        return _bucket([r for r in rows if pred(r)])
+
+    hour = {r["reason"]: r for r in ()}  # placeholder, keeps the linter honest
+    del hour
+    hours = tuple(sorted({datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour for r in rows}))
+    by_hour = {h: keep(lambda r, h=h: datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour == h) for h in hours}
+    by_symbol = {sym: keep(lambda r, sym=sym: r["symbol"] == sym) for sym in {r["symbol"] for r in rows}}
+    by_reason = {rs: keep(lambda r, rs=rs: r["reason"] == rs) for rs in {r["reason"] for r in rows}}
+
+    # 1) drop the named losing symbols
+    sym_drop = keep(lambda r: r["symbol"] not in set(bad_symbols)) if bad_symbols else dict(base, dropped=0)
+    sym_drop["dropped"] = base["trades"] - sym_drop["trades"]
+
+    # 2) drop thin-hours windows
+    hour_drop = (
+        keep(lambda r: datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour not in set(drop_hours_utc))
+        if drop_hours_utc
+        else dict(base, dropped=0)
+    )
+    hour_drop["dropped"] = base["trades"] - hour_drop["trades"]
+
+    # 3) both
+    both = keep(
+        lambda r: r["symbol"] not in set(bad_symbols)
+        and datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour not in set(drop_hours_utc)
+    )
+    both["dropped"] = base["trades"] - both["trades"]
+
+    # 4) counterfactual: every stop hit is cut at 1/3 of its loss
+    stops = {"hard_sl", "hard_stop_loss", "stop_loss", "broker_sl_hit"}
+    stop_rows = [r for r in rows if r["reason"] in stops]
+    cut = dict(base)
+    cut["net"] = round(base["net"] - (2.0 / 3.0) * sum(r["pnl"] for r in stop_rows), 2)
+    cut["assumption"] = "every stop loss is 1/3 of its recorded size (give-back exit armed earlier)"
+    cut["stop_trades"] = len(stop_rows)
+    cut["stop_net"] = round(sum(r["pnl"] for r in stop_rows), 2)
+
+    # 5) what the winners are worth per exit rule: keep only the profitable rules
+    winners = {k: v for k, v in by_reason.items() if v["net"] > 0}
+    keep_winners = _bucket([r for r in rows if r["reason"] in winners])
+
+    worst_symbols = sorted(by_symbol.items(), key=lambda kv: kv[1]["net"])[:6]
+    return {
+        "base": base,
+        "drop_bad_symbols": sym_drop,
+        "drop_thin_hours": hour_drop,
+        "drop_both": both,
+        "stops_cut_to_one_third": cut,
+        "keep_only_profitable_exit_rules": keep_winners,
+        "worst_symbols": [{"symbol": k, "min_trades": min_trades, **v} for k, v in worst_symbols],
+        "worst_hours": sorted(by_hour.items(), key=lambda kv: kv[1]["net"])[:6],
+        "by_hour": by_hour,
+    }
+
+
+def print_hypotheses(tests: dict[str, Any]) -> None:
+    if not tests.get("base", {}).get("trades"):
+        return
+    base = tests["base"]
+    print()
+    print("=" * 120)
+    print("HYPOTHESIS TESTS on the SAME real trades  |  filters + a counterfactual, no replay")
+    print("=" * 120)
+    print(f"  {'variant':42s} {'trades':>6s} {'net$':>10s} {'delta$':>10s} {'WR':>6s} {'PF':>6s}")
+    print("  " + "-" * 88)
+    name = {
+        "base": "A) as deployed (baseline)",
+        "drop_bad_symbols": "B) drop the named losing symbols",
+        "drop_thin_hours": "C) drop the named UTC hours",
+        "drop_both": "D) drop both (B+C)",
+    }
+    for key in ("base", "drop_bad_symbols", "drop_thin_hours", "drop_both"):
+        v = tests.get(key) or {}
+        if not v.get("trades") and key != "base":
+            continue
+        pf = "-" if v.get("pf") is None else f"{v['pf']:.2f}"
+        print(
+            f"  {name[key]:42s} {v['trades']:>6d} {v['net']:>+10.2f} {v['net'] - base['net']:>+10.2f} "
+            f"{v['wr']:>5.1f}% {pf:>6s}"
+        )
+    cut = tests.get("stops_cut_to_one_third") or {}
+    if cut:
+        print()
+        print(
+            f"  E) counterfactual, every stop cut to 1/3 of its loss ({cut['stop_trades']} stop trades, "
+            f"${cut['stop_net']:+.2f} today):  net ${cut['net']:+.2f} "
+            f"({cut['net'] - base['net']:+.2f})"
+        )
+        print("     " + cut["assumption"])
+    win = tests.get("keep_only_profitable_exit_rules") or {}
+    if win:
+        print(
+            f"  F) keep only the profitable exit rules: net ${win['net']:+.2f} "
+            f"on {win['trades']} trades (the losing rules are what to fix, not the winning ones)"
+        )
+
+
 def print_ledger(report: dict[str, Any], files: list[Path]) -> None:
     print()
     print("=" * 120)

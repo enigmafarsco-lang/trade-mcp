@@ -512,3 +512,41 @@ def test_standalone_ledger_script_parses_and_reports(tmp_path, capsys):
     )
     assert res.returncode == 0, res.stderr
     assert "REAL TRADE LEDGERS" in res.stdout and "trail_sl" in res.stdout
+
+
+def test_hypothesis_tests_filter_and_counterfactual_are_consistent(tmp_path):
+    rows = [
+        {"symbol": "XAUUSD_i", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 600,
+         "entry": 1.0, "exit": 1.0, "pnl": 10.0, "reason": "trail_sl", "file": "x"},
+        {"symbol": "AUDJPY_i", "engine": "M5", "side": "buy", "opened": T0 + 901, "closed": T0 + 1500,
+         "entry": 1.0, "exit": 1.0, "pnl": -9.0, "reason": "hard_sl", "file": "x"},
+        {"symbol": "AUDJPY_i", "engine": "M5", "side": "buy", "opened": T0 + 1001, "closed": T0 + 1500,
+         "entry": 1.0, "exit": 1.0, "pnl": -3.0, "reason": "hard_sl", "file": "x"},
+    ]
+    t = audit.hypothesis_tests(rows, bad_symbols=("AUDJPY_i",))
+    assert t["base"]["net"] == -2.0 and t["base"]["trades"] == 3
+    assert t["drop_bad_symbols"]["net"] == 10.0 and t["drop_bad_symbols"]["dropped"] == 2
+    # every stop cut to a third: -12 -> -4
+    cut = t["stops_cut_to_one_third"]
+    assert cut["stop_net"] == -12.0
+    assert cut["net"] == pytest.approx(-2.0 - (2 / 3) * -12.0)
+    assert t["keep_only_profitable_exit_rules"]["net"] == 10.0
+
+
+def test_standalone_ledger_has_hypothesis_mode(tmp_path):
+    import subprocess
+    import sys as _sys
+
+    script = Path(audit.__file__).resolve().parents[1] / "scripts" / "audit_ledger.py"
+    _ledger_file(tmp_path, [
+        {"symbol": "AUDJPY_i", "opened_utc": _iso(T0), "closed_utc": _iso(T0 + 600),
+         "net_pnl_usd": -5.0, "exit_reason": "hard_sl"},
+        {"symbol": "XAUUSD_i", "opened_utc": _iso(T0 + 900), "closed_utc": _iso(T0 + 1200),
+         "net_pnl_usd": 8.0, "exit_reason": "trail_sl"},
+    ])
+    res = subprocess.run(
+        [_sys.executable, "-I", str(script), "--logs-dir", str(tmp_path), "--bad-symbols", "AUDJPY_i"],
+        capture_output=True, text=True, timeout=120, cwd=str(tmp_path),
+    )
+    assert res.returncode == 0, res.stderr
+    assert "HYPOTHESIS TESTS" in res.stdout and "drop the named losing symbols" in res.stdout
