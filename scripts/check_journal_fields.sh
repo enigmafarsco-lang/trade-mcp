@@ -17,14 +17,18 @@ echo "1) آیا کد موتور M5 فیلدهای تحلیل را می‌نوی�
 echo "================================================================"
 
 found_engine=""
+any_with=""
 while IFS= read -r f; do
     case "$f" in *.pyc) continue ;; esac
     found_engine="$f"
     echo "  فایل: $f"
+    echo "    آخرین تغییر: $(date -r "$f" '+%Y-%m-%d %H:%M' 2>/dev/null)"
     for field in peak_favorable stop_at_entry atr_at_entry; do
-        n=$(grep -c "\"$field\"" "$f" 2>/dev/null || echo 0)
+        n=$(grep -c -- "\"$field\"" "$f" 2>/dev/null || true)
+        n=${n:-0}
         if [ "$n" -gt 0 ]; then
             echo "    $field .......... نوشته می‌شود"
+            any_with="yes"
         else
             echo "    $field .......... ✗ نوشته نمی‌شود"
         fi
@@ -44,10 +48,10 @@ echo "================================================================"
 any_journal=""
 while IFS= read -r j; do
     any_journal="$j"
-    lines=$(wc -l < "$j" 2>/dev/null || echo 0)
-    peak=$(grep -c 'peak_favorable' "$j" 2>/dev/null || echo 0)
-    sym=$(grep -c '"symbol"' "$j" 2>/dev/null || echo 0)
-    stop=$(grep -c '"stop_final"' "$j" 2>/dev/null || echo 0)
+    lines=$(wc -l < "$j" 2>/dev/null || true); lines=${lines:-0}
+    peak=$(grep -c -- 'peak_favorable' "$j" 2>/dev/null || true); peak=${peak:-0}
+    sym=$(grep -c -- '"symbol"' "$j" 2>/dev/null || true); sym=${sym:-0}
+    stop=$(grep -c -- '"stop_final"' "$j" 2>/dev/null || true); stop=${stop:-0}
     echo "  $(basename "$j")"
     echo "    خطوط کل .......... $lines"
     echo "    peak_favorable ... $peak"
@@ -72,5 +76,15 @@ echo "     کد استودیو قدیمی است و باید از شاخه‌ی 
 echo
 echo "  اگر بخش ۲ برای symbol عددی نزدیک خطوط کل داد:"
 echo "     نماد درست نوشته می‌شود و فقط ۵۴ ردیف قدیمی بی‌نمادند."
+echo
+echo "  ----------------------------------------------------------------"
+if [ -n "$any_with" ]; then
+    echo "  حکم: دست‌کم یک کپی از کد، فیلدها را می‌نویسد."
+    echo "       ولی ژورنال‌ها peak_favorable ندارند."
+    echo "       => استودیوی در حال اجرا با کد قدیمی بالا آمده. ری‌استارت لازم است."
+else
+    echo "  حکم: هیچ کپی از کد این فیلدها را نمی‌نویسد."
+    echo "       => کد استودیو باید از شاخه‌ی arena به‌روزرسانی شود."
+fi
 echo
 echo "  این اسکریپت هیچ چیزی را تغییر نداد."
