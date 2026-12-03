@@ -207,6 +207,11 @@ def parse_quote(row: dict, verified: bool, day_start: float, day_end: float):
     return ts, (ts if clock is None else clock), bid, ask
 
 
+def _coin_side(bucket: int) -> int:
+    """Deterministic +1/-1 for an M1 bucket: the same run always makes the same control trades."""
+    return 1 if hashlib.blake2b(str(bucket).encode(), digest_size=1).digest()[0] & 1 else -1
+
+
 class Rates:
     """As-of quote of another symbol: never interpolate, back-fill or use a day's median."""
 
@@ -323,6 +328,7 @@ class Config:
     legacy_prefix: bool = True
     no_legacy: bool = False
     fade: bool = False  # diagnostic only: enter the OPPOSITE side of the rule under test
+    random_time: bool = False  # control only: enter every warm M1 minute, side from a hash, no M5 rule
 
 
 # --------------------------------------------------------------------------------------
@@ -964,13 +970,19 @@ class DomainSim:
 
     def _maybe_signal(self, q: Quote, closed: Candle | None) -> None:
         cfg = self.cfg
-        if self.atr is None or self.n_closed < cfg.warm_m1 or self.m5_sign == 0:
+        if self.atr is None or self.n_closed < cfg.warm_m1:
+            return
+        if not cfg.random_time and self.m5_sign == 0:
             return
         bucket = int(q.ts // 60) * 60
         if self.last_candidate_bucket == bucket:
             return
         eff_spread = max(q.ask - q.bid, self.spec.point)
-        if cfg.entry == "closed":
+        if cfg.random_time:
+            side = _coin_side(bucket)
+            body = 0.0
+            fresh_ref = q.ts
+        elif cfg.entry == "closed":
             if closed is None:
                 return
             body = closed.body
@@ -988,7 +1000,7 @@ class DomainSim:
             fresh_ref = float(c.start)
             if abs(body) < max(cfg.live_min_body_spread * eff_spread, cfg.live_min_body_atr * self.atr):
                 return
-        if side == 0 or side != self.m5_sign:
+        if not cfg.random_time and (side == 0 or side != self.m5_sign):
             return
         if cfg.fade:
             side = -side  # diagnostic: the opposite of the rule under test
@@ -1124,6 +1136,28 @@ def build_rates(path: Path, size: int, meta: Counter, *, day: date, verified: bo
             rates.add(parsed[1], parsed[2])
 
 
+FX_REFERENCE_SYMBOLS = ("USDJPY_i", "EURJPY_i")
+
+
+def load_fx_references(files) -> dict[str, dict[str, Rates]]:
+    """One as-of series per (clock domain, symbol) spanning every day, read in day order.
+    Keying by the file alone kept only the last day, so earlier days lost their quotes."""
+    series: dict[tuple[str, str], Rates] = {}
+    for day, symbol, path, size in sorted(files, key=lambda f: (f[0], f[1])):
+        if symbol not in FX_REFERENCE_SYMBOLS:
+            continue
+        for clock in DAY_NAMES:
+            rates = series.get((clock, symbol))
+            if rates is None:
+                rates = series[(clock, symbol)] = Rates(1.5 if clock == "LEGACY_CHART" else 0.25)
+            build_rates(path, size, Counter(), day=day, verified=clock == "VERIFIED", rates=rates)
+    fx: dict[str, dict[str, Rates]] = {clock: {} for clock in DAY_NAMES}
+    for (clock, symbol), rates in series.items():
+        if rates.t:
+            fx[clock][symbol] = rates
+    return fx
+
+
 def resolve_days(args, logs_dir: Path) -> list[date]:
     if args.days:
         return sorted({date.fromisoformat(d) for d in args.days})
@@ -1199,6 +1233,8 @@ def print_report(ctx: dict, out) -> None:
         w("**** SYNTHETIC DEMO TAPES - the numbers below are NOT market results ****\n")
     if cfg.fade:
         w("**** DIAGNOSTIC FADE MODE: every entry is the OPPOSITE of the rule under test ****\n")
+    if cfg.random_time:
+        w("**** CONTROL: RANDOM-TIME ENTRIES - every warm M1 minute, side from a hash, the M5/M1 rule is NOT applied ****\n")
     w(f"days: {', '.join(ctx['days'])}   files: {ctx['files_found']} found / {ctx['files_read']} read"
       f"   domains: {len(domains)} modeled, {len(ctx['skipped'])} without a usable result"
       f"   inputs: {ctx['total_bytes']:,} bytes, fingerprint {ctx['fingerprint']}\n")
@@ -1296,6 +1332,9 @@ def print_report(ctx: dict, out) -> None:
           f"  (cells {g['positive_cells']}/{g['cells']}, days {g['positive_days']}/{g['days']})\n")
     w(f"\n{ctx['arm_count']} exit arms were evaluated on the same entries; the best row is expected to look\n"
       "good by chance. Decide on day/symbol consistency, then re-run the chosen arm on unseen days.\n")
+    if cfg.random_time:
+        w("This is a control: it shows what the same exits earn when entry timing and direction carry no\n"
+          "information. If the aligned rule does not beat it on the same days, the rule adds nothing.\n")
     if cfg.fade:
         w("The pre-set gate was defined for the aligned rule. In fade mode it only describes this\n"
           "sample: the opposite side was chosen after seeing the aligned rule fail, so a PASS here\n"
@@ -1336,8 +1375,9 @@ def parse_args(argv):
                    help="closed entry: require |M1 body| and |M5 body| >= this many spreads")
     p.add_argument("--viable-spread-atr", type=float, default=1.0 / 3.0)
     p.add_argument("--no-legacy", action="store_true", help="ignore rows without the verified clock fields")
-    p.add_argument("--side", choices=("aligned", "fade"), default="aligned",
-                   help="fade = diagnostic: enter the opposite side of the rule (default: aligned)")
+    p.add_argument("--side", choices=("aligned", "fade", "random-time"), default="aligned",
+                   help="fade = diagnostic: the opposite side of the rule; random-time = control: "
+                        "every warm M1 minute, side from a hash (default: aligned)")
     p.add_argument("--specs", help="JSON file with symbol spec overrides")
     p.add_argument("--out", help="JSON report path (default: a private file in the temp dir)")
     p.add_argument("--dump-trades", help="CSV of closed trades for the printed arms")
@@ -1367,6 +1407,7 @@ def main(argv=None) -> int:
         giveback=args.giveback, live_min_body_atr=args.live_min_body_atr,
         live_min_body_spread=args.live_min_body_spread, min_body_spread=args.min_body_spread,
         viable_spread_atr=args.viable_spread_atr, no_legacy=args.no_legacy, fade=args.side == "fade",
+        random_time=args.side == "random-time",
     )
     try:
         specs = load_specs(args.specs)
@@ -1431,7 +1472,6 @@ def main(argv=None) -> int:
 
     day_index = {d: i for i, d in enumerate(days)}
     sym_index = {s: i for i, s in enumerate(symbols)}
-    fx: dict[str, dict[str, Rates]] = {clock: {} for clock in DAY_NAMES}
     fingerprint = hashlib.sha256()
     total_bytes = sum(size for _d, _s, _p, size in files)
     file_meta: dict[str, Counter] = {}
@@ -1440,14 +1480,7 @@ def main(argv=None) -> int:
     # This pass may stop early, so it keeps its own counters; the reported identity of every
     # file (size + SHA-256) comes from the one full pass below.
     try:
-        for day, symbol, path, size in files:
-            if symbol not in ("USDJPY_i", "EURJPY_i"):
-                continue
-            for clock in DAY_NAMES:
-                rates = Rates(1.5 if clock == "LEGACY_CHART" else 0.25)
-                build_rates(path, size, Counter(), day=day, verified=clock == "VERIFIED", rates=rates)
-                if rates.t:
-                    fx[clock][symbol] = rates
+        fx = load_fx_references(files)
     except (OSError, ValueError) as exc:
         print(f"cannot read the FX reference tapes: {exc}", file=sys.stderr)
         return 2

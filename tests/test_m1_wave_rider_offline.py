@@ -6,7 +6,7 @@ import importlib.util
 import json
 import sys
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -507,3 +507,32 @@ def test_demo_mode_runs_without_owner_data(tmp_path, capsys):
     report = json.loads((tmp_path / "report.json").read_text())
     assert report["schema"] == wr.SCHEMA and report["domains"]
     assert all("sha256" in item for item in report["inputs"])
+
+
+def test_fx_reference_keeps_every_day_not_only_the_last_file(tmp_path):
+    """Keying the FX series by file kept only the last day, so earlier days had no quote."""
+    day2 = DAY + timedelta(days=1)
+    rows1 = [(T0 + 10 * i, 150.0, 150.01) for i in range(60)]
+    rows2 = [(T0 + 86400 + 10 * i, 151.0, 151.01) for i in range(60)]
+    f1 = write_tape(tmp_path / "s1_ticks_USDJPY_i_20261203.jsonl", rows1)
+    f2 = write_tape(tmp_path / "s1_ticks_USDJPY_i_20261204.jsonl", rows2)
+    files = [(day2, "USDJPY_i", f2, f2.stat().st_size), (DAY, "USDJPY_i", f1, f1.stat().st_size)]
+    fx = wr.load_fx_references(files)
+    series = fx["VERIFIED"]["USDJPY_i"]
+    assert len(series.t) == 120 and series.ok
+    assert series.bid_at(T0 + 300.0) == 150.0  # day 1 is still there
+    assert series.bid_at(T0 + 86400 + 300.0) == 151.0
+
+
+def test_random_time_control_enters_without_the_m5_rule(tmp_path):
+    prices = [(2000.0, 2000.0)] * 40  # (open, close) per minute, flat: every body is zero
+    path = write_tape(tmp_path / "s1_ticks_XAUUSD_i_20261203.jsonl", minute_path(prices, spread=0.4))
+    arms = wr.build_arms(wr.Config())
+    args = dict(day=DAY, spec=GOLD, arms=arms, dump=None, day_index=0, sym_index=0, dom_base=0,
+                fx={}, pools={a.name: wr.Pool() for a in arms})
+    (aligned,) = wr.run_file(path, path.stat().st_size, Counter(), cfg=wr.Config(), **args)
+    (control,) = wr.run_file(path, path.stat().st_size, Counter(), cfg=wr.Config(random_time=True), **args)
+    assert aligned.candidates == 0  # the rule needs an M5 body; a flat tape has none
+    assert control.candidates >= 10  # about one entry per warm minute, no M5 agreement needed
+    assert wr._coin_side(60) in (-1, 1)
+    assert wr._coin_side(60) == wr._coin_side(60)  # reproducible
