@@ -630,6 +630,20 @@ class M5CandleTrendEngine:
             "hold_seconds": round(max(0.0, float(ts) - float(b["opened_at"])), 2),
             "net_pnl_usd": round(pnl, 2),
             "exit_reason": reason,
+            # Diagnostics only (no strategy effect): these three let an offline audit
+            # separate "the stop was hit" from "we were filled past it" and measure how
+            # much of an in-trade peak was handed back. Without them the journal cannot
+            # answer why a trade that never went green closed at a loss.
+            "stop_at_entry": round(float(b["stop"]), d),
+            "atr_at_entry": round(float(b.get("atr_entry") or 0.0), d),
+            "peak_favorable": round(
+                (
+                    float(b.get("best_px") or float(b["avg_entry"])) - float(b["avg_entry"])
+                    if side == "buy"
+                    else float(b["avg_entry"]) - float(b.get("best_px") or float(b["avg_entry"]))
+                ),
+                d,
+            ),
             "equity_after_usd": round(self.initial_capital_usd + self.realized_pnl_usd, 4),
             "paper_only": True,
             "orders_submitted": 0,

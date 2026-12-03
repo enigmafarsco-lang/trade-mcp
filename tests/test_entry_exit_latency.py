@@ -586,3 +586,63 @@ def test_worst_cells_need_three_trades():
     ]
     cells = audit.hypothesis_tests(rows)["worst_cells"]
     assert [c["symbol"] for c in cells] == ["B"]  # A has only one trade
+
+
+def test_stop_anatomy_uses_the_stop_at_entry_not_the_trailing_stop():
+    # entry 100, stop at entry 98 (2 wide), exited at 97.4 => R = 1.3 (filled past the stop)
+    rows = [
+        {"symbol": "X", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 60,
+         "entry": 100.0, "exit": 97.4, "stop": 98.0, "peak": 0.0, "pnl": -2.6,
+         "reason": "hard_sl", "file": "x"},
+        {"symbol": "X", "engine": "M5", "side": "sell", "opened": T0 + 100, "closed": T0 + 200,
+         "entry": 100.0, "exit": 102.4, "stop": 102.0, "peak": 0.0, "pnl": -2.4,
+         "reason": "hard_stop_loss", "file": "x"},
+        # exited before the stop was reached: pure fill/spread cost
+        {"symbol": "X", "engine": "M5", "side": "buy", "opened": T0 + 300, "closed": T0 + 400,
+         "entry": 100.0, "exit": 98.4, "stop": 96.0, "peak": 0.0, "pnl": -1.6,
+         "reason": "hard_sl", "file": "x"},
+    ]
+    st = audit.stop_anatomy(rows)
+    assert st["stop_rows_with_price"] == 3
+    assert st["exited_beyond_stop"] == 2
+    assert st["exited_before_stop"] == 1
+    assert st["r_median"] == pytest.approx(1.2, abs=0.01)
+
+
+def test_peak_favorable_giveback_is_measured_in_percent():
+    rows = [
+        {"symbol": "X", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 60,
+         "entry": 100.0, "exit": 99.0, "stop": 98.0, "peak": 2.0, "pnl": -1.0,
+         "reason": "hard_sl", "file": "x"},  # peaked +2, exited -1 => gave back 150% of the peak
+    ]
+    st = audit.stop_anatomy(rows)
+    assert st["giveback_pct_median"] == pytest.approx(150.0)
+
+
+def test_hard_sl_journal_carries_the_diagnostic_fields():
+    """The engine must journal what an audit needs: stop at entry, ATR, and the peak."""
+    import inspect
+
+    from trade_mcp import m5_candle_trend_engine as eng
+
+    src = inspect.getsource(eng.M5CandleTrendEngine._close_basket)
+    for field in ("stop_at_entry", "atr_at_entry", "peak_favorable"):
+        assert field in src, field
+
+
+def test_stop_anatomy_buckets_by_atr_units():
+    rows = [
+        # 0.5 ATR stop: inside the bar's ordinary range
+        {"symbol": "X", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 30,
+         "entry": 100.0, "exit": 99.0, "stop": 99.0, "atr": 2.0, "peak": 0.0, "pnl": -1.0,
+         "reason": "hard_stop_loss", "file": "x"},
+        # 2.0 ATR stop
+        {"symbol": "X", "engine": "M5", "side": "buy", "opened": T0 + 100, "closed": T0 + 900,
+         "entry": 100.0, "exit": 96.0, "stop": 96.0, "atr": 2.0, "peak": 0.0, "pnl": -4.0,
+         "reason": "hard_sl", "file": "x"},
+    ]
+    st = audit.stop_anatomy(rows)
+    assert st["atr_rows"] == 2
+    assert st["stop_atr_median"] == pytest.approx(1.25, abs=0.01)
+    assert st["atr_buckets"]["<0.75 ATR (inside noise)"]["trades"] == 1
+    assert st["atr_buckets"][">=1.60 ATR"]["net"] == -4.0

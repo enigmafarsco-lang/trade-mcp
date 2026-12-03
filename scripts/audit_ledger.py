@@ -80,6 +80,14 @@ LEDGER_PNL = ("net_pnl_usd", "pnl_usd", "profit_usd", "pnl", "profit")
 
 LEDGER_SIDE = ("side", "type", "action")
 
+LEDGER_STOP = ("stop_at_entry", "initial_stop", "stop", "sl", "stop_price", "sl_price")
+
+LEDGER_PEAK = ("peak_favorable", "best_px", "peak_price", "mfe_price", "max_price", "peak")
+
+LEDGER_ATR = ("atr_at_entry", "atr_entry", "atr")
+
+LEDGER_QTY = ("total_volume", "volume", "lots", "qty")
+
 LEDGER_REASON = ("exit_reason", "close_reason", "reason")
 
 STOP_REASONS = frozenset({"hard_sl", "hard_stop_loss", "stop_loss", "broker_sl_hit"})
@@ -114,6 +122,7 @@ def read_ledger_rows(files: list[Path]) -> tuple[list[dict[str, Any]], dict[str,
                 if not isinstance(row, dict):
                     skipped["not_an_object"] += 1
                     continue
+                side = str(_pick(row, LEDGER_SIDE) or "?").lower()
                 opened = _epoch(_pick(row, LEDGER_OPEN))
                 closed = _epoch(_pick(row, LEDGER_CLOSE))
                 if opened <= 0.0 or closed <= 0.0:
@@ -124,13 +133,18 @@ def read_ledger_rows(files: list[Path]) -> tuple[list[dict[str, Any]], dict[str,
                         "origin": "journal",
                         "symbol": str(row.get("symbol") or row.get("sym") or "?"),
                         "engine": str(row.get("engine") or row.get("model") or "?"),
-                        "side": str(_pick(row, LEDGER_SIDE) or "?").lower(),
+                        "side": side,
                         "opened": opened,
                         "closed": closed,
                         "entry": _num(_pick(row, LEDGER_ENTRY)),
                         "exit": _num(_pick(row, LEDGER_EXIT)),
                         "pnl": _num(_pick(row, LEDGER_PNL)),
                         "reason": str(_pick(row, LEDGER_REASON) or "?"),
+                        "stop": _num(_pick(row, LEDGER_STOP)),
+                        "peak": _mfe(row, side, _num(_pick(row, LEDGER_ENTRY))),
+                        "atr": _num(_pick(row, LEDGER_ATR)),
+                        "qty": _num(_pick(row, LEDGER_QTY)),
+                        "keys": sorted(row.keys()),
                         "file": f.name,
                     }
                 )
@@ -244,6 +258,98 @@ def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dic
         "by_symbol": finish(by_symbol),
         "by_hour": finish(by_hour),
     }
+
+def _mfe(row: dict[str, Any], side: str, entry: float) -> float:
+    """Largest favourable excursion in price units, whichever way the journal stored it.
+
+    `peak_favorable` is already an excursion; `best_px` is an absolute price, so it has
+    to be signed against the entry. Getting this wrong makes every trade look as if it
+    never went green, which is exactly the question the audit is here to answer.
+    """
+    if row.get("peak_favorable") is not None:
+        return _num(row["peak_favorable"])
+    best = _num(_pick(row, LEDGER_PEAK))
+    if best <= 0.0 or entry <= 0.0:
+        return 0.0
+    # 0.5 x entry is a safe split: no intraday instrument's MFE reaches half its price
+    if best > 0.5 * entry:
+        return (best - entry) if side != "sell" else (entry - best)
+    return best
+
+def stop_anatomy(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Where the stop really was, relative to the entry that was really filled.
+
+    For every stopped-out trade with a recorded `stop` this answers:
+      * did the exit happen AT the stop (R ~= 1) or BEYOND it (R > 1: slippage / gap),
+      * was the risk smaller than 1 ATR (R small in ATR terms => noise stop),
+      * how much of the in-trade peak was handed back before the stop.
+    """
+    stopped = [r for r in rows if r["reason"] in STOP_REASONS]
+    have_stop = [r for r in stopped if r["entry"] > 0 and r.get("stop", 0.0) > 0]
+    rs: list[float] = []
+    beyond = 0
+    short = 0
+    for r in have_stop:
+        sgn = 1.0 if r["side"] == "buy" else -1.0
+        risk = abs(r["entry"] - r["stop"])
+        if risk <= 0:
+            continue
+        move = sgn * (r["exit"] - r["entry"])
+        rr = -move / risk
+        rs.append(rr)
+        if rr > 1.05:
+            beyond += 1
+        if rr < 0.95:
+            short += 1
+    # Stop distance expressed in ATR units: below 1.0 ATR a stop is inside the bar's
+    # ordinary range, which is where the "stopped out in 30 seconds" cohort comes from.
+    # Only newer journals carry `atr_at_entry`, so this degrades to "n/a" on old files.
+    in_atr: list[float] = []
+    atr_buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in have_stop:
+        if r.get("atr", 0.0) <= 0:
+            continue
+        units = abs(r["entry"] - r["stop"]) / r["atr"]
+        in_atr.append(units)
+        key = (
+            "<0.75 ATR (inside noise)"
+            if units < 0.75
+            else "0.75-1.00 ATR"
+            if units < 1.0
+            else "1.00-1.60 ATR"
+            if units < 1.6
+            else ">=1.60 ATR"
+        )
+        atr_buckets[key].append(r)
+
+    give_back: list[float] = []
+    for r in have_stop:
+        mfe = float(r.get("peak") or 0.0)
+        if mfe <= 0.0:
+            continue
+        sgn = 1.0 if r["side"] == "buy" else -1.0
+        give_back.append(100.0 * (mfe - sgn * (r["exit"] - r["entry"])) / mfe)
+    return {
+        "stop_rows": len(stopped),
+        "stop_rows_with_price": len(have_stop),
+        "r_median": round(median(rs), 2) if rs else None,
+        "r_p10": round(sorted(rs)[len(rs) // 10], 2) if rs else None,
+        "r_p90": round(sorted(rs)[min(len(rs) - 1, 9 * len(rs) // 10)], 2) if rs else None,
+        "exited_beyond_stop": beyond,
+        "exited_before_stop": short,
+        "peak_rows": len(give_back),
+        "giveback_pct_median": round(median(give_back), 1) if give_back else None,
+        "atr_rows": len(in_atr),
+        "stop_atr_median": round(median(in_atr), 2) if in_atr else None,
+        "atr_buckets": {k: _bucket(v) for k, v in atr_buckets.items()},
+    }
+
+def key_census(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Which journal keys actually exist, so nothing is guessed by name again."""
+    per_file: dict[str, Counter] = {}
+    for r in rows:
+        per_file.setdefault(r["file"], Counter()).update(r.get("keys") or [])
+    return {f: dict(c.most_common()) for f, c in per_file.items()}
 
 def _group(rows: list[dict[str, Any]], key) -> dict[Any, list[dict[str, Any]]]:
     out: dict[Any, list[dict[str, Any]]] = defaultdict(list)
@@ -367,6 +473,15 @@ def hypothesis_tests(
     no_instant["dropped"] = base["trades"] - no_instant["trades"]
     instant_symbols = Counter(r["symbol"] for r in instant).most_common(6)
 
+    # 7b) stops that exited BEFORE the recorded stop price: pure fill/spread cost
+    short_exit = [
+        r
+        for r in rows
+        if r["reason"] in STOP_REASONS and r["entry"] > 0 and r.get("stop", 0.0) > 0
+        and (1.0 if r["side"] == "buy" else -1.0) * (r["exit"] - r["entry"])
+        > -(abs(r["entry"] - r["stop"]))
+    ]
+
     # 8) all stops at breakeven: an arithmetic ceiling, not a forecast
     stops_all = [r for r in rows if r["reason"] in STOP_REASONS]
     breakeven = dict(base)
@@ -392,6 +507,7 @@ def hypothesis_tests(
         "after_stop_reentry": _after_stop_reentry(rows),
         "stops_at_breakeven": breakeven,
         "worst_cells": _worst_cells(rows),
+        "short_stops": {**_bucket(short_exit), "count": len(short_exit)},
         "worst_days": [{"day": d, **v} for d, v in days_sorted[:5]],
         "day_count": len(by_day),
     }
@@ -477,6 +593,37 @@ def print_hypotheses(tests: dict[str, Any]) -> None:
         print(
             f"  F) keep only the profitable exit rules: net ${win['net']:+.2f} "
             f"on {win['trades']} trades (the losing rules are what to fix, not the winning ones)"
+        )
+
+def print_stops(st: dict[str, Any]) -> None:
+    if not st.get("stop_rows"):
+        return
+    print()
+    print("=" * 120)
+    print("STOP ANATOMY  |  was the exit at the stop, beyond it, or before it?")
+    print("=" * 120)
+    print(f"  stopped-out trades: {st['stop_rows']}  (with a recorded stop price: {st['stop_rows_with_price']})")
+    if st.get("r_median") is not None:
+        print(
+            f"  realised R multiple of the stop  p10={st['r_p10']}  median={st['r_median']}  p90={st['r_p90']}"
+            "   (1.00 = exactly at the stop, >1 = slipped past it, <1 = closed before it)"
+        )
+        print(f"  exited beyond the stop: {st['exited_beyond_stop']}   exited before the stop: {st['exited_before_stop']}")
+    if st.get("stop_atr_median") is not None:
+        print(
+            f"  stop distance in ATR units (median over {st['atr_rows']} trades): "
+            f"{st['stop_atr_median']:.2f} ATR"
+        )
+        for key in ("<0.75 ATR (inside noise)", "0.75-1.00 ATR", "1.00-1.60 ATR", ">=1.60 ATR"):
+            b = st["atr_buckets"].get(key)
+            if not b:
+                continue
+            pf = "-" if b.get("pf") is None else f"{b['pf']:.2f}"
+            print(f"    {key:28s} {b['trades']:>4d} trades  ${b['net']:>+9.2f}  WR {b['wr']:>5.1f}%  PF {pf}")
+    if st.get("giveback_pct_median") is not None:
+        print(
+            f"  in-trade peak handed back before the stop (median): {st['giveback_pct_median']}% "
+            f"over {st['peak_rows']} trades that were green at some point"
         )
 
 def print_ledger(report: dict[str, Any], files: list[Path]) -> None:
@@ -578,6 +725,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="only the Studio manual-close request/result latency")
     ap.add_argument("--bad-symbols", nargs="*", default=(), help="hypothesis B: drop these symbols")
     ap.add_argument("--drop-hours", nargs="*", type=int, default=(), help="hypothesis C: drop these UTC close hours")
+    ap.add_argument("--show-keys", type=int, default=0, metavar="N",
+                    help="print the journal schema and N sample rows per file, then stop")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--json-out", type=Path, default=None, help="also write the report here")
     args = ap.parse_args(argv)
@@ -593,16 +742,29 @@ def main(argv: list[str] | None = None) -> int:
             print(f"no trade journals found in {args.logs_dir}; pass --ledger <file>", file=sys.stderr)
             return 2
         rows, skipped = read_ledger_rows(files)
+        if args.show_keys:
+            for fname, keys in key_census(rows).items():
+                print(f"\n== {fname}")
+                print("   keys:", ", ".join(keys))
+                for r in [x for x in rows if x["file"] == fname][: args.show_keys]:
+                    print(
+                        f"   sym={r['symbol']} side={r['side']} entry={r['entry']} exit={r['exit']} "
+                        f"stop={r['stop']} peak={r['peak']} pnl={r['pnl']} reason={r['reason']} "
+                        f"hold={(r['closed'] - r['opened']) / 60:.1f}min"
+                    )
+            return 0
         report = {
             "inputs": [str(f) for f in files],
             "skipped": skipped,
             "verify": ledger_verify(rows),
             "ledger": ledger_report(rows),
             "tests": hypothesis_tests(rows, bad_symbols=tuple(args.bad_symbols), drop_hours_utc=tuple(args.drop_hours)),
+            "stops": stop_anatomy(rows),
         }
         if not args.json:
             print_ledger(report["ledger"], files)
             print_hypotheses(report["tests"])
+            print_stops(report["stops"])
         else:
             print(json.dumps(report, indent=2, default=str))
     if args.json_out is not None:
