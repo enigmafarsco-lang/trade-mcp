@@ -580,6 +580,17 @@ class NormalizedAllWeatherV4:
             spread=max(0.0, float(spread)) / s,
         )
 
+    def maybe_reseed_m5(self, m1_bars: list[list[float]], *, server_now_ts: float) -> int:
+        """Advisory M1 history -> M5 warm-up after a gap/reopen (native GOLD units)."""
+        if self.m5_engine is not None:
+            est = self.suite._estimate_m5_state(m1_bars)
+            last = int(self.m5_engine._bars[-1][0]) if self.m5_engine._bars else 0
+            if est["n"] > 0 and est["last_bar"] > last:
+                before = len(self.m5_engine._bars)
+                self.m5_engine.seed_m1_bars(m1_bars, server_now_ts=server_now_ts)
+                return max(0, len(self.m5_engine._bars) - before)
+        return 0
+
     def _denormalize_wave(self, raw_wave: dict[str, Any]) -> dict[str, Any]:
         s = self.price_scale
         ls = self.lot_scale

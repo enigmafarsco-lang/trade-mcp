@@ -735,6 +735,11 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
                                 m1_ctx = analyze_m1_sr_context(bars, server_now_ts=srv_ts)
                                 if suite.seeded_m1_bars == 0:
                                     suite.seed_m1_bars(bars, server_now_ts=srv_ts, spread=max(0.0, last_ask - last_bid))
+                                elif not suite._has_open_position():
+                                    # After a >120s hole or a frozen feed the M5 candles are
+                                    # gone; read-only MT5 M1 history re-fills them instead of
+                                    # waiting max(ema_slow, atr_len+2) fresh closed bars.
+                                    suite.maybe_reseed_m5(bars, server_now_ts=srv_ts)
                                 last_m1_mono = loop_t0
 
                             q = mt5.tick(args.symbol)

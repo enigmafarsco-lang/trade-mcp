@@ -1,0 +1,874 @@
+#!/usr/bin/env python3
+"""Offline audit: WHY entries are late and exits are late (read-only, ORDERS=0).
+
+Three live complaints are made measurable here, and every headline number is
+decomposed so a cause is never assumed:
+
+  1. LATE EXIT  -- ``st_flip_exit`` / ``counter_streak_exit_bars`` are evaluated only
+                   on CLOSED M5 bars, so between bar boundaries the only fast path is
+                   the hard stop / trailing stop. Measured as "green then loss" and as
+                   the give-back between the in-trade peak and the realised exit.
+  2. LATE ENTRY -- any >120s recorder gap and any frozen quote (>``stale_freeze_sec``)
+                   calls ``reset_buffers()``; a feed reopen also blocks entries for
+                   ``reopen_warmup_sec``. After that the engine needs
+                   ``max(ema_slow, atr_len + 2)`` fresh closed M5 bars before it can
+                   fire again (21 bars = 105 min of silence). The live workers only
+                   re-seed M1 history at STARTUP, never after a gap.
+  3. NO RE-ENTRY-- a flat engine cannot act on the same symbol for a fixed
+                   ``cooldown_sec`` after every close, and the multi-symbol wrapper
+                   mutes the whole symbol for 2s while any sibling engine holds a
+                   basket. Measured as the number of fresh set-ups lost inside the
+                   cooldown window after each exit.
+
+Input is the owner's own recorder output (``logs/s1_ticks_<SYM>_<YYYYMMDD>.jsonl``,
+V5.16 ``ts`` / ``bid`` / ``ask`` / ``ts_basis=mt5_chart`` / ``received_ts_utc`` rows).
+It is read with the same loader the deployed offline replay uses
+(``audit_multi_symbol_waves.load_deduplicated_symbol_segments``) and the same M1
+context analyser as the live multi-symbol worker
+(``multi_symbol_aw_v4.analyze_scale_free_m1_context``). No bridge, no worker, no
+order path, no dotenv, and nothing is written next to the input tapes.
+
+Usage
+-----
+  # 1) what the owner's tapes show today (no code change)
+  PYTHONPATH=src python3 scripts/audit_entry_exit_latency.py \\
+      --logs-dir ~/trade-mcp-live/logs --days 2026-12-02
+
+  # 2) entry/exit variants on exactly the same tapes (strictly causal, defaults untouched)
+  PYTHONPATH=src python3 scripts/audit_entry_exit_latency.py \\
+      --logs-dir ~/trade-mcp-live/logs --variants
+
+  # 3) A/B this working tree against a pinned pristine checkout (same tapes, subprocess)
+  PYTHONPATH=src python3 scripts/audit_entry_exit_latency.py \\
+      --logs-dir ~/trade-mcp-live/logs --pristine /tmp/trade-mcp-fe4407a
+
+  # 4) only the sub-second Studio manual close (needs the request/result journals)
+  PYTHONPATH=src python3 scripts/audit_entry_exit_latency.py \\
+      --logs-dir ~/trade-mcp-live/logs --close-journal
+
+  # 5) machine-readable artifact for a review commit
+  PYTHONPATH=src python3 scripts/audit_entry_exit_latency.py \\
+      --logs-dir ~/trade-mcp-live/logs --variants --json-out reports/research/entry-exit-latency.json
+
+Exit 2 means invalid input or no usable quotes. Exit 0 means the report ran -- never
+that a strategy is profitable.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from statistics import median
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+# A pinned re-run of a pristine checkout must import THAT tree, not this one.
+if not os.environ.get("TRADE_MCP_AUDIT_PIN_PATH"):
+    sys.path.insert(0, str(ROOT / "src"))
+    sys.path.insert(0, str(ROOT / "scripts"))  # also under python -I -S
+
+from audit_multi_symbol_waves import load_deduplicated_symbol_segments  # noqa: E402
+
+from trade_mcp.m5_candle_trend_engine import (  # noqa: E402
+    M5CandleTrendEngine,
+    build_m5_pullback_config,
+    build_m5_supertrend_config,
+)
+from trade_mcp.multi_symbol_aw_v4 import (  # noqa: E402
+    DEFAULT_ALPARI_SPECS,
+    analyze_scale_free_m1_context,
+)
+
+MODELS = {"ema_pullback": build_m5_pullback_config, "supertrend_flip": build_m5_supertrend_config}
+SIDE = {"buy": 1, "sell": -1}
+GAP_SEC = 120.0
+
+
+# --------------------------------------------------------------------------- #
+# input discovery
+# --------------------------------------------------------------------------- #
+def resolve_symbol(stem: str) -> str:
+    """Recorder names replace spaces with '_' (``SOXX ETF CFD_i`` -> ``SOXX_ETF_CFD_i``)."""
+    if stem in DEFAULT_ALPARI_SPECS:
+        return stem
+    for name in DEFAULT_ALPARI_SPECS:
+        if name.replace(" ", "_") == stem:
+            return name
+    return stem.replace("_", " ")
+
+
+def the_day(name: str | date | None) -> date:
+    if isinstance(name, date):
+        return name
+    if name in (None, ""):
+        return date.today()
+    if name == "today":
+        return date.today()
+    if name == "yesterday":
+        return date.today() - timedelta(days=1)
+    return datetime.strptime(name, "%Y-%m-%d").date()
+
+
+def tick_path(logs: Path, symbol: str, day: date) -> Path:
+    return logs / f"s1_ticks_{symbol.replace(' ', '_')}_{day:%Y%m%d}.jsonl"
+
+
+def discover(logs: Path) -> dict[str, set[date]]:
+    out: dict[str, set[date]] = defaultdict(set)
+    for f in logs.glob("s1_ticks_*.jsonl"):
+        stem = f.name[len("s1_ticks_") : -len(".jsonl")]
+        symbol, sep, raw = stem.rpartition("_")
+        if not sep:
+            continue
+        try:
+            out[resolve_symbol(symbol)].add(datetime.strptime(raw, "%Y%m%d").date())
+        except ValueError:
+            continue
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# sessions
+# --------------------------------------------------------------------------- #
+@dataclass(slots=True)
+class Session:
+    """One symbol-day of quotes plus the silent spans that reset the engine."""
+
+    symbol: str
+    day: date
+    quotes: list[tuple[float, float, float, dict[str, Any]]]
+    segments: int
+    meta: dict[str, Any]
+    silent: list[tuple[float, float]] = field(default_factory=list)
+
+    @property
+    def silent_total(self) -> float:
+        return sum(b - a for a, b in self.silent)
+
+    @property
+    def longest_silence(self) -> float:
+        return max((b - a for a, b in self.silent), default=0.0)
+
+
+def attach_context(
+    segs: list[list[tuple[float, float, float, dict[str, Any]]]],
+) -> list[list[tuple[float, float, float, dict[str, Any]]]]:
+    """Attach the deployed live M1 context to every tick (closed M1 bars only)."""
+    ctx: dict[str, Any] = {
+        "bias": 0,
+        "label": "INSUFFICIENT_M1",
+        "support": None,
+        "resistance": None,
+        "atr_m1": 0.0,
+    }
+    m1: list[list[float]] = []
+    cur_min: int | None = None
+    bo = bh = bl = bc = 0.0
+    for seg in segs:
+        for i, tup in enumerate(seg):
+            ts, bid, ask = tup[0], tup[1], tup[2]
+            mid = 0.5 * (bid + ask)
+            m = int(ts // 60) * 60
+            if cur_min is None:
+                cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
+            elif m != cur_min:
+                m1.append([float(cur_min), bo, bh, bl, bc, 1.0])
+                if len(m1) > 220:
+                    m1 = m1[-220:]
+                ctx = analyze_scale_free_m1_context(m1)
+                cur_min, bo, bh, bl, bc = m, mid, mid, mid, mid
+            else:
+                bh, bl, bc = max(bh, mid), min(bl, mid), mid
+            seg[i] = (ts, bid, ask, ctx)
+    return segs
+
+
+def load_session(logs: Path, symbol: str, day: date) -> Session | None:
+    path = tick_path(logs, symbol, day)
+    if not path.is_file():
+        return None
+    segs, meta = load_deduplicated_symbol_segments([path], gap_split_sec=GAP_SEC, freeze_split_sec=300.0)
+    segs = attach_context(segs)
+    quotes = [t for seg in segs for t in seg]
+    if len(quotes) < 100:
+        return None
+    silent = [(a[0], b[0]) for a, b in zip(quotes, quotes[1:], strict=False) if b[0] - a[0] > GAP_SEC]
+    return Session(symbol=symbol, day=day, quotes=quotes, segments=len(segs), meta=meta, silent=silent)
+
+
+# --------------------------------------------------------------------------- #
+# engine + replay
+# --------------------------------------------------------------------------- #
+def build_engine(
+    symbol: str,
+    mid_px: float,
+    *,
+    model: str = "ema_pullback",
+    risk_mult: float = 1.0,
+    overrides: dict[str, Any] | None = None,
+    capital: float = 1000.0,
+) -> M5CandleTrendEngine:
+    """Mirror the live workers: native prices, symbol USD unit, gold safety caps."""
+    is_gold = symbol.upper().startswith("XAUUSD")
+    spec = DEFAULT_ALPARI_SPECS.get(symbol)
+    if is_gold:
+        kw: dict[str, Any] = dict(
+            symbol=symbol,
+            usd_per_price_unit=100.0,
+            volume_min=0.01,
+            volume_step=0.01,
+            digits=2,
+            risk_multiplier=risk_mult,
+            active_server_hours=None,
+        )
+    elif spec is not None:
+        kw = dict(
+            symbol=symbol,
+            usd_per_price_unit=spec.usd_per_price_unit(mid_px),
+            volume_min=float(spec.volume_min),
+            volume_step=float(spec.volume_step),
+            digits=int(spec.digits),
+            risk_multiplier=risk_mult,
+            active_server_hours=None,
+        )
+    else:
+        kw = dict(
+            symbol=symbol,
+            usd_per_price_unit=1.0,
+            volume_min=0.01,
+            volume_step=0.01,
+            digits=2,
+            risk_multiplier=risk_mult,
+            active_server_hours=None,
+        )
+    eng = M5CandleTrendEngine(cfg=MODELS[model](**kw), initial_capital_usd=float(capital))
+    for key, value in (overrides or {}).items():
+        setattr(eng.cfg, key, value)
+    return eng
+
+
+@dataclass
+class Trade:
+    side: str
+    opened: float
+    closed: float
+    entry: float
+    exit: float
+    lot: float
+    pnl: float
+    reason: str
+    stop_at_entry: float
+    entry_into_bar: float
+    exit_into_bar: float
+    hold_s: float
+    mfe_usd: float = 0.0
+    mae_usd: float = 0.0
+    peak_at_s: float = 0.0
+    bars_from_peak: int = 0
+
+    @property
+    def stop_dist(self) -> float:
+        return abs(self.entry - self.stop_at_entry)
+
+    @property
+    def giveback(self) -> float:
+        return round(max(0.0, self.mfe_usd - self.pnl), 4)
+
+
+def replay(
+    session: Session,
+    *,
+    model: str = "ema_pullback",
+    risk_mult: float = 1.0,
+    overrides: dict[str, Any] | None = None,
+    reset_on_gap: bool = True,
+) -> tuple[list[Trade], dict[str, Any]]:
+    """Run the real engine over one session.
+
+    ``reset_on_gap`` reproduces the deployed replay/live behaviour: each >120s gap
+    starts a new segment and the engine buffers are reset (candle + indicator
+    warm-up restarts). ``False`` measures "keep the candles through the silence".
+    """
+    quotes = session.quotes
+    mid_px = 0.5 * (quotes[len(quotes) // 2][1] + quotes[len(quotes) // 2][2])
+    eng = build_engine(session.symbol, mid_px, model=model, risk_mult=risk_mult, overrides=overrides)
+    warm_need = max(eng.cfg.ema_slow, eng.cfg.atr_len + 2)
+
+    groups: list[list[tuple[float, float, float, dict[str, Any]]]]
+    if reset_on_gap:
+        groups = [[quotes[0]]]
+        for prev, nxt in zip(quotes, quotes[1:], strict=False):
+            if nxt[0] - prev[0] > GAP_SEC:
+                groups.append([])
+            groups[-1].append(nxt)
+    else:
+        groups = [quotes]
+
+    trades: list[Trade] = []
+    live: dict[str, Any] | None = None
+    warm_blocked = 0.0
+    warm_quotes = 0
+    resets = 0
+    reset_at: float | None = None
+    for gi, group in enumerate(groups):
+        if gi > 0:
+            eng.reset_buffers()
+            resets += 1
+            reset_at = group[0][0]
+        for ts, bid, ask, ctx in group:
+            had = eng.basket
+            events = eng.on_tick(ts=ts, bid=bid, ask=ask, m1_context=ctx)
+            # How long does the engine stay unable to signal after the hole?
+            # Without a re-seed it must rebuild warm_need closed M5 bars from fresh
+            # ticks only.
+            if reset_at is not None and len(eng._bars) >= warm_need:
+                warm_blocked += ts - reset_at
+                warm_quotes += 1
+                reset_at = None
+            b = eng.basket
+            if had is None and b is not None:
+                live = {
+                    "side": str(b["side"]),
+                    "entry": float(b["avg_entry"]),
+                    "lot": float(b["total_volume"]),
+                    "stop": float(b["stop"]),
+                    "mfe": 0.0,
+                    "mae": 0.0,
+                    "peak_at": float(ts),
+                }
+            elif live is not None and b is not None:
+                sgn = SIDE[live["side"]]
+                unit = float(live["lot"]) * float(eng.cfg.usd_per_price_unit)
+                now = sgn * ((bid if sgn == 1 else ask) - float(live["entry"])) * unit
+                if now > live["mfe"]:
+                    live["mfe"], live["peak_at"] = now, float(ts)
+                if now < live["mae"]:
+                    live["mae"] = now
+            for ev in events:
+                if ev.get("type") != "CLOSE_ALL" or not isinstance(ev.get("wave"), dict):
+                    continue
+                w = ev["wave"]
+                rt = live or {"mfe": 0.0, "mae": 0.0, "peak_at": 0.0, "stop": float(w["avg_entry"])}
+                opened, closed = float(w["opened_at"]), float(w["closed_at"])
+                trades.append(
+                    Trade(
+                        side=str(w["side"]),
+                        opened=opened,
+                        closed=closed,
+                        entry=float(w["avg_entry"]),
+                        exit=float(w["exit_price"]),
+                        lot=float(w["total_volume"]),
+                        pnl=float(w["net_pnl_usd"]),
+                        reason=str(w["exit_reason"]),
+                        stop_at_entry=float(rt["stop"]),
+                        entry_into_bar=round((opened % 300.0) / 300.0, 3),
+                        exit_into_bar=round((closed % 300.0) / 300.0, 3),
+                        hold_s=round(closed - opened, 1),
+                        mfe_usd=round(float(rt["mfe"]), 2),
+                        mae_usd=round(float(rt["mae"]), 2),
+                        peak_at_s=round(float(rt["peak_at"]) - opened, 1) if rt["peak_at"] else 0.0,
+                        bars_from_peak=max(0, int((closed - float(rt["peak_at"])) // 300.0)) if rt["peak_at"] else 0,
+                    )
+                )
+                live = None
+    if reset_at is not None and groups and groups[-1]:
+        # never rewarmed before the tape ended: it was blocked for the rest of the session
+        warm_blocked += groups[-1][-1][0] - reset_at
+    stats = {
+        "resets": resets,
+        "warm_need_bars": warm_need,
+        "warm_blocked_min": round(warm_blocked / 60.0, 1),
+        "rewarm_quotes": warm_quotes,
+        "reseed_events": int(getattr(eng, "_reseed_events", 0) or 0),
+        "reseed_bars": int(getattr(eng, "_reseed_bars", 0) or 0),
+        "segments": len(groups),
+    }
+    return trades, stats
+
+
+# --------------------------------------------------------------------------- #
+# metrics
+# --------------------------------------------------------------------------- #
+def money(x: float) -> str:
+    return f"{x:+.2f}"
+
+
+def summarize(trades: list[Trade]) -> dict[str, Any]:
+    if not trades:
+        return {"trades": 0, "net": 0.0, "wr": 0.0, "pf": None, "hold_s_med": 0.0, "reasons": {}}
+    wins = [t for t in trades if t.pnl > 0]
+    gl = -sum(t.pnl for t in trades if t.pnl < 0)
+    gw = sum(t.pnl for t in wins)
+    return {
+        "trades": len(trades),
+        "net": round(sum(t.pnl for t in trades), 2),
+        "wr": round(100.0 * len(wins) / len(trades), 1),
+        "pf": round(gw / gl, 2) if gl > 0 else None,
+        "hold_s_med": round(median(t.hold_s for t in trades), 1),
+        "reasons": dict(Counter(t.reason for t in trades).most_common()),
+    }
+
+
+def lateness(trades: list[Trade]) -> dict[str, Any]:
+    if not trades:
+        return {}
+    green_then_loss = [t for t in trades if t.mfe_usd >= 0.30 and t.pnl <= 0]
+    return {
+        "green_then_loss_n": len(green_then_loss),
+        "green_then_loss_usd": round(sum(t.pnl for t in green_then_loss), 2),
+        "giveback_usd": round(sum(t.giveback for t in trades), 2),
+        "peak_mfe_usd": round(sum(max(0.0, t.mfe_usd) for t in trades), 2),
+        "kept_pct_of_peak": round(
+            100.0 * sum(t.pnl for t in trades) / max(1e-9, sum(max(0.0, t.mfe_usd) for t in trades)), 1
+        ),
+        "median_bars_peak_to_exit": round(median(t.bars_from_peak for t in trades), 1),
+        "exits_inside_first_half_of_bar": round(
+            100.0 * sum(1 for t in trades if t.exit_into_bar < 0.5) / len(trades), 1
+        ),
+        "entries_inside_first_half_of_bar": round(
+            100.0 * sum(1 for t in trades if t.entry_into_bar < 0.5) / len(trades), 1
+        ),
+    }
+
+
+def reentry_lost(trades: list[Trade], cooldown: float) -> int:
+    """Closes followed by ANOTHER close on the same symbol within the cooldown window.
+
+    If the engine could re-enter at all, only the fixed cooldown can pace it; a close
+    that lands inside the window of the previous close therefore proves the cooldown
+    was hit (or that no set-up appeared, which is the honest ambiguity).
+    """
+    n = 0
+    for a, b in zip(trades, trades[1:], strict=False):
+        if b.opened - a.closed < cooldown:
+            n += 1
+    return n
+
+
+# --------------------------------------------------------------------------- #
+# variants (config-only; engine untouched)
+# --------------------------------------------------------------------------- #
+def variants() -> list[tuple[str, dict[str, Any], str]]:
+    return [
+        (
+            "SPREAD_SANE_STOP",
+            {"min_sl_spread_mult": 1.58},
+            "stop floor 3.0x -> 1.58x spread (spread no longer dictates the stop)",
+        ),
+        (
+            "BE_FAST_TRAIL_NEAR",
+            {"be_arm_atr": 0.6, "trail_arm_atr": 1.2, "trail_dist_atr": 1.1},
+            "break-even at 0.6 ATR, trail from 1.2 ATR with 1.1 ATR distance",
+        ),
+        (
+            "EXIT_STREAK_2",
+            {"counter_streak_exit_bars": 2},
+            "cut after 2 counter-direction closed M5 bars (was 5)",
+        ),
+        (
+            "EXIT_NO_ST_FLIP",
+            {"st_flip_exit": False},
+            "control: no Supertrend-flip cut at all",
+        ),
+        (
+            "HOLD_CAP_18",
+            {"max_hold_bars": 18},
+            "max hold 18 closed bars (90 min) instead of 36",
+        ),
+        (
+            "REENTER_60S",
+            {"cooldown_sec": 60.0},
+            "re-arm 60s after a close instead of 180s",
+        ),
+        (
+            "GIVEBACK_06",
+            {"giveback_exit_atr": 0.6},
+            "quote-level cut: hand back 0.6 ATR from the in-trade peak while green",
+        ),
+        (
+            "GIVEBACK_10",
+            {"giveback_exit_atr": 1.0},
+            "same, looser (1.0 ATR) so it cannot choke a normal pullback",
+        ),
+        (
+            "RESEED_GAP",
+            {"reseed_after_gap": True},
+            "rebuild M5 candles from the silence instead of waiting 105 min",
+        ),
+        (
+            "REENTER_SETUP",
+            {"cooldown_on_loss_sec": 180.0, "require_fresh_bar_after_exit": True},
+            "wait only after a LOSS; a winner needs a fresh closed M5 set-up",
+        ),
+        (
+            "COMBINED",
+            {
+                "min_sl_spread_mult": 1.58,
+                "be_arm_atr": 0.6,
+                "trail_arm_atr": 1.2,
+                "trail_dist_atr": 1.1,
+                "counter_streak_exit_bars": 2,
+                "cooldown_sec": 60.0,
+                "giveback_exit_atr": 1.0,
+                "reseed_after_gap": True,
+                "cooldown_on_loss_sec": 180.0,
+                "require_fresh_bar_after_exit": True,
+            },
+            "all of the above together (last, most prone to overfitting)",
+        ),
+    ]
+
+
+# --------------------------------------------------------------------------- #
+# reports
+# --------------------------------------------------------------------------- #
+def session_table(sessions: list[Session], *, model: str, risk_mult: float, reset_on_gap: bool = True) -> list[dict]:
+    out = []
+    for s in sessions:
+        tr, st = replay(s, model=model, risk_mult=risk_mult, reset_on_gap=reset_on_gap)
+        out.append(
+            {
+                "symbol": s.symbol,
+                "day": s.day.isoformat(),
+                "quotes": len(s.quotes),
+                "segments": s.segments,
+                "silent_min": round(s.silent_total / 60.0, 1),
+                "longest_silence_min": round(s.longest_silence / 60.0, 1),
+                "resets": st["resets"],
+                "warm_need_bars": st["warm_need_bars"],
+                "warm_blocked_min": st["warm_blocked_min"],
+                "summary": summarize(tr),
+                "lateness": lateness(tr),
+                "trades": tr,
+            }
+        )
+    return out
+
+
+def compare_reset_modes(rows: list[dict]) -> list[dict]:
+    return [
+        {
+            "symbol": r["symbol"],
+            "day": r["day"],
+            "resets": r["resets"],
+            "warm_blocked_min": r["warm_blocked_min"],
+            "with_reset_net": r["summary"].get("net", 0.0),
+            "with_reset_trades": r["summary"].get("trades", 0),
+        }
+        for r in rows
+    ]
+
+
+def print_report(rows: list[dict], *, model: str, risk_mult: float, cooldown: float) -> None:
+    print()
+    print("=" * 120)
+    print(f"PER-SESSION ENGINE BEHAVIOUR  |  model={model}  |  risk={risk_mult:g}x  |  ORDERS=0")
+    print("=" * 120)
+    print(
+        f"{'symbol':16s} {'day':10s} {'quotes':>7s} {'seg':>4s} {'reset':>6s} {'silent':>7s} {'warmblk':>8s} "
+        f"{'trades':>6s} {'net$':>9s} {'WR':>6s} {'hold':>6s} {'kept':>6s}"
+    )
+    print("-" * 120)
+    for r in rows:
+        sm, lt = r["summary"], r["lateness"]
+        print(
+            f"{r['symbol']:16s} {r['day']:10s} {r['quotes']:>7d} {r['segments']:>4d} {r['resets']:>6d} "
+            f"{r['silent_min']:>7.1f} {r['warm_blocked_min']:>8.1f} {sm.get('trades', 0):>6d} "
+            f"{money(sm.get('net', 0.0)):>9s} {sm.get('wr', 0.0):>5.1f}% {sm.get('hold_s_med', 0):>6.0f} "
+            f"{(str(lt.get('kept_pct_of_peak', '-')) + '%') if lt else '-':>6s}"
+        )
+    print("-" * 120)
+
+    total = summarize([t for r in rows for t in r["trades"]])
+    all_trades = [t for r in rows for t in r["trades"]]
+    lt = lateness(all_trades)
+    print(
+        f"TOTAL trades={total.get('trades', 0)} net={money(total.get('net', 0.0))} WR={total.get('wr', 0)}% "
+        f"PF={total.get('pf')}"
+    )
+    if lt:
+        print()
+        print("EXIT LATENESS (finding 1: the engine exits after momentum is already dead)")
+        print(
+            f"  in-trade peak (sum)            : ${lt['peak_mfe_usd']:.2f}\n"
+            f"  kept after costs               : {lt['kept_pct_of_peak']}% of the peak\n"
+            f"  give-back (peak - realised)    : ${lt['giveback_usd']:.2f}\n"
+            f"  green-then-loss trades         : {lt['green_then_loss_n']}/{total['trades']} "
+            f"(${lt['green_then_loss_usd']:.2f})\n"
+            f"  peak -> exit (median, closed M5 bars): {lt['median_bars_peak_to_exit']}\n"
+            f"  exits in the first half of an M5 bar : {lt['exits_inside_first_half_of_bar']}% "
+            "(bar-level rules can only fire on the boundary)"
+        )
+        print(f"  closes followed by another entry inside the {cooldown:g}s cooldown: {reentry_lost(all_trades, cooldown)}")
+
+    if any(r["resets"] for r in rows):
+        warm = rows[0]["warm_need_bars"]
+        blocked = sum(r["warm_blocked_min"] for r in rows)
+        silent = sum(r["silent_min"] for r in rows)
+        print()
+        print("ENTRY LATENESS (finding 2: the engine is asleep when the set-up appears)")
+        print(
+            f"  recorder silence               : {silent:.1f} min over {len(rows)} session(s)\n"
+            f"  engine warm-up after a reset   : {blocked:.1f} min ({warm} closed M5 bars = {warm * 5} min per reset)\n"
+            "  live workers re-seed M1 history only at STARTUP, never after a gap or feed reopen"
+        )
+    if not all_trades:
+        print()
+        print("  no trades: the tape is too short/quiet for an entry (or no set-up fired)")
+
+
+def print_variants(rows: list[dict], *, model: str, risk_mult: float) -> list[dict]:
+    sessions = rows  # the sessions are carried in the report dicts
+    base_net = summarize([t for r in rows for t in r["trades"]]).get("net", 0.0)
+    out = []
+    print()
+    print("=" * 120)
+    print(f"ENTRY / EXIT VARIANTS on the same tapes  |  model={model}  |  risk={risk_mult:g}x  |  config patches only")
+    print("=" * 120)
+    print(
+        f"{'variant':18s} {'net$':>9s} {'delta$':>9s} {'trades':>6s} {'WR':>6s} {'PF':>5s} "
+        f"{'kept':>7s} {'giveback$':>10s}  description"
+    )
+    print("-" * 120)
+    for name, patch, desc in [("CURRENT", {}, "deployed defaults")] + variants():
+        trades: list[Trade] = []
+        for r in sessions:
+            s = r["_session"]
+            tr, _ = replay(s, model=model, risk_mult=risk_mult, overrides=patch)
+            trades.extend(tr)
+        sm = summarize(trades)
+        lt = lateness(trades)
+        row = {
+            "variant": name,
+            "patch": patch,
+            "net": sm.get("net", 0.0),
+            "delta": round(sm.get("net", 0.0) - base_net, 2),
+            "trades": sm.get("trades", 0),
+            "wr": sm.get("wr", 0.0),
+            "pf": sm.get("pf"),
+            "kept_pct_of_peak": lt.get("kept_pct_of_peak"),
+            "giveback": lt.get("giveback_usd"),
+            "reasons": sm.get("reasons", {}),
+        }
+        out.append(row)
+        pf = "-" if row["pf"] is None else f"{row['pf']:.2f}"
+        kept = "-" if row["kept_pct_of_peak"] is None else f"{row['kept_pct_of_peak']}%"
+        gb = "-" if row["giveback"] is None else f"{row['giveback']:.2f}"
+        print(
+            f"{name:18s} {money(row['net']):>9s} {money(row['delta']):>9s} {row['trades']:>6d} "
+            f"{row['wr']:>5.1f}% {pf:>5s} {kept:>7s} {gb:>10s}  {desc}"
+        )
+    print("-" * 120)
+    print("A variant is evidence about THIS tape only. Nothing here is wired into the engine.")
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# pinned A/B against a pristine tree
+# --------------------------------------------------------------------------- #
+def pinned_run(pristine: Path, args: list[str]) -> dict[str, Any]:
+    """Re-run this script against an unrelated checkout with the same tapes."""
+    script = Path(__file__).resolve()
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join([str(pristine / "src"), str(pristine / "scripts")])
+    env["TRADE_MCP_AUDIT_PIN_PATH"] = "1"
+    env.pop("PYTHONHOME", None)
+    # -I would ignore PYTHONPATH, and this script deliberately does not touch sys.path
+    # when a pin is requested, so the pin is injected here.
+    preamble = (
+        "import runpy,sys;"
+        f"sys.path[:0]=[{str(pristine / 'src')!r},{str(pristine / 'scripts')!r}];"
+        "sys.argv=[sys.argv[1],*sys.argv[2:]];"
+        "runpy.run_path(sys.argv[0], run_name='__main__')"
+    )
+    cmd = [sys.executable, "-B", "-c", preamble, str(script), *args]
+    res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=1800)
+    if res.returncode != 0:
+        raise SystemExit(f"pristine run failed ({res.returncode}):\n{res.stderr[-4000:]}")
+    return json.loads(res.stdout)
+
+
+def print_pinned_ab(current: dict[str, Any], pinned: dict[str, Any], pristine: Path) -> None:
+    print()
+    print("=" * 120)
+    print(f"PINNED A/B  |  working tree  vs  pristine {pristine}")
+    print("=" * 120)
+    print(f"{'metric':22s} {'working tree':>16s} {'pristine':>16s} {'delta':>12s}")
+    print("-" * 120)
+
+    def row(label: str, a: float, b: float, fmt: str = "{:+.2f}") -> None:
+        delta = a - b
+        print(f"{label:22s} {fmt.format(a):>16s} {fmt.format(b):>16s} {fmt.format(delta):>12s}")
+
+    ca, cb = current["total"], pinned["total"]
+    for key, fmt in (("trades", "{:.0f}"), ("net", "{:+.2f}"), ("wr", "{:.1f}"), ("hold_s_med", "{:.0f}")):
+        if ca.get(key) is not None and cb.get(key) is not None:
+            row(key, float(ca[key]), float(cb[key]), fmt)
+    la, lb = current.get("lateness") or {}, pinned.get("lateness") or {}
+    for key in ("giveback_usd", "green_then_loss_usd", "kept_pct_of_peak"):
+        if key in la and key in lb:
+            row(key, float(la[key]), float(lb[key]))
+    ra = sum(r["warm_blocked_min"] for r in current["sessions"])
+    rb = sum(r["warm_blocked_min"] for r in pinned["sessions"])
+    row("warm_blocked_min", ra, rb)
+    print("-" * 120)
+    print("A pinned run is only comparable when both trees consumed the same tapes.")
+
+
+# --------------------------------------------------------------------------- #
+# Studio manual-close latency
+# --------------------------------------------------------------------------- #
+def close_latency(logs: Path) -> int:
+    req = logs / "paper_close_requests.jsonl"
+    res = logs / "paper_close_results.jsonl"
+    if not req.is_file() or not res.is_file():
+        print(f"\n[close-journal] missing {req.name} / {res.name} in {logs}")
+        return 2
+    stamp: dict[str, dict[str, dict]] = defaultdict(dict)
+    for path in (req, res):
+        with path.open("rb") as fh:
+            for line in fh:
+                if not line.endswith(b"\n"):
+                    break
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                rid = row.get("id")
+                if not isinstance(rid, str):
+                    continue
+                stamp[rid]["request" if "status" not in row else "result"] = row
+    lat: list[float] = []
+    statuses: Counter = Counter()
+    for rows in stamp.values():
+        asked, done = rows.get("request"), rows.get("result")
+        if not done:
+            continue
+        statuses[done.get("status", "?")] += 1
+        if not asked:
+            continue
+        try:
+            t0 = datetime.fromisoformat(str(asked["requested_utc"]).replace("Z", "+00:00")).timestamp()
+            t1 = datetime.fromisoformat(str(done["processed_utc"]).replace("Z", "+00:00")).timestamp()
+        except (KeyError, ValueError):
+            continue
+        lat.append(max(0.0, t1 - t0))
+    print()
+    print("=" * 120)
+    print("STUDIO MANUAL PAPER CLOSE LATENCY (request line -> result line)")
+    print("=" * 120)
+    print(f"statuses={statuses.most_common()}")
+    if not lat:
+        print("no completed request/result pairs found")
+        return 0
+    lat.sort()
+    print(
+        f"pairs={len(lat)}  p50={median(lat):.2f}s  p90={lat[int(0.9 * (len(lat) - 1))]:.2f}s  max={lat[-1]:.2f}s"
+    )
+    print("The close runs only on the engine quote loop; a missing/stale quote leaves it pending.")
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+# main
+# --------------------------------------------------------------------------- #
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--logs-dir", type=Path, required=True)
+    ap.add_argument("--symbols", nargs="*", default=None)
+    ap.add_argument("--days", nargs="*", default=None, help="2026-12-02 | today | yesterday (default: newest)")
+    ap.add_argument("--model", choices=sorted(MODELS), default="ema_pullback")
+    ap.add_argument("--risk-mult", type=float, default=1.0)
+    ap.add_argument("--variants", action="store_true")
+    ap.add_argument("--keep-candles-across-gaps", action="store_true", help="do not reset buffers on >120s silence")
+    ap.add_argument("--pristine", type=Path, default=None, help="pinned checkout to A/B against")
+    ap.add_argument("--close-journal", action="store_true")
+    ap.add_argument("--json", action="store_true", help="print the machine-readable report only")
+    ap.add_argument("--json-out", type=Path, default=None)
+    args = ap.parse_args(argv)
+
+    if not args.logs_dir.is_dir():
+        print(f"logs directory missing: {args.logs_dir}", file=sys.stderr)
+        return 2
+    if args.close_journal:
+        return close_latency(args.logs_dir)
+
+    recorded = discover(args.logs_dir)
+    if not recorded:
+        print("no s1_ticks_<SYM>_<YYYYMMDD>.jsonl files found", file=sys.stderr)
+        return 2
+    days = [the_day(d) for d in (args.days or [max(max(v) for v in recorded.values())])]
+    symbols = args.symbols or sorted(recorded)
+    sessions = [s for sym in symbols for d in days if (s := load_session(args.logs_dir, sym, d)) is not None]
+    if not sessions:
+        print("no usable sessions (>=100 quotes) for the requested symbols/days", file=sys.stderr)
+        return 2
+
+    reset_on_gap = not args.keep_candles_across_gaps
+    rows = session_table(sessions, model=args.model, risk_mult=args.risk_mult, reset_on_gap=reset_on_gap)
+    trades = [t for r in rows for t in r["trades"]]
+    report: dict[str, Any] = {
+        "schema": "entry_exit_latency_audit/v1",
+        "generated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "inputs": sorted({str(tick_path(args.logs_dir, s.symbol, s.day).name) for s in sessions}),
+        "model": args.model,
+        "risk_mult": args.risk_mult,
+        "reset_on_gap": reset_on_gap,
+        "sessions": [
+            {k: v for k, v in r.items() if k != "trades"}
+            | {"trades": [t.__dict__ for t in r["trades"]]}
+            for r in rows
+        ],
+        "total": summarize(trades),
+        "lateness": lateness(trades),
+        "reentry_inside_cooldown": reentry_lost(trades, build_m5_pullback_config().cooldown_sec),
+    }
+    if args.variants:
+        for r, s in zip(rows, sessions, strict=False):
+            r["_session"] = s
+        report["variants"] = print_variants(rows, model=args.model, risk_mult=args.risk_mult)
+        for r in rows:
+            r.pop("_session", None)
+
+    if args.pristine is not None:
+        passthru = ["--logs-dir", str(args.logs_dir), "--model", args.model, "--risk-mult", str(args.risk_mult), "--json"]
+        for d in days:
+            passthru += ["--days", d.isoformat()]
+        if symbols:
+            passthru += ["--symbols", *symbols]
+        if args.keep_candles_across_gaps:
+            passthru.append("--keep-candles-across-gaps")
+        pinned = pinned_run(args.pristine, passthru)
+        report["pinned"] = pinned
+        print_pinned_ab(report, pinned, args.pristine)
+
+    if not args.json:
+        print()
+        print("=" * 120)
+        print(
+            f"ENTRY/EXIT LATENCY AUDIT  |  {len(sessions)} session(s)  |  model={args.model}  |  "
+            f"risk={args.risk_mult:g}x  |  ORDERS=0"
+        )
+        print("=" * 120)
+        print_report(rows, model=args.model, risk_mult=args.risk_mult, cooldown=build_m5_pullback_config().cooldown_sec)
+    else:
+        print(json.dumps(report, indent=2, default=str))
+
+    if args.json_out is not None:
+        args.json_out.parent.mkdir(parents=True, exist_ok=True)
+        args.json_out.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+        print(f"\nreport -> {args.json_out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

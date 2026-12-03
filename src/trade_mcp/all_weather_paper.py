@@ -22,6 +22,7 @@ Strictly read-only / paper-only (`paper_only=True`, `orders_submitted=0`).
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any
@@ -36,6 +37,31 @@ from trade_mcp.m5_candle_trend_engine import (
 from trade_mcp.quant_github_accel_lab import TickRobustZScoreConfig, TickRobustZScoreEngine
 from trade_mcp.s1_impulse_audit import PullbackDipEngine, pullback_dip_profiles
 from trade_mcp.s1_velocity_surfer import S1VelocitySurferEngine, build_s1_profile_config
+
+# Env -> M5 latency knobs (all OFF by default; see M5CandleTrendConfig). The Studio
+# starts the workers as processes, so an operator enables a change by exporting one
+# variable instead of editing code: nothing here fires unless the variable is set.
+_LATENCY_ENV: tuple[tuple[str, str, type], ...] = (
+    ("TRADE_MCP_M5_GIVEBACK_ATR", "giveback_exit_atr", float),
+    ("TRADE_MCP_M5_RESEED_AFTER_GAP", "reseed_after_gap", bool),
+    ("TRADE_MCP_M5_GAP_RESEED_MAX_BARS", "gap_reseed_max_bars", int),
+    ("TRADE_MCP_M5_COOLDOWN_ON_LOSS_SEC", "cooldown_on_loss_sec", float),
+    ("TRADE_MCP_M5_FRESH_BAR_AFTER_EXIT", "require_fresh_bar_after_exit", bool),
+)
+
+
+def env_latency_overrides() -> dict[str, Any]:
+    """Latency settings explicitly requested through the process environment."""
+    out: dict[str, Any] = {}
+    for env_name, key, kind in _LATENCY_ENV:
+        raw = (os.environ.get(env_name) or "").strip()
+        if not raw:
+            continue
+        try:
+            out[key] = bool(int(float(raw))) if kind is bool else kind(raw)
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 def _iso_utc(ts: float) -> str:
@@ -202,6 +228,9 @@ class AllWeatherPaperSuite:
     reopen_warmup_sec: float = 120.0
     max_single_tick_jump_price: float | None = None  # None -> 4.50 for v5, 0.0 for v4/v3
     teleport_cooldown_sec: float = 90.0
+    # Entry/exit latency controls handed to the M5 candle-trend engine (see
+    # M5CandleTrendConfig). Empty = deployed behaviour, byte-identical.
+    m5_latency: dict[str, Any] = field(default_factory=dict)
 
     shock_engine: S1VelocitySurferEngine = field(init=False)
     fast_shock_engine: FastSnapEngine | None = field(init=False)
@@ -222,6 +251,7 @@ class AllWeatherPaperSuite:
     reopen_resets: int = 0
     teleport_blocks: int = 0
     _multiplier: float = 100.0
+    _m5_last_seed: dict = field(default_factory=dict, init=False, repr=False)
     _eff_stale_freeze_sec: float = field(default=0.0, init=False, repr=False)
     _eff_teleport_jump: float = field(default=0.0, init=False, repr=False)
     _last_quote: tuple[float, float] | None = field(default=None, init=False, repr=False)
@@ -368,6 +398,11 @@ class AllWeatherPaperSuite:
         else:
             self.m5_trend_engine = None
 
+        if self.m5_trend_engine is not None:
+            for key, value in {**env_latency_overrides(), **dict(self.m5_latency or {})}.items():
+                if hasattr(self.m5_trend_engine.cfg, key):
+                    setattr(self.m5_trend_engine.cfg, key, value)
+
         if self._m5_only and self.m5_trend_engine is not None:
             self.engines = {self._m5_name: self.m5_trend_engine}
         else:
@@ -380,9 +415,28 @@ class AllWeatherPaperSuite:
                 self.engines[self._m5_name] = self.m5_trend_engine
         self.set_multiplier(self._multiplier)
 
-    def reset_file_state(self) -> None:
-        """Reset per-engine tick buffers between separate offline replay files while keeping account history."""
-        self._init_engines()
+    def reset_file_state(self, *, keep_m5_state: bool = False) -> None:
+        """Reset per-engine tick buffers between separate offline replay files while keeping account history.
+
+        ``keep_m5_state`` is used for a FEED REOPEN inside one continuous session: the
+        candles and indicators of the M5 engine stay valid (``reseed_after_gap`` fills
+        the hole from closed M1 bars), so throwing them away is what used to cost a
+        full warm-up and blocked entries for ``reopen_warmup_sec`` before the engine
+        could fire again.
+        """
+        m5 = self.m5_trend_engine
+        if keep_m5_state and m5 is not None:
+            self._init_engines()
+            self.m5_trend_engine = m5
+            self.m5_trend_engine.reset_buffers()
+            if self._m5_only:
+                self.engines = {self._m5_name: m5}
+            else:
+                self.engines.pop(self._m5_name, None)
+                self.engines[self._m5_name] = m5
+            self.set_multiplier(self._multiplier)
+        else:
+            self._init_engines()
         self._last_quote = None
         self._last_change_ts = 0.0
         self._prev_mid = 0.0
@@ -434,7 +488,53 @@ class AllWeatherPaperSuite:
             self.seeded_m1_bars = len(closed[-120:])
         if self.m5_trend_engine is not None:
             self.m5_trend_engine.seed_m1_bars(m1_bars, server_now_ts=server_now_ts)
+        self._m5_last_seed = self._estimate_m5_state(m1_bars)
         return self.seeded_m1_bars
+
+    @staticmethod
+    def _estimate_m5_state(m1_bars: list[list[float]]) -> dict:
+        """Closed-M5 footprint of the supplied M1 history (no mutation, no broker)."""
+        grouped: dict[int, int] = {}
+        for row in m1_bars:
+            if len(row) < 5:
+                continue
+            try:
+                ts = float(row[0])
+                if min(float(row[1]), float(row[2]), float(row[3]), float(row[4])) <= 0.0:
+                    continue
+            except (TypeError, ValueError):
+                continue
+            bkt = (int(ts) // 300) * 300
+            grouped[bkt] = grouped.get(bkt, 0) + 1
+        if not grouped:
+            return {"last_bar": 0, "n": 0}
+        return {"last_bar": max(grouped), "n": len(grouped)}
+
+    def maybe_reseed_m5(self, m1_bars: list[list[float]], *, server_now_ts: float) -> int:
+        """ADVISORY M1 history -> M5 warm-up, used after a gap/reopen while flat.
+
+        Fed only by the read-only M1 history the worker already polls. When that
+        history has not advanced to a new closed M5 bucket the engine is left
+        untouched (so nothing is replayed twice); the caller then only learns that a
+        warm-up is still pending.
+        """
+        m5 = self.m5_trend_engine
+        if m5 is None:
+            return 0
+        if m5.basket is not None or getattr(m5, "pending", None) is not None:
+            return 0
+        est = self._estimate_m5_state(m1_bars)
+        last = int(getattr(self, "_m5_last_seed", {}).get("last_bar") or 0)
+        if m5._bars and int(m5._bars[-1][0]) > last:
+            last = int(m5._bars[-1][0])
+        if est["n"] <= 0 or est["last_bar"] <= last:
+            return 0
+        before = len(m5._bars)
+        seeded = m5.seed_m1_bars(m1_bars, server_now_ts=server_now_ts)
+        added = max(0, len(m5._bars) - before)
+        if added or seeded:
+            self._m5_last_seed = est
+        return added
 
     def floating_pnl_usd(self, bid: float, ask: float) -> float:
         total = 0.0
@@ -509,7 +609,7 @@ class AllWeatherPaperSuite:
                 self._last_change_ts = ts
                 if was_frozen:
                     self._is_frozen = False
-                    self.reset_file_state()
+                    self.reset_file_state(keep_m5_state=True)
                     self._last_quote = q_now
                     self._last_change_ts = ts
                     self.reopen_resets += 1

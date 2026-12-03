@@ -471,18 +471,30 @@ def _apply_m1_updates(
     updates: dict[str, _M1Update | None], engines: dict[str, NormalizedAllWeatherV5],
     metas: dict[str, dict[str, Any]], contexts: dict[str, dict[str, Any]], seeded_counts: dict[str, int],
 ) -> None:
-    """Only the quote thread seeds an engine, once its first successful history arrives."""
+    """Only the quote thread touches an engine, so nothing races the close path.
+
+    * first successful history  -> full warm-up (the only time this used to happen);
+    * later history while FLAT  -> advisory M5 re-seed. After a >120s hole or a frozen
+      feed the engine's candles are gone, and without this it needed
+      max(ema_slow, atr_len+2) fresh closed bars (105 min on M5) before it could
+      signal again. Read-only history only; the position is never touched.
+    """
     for sym, update in updates.items():
         if update is None:
             continue
         ctx, bars, as_of = update
         contexts[sym] = ctx
-        if seeded_counts.get(sym, 0) == 0 and sym in engines:
-            try:
-                seeded_counts[sym] = engines[sym].seed_m1_bars(
+        eng = engines.get(sym)
+        if eng is None:
+            continue
+        try:
+            if seeded_counts.get(sym, 0) == 0:
+                seeded_counts[sym] = eng.seed_m1_bars(
                     bars, server_now_ts=as_of, spread=metas[sym]["ref_spread"])
-            except (TypeError, ValueError, ArithmeticError) as exc:
-                print(f"[WARN] {sym} M1 warmup pending: {exc}", file=sys.stderr, flush=True)
+            elif hasattr(eng, "maybe_reseed_m5") and not eng._has_open_position():
+                eng.maybe_reseed_m5(bars, server_now_ts=as_of)
+        except (TypeError, ValueError, ArithmeticError) as exc:
+            print(f"[WARN] {sym} M1 warmup pending: {exc}", file=sys.stderr, flush=True)
 
 
 def _apply_studio_paper_closes(

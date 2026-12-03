@@ -130,14 +130,45 @@ class M5CandleTrendConfig:
     # Generic experiment hooks (default None = byte-identical behaviour for production).
     # entry_guard(eng, m1_context, bar) -> True blocks a pending entry this bar.
     # bar_exit_guard(eng, ts, bid, ask, bar, m1_context) -> reason string closes the basket.
-    entry_guard: Callable[["M5CandleTrendEngine", str, dict[str, Any] | None, tuple[int, float, float, float, float]], bool] | None = None
-    bar_exit_guard: Callable[["M5CandleTrendEngine", float, float, float, tuple[int, float, float, float, float], dict[str, Any] | None], str | None] | None = None
+    entry_guard: Callable[[M5CandleTrendEngine, str, dict[str, Any] | None, tuple[int, float, float, float, float]], bool] | None = None
+    bar_exit_guard: Callable[[M5CandleTrendEngine, float, float, float, tuple[int, float, float, float, float], dict[str, Any] | None], str | None] | None = None
     # Momentum-death exits (gold review 2026-12-01: leg ended, momentum faded /
     # direction reversed — engine then sat through its own hard stop).
     # Close immediately when Supertrend flips against an open basket, or after
     # N consecutive counter-direction CLOSED M5 bars. Strictly causal.
     st_flip_exit: bool = True
     counter_streak_exit_bars: int = 5   # 0 disables
+
+    # ------------------------------------------------------------------ #
+    # ENTRY/EXIT LATENCY CONTROLS (all default-off => byte-identical).
+    #
+    # Live complaints (2026-12-03): "it closes late", "it starts late",
+    # "after a close it never trades that symbol again". Each knob below
+    # targets exactly one of those, and the offline audit
+    # (`scripts/audit_entry_exit_latency.py`) measures the cost on the
+    # owner's own recorded tapes before anything is enabled.
+    #
+    # 1) Exit latency: bar-level rules (st_flip_exit, counter_streak) can only
+    #    fire on a closed M5 boundary, so between boundaries the only fast path
+    #    is the hard stop. giveback_exit_atr closes on the QUOTE once price has
+    #    given back this many ATR from the in-trade peak while the trade is
+    #    still in profit.
+    giveback_exit_atr: float = 0.0        # 0 = disabled (byte-identical)
+    giveback_min_peak_atr: float = 0.8    # only arm once the peak reached this x ATR
+    # 2) Entry latency after silence: a >gap_reset_sec hole or a frozen feed
+    #    currently wipes candles+indicators, so the engine needs
+    #    max(ema_slow, atr_len+2) fresh closed bars (105 min) before it can
+    #    fire. When True the CLOSED M1 bars of the silence are back-filled into
+    #    the M5 buffers instead of being thrown away (strictly causal: only
+    #    bars that closed before the first new quote are used).
+    reseed_after_gap: bool = False
+    gap_reseed_max_bars: int = 80         # most closed M5 bars rebuilt from one hole
+    # 3) Re-entry latency: a fixed cooldown after EVERY close is replaced by a
+    #    fresh-set-up requirement. cooldown_on_loss_sec keeps the old wait for
+    #    losing exits (which is what the cooldown was for); a winner only needs
+    #    a new closed-bar signal whose bar started after the exit.
+    cooldown_on_loss_sec: float = 0.0     # 0 = use cooldown_sec for losses too
+    require_fresh_bar_after_exit: bool = False
 
 
 def build_m5_pullback_config(
@@ -270,6 +301,18 @@ class M5CandleTrendEngine:
     _st_lower: float = field(default=0.0, init=False, repr=False)
     _last_ts: float = field(default=0.0, init=False, repr=False)
     _counter_streak: int = field(default=0, init=False, repr=False)
+    # Latency-control bookkeeping (inert unless the related knob is enabled)
+    _live_m1: list[list[float]] = field(default_factory=list, init=False, repr=False)
+    _live_m1_min: int | None = field(default=None, init=False, repr=False)
+    _live_bo: float = field(default=0.0, init=False, repr=False)
+    _live_bh: float = field(default=0.0, init=False, repr=False)
+    _live_bl: float = field(default=0.0, init=False, repr=False)
+    _live_bc: float = field(default=0.0, init=False, repr=False)
+    _reseed_events: int = field(default=0, init=False, repr=False)
+    _reseed_bars: int = field(default=0, init=False, repr=False)
+    _last_exit_ts: float = field(default=0.0, init=False, repr=False)
+    _last_exit_bar: int = field(default=0, init=False, repr=False)
+    _last_exit_pnl: float = field(default=0.0, init=False, repr=False)
 
     # Account / position state (standard suite contract)
     basket: dict[str, Any] | None = field(default=None, init=False)
@@ -286,7 +329,17 @@ class M5CandleTrendEngine:
         self.peak_equity_usd = float(self.initial_capital_usd)
 
     def reset_buffers(self) -> None:
-        """Reset candle & indicator buffers across >120s data gaps while keeping account PnL history."""
+        """Reset candle & indicator buffers across >120s data gaps while keeping account PnL history.
+
+        When ``cfg.reseed_after_gap`` is on, the closed M1 bars accumulated before the
+        hole are turned into closed M5 bars and replayed into the indicators instead of
+        being discarded -- the engine no longer needs ``ema_slow`` fresh bars after a
+        recorder gap or a frozen feed. Only bars that closed BEFORE the first new quote
+        are used, so the state stays strictly causal.
+        """
+        fill: list[tuple[int, float, float, float, float]] = []
+        if bool(self.cfg.reseed_after_gap):
+            fill = self._closed_m5_from_live_m1()
         self._cur_bucket = None
         self._bo = self._bh = self._bl = self._bc = 0.0
         self._reset_closed_indicators()
@@ -295,6 +348,46 @@ class M5CandleTrendEngine:
         self.basket = None
         self.pending = None
         self.cooldown_until = 0.0
+        if fill:
+            for bar in fill:
+                self._ingest_closed_bar_indicators(bar)
+            self._reseed_events += 1
+            self._reseed_bars += len(fill)
+
+    def _closed_m5_from_live_m1(self) -> list[tuple[int, float, float, float, float]]:
+        """Group the live M1 buffer into CLOSED M5 buckets (last ``gap_reseed_max_bars``)."""
+        grouped: dict[int, list[tuple[float, float, float, float, float]]] = {}
+        for row in self._live_m1:
+            if len(row) < 5:
+                continue
+            ts_m1, o, h, lo, c = float(row[0]), float(row[1]), float(row[2]), float(row[3]), float(row[4])
+            if min(o, h, lo, c) <= 0.0:
+                continue
+            grouped.setdefault((int(ts_m1) // 300) * 300, []).append((ts_m1, o, h, lo, c))
+        limit = max(1, int(self.cfg.gap_reseed_max_bars))
+        out: list[tuple[int, float, float, float, float]] = []
+        for bkt in sorted(grouped)[-limit:]:
+            rows = sorted(grouped[bkt], key=lambda r: r[0])
+            out.append((bkt, rows[0][1], max(r[2] for r in rows), min(r[3] for r in rows), rows[-1][4]))
+        return out
+
+    def _track_live_m1(self, ts: float, mid: float) -> None:
+        """Maintain a causal CLOSED-M1 buffer for gap re-seeding (cheap, bounded)."""
+        m = (int(ts) // 60) * 60
+        if self._live_m1_min is None:
+            self._live_m1_min = m
+            self._live_bo = self._live_bh = self._live_bl = self._live_bc = mid
+            return
+        if m != self._live_m1_min:
+            self._live_m1.append([float(self._live_m1_min), self._live_bo, self._live_bh, self._live_bl, self._live_bc, 1.0])
+            if len(self._live_m1) > 240:
+                self._live_m1 = self._live_m1[-240:]
+            self._live_m1_min = m
+            self._live_bo = self._live_bh = self._live_bl = self._live_bc = mid
+        else:
+            self._live_bh = max(self._live_bh, mid)
+            self._live_bl = min(self._live_bl, mid)
+            self._live_bc = mid
 
     def _reset_closed_indicators(self) -> None:
         self._bars.clear()
@@ -512,6 +605,7 @@ class M5CandleTrendEngine:
         exit_px = bid if side == "buy" else ask
         diff = (exit_px - float(b["avg_entry"])) if side == "buy" else (float(b["avg_entry"]) - exit_px)
         pnl = round(diff * float(b["total_volume"]) * self._usd_unit(), 4)
+        net_after_costs = pnl
         self.realized_pnl_usd = round(self.realized_pnl_usd + pnl, 4)
         self._update_dd()
         d = max(2, min(6, int(self.cfg.digits)))
@@ -541,7 +635,17 @@ class M5CandleTrendEngine:
             "orders_submitted": 0,
         }
         self.trades_closed.append(rec)
-        self.cooldown_until = max(self.cooldown_until, float(ts) + float(self.cfg.cooldown_sec))
+        self._last_exit_ts = float(ts)
+        self._last_exit_bar = (int(ts) // int(self.cfg.bar_sec)) * int(self.cfg.bar_sec)
+        self._last_exit_pnl = float(pnl)
+        # A fixed wait after EVERY close is what stopped the engine from taking the
+        # next, unrelated set-up on the same symbol. When a loss cooldown is set, a
+        # losing exit keeps the old wait and a winning exit is released immediately;
+        # the fresh-bar requirement in _on_bar_close still blocks same-bar churn.
+        wait = float(self.cfg.cooldown_sec)
+        if float(self.cfg.cooldown_on_loss_sec) > 0.0 and net_after_costs > 0.0:
+            wait = 0.0
+        self.cooldown_until = max(self.cooldown_until, float(ts) + wait)
         return rec
 
     def force_close_open(self, *, ts: float, bid: float, ask: float, reason: str = "eof") -> dict[str, Any] | None:
@@ -733,8 +837,16 @@ class M5CandleTrendEngine:
             events.extend(self.close_open(ts, bid, ask, reason="trend_flip"))
             self.cooldown_until = 0.0
 
-        # 4) Open new position if flat and no sibling engine holds an open trade
-        if cand_side and self.basket is None and not external_has_open and float(ts) >= self.cooldown_until:
+        # 4) Open new position if flat and no sibling engine holds an open trade.
+        #    The fresh-bar gate makes "you closed and never traded that symbol again"
+        #    impossible without re-introducing same-bar churn: the signal bar must
+        #    have STARTED after the previous exit.
+        fresh_ok = (
+            not bool(self.cfg.require_fresh_bar_after_exit)
+            or int(bar[0]) > int(self._last_exit_bar)
+            or float(self._last_exit_bar) <= 0.0
+        )
+        if cand_side and self.basket is None and not external_has_open and float(ts) >= self.cooldown_until and fresh_ok:
             # M1 counter-trend veto: EMA_PB/ST_FLIP signal is still only the M5 layer;
             # if the tape on M1 says the opposite side, stand aside instead of
             # buying/selling straight into the counter-move.
@@ -774,6 +886,32 @@ class M5CandleTrendEngine:
         self._last_ts = float(ts)
 
         mid = 0.5 * (bid + ask)
+        if bool(self.cfg.reseed_after_gap):
+            self._track_live_m1(float(ts), mid)
+
+        # 0) Quote-level give-back exit: bar-level rules can only fire on an M5
+        #    boundary, so a trade that was green and then rolls over sits until the
+        #    hard stop. When armed, close on the quote once the trade has handed back
+        #    giveback_exit_atr x ATR from its own in-trade peak while still in profit.
+        b_gb = self.basket
+        if (
+            b_gb is not None
+            and float(self.cfg.giveback_exit_atr) > 0.0
+            and float(b_gb.get("atr_entry") or 0.0) > 0.0
+        ):
+            sgn = 1 if str(b_gb["side"]) == "buy" else -1
+            mark_gb = bid if sgn == 1 else ask
+            atr_gb = float(b_gb["atr_entry"])
+            peak_gb = (float(b_gb["best_px"]) - float(b_gb["avg_entry"])) if sgn == 1 else (
+                float(b_gb["avg_entry"]) - float(b_gb["best_px"])
+            )
+            now_gb = sgn * (mark_gb - float(b_gb["avg_entry"]))
+            if (
+                peak_gb >= float(self.cfg.giveback_min_peak_atr) * atr_gb
+                and now_gb > 0.0
+                and (peak_gb - now_gb) >= float(self.cfg.giveback_exit_atr) * atr_gb
+            ):
+                events.extend(self.close_open(float(ts), bid, ask, reason="giveback"))
 
         # 1) Fast O(1) 1-second stop-loss, breakeven lock, & ATR Chandelier trail
         b = self.basket

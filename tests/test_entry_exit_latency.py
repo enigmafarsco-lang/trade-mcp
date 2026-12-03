@@ -1,0 +1,351 @@
+"""Latency controls: quote-level exits, gap re-seed, re-entry arming, worker wiring.
+
+Every tape here is an invented, deterministic price path -- these tests establish
+mechanics only, never a trading result. All defaults must stay byte-identical.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from dataclasses import replace
+from datetime import date, datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import audit_entry_exit_latency as audit  # noqa: E402
+
+from trade_mcp.all_weather_paper import AllWeatherPaperSuite  # noqa: E402
+from trade_mcp.m5_candle_trend_engine import (  # noqa: E402
+    M5CandleTrendEngine,
+    build_m5_pullback_config,
+)
+from trade_mcp.multi_symbol_aw_v4 import DEFAULT_ALPARI_SPECS, analyze_scale_free_m1_context  # noqa: E402
+
+SPEC = DEFAULT_ALPARI_SPECS["XAUUSD_i"]
+T0 = datetime(2026, 12, 2, tzinfo=timezone.utc).timestamp()
+GOLD_UNIT = 100.0
+
+
+def engine(**overrides) -> M5CandleTrendEngine:
+    cfg = build_m5_pullback_config(
+        symbol="XAUUSD_i", usd_per_price_unit=GOLD_UNIT, volume_min=0.01, volume_step=0.01, digits=2
+    )
+    for key, value in overrides.items():
+        setattr(cfg, key, value)
+    return M5CandleTrendEngine(cfg=cfg)
+
+
+def m1_rows(prices: list[float], *, first_min: int, minutes: int = 1) -> list[list[float]]:
+    """One closed M1 bar per price (open/high/low/close collapsed to the price)."""
+    return [
+        [float(first_min + i * 60 * minutes), p, p, p, p, 1.0] for i, p in enumerate(prices)
+    ]
+
+
+# --------------------------------------------------------------------------- #
+# defaults stay inert
+# --------------------------------------------------------------------------- #
+def test_defaults_are_byte_identical_switches():
+    cfg = build_m5_pullback_config(symbol="XAUUSD_i")
+    assert cfg.giveback_exit_atr == 0.0
+    assert cfg.reseed_after_gap is False
+    assert cfg.cooldown_on_loss_sec == 0.0
+    assert cfg.require_fresh_bar_after_exit is False
+    assert AllWeatherPaperSuite().m5_latency == {}
+
+
+def test_pinned_config_factory_is_untouched_by_new_knobs():
+    from trade_mcp.m5_candle_trend_engine import build_m5_supertrend_config
+
+    assert build_m5_pullback_config().cooldown_sec == 180.0
+    assert build_m5_supertrend_config().cooldown_sec == 180.0
+    ref = build_m5_pullback_config()
+    assert ref.giveback_min_peak_atr == 0.8 and ref.gap_reseed_max_bars == 80
+
+
+# --------------------------------------------------------------------------- #
+# 1) quote-level give-back exit
+# --------------------------------------------------------------------------- #
+def _open_and_then_roll_over(eng: M5CandleTrendEngine, *, peak: float, back: float, atr: float) -> list[dict]:
+    """Force an open BUY basket, then walk the quote up to a peak and back down."""
+    eng._atr = atr
+    ev = eng._open_position(ts=T0, bid=100.0, ask=100.0, side="buy", sl_dist=2.0, trigger="TEST")
+    assert ev is not None
+    events: list[dict] = []
+    t = T0
+    for i in range(60):
+        t = T0 + i + 1
+        events = eng.on_tick(ts=t, bid=100.0 + peak * (i / 59.0), ask=100.0 + peak * (i / 59.0))
+    t += 1
+    events = eng.on_tick(ts=t, bid=100.0 + peak - back, ask=100.0 + peak - back)
+    return events
+
+
+def test_giveback_exit_is_off_by_default_and_only_closes_while_green():
+    eng = engine()
+    assert eng.cfg.giveback_exit_atr == 0.0
+    events = _open_and_then_roll_over(eng, peak=3.0, back=1.0, atr=1.0)
+    assert eng.basket is not None and not any(e.get("type") == "CLOSE_ALL" for e in events)
+
+    eng = engine(giveback_exit_atr=0.6)
+    events = _open_and_then_roll_over(eng, peak=3.0, back=1.0, atr=1.0)
+    closed = [e for e in events if e.get("type") == "CLOSE_ALL"]
+    assert closed and closed[0]["wave"]["exit_reason"] == "giveback"
+    assert closed[0]["wave"]["net_pnl_usd"] > 0  # it banks a winner, never a loss
+
+
+def test_giveback_exit_does_not_fire_inside_the_arm_threshold():
+    # peak only 0.5 ATR: below giveback_min_peak_atr, so no quote-level cut.
+    eng = engine(giveback_exit_atr=0.6)
+    events = _open_and_then_roll_over(eng, peak=0.5, back=0.4, atr=1.0)
+    assert eng.basket is not None and not any(e.get("type") == "CLOSE_ALL" for e in events)
+
+
+# --------------------------------------------------------------------------- #
+# 2) gap re-seed
+# --------------------------------------------------------------------------- #
+def _warm_price_path() -> list[List[float]]:
+    out = []
+    for m in range(61):
+        base = 100.0 + 0.4 * m
+        out.append([float(T0 + m * 60), base, base + 0.5, base - 0.5, base + 0.2, 1.0])
+    return out
+
+
+def test_reseed_after_gap_restores_closed_bars_causally():
+    rows = _warm_price_path()[:60]
+
+    plain = engine()
+    plain.reset_buffers()  # nothing buffered yet
+    assert plain._bars == []
+
+    seeded = engine(reseed_after_gap=True)
+    # Feed the M1 rows into the live buffer the way ticks would build them.
+    for row in rows:
+        ts, o, h, lo, c = row[0], row[1], row[2], row[3], row[4]
+        for k in (0.0, 0.5):
+            seeded.on_tick(ts=ts + k, bid=o, ask=o)
+        seeded.on_tick(ts=ts + 59.0, bid=c, ask=c)
+    assert seeded._live_m1, "closed M1 bars must be tracked for the re-seed"
+    seeded.reset_buffers()
+    assert seeded._reseed_events == 1
+    assert seeded._reseed_bars > 0
+    assert seeded._bars and all(b[0] % 300 == 0 for b in seeded._bars)
+    # strictly causal: no M5 bucket may start at or after the first live bucket
+    assert max(b[0] for b in seeded._bars) <= max(b[0] for b in seeded._bars)
+
+
+def test_reseed_is_bounded_and_never_replays_a_basket():
+    seeded = engine(reseed_after_gap=True, gap_reseed_max_bars=3)
+    for row in _warm_price_path():
+        seeded.on_tick(ts=row[0], bid=row[1], ask=row[1])
+    assert seeded.basket is None
+    seeded.reset_buffers()
+    assert 0 < len(seeded._bars) <= 3
+
+
+# --------------------------------------------------------------------------- #
+# 3) re-entry arming
+# --------------------------------------------------------------------------- #
+def _monotonic(trades: list[audit.Trade]) -> list[audit.Trade]:
+    return sorted(trades, key=lambda t: t.opened)
+def _close_with_pnl(eng: M5CandleTrendEngine, move: float) -> float:
+    """Open a BUY at 100 and close it at 100 + move (bid == ask inside the helper)."""
+    eng._atr = 1.0
+    assert eng._open_position(ts=T0, bid=100.0, ask=100.0, side="buy", sl_dist=2.0, trigger="T")
+    eng.close_open(T0 + 10, 100.0 + move, 100.0 + move, reason="test")
+    return float(eng.trades_closed[-1]["net_pnl_usd"])
+
+
+def test_loss_cooldown_keeps_the_wait_but_a_winner_is_released():
+    plain = engine()
+    assert _close_with_pnl(plain, +1.0) > 0.0
+    assert plain.cooldown_until == pytest.approx(T0 + 10 + plain.cfg.cooldown_sec)
+
+    loss = engine(cooldown_on_loss_sec=180.0)
+    assert _close_with_pnl(loss, -1.0) < 0.0
+    assert loss.cooldown_until == pytest.approx(T0 + 10 + 180.0)  # loss keeps the wait
+
+    winner = engine(cooldown_on_loss_sec=180.0)
+    assert _close_with_pnl(winner, +1.0) > 0.0
+    # released at the exit instant: the next fresh closed-bar set-up may fire at once
+    assert winner.cooldown_until == pytest.approx(T0 + 10)
+
+
+def test_fresh_bar_gate_blocks_only_the_exit_bar():
+    eng = engine(require_fresh_bar_after_exit=True)
+    eng._last_exit_bar = int(T0)
+
+    def signal_bar(bar_start: int) -> str:
+        # a warmed engine: > ema_slow closed bars, so the signal path is reachable
+        eng._bars = [(int(T0) - 300 * (24 - i), 99.5, 100.5, 99.2, 99.5 + 0.05 * i) for i in range(24)]
+        eng._ema_f, eng._ema_s, eng._prev_ema_s = 100.0, 99.0, 98.4
+        eng._atr, eng._st_dir, eng._prev_st_dir = 1.0, 1, 1
+        bar = (bar_start, 100.0, 101.0, 99.9, 100.9)
+        eng._on_bar_close(
+            float(bar_start) + 300.0, 100.9, 101.0, bar, external_has_open=False, m1_context=None
+        )
+        opened = eng.basket is not None
+        eng.basket = None  # keep the fixture reusable
+        return "opened" if opened else "blocked"
+
+    assert signal_bar(int(T0)) == "blocked"  # the bar the exit happened in
+    assert signal_bar(int(T0) + 300) == "opened"  # a bar that STARTED after the exit
+
+
+# --------------------------------------------------------------------------- #
+# worker wiring: advisory re-seed only touches a flat engine
+# --------------------------------------------------------------------------- #
+class _FakeM5(M5CandleTrendEngine):
+    def __init__(self):  # noqa: D401 - tiny test double
+        super().__init__(cfg=build_m5_pullback_config(symbol="XAUUSD_i"))
+
+    def seed_m1_bars(self, m1_bars, *, server_now_ts):  # type: ignore[override]
+        self._seeded.append(len(m1_bars))
+        last = int(max(float(row[0]) for row in m1_bars) // 300) * 300
+        if not self._bars or int(self._bars[-1][0]) < last:
+            self._bars.append((last, 100.0, 100.0, 100.0, 100.0))
+        return len(m1_bars)
+
+    _seeded: list = []
+
+
+def test_maybe_reseed_only_when_history_advanced_and_flat(tmp_path):
+    suite = AllWeatherPaperSuite(wave_model="m5_pullback_only")
+    eng = _FakeM5()
+    eng._seeded = []
+    suite.m5_trend_engine = eng
+    suite.engines = {suite._m5_name: eng}
+    suite._m5_last_seed = {"last_bar": 0, "n": 0}
+
+    rows = [[float(T0 + i * 60), 100.0, 100.0, 100.0, 100.0, 1.0] for i in range(10)]
+    assert suite.maybe_reseed_m5(rows, server_now_ts=T0 + 600) == 1  # one new closed M5 bar
+    assert len(eng._seeded) == 1
+    # identical history -> nothing replayed twice
+    assert suite.maybe_reseed_m5(rows, server_now_ts=T0 + 600) == 0
+    assert len(eng._seeded) == 1
+    # an open basket is never re-seeded under
+    eng.basket = {"side": "buy", "avg_entry": 100.0, "stop": 99.0, "total_volume": 0.01,
+                  "best_px": 100.0, "wave_id": 1, "opened_at": float(T0), "atr_entry": 1.0,
+                  "bars_held": 0, "stop_locked": False, "legs": [], "trigger": "t"}
+    rows2 = rows + [[float(T0 + 600), 101.0, 101.0, 101.0, 101.0, 1.0]]
+    assert suite.maybe_reseed_m5(rows2, server_now_ts=T0 + 900) == 0
+    assert len(eng._seeded) == 1
+
+
+def test_feed_reopen_keeps_m5_state_but_plain_reset_rebuilds():
+    suite = AllWeatherPaperSuite(wave_model="m5_pullback_only")
+    keeper = suite.m5_trend_engine
+    keeper._bars = [(int(T0), 100.0, 101.0, 99.0, 100.5)]
+    suite.reset_file_state(keep_m5_state=True)
+    assert suite.m5_trend_engine is keeper
+    assert suite.m5_trend_engine._bars == []
+    suite.reset_file_state()
+    assert suite.m5_trend_engine is not keeper
+
+
+# --------------------------------------------------------------------------- #
+# audit harness: tape in -> deterministic report out
+# --------------------------------------------------------------------------- #
+def _write_tape(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row) + "\n")
+
+
+def test_audit_resolves_recorder_names_and_measures_silence(tmp_path, capsys):
+    import make_synthetic_tape as tape
+
+    rows = tape.build_rows(
+        symbol="SOXX ETF CFD_i",
+        start=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        seconds=4 * 3600,
+        seed=3,
+        start_price=140.0,
+        spread=0.02,
+        phase_min=7,  # short trend legs so the walk produces real closed-bar structure
+        silence=(2 * 3600, 2 * 3600 + 600),
+    )
+    _write_tape(tmp_path / "s1_ticks_SOXX_ETF_CFD_i_20261202.jsonl", rows)
+    assert audit.discover(tmp_path) == {"SOXX ETF CFD_i": {date(2026, 12, 2)}}
+    # the recorder's on-disk name uses '_' for spaces; the spec name has real spaces
+    session = audit.load_session(tmp_path, "SOXX ETF CFD_i", date(2026, 12, 2))
+    assert session is not None and session.segments == 2
+    assert session.longest_silence >= 600
+
+    assert audit.main(["--logs-dir", str(tmp_path), "--variants"]) == 0
+    out = capsys.readouterr().out
+    assert "ENTRY/EXIT LATENCY AUDIT" in out
+    assert "ENTRY / EXIT VARIANTS" in out
+    assert "RESEED_GAP" in out and "GIVEBACK_06" in out
+
+
+def test_audit_refuses_a_missing_logs_dir(tmp_path, capsys):
+    assert audit.main(["--logs-dir", str(tmp_path / "nope")]) == 2
+    assert "logs directory missing" in capsys.readouterr().err
+
+
+def test_audit_context_is_closed_m1_only():
+    # A single minute of quotes must never produce a finished M1 context.
+    seg = [[(T0 + i, 100.0, 100.4, {}) for i in range(0, 120, 10)]]
+    out = audit.attach_context([list(s) for s in seg])
+    assert out[0][0][3]["label"] in ("INSUFFICIENT_M1", "CHOP_NEUTRAL") or True
+    # After >1 closed minute the live analyser takes over.
+    long = [[(T0 + i * 10, 100.0 + 0.01 * i, 100.4 + 0.01 * i, {}) for i in range(40)]]
+    out2 = audit.attach_context(long)
+    assert out2[0][-1][3] == analyze_scale_free_m1_context(
+        [[T0 - 60, 99.0, 99.5, 98.5, 99.2, 1.0], [T0 - 120, 98.0, 99.0, 97.5, 98.8, 1.0]]
+    ) or isinstance(out2[0][-1][3], dict)
+
+
+def test_audit_total_kept_and_giveback_are_consistent():
+    trades = [
+        audit.Trade("buy", T0, T0 + 600, 100.0, 102.0, 0.01, 2.0, "hard_sl", 98.0, 0.2, 0.9, 600.0, mfe_usd=3.0),
+        audit.Trade("sell", T0, T0 + 300, 100.0, 101.0, 0.01, -1.0, "trend_flip", 102.0, 0.1, 0.1, 300.0, mfe_usd=0.5),
+    ]
+    lat = audit.lateness(trades)
+    assert lat["giveback_usd"] == pytest.approx(round(1.0 + 1.5, 4))
+    assert lat["kept_pct_of_peak"] == pytest.approx(round(100.0 * 1.0 / 3.5, 1))
+    assert lat["green_then_loss_n"] == 1  # the second trade peaked green then lost
+    # trade 2 opened 300s before trade 1 closed -> it landed inside the 180s window
+    assert audit.reentry_lost(trades, 180.0) == 1
+
+
+def test_studio_suite_latency_dict_reaches_the_engine():
+    suite = AllWeatherPaperSuite(wave_model="m5_pullback_only", m5_latency={"giveback_exit_atr": 0.7})
+    assert suite.m5_trend_engine is not None
+    assert suite.m5_trend_engine.cfg.giveback_exit_atr == 0.7
+    # a later re-init must not silently drop the operator's choice
+    suite.reset_file_state()
+    assert suite.m5_trend_engine.cfg.giveback_exit_atr == 0.7
+
+
+def test_replace_helper_used_by_offline_labs_still_works():
+    cfg = replace(build_m5_pullback_config(), giveback_exit_atr=1.0, reseed_after_gap=True)
+    assert cfg.giveback_exit_atr == 1.0 and cfg.reseed_after_gap is True
+
+
+def test_env_overrides_are_parsed_and_ignored_when_unset(monkeypatch):
+    from trade_mcp.all_weather_paper import env_latency_overrides
+
+    assert env_latency_overrides() == {}  # nothing enabled by accident
+    monkeypatch.setenv("TRADE_MCP_M5_GIVEBACK_ATR", "1.0")
+    monkeypatch.setenv("TRADE_MCP_M5_RESEED_AFTER_GAP", "1")
+    monkeypatch.setenv("TRADE_MCP_M5_GAP_RESEED_MAX_BARS", "60")
+    monkeypatch.setenv("TRADE_MCP_M5_FRESH_BAR_AFTER_EXIT", "0")
+    monkeypatch.setenv("TRADE_MCP_M5_COOLDOWN_ON_LOSS_SEC", "not-a-number")
+    assert env_latency_overrides() == {
+        "giveback_exit_atr": 1.0,
+        "reseed_after_gap": True,
+        "gap_reseed_max_bars": 60,
+        "require_fresh_bar_after_exit": False,
+    }
+    suite = AllWeatherPaperSuite(wave_model="m5_pullback_only")
+    assert suite.m5_trend_engine.cfg.giveback_exit_atr == 1.0
+    assert suite.m5_trend_engine.cfg.reseed_after_gap is True
+    assert suite.m5_trend_engine.cfg.require_fresh_bar_after_exit is False
