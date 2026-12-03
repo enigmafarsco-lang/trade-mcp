@@ -80,7 +80,7 @@ LEDGER_PNL = ("net_pnl_usd", "pnl_usd", "profit_usd", "pnl", "profit")
 
 LEDGER_SIDE = ("side", "type", "action")
 
-LEDGER_STOP = ("stop_at_entry", "initial_stop", "stop", "sl", "stop_price", "sl_price")
+LEDGER_STOP = ("stop_at_entry", "initial_stop", "stop_final", "stop", "sl", "stop_price", "sl_price")
 
 LEDGER_PEAK = ("peak_favorable", "best_px", "peak_price", "mfe_price", "max_price", "peak")
 
@@ -319,7 +319,15 @@ def journal_capability(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """
     n = len(rows) or 1
     peak_key = Counter(r.get("peak_key") for r in rows if r.get("peak_key"))
+    # A field can exist under a name this script does not know. Showing the real keys of a
+    # few losing stop rows turns "0.0% present" into either a real gap or a naming bug.
+    stop_rows = [r for r in rows if r["reason"] in STOP_REASONS]
+    keys_seen: Counter = Counter()
+    for r in stop_rows[:400]:
+        for k in r.get("keys") or []:
+            keys_seen[k] += 1
     return {
+        "stop_row_keys": [k for k, _ in keys_seen.most_common(18)],
         "rows": len(rows),
         "with_stop_price": sum(1 for r in rows if r.get("stop", 0.0) > 0),
         "with_peak": sum(1 for r in rows if r.get("peak_key")),
@@ -345,6 +353,10 @@ def print_capability(cap: dict[str, Any]) -> None:
           f"'gave the profit back' is {'ANSWERABLE' if cap['pct_peak'] > 50 else 'NOT ANSWERABLE'}")
     print(f"  symbol present       {cap['pct_precise_symbol']:>5.1f}%   -> per-symbol ranking "
           f"covers {cap['with_precise_symbol']} rows")
+    if cap.get("stop_row_keys"):
+        print(f"  real keys on a losing stop row: {', '.join(cap['stop_row_keys'])}")
+        print("     (if a peak or stop field appears here under another name, the block above")
+        print("      is under-reporting and this list is where the alias belongs)")
     if cap["peak_field"]:
         print(f"  peak field used: {', '.join(f'{k} ({v})' for k, v in cap['peak_field'])}")
     missing = []
@@ -1482,7 +1494,7 @@ def print_stops(st: dict[str, Any]) -> None:
         print("  'entered into a reversal' and 'was green and gave it back' look identical.")
         print("  This is the one number that would separate a bad ENTRY from a bad EXIT.")
 
-LEDGER_REPORT_VERSION = "2026-12-03.7"
+LEDGER_REPORT_VERSION = "2026-12-03.8"
 # Printed in the header so an out-of-date copy is visible immediately, without a hash check.
 BLOCKS_IN_THIS_VERSION = (
     "HARD_SL COHORT",
