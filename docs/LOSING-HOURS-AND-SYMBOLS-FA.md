@@ -490,7 +490,7 @@ CONTROL GROUP, same symbols measured on the raw tick tape:
 ```bash
 mkdir -p ~/lat-audit && cd ~/lat-audit
 
-curl -sSL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/d2d748d177da57bfe1675dac58302b5a63f90aae" \
+curl -sSL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/fe8f5515e65e2809b23428e990a7cc7a8bfa61c8" \
   | tar -xz --strip-components=1 --wildcards \
       '*/scripts/ab_stop_atr_replay.py' \
       '*/scripts/audit_ledger.py' \
@@ -502,7 +502,7 @@ sha256sum scripts/ab_stop_atr_replay.py scripts/audit_ledger.py | cut -c1-16
 باید **دقیقاً** این دو خط باشد؛ اگر نه دانلود ناقص یا نسخه‌ی قدیمی است:
 
 ```
-8e7dfc0fbbccc3b5      <- scripts/ab_stop_atr_replay.py
+ab95ac468de879e1      <- scripts/ab_stop_atr_replay.py
 6d7c55c8fc2fae97      <- scripts/audit_ledger.py
 ```
 
