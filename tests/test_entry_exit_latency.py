@@ -716,3 +716,26 @@ def test_worst_trades_flags_a_loss_far_beyond_the_normal_stop():
     # 59.81 / 6.0 = 10x the symbol's normal stop loss => not a stop
     assert worst[0]["x_normal_stop"] == pytest.approx(9.97, abs=0.02)
     assert worst[0]["gap_or_size_suspect"] is True
+
+
+def test_rows_that_close_before_they_open_are_not_fast_trades(tmp_path):
+    """A negative hold is two clocks in one record, not a 30-second stop out."""
+    rows = [
+        {"symbol": "AUDJPY_i", "engine": "M5", "side": "buy", "opened": T0, "closed": T0 + 900,
+         "entry": 1.0, "exit": 1.0, "pnl": -35.0, "reason": "hard_sl", "file": "m",
+         "clock_skew": False},
+        {"symbol": "DJCJPC_i", "engine": "M5", "side": "buy", "opened": T0 + 5000,
+         "closed": T0 + 900, "entry": 1.0, "exit": 1.0, "pnl": -25.0, "reason": "hard_sl",
+         "file": "m", "clock_skew": True},
+    ]
+    t = audit.hypothesis_tests(rows)
+    # a 15-minute hold is not "instant"; the point is that the skewed row is not counted
+    # either, so the cohort is empty rather than containing a fake 30-second trade
+    assert t["instant_stop_cohort"]["trades"] == 0
+    # the 15-minute row sorts last of the two losses, so ask for both
+    verdicts = [v["verdict"] for v in audit.worst_trades(rows, limit=2)]
+    assert "clock skew" in verdicts  # the negative-hold row is labelled, not silently used
+    assert rows[1]["closed"] - rows[1]["opened"] < 0
+    rep = audit.ledger_report(rows)
+    assert rep["clock_skew_rows"] == 1
+    assert rep["hold_min_med"] == 15.0  # only the sane row counts

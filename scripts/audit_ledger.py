@@ -100,6 +100,8 @@ STOP_REASONS = frozenset({"hard_sl", "hard_stop_loss", "stop_loss", "broker_sl_h
 
 INSTANT_STOP_SEC = 180.0
 
+CLOCK_SKEW_TOLERANCE_SEC = 60.0
+
 def max_plausible_hold_h() -> float:
     """Longest hold a paper basket can survive: max_hold_bars x M5, plus a weekend gap."""
     return 72.0
@@ -154,6 +156,7 @@ def read_ledger_rows(files: list[Path]) -> tuple[list[dict[str, Any]], dict[str,
                         "spread": _num(_pick(row, LEDGER_SPREAD)),
                         "qty": _num(_pick(row, LEDGER_QTY)),
                         "keys": sorted(row.keys()),
+                        "clock_skew": (closed - opened) < -CLOCK_SKEW_TOLERANCE_SEC,
                         "file": f.name,
                     }
                 )
@@ -214,7 +217,9 @@ def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dic
     nets = [r["pnl"] for r in rows]
     wins = [n for n in nets if n > 0]
     gl = -sum(n for n in nets if n < 0)
-    holds = sorted(max(0.0, r["closed"] - r["opened"]) for r in rows)
+    holds = sorted(
+        max(0.0, r["closed"] - r["opened"]) for r in rows if not r.get("clock_skew")
+    )
     lost = 0
     by_symbol_rows: dict[str, list[dict[str, Any]]] = {}
     for r in rows:
@@ -230,6 +235,7 @@ def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dic
     dup_key: Counter = Counter((r["symbol"], round(r["closed"]), round(r["pnl"], 2)) for r in rows)
     dup_rows = [r for r in rows if dup_key[(r["symbol"], round(r["closed"]), round(r["pnl"], 2))] > 1]
     clean = [r for r in rows if r not in long_rows and r not in dup_rows]
+    skewed = [r for r in rows if r.get("clock_skew")]
     clean_nets = [r["pnl"] for r in clean]
     total_nets = [r["pnl"] for r in rows]
     notes: list[str] = []
@@ -261,6 +267,16 @@ def ledger_report(rows: list[dict[str, Any]], *, cooldown: float = 180.0) -> dic
         "wr": round(100.0 * len(wins) / len(rows), 1),
         "pf": round(sum(wins) / gl, 2) if gl > 0 else None,
         "hold_min_med": round(holds[len(holds) // 2] / 60.0, 1) if holds else 0.0,
+        "clock_skew_rows": len(skewed),
+        "clock_skew_examples": [
+            {
+                "symbol": r["symbol"],
+                "file": r["file"],
+                "closed_utc": datetime.fromtimestamp(r["closed"], tz=timezone.utc).strftime("%m-%d %H:%M"),
+                "hold_min": round((r["closed"] - r["opened"]) / 60.0, 1),
+            }
+            for r in sorted(skewed, key=lambda r: r["closed"] - r["opened"])[:5]
+        ],
         "cooldown": cooldown,
         "reentry_inside_cooldown": lost,
         "by_reason": finish(by_reason),
@@ -419,8 +435,18 @@ def worst_trades(rows: list[dict[str, Any]], limit: int = 10) -> list[dict[str, 
     for r in sorted(rows, key=lambda r: r["pnl"])[:limit]:
         med = stop_median_by_symbol.get(r["symbol"], 0.0)
         mult = round(-r["pnl"] / med, 2) if med > 0 and r["pnl"] < 0 else None
+        hold_min = (r["closed"] - r["opened"]) / 60.0
+        if r.get("clock_skew"):
+            verdict = "clock skew"
+        elif hold_min >= 60.0:
+            verdict = "held too long"
+        elif mult is not None and mult >= 1.8:
+            verdict = "gap / oversize"
+        else:
+            verdict = "normal stop"
         out.append(
             {
+                "verdict": verdict,
                 "symbol": r["symbol"],
                 "utc": datetime.fromtimestamp(r["closed"], tz=timezone.utc).strftime("%m-%d %H:%M"),
                 "hold_min": round((r["closed"] - r["opened"]) / 60.0, 1),
@@ -428,7 +454,7 @@ def worst_trades(rows: list[dict[str, Any]], limit: int = 10) -> list[dict[str, 
                 "reason": r["reason"],
                 "stop_median_for_symbol": round(med, 2) if med else None,
                 "x_normal_stop": mult,
-                "gap_or_size_suspect": bool(mult is not None and mult >= 1.8),
+                "gap_or_size_suspect": verdict == "gap / oversize",
             }
         )
     return out
@@ -564,7 +590,13 @@ def hypothesis_tests(
     keep_winners = _bucket([r for r in rows if r["reason"] in winners])
 
     # 7) the instant-stop cohort: entered and stopped out almost immediately
-    instant = [r for r in rows if r["reason"] in STOP_REASONS and r["closed"] - r["opened"] <= INSTANT_STOP_SEC]
+    instant = [
+        r
+        for r in rows
+        if r["reason"] in STOP_REASONS
+        and not r.get("clock_skew")
+        and r["closed"] - r["opened"] <= INSTANT_STOP_SEC
+    ]
     instant_ids = {id(r) for r in instant}
     no_instant = _bucket([r for r in rows if id(r) not in instant_ids])
     no_instant["dropped"] = base["trades"] - no_instant["trades"]
@@ -731,13 +763,15 @@ def print_worst(rows: list[dict[str, Any]]) -> None:
     print("=" * 120)
     print("WORST SINGLE TRADES  |  is the loss a stop, a gap, or a position that is too big?")
     print("=" * 120)
-    print(f"  {'close (UTC)':12s} {'symbol':>12s} {'hold':>7s} {'net$':>9s} {'reason':>18s} {'vs symbol stop':>15s}")
+    print(
+        f"  {'close (UTC)':12s} {'symbol':>12s} {'hold':>7s} {'net$':>9s} {'reason':>18s} "
+        f"{'vs symbol stop':>15s}  verdict"
+    )
     for r in rows:
-        flag = "  <<< GAP/SIZE" if r.get("gap_or_size_suspect") else ""
         ratio = "n/a" if r.get("x_normal_stop") is None else f"{r['x_normal_stop']:.1f}x"
         print(
             f"  {r['utc']:12s} {r['symbol']:>12s} {r['hold_min']:>6.1f}m {r['net']:>+9.2f} "
-            f"{r['reason']:>18s} {ratio:>15s}{flag}"
+            f"{r['reason']:>18s} {ratio:>15s}  {r['verdict']}"
         )
 
 def print_stops(st: dict[str, Any]) -> None:
@@ -798,6 +832,14 @@ def print_ledger(report: dict[str, Any], files: list[Path]) -> None:
         f"  hold_median={report['hold_min_med']}min  re-entry inside {report['cooldown']}s: "
         f"{report['reentry_inside_cooldown']}"
     )
+    if report.get("clock_skew_rows"):
+        print(
+            f"  !! {report['clock_skew_rows']} row(s) CLOSE BEFORE THEY OPEN (a broker-time "
+            "`opened_at` mixed with a UTC close): excluded from hold stats and from the "
+            "instant-stop cohort"
+        )
+        for ex in report.get("clock_skew_examples") or []:
+            print(f"     {ex['file']:38s} {ex['symbol']:>16s} closed {ex['closed_utc']}  hold {ex['hold_min']}m")
     for note in report.get("notes") or []:
         print(f"  !! {note}")
     for title, key in (
