@@ -284,12 +284,12 @@ def pin_day(root, day, symbols):
     return pins
 
 
-def read_tape(pin, s, start, until, manifest):
+def read_tape(pin, s, start, until, manifest, *, endpoints=frozenset()):
     if not pin:
         return None, "missing_file"
     p, st = pin
     with inv.safe_open(p, st) as src:
-        t = lab.Tape(p, st.st_size, start, until, set(), source=src, expected_symbol=s)
+        t = lab.Tape(p, st.st_size, start, until, endpoints, source=src, expected_symbol=s)
         for end in (os.fstat(src.fileno()), p.lstat()):
             if not os.path.samestat(st, end) or (st.st_size, st.st_mtime_ns) != (
                 end.st_size,
