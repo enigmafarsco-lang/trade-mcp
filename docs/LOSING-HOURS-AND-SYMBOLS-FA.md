@@ -505,7 +505,7 @@ sha256sum /tmp/aw-audit/scripts/ab_stop_atr_replay.py \
 باید **دقیقاً** این دو خط را ببینی؛ اگر نه، نسخه‌ی قدیمی است:
 
 ```
-d10602ef32b394d5      <- ab_stop_atr_replay.py
+17811d5717de28aa      <- ab_stop_atr_replay.py
 6d7c55c8fc2fae97      <- audit_ledger.py
 ```
 
