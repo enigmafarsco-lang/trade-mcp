@@ -163,6 +163,9 @@ def _assert_stop_knob(eng) -> None:
         engine = getattr(eng.suite, name, None) if hasattr(eng, "suite") else None
         if engine is not None and hasattr(engine, "cfg"):
             configs.append(engine.cfg)
+    # M5 lives on the wrapper, not the suite, and owns most of the real closes.
+    if getattr(eng, "m5_engine", None) is not None and hasattr(eng.m5_engine, "cfg"):
+        configs.append(eng.m5_engine.cfg)
     def _has_knob(c) -> bool:
         return hasattr(c, "min_sl_atr_mult") or hasattr(c, "min_stop_atr_mult")
 
@@ -373,6 +376,8 @@ def replay(
         # never appear, their stop code was never exercised and their row means nothing.
         "engines": dict(engines_seen.most_common()),
         "stop_mult_seen": sorted({round(float(m), 2) for m in mults_seen}),
+        "m5_stop_atr_mult": float(getattr(eng.m5_engine.cfg, "sl_atr_mult", 0.0)) if eng.m5_engine else None,
+        "m5_floor_mult": float(getattr(eng.m5_engine.cfg, "min_stop_atr_mult", 0.0)) if eng.m5_engine else None,
     }
 
 
@@ -438,6 +443,11 @@ def main(argv: list[str] | None = None) -> int:
                     eng_txt = ", ".join(f"{k}({v})" for k, v in r["engines"].items())
                     print(f"               engines that traded: {eng_txt}")
                     print(f"               stop multipliers in play: {r['stop_mult_seen']}")
+                    if r.get("m5_stop_atr_mult") is not None:
+                        print(
+                            f"               M5 own stop: {r['m5_stop_atr_mult']:.1f}xATR"
+                            f"  |  M5 floor: {r['m5_floor_mult']:.1f}xATR"
+                        )
                 if r["closed"] == 0:
                     print(
                         f"  [note] 0 closes on {r['segments']} segment(s): the tape was cut into "

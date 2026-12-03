@@ -69,6 +69,11 @@ class M5CandleTrendConfig:
     max_climax_atr: float = 2.0       # Anti-Climax: never chase extremes far from EMA8
     max_bar_range_atr: float = 2.6    # Anti-Climax: never enter right after an exhaustion bar
     sl_atr_mult: float = 1.6
+    # Opt-in floor, same meaning as on the tick engines: the stop is at least
+    # min_stop_atr_mult x ATR. 0.0 = today's behaviour (sl_atr_mult alone).
+    # M5 is the engine that owns most of the real closes, and until now it was the
+    # only one with no way to widen its stop at all.
+    min_stop_atr_mult: float = 0.0
     min_sl_spread_mult: float = 3.0
     be_arm_atr: float = 1.5
     be_lock_atr: float = 0.20
@@ -896,6 +901,8 @@ class M5CandleTrendEngine:
                 self.gate_stats["entry_guard"] += 1
                 return events
             sl_dist = max(float(self.cfg.sl_atr_mult) * atr, float(self.cfg.min_sl_spread_mult) * spread)
+            # This engine already sizes its stop from ATR, so the floor can only widen it.
+            sl_dist = max(sl_dist, float(self.cfg.min_stop_atr_mult) * atr)
             ev = self._open_position(ts=ts, bid=bid, ask=ask, side=cand_side, sl_dist=sl_dist, trigger=trig_lbl)
             if ev is not None:
                 events.append(ev)

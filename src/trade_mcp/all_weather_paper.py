@@ -217,6 +217,15 @@ def _build_zscore_mr_24h_cfg(*, leg_lot: float = 0.01, engine_version: str = "v5
     ))
 
 
+def _apply_m5_stop_override(engine: Any) -> None:
+    """Map TRADE_MCP_SL_MIN_ATR onto the M5 engine, which holds its config by reference."""
+    overrides = env_stop_overrides()
+    if not overrides or engine is None or not hasattr(engine, "cfg"):
+        return
+    if hasattr(engine.cfg, "min_stop_atr_mult"):
+        engine.cfg.min_stop_atr_mult = float(overrides["min_sl_atr_mult"])
+
+
 def _apply_stop_overrides(cfg: Any) -> Any:
     """Set the ATR-floor multiplier on any engine config that supports it."""
     overrides = env_stop_overrides()
@@ -475,6 +484,7 @@ class AllWeatherPaperSuite:
             for key, value in {**env_latency_overrides(), **dict(self.m5_latency or {})}.items():
                 if hasattr(self.m5_trend_engine.cfg, key):
                     setattr(self.m5_trend_engine.cfg, key, value)
+            _apply_m5_stop_override(self.m5_trend_engine)
 
         if self._m5_only and self.m5_trend_engine is not None:
             self.engines = {self._m5_name: self.m5_trend_engine}

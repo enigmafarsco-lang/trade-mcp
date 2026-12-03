@@ -830,3 +830,17 @@ def test_atr_floor_reaches_the_engine_that_actually_fires():
     from trade_mcp.fast_snap_engines import _floor_stop
 
     assert _floor_stop(eng.cfg, eng.cfg.hard_stop_price) == 6.0
+
+
+def test_atr_floor_reaches_the_m5_engine(monkeypatch):
+    """M5 owns most of the real closes and used to have no floor knob at all."""
+    from trade_mcp.multi_symbol_aw_v4 import NormalizedAllWeatherV5
+
+    monkeypatch.setenv("TRADE_MCP_SL_MIN_ATR", "1.5")
+    eng = NormalizedAllWeatherV5(symbol="XAUUSD_i", price_scale=1.0, usd_per_price_unit=100.0)
+    assert eng.m5_engine is not None
+    assert eng.m5_engine.cfg.min_stop_atr_mult == 1.5
+    assert eng.m5_engine.cfg.sl_atr_mult == 1.6  # its own ATR stop is untouched
+    monkeypatch.delenv("TRADE_MCP_SL_MIN_ATR")
+    off = NormalizedAllWeatherV5(symbol="XAUUSD_i", price_scale=1.0, usd_per_price_unit=100.0)
+    assert off.m5_engine.cfg.min_stop_atr_mult == 0.0  # opt-in, off by default
