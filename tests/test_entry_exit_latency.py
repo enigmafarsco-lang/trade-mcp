@@ -646,3 +646,16 @@ def test_stop_anatomy_buckets_by_atr_units():
     assert st["stop_atr_median"] == pytest.approx(1.25, abs=0.01)
     assert st["atr_buckets"]["<0.75 ATR (inside noise)"]["trades"] == 1
     assert st["atr_buckets"][">=1.60 ATR"]["net"] == -4.0
+
+
+def test_stop_anatomy_reads_the_journalled_stop_distance():
+    """The champions engine journals a distance, not a price; it must still be usable."""
+    rows = [
+        {"symbol": "XAUUSD_i", "engine": "c", "side": "sell", "opened": T0, "closed": T0 + 60,
+         "entry": 3490.0, "exit": 3495.0, "stop": 0.0, "stop_dist": 5.0, "spread": 0.4,
+         "peak": 0.0, "pnl": -12.0, "reason": "stop_loss", "file": "champions"},
+    ]
+    st = audit.stop_anatomy(rows)
+    assert st["stop_rows_with_price"] == 1
+    assert st["r_median"] == pytest.approx(1.0)
+    assert st["spread_mult_median"] == pytest.approx(12.5)

@@ -86,6 +86,10 @@ LEDGER_PEAK = ("peak_favorable", "best_px", "peak_price", "mfe_price", "max_pric
 
 LEDGER_ATR = ("atr_at_entry", "atr_entry", "atr")
 
+LEDGER_STOP_DIST = ("initial_stop_dist_price", "stop_dist_price", "sl_dist")
+
+LEDGER_SPREAD = ("entry_spread_price", "spread_price", "spread")
+
 LEDGER_QTY = ("total_volume", "volume", "lots", "qty")
 
 LEDGER_REASON = ("exit_reason", "close_reason", "reason")
@@ -143,6 +147,8 @@ def read_ledger_rows(files: list[Path]) -> tuple[list[dict[str, Any]], dict[str,
                         "stop": _num(_pick(row, LEDGER_STOP)),
                         "peak": _mfe(row, side, _num(_pick(row, LEDGER_ENTRY))),
                         "atr": _num(_pick(row, LEDGER_ATR)),
+                        "stop_dist": _num(_pick(row, LEDGER_STOP_DIST)),
+                        "spread": _num(_pick(row, LEDGER_SPREAD)),
                         "qty": _num(_pick(row, LEDGER_QTY)),
                         "keys": sorted(row.keys()),
                         "file": f.name,
@@ -285,6 +291,10 @@ def stop_anatomy(rows: list[dict[str, Any]]) -> dict[str, Any]:
       * how much of the in-trade peak was handed back before the stop.
     """
     stopped = [r for r in rows if r["reason"] in STOP_REASONS]
+    for r in stopped:
+        if r.get("stop", 0.0) <= 0 and r.get("stop_dist", 0.0) > 0 and r["entry"] > 0:
+            sgn0 = 1.0 if r["side"] == "buy" else -1.0
+            r["stop"] = r["entry"] - sgn0 * r["stop_dist"]
     have_stop = [r for r in stopped if r["entry"] > 0 and r.get("stop", 0.0) > 0]
     rs: list[float] = []
     beyond = 0
@@ -322,6 +332,12 @@ def stop_anatomy(rows: list[dict[str, Any]]) -> dict[str, Any]:
         )
         atr_buckets[key].append(r)
 
+    spread_mult: list[float] = []
+    for r in have_stop:
+        if r.get("spread", 0.0) <= 0:
+            continue
+        spread_mult.append(abs(r["entry"] - r["stop"]) / r["spread"])
+
     give_back: list[float] = []
     for r in have_stop:
         mfe = float(r.get("peak") or 0.0)
@@ -342,6 +358,8 @@ def stop_anatomy(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "atr_rows": len(in_atr),
         "stop_atr_median": round(median(in_atr), 2) if in_atr else None,
         "atr_buckets": {k: _bucket(v) for k, v in atr_buckets.items()},
+        "spread_mult_median": round(median(spread_mult), 1) if spread_mult else None,
+        "spread_mult_rows": len(spread_mult),
     }
 
 def key_census(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -620,6 +638,12 @@ def print_stops(st: dict[str, Any]) -> None:
                 continue
             pf = "-" if b.get("pf") is None else f"{b['pf']:.2f}"
             print(f"    {key:28s} {b['trades']:>4d} trades  ${b['net']:>+9.2f}  WR {b['wr']:>5.1f}%  PF {pf}")
+    if st.get("spread_mult_median") is not None:
+        print(
+            f"  stop distance in spreads (median over {st['spread_mult_rows']} trades): "
+            f"{st['spread_mult_median']:.1f}x the entry spread"
+            + ("   <-- a stop this close is inside normal fills" if st["spread_mult_median"] < 3.0 else "")
+        )
     if st.get("giveback_pct_median") is not None:
         print(
             f"  in-trade peak handed back before the stop (median): {st['giveback_pct_median']}% "

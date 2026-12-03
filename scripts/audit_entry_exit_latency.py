@@ -471,6 +471,11 @@ LEDGER_SIDE = ("side", "type", "action")
 LEDGER_STOP = ("stop_at_entry", "initial_stop", "stop", "sl", "stop_price", "sl_price")
 LEDGER_PEAK = ("peak_favorable", "best_px", "peak_price", "mfe_price", "max_price", "peak")
 LEDGER_ATR = ("atr_at_entry", "atr_entry", "atr")
+# Distance (not price) of the ORIGINAL stop from the fill. The champions engine has
+# always journalled this, so the stop anatomy works on historical rows for that file
+# even though `stop_at_entry` only exists on newer ones.
+LEDGER_STOP_DIST = ("initial_stop_dist_price", "stop_dist_price", "sl_dist")
+LEDGER_SPREAD = ("entry_spread_price", "spread_price", "spread")
 LEDGER_QTY = ("total_volume", "volume", "lots", "qty")
 # NOTE: ``reason`` must stay LAST. In the shipped journals ``reason`` is the
 # dispatch label (e.g. a CALM leg routed to a strategy close) while ``exit_reason``
@@ -554,6 +559,8 @@ def read_ledger_rows(files: list[Path]) -> tuple[list[dict[str, Any]], dict[str,
                         "stop": _num(_pick(row, LEDGER_STOP)),
                         "peak": _mfe(row, side, _num(_pick(row, LEDGER_ENTRY))),
                         "atr": _num(_pick(row, LEDGER_ATR)),
+                        "stop_dist": _num(_pick(row, LEDGER_STOP_DIST)),
+                        "spread": _num(_pick(row, LEDGER_SPREAD)),
                         "qty": _num(_pick(row, LEDGER_QTY)),
                         "keys": sorted(row.keys()),
                         "file": f.name,
@@ -708,6 +715,10 @@ def stop_anatomy(rows: list[dict[str, Any]]) -> dict[str, Any]:
       * how much of the in-trade peak was handed back before the stop.
     """
     stopped = [r for r in rows if r["reason"] in STOP_REASONS]
+    for r in stopped:
+        if r.get("stop", 0.0) <= 0 and r.get("stop_dist", 0.0) > 0 and r["entry"] > 0:
+            sgn0 = 1.0 if r["side"] == "buy" else -1.0
+            r["stop"] = r["entry"] - sgn0 * r["stop_dist"]
     have_stop = [r for r in stopped if r["entry"] > 0 and r.get("stop", 0.0) > 0]
     rs: list[float] = []
     beyond = 0
@@ -745,6 +756,12 @@ def stop_anatomy(rows: list[dict[str, Any]]) -> dict[str, Any]:
         )
         atr_buckets[key].append(r)
 
+    spread_mult: list[float] = []
+    for r in have_stop:
+        if r.get("spread", 0.0) <= 0:
+            continue
+        spread_mult.append(abs(r["entry"] - r["stop"]) / r["spread"])
+
     give_back: list[float] = []
     for r in have_stop:
         mfe = float(r.get("peak") or 0.0)
@@ -765,6 +782,47 @@ def stop_anatomy(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "atr_rows": len(in_atr),
         "stop_atr_median": round(median(in_atr), 2) if in_atr else None,
         "atr_buckets": {k: _bucket(v) for k, v in atr_buckets.items()},
+        "spread_mult_median": round(median(spread_mult), 1) if spread_mult else None,
+        "spread_mult_rows": len(spread_mult),
+    }
+
+
+def fill_quality(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Did the fill land where the engine thought it did?
+
+    Both engines take a market order but P&L is computed from `avg_entry`, so a wide
+    spread at entry is a loss that appears on the first tick. When the engine also
+    journals its own idea of the spread (`entry_spread_price`), the two are comparable:
+
+      drag_prices = |avg_entry - leg1_entry|      (fill error, in price units)
+
+    A cluster of stop-outs at a few dollars of loss is the signature of the stop being
+    only a couple of spreads away, not of the market being wrong.
+    """
+    drag: list[float] = []
+    per_file: dict[str, list[float]] = defaultdict(list)
+    for r in rows:
+        ref = r.get("leg1_entry") or 0.0
+        if ref <= 0.0 or r["entry"] <= 0.0:
+            continue
+        d = abs(r["entry"] - ref)
+        if d <= 0.0:
+            continue
+        drag.append(d)
+        per_file[r["file"]].append(d)
+    stop_losers = [
+        -r["pnl"]
+        for r in rows
+        if r["reason"] in STOP_REASONS and r["pnl"] < 0
+    ]
+    return {
+        "rows_with_two_entries": len(drag),
+        "fill_drag_median": round(median(drag), 4) if drag else None,
+        "fill_drag_p90": round(sorted(drag)[min(len(drag) - 1, 9 * len(drag) // 10)], 4) if drag else None,
+        "fill_drag_per_file": {
+            k: {"rows": len(v), "median": round(median(v), 4)} for k, v in sorted(per_file.items())
+        },
+        "stop_loss_median_usd": round(median(stop_losers), 2) if stop_losers else None,
     }
 
 
@@ -1031,6 +1089,26 @@ def print_hypotheses(tests: dict[str, Any]) -> None:
         )
 
 
+def print_fills(fq: dict[str, Any], ledger: dict[str, Any]) -> None:
+    if not fq.get("rows_with_two_entries"):
+        return
+    print()
+    print("=" * 120)
+    print("FILL QUALITY  |  did the fill land where the engine thought it did?")
+    print("=" * 120)
+    print(
+        f"  rows with both avg_entry and leg1_entry: {fq['rows_with_two_entries']}   "
+        f"fill drag median={fq['fill_drag_median']} price units  p90={fq['fill_drag_p90']}"
+    )
+    for fname, v in fq["fill_drag_per_file"].items():
+        print(f"    {fname:42s} rows={v['rows']:>4d}  median drag={v['median']}")
+    if fq.get("stop_loss_median_usd") is not None:
+        print(f"  median STOP loss: ${fq['stop_loss_median_usd']:.2f}")
+        cooldown_trades = ledger.get("reentry_inside_cooldown")
+        if cooldown_trades:
+            print(f"  trades entered while still cooling down: {cooldown_trades}")
+
+
 def print_stops(st: dict[str, Any]) -> None:
     if not st.get("stop_rows"):
         return
@@ -1056,6 +1134,12 @@ def print_stops(st: dict[str, Any]) -> None:
                 continue
             pf = "-" if b.get("pf") is None else f"{b['pf']:.2f}"
             print(f"    {key:28s} {b['trades']:>4d} trades  ${b['net']:>+9.2f}  WR {b['wr']:>5.1f}%  PF {pf}")
+    if st.get("spread_mult_median") is not None:
+        print(
+            f"  stop distance in spreads (median over {st['spread_mult_rows']} trades): "
+            f"{st['spread_mult_median']:.1f}x the entry spread"
+            + ("   <-- a stop this close is inside normal fills" if st["spread_mult_median"] < 3.0 else "")
+        )
     if st.get("giveback_pct_median") is not None:
         print(
             f"  in-trade peak handed back before the stop (median): {st['giveback_pct_median']}% "
