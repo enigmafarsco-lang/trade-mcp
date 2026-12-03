@@ -1,0 +1,8 @@
+# Only these public projections belong in bundle directories (no raw inputs or sidecars).
+*
+!/.gitignore
+!/README.md
+!/*/
+!/*/coverage.jsonl
+!/*/model-summary.jsonl
+!/*/comparisons.tsv

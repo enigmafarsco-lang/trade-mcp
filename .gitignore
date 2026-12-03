@@ -34,3 +34,10 @@ logs/
 # Optional root-level paper simulation journal
 /trades_log.json
 /trades_log.json.lock
+
+# Original workstation handoff inputs and private filename/schema key (never stage).
+local-index.json
+inventory.json.gz
+owner-regimes-*.json.gz
+owner-log-map-*/
+owner-study.*/
