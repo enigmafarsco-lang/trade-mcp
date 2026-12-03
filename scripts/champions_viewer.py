@@ -172,6 +172,7 @@ HTML_PAGE = r"""<!doctype html>
     <button id="zoom-in">Zoom +</button>
     <button id="zoom-out">Zoom -</button>
     <button id="reset-view">Reset</button>
+    <button id="shutdown-btn" style="background:#da3633;border-color:#f85149;color:#fff;">Shutdown</button>
   </div>
 </header>
 
