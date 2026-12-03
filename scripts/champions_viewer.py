@@ -471,17 +471,11 @@ window.addEventListener('mousemove', (e) => {
 
 window.addEventListener('resize', resizeCanvas);
 
-fetch('/api/data').then(r => {
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return r.json();
-}).then(data => {
-  RAW = data;
-  renderStatsAndTable();
-  setTimeframe(1);
-  resizeCanvas();
-}).catch(err => {
-  document.getElementById('sym-badge').textContent = 'Error: ' + err.message;
-});
+const RAW_DATA = __INLINE_DATA__;
+RAW = RAW_DATA;
+renderStatsAndTable();
+setTimeframe(1);
+resizeCanvas();
 </script>
 </body>
 </html>
@@ -497,6 +491,7 @@ def main() -> None:
 
     dataset = load_ticks_jsonl(Path(args.ticks)) if args.ticks else generate_offline_gold_data()
     payload = json.dumps(dataset).encode("utf-8")
+    html_bytes = HTML_PAGE.replace("__INLINE_DATA__", json.dumps(dataset)).encode("utf-8")
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -507,12 +502,11 @@ def main() -> None:
                 self.end_headers()
                 self.wfile.write(payload)
             else:
-                body = HTML_PAGE.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Content-Length", str(len(html_bytes)))
                 self.end_headers()
-                self.wfile.write(body)
+                self.wfile.write(html_bytes)
 
         def do_POST(self) -> None:
             if self.path == "/api/shutdown":
