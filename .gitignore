@@ -46,3 +46,6 @@ t2-holdout.*/
 cash-rearm.*/
 overlap.*/
 held-hedge.*/
+
+# Private fresh native-router research journals (never stage quotes).
+native-shadow-*.jsonl.gz

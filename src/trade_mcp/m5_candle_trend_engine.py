@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from trade_mcp.native_observation import observer
+
 
 def _m1_against(side: str, ctx: dict[str, Any] | None) -> bool:
     """True when the M1 bias is strictly opposite `side` (bias 0 / missing = unknown -> False)."""
@@ -561,6 +563,31 @@ class M5CandleTrendEngine:
             }
         ]
 
+    def _entry_stop_distance(self, atr: float, spread: float) -> float:
+        return max(float(self.cfg.sl_atr_mult) * atr, float(self.cfg.min_sl_spread_mult) * spread)
+
+    def _entry_lot(self, sl_dist: float) -> float | None:
+        usd_unit = self._usd_unit()
+        if sl_dist <= 0.0:
+            return None
+        raw_lot = float(self.cfg.target_sl_usd) / (sl_dist * usd_unit)
+        lot = _quantize_lot(raw_lot, self.cfg.volume_min, self.cfg.volume_step)
+        if self.cfg.max_lot_cap > 0.0 and lot > self.cfg.max_lot_cap:
+            lot = _quantize_lot(self.cfg.max_lot_cap, self.cfg.volume_min, self.cfg.volume_step)
+        actual_risk = sl_dist * lot * usd_unit
+        if actual_risk > float(self.cfg.target_sl_usd) * float(self.cfg.max_risk_overshoot_mult):
+            return None
+        return lot
+
+    def _m1_entry_veto(self, side: str, ctx: dict[str, Any] | None) -> str | None:
+        if self.cfg.m1_impulse_veto and isinstance(ctx, dict):
+            imp = int(ctx.get("impulse") or 0)
+            if (imp < 0 and side == "buy") or (imp > 0 and side == "sell"):
+                return "m1_impulse"
+        elif self.cfg.m1_counter_veto and _m1_against(side, ctx):
+            return "m1_counter"
+        return None
+
     def _open_position(
         self,
         *,
@@ -572,15 +599,8 @@ class M5CandleTrendEngine:
         trigger: str,
     ) -> dict[str, Any] | None:
         entry = ask if side == "buy" else bid
-        usd_unit = self._usd_unit()
-        if sl_dist <= 0.0:
-            return None
-        raw_lot = float(self.cfg.target_sl_usd) / (sl_dist * usd_unit)
-        lot = _quantize_lot(raw_lot, self.cfg.volume_min, self.cfg.volume_step)
-        if self.cfg.max_lot_cap > 0.0 and lot > self.cfg.max_lot_cap:
-            lot = _quantize_lot(self.cfg.max_lot_cap, self.cfg.volume_min, self.cfg.volume_step)
-        actual_risk = sl_dist * lot * usd_unit
-        if actual_risk > float(self.cfg.target_sl_usd) * float(self.cfg.max_risk_overshoot_mult):
+        lot = self._entry_lot(sl_dist)
+        if lot is None:
             return None
         d = max(2, min(6, int(self.cfg.digits)))
         stop = round((entry - sl_dist) if side == "buy" else (entry + sl_dist), d + 1)
@@ -733,20 +753,18 @@ class M5CandleTrendEngine:
             events.extend(self.close_open(ts, bid, ask, reason="trend_flip"))
             self.cooldown_until = 0.0
 
+        # The tap sees the actual closed-bar decision, AFTER management / native flip.
+        # Never flatten a basket, clear a cooldown, or call a custom guard for observation.
+        if cand_side and (tap := observer.get()) is not None:
+            tap.m5_candidate(self, cand_side, trig_lbl, bar, external_has_open, atr, spread, m1_context)
+
         # 4) Open new position if flat and no sibling engine holds an open trade
         if cand_side and self.basket is None and not external_has_open and float(ts) >= self.cooldown_until:
-            # M1 counter-trend veto: EMA_PB/ST_FLIP signal is still only the M5 layer;
-            # if the tape on M1 says the opposite side, stand aside instead of
-            # buying/selling straight into the counter-move.
-            if bool(self.cfg.m1_impulse_veto) and isinstance(m1_context, dict):
-                imp = int(m1_context.get("impulse") or 0)
-                if (imp < 0 and cand_side == "buy") or (imp > 0 and cand_side == "sell"):
-                    return events
-            elif bool(self.cfg.m1_counter_veto) and _m1_against(cand_side, m1_context):
+            if self._m1_entry_veto(cand_side, m1_context):
                 return events
             if self.cfg.entry_guard is not None and self.cfg.entry_guard(self, cand_side, m1_context, bar):
                 return events
-            sl_dist = max(float(self.cfg.sl_atr_mult) * atr, float(self.cfg.min_sl_spread_mult) * spread)
+            sl_dist = self._entry_stop_distance(atr, spread)
             ev = self._open_position(ts=ts, bid=bid, ask=ask, side=cand_side, sl_dist=sl_dist, trigger=trig_lbl)
             if ev is not None:
                 events.append(ev)

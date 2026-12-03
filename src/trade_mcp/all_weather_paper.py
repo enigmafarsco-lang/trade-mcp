@@ -33,6 +33,7 @@ from trade_mcp.m5_candle_trend_engine import (
     build_m5_pullback_config,
     build_m5_supertrend_config,
 )
+from trade_mcp.native_observation import observer
 from trade_mcp.quant_github_accel_lab import TickRobustZScoreConfig, TickRobustZScoreEngine
 from trade_mcp.s1_impulse_audit import PullbackDipEngine, pullback_dip_profiles
 from trade_mcp.s1_velocity_surfer import S1VelocitySurferEngine, build_s1_profile_config
@@ -549,11 +550,14 @@ class AllWeatherPaperSuite:
                 if other_name != self._m5_name and other_eng.basket is None and hasattr(other_eng, "cooldown_until"):
                     other_eng.cooldown_until = max(float(other_eng.cooldown_until), ts + 2.0)
 
+        tap = observer.get()
         for eng_name in tick_order:
             eng = self.engines[eng_name]
             had_shock_pend = (
                 coord_v4 and eng_name == "SHOCK10_DYN_RUN" and self.shock_engine.pending_order is not None
             )
+            if tap is not None:
+                tap.before_engine(eng_name, eng, bid, ask, m1_context)
             if isinstance(eng, M5CandleTrendEngine):
                 other_open = any(
                     e.basket is not None for n, e in self.engines.items() if n != eng_name
@@ -573,7 +577,11 @@ class AllWeatherPaperSuite:
                 and self.fast_shock_engine is not None
                 and self.fast_shock_engine.basket is not None
             ):
+                if tap is not None:
+                    tap.coordinated_veto(eng_name, self.shock_engine.pending_order)
                 self.shock_engine.pending_order = None
+            if tap is not None:
+                tap.after_engine(eng_name, eng, evs)
             for ev in evs:
                 ev_copy = dict(ev)
                 ev_copy["engine"] = eng_name
