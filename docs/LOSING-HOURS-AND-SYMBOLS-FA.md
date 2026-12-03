@@ -490,7 +490,7 @@ CONTROL GROUP, same symbols measured on the raw tick tape:
 ```bash
 mkdir -p ~/lat-audit && cd ~/lat-audit
 
-curl -sSL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/fe8f5515e65e2809b23428e990a7cc7a8bfa61c8" \
+curl -sSL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/954b40b357bbda1e232ff99686e5c18eb6161427" \
   | tar -xz --strip-components=1 --wildcards \
       '*/scripts/ab_stop_atr_replay.py' \
       '*/scripts/audit_ledger.py' \
@@ -502,7 +502,7 @@ sha256sum scripts/ab_stop_atr_replay.py scripts/audit_ledger.py | cut -c1-16
 باید **دقیقاً** این دو خط باشد؛ اگر نه دانلود ناقص یا نسخه‌ی قدیمی است:
 
 ```
-ab95ac468de879e1      <- scripts/ab_stop_atr_replay.py
+f921ea4d9c620d61      <- scripts/ab_stop_atr_replay.py
 6d7c55c8fc2fae97      <- scripts/audit_ledger.py
 ```
 
@@ -565,6 +565,22 @@ unset TRADE_MCP_SL_MIN_ATR TRADE_MCP_MAX_DAILY_LOSS_USD \
 تقریباً نصف شده (۱۳ → ۷). یعنی همین چیزی که در دفتر معاملات دیدیم: استاپ داخل نویز
 عادی طلا بود. تِیپ مصنوعی است، پس فقط برای «آیا مکانیزم کار می‌کند» معتبر است —
 عدد نهایی باید از `s1_ticks_*.jsonl` واقعی بیاید.
+
+---
+
+## باگ چهارم: M5 کف ATR نداشت
+
+ریپلی بعد از اصلاح‌ها نشان داد در طلای واقعی **اکثر معاملات را M5 می‌سازد** —
+و M5 تنها موتوری بود که هیچ knob کفی نداشت (`sl_atr_mult=2.2` از قبل ATR-محور است).
+یعنی هر بازوی A/B روی موتوری که مهم بود، عملاً هیچ کاری نمی‌کرد.
+
+| چه بود | حالا |
+|---|---|
+| `M5CandleTrendConfig` هیچ فیلد کفی نداشت | `min_stop_atr_mult` (پیش‌فرض ۰.۰ = رفتار امروز) |
+| override از سمت suite ساخته می‌شد ولی M5 را نمی‌دید | هم suite و هم wrapper آن را می‌گیرند |
+| ردیف ریپلی نمی‌گفت M5 چه استاپی دارد | هر ردیف: `M5 own stop: 2.2xATR | M5 floor: 1.5xATR` |
+
+`sl_atr_mult` دست‌نخورده مانده؛ کف فقط می‌تواند پهن‌تر کند، نه تنگ‌تر.
 
 ---
 
