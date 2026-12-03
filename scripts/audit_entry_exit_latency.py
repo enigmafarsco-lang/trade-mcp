@@ -215,19 +215,23 @@ def build_engine(
     risk_mult: float = 1.0,
     overrides: dict[str, Any] | None = None,
     capital: float = 1000.0,
+    session_hours_only: bool = False,
 ) -> M5CandleTrendEngine:
-    """Mirror the live workers: native prices, symbol USD unit, gold safety caps."""
+    """Mirror the live worker: native prices, symbol USD unit, gold safety caps.
+
+    ``session_hours_only`` is False by default because the Studio starts the
+    multi-symbol worker WITHOUT ``--session-hours-only``: the deployed engine takes
+    24h entries guarded by the HTF/freeze rules. Restricting it to each exchange's
+    own hours here would replay a different engine than the one being complained
+    about, which is exactly how an earlier run under-counted the real trades.
+    """
     is_gold = symbol.upper().startswith("XAUUSD")
     spec = DEFAULT_ALPARI_SPECS.get(symbol)
+    hours = (spec.active_hours_srv if spec is not None else None) if session_hours_only else None
     if is_gold:
         kw: dict[str, Any] = dict(
-            symbol=symbol,
-            usd_per_price_unit=100.0,
-            volume_min=0.01,
-            volume_step=0.01,
-            digits=2,
-            risk_multiplier=risk_mult,
-            active_server_hours=None,
+            symbol=symbol, usd_per_price_unit=100.0, volume_min=0.01, volume_step=0.01,
+            digits=2, risk_multiplier=risk_mult, active_server_hours=hours,
         )
     elif spec is not None:
         kw = dict(
@@ -237,17 +241,12 @@ def build_engine(
             volume_step=float(spec.volume_step),
             digits=int(spec.digits),
             risk_multiplier=risk_mult,
-            active_server_hours=None,
+            active_server_hours=hours,
         )
     else:
         kw = dict(
-            symbol=symbol,
-            usd_per_price_unit=1.0,
-            volume_min=0.01,
-            volume_step=0.01,
-            digits=2,
-            risk_multiplier=risk_mult,
-            active_server_hours=None,
+            symbol=symbol, usd_per_price_unit=1.0, volume_min=0.01, volume_step=0.01,
+            digits=2, risk_multiplier=risk_mult, active_server_hours=hours,
         )
     eng = M5CandleTrendEngine(cfg=MODELS[model](**kw), initial_capital_usd=float(capital))
     for key, value in (overrides or {}).items():
@@ -426,8 +425,13 @@ def lateness(trades: list[Trade]) -> dict[str, Any]:
         "green_then_loss_usd": round(sum(t.pnl for t in green_then_loss), 2),
         "giveback_usd": round(sum(t.giveback for t in trades), 2),
         "peak_mfe_usd": round(sum(max(0.0, t.mfe_usd) for t in trades), 2),
+        # A closed trade can never realise more than its own in-trade peak, so one
+        # loss bigger than the whole measured MFE must not turn the ratio into a
+        # meaningless -1.7e9%. Clamp per trade and say so in the report.
         "kept_pct_of_peak": round(
-            100.0 * sum(t.pnl for t in trades) / max(1e-9, sum(max(0.0, t.mfe_usd) for t in trades)), 1
+            100.0 * sum(min(t.pnl, max(0.0, t.mfe_usd)) for t in trades)
+            / max(1e-9, sum(max(0.0, t.mfe_usd) for t in trades)),
+            1,
         ),
         "median_bars_peak_to_exit": round(median(t.bars_from_peak for t in trades), 1),
         "exits_inside_first_half_of_bar": round(
