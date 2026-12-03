@@ -360,7 +360,11 @@ def stop_anatomy(rows: list[dict[str, Any]]) -> dict[str, Any]:
     give_back: list[float] = []
     for r in have_stop:
         mfe = float(r.get("peak") or 0.0)
-        if mfe <= 0.0:
+        stop_dist_px = abs(r["entry"] - r["stop"])
+        # A "peak" larger than the stop distance by many multiples is not a peak, it is a
+        # mismatched field (absolute price, another symbol, another units base). Accepting
+        # it silently produced a "handed back 779%" line, which cannot be true.
+        if mfe <= 0.0 or (stop_dist_px > 0.0 and mfe > 4.0 * stop_dist_px):
             continue
         sgn = 1.0 if r["side"] == "buy" else -1.0
         give_back.append(100.0 * (mfe - sgn * (r["exit"] - r["entry"])) / mfe)
@@ -373,6 +377,12 @@ def stop_anatomy(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "exited_beyond_stop": beyond,
         "exited_before_stop": short,
         "peak_rows": len(give_back),
+        "peak_rejected": sum(
+            1 for r in have_stop
+            if float(r.get("peak") or 0.0) > 0.0
+            and abs(r["entry"] - r["stop"]) > 0.0
+            and float(r["peak"]) > 4.0 * abs(r["entry"] - r["stop"])
+        ),
         "giveback_pct_median": round(median(give_back), 1) if give_back else None,
         "atr_rows": len(in_atr),
         "stop_atr_median": round(median(in_atr), 2) if in_atr else None,
@@ -1404,8 +1414,17 @@ def print_stops(st: dict[str, Any]) -> None:
             f"  in-trade peak handed back before the stop (median): {st['giveback_pct_median']}% "
             f"over {st['peak_rows']} trades that were green at some point"
         )
+    elif st.get("peak_rejected"):
+        print(f"  in-trade peak: {st['peak_rejected']} recorded peaks rejected as impossible"
+              " (>4x the stop distance, i.e. a mismatched field)")
+    elif not st.get("peak_rows"):
+        # Silence here is not "no give-back"; it is "the journal cannot answer". Saying so
+        # stops a later reader from treating a missing field as a measured zero.
+        print("  in-trade peak: NOT MEASURABLE -- the journals record no peak/MFE price, so")
+        print("  'entered into a reversal' and 'was green and gave it back' look identical.")
+        print("  This is the one number that would separate a bad ENTRY from a bad EXIT.")
 
-LEDGER_REPORT_VERSION = "2026-12-03.5"
+LEDGER_REPORT_VERSION = "2026-12-03.6"
 # Printed in the header so an out-of-date copy is visible immediately, without a hash check.
 BLOCKS_IN_THIS_VERSION = (
     "HARD_SL COHORT",
