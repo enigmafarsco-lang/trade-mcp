@@ -544,6 +544,26 @@ def hard_sl_cohort(rows: list[dict[str, Any]]) -> dict[str, Any]:
         )
     cut_rows.sort(key=lambda d: -d["net_gain_if_dropped"])
 
+    # Same honest scoring for the engine axis: stop concentration in one engine is the
+    # strongest signal in this block, so it must be costed, not just counted.
+    eng_rows = []
+    for eng in sorted({r["engine"] for r in rows}):
+        hurt = [r for r in stop if r["engine"] == eng]
+        help_ = [r for r in rows if r["engine"] == eng and r["pnl"] > 0]
+        if not hurt:
+            continue
+        eng_rows.append(
+            {
+                "engine": eng,
+                "stop_trades": len(hurt),
+                "stop_net": round(sum(r["pnl"] for r in hurt), 2),
+                "winner_given_up": round(sum(r["pnl"] for r in help_), 2),
+                "net_gain_if_dropped": round(-sum(r["pnl"] for r in hurt) - sum(r["pnl"] for r in help_), 2),
+                "share_of_stop_loss": round(100.0 * sum(r["pnl"] for r in hurt) / stop_net, 1) if stop_net else 0.0,
+            }
+        )
+    eng_rows.sort(key=lambda d: -d["net_gain_if_dropped"])
+
     return {
         "trades": len(stop),
         "net": round(stop_net, 2),
@@ -555,6 +575,7 @@ def hard_sl_cohort(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "by_hold": deciles(hold_bucket, "hold"),
         "chain": dict(chain_counts),
         "cut_symbols": cut_rows,
+        "cut_engines": eng_rows,
         "winners_total": round(winners, 2),
     }
 
@@ -579,6 +600,11 @@ def print_hard_sl(hs: dict[str, Any]) -> None:
     if first + again:
         print(f"  -- first stop vs re-entry after a stop: first {first}   after a stop {again}"
               f"  ({100.0 * again / (first + again):.0f}% are repeats)")
+    print("  -- drop-one-engine, scored honestly (winner given up is subtracted):")
+    for d in hs.get("cut_engines", [])[:6]:
+        print(f"     {d['engine']:24s} stops {d['stop_trades']:>3d} ${d['stop_net']:>+9.2f}"
+              f"  ({d['share_of_stop_loss']:>4.1f}% of stop loss)  winners forgone ${d['winner_given_up']:>+8.2f}"
+              f"  net gain if dropped ${d['net_gain_if_dropped']:>+9.2f}")
     print("  -- drop-one-symbol, scored honestly (winner given up is subtracted):")
     for d in hs["cut_symbols"][:6]:
         print(f"     {d['symbol']:18s} stops {d['stop_trades']:>3d} ${d['stop_net']:>+9.2f}"
@@ -954,6 +980,14 @@ def walk_forward_filter(rows: list[dict[str, Any]], *, min_trades: int = 3,
                 key=lambda kv: kv[1],
             )
             bad_syms = {name for name, net in ranked[:k] if net < 0}
+            eng_net: dict[str, list[float]] = defaultdict(list)
+            for r in past:
+                eng_net[r["engine"]].append(r["pnl"])
+            ranked_e = sorted(
+                ((name, sum(v)) for name, v in eng_net.items() if len(v) >= min_trades),
+                key=lambda kv: kv[1],
+            )
+            bad_eng = {name for name, net in ranked_e[:k] if net < 0}
             hour_net: dict[int, list[float]] = defaultdict(list)
             for r in past:
                 hour_net[datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour].append(r["pnl"])
@@ -964,6 +998,7 @@ def walk_forward_filter(rows: list[dict[str, Any]], *, min_trades: int = 3,
             kept = [
                 r for r in today
                 if r["symbol"] not in bad_syms
+                and r["engine"] not in bad_eng
                 and datetime.fromtimestamp(r["closed"], tz=timezone.utc).hour not in bad_hours
             ]
             base = sum(r["pnl"] for r in today)
@@ -972,6 +1007,7 @@ def walk_forward_filter(rows: list[dict[str, Any]], *, min_trades: int = 3,
                 "base": round(base, 2), "kept": round(keep, 2), "delta": round(keep - base, 2),
                 "trades": len(today), "kept_trades": len(kept),
                 "blocked_symbols": len(bad_syms), "blocked_hours": len(bad_hours),
+                "blocked_engines": len(bad_eng),
             }
             total_base += base
             total_kept += keep
@@ -1058,6 +1094,7 @@ def print_walk_forward(wf: dict[str, Any], by_day: dict[str, Any]) -> None:
     print(f"  B/C/D above are in-sample: the filter was picked by looking at all {wf['days']} days,")
     print("  then scored on those same days. The answer is inside the choice.")
     print("  Here the filter is rebuilt each morning from EARLIER days only, then tested on the day.")
+    print("  the width blocks the worst K of each of: symbol, engine, hour")
     print(f"  {'width':>10s} {'trades kept':>12s} {'net$':>11s} {'delta$':>10s}"
           f" {'better':>7s} {'worse':>6s} {'worst day':>10s}")
     for key, arm in wf["arms"].items():
@@ -1067,7 +1104,8 @@ def print_walk_forward(wf: dict[str, Any], by_day: dict[str, Any]) -> None:
     print(f"  baseline on the same days: ${wf['net_base']:+.2f}")
     for day, d in wf["per_day"].items():
         print(f"     {day}  base ${d['base']:>+8.2f}  kept ${d['kept']:>+8.2f}  delta ${d['delta']:>+8.2f}"
-              f"   blocked {d['blocked_symbols']} sym / {d['blocked_hours']} h")
+              f"   blocked {d['blocked_symbols']} sym / {d['blocked_engines']} eng"
+              f" / {d['blocked_hours']} h")
     v = by_day.get("variants") or {}
     if v:
         print(f"  -- day-by-day consistency of every in-sample variant (baseline ${by_day['base_net']:+.2f})")
@@ -1367,7 +1405,7 @@ def print_stops(st: dict[str, Any]) -> None:
             f"over {st['peak_rows']} trades that were green at some point"
         )
 
-LEDGER_REPORT_VERSION = "2026-12-03.4"
+LEDGER_REPORT_VERSION = "2026-12-03.5"
 # Printed in the header so an out-of-date copy is visible immediately, without a hash check.
 BLOCKS_IN_THIS_VERSION = (
     "HARD_SL COHORT",
