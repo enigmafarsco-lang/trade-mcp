@@ -98,7 +98,7 @@
 ## کاری که باید بکنی
 
 ```
-cd ~/lat-audit; rm -f a.tgz; curl -sSLo a.tgz --retry 3 https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/SHA; tar -xzf a.tgz --strip-components=1; sh ./patched --logs-dir ~/trade-mcp-live/logs --exclude AUDJPY_i US30_i
+cd ~/lat-audit; rm -f a.tgz; curl -sSLo a.tgz --retry 3 https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/2a16c8c3579525ea12d0bdde8f9a7f7ad759e571; tar -xzf a.tgz --strip-components=1; sh ./patched --logs-dir ~/trade-mcp-live/logs --exclude AUDJPY_i US30_i
 ```
 
 بخش `BAND`. **خط `کف ضرر -20 اول: N روز` و `سقف سود +30 اول: M روز`.**
