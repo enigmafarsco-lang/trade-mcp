@@ -72,6 +72,22 @@ for i in range(1, len(RK)):
     _marg.append((RK[i-1]['risk_pct'], RK[i]['risk_pct'], dn, dd, dn/dd if dd > 0 else float('inf')))
 risk_marg_rows = "\n".join(
     f"| {fa(a)}٪→{fa(b)}٪ | {usd(dn)} | {usd(dd)} | {fa(f'{m:.2f}')} |" for a, b, dn, dd, m in _marg)
+m5J = json.load(open(R + '/results_m5only.json'))
+ST = m5J['spread_test_oos']
+def _srow(k):
+    d = ST[k]
+    sp = fa(f"{d['spread_usd']:.2f}")
+    return f"| {sp} | {usd(d['H1']['net'])} | {usd(d['M5']['net'])} | {usd(d['total_net'])} |"
+m5_spread_rows = "\n".join(_srow(k) for k in ('native', 'wide'))
+h1_sp_delta = ST['wide']['H1']['net'] - ST['native']['H1']['net']
+m5_sp_delta = ST['wide']['M5']['net'] - ST['native']['M5']['net']
+def _crow(w):
+    p = m5J['pyramid_1r'][w]; m = m5J['m5only'][w]
+    delta = m['net_after_cost_usd'] - p['net_after_cost_usd']
+    pd = fa(f"{p['max_dd_usd_after']:.2f}"); md = fa(f"{m['max_dd_usd_after']:.2f}")
+    return f"| {w} | {usd(p['net_after_cost_usd'])} | {usd(m['net_after_cost_usd'])} | {usd(delta)} | {pd} | {md} |"
+m5_cost_rows = "\n".join(_crow(w) for w in ('train', 'oos'))
+oos_cost_pct = (m5J['m5only']['oos']['net_after_cost_usd'] - m5J['pyramid_1r']['oos']['net_after_cost_usd']) / m5J['pyramid_1r']['oos']['net_after_cost_usd'] * 100
 
 B = get(train, 'baseline'); P = get(train, 'pyramid_1r')
 OB = get(oos, 'baseline'); OP = get(oos, 'pyramid_1r')
@@ -542,6 +558,27 @@ doc += f"""
 گامِ {fa('0.75')}→{fa('1.0')} تقریباً مجانی است ({fa('655')}$ سود برای فقط {fa('4')}$ DD). گامِ {fa('1.0')}→{fa('1.5')} سودِ خوب می‌دهد ولی DD را دو برابر می‌کند. گامِ {fa('1.5')}→{fa('2.0')} هم سودِ کمتر به‌ازای ریسک می‌دهد هم PF را خراب می‌کند.
 
 **توصیه:** برای حسابِ زنده، **{fa(risk_best_pct)}٪** پیش‌فرضِ متعادل است (سودِ سالانه ~{fa('226')}٪ روی {fa('1000')}$، DD فقط ~{fa('17.8')}٪، PF {fa('2.143')}). اگر هدف حداکثرِ سود است و DDِ {fa('35')}٪ را می‌پذیری، {fa('1.5')}٪؛ ولی {fa('2.0')}٪ توصیه نمی‌شود. این یک انتخابِ تحملِ ریسک است، نه بهینه‌سازیِ سیگنال.
+
+
+### ۶-۱۲) زاویه‌ی موتور H1 — فرضِ اسپرد رد شد؛ حذفِ H1 سود را می‌کاهد (نه افزایش)
+
+مشاهده: روی الپاری موتور H1 سربه‌سر بود (+{fa('95')}$ از {fa('81')} معامله) ولی روی Exness سودده (+{fa('518')}$). فرض: شاید لبه‌ی H1 به اسپردِ پهن حساس است. **آزمونِ کنترل‌شده:** همان مسیرِ قیمتیِ Exness OOS، فقط اسپرد را {fa('0.16')}→{fa('0.40')} کردیم:
+
+| اسپرد | H1 net$ | M5 net$ | جمع net$ |
+| :--- | ---: | ---: | ---: |
+{m5_spread_rows}
+
+**فرض رد شد:** H1 تقریباً تکان نخورد ({usd(h1_sp_delta)}$، {fa('−1.3')}٪) ولی M5 بیشتر افت کرد ({usd(m5_sp_delta)}$، {fa('−5.6')}٪). پس H1 به اسپرد **مقاوم** است (استاپ/هدفِ پهن‌تر ⇒ اسپردِ اضافه ناچیز). ضعفِ H1 روی الپاری **دوره‌ای** است، نه مکانیزمِ اسپرد.
+
+**با این حال حذفِ H1 را آزمودیم (`pyr1r_m5only`):**
+
+| پنجره | pyramid_1r net$ | m5only net$ | اختلاف | DD pyramid | DD m5only |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+{m5_cost_rows}
+
+حذفِ H1 روی OOS **{fa(f'{abs(oos_cost_pct):.0f}')}٪ سود را می‌کاهد** ({fa('−745')}$) هرچند DD را نصف و PF را بالا می‌برد. سهمِ H1 در دوره‌ها به‌شدت متغیر و غیرقابل‌پیش‌بینی است: train +{fa('10')}$، OOS +{fa('745')}$، سالِ الپاری +{fa('95')}$. ⇒ حذفِ H1 یک **قمارِ کاهشِ DD** است، نه افزایشِ سود؛ ممکن است درست قبل از دوره‌ای که H1 سودِ بزرگ می‌سازد خاموشش کنی.
+
+**حکم:** هر دو موتور نگه داشته می‌شوند (`pyramid_1r`). این زاویه افزایشِ سود نداد ولی یک تأییدِ استحکام داد: استراتژی به پهن‌شدنِ اسپرد مقاوم است. `pyr1r_m5only` به‌عنوان ابزارِ لب ماند (پیش‌فرض خاموش، توصیه نمی‌شود).
 
 
 ---

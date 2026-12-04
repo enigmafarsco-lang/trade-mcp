@@ -49,6 +49,10 @@ VARIANTS: dict[str, dict] = {
     "pyr1r_chop62":    {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_chop_max": 61.8},
     # M5 entries only 07-17 UTC (London open -> NY overlap end; cut thin NY afternoon)
     "pyr1r_sess717":   {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_m5_sess_start": 7, "lab_m5_sess_end": 17},
+    # --- batch 6: M5-only (H1 veto). Spread hypothesis TESTED & REFUTED: on the same
+    # Exness path, spread 0.16->0.40 left H1 ~flat (-1.3%) while M5 fell -5.6%. H1 is
+    # spread-robust; its Alpari weakness is period-specific. Kept as a lab tool, NOT recommended.
+    "pyr1r_m5only":    {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_disable_h1": True},
     # --- batch 2: chandelier trail + combinations of the two winning knobs ---
     "chand25":         {"lab_trail_mode": "chandelier", "lab_chandelier_atr": 2.5},
     "chand20":         {"lab_trail_mode": "chandelier", "lab_chandelier_atr": 2.0},

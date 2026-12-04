@@ -27,8 +27,13 @@ class LabChampions(ChampionsPaperEngine):
                  lab_consec_loss_n: int = 0, lab_consec_pause_hours: float = 24.0,
                  lab_regime_er_min: float = 0.0, lab_regime_er_n: int = 24,
                  lab_chop_max: float = 0.0, lab_chop_n: int = 14,
-                 lab_m5_sess_start: int = -1, lab_m5_sess_end: int = -1, **kw):
+                 lab_m5_sess_start: int = -1, lab_m5_sess_end: int = -1,
+                 lab_disable_h1: bool = False, **kw):
         super().__init__(**kw)
+        # Feed-conditional engine switch (default off): skip H1_DONCHIAN50_LONDON
+        # entries entirely. M5 alignment still uses H1 bars; only H1 entries vetoed.
+        self.lab_disable_h1 = bool(lab_disable_h1)
+        self.lab_h1_blocks = 0
         # Literature-grounded regime gates (default off): Kaufman ER veto, CHOP veto,
         # gold session window. ER/CHOP computed on CLOSED H1 bars, gate both engines;
         # session window gates M5 only (H1 engine is already London 08-16).
@@ -121,6 +126,10 @@ class LabChampions(ChampionsPaperEngine):
                 self._lab_chop_h1 = 100.0 * math.log10(str_ / rng) / math.log10(m)
 
     def _open_position(self, **kw):
+        # Feed-conditional: veto H1 entries (wide-spread feeds where H1 edge dies).
+        if self.lab_disable_h1 and kw.get("engine") == self.ENGINE_H1:
+            self.lab_h1_blocks += 1
+            return None
         # Regime vetoes (literature-grounded): stand down on NEW entries in chop.
         if self.lab_regime_er_min > 0 and self._lab_er_h1 is not None \
                 and self._lab_er_h1 < self.lab_regime_er_min:
