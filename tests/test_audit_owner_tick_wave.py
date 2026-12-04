@@ -15,6 +15,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "audit_owner_tick_wave", ROOT / "scripts" / "audit_owner_tick_wave.py"
@@ -281,3 +283,61 @@ def test_inspect_reports_partial_journal_coverage(tmp_path: Path) -> None:
 
 def test_inspect_survives_an_empty_root(tmp_path: Path) -> None:
     assert audit.inspect(str(tmp_path), "XAUUSD_i") == 0
+
+
+# ---------------------------------------------------------------- journal A/B
+
+
+def test_journal_time_accepts_every_format_the_engine_writes() -> None:
+    """+00:00 offsets and Z suffixes must parse; strptime-only returned None for both."""
+    cases = {
+        "2026-11-26T17:35:50+00:00": 1_795_714_550.0,
+        "2026-11-26T17:35:50Z": 1_795_714_550.0,
+        "2026-11-26T17:35:50.123456+00:00": 1_795_714_550.123456,
+        "2026-11-26 17:35:50": 1_795_714_550.0,
+        1_795_714_550: 1_795_714_550.0,
+    }
+    for raw, want in cases.items():
+        got = audit.journal_time({"closed_at": raw})
+        assert got is not None and abs(got - want) < 0.5, (raw, got)
+
+
+def test_journal_time_returns_none_instead_of_zero_for_junk() -> None:
+    assert audit.journal_time({"closed_at": "not a date"}) is None
+    assert audit.journal_time({"symbol": "XAUUSD_i"}) is None
+
+
+def test_engine_pnl_counts_only_the_same_symbol_inside_the_window(tmp_path: Path) -> None:
+    p = tmp_path / "j.jsonl"
+    p.write_text("\n".join([
+        json.dumps({"symbol": "XAUUSD_i", "closed_at": "2026-11-26T10:00:00+00:00",
+                    "net_pnl_usd": 2.0}),
+        json.dumps({"symbol": "NAS100_i", "closed_at": "2026-11-26T10:00:00+00:00",
+                    "net_pnl_usd": 99.0}),          # wrong symbol
+        json.dumps({"symbol": "XAUUSD_i", "closed_at": "2026-11-27T10:00:00+00:00",
+                    "net_pnl_usd": 50.0}),          # outside window
+        json.dumps({"symbol": "XAUUSD_i", "closed_at": "2026-11-26T11:00:00+00:00",
+                    "net_pnl_usd": -1.5}),
+    ]) + "\n")
+    rows = audit.load_journal(p)
+    lo = audit.journal_time({"closed_at": "2026-11-26T09:00:00Z"})
+    hi = audit.journal_time({"closed_at": "2026-11-26T12:00:00Z"})
+    got = audit.engine_pnl(rows, "XAUUSD_i", lo, hi)
+    assert got["matched"] == 2
+    assert got["net_pnl_usd"] == pytest.approx(0.5)
+
+
+def test_load_journal_reports_torn_lines_instead_of_hiding_them(tmp_path: Path, capsys) -> None:
+    p = tmp_path / "j.jsonl"
+    p.write_text(json.dumps({"symbol": "XAUUSD_i", "closed_at": 1.0, "net_pnl_usd": 1}) +
+                 "\n" + '{"symbol": "XAUUSD_i", "closed_at": "2026-11' + "\n")
+    rows = audit.load_journal(p)
+    assert len(rows) == 1
+    assert "1 journal lines were unreadable" in capsys.readouterr().out
+
+
+def test_compare_block_says_flat_engine_not_loss(tmp_path: Path, capsys) -> None:
+    out = {"variants": {"target1_pos1": {"net_usd": 5.0}}}
+    audit.compare_block(out, [], "XAUUSD_i", 0.0, 10.0)
+    text = capsys.readouterr().out
+    assert "no readable journal rows" in text

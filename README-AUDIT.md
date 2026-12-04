@@ -8,7 +8,7 @@
 |---|---|
 | [`docs/ALGORITHM-AUDIT-FA.md`](docs/ALGORITHM-AUDIT-FA.md) | گزارش کامل: ۱۰ ایراد با مسیر فایل و خط، باگ «تشخیص شتاب»، باگ قانون خروج، مسیر دقیق لاگ‌ها، و جدول آزمون‌ها |
 | [`scripts/audit_owner_tick_wave.py`](scripts/audit_owner_tick_wave.py) | آزمون آفلاینِ سبک شما روی `logs/s1_ticks_<SYM>_<DATE>.jsonl` — تقسیم پنجره بر اساس **زمان**، هدف ۱/۲ دلار، تا ۲۰ پوزیشن هم‌زمان، اسپرد و تأخیر واقعی |
-| [`tests/test_audit_owner_tick_wave.py`](tests/test_audit_owner_tick_wave.py) | ۲۲ تست hermetic: باگ «حرکت خطی = شتاب»، خواندن `.jsonl.gz`، سشن جدا برای هر فایل، `--diag`، و `--inspect` |
+| [`tests/test_audit_owner_tick_wave.py`](tests/test_audit_owner_tick_wave.py) | ۲۷ تست hermetic: باگ «حرکت خطی = شتاب»، خواندن `.jsonl.gz`، سشن جدا برای هر فایل، `--diag`، و `--inspect` |
 | [`docs/NEXT-ON-YOUR-MACHINE-FA.md`](docs/NEXT-ON-YOUR-MACHINE-FA.md) | برنامهٔ اجرا روی ماشین خودتان با دادهٔ واقعی: کدام دستور، چه انتظاری، و از چه عددی به بعد آزمون بی‌اعتبار است |
 
 ## اجرا روی دادهٔ خودتان (فقط‌خواندنی، ORDERS=0)
@@ -28,6 +28,11 @@ python3 /path/to/scripts/audit_owner_tick_wave.py \
 
 # فقط ببین ژورنال‌ها چقدر پوشش دارند (قبل از هر تحلیل پهنای استاپ)
 python3 /path/to/scripts/audit_owner_tick_wave.py --logs-dir logs --inspect
+
+# سبک در برابر موتور فعلی، در همان پنجرهٔ زمانی
+python3 /path/to/scripts/audit_owner_tick_wave.py \
+    --logs-dir logs --symbol XAUUSD_i --day 20261202 --targets 1 \
+    --journal logs/multi_symbol_aw_v5_trades.jsonl
 ```
 
 **قبل از هر نتیجه‌گیری، خط `density` را بخوان.** اگر پنجره به‌طور میانگین

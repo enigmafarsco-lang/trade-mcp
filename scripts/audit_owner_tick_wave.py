@@ -390,6 +390,112 @@ def detect_burst(times, mids, lo, hi, cfg: Config, spread: float,
     return (1 if total > 0 else -1), v2, total
 
 
+# ---------------------------------------------------------------- journal A/B
+
+
+def load_journal(path: Path) -> list[dict]:
+    """Read an engine journal. Rows without a usable closed time are dropped.
+
+    A half-written last line is normal (the engine appends live); a torn line in
+    the middle is not. Count them so a "0 matched" answer cannot hide them.
+    """
+    rows: list[dict] = []
+    if not path.is_file():
+        return rows
+    bad = 0
+    with _open_text(path) as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                bad += 1
+                continue
+            if isinstance(r, dict) and journal_time(r) is not None:
+                rows.append(r)
+            else:
+                bad += 1
+    if bad:
+        print(f"note      : {bad:,} journal lines were unreadable or had no closed "
+              f"time and were skipped ({path.name}).")
+    return rows
+
+
+def journal_time(r: dict) -> float | None:
+    raw = r.get("closed_at") or r.get("closed") or r.get("closed_utc")
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    raw_s = str(raw).strip()
+    # real journals write "2026-11-26T17:35:50.123456+00:00" or "...Z"; strptime
+    # with a fixed format silently returns None for both -> every row dropped.
+    try:
+        dt = datetime.fromisoformat(raw_s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        pass
+    txt = raw_s.replace("Z", "")
+    for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S",
+                "%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%d %H:%M:%S.%f"):
+        try:
+            return datetime.strptime(txt, fmt).replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            continue
+    return None
+
+
+def engine_pnl(rows: list[dict], symbol: str, lo: float, hi: float) -> dict:
+    """Engine realised P&L on the same symbol inside the same label window."""
+    want = {symbol, symbol.replace("_i", ""), symbol + ".r"}
+    picked = []
+    for r in rows:
+        if str(r.get("symbol") or r.get("ticker") or "") not in want:
+            continue
+        t = journal_time(r)
+        if t is None or not (lo <= t <= hi):
+            continue
+        picked.append(r)
+    pnl = 0.0
+    for r in picked:
+        v = r.get("net_pnl_usd", r.get("net_pnl", r.get("pnl")))
+        try:
+            pnl += float(v) if v is not None else 0.0
+        except (TypeError, ValueError):
+            continue
+    return {"symbol": symbol, "journal_rows": len(rows),
+            "matched": len(picked), "net_pnl_usd": round(pnl, 2)}
+
+
+def compare_block(out: dict, rows: list[dict], symbol: str,
+                  lo: float, hi: float) -> None:
+    eng = engine_pnl(rows, symbol, lo, hi)
+    print()
+    print(f"engine vs style, {symbol}, same window "
+          f"({datetime.fromtimestamp(lo, timezone.utc):%Y-%m-%d %H:%M} .. "
+          f"{datetime.fromtimestamp(hi, timezone.utc):%H:%M} label time):")
+    if not rows:
+        print("  no readable journal rows found - nothing to compare. Check the path.")
+        return
+    if eng["matched"] == 0:
+        print(f"  the engine closed 0 {symbol} trades in this window "
+              f"(of {eng['journal_rows']:,} journal rows).")
+        print("  That means the live engine was flat here, not that it lost.")
+        return
+    style = out["variants"].get("target1_pos1", {}).get("net_usd")
+    print(f"  live engine : {eng['matched']:4d} trades   net {eng['net_pnl_usd']:+9.2f}$")
+    if style is None:
+        print("  this style  :       (add --targets 1 to print the 1$ row)")
+    else:
+        print(f"  this style  :          net {style:+9.2f}$ (target 1$, 1 position)")
+    print("  -> read the trade counts before the dollars: 3 trades and 300 trades "
+          "are not a contest.")
+
+
 # ---------------------------------------------------------------- report
 
 
@@ -634,6 +740,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="only quotes at/after this UTC label time, e.g. 2026-11-26T17:35:50")
     p.add_argument("--until", default="",
                    help="only quotes at/before this UTC label time")
+    p.add_argument("--journal", default="",
+                   help="engine journal (.jsonl) to compare against in the same window")
     p.add_argument("--json", default="", help="write a machine-readable summary here")
     a = p.parse_args(argv)
     if a.inspect:
@@ -715,7 +823,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"holes     : {len(holes):,} gaps > 3s, largest {max(holes):.0f}s. "
               f"A window that straddles one is refused as 'gap_in_window'.")
         print("            That is the recorder asleep, not a tradable move.")
-    # If each session is shorter than the window, bur of the window is missing.
+    # If each session is shorter than the window, part of the window is missing.
     span_sessions = [(r[-1][0] - r[0][0]) for _, r in sessions if len(r) > 1]
     if span_sessions and max(span_sessions) < a.window * 2:
         print(f"DISPERSE  : every session is shorter than {a.window*2:.0f}s, so the")
@@ -770,6 +878,7 @@ def main(argv: list[str] | None = None) -> int:
                     rejects[k] = rejects.get(k, 0) + v
             trades.sort(key=lambda t: t["closed"])
             s = summarise(trades, cfg, censored)
+            s["span"] = [rows[0][0], rows[-1][0]]
             s["bursts_detected"] = bursts
             s["refused"] = refused
             s["rejected"] = rejects
@@ -801,6 +910,14 @@ def main(argv: list[str] | None = None) -> int:
             print("        so pass --window 2.0 --min-quotes 3, or feed a denser file.")
             print("     3. 'not_accelerating': the tape really is a straight line; the")
             print("        engine is right to stay out and 0 trades is the correct answer.")
+
+    if a.journal:
+        jpath = Path(a.journal).expanduser()
+        if not jpath.is_file():
+            alt = Path(a.logs_dir).expanduser().parent / "logs" / jpath.name
+            if alt.is_file():
+                jpath = alt
+        compare_block(out, load_journal(jpath), a.symbol, rows[0][0], rows[-1][0])
 
     if a.per_file:
         print()

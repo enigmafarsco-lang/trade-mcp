@@ -151,36 +151,46 @@ python3 ./scripts/audit_owner_tick_wave.py \
 
 ---
 
-## ۴) مقایسهٔ منصفانه با موتور فعلی
+## ۴) مقایسهٔ منصفانه با موتور فعلی — در همان پنجره
 
-مهم‌ترین سؤال این است: **آیا سبک تو از M5_EMA_PULLBACK_PRO بهتر است؟** با تیک‌های همان بازه:
+**اول یک هشدار:** اسکریپت `owner_method_backtest.py` که در شاخهٔ دیگر هست، «همیشه در بازار و فِید M1» را می‌آزماید — یعنی **عکس** سبک تو (که بیرون از بازار می‌ماند تا شتاب بیاید). اگر آن را «آزمون سبک من» بگیری، نتیجه‌اش گمراه‌کننده است. آن را فقط برای مقایسهٔ «موتور فعلی» نگاه کن.
+
+راه درست، مقایسهٔ **در همان پنجره** است. همان ابزار، ژورنال موتور را می‌خواند و جمع P&L نماد را در همان بازهٔ زمانی محاسبه می‌کند:
 
 ```bash
-cd ~/lat-audit
-tar -xzf a.tgz --strip-components=1 \
-    --wildcards '*/scripts/audit_owner_tick_wave.py' \
-    --wildcards '*/scripts/owner_method_backtest.py'
+cd ~/lat-audit && rm -f a.tgz
+curl -sSLo a.tgz --retry 3 "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/refs/heads/arena/0128583f-trade-mcp"
+tar -xzf a.tgz --strip-components=1 --wildcards '*/scripts/audit_owner_tick_wave.py'
 
-# سبک تو: همان تیک‌ها، هدف ۱ دلار، حداکثر ۲ پوزیشن
 python3 ./scripts/audit_owner_tick_wave.py \
   --logs-dir ~/trade-mcp-live/logs --symbol XAUUSD_i \
   --day 20261130 20261201 20261202 20261203 20261204 \
-  --targets 1 --max-positions 2 --per-file --json /tmp/mine.json
-
-# موتوری که الان در حال اجراست: همان روزها، از ژورنال خودش
-python3 ./scripts/owner_method_backtest.py --hours 24 --entry fade \
-  --logs-dir ~/trade-mcp-live/logs \
-  --journal ~/trade-mcp-live/logs/multi_symbol_aw_v5_trades.jsonl \
-  --out /tmp/engine.json
+  --targets 1 --max-positions 2 --per-file \
+  --journal ~/trade-mcp-live/logs/multi_symbol_aw_v5_trades.jsonl
 ```
 
-**قاعدهٔ تصمیم که از قبل تعیین می‌کنیم (تا بعداً خودمان را گول نزنیم):**
+آخر خروجی یک بلوک `engine vs style` می‌بینی:
+
+```
+engine vs style, XAUUSD_i, same window (2026-12-01 09:00 .. 2026-12-05 21:00 label time):
+  live engine :   12 trades   net      +4.80$
+  this style  :          net      -9.30$ (target 1$, 1 position)
+  -> read the trade counts before the dollars: 3 trades and 300 trades are not a contest.
+```
+
+**سه چیزی که این بلوک نمی‌گوید:**
+
+1. اگر نوشت `the engine closed 0 XAUUSD_i trades in this window`، معنی‌اش **مسطح بودن موتور** است، نه ضرر. موتور فعلی روی XAU با آن ژورنال چند نمادی کار نمی‌کند.
+2. اگر نوشت `N journal lines were unreadable`، آن خط‌های نصفه‌کاره را بشمار — موتور در حال نوشتن است و خط آخر نصفه است؛ ولی اگر N بزرگ بود، ژورنال آسیب دیده.
+3. مقایسهٔ دلاری منصفانه نیست اگر تعداد معامله‌ها خیلی متفاوت باشد. **اول تعداد، بعد دلار.**
+
+**قاعدهٔ تصمیم که از قبل می‌گذاریم (تا بعداً خودمان را گول نزنیم):**
 
 | شرط | تصمیم |
 |---|---|
-| سبک من در PART B با PF>1.2 **و** از موتور فعلی بهتر | ارزش یک سایه (shadow) دارد |
-| سبک من مثبت ولی از موتور بدتر | نه — تغییرش نده |
-| سبک من منفی | همان آستانه را روی دو نماد دیگر (NAS100_i, US30_i) هم امتحان کن. اگر همه منفی بودند، **این سبک روی این نمادها در این بازار کار نمی‌کند** و باید کنار گذاشته شود |
+| سبک تو در PART B با PF>1.2 **و** بهتر از موتور در همان پنجره | ارزش یک سایه (shadow) دارد |
+| سبک تو مثبت ولی از موتور بدتر | نه — تغییرش نده |
+| سبک تو منفی | همین را روی دو نماد دیگر (`NAS100_i`, `US30_i`) هم بزن. اگر هر سه منفی بودند، سبک روی این نمادها در این بازار کار نمی‌کند |
 
 ---
 
@@ -197,18 +207,18 @@ python3 ./scripts/owner_method_backtest.py --hours 24 --entry fade \
 
 ---
 
-## آنچه پس از این سه دستور خواهیم داشت
+## آنچه پس از این چهار دستور خواهیم داشت
 
 | سؤال | جوابش با چه چیزی | وضعیت |
 |---|---|---|
 | «سبک ۱–۲ دلاری روی تیک ۲.۵ ثانیه‌ای کار می‌کند؟» | `audit_owner_tick_wave.py` روی ۸ روز XAU | **قابل جواب الان** — دستور ۲ |
 | «۲۰ هم‌زمان بهتر است یا بدتر؟» | همان ابزار با `--max-positions 1 2 6` | **قابل جواب الان** — همان دستور |
 | «پهنای استاپ ۱.۶ ATR خوب است؟» | `stop_geometry_test.py` | **نه** — ۲.۲۳٪ پوشش. نیاز به دورهٔ تازه |
-| «الگوریتم فعلی یا سبک من؟» | مقایسهٔ دستور ۴ | **قابل جواب الان** — با شرط تعیین‌شده از قبل |
+| «الگوریتم فعلی یا سبک من؟» | بلوک `engine vs style` در دستور ۴ | **قابل جواب الان** — با شرط تعیین‌شده از قبل. فقط اول تعداد معامله‌ها را مقایسه کن |
 
 سه چیز را با خودت ببر: **(۱)** اگر density زیر ۱۰ بود، آزمون تیک اصلاً معتبر نیست؛ **(۲)** آن ۲.۲۳٪ را با هیچ تحلیل به ۱۰۰٪ تبدیل نکن؛ **(۳)** آستانه را روی PART A بگذار و PART B را یک بار و بدون تغییر بخوان.
 
 ---
 
-*فایل ابزار: `scripts/audit_owner_tick_wave.py` — ۲۲ تست hermetic در `tests/test_audit_owner_tick_wave.py`.
+*فایل ابزار: `scripts/audit_owner_tick_wave.py` — ۲۷ تست hermetic در `tests/test_audit_owner_tick_wave.py`.
 هیچ سفارش، هیچ تغییر در `~/trade-mcp-live`، هیچ deploy. ORDERS=0.*
