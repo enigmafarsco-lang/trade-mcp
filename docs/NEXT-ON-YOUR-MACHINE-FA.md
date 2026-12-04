@@ -13,21 +13,6 @@ cd ~/lat-audit/arena-0128583f || exit 1
 rm -rf scripts && mkdir -p scripts
 
 # فایل‌ها از همان کامیت من دانلود می‌شوند (نه از شاخهٔ شناور)
-# کاری که الان باید بکنی — یک بلوک، یک فایل کپی
-
-> این سند فقط یک کار می‌خواهد: **یک بلوک را کپی کن، بگذار اجرا شود، فایل `report.txt` را برای من بفرست.**
-> هیچ معامله‌ای باز نمی‌شود، هیچ چیزی در `~/trade-mcp-live` نوشته نمی‌شود. ORDERS=0.
-
----
-
-## آن یک بلوک — همه‌اش را با هم کپی کن
-
-```bash
-mkdir -p ~/lat-audit/arena-0128583f
-cd ~/lat-audit/arena-0128583f || exit 1
-rm -rf scripts && mkdir -p scripts
-
-# فایل‌ها از همان کامیت من دانلود می‌شوند (نه از شاخهٔ شناور)
 SHA=7633d75aa4d92aa5ccb976e0d0f79d2b8787bc2a
 curl -sSLo a.tgz --retry 3 "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/$SHA"
 tar -xzf a.tgz --strip-components=1 --wildcards '*/scripts/*.py'
