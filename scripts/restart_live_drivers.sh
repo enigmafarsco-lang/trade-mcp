@@ -14,6 +14,33 @@ LIVE="${HOME}/trade-mcp-live"
 VENV="$LIVE/.venv"
 LOG="$LIVE/logs"
 
+# ── --exclude ─────────────────────────────────────────────────────────────
+# «حذف AUDJPY_i و US30_i» نتیجه‌ی walk-forward روی ۹۰۳ معامله است. اینجا
+# فقط دستور اجرا ساخته می‌شود؛ تصمیم در راننده گرفته می‌شود. اگر پرچم را
+# پاس ندهیم، راننده همان ۲۱ نماد را اجرا می‌کند و هیچ هشداری نمی‌دهد —
+# پس اسکریپت باید خودش بگوید که پرچم را برده یا نه.
+EXCLUDE_ARGS=""
+STOP=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --exclude)
+            shift
+            while [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; do
+                EXCLUDE_ARGS="$EXCLUDE_ARGS $1"
+                shift
+            done
+            ;;
+        --stop)
+            STOP=1
+            shift
+            ;;
+        *)
+            echo "  ⚠ پرچم ناشناخته: $1 — ندیده گرفته شد." >&2
+            shift
+            ;;
+    esac
+done
+
 echo "================================================================"
 echo "1) کد درست است؟"
 echo "================================================================"
@@ -73,7 +100,7 @@ echo
 echo "================================================================"
 echo "4) اقدام"
 echo "================================================================"
-if [ "${1:-}" = "--stop" ]; then
+if [ "$STOP" -eq 1 ]; then
     if [ -z "${PIDS}" ]; then
         echo "  چیزی برای بستن نیست."
     else
@@ -96,19 +123,30 @@ else
     echo "  یا خودت در ترمینالشان Ctrl+C بزن."
 fi
 
-cat <<'EOF'
-
-  ── ترمینال ۱: چند-نمادی ──
-  cd ~/trade-mcp-live
-  .venv/bin/python scripts/daytrade_multi_symbol_live.py --preset all --model v5_m5_pullback --record
-
-  ── ترمینال ۲: طلا ──
-  cd ~/trade-mcp-live
-  .venv/bin/python scripts/daytrade_gold_demo_live.py --risk-mult 1 --model v5_m5_pullback --record --execute-demo
-
-  بعد از ~۱۶ دقیقه، اولین کلوز:
-  tail -1 ~/trade-mcp-live/logs/multi_symbol_aw_v5_trades.jsonl | grep -c peak_favorable
-EOF
+echo
+echo "  ── ترمینال ۱: چند-نمادی ──"
+echo "  cd ~/trade-mcp-live"
+if [ -n "$EXCLUDE_ARGS" ]; then
+    echo "  .venv/bin/python scripts/daytrade_multi_symbol_live.py --preset all \\"
+    echo "      --model v5_m5_pullback --record --exclude$EXCLUDE_ARGS"
+    echo
+    echo "  ★ --exclude$EXCLUDE_ARGS"
+    echo "    باید در خروجی راننده این خط را ببینی:"
+    echo "      [exclude] N نماد برداشته شد: ..."
+    echo "    اگر ندیدی، پرچم اعمال نشده — همان ۲۱ نماد اجرا می‌شود."
+else
+    echo "  .venv/bin/python scripts/daytrade_multi_symbol_live.py --preset all --model v5_m5_pullback --record"
+    echo
+    echo "  ⓘ بدون --exclude. اگر جواب walk-forward را می‌خواهی، این‌گونه:"
+    echo "      bash $0 --exclude AUDJPY_i US30_i"
+fi
+echo
+echo "  ── ترمینال ۲: طلا ──"
+echo "  cd ~/trade-mcp-live"
+echo "  .venv/bin/python scripts/daytrade_gold_demo_live.py --risk-mult 1 --model v5_m5_pullback --record --execute-demo"
+echo
+echo "  بعد از ~۱۶ دقیقه، اولین کلوز:"
+echo "  tail -1 ~/trade-mcp-live/logs/multi_symbol_aw_v5_trades.jsonl | grep -c peak_favorable"
 
 echo
 echo "  هیچ پروسه‌ای بدون گفتن --stop بسته نمی‌شود."
