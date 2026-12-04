@@ -310,7 +310,8 @@ def print_quality(q: dict) -> None:
 
 
 def simulate(rows, *, window, accel, target, stop, max_hold, max_positions,
-             lot, unit, fee, exit_rule: str, trail_give: float = 0.5) -> dict:
+             lot, unit, fee, exit_rule: str, trail_give: float = 0.5,
+             arm_at: float = 0.0) -> dict:
     """Evaluate one exit rule on the SAME entries.
 
     exit_rule:
@@ -355,7 +356,7 @@ def simulate(rows, *, window, accel, target, stop, max_hold, max_positions,
             elif exit_rule == "decel":
                 vel = _vel(times, mids, lo, i, window / 2) * s
                 p["peak_vel"] = max(p["peak_vel"], vel)
-                if p["peak_vel"] > 0 and vel <= p["peak_vel"] * 0.5 and net > 0:
+                if p["peak_vel"] > 0 and vel <= p["peak_vel"] * 0.5 and net >= arm_at:
                     p["decel"] = p.get("decel", 0) + 1
                 else:
                     p["decel"] = 0

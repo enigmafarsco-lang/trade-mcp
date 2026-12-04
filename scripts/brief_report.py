@@ -171,8 +171,13 @@ def section_ticks(root: Path, symbols: list[str]) -> tuple[list[str], dict]:
 
 
 def section_wave(cfg_args) -> list[str]:
+    """Two questions, in this order:
+
+    (a) does the style make money with the exit it ships with?
+    (b) could a different exit on the SAME entries fix it?
+    """
     out = ["", "=" * 78,
-           "3) تنظیم موج — همان سبک تو روی همین روزها",
+           "3) تنظیم موج — سبک تو روی همین روزها",
            "=" * 78]
     try:
         aw = _load("audit_wave_mod", "audit_owner_tick_wave.py")
@@ -194,65 +199,224 @@ def section_wave(cfg_args) -> list[str]:
         out.append("  تیک قابل‌استفاده نبود.")
         return out
 
-    header = (f"  {'پنجره':>6} {'هدف':>5} {'ن':>7} {'برد٪':>6} {'net$':>9} "
-              f"{'PF':>6} {'DD$':>7} {'hold':>6} {'کندل':>6}")
+    def pooled(cfg):
+        trades, censored, per_day = [], [], []
+        for _f, seg in sessions:
+            res = aw.run(seg, cfg)
+            trades.extend(res.trades)
+            censored.extend(res.censored)
+            per_day.append(sum(t["net_usd"] for t in res.trades))
+        return aw.summarise(trades, cfg, censored), per_day
+
+    def row(s, window, target, days_ok, total_days, stop, arm=None):
+        ex = s.get("exits") or {}
+        pf = s["pf"] if s["pf"] is not None else float("nan")
+        bits = f"  {window:>6g} {target:>5g} {stop:>6g}"
+        if arm is not None:
+            bits += f" {arm:>5g}"
+        bits += (f" {s['trades']:>7} {s['win_rate_pct']:>6.1f} {s['net_usd']:>9.2f} "
+                 f"{pf:>6.2f} {s['avg_win']:>8.2f} {s['max_dd_usd']:>8.2f} "
+                 f"{days_ok:>2}/{total_days}")
+        return bits
+
+    # ---- the entry funnel: does the burst condition ever fire on this feed?
+    out.append("  ۳-الف) قیف ورود — شرط شتاب روی این فید اصلاً آتش می‌شود؟")
+    out.append(f"     {'پنجره':>6} {'تیک':>9} {'نازک':>7} {'حرکت‌کوچک':>10} "
+               f"{'بدون‌شتاب':>9} {'تغییرجهت':>8} {'موج':>6}")
+    for window in cfg_args.windows:
+        cfg = aw.Config(window=window, min_quotes=cfg_args.min_quotes)
+        rej = {"thin": 0, "move_too_small": 0, "not_accelerating": 0,
+               "direction_flip": 0}
+        quotes = bursts = 0
+        for _f, seg in sessions:
+            r = aw.run(seg, cfg)
+            quotes += r.quotes
+            bursts += r.bursts
+            for k in rej:
+                rej[k] += (getattr(r, "reject", {}) or {}).get(k, 0)
+        out.append(f"     {window:>6g} {quotes:>9} {rej['thin']:>7} "
+                   f"{rej['move_too_small']:>10} {rej['not_accelerating']:>9} "
+                   f"{rej['direction_flip']:>8} {bursts:>6}")
+    out.append("     «نازک» = کمتر از min_quotes تیک در پنجره؛ «حرکت‌کوچک» = دامنه")
+    out.append("     زیر min_burst. اگر «حرکت‌کوچک» تقریباً همه را می‌خورد،")
+    out.append("     شرط شتاب با نوسان این نماد در این ساعت‌ها سازگار نیست.")
+    out.append("")
+
+    header = (f"  {'پنجره':>6} {'هدف':>5} {'استاپ':>6} {'ن':>7} {'برد٪':>6} "
+              f"{'net$':>9} {'PF':>6} {'برد':>8} {'DD$':>8} {'روز':>5}")
     out.append(header)
     out.append("  " + "-" * (len(header) - 2))
     scored = []
     for window in cfg_args.windows:
         for target in cfg_args.targets:
-            cfg = aw.Config(window=window, min_quotes=3, target_usd=target,
-                            stop_usd=max(1.0, target), max_positions=3,
+            cfg = aw.Config(window=window, min_quotes=cfg_args.min_quotes,
+                            target_usd=target,
+                            stop_usd=cfg_args.stop_usd, max_positions=3,
                             max_hold=240.0)
-            trades, censored = [], []
-            per_day_net: list[float] = []
-            for _f, seg in sessions:
-                res = aw.run(seg, cfg)
-                trades.extend(res.trades)
-                censored.extend(res.censored)
-                per_day_net.append(sum(t["net_usd"] for t in res.trades))
-            s = aw.summarise(trades, cfg, censored)
+            s, per_day = pooled(cfg)
             if not s["trades"]:
                 out.append(f"  {window:>6g} {target:>5g}  بدون معامله "
                            f"(پنجره در این داده پر نمی‌شود)")
                 continue
-            days_ok = sum(1 for x in per_day_net if x > 0)
-            out.append(f"  {window:>6g} {target:>5g} {s['trades']:>7} "
-                       f"{s['win_rate_pct']:>6.1f} {s['net_usd']:>9.2f} "
-                       f"{(s['pf'] if s['pf'] is not None else float('nan')):>6.2f} "
-                       f"{s['max_dd_usd']:>7.2f} {s['median_hold_sec']:>6.1f} "
-                       f"{days_ok:>3}/{len(sessions):<2}")
+            days_ok = sum(1 for x in per_day if x > 0)
+            out.append(row(s, window, target, days_ok, len(sessions), cfg_args.stop_usd))
             scored.append((s, window, target, days_ok, len(sessions)))
-    if scored:
-        solid = [x for x in scored if x[0]["trades"] >= 30]
-        pool = solid or scored
-        wins = [x for x in pool if (x[0]["net_usd"] > 0 and (x[0]["pf"] or 0) > 1.0)]
-        out.append("")
-        if wins:
-            s, w, t, dok, dnt = max(wins, key=lambda x: (x[0]["pf"] or 0))
-            out.append(f"  تنها کاندیدای مثبت: پنجره {w:g}s، هدف {t:g}$ → "
-                       f"{s['trades']} معامله، net {s['net_usd']:+.2f}$، PF {s['pf']}")
-            if s["trades"] < 30:
-                out.append("  ⚠ کمتر از ۳۰ معامله: این عدد نویز است، نه نتیجه.")
-            elif dok < dnt:
-                out.append(f"  ⚠ فقط {dok} از {dnt} روز مثبت بود — به یک روز وابسته است.")
-            else:
-                out.append(f"  ✓ {dok} از {dnt} روز مثبت — روی روزهای مستقل هم مانده.")
-        else:
-            best = max(pool, key=lambda x: (x[0]["pf"] or 0))
-            s, w, t, dok, dnt = best
-            out.append(f"  هیچ ترکیبی از پنجره/هدف در این داده مثبت نشد.")
-            out.append(f"  کم‌ضررترین: پنجره {w:g}s، هدف {t:g}$ → {s['trades']} معامله، "
-                       f"net {s['net_usd']:+.2f}$، PF {s['pf']}، {dok}/{dnt} روز مثبت.")
-            out.append("  این یعنی مشکل در همین دو پارامتر نیست؛ با همین داده و همین")
-            out.append("  اسپرد، سبک موج روی این نماد جواب نمی‌دهد. پیام عوض کردن")
-            out.append("  پنجره/هدف نیست — یا نماد/افق عوض شود، یا ورود.")
-        s, w, t, dok, dnt = max(pool, key=lambda x: (x[0]["pf"] or 0))
+
+    out.append("")
+    out.append("  ۳-ب) چرا برنده‌ها کوچک‌اند؟  (میانگین برد ÷ هدف، و درِ خروج)")
+    out.append(f"     {'پنجره':>6} {'هدف':>5} {'میانگین برد':>11} {'نسبت':>6} "
+               f"{'مرگ‌موج':>8} {'استاپ':>7} {'هدف':>6} {'timeout':>8}")
+    for s, window, target, *_ in scored:
         ex = s.get("exits") or {}
-        if ex:
-            out.append(f"  خروج‌ها: " + ", ".join(f"{k}={v}" for k, v in
-                                                   sorted(ex.items(), key=lambda kv: -kv[1])))
-    out.append("  ستون «کندل» = چند روز از روزها net مثبت داشتند (گیت مستقل).")
+        ratio = s["avg_win"] / target if target else 0
+        out.append(f"     {window:>6g} {target:>5g} {s['avg_win']:>11.2f} "
+                   f"{ratio:>6.2f} {ex.get('wave_death', 0):>8} "
+                   f"{ex.get('stop', 0):>7} {ex.get('target', 0):>6} "
+                   f"{ex.get('wave_timeout', 0):>8}")
+    out.append("     «نسبت» خیلی زیر ۱ = برنده‌ها با مرگ‌موج بسته می‌شوند قبل از هدف.")
+    out.append("     یعنی هدف روی کاغذ درست است، ولی خروج نمی‌گذارد به آن برسند.")
+
+    out.append("")
+    out.append("  ۳-ج) همان ورودها، ولی مرگ‌موج فقط بعد از برداشت حداقل (arm)")
+    head2 = (f"     {'هدف':>5} {'استاپ':>6} {'arm':>5} {'ن':>7} {'برد٪':>6} "
+             f"{'net$':>9} {'PF':>6} {'برد':>8} {'روز':>5}")
+    out.append(head2)
+    best_row = None
+    for window in cfg_args.windows[:1]:
+        for target in cfg_args.targets:
+            for arm in cfg_args.arms:
+                use = min(arm, target)
+                cfg = aw.Config(window=window, min_quotes=cfg_args.min_quotes,
+                            target_usd=target,
+                                stop_usd=cfg_args.stop_usd, max_positions=3,
+                                max_hold=240.0, decel_arm_at=use)
+                s, per_day = pooled(cfg)
+                if not s["trades"]:
+                    continue
+                days_ok = sum(1 for x in per_day if x > 0)
+                pf = s["pf"] if s["pf"] is not None else float("nan")
+                out.append(f"     {target:>5g} {cfg_args.stop_usd:>6g} {use:>5g} "
+                           f"{s['trades']:>7} {s['win_rate_pct']:>6.1f} "
+                           f"{s['net_usd']:>9.2f} {pf:>6.2f} {s['avg_win']:>8.2f} "
+                           f"{days_ok:>2}/{len(sessions)}")
+                if best_row is None or (s["pf"] or 0) > (best_row[0]["pf"] or 0):
+                    best_row = (s, window, target, use, days_ok, len(sessions))
+
+    reached = sum((s.get("exits") or {}).get("target", 0) for s, *_ in scored)
+    out.append("")
+    if reached == 0:
+        out.append("  ⚠ هیچ معامله‌ای در این داده به هدف نرسید — یعنی اینجا هدف فقط")
+        out.append("     روی کاغذ است؛ تفاوت هدف ۱ و ۲ را نمی‌شود در این نمونه دید.")
+        out.append("")
+    if best_row and best_row[0]["net_usd"] > 0:
+        s, w, t, arm, dok, dnt = best_row
+        out.append(f"  بهترین: پنجره {w:g}s، هدف {t:g}$، استاپ {cfg_args.stop_usd:g}$، "
+                   f"مرگ‌موج از {arm:g}$ → net {s['net_usd']:+.2f}$، PF {s['pf']}، "
+                   f"میانگین برد {s['avg_win']:.2f}$، {dok}/{dnt} روز مثبت")
+        if s["trades"] < 30:
+            out.append("  ⚠ کمتر از ۳۰ معامله: نویز.")
+        elif dok < dnt:
+            out.append("  ⚠ همهٔ روزها مثبت نیستند — همچنان شکننده.")
+        else:
+            out.append("  ✓ روی همهٔ روزهای مستقل مثبت ماند.")
+    elif best_row:
+        s, w, t, arm, dok, dnt = best_row
+        out.append(f"  هیچ ترکیبی در این داده مثبت نشد. کم‌ضررترین: پنجره {w:g}s، "
+                   f"هدف {t:g}$، استاپ {cfg_args.stop_usd:g}$، arm {arm:g}$ "
+                   f"→ net {s['net_usd']:+.2f}$، PF {s['pf']}، {dok}/{dnt} روز مثبت.")
+        out.append("  یعنی مسئله در پنجره/هدف/خروج نیست؛ ورود یا نماد یا افق.")
+    out.append("  ستون «روز» = چند روز از روزها net مثبت داشتند (گیت مستقل).")
+    return out
+
+
+def section_cross_symbol(cfg_args) -> list[str]:
+    """One symbol can be a bad symbol. Same setup across the whole feed decides."""
+    out = ["", "=" * 78,
+           "3-د) همان تنظیم روی همهٔ نمادها — شاید XAU بدترین باشد",
+           "=" * 78]
+    try:
+        aw = _load("audit_wave_mod", "audit_owner_tick_wave.py")
+    except Exception:
+        out.append("  (audit_owner_tick_wave.py پیدا نشد)")
+        return out
+    root = Path(cfg_args.logs_dir).expanduser()
+    days = cfg_args.day or []
+    if not root.is_dir():
+        out.append("  مسیر لاگ‌ها نبود.")
+        return out
+    symbols = aw.symbols_in(root) if hasattr(aw, "symbols_in") else []
+    if not symbols:
+        out.append("  نمادی پیدا نشد.")
+        return out
+    win = max(cfg_args.windows)   # the widest window fires most often
+    tgt = min(cfg_args.targets)
+    out.append(f"  با پنجرهٔ {win:g}s و هدف {tgt:g}$ (پهن‌ترین پنجره = بیشترین شانس آتش):")
+    hdr = (f"  {'نماد':<16} {'فایل':>4} {'تیک':>10} {'اسپرد$':>7} {'موج':>6} "
+           f"{'ن':>6} {'برد٪':>6} {'net$':>10} {'PF':>6} {'روز⁺':>6}")
+    out.append(hdr)
+    out.append("  " + "-" * (len(hdr) - 2))
+    rowsout = []
+    for sym in symbols:
+        files = aw.expand_inputs(str(root), sym, days) if days else []
+        if not files:
+            files = sorted(root.glob(f"s1_ticks_{sym}_*.jsonl")) + \
+                    sorted(root.glob(f"s1_ticks_{sym}_*.jsonl.gz"))
+            files = files[-cfg_args.max_days:]
+        if not files:
+            continue
+        trades, censored, per_day, quotes, spreads, bursts = [], [], [], 0, [], 0
+        for f in files:
+            try:
+                seg, _ = aw.load_ticks(f)
+            except Exception:
+                continue
+            if len(seg) < 10:
+                continue
+            quotes += len(seg)
+            spreads.extend(round(r[2] - r[1], 3) for r in seg)
+            cfg = aw.Config(window=win,
+                            min_quotes=cfg_args.min_quotes,
+                            target_usd=tgt,
+                            stop_usd=cfg_args.stop_usd, max_positions=3,
+                            max_hold=240.0)
+            r = aw.run(seg, cfg)
+            bursts += r.bursts
+            trades.extend(r.trades)
+            censored.extend(r.censored)
+            per_day.append(sum(x["net_usd"] for x in r.trades))
+        if not trades:
+            out.append(f"  {sym:<16} {len(files):>4} {quotes:>10} "
+                       f"{(statistics.median(spreads) if spreads else 0):>7.3f} "
+                       f"{bursts:>6} {'-':>6} {'-':>6} {'-':>10} {'-':>6} "
+                       f"{sum(1 for x in per_day if x > 0):>3}/{len(files):<2}")
+            continue
+        cfg = aw.Config(window=win, min_quotes=cfg_args.min_quotes,
+                        target_usd=tgt, stop_usd=cfg_args.stop_usd,
+                        max_positions=3, max_hold=240.0)
+        s = aw.summarise(trades, cfg, censored)
+        dok = sum(1 for x in per_day if x > 0)
+        pf = s["pf"] if s["pf"] is not None else float("nan")
+        out.append(f"  {sym:<16} {len(files):>4} {quotes:>10} "
+                   f"{(statistics.median(spreads) if spreads else 0):>7.3f} "
+                   f"{bursts:>6} {s['trades']:>6} {s['win_rate_pct']:>6.1f} "
+                   f"{s['net_usd']:>10.2f} {pf:>6.2f} {dok:>3}/{len(files):<2}")
+        rowsout.append((sym, s, dok, len(files)))
+
+    out.append("")
+    if rowsout:
+        winners = [r for r in rowsout if r[1]["net_usd"] > 0]
+        if winners:
+            best = max(winners, key=lambda r: r[1]["net_usd"])
+            out.append(f"  تنها نماد(های) مثبت: "
+                       + ", ".join(f"{r[0]} ({r[1]['net_usd']:+.0f}$)" for r in winners))
+            if best[2] < best[3]:
+                out.append(f"  ⚠ {best[0]} در {best[2]}/{best[3]} روز مثبت بود — لازم است همهٔ روزها.")
+        else:
+            worst = min(rowsout, key=lambda r: r[1]["net_usd"])
+            out.append(f"  هیچ نمادی مثبت نشد؛ بهترین از بدها: {max(rowsout, key=lambda r: r[1]['net_usd'])[0]}. ")
+            out.append("  یعنی سبک موج با این اسپرد روی این فید جواب نمی‌دهد —")
+            out.append("  صرفاً نماد عوض کردن مسئله را حل نمی‌کند.")
+    out.append("  همان استاپ؛ هر نماد داده‌اش را خودش می‌شمارد.")
     return out
 
 
@@ -343,6 +507,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--windows", nargs="+", type=float, default=[2.5, 8.0],
                    help="burst window(s) in seconds")
     p.add_argument("--targets", nargs="+", type=float, default=[1.0, 2.0])
+    p.add_argument("--stop-usd", type=float, default=1.0,
+                   help="stop size in $ (small stop is the premise)")
+    p.add_argument("--min-quotes", type=int, default=6,
+                   help="minimum quotes inside a burst window (6 = the shipped "
+                        "default, so the numbers stay comparable)")
+    p.add_argument("--arms", nargs="+", type=float, default=[0.0, 1.0],
+                   help="wave-death arm thresholds to test (0 = old behaviour)")
     p.add_argument("--out", default="", help="where to write report.txt")
     p.add_argument("--max-lines", type=int, default=140)
     a = p.parse_args(argv)
@@ -396,6 +567,11 @@ def main(argv: list[str] | None = None) -> int:
             lines += wave_lines
         except Exception:
             lines.append("  (بخش موج شکست خورد)")
+            lines.append("  " + traceback.format_exc().splitlines()[-1])
+        try:
+            lines += section_cross_symbol(a)
+        except Exception:
+            lines.append("  (بخش مقایسهٔ نمادها شکست خورد)")
             lines.append("  " + traceback.format_exc().splitlines()[-1])
     else:
         lines.append("")

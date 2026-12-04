@@ -371,3 +371,42 @@ def test_density_is_measured_per_tape_not_across_the_day_seam(tmp_path: Path) ->
     assert rc == 0
     payload = json.loads(out.read_text())
     assert payload["quotes"] == 1200
+
+
+# ---------------------------------------------------------------- decel arming
+
+
+def test_wave_death_is_only_allowed_after_the_trade_banked_something(tmp_path: Path) -> None:
+    """The bug the owner's own report exposed: winners cut at 0.8 of a 2.00 target.
+
+    With decel_arm_at=1.0 a trade cannot be closed by wave-death while it is
+    still below +1.0; it must reach the target, the stop, or the timeout.
+    """
+    burst = [0.00, 0.02, 0.05, 0.08, 0.10, 0.15, 0.18, 0.20, 0.21, 0.21]
+    _write_tape(tmp_path / "s1_ticks_XAUUSD_i_20260101.jsonl", burst)
+    out = tmp_path / "o.json"
+    rc = audit.main(["--logs-dir", str(tmp_path), "--symbol", "XAUUSD_i",
+                     "--day", "20260101", "--window", "2.5", "--min-quotes", "3",
+                     "--targets", "1", "--max-positions", "1",
+                     "--decel-arm-at", "1.0", "--json", str(out)])
+    assert rc == 0
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    v = payload["variants"]["target1_pos1"]
+    # nothing may leave through the wave-death door below +1.0
+    assert v["exits"].get("wave_death", 0) == 0 or v["trades"] == 0
+
+
+def test_decel_arm_at_zero_keeps_the_old_behaviour(tmp_path: Path) -> None:
+    burst = [0.00, 0.02, 0.05, 0.08, 0.10, 0.15, 0.18, 0.20, 0.21, 0.21]
+    _write_tape(tmp_path / "s1_ticks_XAUUSD_i_20260102.jsonl", burst)
+    a = tmp_path / "a.json"
+    b = tmp_path / "b.json"
+    base = ["--logs-dir", str(tmp_path), "--symbol", "XAUUSD_i", "--day", "20260102",
+            "--window", "2.5", "--min-quotes", "3", "--targets", "1",
+            "--max-positions", "1"]
+    assert audit.main(base + ["--json", str(a)]) == 0
+    assert audit.main(base + ["--decel-arm-at", "0", "--json", str(b)]) == 0
+    pa = json.loads(a.read_text())["variants"]["target1_pos1"]
+    pb = json.loads(b.read_text())["variants"]["target1_pos1"]
+    assert pa["trades"] == pb["trades"]
+    assert pa["net_usd"] == pb["net_usd"]

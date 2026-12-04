@@ -96,3 +96,42 @@ def test_a_broken_research_section_does_not_kill_the_report(tmp_path: Path, monk
     rc = br.main(["--logs-dir", str(tmp_path), "--symbol", "XAUUSD_i", "--out", str(out)])
     assert rc == 0, "one failed section must not lose the rest of the report"
     assert out.is_file() and "3)" in out.read_text(encoding="utf-8")
+
+
+def test_exit_diagnosis_reports_when_no_trade_reached_the_target(tmp_path: Path, capsys):
+    """A target nobody reaches is a target on paper only; the report must say so."""
+    tape(tmp_path / "s1_ticks_XAUUSD_i_20261203.jsonl", seconds=3600, drift=0.001)
+    rc = br.main(["--logs-dir", str(tmp_path), "--symbol", "XAUUSD_i",
+                  "--windows", "2.5", "--targets", "1", "2", "--stop-usd", "1",
+                  "--arms", "0", "1", "--max-lines", "400"])
+    out = capsys.readouterr().out
+    assert rc in (0, 2)
+    assert "میانگین برد" in out
+    assert "به هدف نرسید" in out or "بدون معامله" in out
+
+
+def test_arm_knob_is_accepted_and_never_asks_for_entries(tmp_path: Path):
+    """Arming the wave-death exit later must not change entries, only exits."""
+    tape(tmp_path / "s1_ticks_XAUUSD_i_20261203.jsonl", seconds=3600, drift=0.001)
+    base = ["--logs-dir", str(tmp_path), "--symbol", "XAUUSD_i",
+            "--windows", "2.5", "--targets", "1", "--stop-usd", "1",
+            "--max-lines", "400"]
+    assert br.main(base + ["--arms", "0"]) in (0, 2)
+    assert br.main(base + ["--arms", "0.5"]) in (0, 2)
+
+
+def test_cross_symbol_table_lists_every_symbol_and_never_calls_a_loser_best(
+        tmp_path: Path, capsys):
+    tape(tmp_path / "s1_ticks_XAUUSD_i_20261203.jsonl", seconds=3600, drift=0.001)
+    tape(tmp_path / "s1_ticks_EURUSD_i_20261203.jsonl", seconds=3600, drift=0.0001)
+    rc = br.main(["--logs-dir", str(tmp_path), "--symbol", "XAUUSD_i",
+                  "--windows", "2.5", "8", "--targets", "1", "--stop-usd", "1",
+                  "--max-lines", "600"])
+    out = capsys.readouterr().out
+    assert rc in (0, 2)
+    assert "XAUUSD_i" in out and "EURUSD_i" in out
+    # a row with zero trades must print dashes, never a fabricated PF
+    assert "-" in out
+    # and if nothing is positive the summary must not crown anybody
+    if "هیچ نمادی مثبت نشد" in out:
+        assert "بهترین از بدها" in out

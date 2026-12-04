@@ -93,6 +93,22 @@ def load_ticks(path: Path, *, start: float = -math.inf,
     return rows, meta
 
 
+def symbols_in(logs_dir: str) -> list[str]:
+    """Every symbol that has at least one tick file in the tree, sorted."""
+    p = Path(logs_dir).expanduser()
+    if not p.is_dir():
+        return []
+    found = set()
+    for q in list(p.glob("s1_ticks_*.jsonl")) + list(p.glob("s1_ticks_*.jsonl.gz")):
+        name = q.name
+        tail = name.split("s1_ticks_", 1)[-1]
+        # s1_ticks_<symbol>_<day>.jsonl[.gz] -- symbol may contain '_'
+        parts = tail.split("_")
+        if len(parts) >= 2 and parts[-1][:8].isdigit():
+            found.add("_".join(parts[:-1]))
+    return sorted(found)
+
+
 def expand_inputs(logs_dir: str, symbol: str, days: list[str]) -> list[Path]:
     """Resolve (--logs-dir, --symbol, --days) into concrete tick files.
 
@@ -161,6 +177,10 @@ class Config:
     decel_ratio: float = 0.30
     decel_confirm: int = 3         # consecutive quotes
     decel_min_profit: float = 0.0  # only fire while net > this
+    # The wave-death exit can be told to arm only once the trade has banked a
+    # minimum. Below that, the position is left to the target/stop/timeout.
+    # 0 = never arm, i.e. the old behaviour.
+    decel_arm_at: float = 0.0
     # A recorded tape can have 10-30s holes where the recorder was asleep. An
     # acceleration measured ACROSS such a hole is not an acceleration we could
     # have traded. Refuse any window whose largest internal gap exceeds this.
@@ -259,11 +279,12 @@ def run(rows: list[tuple[float, float, float]], cfg: Config) -> Result:
                 if vel > pos["peak_vel"]:
                     pos["peak_vel"] = vel
                 decaying = pos["peak_vel"] > 0 and vel <= pos["peak_vel"] * cfg.decel_ratio
-                if decaying and net > cfg.decel_min_profit:
+                if decaying and net >= cfg.decel_min_profit:
                     pos["decel_count"] += 1
                 else:
                     pos["decel_count"] = 0
-                if pos["decel_count"] >= cfg.decel_confirm:
+                if (pos["decel_count"] >= cfg.decel_confirm
+                        and net >= cfg.decel_arm_at):
                     reason = "wave_death"
             if reason:
                 res.trades.append({
@@ -722,6 +743,9 @@ def main(argv: list[str] | None = None) -> int:
                         "one clock hour, or the whole tape")
     p.add_argument("--diag", action="store_true",
                    help="explain every refused window (why 0 trades happened)")
+    p.add_argument("--decel-arm-at", type=float, default=0.0,
+                   help="wave-death exit arms only after net >= this ($). Below it "
+                        "the trade rides to target/stop/timeout. 0 = arm immediately")
     p.add_argument("--max-gap", type=float, default=2.0,
                    help="refuse a window containing a recording hole longer than this "
                         "(seconds); 0 disables the check")
@@ -875,7 +899,7 @@ def main(argv: list[str] | None = None) -> int:
                 lot=a.lot, usd_per_unit_per_lot=a.usd_per_unit,
                 fee_per_lot=a.fee_per_lot, slip=a.slip, target_usd=target,
                 stop_usd=a.stop, max_hold=a.max_hold, max_positions=npos,
-                max_gap=a.max_gap,
+                max_gap=a.max_gap, decel_arm_at=a.decel_arm_at,
             )
             # run each session with fresh engine state and pool the closed trades
             trades, censored, bursts, refused = [], [], 0, {}
@@ -951,7 +975,7 @@ def main(argv: list[str] | None = None) -> int:
                          usd_per_unit_per_lot=a.usd_per_unit, fee_per_lot=a.fee_per_lot,
                          slip=a.slip, target_usd=a.targets[0], stop_usd=a.stop,
                          max_hold=a.max_hold, max_positions=a.max_positions,
-                         max_gap=a.max_gap)
+                         max_gap=a.max_gap, decel_arm_at=a.decel_arm_at)
             r1 = run(seg, cfg)
             s1 = summarise(r1.trades, cfg, r1.censored)
             print(f"{Path(meta['file']).name:>34} {len(seg):>8,} {s1['trades']:>7} "
