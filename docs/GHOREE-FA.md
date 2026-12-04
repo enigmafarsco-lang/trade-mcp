@@ -89,7 +89,7 @@ XAUUSD_i   نیمه۱ +176.16   نیمه۲ -205.28   جمع -29.12
 ## کاری که باید بکنی
 
 ```
-cd ~/lat-audit; rm -f a.tgz; curl -sSLo a.tgz --retry 3 https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/SHA; tar -xzf a.tgz --strip-components=1; sh ./edgecheck --logs-dir ~/trade-mcp-live/logs --exclude AUDJPY_i US30_i USDJPY_i GBPJPY_i EURJPY_i DJCJPC_i
+cd ~/lat-audit; rm -f a.tgz; curl -sSLo a.tgz --retry 3 https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/84e2c1d33cd245aa57463f0cda75b6cf344a45e4; tar -xzf a.tgz --strip-components=1; sh ./edgecheck --logs-dir ~/trade-mcp-live/logs --exclude AUDJPY_i US30_i USDJPY_i GBPJPY_i EURJPY_i DJCJPC_i
 ```
 
 فقط دو خط را بفرست:
