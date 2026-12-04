@@ -13,7 +13,7 @@ cd ~/lat-audit/arena-0128583f || exit 1
 rm -rf scripts && mkdir -p scripts
 
 # فایل‌ها از همان کامیت من دانلود می‌شوند (نه از شاخهٔ شناور)
-SHA=b737760842f0e49e3fd8a7666f8e8781c93772c1
+SHA=4b67bf053d88f8feee1948ac83ee1f4aafeac4f1
 curl -sSLo a.tgz --retry 3 "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/$SHA"
 tar -xzf a.tgz --strip-components=1 --wildcards '*/scripts/*.py'
 rm -f a.tgz
@@ -31,8 +31,27 @@ python3 scripts/brief_report.py \
   --max-lines 260
 
 echo
+echo "================= بخش ۲: عدد خالص، قبل از اسپرد ================="
+python3 scripts/gross_vs_cost.py \
+  --logs-dir ~/trade-mcp-live/logs \
+  --windows 2.5 8 30 \
+  --targets 1 2 \
+  --max-days 6 | tee gross.txt
+
+echo
+echo "================= بخش ۳: آیا شتاب اصلاً خبری می‌دهد؟ ================="
+python3 scripts/wave_edge_probe.py \
+  --logs-dir ~/trade-mcp-live/logs \
+  --windows 8 30 \
+  --burst-x 1 2 \
+  --horizons 5 10 30 60 120 \
+  --max-days 6 | tee edge.txt
+
+echo
 echo "================= این فایل را کپی کن ================="
 cat "$PWD/report.txt"
+cat "$PWD/gross.txt"
+cat "$PWD/edge.txt"
 ```
 
 ### چرا این بلوک، و نه بلوک قبلی
