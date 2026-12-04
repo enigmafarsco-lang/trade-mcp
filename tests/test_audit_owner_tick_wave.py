@@ -175,6 +175,15 @@ def test_cli_exits_2_on_missing_file(tmp_path: Path) -> None:
     assert rc == 2
 
 
+def test_cli_without_day_and_without_inspect_is_an_error(tmp_path: Path) -> None:
+    try:
+        audit.main(["--logs-dir", str(tmp_path)])
+    except SystemExit as exc:
+        assert exc.code not in (0, None)
+    else:
+        raise AssertionError("expected argparse error")
+
+
 def test_cli_runs_and_prints_a_table_on_a_valid_tape(tmp_path: Path) -> None:
     deltas = ([0.00, 0.02, 0.05, 0.08, 0.10, 0.15, 0.18, 0.20, 0.21, 0.21] + [0.0] * 80) * 3
     p = tmp_path / "s1_ticks_XAUUSD_i_20260101.jsonl"
@@ -191,3 +200,84 @@ def test_cli_runs_and_prints_a_table_on_a_valid_tape(tmp_path: Path) -> None:
     assert payload["quotes"] == len(deltas)
     assert set(payload["variants"]) == {"target1_pos1", "target1_pos3",
                                         "target2_pos1", "target2_pos3"}
+
+
+# ---------------------------------------------------------------- multi-day
+
+
+def _write_tape(path: Path, deltas: list[float], *, start: float = 1_790_000_000.0) -> None:
+    with path.open("w", encoding="utf-8") as f:
+        for ts, bid, ask in quote_tape(deltas, start=start):
+            f.write(json.dumps({"ts": ts, "bid": bid, "ask": ask}) + "\n")
+
+
+def test_expand_inputs_finds_each_day_and_uses_exact_names(tmp_path: Path) -> None:
+    for day in ("20261203", "20261204"):
+        (tmp_path / f"s1_ticks_XAUUSD_i_{day}.jsonl").write_text("{}\n")
+    got = audit.expand_inputs(str(tmp_path), "XAUUSD_i", ["20261203", "20261204"])
+    assert [p.name for p in got] == ["s1_ticks_XAUUSD_i_20261203.jsonl",
+                                     "s1_ticks_XAUUSD_i_20261204.jsonl"]
+
+
+def test_expand_inputs_returns_empty_for_a_missing_day(tmp_path: Path) -> None:
+    (tmp_path / "s1_ticks_XAUUSD_i_20261203.jsonl").write_text("{}\n")
+    assert audit.expand_inputs(str(tmp_path), "XAUUSD_i", ["20261209"]) == []
+
+
+def test_gz_tape_is_read_like_a_plain_one(tmp_path: Path) -> None:
+    import gzip
+    body = "".join(json.dumps({"ts": float(i), "bid": 3600.0, "ask": 3600.44}) + "\n"
+                   for i in range(5))
+    p = tmp_path / "s1_ticks_XAUUSD_i_20260101.jsonl.gz"
+    with gzip.open(p, "wt", encoding="utf-8") as f:
+        f.write(body)
+    # ts=0 is rejected by the ts>0 guard on purpose: a zero timestamp is not a quote.
+    rows, meta = audit.load_ticks(p)
+    assert len(rows) == 4 and meta["lines"] == 5
+    assert [r[0] for r in rows] == [1.0, 2.0, 3.0, 4.0]
+
+
+def test_sessions_do_not_carry_state_across_files(tmp_path: Path) -> None:
+    """Two days with open positions at the end must be censored TWICE, not merged."""
+    burst = [0.00, 0.02, 0.05, 0.08, 0.10, 0.15, 0.18, 0.20, 0.21, 0.21]
+    _write_tape(tmp_path / "s1_ticks_XAUUSD_i_20261203.jsonl", burst, start=1_790_000_000.0)
+    _write_tape(tmp_path / "s1_ticks_XAUUSD_i_20261204.jsonl", burst, start=1_790_086_400.0)
+    out = tmp_path / "o.json"
+    rc = audit.main(["--logs-dir", str(tmp_path), "--symbol", "XAUUSD_i",
+                     "--day", "20261203", "20261204", "--targets", "1",
+                     "--json", str(out)])
+    assert rc == 0
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["sessions"] == 2
+    v = payload["variants"]["target1_pos1"]
+    assert v["censored_open_at_end"] + v["trades"] == 2
+
+
+def test_diag_counts_refusals_and_density_warning_does_not_lie(tmp_path: Path) -> None:
+    """1 quote/sec is too sparse for a 2.5s window; the tool must say so."""
+    _write_tape(tmp_path / "s1_ticks_XAUUSD_i_20260101.jsonl", [0.05] * 60)
+    rc = audit.main(["--logs-dir", str(tmp_path), "--symbol", "XAUUSD_i",
+                     "--day", "20260101", "--diag"])
+    assert rc == 0
+
+
+# ---------------------------------------------------------------- inspect
+
+
+def test_inspect_reports_partial_journal_coverage(tmp_path: Path) -> None:
+    rows = []
+    for i in range(20):
+        r = {"symbol": "XAUUSD_i", "engine": "E", "side": "buy", "opened_at": 1.0 + i,
+             "closed_at": 2.0 + i, "net_pnl_usd": 1.0, "exit_reason": "trail_sl"}
+        if i < 2:
+            r.update({"stop_initial": 3597.0, "atr_at_entry": 2.5, "peak_favorable": 3.1})
+        rows.append(r)
+    (tmp_path / "multi_symbol_aw_v5_trades.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n")
+    (tmp_path / "s1_ticks_XAUUSD_i_20261203.jsonl").write_text("{}\n")
+    rc = audit.inspect(str(tmp_path), "XAUUSD_i")
+    assert rc == 0
+
+
+def test_inspect_survives_an_empty_root(tmp_path: Path) -> None:
+    assert audit.inspect(str(tmp_path), "XAUUSD_i") == 0

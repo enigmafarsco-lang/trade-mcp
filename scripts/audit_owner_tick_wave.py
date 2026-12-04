@@ -30,8 +30,11 @@ Exit code 2 = ورودی نامعتبر یا هیچ quote قابل‌استفا�
 from __future__ import annotations
 
 import argparse
+import glob
+import gzip
 import json
 import math
+import re
 import statistics
 import sys
 from dataclasses import dataclass, field
@@ -41,11 +44,23 @@ from pathlib import Path
 # ---------------------------------------------------------------- input
 
 
-def load_ticks(path: Path) -> tuple[list[tuple[float, float, float]], dict]:
-    """Return ([(ts, bid, ask)], meta). Only complete lines; prices validated."""
+def _open_text(path: Path):
+    if path.suffix == ".gz":
+        return gzip.open(path, "rt", encoding="utf-8", errors="replace")
+    return path.open("r", encoding="utf-8", errors="replace")
+
+
+def load_ticks(path: Path, *, start: float = -math.inf,
+               end: float = math.inf) -> tuple[list[tuple[float, float, float]], dict]:
+    """Return ([(ts, bid, ask)], meta). Only complete lines; prices validated.
+
+    ``start``/``end`` bound the window (epoch seconds). Rows outside it are
+    dropped *after* validation so the counters still describe the file.
+    """
     rows: list[tuple[float, float, float]] = []
-    meta = {"file": str(path), "lines": 0, "skipped": 0, "non_monotonic": 0}
-    with path.open("r", encoding="utf-8", errors="replace") as fh:
+    meta = {"file": str(path), "lines": 0, "skipped": 0, "non_monotonic": 0,
+            "out_of_window": 0}
+    with _open_text(path) as fh:
         for line in fh:
             if not line.endswith("\n"):
                 meta["skipped"] += 1
@@ -65,6 +80,9 @@ def load_ticks(path: Path) -> tuple[list[tuple[float, float, float]], dict]:
             if ts <= 0 or bid <= 0 or ask <= 0 or ask < bid:
                 meta["skipped"] += 1
                 continue
+            if ts < start or ts > end:
+                meta["out_of_window"] += 1
+                continue
             rows.append((ts, bid, ask))
     # Sort defensively: the recorder writes in order, but a rotated/merged file
     # may not. Counting a row as unusable would silently shrink the sample.
@@ -73,6 +91,48 @@ def load_ticks(path: Path) -> tuple[list[tuple[float, float, float]], dict]:
             meta["non_monotonic"] += 1
     rows.sort(key=lambda x: x[0])
     return rows, meta
+
+
+def expand_inputs(logs_dir: str, symbol: str, days: list[str]) -> list[Path]:
+    """Resolve (--logs-dir, --symbol, --days) into concrete tick files.
+
+    Rules, in order:
+      1. if --logs-dir is itself a .jsonl/.jsonl.gz file, use it as-is;
+      2. otherwise look for s1_ticks_<symbol>_<day>.jsonl[.gz] per requested day;
+      3. if that name does not exist, glob s1_ticks_<symbol>_*.jsonl[.gz] and
+         prefer exact substring matches on the day.
+    A missing file is NOT silently skipped: the caller gets an empty list and
+    exits 2. "zero trades because the file was absent" is the most common way
+    an audit lies.
+    """
+    p = Path(logs_dir).expanduser()
+    if p.is_file():
+        return [p]
+    if not p.is_dir():
+        return []
+    out: list[Path] = []
+    for day in days:
+        d = day.replace("-", "")
+        for pat in (f"s1_ticks_{symbol}_{d}.jsonl", f"s1_ticks_{symbol}_{d}.jsonl.gz"):
+            cand = p / pat
+            if cand.is_file():
+                out.append(cand)
+                break
+        else:
+            hits = sorted(
+                q for pat in (f"s1_ticks_{symbol}_*.jsonl", f"s1_ticks_{symbol}_*.jsonl.gz")
+                for q in p.glob(pat)
+                if d in q.name and q.is_file()
+            )
+            out.extend(hits)
+    # de-duplicate while keeping order
+    seen, uniq = set(), []
+    for q in out:
+        r = q.resolve()
+        if r not in seen:
+            seen.add(r)
+            uniq.append(q)
+    return uniq
 
 
 # ---------------------------------------------------------------- engine
@@ -101,6 +161,11 @@ class Config:
     decel_ratio: float = 0.30
     decel_confirm: int = 3         # consecutive quotes
     decel_min_profit: float = 0.0  # only fire while net > this
+    # A recorded tape can have 10-30s holes where the recorder was asleep. An
+    # acceleration measured ACROSS such a hole is not an acceleration we could
+    # have traded. Refuse any window whose largest internal gap exceeds this.
+    # 0 = off (use only if you know the feed is continuous).
+    max_gap: float = 2.0
 
 
 @dataclass
@@ -119,7 +184,12 @@ class Result:
     trades: list[dict] = field(default_factory=list)
     censored: list[dict] = field(default_factory=list)
     refused: dict[str, int] = field(default_factory=dict)
+    reject: dict[str, int] = field(default_factory=dict)
     bursts: int = 0
+    quotes: int = 0
+
+    def why(self, reason: str) -> None:
+        self.reject[reason] = self.reject.get(reason, 0) + 1
 
     def refuse(self, reason: str) -> None:
         self.refused[reason] = self.refused.get(reason, 0) + 1
@@ -149,6 +219,7 @@ def run(rows: list[tuple[float, float, float]], cfg: Config) -> Result:
         ts, bid, ask = rows[i]
         mid = mid_at[i]
         spread = ask - bid
+        res.quotes += 1
 
         # 1) fills scheduled by latency
         still_pending = []
@@ -218,7 +289,7 @@ def run(rows: list[tuple[float, float, float]], cfg: Config) -> Result:
             and ts >= last_close_ts + cfg.cooldown
         )
         if can_open:
-            sig = detect_burst(times, mid_at, lo, i, cfg, spread)
+            sig = detect_burst(times, mid_at, lo, i, cfg, spread, res.reject)
             if sig is not None:
                 side, vel, total = sig
                 res.bursts += 1
@@ -272,33 +343,50 @@ def velocity(times: list[float], mids: list[float], lo: int, hi: int, span: floa
     return (target - mids[j]) / depth
 
 
-def detect_burst(times, mids, lo, hi, cfg: Config, spread: float):
-    """Time-split acceleration test. Returns (side, velocity, total_move) or None."""
-    if hi <= lo:
+def detect_burst(times, mids, lo, hi, cfg: Config, spread: float,
+                 reject: dict[str, int] | None = None):
+    """Time-split acceleration test. Returns (side, velocity, total_move) or None.
+
+    ``reject`` (optional) is a counter dict that explains refusals, so a
+    "0 trades" result can be told apart from "the window never filled up".
+    """
+    def no(why: str):
+        if reject is not None:
+            reject[why] = reject.get(why, 0) + 1
         return None
+
+    if hi <= lo:
+        return no("thin")
     span = times[hi] - times[lo]
     if span < cfg.min_span or (hi - lo + 1) < cfg.min_quotes:
-        return None
+        return no("thin")
     if spread > cfg.max_spread:
-        return None
+        return no("spread")
+    if cfg.max_gap > 0.0:
+        worst = 0.0
+        for a, b in zip(times[lo:hi], times[lo + 1:hi + 1]):
+            if b - a > worst:
+                worst = b - a
+        if worst > cfg.max_gap:
+            return no("gap_in_window")
     half = cfg.window / 2.0
     mid_t = times[hi] - half
     k = hi
     while k > lo and times[k] > mid_t:
         k -= 1
     if times[k] > mid_t:
-        return None                      # first half not covered
+        return no("thin")
     if times[hi] - times[k] < half * 0.6 or times[k] - times[lo] < half * 0.6:
-        return None                      # both halves must be real
+        return no("thin")
     v1 = (mids[k] - mids[lo]) / max(times[k] - times[lo], 1e-9)
     v2 = (mids[hi] - mids[k]) / max(times[hi] - times[k], 1e-9)
     total = mids[hi] - mids[lo]
     if abs(total) < cfg.min_burst:
-        return None
+        return no("move_too_small")
     if v1 * v2 <= 0:
-        return None                      # halves disagree -> chop, not a wave
+        return no("direction_flip")
     if abs(v2) < cfg.accel_mult * abs(v1):
-        return None                      # not accelerating
+        return no("not_accelerating")
     return (1 if total > 0 else -1), v2, total
 
 
@@ -335,12 +423,200 @@ def summarise(trades: list[dict], cfg: Config, censored: list[dict] | None = Non
     }
 
 
+
+# ---------------------------------------------------------------- inspect
+
+
+JOURNAL_CANDIDATES = (
+    "gold_demo_v5_trades.jsonl",
+    "multi_symbol_aw_v5_trades.jsonl",
+    "champions_paper_trades.jsonl",
+    "all_weather_paper_trades.jsonl",
+    "all_weather_paper_trades_r2x.jsonl",
+    "all_weather_paper_trades_varlot.jsonl",
+)
+# stop_geometry needs BOTH the stop as placed and the ATR at entry.
+NEEDED_FOR_STOP_GEOMETRY = ("stop_initial", "atr_at_entry", "peak_favorable")
+
+
+def _peek_line(f) -> dict | None:
+    for line in f:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict):
+            return r
+    return None
+
+
+def _newest(paths: list[Path]) -> Path | None:
+    """Newest by file name date first, then mtime. Never mixes two roots."""
+    best, best_key = None, None
+    for p in paths:
+        m = re.search(r"_(\d{8})\.jsonl", p.name)
+        key = (m.group(1) if m else "", p.stat().st_mtime)
+        if best_key is None or key > best_key:
+            best, best_key = p, key
+    return best
+
+
+def inspect(logs_dir: str, symbol: str) -> int:
+    """Report which journal a replay can actually be validated against.
+
+    Answer one question only: for each journal file, how many closed trades
+    carry every field the stop-geometry test needs, and what does the rest of
+    the file use instead. A journal with 2% coverage is not "weak evidence",
+    it is unusable for that test, and this prints that verdict explicitly.
+    """
+    root = Path(logs_dir).expanduser()
+    if not root.is_dir():
+        print(f"ERROR: not a directory: {root}", file=sys.stderr)
+        return 2
+    journals = [root / n for n in JOURNAL_CANDIDATES if (root / n).is_file()]
+    journals += sorted(p for p in root.glob("*_trades.jsonl") if p not in journals)
+    ticks = sorted(root.glob(f"s1_ticks_{symbol}_*.jsonl"))
+
+    print("=" * 86)
+    print(f"journal inspection  root={root}  symbol={symbol}")
+    print("=" * 86)
+    if not journals:
+        print("  no *_trades.jsonl in this root")
+    best: tuple[str, int, int] | None = None
+    for j in journals:
+        with j.open("r", encoding="utf-8", errors="replace") as f:
+            first = _peek_line(f)
+        if first is None:
+            print(f"\n  {j.name}: unreadable / empty")
+            continue
+        n = 0
+        have = dict.fromkeys(NEEDED_FOR_STOP_GEOMETRY, 0)
+        syms: dict[str, int] = {}
+        engines: dict[str, int] = {}
+        with j.open("r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if not line.endswith("\n"):
+                    break
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(r, dict):
+                    continue
+                n += 1
+                for k in have:
+                    if r.get(k) is not None:
+                        have[k] += 1
+                s_ = str(r.get("symbol") or "?")
+                syms[s_] = syms.get(s_, 0) + 1
+                e_ = str(r.get("engine") or r.get("engine_label") or r.get("regime") or "?")
+                engines[e_] = engines.get(e_, 0) + 1
+        cov = {k: (100.0 * v / n if n else 0.0) for k, v in have.items()}
+        complete = min(have.values())
+        verdict = ("USABLE for stop geometry" if complete and complete == n
+                   else f"PARTIAL: {complete:,}/{n:,} rows have all three")
+        print(f"\n  {j.name}")
+        print(f"    rows: {n:,}   size: {j.stat().st_size/1e6:.2f} MB   verdict: {verdict}")
+        for k in NEEDED_FOR_STOP_GEOMETRY:
+            print(f"      {k:16s} {cov[k]:6.1f}%   ({have[k]:,})")
+        if cov["stop_initial"] < 99.0:
+            alts = [x for x in first if "stop" in x.lower()]
+            print(f"    stop_initial is missing in {100-cov['stop_initial']:.1f}% of rows.")
+            print(f"    stop-like keys present in the newest rows: {alts}")
+            print("    -> stop_geometry_test would need stop_initial; without it the")
+            print("       stop width of those rows cannot be reconstructed. Do NOT read")
+            print("       a partial subset (2%) as the whole book.")
+        if len(syms) > 1:
+            top = sorted(syms.items(), key=lambda kv: -kv[1])[:5]
+            print(f"    symbols: " + ", ".join(f"{k}({v})" for k, v in top))
+        if len(engines) > 1:
+            top = sorted(engines.items(), key=lambda kv: -kv[1])[:4]
+            print(f"    engines: " + ", ".join(f"{k}({v})" for k, v in top))
+        if complete > (best[1] if best else -1):
+            best = (j.name, complete, n)
+
+    print("\n" + "-" * 86)
+    if best and best[1] > 0:
+        print(f"BEST SOURCE: {best[0]}  ({best[1]:,}/{best[2]:,} rows complete)")
+    else:
+        print("BEST SOURCE: none — no journal on this root has stop_initial+atr_at_entry+peak_favorable.")
+        print("  Before any stop-width conclusion: restart the live driver on code that")
+        print("  writes stop_initial (commit ef1d7c3 or newer) and let it accumulate rows.")
+    print("\n  tick files available for replay in this root:", len(ticks))
+    by_day: dict[str, int] = {}
+    for t in ticks:
+        m = re.search(r"_(\d{8})\.jsonl", t.name)
+        if m:
+            by_day[m.group(1)] = by_day.get(m.group(1), 0) + 1
+    for day in sorted(by_day):
+        print(f"    {day}: {by_day[day]} file(s)")
+    print("\n  A replay can only VALIDATE a strategy against a journal on the same")
+    print("  days. Tick days without journal rows are for discovery, not validation.")
+    return 0
+
+def _session_start(ts: float, sess: str) -> float:
+    """Bucket start for a ts label in the given session (UTC naive, label basis)."""
+    dt = datetime.fromtimestamp(ts, timezone.utc)
+    if sess == "day":
+        return datetime(dt.year, dt.month, dt.day, tzinfo=timezone.utc).timestamp()
+    if sess == "hour":
+        return dt.replace(minute=0, second=0, microsecond=0).timestamp()
+    raise ValueError(sess)
+
+
+def split_sessions(rows, sess: str):
+    """Yield (start_label, rows_slice) for each session, in order.
+
+    Engine state does NOT cross a session: a tape that resumes after a 9-hour
+    hole must not carry an open position or a peak velocity across it.
+
+    ``file`` is the default because the recorder rotates one file per broker
+    day, and ``ts`` is the CHART label (broker wall clock), not UTC. Bucketing
+    by UTC midnight would cut a broker session in half.
+    """
+    if sess == "all":
+        return [(rows[0][0], rows)] if rows else []
+    out, cur, cur_rows = [], None, []
+    for r in rows:
+        st = _session_start(r[0], sess)
+        if cur is None or st == cur:
+            cur = st if cur is None else cur
+            cur_rows.append(r)
+        else:
+            out.append((cur, cur_rows))
+            cur, cur_rows = st, [r]
+    if cur_rows:
+        out.append((cur, cur_rows))
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--logs-dir", required=True)
-    p.add_argument("--symbol", required=True)
-    p.add_argument("--day", required=True, help="YYYYMMDD, as in the file name")
+    p.add_argument("--logs-dir", required=True,
+                   help="a directory of s1_ticks_*.jsonl files, or one tick file")
+    p.add_argument("--symbol", default="XAUUSD_i", help="e.g. XAUUSD_i")
+    p.add_argument("--day", nargs="+", default=None,
+                   help="one or more YYYYMMDD (or YYYY-MM-DD); required unless --inspect")
+    p.add_argument("--inspect", action="store_true",
+                   help="only report journal field coverage and tick-day coverage, "
+                        "then exit (no replay)")
+    p.add_argument("--session", choices=["file", "hour", "all"], default="file",
+                   help="engine state does not cross a session: one file (default), "
+                        "one clock hour, or the whole tape")
+    p.add_argument("--diag", action="store_true",
+                   help="explain every refused window (why 0 trades happened)")
+    p.add_argument("--max-gap", type=float, default=2.0,
+                   help="refuse a window containing a recording hole longer than this "
+                        "(seconds); 0 disables the check")
+    p.add_argument("--min-quotes", type=int, default=6,
+                   help="minimum quotes inside the window (dense feeds: keep 6; "
+                        "1/sec recorded tapes need 3)")
+    p.add_argument("--per-file", action="store_true",
+                   help="print one result row per input file (finds a bad day)")
     p.add_argument("--targets", nargs="+", type=float, default=[1.0, 2.0])
     p.add_argument("--window", type=float, default=2.5)
     p.add_argument("--min-burst", type=float, default=0.60)
@@ -354,77 +630,221 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--stop", type=float, default=1.0)
     p.add_argument("--max-hold", type=float, default=120.0)
     p.add_argument("--max-positions", type=int, default=1)
-    p.add_argument("--json", default="")
+    p.add_argument("--since", default="",
+                   help="only quotes at/after this UTC label time, e.g. 2026-11-26T17:35:50")
+    p.add_argument("--until", default="",
+                   help="only quotes at/before this UTC label time")
+    p.add_argument("--json", default="", help="write a machine-readable summary here")
     a = p.parse_args(argv)
+    if a.inspect:
+        return inspect(a.logs_dir, a.symbol)
+    if not a.day:
+        p.error("--day is required unless --inspect is used")
 
-    path = Path(a.logs_dir).expanduser() / f"s1_ticks_{a.symbol}_{a.day}.jsonl"
-    if not path.is_file():
-        print(f"ERROR: not found: {path}", file=sys.stderr)
+    files = expand_inputs(a.logs_dir, a.symbol, a.day)
+    if not files:
+        want = ", ".join(f"s1_ticks_{a.symbol}_{d.replace('-','')}.jsonl"
+                         for d in a.day)
+        print(f"ERROR: no tick file found in {a.logs_dir} for {want}", file=sys.stderr)
+        print("       (nothing was counted — a missing file is NOT zero trades)",
+              file=sys.stderr)
         return 2
-    rows, meta = load_ticks(path)
+
+    def _parse_bound(text: str, *, end: bool) -> float:
+        if not text:
+            return math.inf if end else -math.inf
+        txt = text.strip().replace("Z", "")
+        for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M",
+                    "%Y-%m-%d"):
+            try:
+                dt = datetime.strptime(txt, fmt).replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+            return dt.timestamp() + (86399.999 if (end and fmt == "%Y-%m-%d") else 0.0)
+        raise SystemExit(f"ERROR: cannot parse time '{text}' "
+                         "(expected 2026-11-26T17:35:50)")
+
+    t_start = _parse_bound(a.since, end=False)
+    t_end = _parse_bound(a.until, end=True)
+
+    rows: list[tuple[float, float, float]] = []
+    metas = []
+    per_file_rows: list[list[tuple[float, float, float]]] = []
+    for f in files:
+        part, meta = load_ticks(f, start=t_start, end=t_end)
+        metas.append(meta)
+        per_file_rows.append(part)
+        rows.extend(part)
+    rows.sort(key=lambda x: x[0])
+    if a.session == "file":
+        sessions = [(p[0][0], p) for p in per_file_rows if p]
+    else:
+        sessions = split_sessions(rows, a.session)
     if not rows:
-        print("ERROR: no usable quotes", file=sys.stderr)
+        print("ERROR: files exist but contain no usable quotes", file=sys.stderr)
         return 2
 
+    skipped = sum(m["skipped"] for m in metas)
+    lines = sum(m["lines"] for m in metas)
+    non_mono = sum(m["non_monotonic"] for m in metas)
     span_h = (rows[-1][0] - rows[0][0]) / 3600.0
     spreads = [ask - bid for _, bid, ask in rows]
-    print(f"file      : {meta['file']}")
-    print(f"quotes    : {len(rows):,} usable / {meta['lines']:,} lines "
-          f"(skipped {meta['skipped']}, non-monotonic {meta['non_monotonic']})")
+
+    print("files     :")
+    for m in metas:
+        print(f"  {m['file']}  ({m['lines']:,} lines, {m['skipped']} skipped)")
+    print(f"quotes    : {len(rows):,} usable / {lines:,} lines "
+          f"(skipped {skipped}, non-monotonic {non_mono})")
+    if a.since or a.until:
+        print(f"window    : {a.since or 'start'} .. {a.until or 'end'} (label time)")
     print(f"period    : {datetime.fromtimestamp(rows[0][0], timezone.utc):%Y-%m-%d %H:%M:%S} .. "
-          f"{datetime.fromtimestamp(rows[-1][0], timezone.utc):%H:%M:%S} UTC  ({span_h:.1f} h)")
+          f"{datetime.fromtimestamp(rows[-1][0], timezone.utc):%Y-%m-%d %H:%M:%S} UTC  "
+          f"({span_h:.1f} h)")
+    print(f"sessions  : {len(sessions)} x {a.session}   "
+          f"longest {max(len(r) for _, r in sessions):,} quotes")
     print(f"spread    : mean {statistics.mean(spreads):.3f}  median {statistics.median(spreads):.3f}  "
           f"p95 {sorted(spreads)[int(0.95*len(spreads))-1]:.3f}  max {max(spreads):.3f}")
-    print(f"clock     : ts is treated as a monotonic label; no UTC conversion is assumed.")
+    print(f"basis     : ts label; sessions '{a.session}'; no UTC conversion is assumed.")
+    gaps = [b[0] - a_[0] for a_, b in zip(rows, rows[1:]) if b[0] > a_[0]]
+    med_dt = statistics.median(gaps) if gaps else 0.0
+    need_dt = a.window / max(1, a.min_quotes)
+    print(f"density   : median quote gap {med_dt:.3f}s -> the window holds "
+          f"~{a.window/max(med_dt,1e-9):.1f} quotes, need {a.min_quotes}")
+    holes = [g for g in gaps if g > 3.0]
+    if holes:
+        print(f"holes     : {len(holes):,} gaps > 3s, largest {max(holes):.0f}s. "
+              f"A window that straddles one is refused as 'gap_in_window'.")
+        print("            That is the recorder asleep, not a tradable move.")
+    # If each session is shorter than the window, bur of the window is missing.
+    span_sessions = [(r[-1][0] - r[0][0]) for _, r in sessions if len(r) > 1]
+    if span_sessions and max(span_sessions) < a.window * 2:
+        print(f"DISPERSE  : every session is shorter than {a.window*2:.0f}s, so the")
+        print("            2.5s window never has both halves. Use --window 2 for")
+        print("            tests, or run on the real 8 days: --day 20261126 ... 20261204.")
+    if med_dt > need_dt:
+        print(f"  WARNING: this tape is too sparse for --window {a.window:g} and")
+        print(f"  --min-quotes {a.min_quotes} (needs a quote every {need_dt:.2f}s or less).")
+        print(f"  Every window will be refused as 'thin' and the table below will be all")
+        print(f"  zeros. Fix the experiment, not the strategy: pass")
+        print(f"  --window {max(a.window, 8*med_dt):.1f} --min-quotes {a.min_quotes}")
+        print(f"  or use a denser recording. '0 trades' in that case says nothing.")
     print()
 
-    out = {"file": str(path), "symbol": a.symbol, "day": a.day,
-           "quotes": len(rows), "spread_mean": round(statistics.mean(spreads), 4),
-           "spread_median": round(statistics.median(spreads), 4), "variants": {}}
+    out = {"files": [m["file"] for m in metas], "symbol": a.symbol,
+           "days": a.day, "session": a.session, "quotes": len(rows),
+           "sessions": len(sessions),
+           "spread_mean": round(statistics.mean(spreads), 4),
+           "spread_median": round(statistics.median(spreads), 4),
+           "variants": {}}
 
-    header = f"{'target':>7} {'pos':>4} {'trades':>7} {'W/L':>9} {'win%':>6} " \
+    header = f"{'target':>7} {'pos':>4} {'trades':>7} {'W/L':>10} {'win%':>6} " \
              f"{'net$':>9} {'PF':>6} {'avgW':>7} {'avgL':>7} {'DD$':>7} {'hold s':>7} {'cens':>5}"
     print(header)
     print("-" * len(header))
+    positions = (1,) if a.max_positions == 1 else (1, a.max_positions)
     for target in a.targets:
-        for npos in (1, a.max_positions):
+        for npos in positions:
             cfg = Config(
-                window=a.window, min_burst=a.min_burst, accel_mult=a.accel_mult,
-                max_spread=a.max_spread, latency=a.latency, lot=a.lot,
-                usd_per_unit_per_lot=a.usd_per_unit, fee_per_lot=a.fee_per_lot,
-                slip=a.slip, target_usd=target, stop_usd=a.stop,
-                max_hold=a.max_hold, max_positions=npos,
+                window=a.window, min_quotes=a.min_quotes, min_burst=a.min_burst,
+                accel_mult=a.accel_mult, max_spread=a.max_spread, latency=a.latency,
+                lot=a.lot, usd_per_unit_per_lot=a.usd_per_unit,
+                fee_per_lot=a.fee_per_lot, slip=a.slip, target_usd=target,
+                stop_usd=a.stop, max_hold=a.max_hold, max_positions=npos,
+                max_gap=a.max_gap,
             )
-            res = run(rows, cfg)
-            s = summarise(res.trades, cfg, res.censored)
-            s["bursts_detected"] = res.bursts
-            s["refused"] = res.refused
+            # run each session with fresh engine state and pool the closed trades
+            trades, censored, bursts, refused = [], [], 0, {}
+            rejects: dict[str, int] = {}
+            seen_quotes = 0
+            for _, seg in sessions:
+                if len(seg) < 10:
+                    continue
+                res = run(seg, cfg)
+                trades.extend(res.trades)
+                censored.extend(res.censored)
+                bursts += res.bursts
+                seen_quotes += res.quotes
+                for k, v in res.refused.items():
+                    refused[k] = refused.get(k, 0) + v
+                for k, v in res.reject.items():
+                    rejects[k] = rejects.get(k, 0) + v
+            trades.sort(key=lambda t: t["closed"])
+            s = summarise(trades, cfg, censored)
+            s["bursts_detected"] = bursts
+            s["refused"] = refused
+            s["rejected"] = rejects
+            s["quotes_evaluated"] = seen_quotes
             out["variants"][f"target{target:g}_pos{npos}"] = s
             print(f"{target:>7.2f} {npos:>4} {s['trades']:>7} "
-                  f"{str(s['wins'])+'/'+str(s['losses']):>9} {s['win_rate_pct']:>6.1f} "
+                  f"{str(s['wins'])+'/'+str(s['losses']):>10} {s['win_rate_pct']:>6.1f} "
                   f"{s['net_usd']:>9.2f} {str(s['pf']):>6} {s['avg_win']:>7.2f} "
                   f"{s['avg_loss']:>7.2f} {s['max_dd_usd']:>7.2f} {s['median_hold_sec']:>7.1f} "
                   f"{s['censored_open_at_end']:>5}")
 
-    # cost decomposition on the most permissive variant, for honesty
+    if a.diag:
+        key0 = f"target{a.targets[0]:g}_pos1"
+        v0 = out["variants"].get(key0, {})
+        tot = sum(v0.get("rejected", {}).values()) or 1
+        print()
+        print(f"diagnosis for target={a.targets[0]:g}, 1 position "
+              f"({v0.get('quotes_evaluated', 0):,} quotes evaluated):")
+        for k in ("thin", "spread", "gap_in_window", "move_too_small",
+                  "direction_flip", "not_accelerating"):
+            n = v0.get("rejected", {}).get(k, 0)
+            print(f"  {k:18s} {n:8,}   {100.0*n/tot:5.1f}%")
+        print(f"  bursts accepted    {v0.get('bursts_detected', 0):8,}")
+        if v0.get("bursts_detected", 0) == 0:
+            print("  -> ZERO bursts. Before blaming the strategy, check in this order:")
+            print("     1. spread column above: if mean spread > max-spread on every quote,")
+            print("        'spread' will be the top rejection by far.")
+            print("     2. 'thin': the file is one quote per second and the window is 2.5s,")
+            print("        so pass --window 2.0 --min-quotes 3, or feed a denser file.")
+            print("     3. 'not_accelerating': the tape really is a straight line; the")
+            print("        engine is right to stay out and 0 trades is the correct answer.")
+
+    if a.per_file:
+        print()
+        print("per-file (target 1$, max-positions used below):")
+        pfh = f"{'file':>34} {'quotes':>8} {'trades':>7} {'W/L':>9} {'net$':>9} {'PF':>6}"
+        print(pfh)
+        print("-" * len(pfh))
+        for meta, seg in zip(metas, per_file_rows):
+            if len(seg) < 10:
+                continue
+            cfg = Config(window=a.window, min_quotes=a.min_quotes,
+                         min_burst=a.min_burst, accel_mult=a.accel_mult,
+                         max_spread=a.max_spread, latency=a.latency, lot=a.lot,
+                         usd_per_unit_per_lot=a.usd_per_unit, fee_per_lot=a.fee_per_lot,
+                         slip=a.slip, target_usd=a.targets[0], stop_usd=a.stop,
+                         max_hold=a.max_hold, max_positions=a.max_positions,
+                         max_gap=a.max_gap)
+            r1 = run(seg, cfg)
+            s1 = summarise(r1.trades, cfg, r1.censored)
+            print(f"{Path(meta['file']).name:>34} {len(seg):>8,} {s1['trades']:>7} "
+                  f"{str(s1['wins'])+'/'+str(s1['losses']):>9} {s1['net_usd']:>9.2f} "
+                  f"{str(s1['pf']):>6}")
+        print("a row that is red while the whole is green is the day to inspect first.")
+
     key = f"target{max(a.targets):g}_pos{a.max_positions}"
     v = out["variants"].get(key)
     if v and v["trades"]:
-        spread_paid = out["spread_median"] * a.lot * a.usd_per_unit * v["trades"]
         print()
         print(f"note: median spread {out['spread_median']:.3f} x {a.lot} lot x "
               f"${a.usd_per_unit:g} = ${out['spread_median']*a.lot*a.usd_per_unit:.3f} "
               f"paid per round trip; over {v['trades']} trades that is "
-              f"${spread_paid:.2f} of friction already inside net$.")
+              f"${out['spread_median']*a.lot*a.usd_per_unit*v['trades']:.2f} of friction "
+              "already inside net$.")
         print("exits by reason:", v["exits"])
-        print("signals refused by spread:", v["refused"].get("spread", 0))
+        print("trades per session:", round(v["trades"] / max(1, len(sessions)), 1))
+        print("censored at session end:", v["censored_open_at_end"],
+              f"(marked ${v['censored_mark_usd']:.2f}, NOT counted as win or loss)")
 
     if a.json:
-        Path(a.json).write_text(json.dumps(out, indent=2), encoding="utf-8")
+        Path(a.json).expanduser().write_text(json.dumps(out, indent=2), encoding="utf-8")
         print(f"\njson -> {a.json}")
     print("\nاین آزمون فقط خواندن است. هیچ سفارشی نمی‌فرستد. "
           "صفر معامله اثبات سوددهی نیست؛ منفی بودن هم به‌تنهایی رد سبک نیست — "
-          "به spread و طول پنجره نگاه کن.")
+          "به spread، طول پنجره و تعداد سشن‌ها نگاه کن.")
     return 0
 
 
