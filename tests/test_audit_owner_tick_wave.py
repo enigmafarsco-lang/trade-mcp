@@ -357,3 +357,17 @@ def test_inspect_refuses_to_call_a_2pct_subset_usable(tmp_path: Path, capsys) ->
     text = capsys.readouterr().out
     assert "NOT USABLE" in text
     assert "2.2%" in text
+
+
+def test_density_is_measured_per_tape_not_across_the_day_seam(tmp_path: Path) -> None:
+    """Two sparse days must not be judged on the 10h hole between them."""
+    for day, base in (("20261203", 1_796_000_000.0), ("20261204", 1_796_086_400.0)):
+        _write_tape(tmp_path / f"s1_ticks_XAUUSD_i_{day}.jsonl",
+                    [0.05 * (i % 3) for i in range(600)], start=base)
+    out = tmp_path / "o.json"
+    rc = audit.main(["--logs-dir", str(tmp_path), "--symbol", "XAUUSD_i",
+                     "--day", "20261203", "20261204", "--window", "2.5",
+                     "--min-quotes", "2", "--targets", "1", "--json", str(out)])
+    assert rc == 0
+    payload = json.loads(out.read_text())
+    assert payload["quotes"] == 1200

@@ -823,9 +823,18 @@ def main(argv: list[str] | None = None) -> int:
     print(f"basis     : ts label; sessions '{a.session}'; no UTC conversion is assumed.")
     gaps = [b[0] - a_[0] for a_, b in zip(rows, rows[1:]) if b[0] > a_[0]]
     med_dt = statistics.median(gaps) if gaps else 0.0
+    # The pooled gaps include the seam between files; density must be per tape.
+    per_gaps = [b[0] - a_[0] for _, seg in sessions
+                for a_, b in zip(seg, seg[1:]) if b[0] > a_[0]]
+    if per_gaps:
+        med_dt = statistics.median(per_gaps)
+        gaps = per_gaps
     need_dt = a.window / max(1, a.min_quotes)
     print(f"density   : median quote gap {med_dt:.3f}s -> the window holds "
           f"~{a.window/max(med_dt,1e-9):.1f} quotes, need {a.min_quotes}")
+    if len(rows) > 2_000_000:
+        print(f"memory    : {len(rows)/1e6:.1f}M quotes held in RAM (~{len(rows)*80/1e6:.0f} MB); "
+              f"if that is close to the machine's limit, run one --day at a time.")
     holes = [g for g in gaps if g > 3.0]
     if holes:
         print(f"holes     : {len(holes):,} gaps > 3s, largest {max(holes):.0f}s. "
