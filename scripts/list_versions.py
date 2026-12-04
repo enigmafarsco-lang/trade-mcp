@@ -21,6 +21,7 @@ TOOLS = [
     ("backfill", "scripts/backfill_peak.py"),
     ("walk",     "scripts/symbol_walk_forward.py"),
     ("sessiongive", "scripts/session_giveback.py"),
+    ("patched",  "scripts/patched_check.py"),
 ]
 
 print("=" * 62)
