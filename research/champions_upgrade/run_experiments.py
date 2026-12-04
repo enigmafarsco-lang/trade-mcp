@@ -34,6 +34,14 @@ VARIANTS: dict[str, dict] = {
     "fast_cut_off":    {"lab_fast_cut": False},
     "pyramid_1r":      {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3},
     "pyramid_05r":     {"lab_pyr_step_r": 0.5, "lab_pyr_frac": 0.5, "lab_pyr_max_legs": 3},
+    # --- batch 4: daily-loss circuit breaker on top of pyramid_1r (range-market guard) ---
+    "pyr1r_dll15":     {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_daily_loss_pct": 1.5},
+    "pyr1r_dll2":      {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_daily_loss_pct": 2.0},
+    "pyr1r_dll3":      {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_daily_loss_pct": 3.0},
+    # consecutive-loss pause (targets range months with long losing streaks, e.g. Aug)
+    "pyr1r_cl3":       {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_consec_loss_n": 3, "lab_consec_pause_hours": 24.0},
+    "pyr1r_cl4":       {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_consec_loss_n": 4, "lab_consec_pause_hours": 36.0},
+    "pyr1r_cl3_48":    {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_consec_loss_n": 3, "lab_consec_pause_hours": 48.0},
     # --- batch 2: chandelier trail + combinations of the two winning knobs ---
     "chand25":         {"lab_trail_mode": "chandelier", "lab_chandelier_atr": 2.5},
     "chand20":         {"lab_trail_mode": "chandelier", "lab_chandelier_atr": 2.0},

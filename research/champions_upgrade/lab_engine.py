@@ -21,8 +21,19 @@ class LabChampions(ChampionsPaperEngine):
                  lab_giveback_min_peak_r: float = 0.0, lab_never_green_bars: int = 0,
                  lab_never_green_max_r: float = 0.10, lab_time_stop_bars: int = 0,
                  lab_cooldown_bars: int = 0, lab_pyr_step_r: float = 0.0,
-                 lab_pyr_frac: float = 1.0, lab_pyr_max_legs: int = 1, **kw):
+                 lab_pyr_frac: float = 1.0, lab_pyr_max_legs: int = 1,
+                 lab_daily_loss_pct: float = 0.0,
+                 lab_consec_loss_n: int = 0, lab_consec_pause_hours: float = 24.0, **kw):
         super().__init__(**kw)
+        self.lab_daily_loss_pct = float(lab_daily_loss_pct)
+        self._lab_day = -1
+        self._lab_day_start_eq = 0.0
+        self.lab_daily_loss_blocks = 0
+        self.lab_consec_loss_n = int(lab_consec_loss_n)
+        self.lab_consec_pause_hours = float(lab_consec_pause_hours)
+        self._lab_consec_losses = 0
+        self._lab_pause_until_ts = 0.0
+        self.lab_consec_pauses = 0
         self.lab_h1_adx_max = lab_h1_adx_max
         self.lab_h1_adx_min = lab_h1_adx_min
         self.lab_trail_arm_r = lab_trail_arm_r
@@ -46,7 +57,39 @@ class LabChampions(ChampionsPaperEngine):
         rec = super()._close_position(**kw)
         if kw.get("engine") == self.ENGINE_M5 and self.lab_cooldown_bars > 0:
             self.lab_cooldown_until_ts = float(kw["ts"]) + self.lab_cooldown_bars * 300
+        # Consecutive-loss pause: after N losing trades in a row, pause new entries.
+        if self.lab_consec_loss_n > 0:
+            if float(rec.get("net_pnl_usd", 0.0)) <= 0:
+                self._lab_consec_losses += 1
+                if self._lab_consec_losses >= self.lab_consec_loss_n:
+                    self._lab_pause_until_ts = float(kw["ts"]) + self.lab_consec_pause_hours * 3600.0
+                    self.lab_consec_pauses += 1
+                    self._lab_consec_losses = 0
+            else:
+                self._lab_consec_losses = 0
         return rec
+
+    def on_bars(self, **kw):
+        # Track UTC day boundary + day-start realized equity for the daily-loss breaker.
+        ts = float(kw.get("server_now_ts", 0.0))
+        day = int(ts // 86400)
+        if day != self._lab_day:
+            self._lab_day = day
+            self._lab_day_start_eq = self.initial_capital_usd + self.realized_pnl_usd
+        return super().on_bars(**kw)
+
+    def _open_position(self, **kw):
+        # Consecutive-loss pause: block NEW entries while paused (open positions still manage).
+        if self.lab_consec_loss_n > 0 and float(kw.get("ts", 0.0)) < self._lab_pause_until_ts:
+            return None
+        # Daily-loss circuit breaker: stop opening NEW positions once realized equity
+        # falls lab_daily_loss_pct below the day's start. Open positions still manage.
+        if self.lab_daily_loss_pct > 0 and self._lab_day_start_eq > 0:
+            cur = self.initial_capital_usd + self.realized_pnl_usd
+            if cur <= self._lab_day_start_eq * (1.0 - self.lab_daily_loss_pct / 100.0):
+                self.lab_daily_loss_blocks += 1
+                return None
+        return super()._open_position(**kw)
 
     def on_tick(self, *, bid: float, ask: float, ts: float) -> list[dict[str, Any]]:
         events = super().on_tick(bid=bid, ask=ask, ts=ts)
