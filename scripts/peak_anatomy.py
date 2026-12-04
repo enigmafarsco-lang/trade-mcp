@@ -126,15 +126,6 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
             "peak_r_median": round(median([i["r"] for i in items]), 2) if items else None,
         }
 
-    money = {
-        "wins": [i for i in usable if i["pnl"] > 0],
-        "losses": [i for i in usable if i["pnl"] < 0],
-    }
-    avg_win = round(sum(i["pnl"] for i in money["wins"]) / len(money["wins"]), 2) if money["wins"] else None
-    avg_loss = round(sum(i["pnl"] for i in money["losses"]) / len(money["losses"]), 2) if money["losses"] else None
-    wr_ = (len(money["wins"]) / len(usable)) if usable else 0.0
-    expectancy = round(wr_ * (avg_win or 0.0) + (1 - wr_) * (avg_loss or 0.0), 3) if usable else None
-    r_unit = abs(avg_loss) if avg_loss else None
 
     # When were the never-green trades closed? If they cluster, one event caused them.
     ng = buckets["never_green"]
@@ -157,7 +148,43 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
     clean_stops = sum(1 for i in usable if i.get("clean_stop"))
     legacy_stops = len(usable) - clean_stops
 
-    stops = [i for i in usable if i["reason"] in STOP_REASONS]
+    # ── پول: هیچ‌کدام از این‌ها مخرج R ندارند، پس ردیف کهنه هم قابل استفاده است ──
+    money = {
+        "rows": len(usable),
+        "wins": [i for i in usable if i["pnl"] > 0],
+        "losses": [i for i in usable if i["pnl"] < 0],
+    }
+    avg_win = round(total(money["wins"]) / len(money["wins"]), 2) if money["wins"] else None
+    avg_loss = round(total(money["losses"]) / len(money["losses"]), 2) if money["losses"] else None
+    wr_ = (len(money["wins"]) / len(usable)) if usable else 0.0
+    expectancy = round(wr_ * (avg_win or 0.0) + (1 - wr_) * (avg_loss or 0.0), 3) if usable else None
+    r_unit = abs(avg_loss) if avg_loss else None
+
+    # ── R: فقط ردیف سالم. ردیف کهنه مخرجش را تریل جابه‌جا کرده ──
+    r_rows = [i for i in usable if i.get("clean_stop")]
+    r_block = None
+    if r_rows:
+        b2: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for i in r_rows:
+            rr = i["r"]
+            if rr <= never_r:
+                b2["never_green"].append(i)
+            elif rr >= green_r:
+                b2["green_then_lost" if i["pnl"] < 0 else "green_and_won"].append(i)
+            else:
+                b2["noise"].append(i)
+        r_block = {
+            "rows": len(r_rows),
+            "excluded_legacy": len(usable) - len(r_rows),
+            "buckets": {k: blk(v) for k, v in b2.items()},
+            "avg_win_r": round(sum(i["r"] for i in r_rows if i["pnl"] > 0) / max(len([i for i in r_rows if i["pnl"] > 0]), 1), 3),
+            "avg_loss_r": round(sum(i["r"] for i in r_rows if i["pnl"] < 0) / max(len([i for i in r_rows if i["pnl"] < 0]), 1), 3),
+        }
+
+    # تقسیم استاپ‌ها و ستون «میانه R» هم بر پایه‌ی R است ⇒ فقط ردیف سالم.
+    r_rows_all = [i for i in usable if i.get("clean_stop")]
+    r_base = r_rows_all if r_rows_all else usable
+    stops = [i for i in r_base if i["reason"] in STOP_REASONS]
     never = [i for i in stops if i["r"] <= never_r]
     # A stop/trail that CLOSED IN PROFIT is not "we gave it back" -- the trail did its
     # job. Without the pnl test the two sections of this report disagree, which is how
@@ -170,6 +197,7 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
         "rows_with_peak": len(usable),
         "rows_without_peak": len(no_peak),
         "stop_quality": {"clean": clean_stops, "legacy": legacy_stops},
+        "r_only_clean": r_block,
         "coverage_pct": round(100.0 * len(usable) / len(rows), 1) if rows else 0.0,
         "all": blk(usable),
         "money": {
@@ -179,6 +207,10 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
             "expectancy_usd": expectancy,
             "expectancy_r": round(expectancy / r_unit, 3) if expectancy is not None and r_unit else None,
             "r_unit_usd": round(r_unit, 2) if r_unit else None,
+            "rows": len(usable),
+            "rows_clean": clean_stops,
+            "r_unit_usd": round(r_unit, 2) if r_unit else None,
+            "expectancy_r": round(expectancy / r_unit, 3) if expectancy is not None and r_unit else None,
         },
         "never_green_closing": cluster,
         "never_green": blk(buckets["never_green"]),
@@ -210,13 +242,29 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
         "reason_counts": dict(Counter(i["reason"] for i in usable).most_common()),
         # P&L per exit reason: a reason that only ever appears on losing rows is a
         # defect or a guard firing when it should not, and it needs a price tag.
+        # دلار از همه‌ی ردیف‌ها (مخرج R ندارد). ستون R فقط از ردیف سالم،
+        # و اگر برای آن دلیل ردیف سالمی نباشد، null می‌ماند.
         "by_reason": {
-            r: blk(v)
+            r: {
+                **blk(v),
+                "median_r_clean": (
+                    round(
+                        sorted(i["r"] for i in v if i.get("clean_stop"))[
+                            len([i for i in v if i.get("clean_stop")]) // 2
+                        ],
+                        3,
+                    )
+                    if any(i.get("clean_stop") for i in v)
+                    else None
+                ),
+                "n_clean": sum(1 for i in v if i.get("clean_stop")),
+            }
             for r, v in sorted(
                 ((r, [i for i in usable if i["reason"] == r]) for r in {i["reason"] for i in usable}),
                 key=lambda kv: kv[1][0]["pnl"] * len(kv[1]),
             )
         },
+        "r_basis": {"clean": len(r_rows_all), "used": len(r_base), "all_rows": len(usable)},
     }
 
 
@@ -247,36 +295,66 @@ def print_report(a: dict[str, Any], *, top: int = 12) -> None:
         print("  یعنی هیچ معامله‌ای با کد نو بسته نشده، یا فیلد به لاگ نمی‌رسد.")
         return
 
-    print()
-    print(bar)
-    print("سه سبد — هر معامله دقیقاً در یکی")
-    print(bar)
-    hdr = f"  {'باکت':22s} {'تعداد':>6s} {'سهم':>7s} {'سود':>11s} {'برد':>7s} {'peak میانه':>11s}"
-    print(hdr)
-    print("  " + "-" * (len(hdr) - 2))
-    n = a["rows_with_peak"]
-    for key, label in (
-        ("never_green", "هرگز سبز نشد"),
-        ("noise", "نوسان (۰.۱–۰.۵ R)"),
-        ("green_then_lost", "سبز شد، دادیم رفت"),
-        ("green_and_won", "سبز شد و بردیم"),
-    ):
-        b = a[key]
-        share = f"{100.0 * b['n'] / n:.1f}%" if n else "-"
-        pnl = f"{b['pnl']:+.2f}"
-        wr = f"{b['winrate']}%" if b["winrate"] is not None else "-"
-        pk = f"{b['peak_r_median']} R" if b["peak_r_median"] is not None else "-"
-        print(f"  {label:22s} {b['n']:6d} {share:>7s} {pnl:>11s} {wr:>7s} {pk:>11s}")
+    # سه سبد بر پایه‌ی R است. اگر ردیف سالم کم است، این سبدها را فقط از
+    # ردیف سالم می‌سازیم و اگر صفر باشد، کل بلوک را چاپ نمی‌کنیم — چون
+    # مخرج R برای برنده‌های کهنه کوچک‌تر از واقعیت است و سبد را جعل می‌کند.
+    rb = a.get("r_only_clean") or {}
+    if not rb or not rb.get("rows"):
+        print()
+        print(bar)
+        print("سه سبد — چاپ نشد")
+        print(bar)
+        print("  ⚠ صفر ردیف سالم (بدون stop_initial).")
+        print("    مخرج R در ردیف‌های کهنه توسط تریل کوچک شده، پس «هرگز سبز نشد»")
+        print("    و «سبز شد و بردیم» واقعی نیستند. بلوک‌های دلاری زیر معتبرند.")
+        print("    صبر کن تا معامله‌های نو بسته شوند.")
+        a = {**a, "never_green": {"n": 0}, "noise": {"n": 0},
+             "green_then_lost": {"n": 0}, "green_and_won": {"n": 0}}
+        _skip_buckets = True
+    else:
+        _skip_buckets = False
+        b2 = rb["buckets"]
+        a = {**a,
+             "never_green": b2.get("never_green", {"n": 0}),
+             "noise": b2.get("noise", {"n": 0}),
+             "green_then_lost": b2.get("green_then_lost", {"n": 0}),
+             "green_and_won": b2.get("green_and_won", {"n": 0})}
 
+    if not _skip_buckets:
+        print()
+        print(bar)
+        print(f"سه سبد — هر معامله دقیقاً در یکی   (فقط {rb['rows']} ردیف سالم؛"
+              f" {rb.get('excluded_legacy', 0)} ردیف کهنه کنار گذاشته شد)")
+        print(bar)
+    if not _skip_buckets:
+        hdr = f"  {'باکت':22s} {'تعداد':>6s} {'سهم':>7s} {'سود':>11s} {'برد':>7s} {'peak میانه':>11s}"
+        print(hdr)
+        print("  " + "-" * (len(hdr) - 2))
+        n_rows = rb["rows"]
+        for key, label in (
+            ("never_green", "هرگز سبز نشد"),
+            ("noise", "نوسان (۰.۱–۰.۵ R)"),
+            ("green_then_lost", "سبز شد، دادیم رفت"),
+            ("green_and_won", "سبز شد و بردیم"),
+        ):
+            b = a[key]
+            if not b.get("n"):
+                print(f"  {label:22s} {0:6d} {'0.0%':>7s} {'+0.00':>11s} {'-':>7s} {'-':>11s}")
+                continue
+            share = f"{100.0 * b['n'] / n_rows:.1f}%"
+            pnl = f"{b.get('pnl', 0.0):+.2f}"
+            wr = f"{b['winrate']}%" if b.get("winrate") is not None else "-"
+            pk = f"{b['peak_r_median']} R" if b.get("peak_r_median") is not None else "-"
+            print(f"  {label:22s} {b['n']:6d} {share:>7s} {pnl:>11s} {wr:>7s} {pk:>11s}")
     m = a["money"]
     print()
     print(bar)
     print("پول واقعی — این‌ها با میانه peak فرق دارند")
     print(bar)
-    if m["avg_win"] is not None and m["avg_loss"] is not None:
+    if m.get("avg_win") is not None and m.get("avg_loss") is not None:
         print(f"  میانگین برد        : {m['avg_win']:+8.2f} دلار")
         print(f"  میانگین باخت       : {m['avg_loss']:+8.2f} دلار")
-        print(f"  برد                : {m['winrate']:7.1f}%")
+        print(f"  برد                : {m['winrate']:7.1f}%   (از {m.get('rows', 0)} ردیف)")
         print(f"  امید ریاضی         : {m['expectancy_usd']:+8.3f} دلار به ازای معامله")
         if m["r_unit_usd"]:
             print(f"  1R (= میانگین باخت) : {m['r_unit_usd']:8.2f} دلار")
@@ -310,15 +388,16 @@ def print_report(a: dict[str, Any], *, top: int = 12) -> None:
     if a["by_reason"]:
         print()
         print(bar)
-        print("دلیل خروج — با پول")
+        print("دلیل خروج — با پول (همه‌ی ردیف‌ها؛ ستون R فقط از ردیف سالم)")
         print(bar)
-        print(f"  {'دلیل':24s} {'n':>5s} {'سود':>10s} {'برد':>7s} {'میانه R':>9s}")
+        print(f"  {'دلیل':24s} {'n':>5s} {'سود':>10s} {'برد':>7s} {'میانه R':>9s}  {'(از چند سالم)':>13s}")
         print("  " + "-" * 60)
         for reason, b in a["by_reason"].items():
             wr = f"{b['winrate']}%" if b["winrate"] is not None else "-"
-            pk = f"{b['peak_r_median']}" if b["peak_r_median"] is not None else "-"
+            pk = f"{b['median_r_clean']}" if b.get("median_r_clean") is not None else "—"
             flag = "  ← همه باخت" if b["winrate"] == 0.0 and b["n"] >= 3 else ""
-            print(f"  {reason[:24]:24s} {b['n']:5d} {b['pnl']:+10.2f} {wr:>7s} {pk:>9s}{flag}")
+            nc = f"({b['n_clean']})" if b.get("n_clean") is not None else ""
+            print(f"  {reason[:24]:24s} {b['n']:5d} {b['pnl']:+10.2f} {wr:>7s} {pk:>9s}  {nc:>13s}{flag}")
 
     if a["by_symbol"]:
         print()
