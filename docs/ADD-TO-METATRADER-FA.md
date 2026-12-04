@@ -18,13 +18,20 @@
 4. `F7` بزن.
 5. پایین پنجره باید بنویسد `0 errors, 0 warnings`.
 
-**راه دوم (از ترمینال، بدون باز کردن متاتریدر):**
+**راه دوم (از ترمینال):**
 
 ```bash
-P="/media/joshua/Linux/Trade/MT5/prefix/drive_c/Program Files/MetaTrader 5"
-WINEPREFIX=/media/joshua/Linux/Trade/MT5/prefix wine "$P/MetaEditor64.exe" \
-  /compile:"$P/MQL5/Experts/TradeMCPFile.mq5" /log
+WINEPREFIX=/media/joshua/Linux/Trade/MT5/prefix wine \
+  "/media/joshua/Linux/Trade/MT5/prefix/drive_c/Program Files/MetaTrader 5/MetaEditor64.exe" \
+  '/compile:Z:\media\joshua\Linux\Trade\MT5\prefix\drive_c\Program Files\MetaTrader 5\MQL5\Experts\TradeMCPFile.mq5'
 ```
+
+> ⚠️ **نسخهٔ اول این دستور را اشتباه به تو دادم.** دو دلیل که کار نکرد و هیچ خطایی هم نداد:
+>
+> ۱. مسیر لینوکسی (`/media/...`) را به یک باینری ویندوزی دادم. MetaEditor آن را باز نمی‌کند و بی‌صدا خارج می‌شود. Wine ریشهٔ لینوکس را به `Z:` نگاشت می‌کند، پس آدرس باید `Z:\media\...` باشد (داخل کوتیشن تک، تا بک‌اسلش‌ها دست‌نخورده برسند).
+> ۲. `/log` را گذاشته بودم. در بعضی بیلدها اگر مسیر لاگ ساخته نشود، MetaEditor کل کار را رها می‌کند.
+>
+> **راه اول (F7 در خود متاتریدر) هیچ‌وقت این مشکل را ندارد** و اگر خطایی باشد روی صفحه نشان می‌دهد. آن را ترجیح بده.
 
 **بعد از هر دو راه، این را چک کن:**
 
