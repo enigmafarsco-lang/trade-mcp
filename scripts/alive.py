@@ -138,6 +138,7 @@ def main() -> int:
             tag = "  ← لاگی که تحلیل می‌خواند" if f == LOG else ""
             print(f"  {ago:5.0f} دقیقه پیش  {f.name}{tag}")
 
+    offenders: list[tuple[float, str, str, str]] = []
     counts = {"clean": 0, "stale": 0, "unknown": 0}
     since = {"clean": 0, "stale": 0, "unknown": 0}
     start_epoch = now - up if up else None
@@ -160,6 +161,9 @@ def main() -> int:
             # که UTC خوانده شده) نباید ردیفِ روز قبل را «تازه» جا بزند.
             if ts >= start_epoch - 5 and ts <= now + 60:
                 since[kind] += 1
+                if kind != "clean":
+                    offenders.append((ts, kind, str(r.get("symbol") or "?"),
+                                      str(r.get("exit_reason") or r.get("reason") or "?")))
 
     print()
     print("== ردیف ==")
@@ -188,8 +192,42 @@ def main() -> int:
             print(f"    (ولی {since['stale']} ردیف کهنه هم هست که با همین فایل قابل توضیح نیست.)")
         return 0
 
+    # شاهد مستقیم و بی‌واسطه: آیا آخرین ردیفِ لاگ stop_initial دارد؟
+    last_kind = "?"
+    try:
+        for line in reversed(LOG.read_text(encoding="utf-8", errors="replace").splitlines()):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            r = json.loads(line)
+            if isinstance(r, dict) and r.get("event") in (None, "TRADE_CLOSED"):
+                last_kind = classify(r)
+                break
+    except Exception:
+        pass
+    print()
+    print(f"  آخرین ردیف لاگ: {last_kind}"
+          + ("   ⇒ کد نو دارد می‌نویسد ✓" if last_kind == "clean" else
+             "   ⇒ کد نو ندارد ✗" if last_kind == "stale" else ""))
+
+    # اگر همین حالا ردیف سالم تولید شده، هیچ «کهنه‌ی» مشکوکی حکم را عوض نمی‌کند.
+    if since["clean"] or last_kind == "clean":
+        print()
+        print(f"  ✓✓ راننده دارد ردیف سالم می‌نویسد"
+              f" ({since['clean']} ردیف از استارت به این‌سو).")
+        print("     کد نو در حافظه است. فقط صبر لازم است — چیزی را نبند.")
+        if since["clean"] + counts["clean"] < NEED:
+            left = NEED - counts["clean"]
+            print(f"     {left} ردیف سالم دیگر لازم است (۴.۲ در ساعت ≈ {left/4.2:.1f} ساعت).")
+        return 0
+
     # ۲) آیا ردیفی پس از استارت، کهنه نوشته شد؟
-    if since["stale"]:
+    if since["stale"] or since["unknown"]:
+        if offenders:
+            print()
+            for ts, kind, sym, reason in offenders[:5]:
+                stamp = time.strftime("%H:%M:%S", time.localtime(ts))
+                print(f"    {stamp}  {sym}  {reason}  ({kind})")
         print(f"  ✗ {since['stale']} ردیف پس از استارت راننده بسته شد ولی stop_initial ندارد.")
         print("    ⇒ کد نو در حافظه‌ی این پروسه نیست. صبر کردن فایده ندارد.")
         print("    ⇒ راننده را ببند، verify_live_fixes.sh را بزن، دوباره استارت کن.")
