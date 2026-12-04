@@ -11,7 +11,7 @@
 ## ابزار
 
 ```
-cd ~/lat-audit; rm -f a.tgz; curl -sSLo a.tgz --retry 3 https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/SHA; tar -xzf a.tgz --strip-components=1; sh ./core --logs-dir ~/trade-mcp-live/logs --exclude AUDJPY_i US30_i
+cd ~/lat-audit; rm -f a.tgz; curl -sSLo a.tgz --retry 3 https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/06ab7379f9c30363634541184bf594a5ea9c64a2; tar -xzf a.tgz --strip-components=1; sh ./core --logs-dir ~/trade-mcp-live/logs --exclude AUDJPY_i US30_i
 ```
 
 سه چیز می‌دهد:
