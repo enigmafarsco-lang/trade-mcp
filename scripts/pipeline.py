@@ -102,7 +102,9 @@ def _split_name(path: Path):
         if stem.endswith(ext):
             stem = stem[: -len(ext)]
     day = ""
-    m = re.search(r"_([0-9]{8})$", stem)
+    # 20261125            (one file per day)
+    # 20261125T151317Z    (a partial session capture -- same day, same symbol)
+    m = re.search(r"_([0-9]{8})(?:T[0-9]{6}Z)?$", stem)
     if m:
         day = m.group(1)
         stem = stem[: m.start()]
@@ -238,6 +240,12 @@ def stage_copy(limit_gb=0.0):
 
 
 # --------------------------------------------------------------------- 4
+def _is_partial(path: Path) -> bool:
+    """True for a session capture (…T151317Z), which is a fragment of a day."""
+    return bool(re.search(r"_T[0-9]{6}Z$", _stem(path)[:-6]
+                          if _stem(path).endswith(".jsonl") else _stem(path)))
+
+
 def stage_read(force=False):
     print("=" * 70)
     print(" ۴/۵  READ  —  ساختن کندل ۱ دقیقه‌ای")

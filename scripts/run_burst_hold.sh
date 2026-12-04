@@ -41,7 +41,7 @@ tar -xzf a.tgz --strip-components=1 --wildcards '*/scripts/*.py' 2>/dev/null
 mv -f scripts/*.py . 2>/dev/null
 rm -rf scripts a.tgz
 
-for f in pipeline.py burst_hold.py audit_owner_tick_wave.py; do
+for f in pipeline.py burst_hold.py oos_check.py audit_owner_tick_wave.py; do
   [ -f "$f" ] || { echo "  !! $f نیامد"; exit 1; }
 done
 echo "  ✓ $(ls *.py | tr '\n' ' ')"
@@ -66,6 +66,20 @@ echo "=============================================================="
 echo " نتیجه‌ها در: $DIR/data/out"
 echo "=============================================================="
 ls -la "$DIR/data/out" 2>/dev/null
+# ---- گیت بیرون‌نمونه: تصمیم واقعی --------------------------------
+echo
+echo "=============================================================="
+echo " گیت بیرون‌نمونه — انتخاب روی روزهای اول، آزمون روی بقیه"
+echo "=============================================================="
+echo "  (انتخابِ بهترین از ۳۶ ترکیب روی همان روزهایی که سنجیده شود،"
+echo "   روی نویز خالص هم «۳ از ۵ روز مثبت» می‌دهد. این گیت آن را می‌بندد.)"
+echo
+if [ -f "$DIR/oos_check.py" ]; then
+  python3 "$DIR/oos_check.py" --m1-dir "$DIR/data/m1" --split 3 2>&1 | tail -40
+else
+  echo "  !! oos_check.py نیامد"
+fi
+
 echo
 echo "  اگر خواستی فقط وضعیت را ببینی:"
 echo "     python3 $DIR/pipeline.py --check"
