@@ -22,6 +22,7 @@ TOOLS = [
     ("walk",     "scripts/symbol_walk_forward.py"),
     ("sessiongive", "scripts/session_giveback.py"),
     ("patched",  "scripts/patched_check.py"),
+    ("core",     "scripts/core_preset.py"),
 ]
 
 print("=" * 62)
