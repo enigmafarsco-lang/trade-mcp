@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.1"
+SCRIPT_VERSION = "2026-12-04.2"
 WEEKDAYS = ["دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه"]
 
 
@@ -139,6 +139,12 @@ def main() -> int:
     print("  ⓘ این اسکریپت فقط از چیزهایی استفاده می‌کند که قبل از ورود معلوم‌اند.")
     print("    اگر تفاوتی پیدا نشود، یعنی در این فیلدها اثری نیست.")
 
+    days = sorted({r["date"] for r in judged})
+    if len(days) < 5:
+        print()
+        print(f"  ⚠ فقط {len(days)} روز داده ({days[0]} … {days[-1]}).")
+        print("    هر تفاوتی که به روز یا ساعت بسته باشد، با این حجم قابل اعتماد نیست.")
+
     sections = [
         ("نماد", "symbol", lambda v: str(v)),
         ("سمت", "side", lambda v: "خرید" if v == "buy" else "فروش"),
@@ -159,12 +165,27 @@ def main() -> int:
         print("  " + "-" * 60)
         for row in t:
             flag = "  ←" if row["never_pct"] >= 70.0 else ""
+            thin = " (کم)" if row["n"] < 15 else ""
             print(f"  {fmt(row['k'])[:18]:<18s} {row['n']:>5d} "
-                  f"{row['never_pct']:>9.1f}% {row['pnl']:>+11.2f} {row['per']:>+11.2f}{flag}")
+                  f"{row['never_pct']:>9.1f}% {row['pnl']:>+11.2f} {row['per']:>+11.2f}{flag}{thin}")
         dbg[key] = t
 
     # ── اعداد پیوسته: ATR و عرض استاپ ──
-    for title, key, unit in (("ATR در ورود", "atr", ""), ("عرض استاپ", "risk", ""),
+    #    ATR خام را عمداً چاپ نمی‌کنیم: طلا ۴.۵ و USDJPY ۰.۰۹ است، پس میانه‌ی
+    #    همه با هم فقط می‌گوید «کدام نماد بیشتر معامله کرد»، نه چیزی درباره‌ی
+    #    ورود. به‌جایش ATR را نسبت به میانه‌ی همان نماد می‌سنجیم.
+    sym_atr: dict[str, float] = {}
+    by_sym_atr: dict[str, list[float]] = defaultdict(list)
+    for r in judged:
+        if r["atr"]:
+            by_sym_atr[r["symbol"]].append(r["atr"])
+    for sym, vals in by_sym_atr.items():
+        sym_atr[sym] = statistics.median(vals)
+    for r in judged:
+        base = sym_atr.get(r["symbol"])
+        r["atr_rel"] = (r["atr"] / base) if (r["atr"] and base) else None
+
+    for title, key, unit in (("ATR نسبت به میانه‌ی همان نماد", "atr_rel", "×"),
                              ("عرض استاپ ÷ ATR", "risk_atr", " ATR")):
         a = [r[key] for r in ng if r[key]]
         b = [r[key] for r in ok if r[key]]
@@ -182,6 +203,36 @@ def main() -> int:
         print(f"  تفاوت میانه: {d:+.3f}{unit}   ({100.0*abs(d)/span:.0f}% از دامنه)")
 
     # ── تصمیم: آیا چیزی پیدا شد؟ ──
+    # ── آیا یک معامله همه‌ی سود یک دسته را ساخته؟ ──
+    print()
+    print("=" * 80)
+    print("تمرکز — آیا یک معامله سود یک گروه را ساخته؟")
+    print("=" * 80)
+    typical = statistics.median([abs(i["pnl"]) for i in judged if i["pnl"]]) or 1.0
+    worst = []
+    for key in ("hour", "symbol", "side"):
+        for row in table(judged, key, limit=99):
+            if row["n"] < 5 or row["pnl"] <= 0:
+                continue
+            members = [i for i in judged if i[key] == row["k"]]
+            best_one = max((i["pnl"] for i in members), default=0.0)
+            share = best_one / row["pnl"]
+            # فقط وقتی که یک معامله هم اکثریت سود را ساخته و هم خودش
+            # غیرعادی بزرگ بوده. وگرنه هر گروه کوچکی با یک برد معمولی هم
+            # «متمرکز» به‌نظر می‌رسد و این بخش نویز می‌شود.
+            if share >= 0.60 and best_one >= 4.0 * typical:
+                worst.append((share, key, row["k"], row["n"], best_one, row["pnl"]))
+    worst.sort(reverse=True)
+    if worst:
+        for share, key, k, n, best_one, total in worst[:5]:
+            print(f"  {key}={k} (n={n}): سود کل {total:+.2f}، "
+                  f"بزرگ‌ترین تک‌معامله {best_one:+.2f} ({100.0*share:.0f}% از آن)")
+        print()
+        print("  ⚠ این سود یک معامله است، نه یک الگو. با یک نمونه نمی‌شود قاعده ساخت.")
+        print(f"    (معامله‌ی معمولی: {typical:.2f} دلار)")
+    else:
+        print("  هیچ گروهی سودش از یک معامله‌ی غیرعادی نیامده. ✓")
+
     print()
     print("=" * 80)
     print("حکم")
@@ -192,7 +243,7 @@ def main() -> int:
             continue
         hi = max(t, key=lambda x: x["never_pct"])
         lo = min(t, key=lambda x: x["never_pct"])
-        if hi["n"] >= 5 and lo["n"] >= 5 and hi["never_pct"] - lo["never_pct"] >= 25.0:
+        if hi["n"] >= 15 and lo["n"] >= 15 and hi["never_pct"] - lo["never_pct"] >= 25.0:
             gap = hi["never_pct"] - lo["never_pct"]
             if best is None or gap > best[1]:
                 best = (key, gap, lo, hi)
