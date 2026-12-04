@@ -341,3 +341,19 @@ def test_compare_block_says_flat_engine_not_loss(tmp_path: Path, capsys) -> None
     audit.compare_block(out, [], "XAUUSD_i", 0.0, 10.0)
     text = capsys.readouterr().out
     assert "no readable journal rows" in text
+
+
+def test_inspect_refuses_to_call_a_2pct_subset_usable(tmp_path: Path, capsys) -> None:
+    """16 clean rows out of 721 must be labelled NOT USABLE, not 'best source'."""
+    rows = []
+    for i in range(720):
+        r = {"symbol": "XAUUSD_i", "closed_at": 1.0 + i, "net_pnl_usd": 1.0}
+        if i < 16:
+            r.update({"stop_initial": 3597.0, "atr_at_entry": 2.5, "peak_favorable": 3.1})
+        rows.append(r)
+    (tmp_path / "multi_symbol_aw_v5_trades.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n")
+    assert audit.inspect(str(tmp_path), "XAUUSD_i") == 0
+    text = capsys.readouterr().out
+    assert "NOT USABLE" in text
+    assert "2.2%" in text

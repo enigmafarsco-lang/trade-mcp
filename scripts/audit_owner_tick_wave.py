@@ -647,6 +647,13 @@ def inspect(logs_dir: str, symbol: str) -> int:
     print("\n" + "-" * 86)
     if best and best[1] > 0:
         print(f"BEST SOURCE: {best[0]}  ({best[1]:,}/{best[2]:,} rows complete)")
+        pct = 100.0 * best[1] / max(best[2], 1)
+        if best[1] < 30 or pct < 50.0:
+            print(f"  NOT USABLE for stop-width work yet: {best[1]} clean rows "
+                  f"({pct:.1f}% of the file).")
+            print("  A stop-width comparison needs >=30 rows with stop_initial on both")
+            print("  sides of the change; a 2% subset describes the subset, not the book.")
+            print("  Let the current period accumulate, then re-run --inspect.")
     else:
         print("BEST SOURCE: none — no journal on this root has stop_initial+atr_at_entry+peak_favorable.")
         print("  Before any stop-width conclusion: restart the live driver on code that")
