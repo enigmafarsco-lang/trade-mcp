@@ -232,6 +232,32 @@ def main() -> int:
         per = f"{s['per']:+.3f}" if s["per"] is not None else "—"
         print(f"  {v:>16.4g} {s['trades']:>8d} {s['net']:>+12.2f} {per:>12s} {keep:>10s}")
 
+    # ── نتیجه‌های یکسان: اگر دو مقدار عیناً یک عدد بدهند، ناب در آن نوار
+    # هیچ آستانه‌ای را رد نکرده. این «ناب بی‌اثر است» نیست، «هیچ معامله‌ای به
+    # آن آستانه نرسید» است — و خواندنش به‌عنوان روند، اشتباه است.
+    classes: dict[tuple, list[float]] = {}
+    for v in values:
+        key = (summary[v]["trades"], round(summary[v]["net"], 2))
+        classes.setdefault(key, []).append(v)
+    if len(classes) < len(values):
+        print()
+        print("=" * 78)
+        print("مقدارهایی که نتیجه‌ی یکسان دادند")
+        print("=" * 78)
+        for (tr, net), vs in sorted(classes.items(), key=lambda kv: -len(kv[1])):
+            if len(vs) > 1:
+                print(f"  {', '.join(f'{x:g}' for x in vs)}  →  {tr} معامله، {net:+.2f}")
+                # دو توضیح ممکن است. عمداً هیچ‌کدام را قطعی نمی‌گویم، چون از
+                # این خروجی نمی‌شود فهمید کدام است.
+                print("    یعنی هیچ معامله‌ای این ناب را از آن یکی جدا نکرد —")
+                print("    یا هیچ معامله‌ای به آستانه نرسید، یا موتوری که ناب مالِ")
+                print("    اوست در این نوار معامله نکرد. هر دو یک نتیجه دارند.")
+        print()
+        print(f"  ⚠ این {len(values)} مقدار در واقع {len(classes)} حالت‌اند، نه {len(values)}.")
+        print("    انتخاب واقعی بین این دسته‌هاست، نه بین همه‌ی اعداد.")
+        if len(classes) < 2:
+            print("    فقط یک حالت واقعی — این جاروب چیزی را مقایسه نکرد.")
+
     print()
     print("=" * 78)
     print("دروازه ۱ — حداقل نصف معامله‌های خط پایه")
@@ -242,6 +268,11 @@ def main() -> int:
     if not ok:
         print("\n  هیچ مقداری دروازه را رد نکرد.")
         return 0
+
+    if base["trades"] < 50:
+        print()
+        print(f"  ⚠ فقط {base['trades']} معامله در کل جاروب. برای حکم، حداقـل ۵۰ لازم است.")
+        print("    این را «نشانه» بدانید. با روزهای بیشتر دوباره اجرا کن.")
 
     best = max(ok, key=lambda v: summary[v]["per"] if summary[v]["per"] is not None else -1e9)
     print()
