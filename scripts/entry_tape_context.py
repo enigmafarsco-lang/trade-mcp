@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from math import comb
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.3"
+SCRIPT_VERSION = "2026-12-04.4"
 
 
 def num(v, d=0.0):
@@ -241,8 +241,9 @@ def main() -> int:
         hp = 100.0 * hn / len(hi)
         lp = 100.0 * ln / len(lo)
         mark = "✓" if pv < 0.05 else " "
-        print(f"{indent}{mark} {key:14s} بالا {hp:5.1f}% (n={len(hi):>3})"
-              f"   پایین {lp:5.1f}% (n={len(lo):>3})   p={pv:.3f}")
+        if indent is not None:
+            print(f"{indent}{mark} {key:14s} بالا {hp:5.1f}% (n={len(hi):>3})"
+                  f"   پایین {lp:5.1f}% (n={len(lo):>3})   p={pv:.3f}")
         return {"key": key, "p": pv, "gap": hp - lp, "hp": hp, "lp": lp,
                 "n_hi": len(hi), "n_lo": len(lo)}
 
@@ -381,6 +382,55 @@ def main() -> int:
                 elif ry["p"] < 0.05:
                     print("      ⇒ فقط داخل ین معنادار است. ممکن است همان یافته‌ی قدیمی باشد.")
             print()
+
+    # ── برداشتن یک نماد، یکی یکی ──
+    #    «بیرون ین» یک دسته‌ی بزرگ است که US30 هم داخلش است — بدترین نماد
+    #    از نظر دلار. اگر اثر فقط از US30 بیاید، آن p=0.023 چیزی نیست جز
+    #    همان یافته‌ی قدیمی یک لایه پایین‌تر. این همان دامی است که با «گروه»
+    #    حل شد، و باید همان‌جا هم حل شود.
+    if results:
+        best = min(results, key=lambda x: x["p"])
+        print()
+        print("=" * 80)
+        print(f"استحکام — اگر یک نماد را برداریم، «{best['key']}» می‌ماند؟")
+        print("=" * 80)
+        print(f"  کل p={best['p']:.3f}")
+        print()
+        syms = sorted({f["symbol"] for f in feats})
+        rows_out = []
+        for sym in syms:
+            sub = [f for f in feats if f["symbol"] != sym]
+            r = halfsplit(best["key"], sub, indent=None)
+            if r:
+                rows_out.append((sym, r))
+        rows_out.sort(key=lambda x: -x[1]["p"])
+        print(f"  {'برداشته':22s} {'بالا':>7s} {'پایین':>7s} {'p':>8s}  حکم")
+        print("  " + "-" * 62)
+        for sym, r in rows_out:
+            flag = "" if r["p"] < 0.05 else "  ← می‌شکند"
+            print(f"  {sym:22s} {r['hp']:6.1f}% {r['lp']:6.1f}% {r['p']:8.3f}{flag}")
+        breaks = [s for s, r in rows_out if r["p"] >= 0.05]
+        print()
+        if best["p"] >= 0.05:
+            # اصلاً از اول معنادار نبود؛ «شکستن» معنایی ندارد.
+            print(f"  ⓘ p کل {best['p']:.3f} است — از اول معنادار نبود.")
+            print("    پس «کدام نماد یافته را می‌شکند» پرسش درستی نیست.")
+            print("    این جدول فقط می‌گوید یافته کجا قوی‌تر است، نه اینکه هست یا نه.")
+        elif not breaks:
+            print("  ✓ با برداشتن هر یک نماد، یافته می‌ماند.")
+            print("    یک نماد به‌تنهایی آن را نمی‌سازد.")
+        elif len(breaks) == len(rows_out):
+            print(f"  ⚠ با برداشتن *هر* نماد، یافته ضعیف می‌شود.")
+            print("    یعنی اثر پخش است، نه متمرکز — هیچ نمادی به‌تنهایی")
+            print("    مسئول نیست. این نشانه‌ی خوبی است، برخلاف ظاهرش.")
+        else:
+            print(f"  ⚠ برداشتن {len(breaks)} نماد یافته را به p≥۰.۰۵ می‌برد:")
+            print("    " + ", ".join(breaks))
+            print("    اگر یکی از این‌ها را برداریم و اثر بماند، قاعده است.")
+        print()
+        print("  ⓘ این آزمون «حساسیت به یک مشاهده» را می‌سنجد، نه معناداری را.")
+        print("    اگر همه‌جا p کوچک بماند، یافته پخش است. اگر یک نماد همه‌اش")
+        print("    را بسازد، یافته یک معامله است.")
 
     print()
     print("=" * 80)
