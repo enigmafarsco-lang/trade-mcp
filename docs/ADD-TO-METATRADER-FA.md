@@ -48,14 +48,16 @@ MQL5\Files\trade-mcp\status.json
 ```bash
 cd ~/trade-mcp
 pip install -e .
-export BACKEND=file
+export TRADE_MCP_BACKEND=file
+export TRADE_MCP_FILES_DIR="/media/joshua/Linux/Trade/MT5/prefix/drive_c/Program Files/MetaTrader 5/MQL5/Files"
 ```
 
-مسیر پوشهٔ Files را خودش پیدا می‌کند. اگر پیدا نکرد، دستی بده:
+مسیر بالا از خروجی `ls` خودت است.
 
-```bash
-export TRADE_MCP_FILES_DIR="$HOME/.wine/drive_c/Program Files/MetaTrader 5/MQL5/Files"
-```
+> نام متغیرها با پیشوند `TRADE_MCP_` است. `BACKEND=file` به‌تنهایی هیچ کاری نمی‌کند — این را اول اشتباه نوشته بودم و در `config.py` هم `file` بی‌صدا به `bridge` تبدیل می‌شد. هر دو درست شد.
+
+> نکته: Wine prefix تو زیر `~/.wine` نیست، روی درایو `/media/joshua/Linux/Trade/MT5/prefix` است.
+> `discover_files_dirs()` هم `/media` را می‌گردد، ولی صریح دادن مطمئن‌تر است.
 
 تست اتصال:
 
@@ -119,7 +121,7 @@ trade-mcp ticks --symbol XAUUSD_i --from 2026-11-01 --to 2026-11-10 \
 ```bash
 cd ~/trade-mcp
 pip install -e .
-export BACKEND=file
+export TRADE_MCP_BACKEND=file
 trade-mcp doctor
 trade-mcp export --out ~/lat-audit/trades --days 365 --ticks
 python3 scripts/trade_audit.py --csv ~/lat-audit/trades/trades.csv

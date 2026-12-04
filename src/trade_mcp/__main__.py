@@ -264,7 +264,7 @@ def cmd_ticks(args: argparse.Namespace) -> int:
         if not st.get("ea_connected"):
             print(f"  !! EA not connected: {st}")
             print("     attach mt5-connector/TradeMCPFile.mq5 to a chart and "
-                  "set BACKEND=file")
+                  "set TRADE_MCP_BACKEND=file")
             return 2
         for sym in args.symbol:
             got, cursor = [], t_from

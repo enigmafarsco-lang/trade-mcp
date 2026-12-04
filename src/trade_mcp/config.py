@@ -78,8 +78,11 @@ class Config:
     # transport
     host: str = "127.0.0.1"
     port: int = 8787
-    backend: str = "bridge"  # "bridge" | "mock"
+    backend: str = "bridge"  # "bridge" | "file" | "mock"
     timeout: float = 20.0
+    # Where the terminal keeps MQL5/Files. Empty means "find it yourself";
+    # set it explicitly when the Wine prefix is not in a standard place.
+    files_dir: str = ""
 
     # instrument defaults
     default_symbol: str = DEFAULT_SYMBOL
@@ -109,6 +112,7 @@ class Config:
             port=_env_int("PORT", 8787),
             backend=(_env("BACKEND", "bridge") or "bridge").strip().lower(),
             timeout=_env_float("TIMEOUT", 20.0),
+            files_dir=(_env("FILES_DIR", "") or "").strip(),
             default_symbol=(_env("SYMBOL", DEFAULT_SYMBOL) or DEFAULT_SYMBOL).strip(),
             timeframes=tuple(
                 tf.upper() for tf in _env_list("TIMEFRAMES", DEFAULT_TIMEFRAMES)
@@ -125,8 +129,14 @@ class Config:
             deviation_points=_env_int("DEVIATION", 30),
             journal_path=str(Path(_env("JOURNAL", "~/.local/share/trade-mcp/journal.sqlite3") or "~/.local/share/trade-mcp/journal.sqlite3").expanduser()),
         )
-        if cfg.backend not in {"bridge", "mock"}:
-            cfg.backend = "bridge"
+        # "file" used to be silently rewritten to "bridge" here, so the whole
+        # folder transport was unreachable from the documented command line.
+        # The set of transports is closed; anything else is a typo worth
+        # hearing about rather than quietly ignoring.
+        if cfg.backend not in {"bridge", "file", "mock"}:
+            raise SystemExit(
+                f"unknown BACKEND={cfg.backend!r} - use 'bridge', 'file' or 'mock'"
+            )
         if cfg.port <= 0:
             cfg.port = 8787
         return cfg
