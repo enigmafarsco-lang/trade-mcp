@@ -27,7 +27,8 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-SCRIPT_VERSION = "2026-12-04.1"
+SCRIPT_VERSION = "2026-12-04.2"
+NEEDED_VERSION = "2026-12-04.2"
 
 PNL_KEYS = ("net_pnl_usd", "pnl_usd", "pnl", "profit")
 ENTRY_KEYS = ("avg_entry", "entry_price", "open_price", "price_open", "entry")
@@ -187,6 +188,12 @@ def main() -> int:
     bar = "=" * 84
     print(bar)
     print(f"STOP GEOMETRY TEST  —  does a wide stop predict the loss?   [v{SCRIPT_VERSION}]")
+    if SCRIPT_VERSION < NEEDED_VERSION:
+        print()
+        print(f"  ⚠ این نسخه {SCRIPT_VERSION} است، ولی برای جدا کردن ردیف‌های سالم")
+        print(f"    به {NEEDED_VERSION} نیاز است. جدول زیر ردیف‌های کهنه را هم قاطی می‌کند.")
+        print("    اول اسکریپت را به‌روز کن (curl -sSLo a.tgz ...).")
+        return 2
     print(bar)
     print(f"  {result['rows']} معامله با atr_at_entry معتبر")
     if clean:

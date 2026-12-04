@@ -33,7 +33,8 @@ from typing import Any
 # Bumped whenever the report changes shape. Printed in the header so an old copy
 # sitting in ~/lat-audit cannot be mistaken for the current one -- which is exactly
 # how a truncated download hash was read as "the fix did nothing".
-SCRIPT_VERSION = "2026-12-04.5"
+SCRIPT_VERSION = "2026-12-04.6"
+NEEDED_VERSION = "2026-12-04.6"
 
 # Mean win/loss in dollars is what the next decision needs; the median peak is a
 # different quantity and mixing them up once produced an arithmetic contradiction.
@@ -223,6 +224,10 @@ def print_report(a: dict[str, Any], *, top: int = 12) -> None:
     bar = "=" * 78
     print(bar)
     print(f"PEAK ANATOMY  —  did the trade ever go green?   [v{SCRIPT_VERSION}]")
+    if SCRIPT_VERSION < NEEDED_VERSION:
+        print()
+        print(f"  ⚠ این نسخه {SCRIPT_VERSION} است. به‌روزرسانی لازم است.")
+        return 2
     print(bar)
     print(f"  ردیف با peak_favorable : {a['rows_with_peak']} از {a['rows_total']}  ({a['coverage_pct']}%)")
     print(f"  ردیف بدون فیلد         : {a['rows_without_peak']}")
