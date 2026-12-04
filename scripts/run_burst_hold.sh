@@ -15,6 +15,16 @@ REPO="enigmafarsco-lang/trade-mcp"
 BRANCH="arena/0128583f-trade-mcp"
 DIR="$HOME/lat-audit/burst-hold"
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+if [ -f "$HERE/burst_hold.py" ] && [ -f "$HERE/pipeline.py" ]; then
+  echo "=============================================================="
+  echo " استفاده از فایل‌های کنار همین اسکریپت (بدون دانلود)"
+  echo "=============================================================="
+  DIR="$HERE"
+  cd "$DIR" || exit 1
+else
+
 echo "=============================================================="
 echo " گرفتن آخرین نسخه"
 echo "=============================================================="
@@ -36,6 +46,8 @@ for f in pipeline.py burst_hold.py audit_owner_tick_wave.py; do
 done
 echo "  ✓ $(ls *.py | tr '\n' ' ')"
 echo
+
+fi
 
 # ---- اگر لاگ‌ها جای دیگری هستند، آدرس را بده ---------------------------
 LOGS_ARG=""
