@@ -17,7 +17,7 @@
 
 ```bash
 cd ~/lat-audit
-curl -sSL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/643a4fc9c04b1e6e7c9d3e5a8b2f4c6d0e1a3b5c" \
+curl -sSL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/ef1d7c310e4dd30e30c21a30b45312557852ecec" \
   | tar -xz --strip-components=1 --wildcards '*/src/trade_mcp/m5_candle_trend_engine.py'
 
 cp ~/lat-audit/src/trade_mcp/m5_candle_trend_engine.py ~/trade-mcp-live/src/trade_mcp/
@@ -52,7 +52,7 @@ tail -1 ~/trade-mcp-live/logs/multi_symbol_aw_v5_trades.jsonl \
 ## ۵) هش کامل
 
 ```
-643a4fc9c04b1e6e7c9d3e5a8b2f4c6d0e1a3b5c
+ef1d7c310e4dd30e30c21a30b45312557852ecec
 ```
 
 اگر این هش کار نکرد، این را بزن و خروجی را بفرست:
