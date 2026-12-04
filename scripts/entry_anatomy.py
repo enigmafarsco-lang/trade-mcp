@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""چرا ۶۶ ورود هرگز سبز نشد؟  چه چیزی در لحظه‌ی ورود فرق داشت؟
+
+    python3 ./scripts/entry_anatomy.py --logs-dir ~/trade-mcp-live/logs
+
+فقط می‌خواند. ORDERS=0.
+
+منطق:
+  ژورنال می‌گوید «۶۶ معامله هرگز سبز نشد و −۳۱۶ دلار ساخت». آن ۶۳٪ ضرر است.
+  هیچ ناب تریل/استاپ این را عوض نمی‌کند، چون معامله‌ای که هرگز سبز نمی‌شود
+  هیچ‌وقت به تریل نمی‌رسد.
+
+  این اسکریپت فقط از فیلدهایی استفاده می‌کند که **قبل از ورود** معلوم‌اند:
+  نماد، سمت، ساعت، روز هفته، ATR، عرض استاپ، موتور، و trigger.
+  هیچ‌کدام نتیجه‌ی معامله نیست، پس این «دور زدن» نیست.
+
+  هدف پیدا کردن یک علامتِ قبل از ورود است که بتواند آن ۶۶ را از ۴۶ جدا کند —
+  نه توضیح دادن بعد از واقعه.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import sys
+import time
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+SCRIPT_VERSION = "2026-12-04.1"
+WEEKDAYS = ["دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه"]
+
+
+def pick(row, keys):
+    for k in keys:
+        if row.get(k) is not None:
+            return row[k]
+    return None
+
+
+def num(v, default=0.0):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def load(logs: Path) -> list[dict]:
+    rows = []
+    for f in sorted(logs.glob("*trades*.jsonl")):
+        for line in f.open(encoding="utf-8", errors="replace"):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            try:
+                r = json.loads(line)
+            except Exception:
+                continue
+            if not isinstance(r, dict) or r.get("event") not in (None, "TRADE_CLOSED"):
+                continue
+            rows.append(r)
+    return rows
+
+
+def build(rows: list[dict]) -> list[dict]:
+    out = []
+    for r in rows:
+        entry = num(pick(r, ("avg_entry", "leg1_entry")))
+        stop = num(pick(r, ("stop_initial",)))
+        atr = num(pick(r, ("atr_at_entry",)))
+        peak = pick(r, ("peak_favorable",))
+        opened = num(pick(r, ("opened_at",)))
+        if entry <= 0 or not opened:
+            continue
+        risk = abs(entry - stop) if stop else None
+        dt = datetime.fromtimestamp(opened, tz=timezone.utc)
+        out.append({
+            "symbol": str(pick(r, ("symbol",)) or "?"),
+            "side": str(pick(r, ("side",)) or "?").lower(),
+            "engine": str(pick(r, ("engine",)) or pick(r, ("regime",)) or "?"),
+            "atr": atr,
+            "risk": risk,
+            "risk_atr": (risk / atr) if risk and atr else None,
+            "hour": dt.hour,
+            "weekday": dt.weekday(),
+            "date": dt.strftime("%Y-%m-%d"),
+            "pnl": num(pick(r, ("net_pnl_usd",))),
+            "reason": str(pick(r, ("exit_reason",)) or "?"),
+            "peak": num(peak) if peak is not None else None,
+            "never_green": (num(peak) <= 0.0) if peak is not None else None,
+        })
+    return out
+
+
+def table(items: list[dict], key: str, limit: int = 12) -> list[tuple]:
+    groups: dict = defaultdict(list)
+    for i in items:
+        groups[i[key]].append(i)
+    out = []
+    for k, v in groups.items():
+        if len(v) < 3:
+            continue
+        ng = [i for i in v if i["never_green"]]
+        out.append({
+            "k": k, "n": len(v), "never": len(ng),
+            "never_pct": 100.0 * len(ng) / len(v),
+            "pnl": round(sum(i["pnl"] for i in v), 2),
+            "per": round(sum(i["pnl"] for i in v) / len(v), 2),
+        })
+    out.sort(key=lambda x: -x["n"])
+    return out[:limit]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="what distinguishes a never-green entry? (ORDERS=0)")
+    ap.add_argument("--logs-dir", type=Path, default=Path.home() / "trade-mcp-live" / "logs")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+
+    rows = build(load(args.logs_dir))
+    judged = [r for r in rows if r["never_green"] is not None]
+    if not judged:
+        print("هیچ ردیفی peak_favorable ندارد.", file=sys.stderr)
+        return 2
+
+    ng = [r for r in judged if r["never_green"]]
+    ok = [r for r in judged if not r["never_green"]]
+
+    print("=" * 80)
+    print(f"ENTRY ANATOMY  —  چرا این ورودها هرگز سبز نشدند؟   [v{SCRIPT_VERSION}]")
+    print("=" * 80)
+    print(f"  معامله با peak_favorable: {len(judged)}")
+    print(f"  هرگز سبز نشد : {len(ng):>4}  ({100.0*len(ng)/len(judged):.1f}%)  "
+          f"{sum(r['pnl'] for r in ng):+.2f} دلار")
+    print(f"  سبز شد       : {len(ok):>4}  ({100.0*len(ok)/len(judged):.1f}%)  "
+          f"{sum(r['pnl'] for r in ok):+.2f} دلار")
+    print()
+    print("  ⓘ این اسکریپت فقط از چیزهایی استفاده می‌کند که قبل از ورود معلوم‌اند.")
+    print("    اگر تفاوتی پیدا نشود، یعنی در این فیلدها اثری نیست.")
+
+    sections = [
+        ("نماد", "symbol", lambda v: str(v)),
+        ("سمت", "side", lambda v: "خرید" if v == "buy" else "فروش"),
+        ("موتور", "engine", lambda v: str(v)[:26]),
+        ("ساعت (UTC)", "hour", lambda v: f"{int(v):02d}:00"),
+        ("روز هفته", "weekday", lambda v: WEEKDAYS[int(v)]),
+    ]
+    dbg = {}
+    for title, key, fmt in sections:
+        t = table(judged, key)
+        if not t:
+            continue
+        print()
+        print("=" * 80)
+        print(f"{title}")
+        print("=" * 80)
+        print(f"  {'':<18s} {'n':>5s} {'هرگز سبز':>10s} {'سود':>11s} {'هر معامله':>11s}")
+        print("  " + "-" * 60)
+        for row in t:
+            flag = "  ←" if row["never_pct"] >= 70.0 else ""
+            print(f"  {fmt(row['k'])[:18]:<18s} {row['n']:>5d} "
+                  f"{row['never_pct']:>9.1f}% {row['pnl']:>+11.2f} {row['per']:>+11.2f}{flag}")
+        dbg[key] = t
+
+    # ── اعداد پیوسته: ATR و عرض استاپ ──
+    for title, key, unit in (("ATR در ورود", "atr", ""), ("عرض استاپ", "risk", ""),
+                             ("عرض استاپ ÷ ATR", "risk_atr", " ATR")):
+        a = [r[key] for r in ng if r[key]]
+        b = [r[key] for r in ok if r[key]]
+        if len(a) < 5 or len(b) < 5:
+            continue
+        print()
+        print("=" * 80)
+        print(f"{title}")
+        print("=" * 80)
+        print(f"  {'':<12s} {'میانه':>10s} {'میانگین':>10s} {'n':>6s}")
+        print(f"  {'هرگز سبز':<12s} {statistics.median(a):>10.3f} {statistics.mean(a):>10.3f} {len(a):>6d}")
+        print(f"  {'سبز شد':<12s} {statistics.median(b):>10.3f} {statistics.mean(b):>10.3f} {len(b):>6d}")
+        d = statistics.median(a) - statistics.median(b)
+        span = (max(a + b) - min(a + b)) or 1.0
+        print(f"  تفاوت میانه: {d:+.3f}{unit}   ({100.0*abs(d)/span:.0f}% از دامنه)")
+
+    # ── تصمیم: آیا چیزی پیدا شد؟ ──
+    print()
+    print("=" * 80)
+    print("حکم")
+    print("=" * 80)
+    best = None
+    for key, t in dbg.items():
+        if len(t) < 2:
+            continue
+        hi = max(t, key=lambda x: x["never_pct"])
+        lo = min(t, key=lambda x: x["never_pct"])
+        if hi["n"] >= 5 and lo["n"] >= 5 and hi["never_pct"] - lo["never_pct"] >= 25.0:
+            gap = hi["never_pct"] - lo["never_pct"]
+            if best is None or gap > best[1]:
+                best = (key, gap, lo, hi)
+
+    if best:
+        key, gap, lo, hi = best
+        print(f"  ✓ یک تفاوت بزرگ در «{key}»:")
+        print(f"      کمترین: {lo['k']}  →  {lo['never_pct']:.0f}% هرگز سبز  (n={lo['n']}, {lo['per']:+.2f} دلار)")
+        print(f"      بیشترین: {hi['k']}  →  {hi['never_pct']:.0f}% هرگز سبز  (n={hi['n']}, {hi['per']:+.2f} دلار)")
+        print(f"      شکاف: {gap:.0f} واحد درصد")
+        print()
+        print("  این یک علامت است، نه اثبات. باید روی روزهای دیگر هم بماند.")
+    else:
+        print("  ✗ هیچ فیلدِ قبل از ورودی آن ۶۶ را از ۴۶ جدا نمی‌کند.")
+        print()
+        print("    یعنی «ورود بد» از جنس نماد یا ساعت نیست.")
+        print("    جنسش چیزی است که در ژورنال نیست: شکل بازار در آن لحظه.")
+        print("    برای آن باید تیک‌ها را نگاه کرد، نه ردیف‌های بسته‌شده.")
+        print("    → فایل بعدی: scripts/entry_tape_context.py")
+
+    print()
+    print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
+    if args.json:
+        print(json.dumps(dbg, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
