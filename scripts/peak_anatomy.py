@@ -33,8 +33,8 @@ from typing import Any
 # Bumped whenever the report changes shape. Printed in the header so an old copy
 # sitting in ~/lat-audit cannot be mistaken for the current one -- which is exactly
 # how a truncated download hash was read as "the fix did nothing".
-SCRIPT_VERSION = "2026-12-04.6"
-NEEDED_VERSION = "2026-12-04.6"
+SCRIPT_VERSION = "2026-12-04.7"
+NEEDED_VERSION = "2026-12-04.7"
 
 # Mean win/loss in dollars is what the next decision needs; the median peak is a
 # different quantity and mixing them up once produced an arithmetic contradiction.
