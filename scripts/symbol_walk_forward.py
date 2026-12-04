@@ -24,7 +24,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-SCRIPT_VERSION = "2026-12-05.1"
+SCRIPT_VERSION = "2026-12-05.3"
 
 PNL_KEYS = ("net_pnl_usd", "pnl_usd", "pnl", "profit")
 SYMBOL_KEYS = ("symbol", "sym")
@@ -55,6 +55,60 @@ def blk(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "winrate": round(100.0 * wins / n, 1) if n else None,
         "per_trade": round(pnl / n, 3) if n else None,
     }
+
+
+def mult_cut(rows: list[dict[str, Any]], ks=(2, 3, 5)) -> dict[str, Any]:
+    """آیا «حذف بدترین‌های نیمه اول» به انتخاب برش وابسته است؟
+
+    یک برش = یک شانس. اگر فقط وسط را ببریم و «★» دیدیم، ممکن است همان
+    برش طلایی باشد. این تابع سه برش می‌زند و برای هر کدام می‌گوید نتیجه
+    روی نیمه‌ی دیده‌نشده چیست. اگر جواب با برش عوض شد، جواب نیست.
+    """
+    import random
+    from math import comb
+
+    out: dict[str, Any] = {"cuts": []}
+    for frac in (0.35, 0.50, 0.65):
+        cut_ts = rows[int(len(rows) * frac)]["ts"]
+        h1 = [r for r in rows if r["ts"] < cut_ts]
+        h2 = [r for r in rows if r["ts"] >= cut_ts]
+        if len(h1) < 40 or len(h2) < 40:
+            continue
+        agg: dict[str, list[float]] = {}
+        for r in h1:
+            agg.setdefault(r["symbol"], []).append(r["pnl"])
+        ranked = sorted(((s_, sum(v)) for s_, v in agg.items()), key=lambda t: t[1])
+        syms2 = sorted({r["symbol"] for r in h2})
+        p2 = sum(r["pnl"] for r in h2)
+        rng = random.Random(20261204)
+        for k in ks:
+            if k >= len(ranked):
+                continue
+            drop = {s_ for s_, _ in ranked[:k]}
+            kept = sum(r["pnl"] for r in h2 if r["symbol"] not in drop)
+            delta = kept - p2
+            reps = 400
+            nulls = []
+            if k < len(syms2):
+                for _ in range(reps):
+                    pick_ = set(rng.sample(syms2, k))
+                    nulls.append(sum(r["pnl"] for r in h2 if r["symbol"] not in pick_) - p2)
+                nulls.sort()
+            p95 = nulls[int(0.95 * len(nulls))] if nulls else None
+            combos = comb(len(syms2), k) if k <= len(syms2) else 0
+            out["cuts"].append({
+                "frac": frac, "k": k, "delta": round(delta, 2),
+                "p95": round(p95, 2) if p95 is not None else None,
+                "combos": combos,
+                "names": sorted(drop),
+            })
+    if out["cuts"]:
+        # k=2 فقط ۵۵ ترکیب دارد؛ «بهتر از ۹۵٪ از ۵۵» معنایی ندارد.
+        # قابل تفسیر = ترکیبی که حداقل ۲۰۰ حالت تصادفی دارد.
+        usable = [c for c in out["cuts"] if c["combos"] >= 200 and c["p95"] is not None]
+        out["good"] = len([c for c in usable if c["delta"] > c["p95"]])
+        out["total"] = len(usable)
+    return out
 
 
 def main() -> int:
@@ -90,12 +144,7 @@ def main() -> int:
 
     # یک برش = یک شانس. اگر فقط وسط را ببریم، ممکن است همان برش طلایی
     # باشد. همیشه چند برش می‌زنیم و می‌بینیم نتیجه به انتخاب برش وابسته است یا نه.
-    cuts = []
-    for frac in (0.35, 0.50, 0.65):
-        cut_ts = rows[int(len(rows) * frac)]["ts"]
-        cuts.append((frac,
-                     [r for r in rows if r["ts"] < cut_ts],
-                     [r for r in rows if r["ts"] >= cut_ts]))
+    mult = mult_cut(rows)
 
     def rank(items: list[dict[str, Any]]) -> list[tuple[str, int, float]]:
         agg: dict[str, list[float]] = {}
@@ -251,6 +300,34 @@ def main() -> int:
         verdicts.append("  هیچ عرض حذفی در نیمه دوم سود نداد")
     for v in verdicts:
         print(f"  {v}")
+    print()
+    print(bar)
+    print("آیا این به برش وابسته است؟  (یک برش = یک شانس)")
+    print(bar)
+    if mult.get("cuts"):
+        print(f"  {'برش':>6s} {'حذف':>5s} {'تفاوت':>10s} {'p95 تصادفی':>12s}  حکم   نمادها")
+        print("  " + "-" * 78)
+        for c in mult["cuts"]:
+            star = "★" if (c["p95"] is not None and c["combos"] >= 200
+                           and c["delta"] > c["p95"]) else " "
+            note = "" if c["combos"] >= 200 else f" ({c['combos']} ترکیب)"
+            p95s = f"{c['p95']:+.2f}" if c["p95"] is not None else "-"
+            print(f"  {c['frac']:6.2f} {c['k']:5d} {c['delta']:+10.2f}"
+                  f" {p95s:>12s}"
+                  f"  {star}   {', '.join(x[:14] for x in c['names'])}{note}")
+        good, total = mult.get("good", 0), mult.get("total", 0)
+        print()
+        if total == 0:
+            print("  ⓘ هیچ ترکیبی به اندازه‌ی کافی نبود — قابل تفسیر نیست.")
+        elif good == total:
+            print(f"  ✓ در هر {total} ترکیب آزموده‌شده، از ۹۵٪ حذف تصادفی بهتر بود.")
+            print("    به انتخاب برش وابسته نیست.")
+        elif good == 0:
+            print(f"  ✗ در هیچ‌کدام از {total} ترکیب، بهتر از تصادفی نبود.")
+            print("    هر «★» بالا اتفاقی بود.")
+        else:
+            print(f"  ⚠ فقط در {good} از {total} ترکیب بهتر از تصادفی بود.")
+            print("    ⇒ جواب به انتخاب برش وابسته است. جواب نیست.")
     print()
     print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
     return 0
