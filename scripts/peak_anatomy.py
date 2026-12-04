@@ -150,6 +150,15 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
             )
         },
         "reason_counts": dict(Counter(i["reason"] for i in usable).most_common()),
+        # P&L per exit reason: a reason that only ever appears on losing rows is a
+        # defect or a guard firing when it should not, and it needs a price tag.
+        "by_reason": {
+            r: blk(v)
+            for r, v in sorted(
+                ((r, [i for i in usable if i["reason"] == r]) for r in {i["reason"] for i in usable}),
+                key=lambda kv: kv[1][0]["pnl"] * len(kv[1]),
+            )
+        },
     }
 
 
@@ -202,13 +211,18 @@ def print_report(a: dict[str, Any], *, top: int = 12) -> None:
     print()
     print(f"  جمع چهار سبد = {total_accounted} از {s['n']}  {'✓' if total_accounted == s['n'] else '✗ نمی‌خواند'}")
 
-    if a["reason_counts"]:
+    if a["by_reason"]:
         print()
         print(bar)
-        print("دلیل خروج")
+        print("دلیل خروج — با پول")
         print(bar)
-        for reason, c in list(a["reason_counts"].items())[:12]:
-            print(f"  {reason:26s} {c:5d}")
+        print(f"  {'دلیل':24s} {'n':>5s} {'سود':>10s} {'برد':>7s} {'میانه R':>9s}")
+        print("  " + "-" * 60)
+        for reason, b in a["by_reason"].items():
+            wr = f"{b['winrate']}%" if b["winrate"] is not None else "-"
+            pk = f"{b['peak_r_median']}" if b["peak_r_median"] is not None else "-"
+            flag = "  ← همه باخت" if b["winrate"] == 0.0 and b["n"] >= 3 else ""
+            print(f"  {reason[:24]:24s} {b['n']:5d} {b['pnl']:+10.2f} {wr:>7s} {pk:>9s}{flag}")
 
     if a["by_symbol"]:
         print()
