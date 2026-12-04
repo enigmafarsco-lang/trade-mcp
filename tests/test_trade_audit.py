@@ -136,3 +136,71 @@ def test_deals_csv_is_paired_automatically(tmp_path):
                          capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr
     assert "معامله          12" in out.stdout, "24 deals must become 12 trades"
+
+
+def test_gate5_says_unmeasured_when_there_are_no_ticks(tmp_path, capsys):
+    """Gate 5 must not claim a result it never measured.
+
+    The branch used to be `if "mfe_points" in rows[0] or True:`, which is always
+    true -- so the exit-shape section printed regardless of whether any excursion
+    had been measured, and a reader could not tell "no stop effect found" from
+    "nothing was checked".
+    """
+    import csv
+
+    from scripts.trade_audit import main
+
+    p = tmp_path / "trades.csv"
+    fields = ["position_id", "symbol", "side", "volume", "open_time", "open_price",
+              "close_time", "close_price", "points", "profit", "swap", "commission",
+              "net", "magic", "comment", "duration_min", "mfe_points", "mae_points"]
+    with open(p, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields)
+        w.writeheader()
+        w.writerow({"position_id": 1, "symbol": "XAUUSD_i", "side": "buy",
+                    "volume": 0.01, "open_time": 1796000000, "open_price": 3600.0,
+                    "close_time": 1796003600, "close_price": 3610.0, "points": 1000.0,
+                    "profit": 10.0, "swap": 0, "commission": -0.14, "net": 9.86,
+                    "magic": 0, "comment": "", "duration_min": 60.0,
+                    "mfe_points": "", "mae_points": ""})
+
+    try:
+        main(["--csv", str(p)])
+    except SystemExit:
+        pass
+    out = capsys.readouterr().out
+    assert "اندازه‌گیری نشده" in out
+    assert "trade-mcp export" in out
+
+
+def test_gate5_reports_numbers_when_they_exist(tmp_path, capsys):
+    import csv
+
+    from scripts.trade_audit import main
+
+    p = tmp_path / "trades.csv"
+    fields = ["position_id", "symbol", "side", "volume", "open_time", "open_price",
+              "close_time", "close_price", "points", "profit", "swap", "commission",
+              "net", "magic", "comment", "duration_min", "mfe_points", "mae_points"]
+    with open(p, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields)
+        w.writeheader()
+        for i, (mfe, mae, net) in enumerate([(900, -40, 20.0), (850, -35, 15.0),
+                                            (700, -60, 12.0), (600, -30, 8.0),
+                                            (950, -45, 25.0)], start=1):
+            w.writerow({"position_id": i, "symbol": "XAUUSD_i", "side": "buy",
+                        "volume": 0.01, "open_time": 1796000000 + i * 86400,
+                        "open_price": 3600.0, "close_time": 1796003600 + i * 86400,
+                        "close_price": 3610.0, "points": 1000.0, "profit": net,
+                        "swap": 0, "commission": -0.14, "net": net, "magic": 0,
+                        "comment": "", "duration_min": 60.0,
+                        "mfe_points": mfe, "mae_points": mae})
+
+    try:
+        main(["--csv", str(p)])
+    except SystemExit:
+        pass
+    out = capsys.readouterr().out
+    assert "اندازه‌گیری‌شده" in out
+    assert "بدترین MAE" in out
+    assert "اندازه‌گیری نشده" not in out

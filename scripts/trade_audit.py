@@ -249,8 +249,37 @@ def main(argv=None):
 
     # -------------------------------------------------------- 5. exit shape
     L.append("۵) شکل خروج — اثر ساختگی")
-    if "mfe_points" in rows[0] or True:
-        hold = [r for r in rows if f(r["close_time"]) > f(r["open_time"])]
+
+    # If the export measured excursions from tick history, the stop-loss
+    # question is answerable with numbers instead of guessed at. Until now this
+    # branch was `if "mfe_points" in rows[0] or True:` -- always true, so the
+    # heading printed whether or not anything had been measured. A test that
+    # cannot fail is not a test.
+    measured = [r for r in rows if r.get("mae_points") not in (None, "")]
+    if measured:
+        mv = [(f(r["mae_points"]), f(r["mfe_points"]), f(r["net"])) for r in measured]
+        worst = min(m[0] for m in mv)
+        L.append(f"   اندازه‌گیری‌شده  {len(measured)} از {len(rows)} معامله")
+        L.append(f"   بدترین MAE     {worst:.0f} point")
+        # The winners are the ones that matter: a stop only costs something if
+        # price went against a trade that still ended positive.
+        win = [m for m in mv if m[2] > 0]
+        if win:
+            deep = [m for m in win if m[0] < -worst * 0.5] if worst < 0 else []
+            L.append(f"   برنده‌ها        {len(win)}")
+            L.append(f"   از آن‌ها، بیش از نیمی از بدترین MAE را دیده‌اند: {len(deep)}")
+            if len(deep) >= 0.8 * len(win) and len(win) >= 5:
+                L.append("   ⚠️ حد ضرر هیچ‌کدام را نبسته — معامله‌ها قبل از رسیدن")
+                L.append("      به آن برمی‌گردند. اثرش نزدیک صفر است.")
+            L.append("")
+            L.append("   این عدد واقعی است، از تیک‌های همان بازه — نه فرض.")
+    else:
+        L.append("   اندازه‌گیری نشده. برای این بخش:")
+        L.append("     trade-mcp export --out ... --ticks")
+    L.append("")
+
+    hold = [r for r in rows if f(r["close_time"]) > f(r["open_time"])]
+    if hold:
         if hold:
             durs = [(f(r["close_time"]) - f(r["open_time"])) / 60.0 for r in hold]
             L.append(f"   میانهٔ نگه‌داری   {statistics.median(durs):.0f} دقیقه")

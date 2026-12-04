@@ -85,7 +85,12 @@ def pair_positions(deals: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # the entry deal's type is the position's side
         side = "buy" if str(ins[0].get("type")).lower() == "buy" else "sell"
         dg = _digits_for(symbol, px_in)
-        points = (px_out - px_in) if side == "buy" else (px_in - px_out)
+        # "points" is a count in 10^-dg units, the same unit as mfe_points below.
+        # It used to hold the raw price difference, so a 4.00 gold move printed
+        # as 4 while MFE printed 400 -- two units, two adjacent columns.
+        point = 10.0 ** (-dg)
+        move = (px_out - px_in) if side == "buy" else (px_in - px_out)
+        points = move / point
         profit = sum(_f(d.get("profit")) for d in ins + outs)
         swap = sum(_f(d.get("swap")) for d in ins + outs)
         comm = sum(_f(d.get("commission")) for d in ins + outs)
@@ -98,7 +103,7 @@ def pair_positions(deals: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "open_price": round(px_in, dg),
             "close_time": t_out,
             "close_price": round(px_out, dg),
-            "points": round(points, dg),
+            "points": round(points, 1),
             "profit": round(profit, 2),
             "swap": round(swap, 2),
             "commission": round(comm, 2),
