@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from math import comb
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.7"
+SCRIPT_VERSION = "2026-12-04.9"
 
 
 def num(v, d=0.0):
@@ -144,6 +144,80 @@ def fisher(a, b, c, d):
         return comb(n1, x) * comb(n2, K - x) / comb(N, K)
     obs = ph(a)
     return sum(ph(x) for x in range(max(0, K - n2), min(K, n1) + 1) if ph(x) <= obs + 1e-12)
+
+
+def day_verdict(day_rows, feats) -> None:
+    """تصمیم «اثر روزی است یا نه». جدا شد تا بتوان بدون نوار آزمودنش."""
+    ok_days = [r for _, _, r in day_rows if r["p"] < 0.05]
+    # p کمی بالای ۰.۰۵ «نبود» نیست. اگر نزدیک باشد باید همان‌طور
+    # خوانده شود، نه به‌عنوان رد. این را سه بار در بخش حکم اشتباه
+    # کردم؛ نباید در بخش «روز» تکرار شود.
+    near = [r for _, _, r in day_rows if 0.05 <= r["p"] < 0.15]
+    if len(day_rows) < 2:
+        print("  ⚠ فقط یک روز با نوار. نمی‌شود گفت اثر روزی است یا نه.")
+    elif len(ok_days) == len(day_rows):
+        print("  ✓ اثر در هر روز به‌تنهایی هم دیده می‌شود. روزی نیست.")
+    elif ok_days and len(ok_days) + len(near) == len(day_rows):
+        print("  ~ اثر در هر روز یا دیده شد، یا «یک مو مانده» بود.")
+        print("    هیچ روزی اثر را رد نکرد.")
+        print()
+        for d, n, r in day_rows:
+            ng_d = len([f for f in feats if f["date"] == d and f["never_green"]])
+            state = "دیده شد" if r["p"] < 0.05 else f"یک مو مانده (p={r['p']:.3f})"
+            print(f"    {d}: {n:>3d} معامله، {ng_d:>2d} هرگز-سبز  →  {state}")
+        print()
+        print("  ⇒ این «اثر در ۱ از ۲ روز» نیست. این «در یک روز دیده شد،")
+        print("    در روز دیگر نزدیک بود» است. با ۲ روز همین اندازه می‌شود.")
+        print("    اگر فردا روز سوم هم p کوچک بدهد، روز رد می‌شود.")
+    elif len(ok_days) == 0 and near:
+        closest = min(near, key=lambda r: r["p"])
+        c = closest["p"]
+        print(f"  ~ هیچ روزی به‌تنهایی p<۰.۰۵ نداشت. ولی نزدیک‌ترین روز")
+        print(f"    p={c:.3f} است — {c - 0.05:.3f} دور از خط.")
+        print()
+        for d, n, r in day_rows:
+            ng_d = len([f for f in feats if f["date"] == d and f["never_green"]])
+            if r["p"] < 0.05:
+                state = "دیده شد"
+            elif r["p"] < 0.15:
+                state = f"یک مو مانده (p={r['p']:.3f})"
+            elif n >= 60:
+                state = "حجم کافی داشت، p بزرگ  ← شاهد مخالف"
+            else:
+                state = "قدرت نداشت (کم‌جمعیت)"
+            print(f"    {d}: {n:>3d} معامله، {ng_d:>2d} هرگز-سبز  →  {state}")
+        print()
+        print("  ⇒ این «رد شد» نیست. یک روز نزدیک بود، بقیه قدرت نداشتند.")
+        print("    با ۲ روز همین اندازه می‌شود. روز سوم تصمیم می‌گیرد.")
+    elif len(ok_days) == 0:
+        print("  ⚠ در هیچ روزی به‌تنهایی معنادار نیست — فقط وقتی همه")
+        print("    با هم جمع شوند. با این تعداد روز طبیعی است؛ ولی یعنی")
+        print("    «روز» را نمی‌شود رد کرد.")
+    else:
+        print(f"  ⚠ اثر در {len(ok_days)} از {len(day_rows)} روز دیده می‌شود,"
+              f" و روزی p≥۰.۱۵ دارد.")
+        print()
+        print("  تفکیک «قدرت نداشت» از «نبود»:")
+        strong_fail = []
+        for d, n, r in day_rows:
+            ng_d = len([f for f in feats if f["date"] == d and f["never_green"]])
+            if r["p"] < 0.05:
+                state = "دیده شد"
+            elif r["p"] < 0.15:
+                state = "یک مو مانده"
+            elif n >= 60:
+                state = "حجم کافی بود، دیده نشد  ← شاهد مخالف"
+                strong_fail.append(d)
+            else:
+                state = "قدرت نداشت (کم‌جمعیت)"
+            print(f"    {d}: {n:>3d} معامله، {ng_d:>2d} هرگز-سبز  →  {state}")
+        print()
+        if strong_fail:
+            print("  ⇒ در روزهایی که معامله‌ی کافی داشتند، اثر نیامد.")
+            print("    این ضعیف است — احتمالاً روز بسازنده است، نه قاعده.")
+        else:
+            print("  ⇒ هیچ روزی اثر را با قدرت کافی رد نکرد.")
+            print("    این تأیید نیست، ولی شکست هم نیست.")
 
 
 def main() -> int:
@@ -447,57 +521,31 @@ def main() -> int:
         print("=" * 80)
         print(f"  {len(days)} روز: {', '.join(days)}")
         print()
-        print(f"  {'روز':12s} {'معامله':>7s} {'هرگز':>6s} {'بالا':>10s} {'پایین':>10s} {'p':>8s}")
-        print("  " + "-" * 60)
+        print(f"  {'روز':12s} {'معامله':>7s} {'هرگز':>7s} {'بالا':>11s} {'پایین':>11s}"
+              f" {'p':>8s}  {'کافی':>6s}")
+        print("  " + "-" * 74)
         day_rows = []
         for d in days:
             sub = [f for f in feats if f["date"] == d]
             n_ng_d = sum(1 for f in sub if f["never_green"])
             r = halfsplit(best["key"], sub, indent=None)
             if r:
-                print(f"  {d:12s} {len(sub):>7d} {n_ng_d:>6d}"
-                      f" {r['hp']:9.1f}% {r['lp']:9.1f}% {r['p']:8.3f}")
+                # برای p≥۰.۰۵ باید بدانیم «قدرت نداشت» یا «رد شد».
+                # این را نمی‌شود از p تنها فهمید؛ باید بگوییم چند بدترین
+                # در هر نیمه بود.
+                need = int(0.8 * 0.25 * min(r["n_hi"], r["n_lo"]))
+                have = min(round(r["hp"] * r["n_hi"] / 100.0),
+                           round(r["lp"] * r["n_lo"] / 100.0))
+                enough = "بله" if have >= max(need, 3) else "نه"
+                print(f"  {d:12s} {len(sub):>7d} {n_ng_d:>7d}"
+                      f" {r['hp']:10.1f}% {r['lp']:10.1f}% {r['p']:8.3f}"
+                      f"  {enough:>6s}")
                 day_rows.append((d, len(sub), r))
             else:
-                print(f"  {d:12s} {len(sub):>7d} {n_ng_d:>6d}"
-                      f"  {'—':>9s}  {'—':>9s}  {'کم':>8s}")
+                print(f"  {d:12s} {len(sub):>7d} {n_ng_d:>7d}"
+                      f"  {'—':>10s}  {'—':>10s}  {'کم':>8s}  {'نه':>6s}")
         print()
-        ok_days = [r for _, _, r in day_rows if r["p"] < 0.05]
-        # چند رویداد در هر روز؟ اگر یک روز فقط ۵ هرگز-سبز دارد، p≥۰.۰۵ آن
-        # یعنی «قدرت نداشت»، نه «اثر نبود». این تفکیک باید توی خروجی باشد،
-        # وگرنه «اثر در ۱ از ۲ روز» شبیه شکست خوانده می‌شود.
-        thin_days = [d for d, n, r in day_rows if r["n_hi"] + r["n_lo"] < 40]
-        if len(day_rows) < 2:
-            print("  ⚠ فقط یک روز با نوار. نمی‌شود گفت اثر روزی است یا نه.")
-        elif len(ok_days) == len(day_rows):
-            print("  ✓ اثر در هر روز به‌تنهایی هم دیده می‌شود. روزی نیست.")
-        elif len(ok_days) == 0:
-            print("  ⚠ در هیچ روزی به‌تنهایی معنادار نیست — فقط وقتی همه")
-            print("    با هم جمع شوند. با این تعداد روز طبیعی است؛ ولی یعنی")
-            print("    «روز» را نمی‌شود رد کرد.")
-        else:
-            print(f"  ⚠ اثر در {len(ok_days)} از {len(day_rows)} روز دیده می‌شود.")
-            print()
-            print("  ولی «دیده نشد» و «قدرت نداشت» دو چیزند. تفکیک:")
-            strong_fail = []
-            for d, n, r in day_rows:
-                ng_d = len([f for f in feats if f["date"] == d and f["never_green"]])
-                if r["p"] < 0.05:
-                    state = "دیده شد"
-                elif n >= 60:
-                    state = "حجم کافی بود، دیده نشد  ← شاهد مخالف"
-                    strong_fail.append(d)
-                else:
-                    state = "قدرت نداشت (کم‌جمعیت)"
-                print(f"    {d}: {n:>3d} معامله، {ng_d:>2d} هرگز-سبز  →  {state}")
-            print()
-            if strong_fail:
-                print("  ⇒ در روزهایی که معامله‌ی کافی داشتند، اثر نیامد.")
-                print("    این ضعیف است — احتمالاً روز بسازنده است، نه قاعده.")
-            else:
-                print("  ⇒ هر روزی که معامله‌ی کافی داشت، اثر را نشان داد.")
-                print("    روزهای کوچک رد نکردند — فقط نمی‌توانستند ببینند.")
-                print("    این تأیید نیست، ولی شکست هم نیست.")
+        day_verdict(day_rows, feats)
 
         print()
         print(f"  ⓘ {len(days)} روز یعنی {len(days)} مشاهده‌ی مستقل در سطح «روز». حتی اگر")
