@@ -20,7 +20,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.1"
+SCRIPT_VERSION = "2026-12-04.2"
 THRESHOLDS = (20, 30, 40, 50, 75, 100)
 
 
@@ -38,7 +38,7 @@ def pick(r, keys):
     return None
 
 
-def load_days(logs: Path) -> dict[str, list[float]]:
+def load_days(logs: Path) -> dict[str, list[tuple[float, str]]]:
     by_day: dict[str, list[tuple[float, float]]] = defaultdict(list)
     seen = set()
     for f in sorted(logs.glob("*trades*.jsonl")):
@@ -60,36 +60,48 @@ def load_days(logs: Path) -> dict[str, list[float]]:
                 continue
             seen.add(key)
             day = datetime.fromtimestamp(c, tz=timezone.utc).strftime("%Y-%m-%d")
-            by_day[day].append((c, num(pick(r, ("net_pnl_usd",)))))
+            by_day[day].append((c, num(pick(r, ("net_pnl_usd",))), str(sym)))
     out = {}
     for d, rs in by_day.items():
         rs.sort()
-        out[d] = [p for _, p in rs]
+        out[d] = [(r[1], r[2], round(r[0], 3)) for r in rs]
     return out
 
 
-def stop_profit(pnls, x):
+def stop_profit(trades, x):
     """آستانه‌ی سود: به‌محض رسیدن به +x، بقیه‌ی روز را رها کن."""
     cur = 0.0
-    for p in pnls:
+    for t in trades:
+        p = t[0]
         cur += p
         if cur >= x:
             return cur
     return cur
 
 
-def stop_loss(pnls, x):
+def stop_loss(trades, x):
     """آستانه‌ی ضرر: به‌محض رسیدن به -x، بقیه‌ی روز را رها کن."""
     cur = 0.0
-    for p in pnls:
+    for t in trades:
+        p = t[0]
         cur += p
         if cur <= -x:
             return cur
     return cur
 
 
-def no_rule(pnls):
-    return sum(pnls)
+def no_rule(trades):
+    return sum(t[0] for t in trades)
+
+
+def stop_point(trades, x):
+    """کدام معامله‌ها تا لحظه‌ی توقف انجام شدند؟ None یعنی هیچ‌وقت نرسید."""
+    cur = 0.0
+    for i, t in enumerate(trades):
+        cur += t[0]
+        if cur <= -x:
+            return i + 1
+    return None
 
 
 def evaluate(days, fn, x):
@@ -104,9 +116,76 @@ def short(d):
     return d[5:]
 
 
+def composition(days, exclude: set[str], x: float) -> None:
+    """آیا کف ضرر همان پولی است که حذف نماد می‌گرفت؟
+
+    دو قاعده را جدا و با هم می‌سنجد:
+      A) فقط حذف نماد (بدون کف ضرر)
+      B) فقط کف ضرر (با همه‌ی نمادها)
+      C) هر دو با هم
+    اگر C تقریباً برابر max(A,B) باشد، دو قاعده یک پول را می‌گیرند.
+    اگر C بزرگ‌تر باشد، دو پول جدا هستند.
+    """
+    kept = {d: [t for t in ts if t[1] not in exclude] for d, ts in days.items()}
+
+    a = sum(no_rule(kept[d]) for d in kept)
+    b = sum(stop_loss(days[d], x) for d in days)
+    c = sum(stop_loss(kept[d], x) for d in kept)
+    base = sum(no_rule(days[d]) for d in days)
+
+    # معامله‌های حذف‌شده: پیش از نقطه‌ی توقف یا بعد از آن؟
+    after = before = 0
+    for d in days:
+        n = stop_point(kept[d], x)
+        if n is None:
+            continue
+        for i, t in enumerate(days[d]):
+            if t[1] in exclude:
+                if i >= n:
+                    after += 1
+                else:
+                    before += 1
+
+    print("=" * 80)
+    print(f"COMPOSITION  —  کف ضرر و حذف نماد یک پول‌اند یا دو تا؟  [{', '.join(sorted(exclude))}]")
+    print("=" * 80)
+    print(f"  پایه (هیچ قاعده‌ای)          {base:>+10.2f}")
+    print(f"  A) فقط حذف نماد             {a:>+10.2f}   ({a-base:>+8.2f})")
+    print(f"  B) فقط کف ضرر -{x:.0f}          {b:>+10.2f}   ({b-base:>+8.2f})")
+    print(f"  C) هر دو با هم               {c:>+10.2f}   ({c-base:>+8.2f})")
+    print()
+    overlap = c - max(a, b)
+    print(f"  بیشترینِ یکی‌یکی: {max(a,b):>+10.2f}")
+    print(f"  جمع دو قاعده:    {c:>+10.2f}")
+    print()
+    if overlap > 40:
+        print("  ✓ دو پول جدا: با هم بیشتر از هر کدام تنها.")
+        print(f"    اضافه‌ای که کف ضرر روی حذف نماد می‌گذارد: {c-a:+.2f}")
+    elif overlap > -40:
+        print("  ✗ یک پول: کف ضرر چیزی به حذف نماد اضافه نمی‌کند.")
+        print("    دو بار شمردن همان سود است.")
+    else:
+        print("  ⚠ کف ضرر روی نمادهای حذف‌شده منفی خورده — یعنی قاعده مزاحم است.")
+    print()
+    print(f"  معامله‌های حذف‌شده پیش از نقطه‌ی توقف: {before}")
+    print(f"  معامله‌های حذف‌شده بعد از نقطه‌ی توقف: {after}")
+    if before + after:
+        print(f"  {100.0*before/(before+after):.0f}% از معامله‌های حذف‌شده پیش از توقف رخ داده بودند")
+        print("  → بیشترِ معامله‌های حذف‌شده **بعد از** فعال شدن قاعده بودند.")
+        print("    یعنی کف ضرر زود فعال می‌شود و بقیه‌ی روز را می‌بندد —")
+        print("    همان کاری که حذف نماد می‌کرد، فقط دیرتر و با ۲۰ دلار هزینه.")
+    else:
+        print("  → بیشترِ معامله‌های حذف‌شده **قبل از** فعال شدن قاعده بودند.")
+        print("    یعنی اگر فقط کف ضرر بگذاری، همان ضرر را قبل از بسته شدن می‌خوری.")
+    print()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="leave-one-day-out on the stop-for-today rule")
     ap.add_argument("--logs-dir", type=Path, default=Path.home() / "trade-mcp-live" / "logs")
+    ap.add_argument("--exclude", nargs="*", default=["AUDJPY_i", "US30_i"],
+                    help="نمادهایی که --exclude برداشته است")
+    ap.add_argument("--loss-cap", type=float, default=20.0)
     args = ap.parse_args()
 
     days = load_days(args.logs_dir)
@@ -187,6 +266,10 @@ def main() -> int:
     print("  ⓘ ۸ روز = ۸ مشاهده، و آن‌ها هم به هم وابسته‌اند (همان نمادها،")
     print("    همان رژیم بازار). این آزمون حدس را ضعیف می‌کند، ثابت نمی‌کند.")
     print()
+    print()
+    if args.exclude:
+        composition(days, set(args.exclude), args.loss_cap)
+
     print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
     return 0
 
