@@ -225,7 +225,8 @@ def section_wave(cfg_args) -> list[str]:
     out.append(f"     {'پنجره':>6} {'تیک':>9} {'نازک':>7} {'حرکت‌کوچک':>10} "
                f"{'بدون‌شتاب':>9} {'تغییرجهت':>8} {'موج':>6}")
     for window in cfg_args.windows:
-        cfg = aw.Config(window=window, min_quotes=cfg_args.min_quotes)
+        cfg = aw.Config(window=window, min_quotes=cfg_args.min_quotes,
+                        min_burst_spreads=cfg_args.min_burst_spreads)
         rej = {"thin": 0, "move_too_small": 0, "not_accelerating": 0,
                "direction_flip": 0}
         quotes = bursts = 0
@@ -251,6 +252,7 @@ def section_wave(cfg_args) -> list[str]:
     for window in cfg_args.windows:
         for target in cfg_args.targets:
             cfg = aw.Config(window=window, min_quotes=cfg_args.min_quotes,
+                            min_burst_spreads=cfg_args.min_burst_spreads,
                             target_usd=target,
                             stop_usd=cfg_args.stop_usd, max_positions=3,
                             max_hold=240.0)
@@ -296,6 +298,7 @@ def section_wave(cfg_args) -> list[str]:
             for arm in cfg_args.arms:
                 use = min(arm, target)
                 cfg = aw.Config(window=window, min_quotes=cfg_args.min_quotes,
+                            min_burst_spreads=cfg_args.min_burst_spreads,
                             target_usd=target,
                                 stop_usd=cfg_args.stop_usd, max_positions=3,
                                 max_hold=240.0, decel_arm_at=use)
@@ -394,6 +397,7 @@ def section_cross_symbol(cfg_args) -> list[str]:
             spreads.extend(round(r[2] - r[1], 3) for r in seg)
             cfg = aw.Config(window=win,
                             min_quotes=cfg_args.min_quotes,
+                            min_burst_spreads=cfg_args.min_burst_spreads,
                             target_usd=tgt,
                             stop_usd=cfg_args.stop_usd, max_positions=3,
                             max_hold=240.0)
@@ -409,6 +413,7 @@ def section_cross_symbol(cfg_args) -> list[str]:
                        f"{sum(1 for x in per_day if x > 0):>3}/{len(files):<2}")
             continue
         cfg = aw.Config(window=win, min_quotes=cfg_args.min_quotes,
+                        min_burst_spreads=cfg_args.min_burst_spreads,
                         target_usd=tgt, stop_usd=cfg_args.stop_usd,
                         max_positions=3, max_hold=240.0)
         s = aw.summarise(trades, cfg, censored)
@@ -527,6 +532,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--targets", nargs="+", type=float, default=[1.0, 2.0])
     p.add_argument("--stop-usd", type=float, default=1.0,
                    help="stop size in $ (small stop is the premise)")
+    p.add_argument("--min-burst-spreads", type=float, default=0.0,
+                   help="require a burst of this many SPREADS (scale-free). "
+                        "0 = use the tool's dollar default, which only fits gold")
     p.add_argument("--min-quotes", type=int, default=6,
                    help="minimum quotes inside a burst window (6 = the shipped "
                         "default, so the numbers stay comparable)")

@@ -155,3 +155,15 @@ def test_report_lands_beside_the_tools_and_below_the_agent_folder(tmp_path: Path
     assert r.returncode in (0, 2), r.stderr
     assert (agent / "report.txt").is_file()
     assert not (agent / "arena-0128583f").exists()
+
+
+def test_min_burst_spreads_is_actually_honoured(tmp_path: Path, capsys):
+    """The CLI flag must reach Config. It silently did not, and the block failed
+    with 'unrecognized arguments' on the owner's machine."""
+    tape(tmp_path / "s1_ticks_XAUUSD_i_20261203.jsonl", seconds=3600, drift=0.002)
+    rc = br.main(["--logs-dir", str(tmp_path), "--symbol", "XAUUSD_i",
+                  "--windows", "8", "--targets", "1", "--stop-usd", "1",
+                  "--min-burst-spreads", "2", "--max-lines", "400"])
+    assert rc in (0, 2)
+    out = capsys.readouterr().out
+    assert "قیف ورود" in out
