@@ -78,6 +78,8 @@ def configs():
             out.append(("trail", k, tr))
         for sl in (0.3, 0.5):
             out.append(("sleep", k, sl))
+        for st in (0.0, 4.0, 8.0, 15.0):
+            out.append(("session", k, st))
     return out
 
 
@@ -88,6 +90,9 @@ def run_config(bh, day_bars, cfg):
         return bh.measure_fixed(day_bars, evs, int(param))
     if kind == "trail":
         return bh.measure_trail(day_bars, evs, float(param), 240)
+    if kind == "session":
+        return bh.measure_session(day_bars, evs,
+                                  float(param) if param > 0 else 10 ** 9)
     return bh.measure_sleep(day_bars, evs, float(param), 240)
 
 
@@ -110,6 +115,9 @@ def label(cfg):
         return f"trigger {k:g}× / نگه‌داری {int(param)}m"
     if kind == "trail":
         return f"trigger {k:g}× / تیغه {param:g}"
+    if kind == "session":
+        return (f"trigger {k:g}× / تا آخر روز حد {param:g}" if param > 0
+                else f"trigger {k:g}× / تا آخر روز بی‌حد")
     return f"trigger {k:g}× / خواب {param:g}×"
 
 

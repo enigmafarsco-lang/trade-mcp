@@ -64,6 +64,8 @@ def configs():
             out.append(("fixed", k, h))
         for tr in (0.5, 1.0, 1.5, 2.0, 3.0):
             out.append(("trail", k, tr))
+        for st in (0.0, 4.0, 8.0, 15.0):
+            out.append(("session", k, st))
     return out
 
 
@@ -72,13 +74,23 @@ def run_cfg(bh, bars, cfg):
     evs = bh.burst_events(bars, k)
     if kind == "fixed":
         return bh.measure_fixed(bars, evs, int(p))
-    return bh.measure_trail(bars, evs, float(p), 240)
+    if kind == "trail":
+        return bh.measure_trail(bars, evs, float(p), 240)
+    if kind == "session":
+        return bh.measure_session(bars, evs, float(p) if p > 0 else 10 ** 9)
+    return bh.measure_sleep(bars, evs, float(p), 240)
 
 
 def label(cfg):
     kind, k, p = cfg
-    return (f"trigger {k:g}× / نگه‌داری {int(p)}m" if kind == "fixed"
-            else f"trigger {k:g}× / تیغه {p:g}")
+    if kind == "fixed":
+        return f"trigger {k:g}× / نگه‌داری {int(p)}m"
+    if kind == "trail":
+        return f"trigger {k:g}× / تیغه {p:g}"
+    if kind == "session":
+        return (f"trigger {k:g}× / تا آخر روز حد {p:g}" if p > 0
+                else f"trigger {k:g}× / تا آخر روز بی‌حد")
+    return f"trigger {k:g}× / خواب {p:g}×"
 
 
 def independent_bets(bh, bars, cfg, spread):

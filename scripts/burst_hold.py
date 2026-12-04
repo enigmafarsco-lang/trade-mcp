@@ -215,6 +215,31 @@ def measure_trail(bars, evs, trail, max_hold):
     return res
 
 
+def measure_session(bars, evs, stop, max_hold=10**9):
+    """His exit as he describes it: do not cut, hold until the move is done.
+
+    Every earlier test capped the hold at 240 bars and used a trail of 0.5-3.0
+    points. He does neither -- he stays until the wave is over, which in the
+    logs means the end of the session. `stop` is the only thing that closes a
+    position early, and it is deliberately wide.
+
+    This is measured separately because it is a different strategy, not a
+    parameter tweak: a wide stop and an all-day hold change what the trade IS.
+    """
+    out = []
+    for i, side, mv, typ in evs:
+        entry = bars[i][4]
+        end = min(len(bars) - 1, i + max_hold)
+        val = side * (bars[end][4] - entry)
+        for j in range(i + 1, end + 1):
+            adv = side * (bars[j][4] - entry)
+            if adv <= -stop:
+                val = -stop
+                break
+        out.append(val)
+    return out
+
+
 def measure_sleep(bars, evs, sleep_k, max_hold, min_hold=2):
     """His own rule: close when the bar-to-bar move dies down."""
     res = []
@@ -269,6 +294,8 @@ def main(argv=None):
     p.add_argument("--hold", nargs="+", type=int, default=[1, 2, 3, 5, 10, 15, 30, 60])
     p.add_argument("--trail", nargs="+", type=float, default=[0.5, 1.0, 2.0])
     p.add_argument("--sleep", nargs="+", type=float, default=[0.3, 0.5])
+    p.add_argument("--session-stop", nargs="+", type=float, default=None,
+                   help="نگه‌داری تا پایان روز، با این حد ضرر (۰ = بی‌حد)")
     a = p.parse_args(argv)
 
     if a.m1:
@@ -351,6 +378,23 @@ def main(argv=None):
                 best = {"cfg": f"trigger {k:g}× / تیغه {tr:g}",
                         **s, "vals": vals, "kind": "trail", "t": tr}
 
+        # hold to end of session (his actual exit)
+        for st in (a.session_stop or []):
+            vals = []
+            for d in days:
+                vals += measure_session(d, burst_events(d, k),
+                                        st if st > 0 else 10 ** 9)
+            s_ = stats_of(vals, spread)
+            L.append(fmt_row(f"تا آخر روز، حد {st:g}" if st > 0
+                             else "تا آخر روز، بی‌حد", s_, spread))
+            if s_ and (best is None or s_["net"] > best["net"]):
+                best = {"cfg": f"trigger {k:g}× / تا آخر روز"
+                               + (f" حد {st:g}" if st > 0 else " بی‌حد"),
+                        **s_, "vals": vals, "kind": "session", "st": st}
+            if s_ and s_["n"] >= 10:
+                L.append(f"     (سود کل {s_['total'] * DOLLARS_PER_POINT:+.1f}$، "
+                         f"بدترین معامله {min(vals):+.2f})")
+
         # sleep
         for sl in a.sleep:
             vals = []
@@ -390,6 +434,8 @@ def main(argv=None):
             vals = measure_fixed(d, evs, best["h"])
         elif best["kind"] == "trail":
             vals = measure_trail(d, evs, best["t"], 240)
+        elif best["kind"] == "session":
+            vals = measure_session(d, evs, best["st"] if best["st"] > 0 else 10 ** 9)
         else:
             vals = measure_sleep(d, evs, best["sl"], 240)
         if len(vals) < 3:

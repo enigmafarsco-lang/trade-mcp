@@ -431,7 +431,8 @@ def stage_test(symbols=None):
                "--trigger", "1.5", "2.0", "2.5", "3.0",
                "--hold", "1", "2", "3", "5", "10", "15", "30", "60",
                "--trail", "0.5", "1.0", "1.5", "2.0", "3.0",
-               "--sleep", "0.3", "0.5"]
+               "--sleep", "0.3", "0.5",
+               "--session-stop", "0", "4", "8", "15"]
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode != 0:
             print(f"    !! خطا: {r.stderr.strip()[:200]}")
