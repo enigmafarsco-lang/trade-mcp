@@ -43,9 +43,42 @@ CANDIDATE_DIRS = [
     HOME / "trade-mcp" / "logs",
     HOME / "lat-audit",
     HOME / "Downloads",
+    HOME / "Documents",
     HOME / ".wine" / "drive_c" / "Program Files" / "MetaTrader 5" / "MQL5" / "Files",
     HOME / ".wine" / "drive_c" / "Program Files" / "MetaTrader 5" / "Profiles",
 ]
+
+
+def extra_dirs():
+    """Anywhere else that plausibly holds the logs, found by a bounded scan.
+
+    He said "همونا بودند" -- the logs are where he always keeps them, but not
+    on this sandbox's home. Rather than make him name the path, look one and
+    two levels deep for a directory called *log* or holding s1_ticks_* files.
+    """
+    out = []
+    for base in (HOME, Path("/mnt"), Path("/media"), Path("/data")):
+        if not base.is_dir():
+            continue
+        try:
+            for d in base.iterdir():
+                if not d.is_dir() or d.name.startswith("."):
+                    continue
+                if "log" in d.name.lower():
+                    out.append(d)
+                try:
+                    for sub in d.iterdir():
+                        if not sub.is_dir() or sub.name.startswith("."):
+                            continue
+                        if "log" in sub.name.lower():
+                            out.append(sub)
+                        elif any(sub.glob("s1_ticks_*.jsonl")):
+                            out.append(sub)
+                except (PermissionError, OSError):
+                    continue
+        except (PermissionError, OSError):
+            continue
+    return out
 
 TICK_PATTERNS = ("s1_ticks_*.jsonl", "s1_ticks_*.jsonl.gz", "*ticks*.jsonl",
                  "*ticks*.csv")
@@ -108,8 +141,13 @@ def stage_find():
     print("=" * 70)
     print(" ۲/۵  FIND  —  پیدا کردن لاگ‌ها")
     print("=" * 70)
+    dirs = list(CANDIDATE_DIRS) + extra_dirs()
+    seen = set()
     found = []
-    for base in CANDIDATE_DIRS:
+    for base in dirs:
+        if base in seen:
+            continue
+        seen.add(base)
         if not base.exists():
             print(f"  نیست      {base}")
             continue
@@ -222,10 +260,12 @@ def stage_read(force=False):
         out = M1 / f"{sym}_m1.jsonl"
         if out.exists() and not force:
             n = sum(1 for _ in open(out))
-            print(f"  {sym:<22} از قبل هست ({n:,} کندل)")
+            sp_path = M1 / f"{sym}_spread.txt"
+            sp = sp_path.read_text().strip() if sp_path.exists() else "?"
+            print(f"  {sym:<22} از قبل هست ({n:,} کندل)  اسپرد {sp}")
             ok = True
             continue
-        bars = _aggregate(fs)
+        bars, spread = _aggregate(fs)
         if not bars:
             print(f"  {sym:<22} !! هیچ کندلی ساخته نشد")
             continue
@@ -238,15 +278,26 @@ def stage_read(force=False):
             print(f"  {sym:<22} !! فقط {len(bars)} کندل — کم است، رد شد")
             continue
         days = len({m // 1440 for m in bars})
-        print(f"  {sym:<22} {len(bars):>7,} کندل  |  {days} روز  →  {out.name}")
+        # remember each symbol's own spread for the test stage
+        sp_path = M1 / f"{sym}_spread.txt"
+        sp_path.write_text(f"{spread:.8f}")
+        print(f"  {sym:<22} {len(bars):>7,} کندل  |  {days} روز  |  "
+              f"اسپرد {spread:.5f}  →  {out.name}")
         ok = True
     print()
     return ok
 
 
 def _aggregate(files):
+    """Ticks -> 1-minute bars, and the instrument's OWN median spread.
+
+    Returns (bars, spread). The spread must come from the data: hard-coding
+    0.42 charges gold's cost to every other symbol, and on EURUSD (0.00008)
+    that turns every trade into a guaranteed 5000-spread loss.
+    """
     import gzip
     bars = {}
+    spreads = []
     for f in files:
         opener = gzip.open if f.suffix == ".gz" else open
         try:
@@ -259,6 +310,8 @@ def _aggregate(files):
                     except Exception:
                         continue
                     mid = (b + a) / 2.0
+                    if a > b:
+                        spreads.append(a - b)
                     m = int(ts // 60)
                     bar = bars.get(m)
                     if bar is None:
@@ -271,7 +324,11 @@ def _aggregate(files):
                         bar[3] = mid
         except Exception as e:
             print(f"    !! {f.name}: {e}")
-    return {m: tuple(v) for m, v in bars.items()}
+    med = 0.0
+    if spreads:
+        spreads.sort()
+        med = spreads[len(spreads) // 2]
+    return {m: tuple(v) for m, v in bars.items()}, med
 
 
 # --------------------------------------------------------------------- 5
@@ -292,10 +349,18 @@ def stage_test(symbols=None):
         sym = f.name.replace("_m1.jsonl", "")
         if symbols and sym not in symbols:
             continue
+        sp_path = M1 / f"{sym}_spread.txt"
+        if not sp_path.exists():
+            print(f"  --- {sym} --- !! اسپرد پیدا نشد، مرحله ۴ را دوباره بزن")
+            continue
+        spread = sp_path.read_text().strip()
+        if not spread or float(spread) <= 0:
+            print(f"  --- {sym} --- !! اسپرد نامعتبر: {spread}")
+            continue
         outtxt = OUT / f"burst_hold_{sym}.txt"
-        print(f"  --- {sym} ---")
+        print(f"  --- {sym} ---  (اسپرد {spread})")
         cmd = [sys.executable, str(bfs[0]), "--m1", str(f),
-               "--spread", "0.42",
+               "--spread", spread,
                "--trigger", "1.5", "2.0", "2.5", "3.0",
                "--hold", "1", "2", "3", "5", "10", "15", "30", "60",
                "--trail", "0.5", "1.0", "1.5", "2.0", "3.0",

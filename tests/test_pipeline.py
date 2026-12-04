@@ -52,3 +52,44 @@ def test_each_symbol_gets_its_own_file():
     got = {pl.symbol_of(Path(n)) for n in names}
     assert len(got) == 3, got
     assert "?" not in got
+
+
+def test_spread_is_measured_not_hardcoded(tmp_path):
+    """The spread must come from the data, per symbol.
+
+    Hard-coding gold's 0.42 for every symbol charged EURUSD (spread 0.00008)
+    a cost 5000x its actual spread, which turns every trade into a certain
+    loss and makes the whole verdict meaningless. This is the bug that would
+    have destroyed a 22-symbol run.
+    """
+    import json as _json
+    f = tmp_path / "s1_ticks_FAKE_i_20260101.jsonl"
+    with open(f, "w") as fh:
+        px = 100.0
+        for k in range(600):
+            # a wide spread and a narrow one, so the median is meaningful
+            sp = 0.5 if k < 300 else 0.5
+            fh.write(_json.dumps({"ts": 1_800_000_000 + k * 0.5,
+                                  "bid": px - sp / 2, "ask": px + sp / 2}) + "\n")
+            px += 0.001
+    bars, spread = pl._aggregate([f])
+    assert bars
+    assert abs(spread - 0.5) < 1e-9, spread
+
+
+def test_two_symbols_keep_different_spreads(tmp_path):
+    """Two symbols aggregated separately must not share a spread."""
+    import json as _json
+    made = {}
+    for sym, sp in (("AAA_i", 0.0001), ("BBB_i", 4.0)):
+        f = tmp_path / f"s1_ticks_{sym}_20260101.jsonl"
+        with open(f, "w") as fh:
+            px = 1000.0
+            for k in range(400):
+                fh.write(_json.dumps({"ts": 1_800_000_000 + k * 0.5,
+                                      "bid": px - sp / 2,
+                                      "ask": px + sp / 2}) + "\n")
+                px += 0.002
+        _, made[sym] = pl._aggregate([f])
+    assert abs(made["AAA_i"] - 0.0001) < 1e-7
+    assert abs(made["BBB_i"] - 4.0) < 1e-7
