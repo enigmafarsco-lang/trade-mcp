@@ -322,18 +322,43 @@ def cmd_probe_ticks(args: argparse.Namespace) -> int:
     try:
         print(f"  symbol   : {sym}")
         st = app.mt5.status()
+        hello = st.get("ea_hello") or {}
         print(f"  transport: {st.get('transport')}  ea_connected={st.get('ea_connected')}")
-        if st.get("ea_connected") and (st.get("ea_hello") or {}).get("ea"):
-            print(f"  ea       : {(st.get('ea_hello') or {}).get('ea')}")
 
-        # A: does the EA even have the command?
+        # Which EA is actually running? Until now nothing recorded this, so
+        # "unknown_command: ticks_history" could only be explained by guessing
+        # at which source was compiled. The build stamp settles it: anything
+        # below 1.10 is the 41136-byte build and cannot have the command.
+        ver = str(hello.get("version") or hello.get("ea_version") or "?")
+        bld = str(hello.get("build") or hello.get("ea_build") or "")
+        caps = str(hello.get("caps") or "")
+        print(f"  ea       : {hello.get('ea') or '?'}  version={ver}"
+              f"{'  build=' + bld if bld else ''}")
+        if caps:
+            print(f"  caps     : {caps}")
+        else:
+            print("  caps     : (not reported -- this is a build older than 1.10)")
+
+        # Prove it from the running process, not from the file on disk.
         try:
-            app.mt5.request("ping")
-            have = True
+            pong = app.mt5.request("ping")
+            has_cmd = "ticks_history" in str(pong.get("caps") or "")
+            print(f"  ping     : ok  caps_in_ping="
+                  f"{str(pong.get('caps') or '(none)')}")
         except BridgeError as exc:
             print(f"  ping     : FAILED {exc}")
             return 2
-        print(f"  ping     : ok ({have})")
+
+        if not caps and not has_cmd:
+            print()
+            print("  ⇒ the RUNNING EA is older than 1.10. The file on disk does")
+            print("    not matter; the compiled binary in memory does.")
+            print("    The .ex5 cannot be replaced while it is attached:")
+            print("      a) chart right-click -> Expert Advisors -> Remove")
+            print("      b) F4 -> Experts\\TradeMCPFile.mq5 -> F7  (expect 0 errors)")
+            print("      c) drag TradeMCPFile back onto the chart")
+            print("      d) run this command again -- it must print build=20261204")
+            return 3
 
         now = int(time.time())
         t_from = now - args.minutes * 60

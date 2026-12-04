@@ -34,7 +34,9 @@ input int    InpMaxPerTick    = 16;           // requests handled per timer tick
 
 //--- globals --------------------------------------------------------
 #define EA_NAME    "TradeMCPFile"
-#define EA_VERSION "1.00"
+#define EA_VERSION "1.10"     // 1.00 = the 41136-byte build without ticks_history
+#define EA_BUILD   "20261204" // changes whenever this file changes
+#define EA_CAPS    "ping,rates,tick,ticks_history,deals,trade"
 
 long   g_requests  = 0;
 long   g_errors    = 0;
@@ -275,6 +277,8 @@ string DataPing()
    b = AddField(b, "\"errors\":" + JI(g_errors));
    b = AddField(b, "\"ea\":" + JS(EA_NAME));
    b = AddField(b, "\"ea_version\":" + JS(EA_VERSION));
+   b = AddField(b, "\"ea_build\":" + JS(EA_BUILD));
+   b = AddField(b, "\"caps\":" + JS(EA_CAPS));
    return "{" + b + "}";
 }
 
@@ -295,6 +299,8 @@ string DataTerminalInfo()
    b = AddField(b, "\"ea_allow_trading_input\":" + JB(InpAllowTrading));
    b = AddField(b, "\"ea\":" + JS(EA_NAME));
    b = AddField(b, "\"ea_version\":" + JS(EA_VERSION));
+   b = AddField(b, "\"ea_build\":" + JS(EA_BUILD));
+   b = AddField(b, "\"caps\":" + JS(EA_CAPS));
    return "{" + b + "}";
 }
 
@@ -1105,6 +1111,8 @@ void WriteStatus(const bool alive)
    b = AddField(b, "\"alive\":" + JB(alive));
    b = AddField(b, "\"ea\":" + JS(EA_NAME));
    b = AddField(b, "\"version\":" + JS(EA_VERSION));
+   b = AddField(b, "\"build\":" + JS(EA_BUILD));
+   b = AddField(b, "\"caps\":" + JS(EA_CAPS));
    b = AddField(b, "\"transport\":\"file\"");
    b = AddField(b, "\"updated_at\":" + JI((long)TimeGMT()));
    b = AddField(b, "\"updated_local\":" + JI((long)TimeLocal()));
