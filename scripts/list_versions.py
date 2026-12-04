@@ -23,6 +23,7 @@ TOOLS = [
     ("sessiongive", "scripts/session_giveback.py"),
     ("patched",  "scripts/patched_check.py"),
     ("core",     "scripts/core_preset.py"),
+    ("edgecheck","scripts/edge_check.py"),
 ]
 
 print("=" * 62)
