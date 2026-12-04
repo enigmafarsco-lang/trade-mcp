@@ -224,19 +224,30 @@ def section_wave(cfg_args) -> list[str]:
                        f"{days_ok:>3}/{len(sessions):<2}")
             scored.append((s, window, target, days_ok, len(sessions)))
     if scored:
-        # rank by profit factor, but only among runs with enough trades
         solid = [x for x in scored if x[0]["trades"] >= 30]
-        best = max(solid or scored, key=lambda x: (x[0]["pf"] or 0))
-        s, w, t, dok, dnt = best
+        pool = solid or scored
+        wins = [x for x in pool if (x[0]["net_usd"] > 0 and (x[0]["pf"] or 0) > 1.0)]
         out.append("")
-        out.append(f"  بهترین: پنجره {w:g}s، هدف {t:g}$ → {s['trades']} معامله، "
-                   f"net {s['net_usd']:+.2f}$، PF {s['pf']}")
-        if s["trades"] < 30:
-            out.append("  ⚠ کمتر از ۳۰ معامله: این عدد نویز است، نه نتیجه.")
-        elif dok < dnt:
-            out.append(f"  ⚠ فقط {dok} از {dnt} روز مثبت بود: یک روز خوب کل نتیجه را ساخته.")
+        if wins:
+            s, w, t, dok, dnt = max(wins, key=lambda x: (x[0]["pf"] or 0))
+            out.append(f"  تنها کاندیدای مثبت: پنجره {w:g}s، هدف {t:g}$ → "
+                       f"{s['trades']} معامله، net {s['net_usd']:+.2f}$، PF {s['pf']}")
+            if s["trades"] < 30:
+                out.append("  ⚠ کمتر از ۳۰ معامله: این عدد نویز است، نه نتیجه.")
+            elif dok < dnt:
+                out.append(f"  ⚠ فقط {dok} از {dnt} روز مثبت بود — به یک روز وابسته است.")
+            else:
+                out.append(f"  ✓ {dok} از {dnt} روز مثبت — روی روزهای مستقل هم مانده.")
         else:
-            out.append(f"  ✓ {dok} از {dnt} روز مثبت — روی روزهای مستقل هم مانده.")
+            best = max(pool, key=lambda x: (x[0]["pf"] or 0))
+            s, w, t, dok, dnt = best
+            out.append(f"  هیچ ترکیبی از پنجره/هدف در این داده مثبت نشد.")
+            out.append(f"  کم‌ضررترین: پنجره {w:g}s، هدف {t:g}$ → {s['trades']} معامله، "
+                       f"net {s['net_usd']:+.2f}$، PF {s['pf']}، {dok}/{dnt} روز مثبت.")
+            out.append("  این یعنی مشکل در همین دو پارامتر نیست؛ با همین داده و همین")
+            out.append("  اسپرد، سبک موج روی این نماد جواب نمی‌دهد. پیام عوض کردن")
+            out.append("  پنجره/هدف نیست — یا نماد/افق عوض شود، یا ورود.")
+        s, w, t, dok, dnt = max(pool, key=lambda x: (x[0]["pf"] or 0))
         ex = s.get("exits") or {}
         if ex:
             out.append(f"  خروج‌ها: " + ", ".join(f"{k}={v}" for k, v in
@@ -312,7 +323,7 @@ def section_conclusion(cfg_args, wave: list[str], research: list[str]) -> list[s
     out.append("     بد می‌شود؛ هدف بزرگ‌تر یا صبر کردن برای فروکش اسپرد لازم است.")
     out.append("")
     out.append("  گزارش کامل (شامل همین بخش‌ها) در فایل:")
-    out.append(f"     {Path(cfg_args.logs_dir).expanduser()/AGENT_DIR/'report.txt'}")
+    out.append(f"     {cfg_args.out or (HERE.parent / AGENT_DIR / 'report.txt')}")
     out.append("  همان فایل را کپی کن — بقیهٔ فایل‌ها لازم نیست.")
     return out
 
@@ -325,10 +336,14 @@ def main(argv: list[str] | None = None) -> int:
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--logs-dir", default="~/trade-mcp-live/logs")
     p.add_argument("--symbol", default="XAUUSD_i")
-    p.add_argument("--day", nargs="+", required=True)
+    p.add_argument("--day", nargs="+", default=[],
+                   help="YYYYMMDD ... (default: every day found for the symbol)")
+    p.add_argument("--max-days", type=int, default=6,
+                   help="when --day is omitted, use at most this many most recent days")
     p.add_argument("--windows", nargs="+", type=float, default=[2.5, 8.0],
                    help="burst window(s) in seconds")
     p.add_argument("--targets", nargs="+", type=float, default=[1.0, 2.0])
+    p.add_argument("--out", default="", help="where to write report.txt")
     p.add_argument("--max-lines", type=int, default=140)
     a = p.parse_args(argv)
 
@@ -336,6 +351,22 @@ def main(argv: list[str] | None = None) -> int:
     if not root.is_dir():
         print(f"ERROR: {root} نیست.", file=sys.stderr)
         return 2
+
+    if not a.day:
+        found = set()
+        for pat in (f"s1_ticks_{a.symbol}_*.jsonl", f"s1_ticks_{a.symbol}_*.jsonl.gz"):
+            for f in root.glob(pat):
+                stem = f.name.split(f"s1_ticks_{a.symbol}_", 1)[-1]
+                day = stem[:8]
+                if day.isdigit() and len(day) == 8:
+                    found.add(day)
+        a.day = sorted(found)[-a.max_days:]
+        if not a.day:
+            print(f"ERROR: هیچ فایل تیکی برای {a.symbol} در {root} نیست.", file=sys.stderr)
+            print("       با --symbol نماد دیگری را امتحان کن، یا --logs-dir را درست بده.",
+                  file=sys.stderr)
+            return 2
+        print(f"(روزها خودکار انتخاب شد: {' '.join(a.day)})", file=sys.stderr)
 
     lines: list[str] = []
     lines.append("=" * 78)
@@ -387,11 +418,12 @@ def main(argv: list[str] | None = None) -> int:
                                     f"(سقف {a.max_lines}) — بقیه در فایل است"]
 
     body = "\n".join(lines) + "\n"
-    out_dir = root / AGENT_DIR
+    out_path = Path(a.out).expanduser() if a.out else (HERE.parent / AGENT_DIR / "report.txt")
+    out_dir = out_path.parent
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "report.txt").write_text(body, encoding="utf-8")
-        where = f"  (گزارش در {out_dir / 'report.txt'} ذخیره شد)"
+        out_path.write_text(body, encoding="utf-8")
+        where = f"  (گزارش در {out_path} ذخیره شد)"
     except OSError as exc:
         where = f"  (نوشتن فایل ممکن نشد: {exc})"
     print(body)
