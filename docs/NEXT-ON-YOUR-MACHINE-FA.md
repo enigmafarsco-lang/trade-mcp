@@ -166,15 +166,16 @@ validation - does the tape agree with the journal at all?
 |---|---|---|
 | `tape-vs-journal exit price` | نزدیک صفر | روز یا واحد قیمت اشتباه است. **هیچ ستونی را نخوان** |
 | `re-hit ... SAME level` | بالای ۵۰٪ | اگر تریلینگ داشته، طبیعی است؛ اگر نه، `avg_entry` قیمت فیل نیست |
+| `n=` در خط اول | نزدیک تعداد ردیف‌های ژورنال | اگر خیلی کمتر است، تیک آن روزها ناقص است |
 | `false stops at 1.00x` | نزدیک صفر | تیک با ژورنال هم‌جهان نیست. استاپِ اصلی روی معامله‌ای که موتور استاپ نکرده، یعنی مقیاس یا ورود غلط است |
 
 بعد جدول اصلی:
 
 ```
   stop  trades  stopped       net$  vs journal  better  worse  median hold
-  1.00      32       38     -50.13      -28.26       2     10        207.0
-  1.50      32       36     -67.13      -45.26       3     37        458.0
-  2.00      32       35     -89.80      -67.93       3     37        917.5
+  1.00      32       32     -38.40       +0.00       0      0         63.0
+  1.50      32       32     -57.60      -19.20       0     32        113.0
+  2.00      32        0     132.48     +170.88      32      0        600.0
 ```
 
 و جدول تصمیم که مهم‌ترین قسمت است:
@@ -182,7 +183,7 @@ validation - does the tape agree with the journal at all?
 ```
 what a wider stop does to the journal's own stop-outs:
   stop  stop-outs saved  saved & green  saved & red extra loss on the rest
-  1.50                0              0            0                 -21.02
+  1.50                0              0            0                 -19.20
   2.00               32             32            0                   0.00
 ```
 
