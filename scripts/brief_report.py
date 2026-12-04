@@ -34,6 +34,7 @@ import argparse
 import importlib.util
 import io
 import json
+import os
 import statistics
 import sys
 import traceback
@@ -43,7 +44,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent        # <agent-dir>/scripts
 AGENT_DIR = HERE.parent.name                 # never hard-code it twice
-DEFAULT_REPORT = HERE.parent / "report.txt"  # beside the tools, never in logs/
+# The report is OUTPUT, not source. Writing it into the repository root made
+# `git pull` fail on every machine that ran the tool ("local changes would be
+# overwritten") -- the file was tracked, and regenerating it dirtied the tree.
+# It now lands in a data folder outside the checkout, overridable with --out.
+DATA_DIR = Path(os.environ.get("TRADE_MCP_DATA_DIR") or
+                (Path.home() / "arena-agent"))
+DEFAULT_REPORT = DATA_DIR / "report.txt"
 
 
 # ---------------------------------------------------------------- helpers

@@ -16,6 +16,10 @@ venv/
 .ruff_cache/
 .mypy_cache/
 
+# Generated reports (brief_report.py writes these; they are not source)
+report.txt
+arena-0128583f/report.txt
+
 # Local runtime data (journal, logs)
 journal.sqlite3
 journal.sqlite3-*

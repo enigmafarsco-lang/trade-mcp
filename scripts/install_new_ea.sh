@@ -52,10 +52,38 @@ else
   cp "$SRC" "$DST" || die "copy failed"
   say "copy     : done"
 fi
+# ------------------------------------------------- is the old one still running?
+# An attached EA has its .ex5 mapped, so MetaEditor cannot overwrite it. The
+# compile then "fails" with no message and the old binary keeps serving
+# requests -- which looks exactly like "you copied the wrong file".
+STATUS="$P/MQL5/Files/trade-mcp/status.json"
+AGE="-1"
+if [ -f "$STATUS" ]; then
+  AGE=$(python3 - "$STATUS" <<'EOF' 2>/dev/null || echo -1
+import json, sys, time
+try:
+    d = json.load(open(sys.argv[1]))
+    print(int(time.time() - float(d.get("updated_at") or 0)))
+except Exception:
+    print(-1)
+EOF
+)
+fi
+if [ "$AGE" -ge 0 ] && [ "$AGE" -le 5 ]; then
+  echo
+  warn "the EA is RUNNING (status.json is ${AGE}s old)."
+  warn "Its .ex5 is open, so it cannot be replaced -- that is why the compile"
+  warn "does nothing and reports nothing."
+  echo
+  say "do this, in this order:"
+  say "  1. MetaTrader: right-click the chart -> Expert Advisors -> Remove"
+  say "  2. run this script again"
+  say "  3. drag TradeMCPFile back onto the chart when it finishes"
+  exit 3
+fi
+
 BEFORE=0
 [ -f "$EX5" ] && BEFORE=$(stat -c %Y "$EX5")
-
-# ---------------------------------------------------------------- compile it
 EDITOR=""
 for c in "$P/MetaEditor64.exe" "$P/MetaEditor.exe" ; do
   [ -f "$c" ] && { EDITOR="$c"; break; }

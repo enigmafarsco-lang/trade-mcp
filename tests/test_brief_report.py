@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import random
 import sys
 from pathlib import Path
@@ -137,8 +138,14 @@ def test_cross_symbol_table_lists_every_symbol_and_never_calls_a_loser_best(
         assert "بهترین از بدها" in out
 
 
-def test_report_lands_beside_the_tools_and_below_the_agent_folder(tmp_path: Path):
-    """Copying the tool into ~/lat-audit/<agent>/scripts must not nest <agent>/<agent>."""
+def test_report_lands_outside_the_code_tree(tmp_path: Path, monkeypatch):
+    """The report is output, not source.
+
+    It used to default to <repo>/report.txt. That file was tracked, so running
+    the tool dirtied the working tree and every subsequent `git pull` aborted
+    with "local changes would be overwritten". The default now goes to
+    $TRADE_MCP_DATA_DIR (or ~/arena-agent), never into the checkout.
+    """
     agent = tmp_path / "lat-audit" / "arena-0128583f"
     (agent / "scripts").mkdir(parents=True)
     for name in ("brief_report.py", "audit_owner_tick_wave.py",
@@ -148,12 +155,17 @@ def test_report_lands_beside_the_tools_and_below_the_agent_folder(tmp_path: Path
     logs = tmp_path / "live" / "logs"
     logs.mkdir(parents=True)
     tape(logs / "s1_ticks_XAUUSD_i_20261203.jsonl", seconds=1800)
+    data = tmp_path / "agentdata"
+    data.mkdir()
     import subprocess
+    env = {**os.environ, "TRADE_MCP_DATA_DIR": str(data)}
     r = subprocess.run([sys.executable, str(agent / "scripts" / "brief_report.py"),
                         "--logs-dir", str(logs), "--symbol", "XAUUSD_i",
-                        "--max-lines", "400"], capture_output=True, text=True)
+                        "--max-lines", "400"], capture_output=True, text=True, env=env)
     assert r.returncode in (0, 2), r.stderr
-    assert (agent / "report.txt").is_file()
+    assert (data / "report.txt").is_file()
+    # and above all: nothing written into the code tree
+    assert not (agent / "report.txt").exists()
     assert not (agent / "arena-0128583f").exists()
 
 

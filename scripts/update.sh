@@ -8,6 +8,18 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+# Generated files have no business blocking a pull. If one is modified, keep a
+# copy and restore it -- this is what made "git pull --ff-only" abort on his
+# machine with "local changes would be overwritten: report.txt".
+if ! git diff --quiet || ! git diff --cached --quiet; then
+  DIRTY=$(git status --porcelain | awk '{print $2}' | grep -E '^(report\.txt|.*\.log)$' || true)
+  if [ -n "$DIRTY" ]; then
+    echo "  discarding generated files that block the pull:"
+    echo "$DIRTY" | sed 's/^/    /'
+    echo "$DIRTY" | xargs -r git checkout -- 2>/dev/null || true
+  fi
+fi
+
 before=$(git rev-parse --short HEAD)
 echo "  before : $before  ($(git log -1 --format=%s))"
 git pull --ff-only --quiet
