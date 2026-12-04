@@ -8,9 +8,9 @@
 ## آن یک بلوک — همه‌اش را با هم کپی کن
 
 ```bash
-cd ~/lat-audit
-rm -rf arena-0128583f && mkdir -p arena-0128583f
-cd arena-0128583f
+mkdir -p ~/lat-audit/arena-0128583f
+cd ~/lat-audit/arena-0128583f || exit 1
+rm -rf scripts && mkdir -p scripts
 
 # فایل‌ها از همان کامیت من دانلود می‌شوند (نه از شاخهٔ شناور)
 SHA=3b9d746f06763a10810ce8034770666ab9504982
@@ -32,7 +32,7 @@ python3 scripts/brief_report.py \
 
 echo
 echo "================= این فایل را کپی کن ================="
-cat arena-0128583f/report.txt
+cat "$PWD/report.txt"
 ```
 
 **این نسخه سه سؤال تازه را جواب می‌دهد** (بخش ۳ گزارش):
