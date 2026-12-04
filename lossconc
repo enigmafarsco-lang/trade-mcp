@@ -1,0 +1,5 @@
+#!/bin/sh
+# پوشش برای scripts/loss_concentration.py
+# نام این فایل عمداً نقطه ندارد تا پایانه آن را لینک نکند.
+here=$(dirname "$0")
+exec python3 "$here/scripts/loss_concentration.py" "$@"
