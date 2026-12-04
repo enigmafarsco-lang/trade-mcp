@@ -121,11 +121,12 @@ def load_s1_ticks(files: list[Path]):
 
 
 # ----------------------------------------------------------------- replay
-def run_variants(bars, spreads, spec, names, commission, capital=1000.0, risk=1.5, tag=""):
+def run_variants(bars, spreads, spec, names, commission, capital=1000.0, risk=1.5, tag="",
+                 min_h1_atr=5.0):
     out = []
     for i, name in enumerate(names, 1):
         kw = dict(spec=spec, enable_accel_engines=False, risk_pct=risk,
-                  min_h1_atr=5.0, initial_capital_usd=capital)
+                  min_h1_atr=min_h1_atr, initial_capital_usd=capital)
         knobs = VARIANTS[name]
         factory = (lambda: LabChampions(**kw, **knobs)) if knobs else (lambda: ChampionsPaperEngine(**kw))
         t0 = time.time()
@@ -245,6 +246,69 @@ def recent_report(results, start_ts: float, days: int, warmup_days: int) -> list
     return L
 
 
+def _bucket_key(ts: float, period: str) -> str:
+    dt = datetime.fromtimestamp(ts, tz=timezone.utc)
+    if period == "monthly":
+        return dt.strftime("%Y-%m")
+    iso = dt.isocalendar()
+    return f"{iso[0]}-W{iso[1]:02d}"
+
+
+def period_breakdown(results, period: str) -> list[str]:
+    """Per-month / per-week P&L for each variant, attributed by close time."""
+    title = "ماهانه" if period == "monthly" else "هفتگی"
+    L = [f"  breakdown {title} (بر اساس زمان بسته‌شدن معامله):"]
+    for r in results:
+        buckets: dict[str, list] = {}
+        for t in r["trades"]:
+            buckets.setdefault(_bucket_key(float(t["closed_at"]), period), []).append(t)
+        L.append(f"  [{r['variant']}]")
+        L.append(f"    {'دوره':10s} {'n':>4s} {'net$':>10s} {'PF':>7s} {'برد٪':>6s} {'هرم':>4s}")
+        L.append("    " + "-" * 50)
+        pos_periods = 0
+        for key in sorted(buckets):
+            bt = buckets[key]
+            after = [float(t["net_after_cost_usd"]) for t in bt]
+            wins = [p for p in after if p > 0]
+            losses = [p for p in after if p <= 0]
+            gp, gl = sum(wins), -sum(losses)
+            pf = round(gp / gl, 2) if gl > 0 else None
+            wr = round(100.0 * len(wins) / len(bt), 1) if bt else None
+            pyr = sum(1 for t in bt if int(t.get("legs_count", 1)) > 1)
+            net = sum(after)
+            pos_periods += 1 if net > 0 else 0
+            L.append(f"    {key:10s} {len(bt):4d} {net:10.2f} {str(pf):>7s} {str(wr):>6s} {pyr:4d}")
+        L.append(f"    دوره‌های مثبت: {pos_periods}/{len(buckets)}")
+    return L
+
+
+def _cache_key(year_path: Path, variants, commission, capital, risk) -> dict:
+    stt = year_path.stat()
+    return {"file": str(year_path.resolve()), "size": stt.st_size, "mtime": int(stt.st_mtime),
+            "variants": sorted(variants), "commission": commission,
+            "capital": capital, "risk": risk}
+
+
+def load_cache(cache_path: Path, key: dict):
+    if not cache_path.exists():
+        return None
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+        if data.get("key") == key:
+            return data.get("results")
+    except (ValueError, OSError):
+        pass
+    return None
+
+
+def save_cache(cache_path: Path, key: dict, results) -> None:
+    try:
+        cache_path.write_text(json.dumps({"key": key, "results": results}, ensure_ascii=False),
+                              encoding="utf-8")
+    except OSError:
+        pass
+
+
 def pyramid_detail(results) -> list[str]:
     by = {r["variant"]: r for r in results}
     if "pyramid_1r" not in by:
@@ -265,6 +329,72 @@ def pyramid_detail(results) -> list[str]:
     return lines
 
 
+# ----------------------------------------------------------------- multi-symbol screen
+def screen_symbols(dir_path: Path, variants, commission, capital, risk, atr_frac,
+                   recent_days, warmup_days, no_cache) -> list[str]:
+    files = sorted(dir_path.glob("*.csv")) + sorted(dir_path.glob("*.csv.gz"))
+    files = [p for p in files if "cache" not in p.name and not p.name.startswith("reference")]
+    L = [f"  پوشه: {dir_path} | {len(files)} فایل نماد پیدا شد",
+         f"  گیتِ نوسانِ H1 به‌صورت نسبی: min_h1_atr = میانه‌قیمت × {atr_frac}",
+         "  (تا نمادهای غیرطلا هم مقیاسِ درست داشته باشند؛ موتور M5 ذاتاً مقیاس‌ناپذیر است.)", ""]
+    if not files:
+        return L + ["  هیچ فایل CSV نمادی نیست. اول ExportSymbolsM1.mq5 را در متاتریدر اجرا کن.", ""]
+    rows = []
+    for f in files:
+        try:
+            bars, spreads, _ = load_m1_any(f, 0.30)
+        except (ValueError, OSError) as e:
+            L.append(f"  ⚠️ {f.name}: خواندن ناموفق ({type(e).__name__})")
+            continue
+        if len(bars) < 2000:
+            L.append(f"  ⚠️ {f.name}: فقط {len(bars)} کندل — رد شد (تاریخچه کم)")
+            continue
+        spec = load_spec(f, None)
+        sym = str(spec.get("symbol") or f.stem)
+        med_price = sorted(b[4] for b in bars)[len(bars) // 2]
+        min_atr = round(med_price * atr_frac, 6)
+        if recent_days > 0:
+            win_start = bars[-1][0] - recent_days * 86400.0
+            warm_start = win_start - warmup_days * 86400.0
+            idx = next((i for i, b in enumerate(bars) if b[0] >= warm_start), None)
+            if idx is None:
+                L.append(f"  ⚠️ {sym}: داده برای پنجره کافی نیست — رد شد")
+                continue
+            bars, spreads = bars[idx:], spreads[idx:]
+        cache_path = dir_path / (f.stem + ".screen_cache.json")
+        key = _cache_key(f, variants, commission, capital, risk)
+        key.update({"min_h1_atr": min_atr, "recent_days": recent_days})
+        res = None if no_cache else load_cache(cache_path, key)
+        if res is None:
+            print(f"[screen] {sym}: {len(bars)} bars, min_h1_atr={min_atr} ...", file=sys.stderr, flush=True)
+            res = run_variants(bars, spreads, spec, variants, commission,
+                               capital=capital, risk=risk, tag=sym, min_h1_atr=min_atr)
+            save_cache(cache_path, key, res)
+        else:
+            print(f"[screen] {sym}: using cache", file=sys.stderr, flush=True)
+        by = {r["variant"]: r for r in res}
+        b = by.get("baseline", {}).get("summary", {})
+        p = by.get("pyramid_1r", {}).get("summary", {})
+        pyr_n = sum(1 for t in by.get("pyramid_1r", {}).get("trades", [])
+                    if int(t.get("legs_count", 1)) > 1)
+        rows.append({"sym": sym, "bars": len(bars), "med": med_price,
+                     "n": p.get("trades", 0), "base_net": b.get("net_after_cost_usd", 0.0),
+                     "pyr_net": p.get("net_after_cost_usd", 0.0), "pyr_pf": p.get("pf"),
+                     "pyr_dd": p.get("max_dd_usd_after"), "pyr_n": pyr_n})
+    rows.sort(key=lambda r: (r["pyr_net"] or 0.0), reverse=True)
+    L += [f"  {'نماد':14s} {'n':>4s} {'base$':>9s} {'pyr$':>10s} {'PF':>6s} {'DD$':>8s} {'هرم':>4s}",
+          "  " + "-" * 62]
+    for r in rows:
+        L.append(f"  {r['sym']:14s} {r['n']:4d} {r['base_net']:9.2f} {r['pyr_net']:10.2f} "
+                 f"{str(r['pyr_pf']):>6s} {str(r['pyr_dd']):>8s} {r['pyr_n']:4d}")
+    good = [r for r in rows if (r["pyr_net"] or 0) > 0 and (r["pyr_pf"] or 0) >= 1.2]
+    L += ["", f"  نمادهای امیدوارکننده (سودِ هرم>0 و PF≥1.2): {len(good)} از {len(rows)}",
+          "  ⚠️ این غربالِ اولیه است؛ استراتژی روی طلا تنظیم شده. برای هر نمادِ خوب،",
+          "  جداگانه با --mt5-csv و --breakdown both ماهانه/هفتگی بررسی کن و پارامترها را",
+          "  با داده‌ی دیده‌نشده تأیید بگیر. چند نمادِ خوب را همزمان paper کن.", ""]
+    return L
+
+
 # ----------------------------------------------------------------- main
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -280,6 +410,16 @@ def main() -> int:
     ap.add_argument("--warmup-days", type=int, default=14,
                     help="warmup days prepended before the recent window (default 14)")
     ap.add_argument("--commission", type=float, default=7.0)
+    ap.add_argument("--capital", type=float, default=1000.0)
+    ap.add_argument("--risk-pct", type=float, default=1.5)
+    ap.add_argument("--breakdown", choices=["none", "monthly", "weekly", "both"], default="none",
+                    help="add per-month / per-week P&L tables for the year run")
+    ap.add_argument("--no-cache", action="store_true",
+                    help="force re-running the year replay even if a matching cache exists")
+    ap.add_argument("--screen-dir", default=None,
+                    help="screen every *_m1_year.csv in this folder (multi-symbol ranking)")
+    ap.add_argument("--atr-frac", type=float, default=0.0015,
+                    help="scale-relative H1 ATR gate for screening: min_h1_atr = median_price * frac")
     ap.add_argument("--variants", nargs="*", default=TEST_VARIANTS)
     ap.add_argument("--out", default="report.txt")
     a = ap.parse_args()
@@ -287,6 +427,23 @@ def main() -> int:
     for v in a.variants:
         if v not in VARIANTS:
             ap.error(f"unknown variant {v}")
+
+    # ---------------- multi-symbol screening mode (early exit) ----------------
+    if a.screen_dir:
+        sd = Path(a.screen_dir).expanduser()
+        bar = "=" * 78
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+        Ls = [bar, f"غربال چند‌نمادی قهرمان  |  {now} UTC", "فقط خواندن. ORDERS=0.", bar, ""]
+        if not sd.is_dir():
+            Ls += [f"  پوشه پیدا نشد: {sd}"]
+        else:
+            Ls += screen_symbols(sd, a.variants, a.commission, a.capital, a.risk_pct,
+                                 a.atr_frac, a.recent_days, a.warmup_days, a.no_cache)
+        Ls += [bar, f"  گزارش در: {Path(a.out).resolve()}", bar]
+        text = "\n".join(Ls)
+        Path(a.out).write_text(text, encoding="utf-8")
+        print(text)
+        return 0
 
     L: list[str] = []
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
@@ -403,14 +560,30 @@ def main() -> int:
                 bars, spreads = bars[idx:], spreads[idx:]
                 print(f"[recent] {a.recent_days} days + {a.warmup_days} warmup = {len(bars)} bars; "
                       f"usually under a minute per variant.", file=sys.stderr, flush=True)
-                res = run_variants(bars, spreads, spec, a.variants, a.commission, tag="recent")
+                res = run_variants(bars, spreads, spec, a.variants, a.commission,
+                                   capital=a.capital, risk=a.risk_pct, tag="recent")
                 L += recent_report(res, win_start, a.recent_days, a.warmup_days) + [""]
         else:
-            print(f"[year] a full year can take several minutes per variant on a slow CPU; "
-                  f"progress is shown here, the report prints at the end.", file=sys.stderr, flush=True)
-            res = run_variants(bars, spreads, spec, a.variants, a.commission, tag="year")
+            cache_path = Path.cwd() / "champions_year_cache.json"
+            key = _cache_key(year_path, a.variants, a.commission, a.capital, a.risk_pct)
+            res = None if a.no_cache else load_cache(cache_path, key)
+            if res is not None:
+                print("[year] using cached replay (same file + params). --no-cache to force re-run.",
+                      file=sys.stderr, flush=True)
+                L += ["  (از کشِ اجرای قبلی استفاده شد — همان فایل و پارامترها؛ برای اجرای دوباره --no-cache)"]
+            else:
+                print(f"[year] a full year can take several minutes per variant on a slow CPU; "
+                      f"progress is shown here, the report prints at the end.", file=sys.stderr, flush=True)
+                res = run_variants(bars, spreads, spec, a.variants, a.commission,
+                                   capital=a.capital, risk=a.risk_pct, tag="year")
+                save_cache(cache_path, key, res)
             L += table(res)
-            L += pyramid_detail(res) + [""]
+            L += pyramid_detail(res)
+            if a.breakdown in ("monthly", "both"):
+                L += [""] + period_breakdown(res, "monthly")
+            if a.breakdown in ("weekly", "both"):
+                L += [""] + period_breakdown(res, "weekly")
+            L += [""]
 
     # ---------------- conclusion ----------------
     L += [bar, "۴) نتیجه‌گیری — از خود عددها", bar,
