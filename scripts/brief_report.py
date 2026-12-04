@@ -41,8 +41,9 @@ from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-AGENT_DIR = "arena-0128583f"
+HERE = Path(__file__).resolve().parent        # <agent-dir>/scripts
+AGENT_DIR = HERE.parent.name                 # never hard-code it twice
+DEFAULT_REPORT = HERE.parent / "report.txt"  # beside the tools, never in logs/
 
 
 # ---------------------------------------------------------------- helpers
@@ -495,7 +496,7 @@ def section_conclusion(cfg_args, wave: list[str], research: list[str]) -> list[s
     out.append("     بد می‌شود؛ هدف بزرگ‌تر یا صبر کردن برای فروکش اسپرد لازم است.")
     out.append("")
     out.append("  گزارش کامل (شامل همین بخش‌ها) در فایل:")
-    out.append(f"     {cfg_args.out or (HERE.parent / AGENT_DIR / 'report.txt')}")
+    out.append(f"     {cfg_args.out or DEFAULT_REPORT}")
     out.append("  همان فایل را کپی کن — بقیهٔ فایل‌ها لازم نیست.")
     return out
 
@@ -602,7 +603,7 @@ def main(argv: list[str] | None = None) -> int:
                                     f"(سقف {a.max_lines}) — بقیه در فایل است"]
 
     body = "\n".join(lines) + "\n"
-    out_path = Path(a.out).expanduser() if a.out else (HERE.parent / AGENT_DIR / "report.txt")
+    out_path = Path(a.out).expanduser() if a.out else DEFAULT_REPORT
     out_dir = out_path.parent
     try:
         out_dir.mkdir(parents=True, exist_ok=True)

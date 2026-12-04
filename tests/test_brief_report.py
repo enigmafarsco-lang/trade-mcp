@@ -135,3 +135,23 @@ def test_cross_symbol_table_lists_every_symbol_and_never_calls_a_loser_best(
     # and if nothing is positive the summary must not crown anybody
     if "هیچ نمادی مثبت نشد" in out:
         assert "بهترین از بدها" in out
+
+
+def test_report_lands_beside_the_tools_and_below_the_agent_folder(tmp_path: Path):
+    """Copying the tool into ~/lat-audit/<agent>/scripts must not nest <agent>/<agent>."""
+    agent = tmp_path / "lat-audit" / "arena-0128583f"
+    (agent / "scripts").mkdir(parents=True)
+    for name in ("brief_report.py", "audit_owner_tick_wave.py",
+                 "research_wave_literature.py", "find_logs.py"):
+        (agent / "scripts" / name).write_bytes(
+            (ROOT / "scripts" / name).read_bytes())
+    logs = tmp_path / "live" / "logs"
+    logs.mkdir(parents=True)
+    tape(logs / "s1_ticks_XAUUSD_i_20261203.jsonl", seconds=1800)
+    import subprocess
+    r = subprocess.run([sys.executable, str(agent / "scripts" / "brief_report.py"),
+                        "--logs-dir", str(logs), "--symbol", "XAUUSD_i",
+                        "--max-lines", "400"], capture_output=True, text=True)
+    assert r.returncode in (0, 2), r.stderr
+    assert (agent / "report.txt").is_file()
+    assert not (agent / "arena-0128583f").exists()
