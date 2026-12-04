@@ -644,6 +644,7 @@ class M5CandleTrendEngine:
             # much of an in-trade peak was handed back. Without them the journal cannot
             # answer why a trade that never went green closed at a loss.
             "stop_at_entry": round(float(b["stop"]), d),
+            "stop_initial": round(float(b.get("stop_initial") or b["stop"]), d),
             "atr_at_entry": round(float(b.get("atr_entry") or 0.0), d),
             "peak_favorable": round(
                 (
@@ -722,6 +723,12 @@ class M5CandleTrendEngine:
             "total_volume": lot,
             "avg_entry": entry,
             "stop": stop,
+            # The ORIGINAL protective distance, frozen for diagnostics. `stop` is moved
+            # by the breakeven lock and the trail, so journalling `stop` as the entry stop
+            # made every winner's risk look tiny and inflated its R multiple -- a 3-ATR
+            # stop on a trail-locked winner was being reported as "very wide" while the
+            # real entry stop was 1.6 ATR. Strategy behaviour is unchanged.
+            "stop_initial": stop,
             "stop_locked": False,
             "best_px": bid if side == "buy" else ask,
             "atr_entry": float(self._atr or sl_dist),

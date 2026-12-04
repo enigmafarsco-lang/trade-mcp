@@ -42,7 +42,10 @@ OPEN_KEYS = ("opened_at", "opened_ts", "open_ts", "entry_ts")
 CLOSE_KEYS = ("closed_at", "closed_ts", "close_ts", "exit_ts")
 
 ENTRY_KEYS = ("avg_entry", "entry_price", "open_price", "price_open", "entry")
-STOP_KEYS = ("stop_at_entry", "stop_final", "stop", "sl")
+# `stop_initial` is the stop as placed. `stop_at_entry` is the stop as it stood
+# at close, which the breakeven lock and the trail have already moved -- using it
+# as the risk denominator inflates every winner's R multiple.
+STOP_KEYS = ("stop_initial", "stop_at_entry", "stop_final", "stop", "sl")
 PNL_KEYS = ("net_pnl_usd", "pnl_usd", "pnl", "profit")
 SIDE_KEYS = ("side", "direction")
 PEAK_KEYS = ("peak_favorable",)

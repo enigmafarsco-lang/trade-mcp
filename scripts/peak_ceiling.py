@@ -29,7 +29,10 @@ SCRIPT_VERSION = "2026-12-04.1"
 
 PNL_KEYS = ("net_pnl_usd", "pnl_usd", "pnl", "profit")
 ENTRY_KEYS = ("avg_entry", "entry_price", "open_price", "price_open", "entry")
-STOP_KEYS = ("stop_at_entry", "stop_final", "stop", "sl")
+# `stop_initial` is the stop as placed. `stop_at_entry` is the stop as it stood
+# at close, which the breakeven lock and the trail have already moved -- using it
+# as the risk denominator inflates every winner's R multiple.
+STOP_KEYS = ("stop_initial", "stop_at_entry", "stop_final", "stop", "sl")
 PEAK_KEYS = ("peak_favorable",)
 ATR_KEYS = ("atr_at_entry", "atr")
 HOLD_KEYS = ("hold_seconds", "hold_sec")
