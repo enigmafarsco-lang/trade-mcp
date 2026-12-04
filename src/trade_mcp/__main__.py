@@ -186,6 +186,45 @@ def cmd_bridge(args: argparse.Namespace) -> int:
         server.close()
 
 
+def cmd_export(args: argparse.Namespace) -> int:
+    """Pull every closed trade out of the terminal into CSV. Read-only."""
+    from pathlib import Path
+
+    from .app import build_app
+    from .config import Config
+    from .export import export
+
+    cfg = Config.from_env()
+    app = build_app(cfg)
+    try:
+        st = app.mt5.status()
+        if not st.get("ea_connected"):
+            print("  !! the Expert Advisor is not connected.")
+            print("     open MetaTrader, attach TradeMCPConnector to a chart,")
+            print("     and make sure InpAllowTrading / bridge port match.")
+            print(f"     status: {st}")
+            return 2
+        res = export(app.mt5, Path(args.out), days=args.days)
+    finally:
+        app.close()
+
+    s = res["stats"]
+    print(f"  deals   : {res['deals']}")
+    print(f"  trades  : {res['trades']}  (round trips, not deals)")
+    if res["trades"]:
+        print(f"    net           {s['net']:+.2f}")
+        print(f"    win rate      {s['win_rate']}%")
+        print(f"    profit factor {s['profit_factor']}")
+        print(f"    avg win/loss  {s['avg_win']:+.2f} / {s['avg_loss']:+.2f}")
+        print(f"    days          {s['days']}  ({s['plus_days']} positive)")
+        print(f"    per day       {s['per_day']:+.2f}")
+    print(f"  written : {res['dir']}/deals.csv and trades.csv")
+    print()
+    print("  next: python3 scripts/trade_audit.py --csv",
+          f"{res['dir']}/trades.csv")
+    return 0
+
+
 def cmd_tools(args: argparse.Namespace) -> int:
     """List the MCP tools/prompts without starting a client."""
     import asyncio
@@ -226,6 +265,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_bridge = sub.add_parser("bridge", help="run only the TCP bridge and watch for the EA")
     p_bridge.set_defaults(func=cmd_bridge)
+
+    p_export = sub.add_parser("export", help="write closed trades to CSV (read-only)")
+    p_export.add_argument("--out", default="~/lat-audit/trades",
+                          help="folder for deals.csv and trades.csv")
+    p_export.add_argument("--days", type=int, default=365)
+    p_export.set_defaults(func=cmd_export)
 
     p_tools = sub.add_parser("tools", help="list the exposed MCP tools")
     p_tools.set_defaults(func=cmd_tools)
