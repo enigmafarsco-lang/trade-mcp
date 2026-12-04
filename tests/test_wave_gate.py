@@ -128,3 +128,28 @@ def test_report_states_selection_then_test(tmp_path):
     out = run(tmp_path, "S")
     assert "انتخاب روی" in out.stdout
     assert "روز آزمون" in out.stdout
+
+
+# ------------------------------------------- the verdict must not overclaim
+
+def test_no_pattern_by_selection_is_not_called_selection(tmp_path):
+    """2/20 positive on the selection days is not 'it was selection'.
+
+    Saying 'selection' implies a bigger dataset might rescue it. When the
+    selection window itself has almost no positive cells, there was never a
+    pattern to lose, and the report has to say that instead.
+    """
+    tape(tmp_path, "walk", name="N", seed=21)
+    out = run(tmp_path, "N")
+    assert out.returncode == 0
+    text = out.stdout
+    # find the cell-share line and its verdict
+    idx = text.find("خانه‌های مثبت")
+    assert idx > -1
+    window = text[idx: idx + 900]
+    pct = int(window.split("انتخاب:")[1].split("(")[1].split("%")[0])
+    if pct <= 45:
+        assert "از اول هم الگویی نبود" in window, (
+            "a window with almost no positive cells must not be blamed on selection")
+    else:
+        assert "نامزد" in window or "فرو ریخت" in window

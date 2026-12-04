@@ -231,10 +231,21 @@ def main(argv=None):
                  f"({tr_pos / max(1, tr_tot) * 100:.0f}%)   "
                  f"آزمون: {te_pos}/{te_tot} ({te_pos / max(1, te_tot) * 100:.0f}%)")
         if te_tot and tr_tot:
-            if te_pos / te_tot > 0.45:
-                L.append("    ⇒ الگو در آزمون هم ماند. نامزد واقعی است.")
+            tr_share = tr_pos / tr_tot
+            te_share = te_pos / te_tot
+            if te_share > 0.45 and tr_share > 0.45:
+                L.append("    ⇒ الگو در هر دو نیمه ماند. نامزد واقعی است.")
+            elif tr_share <= 0.45:
+                # There was never a pattern to lose. Saying 'it was selection'
+                # here would imply a bigger dataset might rescue it, which the
+                # selection window itself already contradicts.
+                L.append("    ⇒ از اول هم الگویی نبود — در روزهای انتخاب هم")
+                L.append(f"      فقط {tr_pos}/{tr_tot} خانه مثبت بود. این «انتخاب بوده»")
+                L.append("      نیست؛ یعنی موج در این افق‌ها اصلاً جهت نمی‌دهد.")
             else:
                 L.append("    ⇒ الگو در آزمون فرو ریخت. انتخاب بوده.")
+                L.append(f"      (در انتخاب {tr_pos}/{tr_tot} مثبت بود، "
+                         f"در آزمون {te_pos}/{te_tot}.)")
         L.append("")
 
         # ---- 3. the day-direction control on the test days
@@ -262,7 +273,13 @@ def main(argv=None):
             L.append(f"    ورود هم‌سمت تصادفی: {mr / spread:+.2f} اسپرد")
             L.append(f"    تفاوت درون‌روزی: {d / spread:+.2f} اسپرد   (t = {tt:+.1f})")
             if abs(tt) < 2:
-                L.append("    ❌ «تشخیص موج» چیزی اضافه نکرد. هر چه بود از جهت روز بود.")
+                if abs(mw) < 0.5 * spread:
+                    L.append("    ❌ نه موج چیزی اضافه کرد، نه از جهتی سود داد —")
+                    L.append(f"       خودِ این ترکیب روی روزهای آزمون صفر است "
+                             f"({mw / spread:+.2f} اسپرد).")
+                else:
+                    L.append("    ❌ «تشخیص موج» چیزی اضافه نکرد. "
+                             "هر چه بود از جهت روز بود.")
             else:
                 L.append("    ✅ تشخیص موج واقعاً چیزی اضافه کرد.")
             L.append("")
