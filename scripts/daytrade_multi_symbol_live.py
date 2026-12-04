@@ -324,9 +324,37 @@ def resolve_symbol_plan(args: argparse.Namespace) -> tuple[list[str], list[str]]
             if clean and clean not in seen:
                 seen.add(clean)
                 custom.append(clean)
-        return custom, []
-    active, watch = PRESET_DEFINITIONS[args.preset]
-    return list(active), list(watch)
+        active, watch = custom, []
+    else:
+        active, watch = PRESET_DEFINITIONS[args.preset]
+        active, watch = list(active), list(watch)
+
+    # --exclude: برداشتن نماد از هر فهرستی که --preset/--symbols داده.
+    # عمداً بعد از resolve اعمال می‌شود تا با هر preseti کار کند. اگر همه‌ی
+    # نمادهای فعال حذف شوند، این خطا است نه یک اجرای خالی.
+    drop = {s.strip() for s in (getattr(args, "exclude", None) or []) if s and s.strip()}
+    if drop:
+        unknown = drop - set(active) - set(watch)
+        if unknown:
+            print(
+                f"  [warn] --exclude: {', '.join(sorted(unknown))} در این فهرست نبود، "
+                "ندیده گرفته شد.",
+                file=sys.stderr,
+            )
+        kept_active = [s for s in active if s not in drop]
+        kept_watch = [s for s in watch if s not in drop]
+        if not kept_active:
+            raise SystemExit(
+                f"--exclude همه‌ی نمادهای فعال را برداشت (فهرست: {', '.join(active)}). "
+                "چیزی برای معامله نماند."
+            )
+        print(
+            f"  [exclude] {len(drop)} نماد برداشته شد: {', '.join(sorted(drop))}"
+            f"   ({len(active)} → {len(kept_active)} فعال)",
+            file=sys.stderr,
+        )
+        active, watch = kept_active, kept_watch
+    return active, watch
 
 
 def build_symbol_engine(
@@ -1061,6 +1089,18 @@ def main(argv: list[str] | None = None) -> int:
         nargs="+",
         default=[],
         help="Optional custom list of broker symbols (overrides --preset)",
+    )
+    parser.add_argument(
+        "--exclude",
+        nargs="+",
+        default=[],
+        help=(
+            "Symbols to drop from whatever --preset/--symbols resolves to. "
+            "Walk-forward on 903 trades: AUDJPY_i and US30_i were the worst symbols in the "
+            "first half AND the second half, and dropping exactly those two beat 95%% of random "
+            "two-symbol drops on the held-out half at all three time cuts. This is an avoidance, "
+            "not an edge: it cuts the loss, it does not turn it into a profit."
+        ),
     )
     parser.add_argument("--capital", type=float, default=1000.0, help="Starting paper balance per symbol USD (default 1000)")
     parser.add_argument(
