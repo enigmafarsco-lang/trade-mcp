@@ -41,7 +41,7 @@ tar -xzf a.tgz --strip-components=1 --wildcards '*/scripts/*.py' 2>/dev/null
 mv -f scripts/*.py . 2>/dev/null
 rm -rf scripts a.tgz
 
-for f in pipeline.py burst_hold.py oos_check.py audit_owner_tick_wave.py; do
+for f in pipeline.py burst_hold.py oos_check.py walkforward.py audit_owner_tick_wave.py; do
   [ -f "$f" ] || { echo "  !! $f نیامد"; exit 1; }
 done
 echo "  ✓ $(ls *.py | tr '\n' ' ')"
@@ -75,9 +75,21 @@ echo "  (انتخابِ بهترین از ۳۶ ترکیب روی همان روز
 echo "   روی نویز خالص هم «۳ از ۵ روز مثبت» می‌دهد. این گیت آن را می‌بندد.)"
 echo
 if [ -f "$DIR/oos_check.py" ]; then
-  python3 "$DIR/oos_check.py" --m1-dir "$DIR/data/m1" --split 3 2>&1 | tail -40
+  python3 "$DIR/oos_check.py" --m1-dir "$DIR/data/m1" --split 3 2>&1 | tail -30
 else
   echo "  !! oos_check.py نیامد"
+fi
+
+echo
+echo "=============================================================="
+echo " گیت دوم: چند شکن غلتان"
+echo "=============================================================="
+echo "  (یک شکن می‌تواند شانسی باز شود. این همهٔ شکن‌ها را می‌آزماید.)"
+echo
+if [ -f "$DIR/walkforward.py" ]; then
+  python3 "$DIR/walkforward.py" --m1-dir "$DIR/data/m1" --train 3 2>&1 | tail -35
+else
+  echo "  !! walkforward.py نیامد"
 fi
 
 echo
