@@ -160,6 +160,12 @@ class Config:
     min_span: float = 1.8          # the window must actually cover this long
     min_quotes: int = 6            # and hold at least this many quotes
     min_burst: float = 0.60        # total $ move required (>= ~1.5 x spread)
+    # A fixed $ threshold is not portable: 0.60 is 1.4 spreads on gold (0.42)
+    # but 46 spreads on AUDJPY (0.013), so the same rule fires 21k times on one
+    # symbol and zero times on the other. When > 0 this OVERRIDES min_burst and
+    # the requirement is expressed in the symbol's own spread -- the only unit
+    # that means the same thing everywhere.
+    min_burst_spreads: float = 0.0
     accel_mult: float = 1.25       # second-half speed / first-half speed minimum (must be >1)
     max_spread: float = 0.60       # refuse to enter above this spread ($)
     latency: float = 0.25          # fill this many seconds after the decision
@@ -402,7 +408,10 @@ def detect_burst(times, mids, lo, hi, cfg: Config, spread: float,
     v1 = (mids[k] - mids[lo]) / max(times[k] - times[lo], 1e-9)
     v2 = (mids[hi] - mids[k]) / max(times[hi] - times[k], 1e-9)
     total = mids[hi] - mids[lo]
-    if abs(total) < cfg.min_burst:
+    bar = cfg.min_burst
+    if cfg.min_burst_spreads > 0.0 and spread > 0.0:
+        bar = cfg.min_burst_spreads * spread
+    if abs(total) < bar:
         return no("move_too_small")
     if v1 * v2 <= 0:
         return no("direction_flip")
@@ -743,6 +752,10 @@ def main(argv: list[str] | None = None) -> int:
                         "one clock hour, or the whole tape")
     p.add_argument("--diag", action="store_true",
                    help="explain every refused window (why 0 trades happened)")
+    p.add_argument("--min-burst-spreads", type=float, default=0.0,
+                   help="require the burst to be this many SPREADS instead of a "
+                        "fixed $. 0 = use --min-burst. Scale-free: the same rule "
+                        "works on gold (0.42) and AUDJPY (0.013)")
     p.add_argument("--decel-arm-at", type=float, default=0.0,
                    help="wave-death exit arms only after net >= this ($). Below it "
                         "the trade rides to target/stop/timeout. 0 = arm immediately")
@@ -900,6 +913,7 @@ def main(argv: list[str] | None = None) -> int:
                 fee_per_lot=a.fee_per_lot, slip=a.slip, target_usd=target,
                 stop_usd=a.stop, max_hold=a.max_hold, max_positions=npos,
                 max_gap=a.max_gap, decel_arm_at=a.decel_arm_at,
+                min_burst_spreads=a.min_burst_spreads,
             )
             # run each session with fresh engine state and pool the closed trades
             trades, censored, bursts, refused = [], [], 0, {}
@@ -975,7 +989,8 @@ def main(argv: list[str] | None = None) -> int:
                          usd_per_unit_per_lot=a.usd_per_unit, fee_per_lot=a.fee_per_lot,
                          slip=a.slip, target_usd=a.targets[0], stop_usd=a.stop,
                          max_hold=a.max_hold, max_positions=a.max_positions,
-                         max_gap=a.max_gap, decel_arm_at=a.decel_arm_at)
+                         max_gap=a.max_gap, decel_arm_at=a.decel_arm_at,
+                         min_burst_spreads=a.min_burst_spreads)
             r1 = run(seg, cfg)
             s1 = summarise(r1.trades, cfg, r1.censored)
             print(f"{Path(meta['file']).name:>34} {len(seg):>8,} {s1['trades']:>7} "

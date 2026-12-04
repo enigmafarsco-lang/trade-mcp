@@ -28,13 +28,16 @@ SPEC.loader.exec_module(audit)
 
 
 def quote_tape(deltas: list[float], *, dt: float = 0.25, spread: float = 0.44,
-               start: float = 1_790_000_000.0, px0: float = 3600.0):
+               start: float = 1_790_000_000.0, px0: float = 3600.0,
+               ndigits: int = 2):
+    """Round to 2 digits for gold. An FX pair needs more, or a 0.013 spread
+    collapses to 0.010/0.020 and the symbol's whole cost structure is wrong."""
     rows = []
     px = px0
     t = start
     for d in deltas:
         px += d
-        rows.append((t, round(px, 2), round(px + spread, 2)))
+        rows.append((t, round(px, ndigits), round(px + spread, ndigits)))
         t += dt
     return rows
 
@@ -410,3 +413,68 @@ def test_decel_arm_at_zero_keeps_the_old_behaviour(tmp_path: Path) -> None:
     pb = json.loads(b.read_text())["variants"]["target1_pos1"]
     assert pa["trades"] == pb["trades"]
     assert pa["net_usd"] == pb["net_usd"]
+
+
+# ------------------------------------------------- scale-free burst threshold
+
+
+def test_burst_threshold_in_spreads_fires_on_a_low_spread_symbol(tmp_path: Path) -> None:
+    """A fixed $0.60 bar means 46 spreads on AUDJPY: it can NEVER fire there.
+
+    That is why 19 of his 22 symbols reported "0 bursts" -- a gate built for
+    gold applied unchanged to an FX pair. Expressed in spreads, the same rule
+    fires on both, which is the only way to compare them.
+    """
+    import random
+    rnd = random.Random(3)
+    for name, px0, vol, spr in (("AUDJPY_i", 0.70, 0.0004, 0.013),
+                                ("XAUUSD_i", 3600.0, 0.05, 0.42)):
+        deltas = [rnd.gauss(0, vol) for _ in range(7200)]
+        path = tmp_path / f"s1_ticks_{name}_20261203.jsonl"
+        with path.open("w", encoding="utf-8") as f:
+            nd = 2 if px0 > 100 else 6
+            for ts, bid, ask in quote_tape(deltas, dt=1 / 3.0, spread=spr,
+                                           start=1_796_000_000.0, px0=px0,
+                                           ndigits=nd):
+                f.write(json.dumps({"ts": ts, "bid": bid, "ask": ask}) + "\n")
+
+    _calls = {"n": 0}
+
+    def count(sym: str, **kw):
+        _calls["n"] += 1
+        out = tmp_path / f"{sym}_{_calls['n']}.json"
+        args = ["--logs-dir", str(tmp_path), "--symbol", sym, "--day", "20261203",
+                "--window", "30", "--min-quotes", "3", "--targets", "1",
+                "--max-positions", "1", "--json", str(out)]
+        for k, v in kw.items():
+            flag = f"--{k.replace('_', '-')}"
+            if isinstance(v, (list, tuple)):
+                args += [flag] + [str(x) for x in v]
+            else:
+                args += [flag, str(v)]
+        assert audit.main(args) == 0
+        variants = json.loads(out.read_text(encoding="utf-8"))["variants"]
+        return next(iter(variants.values()))
+
+    # the dollar bar (0.60) can never see a 0.013-wide symbol
+    assert count("AUDJPY_i")["trades"] == 0
+    # in spread units the very same tape does fire. NOTE: target and stop are
+    # also in dollars, so a $1 target on a 0.70-priced symbol is a 140% move and
+    # nothing can ever close. That is the next dollar-denominated bug, and the
+    # reason this test uses a reachable target.
+    assert count("AUDJPY_i", min_burst_spreads=0.5, targets=["0.02"],
+                 stop=0.02)["trades"] > 0
+
+
+def test_min_burst_spreads_zero_keeps_the_dollar_default(tmp_path: Path) -> None:
+    burst = [0.00, 0.02, 0.05, 0.08, 0.10, 0.15, 0.18, 0.20, 0.21, 0.21]
+    _write_tape(tmp_path / "s1_ticks_XAUUSD_i_20261204.jsonl", burst)
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    base = ["--logs-dir", str(tmp_path), "--symbol", "XAUUSD_i", "--day", "20261204",
+            "--window", "2.5", "--min-quotes", "3", "--targets", "1",
+            "--max-positions", "1"]
+    assert audit.main(base + ["--json", str(a)]) == 0
+    assert audit.main(base + ["--min-burst-spreads", "0", "--json", str(b)]) == 0
+    va = json.loads(a.read_text())["variants"]["target1_pos1"]
+    vb = json.loads(b.read_text())["variants"]["target1_pos1"]
+    assert va["trades"] == vb["trades"]
