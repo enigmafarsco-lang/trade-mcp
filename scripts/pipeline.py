@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -247,12 +248,47 @@ def _is_partial(path: Path) -> bool:
 
 
 def _fingerprint(files):
-    """A cheap identity for the inputs, so stale output is detectable."""
+    """A cheap identity for the inputs, so stale output is detectable.
+
+    Size and mtime are not identity: a file that is appended to in place can
+    keep both and still change the bars underneath. The hash is of the first
+    and last 1 MB plus the length, which catches appends and truncations
+    without reading 2 GB on every run.
+    """
     parts = []
     for f in sorted(files):
         st = f.stat()
-        parts.append(f"{f.name}:{st.st_size}:{int(st.st_mtime)}")
+        h = hashlib.sha1()
+        with open(f, "rb") as fh:
+            h.update(fh.read(1 << 20))
+            if st.st_size > (2 << 20):
+                fh.seek(-(1 << 20), os.SEEK_END)
+                h.update(fh.read(1 << 20))
+        parts.append(f"{f.name}:{st.st_size}:{h.hexdigest()[:12]}")
     return "|".join(parts)
+
+
+def _provenance(sym, files, bars, spread):
+    """What was this number built from? Print it, or it cannot be audited.
+
+    Two runs of this pipeline produced different bars for the same day because
+    the tick folder had grown in between. Nothing in the output said so. This
+    block is the answer to that: every symbol records how many files, how many
+    bytes, the first and last bar, and the fingerprints.
+    """
+    first = int(bars[0][0]) if bars else 0
+    last = int(bars[-1][0]) if bars else 0
+    total = sum(f.stat().st_size for f in files)
+    return {
+        "symbol": sym,
+        "files": len(files),
+        "bytes": total,
+        "bars": len(bars),
+        "first_bar": time.strftime("%Y-%m-%d %H:%M", time.gmtime(first)),
+        "last_bar": time.strftime("%Y-%m-%d %H:%M", time.gmtime(last)),
+        "spread": round(spread, 8),
+        "fingerprint": hashlib.sha1(_fingerprint(files).encode()).hexdigest()[:16],
+    }
 
 
 def _stale(out: Path, files) -> bool:
@@ -312,6 +348,7 @@ def stage_read(force=False):
         print()
 
     ok = False
+    prov = {}
     for sym, fs in sorted(by_sym.items()):
         if sym == "?":
             print(f"  {'?':<22} !! اسم نماد از نام فایل درنیامد: {fs[0].name}")
@@ -343,14 +380,28 @@ def stage_read(force=False):
         if len(bars) < 200:
             print(f"  {sym:<22} !! فقط {len(bars)} کندل — کم است، رد شد")
             continue
+        out_bars = [(m * 60, *v) for m, v in sorted(bars.items())]
         days = len({m // 1440 for m in bars})
         # remember each symbol's own spread for the test stage
         sp_path = M1 / f"{sym}_spread.txt"
         sp_path.write_text(f"{spread:.8f}")
         out.with_suffix(".fp").write_text(_fingerprint(fs))
+        prov[sym] = _provenance(sym, fs, out_bars, spread)
         print(f"  {sym:<22} {len(bars):>7,} کندل  |  {days} روز  |  "
               f"اسپرد {spread:.5f}  →  {out.name}")
         ok = True
+
+    if prov:
+        man = ROOT / "data" / "provenance.json"
+        old = {}
+        if man.exists():
+            try:
+                old = json.loads(man.read_text())
+            except Exception:
+                old = {}
+        old.update(prov)
+        man.write_text(json.dumps(old, indent=2, ensure_ascii=False))
+        print(f"  اثر انگشت ورودی‌ها → {man}")
     print()
     return ok
 

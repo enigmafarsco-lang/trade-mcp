@@ -216,14 +216,32 @@ def main(argv=None):
                  f"{r['mean']:>+15.3f}{r['mean'] / r['spread']:>+10.2f}")
     L.append("")
 
-    winners = [r for r in rows if r["folds"] >= 3 and r["passed"] == r["folds"]]
+    # Two different questions, and reporting one while answering the other is
+    # how AUDJPY and CRUDEF7 appeared as "2 of 2 positive" in the table and
+    # "no symbol passed" in the verdict on the same run.
+    allpos = [r for r in rows if r["passed"] == r["folds"]]
+    winners = [r for r in allpos if r["folds"] >= 3]
+    expected = sum(0.5 ** r["folds"] for r in rows)
+
     L.append("=" * 100)
     L.append("  حکم")
     L.append("=" * 100)
     L.append("")
+    if allpos:
+        L.append(f"  {len(allpos)} نماد در همهٔ شکن‌هایشان مثبت ماندند:")
+        for r in sorted(allpos, key=lambda x: -x["folds"]):
+            star = "" if r["folds"] >= 3 else "  ← فقط ۱-۲ شکن، شاهد نیست"
+            L.append(f"     {r['sym']:<20}{r['passed']} از {r['folds']}"
+                     f"   میانگین {r['mean']:+.3f} ({r['mean'] / r['spread']:+.2f} اسپرد){star}")
+        L.append("")
+        L.append(f"  و تعدادشان را با شانس مقایسه کن: اگر هیچ لبه‌ای نبود،")
+        L.append(f"  هر شکن ۵۰/۵۰ بود و انتظار می‌رفت {expected:.1f} نماد «همه مثبت» شوند.")
+        L.append(f"  دیده شد: {len(allpos)}.  "
+                 f"{'کمتر از شانس — یعنی شاهدی نیست.' if len(allpos) < expected else 'بیشتر از شانس — ولی هنوز کم.'}")
+        L.append("")
     if not winners:
-        L.append(f"  ❌ هیچ نمادی در تمام {a.train}-روز-انتخاب/۱-روز-آزمون‌هایش")
-        L.append("     مثبت نماند. یعنی آن ✅های تک‌شکن تکرار نشدند.")
+        L.append(f"  ❌ هیچ نمادی با ≥۳ شکن، در تمام شکن‌هایش مثبت نماند.")
+        L.append(f"     ({a.train}-روز انتخاب / ۱-روز آزمون)")
         L.append("")
         best_r = max(rows, key=lambda x: x["passed"] / x["folds"]) if rows else None
         if best_r:
