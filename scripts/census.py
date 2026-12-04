@@ -46,6 +46,9 @@ KINDS = [
 ]
 
 SAMPLE_BYTES = 400_000
+
+# پوشه‌های موقت تست، نه لاگ. ۸۴۰ فایل «گزارش JSON» عمدتاً همین‌هاست.
+JUNK = ("/tmp/pytest-of-", "/daytrade-preflight-", "/pytest-of-")
 MAX_FULL_BYTES = 60_000_000   # بزرگ‌تر از این: فقط نمونه
 
 
@@ -127,11 +130,13 @@ def main() -> int:
     ap.add_argument("--dirs", nargs="*", type=pathlib.Path, default=None)
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--junk", action="store_true", help="پوشه‌های تست را هم بشمار")
     args = ap.parse_args()
 
     dirs = [pathlib.Path(d).expanduser() for d in (args.dirs or DEFAULT_DIRS)]
     groups: dict[tuple, list[dict]] = defaultdict(list)
     missing, found_dirs = [], []
+    junk_skipped = 0
 
     for d in dirs:
         if not d.is_dir():
@@ -146,6 +151,9 @@ def main() -> int:
                 continue
             label, what, who, meta = classify(p.name)
             if label == "سایر" and not args.all:
+                continue
+            if any(j in str(p) for j in JUNK) and not args.junk:
+                junk_skipped += 1
                 continue
             groups[(label, what, who)].append({**scan_file(p, args.quick), "meta": meta})
 
@@ -191,6 +199,18 @@ def main() -> int:
             print(f"  ردیف JSON: {trades:,}" + ("" if is_journal else " (نمونه)"))
         if is_journal:
             print(f"  با stop_initial: {clean:,} ({100.0*clean/max(trades,1):.2f}%)")
+            # پوشش کلیدها: چند درصد ردیف‌ها این فیلد را دارند. فیلدی که
+            # در ۱۰٪ ردیف‌ها هست، برای تحلیل کل آرشیو بی‌فایده است.
+            need = ("atr_at_entry", "peak_favorable", "stop_initial",
+                    "net_pnl_usd", "exit_reason", "hold_seconds")
+            cov = [(k, keys.get(k, 0)) for k in need]
+            if trades:
+                parts = [f"{k} {100.0*n/max(trades,1):.0f}%" for k, n in cov if n]
+                missing_k = [k for k, n in cov if not n]
+                if parts:
+                    print(f"  پوشش کلید: {', '.join(parts)}")
+                if missing_k:
+                    print(f"  غایب: {', '.join(missing_k)}")
         if any(f["sampled"] for f in files):
             print("  ⓘ بعضی فایل‌ها بزرگ‌اند؛ نماد/کلید از نمونه‌ی اول آمده، شمارش خط کامل است.")
 
@@ -207,6 +227,8 @@ def main() -> int:
     print()
     print("=" * 84)
     print(f"  جمع: {sum(len(v) for v in groups.values())} فایل، {human(total)}")
+    if junk_skipped:
+        print(f"  ({junk_skipped} فایل موقت تست نادیده گرفته شد — با --junk ببینشان)")
     print("=" * 84)
     return 0
 
