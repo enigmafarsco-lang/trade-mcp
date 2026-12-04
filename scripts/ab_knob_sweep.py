@@ -283,7 +283,21 @@ def main() -> int:
     print(f"  خط پایه {knob_name}={values[0]}: {bs['per']:+.3f} دلار/معامله")
     print(f"  بهترین  {knob_name}={best}: {b['per']:+.3f} دلار/معامله")
     if bs["per"] is not None and b["per"] is not None:
-        print(f"  تفاوت: {b['per']-bs['per']:+.3f}")
+        diff = b["per"] - bs["per"]
+        print(f"  تفاوت: {diff:+.3f} دلار/معامله")
+        # دلارِ replay بی‌معنی است؛ ولی نسبت به 1R معنی پیدا می‌کند.
+        # 1R اینجا میانگین باخت است، پس اندازه‌ی اثر را در واحد ریسک می‌گوید.
+        losses = [abs(float(r.get("net") or 0.0)) / max(int(r.get("closed") or 0), 1)
+                  for r in table[values[0]]
+                  if float(r.get("net") or 0.0) < 0 and int(r.get("closed") or 0) > 0]
+        if losses:
+            one_r = statistics.mean(losses)
+            print(f"  1R این جاروب ≈ {one_r:.2f} دلار")
+            print(f"  اندازه‌ی اثر: {diff / one_r:+.3f} R به ازای معامله")
+            if abs(diff / one_r) < 0.10:
+                print()
+                print("  ⚠ کمتر از ۰.۱ R. این کوچک‌تر از نویزی است که همین")
+                print("    چند نوار دارند — عملاً هیچ.")
 
     per_cell = [float(r.get("net") or 0.0) / max(int(r.get("closed") or 0), 1)
                 for r in table[best] if int(r.get("closed") or 0) > 0]
