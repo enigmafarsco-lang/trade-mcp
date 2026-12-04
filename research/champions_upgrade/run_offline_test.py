@@ -59,7 +59,8 @@ def _parse_ts(v) -> float:
         pass
     s2 = s.replace("T", " ").replace("Z", "").split("+")[0].split(".")[0]
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M:%S",
-                "%Y/%m/%d %H:%M", "%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M"):
+                "%Y/%m/%d %H:%M", "%Y.%m.%d %H:%M:%S", "%Y.%m.%d %H:%M",
+                "%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M"):
         try:
             return datetime.strptime(s2, fmt).replace(tzinfo=timezone.utc).timestamp()
         except ValueError:
