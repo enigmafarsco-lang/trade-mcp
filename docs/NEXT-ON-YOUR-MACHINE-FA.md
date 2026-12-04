@@ -13,7 +13,7 @@ cd ~/lat-audit/arena-0128583f || exit 1
 rm -rf scripts && mkdir -p scripts
 
 # فایل‌ها از همان کامیت من دانلود می‌شوند (نه از شاخهٔ شناور)
-SHA=4b67bf053d88f8feee1948ac83ee1f4aafeac4f1
+SHA=ffd90f13d61111bf9d91fc6dd63d75d32fb00b31
 curl -sSLo a.tgz --retry 3 "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/$SHA"
 tar -xzf a.tgz --strip-components=1 --wildcards '*/scripts/*.py'
 rm -f a.tgz
