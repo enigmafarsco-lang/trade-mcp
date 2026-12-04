@@ -29,7 +29,7 @@ from math import comb
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.3"
+SCRIPT_VERSION = "2026-12-04.4"
 WEEKDAYS = ["دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه"]
 
 
@@ -146,8 +146,25 @@ def main() -> int:
         print(f"  ⚠ فقط {len(days)} روز داده ({days[0]} … {days[-1]}).")
         print("    هر تفاوتی که به روز یا ساعت بسته باشد، با این حجم قابل اعتماد نیست.")
 
+    # نمادها مستقل نیستند. USDJPY، EURJPY، GBPJPY، AUDJPY و DJCJPC همه به یک چیز
+    # شرط می‌بندند: قدرت ین. شمردنشان به‌عنوان «۵ نماد» خطای مستقل‌بودن است، و
+    # درصد «هرگز سبز» را مطمئن‌تر از آنچه هست نشان می‌دهد.
+    GROUPS = {
+        "ین": ("USDJPY_i", "EURJPY_i", "GBPJPY_i", "AUDJPY_i", "DJCJPC_i"),
+        "فلز": ("XAUUSD_i", "XAGUSD_i"),
+        "شاخص آمریکا": ("NAS100_i", "US500_i", "US30_i"),
+        "شاخص اروپا": ("GER40_i",),
+        "انرژی": ("WTI_i", "CRUDEF7_i", "BRENTF7_i"),
+        "ارز": ("GBPUSD_i",),
+        "کریپتو": ("BITCOIN_i", "ETHEREUM_i"),
+    }
+    sym_group = {sym: g for g, syms in GROUPS.items() for sym in syms}
+    for r in judged:
+        r["group"] = sym_group.get(r["symbol"], "سایر")
+
     sections = [
         ("نماد", "symbol", lambda v: str(v)),
+        ("گروه (نه نماد)", "group", lambda v: str(v)),
         ("سمت", "side", lambda v: "خرید" if v == "buy" else "فروش"),
         ("موتور", "engine", lambda v: str(v)[:26]),
         ("ساعت (UTC)", "hour", lambda v: f"{int(v):02d}:00"),
@@ -253,7 +270,7 @@ def main() -> int:
     print("  ولی ۲ روز داده است — حتی p کوچک هم برای فردا تضمین نیست.")
     print()
     sig = []
-    for key in ("symbol", "side", "engine", "hour", "weekday"):
+    for key in ("group", "side", "engine", "hour", "weekday"):
         t = table(judged, key, limit=99)
         cand = [r for r in t if r["n"] >= 15]
         if len(cand) < 2:
