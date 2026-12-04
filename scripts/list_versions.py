@@ -18,6 +18,7 @@ TOOLS = [
     ("entryanc", "scripts/entry_anatomy.py"),
     ("tapeoff", "scripts/entry_tape_context.py"),
     ("reentry",  "scripts/reentry_anatomy.py"),
+    ("backfill", "scripts/backfill_peak.py"),
 ]
 
 print("=" * 62)
