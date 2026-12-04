@@ -1,0 +1,369 @@
+#!/usr/bin/env python3
+"""پوشه بساز، لاگ‌ها را پیدا کن و کپی کن، بخوان، بعد تست کن. به همین ترتیب.
+
+مرحله‌ها دقیقاً همان‌قدری جدا هستند که باید باشند و هر کدام قبل از رفتن به
+مرحلهٔ بعد چک می‌شود:
+
+  1. MKDIR   ساخت درخت پوشه‌ها زیر ~/lat-audit/burst-hold
+  2. FIND    پیدا کردن لاگ‌های تیک و ژورنال‌ها روی دیسک
+  3. COPY    کپی کردنشان به data/raw (فقط خواندن از منبع، هیچ‌وقت نوشتن)
+  4. READ    خواندنشان و ساختن کندل ۱ دقیقه‌ای در data/m1
+  5. TEST    اجرای آزمون موج-بعد-نگه‌داری و نوشتن نتیجه در data/out
+
+هیچ مرحله‌ای به مرحلهٔ بعد نمی‌رود مگر خروجی مرحلهٔ قبل واقعاً وجود داشته
+باشد. اگر مرحله ۲ هیچ لاگی پیدا نکند، مرحله ۳ اجرا نمی‌شود و پیام می‌دهد
+کجا را بگردد.
+
+  python3 pipeline.py            # همهٔ مرحله‌ها
+  python3 pipeline.py --stage 4  # از یک مرحله به بعد
+  python3 pipeline.py --check    # فقط بگو چه داری، کاری نکن
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+ROOT = HOME / "lat-audit" / "burst-hold"
+RAW = ROOT / "data" / "raw"
+M1 = ROOT / "data" / "m1"
+OUT = ROOT / "data" / "out"
+
+# جایی که لاگ‌ها ممکن است باشند. اولی همان چیزی است که خودش گفت.
+CANDIDATE_DIRS = [
+    HOME / "trade-mcp-live" / "logs",
+    HOME / "trade-mcp" / "logs",
+    HOME / "lat-audit",
+    HOME / "Downloads",
+    HOME / ".wine" / "drive_c" / "Program Files" / "MetaTrader 5" / "MQL5" / "Files",
+    HOME / ".wine" / "drive_c" / "Program Files" / "MetaTrader 5" / "Profiles",
+]
+
+TICK_PATTERNS = ("s1_ticks_*.jsonl", "s1_ticks_*.jsonl.gz", "*ticks*.jsonl",
+                 "*ticks*.csv")
+JOURNAL_PATTERNS = ("*trades*.jsonl", "*orders*.jsonl", "*journal*.jsonl")
+
+
+def _stem(path: Path) -> str:
+    n = path.name
+    return n[:-3] if n.endswith(".gz") else n
+
+
+def _split_name(path: Path):
+    """Split a log filename into (symbol, day).
+
+    The symbol itself may contain underscores (XAUUSD_i), so the day cannot be
+    taken as "the token after the last underscore". It is taken as a trailing
+    run of exactly 8 digits, separated from the rest by an underscore.
+    """
+    stem = _stem(path)
+    for ext in (".jsonl", ".csv"):
+        if stem.endswith(ext):
+            stem = stem[: -len(ext)]
+    day = ""
+    m = re.search(r"_([0-9]{8})$", stem)
+    if m:
+        day = m.group(1)
+        stem = stem[: m.start()]
+    for pre in ("s1_ticks_", "ticks_", "s1_"):
+        if stem.startswith(pre):
+            stem = stem[len(pre):]
+            break
+    return (stem or "?"), day
+
+
+def day_of(path: Path) -> str:
+    return _split_name(path)[1]
+
+
+def symbol_of(path: Path) -> str:
+    return _split_name(path)[0]
+
+
+# --------------------------------------------------------------------- 1
+def stage_mkdir():
+    print("=" * 70)
+    print(" ۱/۵  MKDIR  —  ساخت پوشه‌ها")
+    print("=" * 70)
+    made = []
+    for d in (ROOT, RAW, M1, OUT):
+        if not d.exists():
+            d.mkdir(parents=True, exist_ok=True)
+            made.append(d)
+        print(f"  {'ساخت' if d in made else 'هست '}  {d}")
+    print()
+    return True
+
+
+# --------------------------------------------------------------------- 2
+def stage_find():
+    print("=" * 70)
+    print(" ۲/۵  FIND  —  پیدا کردن لاگ‌ها")
+    print("=" * 70)
+    found = []
+    for base in CANDIDATE_DIRS:
+        if not base.exists():
+            print(f"  نیست      {base}")
+            continue
+        hits = 0
+        for pat in TICK_PATTERNS + JOURNAL_PATTERNS:
+            for f in base.glob(pat):
+                if f.is_file() and f.stat().st_size > 1000:
+                    found.append(f)
+                    hits += 1
+        print(f"  هست       {base}  →  {hits} فایل")
+
+    if not found:
+        print()
+        print("  !! هیچ لاگی پیدا نشد.")
+        print("     اگر جای دیگری است، اسم پوشه را بده:")
+        print("       python3 pipeline.py --logs-dir /path/to/logs")
+        print()
+        return False
+
+    # دسته‌بندی
+    ticks = [f for f in found if ".gz" in f.suffixes or "tick" in f.name.lower()]
+    journ = [f for f in found if f not in ticks]
+    total = sum(f.stat().st_size for f in found)
+
+    print()
+    print(f"  ★ {len(ticks)} فایل تیک، {len(journ)} ژورنال، "
+          f"جمعاً {total / 1e9:.2f} GB")
+
+    if ticks:
+        syms = {}
+        for f in ticks:
+            syms.setdefault(symbol_of(f), []).append(f)
+        print()
+        print(f"  {'نماد':<24}{'فایل':>6}{'روزها':>26}")
+        print("  " + "-" * 56)
+        for sym in sorted(syms):
+            fs = sorted(syms[sym])
+            days = sorted({day_of(f) for f in fs if day_of(f)})
+            span = f"{days[0]}..{days[-1]}" if days else "?"
+            print(f"  {sym:<24}{len(fs):>6}{span:>26}")
+
+    print()
+    with open(ROOT / "data" / "found.json", "w") as fh:
+        json.dump({"ticks": [str(f) for f in ticks],
+                   "journals": [str(f) for f in journ],
+                   "total_bytes": total}, fh, indent=2)
+    print(f"  فهرست در {ROOT / 'data' / 'found.json'}")
+    print()
+    return bool(ticks)
+
+
+# --------------------------------------------------------------------- 3
+def stage_copy(limit_gb=0.0):
+    print("=" * 70)
+    print(" ۳/۵  COPY  —  کپی به data/raw  (منبع دست‌نخورده می‌ماند)")
+    print("=" * 70)
+    manifest_path = ROOT / "data" / "found.json"
+    if not manifest_path.exists():
+        print("  !! مرحله ۲ اجرا نشده")
+        return False
+    man = json.loads(manifest_path.read_text())
+    ticks = [Path(p) for p in man["ticks"]]
+    if not ticks:
+        print("  !! فایل تیکی در فهرست نیست")
+        return False
+
+    copied = skipped = 0
+    bytes_ = 0
+    for src in ticks:
+        dst = RAW / src.name
+        if dst.exists() and dst.stat().st_size == src.stat().st_size:
+            skipped += 1
+            continue
+        if limit_gb and bytes_ > limit_gb * 1e9:
+            print(f"  (سقف {limit_gb} GB پر شد، بقیه رد شد)")
+            break
+        shutil.copy2(src, dst)
+        copied += 1
+        bytes_ += src.stat().st_size
+        if copied % 10 == 0:
+            print(f"    {copied} فایل، {bytes_ / 1e6:.0f} MB")
+
+    print(f"  کپی شد: {copied}   از قبل بود: {skipped}   "
+          f"جمع: {bytes_ / 1e6:.0f} MB")
+    print(f"  مقصد: {RAW}")
+    print()
+    return len(list(RAW.glob("*.jsonl*"))) > 0
+
+
+# --------------------------------------------------------------------- 4
+def stage_read(force=False):
+    print("=" * 70)
+    print(" ۴/۵  READ  —  ساختن کندل ۱ دقیقه‌ای")
+    print("=" * 70)
+    files = sorted(RAW.glob("s1_ticks_*.jsonl")) + \
+            sorted(RAW.glob("s1_ticks_*.jsonl.gz"))
+    if not files:
+        print(f"  !! فایلی در {RAW} نیست — مرحله ۳ را اجرا کن")
+        return False
+
+    by_sym = {}
+    for f in files:
+        by_sym.setdefault(symbol_of(f), []).append(f)
+
+    ok = False
+    for sym, fs in sorted(by_sym.items()):
+        if sym == "?":
+            print(f"  {'?':<22} !! اسم نماد از نام فایل درنیامد: {fs[0].name}")
+            continue
+        out = M1 / f"{sym}_m1.jsonl"
+        if out.exists() and not force:
+            n = sum(1 for _ in open(out))
+            print(f"  {sym:<22} از قبل هست ({n:,} کندل)")
+            ok = True
+            continue
+        bars = _aggregate(fs)
+        if not bars:
+            print(f"  {sym:<22} !! هیچ کندلی ساخته نشد")
+            continue
+        with open(out, "w") as fh:
+            for m, (o, h, l, c) in sorted(bars.items()):
+                fh.write(json.dumps({"ts": m * 60, "open": round(o, 5),
+                                     "high": round(h, 5), "low": round(l, 5),
+                                     "close": round(c, 5)}) + "\n")
+        if len(bars) < 200:
+            print(f"  {sym:<22} !! فقط {len(bars)} کندل — کم است، رد شد")
+            continue
+        days = len({m // 1440 for m in bars})
+        print(f"  {sym:<22} {len(bars):>7,} کندل  |  {days} روز  →  {out.name}")
+        ok = True
+    print()
+    return ok
+
+
+def _aggregate(files):
+    import gzip
+    bars = {}
+    for f in files:
+        opener = gzip.open if f.suffix == ".gz" else open
+        try:
+            with opener(f, "rt") as fh:
+                for line in fh:
+                    try:
+                        d = json.loads(line)
+                        ts = float(d["ts"])
+                        b, a = float(d["bid"]), float(d["ask"])
+                    except Exception:
+                        continue
+                    mid = (b + a) / 2.0
+                    m = int(ts // 60)
+                    bar = bars.get(m)
+                    if bar is None:
+                        bars[m] = [mid, mid, mid, mid]
+                    else:
+                        if mid > bar[1]:
+                            bar[1] = mid
+                        if mid < bar[2]:
+                            bar[2] = mid
+                        bar[3] = mid
+        except Exception as e:
+            print(f"    !! {f.name}: {e}")
+    return {m: tuple(v) for m, v in bars.items()}
+
+
+# --------------------------------------------------------------------- 5
+def stage_test(symbols=None):
+    print("=" * 70)
+    print(" ۵/۵  TEST  —  موج، بعد نگه‌داری")
+    print("=" * 70)
+    bfs = sorted(Path(__file__).resolve().parent.glob("burst_hold.py"))
+    if not bfs:
+        print("  !! burst_hold.py کنار همین فایل نیست")
+        return False
+    m1s = sorted(M1.glob("*_m1.jsonl"))
+    if not m1s:
+        print(f"  !! کندلی در {M1} نیست — مرحله ۴ را اجرا کن")
+        return False
+
+    for f in m1s:
+        sym = f.name.replace("_m1.jsonl", "")
+        if symbols and sym not in symbols:
+            continue
+        outtxt = OUT / f"burst_hold_{sym}.txt"
+        print(f"  --- {sym} ---")
+        cmd = [sys.executable, str(bfs[0]), "--m1", str(f),
+               "--spread", "0.42",
+               "--trigger", "1.5", "2.0", "2.5", "3.0",
+               "--hold", "1", "2", "3", "5", "10", "15", "30", "60",
+               "--trail", "0.5", "1.0", "1.5", "2.0", "3.0",
+               "--sleep", "0.3", "0.5"]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"    !! خطا: {r.stderr.strip()[:200]}")
+            continue
+        outtxt.write_text(r.stdout)
+        # چاپ فقط حکم
+        tail = r.stdout.split("حکم")[-1] if "حکم" in r.stdout else r.stdout[-600:]
+        for line in tail.strip().splitlines()[:14]:
+            print("    " + line)
+        print(f"    → {outtxt}")
+        print()
+    return True
+
+
+# ------------------------------------------------------------------ main
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--stage", type=int, default=1, choices=range(1, 6))
+    p.add_argument("--check", action="store_true", help="فقط گزارش، بدون کار")
+    p.add_argument("--logs-dir", default=None, help="پوشهٔ دلخواه لاگ‌ها")
+    p.add_argument("--symbol", action="append", default=None)
+    p.add_argument("--force", action="store_true", help="دوباره بساز")
+    p.add_argument("--limit-gb", type=float, default=0.0)
+    a = p.parse_args(argv)
+
+    if a.logs_dir:
+        CANDIDATE_DIRS.insert(0, Path(a.logs_dir).expanduser())
+
+    if a.check:
+        print("=" * 70)
+        print(" وضعیت فعلی")
+        print("=" * 70)
+        for label, d, pat in (("پوشه‌ها", ROOT, "*"),
+                              ("لاگ خام", RAW, "*"),
+                              ("کندل ۱ دقیقه", M1, "*_m1.jsonl"),
+                              ("نتیجه", OUT, "*.txt")):
+            n = len(list(d.glob(pat))) if d.exists() else 0
+            print(f"  {label:<16}{'هست' if d.exists() else 'نیست':<8}{n:>5} فایل  {d}")
+        print()
+        return 0
+
+    t0 = time.time()
+    steps = [lambda: stage_mkdir(),
+             lambda: stage_find(),
+             lambda: stage_copy(a.limit_gb),
+             lambda: stage_read(a.force),
+             lambda: stage_test(a.symbol)]
+
+    for i in range(a.stage - 1):
+        pass
+    for idx in range(a.stage - 1, 5):
+        if not steps[idx]():
+            print()
+            print(f"  ⛔ در مرحلهٔ {idx + 1} متوقف شد. مرحلهٔ بعد اجرا نشد.")
+            print()
+            return 1
+
+    print("=" * 70)
+    print(f" تمام — {time.time() - t0:.1f} ثانیه")
+    print(f" نتایج: {OUT}")
+    print("=" * 70)
+    return 0
+
+
+if __name__ == "__main__":                              # pragma: no cover
+    raise SystemExit(main())
