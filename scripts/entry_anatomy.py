@@ -25,10 +25,11 @@ import statistics
 import sys
 import time
 from collections import Counter, defaultdict
+from math import comb
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.2"
+SCRIPT_VERSION = "2026-12-04.3"
 WEEKDAYS = ["دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه"]
 
 
@@ -232,6 +233,47 @@ def main() -> int:
         print(f"    (معامله‌ی معمولی: {typical:.2f} دلار)")
     else:
         print("  هیچ گروهی سودش از یک معامله‌ی غیرعادی نیامده. ✓")
+
+    # ── آزمون معناداری برای هر بخش: بدون آن، «شکاف بزرگ» با چشم انتخاب می‌شود ──
+    def fisher_two_sided(a: int, b: int, c: int, d: int) -> float:
+        n1, n2 = a + b, c + d
+        N = n1 + n2
+        K = a + c
+        def ph(x: int) -> float:
+            return comb(n1, x) * comb(n2, K - x) / comb(N, K)
+        obs = ph(a)
+        lo, hi = max(0, K - n2), min(K, n1)
+        return sum(ph(x) for x in range(lo, hi + 1) if ph(x) <= obs + 1e-12)
+
+    print()
+    print("=" * 80)
+    print("آزمون معناداری — کدام تفاوت واقعاً هست؟")
+    print("=" * 80)
+    print("  Fisher exact دوطرفه. p<۰.۰۵ یعنی با این حجم داده، شانس نیست.")
+    print("  ولی ۲ روز داده است — حتی p کوچک هم برای فردا تضمین نیست.")
+    print()
+    sig = []
+    for key in ("symbol", "side", "engine", "hour", "weekday"):
+        t = table(judged, key, limit=99)
+        cand = [r for r in t if r["n"] >= 15]
+        if len(cand) < 2:
+            continue
+        hi = max(cand, key=lambda x: x["never_pct"])
+        lo = min(cand, key=lambda x: x["never_pct"])
+        if hi["k"] == lo["k"]:
+            continue
+        a = hi["never"]; b_ = hi["n"] - hi["never"]
+        c = lo["never"]; d_ = lo["n"] - lo["never"]
+        pv = fisher_two_sided(a, b_, c, d_)
+        mark = "✓" if pv < 0.05 else " "
+        print(f"  {mark} {key:<9s} {str(hi['k'])[:12]:<12s} {hi['never_pct']:5.1f}% (n={hi['n']:>2})"
+              f"  در برابر  {str(lo['k'])[:12]:<12s} {lo['never_pct']:5.1f}% (n={lo['n']:>2})"
+              f"   p={pv:.3f}")
+        if pv < 0.05:
+            sig.append((key, pv, hi, lo))
+    if not sig:
+        print()
+        print("  هیچ تفاوتی با p<۰.۰۵ وجود ندارد. هرچه در جدول‌ها دیده شد، نویز است.")
 
     print()
     print("=" * 80)
