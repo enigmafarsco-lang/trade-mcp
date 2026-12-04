@@ -70,7 +70,7 @@ COMPOSITION  —  کف ضرر و حذف نماد یک پول‌اند یا دو 
 **۲.** ابزار را با پرچم بزن:
 
 ```
-cd ~/lat-audit; rm -f a.tgz; curl -sSLo a.tgz --retry 3 https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/PLACEHOLDER; tar -xzf a.tgz --strip-components=1; sh ./patched --logs-dir ~/trade-mcp-live/logs --exclude AUDJPY_i US30_i
+cd ~/lat-audit; rm -f a.tgz; curl -sSLo a.tgz --retry 3 https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/1cd371dc9de0839467b8ec0613da2e2b914d21db; tar -xzf a.tgz --strip-components=1; sh ./patched --logs-dir ~/trade-mcp-live/logs --exclude AUDJPY_i US30_i
 ```
 
 **۳.** این خط را نگاه کن:
