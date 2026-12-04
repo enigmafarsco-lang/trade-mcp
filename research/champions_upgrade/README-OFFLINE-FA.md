@@ -8,7 +8,32 @@
 
 ---
 
-## پیش‌نیازها
+## لینوکس — یک دستور که خودش همه‌کار را می‌کند (روش پیشنهادی)
+
+اگر روی لینوکس هستید و لاگ‌ها در `~/trade-mcp-live/logs` هستند، این بلوک را یک‌جا در ترمینال بزنید. خودش پوشه می‌سازد، دانلود می‌کند، روی لاگ‌های ضبط‌شده تست می‌زند، یک سال داده را تست می‌کند، و `report.txt` را چاپ می‌کند:
+
+```bash
+cd ~/lat-audit
+rm -rf champions-offline && mkdir -p champions-offline
+cd champions-offline
+curl -sSLo a.tgz --retry 3 "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/refs/heads/arena/c731f5dd-trade-mcp"
+tar -xzf a.tgz --strip-components=1 --wildcards '*/scripts/champions_offline_report.py' '*/research/champions_upgrade/*'
+rm -f a.tgz
+python3 scripts/champions_offline_report.py --logs-dir ~/trade-mcp-live/logs --symbol XAUUSD_i --year-reference
+echo
+echo "================= این فایل را کپی کن ================="
+cat report.txt
+```
+
+- **بخش ۱ و ۲:** روی تیک‌های ضبط‌شده‌ی خودتان (`s1_ticks_XAUUSD_i_*.jsonl`). اگر کمتر از ~۹ روز باشد، هشدار گرم‌شدن می‌دهد (موتور M5 و هرم فعال نمی‌شوند) — این طبیعی است.
+- **بخش ۳ (یک سال):** با `--year-reference` سال مرجع عمومی دانلود می‌شود و برچسب می‌خورد که **داده‌ی الپاری شما نیست**. برای داده‌ی خود الپاری: `ExportGoldM1.mq5` را در متاتریدر اجرا کنید (یک‌بار)، فایل `xauusd_m1_year.csv` در `MQL5/Files` ساخته می‌شود؛ بعد همین دستور را با `--mt5-csv /path/to/xauusd_m1_year.csv` دوباره بزنید (یا فایل را کنار کیت کپی کنید تا خودکار پیدا شود).
+- تست یک‌ساله چند دقیقه طول می‌کشد (بسته به CPU)؛ پیشرفت روی stderr چاپ می‌شود و گزارش در پایان.
+- فقط خواندن. `ORDERS=0`. هیچ توکن/لاگینی نمی‌خواهد.
+- اگر نماد طلای شما فرق دارد: `--symbol XAUUSD` یا هر نامی که در لاگ‌ها هست.
+
+---
+
+## پیش‌نیازها (روش ویندوز — پایین)
 
 1. **ویندوز** (پکیج MetaTrader5 فقط روی ویندوز کار می‌کند).
 2. **Python 3.10+** از [python.org/downloads](https://www.python.org/downloads/) — موقع نصب تیک **"Add python.exe to PATH"** را بزنید.
