@@ -20,7 +20,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.3"
+SCRIPT_VERSION = "2026-12-04.4"
 THRESHOLDS = (20, 30, 40, 50, 75, 100)
 
 
@@ -88,6 +88,33 @@ def stop_loss(trades, x):
         if cur <= -x:
             return cur
     return cur
+
+
+def recycle(trades, x):
+    """هر بار که سود از آخرین برداشت به +x رسید، برداشت کن و از صفر شروع کن.
+
+    این همان چیزی است که «ببند و باز کن» می‌کند — با یک تفاوت مهم:
+    معامله‌ها همان معامله‌های دفتر هستند. بازار ری‌ست نمی‌شود،
+    فقط شمارنده‌ی تو ری‌ست می‌شود.
+    """
+    cur, banked, pulls = 0.0, 0.0, 0
+    for t in trades:
+        cur += t[0]
+        if cur >= x:
+            banked += cur
+            cur = 0.0
+            pulls += 1
+    return banked + cur
+
+
+def recycle_pulls(trades, x):
+    cur, pulls = 0.0, 0
+    for t in trades:
+        cur += t[0]
+        if cur >= x:
+            cur = 0.0
+            pulls += 1
+    return pulls
 
 
 def no_rule(trades):
@@ -294,13 +321,75 @@ def main() -> int:
         print(f"  سه بدترین روز، جمع: {sum(r[2] for r in worst):+.2f}"
               f" از {sum(r[2] for r in rows2):+.2f}")
         tot_all = sum(r[2] for r in rows2)
-        if abs(tot_all) > 1e-9:
-            print(f"  یعنی {100.0*sum(r[2] for r in worst)/tot_all:.0f}% ضرر باقی‌مانده در سه روز است.")
-        else:
-            print("  ⓘ جمع کل صفر است — درصد معنا ندارد.")
+        neg = sum(r[2] for r in rows2 if r[2] < 0)
+        pos = sum(r[2] for r in rows2 if r[2] > 0)
+        print(f"  روزهای ضررده جمعاً: {neg:+.2f}")
+        print(f"  روزهای سودده جمعاً: {pos:+.2f}")
+        print(f"  خالص: {tot_all:+.2f}")
+        if abs(neg) > 1e-9:
+            print(f"  سه بدترین روز {100.0*sum(r[2] for r in worst)/neg:.0f}% از کل ضرر را ساختند.")
+            if abs(sum(r[2] for r in worst)) > abs(tot_all):
+                print("  (بیشتر از خالص — چون دو روز سودده بخشی را جبران کرده‌اند.)")
         print()
         print("  ⓘ «دو نماد بد» درست بود ولی کافی نبود. وقتی آن دو می‌روند،")
         print("    دفتر دیگر مثبت نیست — و کف ضرر همان دفتر را می‌بندد.")
+
+    # ── «ببند و باز کن» ──
+    print()
+    print("=" * 80)
+    print("RECYCLE  —  «به +X رسید، ببند، باز کن»  (شمارنده صفر می‌شود، بازار نه)")
+    print("=" * 80)
+    print(f"  پایه (بدون هیچ قاعده‌ای): {base:+.2f}")
+    print()
+    print(f"  {'هدف':>6s} {'نتیجه':>10s} {'تفاوت':>10s} {'برداشت در ۸ روز':>16s} {'میانگین/روز':>12s}")
+    print("  " + "-" * 62)
+    rec = []
+    for x in (10, 15, 20, 30, 40, 50):
+        tot = sum(recycle(days[d], x) for d in days)
+        pulls = sum(recycle_pulls(days[d], x) for d in days)
+        rec.append((x, tot, tot - base, pulls))
+        print(f"  {x:>6d} {tot:>+10.2f} {tot-base:>+10.2f} {pulls:>16d} {pulls/len(days):>12.1f}")
+
+    print()
+    best_rec = max(rec, key=lambda r: r[2])
+    print(f"  بهترین هدف: +{best_rec[0]}  →  {best_rec[1]:+.2f}  ({best_rec[2]:+.2f})")
+    print()
+    # این هشدار فقط اگر داده واقعاً نشانش بدهد چاپ می‌شود
+    monotone = all(rec[i][2] >= rec[i + 1][2] - 1e-9 for i in range(len(rec) - 1))
+    if max(r[2] for r in rec) < 1e-9:
+        print("  ✗ هیچ هدفی بهتر از بی‌قاعدگی نبود. سود را از دست نمی‌دهی که")
+        print("    برداشت کنی — چیزی برای برداشت نیست.")
+    elif monotone and rec[0][2] > 1e-9:
+        print("  ⚠ هرچه هدف کوچک‌تر، نتیجه بهتر — یکنوا.")
+        print("    این یعنی پس از هر برداشت، دفتر دوباره ضرر می‌سازد:")
+        print("    «باز کردن دوباره» چیزی را که برداشتی برمی‌گرداند.")
+        print("    اگر سیستم لبه داشت، برداشت‌های بیشتر سود کمتری می‌داد —")
+        print("    نه بیشتر.")
+    else:
+        print("  ⓘ رابطه یکنوا نیست. هدفی هست که از بقیه بهتر است,")
+        print("    ولی نمی‌شود گفت «هرچه زودتر، بهتر».")
+    print()
+    # مهم‌ترین عدد: چند وقت بعد از هر برداشت، دفتر دوباره به هدف می‌رسد؟
+    target = 20
+    gaps, fails = [], 0
+    for d in days:
+        cur, since = 0.0, 0
+        for t in days[d]:
+            cur += t[0]
+            since += 1
+            if cur >= target:
+                gaps.append(since)
+                cur, since = 0.0, 0
+        if since > 0:
+            fails += 1
+    if gaps:
+        print(f"  با هدف +{target}:")
+        print(f"    {len(gaps)} برداشت موفق، {fails} روز که آخرش به هدف نرسید")
+        print(f"    میانه‌ی معامله تا هر برداشت: {sorted(gaps)[len(gaps)//2]}")
+        print(f"    بیشترین معامله تا یک برداشت: {max(gaps)}")
+    print()
+    print("  ⓘ «ببند و باز کن» = شمارنده‌ی تو صفر می‌شود، نه دفتر.")
+    print("    دفتر همان است. معامله‌ی بعدی همان نماد بد است.")
 
     print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
     return 0
