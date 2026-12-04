@@ -339,26 +339,42 @@ def cmd_probe_ticks(args: argparse.Namespace) -> int:
         else:
             print("  caps     : (not reported -- this is a build older than 1.10)")
 
-        # Prove it from the running process, not from the file on disk.
+        # Ask the running process what it can do. Version strings lie: a build
+        # can report 1.00 while carrying new code, and `build` is ambiguous
+        # because TERMINAL_BUILD and our EA_BUILD both use that name. The only
+        # trustworthy answer is whether the command actually exists.
         try:
             pong = app.mt5.request("ping")
-            has_cmd = "ticks_history" in str(pong.get("caps") or "")
-            print(f"  ping     : ok  caps_in_ping="
-                  f"{str(pong.get('caps') or '(none)')}")
+            print(f"  ping     : ok")
         except BridgeError as exc:
             print(f"  ping     : FAILED {exc}")
             return 2
 
-        if not caps and not has_cmd:
+        now = int(time.time())
+        try:
+            app.mt5.ticks_history(sym, now - 300, now, 10)
+        except BridgeError as exc:
+            msg = str(exc)
+            if "unknown_command" in msg or "ticks_history" in msg:
+                print()
+                print("  ⇒ THIS BINARY HAS NO ticks_history. Not a version")
+                print("    question -- the command is simply absent from the")
+                print("    running .ex5, whatever it calls itself.")
+                print()
+                print("    The .ex5 cannot be replaced while it is attached:")
+                print("      a) chart right-click -> Expert Advisors -> Remove")
+                print("      b) F4 -> Experts\\TradeMCPFile.mq5 -> F7 (0 errors)")
+                print("      c) MetaTrader: File -> Close, then reopen")
+                print("      d) drag TradeMCPFile back onto the chart")
+                print("      e) run this again")
+                return 3
+            # the command exists; the data does not
+            print(f"  ticks    : command EXISTS, data problem: {msg}")
             print()
-            print("  ⇒ the RUNNING EA is older than 1.10. The file on disk does")
-            print("    not matter; the compiled binary in memory does.")
-            print("    The .ex5 cannot be replaced while it is attached:")
-            print("      a) chart right-click -> Expert Advisors -> Remove")
-            print("      b) F4 -> Experts\\TradeMCPFile.mq5 -> F7  (expect 0 errors)")
-            print("      c) drag TradeMCPFile back onto the chart")
-            print("      d) run this command again -- it must print build=20261204")
-            return 3
+            print("  ⇒ CAUSE B: the EA knows ticks_history but has no ticks")
+            print("    stored for that window. Open a chart of this symbol and")
+            print("    scroll back (Page Up), then run this again.")
+            return 4
 
         now = int(time.time())
         t_from = now - args.minutes * 60
