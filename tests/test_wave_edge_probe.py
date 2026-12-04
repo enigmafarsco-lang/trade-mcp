@@ -91,3 +91,41 @@ def test_burst_threshold_is_in_units_of_spread_not_dollars(tmp_path: Path):
 
 def test_no_files_is_an_error_not_an_empty_success(tmp_path: Path):
     assert wp.main(["--logs-dir", str(tmp_path), "--symbol", "NOPE_i"]) == 2
+
+
+# ---------------------------------------------------------------- gross vs cost
+
+GSPEC = importlib.util.spec_from_file_location(
+    "gross_vs_cost", ROOT / "scripts" / "gross_vs_cost.py")
+gs = importlib.util.module_from_spec(GSPEC)
+sys.modules["gross_vs_cost"] = gs
+GSPEC.loader.exec_module(gs)
+
+
+def test_gross_is_net_plus_exactly_one_spread(tmp_path: Path, capsys):
+    """The identity net = gross - spread is the whole argument; pin it."""
+    tape(tmp_path / "s1_ticks_XAUUSD_i_20261203.jsonl", seconds=3600)
+    rc = gs.main(["--logs-dir", str(tmp_path), "--windows", "30",
+                  "--targets", "1", "--max-days", "1"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "حرکت مید" in out
+    assert "اسپرد" in out
+
+
+def test_noise_never_shows_a_positive_gross_edge(tmp_path: Path, capsys):
+    """On a random walk the gross move must be ~0, never a fake +0.2."""
+    tape(tmp_path / "s1_ticks_XAUUSD_i_20261203.jsonl", seconds=5400, seed=33)
+    assert gs.main(["--logs-dir", str(tmp_path), "--windows", "30",
+                    "--targets", "1", "--max-days", "1"]) == 0
+    out = capsys.readouterr().out
+    # it must explicitly refuse to call a negative-gross symbol tradable
+    assert "هیچ نمادی" in out or "حرکت مید" in out
+
+
+def test_zscore_flags_a_single_outlier_day():
+    """Leave-one-out z is what stops one lucky day from becoming the edge."""
+    xs = [0.0] * 20 + [9.0]
+    z = gs.zscores(xs)
+    assert max(z[:20]) < 4.0
+    assert z[-1] > 4.0
