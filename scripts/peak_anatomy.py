@@ -30,6 +30,11 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
+# Bumped whenever the report changes shape. Printed in the header so an old copy
+# sitting in ~/lat-audit cannot be mistaken for the current one -- which is exactly
+# how a truncated download hash was read as "the fix did nothing".
+SCRIPT_VERSION = "2026-12-04.3"
+
 ENTRY_KEYS = ("avg_entry", "entry_price", "open_price", "price_open", "entry")
 STOP_KEYS = ("stop_at_entry", "stop_final", "stop", "sl")
 PNL_KEYS = ("net_pnl_usd", "pnl_usd", "pnl", "profit")
@@ -165,7 +170,7 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
 def print_report(a: dict[str, Any], *, top: int = 12) -> None:
     bar = "=" * 78
     print(bar)
-    print("PEAK ANATOMY  —  did the trade ever go green?")
+    print(f"PEAK ANATOMY  —  did the trade ever go green?   [v{SCRIPT_VERSION}]")
     print(bar)
     print(f"  ردیف با peak_favorable : {a['rows_with_peak']} از {a['rows_total']}  ({a['coverage_pct']}%)")
     print(f"  ردیف بدون فیلد         : {a['rows_without_peak']}")
