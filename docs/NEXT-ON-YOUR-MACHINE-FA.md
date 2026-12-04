@@ -29,8 +29,8 @@
 ```bash
 cd ~/lat-audit
 rm -f a.tgz
-curl -sSLo a.tgz --retry 3 "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/d7337b8"
-ls -l a.tgz    # باید چند مگابایت باشد؛ این لینک همیشه آخرین نسخهٔ همین شاخه را می‌دهد
+curl -sSLo a.tgz --retry 3 "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/refs/heads/arena/0128583f-trade-mcp"
+ls -l a.tgz    # باید چند مگابایت باشد؛ این لینک همیشه آخرین نسخهٔ شاخه را می‌دهد
                # (اگر ۴۰۴ داد، شاخه هنوز merge نشده — با git clone همین شاخه را بگیر)
 tar -xzf a.tgz --strip-components=1 \
     --wildcards '*/scripts/audit_owner_tick_wave.py'
