@@ -41,7 +41,7 @@ tar -xzf a.tgz --strip-components=1 --wildcards '*/scripts/*.py' 2>/dev/null
 mv -f scripts/*.py . 2>/dev/null
 rm -rf scripts a.tgz
 
-for f in pipeline.py burst_hold.py oos_check.py walkforward.py audit_owner_tick_wave.py; do
+for f in pipeline.py burst_hold.py oos_check.py walkforward.py day_bias_check.py audit_owner_tick_wave.py; do
   [ -f "$f" ] || { echo "  !! $f نیامد"; exit 1; }
 done
 echo "  ✓ $(ls *.py | tr '\n' ' ')"
@@ -91,6 +91,19 @@ if [ -f "$DIR/walkforward.py" ]; then
   python3 "$DIR/walkforward.py" --m1-dir "$DIR/data/m1" --train 3 2>&1 | tail -35
 else
   echo "  !! walkforward.py نیامد"
+fi
+
+echo
+echo "=============================================================="
+echo " گیت سوم: آیا سود از موج است یا از جهت روز؟"
+echo "=============================================================="
+echo "  (اگر جواب آن ✅ها از «نگه‌داری تا آخر روز» آمده باشد،)"
+echo "  (معامله عملاً یک شرط روی جهت روز است، نه موج‌سواری.)"
+echo
+if [ -f "$DIR/day_bias_check.py" ] && [ -f "$DIR/data/m1/XAUUSD_i_m1.jsonl" ]; then
+  python3 "$DIR/day_bias_check.py" --m1 "$DIR/data/m1/XAUUSD_i_m1.jsonl"           --spread 0.42 --trigger 1.5 --stop 4 2>&1 | tail -22
+else
+  echo "  (طلا در data/m1 نیست، رد شد)"
 fi
 
 echo
