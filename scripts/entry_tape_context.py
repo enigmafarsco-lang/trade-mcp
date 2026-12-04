@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from math import comb
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.2"
+SCRIPT_VERSION = "2026-12-04.3"
 
 
 def num(v, d=0.0):
@@ -272,6 +272,58 @@ def main() -> int:
     else:
         print(f"  ⓘ «برخلاف روند» قابل آزمون نیست: "
               f"برخلاف {len(ag)}، هم‌جهت {len(wt)}.")
+
+    # ── همبستگی بین ویژگی‌ها ──
+    #    اگر دو ویژگی همان رتبه‌بندی را بدهند، «دو یافته» نیست: یک یافته با
+    #    دو اسم، و آزمون چندگانه باید ۳ حساب کند نه ۴. داخل ین دو ویژگی
+    #    عدد بایت‌به‌بایت یکسان دادند؛ تا این چاپ نشود نمی‌شود فهمید باگ است
+    #    یا همبستگی واقعی.
+    def spearman(xs: list[float], ys: list[float]) -> float:
+        if len(xs) < 5:
+            return 0.0
+        def ranks(v):
+            o = sorted(range(len(v)), key=lambda i: v[i])
+            r = [0.0] * len(v)
+            i = 0
+            while i < len(o):
+                j = i
+                while j + 1 < len(o) and v[o[j + 1]] == v[o[i]]:
+                    j += 1
+                avg = (i + j) / 2.0 + 1.0
+                for k in range(i, j + 1):
+                    r[o[k]] = avg
+                i = j + 1
+            return r
+        rx, ry = ranks(xs), ranks(ys)
+        n = len(rx)
+        mx, my = sum(rx) / n, sum(ry) / n
+        num_ = sum((a - mx) * (b - my) for a, b in zip(rx, ry))
+        dx = sum((a - mx) ** 2 for a in rx) ** 0.5
+        dy = sum((b - my) ** 2 for b in ry) ** 0.5
+        return num_ / (dx * dy) if dx and dy else 0.0
+
+    def corr_block(items, label):
+        keys = ["rng60_atr", "rng15_atr", "dist_atr"]
+        print(f"  {label}:")
+        for i in range(len(keys)):
+            for j in range(i + 1, len(keys)):
+                r = spearman([f[keys[i]] for f in items], [f[keys[j]] for f in items])
+                if abs(r) >= 0.6:
+                    note = "  ← نزدیک به یکی، دو یافته نیست"
+                elif abs(r) >= 0.3:
+                    note = "  (همبسته، ولی جدا)"
+                else:
+                    note = ""
+                print(f"      {keys[i]:10s} ~ {keys[j]:10s}  ρ={r:+.2f}{note}")
+        print()
+
+    print()
+    print("=" * 80)
+    print("همبستگی — آیا این دو ویژگی یک چیزند؟")
+    print("=" * 80)
+    corr_block(feats, "همه")
+    corr_block([f for f in feats if f["group"] == "ین"], "فقط ین")
+    corr_block([f for f in feats if f["group"] != "ین"], "بیرون ین")
 
     # ── آزمون چندگانه ──
     #    چهار ویژگی آزمودیم. با چهار آزمون، آستانه‌ی ۰.۰۵ دیگر ۰.۰۵ نیست:
