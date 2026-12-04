@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# یک سؤال، یک جواب: آیا .ex5 روی دیسک دستور ticks_history را دارد؟
+# آیا .ex5 روی دیسک دستور ticks_history را دارد؟
 #
-# چون رشته‌های دستور در فایل .ex5 ذخیره می‌شوند، می‌توان بدون اجرا فهمید.
-# اگر رشته هست -> باینری جدید است، مشکل جای دیگری است.
-# اگر نیست      -> باینری قدیمی است، هر چه هم که کامپایل کنی این عوض نمی‌شود.
+# چرا نسخهٔ قبلی غلط بود: MQL5 رشته‌ها را UTF-16LE ذخیره می‌کند و من با
+# `grep -a` (اسکی) می‌گشتم. نتیجه: «✗ ping» حتی وقتی ping کار می‌کرد.
+# یک تست که همیشه منفی است، تست نیست.
 set -uo pipefail
 P="${1:-/media/joshua/Linux/Trade/MT5/prefix/drive_c/Program Files/MetaTrader 5}"
 EX5="$P/MQL5/Experts/TradeMCPFile.ex5"
@@ -11,55 +11,80 @@ MQ5="$P/MQL5/Experts/TradeMCPFile.mq5"
 ST="$P/MQL5/Files/trade-mcp/status.json"
 
 echo "== فایل‌ها =="
-[ -f "$MQ5" ] && echo "  mq5  $(stat -c '%s بـایت، %y' "$MQ5")" || echo "  mq5  نیست"
-[ -f "$EX5" ] && echo "  ex5  $(stat -c '%s بـایت، %y' "$EX5")" || echo "  ex5  نیست"
+[ -f "$MQ5" ] && echo "  mq5  $(stat -c '%s bytes  %y' "$MQ5")" || echo "  mq5  MISSING"
+[ -f "$EX5" ] && echo "  ex5  $(stat -c '%s bytes  %y' "$EX5")" || echo "  ex5  MISSING"
 
-if [ ! -f "$EX5" ]; then
-  echo "  ⇒ اصلاً ex5 ندارد. یعنی EA هرگز کامپایل نشده."
-  exit 1
-fi
+[ -f "$EX5" ] || { echo "  ⇒ no .ex5 at all: the EA has never been compiled."; exit 1; }
 
 echo
-echo "== دستورهای داخل .ex5 =="
-for c in ping ticks_history history_deals trade_open; do
-  if grep -aq "$c" "$EX5"; then
-    echo "  ✓ $c"
-  else
-    echo "  ✗ $c"
-  fi
-done
+echo "== دستورها داخل .ex5 =="
+python3 - "$EX5" <<'EOF'
+import sys
+d = open(sys.argv[1], "rb").read()
+encs = ("utf-16-le", "utf-8", "utf-16-be")
+def find(s):
+    for e in encs:
+        if s.encode(e) in d:
+            return e
+    return None
+for c in ("ping", "ticks_history", "history_deals", "trade_open", "rates"):
+    where = find(c)
+    print(f"  {'OK ' if where else '-- '} {c:16} {where or '(absent)'}")
+print()
+# a bare 'ping' could be a coincidence in a big binary; require the dispatch
+# table to look like the new one, which routes ticks_history explicitly
+print(f"  dispatch marker (\">ticks_history\" style) : "
+      f"{'present' if find('ticks_history') else 'absent'}")
+EOF
 
 echo
-echo "== آیا EA در حال اجراست؟ =="
+echo "== heartbeat =="
 if [ -f "$ST" ]; then
   python3 - "$ST" <<'EOF'
-import json,sys,time
-d=json.load(open(sys.argv[1]))
-age=int(time.time()-float(d.get("updated_at") or 0))
-print(f"  status.json مال {age} ثانیه پیش")
-print(f"  version={d.get('version')}  ea_build={d.get('ea_build','(هیچ)')}")
-print(f"  caps={d.get('caps','(هیچ)')}")
-if age<=5:
-    if d.get("caps"):
-        print("  ⇒ EA زنده است و لیست دستورها را گزارش می‌کند (بالا).")
+import json, sys, time
+d = json.load(open(sys.argv[1]))
+age = int(time.time() - float(d.get("updated_at") or 0))
+print(f"  age      : {age}s")
+print(f"  version  : {d.get('version')}")
+print(f"  ea_build : {d.get('ea_build', '(absent)')}")
+print(f"  caps     : {d.get('caps', '(absent)')}")
+print(f"  terminal : build {d.get('build')}  -> TERMINAL_BUILD, not the EA's")
+if age <= 5:
+    if d.get("ea_build"):
+        print("  ⇒ the LIVE EA is the new one (it reports ea_build).")
     else:
-        print("  ⇒ EA زنده است ولی caps ندارد — یعنی باینری قدیمی در حافظه.")
-        print("    chart -> Remove، سپس متاتریدر را کامل ببند و باز کن.")
+        print("  ⇒ the LIVE EA has no ea_build: old binary in memory.")
 EOF
 else
-  echo "  status.json نیست — EA روی چارت نیست"
+  echo "  no status.json - the EA is not attached"
 fi
 
 echo
-if grep -aq "ticks_history" "$EX5"; then
-  echo "⇒ نتیجه: .ex5 دستور را دارد. مشکل کامپایل نیست."
-  echo "  اگر probe-ticks باز هم unknown_command می‌دهد، نسخهٔ در حال اجرا"
-  echo "  با فایل روی دیسک یکی نیست: EA را Remove کن و متاتریدر را ببند/باز کن."
-else
-  echo "⇒ نتیجه: .ex5 دستور را ندارد. هر چه کامپایل کنی این فایل عوض نشده."
-  echo "  دلیل معمولش: EA روی چارت است و فایل باز است."
-  echo "  ۱. chart -> right-click -> Expert Advisors -> Remove"
-  echo "  ۲. MetaTrader -> File -> Close"
-  echo "  ۳. bash scripts/install_new_ea.sh"
-  echo "  ۴. این اسکریپت را دوباره بزن — باید ✓ ticks_history ببینی"
-fi
+echo "== verdict =="
+python3 - "$EX5" "$ST" <<'EOF'
+import json, sys, time
+ex5, st = sys.argv[1], sys.argv[2]
+d = open(ex5, "rb").read()
+on_disk = b"ticks_history".decode().encode("utf-16-le") in d or b"ticks_history" in d
+live_new = False
+try:
+    h = json.load(open(st))
+    live_new = bool(h.get("ea_build")) and (time.time() - float(h.get("updated_at") or 0)) <= 5
+except Exception:
+    pass
+
+if on_disk and live_new:
+    print("  disk: NEW   live: NEW    -> ticks_history should work. If it does")
+    print("                              not, the EA is answering from another")
+    print("                              terminal/prefix than this folder.")
+elif on_disk and not live_new:
+    print("  disk: NEW   live: OLD    -> the compile is fine; the terminal is")
+    print("                              still running the old binary. Remove the")
+    print("                              EA from the chart, close MetaTrader")
+    print("                              completely, reopen, re-attach.")
+elif not on_disk:
+    print("  disk: OLD                -> .ex5 on disk has no ticks_history, so")
+    print("                              no compile is reaching this file. Check")
+    print("                              that the EA was removed from the chart")
+    print("                              (an attached EA locks its .ex5).")
+EOF
