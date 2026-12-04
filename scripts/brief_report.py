@@ -354,12 +354,16 @@ def section_cross_symbol(cfg_args) -> list[str]:
         out.append("  مسیر لاگ‌ها نبود.")
         return out
     symbols = aw.symbols_in(root) if hasattr(aw, "symbols_in") else []
+    if cfg_args.cross_symbols and len(symbols) > cfg_args.cross_symbols:
+        symbols = symbols[:cfg_args.cross_symbols]
     if not symbols:
         out.append("  نمادی پیدا نشد.")
         return out
     win = max(cfg_args.windows)   # the widest window fires most often
     tgt = min(cfg_args.targets)
-    out.append(f"  با پنجرهٔ {win:g}s و هدف {tgt:g}$ (پهن‌ترین پنجره = بیشترین شانس آتش):")
+    cap = cfg_args.cross_max_ticks
+    out.append(f"  با پنجرهٔ {win:g}s و هدف {tgt:g}$ (پهن‌ترین پنجره = بیشترین شانس آتش).")
+    out.append(f"  سقف {cap:,} تیک از هر فایل — برای اینکه کل دیسک دوباره خوانده نشود.")
     hdr = (f"  {'نماد':<16} {'فایل':>4} {'تیک':>10} {'اسپرد$':>7} {'موج':>6} "
            f"{'ن':>6} {'برد٪':>6} {'net$':>10} {'PF':>6} {'روز⁺':>6}")
     out.append(hdr)
@@ -374,11 +378,16 @@ def section_cross_symbol(cfg_args) -> list[str]:
         if not files:
             continue
         trades, censored, per_day, quotes, spreads, bursts = [], [], [], 0, [], 0
+        sys.stderr.write(f"  ... {sym} ({len(files)} فایل)\n")
+        sys.stderr.flush()
         for f in files:
             try:
                 seg, _ = aw.load_ticks(f)
             except Exception:
                 continue
+            if cap and len(seg) > cap:          # evenly spaced sample, not a prefix
+                step = len(seg) / float(cap)
+                seg = [seg[int(i * step)] for i in range(cap)]
             if len(seg) < 10:
                 continue
             quotes += len(seg)
@@ -521,6 +530,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--min-quotes", type=int, default=6,
                    help="minimum quotes inside a burst window (6 = the shipped "
                         "default, so the numbers stay comparable)")
+    p.add_argument("--cross-symbols", type=int, default=0,
+                   help="0 = every symbol with ticks; otherwise the N busiest")
+    p.add_argument("--cross-max-ticks", type=int, default=300_000,
+                   help="cap quotes read per file in the all-symbols scan")
     p.add_argument("--arms", nargs="+", type=float, default=[0.0, 1.0],
                    help="wave-death arm thresholds to test (0 = old behaviour)")
     p.add_argument("--out", default="", help="where to write report.txt")
