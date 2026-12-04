@@ -8,8 +8,11 @@
 |---|---|
 | [`docs/ALGORITHM-AUDIT-FA.md`](docs/ALGORITHM-AUDIT-FA.md) | گزارش کامل: ۱۰ ایراد با مسیر فایل و خط، باگ «تشخیص شتاب»، باگ قانون خروج، مسیر دقیق لاگ‌ها، و جدول آزمون‌ها |
 | [`scripts/audit_owner_tick_wave.py`](scripts/audit_owner_tick_wave.py) | آزمون آفلاینِ سبک شما روی `logs/s1_ticks_<SYM>_<DATE>.jsonl` — تقسیم پنجره بر اساس **زمان**، هدف ۱/۲ دلار، تا ۲۰ پوزیشن هم‌زمان، اسپرد و تأخیر واقعی |
-| [`tests/test_audit_owner_tick_wave.py`](tests/test_audit_owner_tick_wave.py) | ۲۷ تست hermetic: باگ «حرکت خطی = شتاب»، خواندن `.jsonl.gz`، سشن جدا برای هر فایل، `--diag`، و `--inspect` |
+| [`tests/test_audit_owner_tick_wave.py`](tests/test_audit_owner_tick_wave.py) | ۲۸ تست hermetic: باگ «حرکت خطی = شتاب»، خواندن `.jsonl.gz`، سشن جدا برای هر فایل، `--diag`، و `--inspect` |
 | [`docs/NEXT-ON-YOUR-MACHINE-FA.md`](docs/NEXT-ON-YOUR-MACHINE-FA.md) | برنامهٔ اجرا روی ماشین خودتان با دادهٔ واقعی: کدام دستور، چه انتظاری، و از چه عددی به بعد آزمون بی‌اعتبار است |
+| `--journal` داخل ابزار | بلوک `engine vs style`: جمع P&L موتور روی همان نماد در همان پنجرهٔ زمانی. اول تعداد معامله، بعد دلار |
+
+پنج حالت‌این ابزار که «۰ معامله» را از «سبک بد» جدا می‌کنند: `density` (تیک به‌قدر کافی هست؟)، `holes`/`gap_in_window` (حفرهٔ ضبط)، `--diag` (چرا هر پنجره رد شد)، `--inspect` (ژورنال پوشش دارد؟) و `exit 2` (داده نیامده).
 
 ## اجرا روی دادهٔ خودتان (فقط‌خواندنی، ORDERS=0)
 

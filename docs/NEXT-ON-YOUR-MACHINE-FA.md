@@ -141,7 +141,14 @@ python3 ./scripts/audit_owner_tick_wave.py \
 
 خروجی این دستور به تو می‌گوید کدام ژورنال در این ریشه قابل‌استفاده است و **چند ردیف**. همان `BEST SOURCE` را بخوان.
 
-**اگر `BEST SOURCE` یک ژورنال با پوشش پایین بود، هیچ تحلیل پهنای استاپی مجاز نیست تا:**
+خروجی همین دستور در ماشین تو باید چیزی شبیه این باشد — و توجه کن که **خودش حکم می‌دهد**:
+
+```
+BEST SOURCE: multi_symbol_aw_v5_trades.jsonl  (16/717 rows complete)
+  NOT USABLE for stop-width work yet: 16 clean rows (2.2% of the file).
+```
+
+اگر `NOT USABLE` دیدی، هیچ تحلیل پهنای استاپی مجاز نیست تا:
 
 1. راننده با کدی که `stop_initial` می‌نویسد (`ef1d7c3` یا جدیدتر) ری‌استارت شود. **این کار نیاز به تأیید تو دارد**؛ من اینجا انجامش نمی‌دهم.
 2. یک دورهٔ تازه بگذرد (سند `CHAND-SAAT-FA` هفت ساعت برای ۳۰ ردیف تخمین زده بود).
@@ -220,5 +227,5 @@ engine vs style, XAUUSD_i, same window (2026-12-01 09:00 .. 2026-12-05 21:00 lab
 
 ---
 
-*فایل ابزار: `scripts/audit_owner_tick_wave.py` — ۲۷ تست hermetic در `tests/test_audit_owner_tick_wave.py`.
+*فایل ابزار: `scripts/audit_owner_tick_wave.py` — ۲۸ تست hermetic در `tests/test_audit_owner_tick_wave.py`.
 هیچ سفارش، هیچ تغییر در `~/trade-mcp-live`، هیچ deploy. ORDERS=0.*
