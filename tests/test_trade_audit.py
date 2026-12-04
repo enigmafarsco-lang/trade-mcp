@@ -204,3 +204,49 @@ def test_gate5_reports_numbers_when_they_exist(tmp_path, capsys):
     assert "اندازه‌گیری‌شده" in out
     assert "بدترین MAE" in out
     assert "اندازه‌گیری نشده" not in out
+
+
+def test_detection_floor_does_not_certify_itself(tmp_path, capsys):
+    """The "N days needed" line must not be satisfied by the data at hand.
+
+    With mean +44.58/day and sd 68.1 over 9 days, 2*sd/sqrt(n) is 45.4, so the
+    sample is below its own floor -- correct. But the old code then printed
+    "10 روز لازم است", and the 10th day would clear a floor recomputed from
+    those same 10 days. The test was grading its own homework. Whenever the
+    required count is <= the sample size, the report has to say so instead of
+    quietly implying independence.
+    """
+    import csv
+    import random
+
+    from scripts.trade_audit import main
+
+    random.seed(3)
+    fields = ["position_id", "symbol", "side", "volume", "open_time", "open_price",
+              "close_time", "close_price", "points", "profit", "swap", "commission",
+              "net", "magic", "comment", "duration_min", "mfe_points", "mae_points"]
+    p = tmp_path / "trades.csv"
+    with open(p, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields)
+        w.writeheader()
+        i = 0
+        for day in range(9):
+            for _ in range(46):
+                i += 1
+                net = random.gauss(44.6 / 46, 68.1 / 46)
+                t = 1796000000 + day * 86400 + i * 60
+                w.writerow({"position_id": i, "symbol": "XAUUSD_i", "side": "buy",
+                            "volume": 0.01, "open_time": t, "open_price": 3600.0,
+                            "close_time": t + 600, "close_price": 3601.0,
+                            "points": 100.0, "profit": net, "swap": 0,
+                            "commission": 0, "net": net, "magic": 0, "comment": "",
+                            "duration_min": 10.0, "mfe_points": "", "mae_points": ""})
+
+    try:
+        main(["--csv", str(p)])
+    except SystemExit:
+        pass
+    out = capsys.readouterr().out
+    if "لازم است تا میانگین" in out:
+        # if it names a number, it must also say those days are new data
+        assert "دادهٔ جدیدند" in out

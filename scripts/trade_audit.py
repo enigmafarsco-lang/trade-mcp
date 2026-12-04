@@ -206,9 +206,23 @@ def main(argv=None):
         else:
             L.append(f"   ⇒ میانگین روزانه ({statistics.mean(daily):+.2f}) "
                      f"از کف بالاتر است.")
+
+        # "N days are needed" used to be printed whenever N > 0, including when
+        # N was the number of days already in hand. With mean 44.58 and sd 68.1
+        # over 9 days that prints "10 days", which the 10th day would satisfy
+        # using a floor computed FROM that same tenth day. Circular: the test
+        # grades its own homework. The honest statement is that this sample
+        # cannot settle it -- whatever extra days he collects are a new sample.
         need = (2 * sd / abs(statistics.mean(daily))) ** 2 if statistics.mean(daily) else None
         if need:
-            L.append(f"   ⇒ برای اثبات این لبه: {need:.0f} روز لازم است.")
+            if need <= len(daily):
+                L.append("   ⇒ همین تعداد روز کافی بود — ولی فقط به این دلیل که")
+                L.append("      کف را از همین داده حساب کردم. این تأیید نیست.")
+            else:
+                L.append(f"   ⇒ با همین پراکندگی، حدود {math.ceil(need)} روز")
+                L.append(f"      لازم است تا میانگین از کف بگذرد.")
+            L.append("   ⇒ آن روزها دادهٔ جدیدند، نه همین داده. تا آن موقع:")
+            L.append("      حکم روی این عدد، حکم روی شانس است.")
     else:
         L.append(f"   فقط {len(daily)} روز — کمتر از ۳، کف تشخیص تعریف نمی‌شود.")
     L.append("")
