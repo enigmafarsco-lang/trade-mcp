@@ -22,7 +22,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.1"
+SCRIPT_VERSION = "2026-12-04.2"
 PROVEN = ("NAS100_i", "XAGUSD_i")
 
 
@@ -83,19 +83,33 @@ def main() -> int:
         print("همه حذف شدند.", file=sys.stderr)
         return 2
 
-    # نیمه‌ها بر اساس زمان، نه تعداد
-    t0, t1 = kept[0]["t"], kept[-1]["t"]
-    mid = t0 + (t1 - t0) / 2.0
-
     def day(r):
         return datetime.fromtimestamp(r["t"], tz=timezone.utc).strftime("%Y-%m-%d")
+
+    # نیمه‌ها بر اساس *روز*، نه وسط بازه‌ی زمانی.
+    # وسط بازه در داده‌ی واقعی غلط بود: چهار روز اول هفته روی هم ۸ معامله
+    # داشتند، پس وسط بازه تقریباً آخر هفته می‌افتاد و «نیمه۱» برای ۱۵
+    # نماد صفر می‌شد.
+    all_days = sorted({day(r) for r in kept})
+    cut = all_days[len(all_days) // 2]
+    h1_days, h2_days = set(all_days[: len(all_days) // 2]), set(all_days[len(all_days) // 2:])
+    t_mid = kept[0]["t"]
+    for r in kept:
+        if day(r) >= cut:
+            t_mid = r["t"]
+            break
 
     print("=" * 86)
     print(f"CORE  —  از این نمادها کدام‌ها پول درمی‌آورند؟   [v{SCRIPT_VERSION}]")
     print("=" * 86)
     if drop:
         print(f"  برداشته شده: {', '.join(sorted(drop))}")
-    print(f"  {len(kept)} معامله روی {len({day(r) for r in kept})} روز، {len({r['sym'] for r in kept})} نماد")
+    n1 = sum(1 for r in kept if day(r) in h1_days)
+    print(f"  {len(kept)} معامله روی {len(all_days)} روز، {len({r['sym'] for r in kept})} نماد")
+    print(f"  نیمه‌ی اول ({len(h1_days)} روز، {n1} معامله): {', '.join(sorted(h1_days))}")
+    print(f"  نیمه‌ی دوم ({len(h2_days)} روز، {len(kept)-n1} معامله): {', '.join(sorted(h2_days))}")
+    if n1 == 0 or n1 == len(kept):
+        print("  ✗ تقسیم نیمه‌ها نامتعادل است — ستون نیمه۱/نیمه۲ را نخوان.")
     print()
 
     stats = defaultdict(lambda: {"n": 0, "pnl": 0.0, "h1": 0.0, "h2": 0.0,
@@ -106,7 +120,7 @@ def main() -> int:
         s["n"] += 1
         s["pnl"] += r["pnl"]
         s["days"].add(day(r))
-        if r["t"] < mid:
+        if day(r) in h1_days:
             s["h1"] += r["pnl"]
         else:
             s["h2"] += r["pnl"]
@@ -143,7 +157,7 @@ def main() -> int:
         print("  هیچ معامله‌ای از این دو نماد در داده نیست.")
     else:
         tot = sum(r["pnl"] for r in sub)
-        h1 = sum(r["pnl"] for r in sub if r["t"] < mid)
+        h1 = sum(r["pnl"] for r in sub if day(r) in h1_days)
         h2 = tot - h1
         ds = sorted({day(r) for r in sub})
         dd = defaultdict(float)
@@ -174,7 +188,7 @@ def main() -> int:
     pos_sub = [r for r in kept if r["sym"] in pos_syms]
     if pos_sub:
         tot = sum(r["pnl"] for r in pos_sub)
-        h1 = sum(r["pnl"] for r in pos_sub if r["t"] < mid)
+        h1 = sum(r["pnl"] for r in pos_sub if day(r) in h1_days)
         print(f"  {len(pos_syms)} نماد، {len(pos_sub)} معامله (از {len(kept)})")
         print(f"  جمع {tot:+.2f}   نیمه‌ی اول {h1:+.2f}   نیمه‌ی دوم {tot-h1:+.2f}")
         print()
