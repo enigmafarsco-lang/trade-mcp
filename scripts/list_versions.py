@@ -19,6 +19,7 @@ TOOLS = [
     ("tapeoff", "scripts/entry_tape_context.py"),
     ("reentry",  "scripts/reentry_anatomy.py"),
     ("backfill", "scripts/backfill_peak.py"),
+    ("walk",     "scripts/symbol_walk_forward.py"),
 ]
 
 print("=" * 62)

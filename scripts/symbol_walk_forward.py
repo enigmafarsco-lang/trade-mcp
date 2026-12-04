@@ -24,7 +24,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-SCRIPT_VERSION = "2026-12-04.1"
+SCRIPT_VERSION = "2026-12-05.1"
 
 PNL_KEYS = ("net_pnl_usd", "pnl_usd", "pnl", "profit")
 SYMBOL_KEYS = ("symbol", "sym")
@@ -87,6 +87,15 @@ def main() -> int:
     mid = rows[len(rows) // 2]["ts"]
     h1 = [r for r in rows if r["ts"] < mid]
     h2 = [r for r in rows if r["ts"] >= mid]
+
+    # یک برش = یک شانس. اگر فقط وسط را ببریم، ممکن است همان برش طلایی
+    # باشد. همیشه چند برش می‌زنیم و می‌بینیم نتیجه به انتخاب برش وابسته است یا نه.
+    cuts = []
+    for frac in (0.35, 0.50, 0.65):
+        cut_ts = rows[int(len(rows) * frac)]["ts"]
+        cuts.append((frac,
+                     [r for r in rows if r["ts"] < cut_ts],
+                     [r for r in rows if r["ts"] >= cut_ts]))
 
     def rank(items: list[dict[str, Any]]) -> list[tuple[str, int, float]]:
         agg: dict[str, list[float]] = {}
