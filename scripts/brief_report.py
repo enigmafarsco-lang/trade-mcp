@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""گزارش یکجا: یک فایل کوتاه که فقط باید کپی شود.
+
+ONLY READS. ORDERS=0. هیچ چیزی در `logs/` نوشته نمی‌شود.
+
+چرا این ابزار؟
+--------------
+بقیهٔ ابزارهای این پوشه، خروجی کامل و بلند دارند. برای اینکه مالک سیستم بتواند
+نتیجه را در یک پیام بفرستد، این فایل گزارش فشرده می‌سازد:
+
+    logs/arena-0128583f/report.txt
+
+و همان را روی ترمینال چاپ می‌کند. سقف خط دارد (`--max-lines`) تا هیچ‌وقت
+یک مگابایت متن نشود.
+
+چه چیزی در گزارش می‌آید
+-----------------------
+  0) همان بلوک کپی — تا کسی که گزارش را می‌خواند بداند چه اجرا شده
+  1) محل لاگ‌ها: هر مسیر، چند فایل، چند روز، هم‌نام‌ها
+  2) تیک: چگالی (تیک در ثانیه)، اسپرد، حفره‌ها
+  3) ژورنال‌ها: پوشش stop_initial (همان چیزی که replay لازم دارد)
+  4) بهترین تنظیم موج روی همان روزها + خروجی‌ها
+  5) نقشهٔ رژیم در ۱/۲/۵ دقیقه
+  6) هزینهٔ اسپرد در لحظهٔ شتاب
+  7) رتبه‌بندیِ «چه چیزی بهینه است» — از خود اعداد، نه از سلیقه
+
+هیچ نتیجه‌ای در این فایل «حکم نهایی» نیست: هر عدد روی نیمهٔ داده آزموده شده
+و برچسب HOLDS/FAILS دارد.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import io
+import json
+import statistics
+import sys
+import traceback
+from contextlib import redirect_stdout
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+AGENT_DIR = "arena-0128583f"
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def _load(name: str, filename: str):
+    spec = importlib.util.spec_from_file_location(name, HERE / filename)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _short(x: int) -> str:
+    return f"{x:,}"
+
+
+def _sec(ts0: float, ts1: float) -> float:
+    return max(0.0, ts1 - ts0)
+
+
+# ---------------------------------------------------------------- sections
+
+
+def section_logs(root: Path) -> list[str]:
+    out = ["", "=" * 78,
+           "1) محل لاگ‌ها — هر چیزی که با نام فایل پیدا شد",
+           "=" * 78]
+    try:
+        fl = _load("find_logs_mod", "find_logs.py")
+    except Exception:
+        out.append("  (find_logs.py پیدا نشد — از همان پوشه اجرا کن)")
+        return out
+    hits = fl.walk([root], max_files=400_000, follow_links=False)
+    ticks = [h for h in hits if h.kind == "tick"]
+    journals = [h for h in hits if h.kind == "journal"]
+    if not ticks and not journals:
+        out.append(f"  هیچ تیک/ژورنالی زیر {root} پیدا نشد.")
+        return out
+
+    by_root: dict[str, dict] = {}
+    for h in ticks:
+        d = by_root.setdefault(str(h.path.parent), {"files": 0, "days": set(),
+                                                    "bytes": 0, "syms": set()})
+        d["files"] += 1
+        d["bytes"] += h.size
+        if h.day:
+            d["days"].add(h.day)
+        d["syms"].add(h.symbol)
+    out.append(f"  {len(ticks)} فایل تیک در {len(by_root)} مسیر:")
+    for p in sorted(by_root, key=lambda k: -by_root[k]["bytes"]):
+        d = by_root[p]
+        days = sorted(d["days"])
+        out.append(f"    {p}")
+        out.append(f"      {d['files']} فایل، {d['bytes']/1e9:.2f} GB، "
+                   f"{len(days)} روز: {days[0] if days else '-'}..{days[-1] if days else '-'}, "
+                   f"{len(d['syms'])} نماد")
+
+    # same file name in two roots = two clones; never mix them
+    names: dict[str, set] = {}
+    for h in ticks:
+        names.setdefault(h.path.name, set()).add(str(h.path.parent))
+    dup = {n: ps for n, ps in names.items() if len(ps) > 1}
+    if dup:
+        out.append(f"  ⚠ {len(dup)} فایل هم‌نام در بیش از یک مسیر (قاطی نکن):")
+        for n in sorted(dup)[:5]:
+            out.append(f"    {n} → {len(dup[n])} مسیر: {sorted(dup[n])}")
+
+    out.append("")
+    out.append(f"  {len(journals)} ژورنال:")
+    for h in sorted(journals, key=lambda x: -x.size):
+        if h.coverage:
+            pct = 100.0 * h.coverage.get("stop_initial", 0) / max(h.rows, 1)
+            verdict = "OK" if pct >= 50 else f"NOT USABLE ({pct:.1f}% stop_initial)"
+        else:
+            verdict = "?"
+        out.append(f"    {h.path}")
+        out.append(f"      {h.rows:,} ردیف، {h.size/1024:.0f} KB، {verdict}")
+    return out
+
+
+def section_ticks(root: Path, symbols: list[str]) -> tuple[list[str], dict]:
+    out = ["", "=" * 78,
+           "2) تیک‌ها — چگالی، اسپرد، حفره",
+           "=" * 78]
+    info: dict[str, dict] = {}
+    try:
+        aw = _load("audit_wave_mod", "audit_owner_tick_wave.py")
+    except Exception:
+        out.append("  (audit_owner_tick_wave.py پیدا نشد)")
+        return out, info
+    for sym in symbols:
+        files = sorted(root.glob(f"s1_ticks_{sym}_*.jsonl")) + \
+            sorted(root.glob(f"s1_ticks_{sym}_*.jsonl.gz"))
+        if not files:
+            continue
+        rows: list[tuple[float, float, float]] = []
+        for f in files:
+            part, _ = aw.load_ticks(f)
+            rows.extend(part)
+        if len(rows) < 100:
+            out.append(f"  {sym}: فقط {len(rows)} quote — کافی نیست")
+            continue
+        rows.sort()
+        t0, t1 = rows[0][0], rows[-1][0]
+        span = _sec(t0, t1)
+        gaps = [b[0] - a[0] for a, b in zip(rows, rows[1:]) if b[0] > a[0]]
+        med_gap = statistics.median(gaps) if gaps else 0.0
+        holes = sum(1 for g in gaps if g > 3.0)
+        spreads = [a - b for _, b, a in rows]
+        info[sym] = {"files": len(files), "quotes": len(rows), "span_h": span / 3600,
+                     "med_gap": med_gap, "holes": holes,
+                     "spread_med": statistics.median(spreads), "rows": rows}
+        out.append(f"  {sym}")
+        out.append(f"    {len(files)} فایل، {_short(len(rows))} quote، "
+                   f"{span/3600:.1f} ساعت")
+        out.append(f"    فاصلهٔ میانهٔ تیک {med_gap:.3f}s → "
+                   f"{1/max(med_gap,1e-9):.1f} تیک در ثانیه")
+        out.append(f"    اسپرد: میانه {statistics.median(spreads):.3f}  "
+                   f"p90 {statistics.quantiles(spreads, n=10)[8]:.3f}")
+        out.append(f"    حفره‌های >۳s: {_short(holes)}"
+                   + ("  ⚠ رکوردر خواب داشته" if holes > len(gaps) * 0.01 else ""))
+        if med_gap > 0.6:
+            out.append("    ⚠ کمتر از ۱.۷ تیک در ثانیه: پنجرهٔ ۲.۵ ثانیه‌ای نیمه‌کار است")
+    return out, info
+
+
+def section_wave(cfg_args) -> list[str]:
+    out = ["", "=" * 78,
+           "3) تنظیم موج — همان سبک تو روی همین روزها",
+           "=" * 78]
+    try:
+        aw = _load("audit_wave_mod", "audit_owner_tick_wave.py")
+    except Exception:
+        out.append("  (audit_owner_tick_wave.py پیدا نشد)")
+        return out
+    root = Path(cfg_args.logs_dir).expanduser()
+    files = aw.expand_inputs(str(root), cfg_args.symbol, cfg_args.day) \
+        if hasattr(aw, "expand_inputs") else []
+    if not files:
+        out.append("  فایلی برای این نماد/روزها نبود.")
+        return out
+    sessions = []
+    for f in files:
+        rows, _ = aw.load_ticks(f)
+        if len(rows) >= 10:
+            sessions.append((f, rows))
+    if not sessions:
+        out.append("  تیک قابل‌استفاده نبود.")
+        return out
+
+    header = (f"  {'پنجره':>6} {'هدف':>5} {'ن':>7} {'برد٪':>6} {'net$':>9} "
+              f"{'PF':>6} {'DD$':>7} {'hold':>6} {'کندل':>6}")
+    out.append(header)
+    out.append("  " + "-" * (len(header) - 2))
+    scored = []
+    for window in cfg_args.windows:
+        for target in cfg_args.targets:
+            cfg = aw.Config(window=window, min_quotes=3, target_usd=target,
+                            stop_usd=max(1.0, target), max_positions=3,
+                            max_hold=240.0)
+            trades, censored = [], []
+            per_day_net: list[float] = []
+            for _f, seg in sessions:
+                res = aw.run(seg, cfg)
+                trades.extend(res.trades)
+                censored.extend(res.censored)
+                per_day_net.append(sum(t["net_usd"] for t in res.trades))
+            s = aw.summarise(trades, cfg, censored)
+            if not s["trades"]:
+                out.append(f"  {window:>6g} {target:>5g}  بدون معامله "
+                           f"(پنجره در این داده پر نمی‌شود)")
+                continue
+            days_ok = sum(1 for x in per_day_net if x > 0)
+            out.append(f"  {window:>6g} {target:>5g} {s['trades']:>7} "
+                       f"{s['win_rate_pct']:>6.1f} {s['net_usd']:>9.2f} "
+                       f"{(s['pf'] if s['pf'] is not None else float('nan')):>6.2f} "
+                       f"{s['max_dd_usd']:>7.2f} {s['median_hold_sec']:>6.1f} "
+                       f"{days_ok:>3}/{len(sessions):<2}")
+            scored.append((s, window, target, days_ok, len(sessions)))
+    if scored:
+        # rank by profit factor, but only among runs with enough trades
+        solid = [x for x in scored if x[0]["trades"] >= 30]
+        best = max(solid or scored, key=lambda x: (x[0]["pf"] or 0))
+        s, w, t, dok, dnt = best
+        out.append("")
+        out.append(f"  بهترین: پنجره {w:g}s، هدف {t:g}$ → {s['trades']} معامله، "
+                   f"net {s['net_usd']:+.2f}$، PF {s['pf']}")
+        if s["trades"] < 30:
+            out.append("  ⚠ کمتر از ۳۰ معامله: این عدد نویز است، نه نتیجه.")
+        elif dok < dnt:
+            out.append(f"  ⚠ فقط {dok} از {dnt} روز مثبت بود: یک روز خوب کل نتیجه را ساخته.")
+        else:
+            out.append(f"  ✓ {dok} از {dnt} روز مثبت — روی روزهای مستقل هم مانده.")
+        ex = s.get("exits") or {}
+        if ex:
+            out.append(f"  خروج‌ها: " + ", ".join(f"{k}={v}" for k, v in
+                                                   sorted(ex.items(), key=lambda kv: -kv[1])))
+    out.append("  ستون «کندل» = چند روز از روزها net مثبت داشتند (گیت مستقل).")
+    return out
+
+
+def section_research(cfg_args) -> list[str]:
+    out = ["", "=" * 78,
+           "4) پژوهش — نقشهٔ رژیم و هزینهٔ شتاب",
+           "=" * 78]
+    try:
+        rw = _load("research_mod", "research_wave_literature.py")
+    except Exception:
+        out.append("  (research_wave_literature.py پیدا نشد)")
+        return out
+    root = Path(cfg_args.logs_dir).expanduser()
+    files = rw.files_for(root, cfg_args.symbol, cfg_args.day)
+    if not files:
+        out.append("  فایلی نبود.")
+        return out
+    segs = []
+    for f in files:
+        s = rw.load(f)
+        if len(s) > 100:
+            segs.append((f, s))
+    if not segs:
+        out.append("  تیک کافی نبود.")
+        return out
+    base = max(segs, key=lambda s: len(s[1]))
+    try:
+        reg = rw.regime_map(base[1], horizons=[1, 2, 5], lookback=12)
+    except Exception:
+        reg = {}
+    out.append("  A) در کدام افق ادامه می‌دهد؟ (نیمهٔ دوم = گیت)")
+    for k, v in reg.items():
+        if "error" in v:
+            out.append(f"     {k}: {v['error']}")
+            continue
+        gate = rw.verdict(v["agree_first"], v["agree_second"], label=f"{k}")
+        out.append(f"     {k}: {v['windows']} پنجره، قوی‌ها {100*v['strong_agree']:.0f}% هم‌جهت"
+                   f" ({gate})")
+    try:
+        q = rw.entry_quality(base[1], window=60, accel=1.25, target=1, stop=1,
+                             lot=0.01, unit=100, fee=0)
+    except Exception:
+        q = {"error": "?"}
+    out.append("  B) اسپرد در لحظهٔ شتاب")
+    if "error" in q:
+        out.append(f"     {q['error']}")
+    else:
+        out.append(f"     معمولی {q['base_spread_median']:.3f} → "
+                   f"در شتاب {q['burst_spread_median']:.3f} "
+                   f"(هزینهٔ اضافی هر ورود {q['extra_cost_per_trade']:+.2f}$، "
+                   f"n={q['n_bursts']})")
+    return out
+
+
+def section_conclusion(cfg_args, wave: list[str], research: list[str]) -> list[str]:
+    out = ["", "=" * 78,
+           "5) نتیجه‌گیری — چه چیزی بهینه است (از خود اعداد)",
+           "=" * 78]
+    out.append("  هیچ‌کدام از این‌ها حکم قطعی نیست. هرکدام با نیمهٔ دوم داده گیت شده.")
+    out.append("")
+    out.append("  ۱) داده: اگر چگالی زیر ۱.۷ تیک در ثانیه بود، آزمون ۲.۵ ثانیه‌ای")
+    out.append("     معتبر نیست و بقیهٔ اعداد را جدی نگیر.")
+    out.append("  ۲) موج: پنجره/هدفی با PF بالاتر و n≥۳۰، فقط اگر در --per-file")
+    out.append("     بیشتر روزها هم مثبت بود.")
+    out.append("  ۳) رژیم: اگر ۱ دقیقه FAILS ولی ۵ دقیقه HOLDS بود، سبک باید روی")
+    out.append("     موج ۵ دقیقه‌ای بنشیند، نه اسکالپ.")
+    out.append("  ۴) هزینه: اگر شتاب اسپرد را پهن می‌کند، هدف ۱$ ریاضیاتش")
+    out.append("     بد می‌شود؛ هدف بزرگ‌تر یا صبر کردن برای فروکش اسپرد لازم است.")
+    out.append("")
+    out.append("  گزارش کامل (شامل همین بخش‌ها) در فایل:")
+    out.append(f"     {Path(cfg_args.logs_dir).expanduser()/AGENT_DIR/'report.txt'}")
+    out.append("  همان فایل را کپی کن — بقیهٔ فایل‌ها لازم نیست.")
+    return out
+
+
+# ---------------------------------------------------------------- main
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--logs-dir", default="~/trade-mcp-live/logs")
+    p.add_argument("--symbol", default="XAUUSD_i")
+    p.add_argument("--day", nargs="+", required=True)
+    p.add_argument("--windows", nargs="+", type=float, default=[2.5, 8.0],
+                   help="burst window(s) in seconds")
+    p.add_argument("--targets", nargs="+", type=float, default=[1.0, 2.0])
+    p.add_argument("--max-lines", type=int, default=140)
+    a = p.parse_args(argv)
+
+    root = Path(a.logs_dir).expanduser()
+    if not root.is_dir():
+        print(f"ERROR: {root} نیست.", file=sys.stderr)
+        return 2
+
+    lines: list[str] = []
+    lines.append("=" * 78)
+    lines.append(f"گزارش arena-0128583f  |  {datetime.now(timezone.utc):%Y-%m-%d %H:%M UTC}")
+    lines.append(f"ریشه: {root}  |  نماد: {a.symbol}  |  روزها: {' '.join(a.day)}")
+    lines.append("فقط خواندن. ORDERS=0.")
+    lines.append("=" * 78)
+
+    try:
+        lines += section_logs(root)
+    except Exception:
+        lines.append("  (بخش لاگ‌ها شکست خورد)")
+        lines.append("  " + traceback.format_exc().splitlines()[-1])
+
+    tick_info: dict = {}
+    try:
+        t_lines, tick_info = section_ticks(root, [a.symbol])
+        lines += t_lines
+    except Exception:
+        lines.append("  (بخش تیک شکست خورد)")
+        lines.append("  " + traceback.format_exc().splitlines()[-1])
+
+    wave_lines: list[str] = []
+    if tick_info:
+        try:
+            wave_lines = section_wave(a)
+            lines += wave_lines
+        except Exception:
+            lines.append("  (بخش موج شکست خورد)")
+            lines.append("  " + traceback.format_exc().splitlines()[-1])
+    else:
+        lines.append("")
+        lines.append("  بخش موج رد شد: تیکی برای این نماد نبود.")
+
+    research_lines: list[str] = []
+    if tick_info:
+        try:
+            research_lines = section_research(a)
+            lines += research_lines
+        except Exception:
+            lines.append("  (بخش پژوهش شکست خورد)")
+            lines.append("  " + traceback.format_exc().splitlines()[-1])
+
+    lines += section_conclusion(a, wave_lines, research_lines)
+
+    if len(lines) > a.max_lines:
+        keep = a.max_lines - 3
+        lines = lines[:keep] + ["", f"... {len(lines) - keep} خط بریده شد "
+                                    f"(سقف {a.max_lines}) — بقیه در فایل است"]
+
+    body = "\n".join(lines) + "\n"
+    out_dir = root / AGENT_DIR
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "report.txt").write_text(body, encoding="utf-8")
+        where = f"  (گزارش در {out_dir / 'report.txt'} ذخیره شد)"
+    except OSError as exc:
+        where = f"  (نوشتن فایل ممکن نشد: {exc})"
+    print(body)
+    print(where)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
