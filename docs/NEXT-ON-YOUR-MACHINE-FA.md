@@ -86,7 +86,16 @@ python3 ./scripts/audit_owner_tick_wave.py \
   --json /tmp/xau-wave-8d.json
 ```
 
-این ممکن است ۲–۴ دقیقه طول بکشد (۲ گیگابایت). اگر `--day` را کمتر بدهی سریع‌تر است.
+روی دادهٔ آزمایشی ۵۳ مگابایتی (۱.۲ میلیون quote) هر اجرا حدود ۱۴ ثانیه طول کشید و ۳۵۰ مگابایت RAM گرفت. پس ۲ گیگابایت تو تقریباً **۹ دقیقه و شاید ۱.۴ گیگابایت RAM** می‌خواهد. اگر ماشین کم‌حافظه است، روزها را دو دسته کن:
+
+```bash
+for d in 20261126 20261127 20261128 20261129; do
+  python3 ./scripts/audit_owner_tick_wave.py --logs-dir ~/trade-mcp-live/logs \
+    --symbol XAUUSD_i --day $d --targets 1 --max-positions 2 --per-file
+done
+```
+
+ابزار بالای ۲ میلیون quote خودش یک خط `memory` چاپ می‌کند تا بدانی چقدر جا گرفته.
 
 ### چطور بخوانی
 
