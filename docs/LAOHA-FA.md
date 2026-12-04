@@ -4,19 +4,29 @@
 
 ```bash
 cd ~/lat-audit
-curl -sSLo a.tgz --retry 3 "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/8848c4f5ef038619ef042d5c3d07ea7bbcca60e5"
+rm -f a.tgz
+curl -sSLo a.tgz --retry 3 --retry-delay 2 "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/2e9102e21b8bdb54cfef61dc873fecd7aed9d86b"
+ls -l a.tgz          # باید ~۲.۴ مگابایت باشد
 tar -xzf a.tgz --strip-components=1 --wildcards '*/scripts/census.py'
 python3 ./scripts/census.py
 ```
 
-خودش این چهار پوشه را می‌گردد:
+> اگر `gzip: not in gzip format` دیدی، دانلود نشده. `a.tgz` را پاک کن و
+> همان `curl` را دوباره بزن. `tar` روی فایل خراب هم خطای گمراه‌کننده می‌دهد.
+
+خودش این پوشه‌ها را می‌گردد — **از جمله دیسک قدیمی**:
 
 ```
 ~/trade-mcp-live/logs
 ~/trade-mcp-live/reports
 ~/lat-audit/logs
 ~/trade-mcp/logs
+/media/joshua/SATA500/Trade/trade-mcp/logs      ← تاریخچه‌ی چندروزه
+/media/joshua/SATA500/Trade/trade-mcp/reports
 ```
+
+**تاریخچه‌ی چندروزه روی SATA500 است، نه در home.** home فقط نشست جاری را دارد.
+پس تحلیل درست باید هر دو را با هم بخواند.
 
 ## چه می‌گوید
 
@@ -60,6 +70,26 @@ python3 ./scripts/census.py
   ردیف JSON: 900   با stop_initial: 12 (1.3%)
   بازه: 2026-12-03 … 2026-12-03  (1 روز)
 ```
+
+## نمونه‌ی خروجی با دو دیسک
+
+```
+--------------------------------------------------------------------
+  ژورنال معاملات چندنمادی   (2 فایل، 182K, 742 خط)
+  چه دارد: هر خط یک معامله‌ی بسته‌شده
+        1 فایل  /home/joshua/trade-mcp-live/logs
+        1 فایل  /media/joshua/SATA500/Trade/trade-mcp/logs
+  ردیف JSON: 742
+  با stop_initial: 5 (0.67%)
+  بازه: 2026-11-28 … 2026-12-04  (8 روز)
+  نمونه:
+      181K  /media/.../multi_symbol_aw_v5_trades.jsonl
+        1K  /home/.../multi_symbol_aw_v5_trades.jsonl
+```
+
+دو فایل **هم‌نام** روی دو دیسک. `stop_geometry_test.py` و `peak_anatomy.py`
+هر دو را با هم می‌خوانند (الگوی `*trades*.jsonl`)، پس آرشیو قدیمی خودش
+وارد تحلیل می‌شود.
 
 ## اگر پوشه‌ی دیگری داری
 
