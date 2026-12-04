@@ -147,13 +147,62 @@ def summary(trades: list[dict[str, Any]], days: float) -> dict[str, Any]:
     }
 
 
-def export(mt5, out_dir: Path, days: int = 365) -> dict[str, Any]:
-    """Pull every deal from the terminal and write the two files."""
+def export(mt5, out_dir: Path, days: int = 365, enrich: bool = False) -> dict[str, Any]:
+    """Pull every deal from the terminal and write the two files.
+
+    With ``enrich`` the excursions are measured from tick history before the
+    CSV is written, so mfe_points / mae_points are populated for every trade
+    the terminal still has ticks for -- and left blank for the rest.
+    """
     now = int(time.time())
     deals = mt5.deals(now - int(days) * 86400, now + 86400)
     trades = pair_positions(deals)
+    measured = enrich_excursions(mt5, trades) if (enrich and trades) else 0
     out_dir = Path(out_dir).expanduser()
     write_csv(out_dir / "deals.csv", deals, DEAL_FIELDS)
     write_csv(out_dir / "trades.csv", trades, TRADE_FIELDS)
     return {"deals": len(deals), "trades": len(trades),
-            "dir": str(out_dir), "stats": summary(trades, days)}
+            "measured": measured, "dir": str(out_dir),
+            "stats": summary(trades, days)}
+
+
+def enrich_excursions(mt5, trades: list[dict[str, Any]], pad_s: int = 60,
+                      max_ticks: int = 100000) -> int:
+    """Fill mfe_points / mae_points from the ticks inside each trade's life.
+
+    Gate 5 of the audit asks whether the stop loss was doing anything. A stop
+    only matters if price actually went against the position far enough to
+    reach it. Without MFE/MAE that question can only be guessed at, and the
+    guess has been wrong before ("the stop costs nothing" was an assertion, not
+    a measurement). This measures it: for every trade, the best and worst
+    excursion while it was open, in points.
+
+    Returns how many trades got measured. A trade the terminal has no ticks for
+    is left blank rather than filled with a zero -- a missing measurement and a
+    measured flat trade are not the same thing.
+    """
+    done = 0
+    for t in trades:
+        dg = _digits_for(t["symbol"], t["open_price"])
+        point = 10.0 ** (-dg)
+        try:
+            r = mt5.ticks_history(t["symbol"], int(t["open_time"]) - pad_s,
+                                  int(t["close_time"]) + pad_s, max_ticks)
+        except Exception:
+            continue
+        ticks = r.get("ticks") or []
+        if not ticks:
+            continue
+        buy = t["side"] == "buy"
+        best = worst = 0.0
+        for q in ticks:
+            px = _f(q.get("bid")) if buy else _f(q.get("ask"))
+            if px <= 0:
+                continue
+            move = (px - t["open_price"]) if buy else (t["open_price"] - px)
+            best = max(best, move)
+            worst = min(worst, move)
+        t["mfe_points"] = round(best / point, 1)
+        t["mae_points"] = round(worst / point, 1)   # negative = against you
+        done += 1
+    return done

@@ -35,6 +35,15 @@ def build_app(cfg: Config | None = None, backend: str | None = None) -> App:
 
         bridge = MockBridge()
         LOG.info("using MOCK backend - synthetic data, no broker")
+    elif mode == "file":
+        # No socket, no terminal allow-list, no Wine GUI. The EA and Python
+        # share a folder inside MQL5\Files, which an Expert Advisor can always
+        # read and write. This is the transport that works when SocketConnect
+        # is blocked with error 4014.
+        from .bridge.file import FileBridge
+
+        bridge = FileBridge(files_dir=cfg.files_dir)
+        LOG.info("using FILE backend - shared folder inside MQL5/Files")
     else:
         from .bridge.server import BridgeServer
 

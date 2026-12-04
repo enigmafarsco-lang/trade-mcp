@@ -120,6 +120,22 @@ class MT5:
     def deals(self, date_from: int = 0, date_to: int = 0) -> list[dict[str, Any]]:
         return list(self.request("history_deals", date_from=date_from, date_to=date_to) or [])
 
+    def ticks_history(self, symbol: str, date_from: int, date_to: int,
+                      limit: int = 200000) -> dict[str, Any]:
+        """Every two-sided tick between two unix timestamps.
+
+        `DataTick` returns only the current tick, which cannot measure what
+        happens after a move. This asks for the whole range. The terminal only
+        holds ticks it has downloaded -- if the answer is empty, open a chart
+        of that symbol and scroll back first.
+        """
+        data = self.request("ticks_history", symbol=symbol,
+                            from_ts=int(date_from), to_ts=int(date_to),
+                            limit=int(limit))
+        if isinstance(data, dict):
+            return data
+        return {"ticks": list(data or [])}
+
     def calc_order(
         self, symbol: str, side: str, volume: float, price: float = 0.0
     ) -> dict[str, Any]:

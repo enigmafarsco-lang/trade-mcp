@@ -200,11 +200,22 @@ def cmd_export(args: argparse.Namespace) -> int:
         st = app.mt5.status()
         if not st.get("ea_connected"):
             print("  !! the Expert Advisor is not connected.")
-            print("     open MetaTrader, attach TradeMCPConnector to a chart,")
-            print("     and make sure InpAllowTrading / bridge port match.")
+            if st.get("transport") == "file":
+                print("     1. copy mt5-connector/TradeMCPFile.mq5 into MQL5/Experts")
+                print("     2. compile it in MetaEditor (F7)")
+                print("     3. drag it onto any chart and press Allow Algo Trading")
+                print(f"     looking in: {st.get('ea_dir')}")
+            else:
+                print("     open MetaTrader, attach TradeMCPConnector to a chart,")
+                print("     and make sure InpAllowTrading / bridge port match.")
             print(f"     status: {st}")
             return 2
-        res = export(app.mt5, Path(args.out), days=args.days)
+        if args.ticks:
+            print("  measuring MFE/MAE from tick history (this takes a while) ...")
+        res = export(app.mt5, Path(args.out), days=args.days,
+                     enrich=bool(args.ticks))
+        if args.ticks:
+            print(f"    measured {res['measured']} of {res['trades']} trades")
     finally:
         app.close()
 
@@ -223,6 +234,68 @@ def cmd_export(args: argparse.Namespace) -> int:
     print("  next: python3 scripts/trade_audit.py --csv",
           f"{res['dir']}/trades.csv")
     return 0
+
+
+def cmd_ticks(args: argparse.Namespace) -> int:
+    """Export tick history for a symbol and date range, straight out of the terminal."""
+    import json
+    import time
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    from .app import build_app
+    from .config import Config
+
+    def epoch(s):
+        if s.isdigit():
+            return int(s)
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return int(dt.timestamp())
+
+    t_from, t_to = epoch(args.date_from), epoch(args.date_to)
+    app = build_app(Config.from_env())
+    out = Path(args.out).expanduser()
+    out.mkdir(parents=True, exist_ok=True)
+    total = 0
+    try:
+        st = app.mt5.status()
+        if not st.get("ea_connected"):
+            print(f"  !! EA not connected: {st}")
+            print("     attach mt5-connector/TradeMCPFile.mq5 to a chart and "
+                  "set BACKEND=file")
+            return 2
+        for sym in args.symbol:
+            got, cursor = [], t_from
+            while cursor < t_to:
+                chunk_end = min(cursor + args.chunk, t_to)
+                r = app.mt5.ticks_history(sym, cursor, chunk_end, args.limit)
+                got += r.get("ticks") or []
+                if r.get("truncated"):
+                    # The EA hit its per-reply row cap. Resume from the last
+                    # tick it actually sent -- advancing to chunk_end here
+                    # would drop every tick between the two, silently.
+                    last = int(r.get("last") or 0)
+                    if last <= cursor:
+                        print(f"  !! {sym}: truncated with no progress at "
+                              f"{cursor}; stopping this range")
+                        break
+                    cursor = last + 1
+                else:
+                    cursor = chunk_end
+            path = out / f"s1_ticks_{sym}_{time.strftime('%Y%m%d', time.gmtime(t_from))}.jsonl"
+            with open(path, "w") as fh:
+                for t in got:
+                    fh.write(json.dumps({"ts": t["time"], "bid": t["bid"],
+                                         "ask": t["ask"]}) + "\n")
+            print(f"  {sym:<20}{len(got):>9,} ticks  →  {path.name}")
+            total += len(got)
+    finally:
+        app.close()
+    print(f"  total {total:,} ticks in {out}")
+    print("  next: bash scripts/run_burst_hold.sh (it reads these logs)")
+    return 0 if total else 1
 
 
 def cmd_tools(args: argparse.Namespace) -> int:
@@ -270,7 +343,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_export.add_argument("--out", default="~/lat-audit/trades",
                           help="folder for deals.csv and trades.csv")
     p_export.add_argument("--days", type=int, default=365)
+    p_export.add_argument("--ticks", action="store_true",
+                          help="also measure MFE/MAE from tick history (slow)")
     p_export.set_defaults(func=cmd_export)
+
+    p_ticks = sub.add_parser("ticks", help="export tick history from the terminal")
+    p_ticks.add_argument("--symbol", nargs="+", required=True)
+    p_ticks.add_argument("--from", dest="date_from", required=True,
+                         help="YYYY-MM-DD or unix seconds")
+    p_ticks.add_argument("--to", dest="date_to", required=True,
+                         help="YYYY-MM-DD or unix seconds")
+    p_ticks.add_argument("--out", default="~/trade-mcp-live/logs")
+    p_ticks.add_argument("--chunk", type=int, default=3600,
+                         help="seconds per request (default 1h)")
+    p_ticks.add_argument("--limit", type=int, default=200000)
+    p_ticks.set_defaults(func=cmd_ticks)
 
     p_tools = sub.add_parser("tools", help="list the exposed MCP tools")
     p_tools.set_defaults(func=cmd_tools)
