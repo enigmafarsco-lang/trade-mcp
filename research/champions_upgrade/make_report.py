@@ -10,6 +10,12 @@ train2 = json.load(open(R + '/results_train2.json'))
 oos = json.load(open(R + '/results_oos.json'))
 y24 = json.load(open(R + '/results_2024.json'))
 fav = json.load(open(R + '/results_oos_favpath.json'))
+rtrain = json.load(open(R + '/results_regime_train.json'))
+roos = json.load(open(R + '/results_regime_oos.json'))
+rdec = json.load(open(R + '/results_regime_decomp.json'))
+cons = json.load(open(R + '/results_consolidated.json'))
+RT = {r['variant']: r['summary'] for r in rtrain}
+RO = {r['variant']: r['summary'] for r in roos}
 
 def get(rs, v):
     return next(x for x in rs if x['variant'] == v)
@@ -20,6 +26,16 @@ def usd(x, d=2):
     return fa(('+' if x >= 0 else '−') + f'{abs(x):,.{d}f}')
 def n(x, d=3): return fa(f'{x:.{d}f}')
 def pc(x, d=1): return fa(f'{x:.{d}f}') + '٪'
+
+def _rrow(v):
+    t, o = RT[v], RO[v]
+    dd = fa(f"{o['max_dd_usd_after']:.2f}")
+    return (f"| `{v}` | {usd(t['net_after_cost_usd'])} | {n(t['pf'])} | "
+            f"{usd(o['net_after_cost_usd'])} | {n(o['pf'])} | {dd} |")
+regime_rows = "\n".join(_rrow(v) for v in ('pyramid_1r', 'pyr1r_er30', 'pyr1r_chop62', 'pyr1r_sess717'))
+er_rows = "\n".join(f"| {fa(b)} | {fa(rdec['by_er'][b]['n'])} | {usd(rdec['by_er'][b]['net'])} |"
+                    for b in ('<0.15', '0.15-0.30', '0.30-0.45', '>=0.45'))
+f05 = cons['pyramid1r_frac05']['oos']
 
 B = get(train, 'baseline'); P = get(train, 'pyramid_1r')
 OB = get(oos, 'baseline'); OP = get(oos, 'pyramid_1r')
@@ -411,7 +427,36 @@ doc += f"""
 - **قطع‌کننده‌ی ضررِ روزانه** (`pyr1r_dll2/3`): هرگز فعال نشد — چون ضررها ~۱ معامله در روز پخش‌اند، نه در یک روزِ بد. نتیجه دقیقاً برابرِ pyramid_1r.
 - **مکث پس از ضررهای پیاپی** (`pyr1r_cl3`، ۳ ضرر → مکث ۲۴ساعت): **بدتر کرد** — سود {fa('340.68')}→{fa('245.51')}$ و DD {fa('86.79')}→{fa('131.11')}$؛ چون برنده‌ها را هم پراند. `cl4` اصلاً فعال نشد.
 
-**درس:** قاعده‌های ریسکِ ساده، ماهِ رِنج را قابل‌اتکا رفع نمی‌کنند و حتی می‌توانند بدتر کنند (تله‌ی بیش‌برازش — مثل `adx_no_cap`). لبه‌ی استراتژی در گرفتنِ موج‌های بزرگ است؛ خون‌ریزیِ رِنج هزینه‌ی همان لبه است. **راهبردی که سوددهی را قابل‌اتکا بالا می‌برد، تنوع‌بخشی است:** غربالِ چند نماد و معامله‌ی سبدی از نمادهای لبه‌دار (هر نماد در زمانِ متفاوتی رِنج می‌شود ⇒ اکوییتیِ سبد صاف‌تر). اول آن را می‌رویم؛ بهینه‌سازیِ سیگنال فقط با تأییدِ OOS.
+**درس:** قاعده‌های ریسکِ ساده، ماهِ رِنج را قابل‌اتکا رفع نمی‌کنند و حتی می‌توانند بدتر کنند (تله‌ی بیش‌برازش — مثل `adx_no_cap`). لبه‌ی استراتژی در گرفتنِ موج‌های بزرگ است؛ خون‌ریزیِ رِنج هزینه‌ی همان لبه است. طبق تصمیمِ جدید، فعلاً روی **یک نماد (طلا)** می‌مانیم و روش را با تکیه بر پژوهشِ اینترنتی درست می‌کنیم؛ تنوع‌بخشیِ چند نماد به فازِ بعد موکول شد (ابزارش آماده است). ادامه در §۶-۹.
+
+
+### ۶-۹) پژوهشِ اینترنتی برای رفعِ رِنج — سه گیتِ رژیم آزموده و رد شدند (طلا)
+
+طبق درخواست، روی همان یک نماد ماندیم و ادبیات را جستیم. استانداردِ ادبیات برای سیستم‌های روندی: **سیگنال دست‌نخورده؛ یک گیتِ رژیم جلوی ورود در بازارِ بی‌جهت را بگیرد.** سه گیتِ کلاسیک با پارامترهای خودِ مقالات (نه fit روی داده‌ی ما) پیاده و آزموده شد:
+
+- **`pyr1r_er30`** — نسبت کارایی کافمن: ER = |Close − Close[N]| / Σ|Close[i] − Close[i−1]| روی {fa('24')} کندل H1 بسته؛ ورود فقط اگر ER ≥ {fa('0.30')} (کنوانسیون کافمن). منابع: [StrategyQuant](https://strategyquant.com/codebase/kaufmans-efficiency-ratio-ker/)، [Coinquant](https://www.coinquant.ai/blog/efficiency-ratio-strategy-backtest-on-ethereum-testing-kaufman-s-trend-filter) («وتو است نه رأی»)، [LuxAlgo](https://www.luxalgo.com/library/concept/kaufman-efficiency-ratio/).
+- **`pyr1r_chop62`** — شاخص رِنج: CHOP = {fa('100')}×log10(ΣTR({fa('14')}) / (HH−LL)) / log10({fa('14')}) روی H1 بسته؛ ورود فقط اگر CHOP ≤ {fa('61.8')} (آستانه‌ی استاندارد). منابع: [BabyPips](https://www.babypips.com/learn/forex/choppiness-index-chop)، [LuxAlgo](https://www.luxalgo.com/blog/chop-zone-indicator-identifying-choppy-vs-trending-markets/).
+- **`pyr1r_sess717`** — ورود M5 فقط {fa('07')}–{fa('17')} UTC (لندن تا پایان اورلپ؛ حذف بعدازظهرِ کم‌عمق نیویورک). داده‌ی ساعتی طلا: شلوغ‌ترین ساعت‌ها {fa('12')}–{fa('14')} UTC با رنج >{fa('25')}$؛ منابع: [Edge-Forex](https://edge-forex.com/best-time-to-trade-gold)، [GoldScalpers](https://goldscalpers.com/blog/best-time-to-trade-gold)، [Tradin](https://tradin.com/blog/gold-trading-hours).
+
+همچنین ادبیاتِ هرم ([LuxAlgo](https://www.luxalgo.com/library/concept/pyramiding/)، [ForexOP](https://forexop.com/anti-martingale-trading-system/)، [FXNX](https://fxnx.com/en/blog/pyramiding-positions-forex-how-scale-trades)) طراحی فعلی را **تأیید** کرد: افزودن فقط به برنده، قفل جمعی، سقف لایه ({fa('3')} ≈ قواعد Turtle). هشدارِ مشترک همه: «هرم در رِنج بد پر می‌شود» ⇒ درمانِ پیشنهادی همان گیتِ رژیم بود. لایه‌ی کاهنده (`pyramid1r_frac05`، پیشنهادِ inverted pyramid) هم قبلاً آزموده شده بود: OOS {usd(f05['net_after_cost_usd'])} / PF {n(f05['pf'])} در برابرِ {usd(RO['pyramid_1r']['net_after_cost_usd'])} / {n(RO['pyramid_1r']['pf'])} ⇒ بدتر؛ رد.
+
+**نتیجه روی مرجع (Train = ژانویه–ژوئن ۲۰۲۵، OOS = ژوئیه–دسامبر ۲۰۲۵، Exness):**
+
+| واریانت | Train net$ | Train PF | OOS net$ | OOS PF | OOS DD$ |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+{regime_rows}
+
+`pyramid_1r` دقیقاً اعداد لب را بازتولید کرد ⇒ مقایسه سیب‌با‌سیب. **حکم: هر سه گیت رد.** ER هر دو پنجره را بدتر کرد؛ CHOP و سشن فقط train را کمی بهتر کردند و OOS را بدتر — همان امضای بیش‌برازش که در `adx_no_cap` دیدیم.
+
+**چرا؟ تجزیه‌ی معاملاتِ OOS بر اساس ER در لحظه‌ی ورود** (ابزار: `analyze_regime.py`):
+
+| ER(24) هنگام ورود | تعداد | net$ |
+| :--- | ---: | ---: |
+{er_rows}
+
+یعنی **هر چهار سطل سودده‌اند** — ورودهای «رِنج» هم پول درمی‌آورند، چون لبه‌ی این سیستم گرفتنِ ایمپالسِ **زودرس** است و ER/CHOP دیر تأیید می‌کنند. ساعت‌های {fa('18')}–{fa('20')} UTC هم سودده بودند (+{fa('105')}/+{fa('252')}/+{fa('94')}$) ⇒ بریدنِ بعدازظهر، برنده می‌بُرد (اکتبر: {fa('948')}→{fa('510')}$). خودِ مقالات هم پیش‌بینی کرده بودند: «هزینه‌ی پرهیز از chop، از دست دادنِ روندِ زودرس است».
+
+**نتیجه‌ی صادقانه:** خون‌ریزیِ ماهِ رِنج (اوت/فوریه)، حقِ بیمه‌ی همان لبه است و با گیتِ استاندارد حذف نمی‌شود. روش دست‌نخورده می‌ماند = `pyramid_1r`؛ اهرمِ کنترلِ افت، اندازه‌ی ریسک (`--risk-pct`) است نه دستکاری سیگنال. knobs گیت‌ها در لب ماندند (پیش‌فرض خاموش) تا روی سالِ خودِ الپاری — که اوتِ رِنج را دارد — تأییدِ نهایی بگیرند؛ اگر آنجا هم برنده بُرند، این خط برای همیشه بسته می‌شود. سندِ کاملِ پژوهش: `docs/RESEARCH-RANGE-FIX-FA.md`.
 
 
 ---

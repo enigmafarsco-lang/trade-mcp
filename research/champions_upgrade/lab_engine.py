@@ -5,6 +5,7 @@ byte-identical to the vendored base engine (verified by test_pristine.py).
 Research only; production engine is untouched. ORDERS=0.
 """
 from __future__ import annotations
+import math
 from typing import Any
 from trade_mcp.champions_paper_engine import ChampionsPaperEngine, _iso_utc
 from trade_mcp.m1_momentum import (
@@ -23,8 +24,24 @@ class LabChampions(ChampionsPaperEngine):
                  lab_cooldown_bars: int = 0, lab_pyr_step_r: float = 0.0,
                  lab_pyr_frac: float = 1.0, lab_pyr_max_legs: int = 1,
                  lab_daily_loss_pct: float = 0.0,
-                 lab_consec_loss_n: int = 0, lab_consec_pause_hours: float = 24.0, **kw):
+                 lab_consec_loss_n: int = 0, lab_consec_pause_hours: float = 24.0,
+                 lab_regime_er_min: float = 0.0, lab_regime_er_n: int = 24,
+                 lab_chop_max: float = 0.0, lab_chop_n: int = 14,
+                 lab_m5_sess_start: int = -1, lab_m5_sess_end: int = -1, **kw):
         super().__init__(**kw)
+        # Literature-grounded regime gates (default off): Kaufman ER veto, CHOP veto,
+        # gold session window. ER/CHOP computed on CLOSED H1 bars, gate both engines;
+        # session window gates M5 only (H1 engine is already London 08-16).
+        self.lab_regime_er_min = float(lab_regime_er_min)
+        self.lab_regime_er_n = int(lab_regime_er_n)
+        self.lab_chop_max = float(lab_chop_max)
+        self.lab_chop_n = int(lab_chop_n)
+        self.lab_m5_sess_start = int(lab_m5_sess_start)
+        self.lab_m5_sess_end = int(lab_m5_sess_end)
+        self._lab_er_h1 = None
+        self._lab_chop_h1 = None
+        self.lab_regime_blocks = 0
+        self.lab_sess_blocks = 0
         self.lab_daily_loss_pct = float(lab_daily_loss_pct)
         self._lab_day = -1
         self._lab_day_start_eq = 0.0
@@ -76,9 +93,48 @@ class LabChampions(ChampionsPaperEngine):
         if day != self._lab_day:
             self._lab_day = day
             self._lab_day_start_eq = self.initial_capital_usd + self.realized_pnl_usd
+        if self.lab_regime_er_min > 0 or self.lab_chop_max > 0:
+            h1 = kw.get("h1_bars") or []
+            closed = h1[:-1] if (h1 and float(h1[-1][0]) + 3600.0 > ts) else h1
+            self._lab_regime_update(closed)
         return super().on_bars(**kw)
 
+    def _lab_regime_update(self, closed_h1: list) -> None:
+        # Kaufman Efficiency Ratio over N closed H1 bars: |net| / sum|deltas|.
+        n = self.lab_regime_er_n
+        if self.lab_regime_er_min > 0 and len(closed_h1) >= n + 1:
+            closes = [float(b[4]) for b in closed_h1[-(n + 1):]]
+            vol = sum(abs(closes[i] - closes[i - 1]) for i in range(1, len(closes)))
+            self._lab_er_h1 = (abs(closes[-1] - closes[0]) / vol) if vol > 0 else 0.0
+        # Choppiness Index over N closed H1 bars: 100*log10(sumTR/range)/log10(N).
+        m = self.lab_chop_n
+        if self.lab_chop_max > 0 and len(closed_h1) >= m + 1:
+            seg = closed_h1[-(m + 1):]
+            trs = []
+            for i in range(1, len(seg)):
+                h, low, pc = float(seg[i][2]), float(seg[i][3]), float(seg[i - 1][4])
+                trs.append(max(h - low, abs(h - pc), abs(low - pc)))
+            hh = max(float(b[2]) for b in seg[1:])
+            ll = min(float(b[3]) for b in seg[1:])
+            rng, str_ = hh - ll, sum(trs)
+            if rng > 0 and str_ > 0:
+                self._lab_chop_h1 = 100.0 * math.log10(str_ / rng) / math.log10(m)
+
     def _open_position(self, **kw):
+        # Regime vetoes (literature-grounded): stand down on NEW entries in chop.
+        if self.lab_regime_er_min > 0 and self._lab_er_h1 is not None \
+                and self._lab_er_h1 < self.lab_regime_er_min:
+            self.lab_regime_blocks += 1
+            return None
+        if self.lab_chop_max > 0 and self._lab_chop_h1 is not None \
+                and self._lab_chop_h1 > self.lab_chop_max:
+            self.lab_regime_blocks += 1
+            return None
+        if self.lab_m5_sess_start >= 0 and kw.get("engine") == self.ENGINE_M5:
+            hour = int(float(kw.get("ts", 0.0)) // 3600) % 24
+            if not (self.lab_m5_sess_start <= hour < self.lab_m5_sess_end):
+                self.lab_sess_blocks += 1
+                return None
         # Consecutive-loss pause: block NEW entries while paused (open positions still manage).
         if self.lab_consec_loss_n > 0 and float(kw.get("ts", 0.0)) < self._lab_pause_until_ts:
             return None

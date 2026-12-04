@@ -42,6 +42,13 @@ VARIANTS: dict[str, dict] = {
     "pyr1r_cl3":       {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_consec_loss_n": 3, "lab_consec_pause_hours": 24.0},
     "pyr1r_cl4":       {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_consec_loss_n": 4, "lab_consec_pause_hours": 36.0},
     "pyr1r_cl3_48":    {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_consec_loss_n": 3, "lab_consec_pause_hours": 48.0},
+    # --- batch 5: literature-grounded regime vetoes on top of pyramid_1r ---
+    # Kaufman ER(24) on closed H1 >= 0.30 (Kaufman convention; veto, both engines)
+    "pyr1r_er30":      {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_regime_er_min": 0.30},
+    # Choppiness Index(14) on closed H1 <= 61.8 (stand down above; veto, both engines)
+    "pyr1r_chop62":    {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_chop_max": 61.8},
+    # M5 entries only 07-17 UTC (London open -> NY overlap end; cut thin NY afternoon)
+    "pyr1r_sess717":   {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_m5_sess_start": 7, "lab_m5_sess_end": 17},
     # --- batch 2: chandelier trail + combinations of the two winning knobs ---
     "chand25":         {"lab_trail_mode": "chandelier", "lab_chandelier_atr": 2.5},
     "chand20":         {"lab_trail_mode": "chandelier", "lab_chandelier_atr": 2.0},
