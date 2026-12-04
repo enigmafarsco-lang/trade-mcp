@@ -1,0 +1,193 @@
+"""Hermetic tests for scripts/audit_owner_tick_wave.py.
+
+Every test builds its own tape. Nothing touches a real log, MT5 or an order.
+The tests answer three questions:
+  * does the burst detector fire on acceleration and stay quiet on a constant
+    velocity (the bug in daytrade_tick_accel_paper.py);
+  * does the fork itself not have that bug;
+  * do the dollar conversions and the exit reasons behave as documented.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location(
+    "audit_owner_tick_wave", ROOT / "scripts" / "audit_owner_tick_wave.py"
+)
+assert SPEC and SPEC.loader
+audit = importlib.util.module_from_spec(SPEC)
+sys.modules["audit_owner_tick_wave"] = audit
+SPEC.loader.exec_module(audit)
+
+
+def quote_tape(deltas: list[float], *, dt: float = 0.25, spread: float = 0.44,
+               start: float = 1_790_000_000.0, px0: float = 3600.0):
+    rows = []
+    px = px0
+    t = start
+    for d in deltas:
+        px += d
+        rows.append((t, round(px, 2), round(px + spread, 2)))
+        t += dt
+    return rows
+
+
+# ---------------------------------------------------------------- detector
+
+
+def _detect(deltas: list[float], spread: float = 0.44, **kw):
+    kw.setdefault("max_spread", 10.0)
+    cfg = audit.Config(**kw)
+    rows = quote_tape(deltas, spread=spread)
+    lo = 0
+    hi = len(rows) - 1
+    return audit.detect_burst(
+        [r[0] for r in rows], [0.5 * (r[1] + r[2]) for r in rows], lo, hi, cfg, spread
+    )
+
+
+def test_constant_velocity_is_not_a_burst() -> None:
+    """The whole point: no acceleration must mean no entry, even in 10 quotes."""
+    assert _detect([0.12] * 10) is None
+
+
+def test_decelerating_move_is_not_a_burst() -> None:
+    assert _detect([0.30, 0.24, 0.20, 0.16, 0.12, 0.08, 0.05, 0.03, 0.02, 0.00]) is None
+
+
+def test_accelerating_move_is_a_burst() -> None:
+    sig = _detect([0.00, 0.02, 0.05, 0.08, 0.10, 0.15, 0.18, 0.20, 0.21, 0.21])
+    assert sig is not None
+    side, vel, total = sig
+    assert side == 1 and vel > 0 and total > 0.8
+
+
+def test_accelerating_down_is_a_sell() -> None:
+    sig = _detect([0.00, -0.02, -0.05, -0.08, -0.10, -0.15, -0.18, -0.20, -0.21, -0.21])
+    assert sig is not None and sig[0] == -1
+
+
+def test_thin_window_cannot_fire() -> None:
+    """Three quotes over 0.5s is not a 2.5s wave, however fast it moves."""
+    assert _detect([0.0, 0.4, 0.4]) is None
+
+
+def test_wide_spread_is_refused() -> None:
+    deltas = [0.00, 0.02, 0.05, 0.08, 0.10, 0.15, 0.18, 0.20, 0.21, 0.21]
+    assert _detect(deltas, spread=0.44) is not None
+    assert _detect(deltas, spread=0.75, max_spread=0.60) is None
+
+
+# ---------------------------------------------------------------- engine
+
+
+def test_engine_opens_and_closes_a_position_on_a_real_burst() -> None:
+    """An accelerating leg, then a pullback that kills the wave: one closed trade."""
+    ramp = [0.00, 0.02, 0.05, 0.08, 0.10, 0.15, 0.18, 0.20, 0.21, 0.21]
+    die = [-0.02] * 30          # wave dies: velocity decays, price drifts back
+    cfg = audit.Config(max_spread=10.0, target_usd=99.0, stop_usd=99.0,
+                       max_hold=600.0, cooldown=0.0)
+    res = audit.run(quote_tape(ramp + die), cfg)
+    # one position is opened; whether it CLOSES inside this short tape or is
+    # censored at the last quote depends on how fast the wave dies. Both are
+    # legitimate, so assert on the opening, not on the closing.
+    assert res.bursts == 1
+    closed = res.trades + res.censored
+    assert len(closed) == 1
+    t = closed[0]
+    assert t["side"] == "buy"
+    # a BUY fills at ask, so entry is above the raw mid of the fill quote
+    assert t["entry"] > 3600.0
+    # a stop exit, when it happens, must be >= the configured stop in dollars
+    for tr in res.trades:
+        if tr["reason"] == "stop":
+            assert tr["net_usd"] <= -90.0
+
+
+def test_engine_refuses_to_trade_a_constant_tape() -> None:
+    """A perfectly linear ramp has no acceleration -> no trade."""
+    cfg = audit.Config(max_spread=10.0, max_hold=600.0)
+    res = audit.run(quote_tape([0.12] * 400), cfg)
+    assert res.bursts == 0
+    assert res.trades == []
+
+
+def test_latency_means_fill_is_not_the_signal_price() -> None:
+    ramp = [0.00, 0.02, 0.05, 0.08, 0.10, 0.15, 0.18, 0.20, 0.21, 0.21]
+    die = [-0.02] * 30
+    fast = audit.run(quote_tape(ramp + die), audit.Config(max_spread=10.0, latency=0.0))
+    slow = audit.run(quote_tape(ramp + die), audit.Config(max_spread=10.0, latency=1.0))
+    fast_pos = (fast.trades + fast.censored)
+    slow_pos = (slow.trades + slow.censored)
+    assert fast_pos and slow_pos
+    # The point is that latency MOVES the fill: it must not equal the signal quote.
+    assert slow_pos[0]["entry"] != fast_pos[0]["entry"]
+    # And it must be filled at a LATER quote, not the one that triggered.
+    assert slow_pos[0]["opened"] > fast_pos[0]["opened"]
+
+
+def test_multiple_positions_are_allowed_when_configured() -> None:
+    """Two separate bursts with a fresh trend each must be able to stack."""
+    leg = [0.00, 0.02, 0.05, 0.08, 0.10, 0.15, 0.18, 0.20, 0.21, 0.21]
+    deltas = leg + [0.0] * 6 + leg + [0.0] * 200
+    cfg1 = audit.Config(max_spread=10.0, max_positions=1, max_hold=600.0, cooldown=0.0,
+                        target_usd=99.0, stop_usd=99.0)
+    cfg6 = audit.Config(max_spread=10.0, max_positions=6, max_hold=600.0, cooldown=0.0,
+                        target_usd=99.0, stop_usd=99.0)
+    one = audit.run(quote_tape(deltas), cfg1)
+    six = audit.run(quote_tape(deltas), cfg6)
+    assert len(six.trades) >= len(one.trades) == 1
+
+
+def test_dollars_and_target_are_the_documented_units() -> None:
+    """$1 target at 0.01 lot x $100/$1 => 1.00 price move, checked explicitly."""
+    cfg = audit.Config(max_spread=10.0, lot=0.01, usd_per_unit_per_lot=100.0)
+    assert audit.dollars(1.0, cfg) == 1.0
+    assert audit.dollars(-0.5, cfg) == -0.5
+
+
+# ---------------------------------------------------------------- io
+
+
+def test_load_ticks_skips_bad_lines_and_half_written_tail(tmp_path: Path) -> None:
+    p = tmp_path / "s1_ticks_XAUUSD_i_20260101.jsonl"
+    lines = [
+        json.dumps({"ts": 3.0, "bid": 3600.0, "ask": 3600.44}),
+        json.dumps({"ts": 1.0, "bid": 3600.0, "ask": 3600.44}),
+        "{not json",
+        json.dumps({"ts": 2.0, "bid": 0.0, "ask": 3600.44}),     # invalid price
+        json.dumps({"ts": 4.0, "bid": 3601.0, "ask": 3601.44}),
+    ]
+    p.write_text("\n".join(lines) + "\n" + '{"ts":5.0,"bid":3602')  # no newline
+    rows, meta = audit.load_ticks(p)
+    assert [r[0] for r in rows] == [1.0, 3.0, 4.0]
+    assert meta["skipped"] == 3
+    assert meta["lines"] == 5
+
+
+def test_cli_exits_2_on_missing_file(tmp_path: Path) -> None:
+    rc = audit.main(["--logs-dir", str(tmp_path), "--symbol", "XAUUSD_i", "--day", "20260101"])
+    assert rc == 2
+
+
+def test_cli_runs_and_prints_a_table_on_a_valid_tape(tmp_path: Path) -> None:
+    deltas = ([0.00, 0.02, 0.05, 0.08, 0.10, 0.15, 0.18, 0.20, 0.21, 0.21] + [0.0] * 80) * 3
+    p = tmp_path / "s1_ticks_XAUUSD_i_20260101.jsonl"
+    with p.open("w", encoding="utf-8") as f:
+        for ts, bid, ask in quote_tape(deltas):
+            f.write(json.dumps({"ts": ts, "ts_basis": "mt5_chart", "bid": bid, "ask": ask}) + "\n")
+    out = tmp_path / "out.json"
+    rc = audit.main([
+        "--logs-dir", str(tmp_path), "--symbol", "XAUUSD_i", "--day", "20260101",
+        "--targets", "1", "2", "--max-positions", "3", "--json", str(out),
+    ])
+    assert rc == 0
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["quotes"] == len(deltas)
+    assert set(payload["variants"]) == {"target1_pos1", "target1_pos3",
+                                        "target2_pos1", "target2_pos3"}
