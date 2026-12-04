@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from math import comb
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.1"
+SCRIPT_VERSION = "2026-12-04.2"
 
 
 def num(v, d=0.0):
@@ -49,6 +49,16 @@ def pick(r, keys):
         if r.get(k) is not None:
             return r[k]
     return None
+
+
+GROUPS = {
+    "USDJPY_i": "ین", "EURJPY_i": "ین", "GBPJPY_i": "ین",
+    "AUDJPY_i": "ین", "DJCJPC_i": "ین",
+}
+
+
+def group_of(sym: str) -> str:
+    return GROUPS.get(sym, "غیر ین")
 
 
 def norm_symbol(s: str) -> str:
@@ -76,6 +86,7 @@ def load_trades(logs: Path) -> list[dict]:
                 continue
             out.append({
                 "symbol": str(sym),
+                "group": group_of(str(sym)),
                 "side": str(pick(r, ("side",)) or "?").lower(),
                 "opened": opened,
                 "entry": entry,
@@ -186,6 +197,7 @@ def main() -> int:
             with_trend = (drift > 0) == (t["side"] == "buy")
             feats.append({
                 "symbol": sym,
+                "group": t["group"],
                 "never_green": t["never_green"],
                 "pnl": t["pnl"],
                 "rng60_atr": rng60 / atr,
@@ -213,23 +225,26 @@ def main() -> int:
     print()
     print(f"  با نوار: {len(feats)} معامله   (هرگز سبز {len(ng)}، سبز {len(ok)})")
 
-    def halfsplit(key: str) -> None:
-        vals = sorted(f[key] for f in feats)
+    def halfsplit(key: str, items=None, indent: str = "  ") -> dict | None:
+        items = feats if items is None else items
+        vals = sorted(f[key] for f in items)
         if len(vals) < 10:
-            return
+            return None
         cut = vals[len(vals) // 2]
-        hi = [f for f in feats if f[key] >= cut]
-        lo = [f for f in feats if f[key] < cut]
+        hi = [f for f in items if f[key] >= cut]
+        lo = [f for f in items if f[key] < cut]
         if len(hi) < 5 or len(lo) < 5:
-            return
+            return None
         hn = sum(1 for f in hi if f["never_green"])
         ln = sum(1 for f in lo if f["never_green"])
         pv = fisher(hn, len(hi) - hn, ln, len(lo) - ln)
         hp = 100.0 * hn / len(hi)
         lp = 100.0 * ln / len(lo)
         mark = "✓" if pv < 0.05 else " "
-        print(f"  {mark} {key:14s} بالا {hp:5.1f}% (n={len(hi):>3})"
+        print(f"{indent}{mark} {key:14s} بالا {hp:5.1f}% (n={len(hi):>3})"
               f"   پایین {lp:5.1f}% (n={len(lo):>3})   p={pv:.3f}")
+        return {"key": key, "p": pv, "gap": hp - lp, "hp": hp, "lp": lp,
+                "n_hi": len(hi), "n_lo": len(lo)}
 
     print()
     print("=" * 80)
@@ -237,9 +252,11 @@ def main() -> int:
     print("=" * 80)
     print("  میانه‌ی هر ویژگی، دو نیم می‌شود؛ نیمه‌ی بالا در برابر نیمه‌ی پایین.")
     print()
-    halfsplit("rng60_atr")
-    halfsplit("rng15_atr")
-    halfsplit("dist_atr")
+    results = []
+    for k in ("rng60_atr", "rng15_atr", "dist_atr"):
+        r = halfsplit(k)
+        if r:
+            results.append(r)
 
     # against_trend دوحالته است (۰/۱)، نه پیوسته — تقسیم بر میانه روی آن
     # بی‌معنی است (همه در یک سمت می‌افتند) و بی‌صدا هیچ چاپ نمی‌کرد.
@@ -255,6 +272,63 @@ def main() -> int:
     else:
         print(f"  ⓘ «برخلاف روند» قابل آزمون نیست: "
               f"برخلاف {len(ag)}، هم‌جهت {len(wt)}.")
+
+    # ── آزمون چندگانه ──
+    #    چهار ویژگی آزمودیم. با چهار آزمون، آستانه‌ی ۰.۰۵ دیگر ۰.۰۵ نیست:
+    #    احتمال دست‌کم یک مثبت کاذب ۱-(۰.۹۵)^۴ ≈ ۱۹٪ است. اگر یک ویژگی
+    #    «معنادار» شد، باید بگوید بعد از اصلاح هم می‌ماند یا نه.
+    if results:
+        print()
+        print("=" * 80)
+        print("آزمون چندگانه — چند چیز را آزمودیم؟")
+        print("=" * 80)
+        m = len(results) + (1 if len(ag) >= 5 and len(wt) >= 5 else 0)
+        print(f"  {m} ویژگی آزموده شد. آستانه‌ی درست: p < {0.05/m:.4f}")
+        print()
+        for r in sorted(results, key=lambda x: x["p"]):
+            adj = min(r["p"] * m, 1.0)
+            # «نمی‌ماند» بی‌ادبانه است و «رد شد» غلط؛ چیزی رد نشده.
+            verdict = "معنادار می‌ماند" if adj < 0.05 else "معنادار نیست"
+            sym = "✓" if adj < 0.05 else " "
+            print(f"  {sym} {r['key']:14s} p={r['p']:.3f}  اصلاح‌شده = {adj:.3f}"
+                  f"   {verdict}")
+        print()
+        print("  ⓘ Bonferroni سخت‌گیرانه است، ولی دروغ نمی‌گوید.")
+        print("    اگر یک ویژگی بعد از اصلاح هم بماند، دیگر نمی‌توان گفت شانس.")
+
+    # ── دام همیشگی: آیا این فقط «ین» است؟ ──
+    #    بارها این اشتباه را کردیم: یک ویژگی تازه پیدا می‌شد که در واقع
+    #    همان گروه ین بود با لباس دیگر. پس همان آزمون را داخل و بیرون
+    #    گروه ین تکرار می‌کنیم. اگر جهت برگشت، یافته یکی است نه دو تا.
+    if results:
+        print()
+        print("=" * 80)
+        print("آیا این فقط «ین» است با لباس تازه؟")
+        print("=" * 80)
+        yen = [f for f in feats if f["group"] == "ین"]
+        oth = [f for f in feats if f["group"] != "ین"]
+        print(f"  ین {len(yen)} معامله ({sum(1 for f in yen if f['never_green'])} هرگز سبز)"
+              f"   |   غیر ین {len(oth)} ({sum(1 for f in oth if f['never_green'])} هرگز سبز)")
+        print()
+        for r in sorted(results, key=lambda x: x["p"])[:2]:
+            print(f"  {r['key']}:")
+            ry = halfsplit(r["key"], yen, indent="      ")
+            ro = halfsplit(r["key"], oth, indent="      ")
+            if ry and ro:
+                same = (ry["gap"] > 0) == (ro["gap"] > 0)
+                print(f"      تفاوت نیمه‌ی بالا منهای پایین:"
+                      f"   داخل ین {ry['gap']:+.1f}   بیرون {ro['gap']:+.1f}")
+                if same and ry["p"] >= 0.05 and ro["p"] >= 0.05:
+                    print("      ⇒ هر دو لایه هم‌جهت‌اند ولی هیچ‌کدام تنها معنادار نیست.")
+                    print("        این «یکی بودن» نیست — کم‌جمعیتی است.")
+                elif not same:
+                    print("      ⇒ جهت برگشت! یعنی داخل ین و بیرون ین دو چیزند.")
+                    print("        آن یافته‌ی کلی قابل اعتماد نیست.")
+                elif ro["p"] < 0.05:
+                    print("      ⇒ بیرون از ین هم معنادار ماند. اثر جدا از گروه است.")
+                elif ry["p"] < 0.05:
+                    print("      ⇒ فقط داخل ین معنادار است. ممکن است همان یافته‌ی قدیمی باشد.")
+            print()
 
     print()
     print("=" * 80)
