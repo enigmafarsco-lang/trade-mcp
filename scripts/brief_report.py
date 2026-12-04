@@ -277,12 +277,20 @@ def section_wave(cfg_args) -> list[str]:
     out.append("     یعنی هدف روی کاغذ درست است، ولی خروج نمی‌گذارد به آن برسند.")
 
     out.append("")
+    # 3-c must run on windows that actually fired; a window with zero trades
+    # would print an empty table and look like a bug.
+    live = sorted({w for s, w, *_ in scored if s["trades"] >= 5},
+                  key=lambda w: next(s2["trades"] for s2, w2, *_ in scored if w2 == w),
+                  reverse=True)[:2]
     out.append("  ۳-ج) همان ورودها، ولی مرگ‌موج فقط بعد از برداشت حداقل (arm)")
-    head2 = (f"     {'هدف':>5} {'استاپ':>6} {'arm':>5} {'ن':>7} {'برد٪':>6} "
+    if live:
+        out.append(f"     روی پنجرهٔ {'، '.join(f'{w:g}s' for w in live)} "
+                   f"(پنجره‌هایی که واقعاً معامله داشتند)")
+    head2 = (f"     {'پنجره':>5} {'هدف':>5} {'استاپ':>6} {'arm':>5} {'ن':>7} {'برد٪':>6} "
              f"{'net$':>9} {'PF':>6} {'برد':>8} {'روز':>5}")
     out.append(head2)
     best_row = None
-    for window in cfg_args.windows[:1]:
+    for window in live:
         for target in cfg_args.targets:
             for arm in cfg_args.arms:
                 use = min(arm, target)
@@ -295,7 +303,7 @@ def section_wave(cfg_args) -> list[str]:
                     continue
                 days_ok = sum(1 for x in per_day if x > 0)
                 pf = s["pf"] if s["pf"] is not None else float("nan")
-                out.append(f"     {target:>5g} {cfg_args.stop_usd:>6g} {use:>5g} "
+                out.append(f"     {window:>4g} {target:>5g} {cfg_args.stop_usd:>6g} {use:>5g} "
                            f"{s['trades']:>7} {s['win_rate_pct']:>6.1f} "
                            f"{s['net_usd']:>9.2f} {pf:>6.2f} {s['avg_win']:>8.2f} "
                            f"{days_ok:>2}/{len(sessions)}")
