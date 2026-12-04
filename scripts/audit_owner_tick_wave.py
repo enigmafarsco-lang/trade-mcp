@@ -776,8 +776,9 @@ def main(argv: list[str] | None = None) -> int:
             except ValueError:
                 continue
             return dt.timestamp() + (86399.999 if (end and fmt == "%Y-%m-%d") else 0.0)
-        raise SystemExit(f"ERROR: cannot parse time '{text}' "
-                         "(expected 2026-11-26T17:35:50)")
+        print(f"ERROR: cannot parse time '{text}' "
+              "(expected 2026-11-26T17:35:50)", file=sys.stderr)
+        raise SystemExit(2)
 
     t_start = _parse_bound(a.since, end=False)
     t_end = _parse_bound(a.until, end=True)
