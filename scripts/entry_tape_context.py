@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from math import comb
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.4"
+SCRIPT_VERSION = "2026-12-04.5"
 
 
 def num(v, d=0.0):
@@ -198,6 +198,7 @@ def main() -> int:
             feats.append({
                 "symbol": sym,
                 "group": t["group"],
+                "date": datetime.fromtimestamp(o, tz=timezone.utc).strftime("%Y-%m-%d"),
                 "never_green": t["never_green"],
                 "pnl": t["pnl"],
                 "rng60_atr": rng60 / atr,
@@ -431,6 +432,52 @@ def main() -> int:
         print("  ⓘ این آزمون «حساسیت به یک مشاهده» را می‌سنجد، نه معناداری را.")
         print("    اگر همه‌جا p کوچک بماند، یافته پخش است. اگر یک نماد همه‌اش")
         print("    را بسازد، یافته یک معامله است.")
+
+    # ── آیا این فقط یک روز است؟ ──
+    #    همه‌ی آزمون‌های بالا روی اعداد *همان روزها* حساب می‌شوند. اگر کل
+    #    اثر از یک روز بیاید، آن روز یک وضعیت بازار بود (مثلاً یک روند قوی
+    #    در کل بازار)، نه یک قاعده. باید جدا آزموده شود — و اگر روزی ۱۵
+    #    معامله دارد، آن روز هم بیش از یک مشاهده نیست.
+    if results:
+        best = min(results, key=lambda x: x["p"])
+        days = sorted({f["date"] for f in feats})
+        print()
+        print("=" * 80)
+        print(f"روز — آیا این فقط یک روز است؟  «{best['key']}»")
+        print("=" * 80)
+        print(f"  {len(days)} روز: {', '.join(days)}")
+        print()
+        print(f"  {'روز':12s} {'معامله':>7s} {'هرگز':>6s} {'بالا':>10s} {'پایین':>10s} {'p':>8s}")
+        print("  " + "-" * 60)
+        day_rows = []
+        for d in days:
+            sub = [f for f in feats if f["date"] == d]
+            n_ng_d = sum(1 for f in sub if f["never_green"])
+            r = halfsplit(best["key"], sub, indent=None)
+            if r:
+                print(f"  {d:12s} {len(sub):>7d} {n_ng_d:>6d}"
+                      f" {r['hp']:9.1f}% {r['lp']:9.1f}% {r['p']:8.3f}")
+                day_rows.append((d, len(sub), r))
+            else:
+                print(f"  {d:12s} {len(sub):>7d} {n_ng_d:>6d}"
+                      f"  {'—':>9s}  {'—':>9s}  {'کم':>8s}")
+        print()
+        ok_days = [r for _, _, r in day_rows if r["p"] < 0.05]
+        if len(day_rows) < 2:
+            print("  ⚠ فقط یک روز با نوار. نمی‌شود گفت اثر روزی است یا نه.")
+        elif len(ok_days) == len(day_rows):
+            print("  ✓ اثر در هر روز به‌تنهایی هم دیده می‌شود. روزی نیست.")
+        elif len(ok_days) == 0:
+            print("  ⚠ در هیچ روزی به‌تنهایی معنادار نیست — فقط وقتی همه")
+            print("    با هم جمع شوند. با این تعداد روز طبیعی است؛ ولی یعنی")
+            print("    «روز» را نمی‌شود رد کرد.")
+        else:
+            print(f"  ⚠ اثر در {len(ok_days)} از {len(day_rows)} روز دیده می‌شود.")
+            print("    روزهایی که p≥۰.۰۵ دارند، اثر را تأیید نمی‌کنند — ولی")
+            print("    با این تعداد رد هم نمی‌کنند.")
+        print()
+        print(f"  ⓘ {len(days)} روز یعنی {len(days)} مشاهده‌ی مستقل در سطح «روز». حتی اگر")
+        print("    اثر راست باشد، ممکن است یک وضعیت بازار باشد که تمام شد.")
 
     print()
     print("=" * 80)
