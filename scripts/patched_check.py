@@ -20,7 +20,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.2"
+SCRIPT_VERSION = "2026-12-04.3"
 THRESHOLDS = (20, 30, 40, 50, 75, 100)
 
 
@@ -269,6 +269,38 @@ def main() -> int:
     print()
     if args.exclude:
         composition(days, set(args.exclude), args.loss_cap)
+
+    # ── چه چیزی باقی می‌ماند وقتی دو نماد برداشته می‌شوند؟ ──
+    if args.exclude:
+        print()
+        print("=" * 80)
+        print("AFTER EXCLUDE  —  بعد از حذف آن دو نماد، ضرر کجاست؟")
+        print("=" * 80)
+        kept = {d: [t for t in ts if t[1] not in set(args.exclude)]
+                for d, ts in days.items()}
+        rows2 = []
+        for d in sorted(kept):
+            n = len(kept[d])
+            tot = no_rule(kept[d])
+            if n:
+                rows2.append((d, n, tot, tot / n))
+        rows2.sort(key=lambda r: r[2])
+        print(f"  {'روز':>8s} {'معامله':>7s} {'سود/ضرر':>10s} {'دلار/معامله':>12s}")
+        print("  " + "-" * 40)
+        for d, n, tot, per in rows2:
+            print(f"  {short(d):>8s} {n:>7d} {tot:>+10.2f} {per:>+12.2f}")
+        print()
+        worst = rows2[:3]
+        print(f"  سه بدترین روز، جمع: {sum(r[2] for r in worst):+.2f}"
+              f" از {sum(r[2] for r in rows2):+.2f}")
+        tot_all = sum(r[2] for r in rows2)
+        if abs(tot_all) > 1e-9:
+            print(f"  یعنی {100.0*sum(r[2] for r in worst)/tot_all:.0f}% ضرر باقی‌مانده در سه روز است.")
+        else:
+            print("  ⓘ جمع کل صفر است — درصد معنا ندارد.")
+        print()
+        print("  ⓘ «دو نماد بد» درست بود ولی کافی نبود. وقتی آن دو می‌روند،")
+        print("    دفتر دیگر مثبت نیست — و کف ضرر همان دفتر را می‌بندد.")
 
     print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
     return 0
