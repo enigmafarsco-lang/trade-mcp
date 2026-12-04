@@ -33,7 +33,13 @@ from typing import Any
 # Bumped whenever the report changes shape. Printed in the header so an old copy
 # sitting in ~/lat-audit cannot be mistaken for the current one -- which is exactly
 # how a truncated download hash was read as "the fix did nothing".
-SCRIPT_VERSION = "2026-12-04.3"
+SCRIPT_VERSION = "2026-12-04.4"
+
+# Mean win/loss in dollars is what the next decision needs; the median peak is a
+# different quantity and mixing them up once produced an arithmetic contradiction.
+MONEY_KEYS = PNL_KEYS = ("net_pnl_usd", "pnl_usd", "pnl", "profit")
+OPEN_KEYS = ("opened_at", "opened_ts", "open_ts", "entry_ts")
+CLOSE_KEYS = ("closed_at", "closed_ts", "close_ts", "exit_ts")
 
 ENTRY_KEYS = ("avg_entry", "entry_price", "open_price", "price_open", "entry")
 STOP_KEYS = ("stop_at_entry", "stop_final", "stop", "sl")
@@ -81,6 +87,7 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
         pnl = num(pick(row, PNL_KEYS))
         rec = {
             "symbol": str(pick(row, SYMBOL_KEYS) or "?"),
+            "closed": num(pick(row, CLOSE_KEYS)),
             "side": side,
             "reason": str(pick(row, REASON_KEYS) or "?"),
             "pnl": pnl,
@@ -114,6 +121,34 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
             "peak_r_median": round(median([i["r"] for i in items]), 2) if items else None,
         }
 
+    money = {
+        "wins": [i for i in usable if i["pnl"] > 0],
+        "losses": [i for i in usable if i["pnl"] < 0],
+    }
+    avg_win = round(sum(i["pnl"] for i in money["wins"]) / len(money["wins"]), 2) if money["wins"] else None
+    avg_loss = round(sum(i["pnl"] for i in money["losses"]) / len(money["losses"]), 2) if money["losses"] else None
+    wr_ = (len(money["wins"]) / len(usable)) if usable else 0.0
+    expectancy = round(wr_ * (avg_win or 0.0) + (1 - wr_) * (avg_loss or 0.0), 3) if usable else None
+    r_unit = abs(avg_loss) if avg_loss else None
+
+    # When were the never-green trades closed? If they cluster, one event caused them.
+    ng = buckets["never_green"]
+    close_ts = sorted(i["closed"] for i in ng if i.get("closed"))
+    cluster = None
+    if len(close_ts) >= 4:
+        span = close_ts[-1] - close_ts[0]
+        mid = close_ts[len(close_ts) // 2]
+        first_half = sum(1 for t in close_ts if t <= mid)
+        cluster = {
+            "n": len(close_ts),
+            "span_h": round(span / 3600.0, 2),
+            "median_gap_min": round(
+                sorted(close_ts[i + 1] - close_ts[i] for i in range(len(close_ts) - 1))[len(close_ts) // 2] / 60.0,
+                1,
+            ),
+            "first_half_share": round(100.0 * first_half / len(close_ts), 1),
+        }
+
     stops = [i for i in usable if i["reason"] in STOP_REASONS]
     never = [i for i in stops if i["r"] <= never_r]
     # A stop/trail that CLOSED IN PROFIT is not "we gave it back" -- the trail did its
@@ -128,6 +163,15 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
         "rows_without_peak": len(no_peak),
         "coverage_pct": round(100.0 * len(usable) / len(rows), 1) if rows else 0.0,
         "all": blk(usable),
+        "money": {
+            "avg_win": avg_win,
+            "avg_loss": avg_loss,
+            "winrate": round(100.0 * wr_, 1),
+            "expectancy_usd": expectancy,
+            "expectancy_r": round(expectancy / r_unit, 3) if expectancy is not None and r_unit else None,
+            "r_unit_usd": round(r_unit, 2) if r_unit else None,
+        },
+        "never_green_closing": cluster,
         "never_green": blk(buckets["never_green"]),
         "noise": blk(buckets["noise"]),
         "green_then_lost": blk(buckets["green_then_lost"]),
@@ -200,6 +244,30 @@ def print_report(a: dict[str, Any], *, top: int = 12) -> None:
         wr = f"{b['winrate']}%" if b["winrate"] is not None else "-"
         pk = f"{b['peak_r_median']} R" if b["peak_r_median"] is not None else "-"
         print(f"  {label:22s} {b['n']:6d} {share:>7s} {pnl:>11s} {wr:>7s} {pk:>11s}")
+
+    m = a["money"]
+    print()
+    print(bar)
+    print("پول واقعی — این‌ها با میانه peak فرق دارند")
+    print(bar)
+    if m["avg_win"] is not None and m["avg_loss"] is not None:
+        print(f"  میانگین برد        : {m['avg_win']:+8.2f} دلار")
+        print(f"  میانگین باخت       : {m['avg_loss']:+8.2f} دلار")
+        print(f"  برد                : {m['winrate']:7.1f}%")
+        print(f"  امید ریاضی         : {m['expectancy_usd']:+8.3f} دلار به ازای معامله")
+        if m["r_unit_usd"]:
+            print(f"  1R (= میانگین باخت) : {m['r_unit_usd']:8.2f} دلار")
+            print(f"  امید ریاضی در R    : {m['expectancy_r']:+8.3f} R")
+        print()
+        if m["avg_win"] and m["avg_loss"]:
+            print(f"  میانگین برد  = {m['avg_win'] / m['r_unit_usd']:+.2f} R")
+            print(f"  میانگین باخت = {m['avg_loss'] / m['r_unit_usd']:+.2f} R")
+    if a["never_green_closing"]:
+        c = a["never_green_closing"]
+        print()
+        print(f"  «هرگز سبز» چه وقت بسته شد: {c['n']} معامله در {c['span_h']} ساعت")
+        print(f"    فاصله میانه بین دو بسته: {c['median_gap_min']} دقیقه")
+        print(f"    نیمه اول بازه: {c['first_half_share']}%  (۵۰% = پراکنده، نزدیک ۱۰۰% = یک رویداد)")
 
     s = a["stops"]
     print()
