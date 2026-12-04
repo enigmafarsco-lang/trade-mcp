@@ -33,7 +33,7 @@ from typing import Any
 # Bumped whenever the report changes shape. Printed in the header so an old copy
 # sitting in ~/lat-audit cannot be mistaken for the current one -- which is exactly
 # how a truncated download hash was read as "the fix did nothing".
-SCRIPT_VERSION = "2026-12-04.4"
+SCRIPT_VERSION = "2026-12-04.5"
 
 # Mean win/loss in dollars is what the next decision needs; the median peak is a
 # different quantity and mixing them up once produced an arithmetic contradiction.
@@ -97,6 +97,7 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
             "peak": peak_f,
             "r": r,
             "risk_px": risk,
+            "clean_stop": pick(row, ("stop_initial",)) is not None,
             "entry": entry,
             "stop": stop,
         }
@@ -152,6 +153,9 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
             "first_half_share": round(100.0 * first_half / len(close_ts), 1),
         }
 
+    clean_stops = sum(1 for i in usable if i.get("clean_stop"))
+    legacy_stops = len(usable) - clean_stops
+
     stops = [i for i in usable if i["reason"] in STOP_REASONS]
     never = [i for i in stops if i["r"] <= never_r]
     # A stop/trail that CLOSED IN PROFIT is not "we gave it back" -- the trail did its
@@ -164,6 +168,7 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
         "rows_total": len(rows),
         "rows_with_peak": len(usable),
         "rows_without_peak": len(no_peak),
+        "stop_quality": {"clean": clean_stops, "legacy": legacy_stops},
         "coverage_pct": round(100.0 * len(usable) / len(rows), 1) if rows else 0.0,
         "all": blk(usable),
         "money": {
@@ -221,6 +226,16 @@ def print_report(a: dict[str, Any], *, top: int = 12) -> None:
     print(bar)
     print(f"  ردیف با peak_favorable : {a['rows_with_peak']} از {a['rows_total']}  ({a['coverage_pct']}%)")
     print(f"  ردیف بدون فیلد         : {a['rows_without_peak']}")
+    c = a.get("stop_quality") or {}
+    if c.get("clean"):
+        print(f"  ردیف با stop_initial   : {c['clean']}   (سالم — مخرج R درست)")
+    if c.get("legacy"):
+        print(f"  ردیف بدون stop_initial : {c['legacy']}   (قدیمی — استاپ توسط تریل جابه‌جا شده)")
+        if not c.get("clean"):
+            print()
+            print("  ⚠ هیچ ردیف سالمی نیست. اعداد R زیر از ردیف‌های قدیمی می‌آیند و")
+            print("    برای *برنده‌ها* مخرج کوچک‌تر از واقعیت است، پس peak R باد کرده.")
+            print("    ستون‌های دلاری و درصد برد همچنان معتبرند.")
     if a["rows_with_peak"] == 0:
         print()
         print("  هنوز هیچ ردیفی peak_favorable ندارد.")

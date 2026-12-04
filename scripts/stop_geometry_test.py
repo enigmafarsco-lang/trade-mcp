@@ -106,14 +106,29 @@ def main() -> int:
                     "risk": risk,
                     "atr": atr,
                     "units": risk / atr,
+                    "clean_stop": pick(r, ("stop_initial",)) is not None,
                     "r": (num(peak) / risk) if peak is not None else None,
                     "hold": num(pick(r, HOLD_KEYS)),
                     "ts": num(pick(r, OPEN_KEYS)),
                 }
             )
 
+    # Rows journalled before the stop_initial fix carry a stop the trail had already
+    # moved, so their risk denominator is wrong and their ATR band means nothing. They
+    # are counted and reported, never silently mixed into the bands.
+    clean = [r for r in rows if r.get("clean_stop")]
+    legacy = [r for r in rows if not r.get("clean_stop")]
+    if clean:
+        rows = clean
+
     if len(rows) < 30:
-        print(f"فقط {len(rows)} ردیف با atr_at_entry و استاپ معتبر. برای تقسیم کافی نیست.", file=sys.stderr)
+        print(f"فقط {len(rows)} ردیف سالم (با stop_initial) و atr_at_entry معتبر.", file=sys.stderr)
+        if legacy:
+            print(
+                f"  {len(legacy)} ردیف قدیمی کنار گذاشته شد — استاپشان توسط تریل جابه‌جا شده بود.",
+                file=sys.stderr,
+            )
+        print("  برای تقسیم به ۳۰ ردیف سالم نیاز است. صبر کن تا با کد نو معامله بسته شود.", file=sys.stderr)
         return 2
 
     bands = []
@@ -145,6 +160,8 @@ def main() -> int:
     result = {
         "version": SCRIPT_VERSION,
         "rows": len(rows),
+        "legacy_rows_excluded": len(legacy),
+        "clean_rows_used": len(clean) if clean else len(rows),
         "units_median": round(median([r["units"] for r in rows]), 2),
         "bands": bands,
         "split": {
@@ -172,6 +189,13 @@ def main() -> int:
     print(f"STOP GEOMETRY TEST  —  does a wide stop predict the loss?   [v{SCRIPT_VERSION}]")
     print(bar)
     print(f"  {result['rows']} معامله با atr_at_entry معتبر")
+    if clean:
+        print(f"  ردیف‌های سالم (با stop_initial): {len(clean)}   کنار گذاشته‌شده (قدیمی): {len(legacy)}")
+        print("  ⇒ فقط ردیف‌های سالم تحلیل شدند؛ استاپ قدیمی‌ها توسط تریل جابه‌جا شده بود.")
+    else:
+        print(f"  ⚠ هیچ ردیفی stop_initial ندارد — همه‌ی این {len(rows)} ردیف قدیمی‌اند")
+        print("    و استاپشان توسط تریل جابه‌جا شده. بازه‌های پهنای استاپ برای برنده‌ها بی‌معنی‌اند.")
+        print("    صبر کن تا با کد نو معامله بسته شود، بعد دوباره اجرا کن.")
     print(f"  فاصله استاپ میانه: {result['units_median']} ATR")
     print()
     print(bar)
