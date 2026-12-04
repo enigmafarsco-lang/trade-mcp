@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from math import comb
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.5"
+SCRIPT_VERSION = "2026-12-04.7"
 
 
 def num(v, d=0.0):
@@ -463,6 +463,10 @@ def main() -> int:
                       f"  {'—':>9s}  {'—':>9s}  {'کم':>8s}")
         print()
         ok_days = [r for _, _, r in day_rows if r["p"] < 0.05]
+        # چند رویداد در هر روز؟ اگر یک روز فقط ۵ هرگز-سبز دارد، p≥۰.۰۵ آن
+        # یعنی «قدرت نداشت»، نه «اثر نبود». این تفکیک باید توی خروجی باشد،
+        # وگرنه «اثر در ۱ از ۲ روز» شبیه شکست خوانده می‌شود.
+        thin_days = [d for d, n, r in day_rows if r["n_hi"] + r["n_lo"] < 40]
         if len(day_rows) < 2:
             print("  ⚠ فقط یک روز با نوار. نمی‌شود گفت اثر روزی است یا نه.")
         elif len(ok_days) == len(day_rows):
@@ -473,8 +477,28 @@ def main() -> int:
             print("    «روز» را نمی‌شود رد کرد.")
         else:
             print(f"  ⚠ اثر در {len(ok_days)} از {len(day_rows)} روز دیده می‌شود.")
-            print("    روزهایی که p≥۰.۰۵ دارند، اثر را تأیید نمی‌کنند — ولی")
-            print("    با این تعداد رد هم نمی‌کنند.")
+            print()
+            print("  ولی «دیده نشد» و «قدرت نداشت» دو چیزند. تفکیک:")
+            strong_fail = []
+            for d, n, r in day_rows:
+                ng_d = len([f for f in feats if f["date"] == d and f["never_green"]])
+                if r["p"] < 0.05:
+                    state = "دیده شد"
+                elif n >= 60:
+                    state = "حجم کافی بود، دیده نشد  ← شاهد مخالف"
+                    strong_fail.append(d)
+                else:
+                    state = "قدرت نداشت (کم‌جمعیت)"
+                print(f"    {d}: {n:>3d} معامله، {ng_d:>2d} هرگز-سبز  →  {state}")
+            print()
+            if strong_fail:
+                print("  ⇒ در روزهایی که معامله‌ی کافی داشتند، اثر نیامد.")
+                print("    این ضعیف است — احتمالاً روز بسازنده است، نه قاعده.")
+            else:
+                print("  ⇒ هر روزی که معامله‌ی کافی داشت، اثر را نشان داد.")
+                print("    روزهای کوچک رد نکردند — فقط نمی‌توانستند ببینند.")
+                print("    این تأیید نیست، ولی شکست هم نیست.")
+
         print()
         print(f"  ⓘ {len(days)} روز یعنی {len(days)} مشاهده‌ی مستقل در سطح «روز». حتی اگر")
         print("    اثر راست باشد، ممکن است یک وضعیت بازار باشد که تمام شد.")
