@@ -117,44 +117,100 @@ python3 ./scripts/audit_owner_tick_wave.py --logs-dir ~/trade-mcp-live/logs \
 
 ---
 
-## ۳) آن ۲ درصد ژورنال — با هیچ کدی حل نمی‌شود
+## ۳) همان معامله‌ها، استاپ پهن‌تر — ابزارِ آماده برای وقتی ۳۰ ردیف سالم داشتی
 
-اجازه بده صریح باشم:
+این همان چیزی است که خواستی: **معامله‌های واقعیِ خودت** روی **تیک‌های ضبط‌شدهٔ همان لحظه** دوباره اجرا می‌شوند، با استاپ ۱.۵ یا ۲ برابر. ورود، جهت، حجم و لحظهٔ ورود از ژورنال خوانده می‌شود؛ هیچ تصمیم تازه‌ای گرفته نمی‌شود.
 
-```
-multi_symbol_aw_v5_trades.jsonl:  717 ردیف،  16 ردیف با stop_initial  (2.23%)
-gold_demo_v5_trades.jsonl:         128 ردیف،  0 ردیف با stop_initial  (0.00%)
-```
-
-`stop_geometry_test.py` برای مقایسهٔ پهنای استاپ به `stop_initial` و `atr_at_entry` نیاز دارد. یعنی:
-
-- **روی آن ۱۶ ردیف:** می‌شود آزمون کرد، ولی n=16 هیچ قدرتی ندارد. اگر تفاوت ۲۰ درصدی هم ببینی، نویز است.
-- **روی ۷۰۱ ردیف دیگر:** نه می‌شود آزمون کرد. نه «ضعیف» — **صفر**.
-- **روی طلا (۱۲۸ ردیف):** حتی `atr_at_entry` و `peak_favorable` هم نیست. آزمون پهنای استاپ روی سند طلا امروز **غیرممکن** است، نه «بی‌نتیجه».
-
-**پس:**
+`scripts/replay_journal_on_ticks.py` همین کار را می‌کند و در همین شاخه است.
 
 ```bash
-python3 ./scripts/audit_owner_tick_wave.py \
-  --logs-dir ~/trade-mcp-live/logs --inspect
+cd ~/lat-audit && rm -f a.tgz
+curl -sSLo a.tgz --retry 3 "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/refs/heads/arena/0128583f-trade-mcp"
+tar -xzf a.tgz --strip-components=1 \
+    --wildcards '*/scripts/replay_journal_on_ticks.py' \
+    --wildcards '*/scripts/audit_owner_tick_wave.py'
+
+python3 ./scripts/replay_journal_on_ticks.py \
+  --logs-dir ~/trade-mcp-live/logs \
+  --journal ~/trade-mcp-live/logs/multi_symbol_aw_v5_trades.jsonl \
+  --symbol XAUUSD_i \
+  --stops 1 1.5 2 3 \
+  --max-hold 14400 \
+  --csv /tmp/xau-stop-sweep.csv \
+  --json /tmp/xau-stop-sweep.json
 ```
 
-خروجی این دستور به تو می‌گوید کدام ژورنال در این ریشه قابل‌استفاده است و **چند ردیف**. همان `BEST SOURCE` را بخوان.
+**اگر کمتر از ۳۰ ردیف سالم باشد، خودش `STOP` می‌زند و چیزی گزارش نمی‌کند.** این عمدی است: با ۱۶ ردیف، هر تفاوتی نویز است.
 
-خروجی همین دستور در ماشین تو باید چیزی شبیه این باشد — و توجه کن که **خودش حکم می‌دهد**:
+### چطور بخوانی
+
+ابزار اول یک **اعتبارسنجی** می‌دهد، بعد جدول. اگر اعتبارسنجی قرمز بود، جدول را نخوان:
+
+```
+validation - does the tape agree with the journal at all?
+  tape-vs-journal exit price: median 0.000  p90 0.000  (n=28)
+  journal stop-outs re-hit on the tape at the SAME level: 100% of 28
+  false stops at 1.00x (journal did NOT stop out): 0% of 12
+```
+
+| خط | باید چه باشد | اگر نبود |
+|---|---|---|
+| `tape-vs-journal exit price` | نزدیک صفر | روز یا واحد قیمت اشتباه است. **هیچ ستونی را نخوان** |
+| `re-hit ... SAME level` | بالای ۵۰٪ | اگر تریلینگ داشته، طبیعی است؛ اگر نه، `avg_entry` قیمت فیل نیست |
+| `false stops at 1.00x` | نزدیک صفر | تیک با ژورنال هم‌جهان نیست. استاپِ اصلی روی معامله‌ای که موتور استاپ نکرده، یعنی مقیاس یا ورود غلط است |
+
+بعد جدول اصلی:
+
+```
+  stop  trades  stopped       net$  vs journal  better  worse  median hold
+  1.00      32       38     -50.13      -28.26       2     10        207.0
+  1.50      32       36     -67.13      -45.26       3     37        458.0
+  2.00      32       35     -89.80      -67.93       3     37        917.5
+```
+
+و جدول تصمیم که مهم‌ترین قسمت است:
+
+```
+what a wider stop does to the journal's own stop-outs:
+  stop  stop-outs saved  saved & green  saved & red extra loss on the rest
+  1.50                0              0            0                 -21.02
+  2.00               32             32            0                   0.00
+```
+
+- **`saved & green`** = معامله‌هایی که استاپ تنگ الکی کشته بود. این سود واقعیِ پهن‌کردن استاپ است.
+- **`extra loss on the rest`** = بقیه که هنوز استاپ می‌خورند، فقط پهن‌تر. این هزینه است.
+- **اگر ستون دوم از ستون چهارم بزرگ‌تر شد، استاپ پهن‌تر بهتر است. اگر نه، گران‌تر.**
+
+### دو تلهٔ این آزمون که خودش جلویشان را می‌گیرد
+
+1. **`--mode horizon` با استاپ پهن‌تر** معنی ندارد: معامله‌ای که با استاپ بسته شده، دقیقاً لحظهٔ لمس استاپ بسته شده؛ استاپ پهن‌تر هرگز قبل از آن لمس نمی‌شود، پس جواب عیناً همان است. ابزار این را **رد می‌کند** و پیش‌فرض `stop-only` است.
+2. **معامله‌های برندهٔ ژورنال** (target/trail) زیر `stop-only` بسته نمی‌شوند و به `max-hold` می‌روند. دلارشان قابل‌مقایسه نیست. برای همین جدول تصمیم فقط **استاپ‌اوت‌های ژورنال** را می‌شمارد. جدول بالا فقط برای دیدن است؛ تصمیم را از جدول پایین بگیر.
+
+### چرا هنوز نمی‌شود همین امروز اجرا کرد
+
+```
+gold_demo_v5_trades.jsonl         0/118   stop_initial
+multi_symbol_aw_v5_trades.jsonl  16/717   stop_initial   (2.2%)
+```
+
+ابزار روی همین ۱۶ ردیف `STOP: 16 usable rows, need 30` می‌دهد. برای رسیدن به ۳۰ ردیف سالم:
+
+1. راننده با کدی که `stop_initial` می‌نویسد بالا بیاید (**نیاز به تأیید تو**؛ اینجا انجام نمی‌شود).
+2. یک دورهٔ تازه بگذرد — سند `CHAND-SAAT-FA` هفت ساعت برای ۳۰ ردیف تخمین زده بود.
+3. دوباره اجرا کن. اگر `exit reasons` پر از `stop_loss`/`trail_sl` بود، خوب است؛ اگر پر از `max_hold` بود، مسئلهٔ اصلی جای دیگری است و پهنای استاپ آن را حل نمی‌کند.
+
+اعتبارسنجی کامل پوشش ژورنال، قبل از هر چیز:
+
+```bash
+python3 ./scripts/audit_owner_tick_wave.py --logs-dir ~/trade-mcp-live/logs --inspect
+```
+
+باید ببینی:
 
 ```
 BEST SOURCE: multi_symbol_aw_v5_trades.jsonl  (16/717 rows complete)
   NOT USABLE for stop-width work yet: 16 clean rows (2.2% of the file).
 ```
-
-اگر `NOT USABLE` دیدی، هیچ تحلیل پهنای استاپی مجاز نیست تا:
-
-1. راننده با کدی که `stop_initial` می‌نویسد (`ef1d7c3` یا جدیدتر) ری‌استارت شود. **این کار نیاز به تأیید تو دارد**؛ من اینجا انجامش نمی‌دهم.
-2. یک دورهٔ تازه بگذرد (سند `CHAND-SAAT-FA` هفت ساعت برای ۳۰ ردیف تخمین زده بود).
-3. بعد `--inspect` دوباره اجرا شود و پوشش به ۱۰۰٪ برسد.
-
-تا آن‌وقت، تنها آزمونی که با دادهٔ فعلی **با اعتبار** جواب می‌دهد، تیک‌محور است: همان دستور ۲.
 
 ---
 
@@ -227,5 +283,5 @@ engine vs style, XAUUSD_i, same window (2026-12-01 09:00 .. 2026-12-05 21:00 lab
 
 ---
 
-*فایل ابزار: `scripts/audit_owner_tick_wave.py` — ۲۸ تست hermetic در `tests/test_audit_owner_tick_wave.py`.
+*فایل‌های ابزار: `scripts/audit_owner_tick_wave.py` (۲۸ تست) و `scripts/replay_journal_on_ticks.py` (۱۴ تست) — همه hermetic.
 هیچ سفارش، هیچ تغییر در `~/trade-mcp-live`، هیچ deploy. ORDERS=0.*

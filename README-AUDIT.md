@@ -8,7 +8,9 @@
 |---|---|
 | [`docs/ALGORITHM-AUDIT-FA.md`](docs/ALGORITHM-AUDIT-FA.md) | گزارش کامل: ۱۰ ایراد با مسیر فایل و خط، باگ «تشخیص شتاب»، باگ قانون خروج، مسیر دقیق لاگ‌ها، و جدول آزمون‌ها |
 | [`scripts/audit_owner_tick_wave.py`](scripts/audit_owner_tick_wave.py) | آزمون آفلاینِ سبک شما روی `logs/s1_ticks_<SYM>_<DATE>.jsonl` — تقسیم پنجره بر اساس **زمان**، هدف ۱/۲ دلار، تا ۲۰ پوزیشن هم‌زمان، اسپرد و تأخیر واقعی |
-| [`tests/test_audit_owner_tick_wave.py`](tests/test_audit_owner_tick_wave.py) | ۲۸ تست hermetic: باگ «حرکت خطی = شتاب»، خواندن `.jsonl.gz`، سشن جدا برای هر فایل، `--diag`، و `--inspect` |
+| [`tests/test_audit_owner_tick_wave.py`](tests/test_audit_owner_tick_wave.py) | ۲۸ تست hermetic: باگ «حرکت خطی = شتاب»، خواندن `.jsonl.gz`، سشن جدا برای هر فایل، `--diag`، `--inspect`، و بلوک `engine vs style` |
+| [`scripts/replay_journal_on_ticks.py`](scripts/replay_journal_on_ticks.py) | همان معامله‌های ضبط‌شدهٔ ژورنال را روی تیک‌های همان لحظه با استاپ ۱.۵/۲/۳ برابر دوباره اجرا می‌کند. زیر ۳۰ ردیف سالم گزارش نمی‌دهد |
+| [`tests/test_replay_journal_on_ticks.py`](tests/test_replay_journal_on_ticks.py) | ۱۴ تست: قانون «استاپ پهن‌تر روی معاملهٔ برنده هیچ‌وقت بهتر نمی‌شود»، رد کردن `horizon` با استاپ پهن‌تر، و اینکه تیکِ ناهم‌جهان با ژورنال باید هشدار بدهد |
 | [`docs/NEXT-ON-YOUR-MACHINE-FA.md`](docs/NEXT-ON-YOUR-MACHINE-FA.md) | برنامهٔ اجرا روی ماشین خودتان با دادهٔ واقعی: کدام دستور، چه انتظاری، و از چه عددی به بعد آزمون بی‌اعتبار است |
 | `--journal` داخل ابزار | بلوک `engine vs style`: جمع P&L موتور روی همان نماد در همان پنجرهٔ زمانی. اول تعداد معامله، بعد دلار |
 
