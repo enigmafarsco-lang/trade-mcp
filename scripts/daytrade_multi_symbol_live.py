@@ -1443,6 +1443,35 @@ def _run_live(args: argparse.Namespace, report_path: Path | None, session: str) 
                 _write_atomic_json(report_path, snap)
             except Exception:
                 pass
+        # Journal the positions that were still open when the loop stopped. Without
+        # this a Ctrl+C silently drops every live basket: the trade never reaches the
+        # journal, so the next audit reads a smaller and systematically different sample
+        # than what actually traded. Closed at the last quote we saw and labelled
+        # `eof_seg` so the audit can treat the row for what it is -- a paper-out of an
+        # unfinished position, not a strategy exit. A missing exit is worse than a
+        # labelled one.
+        if engines:
+            now_close = time.monotonic() + chart_origin
+            for sym, eng in engines.items():
+                if not getattr(eng, "_has_open_position", None) or not eng._has_open_position():
+                    continue
+                last = last_quotes.get(sym) or (0.0, 0.0)
+                bid_e, ask_e = float(last[0] or 0.0), float(last[1] or 0.0)
+                if bid_e <= 0.0 or ask_e <= 0.0:
+                    print(f"[WARN] {sym}: پوزیشن باز ماند ولی قیمت آخر نبود — ردیف نشد", flush=True)
+                    continue
+                with contextlib.suppress(Exception):
+                    for ev in eng.close_open(now_close, bid_e, ask_e, reason="eof_seg"):
+                        if ev.get("type") == "CLOSE_ALL":
+                            w = dict(ev["wave"])
+                            w["role"] = "PROVEN" if sym in active_syms else "WATCH"
+                            w["recorded_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                            trades_fh.write(json.dumps(w, ensure_ascii=False) + "\n")
+                            print(
+                                f"[EOF] {sym}: پوزیشن باز با قیمت آخر بسته شد "
+                                f"({w.get('net_pnl_usd', 0.0):+.2f}) و در لاگ نوشته شد",
+                                flush=True,
+                            )
         for fh in tick_fhs.values():
             try:
                 fh.flush()
