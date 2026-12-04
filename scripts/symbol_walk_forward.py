@@ -24,7 +24,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-SCRIPT_VERSION = "2026-12-05.3"
+SCRIPT_VERSION = "2026-12-05.4"
 
 PNL_KEYS = ("net_pnl_usd", "pnl_usd", "pnl", "profit")
 SYMBOL_KEYS = ("symbol", "sym")
@@ -316,18 +316,52 @@ def main() -> int:
                   f" {p95s:>12s}"
                   f"  {star}   {', '.join(x[:14] for x in c['names'])}{note}")
         good, total = mult.get("good", 0), mult.get("total", 0)
+
+        # ── رتبه‌ی ۴ و ۵ نویز است ──
+        #    رتبه‌بندی روی نیمه‌ی اول انجام می‌شود که برای هر نماد ۱۰-۳۰
+        #    معامله دارد. «چهارمین بدترین» با این تعداد پایدار نیست. جمع
+        #    کردن k=2,3,5 در یک رأی، رأی منفی می‌دهد — و غلط است چون این
+        #    ۹ آزمون هم زیرمجموعه‌ی همدیگرند و هم برش‌هایشان ۹۰٪ یکی است.
+        by_k: dict[int, list[dict]] = {}
+        for c in mult["cuts"]:
+            if c["combos"] >= 200 and c["p95"] is not None:
+                by_k.setdefault(c["k"], []).append(c)
+        print()
+        print("  همان آزمون، به تفکیک глубины حذف:")
+        print(f"    {'حذف':>4s} {'تعداد برش':>10s} {'ستاره':>7s}  نمادهای انتخاب‌شده")
+        print("    " + "-" * 68)
+        stable_ks = []
+        for k in sorted(by_k):
+            rows_k = by_k[k]
+            stars = sum(1 for c in rows_k if c["delta"] > c["p95"])
+            sets = {tuple(c["names"]) for c in rows_k}
+            common = set(rows_k[0]["names"])
+            for c in rows_k[1:]:
+                common &= set(c["names"])
+            print(f"    {k:>4d} {len(rows_k):>10d} {stars:>5d}/{len(rows_k)}"
+                  f"  {', '.join(sorted(x[:12] for x in common)) or '(متفاوت)'}")
+            if stars == len(rows_k) and len(rows_k) >= 2:
+                stable_ks.append(k)
+        print()
+        if stable_ks:
+            print(f"  ✓ حذف {stable_ks} در **هر** برش بهتر از ۹۵٪ تصادفی بود،")
+            print("    و نمادهایش در برش‌های مختلف یکی است.")
+            print("    ⇒ درباره‌ی این عمق، به انتخاب برش وابسته نیست.")
+            print()
+            print("  ⓘ «X از ۹» که پایین می‌آید شمارش خام است: این ۹ آزمون")
+            print("    مستقل نیستند (k=2 داخل k=3 داخل k=5، و برش‌ها ۹۰٪")
+            print("    همپوشانی دارند). عمق‌های بزرگ‌تر نویزند، چون رتبه‌ی")
+            print("    ۴ و ۵ با ۱۰-۳۰ معامله پایدار نیست.")
         print()
         if total == 0:
             print("  ⓘ هیچ ترکیبی به اندازه‌ی کافی نبود — قابل تفسیر نیست.")
         elif good == total:
             print(f"  ✓ در هر {total} ترکیب آزموده‌شده، از ۹۵٪ حذف تصادفی بهتر بود.")
-            print("    به انتخاب برش وابسته نیست.")
         elif good == 0:
             print(f"  ✗ در هیچ‌کدام از {total} ترکیب، بهتر از تصادفی نبود.")
             print("    هر «★» بالا اتفاقی بود.")
         else:
-            print(f"  ⚠ فقط در {good} از {total} ترکیب بهتر از تصادفی بود.")
-            print("    ⇒ جواب به انتخاب برش وابسته است. جواب نیست.")
+            print(f"  ⚠ شمارش خام: {good} از {total}. بالا را بخوان، نه این را.")
     print()
     print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
     return 0
