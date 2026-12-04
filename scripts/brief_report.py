@@ -408,7 +408,7 @@ def section_cross_symbol(cfg_args) -> list[str]:
             per_day.append(sum(x["net_usd"] for x in r.trades))
         if not trades:
             out.append(f"  {sym:<16} {len(files):>4} {quotes:>10} "
-                       f"{(statistics.median(spreads) if spreads else 0):>7.3f} "
+                       f"{(statistics.median(spreads) if spreads else 0):>7.5f} "
                        f"{bursts:>6} {'-':>6} {'-':>6} {'-':>10} {'-':>6} "
                        f"{sum(1 for x in per_day if x > 0):>3}/{len(files):<2}")
             continue
@@ -420,7 +420,7 @@ def section_cross_symbol(cfg_args) -> list[str]:
         dok = sum(1 for x in per_day if x > 0)
         pf = s["pf"] if s["pf"] is not None else float("nan")
         out.append(f"  {sym:<16} {len(files):>4} {quotes:>10} "
-                   f"{(statistics.median(spreads) if spreads else 0):>7.3f} "
+                   f"{(statistics.median(spreads) if spreads else 0):>7.5f} "
                    f"{bursts:>6} {s['trades']:>6} {s['win_rate_pct']:>6.1f} "
                    f"{s['net_usd']:>10.2f} {pf:>6.2f} {dok:>3}/{len(files):<2}")
         rowsout.append((sym, s, dok, len(files)))
