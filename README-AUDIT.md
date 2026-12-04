@@ -11,6 +11,10 @@
 | [`tests/test_audit_owner_tick_wave.py`](tests/test_audit_owner_tick_wave.py) | ۲۸ تست hermetic: باگ «حرکت خطی = شتاب»، خواندن `.jsonl.gz`، سشن جدا برای هر فایل، `--diag`، `--inspect`، و بلوک `engine vs style` |
 | [`scripts/replay_journal_on_ticks.py`](scripts/replay_journal_on_ticks.py) | همان معامله‌های ضبط‌شدهٔ ژورنال را روی تیک‌های همان لحظه با استاپ ۱.۵/۲/۳ برابر دوباره اجرا می‌کند. زیر ۳۰ ردیف سالم گزارش نمی‌دهد |
 | [`tests/test_replay_journal_on_ticks.py`](tests/test_replay_journal_on_ticks.py) | ۱۴ تست: قانون «استاپ پهن‌تر روی معاملهٔ برنده هیچ‌وقت بهتر نمی‌شود»، رد کردن `horizon` با استاپ پهن‌تر، و اینکه تیکِ ناهم‌جهان با ژورنال باید هشدار بدهد |
+| [`scripts/find_logs.py`](scripts/find_logs.py) | کل دیسک را بر اساس نام فایل می‌گردد و می‌گوید لاگ‌ها کجا هستند، کدام ژورنال قابل‌استفاده است، و کدام فایل‌ها هم‌نام با حجم متفاوت‌اند |
+| [`scripts/research_wave_literature.py`](scripts/research_wave_literature.py) | چهار آزمون پژوهشی روی تیک‌ها: نقشهٔ رژیم در چند افق زمانی، هزینهٔ اسپرد در شتاب، منوی خروج روی همان ورودها، و نردبان هم‌زمانی با سنجهٔ net/DD |
+| [`tests/test_research_wave_literature.py`](tests/test_research_wave_literature.py) | ۱۱ تست: ابزار باید بتواند «رد» بگوید، نمونهٔ کوچک را نتیجه نخواند، و روند همیشه-برگشتی را ببیند |
+| [`docs/COMMITS-LOGS-RESEARCH-FA.md`](docs/COMMITS-LOGS-RESEARCH-FA.md) | بررسی ۳۶۳ کامیت، محل دقیق لاگ‌ها با شاهد کد، و چهار ادعای روش در آینهٔ ادبیات با ارجاع |
 | [`docs/NEXT-ON-YOUR-MACHINE-FA.md`](docs/NEXT-ON-YOUR-MACHINE-FA.md) | برنامهٔ اجرا روی ماشین خودتان با دادهٔ واقعی: کدام دستور، چه انتظاری، و از چه عددی به بعد آزمون بی‌اعتبار است |
 | `--journal` داخل ابزار | بلوک `engine vs style`: جمع P&L موتور روی همان نماد در همان پنجرهٔ زمانی. اول تعداد معامله، بعد دلار |
 
