@@ -100,7 +100,7 @@ USDJPY_i, GBPJPY_i, EURJPY_i, AUDJPY_i, DJCJPC_i
 ## کاری که باید بکنی
 
 ```
-cd ~/lat-audit; rm -f a.tgz; curl -sSLo a.tgz --retry 3 https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/SHA; tar -xzf a.tgz --strip-components=1; sh ./core --logs-dir ~/trade-mcp-live/logs --exclude AUDJPY_i US30_i USDJPY_i GBPJPY_i EURJPY_i DJCJPC_i
+cd ~/lat-audit; rm -f a.tgz; curl -sSLo a.tgz --retry 3 https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/24f6268d0e9ed86dafa20f531775945bcabc4828; tar -xzf a.tgz --strip-components=1; sh ./core --logs-dir ~/trade-mcp-live/logs --exclude AUDJPY_i US30_i USDJPY_i GBPJPY_i EURJPY_i DJCJPC_i
 ```
 
 و خط `نمادهای سودده: X از Y` را بخوان.
