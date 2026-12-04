@@ -130,7 +130,8 @@ def main(argv=None):
     ap.add_argument("--m1", default="")
     ap.add_argument("--m1-dir", default="")
     ap.add_argument("--spread", type=float, default=0.0)
-    ap.add_argument("--symbol", default="XAUUSD")
+    ap.add_argument("--symbol", default="",
+                   help="خالی = همهٔ نمادها")
     ap.add_argument("--split", type=int, default=0,
                     help="چند روز اول برای انتخاب (۰ = نصف)")
     a = ap.parse_args(argv)
@@ -166,8 +167,9 @@ def main(argv=None):
 
     for sym, path, spread in targets:
         days = by_day(load_bars(path))
-        if len(days) < 4:
-            L.append(f"  {sym}: فقط {len(days)} روز — برای این گیت کم است، رد شد.")
+        if len(days) < 6:
+            L.append(f"  {sym}: فقط {len(days)} روز — برای این گیت کم است "
+                     f"(حداقل ۶ لازم است)، رد شد.")
             continue
         split = a.split or max(2, len(days) // 2)
         train, test = days[:split], days[split:]
@@ -202,8 +204,12 @@ def main(argv=None):
             L.append("")
             continue
         t_txt = f"{rte['t']:+.2f}" if rte["t"] is not None else "ندارد"
+        weak = rte["days"] < 5
         L.append(f"    همان ترکیب روی {rte['days']} روز آزمون: "
                  f"{rte['net'] / spread:+.2f} اسپرد   n={rte['n']}   t={t_txt}")
+        if weak:
+            L.append(f"    ⚠️ فقط {rte['days']} روز آزمون. t روی این تعداد قابل "
+                     f"اعتماد نیست — این حکم نمی‌تواند «رد» باشد، فقط «هنوز نه».")
         L.append("")
 
         # ---- 2. how many of the 48 cells stayed positive out of sample
