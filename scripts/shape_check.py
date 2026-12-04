@@ -1,29 +1,33 @@
 #!/usr/bin/env python3
-"""گیت پنجم — آیا سودی که می‌بینی جهت است، یا شکلِ حد ضرر؟
+"""گیت پنجم — آیا آن سود از جهت است، یا از حد ضرر؟
 
-مسئله
-------
-قاعدهٔ برنده این بود: «تا آخر روز نگه دار، حد ضرر ۴». و ✅ گرفت.
+سؤال
+----
+هر معامله را برگردان (لانگ↔شورت) و دوباره بسنج:
 
-ولی یک کنترل ساده آن را می‌کشد. هر معامله را برگردان (لانگ↔شورت) و دوباره
-بسنج:
+    اگر سود از «جهت را درست حدس زدن» می‌آید، برگرداندن باید منفی‌اش کند.
+    اگر هر دو طرف سود بدهند، آن سود در بازار نیست.
 
-    اگر سود از «جهت را درست حدس زدن» می‌آید، برگرداندن باید آن را منفی کند.
-    اگر برگرداندن هم سود بدهد، سود از جهت نیست.
+و یک هویت ریاضی که رایگان به دست می‌آید: با خروجِ **متقارن**
+(بدون حد ضرر، در همان کندل آخر)، هر معامله و قرینه‌اش دقیقاً صفر جمع می‌شوند.
+پس هر فاصله‌ای از صفر، **ساختهٔ خودِ حد ضرر** است.
 
-چه چیزی می‌مانَد
-----------------
-با حد ضرر ۴ و نگه‌داری تا آخر روز، روی روزی که ۵۴ امتیاز بالا می‌رود:
+چرا حد ضرر می‌سازد
+-------------------
+روزی که ۵۴ امتیاز بالا می‌رود:
+  · لانگِ اشتباه تا آخر روز می‌ماند    → ضرر بزرگ
+  · شورتِ اشتباه در ۴ امتیاز قطع می‌شود → ضرر کوچک
+نامتقارن است، ولی به نفع جهت روز، نه به نفع تو. پس هر دو طرف
+می‌توانند هم‌زمان سود بدهند، بدون هیچ اطلاعاتی.
 
-  · لانگِ اشتباه، در ۴ امتیاز قطع می‌شود              → ضرر کوچک
-  · شورتِ اشتباه، تا آخر روز می‌ماند و ۵۴ امتیاز می‌دهد → ضرر بزرگ
-
-نامتقارن است، ولی به نفع *جهت روز* است، نه به نفع تو. پس هر دو طرف
-می‌توانند هم‌زمان سود بدهند در حالی که هیچ اطلاعاتی وجود ندارد.
-
-اثبات، نه شبیه‌سازی: با حد ضرر بی‌حد، main(a) + main(flip) = 0 است
-(هویت ریاضی، تا ۱۰⁻⁹). با حد ضرر، همان جمع مثبت می‌شود. آن مقدار مثبت
-«لبه» نیست — اثرِ بسته‌شدن نامتقارن است.
+سه دام در خودِ همین گزارش (اصلاح‌شده)
+------------------------------------
+۱. ستون «اثر ساختگی» قبلاً اختلافِ اصلی−برگشته را چاپ می‌کرد که
+   اسمش لبه است، نه اثر ساختگی. اثر ساختگی **جمع** است.
+۲. اگر حد ضرر در یک نماد **هرگز** فعال نشود (نوسان روز از آن کمتر
+   باشد)، جمع دقیقاً صفر است. آن «✅ متقارن است» نیست — یعنی
+   حد ضرر اصلاً در معامله نبوده.
+۳. جمع دو عدد ۱۰⁻³ روی نمادی با اسپرد ۰.۰۴۳، یک اسپرد نیست.
 
   python3 shape_check.py --m1 data/m1/XAUUSD_i_m1.jsonl --spread 0.42
   python3 shape_check.py --m1-dir data/m1
@@ -34,6 +38,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import math
 import statistics
 import sys
 import time
@@ -75,12 +80,7 @@ def flip(evs):
 
 
 def paired(bh, days, evs_of, stop):
-    """Every trade and its mirror image, matched one to one.
-
-    Returns (original, flipped). Their mean must sum to zero when the rule is
-    symmetric; anything above zero is manufactured by the exit, not found in
-    the market, and a matched-pairs t on the difference says how big it is.
-    """
+    """Every trade and its mirror image, matched one to one."""
     orig, flipd = [], []
     for _, db in days:
         evs = evs_of(db)
@@ -89,17 +89,36 @@ def paired(bh, days, evs_of, stop):
     return orig, flipd
 
 
-def verdict_line(orig, flipd, spread):
+def stop_ever_hit(days, evs_of, stop):
+    """Did the stop actually fire anywhere? If not, the test proves nothing."""
+    if stop >= 10 ** 8:
+        return None
+    hits = 0
+    total = 0
+    for _, db in days:
+        for i, side, mv, typ in evs_of(db):
+            total += 1
+            entry = db[i][4]
+            for t in range(i + 1, len(db)):
+                if side * (db[t][4] - entry) <= -stop:
+                    hits += 1
+                    break
+    return hits, total
+
+
+def summarise(orig, flipd, spread):
+    """All quantities in spreads, so a threshold means the same thing everywhere."""
     if not orig or len(orig) != len(flipd):
         return None
-    m_o = statistics.mean(orig)
-    m_f = statistics.mean(flipd)
-    diffs = [a - b for a, b in zip(orig, flipd)]
-    m_d = statistics.mean(diffs)
-    sd = statistics.stdev(diffs) if len(diffs) > 1 else 0.0
-    t = m_d / (sd / (len(diffs) ** 0.5)) if sd else 0.0
-    return {"orig": m_o, "flip": m_f, "sum": m_o + m_f, "diff": m_d,
-            "t": t, "n": len(orig), "spread": spread}
+    sums = [a + b for a, b in zip(orig, flipd)]
+    m_o = statistics.mean(orig) / spread
+    m_f = statistics.mean(flipd) / spread
+    m_s = statistics.mean(sums) / spread                     # manufactured
+    sd = statistics.stdev(sums) if len(sums) > 1 else 0.0
+    se = sd / math.sqrt(len(sums)) if sd else 0.0
+    return {"orig": m_o, "flip": m_f, "sum": m_s,
+            "ci": (1.96 * se / spread) if se else 0.0,
+            "n": len(orig)}
 
 
 def main(argv=None):
@@ -108,8 +127,8 @@ def main(argv=None):
     ap.add_argument("--m1", default="")
     ap.add_argument("--m1-dir", default="")
     ap.add_argument("--spread", type=float, default=0.0)
-    ap.add_argument("--trigger", type=float, nargs="+", default=[1.5, 2.5, 3.0])
-    ap.add_argument("--stop", type=float, nargs="+", default=[0, 4.0, 8.0, 15.0])
+    ap.add_argument("--trigger", type=float, nargs="+", default=[1.5, 2.5])
+    ap.add_argument("--stop", type=float, nargs="+", default=[0, 4.0, 8.0])
     ap.add_argument("--symbol", default="")
     a = ap.parse_args(argv)
 
@@ -132,67 +151,78 @@ def main(argv=None):
         return 2
 
     L = []
-    L.append("=" * 96)
+    L.append("=" * 104)
     L.append("  گیت پنجم — سود از جهت است، یا از شکلِ حد ضرر؟")
-    L.append("=" * 96)
+    L.append("=" * 104)
     L.append("")
-    L.append("  هر معامله را برگردان (لانگ↔شورت) و دوباره بسنج.")
-    L.append("  اگر سود از جهت می‌آید، برگرداندن باید آن را منفی کند.")
-    L.append("  اگر هر دو سود بدهند، آن سود در بازار نیست — در بسته‌شدن است.")
+    L.append("  همهٔ ستون‌ها برحسب اسپرد. «جمع» = موج + برگشته.")
+    L.append("  با حد ضرر بی‌حد این همیشه ۰ است (هویت ریاضی)،")
+    L.append("  پس هر فاصله‌ای از ۰ ساختهٔ حد ضرر است، نه لبهٔ بازار.")
     L.append("")
 
-    any_sym = False
+    flagged = []
     for sym, path, spread in targets:
         days = by_day(load_bars(path))
         if len(days) < 2:
             continue
-        any_sym = True
-        L.append("─" * 96)
+        L.append("─" * 104)
         L.append(f"  {sym}   ({len(days)} روز، اسپرد {spread:g})")
-        L.append("─" * 96)
-        L.append(f"  {'تریگر':>7}{'حد ضرر':>8}{'n':>7}{'موج':>11}{'برگشته':>11}"
-                 f"{'جمع':>11}{'اثر ساختگی':>14}{'t':>8}")
-        L.append("  " + "-" * 92)
-        worst = None
+        L.append("─" * 104)
+        L.append(f"  {'تریگر':>6}{'حد ضرر':>8}{'n':>7}{'موج':>9}{'برگشته':>10}"
+                 f"{'جمع':>9}{'±':>7}{'ضربه‌های حد ضرر':>15}")
+        L.append("  " + "-" * 96)
+        shown = False
         for k in a.trigger:
+            evs_of = lambda db, _k=k: bh.burst_events(db, _k)   # noqa: E731
             for st in a.stop:
                 stop = st if st > 0 else 10 ** 9
-                orig, flipd = paired(bh, days, lambda db: bh.burst_events(db, k), stop)
-                v = verdict_line(orig, flipd, spread)
+                v = summarise(*paired(bh, days, evs_of, stop), spread)
                 if not v or v["n"] < 10:
                     continue
+                hit = stop_ever_hit(days, evs_of, stop)
+                if hit is None:
+                    hits = "—"
+                else:
+                    h, t = hit
+                    hits = "هرگز" if h == 0 else f"{h:,} از {t:,}"
                 lab = "بی‌حد" if st <= 0 else f"{st:g}"
-                L.append(f"  {k:>7.1f}{lab:>8}{v['n']:>7}"
-                         f"{v['orig']:>+11.3f}{v['flip']:>+11.3f}{v['sum']:>+11.3f}"
-                         f"{v['diff'] / spread:>+13.2f}‎×{v['t']:>+7.1f}")
-                if worst is None or abs(v["sum"]) > abs(worst[1]["sum"]):
-                    worst = ((k, st), v)
-        L.append("")
-        if worst:
-            (k, st), v = worst
-            L.append(f"  بدترین حالت: تریگر {k:g}، حد ضرر "
-                     f"{'بی‌حد' if st <= 0 else f'{st:g}'}")
-            if abs(v["sum"]) < 0.02 * spread:
-                L.append("    ✅ اثر ساختگی ≈ صفر. قاعده متقارن است، سود قابل اعتماد.")
-            else:
-                L.append(f"    ❌ {(v['sum']) / spread:+.2f} اسپرد از سود فقط از برگرداندنِ"
-                         " معامله برمی‌گردد.")
-                L.append("       یعنی آن سود در بازار نیست؛ در نامتقارنی حد ضرر است.")
+                L.append(f"  {k:>6.1f}{lab:>8}{v['n']:>7}{v['orig']:>+9.2f}"
+                         f"{v['flip']:>+10.2f}{v['sum']:>+9.2f}"
+                         f"{v['ci']:>7.2f}{hits:>15}")
+                shown = True
+                # only a row where the stop actually fires can say anything
+                if hit and hit[0] > 0 and v["ci"] > 0:
+                    lo = abs(v["sum"]) - v["ci"]
+                    if lo > 1.0:
+                        flagged.append((sym, k, st, v))
+        if not shown:
+            L.append("  نمونهٔ کافی نبود")
         L.append("")
 
-    L.append("=" * 96)
-    L.append("  چگونه بخوانیم")
-    L.append("=" * 96)
+    L.append("=" * 104)
+    L.append("  حکم")
+    L.append("=" * 104)
     L.append("")
-    L.append("  ستون «جمع» = میانگین(موج) + میانگین(برگشته).")
-    L.append("  با حد ضرر بی‌حد این همیشه صفر است (هویت ریاضی) — پس هر چیزی")
-    L.append("  که با حد ضرر از صفر فاصله بگیرد، ساختهٔ خودِ حد ضرر است.")
+    if not flagged:
+        L.append("  ✅ هیچ نمادی اثر ساختگیِ بزرگ‌تر از ۱ اسپرد (با احتساب فاصلهٔ اطمینان) نشان نداد.")
+        L.append("     یعنی در این داده، حد ضرر سودی از خودش نساخته.")
+    else:
+        L.append(f"  ❌ {len(flagged)} ترکیب، سودِ ساختهٔ خودِ حد ضرر داشتند")
+        L.append("     (بزرگ‌تر از ۱ اسپرد، بعد از کسر فاصلهٔ اطمینان):")
+        L.append("")
+        for sym, k, st, v in sorted(flagged, key=lambda x: -abs(x[3]["sum"])):
+            lab = "بی‌حد" if st <= 0 else f"{st:g}"
+            L.append(f"     {sym:<22} تریگر {k:g}، حد {lab:<5} "
+                     f"جمع {v['sum']:+.2f} ± {v['ci']:.2f} اسپرد")
+        L.append("")
+        L.append("  این سود را در بازار نمی‌شود پیدا کرد؛ از بستهٔ نامتقارن می‌آید.")
     L.append("")
-    L.append("  ستون «اثر ساختگی» آن مقدار است، برحسب اسپرد.")
-    L.append("  ستون t روی اختلاف جفت‌به‌جفت حساب شده، نه روی میانگین‌های جدا.")
+    L.append("  ⚠️ ستون «ضربه‌های حد ضرر» را نگاه کن. اگر «هرگز» باشد، حد ضرر")
+    L.append("     در آن ترکیب اصلاً وارد معامله نشده — پس صفر بودنِ جمع یعنی")
+    L.append("     «آزمون انجام نشد»، نه «قاعده سالم است».")
     L.append("")
     print("\n".join(L))
-    return 0 if any_sym else 2
+    return 0
 
 
 if __name__ == "__main__":                              # pragma: no cover

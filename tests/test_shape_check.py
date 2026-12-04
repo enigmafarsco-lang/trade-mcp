@@ -90,9 +90,9 @@ def test_the_manufactured_edge_grows_with_the_stop_being_tight(tmp_path):
     days = sc.by_day(sc.load_bars(path))
     evs_of = lambda db: bh.burst_events(db, 1.5)   # noqa: E731
 
-    tight = sc.verdict_line(*sc.paired(bh, days, evs_of, 4.0), spread=0.42)
-    loose = sc.verdict_line(*sc.paired(bh, days, evs_of, 8.0), spread=0.42)
-    none = sc.verdict_line(*sc.paired(bh, days, evs_of, 10 ** 9), spread=0.42)
+    tight = sc.summarise(*sc.paired(bh, days, evs_of, 4.0), spread=0.42)
+    loose = sc.summarise(*sc.paired(bh, days, evs_of, 8.0), spread=0.42)
+    none = sc.summarise(*sc.paired(bh, days, evs_of, 10 ** 9), spread=0.42)
 
     assert abs(none["sum"]) < 1e-9, "no stop must produce no manufactured edge"
     assert tight["sum"] > loose["sum"] > 0, (
@@ -105,10 +105,10 @@ def test_no_manufactured_edge_on_a_flat_tape(tmp_path):
     bh = load_mod("bh4", "burst_hold.py")
     sc = load_mod("sc4", "shape_check.py")
     days = sc.by_day(sc.load_bars(path))
-    v = sc.verdict_line(*sc.paired(bh, days, lambda db: bh.burst_events(db, 1.5), 4.0),
-                        spread=0.42)
-    assert abs(v["sum"]) / v["spread"] < 2.0, (
-        f"flat tape manufactured {v['sum'] / v['spread']:.2f} spreads")
+    v = sc.summarise(*sc.paired(bh, days, lambda db: bh.burst_events(db, 1.5), 4.0),
+                     spread=0.42)
+    assert abs(v["sum"]) < 2.0, (
+        f"flat tape manufactured {v['sum']:.2f} spreads")
 
 
 # ------------------------------------------------------------------- the report
@@ -122,10 +122,61 @@ def test_cli_prints_the_verdict_and_the_zero_identity(tmp_path):
     assert out.returncode == 0, out.stderr
     assert "گیت پنجم" in out.stdout
     assert "برگشته" in out.stdout
-    assert "ساختگی" in out.stdout
+    assert "جمع" in out.stdout and "ضربه" in out.stdout
 
 
 def test_flip_reverses_side_and_keeps_everything_else():
     sc = load_mod("sc5", "shape_check.py")
     evs = [(10, +1, 0.5, 1.0), (30, -1, -0.2, 1.0)]
     assert sc.flip(evs) == [(10, -1, 0.5, 1.0), (30, +1, -0.2, 1.0)]
+
+
+# ------------------------------------------- the three bugs his run exposed
+
+def test_manufactured_column_is_the_sum_not_the_edge():
+    """CRUDEF7 had sum -0.003 printed as '+3.72x'. The column was the edge.
+
+    The edge is orig-flip. The manufactured effect is orig+flip. Printing one
+    under the other's name is the worst kind of error: it looks like a result.
+    """
+    sc = load_mod("sc6", "shape_check.py")
+    # a symmetric pair: edge +1, mirror -1, so edge = 2 and sum = 0
+    orig, flipd = [1.0, 1.0], [-1.0, -1.0]
+    v = sc.summarise(orig, flipd, spread=1.0)
+    assert abs(v["sum"]) < 1e-12, "the manufactured effect must be the sum"
+    assert abs(v["orig"] - v["flip"]) > 0, "the edge is a different quantity"
+
+
+def test_stop_never_hit_is_reported_not_hidden(tmp_path):
+    """If the day never moves far enough, the stop is absent from the test."""
+    path = tape(tmp_path, drift=0.0, seed=9, days=2, n=200)
+    bh = load_mod("bh5", "burst_hold.py")
+    sc = load_mod("sc7", "shape_check.py")
+    days = sc.by_day(sc.load_bars(path))
+    evs_of = lambda db: bh.burst_events(db, 1.5)   # noqa: E731
+    hits, total = sc.stop_ever_hit(days, evs_of, 1000.0)
+    assert total > 0
+    assert hits == 0, "a 1000-point stop cannot fire on a 0.30-vol walk"
+    # and with no stop in play, the sum must be exactly zero -- not "safe"
+    v = sc.summarise(*sc.paired(bh, days, evs_of, 1000.0), spread=0.42)
+    assert abs(v["sum"]) < 1e-9
+
+
+def test_scales_are_spreads_so_the_threshold_means_something(tmp_path):
+    """BITCOIN's +86.5 points on an 89.4 spread is ~1 spread, not 86."""
+    sc = load_mod("sc8", "shape_check.py")
+    v = sc.summarise([43.951, 43.0], [42.588, 43.0], spread=89.4)
+    expected = ((43.951 + 42.588) + (43.0 + 43.0)) / 2 / 89.4
+    assert abs(v["sum"] - expected) < 1e-9
+    assert v["sum"] < 1.1, "in spreads this is about one spread, tests the units"
+
+
+def test_a_clean_symbol_is_not_flagged(tmp_path):
+    """Symmetry must survive: no stop means no manufactured profit, ever."""
+    path = tape(tmp_path, drift=0.0, seed=11, days=3, n=300)
+    bh = load_mod("bh6", "burst_hold.py")
+    sc = load_mod("sc9", "shape_check.py")
+    days = sc.by_day(sc.load_bars(path))
+    v = sc.summarise(*sc.paired(bh, days, lambda db: bh.burst_events(db, 1.5), 10 ** 9),
+                     spread=0.42)
+    assert abs(v["sum"]) < 1e-9
