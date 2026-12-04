@@ -158,6 +158,93 @@ def top_silence(results, k=6) -> list[str]:
     return [f"  {name} = {cnt}" for name, cnt in items]
 
 
+REASON_FA = {
+    "stop_loss": "حد ضرر",
+    "trail_stop_hit": "استاپ متحرک",
+    "take_profit": "حد سود",
+    "fast_invalidation_cut": "برش سریع (باطل‌شدن موج)",
+    "donchian20_exit": "خروج دونچیان۲۰",
+    "max_100_h1_bars": "سقف ۱۰۰ کندل H1",
+    "time_stop": "استاپ زمانی",
+    "replay_end": "پایان داده",
+    "lab_giveback": "پس‌دادن سود",
+    "lab_never_green": "هرگز سبز نشد",
+    "lab_time_stop": "استاپ زمانی",
+}
+
+
+def window_stats(trades: list[dict], start_ts: float) -> dict:
+    """Stats for trades OPENED within [start_ts, end]; equity path in close order."""
+    wt = sorted([t for t in trades if float(t.get("opened_at", 0)) >= start_ts],
+                key=lambda t: float(t.get("closed_at", 0)))
+    after = [float(t["net_after_cost_usd"]) for t in wt]
+    wins = [p for p in after if p > 0]
+    losses = [p for p in after if p <= 0]
+    eq = peak = dd = 0.0
+    for p in after:
+        eq += p
+        peak = max(peak, eq)
+        dd = max(dd, peak - eq)
+    rs = [t["r_multiple"] for t in wt if t.get("r_multiple") is not None]
+    gp, gl = sum(wins), -sum(losses)
+    return {
+        "trades": wt, "n": len(wt), "net": round(sum(after), 2),
+        "pf": round(gp / gl, 3) if gl > 0 else None,
+        "dd": round(dd, 2),
+        "wr": round(100.0 * len(wins) / len(wt), 2) if wt else None,
+        "exp_r": round(sum(rs) / len(rs), 4) if rs else None,
+        "pyramided": [t for t in wt if int(t.get("legs_count", 1)) > 1],
+    }
+
+
+def recent_report(results, start_ts: float, days: int, warmup_days: int) -> list[str]:
+    L = [f"  پنجره‌ی اندازه‌گیری: {days} روز آخر (از {utc(start_ts)} UTC تا پایان داده)",
+         f"  گرم‌شدن: {warmup_days} روز قبل از پنجره به موتور داده شد تا M5/H1/H4 کامل گرم شود؛",
+         "  فقط معامله‌هایی شمرده شده‌اند که در خودِ پنجره باز شده‌اند.", ""]
+    by = {r["variant"]: r for r in results}
+    stats = {name: window_stats(r["trades"], start_ts) for name, r in by.items()}
+    L += [f"  {'واریانت':14s} {'n':>4s} {'net$':>10s} {'PF':>6s} {'DD$':>8s} {'برد٪':>6s} {'expR':>7s}",
+          "  " + "-" * 62]
+    for name, s in stats.items():
+        L.append(f"  {name:14s} {s['n']:4d} {s['net']:10.2f} {str(s['pf']):>6s} "
+                 f"{s['dd']:8.2f} {str(s['wr']):>6s} {str(s['exp_r']):>7s}")
+    if "baseline" in stats and "pyramid_1r" in stats:
+        d = round(stats["pyramid_1r"]["net"] - stats["baseline"]["net"], 2)
+        L.append(f"  delta(pyramid_1r - baseline) net = {d:+.2f}$")
+    # per-trade listing for the upgraded variant (fallback: first)
+    focus = "pyramid_1r" if "pyramid_1r" in stats else next(iter(stats))
+    s = stats[focus]
+    L += ["", f"  ریزِ معامله‌های {focus} در پنجره (به ترتیب بسته‌شدن):"]
+    if not s["trades"]:
+        L.append("  هیچ معامله‌ای در این پنجره باز نشد.")
+    else:
+        L.append(f"  {'باز(UTC)':16s} {'موتور':5s} {'جهت':4s} {'لات':>5s} {'لایه':>4s} "
+                 f"{'net$':>9s} {'R':>6s}  خروج")
+        L.append("  " + "-" * 78)
+        for t in s["trades"]:
+            eng = "M5" if str(t["engine"]).startswith("M5") else "H1"
+            side = "خرید" if t["side"] == "buy" else "فروش"
+            reason = REASON_FA.get(str(t.get("exit_reason")), str(t.get("exit_reason")))
+            r = t.get("r_multiple")
+            L.append(f"  {utc(float(t['opened_at'])):16s} {eng:5s} {side:4s} "
+                     f"{float(t['volume']):5.2f} {int(t.get('legs_count',1)):4d} "
+                     f"{float(t['net_after_cost_usd']):9.2f} {('%+.2f' % r) if r is not None else '—':>6s}  {reason}")
+        if s["pyramided"]:
+            pnl = round(sum(float(t["net_after_cost_usd"]) for t in s["pyramided"]), 2)
+            L.append(f"  هرم‌شده در پنجره: {len(s['pyramided'])} معامله | سودشان: {pnl:+.2f}$")
+        # per-day net
+        per_day: dict[str, float] = {}
+        for t in s["trades"]:
+            day = datetime.fromtimestamp(float(t["closed_at"]), tz=timezone.utc).strftime("%Y-%m-%d")
+            per_day[day] = round(per_day.get(day, 0.0) + float(t["net_after_cost_usd"]), 2)
+        L += ["", "  سود/زیان روزانه (بر اساس روز بسته‌شدن):"]
+        for day in sorted(per_day):
+            L.append(f"    {day}: {per_day[day]:+.2f}$")
+    L += ["", "  ⚠️ پنجره‌ی کوتاه است؛ n کم است. این گزارش برای دیدنِ رفتارِ اخیر است،",
+          "  نه قضاوت نهایی درباره‌ی ایده (ملاک، تست یک‌ساله است)."]
+    return L
+
+
 def pyramid_detail(results) -> list[str]:
     by = {r["variant"]: r for r in results}
     if "pyramid_1r" not in by:
@@ -188,6 +275,10 @@ def main() -> int:
     ap.add_argument("--year-reference", action="store_true", help="download public reference year (NOT your broker)")
     ap.add_argument("--reference-url", default=REF_URL)
     ap.add_argument("--no-logs", action="store_true")
+    ap.add_argument("--recent-days", type=int, default=0,
+                    help="instead of the full year, measure only the last N days (with warmup before them)")
+    ap.add_argument("--warmup-days", type=int, default=14,
+                    help="warmup days prepended before the recent window (default 14)")
     ap.add_argument("--commission", type=float, default=7.0)
     ap.add_argument("--variants", nargs="*", default=TEST_VARIANTS)
     ap.add_argument("--out", default="report.txt")
@@ -241,8 +332,10 @@ def main() -> int:
             else:
                 L += ["  تیک معتبر کافی برای ساخت M1 نبود.", ""]
 
-    # ---------------- Stage 2: a year of M1 ----------------
-    L += [bar, "۳) تست روی یک سال داده‌ی M1", bar]
+    # ---------------- Stage 2: a year of M1 (or the recent window) ----------------
+    sec3_title = (f"۳) تست روی {a.recent_days} روز آخرِ داده‌ی M1 (با گرم‌شدن کامل)"
+                  if a.recent_days > 0 else "۳) تست روی یک سال داده‌ی M1")
+    L += [bar, sec3_title, bar]
     year_path = None
     year_label = None
     # (a) user's own MT5 export
@@ -296,11 +389,28 @@ def main() -> int:
               f"spec: {spec.get('symbol')} contract={spec.get('trade_contract_size')}"]
         if "مرجع" in (year_label or ""):
             L += ["  ⚠️ این داده‌ی عمومی طلا است، نه فید الپاریِ تو. اسپرد/قیمت فرق دارد."]
-        print(f"[year] a full year can take several minutes per variant on a slow CPU; "
-              f"progress is shown here, the report prints at the end.", file=sys.stderr, flush=True)
-        res = run_variants(bars, spreads, spec, a.variants, a.commission, tag="year")
-        L += table(res)
-        L += pyramid_detail(res) + [""]
+        if a.recent_days > 0:
+            end_ts = bars[-1][0]
+            win_start = end_ts - a.recent_days * 86400.0
+            warm_start = win_start - a.warmup_days * 86400.0
+            idx = next((i for i, b in enumerate(bars) if b[0] >= warm_start), None)
+            if idx is None:
+                L += ["  داده برای این پنجره کافی نیست (فایل قدیمی‌تر از پنجره است).", ""]
+            else:
+                if bars[idx][0] > warm_start + 86400:
+                    L += [f"  ⚠️ گرم‌شدن ناقص: فایل فقط از {utc(bars[idx][0])} شروع می‌شود؛",
+                          "     M5 ممکن است اوایل پنجره هنوز گرم نشده باشد."]
+                bars, spreads = bars[idx:], spreads[idx:]
+                print(f"[recent] {a.recent_days} days + {a.warmup_days} warmup = {len(bars)} bars; "
+                      f"usually under a minute per variant.", file=sys.stderr, flush=True)
+                res = run_variants(bars, spreads, spec, a.variants, a.commission, tag="recent")
+                L += recent_report(res, win_start, a.recent_days, a.warmup_days) + [""]
+        else:
+            print(f"[year] a full year can take several minutes per variant on a slow CPU; "
+                  f"progress is shown here, the report prints at the end.", file=sys.stderr, flush=True)
+            res = run_variants(bars, spreads, spec, a.variants, a.commission, tag="year")
+            L += table(res)
+            L += pyramid_detail(res) + [""]
 
     # ---------------- conclusion ----------------
     L += [bar, "۴) نتیجه‌گیری — از خود عددها", bar,
