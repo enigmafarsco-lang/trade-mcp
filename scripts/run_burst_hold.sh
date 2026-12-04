@@ -58,7 +58,8 @@ if [ $# -ge 1 ]; then LOGS_ARG="--logs-dir $1"; fi
 
 # ---- پنج مرحله --------------------------------------------------------
 python3 pipeline.py --stage 2 2>&1 | head -5    # فقط سربرگ‌ها، پوشه‌ها را چک می‌کند
-python3 pipeline.py --stage 1 $LOGS_ARG
+# --force on the read stage: never trust bars left over from an older run
+python3 pipeline.py --stage 1 $LOGS_ARG --force
 RC=$?
 echo
 

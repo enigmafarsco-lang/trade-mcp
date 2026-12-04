@@ -246,6 +246,44 @@ def _is_partial(path: Path) -> bool:
                           if _stem(path).endswith(".jsonl") else _stem(path)))
 
 
+def _fingerprint(files):
+    """A cheap identity for the inputs, so stale output is detectable."""
+    parts = []
+    for f in sorted(files):
+        st = f.stat()
+        parts.append(f"{f.name}:{st.st_size}:{int(st.st_mtime)}")
+    return "|".join(parts)
+
+
+def _stale(out: Path, files) -> bool:
+    """True if the bars on disk were not built from exactly these inputs."""
+    fp_path = out.with_suffix(".fp")
+    if not out.exists() or not fp_path.exists():
+        return True
+    return fp_path.read_text() != _fingerprint(files)
+
+
+def _clean_orphans(keep_symbols):
+    """Delete m1 files whose symbol is no longer produced by the tick logs.
+
+    Without this, a parser fix leaves the old broken files behind and stage 5
+    happily tests them -- which is exactly how 20 dead symbols got reported as
+    'spread not found' after they had already been merged away.
+    """
+    dead = []
+    for f in M1.glob("*_m1.jsonl"):
+        sym = f.name.replace("_m1.jsonl", "")
+        if sym not in keep_symbols:
+            dead.append(f)
+    for f in M1.glob("*_spread.txt"):
+        sym = f.name.replace("_spread.txt", "")
+        if sym not in keep_symbols:
+            dead.append(f)
+    for f in dead:
+        f.unlink(missing_ok=True)
+    return dead
+
+
 def stage_read(force=False):
     print("=" * 70)
     print(" ۴/۵  READ  —  ساختن کندل ۱ دقیقه‌ای")
@@ -260,19 +298,39 @@ def stage_read(force=False):
     for f in files:
         by_sym.setdefault(symbol_of(f), []).append(f)
 
+    # Anything in data/m1 whose symbol is not in by_sym is left over from an
+    # older run or an older parser. Testing it would report on data that no
+    # longer exists -- which is how 20 dead symbols appeared as "spread not
+    # found" on his machine while stage 2 had already merged them away.
+    dead = _clean_orphans(set(by_sym))
+    if dead:
+        print(f"  پاک شد: {len(dead)} فایل کهنه (نمادشان دیگر وجود ندارد)")
+        for f in dead[:6]:
+            print(f"    - {f.name}")
+        if len(dead) > 6:
+            print(f"    ... و {len(dead) - 6} تای دیگر")
+        print()
+
     ok = False
     for sym, fs in sorted(by_sym.items()):
         if sym == "?":
             print(f"  {'?':<22} !! اسم نماد از نام فایل درنیامد: {fs[0].name}")
             continue
         out = M1 / f"{sym}_m1.jsonl"
-        if out.exists() and not force:
+        # Only reuse the bars if they were built from EXACTLY these inputs.
+        # Skipping the rebuild whenever a file merely exists is what let a
+        # stale 4-day gold file survive a 9-day, 58-file tick folder and
+        # quietly produce every gold number.
+        if out.exists() and not force and not _stale(out, fs):
             n = sum(1 for _ in open(out))
             sp_path = M1 / f"{sym}_spread.txt"
             sp = sp_path.read_text().strip() if sp_path.exists() else "?"
-            print(f"  {sym:<22} از قبل هست ({n:,} کندل)  اسپرد {sp}")
+            print(f"  {sym:<22} تازه است ({n:,} کندل)  اسپرد {sp}")
             ok = True
             continue
+        if out.exists():
+            print(f"  {sym:<22} کهنه است → از نو ساخته می‌شود")
+            out.unlink()
         bars, spread = _aggregate(fs)
         if not bars:
             print(f"  {sym:<22} !! هیچ کندلی ساخته نشد")
@@ -289,6 +347,7 @@ def stage_read(force=False):
         # remember each symbol's own spread for the test stage
         sp_path = M1 / f"{sym}_spread.txt"
         sp_path.write_text(f"{spread:.8f}")
+        out.with_suffix(".fp").write_text(_fingerprint(fs))
         print(f"  {sym:<22} {len(bars):>7,} کندل  |  {days} روز  |  "
               f"اسپرد {spread:.5f}  →  {out.name}")
         ok = True
