@@ -20,7 +20,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.4"
+SCRIPT_VERSION = "2026-12-04.5"
 THRESHOLDS = (20, 30, 40, 50, 75, 100)
 
 
@@ -115,6 +115,32 @@ def recycle_pulls(trades, x):
             cur = 0.0
             pulls += 1
     return pulls
+
+
+def band(trades, hi, lo):
+    """تاچ-بند: هر کدام اول آمد، تمام. هم سقف سود، هم کف ضرر.
+
+    این همان قاعده‌ای است که صاحب سیستم توصیف می‌کند: «تا ۲۰-۳۰ رفت،
+    برنگرداند، رفت تو باقالی.» یعنی هم سقف می‌خواهد هم کف.
+    """
+    cur = 0.0
+    for t in trades:
+        cur += t[0]
+        if cur >= hi or cur <= -lo:
+            return cur
+    return cur
+
+
+def band_side(trades, hi, lo):
+    """کدام طرف اول زد؟ 'up' یا 'down' یا None."""
+    cur = 0.0
+    for t in trades:
+        cur += t[0]
+        if cur >= hi:
+            return "up"
+        if cur <= -lo:
+            return "down"
+    return None
 
 
 def no_rule(trades):
@@ -390,6 +416,52 @@ def main() -> int:
     print()
     print("  ⓘ «ببند و باز کن» = شمارنده‌ی تو صفر می‌شود، نه دفتر.")
     print("    دفتر همان است. معامله‌ی بعدی همان نماد بد است.")
+
+    # ── تاچ-بند: هم سقف، هم کف ──
+    print()
+    print("=" * 80)
+    print("BAND  —  هم سقف سود، هم کف ضرر  («تا ۳۰ رفت، ببند»)  ")
+    print("=" * 80)
+    print(f"  پایه (بدون قاعده): {base:+.2f}")
+    print()
+    upfirst = downfirst = neither = 0
+    for d in days:
+        side = band_side(days[d], 30, 20)
+        if side == "up":
+            upfirst += 1
+        elif side == "down":
+            downfirst += 1
+        else:
+            neither += 1
+    print(f"  در {len(days)} روز، اول کدام طرف لمس شد؟")
+    print(f"    سقف سود +30 اول:  {upfirst} روز")
+    print(f"    کف ضرر -20 اول:   {downfirst} روز")
+    print(f"    هیچ‌کدام:          {neither} روز")
+    print()
+    print("  ⓘ اگر «کف ضرر» بیشتر از «سقف سود» اول لمس می‌شود،")
+    print("    قاعده‌ای که سود را می‌بندد عملاً هیچ‌وقت اجرا نمی‌شود.")
+    print()
+
+    print(f"  {'سقف':>6s} {'کف':>6s} {'نتیجه':>10s} {'تفاوت':>10s} {'سودگرفته':>10s} {'ضرربسته':>10s}")
+    print("  " + "-" * 58)
+    bands = []
+    for hi in (20, 30, 40):
+        for lo in (10, 20, 30):
+            tot = sum(band(days[d], hi, lo) for d in days)
+            nu = sum(1 for d in days if band_side(days[d], hi, lo) == "up")
+            nd = sum(1 for d in days if band_side(days[d], hi, lo) == "down")
+            bands.append((hi, lo, tot, tot - base, nu, nd))
+            print(f"  {hi:>+6d} {-lo:>+6d} {tot:>+10.2f} {tot-base:>+10.2f} {nu:>10d} {nd:>10d}")
+
+    print()
+    # مهم‌ترین خط: آیا کف ضرر -20 اکثر روزها اول می‌زند؟
+    for hi in (20, 30, 40):
+        hit_down = sum(1 for d in days if band_side(days[d], hi, 20) == "down")
+        hit_up = sum(1 for d in days if band_side(days[d], hi, 20) == "up")
+        if hit_down > hit_up:
+            print(f"  ⚠ با سقف +{hi} و کف -20: کف در {hit_down} روز اول زد، سقف در {hit_up}.")
+            print("    یعنی در بیشتر روزها، چیزی برای گرفتن سود نمانده بود.")
+            print(f"    بهترین کران ({hi},20) = {max(b[3] for b in bands if b[0]==hi and b[1]==20):+.2f}")
 
     print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
     return 0
