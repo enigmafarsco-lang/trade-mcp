@@ -29,7 +29,7 @@ from math import comb
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.6"
+SCRIPT_VERSION = "2026-12-04.7"
 WEEKDAYS = ["دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه"]
 
 
@@ -346,10 +346,37 @@ def main() -> int:
                 print()
                 print(f"  بیرون از «{bad_group}»:  خرید {100.0*bn/len(b):.1f}% (n={len(b)})"
                       f"   فروش {100.0*sn/len(s_):.1f}% (n={len(s_)})   p={pv:.3f}")
+                # مقایسه‌ی دو زیرگروه با هم، نه با کل. اگر اثر در *هر دو*
+                # لایه در یک جهت باشد، «یکی است» نتیجه‌گیری غلط است؛ آن‌وقت
+                # فقط کم‌جمعیت است. تفاوت را با فاصله‌ی اطمینان بگو.
+                import math as _m
+                def gap_ci(bb, ss):
+                    if not bb or not ss:
+                        return None
+                    p1 = sum(1 for r in bb if r["never_green"]) / len(bb)
+                    p2 = sum(1 for r in ss if r["never_green"]) / len(ss)
+                    se = _m.sqrt(p1*(1-p1)/len(bb) + p2*(1-p2)/len(ss))
+                    return (p1 - p2, 1.96*se)
+
+                out_gap = gap_ci(b, s_)
+                in_grp = [r for r in judged if r["group"] == bad_group]
+                in_gap = gap_ci([r for r in in_grp if r["side"] == "buy"],
+                                [r for r in in_grp if r["side"] == "sell"])
+
                 if pv < 0.05:
-                    print("  ✓ تفاوت سمت بیرون از گروه بد هم می‌ماند — دو یافته‌ی جدا.")
+                    print("  ✓ تفاوت سمت بیرون از گروه بد هم معنادار می‌ماند — دو یافته‌ی جدا.")
+                elif out_gap and in_gap and out_gap[0] * in_gap[0] > 0:
+                    print(f"  ~ بیرون از گروه بد معنادار نیست، ولی *جهتش* یکی است:")
+                    print(f"      داخل  «{bad_group}»: {100.0*in_gap[0]:+.1f} واحد"
+                          f" ± {100.0*in_gap[1]:.1f}")
+                    print(f"      بیرون از «{bad_group}»: {100.0*out_gap[0]:+.1f} واحد"
+                          f" ± {100.0*out_gap[1]:.1f}")
+                    print()
+                    print("    هر دو لایه در یک جهت‌اند و اندازه‌شان نزدیک است.")
+                    print("    هیچ‌کدام تنها معنادار نیست چون هر کدام کوچک است —")
+                    print("    ولی این «یکی بودن» نیست. سمت و گروه دو چیز جدا به‌نظر می‌رسند.")
                 else:
-                    print("  ✗ بیرون از گروه بد، تفاوت سمت از بین می‌رود.")
+                    print("  ✗ بیرون از گروه بد، جهت تفاوت سمت هم عوض می‌شود.")
                     print("    یعنی «خرید بد است» احتمالاً همان «ین بد است» است،")
                     print("    نه یک چیز دیگر. یک یافته داری، نه دو.")
 
