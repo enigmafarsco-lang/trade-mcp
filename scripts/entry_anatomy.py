@@ -29,7 +29,7 @@ from math import comb
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.4"
+SCRIPT_VERSION = "2026-12-04.6"
 WEEKDAYS = ["دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه"]
 
 
@@ -291,6 +291,67 @@ def main() -> int:
     if not sig:
         print()
         print("  هیچ تفاوتی با p<۰.۰۵ وجود ندارد. هرچه در جدول‌ها دیده شد، نویز است.")
+
+    # ── تلاقی: آیا دو «یافته» در واقع یک چیزند؟ ──
+    #    اگر همه‌ی معامله‌های بد گروه ین، «خرید» باشند، آن‌وقت «خرید بد است» و
+    #    «ین بد است» یک حرف‌اند با دو لباس. بدون این جدول، دو تأیید می‌بینیم
+    #    که در واقع یک مشاهده است — همان خطایی که با نمادهای همبسته گرفتیم.
+    if len(sig) >= 2:
+        print()
+        print("=" * 80)
+        print("تلاقی — آیا این دو یافته یکی‌اند؟")
+        print("=" * 80)
+        (k1, p1, hi1, lo1), (k2, p2, hi2, lo2) = sig[0], sig[1]
+        if k1 == "group" and k2 == "side":
+            k1, k2 = k2, k1
+            hi1, hi2 = hi2, hi1
+            (p1, p2) = (p2, p1)
+        if k1 == "side" and k2 == "group":
+            bad_group = hi2["k"]
+            print(f"  سمت × گروه  (ستون‌ها: هرگز سبز / کل، به تفکیک سمت)")
+            print(f"  {'گروه':<16s} {'خرید':>16s} {'فروش':>16s}")
+            print("  " + "-" * 50)
+            for g in sorted({r["group"] for r in judged}):
+                cells = []
+                for sd in ("buy", "sell"):
+                    m = [r for r in judged if r["group"] == g and r["side"] == sd]
+                    if not m:
+                        cells.append(f"{'—':>16s}")
+                    else:
+                        ng_n = sum(1 for r in m if r["never_green"])
+                        cells.append(f"{100.0*ng_n/len(m):>9.1f}% /{len(m):>3d}")
+                print(f"  {g:<16s} {cells[0]} {cells[1]}")
+
+            # آیا یافته‌ی سمت بیرون از گروه بد هم می‌ماند؟
+            outside = [r for r in judged if r["group"] != bad_group]
+            b = [r for r in outside if r["side"] == "buy"]
+            s_ = [r for r in outside if r["side"] == "sell"]
+            # ۱۰ سقفِ من است، نه یک قاعده‌ی آماری. با ۱۱ معامله هم p می‌شود
+            # ۰.۰۱۸ و بی‌معنی است؛ پس هر دسته باید حداقل ۲۰ داشته باشد.
+            MIN_SIDE = 20
+            if len(b) < MIN_SIDE or len(s_) < MIN_SIDE:
+                print()
+                thin = ", ".join(
+                    f"{lab} {len(v)}"
+                    for lab, v in (("خرید", b), ("فروش", s_))
+                    if len(v) < MIN_SIDE
+                )
+                print(f"  ⓘ برای آزمون سمت بیرون از «{bad_group}»، هر دسته به {MIN_SIDE} معامله")
+                print(f"    نیاز دارد. کم داری: {thin}.")
+                print("    ⇒ این بخش درباره‌ی مستقل بودن دو یافته ساکت است — نه تأیید، نه رد.")
+            else:
+                bn = sum(1 for r in b if r["never_green"])
+                sn = sum(1 for r in s_ if r["never_green"])
+                pv = fisher_two_sided(bn, len(b)-bn, sn, len(s_)-sn)
+                print()
+                print(f"  بیرون از «{bad_group}»:  خرید {100.0*bn/len(b):.1f}% (n={len(b)})"
+                      f"   فروش {100.0*sn/len(s_):.1f}% (n={len(s_)})   p={pv:.3f}")
+                if pv < 0.05:
+                    print("  ✓ تفاوت سمت بیرون از گروه بد هم می‌ماند — دو یافته‌ی جدا.")
+                else:
+                    print("  ✗ بیرون از گروه بد، تفاوت سمت از بین می‌رود.")
+                    print("    یعنی «خرید بد است» احتمالاً همان «ین بد است» است،")
+                    print("    نه یک چیز دیگر. یک یافته داری، نه دو.")
 
     print()
     print("=" * 80)
