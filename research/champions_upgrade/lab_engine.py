@@ -1,0 +1,280 @@
+"""Lab subclass of ChampionsPaperEngine with default-off research knobs.
+
+Pristine equivalence: with all lab_* knobs at their defaults the trade stream is
+byte-identical to the vendored base engine (verified by test_pristine.py).
+Research only; production engine is untouched. ORDERS=0.
+"""
+from __future__ import annotations
+from typing import Any
+from trade_mcp.champions_paper_engine import ChampionsPaperEngine, _iso_utc
+from trade_mcp.m1_momentum import (
+    LONDON_NY_BLOCKED_UTC_HOURS, atr_series, build_htf_index, detect_m1_impulse,
+    htf_allows_signal, lookup_htf,
+)
+
+
+class LabChampions(ChampionsPaperEngine):
+    def __init__(self, *, lab_h1_adx_max: float | None = 35.0, lab_h1_adx_min: float = 20.0,
+                 lab_trail_arm_r: float = 0.8, lab_trail_buf: float = 0.15,
+                 lab_trail_mode: str = "bar_low", lab_chandelier_atr: float = 2.5,
+                 lab_fast_cut: bool = True, lab_giveback_atr: float = 0.0,
+                 lab_giveback_min_peak_r: float = 0.0, lab_never_green_bars: int = 0,
+                 lab_never_green_max_r: float = 0.10, lab_time_stop_bars: int = 0,
+                 lab_cooldown_bars: int = 0, lab_pyr_step_r: float = 0.0,
+                 lab_pyr_frac: float = 1.0, lab_pyr_max_legs: int = 1, **kw):
+        super().__init__(**kw)
+        self.lab_h1_adx_max = lab_h1_adx_max
+        self.lab_h1_adx_min = lab_h1_adx_min
+        self.lab_trail_arm_r = lab_trail_arm_r
+        self.lab_trail_buf = lab_trail_buf
+        self.lab_trail_mode = lab_trail_mode
+        self.lab_chandelier_atr = lab_chandelier_atr
+        self.lab_fast_cut = lab_fast_cut
+        self.lab_giveback_atr = lab_giveback_atr
+        self.lab_giveback_min_peak_r = lab_giveback_min_peak_r
+        self.lab_never_green_bars = lab_never_green_bars
+        self.lab_never_green_max_r = lab_never_green_max_r
+        self.lab_time_stop_bars = lab_time_stop_bars
+        self.lab_cooldown_bars = lab_cooldown_bars
+        self.lab_cooldown_until_ts = 0.0
+        self.lab_pyr_step_r = lab_pyr_step_r
+        self.lab_pyr_frac = lab_pyr_frac
+        self.lab_pyr_max_legs = lab_pyr_max_legs
+        self.lab_last_atr_m5 = 0.0
+
+    def _close_position(self, **kw):
+        rec = super()._close_position(**kw)
+        if kw.get("engine") == self.ENGINE_M5 and self.lab_cooldown_bars > 0:
+            self.lab_cooldown_until_ts = float(kw["ts"]) + self.lab_cooldown_bars * 300
+        return rec
+
+    def on_tick(self, *, bid: float, ask: float, ts: float) -> list[dict[str, Any]]:
+        events = super().on_tick(bid=bid, ask=ask, ts=ts)
+        if self.lab_giveback_atr > 0 and self.ENGINE_M5 in self.positions:
+            pos = self.positions[self.ENGINE_M5]
+            atr = self.lab_last_atr_m5 or float(pos["initial_stop_dist_price"])
+            sdist = float(pos["initial_stop_dist_price"]); side = pos["side"]
+            peak_price = (pos["best_px"] - pos["entry"]) if side == "buy" else (pos["entry"] - pos["best_px"])
+            cur_price = (bid - pos["entry"]) if side == "buy" else (pos["entry"] - ask)
+            if (cur_price > 0 and peak_price >= self.lab_giveback_min_peak_r * sdist
+                    and (peak_price - cur_price) >= self.lab_giveback_atr * atr):
+                ex = bid if side == "buy" else ask
+                closed = self._close_position(engine=self.ENGINE_M5, exit_px=ex, ts=ts, reason="lab_giveback")
+                events.append({"type": "CLOSE", "trade": closed})
+        return events
+
+    def _process_closed_m5(
+        self,
+        *,
+        closed_m5: list[list[float]],
+        closed_m15: list[list[float]],
+        closed_h1: list[list[float]],
+        closed_h4: list[list[float]],
+        bid: float,
+        ask: float,
+        spread: float,
+        server_now_ts: float,
+        allow_new_entry: bool,
+        is_warmup_first: bool,
+    ) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        last_bar = closed_m5[-1]
+        bar_open_ts = int(last_bar[0])
+        eval_ts = bar_open_ts + 300
+        atr_list = atr_series(closed_m5[-40:], period=14)
+        atr_now = float(atr_list[-1] or max(last_bar[2] - last_bar[3], self.tick_size))
+        self.lab_last_atr_m5 = atr_now
+
+        # 1) Manage open M5 position on bar close (fast invalidation cut + monotonic trail_only)
+        if self.ENGINE_M5 in self.positions:
+            pos = self.positions[self.ENGINE_M5]
+            pos["bars_held"] += 1
+            side = pos["side"]
+            o, h, low, c = last_bar[1], last_bar[2], last_bar[3], last_bar[4]
+            close_exit = bid if side == "buy" else ask
+            net_now = ((close_exit - pos["entry"]) if side == "buy" else (pos["entry"] - close_exit)) * pos["volume"] * self.multiplier
+
+            # 1a) Fast invalidation cut (first 2 bars, in loss, opposing bar closes past impulse_mid)
+            imp_mid = pos.get("impulse_mid")
+            if self.lab_fast_cut and (
+                pos["bars_held"] <= 2
+                and net_now < 0
+                and imp_mid is not None
+                and ((side == "buy" and c < o and c < float(imp_mid)) or (side == "sell" and c > o and c > float(imp_mid)))
+            ):
+                closed = self._close_position(engine=self.ENGINE_M5, exit_px=close_exit, ts=server_now_ts, reason="fast_invalidation_cut")
+                events.append({"type": "CLOSE", "trade": closed})
+            else:
+                # 1b) Monotonic trail_only armed at +0.8R
+                arm_usd = self.lab_trail_arm_r * float(pos["initial_risk_usd"])
+                if net_now >= arm_usd - 1e-9:
+                    trail_buf = self.lab_trail_buf * atr_now
+                    if side == "buy":
+                        be_stop = pos["entry"] + max(self.tick_size, 0.05)
+                        if self.lab_trail_mode == "chandelier":
+                            cand = max(pos["stop"], be_stop, pos["best_px"] - self.lab_chandelier_atr * atr_now)
+                        else:
+                            cand = min(c - self.tick_size, max(pos["stop"], be_stop, low - trail_buf))
+                        if cand > pos["stop"]:
+                            pos["stop"] = round(cand, 4)
+                            pos["trailed"] = True
+                            events.append({"type": "TRAIL", "engine": self.ENGINE_M5, "new_stop": pos["stop"]})
+                    else:
+                        be_stop = pos["entry"] - max(self.tick_size, 0.05)
+                        if self.lab_trail_mode == "chandelier":
+                            cand = min(pos["stop"], be_stop, pos["best_px"] + spread + self.lab_chandelier_atr * atr_now)
+                        else:
+                            cand = max(c + spread + self.tick_size, min(pos["stop"], be_stop, h + spread + trail_buf))
+                        if cand < pos["stop"]:
+                            pos["stop"] = round(cand, 4)
+                            pos["trailed"] = True
+                            events.append({"type": "TRAIL", "engine": self.ENGINE_M5, "new_stop": pos["stop"]})
+
+        # --- LAB extra M5 management (default knobs = no-op) ---
+        if self.ENGINE_M5 in self.positions:
+            pos = self.positions[self.ENGINE_M5]
+            side = pos["side"]; sdist = float(pos["initial_stop_dist_price"])
+            ex = bid if side == "buy" else ask
+            net_price = (ex - pos["entry"]) if side == "buy" else (pos["entry"] - ex)
+            peak_price = (pos["best_px"] - pos["entry"]) if side == "buy" else (pos["entry"] - pos["best_px"])
+            peak_r = peak_price / sdist if sdist > 0 else 0.0
+            if self.lab_never_green_bars > 0 and pos["bars_held"] >= self.lab_never_green_bars and peak_r < self.lab_never_green_max_r:
+                closed = self._close_position(engine=self.ENGINE_M5, exit_px=ex, ts=server_now_ts, reason="lab_never_green")
+                events.append({"type": "CLOSE", "trade": closed})
+            elif self.lab_time_stop_bars > 0 and pos["bars_held"] >= self.lab_time_stop_bars:
+                closed = self._close_position(engine=self.ENGINE_M5, exit_px=ex, ts=server_now_ts, reason="lab_time_stop")
+                events.append({"type": "CLOSE", "trade": closed})
+            elif self.lab_pyr_step_r > 0 and int(pos.get("legs_count", 1)) < self.lab_pyr_max_legs:
+                legs = int(pos.get("legs_count", 1))
+                risk0 = float(pos["initial_risk_usd"])
+                net_usd = net_price * pos["volume"] * self.multiplier
+                if risk0 > 0 and net_usd >= self.lab_pyr_step_r * risk0 * legs:
+                    add_vol = round(max(self.min_lot, float(pos.get("lab_base_vol", pos["volume"])) * self.lab_pyr_frac), 2)
+                    add_px = ask if side == "buy" else bid
+                    eq = self.current_equity_usd(bid, ask)
+                    open_margin = sum(p["volume"] * self.contract_size * add_px / self.leverage for p in self.positions.values())
+                    add_margin = add_vol * self.contract_size * add_px / self.leverage
+                    if eq > 20.0 and (open_margin + add_margin) <= eq * 0.50:
+                        pos.setdefault("lab_base_vol", pos["volume"])
+                        pos["volume"] = round(pos["volume"] + add_vol, 2)
+                        pos["legs_count"] = legs + 1
+                        lock_mult = 0.05 if legs == 1 else 0.45 * (legs - 1)
+                        if side == "buy":
+                            pos["stop"] = round(max(pos["stop"], pos["entry"] + lock_mult * sdist), 4)
+                        else:
+                            pos["stop"] = round(min(pos["stop"], pos["entry"] - lock_mult * sdist), 4)
+                        pos["trailed"] = True
+                        events.append({"type": "LAB_PYRAMID", "engine": self.ENGINE_M5, "legs": legs + 1, "add_vol": add_vol})
+
+        # 2) Expire any leftover pullback from previous bar
+        if self.pending_m5_pullback is not None and eval_ts >= self.pending_m5_pullback["expires_at"]:
+            self.pending_unfilled_pb_bar_ts = int(self.pending_m5_pullback["signal_bar_ts"])
+            self.pending_m5_pullback = None
+
+        # 3) Check new M5 signal (skip opening on a stale historical bar right at startup if bar is >90s old)
+        m15_idx = build_htf_index(closed_m15, period_seconds=900, ema_fast=9, ema_slow=21)
+        h1_idx = build_htf_index(closed_h1, period_seconds=3600, ema_fast=9, ema_slow=21)
+        h4_idx = build_htf_index(closed_h4, period_seconds=14400, ema_fast=20, ema_slow=50)
+        m15_c = lookup_htf(m15_idx[0], m15_idx[1], eval_ts)
+        h1_c = lookup_htf(h1_idx[0], h1_idx[1], eval_ts)
+        h4_c = lookup_htf(h4_idx[0], h4_idx[1], eval_ts)
+
+        utc_hour = (eval_ts // 3600) % 24
+        in_session = utc_hour not in LONDON_NY_BLOCKED_UTC_HOURS
+
+        seg = closed_m5[-40:] + [[float(eval_ts), last_bar[4], last_bar[4], last_bar[4], last_bar[4], 0.0]]
+        seg_atr = atr_series(seg, period=14)
+        idx_now = len(seg) - 1
+
+        sig: dict[str, Any] | None = None
+        if self.pending_unfilled_pb_bar_ts is not None and len(seg) >= 3 and self.pending_unfilled_pb_bar_ts == int(seg[-3][0]):
+            sig = detect_m1_impulse(seg, seg_atr, idx_now, entry_mode="impulse_2bar", spread_price=spread)
+        self.pending_unfilled_pb_bar_ts = None
+        if sig is None:
+            sig = detect_m1_impulse(seg, seg_atr, idx_now, entry_mode="impulse_pullback", spread_price=spread)
+
+        m5_status = "flat_no_signal"
+        bar_age_sec = max(0.0, server_now_ts - float(eval_ts))
+        fresh_for_entry = (not is_warmup_first) or (bar_age_sec <= 90.0)
+
+        if sig is not None:
+            if not in_session:
+                m5_status = f"blocked_hour_{utc_hour}utc"
+            else:
+                ok_htf, deny = htf_allows_signal(
+                    side=sig["side"], htf_filter="m15_h1_h4", m5=m15_c, m15=h1_c, h1=h4_c,
+                    min_m5_adx=18.0, min_mid_adx=self.lab_h1_adx_min, max_mid_adx=self.lab_h1_adx_max,
+                )
+                if not ok_htf:
+                    m5_status = f"htf_denied:{deny}"
+                elif self.ENGINE_M5 in self.positions:
+                    m5_status = "position_already_open"
+                elif server_now_ts < self.lab_cooldown_until_ts:
+                    m5_status = "lab_cooldown"
+                elif not allow_new_entry or not fresh_for_entry:
+                    m5_status = "startup_bar_stale_skipped"
+                elif sig["limit_trigger_bid"] is not None:
+                    # Arm 1-bar pullback limit watch (checked immediately against live bid!)
+                    trig = float(sig["limit_trigger_bid"])
+                    touched_now = (bid <= trig) if sig["side"] == "buy" else (bid >= trig)
+                    if touched_now:
+                        entry_px = ask if sig["side"] == "buy" else bid
+                        sdist = self._m5_stop_distance(sig, entry_px=entry_px, spread_price=spread)
+                        pos = self._open_position(
+                            engine=self.ENGINE_M5, side=sig["side"], entry_px=entry_px,
+                            stop_dist_price=sdist, ts=server_now_ts, bid=bid, ask=ask,
+                            extra={
+                                "entry_mode": "impulse_pullback",
+                                "impulse_mid": sig["impulse_mid"],
+                                "impulse_body": sig["impulse_body"],
+                                "opened_bar_ts": eval_ts,
+                            },
+                        )
+                        if pos is not None:
+                            events.append({"type": "OPEN", "position": dict(pos)})
+                            m5_status = f"opened_{sig['side']}_pullback"
+                    else:
+                        self.pending_m5_pullback = {
+                            "side": sig["side"],
+                            "limit_trigger_bid": round(trig, 4),
+                            "impulse_low": float(sig["impulse_low"]),
+                            "impulse_high": float(sig["impulse_high"]),
+                            "impulse_range": float(sig["impulse_range"]),
+                            "impulse_mid": float(sig["impulse_mid"]),
+                            "impulse_body": float(sig["impulse_body"]),
+                            "atr_m1": float(sig["atr_m1"]),
+                            "signal_bar_ts": int(sig["bar_time"]),
+                            "active_bar_ts": eval_ts,
+                            "expires_at": float(eval_ts + 300),
+                        }
+                        events.append({"type": "ARM_PULLBACK", "engine": self.ENGINE_M5, "side": sig["side"], "trigger_bid": round(trig, 4)})
+                        m5_status = f"armed_pullback_{sig['side']}@{trig:.2f}"
+                else:
+                    entry_px = ask if sig["side"] == "buy" else bid
+                    sdist = self._m5_stop_distance(sig, entry_px=entry_px, spread_price=spread)
+                    pos = self._open_position(
+                        engine=self.ENGINE_M5, side=sig["side"], entry_px=entry_px,
+                        stop_dist_price=sdist, ts=server_now_ts, bid=bid, ask=ask,
+                        extra={
+                            "entry_mode": "impulse_2bar",
+                            "impulse_mid": sig["impulse_mid"],
+                            "impulse_body": sig["impulse_body"],
+                            "opened_bar_ts": eval_ts,
+                        },
+                    )
+                    if pos is not None:
+                        events.append({"type": "OPEN", "position": dict(pos)})
+                        m5_status = f"opened_{sig['side']}_2bar"
+
+        self.last_snapshot["m5"] = {
+            "bar_ts": bar_open_ts,
+            "bar_utc": _iso_utc(bar_open_ts),
+            "utc_hour": utc_hour,
+            "in_session": in_session,
+            "atr_m5": round(atr_now, 3),
+            "m15_adx": round(m15_c.adx, 2) if (m15_c and m15_c.adx is not None) else None,
+            "h1_adx": round(h1_c.adx, 2) if (h1_c and h1_c.adx is not None) else None,
+            "status": m5_status,
+        }
+        return events
+

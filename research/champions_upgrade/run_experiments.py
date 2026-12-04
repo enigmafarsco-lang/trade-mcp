@@ -1,0 +1,98 @@
+"""Run champion upgrade experiments on real gold M1 data. Research only, ORDERS=0.
+
+Usage:
+  PYTHONPATH=snapshot/src:. python3 run_experiments.py --start 2025-01-01 --end 2025-07-01 --out results_train.json
+"""
+from __future__ import annotations
+import argparse, json, time
+from datetime import datetime, timezone
+from pathlib import Path
+from replay import load_m1, replay, SPEC
+from trade_mcp.champions_paper_engine import ChampionsPaperEngine
+from lab_engine import LabChampions
+
+BASE_KW = dict(spec=SPEC, enable_accel_engines=False, risk_pct=1.5, min_h1_atr=5.0,
+               initial_capital_usd=1000.0)
+
+# name -> lab knobs (empty = pristine base engine)
+VARIANTS: dict[str, dict] = {
+    "baseline":        {},
+    "adx_no_cap":      {"lab_h1_adx_max": None},
+    "adx_cap45":       {"lab_h1_adx_max": 45.0},
+    "adx_min15":       {"lab_h1_adx_min": 15.0},
+    "trail_buf030":    {"lab_trail_buf": 0.30},
+    "trail_buf050":    {"lab_trail_buf": 0.50},
+    "trail_arm12":     {"lab_trail_arm_r": 1.2},
+    "giveback_10":     {"lab_giveback_atr": 1.0, "lab_giveback_min_peak_r": 0.0},
+    "giveback_06":     {"lab_giveback_atr": 0.6, "lab_giveback_min_peak_r": 0.0},
+    "never_green_2":   {"lab_never_green_bars": 2, "lab_never_green_max_r": 0.10},
+    "never_green_3":   {"lab_never_green_bars": 3, "lab_never_green_max_r": 0.10},
+    "time_stop_12":    {"lab_time_stop_bars": 12},
+    "time_stop_6":     {"lab_time_stop_bars": 6},
+    "cooldown_1":      {"lab_cooldown_bars": 1},
+    "cooldown_2":      {"lab_cooldown_bars": 2},
+    "fast_cut_off":    {"lab_fast_cut": False},
+    "pyramid_1r":      {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3},
+    "pyramid_05r":     {"lab_pyr_step_r": 0.5, "lab_pyr_frac": 0.5, "lab_pyr_max_legs": 3},
+    # --- batch 2: chandelier trail + combinations of the two winning knobs ---
+    "chand25":         {"lab_trail_mode": "chandelier", "lab_chandelier_atr": 2.5},
+    "chand20":         {"lab_trail_mode": "chandelier", "lab_chandelier_atr": 2.0},
+    "chand30":         {"lab_trail_mode": "chandelier", "lab_chandelier_atr": 3.0},
+    "arm15":           {"lab_trail_arm_r": 1.5},
+    "arm12_chand25":   {"lab_trail_arm_r": 1.2, "lab_trail_mode": "chandelier", "lab_chandelier_atr": 2.5},
+    "nocap_arm12":     {"lab_h1_adx_max": None, "lab_trail_arm_r": 1.2},
+    "nocap_chand25":   {"lab_h1_adx_max": None, "lab_trail_mode": "chandelier", "lab_chandelier_atr": 2.5},
+    "nocap_arm12_chand25": {"lab_h1_adx_max": None, "lab_trail_arm_r": 1.2, "lab_trail_mode": "chandelier", "lab_chandelier_atr": 2.5},
+    "nocap_arm12_chand30": {"lab_h1_adx_max": None, "lab_trail_arm_r": 1.2, "lab_trail_mode": "chandelier", "lab_chandelier_atr": 3.0},
+    # --- batch 3: pyramid combinations (the two strongest ideas together) ---
+    "nocap_pyramid1r":     {"lab_h1_adx_max": None, "lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3},
+    "pyramid1r_arm12":     {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_trail_arm_r": 1.2},
+    "nocap_pyr1r_arm12":   {"lab_h1_adx_max": None, "lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_trail_arm_r": 1.2},
+    "pyramid15r":          {"lab_pyr_step_r": 1.5, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3},
+    "pyramid1r_frac05":    {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 0.5, "lab_pyr_max_legs": 4},
+}
+
+
+def run_variant(name, knobs, bars, spreads, start, end, commission, path="direction"):
+    if knobs:
+        factory = lambda: LabChampions(**BASE_KW, **knobs)
+    else:
+        factory = lambda: ChampionsPaperEngine(**BASE_KW)
+    t0 = time.time()
+    res = replay(bars, spreads, engine_factory=factory, start_ts=start, end_ts=end,
+                 commission_per_lot=commission, path_convention=path)
+    return {"variant": name, "knobs": knobs, "elapsed_s": round(time.time() - t0, 1),
+            "summary": res.summary, "silence": res.silence,
+            "trades": res.trades, "fingerprint": res.fingerprint}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", default="research/champions_upgrade/data/XAUUSDm_M1_2025.csv.gz")
+    ap.add_argument("--start", required=True)
+    ap.add_argument("--end", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--commission", type=float, default=7.0)
+    ap.add_argument("--only", nargs="*", default=None)
+    ap.add_argument("--path", default="direction", choices=["direction", "favorable_first"])
+    args = ap.parse_args()
+
+    bars, spreads = load_m1(args.data)
+    start = int(datetime.strptime(args.start, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+    end = int(datetime.strptime(args.end, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+    names = args.only or list(VARIANTS)
+    results = []
+    for name in names:
+        r = run_variant(name, VARIANTS[name], bars, spreads, start, end, args.commission, args.path)
+        results.append(r)
+        s = r["summary"]
+        print(f"{name:16s} n={s.get('trades',0):3d} net_after={s.get('net_after_cost_usd',0):8.2f} "
+              f"pf={s.get('pf')} wr={s.get('win_rate_pct')} expR={s.get('expectancy_r')} "
+              f"dd={s.get('max_dd_usd_after')} top5={s.get('top5_share_of_gross_profit')} "
+              f"({r['elapsed_s']}s)", flush=True)
+        Path(args.out).write_text(json.dumps(results, indent=1))
+    print("DONE ->", args.out, flush=True)
+
+
+if __name__ == "__main__":
+    main()
