@@ -41,7 +41,7 @@ tar -xzf a.tgz --strip-components=1 --wildcards '*/scripts/*.py' 2>/dev/null
 mv -f scripts/*.py . 2>/dev/null
 rm -rf scripts a.tgz
 
-for f in pipeline.py burst_hold.py oos_check.py walkforward.py day_bias_check.py bet_count.py shape_check.py wave_census.py audit_owner_tick_wave.py; do
+for f in pipeline.py burst_hold.py oos_check.py walkforward.py day_bias_check.py bet_count.py shape_check.py wave_census.py wave_gate.py audit_owner_tick_wave.py; do
   [ -f "$f" ] || { echo "  !! $f نیامد"; exit 1; }
 done
 echo "  ✓ $(ls *.py | tr '\n' ' ')"
@@ -142,6 +142,18 @@ if [ -f "$DIR/wave_census.py" ]; then
   python3 "$DIR/wave_census.py" --m1-dir "$DIR/data/m1"           --look 5 15 30 --thresh 1.0 2.0 4.0 8.0 --hold 15 30 60 120 2>&1 | tail -65
 else
   echo "  !! wave_census.py نیامد"
+fi
+
+echo
+echo "=============================================================="
+echo " گیت ششم: آن منطقهٔ سبز در جدول موج، واقعی است؟"
+echo "=============================================================="
+echo "  (انتخاب روی روزهای اول، آزمون روی بقیه — و کنترل جهت روز.)"
+echo
+if [ -f "$DIR/wave_gate.py" ]; then
+  python3 "$DIR/wave_gate.py" --m1-dir "$DIR/data/m1" 2>&1 | tail -80
+else
+  echo "  !! wave_gate.py نیامد"
 fi
 
 echo
