@@ -13,7 +13,7 @@ rm -rf arena-0128583f && mkdir -p arena-0128583f
 cd arena-0128583f
 
 # فایل‌ها از همان کامیت من دانلود می‌شوند (نه از شاخهٔ شناور)
-SHA=ea3d1d9bfeb46be39d1166ab1a912d3dda129714
+SHA=3b9d746f06763a10810ce8034770666ab9504982
 curl -sSLo a.tgz --retry 3 "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/$SHA"
 tar -xzf a.tgz --strip-components=1 --wildcards '*/scripts/*.py'
 rm -f a.tgz
