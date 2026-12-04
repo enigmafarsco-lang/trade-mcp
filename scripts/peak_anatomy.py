@@ -111,7 +111,12 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
 
     stops = [i for i in usable if i["reason"] in STOP_REASONS]
     never = [i for i in stops if i["r"] <= never_r]
-    green_lost = [i for i in stops if i["r"] >= green_r]
+    # A stop/trail that CLOSED IN PROFIT is not "we gave it back" -- the trail did its
+    # job. Without the pnl test the two sections of this report disagree, which is how
+    # 31 winning trail exits once got counted as give-back.
+    green_lost = [i for i in stops if i["r"] >= green_r and i["pnl"] < 0]
+    green_locked = [i for i in stops if i["r"] >= green_r and i["pnl"] >= 0]
+    chop = [i for i in stops if never_r < i["r"] < green_r]
     return {
         "rows_total": len(rows),
         "rows_with_peak": len(usable),
@@ -128,8 +133,14 @@ def audit(rows: list[dict[str, Any]], *, never_r: float = 0.10, green_r: float =
             "never_green_pct": round(100.0 * len(never) / len(stops), 1) if stops else 0.0,
             "green_then_lost": len(green_lost),
             "green_then_lost_pct": round(100.0 * len(green_lost) / len(stops), 1) if stops else 0.0,
+            "chop": len(chop),
+            "chop_pct": round(100.0 * len(chop) / len(stops), 1) if stops else 0.0,
+            "pnl_chop": total(chop),
+            "green_locked": len(green_locked),
+            "green_locked_pct": round(100.0 * len(green_locked) / len(stops), 1) if stops else 0.0,
             "pnl_never_green": total(never),
             "pnl_green_lost": total(green_lost),
+            "pnl_green_locked": total(green_locked),
         },
         "by_symbol": {
             s: blk(v)
@@ -182,8 +193,14 @@ def print_report(a: dict[str, Any], *, top: int = 12) -> None:
     print("تقسیم استاپ‌ها")
     print(bar)
     print(f"  کل استاپ/تریل          : {s['n']}")
-    print(f"  هرگز سبز نشد           : {s['never_green']}  ({s['never_green_pct']}%)   {s['pnl_never_green']:+.2f}")
-    print(f"  سبز شد بعد دادیم رفت   : {s['green_then_lost']}  ({s['green_then_lost_pct']}%)   {s['pnl_green_lost']:+.2f}")
+    print(f"  هرگز سبز نشد           : {s['never_green']}  ({s['never_green_pct']}%)   {s['pnl_never_green']:+.2f}   ← ورود بد")
+    print(f"  سبز شد، دادیم رفت (باخت): {s['green_then_lost']}  ({s['green_then_lost_pct']}%)   {s['pnl_green_lost']:+.2f}   ← خروج بد")
+    print(f"  سبز شد، تریل قفل کرد    : {s['green_locked']}  ({s['green_locked_pct']}%)   {s['pnl_green_locked']:+.2f}   ← درست کار کرد")
+    print()
+    print(f"  نویز (۰.۱–۰.۵ R)        : {s['chop']}  ({s['chop_pct']}%)   {s['pnl_chop']:+.2f}   ← استاپ در نویز")
+    total_accounted = s['never_green'] + s['chop'] + s['green_then_lost'] + s['green_locked']
+    print()
+    print(f"  جمع چهار سبد = {total_accounted} از {s['n']}  {'✓' if total_accounted == s['n'] else '✗ نمی‌خواند'}")
 
     if a["reason_counts"]:
         print()
