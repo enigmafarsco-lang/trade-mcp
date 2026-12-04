@@ -114,7 +114,7 @@ C) هر دو با هم    -158.18   ← ۴ سنت بدتر
 کف ضرر باید در کد باشد یا نباشد — ولی تا آن موقع:
 
 ```
-cd ~/lat-audit; rm -f a.tgz; curl -sSLo a.tgz --retry 3 https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/SHA; tar -xzf a.tgz --strip-components=1; sh ./patched --logs-dir ~/trade-mcp-live/logs --exclude AUDJPY_i US30_i
+cd ~/lat-audit; rm -f a.tgz; curl -sSLo a.tgz --retry 3 https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/e6fe5d9d486e749fb19299792f9d20abf9489c76; tar -xzf a.tgz --strip-components=1; sh ./patched --logs-dir ~/trade-mcp-live/logs --exclude AUDJPY_i US30_i
 ```
 
 خط `AFTER EXCLUDE` را بفرست. **می‌خواهم ببینم بقیه‌ی ۱۹ نماد کجا می‌بازند.**
