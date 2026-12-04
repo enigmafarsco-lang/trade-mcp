@@ -216,6 +216,8 @@ def cmd_export(args: argparse.Namespace) -> int:
                      enrich=bool(args.ticks))
         if args.ticks:
             print(f"    measured {res['measured']} of {res['trades']} trades")
+            if res["measured"] == 0 and res.get("measure_error"):
+                print(f"    why: {res['measure_error']}")
     finally:
         app.close()
 
@@ -298,6 +300,91 @@ def cmd_ticks(args: argparse.Namespace) -> int:
     return 0 if total else 1
 
 
+def cmd_probe_ticks(args: argparse.Namespace) -> int:
+    """Find out WHY tick history is empty, instead of guessing.
+
+    "measured 0 of 412" has three very different causes and each needs a
+    different fix:
+      A. the EA predates the ticks_history command (rebuild the .mq5)
+      B. the EA knows it but the terminal never downloaded that period
+         (open the chart, scroll back, or raise Max bars in history)
+      C. the request is fine but the connection/params are wrong
+    This asks for one narrow window and reports which one it is.
+    """
+    import time
+
+    from .app import build_app
+    from .bridge.base import BridgeError
+    from .config import Config
+
+    app = build_app(Config.from_env())
+    sym = args.symbol
+    try:
+        print(f"  symbol   : {sym}")
+        st = app.mt5.status()
+        print(f"  transport: {st.get('transport')}  ea_connected={st.get('ea_connected')}")
+        if st.get("ea_connected") and (st.get("ea_hello") or {}).get("ea"):
+            print(f"  ea       : {(st.get('ea_hello') or {}).get('ea')}")
+
+        # A: does the EA even have the command?
+        try:
+            app.mt5.request("ping")
+            have = True
+        except BridgeError as exc:
+            print(f"  ping     : FAILED {exc}")
+            return 2
+        print(f"  ping     : ok ({have})")
+
+        now = int(time.time())
+        t_from = now - args.minutes * 60
+        print(f"  asking   : {sym} {args.minutes} min ending now "
+              f"({time.strftime('%Y-%m-%d %H:%M', time.gmtime(t_from))} .. now)")
+        try:
+            r = app.mt5.ticks_history(sym, t_from, now, args.limit)
+        except BridgeError as exc:
+            code = getattr(exc, "code", "") or ""
+            print(f"  result   : EA ERROR [{code}] {exc}")
+            if "unknown_command" in str(exc) or code == "unknown_command":
+                print()
+                print("  ⇒ CAUSE A: this EA was built before ticks_history existed.")
+                print("    Copy the current mt5-connector/TradeMCPFile.mq5 over the")
+                print("    one in MQL5\\Experts, press F7, and re-attach the EA.")
+            elif "ticks_unavailable" in str(exc) or code == "ticks_unavailable":
+                print()
+                print("  ⇒ CAUSE B: the command works, the terminal has no ticks stored")
+                print("    for that window. Open a chart of this symbol and scroll")
+                print("    back (Page Up), or raise Tools > Options > Charts >")
+                print("    'Max bars in chart'. Then run this again.")
+            elif "unknown_symbol" in str(exc) or code == "unknown_symbol":
+                print()
+                print("  ⇒ the symbol name is wrong. Check Market Watch for the")
+                print(f"    exact spelling of {sym} at your broker.")
+            return 3
+
+        ticks = r.get("ticks") or []
+        print(f"  result   : {len(ticks)} ticks, truncated={r.get('truncated')}, "
+              f"digits={r.get('digits')}")
+        if ticks:
+            t0, t1 = ticks[0], ticks[-1]
+            span = t0.get("bid", 0) and (t1.get("ask", 0) - t0.get("bid", 0))
+            print(f"  first    : {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(t0['time']))} "
+                  f"bid={t0['bid']} ask={t0['ask']}")
+            print(f"  last     : {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(t1['time']))} "
+                  f"bid={t1['bid']} ask={t1['ask']}")
+            print(f"  spread   : {span:.3f}")
+            print()
+            print("  ⇒ ticks work. If --ticks still measured 0 of 412, the trades")
+            print("    are older than the ticks the terminal kept. Check the oldest")
+            print("    trade date against the first tick date above.")
+            return 0
+        print()
+        print("  ⇒ CAUSE B: no ticks in that window (the reply was well-formed).")
+        print("    Open the chart and scroll back, or raise Max bars in chart.")
+        return 3
+    finally:
+        app.close()
+
+
 def cmd_tools(args: argparse.Namespace) -> int:
     """List the MCP tools/prompts without starting a client."""
     import asyncio
@@ -358,6 +445,14 @@ def build_parser() -> argparse.ArgumentParser:
                          help="seconds per request (default 1h)")
     p_ticks.add_argument("--limit", type=int, default=200000)
     p_ticks.set_defaults(func=cmd_ticks)
+
+    p_probe = sub.add_parser("probe-ticks",
+                             help="why is tick history empty? name the cause")
+    p_probe.add_argument("--symbol", default="XAUUSD_i")
+    p_probe.add_argument("--minutes", type=int, default=5,
+                         help="window ending now (default 5)")
+    p_probe.add_argument("--limit", type=int, default=5000)
+    p_probe.set_defaults(func=cmd_probe_ticks)
 
     p_tools = sub.add_parser("tools", help="list the exposed MCP tools")
     p_tools.set_defaults(func=cmd_tools)

@@ -186,3 +186,39 @@ def test_a_trade_with_no_ticks_stays_blank_rather_than_zero():
           "open_time": 1, "close_time": 2}]
     assert enrich_excursions(NoTicks(), t) == 0
     assert "mfe_points" not in t[0]
+
+
+def test_zero_measured_trades_reports_why():
+    """"measured 0 of 412" with no reason is a dead end.
+
+    The three causes -- EA too old, no ticks stored, bad symbol -- need three
+    different fixes, so the first real failure has to survive to the caller.
+    `except Exception: continue` guaranteed it never would.
+    """
+    from trade_mcp.export import enrich_excursions
+
+    t = [{"symbol": "XAUUSD_i", "side": "buy", "open_price": 3600.0,
+          "open_time": 1, "close_time": 2}]
+
+    class Boom:
+        def ticks_history(self, *a, **k):
+            raise RuntimeError("unknown_command: ticks_history")
+
+    why: list = []
+    assert enrich_excursions(Boom(), t, why=why) == 0
+    assert why and "unknown_command" in why[0]
+
+
+def test_empty_ticks_says_it_was_the_data_not_the_command():
+    from trade_mcp.export import enrich_excursions
+
+    t = [{"symbol": "XAUUSD_i", "side": "buy", "open_price": 3600.0,
+          "open_time": 1, "close_time": 2}]
+
+    class Empty:
+        def ticks_history(self, *a, **k):
+            return {"ticks": []}
+
+    why: list = []
+    assert enrich_excursions(Empty(), t, why=why) == 0
+    assert why and "scroll back" in why[0]

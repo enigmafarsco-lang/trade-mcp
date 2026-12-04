@@ -162,17 +162,18 @@ def export(mt5, out_dir: Path, days: int = 365, enrich: bool = False) -> dict[st
     now = int(time.time())
     deals = mt5.deals(now - int(days) * 86400, now + 86400)
     trades = pair_positions(deals)
-    measured = enrich_excursions(mt5, trades) if (enrich and trades) else 0
+    why: list = []
+    measured = enrich_excursions(mt5, trades, why=why) if (enrich and trades) else 0
     out_dir = Path(out_dir).expanduser()
     write_csv(out_dir / "deals.csv", deals, DEAL_FIELDS)
     write_csv(out_dir / "trades.csv", trades, TRADE_FIELDS)
     return {"deals": len(deals), "trades": len(trades),
-            "measured": measured, "dir": str(out_dir),
-            "stats": summary(trades, days)}
+            "measured": measured, "measure_error": (why[0] if why else None),
+            "dir": str(out_dir), "stats": summary(trades, days)}
 
 
 def enrich_excursions(mt5, trades: list[dict[str, Any]], pad_s: int = 60,
-                      max_ticks: int = 100000) -> int:
+                      max_ticks: int = 100000, why: list | None = None) -> int:
     """Fill mfe_points / mae_points from the ticks inside each trade's life.
 
     Gate 5 of the audit asks whether the stop loss was doing anything. A stop
@@ -185,6 +186,11 @@ def enrich_excursions(mt5, trades: list[dict[str, Any]], pad_s: int = 60,
     Returns how many trades got measured. A trade the terminal has no ticks for
     is left blank rather than filled with a zero -- a missing measurement and a
     measured flat trade are not the same thing.
+
+    If `why` is a list, the first real failure is appended to it. This used to
+    be `except Exception: continue` with no record, so a run that measured 0 of
+    412 said only "0" -- it could not tell a missing EA command from missing
+    tick data from a timeout, and those need three different fixes.
     """
     done = 0
     for t in trades:
@@ -193,10 +199,18 @@ def enrich_excursions(mt5, trades: list[dict[str, Any]], pad_s: int = 60,
         try:
             r = mt5.ticks_history(t["symbol"], int(t["open_time"]) - pad_s,
                                   int(t["close_time"]) + pad_s, max_ticks)
-        except Exception:
+        except Exception as exc:               # noqa: BLE001 - reported, not hidden
+            if why is not None and not why:
+                why.append(f"{type(exc).__name__}: {exc}")
             continue
         ticks = r.get("ticks") or []
         if not ticks:
+            if why is not None and not why:
+                why.append(
+                    f"the EA answered but had no ticks for {t['symbol']} "
+                    f"around {int(t['open_time'])}. The terminal only keeps "
+                    "ticks it has downloaded -- open that chart and scroll back."
+                )
             continue
         buy = t["side"] == "buy"
         best = worst = 0.0
