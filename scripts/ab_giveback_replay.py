@@ -26,7 +26,7 @@ from collections import Counter
 from pathlib import Path
 from statistics import median
 
-SCRIPT_VERSION = "2026-12-04.1"
+SCRIPT_VERSION = "2026-12-04.2"
 
 ROOT = Path(__file__).resolve().parents[1]
 for _cand in (ROOT / "src", ROOT):
@@ -177,9 +177,26 @@ def main() -> int:
                     file=sys.stderr,
                 )
 
-    if not results:
-        print("هیچ نواری خوانده نشد.", file=sys.stderr)
+    dead = [r for r in results if r["trades"] == 0]
+    if dead:
+        syms_dead = sorted({r["symbol"] for r in dead})
+        print()
+        print(f"  [هشدار] {len(dead)} از {len(results)} اجرا صفر معامله داشت — روی این نمادها:")
+        print(f"    {syms_dead}")
+        print("    نتیجه درباره‌ی این نمادها هیچ نمی‌گوید. اگر همه‌ی اجراهای یک نماد صفر")
+        print("    بود، آن نماد از جمع کنار گذاشته می‌شود، نه اینکه صفر حساب شود.")
+    live = [r for r in results if r["trades"] > 0]
+    if not live:
+        print("هیچ نواری معامله نداد.", file=sys.stderr)
         return 2
+    results = live
+
+    # Dollars from this replay are NOT comparable to the live board: the replay sizes
+    # with its own lot_scale, which came out ~37x smaller on the same symbols. Peak R is
+    # dimensionless and therefore the only column that can be compared across the two.
+    print()
+    print("  ⚠ دلارهای این اسکریپت با قیمت‌های live قابل مقایسه نیستند (لات‌سایز متفاوت).")
+    print("    ستون قابل مقایسه «peak R» است — بی‌بعد.")
 
     # Aggregate across symbols for each give-back value.
     print()
