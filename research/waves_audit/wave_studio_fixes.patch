@@ -1,6 +1,22 @@
 --- waves/scripts/wave_studio.py	2026-12-05 17:34:25.000000000 +0000
-+++ patchwork/scripts/wave_studio.py	2026-12-05 17:55:25.580209978 +0000
-@@ -338,7 +338,18 @@
++++ clean/scripts/wave_studio.py	2026-12-05 18:19:22.803892122 +0000
+@@ -256,7 +256,14 @@
+                 return v
+         if has_layout:
+             return None  # زمان مشخص بود ولی خوانده نشد → ردیف رد می‌شود
+-        # بدون سرآمد: حدس روی اولین ستون‌ها — هرگز استثنا نده
++        # بدون سرآمد — FIX B-01: قالب استاندارد اکسپورت متاتریدر
++        # `date,time,o,h,l,c,spread` است. قبلاً فقط ستون تاریخ خوانده می‌شد و
++        # ستون ساعت کامل دور ریخته می‌شد؛ نتیجه: همه‌ی کندل‌های یک روز روی
++        # نیمه‌شب می‌افتادند و «۳۵۴ هزار کندل» به «۳۱۲ نقطه» تبدیل می‌شد.
++        if len(row) >= 2:
++            v = _parse_ts(f"{row[0].strip()} {row[1].strip()}")
++            if v is not None:
++                return v
+         for j in (0, 1):
+             if j < len(row):
+                 v = _parse_ts(row[j])
+@@ -338,7 +345,25 @@
      if not rdr:
          return [], "خالی", nostats
  
@@ -13,14 +29,21 @@
 +        for b in bars[1:]:
 +            if b["ts"] != dedup[-1]["ts"]:
 +                dedup.append(b)
-+        if len(dedup) != len(bars):
-+            note += f" · {len(bars) - len(dedup)} کندل تکراری حذف شد"
++        dropped = len(bars) - len(dedup)
++        if dropped:
++            if dropped > 0.2 * len(bars):
++                # اینجا دیگر «ردیف تکراری» نیست؛ یعنی ستون زمان را از دست
++                # داده‌ایم. بی‌صدا کوچک‌کردن داده بدترین کار ممکن است.
++                note += (f" · ⚠ {dropped} ردیف روی زمان تکراری افتاد "
++                         f"(بیش از ۲۰٪) — ستون ساعت/تاریخ خوانده نشد")
++            else:
++                note += f" · {dropped} کندل تکراری حذف شد"
 +            bars = dedup
 +    return bars, note, stats
  
  
  def load_jsonl_ticks(path: Path) -> list[dict]:
-@@ -501,6 +512,63 @@
+@@ -501,6 +526,63 @@
      return round(_pct(moves, q) * mult, 2)
  
  
@@ -84,7 +107,240 @@
  def detect_ignition(bars: list[dict], mult: float = DEFAULT_MULT,
                      window: float = DEFAULT_WINDOW,
                      min_move: float = DEFAULT_MIN_MOVE) -> dict:
-@@ -747,7 +815,9 @@
+@@ -710,6 +792,232 @@
+     return max(ts[b] - ts[k], ts[a + 1] - ts[a] if a + 1 <= b else ts[b] - ts[a]), (ts[k], ts[b])
+ 
+ 
++# ═══════════════════════════ موتور موج انفجاری (v2) ═══════════════════════════
++#
++# تفاوت با `trades_on_bars`: آنجا استاپ از دامنه‌ی کندل شلیک و خروج از تریلِ
++# ۵۰٪ اوج می‌آمد؛ نتیجه‌اش روی سه سال طلای واقعی PF≈۰.۷ و میانگین برنده ۰.۴R بود.
++# اینجا استاپ **نقطه‌ی شروع موج** است و خروج **نقطه‌ی پایان موج** (برگشت سهمی
++# از موج). یعنی هدف گرفتن کل موج است، نه دنباله‌ی کندل شلیک.
++
++BURST_DEF = {
++    "mult": 5.0,           # آستانه: دامنه‌ی دقیقه ≥ mult × میانه‌ی ۶۰ دقیقه‌ی قبل
++    "look": 60,
++    "giveback": 0.382,     # پایان موج: برگشت این سهم از موج
++    "max_dur": 7200.0,     # سقف موج (ثانیه)
++    "stop_buf": 0.25,      # بافر استاپ فراتر از نقطه‌ی شروع (نسبت به اندازه‌ی موج)
++    "min_size_k": 0.10,    # کف اندازه‌ی موج = k × ATR روزانه
++}
++
++
++def rolling_median(xs: list[float], look: int) -> list[float]:
++    """میانه‌ی علّیِ `look` مقدار قبلی — بدون numpy."""
++    import bisect
++    out = [0.0] * len(xs)
++    win: list[float] = []
++    for i, x in enumerate(xs):
++        if win:
++            out[i] = win[len(win) // 2]
++        if len(win) >= look:
++            del win[bisect.bisect_left(win, xs[i - look])]
++        bisect.insort(win, x)
++    return out
++
++
++def detect_bursts(bars: list[dict], mult: float = BURST_DEF["mult"],
++                  look: int = BURST_DEF["look"],
++                  giveback: float = BURST_DEF["giveback"],
++                  max_dur: float = BURST_DEF["max_dur"],
++                  min_size: float = 0.0) -> list[dict]:
++    """موج انفجاری با **نقطه‌ی شروع** و **نقطه‌ی پایان** — کاملاً علّی.
++
++    شروع: دقیقه‌ای که دامنه‌اش از mult × میانه‌ی ۶۰ دقیقه‌ی قبل رد شود.
++        `origin` = open همان دقیقه (قیمتی که قبل از انفجار بود). جهت از بدنه.
++    پایان: از شروع، قله/کف دنبال می‌شود؛ موج وقتی تمام است که برگشت از قله
++        ≥ giveback × اندازه‌ی موج، یا max_dur، یا بازگشت قیمت به origin.
++
++    «اندازه‌ی موج» = فاصله‌ی origin تا قله — نه دامنه‌ی کندل. این تفاوت مهم است:
++    دامنه‌ی کندل شلیک بخشی از موج است که هنگام ورود **قبلاً** گذشته.
++    """
++    n = len(bars)
++    if n < look + 20:
++        return []
++    rng = [b["h"] - b["l"] for b in bars]
++    med = rolling_median(rng, look)
++    waves = []
++    i = look
++    while i < n:
++        if med[i] <= 0 or rng[i] < mult * med[i]:
++            i += 1
++            continue
++        b = bars[i]
++        body = b["c"] - b["o"]
++        if abs(body) >= 0.3 * rng[i]:
++            side = 1 if body > 0 else -1
++        else:
++            up_wick = b["h"] - max(b["o"], b["c"])
++            dn_wick = min(b["o"], b["c"]) - b["l"]
++            side = -1 if up_wick > dn_wick else 1
++        origin, t0 = b["o"], b["ts"]
++        peak = b["h"] if side > 0 else b["l"]
++        j, end_px, reason = i, None, "eof"
++        while j < n:
++            bb = bars[j]
++            if j > i and bb["ts"] - bars[j - 1]["ts"] > 600:
++                end_px, reason = bars[j - 1]["c"], "gap"
++                break
++            peak = max(peak, bb["h"]) if side > 0 else min(peak, bb["l"])
++            size = abs(peak - origin)
++            if size > 0:
++                retrace = (peak - bb["c"]) if side > 0 else (bb["c"] - peak)
++                if retrace >= giveback * size:
++                    end_px, reason = bb["c"], "giveback"
++                    break
++                if (side > 0 and bb["c"] <= origin) or (side < 0 and bb["c"] >= origin):
++                    end_px, reason = bb["c"], "invalidate"
++                    break
++            if bb["ts"] - t0 >= max_dur:
++                end_px, reason = bb["c"], "timeout"
++                break
++            j += 1
++        if end_px is None:
++            end_px = bars[-1]["c"]
++        size = abs(peak - origin)
++        jj = min(j, n - 1)
++        if size >= max(min_size, 0.3):
++            waves.append({
++                "start_i": i, "start_ts": t0, "origin": origin, "side": side,
++                "peak": peak, "size": round(size, 3),
++                "end_ts": bars[jj]["ts"], "end_px": round(end_px, 3),
++                "dur": bars[jj]["ts"] - t0, "reason": reason,
++                "size_x": round(size / med[i], 1) if med[i] else 0.0,
++            })
++        i = max(i + 1, jj)
++    return waves
++
++
++def burst_time_stats(bars: list[dict], waves: list[dict]) -> dict:
++    """آمار موج بر اساس ساعت / سشن / روز هفته / جهت.
++
++    سه عددی که برای «کِی بازار حرکت می‌کند» لازم است:
++      n         تعداد موج
++      med_size  میانه‌ی اندازه (دلار)
++      med_dur   میانه‌ی مدت (دقیقه)
++      up_share  سهم موج صعودی — عدم تعادل جهت، تنها لبه‌ی آماری قابل استفاده
++    """
++    def sess(h):
++        return ("asia" if h < 7 else "london" if h < 12 else "overlap" if h < 17
++                else "ny" if h < 21 else "rollover")
++
++    def bucket(keyfn):
++        out: dict[str, dict] = {}
++        for w in waves:
++            k = keyfn(w)
++            d = out.setdefault(k, {"n": 0, "sizes": [], "durs": [], "up": 0})
++            d["n"] += 1
++            d["sizes"].append(w["size"])
++            d["durs"].append(w["dur"])
++            d["up"] += 1 if w["side"] > 0 else 0
++        return {k: {"n": v["n"], "med_size": round(_pct(v["sizes"], 50), 2),
++                    "med_dur": round(_pct(v["durs"], 50) / 60.0, 1),
++                    "up_share": round(100.0 * v["up"] / v["n"], 1)}
++                for k, v in sorted(out.items())}
++
++    hour_of = lambda w: datetime.fromtimestamp(w["start_ts"], tz=timezone.utc).hour
++    wd = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
++    return {
++        "total": len(waves),
++        "by_hour": bucket(lambda w: f"{hour_of(w):02d}"),
++        "by_session": bucket(lambda w: sess(hour_of(w))),
++        "by_weekday": bucket(lambda w: wd[datetime.fromtimestamp(w["start_ts"], tz=timezone.utc).weekday()]),
++        "by_session_side": bucket(lambda w: f"{sess(hour_of(w))}/{'buy' if w['side'] > 0 else 'sell'}"),
++    }
++
++
++def _pct(vals, q):
++    if not vals:
++        return 0.0
++    v = sorted(vals)
++    k = (len(v) - 1) * q / 100.0
++    lo = int(k)
++    hi = min(lo + 1, len(v) - 1)
++    return v[lo] * (1 - (k - lo)) + v[hi] * (k - lo)
++
++
++def burst_trades(bars: list[dict], waves: list[dict], risk: float, usd_unit: float,
++                 spread: float = 0.30, commission_price: float = 0.07,
++                 stop_buf: float = BURST_DEF["stop_buf"],
++                 max_hold: float = 7200.0,
++                 giveback: float = BURST_DEF["giveback"],
++                 hours: tuple[int, ...] | None = None,
++                 side_allow: tuple[int, ...] = (1, -1)) -> list[dict]:
++    """معامله روی هر موج: ورود در open کندل بعد از شروع، استاپ روی نقطه‌ی شروع،
++    خروج در پایان موج. خروجی با همان شکل `trades_on_bars` تا UI بدون تغییر کار کند.
++
++    `reason` یکی از: stop / end (پایان موج) / timeout / gap / eof
++    """
++    n = len(bars)
++    half = spread * 0.5
++    out = []
++    for w in waves:
++        side = w["side"]
++        if side not in side_allow:
++            continue
++        hour = datetime.fromtimestamp(w["start_ts"], tz=timezone.utc).hour
++        if hours is not None and hour not in hours:
++            continue
++        i = w["start_i"] + 1
++        if i >= n:
++            continue
++        if bars[i]["ts"] - bars[i - 1]["ts"] > 600:
++            continue                       # کندل اول بعد از گپ
++        entry = bars[i]["o"] + side * half
++        stop = w["origin"] - side * stop_buf * w["size"]
++        stop_d = abs(entry - stop)
++        if stop_d <= 0:
++            continue
++        peak = entry
++        exit_px, reason, j = None, "eof", i
++        while j < n:
++            bb = bars[j]
++            if j > i and bb["ts"] - bars[j - 1]["ts"] > 600:
++                exit_px, reason = bb["o"], "gap"
++                break
++            if side > 0:
++                if bb["l"] <= stop:
++                    exit_px, reason = min(stop, bb["o"]), "stop"
++                    break
++                peak = max(peak, bb["h"])
++            else:
++                if bb["h"] >= stop:
++                    exit_px, reason = max(stop, bb["o"]), "stop"
++                    break
++                peak = min(peak, bb["l"])
++            gain = side * (peak - entry)
++            if gain > 0 and side * (peak - bb["c"]) >= giveback * gain:
++                exit_px, reason = bb["c"], "end"
++                break
++            if bb["ts"] - bars[i]["ts"] >= max_hold:
++                exit_px, reason = bb["c"], "timeout"
++                break
++            j += 1
++        if exit_px is None:
++            j = min(j, n - 1)
++            exit_px = bars[j]["c"]
++        exit_px -= side * half
++        lots = risk / (stop_d * usd_unit) if stop_d > 0 and usd_unit > 0 else 0.0
++        pnl = (side * (exit_px - entry) - commission_price) * lots * usd_unit
++        out.append({
++            "entry_ts": bars[i]["ts"], "exit_ts": bars[j]["ts"],
++            "entry": round(entry, 3), "exit": round(exit_px, 3),
++            "side": "buy" if side > 0 else "sell",
++            "stop": round(stop, 3), "stop_dist": round(stop_d, 3),
++            "lots": round(lots, 4), "pnl": round(pnl, 2),
++            "reason": reason, "hold": round(bars[j]["ts"] - bars[i]["ts"], 1),
++            "wave_size": w["size"], "wave_dur": w["dur"],
++        })
++    return out
++
++
+ def day_summary(bars: list[dict], waves: list[dict]) -> list[dict]:
+     """روز به روز: تیک/کندل، تعداد موج، بزرگ‌ترین، مجموع حرکت."""
+     days: dict[str, dict] = {}
+@@ -747,7 +1055,9 @@
  def trades_on_bars(bars: list[dict], mult: float, window: float,
                     min_move: float, risk: float, usd_unit: float,
                     max_hold: float = 300.0, retrace: float = 0.5,
@@ -95,7 +351,7 @@
      """معامله روی کندل، با ورود در **کندلِ شلیک**.
  
      `entry_mode`:
-@@ -765,7 +835,7 @@
+@@ -765,7 +1075,7 @@
      ts = [b["ts"] for b in bars]
      mids = [b["c"] for b in bars]
      n = len(ts)
@@ -104,7 +360,7 @@
  
      # فهرست لحظه‌های ورود
      fires: list[tuple[int, int]] = []          # (index, side)
-@@ -791,22 +861,33 @@
+@@ -791,22 +1101,33 @@
      for (i, side) in fires:
          if ts[i] < cooldown_until:
              continue
@@ -140,7 +396,7 @@
                  break
              peak = side * (best - entry)
              # تریل فقط بعد از سود واقعی — نه با نویزِ نصف اسپرد
-@@ -821,8 +902,10 @@
+@@ -821,8 +1142,10 @@
          if exit_px is None or j >= n:
              j = n - 1
              exit_px, reason = mids[j], "eof"
@@ -152,78 +408,3 @@
          trades.append({"entry_ts": ts[i], "exit_ts": ts[j],
                         "entry": round(entry, 3), "exit": round(exit_px, 3),
                         "side": "buy" if side > 0 else "sell",
---- waves/scripts/champions_replay_studio.py	2026-12-05 17:34:25.000000000 +0000
-+++ patchwork/scripts/champions_replay_studio.py	2026-12-05 17:55:25.580209978 +0000
-@@ -67,6 +67,9 @@
-         self.usd_unit = a.usd_unit
-         self.mult = a.mult
-         self.window = a.window
-+        self.k = a.floor_k
-+        self.spread = a.spread
-+        self.comm = a.commission / a.usd_unit
-         self._load_data(a.min_move)
-         self.candles = {tf: aggregate(self.bars, sec) for tf, sec in TF_SECONDS.items()}
-         self.default_tf = "M15" if len(self.bars) > 60000 else "M5"
-@@ -88,7 +91,8 @@
-         if min_move_arg and min_move_arg > 0:
-             self.min_move = float(min_move_arg)
-         else:
--            self.min_move = (W.suggest_floor(wb, self.window, self.mult, 10.0)
-+            # کف خودکار از نوسان (k×ATR روزانه) — نه از «تعداد سیگنال هدف»
-+            self.min_move = (W.vol_floor(wb, self.k)
-                              if len(wb) > 200 else W.DEFAULT_MIN_MOVE)
-         self.note = note
- 
-@@ -118,9 +122,11 @@
-     def trades_payload(self):
-         def build():
-             tr = W.trades_on_bars(self.dict_bars, self.mult, self.window,
--                                  self.min_move, self.risk, self.usd_unit)
-+                                  self.min_move, self.risk, self.usd_unit,
-+                                  spread=self.spread, commission_price=self.comm)
-             return {"algo": W.SCRIPT_VERSION,
-                     "risk": self.risk, "usd_unit": self.usd_unit,
-+                "floor_k": self.k, "spread": self.spread,
-                     "mult": self.mult, "window": self.window, "min_move": self.min_move,
-                     "trades": tr,
-                     "monthly": monthly_breakdown(tr)}
-@@ -137,7 +143,8 @@
-         if len(sel) > 20:
-             w = W.find_waves(sel, self.mult, self.window, W.DEFAULT_MAX_DUR, self.min_move)
-             tr = W.trades_on_bars(sel, self.mult, self.window, self.min_move,
--                                  self.risk, self.usd_unit)
-+                                  self.risk, self.usd_unit,
-+                                  spread=self.spread, commission_price=self.comm)
-             ign = W.detect_ignition(sel, self.mult, self.window, self.min_move)["spots"]
-         else:
-             w, tr, ign = {"waves": [], "days": [], "typical": 0}, [], []
-@@ -157,6 +164,7 @@
-                 "default_tf": self.default_tf,
-                 "mult": self.mult, "window": self.window, "min_move": self.min_move,
-                 "risk": self.risk, "usd_unit": self.usd_unit,
-+                "floor_k": self.k, "spread": self.spread,
-                 "wave_algo": W.SCRIPT_VERSION}
- 
- 
-@@ -485,7 +493,12 @@
-     ap.add_argument("--symbol", default="XAUUSD_i")
-     ap.add_argument("--mult", type=float, default=W.DEFAULT_MULT)
-     ap.add_argument("--window", type=float, default=W.DEFAULT_WINDOW)
--    ap.add_argument("--min-move", type=float, default=0.0, help="0 = automatic floor suggested from the data")
-+    ap.add_argument("--min-move", type=float, default=0.0,
-+                    help="0 = automatic floor = k x median daily ATR")
-+    ap.add_argument("--floor-k", type=float, default=0.10,
-+                    help="hard floor = floor_k x median daily ATR (0.05=greedy, 0.15=selective)")
-+    ap.add_argument("--spread", type=float, default=0.30, help="round-turn spread in price units")
-+    ap.add_argument("--commission", type=float, default=7.0, help="USD per lot, round turn")
-     ap.add_argument("--risk", type=float, default=50.0, help="USD risk per trade")
-     ap.add_argument("--usd-unit", type=float, default=10.0)
-     ap.add_argument("--host", default="0.0.0.0")
-@@ -495,6 +508,7 @@
-     srv = ThreadingHTTPServer((a.host, a.port), make_handler(studio))
-     print(f"\n  Champions Replay Studio — offline algorithm — {studio.symbol} · {studio.source}")
-     print(f"  {len(studio.bars):,} M1 bars · waves algo {W.SCRIPT_VERSION} · mult {studio.mult} · window {studio.window}s · floor ${studio.min_move:.2f}")
-+    print(f"  costs: spread ${studio.spread:.2f}/RT · commission ${studio.comm * studio.usd_unit:.2f}/lot/RT · risk ${studio.risk}/trade")
-     print(f"  Open:  http://127.0.0.1:{a.port}   (read-only, ORDERS=0)\n", flush=True)
-     try:
-         srv.serve_forever()

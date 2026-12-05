@@ -1,0 +1,252 @@
+--- waves/scripts/champions_replay_studio.py	2026-12-05 17:34:25.000000000 +0000
++++ clean/scripts/champions_replay_studio.py	2026-12-05 18:22:30.461445367 +0000
+@@ -62,11 +62,19 @@
+ class Studio:
+     def __init__(self, a):
+         self.a = a
++        self.engine = a.engine
+         self.symbol = a.symbol
+         self.risk = a.risk
+         self.usd_unit = a.usd_unit
+         self.mult = a.mult
+         self.window = a.window
++        self.k = a.floor_k
++        self.burst_mult = a.burst_mult
++        self.burst_giveback = a.burst_giveback
++        self.burst_stop_buf = a.burst_stop_buf
++        self.side_allow = {"all": (1, -1), "buy": (1,), "sell": (-1,)}[a.sides]
++        self.spread = a.spread
++        self.comm = a.commission / a.usd_unit
+         self._load_data(a.min_move)
+         self.candles = {tf: aggregate(self.bars, sec) for tf, sec in TF_SECONDS.items()}
+         self.default_tf = "M15" if len(self.bars) > 60000 else "M5"
+@@ -88,7 +96,8 @@
+         if min_move_arg and min_move_arg > 0:
+             self.min_move = float(min_move_arg)
+         else:
+-            self.min_move = (W.suggest_floor(wb, self.window, self.mult, 10.0)
++            # کف خودکار از نوسان (k×ATR روزانه) — نه از «تعداد سیگنال هدف»
++            self.min_move = (W.vol_floor(wb, self.k)
+                              if len(wb) > 200 else W.DEFAULT_MIN_MOVE)
+         self.note = note
+ 
+@@ -115,12 +124,51 @@
+             return {"algo": W.SCRIPT_VERSION, "spots": d["spots"]}
+         return self._cache("ignitions", build)
+ 
++    # ---- موتور موج انفجاری (v2) -------------------------------------
++    def _burst_waves(self):
++        def build():
++            return W.detect_bursts(self.dict_bars, self.burst_mult, W.BURST_DEF["look"],
++                                   self.burst_giveback, W.BURST_DEF["max_dur"],
++                                   min_size=self.min_move)
++        return self._cache("bursts", build)
++
++    def bursts_payload(self):
++        ws = self._burst_waves()
++        return {"algo": W.SCRIPT_VERSION, "engine": "burst",
++                "mult": self.burst_mult, "giveback": self.burst_giveback,
++                "count": len(ws),
++                "stats": W.burst_time_stats(self.dict_bars, ws),
++                "waves": [{**w, "ts": w["start_ts"], "side_str": "buy" if w["side"] > 0 else "sell"}
++                          for w in ws[:5000]]}
++
++    def burst_trades(self):
++        def build():
++            return W.burst_trades(self.dict_bars, self._burst_waves(), self.risk,
++                                  self.usd_unit, spread=self.spread,
++                                  commission_price=self.comm,
++                                  stop_buf=self.burst_stop_buf,
++                                  giveback=self.burst_giveback,
++                                  side_allow=self.side_allow)
++        return self._cache("burst_trades", build)
++
+     def trades_payload(self):
+         def build():
++            if self.engine == "burst":
++                tr = self.burst_trades()
++                return {"algo": W.SCRIPT_VERSION, "engine": "burst",
++                        "risk": self.risk, "usd_unit": self.usd_unit,
++                        "mult": self.burst_mult, "giveback": self.burst_giveback,
++                        "trades": tr, "monthly": monthly_breakdown(tr),
++                        "time_stats": W.burst_time_stats(self.dict_bars, self._burst_waves())}
+             tr = W.trades_on_bars(self.dict_bars, self.mult, self.window,
+-                                  self.min_move, self.risk, self.usd_unit)
+-            return {"algo": W.SCRIPT_VERSION,
++                                  self.min_move, self.risk, self.usd_unit,
++                                  spread=self.spread, commission_price=self.comm)
++            return {"algo": W.SCRIPT_VERSION, "engine": self.engine,
+                     "risk": self.risk, "usd_unit": self.usd_unit,
++                "floor_k": self.k, "spread": self.spread,
++                "engine": self.engine, "burst_mult": self.burst_mult,
++                "burst_giveback": self.burst_giveback,
++                "burst_stop_buf": self.burst_stop_buf,
+                     "mult": self.mult, "window": self.window, "min_move": self.min_move,
+                     "trades": tr,
+                     "monthly": monthly_breakdown(tr)}
+@@ -136,8 +184,17 @@
+         text = "\n".join(lines)
+         if len(sel) > 20:
+             w = W.find_waves(sel, self.mult, self.window, W.DEFAULT_MAX_DUR, self.min_move)
+-            tr = W.trades_on_bars(sel, self.mult, self.window, self.min_move,
+-                                  self.risk, self.usd_unit)
++            if self.engine == "burst":
++                bw = W.detect_bursts(sel, self.burst_mult, W.BURST_DEF["look"],
++                                     self.burst_giveback, W.BURST_DEF["max_dur"],
++                                     min_size=self.min_move)
++                tr = W.burst_trades(sel, bw, self.risk, self.usd_unit,
++                                    spread=self.spread, commission_price=self.comm,
++                                    stop_buf=self.burst_stop_buf, giveback=self.burst_giveback)
++            else:
++                tr = W.trades_on_bars(sel, self.mult, self.window, self.min_move,
++                                      self.risk, self.usd_unit,
++                                      spread=self.spread, commission_price=self.comm)
+             ign = W.detect_ignition(sel, self.mult, self.window, self.min_move)["spots"]
+         else:
+             w, tr, ign = {"waves": [], "days": [], "typical": 0}, [], []
+@@ -150,6 +207,27 @@
+                 "wins": sum(1 for t in tr if t["pnl"] > 0),
+                 "losses": sum(1 for t in tr if t["pnl"] <= 0)}
+ 
++    def health(self):
++        """سلامت داده: اگر اینجا قرمز شد، هیچ عدد دیگری معنی ندارد (باگ B-01)."""
++        import statistics as st
++        ts = [b["ts"] for b in self.dict_bars]   # bars همان ردیف‌های list است
++        gaps = [b - a for a, b in zip(ts, ts[1:])]
++        uniq = len(set(ts))
++        flags = []
++        if uniq < 0.9 * len(ts):
++            flags.append("زمان‌های تکراری زیاد — ستون ساعت خوانده نشده (B-01)")
++        if (ts[-1] - ts[0]) / 86400.0 < 60:
++            flags.append("کمتر از ۶۰ روز داده")
++        if len(ts) < 60000:
++            flags.append("کمتر از ۶۰ هزار کندل")
++        return {"bars": len(ts), "unique_ts": uniq,
++                "unique_pct": round(100.0 * uniq / max(1, len(ts)), 1),
++                "days": round((ts[-1] - ts[0]) / 86400.0, 1),
++                "median_gap_s": int(st.median(gaps)) if gaps else 0,
++                "max_gap_s": int(max(gaps)) if gaps else 0,
++                "median_range": round(st.median(b["h"] - b["l"] for b in self.dict_bars), 3),
++                "note": self.note, "flags": flags, "ok": not flags}
++
+     # ---- API payloads -----------------------------------------------------
+     def meta(self):
+         return {"symbol": self.symbol, "source": self.source, "bars": len(self.bars),
+@@ -157,6 +235,10 @@
+                 "default_tf": self.default_tf,
+                 "mult": self.mult, "window": self.window, "min_move": self.min_move,
+                 "risk": self.risk, "usd_unit": self.usd_unit,
++                "floor_k": self.k, "spread": self.spread,
++                "engine": self.engine, "burst_mult": self.burst_mult,
++                "burst_giveback": self.burst_giveback,
++                "burst_stop_buf": self.burst_stop_buf,
+                 "wave_algo": W.SCRIPT_VERSION}
+ 
+ 
+@@ -220,6 +302,7 @@
+   <div id="readout"></div>
+   <div id="hint">drag = select region · shift+drag = pan · wheel = zoom · double-click = zoom to selection</div>
+ </div>
++<div class="panel" id="timespanel" style="margin:0 16px 16px"><div id="times"></div></div>
+ <div class="panel" id="selwrap"><h2>Region selection</h2>
+   <div id="selkv" class="badge">Drag a region on the chart — its candles, waves, ignitions, trades and net will appear here.</div>
+   <div style="margin:8px 0"><button id="copycsv">Copy CSV</button> <button id="copyjson">Copy JSON</button> <button id="zoomsel">Zoom to selection</button></div>
+@@ -250,11 +333,20 @@
+ function lowerBound(arr,ts){let lo=0,hi=arr.length;while(lo<hi){const m=(lo+hi)>>1;if(arr[m][0]<ts)lo=m+1;else hi=m;}return lo;}
+ function idxForTime(ts){if(!CANDLES.length)return 0;const i=lowerBound(CANDLES,ts);return Math.min(i,CANDLES.length-1);}
+ 
++async function loadHealth(){try{const h=await j('/api/health');
++  const el=$('health');
++  el.innerHTML=(h.ok?'🟢 data ok':'🔴 DATA PROBLEM')+
++    (META&&META.usd_unit===10?' · ⚠ usd_unit=10 (XAUUSD واقعی ۱۰۰ است؛ دلارها ۱۰× کوچک‌ترند)':'')+
++    ` · ${h.unique_pct}% unique ts · ${h.days}d · gap med ${h.median_gap_s}s max ${h.max_gap_s}s · range med $${h.median_range}`+
++    (h.flags.length?` · <b>${h.flags.join(' · ')}</b>`:'');
++  el.style.color=h.ok?'#10b981':'#f43f5e';}catch(e){}}
+ async function loadMeta(){META=await j('/api/meta');
+   $('meta').textContent=`${META.symbol} · ${META.source} · ${META.bars.toLocaleString()} M1 bars · ${tsStr(META.range[0],true)} → ${tsStr(META.range[1],true)} UTC`;
+   const ts=$('tf');ts.innerHTML='';META.timeframes.forEach(t=>{const o=document.createElement('option');o.value=t;o.textContent=t;ts.appendChild(o);});
+   TF=META.default_tf;ts.value=TF;
+-  if(META.wave_algo)$('wavebuild').textContent='algo '+META.wave_algo+` · mult ${META.mult} · win ${META.window}s · floor $${META.min_move} · risk $${META.risk}`;
++  if(META.wave_algo)$('wavebuild').textContent='algo '+META.wave_algo+` · engine ${META.engine||'ignition'}`+
++   (META.engine==='burst'?` · burst mult ${META.burst_mult} · giveback ${META.burst_giveback}`:` · mult ${META.mult} · win ${META.window}s`)+
++   ` · floor $${META.min_move} · risk $${META.risk} · spread $${META.spread}`;
+   await loadWaves();
+   await loadCandles();
+   await loadTrades();
+@@ -271,6 +363,7 @@
+   view.count=Math.min(220,CANDLES.length);view.start=Math.max(0,CANDLES.length-view.count);draw();}
+ async function loadTrades(){const d=await j('/api/trades');
+   TRADES=d.trades||[];TRISK=d.risk||50;MONTHLY=d.monthly||[];
++  if(d.time_stats)renderTimeStats(d.time_stats);
+   renderCards();renderTrades();renderMonthly();draw();}
+ 
+ function summaryStats(){const n=TRADES.length;let net=0,wins=0,gp=0,gl=0,cum=0,peak=0,dd=0;
+@@ -292,6 +385,14 @@
+   h+='</tbody></table>';el.innerHTML=h;
+   el.querySelectorAll('tr.trade').forEach(r=>r.addEventListener('click',()=>selectTrade(+r.dataset.i,true)));}
+ 
++function renderTimeStats(ts){const el=$('times');if(!el)return;
++  if(!ts||!ts.by_session){el.innerHTML='';return;}
++  const rows=(title,obj)=>{let h=`<h3 style="font-size:12px;margin:8px 0 4px;color:#8ea3c4">${title}</h3>`;
++    h+='<table><thead><tr><th>group</th><th>n</th><th>med size</th><th>med dur</th><th>up %</th></tr></thead><tbody>';
++    Object.entries(obj).forEach(([k,v])=>{h+=`<tr><td>${k}</td><td>${v.n}</td><td>${v.med_size}</td><td>${v.med_dur}m</td><td>${v.up_share}</td></tr>`;});
++    return h+'</tbody></table>';};
++  el.innerHTML=`<h2>Wave time statistics <span class="badge">(${ts.total} waves)</span></h2>`+
++    rows('session',ts.by_session)+rows('weekday',ts.by_weekday)+rows('session / side',ts.by_session_side);}
+ function renderMonthly(){const el=$('monthly');if(!MONTHLY.length){el.innerHTML='';return;}
+   let h='<table><thead><tr><th>month</th><th>n</th><th>net</th><th>win %</th></tr></thead><tbody>';
+   MONTHLY.forEach(m=>{h+=`<tr><td>${m.month}</td><td>${m.n}</td><td class="${cls(m.net)}">${fmt$(m.net)}</td><td>${m.wr}</td></tr>`;});
+@@ -421,7 +522,7 @@
+ $('showIgn').addEventListener('change',draw);
+ $('showTr').addEventListener('change',draw);
+ window.addEventListener('resize',resize);
+-loadMeta().then(resize);
++loadHealth();loadMeta().then(resize);
+ </script>
+ </body></html>"""
+ 
+@@ -462,6 +563,10 @@
+                 self._send(200, json.dumps(studio.waves_payload()), "application/json")
+             elif u.path == "/api/ignitions":
+                 self._send(200, json.dumps(studio.ignitions_payload()), "application/json")
++            elif u.path == "/api/health":
++                self._send(200, json.dumps(studio.health()), "application/json")
++            elif u.path == "/api/bursts":
++                self._send(200, json.dumps(studio.bursts_payload()), "application/json")
+             elif u.path == "/api/trades":
+                 self._send(200, json.dumps(studio.trades_payload()), "application/json")
+             elif u.path == "/api/selection":
+@@ -485,7 +590,21 @@
+     ap.add_argument("--symbol", default="XAUUSD_i")
+     ap.add_argument("--mult", type=float, default=W.DEFAULT_MULT)
+     ap.add_argument("--window", type=float, default=W.DEFAULT_WINDOW)
+-    ap.add_argument("--min-move", type=float, default=0.0, help="0 = automatic floor suggested from the data")
++    ap.add_argument("--min-move", type=float, default=0.0,
++                    help="0 = automatic floor = k x median daily ATR")
++    ap.add_argument("--floor-k", type=float, default=0.10,
++                    help="hard floor = floor_k x median daily ATR (0.05=greedy, 0.15=selective)")
++    ap.add_argument("--spread", type=float, default=0.30, help="round-turn spread in price units")
++    ap.add_argument("--engine", choices=("ignition", "burst"), default="ignition",
++                    help="ignition = legacy candle engine; burst = start/end-of-wave engine")
++    ap.add_argument("--burst-mult", type=float, default=W.BURST_DEF["mult"],
++                    help="burst threshold: bar range >= mult x rolling median")
++    ap.add_argument("--burst-giveback", type=float, default=W.BURST_DEF["giveback"],
++                    help="wave ends when this share of the wave is given back")
++    ap.add_argument("--burst-stop-buf", type=float, default=W.BURST_DEF["stop_buf"],
++                    help="stop buffer beyond the wave origin, in wave-size units")
++    ap.add_argument("--sides", choices=("all", "buy", "sell"), default="all")
++    ap.add_argument("--commission", type=float, default=7.0, help="USD per lot, round turn")
+     ap.add_argument("--risk", type=float, default=50.0, help="USD risk per trade")
+     ap.add_argument("--usd-unit", type=float, default=10.0)
+     ap.add_argument("--host", default="0.0.0.0")
+@@ -495,6 +614,10 @@
+     srv = ThreadingHTTPServer((a.host, a.port), make_handler(studio))
+     print(f"\n  Champions Replay Studio — offline algorithm — {studio.symbol} · {studio.source}")
+     print(f"  {len(studio.bars):,} M1 bars · waves algo {W.SCRIPT_VERSION} · mult {studio.mult} · window {studio.window}s · floor ${studio.min_move:.2f}")
++    print(f"  costs: spread ${studio.spread:.2f}/RT · commission ${studio.comm * studio.usd_unit:.2f}/lot/RT · risk ${studio.risk}/trade")
++    if studio.engine == "burst":
++        print(f"  engine: BURST · mult {studio.burst_mult} · giveback {studio.burst_giveback} · "
++              f"stop_buf {studio.burst_stop_buf} · sides {studio.a.sides}")
+     print(f"  Open:  http://127.0.0.1:{a.port}   (read-only, ORDERS=0)\n", flush=True)
+     try:
+         srv.serve_forever()

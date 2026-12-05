@@ -1,0 +1,134 @@
+[
+ {
+  "filter": "all",
+  "is_n": 1089,
+  "is_netR": -115.69,
+  "oos_n": 462,
+  "oos_netR": -22.16,
+  "oos_pf": 0.71,
+  "oos_wr": 40.7,
+  "oos_R_per_trade": -0.048,
+  "oos_net$": -1108.27
+ },
+ {
+  "filter": "sell_only",
+  "is_n": 550,
+  "is_netR": -77.32,
+  "oos_n": 252,
+  "oos_netR": -16.87,
+  "oos_pf": 0.613,
+  "oos_wr": 39.3,
+  "oos_R_per_trade": -0.0669,
+  "oos_net$": -843.39
+ },
+ {
+  "filter": "buy_only",
+  "is_n": 539,
+  "is_netR": -38.37,
+  "oos_n": 210,
+  "oos_netR": -5.3,
+  "oos_pf": 0.839,
+  "oos_wr": 42.4,
+  "oos_R_per_trade": -0.0252,
+  "oos_net$": -264.88
+ },
+ {
+  "filter": "asia",
+  "is_n": 123,
+  "is_netR": -10.28,
+  "oos_n": 84,
+  "oos_netR": -11.49,
+  "oos_pf": 0.4,
+  "oos_wr": 35.7,
+  "oos_R_per_trade": -0.1368,
+  "oos_net$": -574.49
+ },
+ {
+  "filter": "london",
+  "is_n": 501,
+  "is_netR": -62.86,
+  "oos_n": 101,
+  "oos_netR": -6.34,
+  "oos_pf": 0.645,
+  "oos_wr": 38.6,
+  "oos_R_per_trade": -0.0628,
+  "oos_net$": -317.09
+ },
+ {
+  "filter": "asia+london",
+  "is_n": 624,
+  "is_netR": -73.14,
+  "oos_n": 185,
+  "oos_netR": -17.83,
+  "oos_pf": 0.519,
+  "oos_wr": 37.3,
+  "oos_R_per_trade": -0.0964,
+  "oos_net$": -891.57
+ },
+ {
+  "filter": "ny+overlap",
+  "is_n": 378,
+  "is_netR": -33.28,
+  "oos_n": 252,
+  "oos_netR": -5.26,
+  "oos_pf": 0.853,
+  "oos_wr": 43.3,
+  "oos_R_per_trade": -0.0209,
+  "oos_net$": -262.96
+ },
+ {
+  "filter": "sell+asia",
+  "is_n": 68,
+  "is_netR": -8.32,
+  "oos_n": 57,
+  "oos_netR": -4.9,
+  "oos_pf": 0.541,
+  "oos_wr": 42.1,
+  "oos_R_per_trade": -0.086,
+  "oos_net$": -245.14
+ },
+ {
+  "filter": "sell+london",
+  "is_n": 256,
+  "is_netR": -42.41,
+  "oos_n": 54,
+  "oos_netR": -5.55,
+  "oos_pf": 0.441,
+  "oos_wr": 35.2,
+  "oos_R_per_trade": -0.1027,
+  "oos_net$": -277.4
+ },
+ {
+  "filter": "buy+ny",
+  "is_n": 123,
+  "is_netR": -2.67,
+  "oos_n": 89,
+  "oos_netR": 3.8,
+  "oos_pf": 1.46,
+  "oos_wr": 49.4,
+  "oos_R_per_trade": 0.0427,
+  "oos_net$": 189.89
+ },
+ {
+  "filter": "no_rollover",
+  "is_n": 1002,
+  "is_netR": -106.42,
+  "oos_n": 437,
+  "oos_netR": -23.09,
+  "oos_pf": 0.683,
+  "oos_wr": 40.7,
+  "oos_R_per_trade": -0.0528,
+  "oos_net$": -1154.53
+ },
+ {
+  "filter": "london+overlap",
+  "is_n": 640,
+  "is_netR": -86.04,
+  "oos_n": 184,
+  "oos_netR": -8.82,
+  "oos_pf": 0.709,
+  "oos_wr": 41.8,
+  "oos_R_per_trade": -0.048,
+  "oos_net$": -441.2
+ }
+]

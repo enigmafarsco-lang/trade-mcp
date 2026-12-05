@@ -743,11 +743,11 @@ def trade_stats(trades: list[dict], risk_usd: float = 50.0) -> dict:
         "sharpe_ish": round((sum(Rs) / len(Rs)) / sd, 3) if sd > 0 else 0.0,
         "avg_win_R": round(sum(wins) / len(wins), 3) if wins else 0.0,
         "avg_loss_R": round(sum(losses) / len(losses), 3) if losses else 0.0,
-        "median_stop_d": round(statistics.median(t["stop_d"] for t in trades), 3),
-        "median_mfe_R": round(statistics.median(t["mfe_R"] for t in trades), 3),
+        "median_stop_d": round(statistics.median(t.get("stop_d", 0.0) for t in trades), 3),
+        "median_mfe_R": round(statistics.median(t.get("mfe_R", 0.0) for t in trades), 3),
         "reasons": {r: sum(1 for t in trades if t["reason"] == r)
                     for r in sorted({t["reason"] for t in trades})},
-        "median_hold_min": round(statistics.median(t["hold_s"] for t in trades) / 60.0, 1),
+        "median_hold_min": round(statistics.median(t.get("hold_s", 0.0) for t in trades) / 60.0, 1),
     }
 
 
