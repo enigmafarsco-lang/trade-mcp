@@ -49,7 +49,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-07.5"
+SCRIPT_VERSION = "2026-12-07.6"
 
 # ── تایم‌فریم‌های قابل انتخاب ──
 TFS: dict[str, int] = {
@@ -1392,29 +1392,84 @@ def make_handler(st: Studio):
     return H
 
 
-def find_csv(start: Path, max_depth: int = 3) -> Path | None:
-    """نزدیک‌ترین CSV کندلی از پوشه‌ی جاری به بعد.
+def looks_like_candles(path: Path) -> bool:
+    """آیا این فایل واقعاً کندل است؟ فقط نام و پسوند کافی نیست.
 
-    مالک مسیر جعلی را کپی کرد و اپ گفت «فایل نیست». مسیر حدس زدن کار من
-    نیست؛ اگر خودش مسیر نداشت، همین تابع فایل را پیدا می‌کند. ترتیب:
-    اول فایل‌های هم‌نام XAU، بعد بزرگ‌ترین CSV.
+    بار اول `SOURCES.txt` ارت پکیج را «داده» گرفت و اپ گفت «خوانده نشد».
+    حالا سرآمد باید ستون‌های قیمت داشته باشد و حداقل چند ردیف عددی باشد.
+    """
+    try:
+        if path.stat().st_size < 2000:
+            return False
+        raw = path.read_bytes()[:8192]
+    except OSError:
+        return False
+    text = raw.decode("utf-8", "replace")
+    lines = [ln for ln in text.splitlines() if ln.strip()][:6]
+    if len(lines) < 3:
+        return False
+    delim = "\t" if "\t" in lines[0] else (";" if ";" in lines[0] else ",")
+    if delim == "," and lines[0].count(",") < 3:
+        return False
+    rows = list(csv.reader(lines, delimiter=delim))
+    if not rows:
+        return False
+    idx, has_header = _find_cols(rows[0])
+    if not ("close" in idx and ("open" in idx or "high" in idx)):
+        return False
+    # حداقل دو ردیف داده با اعداد معتبر
+    good = 0
+    for row in rows[1:4]:
+        if len(row) <= max(idx.values()):
+            continue
+        vals = [_num(row[idx[k]]) for k in ("open", "high", "low", "close") if k in idx]
+        if all(v is not None for v in vals):
+            good += 1
+    return good >= 2
+
+
+def find_csv(start: Path, max_depth: int = 4) -> Path | None:
+    """نزدیک‌ترین CSV **کندلی** از پوشه‌ی جاری، والدها، و خانه‌ی کاربر.
+
+    فقط فایلی که سرآمدش open/high/low/close دارد. پوشه‌های آشغال
+    (کش، پکیج‌ها، egg-info، Programs) کنار گذاشته می‌شوند تا دوباره
+    `SOURCES.txt` انتخاب نشود.
     """
     start = start.resolve()
-    roots = [start] + [q for q in start.parents][:2]
+    skip = (".cache", ".local", ".git", "node_modules", "site-packages",
+            "egg-info", "dist-info", "Programs", ".venv", "venv", "__pycache__")
+    roots = [start] + list(start.parents)[:2]
+    home = Path.home()
+    if home not in roots:
+        roots.append(home)
+    seen: set[Path] = set()
     cands: list[Path] = []
-    for root in dict.fromkeys(roots):
-        for pat in ("*.csv", "*.CSV", "*.txt"):
-            for k in range(max_depth + 1):
-                cands.extend(root.glob("/".join(["*"] * k + [pat]) if k else pat))
+    for root in roots:
+        if not root.is_dir():
+            continue
+        base_depth = len(root.parts)
+        for path in root.rglob("*"):
+            if len(path.parts) - base_depth > max_depth:
+                continue
+            if any(sk in path.parts for sk in skip):
+                continue
+            if path.suffix.lower() not in (".csv", ".txt"):
+                continue
+            if path in seen or not path.is_file():
+                continue
+            seen.add(path)
+            cands.append(path)
         if cands:
             break
-    cands = [c for c in cands if c.is_file() and c.stat().st_size > 2000]
     if not cands:
         return None
-    gold = [c for c in cands if "xau" in c.name.lower() or "gold" in c.name.lower()]
-    pick = gold or cands
-    pick.sort(key=lambda c: c.stat().st_size, reverse=True)
-    return pick[0].resolve()
+    # ترتیب: نام طلا → اندازه‌ی بزرگ‌تر. بعد اعتبارسنجی واقعی.
+    cands.sort(key=lambda c: (0 if ("xau" in c.name.lower() or "gold" in c.name.lower()) else 1,
+                              -c.stat().st_size))
+    for c in cands:
+        if looks_like_candles(c):
+            return c.resolve()
+    return None
 
 
 def main() -> int:

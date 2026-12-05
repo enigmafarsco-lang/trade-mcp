@@ -368,6 +368,19 @@ except Exception:
     _pr.kill()
 check("--csv بدون مسیر: خودش فایل را پیدا و بالا می‌آورد", _ok)
 
+# همان بلایی که سر مالک آمد: SOURCES.txt ارت پکیج به‌جای داده انتخاب شود
+_junk = os.path.join(_td, "src", "trade_mcp.egg-info")
+os.makedirs(_junk, exist_ok=True)
+with open(os.path.join(_junk, "SOURCES.txt"), "w") as _f:
+    _f.write("a,b\n1,2\n")
+check("SOURCES.txt کندل حساب نمی‌شود",
+      W.looks_like_candles(Path(os.path.join(_junk, "SOURCES.txt"))) is False)
+check("داده‌ی واقعی کندل حساب می‌شود",
+      W.looks_like_candles(Path(os.path.join(_td, "XAUUSD_i_M1.csv"))) is True)
+check("با وجود آشغال، CSV درست انتخاب می‌شود",
+      (W.find_csv(Path(_td)) or Path("/x")).name == "XAUUSD_i_M1.csv",
+      f" {(W.find_csv(Path(_td)))}")
+
 print("۲۱) main قابل import")
 check("main موجود", hasattr(W, "main"))
 
