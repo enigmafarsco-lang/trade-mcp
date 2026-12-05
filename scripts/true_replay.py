@@ -29,11 +29,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-04.8"
+SCRIPT_VERSION = "2026-12-04.9"
 
 
-def _clock_day(back: int) -> datetime:
-    d = datetime.now(timezone.utc) - timedelta(days=back)
+def _clock_day(back: int, now: datetime | None = None) -> datetime:
+    base = now or datetime.now(timezone.utc).replace(tzinfo=None)
+    d = base - timedelta(days=back)
     return d.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
@@ -106,6 +107,11 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
         usd_unit = spec.usd_per_price_unit(bid0) if bid0 > 0 else float(spec.contract_size)
         print(f"     $/واحد از جدول: {usd_unit:.4f}")
 
+    now_srv = server_now(feed)
+    if now_srv is None:
+        print("     ⚠ ساعت سرور نیامد، ساعت سیستم استفاده می‌شود")
+        now_srv = datetime.now(timezone.utc).replace(tzinfo=None)
+
     spread = _spread_of(feed)
     if spread <= 0:
         spread = max(10 ** (-digits) * 2, 1e-6)
@@ -117,16 +123,21 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
     sym_total = 0.0
     ran_any = False
     for back in range(days, 0, -1):
-        day = _clock_day(back)
+        day = _clock_day(back, now_srv)
         end = day + timedelta(days=1)
-        try:
-            bars = feed.fetch_m1_bars(minutes=int((end - day).total_seconds() // 60) + 120,
-                                      limit=6000)
-        except Exception as e:
-            print(f"     {day:%Y-%m-%d}: کندل نیامد ({type(e).__name__})")
-            continue
+        # بازه‌ی تاریخی واقعی: از ۲ روز قبل از روز هدف تا پایان آن روز
+        want_start = day - timedelta(days=2)
+        want_end = end
+        chunks = []
+        cursor = want_start
+        while cursor < want_end:
+            step = cursor + timedelta(days=1)
+            chunk = fetch_range(feed, "M1", cursor, step, limit=1450)
+            chunks.extend(chunk)
+            cursor = step
+        bars = chunks
         if not bars:
-            print(f"     {day:%Y-%m-%d}: کندل خالی")
+            print(f"     {day:%Y-%m-%d}: کندل نیامد (بازه‌ی خالی — تاریخ شاید خارج از پوشش بروکر است)")
             continue
 
         # جدا کردن بارهای همان روز (UTC)
@@ -135,7 +146,8 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
         todays = [b for b in bars if lo_ts <= float(b[0]) < hi_ts]
         warmup = [b for b in bars if float(b[0]) < lo_ts]
         if len(todays) < 30:
-            print(f"     {day:%Y-%m-%d}: فقط {len(todays)} کندل در این روز — رد شد")
+            print(f"     {day:%Y-%m-%d}: فقط {len(todays)} کندل در این روز"
+                  f" (کل دریافتی {len(bars)}) — رد شد")
             continue
         ran_any = True
 
@@ -151,6 +163,9 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
 
         # گرم‌کردن با کندل‌های قبل از این روز
         now_ts = float(todays[0][0])
+        if len(warmup) < 200:
+            print(f"     ⚠ {day:%Y-%m-%d}: فقط {len(warmup)} کندل گرم‌کردن"
+                  f" (موتور ۲۰۰+ می‌خواهد تا آماده شود)")
         eng.seed_m1_bars(warmup[-600:], server_now_ts=now_ts)
 
         closed: list[dict[str, Any]] = []
