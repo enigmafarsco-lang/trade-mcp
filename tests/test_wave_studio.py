@@ -262,7 +262,39 @@ fl = W.suggest_floor(st3.bars, 60.0, 4.0, 10.0)
 check("کف مثبت است", fl > 0, f" {fl}")
 check("کف خودکار از خود داده می‌آید نه عدد ثابت", fl != 1.0, f" {fl}")
 
-print("۱۷) main قابل import")
+print("۱۷) تایم‌فریم‌ها: M1/M5/M15/M30/H1/H4/D1")
+st4 = W.Studio()
+st4.bars, _ = W.load_csv(Path("/tmp/xauusd_m1_year.csv")) if Path("/tmp/xauusd_m1_year.csv").exists() else ([], "")
+if st4.bars:
+    m4 = st4.meta()
+    check("فهرست تایم‌فریم‌ها هست", "M1" in m4["timeframes"] and "D1" in m4["timeframes"],
+          f" {m4.get('timeframes')}")
+    a4, b4 = m4["from"], m4["to"]
+    r1 = st4.candles_for_tf(a4, b4, "D1")
+    check("D1 روی کل داده ~۲۴۵ کندل", 200 < r1["count"] < 300, f" {r1['count']}")
+    # بازه‌ی کوچک: M1 باید دقیق باشد
+    a5 = a4 + 86400 * 50
+    b5 = a5 + 3600 * 6
+    r5 = st4.candles_for_tf(a5, b5, "M1")
+    check("۶ ساعت با M1 → ۳۶۱ کندل", 355 <= r5["count"] <= 365, f" {r5['count']}")
+    # بازه‌ی بزرگ با M1 باید درشت‌تر شود و بگوید
+    r6 = st4.candles_for_tf(a4, b4, "M1")
+    check("M1 روی کل داده درشت‌تر می‌شود", r6["tf"] > 60, f" tf={r6['tf']}")
+    check("و در note می‌گوید", bool(r6["note"]), f" note={r6['note']!r}")
+    # ترتیب نزولی تعداد
+    prev = 10**9
+    ok_order = True
+    for name in ("M1", "M5", "M15", "M30", "H1", "H4", "D1"):
+        c = st4.candles_for_tf(a5, b5, name)["count"]
+        if c > 4000:
+            continue
+        ok_order = ok_order and c <= prev
+        prev = c
+    check("هر چه درشت‌تر، کندل کمتر", ok_order)
+else:
+    check("فایل نمونه هست (برای تست تایم‌فریم)", False, " /tmp/xauusd_m1_year.csv نیست")
+
+print("۱۸) main قابل import")
 check("main موجود", hasattr(W, "main"))
 
 print()
