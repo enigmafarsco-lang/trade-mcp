@@ -340,6 +340,66 @@ d24 = yps['net_after_cost_usd'] - ybs['net_after_cost_usd']
 dtr = ps['net_after_cost_usd'] - bs['net_after_cost_usd']
 doos = ops['net_after_cost_usd'] - obs['net_after_cost_usd']
 
+# --- batch 9: separate children inside the mother (user's actual design) ---
+kids_oos = json.load(open(R + '/results_kids_oos.json'))
+kids_train = json.load(open(R + '/results_kids_train.json'))
+kids_own_oos = json.load(open(R + '/results_kids_ownstop_oos.json'))
+def _kget(rs, v): return next(x for x in rs if x['variant'] == v)
+ko3 = _kget(kids_oos, 'kids_x3'); ko10 = _kget(kids_oos, 'kids_x10')
+kt3 = _kget(kids_train, 'kids_x3'); kt10 = _kget(kids_train, 'kids_x10')
+koo3 = _kget(kids_own_oos, 'kids_x3')
+def _krow(r, label):
+    sm = r['summary']; ki = [t for t in r['trades'] if t.get('lab_kid_of')]
+    knet = round(sum(t['net_after_cost_usd'] for t in ki), 2)
+    kw = sum(1 for t in ki if t['net_after_cost_usd'] > 0)
+    return "| %s | %s | %s | %s | %s | %s |" % (label, usd(sm['net_after_cost_usd']), n(sm['pf']), _dd(sm['max_dd_usd_after']), fa('%d/%d' % (kw, len(ki))), usd(knet))
+kids_oos_rows = "\n".join([
+    "| baseline | %s | %s | %s | — | — |" % (usd(obs['net_after_cost_usd']), n(obs['pf']), _dd(obs['max_dd_usd_after'])),
+    _krow(ko3, 'kids_x3 (مادر + ۲ بچه)'), _krow(ko10, 'kids_x10 (مادر + ۹ بچه)'),
+    _krow(koo3, 'kids_x3 own1r (استاپِ تنگ)')])
+kids_train_rows = "\n".join([
+    "| baseline | %s | %s | %s | — | — |" % (usd(bs['net_after_cost_usd']), n(bs['pf']), _dd(bs['max_dd_usd_after'])),
+    _krow(kt3, 'kids_x3'), _krow(kt10, 'kids_x10')])
+# own-stop whipsaw evidence on OOS
+_ki = [t for t in koo3['trades'] if t.get('lab_kid_of')]
+_os = [t for t in _ki if t['exit_reason'] == 'stop_loss']
+_wm = [t for t in _ki if t['exit_reason'].startswith('with_mother')]
+_osnet = round(sum(t['net_after_cost_usd'] for t in _os), 2)
+_wmnet = round(sum(t['net_after_cost_usd'] for t in _wm), 2)
+kids_section = f"""### ۶-۱۵) طرحِ خودِ کاربر: بچه‌های «جدا» داخلِ مادر — ساخته شد و صادقانه آزموده شد
+
+کاربر روشن کرد: بچه‌ها باید **معامله‌های جدا** باشند، نه حجمِ اضافه روی همان معامله. این طرح پیاده شد (`lab_kids_max`، پیش‌فرض خاموش؛ آزمون pristine همچنان PASS {fa('27v27')}):
+
+- مادر **دست‌نخورده** باز می‌شود (همان baseline).
+- وقتی مادر به اندازه‌ی {fa('1R')}×k سودِ شناور کرد، **بچه‌ی k** به‌صورت یک موقعیتِ **جدا و هم‌جهت** باز می‌شود: ورودِ خودش، استاپِ خودش، سودِ خودش.
+- بچه‌ها **داخلِ مادر** زندگی می‌کنند: وقتی مادر به هر دلیلی بسته شود، بچه‌های زنده‌اش هم با همان قیمت بسته می‌شوند (`with_mother`).
+- چون هر بچه یک موقعیتِ واقعیِ جداست، موتور سودش را از **ورودِ خودش** mark می‌کند — **صادق by construction**؛ باگِ «همه‌ی لایه‌ها روی ورودِ مادر» اینجا اصلاً وجود ندارد.
+
+دو حالتِ استاپِ بچه آزموده شد:
+- **own1r**: استاپِ ثابتِ {fa('1R')} از ورودِ بچه.
+- **mother** (پیش‌فرض): استاپِ بچه آینه‌ی استاپِ تریل‌شونده‌ی مادر است → بچه داخلِ مادر سواری می‌کند و با او خارج می‌شود.
+
+**OOS (روندی، Jul–Dec 2025):**
+
+| واریانت | net$ | PF | DD$ | بردِ بچه‌ها | سودِ بچه‌ها$ |
+| :--- | ---: | ---: | ---: | :---: | ---: |
+{kids_oos_rows}
+
+**train (رنج، Jan–Jul 2025):**
+
+| واریانت | net$ | PF | DD$ | بردِ بچه‌ها | سودِ بچه‌ها$ |
+| :--- | ---: | ---: | ---: | :---: | ---: |
+{kids_train_rows}
+
+**چرا own1r شکست خورد (شواهدِ OOS):** بچه‌هایی که به استاپِ تنگِ خودشان خوردند {fa(len(_os))} تا با جمعِ {usd(_osnet)}$؛ بچه‌هایی که با مادر بسته شدند {fa(len(_wm))} تا با جمعِ {usd(_wmnet)}$. یعنی استاپِ {fa('1R')}ِ بچه روی پولبک‌های معمولی **whipsaw** می‌شود و بچه‌ی برنده را زود می‌بُرد. حالتِ mother این را حل می‌کند: بچه فقط وقتی مادر خارج شود خارج می‌شود.
+
+**حکم:** بچه‌های جدا (حالتِ mother) یک **تقویت‌کننده‌ی رژیم** هستند، دقیقاً مثل هرمِ صادق:
+- در روند (OOS) `kids_x3` از baseline **بهتر** است ({usd(ko3['summary']['net_after_cost_usd'])}$ در برابر {usd(obs['net_after_cost_usd'])}$) و بچه‌ها {usd(round(sum(t['net_after_cost_usd'] for t in ko3['trades'] if t.get('lab_kid_of')),2))}$ سودِ صادق اضافه می‌کنند.
+- در رنج (train) `kids_x3` **خیلی بدتر** است ({usd(kt3['summary']['net_after_cost_usd'])}$ در برابر {usd(bs['net_after_cost_usd'])}$)؛ بچه‌ها در chop ضرر می‌دهند.
+- `x10` در هر دو پنجره از `x3` بدتر است (بچه‌های بیشتر = ضررِ بیشتر در رنج، و سودِ کمتر در روند چون بچه‌های دیرتر متولد می‌شوند).
+
+سالِ الپاریِ کاربر عمدتاً رنج/پر‌نوسان بود (baseline فقط {fa('7/13')} ماهِ مثبت؛ هرمِ صادق هم باخت). پس انتظار می‌رود بچه‌ها روی سالِ او هم کمک نکنند — ولی **حکمِ نهایی اجرای خودِ کاربر روی داده‌ی خودش است**، نه این مرجع. واریانت‌های `kids_x3`/`kids_x10` به استودیو و گزارشِ آفلاین اضافه شدند تا کاربر روی سالِ خودش اجرا کند. ORDERS=0."""
+
 doc = f"""# پژوهش عمیق — زیر سؤال بردن الگوریتم قهرمان و یافتن ارتقای واقعی
 
 **تاریخ:** ۲۰۲۶-۱۲-۰۴ · **شاخه:** `arena/c731f5dd-trade-mcp`
@@ -744,6 +804,8 @@ doc += f"""
 {xexit_section}
 
 {legs_section}
+
+{kids_section}
 
 ---
 

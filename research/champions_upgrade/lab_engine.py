@@ -29,7 +29,9 @@ class LabChampions(ChampionsPaperEngine):
                  lab_chop_max: float = 0.0, lab_chop_n: int = 14,
                  lab_m5_sess_start: int = -1, lab_m5_sess_end: int = -1,
                  lab_disable_h1: bool = False, lab_xexit: bool = False,
-                 lab_xsame: bool = False, lab_pyr_true_pnl: bool = False, **kw):
+                 lab_xsame: bool = False, lab_pyr_true_pnl: bool = False,
+                 lab_kids_max: int = 0, lab_kids_step_r: float = 1.0,
+                 lab_kids_frac: float = 1.0, lab_kids_stop_mode: str = "mother", **kw):
         super().__init__(**kw)
         # Feed-conditional engine switch (default off): skip H1_DONCHIAN50_LONDON
         # entries entirely. M5 alignment still uses H1 bars; only H1 entries vetoed.
@@ -51,6 +53,20 @@ class LabChampions(ChampionsPaperEngine):
         # every added leg at the ORIGINAL entry, overstating P&L. When on, realize the
         # volume-weighted (true) gross instead, so equity compounds on real money.
         self.lab_pyr_true_pnl = bool(lab_pyr_true_pnl)
+        # Separate-children mode (default off): when a mother trade is in profit by
+        # >= lab_kids_step_r * k R, open child k as a SEPARATE same-direction position
+        # with its OWN entry, a 1R stop from that entry, and its own P&L. Children live
+        # inside the mother: they close when the mother closes (any reason) or at their
+        # own stop. Honest by construction — each child is marked at its OWN entry.
+        self.lab_kids_max = int(lab_kids_max)
+        self.lab_kids_step_r = float(lab_kids_step_r)
+        self.lab_kids_frac = float(lab_kids_frac)
+        # 'mother' = child stop mirrors the mother's (trailing) stop -> children ride
+        # inside her and exit with her; 'own1r' = fixed 1R stop from the child's own
+        # entry (gets whipsawed on normal pullbacks — kept for evidence).
+        self.lab_kids_stop_mode = str(lab_kids_stop_mode)
+        self.lab_kids_born = 0
+        self.lab_kids_closed = 0
         # Literature-grounded regime gates (default off): Kaufman ER veto, CHOP veto,
         # gold session window. ER/CHOP computed on CLOSED H1 bars, gate both engines;
         # session window gates M5 only (H1 engine is already London 08-16).
@@ -100,6 +116,11 @@ class LabChampions(ChampionsPaperEngine):
         pos = self.positions.get(kw.get("engine"))
         legs = list(pos.get("lab_legs") or []) if pos else []
         rec = super()._close_position(**kw)
+        if pos and pos.get("lab_kid_of"):
+            rec["lab_kid_of"] = pos["lab_kid_of"]
+            rec["lab_kid_index"] = int(pos.get("lab_kid_index", 0))
+            rec["lab_mother_trade_id"] = pos.get("lab_mother_trade_id")
+            self.lab_kids_closed += 1
         if legs:
             ex = float(rec["exit"]); side = rec["side"]
             true_gross = sum(((ex - l["entry"]) if side == "buy" else (l["entry"] - ex))
@@ -140,7 +161,9 @@ class LabChampions(ChampionsPaperEngine):
             closed = h1[:-1] if (h1 and float(h1[-1][0]) + 3600.0 > ts) else h1
             self._lab_regime_update(closed)
         events = super().on_bars(**kw)
-        return self._lab_xexit_scan(events, float(kw.get("bid", 0.0)),
+        events = self._lab_xexit_scan(events, float(kw.get("bid", 0.0)),
+                                      float(kw.get("ask", 0.0)), ts)
+        return self._lab_kids_after(events, float(kw.get("bid", 0.0)),
                                     float(kw.get("ask", 0.0)), ts)
 
     def _lab_xexit_scan(self, events: list, bid: float, ask: float, ts: float) -> list:
@@ -155,6 +178,8 @@ class LabChampions(ChampionsPaperEngine):
             if ev.get("type") != "OPEN":
                 continue
             p = ev.get("position") or {}
+            if p.get("lab_kid_of"):
+                continue  # children never trigger cross-engine cuts
             eng = p.get("engine")
             other = self.ENGINE_H1 if eng == self.ENGINE_M5 else self.ENGINE_M5
             op = self.positions.get(other)
@@ -245,7 +270,77 @@ class LabChampions(ChampionsPaperEngine):
                 ex = bid if side == "buy" else ask
                 closed = self._close_position(engine=self.ENGINE_M5, exit_px=ex, ts=ts, reason="lab_giveback")
                 events.append({"type": "CLOSE", "trade": closed})
-        return self._lab_xexit_scan(events, bid, ask, ts)
+        events = self._lab_xexit_scan(events, bid, ask, ts)
+        return self._lab_kids_after(events, bid, ask, ts)
+
+    def _lab_kids_after(self, events: list, bid: float, ask: float, ts: float) -> list:
+        """Separate-children mode (default off). After mothers are managed each tick/bar:
+        1) a mother that just closed takes her surviving children with her (same price);
+        2) a mother in profit >= step_r * k R births child k as a SEPARATE same-direction
+        position with its own entry and a 1R stop from that entry. Each child is a real
+        position, so the base engine marks its P&L at its OWN entry — honest by construction.
+        """
+        if self.lab_kids_max <= 0 or bid <= 0 or ask <= 0:
+            return events
+        # 0) mirror the mother's protective stop onto her children (they ride inside her)
+        if self.lab_kids_stop_mode == "mother":
+            for meng in (self.ENGINE_M5, self.ENGINE_H1):
+                m = self.positions.get(meng)
+                if m is None:
+                    continue
+                for kp in self.positions.values():
+                    if kp.get("lab_kid_of") == meng:
+                        kp["stop"] = m["stop"]
+                        kp["trailed"] = m["trailed"]
+        # 1) cascade: mother closed -> close her children at the mother's exit price
+        for ev in list(events):
+            if ev.get("type") != "CLOSE":
+                continue
+            t = ev.get("trade") or {}
+            meng = t.get("engine")
+            if meng not in (self.ENGINE_M5, self.ENGINE_H1):
+                continue
+            kid_keys = [k for k, p in self.positions.items() if p.get("lab_kid_of") == meng]
+            for kk in kid_keys:
+                closed = self._close_position(engine=kk, exit_px=float(t["exit"]),
+                                              ts=float(t["closed_at"]),
+                                              reason="with_mother:" + str(t.get("exit_reason")))
+                events.append({"type": "CLOSE", "trade": closed})
+        # 2) spawn: next child when the mother's floating profit reaches step_r * k R
+        for meng in (self.ENGINE_M5, self.ENGINE_H1):
+            pos = self.positions.get(meng)
+            if pos is None:
+                continue
+            born = int(pos.get("lab_kids_born", 0))
+            k = born + 1
+            if k > self.lab_kids_max:
+                continue
+            side = pos["side"]
+            ex = bid if side == "buy" else ask
+            net_usd = ((ex - pos["entry"]) if side == "buy" else (pos["entry"] - ex)) \
+                * pos["volume"] * self.multiplier
+            risk0 = float(pos["initial_risk_usd"])
+            if risk0 <= 0 or net_usd < self.lab_kids_step_r * risk0 * k:
+                continue
+            entry_px = ask if side == "buy" else bid
+            if self.lab_kids_stop_mode == "mother":
+                mstop = float(pos["stop"])
+                sdist = (entry_px - mstop) if side == "buy" else (mstop - entry_px)
+                sdist = max(sdist, self.tick_size)
+            else:
+                sdist = float(pos["initial_stop_dist_price"])
+            child = self._open_position(
+                engine=f"{meng}#KID{k}", side=side, entry_px=entry_px,
+                stop_dist_price=sdist, ts=ts, bid=bid, ask=ask,
+                fixed_volume_override=pos["volume"] * self.lab_kids_frac,
+                extra={"lab_kid_of": meng, "lab_kid_index": k,
+                       "lab_mother_trade_id": pos["trade_id"], "entry_mode": "lab_child"},
+            )
+            if child is not None:
+                pos["lab_kids_born"] = k
+                self.lab_kids_born += 1
+                events.append({"type": "OPEN", "position": dict(child)})
+        return events
 
     def _process_closed_m5(
         self,

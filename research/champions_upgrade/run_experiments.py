@@ -87,6 +87,17 @@ VARIANTS: dict[str, dict] = {
     "pyramid_1r_true": {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_pyr_true_pnl": True},
     "pyr1r_legs5_true": {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 5, "lab_pyr_true_pnl": True},
     "pyr1r_legs10_true": {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 10, "lab_pyr_true_pnl": True},
+    # --- batch 9: SEPARATE children inside the mother (the user's actual design) ---
+    # Mother unchanged; when she is in profit by >= 1R * k, child k opens as a SEPARATE
+    # same-direction trade with its OWN entry and a 1R stop from that entry. Children
+    # close when the mother closes (any reason) or at their own stop. Honest by
+    # construction: each child is marked at its own entry, never the mother's.
+    # kids_x3 = mother + up to 2 children; kids_x10 = mother + up to 9 children.
+    "kids_x3":         {"lab_kids_max": 2},
+    "kids_x10":        {"lab_kids_max": 9},
+    # own-1R-stop children (whipsaw evidence; NOT recommended)
+    "kids_x3_ownstop":  {"lab_kids_max": 2, "lab_kids_stop_mode": "own1r"},
+    "kids_x10_ownstop": {"lab_kids_max": 9, "lab_kids_stop_mode": "own1r"},
 }
 
 
