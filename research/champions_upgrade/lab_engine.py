@@ -29,7 +29,7 @@ class LabChampions(ChampionsPaperEngine):
                  lab_chop_max: float = 0.0, lab_chop_n: int = 14,
                  lab_m5_sess_start: int = -1, lab_m5_sess_end: int = -1,
                  lab_disable_h1: bool = False, lab_xexit: bool = False,
-                 lab_xsame: bool = False, **kw):
+                 lab_xsame: bool = False, lab_pyr_true_pnl: bool = False, **kw):
         super().__init__(**kw)
         # Feed-conditional engine switch (default off): skip H1_DONCHIAN50_LONDON
         # entries entirely. M5 alignment still uses H1 bars; only H1 entries vetoed.
@@ -47,6 +47,10 @@ class LabChampions(ChampionsPaperEngine):
         # engine "takes over" the direction. Tests the user's big-loser/inner-winner idea.
         self.lab_xsame = bool(lab_xsame)
         self.lab_xsames = 0
+        # Honest pyramid accounting (default off = legacy behaviour). The base engine marks
+        # every added leg at the ORIGINAL entry, overstating P&L. When on, realize the
+        # volume-weighted (true) gross instead, so equity compounds on real money.
+        self.lab_pyr_true_pnl = bool(lab_pyr_true_pnl)
         # Literature-grounded regime gates (default off): Kaufman ER veto, CHOP veto,
         # gold session window. ER/CHOP computed on CLOSED H1 bars, gate both engines;
         # session window gates M5 only (H1 engine is already London 08-16).
@@ -89,7 +93,27 @@ class LabChampions(ChampionsPaperEngine):
         self.lab_last_atr_m5 = 0.0
 
     def _close_position(self, **kw):
+        # Research accounting probe (records only, never changes behaviour): the base
+        # engine marks EVERY pyramid leg at the ORIGINAL entry, so added legs (filled at
+        # progressively better prices) overstate P&L. Capture per-leg fills to compute the
+        # honest volume-weighted gross alongside the modelled number.
+        pos = self.positions.get(kw.get("engine"))
+        legs = list(pos.get("lab_legs") or []) if pos else []
         rec = super()._close_position(**kw)
+        if legs:
+            ex = float(rec["exit"]); side = rec["side"]
+            true_gross = sum(((ex - l["entry"]) if side == "buy" else (l["entry"] - ex))
+                             * l["volume"] * self.multiplier for l in legs)
+            rec["lab_true_gross_usd"] = round(true_gross, 4)
+            rec["lab_modelled_gross_usd"] = rec.get("net_pnl_usd")
+            rec["lab_legs"] = legs
+            if self.lab_pyr_true_pnl:
+                # Correct the realized money to the honest weighted figure so that the
+                # equity path (and every later position size) compounds on real P&L.
+                delta = true_gross - float(rec.get("net_pnl_usd", 0.0))
+                self.realized_pnl_usd = round(self.realized_pnl_usd + delta, 4)
+                rec["net_pnl_usd"] = round(true_gross, 4)
+                rec["equity_after_usd"] = round(self.initial_capital_usd + self.realized_pnl_usd, 4)
         if kw.get("engine") == self.ENGINE_M5 and self.lab_cooldown_bars > 0:
             self.lab_cooldown_until_ts = float(kw["ts"]) + self.lab_cooldown_bars * 300
         # Consecutive-loss pause: after N losing trades in a row, pause new entries.
@@ -316,6 +340,9 @@ class LabChampions(ChampionsPaperEngine):
                     add_margin = add_vol * self.contract_size * add_px / self.leverage
                     if eq > 20.0 and (open_margin + add_margin) <= eq * 0.50:
                         pos.setdefault("lab_base_vol", pos["volume"])
+                        if "lab_legs" not in pos:
+                            pos["lab_legs"] = [{"entry": pos["entry"], "volume": pos["lab_base_vol"]}]
+                        pos["lab_legs"].append({"entry": add_px, "volume": add_vol})
                         pos["volume"] = round(pos["volume"] + add_vol, 2)
                         pos["legs_count"] = legs + 1
                         lock_mult = 0.05 if legs == 1 else 0.45 * (legs - 1)

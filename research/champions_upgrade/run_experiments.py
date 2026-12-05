@@ -79,6 +79,14 @@ VARIANTS: dict[str, dict] = {
     "nocap_pyr1r_arm12":   {"lab_h1_adx_max": None, "lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_trail_arm_r": 1.2},
     "pyramid15r":          {"lab_pyr_step_r": 1.5, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3},
     "pyramid1r_frac05":    {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 0.5, "lab_pyr_max_legs": 4},
+    # --- batch 8: deeper pyramid (user asked: the x3 trades are all winners; what if x10?) ---
+    "pyr1r_legs5":     {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 5},
+    "pyr1r_legs10":    {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 10},
+    # Honest-money versions: realize the volume-weighted P&L of each pyramid leg instead
+    # of marking every added leg at the original entry (which overstates profit).
+    "pyramid_1r_true": {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_pyr_true_pnl": True},
+    "pyr1r_legs5_true": {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 5, "lab_pyr_true_pnl": True},
+    "pyr1r_legs10_true": {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 10, "lab_pyr_true_pnl": True},
 }
 
 

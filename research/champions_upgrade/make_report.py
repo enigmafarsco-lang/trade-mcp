@@ -177,6 +177,62 @@ xexit_section += f"""
 
 **حکمِ نهایی با داده‌ی کاربر:** رد شد؛ `pyramid_1r` دست‌نخورده. ضررهای کوچکِ H1 هزینه‌ی برنده‌های بزرگِ همان موتورند."""
 
+
+# --- batch 8: deeper pyramid (x10) + the pyramid accounting bug ---
+xto = {r['variant']: r for r in json.load(open(R + '/results_legs_true2_oos.json'))}
+xtt = {r['variant']: r for r in json.load(open(R + '/results_legs_true2_train.json'))}
+xmeas = {r['variant']: r for r in json.load(open(R + '/results_legs_true_oos.json'))}
+def _overst(v):
+    pyr = [t for t in xmeas[v]['trades'] if t.get('legs_count', 1) > 1 and 'lab_true_gross_usd' in t]
+    mod = sum(t['lab_modelled_gross_usd'] for t in pyr); tru = sum(t['lab_true_gross_usd'] for t in pyr)
+    return mod, tru, (mod - tru)
+_x3_mod, _x3_tru, _x3_ov = _overst('pyramid_1r')
+_x10_mod, _x10_tru, _x10_ov = _overst('pyr1r_legs10')
+def _dd(x): return fa('%.2f' % x)
+def _ratio(s): return fa('%.2f' % (s['net_after_cost_usd'] / s['max_dd_usd_after']))
+def _legrow(win, variant, label):
+    s = win[variant]['summary']
+    return "| %s | %s | %s | %s | %s |" % (label, usd(s['net_after_cost_usd']), n(s['pf']), _dd(s['max_dd_usd_after']), _ratio(s))
+legs_oos_rows = "\n".join([
+    "| baseline | %s | %s | %s | %s |" % (usd(obs['net_after_cost_usd']), n(obs['pf']), _dd(obs['max_dd_usd_after']), _ratio(obs)),
+    _legrow(xto, 'pyramid_1r_true', 'x3 (صادق)'),
+    _legrow(xto, 'pyr1r_legs5_true', 'x5 (صادق)'),
+    _legrow(xto, 'pyr1r_legs10_true', 'x10 (صادق)')])
+legs_train_rows = "\n".join([
+    "| baseline | %s | %s | %s | %s |" % (usd(bs['net_after_cost_usd']), n(bs['pf']), _dd(bs['max_dd_usd_after']), _ratio(bs)),
+    _legrow(xtt, 'pyramid_1r_true', 'x3 (صادق)'),
+    _legrow(xtt, 'pyr1r_legs10_true', 'x10 (صادق)')])
+legs_section = f"""### ۶-۱۴) «x3 یعنی ۰.۳ لات؟ چندتاش سودده؟ اگر x10 کنیم؟» — و کشفِ یک باگِ حسابداری که سودِ هرم را باد کرده بود
+
+پرسش کاربر: آیا x3 یعنی حجم ۰.۳ لات؟ چندتا از x3ها سودده بودند؟ اگر x10 کنیم چه می‌شود؟
+
+**۱) x3 یعنی سه لایه، نه لزوماً ۰.۳ لات.** حجمِ کل = جمعِ لایه‌ها؛ هر لایه بر حسب ریسک/استاپ سایز می‌شود. در داده‌ی مرجع حجمِ x3 بین {fa('0.03')} تا {fa('0.27')} لات بود (سقفِ تجمعی ~{fa('0.30')}). پس x3 همیشه ۰.۳ نیست.
+
+**۲) آمارِ x3 و آزمونِ x10 — و یک باگِ مهم.** در حسابداریِ فعلی، موتور همه‌ی لایه‌های اضافه‌شده را روی **قیمتِ ورودِ اول** علامت می‌زند، در حالی که لایه‌های بعدی در قیمت‌های بدتر پر شده‌اند. این سودِ هرم را **باد می‌کند**. اندازه‌گیری روی OOS:
+
+| واریانت | سودِ مدل‌شده (گروس) | سودِ واقعی (وزنی) | بادِ اضافه |
+| :--- | ---: | ---: | ---: |
+| x3 | {usd(_x3_mod)} | {usd(_x3_tru)} | {usd(_x3_ov)} ({fa(f'{100*_x3_ov/_x3_tru:.0f}')}٪) |
+| x10 | {usd(_x10_mod)} | {usd(_x10_tru)} | {usd(_x10_ov)} ({fa(f'{100*_x10_ov/_x10_tru:.0f}')}٪) |
+
+یعنی عددِ سالِ الپاری ({fa('+3256.66')}$) هم با همین حسابداری باد شده و باید با نسخه‌ی صادق دوباره سنجیده شود. کلیدِ `lab_pyr_true_pnl` (پیش‌فرض خاموش) سودِ وزنیِ واقعی را realize می‌کند تا equity روی پولِ واقعی مرکب شود.
+
+**۳) نتیجه‌ی صادقانه‌ی x10 (با حسابداریِ درست):**
+
+OOS (نیمه‌ی دوم ۲۰۲۵، روندی):
+| واریانت | net$ | PF | DD$ | net/DD |
+| :--- | ---: | ---: | ---: | ---: |
+{legs_oos_rows}
+
+train (نیمه‌ی اول ۲۰۲۵، رنج):
+| واریانت | net$ | PF | DD$ | net/DD |
+| :--- | ---: | ---: | ---: | ---: |
+{legs_train_rows}
+
+**خوانش:** با پولِ صادق، هرم در دوره‌ی روندی (OOS) سود می‌دهد و x10 بهترین است ({usd(xto['pyr1r_legs10_true']['summary']['net_after_cost_usd'])}$)؛ ولی در دوره‌ی رنج (train) هم baseline و هم هرم ضرر می‌دهند و x10 **بدترین** است ({usd(xtt['pyr1r_legs10_true']['summary']['net_after_cost_usd'])}$). پس x10 یک ناهارِ مجانی نیست: **دامنه‌ی رژیم را بزرگ می‌کند** — در روند سودِ بیشتر، در رنج ضررِ بیشتر. آمارِ «x3 صددرصد سودده» هم ({fa('12/12')} در مدل) با پولِ صادق به {fa('10/12')} می‌رسد.
+
+**حکم:** ایده‌ی x10 روی داده‌ی مرجع در روند بهتر و در رنج بدتر است؛ برتریِ مطلق ندارد. مهم‌تر: همه‌ی اعدادِ قبلیِ هرم (از جمله +{fa('3256.66')}$ سالِ کاربر) با حسابداریِ بادشده بودند و باید با `pyramid_1r_true` / `pyr1r_legs10_true` روی داده‌ی خودِ کاربر بازسنجی شوند. تا آن زمان، هیچ عددِ هرمی را نباید قطعی دانست. ORDERS=0."""
+
 xexit_reject_row = f"| **pyr1r_xexit / pyr1r_xsame** | حذفِ مادرِ ضررده وقتی موتورِ دیگر وارد می‌شود | xexit: {fa('0')} فعالیت؛ xsame: train {usd(_xd_t)}، OOS {usd(_xd_o)}، DD بدتر | ✗ رد — برنده‌های بزرگ را هم می‌کشد |"
 
 
@@ -666,6 +722,8 @@ doc += f"""
 
 
 {xexit_section}
+
+{legs_section}
 
 ---
 
