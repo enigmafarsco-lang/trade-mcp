@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-04.7"
+SCRIPT_VERSION = "2026-12-04.8"
 
 
 def _clock_day(back: int) -> datetime:
@@ -62,7 +62,10 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
 
     feed = ReadOnlyNativeFeed(app_cfg.mcp_url, app_cfg.mcp_token, sym, timeout=20.0)
     try:
-        feed.connect()          # بدون این، MT5 «session is not initialized» می‌دهد
+        # فقط دست‌دادن جلسه را می‌کنیم، نه connect() فید.
+        # connect() فید، مشخصات نماد را هم می‌خواهد و اگر MT5 یکی از فیلدها را
+        # گزارش نکند، «missing_broker_spec» می‌دهد — در حالی که کندل مشکلی ندارد.
+        feed.client.connect()
     except Exception as e:
         msg = str(e)
         if "not initialized" in msg:
@@ -74,25 +77,34 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
             print(f"     ✗ اتصال: {type(e).__name__}: {e}")
         return None
 
+    # قیمت و اسپرد — ولی شکستش کشنده نیست، چون کندل داریم.
     bid0 = ask0 = 0.0
     try:
         q = feed.fetch_quote()
         bid0, ask0 = float(q["bid"]), float(q["ask"])
     except Exception as e:
-        msg = str(e)
-        if "Connection refused" in msg or "cannot reach" in msg:
-            print("     ✗ MT5 جواب نمی‌دهد.")
-            print("       سرور MCP در متاتریدر خاموش است.")
-            print("       متاتریدر → Tools → Options → MCP → فعال کن")
-            print(f"       ({app_cfg.mcp_url})")
-        else:
-            print(f"     ✗ قیمت زنده نیامد: {type(e).__name__}: {e}")
-        return None          # شکست، نه صفر
+        print(f"     ⚠ قیمت زنده نیامد ({type(e).__name__}). اسپرد صفر گرفته می‌شود.")
 
-    if bid0 > 0:
-        usd_unit = spec.usd_per_price_unit(bid0)
-    else:
-        usd_unit = float(spec.contract_size)
+    # $ هر ۱.۰۰ حرکت برای ۱ لات. اول از مشخصات واقعی بروکر، بعد از جدول ثابت.
+    usd_unit = 0.0
+    try:
+        row = feed._call("get_marketwatch_symbols",
+                         {"symbol": sym, "limit": 10, "include_hidden": True})
+        from daytrade_m1_paper_window import enrich_spec
+        from daytrade_mt5_readonly_check import exact_symbol, find, number
+        r = exact_symbol(row, sym)
+        tick_size = number(find(r, "trade_tick_size", "tick_size"))
+        tick_value = number(find(r, "trade_tick_value", "tick_value"))
+        if tick_size > 0 and tick_value > 0:
+            usd_unit = tick_value / tick_size
+            print(f"     $/واحد از بروکر: {usd_unit:.4f}"
+                  f"  (tick_value {tick_value} / tick_size {tick_size})")
+    except Exception as e:
+        print(f"     ⚠ مشخصات بروکر نیامد ({type(e).__name__}), از جدول ثابت حساب می‌شود")
+
+    if usd_unit <= 0:
+        usd_unit = spec.usd_per_price_unit(bid0) if bid0 > 0 else float(spec.contract_size)
+        print(f"     $/واحد از جدول: {usd_unit:.4f}")
 
     spread = _spread_of(feed)
     if spread <= 0:
