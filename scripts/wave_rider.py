@@ -47,7 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-05.2"
+SCRIPT_VERSION = "2026-12-05.3"
 
 # ────────────────────────── هسته‌ی محاسبات ──────────────────────────
 
@@ -324,6 +324,8 @@ def main() -> int:
     ap.add_argument("--retrace-atr", type=float, default=1.5)
     ap.add_argument("--risk-usd", type=float, default=50.0)
     ap.add_argument("--no-short", action="store_true")
+    ap.add_argument("--shuffle", type=int, default=0,
+                    help="N آزمون جایگشتی: ترتیب کندل‌ها را بشکن، همان موتور را بزن")
     args = ap.parse_args()
 
     sym = args.symbol
@@ -446,6 +448,69 @@ def main() -> int:
     print(f"  خرید: {len(longs):>4d}  {sum(t['pnl'] for t in longs):>+10.2f}")
     print(f"  فروش: {len(shorts):>4d}  {sum(t['pnl'] for t in shorts):>+10.2f}")
     print()
+
+    if args.shuffle > 0:
+        import random as _rnd
+        print("=" * 76)
+        print(f"  آزمون جایگشتی  —  {args.shuffle} بار")
+        print("=" * 76)
+        print("  کندل‌های H1 را برمی‌زنم تا روند و ساختار موج از بین برود،")
+        print("  ولی نوسان، دامنه و ATR سر جایشان می‌مانند. اگر نتیجه‌ی")
+        print("  واقعی داخل همین بازه باشد، سیستم موج را نمی‌بیند —")
+        print("  دارد از نوسان یا گرد کردن لات پول درمی‌آورد.")
+        print()
+        rng = _rnd.Random(20261205)
+        # بازده‌های ساعتی را برمی‌زنیم و مسیر قیمت را از نو می‌سازیم.
+        # اگر خود کندل‌ها را برمی‌زدیم، فیلتر شیب EMA هیچ‌وقت رد نمی‌شد و
+        # تست به «صفر معامله در برابر صفر معامله» تبدیل می‌شد — بی‌معنا.
+        rets = []
+        for k in range(1, len(hb)):
+            rets.append(float(hb[k][4]) - float(hb[k - 1][4]))
+        rngs = []
+        nulls = []
+        n_tr = []
+        for k in range(args.shuffle):
+            rng.shuffle(rets)
+            px = float(hb[0][4])
+            sh = [[float(hb[0][0]), px, px, px, px]]
+            for j, d in enumerate(rets, start=1):
+                o = px
+                px = px + d
+                c = px
+                pad = abs(d) * 0.6 + 1e-9
+                hi = max(o, c) + pad
+                lo = min(o, c) - pad
+                sh.append([float(hb[j][0]), o, hi, lo, c])
+            rr = backtest_waves(sh, p)
+            sm = summarize(rr["trades"])
+            nulls.append(sm["net"])
+            n_tr.append(sm["n"])
+            if (k + 1) % 20 == 0:
+                print(f"    {k+1}/{args.shuffle}", flush=True)
+        nulls.sort()
+        better = sum(1 for v in nulls if v >= st["net"])
+        print()
+        print(f"  واقعی:        {st['net']:>+10.2f}")
+        print(f"  جایگشتی:      میانگین {sum(nulls)/len(nulls):>+8.2f}  "
+              f"میانه {nulls[len(nulls)//2]:>+8.2f}")
+        print(f"                بهترین {nulls[-1]:>+8.2f}   بدترین {nulls[0]:>+8.2f}")
+        print(f"  معاملات جایگشتی: میانگین {sum(n_tr)/max(1,len(n_tr)):.0f}  "
+              f"(واقعی {st['n']})")
+        if max(n_tr) == 0:
+            print("  ✗ هیچ جایگشتی معامله نکرد — تست بی‌معنا است، نتیجه نگیر.")
+            print()
+            return 1
+        print(f"  {better} از {args.shuffle} جایگشتی بهتر از واقعی بودند")
+        pct = 100.0 * better / args.shuffle
+        print(f"  → p ≈ {pct:.0f}٪")
+        print()
+        if pct < 5.0:
+            print("  ✓ واقعی به‌طور معناداری بهتر از تصادفی است.")
+        elif pct < 20.0:
+            print("  ~ واقعی بهتر از تصادفی است، ولی نه قاطعانه.")
+        else:
+            print("  ✗ واقعی از تصادفی جدا نیست. این لبه نیست.")
+        print()
 
     if s2["net"] > 0 and s1["net"] > 0:
         print("  ✓ هر دو نیمه مثبت. این کاندیدای واقعی است — ولی:")
