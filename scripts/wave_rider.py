@@ -47,7 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-05.5"
+SCRIPT_VERSION = "2026-12-05.6"
 
 # ────────────────────────── هسته‌ی محاسبات ──────────────────────────
 
@@ -324,6 +324,8 @@ def main() -> int:
     ap.add_argument("--retrace-atr", type=float, default=1.5)
     ap.add_argument("--risk-usd", type=float, default=50.0)
     ap.add_argument("--no-short", action="store_true")
+    ap.add_argument("--bench-runs", type=int, default=200,
+                    help="تعداد تکرار ورود تصادفی در --bench")
     ap.add_argument("--bench", action="store_true",
                     help="مقایسه با خرید-و-نگه‌داشتن و نسخه‌های تک‌جهته")
     ap.add_argument("--shuffle", type=int, default=0,
@@ -511,7 +513,7 @@ def main() -> int:
         import random as _r2
         rr = _r2.Random(777)
         rnd_nets = []
-        for k in range(40):
+        for k in range(args.bench_runs):
             # جهت ورود را تصادفی کن، همه‌ی بقیه یکسان
             q = WaveParams(**{**p.__dict__})
             q.slope_atr = 0.0
@@ -551,11 +553,13 @@ def main() -> int:
                 _close(st3.position, float(hb[-1][4]), float(hb[-1][0]), "eof", q, tr)
             rnd_nets.append(summarize(tr)["net"])
         rnd_nets.sort()
-        _l2 = "ورود تصادفی (40 بار):"
-        print(f"  {_l2:<34s} میانگین {sum(rnd_nets)/40:>+8.2f}  "
-              f"میانه {rnd_nets[20]:>+8.2f}  بهترین {rnd_nets[-1]:>+8.2f}")
+        _l2 = f"ورود تصادفی ({args.bench_runs} بار):"
+        _nr = args.bench_runs
+        print(f"  {_l2:<34s} میانگین {sum(rnd_nets)/_nr:>+8.2f}  "
+              f"میانه {rnd_nets[_nr//2]:>+8.2f}  بهترین {rnd_nets[-1]:>+8.2f}")
         beat = sum(1 for v in rnd_nets if v >= st["net"])
-        print(f"  {'':<34s} {beat} از 40 بهتر از موج‌سوار  →  p ≈ {100.0*beat/40:.0f}٪")
+        pctl = 100.0 * beat / _nr
+        print(f"  {'':<34s} {beat} از {_nr} بهتر از موج‌سوار  →  p ≈ {pctl:.0f}٪")
         if beat > 0:
             print(f"  {'':<34s} بالاترین تصادفی که موج‌سوار را زد: {rnd_nets[-beat]:>+8.2f}")
         print()
@@ -564,16 +568,21 @@ def main() -> int:
         print("  " + "-" * 72)
         print(f"  موج‌سوار:                 {st['net']:>+10.2f}")
         print(f"  همیشه خرید:               {sal['net']:>+10.2f}")
-        print(f"  ورود تصادفی (میانه):      {rnd_nets[20]:>+10.2f}")
+        print(f"  ورود تصادفی (میانه):      {rnd_nets[_nr//2]:>+10.2f}")
         print()
         if st["net"] <= sal["net"]:
             print("  ✗ همیشه-خرید از موج‌سوار بهتر یا مساوی است.")
             print("    یعنی انتخاب موج، ارزشی اضافه نکرده. این فقط بتا است.")
-        elif st["net"] <= rnd_nets[20]:
-            print("  ✗ ورود تصادفی از موج‌سوار بهتر است. لبه نیست.")
+        elif pctl >= 10.0:
+            print(f"  ✗ ورود تصادفی به‌قدر کافی از موج‌سوار جلو زد (p≈{pctl:.0f}٪).")
+            print("    انتخاب موج از انتخاب تصادفیِ همان ساختار خروج جدا نیست.")
+            print("    یعنی آن چیزی که سود می‌دهد ساختار خروج است، نه تشخیص موج.")
+        elif pctl >= 5.0:
+            print(f"  ~ موج‌سوار از تصادفی بهتر است ولی نه قاطعانه (p≈{pctl:.0f}٪).")
+            print("    با {0} تکرار نمی‌شود گفت لبه است.".format(_nr))
         else:
-            print("  ✓ موج‌سوار از همیشه-خرید و از ورود تصادفی بهتر است.")
-            print("    این یعنی انتخاب موج، ارزش اضافه کرده — نه فقط جهت بازار.")
+            print(f"  ✓ موج‌سوار از تصادفی جدا است (p≈{pctl:.0f}٪).")
+            print("    انتخاب موج چیزی اضافه کرده که تصادفی نمی‌دهد.")
         print()
 
     if args.shuffle > 0:
