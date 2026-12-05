@@ -26,6 +26,7 @@ TOOLS = [
     ("edgecheck","scripts/edge_check.py"),
     ("simple",   "scripts/simple_replay.py"),
     ("replay",   "scripts/true_replay.py"),
+    ("tune",     "scripts/tune_symbol.py"),
 ]
 
 print("=" * 62)
