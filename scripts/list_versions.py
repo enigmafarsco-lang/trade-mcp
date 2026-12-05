@@ -29,6 +29,7 @@ TOOLS = [
     ("tune",     "scripts/tune_symbol.py"),
     ("lab",      "scripts/entry_lab.py"),
     ("tf",       "scripts/fetch_tf.py"),
+    ("wave",     "scripts/wave_rider.py"),
 ]
 
 print("=" * 62)

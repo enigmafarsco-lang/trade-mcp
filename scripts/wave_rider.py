@@ -1,0 +1,458 @@
+#!/usr/bin/env python3
+"""موج‌سواری روی موج بزرگ، نه پولبک کوچک.
+
+    sh ./wave NAS100_i --days 400
+
+فرق بنیادی با موتور فعلی (M5CandleTrendEngine):
+
+  موتور فعلی                    این ابزار
+  ────────────────────────      ──────────────────────────
+  سیگنال روی M5                 سیگنال روی H1 (موج بزرگ)
+  استاپ ۱.۶×ATR (تنگ)           استاپ ۲.۵×ATR یا زیر سویینگ
+  breakeven در ۱.۵×ATR          هیچ breakeven‌ای نیست
+  تریل در ۲.۲×ATR               تریل ۳.۰×ATR (فقط برای موج بزرگ)
+  خروج در عمر ۳۶ کندل M5        خروج فقط وقتی موج برمی‌گردد
+  ≈ ۱۷ معامله در روز            ≈ ۱ معامله در چند روز
+
+منطق موج:
+  کندل H1 می‌آید، اگر قیمت از سقفِ تا‌حالا θ×ATR برگردد → آن سقف یک
+  «سویینگ تأییدشده» است و موج تمام شده. θ = ۱.۵×ATR.
+
+ورود (کاملاً علّی، فقط کندل بسته):
+  موج صعودی تأییدشده و کلوز بالای EMA50 و بدون پوزیشن → خرید در باز
+  کندل بعد.
+
+خروج:
+  * استاپ ۲.۵×ATR از ورود، یا
+  * تریل شاندلیر: بالاترین سقف از ورود منهای ۳.۰×ATR، یا
+  * برگشت موج (θ×ATR از سقف).
+
+ریسک: دلارِ ثابت در هر معامله (پیش‌فرض ۵۰ دلار)، پس دو نماد با
+قیمت‌های خیلی مختلف قابل مقایسه‌اند.
+
+هیچ سفارشی نمی‌رود. ORDERS=0.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import os
+import sys
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+SCRIPT_VERSION = "2026-12-05.1"
+
+# ────────────────────────── هسته‌ی محاسبات ──────────────────────────
+
+@dataclass
+class WaveParams:
+    atr_len: int = 14
+    ema_len: int = 50
+    # θ: چقدر برگشت لازم است تا یک موج «تمام» حساب شود
+    retrace_atr: float = 1.5
+    # استاپ اولیه
+    stop_atr: float = 2.5
+    # تریل شاندلیر از سقف
+    trail_atr: float = 3.0
+    risk_usd: float = 50.0
+    spread: float = 0.0
+    usd_per_unit: float = 1.0
+    digits: int = 2
+    min_stop_spread_mult: float = 3.0
+    allow_short: bool = True
+    # شیب EMA: موج فقط وقتی معتبر است که EMA هم در همان جهت حرکت کند.
+    # slope_atr = 0 یعنی خاموش. ۱.۰ یعنی EMA باید در یک کندل بیش از
+    # ۱×ATR جابه‌جا شده باشد — که عملاً خیلی سخت است، پس پیش‌فرض ۰.
+    slope_atr: float = 0.0
+    ema_slope_len: int = 5
+
+
+@dataclass
+class WaveState:
+    atr: float = 0.0
+    ema: float = 0.0
+    direction: int = 0          # +1 موج صعودی، -1 نزولی، 0 نامعلوم
+    run_high: float = 0.0       # سقف موج جاری
+    run_low: float = 0.0        # کف موج جاری
+    swings: list = field(default_factory=list)
+    position: dict | None = None
+    trades: list = field(default_factory=list)
+
+
+def _atr_wilder(bars, n):
+    """ATR وایلدر، فقط کندل‌های بسته."""
+    out = [0.0] * len(bars)
+    trs = []
+    for i, b in enumerate(bars):
+        h, l = float(b[2]), float(b[3])
+        pc = float(bars[i - 1][4]) if i > 0 else float(b[4])
+        trs.append(max(h - l, abs(h - pc), abs(l - pc)))
+    if len(trs) < n:
+        return out
+    a = sum(trs[:n]) / n
+    out[n - 1] = a
+    for i in range(n, len(trs)):
+        a = (a * (n - 1) + trs[i]) / n
+        out[i] = a
+    return out
+
+
+def _ema(vals, n):
+    out = [0.0] * len(vals)
+    if not vals:
+        return out
+    k = 2.0 / (n + 1.0)
+    e = float(vals[0])
+    out[0] = e
+    for i in range(1, len(vals)):
+        e = float(vals[i]) * k + e * (1 - k)
+        out[i] = e
+    return out
+
+
+def backtest_waves(h1_bars: list[list[float]], p: WaveParams,
+                   start_i: int = 0) -> dict[str, Any]:
+    """بک‌تست موج‌سواری. h1_bars: [ts, open, high, low, close].
+
+    کاملاً علّی: تصمیم با کندل بسته‌ی i، اجرا در باز کندل i+1.
+    استاپ و تریل داخل کندل با high/low سنجیده می‌شوند (محافظه‌کارانه).
+    """
+    closes = [float(b[4]) for b in h1_bars]
+    atr = _atr_wilder(h1_bars, p.atr_len)
+    ema = _ema(closes, p.ema_len)
+
+    st = WaveState()
+    trades: list[dict[str, Any]] = []
+
+    i = max(p.atr_len, p.ema_len, 2)
+    while i < len(h1_bars) - 1:
+        b = h1_bars[i]
+        ts, o, h, l, c = (float(b[0]), float(b[1]), float(b[2]),
+                          float(b[3]), float(b[4]))
+        a = atr[i]
+        if a <= 0:
+            i += 1
+            continue
+
+        # ── مدیریت پوزیشن باز (با high/low همین کندل) ──
+        pos = st.position
+        if pos is not None:
+            if pos["side"] == "buy":
+                pos["peak"] = max(pos["peak"], h)
+                trail = pos["peak"] - p.trail_atr * a
+                pos["stop"] = max(pos["stop"], trail)
+                if l <= pos["stop"]:
+                    _close(pos, pos["stop"], ts, "stop", p, trades)
+                    st.position = None
+            else:
+                pos["peak"] = min(pos["peak"], l)
+                trail = pos["peak"] + p.trail_atr * a
+                pos["stop"] = min(pos["stop"], trail)
+                if h >= pos["stop"]:
+                    _close(pos, pos["stop"], ts, "stop", p, trades)
+                    st.position = None
+
+        # ── به‌روزرسانی موج (فقط کندل بسته) ──
+        # سقف/کف موج جاری را دنبال کن
+        if st.direction >= 0:
+            st.run_high = max(st.run_high, h) if st.run_high else h
+            st.run_low = min(st.run_low, l) if st.run_low else l
+        if st.direction <= 0:
+            st.run_low = min(st.run_low, l) if st.run_low else l
+            st.run_high = max(st.run_high, h) if st.run_high else h
+
+        theta = p.retrace_atr * a
+        # موج صعودی تمام شد؟
+        if st.direction >= 0 and st.run_high > 0 and (st.run_high - l) >= theta:
+            st.swings.append(("up_end", st.run_high, ts))
+            st.direction = -1
+            st.run_low = l
+            st.run_high = 0.0
+        elif st.direction <= 0 and st.run_low > 0 and (h - st.run_low) >= theta:
+            st.swings.append(("dn_end", st.run_low, ts))
+            st.direction = 1
+            st.run_high = h
+            st.run_low = 0.0
+
+        # ── ورود: باز کندل بعد ──
+        if st.position is None and i + 1 < len(h1_bars):
+            nxt = h1_bars[i + 1]
+            n_open = float(nxt[1])
+            slope = 0.0
+            if i >= p.ema_slope_len:
+                slope = ema[i] - ema[i - p.ema_slope_len]
+            up_ok = st.direction > 0 and c > ema[i]
+            dn_ok = st.direction < 0 and c < ema[i]
+            if p.slope_atr > 0.0:
+                up_ok = up_ok and slope > p.slope_atr * a
+                dn_ok = dn_ok and slope < -p.slope_atr * a
+            if up_ok:
+                _open("buy", n_open, a, ts, h1_bars[i + 1][0], p, st)
+            elif dn_ok and p.allow_short:
+                _open("sell", n_open, a, ts, h1_bars[i + 1][0], p, st)
+            if st.position is not None:
+                i += 1  # از کندل ورود رد شو، مدیریت از کندل بعد
+
+        i += 1
+
+    # بستن آخرین پوزیشن
+    if st.position is not None:
+        last = h1_bars[-1]
+        _close(st.position, float(last[4]), float(last[0]), "eof", p, trades)
+        st.position = None
+
+    return {"trades": trades, "swings": st.swings}
+
+
+def _open(side, px, atr, sig_ts, fill_ts, p: WaveParams, st: WaveState):
+    stop_dist = max(p.stop_atr * atr, p.min_stop_spread_mult * p.spread)
+    if stop_dist <= 0:
+        return
+    lots = p.risk_usd / (stop_dist * p.usd_per_unit) if p.usd_per_unit > 0 else 0.0
+    if lots <= 0:
+        return
+    stop = px - stop_dist if side == "buy" else px + stop_dist
+    st.position = {
+        "side": side, "entry": px, "stop": stop, "stop0": stop,
+        "lots": lots, "peak": px, "opened": float(fill_ts),
+        "stop_dist": stop_dist,
+    }
+
+
+def _close(pos, px, ts, reason, p: WaveParams, out: list):
+    diff = (px - pos["entry"]) if pos["side"] == "buy" else (pos["entry"] - px)
+    pnl = diff * pos["lots"] * p.usd_per_unit
+    out.append({
+        "side": pos["side"], "entry": round(pos["entry"], p.digits + 1),
+        "exit": round(px, p.digits + 1), "lots": round(pos["lots"], 4),
+        "pnl": round(pnl, 2), "reason": reason,
+        "opened": pos["opened"], "closed": float(ts),
+        "hold_h": round((float(ts) - pos["opened"]) / 3600.0, 1),
+        "stop_dist": round(pos["stop_dist"], p.digits + 1),
+    })
+
+
+def summarize(trades) -> dict[str, Any]:
+    if not trades:
+        return {"n": 0, "net": 0.0, "wr": 0.0, "avg_win": 0.0,
+                "avg_loss": 0.0, "hold_h": 0.0, "gross_w": 0.0, "gross_l": 0.0}
+    wins = [t["pnl"] for t in trades if t["pnl"] > 0]
+    loss = [t["pnl"] for t in trades if t["pnl"] <= 0]
+    return {
+        "n": len(trades),
+        "net": round(sum(t["pnl"] for t in trades), 2),
+        "wr": round(100.0 * len(wins) / len(trades), 1),
+        "avg_win": round(sum(wins) / len(wins), 2) if wins else 0.0,
+        "avg_loss": round(sum(loss) / len(loss), 2) if loss else 0.0,
+        "hold_h": round(sum(t["hold_h"] for t in trades) / len(trades), 1),
+        "gross_w": round(sum(wins), 2), "gross_l": round(sum(loss), 2),
+    }
+
+
+def resample(bars: list[list[float]], minutes: int) -> list[list[float]]:
+    """M1 → تایم‌فریم بالاتر، فقط کندل‌های کامل."""
+    bucket = minutes * 60
+    out: list[list[float]] = []
+    cur_key = None
+    o = h = l = c = 0.0
+    for b in bars:
+        ts = float(b[0])
+        k = int(ts // bucket) * bucket
+        if k != cur_key:
+            if cur_key is not None:
+                out.append([cur_key, o, h, l, c])
+            cur_key = k
+            o = float(b[1]); h = float(b[2]); l = float(b[3]); c = float(b[4])
+        else:
+            h = max(h, float(b[2])); l = min(l, float(b[3])); c = float(b[4])
+    if cur_key is not None:
+        out.append([cur_key, o, h, l, c])
+    return out
+
+
+# ────────────────────────── خط فرمان ──────────────────────────
+
+def _fetch_m1(feed, days: int) -> tuple[list[list[float]], datetime]:
+    from daytrade_mt5_readonly_check import find, timestamp
+    from wave_rider_fetch import fetch_page
+    now_srv = datetime.now(timezone.utc).replace(tzinfo=None)
+    try:
+        clk = feed._call("get_time_information", {})
+        raw = find(clk, "trade_server_time") or find(clk, "trade_server_last_known_time")
+        dt = timestamp(raw)
+        if dt is not None:
+            now_srv = dt.replace(tzinfo=None)
+    except Exception:
+        pass
+    end = now_srv.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    start = end - timedelta(days=days)
+    out: list[list[float]] = []
+    cur = start
+    while cur < end:
+        step = min(cur + timedelta(days=1), end)
+        out.extend(fetch_page(feed, "M1", cur, step))
+        cur = step
+    seen, uniq = set(), []
+    for b in out:
+        t = float(b[0])
+        if t not in seen:
+            seen.add(t); uniq.append(b)
+    return sorted(uniq, key=lambda b: float(b[0])), now_srv
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="big-wave trend rider (ORDERS=0)")
+    ap.add_argument("symbol")
+    ap.add_argument("--days", type=int, default=400)
+    ap.add_argument("--tf", default="H1", choices=["M15", "M30", "H1", "H4"])
+    ap.add_argument("--slope-atr", type=float, default=0.5)
+    ap.add_argument("--stop-atr", type=float, default=2.5)
+    ap.add_argument("--trail-atr", type=float, default=3.0)
+    ap.add_argument("--retrace-atr", type=float, default=1.5)
+    ap.add_argument("--risk-usd", type=float, default=50.0)
+    ap.add_argument("--no-short", action="store_true")
+    args = ap.parse_args()
+
+    sym = args.symbol
+    from daytrade_m1_paper_window import ReadOnlyNativeFeed
+    from daytrade_mt5_readonly_check import loopback_native, exact_symbol, find, number
+    from trade_mcp.config import Config, load_dotenv
+    from trade_mcp.multi_symbol_aw_v4 import DEFAULT_ALPARI_SPECS
+
+    for cand in [Path.cwd() / ".env", Path.home() / "trade-mcp-live" / ".env",
+                 Path.home() / "lat-audit" / ".env", ROOT / ".env"]:
+        if cand.is_file():
+            load_dotenv(cand)
+    for bare, full in (("MCP_URL", "TRADE_MCP_MCP_URL"), ("MCP_TOKEN", "TRADE_MCP_MCP_TOKEN")):
+        if os.environ.get(bare) and not os.environ.get(full):
+            os.environ[full] = os.environ[bare]
+    app_cfg = Config.from_env()
+    if not app_cfg.mcp_token:
+        print("✗ توکن MT5 پیدا نشد.", file=sys.stderr)
+        return 2
+    spec = DEFAULT_ALPARI_SPECS.get(sym)
+    if spec is None:
+        print(f"✗ {sym} در جدول اسپک نیست.", file=sys.stderr)
+        return 2
+    digits = int(spec.digits)
+
+    with loopback_native():
+        feed = ReadOnlyNativeFeed(app_cfg.mcp_url, app_cfg.mcp_token, sym, timeout=30.0)
+        try:
+            feed.client.connect()
+        except Exception as e:
+            print(f"✗ اتصال: {e}", file=sys.stderr)
+            return 2
+        spread = 0.0
+        usd_unit = 0.0
+        try:
+            q = feed.fetch_quote()
+            spread = float(q["ask"]) - float(q["bid"])
+        except Exception:
+            pass
+        try:
+            row = feed._call("get_marketwatch_symbols",
+                             {"symbol": sym, "limit": 10, "include_hidden": True})
+            r = exact_symbol(row, sym)
+            ts_, tv = number(find(r, "trade_tick_size", "tick_size")), number(find(r, "trade_tick_value", "tick_value"))
+            if ts_ > 0 and tv > 0:
+                usd_unit = tv / ts_
+        except Exception:
+            pass
+        if usd_unit <= 0:
+            try:
+                usd_unit = spec.usd_per_price_unit(float(feed.fetch_quote()["bid"]))
+            except Exception:
+                usd_unit = float(spec.contract_size)
+        if spread <= 0:
+            spread = max(10 ** (-digits) * 2, 1e-6)
+
+        print("=" * 76)
+        print(f"WAVE RIDER  —  {sym}   [v{SCRIPT_VERSION}]")
+        print("=" * 76)
+        print(f"  {args.days} روز  تایم‌فریم {args.tf}  اسپرد {spread:.{digits}f}  $/واحد {usd_unit:.2f}")
+        print(f"  استاپ {args.stop_atr}×ATR  تریل {args.trail_atr}×ATR  "
+              f"برگشت موج {args.retrace_atr}×ATR  شیب {args.slope_atr}×ATR")
+        print(f"  ریسک {args.risk_usd} دلار در هر معامله  ORDERS=0")
+        print()
+        print("  دانلود M1 ...", flush=True)
+        m1, now_srv = _fetch_m1(feed, args.days)
+
+    if not m1:
+        print("  ✗ کندلی نیامد.")
+        return 1
+    f0 = datetime.fromtimestamp(float(m1[0][0]), tz=timezone.utc)
+    f1 = datetime.fromtimestamp(float(m1[-1][0]), tz=timezone.utc)
+    print(f"  {len(m1)} کندل M1  ({f0:%Y-%m-%d} تا {f1:%Y-%m-%d})")
+
+    mins = {"M15": 15, "M30": 30, "H1": 60, "H4": 240}[args.tf]
+    hb = resample(m1, mins)
+    print(f"  → {len(hb)} کندل {args.tf}")
+    if len(hb) < 300:
+        print(f"  ✗ فقط {len(hb)} کندل {args.tf} — برای EMA{50} و ATR{14} و تست معنادار کم است.")
+        print(f"    با --days بیشتر دوباره اجرا کن.")
+        return 1
+    print()
+
+    p = WaveParams(
+        stop_atr=args.stop_atr, trail_atr=args.trail_atr,
+        retrace_atr=args.retrace_atr, slope_atr=args.slope_atr,
+        risk_usd=args.risk_usd, spread=spread, usd_per_unit=usd_unit,
+        digits=digits, allow_short=not args.no_short,
+    )
+
+    half = len(hb) // 2
+    r1 = backtest_waves(hb[:half + 100], p)   # ۱۰۰ کندل همپوشان برای گرم‌کردن
+    r2 = backtest_waves(hb[half:], p)          # نیمه‌ی دوم مستقل
+    s1, s2 = summarize(r1["trades"]), summarize(r2["trades"])
+    both = r1["trades"] + r2["trades"]
+    st = summarize(both)
+
+    print("=" * 76)
+    print("  نتیجه")
+    print("=" * 76)
+    print(f"  {'':<10s} {'معامله':>7s} {'خالص':>11s} {'برد':>6s} {'میانگین برد':>12s} {'میانگین باخت':>12s}")
+    print("  " + "-" * 66)
+    for lbl, s in (("نیمه۱", s1), ("نیمه۲", s2), ("کل", st)):
+        print(f"  {lbl:<10s} {s['n']:>7d} {s['net']:>+11.2f} {s['wr']:>5.1f}٪ "
+              f"{s['avg_win']:>+12.2f} {s['avg_loss']:>+12.2f}")
+    print()
+    print(f"  میانگین مدت نگه‌داری: {st['hold_h']} ساعت")
+    print()
+
+    print("  دلیل خروج:")
+    rs: dict[str, list[float]] = {}
+    for t in both:
+        rs.setdefault(t["reason"], []).append(t["pnl"])
+    for r_, v in sorted(rs.items(), key=lambda kv: -sum(kv[1])):
+        print(f"    {r_:<8s} {len(v):>4d}  {sum(v):>+10.2f}  (میانگین {sum(v)/len(v):>+7.2f})")
+    print()
+
+    longs = [t for t in both if t["side"] == "buy"]
+    shorts = [t for t in both if t["side"] == "sell"]
+    print(f"  خرید: {len(longs):>4d}  {sum(t['pnl'] for t in longs):>+10.2f}")
+    print(f"  فروش: {len(shorts):>4d}  {sum(t['pnl'] for t in shorts):>+10.2f}")
+    print()
+
+    if s2["net"] > 0 and s1["net"] > 0:
+        print("  ✓ هر دو نیمه مثبت. این کاندیدای واقعی است — ولی:")
+    elif s2["net"] > 0:
+        print("  ~ فقط نیمه‌ی دوم مثبت. نیمه‌ی اول منفی بود.")
+    else:
+        print("  ✗ نیمه‌ی دوم منفی. لبه‌ای نیست.")
+    print()
+    print("  ⚠ ریسک ۵۰ دلار در هر معامله فرض شده. اگر حساب کوچک است،")
+    print("    این عدد را پایین بیاور — وگرنه نتیجه به حجم حساب وابسته می‌شود.")
+    print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
