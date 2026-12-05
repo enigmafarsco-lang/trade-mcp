@@ -49,7 +49,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-06.6"
+SCRIPT_VERSION = "2026-12-07.1"
 
 # ── پارامترهای موج که از رابط کاربری قابل تغییرند ──
 DEFAULT_MULT = 4.0
@@ -780,337 +780,383 @@ HTML = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>استودیوی موج</title>
 <style>
-:root{--bg:#0f1115;--panel:#171a21;--line:#262b36;--ink:#e6e9ef;--dim:#8b93a3;
---up:#3ddc84;--down:#ff5c6c;--accent:#4aa8ff;--warn:#ffb020}
+:root{--bg:#0b1220;--panel:#101a2e;--line:rgba(148,163,184,.18);--text:#dbe6fb;
+--sub:#8ea3c4;--green:#10b981;--red:#f43f5e;--accent:#3b82f6;
+--mono:ui-monospace,Menlo,Consolas,monospace}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 ui-sans-serif,system-ui,"Segoe UI",Tahoma}
-header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;
-border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,"Segoe UI",Roboto,sans-serif;
+display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;
+border-bottom:1px solid var(--line);background:var(--panel);flex:0 0 auto}
 header h1{font-size:15px;margin:0 10px 0 0;font-weight:600}
-.tag{font-size:11px;padding:2px 7px;border-radius:5px;background:#232838;color:var(--dim)}
-.tag.syn{background:#3a2a10;color:var(--warn)}
-.tag.off{background:#16301f;color:var(--up)}
-label.f{display:flex;gap:5px;align-items:center;font-size:12px;color:var(--dim)}
-input[type=number]{width:64px;background:#0c0e12;border:1px solid var(--line);
-color:var(--ink);border-radius:5px;padding:3px 5px;font:inherit}
-button{background:#232838;border:1px solid var(--line);color:var(--ink);
-border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}
-button:hover{background:#2c3242}
-button.p{background:#1d3a5c;border-color:#2a5b91}
-.wrap{padding:10px 14px;display:grid;gap:10px}
-#chartbox{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
-canvas{display:block;cursor:crosshair;width:100%}
-#sel{position:absolute;border:1px solid var(--accent);background:rgba(74,168,255,.13);
+.badge{font-size:12px;color:var(--sub)}
+.tag{font-size:11px;padding:2px 7px;border-radius:5px;background:#1a2740;color:var(--sub)}
+.tag.syn{background:#3a2a10;color:#fbbf24}.tag.off{background:#0f3a24;color:var(--green)}
+input[type=number]{width:58px;background:#0b1220;color:var(--text);border:1px solid var(--line);
+border-radius:7px;padding:4px 6px;font:inherit;font-size:13px}
+select,button{background:#0b1220;color:var(--text);border:1px solid var(--line);
+border-radius:8px;padding:5px 10px;font-size:13px;cursor:pointer;font-family:inherit}
+button:hover,select:hover{border-color:var(--accent)}
+button.p{background:#16314f;border-color:#2a5b91}
+.cards{display:flex;flex-wrap:wrap;gap:8px;padding:8px 12px;flex:0 0 auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:9px;
+padding:7px 11px;min-width:96px}
+.card .k{font-size:11px;color:var(--sub)}.card .v{font-size:17px;font-weight:600;font-family:var(--mono)}
+.pos{color:var(--green)}.neg{color:var(--red)}
+#chartWrap{position:relative;margin:0 12px;border:1px solid var(--line);
+border-radius:9px;background:#0a0f1c;overflow:hidden;flex:1 1 auto;min-height:220px}
+#chart{display:block;width:100%;height:100%;cursor:crosshair}
+#selbox{position:absolute;border:1px solid var(--accent);background:rgba(59,130,246,.14);
 pointer-events:none;display:none}
-#hint{position:absolute;left:8px;bottom:6px;font-size:11px;color:var(--dim);
-background:rgba(15,17,21,.8);padding:2px 6px;border-radius:4px}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-@media(max-width:960px){.grid2{grid-template-columns:1fr}}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
-.card h2{font-size:13px;margin:0 0 8px;color:var(--dim);font-weight:600}
-table{width:100%;border-collapse:collapse;font-size:12px}
-th,td{padding:4px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
-th{color:var(--dim);font-weight:500}
-tr.zero td{color:var(--warn)}
-tr:hover td{background:#1d2130}
-.pos{color:var(--up)}.neg{color:var(--down)}
-.scroll{max-height:300px;overflow:auto}
-pre{margin:0;background:#0c0e12;border:1px solid var(--line);border-radius:6px;
-padding:8px;max-height:240px;overflow:auto;font-size:11px;direction:ltr;text-align:left}
-.kv{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--dim)}
-.kv b{color:var(--ink);font-weight:600}
-#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);
-background:#1d3a5c;border:1px solid #2a5b91;padding:7px 14px;border-radius:7px;
-opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
+#readout{position:absolute;top:6px;left:8px;font-family:var(--mono);font-size:11px;
+color:var(--sub);background:rgba(11,18,32,.85);padding:3px 7px;border-radius:5px;
+z-index:5;pointer-events:none}
+#hint{position:absolute;bottom:4px;right:8px;font-size:11px;color:var(--sub);
+z-index:5;pointer-events:none}
+.grid{display:grid;grid-template-columns:1.1fr .7fr .7fr;gap:10px;
+padding:10px 12px;flex:0 0 auto;height:34vh;min-height:150px}
+@media(max-width:1100px){.grid{grid-template-columns:1fr 1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:9px;
+padding:9px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.panel h2{font-size:12px;margin:0 0 6px;color:var(--sub);font-weight:600;flex:0 0 auto}
+.tw{overflow:auto;flex:1 1 auto;min-height:0}
+table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11.5px}
+th,td{padding:3px 5px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--sub);font-weight:500;position:sticky;top:0;background:var(--panel)}
+td:first-child,th:first-child{text-align:left}
+tr.zero td{color:#fbbf24}
+tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}
+tr.sel{background:rgba(59,130,246,.22)}
+pre{margin:0;background:#0a0f1c;border:1px solid var(--line);border-radius:6px;
+padding:6px;font-size:10.5px;direction:ltr;text-align:left;flex:1 1 auto;
+overflow:auto;min-height:0;color:var(--sub)}
+#selkv{font-size:11.5px;color:var(--sub);flex:0 0 auto;display:flex;gap:10px;flex-wrap:wrap;margin-bottom:5px}
+#selkv b{color:var(--text)}
+#toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#16314f;
+border:1px solid #2a5b91;padding:6px 13px;border-radius:7px;opacity:0;transition:opacity .2s;
+pointer-events:none;z-index:20;font-size:12px}
 #toast.on{opacity:1}
-.legend{display:flex;gap:12px;font-size:11px;color:var(--dim);flex-wrap:wrap}
+.legend{display:flex;gap:10px;font-size:11px;color:var(--sub);flex-wrap:wrap}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:4px}
 </style></head>
 <body>
 <header>
   <h1>استودیوی موج</h1>
   <span class="tag" id="sym">—</span>
-  <span class="tag" id="src">—</span>
+  <span class="badge" id="meta">بارگذاری…</span>
   <span class="tag syn" id="syn" style="display:none">ساختگی</span>
   <span class="tag off">ORDERS=0</span>
-  <label class="f">ضریب <input type="number" id="mult" step="0.5" value="4"></label>
-  <label class="f">پنجره <input type="number" id="win" step="10" value="60"></label>
-  <label class="f">کف دلار <input type="number" id="mm" step="0.5" value="0" title="۰ = خودکار"></label>
+  <span style="flex:1"></span>
+  <label class="badge">ضریب <input type="number" id="mult" step="0.5" value="4"></label>
+  <label class="badge">پنجره <input type="number" id="win" step="10" value="60"></label>
+  <label class="badge">کف دلار <input type="number" id="mm" step="0.5" value="0" title="۰ = خودکار"></label>
   <button class="p" id="go">شمارش موج</button>
   <button id="fit">نمایش کل</button>
   <span class="legend">
-    <span><i class="dot" style="background:#3ddc84"></i>موج صعودی</span>
-    <span><i class="dot" style="background:#ff5c6c"></i>موج نزولی</span>
-    <span><i class="dot" style="background:#4aa8ff"></i>ورود معامله</span>
+    <span><i class="dot" style="background:#10b981"></i>صعودی</span>
+    <span><i class="dot" style="background:#f43f5e"></i>نزولی</span>
+    <span><i class="dot" style="background:#3b82f6"></i>ورود</span>
   </span>
 </header>
 
-<div class="wrap">
-  <div id="chartbox">
-    <canvas id="c" height="440"></canvas>
-    <div id="sel"></div>
-    <div id="hint">با موس روی نمودار بکش → داده‌ی همان ناحیه کپی می‌شود</div>
-  </div>
+<div class="cards" id="cards"></div>
 
-  <div class="grid2">
-    <div class="card">
-      <h2>روز به روز — کدام روز موج داشت</h2>
-      <div class="scroll"><table id="days"><tbody></tbody></table></div>
+<div id="chartWrap">
+  <canvas id="chart"></canvas>
+  <div id="selbox"></div>
+  <div id="readout"></div>
+  <div id="hint">بکش = انتخاب و کپی · چرخ = زوم · Shift+بکش = جابه‌جایی</div>
+</div>
+
+<div class="grid">
+  <div class="panel">
+    <h2>روز به روز <span id="dcount" class="badge"></span></h2>
+    <div class="tw"><table id="days"><tbody></tbody></table></div>
+  </div>
+  <div class="panel">
+    <h2>ناحیه‌ی انتخاب‌شده</h2>
+    <div id="selkv"><span>چیزی انتخاب نشده</span></div>
+    <div style="margin-bottom:5px;flex:0 0 auto">
+      <button id="copy">کپی داده</button>
+      <button id="copyjson">JSON</button>
     </div>
-    <div class="card">
-      <h2>ناحیه‌ی انتخاب‌شده</h2>
-      <div class="kv" id="selkv"><span>چیزی انتخاب نشده</span></div>
-      <div style="margin:8px 0 6px">
-        <button id="copy">کپی داده‌ی ناحیه</button>
-        <button id="copyjson">کپی خلاصه JSON</button>
-        <span id="copied" style="font-size:11px;color:var(--dim)"></span>
-      </div>
-      <pre id="selpre">—</pre>
-    </div>
+    <pre id="selpre">—</pre>
   </div>
+  <div class="panel">
+    <h2>معامله‌ها <span id="tn" class="badge"></span></h2>
+    <div class="tw"><table id="trades"><tbody></tbody></table></div>
+  </div>
+</div>
 
-  <div class="card">
-    <h2>موج‌ها <span id="wcount" style="color:var(--dim);font-weight:400"></span></h2>
-    <div class="scroll"><table id="waves"><tbody></tbody></table></div>
-  </div>
-
-  <div class="card">
-    <h2>معامله‌های موتور روی همین داده <span id="tn" style="color:var(--dim);font-weight:400"></span></h2>
-    <div class="kv" id="tstat"></div>
-    <div class="scroll" style="margin-top:8px"><table id="trades"><tbody></tbody></table></div>
-  </div>
+<div class="panel" style="margin:0 12px 10px;height:22vh;min-height:110px">
+  <h2>موج‌ها <span id="wcount" class="badge"></span></h2>
+  <div class="tw"><table id="waves"><tbody></tbody></table></div>
 </div>
 
 <div id="toast"></div>
 <script>
 const $=(s)=>document.querySelector(s);
-const cv=$('#c'), ctx=cv.getContext('2d');
-let META=null, BARS=[], WAVES=[], TRADES=[], DAYS=[];
-let view={from:0,to:0};          // بازه‌ی نمایش، ثانیه
-let drag=null, sel=null, SELCACHE=null;
+const cv=$('#chart'), ctx=cv.getContext('2d');
+let META=null, BARS=[], WAVES=[], TRADES=[], DAYS=[], TF=0;
+let view={from:0,to:0};
+let drag=null, sel=null, SELCACHE=null, hover=null, dpr=window.devicePixelRatio||1;
+const PL=8, PR=62, PT=10, PB=20;
 
-const fmtTs=(t)=>new Date(t*1000).toISOString().slice(0,19).replace('T',' ');
+const p2=(n)=>String(n).padStart(2,'0');
+function fmtTs(t,full){const d=new Date(t*1000);
+  return full?d.getUTCFullYear()+'-'+p2(d.getUTCMonth()+1)+'-'+p2(d.getUTCDate())+' '+p2(d.getUTCHours())+':'+p2(d.getUTCMinutes())
+             :p2(d.getUTCMonth()+1)+'-'+p2(d.getUTCDate())+' '+p2(d.getUTCHours())+':'+p2(d.getUTCMinutes());}
 const fmtDay=(t)=>new Date(t*1000).toISOString().slice(0,10);
 const fmtMoney=(v)=>(v>0?'+':'')+v.toFixed(2);
-
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');
-  clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),1600);}
-
-async function get(url){const r=await fetch(url); if(!r.ok) throw new Error(await r.text());
-  return r.json();}
+  clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),1500);}
+async function j(u){const r=await fetch(u); if(!r.ok) throw new Error(await r.text()); return r.json();}
 
 async function boot(){
-  META=await get('/api/meta');
+  META=await j('/api/meta');
   $('#sym').textContent=META.symbol;
-  $('#src').textContent=META.source+' · '+META.bars.toLocaleString()+' کندل';
   if(META.synthetic) $('#syn').style.display='';
   $('#mult').value=META.mult; $('#win').value=META.window; $('#mm').value=META.min_move;
   view={from:META.from,to:META.to};
-  await loadBars();
-  await recount();
+  await loadBars(); await recount();
 }
 
-let TF=0, TFLABEL='';
 async function loadBars(){
-  const q='?from='+view.from+'&to='+view.to+(TF?'&tf='+TF:'');
-  const d=await get('/api/candles'+q);
-  BARS=d.candles||[];
-  TF=d.tf||0;
-  TFLABEL = TF<=0?'داده‌ی خام':(TF<3600? (TF/60)+'m' : (TF/3600)+'h');
-  $('#src').textContent=META.source+' · '+META.bars.toLocaleString()+' کندل · نمایش '+
-    TFLABEL+' ('+BARS.length.toLocaleString()+')';
+  const d=await j('/api/candles?from='+view.from+'&to='+view.to);
+  BARS=d.candles||[]; TF=d.tf||0;
+  const lab = TF<=0?'خام':(TF<3600?(TF/60)+'m':(TF/3600)+'h');
+  $('#meta').textContent=`${META.source} · ${META.bars.toLocaleString()} کندل · نمایش ${lab} (${BARS.length.toLocaleString()})`;
   draw();
 }
 
 async function recount(){
   const q='?mult='+$('#mult').value+'&window='+$('#win').value+'&min_move='+$('#mm').value;
-  const [w,t]=await Promise.all([get('/api/waves'+q), get('/api/trades'+q)]);
+  const [w,t]=await Promise.all([j('/api/waves'+q), j('/api/trades'+q)]);
   WAVES=w.waves||[]; DAYS=w.days||[]; TRADES=t||[];
-  renderDays(); renderWaves(); renderTrades();
-  draw();
+  renderDays(); renderWaves(); renderTrades(); renderCards(); draw();
+}
+
+function renderCards(){
+  const n=TRADES.length;
+  const net=TRADES.reduce((a,t)=>a+t.pnl,0);
+  const wins=TRADES.filter(t=>t.pnl>0).length;
+  const wd=DAYS.filter(d=>d.bars>100).length||1;
+  const perDay=(WAVES.length/wd);
+  const flat=DAYS.filter(d=>d.waves===0).length;
+  const items=[
+    ['موج',WAVES.length,''],['موج/روز',perDay.toFixed(1),''],
+    ['روز',wd,''],['روز بی‌موج',flat,flat?'':''],
+    ['معامله',n,''],['خالص',n?fmtMoney(net):'—',n?(net>0?'pos':'neg'):''],
+    ['نرخ برد',n?((100*wins/n).toFixed(1)+'%'):'—',''],
+  ];
+  $('#cards').innerHTML=items.map(([k,v,cl])=>
+    `<div class="card"><div class="k">${k}</div><div class="v ${cl}">${v}</div></div>`).join('');
 }
 
 function renderDays(){
-  let h='<thead><tr><th>روز</th><th>کندل</th><th>موج</th><th>صعودی</th><th>نزولی</th>'
-   +'<th>بزرگ‌ترین</th><th>موج/ساعت</th></tr></thead><tbody>';
+  let h='<thead><tr><th>روز</th><th>کندل</th><th>موج</th><th>↑</th><th>↓</th><th>بزرگ</th><th>/ساعت</th></tr></thead><tbody>';
   for(const d of DAYS){
-    const cls = d.waves===0 ? ' class="zero"' : '';
+    const cls=d.waves===0?' class="zero"':'';
     h+=`<tr${cls}><td>${d.date}</td><td>${d.bars}</td><td><b>${d.waves}</b></td>`
-     +`<td>${d.up}</td><td>${d.down}</td><td>${d.biggest.toFixed(2)}</td>`
-     +`<td>${d.per_hour.toFixed(2)}</td></tr>`;
+     +`<td>${d.up}</td><td>${d.down}</td><td>${d.biggest.toFixed(2)}</td><td>${d.per_hour.toFixed(1)}</td></tr>`;
   }
-  const tot=DAYS.reduce((a,d)=>a+d.waves,0);
-  h+=`</tbody><tfoot><tr><th>جمع</th><th>${DAYS.reduce((a,d)=>a+d.bars,0)}</th>`
-   +`<th>${tot}</th><th colspan="4">${DAYS.length} روز</th></tr></tfoot>`;
-  $('#days').innerHTML=h;
+  $('#days').innerHTML=h+'</tbody>';
+  $('#dcount').textContent=`(${DAYS.length} روز)`;
 }
 
 function renderWaves(){
-  $('#wcount').textContent=WAVES.length?`(${WAVES.length} موج)`:'(هیچ)';
-  let h='<thead><tr><th>#</th><th>شروع</th><th>جهت</th><th>حرکت</th>'
-   +'<th>مدت</th><th>×معمول</th></tr></thead><tbody>';
-  const top=[...WAVES].sort((a,b)=>Math.abs(b.move)-Math.abs(a.move)).slice(0,200);
-  for(let i=0;i<top.length;i++){const w=top[i];
+  $('#wcount').textContent=`(${WAVES.length})`;
+  let h='<thead><tr><th>#</th><th>شروع</th><th>جهت</th><th>حرکت</th><th>مدت</th><th>×معمول</th></tr></thead><tbody>';
+  const top=[...WAVES].sort((a,b)=>Math.abs(b.move)-Math.abs(a.move)).slice(0,300);
+  top.forEach((w,i)=>{
     h+=`<tr><td>${i+1}</td><td>${fmtTs(w.start_ts)}</td>`
-     +`<td class="${w.side==='up'?'pos':'neg'}">${w.side==='up'?'صعود':'نزول'}</td>`
-     +`<td>${w.move.toFixed(2)}</td><td>${w.dur.toFixed(0)}s</td>`
-     +`<td>${w.mult.toFixed(1)}×</td></tr>`;}
+     +`<td class="${w.side==='up'?'pos':'neg'}">${w.side==='up'?'↑':'↓'}</td>`
+     +`<td>${w.move.toFixed(2)}</td><td>${w.dur.toFixed(0)}s</td><td>${w.mult.toFixed(1)}×</td></tr>`;});
   $('#waves').innerHTML=h+'</tbody>';
 }
 
 function renderTrades(){
-  const n=TRADES.length;
-  const net=TRADES.reduce((a,t)=>a+t.pnl,0);
-  const wins=TRADES.filter(t=>t.pnl>0).length;
-  $('#tn').textContent=n?`(${n} معامله)`:'(هیچ)';
-  $('#tstat').innerHTML = n? `<span>خالص <b class="${net>0?'pos':'neg'}">${fmtMoney(net)}</b></span>`
-   +`<span>برد <b>${wins}</b></span><span>باخت <b>${n-wins}</b></span>`
-   +`<span>نرخ <b>${(100*wins/n).toFixed(1)}%</b></span>` : '<span>موجی نبود → معامله‌ای نبود</span>';
-  let h='<thead><tr><th>ورود</th><th>جهت</th><th>ورود</th><th>خروج</th>'
-   +'<th>دلیل</th><th>مدت</th><th>سود</th></tr></thead><tbody>';
-  for(const t of TRADES.slice(0,300)){
-    h+=`<tr><td>${fmtTs(t.entry_ts)}</td>`
-     +`<td class="${t.side==='buy'?'pos':'neg'}">${t.side==='buy'?'خرید':'فروش'}</td>`
+  $('#tn').textContent=TRADES.length?`(${TRADES.length})`:'';
+  if(!TRADES.length){$('#trades').innerHTML='<tbody><tr><td class="badge">موجی نبود → معامله‌ای نبود</td></tr></tbody>';return;}
+  let h='<thead><tr><th>ورود</th><th>ج</th><th>ورود</th><th>خروج</th><th>دلیل</th><th>سود</th></tr></thead><tbody>';
+  TRADES.slice(0,300).forEach(t=>{
+    h+=`<tr class="trade"><td>${fmtTs(t.entry_ts)}</td>`
+     +`<td class="${t.side==='buy'?'pos':'neg'}">${t.side==='buy'?'خ':'ف'}</td>`
      +`<td>${t.entry.toFixed(2)}</td><td>${t.exit.toFixed(2)}</td>`
-     +`<td>${t.reason}</td><td>${t.hold.toFixed(0)}s</td>`
-     +`<td class="${t.pnl>0?'pos':'neg'}">${fmtMoney(t.pnl)}</td></tr>`;}
+     +`<td>${t.reason}</td><td class="${t.pnl>0?'pos':'neg'}">${fmtMoney(t.pnl)}</td></tr>`;});
   $('#trades').innerHTML=h+'</tbody>';
 }
 
 // ── نمودار ──
-const PLOT_L=54, PLOT_R=8;                 // یک تعریف برای هر دو جهت
-const plotW=()=>Math.max(10, cv.clientWidth-PLOT_L-PLOT_R);
-function xOf(ts){const {from,to}=view; return (ts-from)/(to-from)*plotW()+PLOT_L;}
-function yOf(p,lo,hi){return cv.clientHeight-26-(p-lo)/(hi-lo)*(cv.clientHeight-40);}
+function resize(){const w=cv.clientWidth,h=cv.clientHeight;
+  cv.width=w*dpr;cv.height=h*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);draw();}
+function bounds(){
+  let lo=Infinity,hi=-Infinity;
+  BARS.forEach(b=>{lo=Math.min(lo,b.l);hi=Math.max(hi,b.h);});
+  const pad=(hi-lo)*0.08||1;
+  return [lo-pad,hi+pad];
+}
+function xOf(ts){const pw=cv.clientWidth-PL-PR;return PL+(ts-view.from)/(view.to-view.from)*pw;}
+function pxToTs(x){const pw=cv.clientWidth-PL-PR;return view.from+(x-PL)/pw*(view.to-view.from);}
 
 function draw(){
-  const W=cv.clientWidth, H=cv.clientHeight;
-  cv.width=W*devicePixelRatio; cv.height=H*devicePixelRatio;
-  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  const W=cv.clientWidth,H=cv.clientHeight;
   ctx.clearRect(0,0,W,H);
-  if(!BARS.length) return;
-  const lo=Math.min(...BARS.map(b=>b.l)), hi=Math.max(...BARS.map(b=>b.h));
-  const pad=(hi-lo)*0.05||1; const LO=lo-pad, HI=hi+pad;
-  // شبکه
-  ctx.strokeStyle='#20242e'; ctx.lineWidth=1;
-  for(let i=0;i<=4;i++){const y=26+i*(H-52)/4;
-    ctx.beginPath();ctx.moveTo(PLOT_L,y);ctx.lineTo(W-PLOT_R,y);ctx.stroke();
-    ctx.fillStyle='#8b93a3';ctx.font='11px system-ui';ctx.textAlign='left';
-    ctx.fillText((HI-(HI-LO)*i/4).toFixed(2),4,y+4);}
-  // موج‌ها — ناحیه‌ی رنگی پشت کندل، فقط آن‌هایی که در کادرند،
-  // و فقط اگر به‌قدر کافی بزرگ باشند که دیده شوند (نه یک دیوار رنگ)
+  if(!BARS.length)return;
+  const [LO,HI]=bounds();
+  const pw=W-PL-PR, ph=H-PT-PB;
+  const y=p=>PT+(HI-p)*ph/(HI-LO);
+  ctx.font='11px '+getComputedStyle(document.body).fontFamily;
+  ctx.strokeStyle='rgba(148,163,184,.12)';ctx.fillStyle='#8ea3c4';ctx.lineWidth=1;
+  for(let g=0;g<=5;g++){const p=LO+(HI-LO)*g/5,yy=y(p);
+    ctx.beginPath();ctx.moveTo(PL,yy);ctx.lineTo(W-PR,yy);ctx.stroke();
+    ctx.fillText(p.toFixed(2),W-PR+5,yy+4);}
+  // موج‌ها — ناحیه‌ی رنگی پشت
   const vw=view.to-view.from;
   for(const w of WAVES){
-    if(w.start_ts>view.to||w.peak_ts<view.from) continue;
-    const span=Math.abs(w.peak_ts-w.start_ts);
-    if(span < vw*0.0004) continue;        // زیر یک پیکسل ارزش ندارد
-    const x1=xOf(w.start_ts), x2=xOf(w.peak_ts);
-    ctx.fillStyle = w.side==='up' ? 'rgba(61,220,132,.06)' : 'rgba(255,92,108,.06)';
-    ctx.fillRect(Math.min(x1,x2),26,Math.max(1,Math.abs(x2-x1)),H-52);
+    if(w.start_ts>view.to||w.peak_ts<view.from)continue;
+    if(Math.abs(w.peak_ts-w.start_ts)<vw*0.0003)continue;
+    const x1=xOf(w.start_ts),x2=xOf(w.peak_ts);
+    ctx.fillStyle=w.side==='up'?'rgba(16,185,129,.055)':'rgba(244,63,94,.055)';
+    ctx.fillRect(Math.min(x1,x2),PT,Math.max(1,Math.abs(x2-x1)),ph);
   }
-  // کندل — وقتی بار زیاد است فقط خط بدنه، نه شمع کامل
-  const bw=Math.max(1,plotW()/Math.max(1,BARS.length)*0.7);
-  const dense = bw < 2.0;
+  // کندل
+  const bw=Math.max(1,pw/Math.max(1,BARS.length)*0.7);
+  const dense=bw<2;
   for(const b of BARS){
-    const x=xOf(b.ts); if(x<PLOT_L||x>W-PLOT_R+1) continue;
-    const up=b.c>=b.o;
-    const col=up?'#3ddc84':'#ff5c6c';
-    ctx.strokeStyle=col; ctx.fillStyle=col;
-    const y1=yOf(b.o,LO,HI), y2=yOf(b.c,LO,HI);
-    if(dense){
-      ctx.beginPath();ctx.moveTo(x,yOf(b.h,LO,HI));ctx.lineTo(x,yOf(b.l,LO,HI));ctx.stroke();
-      ctx.fillRect(x-0.5,Math.min(y1,y2),1,Math.max(1,Math.abs(y2-y1)));
-    } else {
-      ctx.beginPath();ctx.moveTo(x,yOf(b.h,LO,HI));ctx.lineTo(x,yOf(b.l,LO,HI));ctx.stroke();
-      ctx.fillRect(x-bw/2,Math.min(y1,y2),bw,Math.max(1,Math.abs(y2-y1)));
-    }
+    const x=xOf(b.ts); if(x<PL-1||x>W-PR+1)continue;
+    const up=b.c>=b.o, col=up?'#10b981':'#f43f5e';
+    ctx.strokeStyle=col;ctx.fillStyle=col;
+    ctx.beginPath();ctx.moveTo(x,y(b.h));ctx.lineTo(x,y(b.l));ctx.stroke();
+    const y1=y(b.o),y2=y(b.c);
+    if(dense) ctx.fillRect(x-0.5,Math.min(y1,y2),1,Math.max(1,Math.abs(y2-y1)));
+    else ctx.fillRect(x-bw/2,Math.min(y1,y2),bw,Math.max(1,Math.abs(y2-y1)));
   }
   // معامله‌ها
-  for(const t of TRADES){
-    const x1=xOf(t.entry_ts), x2=xOf(t.exit_ts);
-    if((x1<0&&x2<0)||(x1>W&&x2>W)) continue;
-    const y1=yOf(t.entry,LO,HI), y2=yOf(t.exit,LO,HI);
-    ctx.strokeStyle=t.pnl>0?'rgba(61,220,132,.7)':'rgba(255,92,108,.7)';
-    ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle='#4aa8ff';ctx.beginPath();ctx.arc(x1,y1,3,0,7);ctx.fill();
-    ctx.strokeStyle=t.pnl>0?'#3ddc84':'#ff5c6c';
+  TRADES.forEach(t=>{
+    const x1=xOf(t.entry_ts),x2=xOf(t.exit_ts);
+    if((x1<PL&&x2<PL)||(x1>W-PR&&x2>W-PR))return;
+    const y1=y(t.entry),y2=y(t.exit);
+    ctx.save();
+    ctx.strokeStyle=t.pnl>0?'rgba(16,185,129,.65)':'rgba(244,63,94,.65)';
+    ctx.setLineDash([4,3]);ctx.lineWidth=1.2;
+    ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle='#3b82f6';ctx.beginPath();ctx.arc(x1,y1,3,0,7);ctx.fill();
+    ctx.strokeStyle=t.pnl>0?'#10b981':'#f43f5e';ctx.lineWidth=1.5;
     ctx.beginPath();ctx.arc(x2,y2,3,0,7);ctx.stroke();
-  }
+    const mx=(x1+x2)/2,my=(y1+y2)/2;
+    ctx.font='10px monospace';ctx.fillStyle=t.pnl>0?'#10b981':'#f43f5e';
+    ctx.fillText(fmtMoney(t.pnl),mx-16,my-5);
+    ctx.restore();
+  });
   // محور زمان
-  ctx.fillStyle='#8b93a3';ctx.font='10px system-ui';ctx.textAlign='center';
-  for(let i=0;i<=5;i++){const ts=view.from+(view.to-view.from)*i/5;
-    ctx.fillText(fmtTs(ts).slice(5,16),PLOT_L+i*plotW()/5,H-8);}
-  // مستطیل انتخاب
+  ctx.fillStyle='#8ea3c4';ctx.font='11px '+getComputedStyle(document.body).fontFamily;
+  const step=Math.max(1,Math.floor(BARS.length/7));
+  for(let i=0;i<BARS.length;i+=step){
+    ctx.fillText(fmtTs(BARS[i].ts),xOf(BARS[i].ts)-24,H-5);
+  }
+  // کراس‌هیر
+  if(hover&&!drag){
+    ctx.strokeStyle='rgba(219,230,251,.22)';ctx.setLineDash([3,3]);
+    ctx.beginPath();ctx.moveTo(hover.x,PT);ctx.lineTo(hover.x,H-PB);
+    ctx.moveTo(PL,hover.y);ctx.lineTo(W-PR,hover.y);ctx.stroke();ctx.setLineDash([]);
+  }
   if(sel) drawSelBox();
 }
 
 function drawSelBox(){
-  const box=$('#sel'); const r=cv.getBoundingClientRect();
-  const x1=Math.min(sel.x1,sel.x2), x2=Math.max(sel.x1,sel.x2);
-  box.style.display='block'; box.style.left=x1+'px'; box.style.top='26px';
-  box.style.width=(x2-x1)+'px'; box.style.height=(cv.clientHeight-52)+'px';
+  const box=$('#selbox');
+  const x1=Math.min(sel.x1,sel.x2),x2=Math.max(sel.x1,sel.x2);
+  box.style.display='block';
+  box.style.left=x1+'px';box.style.top=PT+'px';
+  box.style.width=(x2-x1)+'px';
+  box.style.height=(cv.clientHeight-PT-PB)+'px';
 }
-
-function pxToTs(x){return view.from+(x-PLOT_L)/plotW()*(view.to-view.from);}
 
 cv.addEventListener('mousedown',e=>{
-  const r=cv.getBoundingClientRect(); const x=e.clientX-r.left;
-  drag={x1:x,x2:x}; sel={x1:x,x2:x}; drawSelBox();
+  const r=cv.getBoundingClientRect();const x=e.clientX-r.left;
+  drag={x1:x,x2:x,shift:e.shiftKey};
+  if(!e.shiftKey){sel={x1:x,x2:x};drawSelBox();}
 });
 cv.addEventListener('mousemove',e=>{
-  if(!drag) return; const r=cv.getBoundingClientRect();
-  drag.x2=e.clientX-r.left; sel={...drag}; drawSelBox();
+  const r=cv.getBoundingClientRect();
+  const x=e.clientX-r.left,y=e.clientY-r.top;
+  if(drag){
+    if(drag.shift){
+      const pw=cv.clientWidth-PL-PR;
+      const dpx=x-drag.x1;const dt=-dpx/pw*(view.to-view.from);
+      view.from+=dt;view.to+=dt;
+    } else { drag.x2=x; sel={x1:drag.x1,x2:x}; drawSelBox(); }
+    draw(); return;
+  }
+  hover={x,y};
+  const i=BARS.findIndex(b=>Math.abs(xOf(b.ts)-x)<Math.max(3,(cv.clientWidth-PL-PR)/BARS.length));
+  if(i>=0&&BARS[i]){$('#readout').textContent=
+    fmtTs(BARS[i].ts,true)+'  O'+BARS[i].o.toFixed(2)+' H'+BARS[i].h.toFixed(2)+
+    ' L'+BARS[i].l.toFixed(2)+' C'+BARS[i].c.toFixed(2);}
+  draw();
 });
+cv.addEventListener('mouseleave',()=>{hover=null;$('#readout').textContent='';draw();});
 cv.addEventListener('mouseup',async e=>{
-  if(!drag) return; const r=cv.getBoundingClientRect();
+  if(!drag)return;
+  const r=cv.getBoundingClientRect();
+  const wasShift=drag.shift;
   drag.x2=e.clientX-r.left;
-  const x1=Math.min(drag.x1,drag.x2), x2=Math.max(drag.x1,drag.x2);
+  const x1=Math.min(drag.x1,drag.x2),x2=Math.max(drag.x1,drag.x2);
   drag=null;
-  // کشیدنِ کوچک = کلیک، نه انتخاب
-  if(Math.abs(x2-x1)<8){ sel=null; $('#sel').style.display='none'; return; }
-  await selectRange(pxToTs(x1), pxToTs(x2));
+  if(wasShift)return;
+  if(Math.abs(x2-x1)<8){sel=null;$('#selbox').style.display='none';draw();return;}
+  await selectRange(pxToTs(x1),pxToTs(x2));
 });
-cv.addEventListener('mouseleave',()=>{ if(drag){drag=null;sel=null;$('#sel').style.display='none';} });
+cv.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const r=cv.getBoundingClientRect();const mx=e.clientX-r.left;
+  const pw=cv.clientWidth-PL-PR;
+  const frac=Math.max(0,Math.min(1,(mx-PL)/pw));
+  const anchor=view.from+frac*(view.to-view.from);
+  const f=e.deltaY>0?1.25:1/1.25;
+  const span=(view.to-view.from)*f;
+  view.from=anchor-frac*span; view.to=anchor+(1-frac)*span;
+  const total=META.to-META.from;
+  if(view.to-view.from>total){view.from=META.from;view.to=META.to;}
+  draw(); loadBars();
+},{passive:false});
 
 async function selectRange(a,b){
-  const from=Math.floor(Math.min(a,b)), to=Math.ceil(Math.max(a,b));
+  const from=Math.floor(Math.min(a,b)),to=Math.ceil(Math.max(a,b));
   $('#selkv').innerHTML='<span>در حال خواندن…</span>';
   try{
-    const d=await get('/api/selection?from='+from+'&to='+to);
+    const d=await j('/api/selection?from='+from+'&to='+to);
     SELCACHE=d;
-    const net=d.net;
     $('#selkv').innerHTML=
-      `<span>از <b>${fmtTs(d.from)}</b></span>`
-     +`<span>تا <b>${fmtTs(d.to)}</b></span>`
-     +`<span>کندل <b>${d.bars}</b></span>`
-     +`<span>موج <b>${d.waves.length}</b></span>`
+      `<span>${fmtTs(d.from,true)} → ${fmtTs(d.to,true)}</span>`
+     +`<span>کندل <b>${d.bars}</b></span><span>موج <b>${d.waves.length}</b></span>`
      +`<span>معامله <b>${d.trades.length}</b></span>`
-     +`<span>خالص <b class="${net>0?'pos':'neg'}">${fmtMoney(net)}</b></span>`;
-    $('#selpre').textContent=d.csv.slice(0,4000)+(d.chars>4000?'\n… (کپی کامل است)':'');
-    $('#copied').textContent=`${d.bars} کندل · ${d.chars.toLocaleString()} کاراکتر`;
-    await copyText(d.csv, true);
-  }catch(err){ $('#selkv').innerHTML='<span class="neg">خطا: '+err.message+'</span>'; }
+     +`<span>خالص <b class="${d.net>0?'pos':'neg'}">${fmtMoney(d.net)}</b></span>`;
+    $('#selpre').textContent=d.csv.slice(0,3000)+(d.chars>3000?'\n…':'\u200f');
+    await copyText(d.csv,true);
+    toast(`${d.bars} کندل کپی شد (${d.chars.toLocaleString()} کاراکتر)`);
+  }catch(err){$('#selkv').innerHTML='<span class="neg">خطا: '+err.message+'</span>';}
 }
 
-async function copyText(t, silent){
-  try{ await navigator.clipboard.writeText(t); if(!silent) toast('کپی شد'); }
-  catch(e){ // fallback برای http بدون اجازه
-    const ta=document.createElement('textarea'); ta.value=t;
-    document.body.appendChild(ta); ta.select(); document.execCommand('copy');
-    ta.remove(); if(!silent) toast('کپی شد');
-  }
+async function copyText(t,silent){
+  try{await navigator.clipboard.writeText(t);if(!silent)toast('کپی شد');}
+  catch(e){const ta=document.createElement('textarea');ta.value=t;
+    document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();
+    if(!silent)toast('کپی شد');}
 }
 
-$('#copy').onclick=()=>{ if(SELCACHE) copyText(SELCACHE.csv); else toast('اول یک ناحیه بکش'); };
-$('#copyjson').onclick=()=>{ if(!SELCACHE) return toast('اول یک ناحیه بکش');
+$('#copy').onclick=()=>{if(SELCACHE)copyText(SELCACHE.csv);else toast('اول یک ناحیه بکش');};
+$('#copyjson').onclick=()=>{if(!SELCACHE)return toast('اول یک ناحیه بکش');
   copyText(JSON.stringify({from:SELCACHE.from,to:SELCACHE.to,bars:SELCACHE.bars,
-    waves:SELCACHE.waves,trades:SELCACHE.trades,net:SELCACHE.net},null,1)); };
+    waves:SELCACHE.waves,trades:SELCACHE.trades,net:SELCACHE.net},null,1));};
 $('#go').onclick=recount;
-$('#fit').onclick=async()=>{ view={from:META.from,to:META.to}; await loadBars();
-  WAVES.forEach(()=>{}); draw(); };
-window.addEventListener('resize',()=>draw());
-boot().catch(e=>{document.body.innerHTML='<pre style="padding:20px;color:#ff5c6c">'+e.message+'</pre>';});
+$('#fit').onclick=async()=>{view={from:META.from,to:META.to};
+  sel=null;$('#selbox').style.display='none';await loadBars();};
+window.addEventListener('resize',resize);
+boot().then(resize).catch(e=>{
+  document.body.innerHTML='<pre style="padding:20px;color:#f43f5e">'+e.message+'</pre>';});
 </script></body></html>
 """
 
