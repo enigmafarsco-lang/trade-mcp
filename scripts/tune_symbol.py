@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import true_replay as tr  # noqa: E402
 
-SCRIPT_VERSION = "2026-12-05.1"
+SCRIPT_VERSION = "2026-12-05.2"
 
 GRID = {
     "sl_atr_mult": (1.2, 1.6, 2.0, 2.4),
@@ -49,7 +49,7 @@ def build(cfg_base, **over):
 
 
 def run_days(bars_all, day_list, sym, digits, usd_unit, spread, commission,
-             spec, params) -> float:
+             spec, params, warmup_bars: int = 800) -> float:
     from trade_mcp.m5_candle_trend_engine import (
         M5CandleTrendEngine, build_m5_pullback_config,
     )
@@ -69,7 +69,7 @@ def run_days(bars_all, day_list, sym, digits, usd_unit, spread, commission,
         for k, v in params.items():
             setattr(cfg, k, v)
         eng = M5CandleTrendEngine(cfg=cfg, initial_capital_usd=10000.0)
-        eng.seed_m1_bars(warmup[-800:], server_now_ts=float(todays[0][0]))
+        eng.seed_m1_bars(warmup[-warmup_bars:], server_now_ts=float(todays[0][0]))
         closed = []
         for b in todays:
             ts, o, c = float(b[0]), float(b[1]), float(b[4])
@@ -96,6 +96,8 @@ def main() -> int:
     ap.add_argument("symbol")
     ap.add_argument("--days", type=int, default=30)
     ap.add_argument("--commission-per-lot", type=float, default=3.5)
+    ap.add_argument("--warmup-scan", action="store_true",
+                    help="همان تنظیم را با طول‌های مختلف گرم‌کردن بزن")
     args = ap.parse_args()
 
     sym = args.symbol
@@ -193,6 +195,23 @@ def main() -> int:
     d1, d2 = usable[:half], usable[half:]
     print(f"  روزهای قابل استفاده: {len(usable)}  (نیمه۱ {len(d1)}، نیمه۲ {len(d2)})")
     print()
+
+    if args.warmup_scan:
+        print(f"{'='*76}")
+        print("  WARMUP SCAN  —  همان تنظیم، فقط طول گرم‌کردن عوض می‌شود")
+        print(f"{'='*76}")
+        print("  اگر عدد با طول گرم‌کردن عوض شود، لبه نیست — initialization است.")
+        print()
+        print(f"  {'کندل':>6s} {'نیمه۱':>10s} {'نیمه۲':>10s} {'جمع':>10s}")
+        print("  " + "-" * 40)
+        for w in (300, 400, 500, 600, 800, 1000, 1200):
+            a = run_days(bars_all, d1, sym, digits, usd_unit, spread,
+                         args.commission_per_lot, spec, {}, w)
+            b = run_days(bars_all, d2, sym, digits, usd_unit, spread,
+                         args.commission_per_lot, spec, {}, w)
+            print(f"  {w:>6d} {a:>+10.2f} {b:>+10.2f} {a+b:>+10.2f}")
+        print()
+        return 0
 
     combos = [dict(zip(GRID, v)) for v in itertools.product(*GRID.values())]
     print(f"  {len(combos)} ترکیب پارامتر. اجرا روی نیمه‌ی اول...", flush=True)
