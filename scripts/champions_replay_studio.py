@@ -30,6 +30,7 @@ from urllib.parse import urlparse, parse_qs
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import champions_offline_report as cor  # noqa: E402  (sets up KIT/snapshot paths)
+import wave_studio as W  # noqa: E402  الگوریتم «اپ آفلاین» — یک منبع، همین‌جا هم بالا می‌آید
 
 TF_SECONDS = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600}
 STUDIO_CACHE = "champions_studio_cache.json"
@@ -89,6 +90,10 @@ class Studio:
         self._load_caches()
         self.pending = [v for v in self.variants if v not in self.results]
         self.t0 = time.time()
+        # ── الگوریتم «اپ آفلاین» (wave_studio) روی همین داده ─────────────
+        self._wave_bars = None
+        self._wave_floor = None
+        self._wave_cache = {}
 
     def _load_data(self):
         a = self.a
@@ -191,6 +196,45 @@ class Studio:
                 with self.lock:
                     self.status[name] = {"state": "error", "error": str(e)}
 
+    # ---- الگوریتم «اپ آفلاین»: موج و شلیک --------------------------------
+    def _wave_bars_list(self):
+        if self._wave_bars is None:
+            self._wave_bars = [{"ts": float(b[0]), "o": float(b[1]), "h": float(b[2]),
+                                "l": float(b[3]), "c": float(b[4]),
+                                "v": float(b[5]) if len(b) > 5 else 0.0}
+                               for b in self.bars]
+        return self._wave_bars
+
+    def _wave_min_move(self):
+        if self._wave_floor is None:
+            wb = self._wave_bars_list()
+            self._wave_floor = (W.suggest_floor(wb, 60.0, 4.0, 10.0)
+                                if len(wb) > 200 else 0.0)
+        return self._wave_floor
+
+    def waves_payload(self):
+        if "waves" not in self._wave_cache:
+            wb = self._wave_bars_list()
+            floor = self._wave_min_move()
+            r = W.find_waves(wb, mult=4.0, window=60.0,
+                             max_dur=W.DEFAULT_MAX_DUR, min_move=floor)
+            self._wave_cache["waves"] = {
+                "algo": W.SCRIPT_VERSION,
+                "typical": r["typical"], "threshold": r["threshold"],
+                "min_move": floor,
+                "wave_count": len(r["waves"]), "trend_count": len(r["trends"]),
+                "days": r["days"]}
+        return self._wave_cache["waves"]
+
+    def ignitions_payload(self):
+        if "ignitions" not in self._wave_cache:
+            wb = self._wave_bars_list()
+            floor = self._wave_min_move()
+            d = W.detect_ignition(wb, 4.0, 60.0, floor)
+            self._wave_cache["ignitions"] = {"algo": W.SCRIPT_VERSION,
+                                             "spots": d["spots"]}
+        return self._wave_cache["ignitions"]
+
     # ---- API payloads -----------------------------------------------------
     def meta(self):
         with self.lock:
@@ -198,7 +242,8 @@ class Studio:
         return {"symbol": self.symbol, "source": self.source, "bars": len(self.bars),
                 "range": self.range, "variants": self.variants, "status": status,
                 "capital": self.capital, "risk": self.risk, "default_tf": self.default_tf,
-                "timeframes": list(TF_SECONDS)}
+                "timeframes": list(TF_SECONDS),
+                "wave_algo": W.SCRIPT_VERSION}
 
     def trades_payload(self, name):
         with self.lock:
@@ -249,6 +294,9 @@ th{color:var(--sub);font-weight:500}td:first-child,th:first-child{text-align:lef
 tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}tr.trade.sel{background:rgba(59,130,246,.22)}
 #report{font-family:var(--mono);font-size:12px;white-space:pre-wrap;max-height:340px;overflow:auto;color:var(--text)}
 .monthly{margin:0 16px 16px}
+tr.zero td{color:#fb923c}
+.wavewrap{margin:0 16px 16px}
+.wavewrap .list{max-height:300px;overflow:auto}
 @media(max-width:900px){.grid{grid-template-columns:1fr}}
 </style></head>
 <body>
@@ -258,6 +306,8 @@ tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}tr.trade.
   <span style="flex:1"></span>
   <label class="badge">variant <select id="variant"></select></label>
   <label class="badge">timeframe <select id="tf"></select></label>
+  <label class="badge"><input type="checkbox" id="showIgn"> waves (offline algo)</label>
+  <span class="badge" id="wavebuild" style="color:#38bdf8"></span>
   <button id="resetZoom">Reset zoom</button>
 </header>
 <div class="cards" id="cards"></div>
@@ -272,8 +322,10 @@ tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}tr.trade.
   <div class="panel"><h2>Trade report</h2><div id="report">Click a trade (row or chart dot) to see entry → exit, legs, R, MFE/MAE and exit reason.</div></div>
 </div>
 <div class="panel monthly"><h2>Monthly breakdown</h2><div id="monthly"></div></div>
+<div class="panel wavewrap"><h2>Waves day-by-day — offline algorithm (wave_studio) <span id="wcount" class="badge"></span></h2>
+  <div class="list"><table id="waveDays"><thead><tr><th>day</th><th>bars</th><th>waves</th><th>ign</th><th>up/dn</th><th>biggest</th><th>total</th></tr></thead><tbody></tbody></table></div></div>
 <script>
-let META=null, CANDLES=[], TF=null, VARIANT=null, TRADES=[], SUMMARY=null, MONTHLY=[];
+let META=null, CANDLES=[], TF=null, VARIANT=null, TRADES=[], SUMMARY=null, MONTHLY=[], IGN=[], WAVES=null;
 let view={start:0,count:220}, hover=null, selected=null, dpr=window.devicePixelRatio||1;
 const cv=document.getElementById('chart'), ctx=cv.getContext('2d');
 const $=id=>document.getElementById(id);
@@ -292,8 +344,18 @@ async function loadMeta(){META=await j('/api/meta');
   VARIANT=META.variants[0];vs.value=VARIANT;
   const ts=$('tf');ts.innerHTML='';META.timeframes.forEach(t=>{const o=document.createElement('option');o.value=t;o.textContent=t;ts.appendChild(o);});
   TF=META.default_tf;ts.value=TF;
+  if(META.wave_algo)$('wavebuild').textContent='waves algo '+META.wave_algo;
+  await loadWaves();
   await loadCandles(); await loadTrades(); poll();
 }
+async function loadWaves(){try{const [w,ig]=await Promise.all([j('/api/waves'),j('/api/ignitions')]);
+  WAVES=w;IGN=ig.spots||[];renderWaveDays();}catch(e){$('wavebuild').textContent='waves: error';}}
+function renderWaveDays(){const tb=$('waveDays').querySelector('tbody');const d=WAVES&&WAVES.days||[];
+  $('wcount').textContent=`(${d.length} days · ${WAVES?WAVES.wave_count:0} waves · ${IGN.length} ignitions · threshold ${WAVES?WAVES.threshold:'–'}$)`;
+  const iso=ts=>new Date(ts*1000).toISOString().slice(0,10);
+  const ignByDay={};IGN.forEach(s=>{const k=iso(s.ts);ignByDay[k]=(ignByDay[k]||0)+1;});
+  let h='';d.forEach(r=>{h+=`<tr class="${r.waves?'':'zero'}"><td>${r.date}</td><td>${r.bars}</td><td>${r.waves}</td><td>${ignByDay[r.date]||0}</td><td>${r.up}/${r.down}</td><td>${r.biggest.toFixed(2)}</td><td>${r.total_move.toFixed(1)}</td></tr>`;});
+  tb.innerHTML=h;}
 async function loadCandles(){const d=await j('/api/candles?tf='+TF);CANDLES=d.candles;
   view.count=Math.min(220,CANDLES.length);view.start=Math.max(0,CANDLES.length-view.count);draw();}
 async function loadTrades(){const d=await j('/api/trades?variant='+VARIANT);
@@ -377,6 +439,14 @@ function draw(){const W=cv.clientWidth,H=cv.clientHeight;ctx.clearRect(0,0,W,H);
     if(t.legs>1){ctx.fillStyle='#fbbf24';ctx.font='10px monospace';ctx.fillText('×'+t.legs,ex+6,ey-6);}
     const mx=(ex+xx)/2,my=(ey+xy)/2;ctx.font='11px monospace';ctx.fillStyle=t.net>=0?'#10b981':'#f43f5e';
     ctx.fillText(fmt$(t.net),mx-20,my-6);ctx.restore();});
+  // کندل‌های «شلیک» الگوریتم اپ آفلاین (wave_studio)
+  if(document.getElementById('showIgn').checked){
+    const bLo=vis[0][0],bHi=vis[vis.length-1][0];
+    IGN.forEach(sp=>{if(sp.ts<bLo||sp.ts>bHi)return;
+      const i=idxForTime(sp.ts);if(i<s-1||i>s+n)return;
+      const xx=x(i);const yy=y(CANDLES[i][2])-5;
+      ctx.fillStyle=sp.side==='up'?'rgba(16,185,129,.85)':'rgba(244,63,94,.85)';
+      ctx.beginPath();ctx.moveTo(xx,yy);ctx.lineTo(xx-4,yy-6);ctx.lineTo(xx+4,yy-6);ctx.fill();});}
   // crosshair
   if(hover){const {mx,my}=hover;ctx.strokeStyle='rgba(219,230,251,.3)';ctx.setLineDash([3,3]);
     ctx.beginPath();ctx.moveTo(mx,padT);ctx.lineTo(mx,H-padB);ctx.moveTo(padL,my);ctx.lineTo(W-padR,my);ctx.stroke();ctx.setLineDash([]);
@@ -409,6 +479,7 @@ $('tf').addEventListener('change',async e=>{TF=e.target.value;await loadCandles(
 $('resetZoom').addEventListener('click',()=>{view.count=Math.min(220,CANDLES.length);view.start=CANDLES.length-view.count;draw();});
 $('zoomIn').addEventListener('click',()=>{view.count=Math.round(view.count/1.3);draw();});
 $('zoomOut').addEventListener('click',()=>{view.count=Math.round(view.count*1.3);draw();});
+$('showIgn').addEventListener('change',draw);
 window.addEventListener('resize',resize);
 loadMeta().then(resize);
 </script>
@@ -425,8 +496,16 @@ def make_handler(studio):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Waves-Algo", W.SCRIPT_VERSION)
             self.end_headers()
             self.wfile.write(data)
+
+        def do_HEAD(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
 
         def do_GET(self):
             u = urlparse(self.path)
@@ -439,6 +518,10 @@ def make_handler(studio):
                 tf = (q.get("tf") or [studio.default_tf])[0]
                 tf = tf if tf in TF_SECONDS else studio.default_tf
                 self._send(200, json.dumps({"tf": tf, "candles": studio.candles[tf]}), "application/json")
+            elif u.path == "/api/waves":
+                self._send(200, json.dumps(studio.waves_payload()), "application/json")
+            elif u.path == "/api/ignitions":
+                self._send(200, json.dumps(studio.ignitions_payload()), "application/json")
             elif u.path == "/api/trades":
                 name = (q.get("variant") or [studio.variants[0]])[0]
                 self._send(200, json.dumps(studio.trades_payload(name)), "application/json")
