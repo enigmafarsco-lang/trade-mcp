@@ -28,6 +28,7 @@ TOOLS = [
     ("replay",   "scripts/true_replay.py"),
     ("tune",     "scripts/tune_symbol.py"),
     ("lab",      "scripts/entry_lab.py"),
+    ("tf",       "scripts/fetch_tf.py"),
 ]
 
 print("=" * 62)
