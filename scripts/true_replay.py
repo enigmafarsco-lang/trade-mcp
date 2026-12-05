@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-04.6"
+SCRIPT_VERSION = "2026-12-04.7"
 
 
 def _clock_day(back: int) -> datetime:
@@ -59,7 +59,20 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
     spec = DEFAULT_ALPARI_SPECS[sym]
     digits = int(spec.digits)
     usd_unit = 0.0
+
     feed = ReadOnlyNativeFeed(app_cfg.mcp_url, app_cfg.mcp_token, sym, timeout=20.0)
+    try:
+        feed.connect()          # بدون این، MT5 «session is not initialized» می‌دهد
+    except Exception as e:
+        msg = str(e)
+        if "not initialized" in msg:
+            print(f"     ✗ جلسه‌ی MCP ساخته نشد: {e}")
+        elif "Connection refused" in msg or "cannot reach" in msg:
+            print("     ✗ MT5 جواب نمی‌دهد — سرور MCP خاموش است.")
+            print("       متاتریدر → Tools → Options → MCP")
+        else:
+            print(f"     ✗ اتصال: {type(e).__name__}: {e}")
+        return None
 
     bid0 = ask0 = 0.0
     try:
@@ -239,10 +252,13 @@ def main() -> int:
     print()
 
     failed: list[str] = []
+    from daytrade_mt5_readonly_check import loopback_native
+
     for s in syms:
         try:
-            r = run_symbol(s, args.days, args.commission_per_lot,
-                           args.risk_mult, out, app_cfg)
+            with loopback_native():
+                r = run_symbol(s, args.days, args.commission_per_lot,
+                               args.risk_mult, out, app_cfg)
             if r is None:
                 failed.append(s)
             else:
