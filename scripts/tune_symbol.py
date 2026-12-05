@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import true_replay as tr  # noqa: E402
 
-SCRIPT_VERSION = "2026-12-05.2"
+SCRIPT_VERSION = "2026-12-05.3"
 
 GRID = {
     "sl_atr_mult": (1.2, 1.6, 2.0, 2.4),
@@ -98,6 +98,8 @@ def main() -> int:
     ap.add_argument("--commission-per-lot", type=float, default=3.5)
     ap.add_argument("--warmup-scan", action="store_true",
                     help="همان تنظیم را با طول‌های مختلف گرم‌کردن بزن")
+    ap.add_argument("--by-day", action="store_true",
+                    help="روز به روز چاپ کن تا با replay مقایسه شود")
     args = ap.parse_args()
 
     sym = args.symbol
@@ -210,6 +212,24 @@ def main() -> int:
             b = run_days(bars_all, d2, sym, digits, usd_unit, spread,
                          args.commission_per_lot, spec, {}, w)
             print(f"  {w:>6d} {a:>+10.2f} {b:>+10.2f} {a+b:>+10.2f}")
+        print()
+        return 0
+
+    if args.by_day:
+        print(f"{'='*76}")
+        print("  BY DAY  —  با تنظیم فعلی، هر روز جدا (برای مقایسه با replay)")
+        print(f"{'='*76}")
+        from trade_mcp.m5_candle_trend_engine import (
+            M5CandleTrendEngine, build_m5_pullback_config,
+        )
+        tot = 0.0
+        for day in usable:
+            v = run_days(bars_all, [day], sym, digits, usd_unit, spread,
+                         args.commission_per_lot, spec, {})
+            tot += v
+            print(f"  {day:%Y-%m-%d}  {v:>+9.2f}")
+        print("  " + "-" * 30)
+        print(f"  جمع {tot:>+9.2f}")
         print()
         return 0
 
