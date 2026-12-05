@@ -1,0 +1,4 @@
+#!/bin/sh
+# پوشش برای scripts/entry_anatomy.py
+here=$(dirname "$0")
+exec python3 "$here/scripts/entry_anatomy.py" "$@"
