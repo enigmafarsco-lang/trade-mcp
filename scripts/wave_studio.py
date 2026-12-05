@@ -49,12 +49,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-06.3"
+SCRIPT_VERSION = "2026-12-06.6"
 
 # ── پارامترهای موج که از رابط کاربری قابل تغییرند ──
 DEFAULT_MULT = 4.0
 DEFAULT_WINDOW = 60.0
-DEFAULT_MIN_MOVE = 1.0
+DEFAULT_MIN_MOVE = 0.0   # ۰ = خودکار از خود داده
+DEFAULT_MULT = 4.0
 DEFAULT_MAX_DUR = 600.0
 
 
@@ -368,6 +369,38 @@ def typical_move(ts: list[float], mids: list[float], window: float) -> float:
     return t
 
 
+def suggest_floor(bars: list[dict], window: float = DEFAULT_WINDOW,
+                  mult: float = DEFAULT_MULT, target_per_day: float = 10.0) -> float:
+    """کف دلاری را از خود داده پیشنهاد می‌دهد تا تعداد موج در روز معقول باشد.
+
+    یک عدد ثابت (مثلاً ۱ دلار) در بازار طلا بی‌معنی است: هر نویزی موج
+    می‌شود و روزی ۱۴۷ «موج» می‌دهد. اینجا آستانه از توزیع حرکت‌های
+    خودِ داده گرفته می‌شود، طوری که به تعداد هدف در روز برسیم.
+    """
+    if len(bars) < 200:
+        return DEFAULT_MIN_MOVE
+    ts = [b["ts"] for b in bars]
+    mids = [b["c"] for b in bars]
+    moves = []
+    j = 0
+    n = len(ts)
+    for i in range(0, n, max(1, n // 40000)):
+        while j < n and ts[j] - ts[i] < window:
+            j += 1
+        if j >= n:
+            break
+        moves.append(abs(mids[j] - mids[i]))
+    if not moves:
+        return DEFAULT_MIN_MOVE
+    moves.sort()
+    days = max(1.0, (ts[-1] - ts[0]) / 86400.0)
+    want_total = target_per_day * days
+    # سهم بالایی که «want_total» حرکت را می‌دهد
+    frac = max(1e-4, min(0.5, want_total / max(1, len(moves))))
+    q = (1.0 - frac) * 100.0
+    return round(_pct(moves, q) * mult, 2)
+
+
 def find_waves(bars: list[dict], mult: float = DEFAULT_MULT,
                window: float = DEFAULT_WINDOW, max_dur: float = DEFAULT_MAX_DUR,
                min_move: float = DEFAULT_MIN_MOVE) -> dict:
@@ -389,6 +422,9 @@ def find_waves(bars: list[dict], mult: float = DEFAULT_MULT,
     n = len(mids)
     typ = typical_move(ts, mids, window)
     thr = mult * typ
+    # کف خودکار: وقتی min_move=۰ است، کف همان آستانه‌ی نسبی است. کف
+    # مطلقِ ثابت در بازار واقعی خطرناک است: ۱ دلار روی XAUUSD آن‌قدر
+    # پایین است که هر نویزی موج شمرده می‌شود و ۱۴۷ «موج» در روز می‌دهد.
     floor = max(thr, min_move) if (thr > 0 or min_move > 0) else 0.0
     if floor <= 0:
         return {"typical": round(typ, 4), "threshold": 0.0,
@@ -628,7 +664,7 @@ class Studio:
                 "from": b["from"], "to": b["to"],
                 "version": SCRIPT_VERSION,
                 "mult": self.mult, "window": self.window,
-                "min_move": self.min_move, "risk": self.risk,
+                "min_move": self.min_move, "risk": self.risk, "auto_tf": self.auto_tf(),
                 "usd_unit": self.usd_unit}
 
     def waves(self, mult=None, window=None, min_move=None, max_dur=None) -> dict:
@@ -645,16 +681,62 @@ class Studio:
             self.cache[key] = out
         return out
 
-    def candles(self, frm=None, to=None, limit=4000) -> list[dict]:
+    def candles(self, frm=None, to=None, tf: int = 60, limit=20000) -> list[dict]:
+        """کندل‌ها را در تایم‌فریم داده‌شده **تجمیع** می‌کند، نه نمونه‌برداری.
+
+        نسخه‌ی اول وقتی تعداد کندل از سقف رد می‌شد «هر n اُمی» را برمی‌داشت.
+        نتیجه: هر کندلِ نمایشی open و close از ۷۰ دقیقه فاصله داشت و نمودار
+        شد یک نوار عمودی لعنتی — نه کندل، یک دروغ بصری. تجمیع درست است:
+        open اولین، high بیشترین، low کمترین، close آخرین، حجم جمع.
+        """
         bars = self.bars
         if frm is not None:
             bars = [b for b in bars if b["ts"] >= frm]
         if to is not None:
             bars = [b for b in bars if b["ts"] <= to]
-        if len(bars) > limit:
-            step = len(bars) / limit
-            bars = [bars[int(i * step)] for i in range(limit)]
-        return bars
+        tf = max(1, int(tf))
+        # اگر تایم‌فریم خواسته شده، همیشه تجمیع کن. نسخه‌ی قبلی اینجا
+        # «اگر تعداد کم بود دست نزن» داشت با سقف ۲۰٬۰۰۰ — پس یک هفته
+        # ۱۰٬۰۸۱ کندلی خام می‌ماند و نمودار با انتخاب هم‌خوان نبود.
+        if tf <= 1:
+            return bars[:limit]
+        out: list[dict] = []
+        cur_key = None
+        cur = None
+        for b in bars:
+            k = int(b["ts"] // tf) * tf
+            if k != cur_key:
+                if cur is not None:
+                    out.append(cur)
+                cur_key = k
+                cur = {"ts": k, "o": b["o"], "h": b["h"], "l": b["l"],
+                       "c": b["c"], "v": b["v"]}
+            else:
+                cur["h"] = max(cur["h"], b["h"])
+                cur["l"] = min(cur["l"], b["l"])
+                cur["c"] = b["c"]
+                cur["v"] += b["v"]
+        if cur is not None:
+            out.append(cur)
+        return out
+
+    def auto_tf(self, frm=None, to=None, target=400) -> int:
+        """تایم‌فریمی که ناحیه را در ~target کندل جا بدهد."""
+        bars = self.bars
+        if frm is not None:
+            bars = [b for b in bars if b["ts"] >= frm]
+        if to is not None:
+            bars = [b for b in bars if b["ts"] <= to]
+        if len(bars) <= target:
+            return 0
+        base = bars[1]["ts"] - bars[0]["ts"] if len(bars) > 1 else 60
+        base = max(base, 1)
+        need = base * len(bars) / max(1, target)
+        for tf in (60, 300, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400,
+                   172800, 604800):
+            if tf >= need:
+                return tf
+        return 604800
 
     def trades(self, mult=None, window=None, min_move=None) -> list[dict]:
         mult = self.mult if mult is None else mult
@@ -753,7 +835,7 @@ opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
   <span class="tag off">ORDERS=0</span>
   <label class="f">ضریب <input type="number" id="mult" step="0.5" value="4"></label>
   <label class="f">پنجره <input type="number" id="win" step="10" value="60"></label>
-  <label class="f">کف دلار <input type="number" id="mm" step="0.5" value="1"></label>
+  <label class="f">کف دلار <input type="number" id="mm" step="0.5" value="0" title="۰ = خودکار"></label>
   <button class="p" id="go">شمارش موج</button>
   <button id="fit">نمایش کل</button>
   <span class="legend">
@@ -828,9 +910,15 @@ async function boot(){
   await recount();
 }
 
+let TF=0, TFLABEL='';
 async function loadBars(){
-  const d=await get('/api/candles?from='+view.from+'&to='+view.to+'&limit=5000');
-  BARS=d;
+  const q='?from='+view.from+'&to='+view.to+(TF?'&tf='+TF:'');
+  const d=await get('/api/candles'+q);
+  BARS=d.candles||[];
+  TF=d.tf||0;
+  TFLABEL = TF<=0?'داده‌ی خام':(TF<3600? (TF/60)+'m' : (TF/3600)+'h');
+  $('#src').textContent=META.source+' · '+META.bars.toLocaleString()+' کندل · نمایش '+
+    TFLABEL+' ('+BARS.length.toLocaleString()+')';
   draw();
 }
 
@@ -907,25 +995,35 @@ function draw(){
   ctx.strokeStyle='#20242e'; ctx.lineWidth=1;
   for(let i=0;i<=4;i++){const y=26+i*(H-52)/4;
     ctx.beginPath();ctx.moveTo(PLOT_L,y);ctx.lineTo(W-PLOT_R,y);ctx.stroke();
-    ctx.fillStyle='#8b93a3';ctx.font='10px system-ui';ctx.textAlign='left';
-    ctx.fillText((HI-(HI-LO)*i/4).toFixed(2),4,y+3);}
-  // موج‌ها — ناحیه‌ی رنگی پشت کندل
+    ctx.fillStyle='#8b93a3';ctx.font='11px system-ui';ctx.textAlign='left';
+    ctx.fillText((HI-(HI-LO)*i/4).toFixed(2),4,y+4);}
+  // موج‌ها — ناحیه‌ی رنگی پشت کندل، فقط آن‌هایی که در کادرند،
+  // و فقط اگر به‌قدر کافی بزرگ باشند که دیده شوند (نه یک دیوار رنگ)
+  const vw=view.to-view.from;
   for(const w of WAVES){
+    if(w.start_ts>view.to||w.peak_ts<view.from) continue;
+    const span=Math.abs(w.peak_ts-w.start_ts);
+    if(span < vw*0.0004) continue;        // زیر یک پیکسل ارزش ندارد
     const x1=xOf(w.start_ts), x2=xOf(w.peak_ts);
-    if(x2<0||x1>W) continue;
-    ctx.fillStyle = w.side==='up' ? 'rgba(61,220,132,.09)' : 'rgba(255,92,108,.09)';
+    ctx.fillStyle = w.side==='up' ? 'rgba(61,220,132,.06)' : 'rgba(255,92,108,.06)';
     ctx.fillRect(Math.min(x1,x2),26,Math.max(1,Math.abs(x2-x1)),H-52);
   }
-  // کندل
-  const bw=Math.max(1,plotW()/BARS.length*0.7);
+  // کندل — وقتی بار زیاد است فقط خط بدنه، نه شمع کامل
+  const bw=Math.max(1,plotW()/Math.max(1,BARS.length)*0.7);
+  const dense = bw < 2.0;
   for(const b of BARS){
     const x=xOf(b.ts); if(x<PLOT_L||x>W-PLOT_R+1) continue;
     const up=b.c>=b.o;
-    ctx.strokeStyle=up?'#3ddc84':'#ff5c6c';
-    ctx.fillStyle=up?'#3ddc84':'#ff5c6c';
-    ctx.beginPath();ctx.moveTo(x,yOf(b.h,LO,HI));ctx.lineTo(x,yOf(b.l,LO,HI));ctx.stroke();
+    const col=up?'#3ddc84':'#ff5c6c';
+    ctx.strokeStyle=col; ctx.fillStyle=col;
     const y1=yOf(b.o,LO,HI), y2=yOf(b.c,LO,HI);
-    ctx.fillRect(x-bw/2,Math.min(y1,y2),bw,Math.max(1,Math.abs(y2-y1)));
+    if(dense){
+      ctx.beginPath();ctx.moveTo(x,yOf(b.h,LO,HI));ctx.lineTo(x,yOf(b.l,LO,HI));ctx.stroke();
+      ctx.fillRect(x-0.5,Math.min(y1,y2),1,Math.max(1,Math.abs(y2-y1)));
+    } else {
+      ctx.beginPath();ctx.moveTo(x,yOf(b.h,LO,HI));ctx.lineTo(x,yOf(b.l,LO,HI));ctx.stroke();
+      ctx.fillRect(x-bw/2,Math.min(y1,y2),bw,Math.max(1,Math.abs(y2-y1)));
+    }
   }
   // معامله‌ها
   for(const t of TRADES){
@@ -1045,8 +1143,15 @@ def make_handler(st: Studio):
                 elif u.path == "/api/meta":
                     self._send(200, json.dumps(st.meta()), "application/json")
                 elif u.path == "/api/candles":
-                    bars = st.candles(f("from"), f("to"), int(f("limit", 5000) or 5000))
-                    self._send(200, json.dumps(bars), "application/json")
+                    a_, b_ = f("from"), f("to")
+                    tfq = f("tf")
+                    if tfq is None:
+                        tfv = st.auto_tf(a_, b_)
+                    else:
+                        tfv = int(tfq)
+                    bars = st.candles(a_, b_, tfv)
+                    self._send(200, json.dumps(
+                        {"tf": tfv, "candles": bars}), "application/json")
                 elif u.path == "/api/waves":
                     w = st.waves(f("mult"), f("window"), f("min_move"))
                     self._send(200, json.dumps(w), "application/json")
@@ -1076,7 +1181,8 @@ def main() -> int:
     ap.add_argument("--usd-unit", type=float, default=10.0)
     ap.add_argument("--mult", type=float, default=DEFAULT_MULT)
     ap.add_argument("--window", type=float, default=DEFAULT_WINDOW)
-    ap.add_argument("--min-move", type=float, default=DEFAULT_MIN_MOVE)
+    ap.add_argument("--min-move", type=float, default=DEFAULT_MIN_MOVE,
+                    help="0 = کف خودکار از خود داده (پیشنهاد)")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8797)
     a = ap.parse_args()
@@ -1127,6 +1233,14 @@ def main() -> int:
         print(f"✗ فقط {len(st.bars)} کندل — کم است.", file=sys.stderr)
         return 2
 
+    # کف دلاری: صفر یعنی «خودت از داده حساب کن». یک عدد ثابت سلیقه‌ای
+    # (۱ دلار) در طلا هر نویزی را موج می‌کند و روزی ۱۴۷ موج می‌دهد.
+    if st.min_move <= 0:
+        st.min_move = suggest_floor(st.bars, st.window, st.mult, 10.0)
+        auto_floor = True
+    else:
+        auto_floor = False
+
     t0 = datetime.fromtimestamp(st.bars[0]["ts"], tz=timezone.utc)
     t1 = datetime.fromtimestamp(st.bars[-1]["ts"], tz=timezone.utc)
     print("=" * 78)
@@ -1134,7 +1248,9 @@ def main() -> int:
     print("=" * 78)
     print(f"  منبع:   {st.source}")
     print(f"  کندل:   {len(st.bars):,}   {t0:%Y-%m-%d %H:%M} تا {t1:%Y-%m-%d %H:%M} UTC")
-    print(f"  پارامتر موج: ضریب {st.mult} · پنجره {st.window:.0f}s · کف {st.min_move} دلار")
+    print(f"  پارامتر موج: ضریب {st.mult} · پنجره {st.window:.0f}s · "
+          f"کف {st.min_move} دلار{' (خودکار از داده)' if auto_floor else ''}")
+    print(f"  تایم‌فریم نمایش: خودکار — از خام تا ۱ روز، بسته به بازه")
     print(f"  آدرس:   http://127.0.0.1:{a.port}")
     print("  ORDERS=0 — هیچ سفارشی نمی‌رود.")
     print()

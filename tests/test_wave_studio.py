@@ -207,7 +207,62 @@ ok6, bars6, det6 = _try_csv("weird", "foo,bar,baz,qux,quux,corge\n"
                             "2026-12-01 08:00:00,3650.0,3651.0,3649.0,3650.5,120\n")
 check("سرآمد ناشناخته → استثنا ندهد", ok6, det6)
 
-print("۱۳) main قابل import")
+print("۱۳) BUG: تجمیع، نه نمونه‌برداری — نمودار نباید نوار بشود")
+# نسخه‌ی اول وقتی بار زیاد بود «هر n اُمی» را برمی‌داشت. آن کندل نیست:
+# open و close از ۷۰ دقیقه فاصله داشتند و نمودار شد یک نوار عمودی.
+st2 = W.Studio(mult=4.0, window=60.0, min_move=1.0)
+st2.bars = W.demo_bars(days=30)
+raw = st2.bars
+agg = st2.candles(None, None, 3600)
+check("تجمیع تعداد را کم می‌کند", len(agg) < len(raw), f" {len(agg)} vs {len(raw)}")
+raw_keys = {r["ts"] // 3600 for r in raw}
+check("هر کندل تجمیعی از کندل‌های واقعی ساخته شده",
+      all(a["ts"] // 3600 in raw_keys for a in agg),
+      f" {len(agg)} کندل، {len(raw_keys)} بازه")
+
+# ساختار OHLC باید معنادار بماند
+first_hour = [r for r in raw if r["ts"] // 3600 == raw[0]["ts"] // 3600]
+a0 = agg[0]
+check("open = اولین open", abs(a0["o"] - first_hour[0]["o"]) < 1e-9)
+check("high = بیشترین high", abs(a0["h"] - max(x["h"] for x in first_hour)) < 1e-9)
+check("low = کمترین low", abs(a0["l"] - min(x["l"] for x in first_hour)) < 1e-9)
+check("close = آخرین close", abs(a0["c"] - first_hour[-1]["c"]) < 1e-9)
+check("حجم = مجموع", abs(a0["v"] - sum(x["v"] for x in first_hour)) < 1e-9)
+
+# نکته‌ی اصلی: بدنه‌ی کندلِ نمایشی نباید غول باشد
+bodies = [abs(a["c"] - a["o"]) for a in agg]
+check("بدنه‌ها کوچک و واقعی‌اند", max(bodies) < 50 * max(1, min(bodies) + 0.01),
+      f" biggest body {max(bodies):.2f}")
+
+print("۱۴) auto_tf برای هر بزرگی عدد معقول بدهد")
+for days, want_max in ((1, 300), (10, 7200), (400, 700000)):
+    st2.bars = W.demo_bars(days=min(days, 30))
+    tf = st2.auto_tf()
+    ok = (tf == 0) or (0 < tf <= want_max)
+    check(f"{days} روز → tf={tf}s", ok, f" {tf}")
+
+print("۱۵) BUG: هر بازه‌ای نباید هزاران کندل بدهد")
+# نسخه‌ی قبل سقف ۲۰٬۰۰۰ داشت و بازه‌ی کوچک را تجمیع نمی‌کرد، پس نمودار
+# با انتخاب هم‌خوان نبود.
+st3 = W.Studio()
+st3.bars = W.demo_bars(days=25)
+mid = st3.bars[len(st3.bars)//2]["ts"]
+for span_h, want_max in ((6, 400), (24, 400), (168, 800)):
+    a = mid
+    b = mid + span_h * 3600
+    tf = st3.auto_tf(a, b)
+    got = len(st3.candles(a, b, tf))
+    check(f"{span_h} ساعت → {got} کندل (tf {tf}s)", got <= want_max, f" {got} > {want_max}")
+check("بازه‌ی کوچک با tf=۰ خام می‌ماند",
+      len(st3.candles(mid, mid + 3600, 0)) <= 61,
+      f" {len(st3.candles(mid, mid + 3600, 0))}")
+
+print("۱۶) کف خودکار: یک عدد سلیقه‌ای نباشد")
+fl = W.suggest_floor(st3.bars, 60.0, 4.0, 10.0)
+check("کف مثبت است", fl > 0, f" {fl}")
+check("کف خودکار از خود داده می‌آید نه عدد ثابت", fl != 1.0, f" {fl}")
+
+print("۱۷) main قابل import")
 check("main موجود", hasattr(W, "main"))
 
 print()
