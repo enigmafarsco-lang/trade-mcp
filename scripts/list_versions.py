@@ -24,6 +24,7 @@ TOOLS = [
     ("patched",  "scripts/patched_check.py"),
     ("core",     "scripts/core_preset.py"),
     ("edgecheck","scripts/edge_check.py"),
+    ("simple",   "scripts/simple_replay.py"),
 ]
 
 print("=" * 62)

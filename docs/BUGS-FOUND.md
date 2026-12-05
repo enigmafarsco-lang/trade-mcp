@@ -1,0 +1,286 @@
+# Bugs found in this system, in the order they were found
+
+Every entry states: what the code did, what the right behaviour was, how it
+was found, and — crucially — **whose numbers it invalidated**. An entry without
+that last part is useless, because the whole reason these bugs matter is that
+they moved reported P&L without moving any money.
+
+Status legend: `FIXED` = code changed and verified · `FOUND` = identified, not
+fixed · `SUSPECTED` = mechanism plausible, not reproduced.
+
+---
+
+## B-01 — `usd_per_price_unit` divides by the wrong price for JPY cross pairs
+
+**Status: FOUND.** `src/trade_mcp/multi_symbol_aw_v4.py:104-119`
+
+```python
+if cp == "JPY":
+    return float(self.contract_size) / max(float(mid_price), 1.0)
+```
+
+`mid_price` here is **the symbol's own price**, not USDJPY. For a JPY-quoted
+cross the correct conversion is `contract_size / USDJPY`. Dividing by the
+symbol's own price is only correct for USDJPY itself, where the two are equal.
+
+Worked example from `docs/OFFLINE-M1-BASKET-FA.md`: contract 100 000, 0.05 lots,
+0.16 adverse move, GBPJPY = 210, USDJPY = 160.
+
+| | value of 0.16 move at 0.05 lot |
+|---|---|
+| dividing by GBPJPY (210) | **$3.81** |
+| correct (divide by USDJPY 160) | **$5.00** |
+
+So every GBPJPY/EURJPY/AUDJPY P&L figure in the journal is understated by
+roughly 24%, and the position size chosen from a fixed-risk rule is
+correspondingly **too large** by the same factor.
+
+**Invalidates:** every per-symbol dollar figure for the yen crosses. The sign
+of each trade is unaffected; the magnitude is not. This is the single most
+important bug on this list because it is the only one that would also be wrong
+in live trading, not just in reporting.
+
+---
+
+## B-02 — `stop_at_entry` records the *moved* stop, not the initial stop
+
+**Status: FIXED.** `src/trade_mcp/m5_candle_trend_engine.py:646`
+
+```python
+"stop_at_entry": round(float(b["stop"]), d),
+```
+
+`b["stop"]` is mutated in six places during a trade: breakeven lock (lines 979,
+997) and trailing stop (984, 1002). The field named `stop_at_entry` therefore
+held whatever the stop had become by the time the trade closed.
+
+**Effect:** risk in R was computed against a stop that had already been pulled
+in, so `peak R` was inflated and the stop-width table was meaningless for every
+winner that had been trailed.
+
+**Fixed by** adding `stop_initial`, captured at open and never mutated.
+
+**Invalidates:** the first stop-width table in `docs/YEK-MOO-FA.md`. Re-run
+after the fix in `docs/BAD-BAAD-FA.md`.
+
+---
+
+## B-03 — Peak favourable excursion was never recorded
+
+**Status: FIXED.** `src/trade_mcp/m5_candle_trend_engine.py`
+
+The journal had no field for how far a trade went in your favour before it
+closed. This made two questions unanswerable offline:
+
+- did the entry go green at all, or was it red from the start?
+- how much of an in-trade peak was handed back?
+
+Without it, "the stop is too tight" and "the entry is wrong" produce identical
+journals.
+
+**Fixed by** adding `peak_favorable`. Verified live: rows began carrying the
+field at 170 of 803 and climbed from there.
+
+**Invalidates:** every claim of the form "X% of trades never went green" made
+before the fix. Those were inferred, not measured.
+
+---
+
+## B-04 — 683 of 848 trades had a peak that never existed
+
+**Status: FOUND.** `scripts/backfill_peak.py` audit
+
+Backfilling `peak_favorable` for trades that closed before the field existed
+succeeded for 848 of 890 rows, but agreement with the 165 rows that already had
+a real value was only **151/165 = 91.5%**. The 8.5% disagreement is concentrated
+in trades where M1 data was missing or sparse.
+
+Downstream, the cohort split that had been reported as decisive —
+
+| cohort | trades | net | p |
+|---|---|---|---|
+| journal-peak only | 165 | +22.8 | 0.000 |
+| all-rebuilt | 848 | −0.7 | 0.847 |
+
+— flipped sign. The "compression" result died on this.
+
+**Invalidates:** `docs/GHANOON-PEAK-FA.md`'s headline. Any conclusion drawn from
+a backfilled peak must be re-run with `--require-real-peak`.
+
+---
+
+## B-05 — Runner read code from a different disk than was being edited
+
+**Status: FOUND.**
+
+```
+trade_mcp.__file__ = /media/joshua/SATA500/Trade/trade-mcp/src/trade_mcp/__init__.py
+```
+
+The driver imported from a stale git clone on a removable disk, not from
+`~/trade-mcp-live/src/`. Every "I applied the fix" for some period was applied
+to a tree the process never read.
+
+**Effect:** fixes confirmed as present on disk were not in the running process.
+Any conclusion of the form "we changed the parameter and nothing happened"
+during that window is void — nothing was changed in the code that ran.
+
+**Invalidates:** `docs/TAMIR-IMPORT-FA.md` and any result between the clone
+divergence and the fix.
+
+---
+
+## B-06 — The restart banner was unconditional and contradicted its own output
+
+**Status: FIXED.** `scripts/restart_live_drivers.sh`
+
+It printed
+
+```
+★ این پروسه‌ها کد قدیمی را در حافظه دارند
+```
+
+three lines above a line reporting `peak_favorable: 170`, i.e. above evidence
+that the fix *was* live. A warning that always fires is not a warning.
+
+**Effect:** it nearly caused an unnecessary restart mid-session, which would
+have discarded a running process and its open paper positions.
+
+**Fixed by** computing the banner from the evidence: `peak_favorable` present →
+say the fix is live, do not restart.
+
+**Invalidates:** nothing numerically, but it is on the list because a tool that
+lies about state is indistinguishable from a bug in the data.
+
+---
+
+## B-07 — `--exclude` was added to the driver but not the launcher
+
+**Status: FIXED.**
+
+The driver parsed the flag; the launcher printed a fixed command from a
+`cat <<'EOF'` heredoc that had no flag in it. So the operator could pass
+`--exclude`, see the launcher accept it, copy the printed command, and start a
+full run with nothing excluded.
+
+**Effect:** exactly the failure mode where the operator believes a rule is live
+and it is not. Combines with B-06 into "all status output is untrustworthy".
+
+**Fixed by** generating the launch line with `echo` so the flag survives, and by
+making the launcher print `★` demanding `[exclude] N` in the driver banner.
+
+---
+
+## B-08 — Two live trees, only one of which the driver runs
+
+**Status: FOUND.**
+
+`~/lat-audit` (where downloads land) and `~/trade-mcp-live` (what runs) are
+separate. `bash scripts/x.sh` from the live tree fails when `x.sh` was only
+ever fetched into the audit tree. This produced a string of `No such file or
+directory` results that looked like repository bugs and were not.
+
+**Fixed by** `sync_live.sh`, which previews by default, copies only
+`scripts/*.py|*.sh`, `src/trade_mcp/*.py` and `docs/*.md`, takes a timestamped
+backup, and never touches `logs/` or `reports/`.
+
+---
+
+## B-09 — My own tool had a lookahead row
+
+**Status: FIXED.** `scripts/loss_concentration.py` v1
+
+One row read `همه‌ی نمادهای ضررده +171.52` — that is, "sum of the losing
+symbols" is positive. It was computed by summing the *group* after grouping by
+a label derived from the same window, which is circular. It is now labelled
+`راه‌حل نیست` (not a solution).
+
+**Invalidates:** any use of that row as evidence that symbol selection works.
+
+---
+
+## B-10 — Half-split test compared one day against one day
+
+**Status: FIXED.** `scripts/session_giveback.py`
+
+The tool reported
+
+```
+نیمه‌ی اول  بهترین آستانه = 100
+نیمه‌ی دوم همان آستانه → +197.18
+✓ در نیمه‌ی دوم هم کمک کرد.
+```
+
+But the first four days of the window contain 8 trades and the last four
+contain 753. Only **one day in each half** ever reached +100. The test was n=1
+against n=1 and printed a tick.
+
+**Fixed by** `scripts/patched_check.py`, which reports how many days actually
+touched each threshold and rejects any threshold resting on one or two.
+
+**Invalidates:** the "✓" in `docs/SEH-JALSE-FA.md`.
+
+---
+
+## B-11 — `core` split the halves at the midpoint of the time range
+
+**Status: FIXED.** `scripts/core_preset.py` v1
+
+Same root cause as B-10. Because the early days are nearly empty, the midpoint
+of the timestamp range falls almost at the end of the window. The `نیمه۱`
+column came out **+0.00 for fifteen of nineteen symbols**, which reads as "these
+symbols made nothing in the first half" and actually meant "the first half
+contained no trades from them".
+
+**Fixed by** splitting on day boundaries and printing which days are in which
+half, plus a warning when the split is degenerate.
+
+**Invalidates:** the `نیمه۱` column of the first `core` run.
+
+---
+
+## B-12 — A guard was written and never run
+
+**Status: FOUND.** (process bug, not code)
+
+A robustness check was built into a script — `cuts` was assembled — and never
+executed. The same failure mode as the ATR stop floor, whose calculation was
+present and whose result was never used. A guard that does not run in the run
+it claims to guard is not a guard.
+
+---
+
+## B-13 — Pooling dependent tests into one vote inverted a verdict
+
+**Status: FIXED.**
+
+"6 of 9 tests pass" was reported. The nine cells were `k=2`, `k=3` and `k=5`
+at three cut points. `k=2` nests inside `k=3` nests inside `k=5`; the cuts
+overlap ~90%; `k=5` is noise. Six correlated cells are not six pieces of
+evidence.
+
+**Fixed by** requiring the *same* answer at the same `k` across independent
+cuts, and by printing the per-`k` table instead of a pooled count.
+
+**Invalidates:** every "N of M" summary of the walk-forward from before this.
+
+---
+
+## B-14 — A `p`-value on 33 events
+
+**Status: FOUND.**
+
+`p=0.001` was reported for a cohort of 33 trades. At that size a single trade
+moving the result can move `p` by an order of magnitude.
+
+**Rule adopted:** no verdict from a cohort under ~100 trades, stated in the
+tool rather than in prose.
+
+---
+
+## How to use this file
+
+Before quoting any number from `docs/`, check whether the document predates the
+fix listed here for the mechanism that produced it. The list is ordered by when
+the bug was found, not by severity; **B-01 is the one that still matters**,
+because it is the only one that would also be wrong with real money.
