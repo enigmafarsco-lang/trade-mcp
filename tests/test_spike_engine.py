@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""تست آفلاین موتور اسپایک."""
+import math
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "src"))
+import spike_engine as E  # noqa: E402
+
+F = []
+
+
+def check(n, c, d=""):
+    print(f"  {'✓' if c else '✗'} {n} {'' if c else d}")
+    if not c:
+        F.append(n)
+
+
+def build(quiet=1200, spike=120, step=0.08, start=2000.0, spread=0.30, t0=1764936000.0):
+    """تیک آرام + یک اسپایک صعودی + بازگشت."""
+    ticks = []
+    px = start
+    t = t0
+    for i in range(quiet):
+        px += 0.004 * math.sin(i / 9.0)
+        ticks.append({"ts": t, "bid": px, "ask": px + spread})
+        t += 0.35
+    for i in range(spike):
+        px += step
+        ticks.append({"ts": t, "bid": px, "ask": px + spread})
+        t += 0.35
+    for i in range(quiet):
+        px -= step * 0.4
+        ticks.append({"ts": t, "bid": px, "ask": px + spread})
+        t += 0.35
+    return ticks
+
+
+print("۱) اسپایک صعودی → باید معامله‌ی خرید بزند")
+ticks = build()
+p = E.SpikeParams(usd_per_unit=10.0, risk_usd=50.0, commission_per_lot=0.0)
+r = E.run_spike(ticks, p)
+s = E.summarize(r["trades"])
+check("سیگنال دارد", r["signals"] > 0, f" signals={r['signals']}")
+check("معامله دارد", s["n"] > 0, f" n={s['n']}")
+check("خرید دارد", any(t["side"] == "buy" for t in r["trades"]),
+      f" {[t['side'] for t in r['trades']]}")
+
+print("۲) اسپایک صعودی با ورود خرید باید سود بدهد")
+check("خالص مثبت", s["net"] > 0, f" net={s['net']}")
+
+print("۳) بازار آرام بدون اسپایک → معامله‌ی کم")
+calm = build(spike=0)
+rc = E.run_spike(calm, p)
+sc = E.summarize(rc["trades"])
+check("بدون اسپایک، معامله صفر یا کم", sc["n"] <= 2, f" n={sc['n']}")
+
+print("۴) اسپایک نزولی → فروش")
+down = []
+px = 2000.0
+t = 1764936000.0
+for i in range(1200):
+    px += 0.004 * math.sin(i / 9.0)
+    down.append({"ts": t, "bid": px, "ask": px + 0.30}); t += 0.35
+for i in range(120):
+    px -= 0.08
+    down.append({"ts": t, "bid": px, "ask": px + 0.30}); t += 0.35
+rd = E.run_spike(down, p)
+check("فروش دارد", any(t["side"] == "sell" for t in rd["trades"]),
+      f" {[t['side'] for t in rd['trades']]}")
+
+print("۵) کمتر از ۱۰۰ تیک → خروجی خالی")
+check("خالی", E.run_spike(ticks[:50], p)["trades"] == [])
+
+print("۶) ریسک رعایت شود (بدترین باخت نزدیک risk_usd)")
+worst = min((t["pnl"] for t in r["trades"]), default=0)
+check("بدترین باخت > -risk×1.5", worst > -p.risk_usd * 1.5, f" worst={worst}")
+
+print("۷) استاپ و خروج واقعاً کار کنند")
+check("دلیل خروج معتبر", all(t["reason"] in ("stop", "retrace", "timeout", "eof")
+                            for t in r["trades"]),
+      f" {set(t['reason'] for t in r['trades'])}")
+
+print("۸) summarize با لیست خالی")
+z = E.summarize([])
+check("n=0", z["n"] == 0)
+check("net=0", z["net"] == 0.0)
+
+print("۹) main قابل import")
+check("main موجود", hasattr(E, "main"))
+
+print()
+if F:
+    print(f"✗ {len(F)} شکست: {', '.join(F)}")
+    sys.exit(1)
+print("✓ همه پاس")

@@ -35,6 +35,7 @@ TOOLS = [
     ("ticks",    "scripts/ticks_probe.py"),
     ("scan",     "scripts/spike_scan.py"),
     ("clock",    "scripts/clock_check.py"),
+    ("spikebot", "scripts/spike_engine.py"),
 ]
 
 print("=" * 62)
