@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-04.3"
+SCRIPT_VERSION = "2026-12-04.4"
 
 
 def _clock_day(back: int) -> datetime:
@@ -188,19 +188,32 @@ def main() -> int:
     totals: dict[str, float] = {}
     try:
         from trade_mcp.config import Config, load_dotenv
-        load_dotenv(ROOT / ".env")
-        app_cfg = Config.from_env()
     except Exception as e:
-        print(f"✗ خواندن .env نشد: {type(e).__name__}: {e}", file=sys.stderr)
-        print(f"  مسیر انتظاری: {ROOT / '.env'}", file=sys.stderr)
+        print(f"✗ ایمپورت config شکست خورد: {type(e).__name__}: {e}", file=sys.stderr)
         return 2
+
+    # .env را از همه‌جای محتمل بخوان. روی این ماشین .env در ~/trade-mcp-live
+    # است، نه در ~/lat-audit (که فقط کد در آن است).
+    tried = []
+    for cand in [Path.cwd() / ".env",
+                 Path.home() / "trade-mcp-live" / ".env",
+                 Path.home() / "lat-audit" / ".env",
+                 ROOT / ".env"]:
+        tried.append(cand)
+        if cand.is_file():
+            load_dotenv(cand)
+    app_cfg = Config.from_env()
+
+    src = next((str(c) for c in tried if c.is_file()), "(هیچ .env پیدا نشد)")
     if not app_cfg.mcp_token:
-        print(f"✗ MCP_TOKEN خالی است.", file=sys.stderr)
-        print(f"  .env خوانده شد از: {ROOT / '.env'}", file=sys.stderr)
-        print(f"  کلیدها باید MCP_URL و MCP_TOKEN باشند.", file=sys.stderr)
-        print(f"  الان MCP_URL = {app_cfg.mcp_url}", file=sys.stderr)
+        print("✗ توکن MT5 پیدا نشد.", file=sys.stderr)
+        print(f"  .env جست‌وجو شد: ", file=sys.stderr)
+        for c in tried:
+            print(f"    {'✓' if c.is_file() else '✗'} {c}", file=sys.stderr)
+        print("  هر فایلی که پیدا شد خوانده شد ولی MCP_TOKEN خالی بود.", file=sys.stderr)
+        print("  دنبال یکی از این کلیدها بگرد: MCP_TOKEN / MT5_MCP_TOKEN", file=sys.stderr)
         return 2
-    print(f"  MT5: {app_cfg.mcp_url}")
+    print(f"  MT5: {app_cfg.mcp_url}   (کلید از {src})")
     print()
 
     for s in syms:
