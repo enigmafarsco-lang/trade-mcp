@@ -28,12 +28,25 @@ class LabChampions(ChampionsPaperEngine):
                  lab_regime_er_min: float = 0.0, lab_regime_er_n: int = 24,
                  lab_chop_max: float = 0.0, lab_chop_n: int = 14,
                  lab_m5_sess_start: int = -1, lab_m5_sess_end: int = -1,
-                 lab_disable_h1: bool = False, **kw):
+                 lab_disable_h1: bool = False, lab_xexit: bool = False,
+                 lab_xsame: bool = False, **kw):
         super().__init__(**kw)
         # Feed-conditional engine switch (default off): skip H1_DONCHIAN50_LONDON
         # entries entirely. M5 alignment still uses H1 bars; only H1 entries vetoed.
         self.lab_disable_h1 = bool(lab_disable_h1)
         self.lab_h1_blocks = 0
+        # Cross-engine early exit (default off): when one engine opens a NEW position
+        # OPPOSITE to the other engine's already-open position and that position is
+        # underwater (floating net <= 0), close it at market. Prospective form of the
+        # "big losing outer trade with a winning inner trade" observation — decided at
+        # signal time, never by deleting losers after the fact.
+        self.lab_xexit = bool(lab_xexit)
+        self.lab_xexits = 0
+        # Same-direction handover (default off): a fresh SAME-side entry on one engine
+        # closes the other engine's open position while it is underwater — the tight
+        # engine "takes over" the direction. Tests the user's big-loser/inner-winner idea.
+        self.lab_xsame = bool(lab_xsame)
+        self.lab_xsames = 0
         # Literature-grounded regime gates (default off): Kaufman ER veto, CHOP veto,
         # gold session window. ER/CHOP computed on CLOSED H1 bars, gate both engines;
         # session window gates M5 only (H1 engine is already London 08-16).
@@ -102,7 +115,46 @@ class LabChampions(ChampionsPaperEngine):
             h1 = kw.get("h1_bars") or []
             closed = h1[:-1] if (h1 and float(h1[-1][0]) + 3600.0 > ts) else h1
             self._lab_regime_update(closed)
-        return super().on_bars(**kw)
+        events = super().on_bars(**kw)
+        return self._lab_xexit_scan(events, float(kw.get("bid", 0.0)),
+                                    float(kw.get("ask", 0.0)), ts)
+
+    def _lab_xexit_scan(self, events: list, bid: float, ask: float, ts: float) -> list:
+        """After any bar/tick: a fresh entry on one engine may close the OTHER engine's
+        already-open position, but only while that position is losing (floating net<=0).
+        lab_xexit: fires on OPPOSITE-side entries (contradiction cut).
+        lab_xsame: fires on SAME-side entries (tight engine takes over the direction).
+        Decided at signal time from information available then — never hindsight."""
+        if (not self.lab_xexit and not self.lab_xsame) or not events or bid <= 0 or ask <= 0:
+            return events
+        for ev in list(events):
+            if ev.get("type") != "OPEN":
+                continue
+            p = ev.get("position") or {}
+            eng = p.get("engine")
+            other = self.ENGINE_H1 if eng == self.ENGINE_M5 else self.ENGINE_M5
+            op = self.positions.get(other)
+            if op is None:
+                continue
+            same = op["side"] == p.get("side")
+            if same and not self.lab_xsame:
+                continue
+            if not same and not self.lab_xexit:
+                continue
+            if float(op["opened_at"]) >= ts:
+                continue  # both opened at this same instant — no "older" position to cut
+            ex = bid if op["side"] == "buy" else ask
+            net = ((ex - op["entry"]) if op["side"] == "buy" else (op["entry"] - ex)) \
+                * op["volume"] * self.multiplier
+            if net <= 0.0:
+                reason = "lab_xsame" if same else "lab_xexit"
+                closed = self._close_position(engine=other, exit_px=ex, ts=ts, reason=reason)
+                events.append({"type": "CLOSE", "trade": closed})
+                if same:
+                    self.lab_xsames += 1
+                else:
+                    self.lab_xexits += 1
+        return events
 
     def _lab_regime_update(self, closed_h1: list) -> None:
         # Kaufman Efficiency Ratio over N closed H1 bars: |net| / sum|deltas|.
@@ -169,7 +221,7 @@ class LabChampions(ChampionsPaperEngine):
                 ex = bid if side == "buy" else ask
                 closed = self._close_position(engine=self.ENGINE_M5, exit_px=ex, ts=ts, reason="lab_giveback")
                 events.append({"type": "CLOSE", "trade": closed})
-        return events
+        return self._lab_xexit_scan(events, bid, ask, ts)
 
     def _process_closed_m5(
         self,

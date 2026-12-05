@@ -53,6 +53,16 @@ VARIANTS: dict[str, dict] = {
     # Exness path, spread 0.16->0.40 left H1 ~flat (-1.3%) while M5 fell -5.6%. H1 is
     # spread-robust; its Alpari weakness is period-specific. Kept as a lab tool, NOT recommended.
     "pyr1r_m5only":    {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_disable_h1": True},
+    # --- batch 7: cross-engine early exit. User observation: a big outer trade was
+    # losing while an inner trade (the OTHER engine, not a pyramid child) won.
+    # Honest prospective form: a fresh opposite-side entry closes the other engine's
+    # open position ONLY while it is underwater. No hindsight deletion of losers.
+    "pyr1r_xexit":     {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_xexit": True},
+    # Same-direction handover: the observed loser-outer/winner-inner pairs are ALL
+    # same-direction (wide-stop engine stopped on a pullback while the tight engine
+    # caught a small move inside the span). This cuts the underwater outer when the
+    # other engine re-confirms its direction. Risk: aborts big H1 trend rides.
+    "pyr1r_xsame":     {"lab_pyr_step_r": 1.0, "lab_pyr_frac": 1.0, "lab_pyr_max_legs": 3, "lab_xsame": True},
     # --- batch 2: chandelier trail + combinations of the two winning knobs ---
     "chand25":         {"lab_trail_mode": "chandelier", "lab_chandelier_atr": 2.5},
     "chand20":         {"lab_trail_mode": "chandelier", "lab_chandelier_atr": 2.0},

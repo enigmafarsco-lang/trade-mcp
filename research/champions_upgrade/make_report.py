@@ -96,6 +96,69 @@ bs, ps = B['summary'], P['summary']
 obs, ops = OB['summary'], OP['summary']
 ybs, yps = YB['summary'], YP['summary']
 
+# --- batch 7: cross-engine early exit (user's big-loser/inner-winner idea) ---
+from datetime import datetime, timezone
+xJ = json.load(open(R + '/results_xexit_oos3.json'))
+XO = {r['variant']: r for r in xJ}
+XT = json.load(open(R + '/results_xsame_train.json'))[0]
+def _xscan(trs):
+    opp = 0; cases = []
+    for a in trs:
+        for b in trs:
+            if b is a or a['engine'] == b['engine']: continue
+            if a['opened_at'] < b['opened_at'] < a['closed_at']:
+                if a['side'] != b['side']: opp += 1
+                if a['net_after_cost_usd'] < 0 and b['net_after_cost_usd'] > 0:
+                    cases.append((a, b))
+    return opp, cases
+_xopp_t, _xcases_t = _xscan(P['trades'])
+_xopp_o, _xcases_o = _xscan(OP['trades'])
+_xn_trades = len(P['trades']) + len(OP['trades'])
+xsame_o = XO['pyr1r_xsame']['summary']; xexit_o = XO['pyr1r_xexit']['summary']
+xsame_t = XT['summary']
+_xd_o = xsame_o['net_after_cost_usd'] - ops['net_after_cost_usd']
+_xd_t = xsame_t['net_after_cost_usd'] - ps['net_after_cost_usd']
+_xfires_o = sum(1 for t in XO['pyr1r_xsame']['trades'] if t['exit_reason'] == 'lab_xsame')
+_xfires_t = sum(1 for t in XT['trades'] if t['exit_reason'] == 'lab_xsame')
+def _xdate(ts): return datetime.fromtimestamp(ts, timezone.utc).strftime('%m-%d')
+def _xexample(ref_trades, x_trades, mmdd):
+    for t in x_trades:
+        if t['exit_reason'] == 'lab_xsame' and _xdate(t['opened_at']) == mmdd:
+            ref = next((r for r in ref_trades if r['engine'] == t['engine'] and r['opened_at'] == t['opened_at']), None)
+            if ref: return (t['net_after_cost_usd'], ref['net_after_cost_usd'], t['engine'][:2], t['side'])
+    return (0.0, 0.0, '?', '?')
+_xex_t = _xexample(P['trades'], XT['trades'], '04-21')
+_xex_o = _xexample(OP['trades'], XO['pyr1r_xsame']['trades'], '11-28')
+_xcase_rows = "\n".join(
+    f"| {fa(_xdate(a['opened_at']))} | {a['engine'][:2]} {a['side']} | {usd(a['net_after_cost_usd'])} | {b['engine'][:2]} {b['side']} | {usd(b['net_after_cost_usd'])} |"
+    for a, b in _xcases_t)
+xexit_section = f"""### ۶-۱۳) «مادرِ ضررده و بچه‌ی سودده» — پاک‌کردنِ ضررده‌ها تقلبِ پس‌نگر است؛ نسخه‌ی صادقانه آزموده و رد شد
+
+مشاهده‌ی کاربر: در لاگ بعضی معامله‌های بزرگ (بیرونی) ضررده بودند و معامله‌ی کوچکِ داخلِ بازه‌شان سودده؛ پیشنهاد حذفِ آن ضررده‌ها.
+
+**۱) آن «بچه» بچه‌ی هرم نیست.** لایه‌های هرم همان پوزیشنِ مادرند (همان جهت، یک سود/زیانِ واحد) — «مادر ضررده + بچه‌ی سودده» درونِ هرم ناممکن است. معامله‌ی داخلی موتورِ دیگر است. بررسی {fa(_xn_trades)} معامله روی train+OOS: **{fa(_xopp_t + _xopp_o)} هم‌پوشانیِ خلافِ جهت** — دو موتور هرگز علیه هم پوزیشن نگرفتند (فیلترِ هم‌راستاییِ M5 از قبل جلویش را می‌گیرد). الگو {fa(len(_xcases_t))} بار در train دیده شد، همه **هم‌جهت**: موتورِ استاپ‌پهن روی پولبک استاپ خورد و موتورِ چابک حرکتِ کوچکِ هم‌جهت را گرفت:
+
+| تاریخ | بیرونی | net$ | داخلی | net$ |
+| :--- | :--- | ---: | :--- | ---: |
+{_xcase_rows}
+
+**۲) پاک‌کردنِ ضررده‌ها بعد از دیدنِ نتیجه = تقلبِ پس‌نگر.** در زنده نمی‌دانی کدام معامله ضرر می‌شود؛ حذفشان گزارش را دروغ می‌کند.
+
+**۳) نسخه‌ی صادقانه (تصمیم در لحظه‌ی سیگنال، نه بعد از نتیجه) آزموده شد:**
+- `pyr1r_xexit` (ورودِ خلافِ جهتِ موتورِ دیگر ⇒ بستنِ پوزیشنِ ضررده‌ی باز): **{fa('0')} بار فعال شد** — اصلاً موردی نبود.
+- `pyr1r_xsame` (ورودِ هم‌جهتِ موتورِ دیگر ⇒ بستنِ پوزیشنِ ضررده‌ی باز، «تحویلِ جهت»): train {fa(_xfires_t)} بار، OOS {fa(_xfires_o)} بار فعال شد:
+
+| پنجره | pyramid_1r net$ | xsame net$ | اختلاف | DD pyramid | DD xsame |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| train | {usd(ps['net_after_cost_usd'])} | {usd(xsame_t['net_after_cost_usd'])} | {usd(_xd_t)} | {fa(f"{ps['max_dd_usd_after']:.2f}")} | {fa(f"{xsame_t['max_dd_usd_after']:.2f}")} |
+| OOS | {usd(ops['net_after_cost_usd'])} | {usd(xsame_o['net_after_cost_usd'])} | {usd(_xd_o)} | {fa(f"{ops['max_dd_usd_after']:.2f}")} | {fa(f"{xsame_o['max_dd_usd_after']:.2f}")} |
+
+**چرا بدتر شد؟** همان ماشه‌ای که ضررده‌ها را می‌برد، برنده‌های بزرگ را هم وقتی موقتاً زیرِ آب‌اند می‌کشد: در train معامله‌ی {_xex_t[2]} {_xex_t[3]} ({fa('04-21')}) در {usd(_xex_t[0])} بسته شد ولی در اصل {usd(_xex_t[1])} سود می‌داد؛ در OOS ({fa('11-28')}) در {usd(_xex_o[0])} بسته شد ولی اصل {usd(_xex_o[1])}. ضررهای موتورِ استاپ‌پهن **هزینه‌ی** برنده‌های بزرگ‌اند.
+
+**حکم:** رد شد. قانونِ مادر/بچه نقض نشده بود (بچه‌های هرم همیشه هم‌جهت‌اند و دو موتور هرگز خلافِ هم وارد نمی‌شوند). هر دو کلید پیش‌فرض-خاموش به‌عنوان ابزار لب ماندند؛ `pyramid_1r` دست‌نخورده می‌ماند."""
+xexit_reject_row = f"| **pyr1r_xexit / pyr1r_xsame** | حذفِ مادرِ ضررده وقتی موتورِ دیگر وارد می‌شود | xexit: {fa('0')} فعالیت؛ xsame: train {usd(_xd_t)}، OOS {usd(_xd_o)}، DD بدتر | ✗ رد — برنده‌های بزرگ را هم می‌کشد |"
+
+
 # --- anatomy stats (train baseline) ---
 t = B['trades']
 gp = sum(x['net_after_cost_usd'] for x in t if x['net_after_cost_usd'] > 0)
@@ -581,6 +644,8 @@ doc += f"""
 **حکم:** هر دو موتور نگه داشته می‌شوند (`pyramid_1r`). این زاویه افزایشِ سود نداد ولی یک تأییدِ استحکام داد: استراتژی به پهن‌شدنِ اسپرد مقاوم است. `pyr1r_m5only` به‌عنوان ابزارِ لب ماند (پیش‌فرض خاموش، توصیه نمی‌شود).
 
 
+{xexit_section}
+
 ---
 
 ## ۷) ایده‌های رد شده
@@ -596,6 +661,7 @@ doc += f"""
 | cooldown_1/2 | ضد churn | = baseline | ✗ بی‌اثر (ورود signal-gated است) |
 | time_stop_6 | بستن زودهنگام | {usd(get(train, 'time_stop_6')['summary']['net_after_cost_usd'], 1)} (بدتر) | ✗ moverها را کشت |
 | fast_cut_off | حذف برش سریع | {usd(get(train, 'fast_cut_off')['summary']['net_after_cost_usd'], 1)} (بدتر) | ✗ fast_cut ارزشمند است |
+{xexit_reject_row}
 
 **درس adx_no_cap مهم‌ترین درس روش‌شناختی است:** روی train جذاب بود — سقف ADX واقعاً **{fa(adx_blocked)} سیگنال** را در ۶ ماه مسدود کرده بود، و برداشتنش {fa(len(added))} معامله‌ی M5 اضافه کرد ({usd(added_net)} دلار، {fa(added_w)} برد، {fa(added_big)} تای بزرگ ≥۲R). ولی روی OOS **معکوس شد** — PF از {n(obs['pf'])} به {n(get(oos, 'adx_no_cap')['summary']['pf'])} افتاد. اگر فقط train را گزارش می‌کردم، این را «کشف» می‌نامیدم. اعتبارسنجی OOS جلوی این خطا را گرفت. **این دقیقاً دامی است که López de Prado هشدار می‌دهد و ممیزی هم دوبار در آن افتاده بود.**
 
