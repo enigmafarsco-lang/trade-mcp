@@ -49,7 +49,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-07.4"
+SCRIPT_VERSION = "2026-12-07.5"
 
 # ── تایم‌فریم‌های قابل انتخاب ──
 TFS: dict[str, int] = {
@@ -1392,9 +1392,35 @@ def make_handler(st: Studio):
     return H
 
 
+def find_csv(start: Path, max_depth: int = 3) -> Path | None:
+    """نزدیک‌ترین CSV کندلی از پوشه‌ی جاری به بعد.
+
+    مالک مسیر جعلی را کپی کرد و اپ گفت «فایل نیست». مسیر حدس زدن کار من
+    نیست؛ اگر خودش مسیر نداشت، همین تابع فایل را پیدا می‌کند. ترتیب:
+    اول فایل‌های هم‌نام XAU، بعد بزرگ‌ترین CSV.
+    """
+    start = start.resolve()
+    roots = [start] + [q for q in start.parents][:2]
+    cands: list[Path] = []
+    for root in dict.fromkeys(roots):
+        for pat in ("*.csv", "*.CSV", "*.txt"):
+            for k in range(max_depth + 1):
+                cands.extend(root.glob("/".join(["*"] * k + [pat]) if k else pat))
+        if cands:
+            break
+    cands = [c for c in cands if c.is_file() and c.stat().st_size > 2000]
+    if not cands:
+        return None
+    gold = [c for c in cands if "xau" in c.name.lower() or "gold" in c.name.lower()]
+    pick = gold or cands
+    pick.sort(key=lambda c: c.stat().st_size, reverse=True)
+    return pick[0].resolve()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="استودیوی موج — آفلاین، فقط خواندن، ORDERS=0")
-    ap.add_argument("--csv", help="فایل CSV کندل (متاتریدر یا ساده)")
+    ap.add_argument("--csv", nargs="?", const="__auto__",
+                    help="فایل CSV کندل. اگر مسیر ندهی، خودش نزدیک‌ترین CSV را پیدا می‌کند")
     ap.add_argument("--ticks", help="فایل JSONL تیک")
     ap.add_argument("--ticks-dir", help="دایرکتوری s1_ticks_<SYMBOL>_*.jsonl")
     ap.add_argument("--demo", action="store_true", help="داده‌ی ساختگی برای آزمون اپ")
@@ -1417,9 +1443,25 @@ def main() -> int:
         st.source = "ساختگی (آزمون اپ)"
         st.synthetic = True
     elif a.csv:
-        p = Path(a.csv).expanduser()
+        if a.csv == "__auto__":
+            found = find_csv(Path.cwd())
+            if not found:
+                print("✗ هیچ CSV کندلی در این پوشه پیدا نکردم.", file=sys.stderr)
+                print("  با --csv مسیرِ فایل را بده، یا --demo.", file=sys.stderr)
+                return 2
+            print(f"  خودکار پیدا شد: {found}")
+            p = found
+        else:
+            p = Path(a.csv).expanduser()
         if not p.exists():
+            # مسیر غلط تایپ شده؟ خودمان دنبال فایل بگردیم و پیشنهاد دهیم
+            near = find_csv(Path.cwd())
             print(f"✗ فایل نیست: {p}", file=sys.stderr)
+            if near:
+                print(f"  ولی این پیدا شد: {near}", file=sys.stderr)
+                print(f"  پس این را بزن:  python3 wave_studio.py --csv {near}", file=sys.stderr)
+            else:
+                print("  مسیر را از خروجی «ls -l» همان پوشه کپی کن.", file=sys.stderr)
             return 2
         bars, note = load_csv(p)
         if not bars:

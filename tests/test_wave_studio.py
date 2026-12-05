@@ -338,7 +338,37 @@ check("نشانه‌های معامله با زوم کوچک می‌شوند", "
 check("برچسب‌ها روی هم نمی‌افتند", "labelBox.some" in _h)
 check("کلید خاموش‌کردن معامله‌ها هست", 'id="showTr"' in _h)
 
-print("۲۰) main قابل import")
+print("۲۰) پیدا کردن خودکار CSV — مسیر جعلی دیگر اپ را نمی‌خواباند")
+import tempfile, os
+_td = tempfile.mkdtemp()
+import shutil
+shutil.copy("/tmp/cstest/XAUUSD_i_M1.csv", os.path.join(_td, "XAUUSD_i_M1.csv"))
+_found = W.find_csv(Path(_td))
+check("فایل CSV بدون مسیر پیدا می‌شود", _found is not None and _found.name == "XAUUSD_i_M1.csv", f" {_found}")
+check("فایل هم‌نام XAU اولویت دارد", _found is not None and "xau" in _found.name.lower())
+# واقعاً اجرا: --csv بدون مسیر باید خودش فایل را پیدا کند و بالا بیاید
+import subprocess, time as _t, urllib.request
+_pr = subprocess.Popen([sys.executable, str(Path(W.__file__)), "--csv", "--port", "8823"],
+                       cwd=_td, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       text=True, bufsize=1)
+_ok = False
+_t0 = _t.time()
+while _t.time() - _t0 < 25:
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8823/api/meta", timeout=2) as _r:
+            _ok = b"XAUUSD" in _r.read()
+        if _ok:
+            break
+    except Exception:
+        _t.sleep(0.5)
+_pr.terminate()
+try:
+    _pr.wait(timeout=5)
+except Exception:
+    _pr.kill()
+check("--csv بدون مسیر: خودش فایل را پیدا و بالا می‌آورد", _ok)
+
+print("۲۱) main قابل import")
 check("main موجود", hasattr(W, "main"))
 
 print()
