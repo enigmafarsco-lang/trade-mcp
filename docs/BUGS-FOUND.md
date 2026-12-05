@@ -344,3 +344,6 @@ because it is the only one that would also be wrong with real money.
 | B-51 | JSONL: `%S` کسر ثانیه (`07:00:00.088`) را نمی‌خورد → همه‌ی تیک‌ها دور ریخته می‌شدند | `wave_studio.py` |
 | B-52 | `find_spikes` انتهای باز زیگزاگ را نمی‌بست → چه «۰» و چه بی‌شمار | `tick_feed.py` |
 | B-53 | **پورت ۸۷۹۶ که مال استودیوی قهرمان بود را برای اپ جدید برداشتم** — هر اپ پورت خودش را دارد | `wave_studio.py` |
+| B-54 | **`load_csv` سرآمد `time_utc` را نمی‌شناخت** → `KeyError: 'date'`، اپ با فایل واقعی مالک بالا نمی‌آمد. تست من `<DATE>/<TIME>` داشت، پس نگرفت | `wave_studio.py` |
+| B-55 | **BOM یونیکد ستون اول را `\ufeffdate` می‌کرد** → همان KeyError با فایل واقعی متاتریدر | `wave_studio.py` |
+| B-56 | اکسپورت `FILE_ANSI` (cp1252) با `utf-8` خوانده می‌شد → کاراکتر خراب در سرآمد | `wave_studio.py` |

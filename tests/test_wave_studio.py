@@ -150,7 +150,64 @@ check("۵ تیک", len(jt) == 5, f" {len(jt)}")
 check("زمان‌ها صعودی", all(jt[i]["ts"] <= jt[i + 1]["ts"] for i in range(4)))
 Path(tmp2).unlink()
 
-print("۱۲) main قابل import")
+print("۱۲) هر قالبی که متاتریدر می‌دهد — بدون KeyError")
+import tempfile as _tf
+import datetime as _dt
+
+
+def _try_csv(name, data, enc="utf-8"):
+    pth = Path(_tf.mkstemp(suffix=".csv")[1])
+    pth.write_bytes(data.encode(enc))
+    try:
+        bars, note = W.load_csv(pth)
+        ok = bool(bars)
+        detail = f" {len(bars)} کندل — {note[:40]}" if bars else f" خوانده نشد: {note}"
+        return ok, bars, detail
+    except Exception as e:  # noqa: BLE001
+        return False, [], f" استثنا {type(e).__name__}: {e}"
+    finally:
+        pth.unlink()
+
+# ۱) سرآمد واقعی ExportGoldM1.mq5 — همان فایلی که مالک دارد.
+#    این سرآمد دقیقاً همان چیزی است که با KeyError اپ را انداخت.
+hdr = "time_utc,open,high,low,close,tick_volume,spread_points\n"
+body = "".join(
+    f"2026-12-0{d}\t0{h}:00:00,3650.0,3651.0,3649.0,3650.5,120,35\n".replace("\t", " ")
+    for d in (1, 2) for h in (8, 9))
+ok, bars, det = _try_csv("time_utc", hdr + body)
+check("اکسپورت متاتریدر (time_utc)", ok, det)
+check("تاریخ درست خوانده شد", ok and
+      _dt.datetime.fromtimestamp(bars[0]["ts"], _dt.timezone.utc).strftime("%Y-%m-%d %H") == "2026-12-01 08",
+      det)
+
+# ۲) همان فایل با BOM — فایلی که روی دیسک مالک است BOM دارد
+ok2, bars2, det2 = _try_csv("bom", hdr + body, enc="utf-8-sig")
+check("با BOM یونیکد", ok2 and len(bars2) == len(bars), det2)
+
+# ۳) متاتریدر قدیمی <DATE> <TIME> با تب
+old = ("<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\n"
+       "2026.12.03\t08:00:00\t3650.10\t3650.90\t3649.80\t3650.55\t120\n"
+       "2026.12.03\t08:01:00\t3650.55\t3651.20\t3650.40\t3651.00\t98\n")
+ok3, bars3, det3 = _try_csv("mt5old", old)
+check("متاتریدر <DATE>/<TIME>", ok3 and len(bars3) == 2, det3)
+check("ساعتش خورده نشد", ok3 and
+      _dt.datetime.fromtimestamp(bars3[0]["ts"], _dt.timezone.utc).strftime("%H:%M") == "08:00", det3)
+
+# ۴) بدون سرآمد
+ok4, bars4, det4 = _try_csv("nohdr", "\n".join(
+    f"2026-12-01 0{h}:00:00,3650.0,3651.0,3649.0,3650.5,120" for h in (8, 9)))
+check("بدون سرآمد", ok4 and len(bars4) == 2, det4)
+
+# ۵) انکودینگ ANSI
+ok5, bars5, det5 = _try_csv("ansi", hdr + body, enc="cp1252")
+check("انکودینگ ANSI", ok5 and len(bars5) == len(bars), det5)
+
+# ۶) سرآمد کاملاً ناشناخته — باید بخواند، نه اینکه استثنا بدهد
+ok6, bars6, det6 = _try_csv("weird", "foo,bar,baz,qux,quux,corge\n"
+                            "2026-12-01 08:00:00,3650.0,3651.0,3649.0,3650.5,120\n")
+check("سرآمد ناشناخته → استثنا ندهد", ok6, det6)
+
+print("۱۳) main قابل import")
 check("main موجود", hasattr(W, "main"))
 
 print()

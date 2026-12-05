@@ -49,7 +49,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-06.2"
+SCRIPT_VERSION = "2026-12-06.3"
 
 # ── پارامترهای موج که از رابط کاربری قابل تغییرند ──
 DEFAULT_MULT = 4.0
@@ -83,9 +83,14 @@ def _parse_ts(raw: str) -> float | None:
     # خوانده می‌شد (همین باگ در تست ۹ پیدا شد).
     for fmt in ("%Y.%m.%d %H:%M:%S", "%Y.%m.%d %H:%M", "%Y-%m-%d %H:%M:%S",
                 "%Y-%m-%d %H:%M", "%Y.%m.%d", "%Y-%m-%d",
+                # «2026.12.01 08:00:00» با نقطه و خط‌تیره قاطی — اکسپورت‌ها
+                # هر ترکیبی می‌سازند
+                "%Y.%m.%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M",
+                "%Y.%m.%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S.%f",
                 "%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M", "%d.%m.%Y",
                 "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y",
-                "%Y%m%d %H%M%S"):
+                "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M",
+                "%Y%m%d %H%M%S", "%Y%m%d"):
         try:
             dt = datetime.strptime(raw, fmt)
         except ValueError:
@@ -100,76 +105,130 @@ def _parse_ts(raw: str) -> float | None:
         return None
 
 
+def _norm_head(h: str) -> str:
+    """نام ستون را به شکل قابل مقایسه درمی‌آورد.
+
+    BOM یونیکد (\ufeff) روی ستون اول می‌نشیند و بی‌صدا همه‌چیز را می‌شکند،
+    پس حذف می‌شود. همین‌طور < > و " ' که بعضی اکسپورت‌ها می‌گذارند.
+    """
+    h = h.replace("\ufeff", "")
+    h = h.strip().strip('<>"\' ').strip().lower()
+    for ch in (" ", "_", "-", "."):
+        h = h.replace(ch, "")
+    return h
+
+
+def _find_cols(head: list[str]) -> tuple[dict, bool]:
+    """شماره‌ی ستون‌ها را از سرآمد پیدا می‌کند.
+
+    هر چیزی که «time» یا «date» داشته باشد ستون زمان است — `time_utc`،
+    `datetime`، `bar_time`، `Date`، همه. قبلاً فقط `time` و `date` دقیق
+    شناخته می‌شدند، پس اکسپورت واقعی متاتریدر (`time_utc`) با KeyError
+    می‌افتاد.
+    """
+    idx: dict[str, int] = {}
+    pure_time = None
+    for i, raw in enumerate(head):
+        h = _norm_head(raw)
+        if not h:
+            continue
+        if h in ("open", "o"):
+            idx["open"] = i
+        elif h in ("high", "h"):
+            idx["high"] = i
+        elif h in ("low", "l"):
+            idx["low"] = i
+        elif h in ("close", "c", "last"):
+            idx["close"] = i
+        elif h in ("volume", "vol", "tickvol", "tickvolume", "v", "spread",
+                   "spreadpoints"):
+            idx.setdefault("volume", i)
+        elif h == "time":
+            pure_time = i
+        elif "time" in h or "date" in h or h in ("dt", "ts", "timestamp"):
+            idx.setdefault("date", i)
+    if pure_time is not None:
+        # ستون «time» خالی وقتی ستون تاریخ هم هست = ساعت جدا
+        if "date" in idx:
+            idx["time"] = pure_time
+        else:
+            idx["date"] = pure_time
+    return idx, bool(idx)
+
+
 def load_csv(path: Path) -> tuple[list[dict], str]:
-    """CSV را به کندل تبدیل می‌کند. نام ستون‌ها را حدس می‌زند، ولی
-    ترتیب متاتریدر (date,time,o,h,l,c,v) را هم بی‌سر‌و‌صدا می‌خواند."""
+    """CSV کندل را می‌خواند — هر قالبی که متاتریدر و اکسپورت‌هایش می‌دهند.
+
+    سه چیز که نسخه‌ی اول را می‌شکست:
+      ۱) سرآمد `time_utc` (اکسپورت واقعی متاتریدر) شناخته نمی‌شد → KeyError
+      ۲) BOM یونیکد ستون اول را `\ufeffdate` می‌کرد
+      ۳) انکودینگ ANSI (اکسپورت با FILE_ANSI)
+    حالا هر سه پوشش داده شده و در بدترین حالت روی ستون اول می‌افتد،
+    نه اینکه استثنا بدهد.
+    """
     rows: list[dict] = []
-    text = path.read_text(encoding="utf-8", errors="replace")
+    raw = path.read_bytes()
+    text = None
+    for enc in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        return [], "انکودینگ ناشناخته"
     lines = [ln for ln in text.splitlines() if ln.strip()]
     if not lines:
-        return [], "empty"
+        return [], "خالی"
     delim = "\t" if "\t" in lines[0] else (";" if ";" in lines[0] else ",")
     rdr = list(csv.reader(lines, delimiter=delim))
-    head = [c.strip().lower().strip("<>") for c in rdr[0]]
-    has_header = any(k in " ".join(head) for k in ("date", "time", "open", "close"))
-    start = 0
-    idx = {}
-    if has_header:
-        start = 1
-        for i, h in enumerate(head):
-            h2 = h.replace(" ", "").replace("_", "")
-            # ستون تاریخ و ستون ساعت جدا: باید هر دو نگه داشته شوند.
-            # نسخه‌ی اول «time» را به‌عنوان ستون تاریخ می‌گرفت و ساعت
-            # خورده می‌شد — همان چیزی که تست ۹ گرفت.
-            if h2 in ("dt", "datetime", "timestamp", "ts"):
-                idx.setdefault("date", i)
-            elif h2 in ("date", "day"):
-                idx.setdefault("date", i)
-            elif h2 == "time":
-                idx.setdefault("time", i)
-            elif h2 in ("open", "o", "<open>"):
-                idx["open"] = i
-            elif h2 in ("high", "h"):
-                idx["high"] = i
-            elif h2 in ("low", "l"):
-                idx["low"] = i
-            elif h2 in ("close", "c"):
-                idx["close"] = i
-            elif h2 in ("volume", "vol", "tickvol", "v", "tick_volume"):
-                idx["volume"] = i
+    if not rdr:
+        return [], "خالی"
+
+    idx, has_header = _find_cols(rdr[0])
+    # سرآمد واقعی آن است که ستون قیمت داشته باشد؛ وگرنه ردیف اول داده است
+    if not ("close" in idx and ("open" in idx or "high" in idx)):
+        has_header = False
+        idx = {}
+    start = 1 if has_header else 0
+
+    def num(row, k):
+        c = idx.get(k)
+        if c is None or c >= len(row):
+            return None
+        return _num(row[c])
+
+    def stamp(row) -> float | None:
+        """زمان ردیف، از هر ستونی که هست."""
+        if idx.get("time") is not None and idx.get("date") is not None:
+            d, t = idx["date"], idx["time"]
+            if d < len(row) and t < len(row):
+                v = _parse_ts(f"{row[d]} {row[t]}")
+                if v is not None:
+                    return v
+        if idx.get("date") is not None and idx["date"] < len(row):
+            v = _parse_ts(row[idx["date"]])
+            if v is not None:
+                return v
+        # افتادن روی ستون اول/دوم — هرگز استثنا نده
+        for j in (0, 1):
+            if j < len(row):
+                v = _parse_ts(row[j])
+                if v is not None:
+                    return v
+        return None
+
     for row in rdr[start:]:
-        if len(row) < 3:
+        if len(row) < 4:
             continue
-        if has_header and "close" not in idx:
-            # سرآمد ناشناخته — از ترتیب متاتریدر استفاده کن
-            pass
-        try:
-            if has_header and idx.get("close") is not None:
-                o = _num(row[idx.get("open", 1)])
-                h = _num(row[idx.get("high", 2)])
-                l = _num(row[idx.get("low", 3)])
-                c = _num(row[idx["close"]])
-                if idx.get("time") is not None and idx["time"] < len(row):
-                    ts = _parse_ts(f"{row[idx['date']]} {row[idx['time']]}")
-                    if ts is None:
-                        ts = _parse_ts(row[idx["date"]])
-                else:
-                    ts = _parse_ts(row[idx["date"]])
-                v = _num(row[idx["volume"]]) if idx.get("volume") is not None and idx["volume"] < len(row) else 0.0
-            else:
-                # بدون سرآمد: یا ۶/۷ ستون متاتریدر، یا ts,o,h,l,c
-                ts = _parse_ts(row[0])
-                if len(row) >= 8 and _num(row[2]) is not None:
-                    o, h, l, c = (_num(row[2]), _num(row[3]), _num(row[4]), _num(row[5]))
-                    v = _num(row[6]) or 0.0
-                elif len(row) >= 6 and _parse_ts(row[0]) is not None and _parse_ts(row[1]) is None:
-                    o, h, l, c = (_num(row[1]), _num(row[2]), _num(row[3]), _num(row[4]))
-                    v = (_num(row[5]) or 0.0) if len(row) > 5 else 0.0
-                else:
-                    o, h, l, c = (_num(row[1]), _num(row[2]), _num(row[3]), _num(row[4]))
-                    v = (_num(row[5]) or 0.0) if len(row) > 5 else 0.0
-        except (IndexError, TypeError):
-            continue
+        ts = stamp(row)
+        if idx:
+            o, h, l, c = num(row, "open"), num(row, "high"), num(row, "low"), num(row, "close")
+            v = num(row, "volume") or 0.0
+        else:
+            # بدون سرآمد: ۶/۷ ستونی متاتریدر یا ts,o,h,l,c
+            o, h, l, c = _num(row[1]), _num(row[2]), _num(row[3]), _num(row[4])
+            v = (_num(row[5]) or 0.0) if len(row) > 5 else 0.0
         if None in (ts, o, h, l, c):
             continue
         if h < l or c <= 0:
@@ -177,7 +236,8 @@ def load_csv(path: Path) -> tuple[list[dict], str]:
         rows.append({"ts": float(ts), "o": float(o), "h": float(h),
                      "l": float(l), "c": float(c), "v": float(v or 0.0)})
     rows.sort(key=lambda r: r["ts"])
-    return rows, f"CSV × {len(rows):,}"
+    head_note = ",".join(rdr[0][:8]) if has_header else "بدون سرآمد"
+    return rows, f"{len(rows):,} کندل · {head_note}"
 
 
 def load_jsonl_ticks(path: Path) -> list[dict]:
