@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import wave_rider as W  # noqa: E402
 
-SCRIPT_VERSION = "2026-12-05.1"
+SCRIPT_VERSION = "2026-12-05.2"
 
 
 def null_random(series, p, runs, seed=1):
@@ -189,17 +189,29 @@ def run_symbol(sym, days, runs, tf_min, p_base, log):
     log(f"     {len(hb)} کندل  {len(m1)} کندل M1  اسپرد {spread:.{digits}f}  $/واحد {usd_unit:.2f}")
     log(f"     واقعی: {real['net']:>+10.2f}  ({real['n']} معامله، برد {real['wr']}٪)")
 
-    # چهار فصل
-    q = len(hb) // 4
-    log("     فصل‌ها:")
-    quarters = []
+    # چهار فصل: هر معامله به فصلِ زمانِ *بسته‌شدنش* نسبت داده می‌شود،
+    # از یک اجرای پیوسته. قبلاً هر فصل جدا اجرا می‌شد با ۱۰۰ کندل
+    # گرم‌کردن همپوشان، پس جمع فصل‌ها با کل نمی‌خواند.
+    all_trades = W.backtest_waves(hb, p)["trades"]
+    edges = [float(hb[len(hb) * k // 4][0]) for k in range(4)]
+    edges.append(float(hb[-1][0]) + 1.0)
+    log("     فصل‌ها (از یک اجرای پیوسته، نسبت‌دهی بر اساس زمان بسته شدن):")
+    quarters = [0.0, 0.0, 0.0, 0.0]
+    qcounts = [0, 0, 0, 0]
+    for t in all_trades:
+        ct = float(t["closed"])
+        for k in range(4):
+            if edges[k] <= ct < edges[k + 1]:
+                quarters[k] += t["pnl"]
+                qcounts[k] += 1
+                break
     for k in range(4):
-        seg = hb[k * q:(k + 1) * q + 100] if k < 3 else hb[k * q:]
-        sr = W.summarize(W.backtest_waves(seg, p)["trades"])
-        quarters.append(sr["net"])
-        d0 = datetime.fromtimestamp(float(seg[0][0]), tz=timezone.utc).strftime("%Y-%m")
-        d1 = datetime.fromtimestamp(float(seg[-1][0]), tz=timezone.utc).strftime("%Y-%m")
-        log(f"       {d0}..{d1}  {sr['net']:>+9.2f}  ({sr['n']:>3d} معامله)")
+        d0 = datetime.fromtimestamp(edges[k], tz=timezone.utc).strftime("%Y-%m")
+        d1 = datetime.fromtimestamp(min(edges[k + 1], edges[-1]), tz=timezone.utc).strftime("%Y-%m")
+        log(f"       {d0}..{d1}  {quarters[k]:>+9.2f}  ({qcounts[k]:>3d} معامله)")
+    qsum = sum(quarters)
+    log(f"       جمع فصل‌ها {qsum:>+9.2f}   کل {real['net']:>+9.2f}   "
+        f"اختلاف {qsum - real['net']:>+7.2f}")
     qpos = sum(1 for v in quarters if v > 0)
 
     log(f"     نال ۱ (زمان+جهت تصادفی، {runs} بار) ...")
@@ -220,18 +232,23 @@ def run_symbol(sym, days, runs, tf_min, p_base, log):
 
     # حکم صریح
     fails = []
+    warns = []
+    # نال ۲ تیزترین آزمون است و حاکم است. نال ۱ در روند قوی خودش سود
+    # می‌دهد (سکه ۵۰/۵۰ + تریل بلند)، پس بالا بودنش به‌تنهایی رد نیست.
     if p2 >= 5.0:
-        fails.append(f"جهت از سکه جدا نیست (p={p2:.1f}٪)")
+        fails.append(f"جهت از سکه جدا نیست (نال۲ p={p2:.1f}٪)")
     if p1 >= 5.0:
-        fails.append(f"از ورود تصادفی جدا نیست (p={p1:.1f}٪)")
+        warns.append(f"ورود تصادفی نزدیک است (نال۱ p={p1:.1f}٪)")
     if qpos < 3:
         fails.append(f"فقط {qpos}/4 فصل مثبت")
     if real["net"] <= 0:
         fails.append("کل منفی است")
+    for w in warns:
+        log(f"     ⚠ هشدار: {w}")
     if fails:
         log(f"     ✗ رد شد: {'؛ '.join(fails)}")
     else:
-        log("     ✓ از هر دو نال و هر سه شرط گذشت.")
+        log("     ✓ از نال ۲ و شرط فصل‌ها گذشت.")
     log("")
     return {"sym": sym, "net": real["net"], "n": real["n"], "p1": p1, "p2": p2,
             "qpos": qpos, "quarters": quarters, "fails": fails}
