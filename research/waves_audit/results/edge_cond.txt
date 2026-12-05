@@ -1,0 +1,393 @@
+
+######## forward 15 min ########
+
+-- d2023
+group                           n   gross$     net$      t
+side+sess/buy/ny               91    1.390    1.020   1.03
+sess+trend/ny/with            100    1.121    0.751   0.91
+sess/ny                       163    0.807    0.437   0.94
+side+sess/buy/overlap         130    0.718    0.348   1.85
+strength/mid                  264    0.622    0.252   2.58
+trend/with                    888    0.368   -0.002   1.88
+side/buy                      713    0.358   -0.012   1.59
+sess+trend/london/with        537    0.328   -0.042   1.68
+sess+trend/ny/against          63    0.310   -0.060   0.30
+side+sess/sell/asia            67    0.293   -0.077   0.93
+sess+trend/overlap/with       141    0.288   -0.082   0.73
+all                          1422    0.127   -0.243   0.88
+side+sess/buy/london          428    0.115   -0.255   0.57
+sess+trend/asia/with           88    0.094   -0.276   0.34
+sess/london                   867    0.083   -0.287   0.55
+side+sess/sell/ny              72    0.071   -0.299   0.08
+strength/strong              1015    0.062   -0.308   0.32
+side+sess/sell/london         439    0.051   -0.319   0.23
+sess/asia                     119   -0.004   -0.374  -0.01
+sess/overlap                  239   -0.105   -0.475  -0.37
+side/sell                     709   -0.106   -0.476  -0.59
+trend/against                 532   -0.282   -0.652  -1.37
+sess+trend/london/against     330   -0.316   -0.686  -1.37
+strength/weak                 143   -0.327   -0.697  -1.78
+side+sess/buy/asia             52   -0.386   -0.756  -0.93
+sess+trend/overlap/against     98   -0.671   -1.041  -1.68
+side+sess/sell/overlap        109   -1.086   -1.456  -2.71
+
+-- d2024
+group                           n   gross$     net$      t
+sess+trend/overlap/with        88    1.686    1.316   2.49
+side+sess/buy/overlap          72    1.406    1.036   1.98
+sess+trend/rollover/with       86    1.212    0.842   1.96
+side+sess/sell/ny             100    0.830    0.460   1.65
+sess/overlap                  148    0.674    0.304   1.34
+side+sess/buy/rollover         60    0.616    0.246   1.01
+sess/rollover                 127    0.561    0.191   1.15
+side+sess/sell/rollover        67    0.512    0.142   0.68
+sess+trend/ny/against          74    0.459    0.089   0.74
+sess+trend/asia/with           80    0.306   -0.064   0.63
+strength/mid                  323    0.156   -0.214   0.53
+side/sell                     706    0.126   -0.244   0.60
+trend/with                    802    0.086   -0.284   0.44
+sess+trend/london/against     289    0.068   -0.302   0.21
+side+sess/sell/asia            70    0.041   -0.329   0.08
+sess/ny                       178    0.014   -0.356   0.03
+all                          1303    0.008   -0.362   0.06
+strength/strong               968   -0.017   -0.387  -0.10
+side+sess/sell/overlap         76   -0.019   -0.389  -0.03
+sess/asia                     117   -0.049   -0.419  -0.13
+side+sess/sell/london         393   -0.076   -0.446  -0.27
+trend/against                 501   -0.116   -0.486  -0.49
+side/buy                      597   -0.131   -0.501  -0.60
+side+sess/buy/asia             47   -0.183   -0.553  -0.37
+sess/london                   733   -0.214   -0.584  -1.05
+sess+trend/ny/with            104   -0.303   -0.673  -0.59
+side+sess/buy/london          340   -0.374   -0.744  -1.27
+sess+trend/london/with        444   -0.398   -0.768  -1.53
+sess+trend/rollover/against     41   -0.804   -1.174  -1.08
+sess+trend/overlap/against     60   -0.811   -1.181  -1.16
+side+sess/buy/ny               78   -1.033   -1.403  -1.68
+
+-- d2025
+group                           n   gross$     net$      t
+sess+trend/rollover/against     61    1.912    1.542   1.58
+sess+trend/overlap/against    127    1.863    1.493   2.54
+side+sess/buy/rollover         57    1.756    1.386   1.52
+strength/weak                  41    1.416    1.046   0.69
+side+sess/buy/london          240    1.340    0.970   2.26
+side+sess/sell/overlap        146    0.946    0.576   1.08
+side+sess/buy/ny              206    0.504    0.134   0.78
+sess+trend/london/against     185    0.444    0.074   0.66
+side/buy                      720    0.374    0.004   1.11
+trend/against                 672    0.368   -0.002   1.03
+side+sess/sell/asia           203    0.338   -0.032   0.47
+sess+trend/asia/with          215    0.167   -0.203   0.24
+sess/rollover                 148    0.116   -0.254   0.16
+sess/overlap                  255    0.047   -0.323   0.08
+sess/london                   546   -0.027   -0.397  -0.07
+strength/mid                  655   -0.103   -0.473  -0.24
+sess/asia                     311   -0.199   -0.569  -0.35
+all                          1700   -0.240   -0.610  -1.00
+sess+trend/london/with        361   -0.268   -0.638  -0.52
+strength/strong              1004   -0.397   -0.767  -1.37
+sess+trend/ny/against         203   -0.445   -0.815  -0.67
+trend/with                   1028   -0.638   -1.008  -1.97
+side/sell                     980   -0.691   -1.061  -2.05
+sess/ny                       440   -0.820   -1.190  -1.58
+side+sess/sell/rollover        91   -0.912   -1.282  -0.98
+sess+trend/asia/against        96   -1.018   -1.388  -1.04
+side+sess/sell/london         306   -1.099   -1.469  -1.99
+sess+trend/ny/with            237   -1.142   -1.512  -1.47
+sess+trend/rollover/with       87   -1.144   -1.514  -1.29
+side+sess/buy/overlap         109   -1.157   -1.527  -1.59
+side+sess/buy/asia            108   -1.207   -1.577  -1.33
+sess+trend/overlap/with       128   -1.754   -2.124  -1.94
+side+sess/sell/ny             234   -1.986   -2.356  -2.53
+
+-- پایداری بین سه سال (گروه‌هایی که در هر سه سال n≥40 دارند)
+group                       yrs   net$اول   net$دوم   net$سوم  میانگین
+all                           3    -0.243    -0.362    -0.610   -0.405
+sess+trend/asia/with          3    -0.276    -0.064    -0.203   -0.181
+sess+trend/london/against     3    -0.686    -0.302     0.074   -0.305
+sess+trend/london/with        3    -0.042    -0.768    -0.638   -0.483
+sess+trend/ny/against         3    -0.060     0.089    -0.815   -0.262
+sess+trend/ny/with            3     0.751    -0.673    -1.512   -0.478
+sess+trend/overlap/against    3    -1.041    -1.181     1.493   -0.243
+sess+trend/overlap/with       3    -0.082     1.316    -2.124   -0.297
+sess/asia                     3    -0.374    -0.419    -0.569   -0.454
+sess/london                   3    -0.287    -0.584    -0.397   -0.423
+sess/ny                       3     0.437    -0.356    -1.190   -0.370
+sess/overlap                  3    -0.475     0.304    -0.323   -0.165
+side+sess/buy/asia            3    -0.756    -0.553    -1.577   -0.962
+side+sess/buy/london          3    -0.255    -0.744     0.970   -0.010
+side+sess/buy/ny              3     1.020    -1.403     0.134   -0.083
+side+sess/buy/overlap         3     0.348     1.036    -1.527   -0.048
+side+sess/sell/asia           3    -0.077    -0.329    -0.032   -0.146
+side+sess/sell/london         3    -0.319    -0.446    -1.469   -0.745
+side+sess/sell/ny             3    -0.299     0.460    -2.356   -0.732
+side+sess/sell/overlap        3    -1.456    -0.389     0.576   -0.423
+side/buy                      3    -0.012    -0.501     0.004   -0.170
+side/sell                     3    -0.476    -0.244    -1.061   -0.594
+strength/mid                  3     0.252    -0.214    -0.473   -0.145
+strength/strong               3    -0.308    -0.387    -0.767   -0.487
+trend/against                 3    -0.652    -0.486    -0.002   -0.380
+trend/with                    3    -0.002    -0.284    -1.008   -0.431
+
+######## forward 60 min ########
+
+-- d2023
+group                           n   gross$     net$      t
+sess+trend/ny/against          63    4.448    4.078   3.23
+side+sess/sell/ny              72    3.845    3.475   3.10
+side+sess/buy/overlap         132    3.337    2.967   5.07
+sess+trend/overlap/with       142    1.916    1.546   2.70
+side+sess/buy/asia             51    1.581    1.211   1.89
+strength/mid                  272    0.846    0.476   1.78
+sess/asia                     119    0.561    0.191   1.10
+side+sess/sell/london         455    0.352   -0.018   0.91
+sess+trend/asia/with           88    0.260   -0.110   0.48
+sess/ny                       163    0.251   -0.119   0.28
+sess/overlap                  236    0.130   -0.240   0.23
+trend/against                 540    0.084   -0.286   0.22
+side/buy                      724    0.041   -0.329   0.13
+all                          1445    0.032   -0.338   0.14
+side/sell                     721    0.023   -0.347   0.07
+trend/with                    903   -0.010   -0.380  -0.03
+strength/strong              1041   -0.099   -0.469  -0.35
+sess+trend/london/with        551   -0.099   -0.469  -0.28
+sess/london                   893   -0.113   -0.483  -0.40
+sess+trend/london/against     342   -0.135   -0.505  -0.29
+side+sess/sell/asia            68   -0.204   -0.574  -0.33
+side+sess/buy/london          438   -0.595   -0.965  -1.48
+strength/weak                 132   -0.612   -0.982  -1.37
+sess+trend/ny/with            100   -2.394   -2.764  -2.18
+sess+trend/overlap/against     94   -2.568   -2.938  -2.99
+side+sess/buy/ny               91   -2.593   -2.963  -2.18
+side+sess/sell/overlap        104   -3.940   -4.310  -4.83
+
+-- d2024
+group                           n   gross$     net$      t
+side+sess/buy/rollover         60    2.683    2.313   2.83
+side+sess/sell/overlap         79    1.869    1.499   1.29
+side+sess/sell/london         393    1.330    0.960   2.65
+sess+trend/rollover/against     41    1.216    0.846   0.95
+sess+trend/ny/against          74    1.147    0.777   1.73
+sess/rollover                 127    0.940    0.570   1.38
+sess+trend/rollover/with       86    0.808    0.438   1.01
+side/sell                     709    0.683    0.313   1.89
+strength/mid                  323    0.435    0.065   0.76
+trend/against                 502    0.332   -0.038   0.76
+sess+trend/london/against     289    0.274   -0.096   0.47
+side+sess/buy/asia             47   -0.067   -0.437  -0.07
+side+sess/buy/ny               78   -0.193   -0.563  -0.26
+all                          1307   -0.217   -0.587  -0.81
+sess+trend/overlap/against     61   -0.237   -0.607  -0.13
+sess/london                   733   -0.251   -0.621  -0.68
+sess/overlap                  152   -0.373   -0.743  -0.34
+strength/strong               972   -0.396   -0.766  -1.31
+sess/ny                       178   -0.460   -0.830  -0.97
+sess+trend/overlap/with        91   -0.464   -0.834  -0.33
+trend/with                    805   -0.559   -0.929  -1.65
+sess+trend/london/with        444   -0.592   -0.962  -1.25
+sess+trend/asia/with           80   -0.592   -0.962  -0.66
+side+sess/sell/rollover        67   -0.621   -0.991  -0.66
+side+sess/sell/ny             100   -0.668   -1.038  -1.08
+sess/asia                     117   -0.687   -1.057  -0.94
+side+sess/sell/asia            70   -1.103   -1.473  -1.07
+side/buy                      598   -1.284   -1.654  -3.25
+sess+trend/ny/with            104   -1.603   -1.973  -2.54
+side+sess/buy/london          340   -2.077   -2.447  -3.96
+side+sess/buy/overlap          73   -2.799   -3.169  -1.73
+
+-- d2025
+group                           n   gross$     net$      t
+sess+trend/overlap/against    127    5.920    5.550   4.11
+side+sess/buy/rollover         57    4.174    3.804   1.89
+sess+trend/london/against     185    1.908    1.538   1.46
+side+sess/sell/overlap        148    1.739    1.369   1.14
+trend/against                 672    1.668    1.298   2.52
+sess+trend/ny/against         203    1.620    1.250   1.35
+strength/weak                  41    1.583    1.213   0.49
+side+sess/buy/london          240    1.311    0.941   1.10
+side+sess/buy/ny              206    1.219    0.849   1.08
+side+sess/sell/asia           203    0.923    0.553   0.87
+sess+trend/rollover/against     61    0.822    0.452   0.38
+sess/london                   546    0.768    0.398   0.97
+sess/overlap                  256    0.496    0.126   0.44
+side+sess/sell/london         306    0.342   -0.028   0.32
+strength/mid                  654    0.262   -0.108   0.36
+side/buy                      719    0.234   -0.136   0.36
+sess+trend/asia/with          215    0.212   -0.158   0.19
+sess+trend/london/with        361    0.184   -0.186   0.19
+all                          1702   -0.341   -0.711  -0.79
+sess/rollover                 148   -0.585   -0.955  -0.46
+side/sell                     983   -0.761   -1.131  -1.32
+strength/strong              1007   -0.811   -1.181  -1.50
+sess/asia                     311   -1.021   -1.391  -1.12
+side+sess/buy/overlap         108   -1.207   -1.577  -0.74
+sess+trend/rollover/with       87   -1.571   -1.941  -1.02
+sess/ny                       441   -1.638   -2.008  -1.85
+trend/with                   1030   -1.651   -2.021  -2.93
+side+sess/sell/rollover        91   -3.565   -3.935  -2.45
+sess+trend/asia/against        96   -3.781   -4.151  -2.37
+side+sess/sell/ny             235   -4.143   -4.513  -3.14
+sess+trend/ny/with            238   -4.417   -4.787  -3.51
+side+sess/buy/asia            108   -4.674   -5.044  -2.86
+sess+trend/overlap/with       129   -4.844   -5.214  -3.07
+
+-- پایداری بین سه سال (گروه‌هایی که در هر سه سال n≥40 دارند)
+group                       yrs   net$اول   net$دوم   net$سوم  میانگین
+all                           3    -0.338    -0.587    -0.711   -0.545
+sess+trend/asia/with          3    -0.110    -0.962    -0.158   -0.410
+sess+trend/london/against     3    -0.505    -0.096     1.538    0.312
+sess+trend/london/with        3    -0.469    -0.962    -0.186   -0.539
+sess+trend/ny/against         3     4.078     0.777     1.250    2.035
+sess+trend/ny/with            3    -2.764    -1.973    -4.787   -3.175
+sess+trend/overlap/against    3    -2.938    -0.607     5.550    0.668
+sess+trend/overlap/with       3     1.546    -0.834    -5.214   -1.501
+sess/asia                     3     0.191    -1.057    -1.391   -0.752
+sess/london                   3    -0.483    -0.621     0.398   -0.235
+sess/ny                       3    -0.119    -0.830    -2.008   -0.986
+sess/overlap                  3    -0.240    -0.743     0.126   -0.286
+side+sess/buy/asia            3     1.211    -0.437    -5.044   -1.423
+side+sess/buy/london          3    -0.965    -2.447     0.941   -0.824
+side+sess/buy/ny              3    -2.963    -0.563     0.849   -0.892
+side+sess/buy/overlap         3     2.967    -3.169    -1.577   -0.593
+side+sess/sell/asia           3    -0.574    -1.473     0.553   -0.498
+side+sess/sell/london         3    -0.018     0.960    -0.028    0.305
+side+sess/sell/ny             3     3.475    -1.038    -4.513   -0.692
+side+sess/sell/overlap        3    -4.310     1.499     1.369   -0.481
+side/buy                      3    -0.329    -1.654    -0.136   -0.706
+side/sell                     3    -0.347     0.313    -1.131   -0.388
+strength/mid                  3     0.476     0.065    -0.108    0.144
+strength/strong               3    -0.469    -0.766    -1.181   -0.805
+trend/against                 3    -0.286    -0.038     1.298    0.325
+trend/with                    3    -0.380    -0.929    -2.021   -1.110
+
+######## forward 180 min ########
+
+-- d2023
+group                           n   gross$     net$      t
+sess+trend/ny/against          63    6.938    6.568   3.55
+side+sess/sell/ny              72    6.588    6.218   3.84
+side+sess/buy/overlap         128    6.256    5.886   5.90
+sess+trend/overlap/with       141    3.725    3.355   3.20
+side+sess/buy/asia             52    2.776    2.406   1.92
+sess/asia                     120    1.671    1.301   1.91
+side+sess/sell/london         449    1.634    1.264   3.05
+sess+trend/asia/with           89    1.289    0.919   1.46
+strength/mid                  259    1.201    0.831   1.59
+side/sell                     717    0.871    0.501   1.94
+side+sess/sell/asia            68    0.826    0.456   0.78
+sess+trend/london/with        543    0.715    0.345   1.46
+sess/overlap                  234    0.640    0.270   0.71
+sess/london                   878    0.446    0.076   1.18
+trend/with                    895    0.386    0.016   0.97
+all                          1429    0.356   -0.014   1.12
+trend/against                 532    0.294   -0.076   0.56
+strength/strong              1040    0.229   -0.141   0.60
+sess+trend/london/against     335    0.010   -0.360   0.02
+side/buy                      712   -0.163   -0.533  -0.36
+strength/weak                 130   -0.316   -0.686  -0.45
+side+sess/buy/london          429   -0.797   -1.167  -1.50
+sess/ny                       163   -1.370   -1.740  -1.13
+sess+trend/overlap/against     93   -4.036   -4.406  -3.21
+side+sess/sell/overlap        106   -6.141   -6.511  -5.03
+sess+trend/ny/with            100   -6.603   -6.973  -5.10
+side+sess/buy/ny               91   -7.666   -8.036  -5.58
+
+-- d2024
+group                           n   gross$     net$      t
+sess+trend/rollover/against     41    3.644    3.274   2.48
+side+sess/sell/asia            70    2.196    1.826   1.48
+side+sess/sell/overlap         75    1.617    1.247   0.81
+sess+trend/asia/with           80    1.501    1.131   1.15
+sess+trend/overlap/with        88    0.927    0.557   0.47
+side/sell                     705    0.640    0.270   1.18
+side+sess/sell/london         393    0.623    0.253   0.80
+strength/mid                  322    0.597    0.227   0.72
+sess+trend/london/against     289    0.460    0.090   0.48
+sess/asia                     117   -0.013   -0.383  -0.01
+side+sess/sell/rollover        67   -0.095   -0.465  -0.08
+trend/against                 501   -0.152   -0.522  -0.22
+sess/london                   733   -0.228   -0.598  -0.41
+sess/rollover                 127   -0.304   -0.674  -0.34
+all                          1303   -0.322   -0.692  -0.81
+trend/with                    802   -0.428   -0.798  -0.88
+sess/overlap                  148   -0.464   -0.834  -0.31
+side+sess/buy/rollover         60   -0.536   -0.906  -0.43
+sess+trend/ny/with            104   -0.548   -0.918  -0.50
+strength/strong               970   -0.592   -0.962  -1.30
+side+sess/sell/ny             100   -0.621   -0.991  -0.56
+sess+trend/london/with        444   -0.676   -1.046  -1.00
+sess/ny                       178   -0.806   -1.176  -1.02
+side+sess/buy/ny               78   -1.043   -1.413  -0.93
+sess+trend/ny/against          74   -1.169   -1.539  -1.04
+side+sess/buy/london          340   -1.212   -1.582  -1.51
+side/buy                      598   -1.456   -1.826  -2.49
+sess+trend/rollover/with       86   -2.185   -2.555  -2.09
+sess+trend/overlap/against     60   -2.505   -2.875  -1.13
+side+sess/buy/overlap          73   -2.603   -2.973  -1.21
+side+sess/buy/asia             47   -3.304   -3.674  -1.57
+
+-- d2025
+group                           n   gross$     net$      t
+sess+trend/overlap/against    116    6.110    5.740   2.92
+sess+trend/ny/against         203    5.517    5.147   3.20
+side+sess/buy/ny              206    3.787    3.417   2.19
+side+sess/buy/rollover         57    3.525    3.155   1.21
+side+sess/sell/asia           203    3.317    2.947   1.71
+side+sess/sell/london         306    3.248    2.878   2.11
+sess+trend/london/with        361    3.015    2.645   2.07
+trend/against                 661    1.865    1.495   1.83
+sess/london                   546    1.504    1.134   1.25
+strength/mid                  653    1.014    0.644   0.87
+sess+trend/rollover/with       87    0.980    0.610   0.47
+sess+trend/asia/with          215    0.679    0.309   0.37
+side/buy                      707    0.229   -0.141   0.23
+side+sess/buy/overlap          96    0.108   -0.262   0.04
+sess/asia                     311    0.053   -0.317   0.03
+all                          1684   -0.109   -0.479  -0.17
+sess/overlap                  238   -0.137   -0.507  -0.08
+side+sess/sell/overlap        142   -0.304   -0.674  -0.16
+side/sell                     977   -0.353   -0.723  -0.42
+side+sess/buy/london          240   -0.721   -1.091  -0.38
+sess/rollover                 148   -0.766   -1.136  -0.43
+strength/strong               990   -0.799   -1.169  -1.05
+strength/weak                  41   -1.328   -1.698  -0.27
+sess+trend/asia/against        96   -1.348   -1.718  -0.48
+trend/with                   1023   -1.384   -1.754  -1.66
+sess+trend/london/against     185   -1.446   -1.816  -0.68
+sess/ny                       441   -1.983   -2.353  -1.59
+sess+trend/rollover/against     61   -3.256   -3.626  -1.04
+side+sess/sell/rollover        91   -3.453   -3.823  -1.57
+sess+trend/overlap/with       122   -6.077   -6.447  -2.54
+side+sess/buy/asia            108   -6.081   -6.451  -2.50
+side+sess/sell/ny             235   -7.042   -7.412  -4.12
+sess+trend/ny/with            238   -8.380   -8.750  -5.02
+
+-- پایداری بین سه سال (گروه‌هایی که در هر سه سال n≥40 دارند)
+group                       yrs   net$اول   net$دوم   net$سوم  میانگین
+all                           3    -0.014    -0.692    -0.479   -0.395
+sess+trend/asia/with          3     0.919     1.131     0.309    0.786
+sess+trend/london/against     3    -0.360     0.090    -1.816   -0.695
+sess+trend/london/with        3     0.345    -1.046     2.645    0.648
+sess+trend/ny/against         3     6.568    -1.539     5.147    3.392
+sess+trend/ny/with            3    -6.973    -0.918    -8.750   -5.547
+sess+trend/overlap/against    3    -4.406    -2.875     5.740   -0.514
+sess+trend/overlap/with       3     3.355     0.557    -6.447   -0.845
+sess/asia                     3     1.301    -0.383    -0.317    0.200
+sess/london                   3     0.076    -0.598     1.134    0.204
+sess/ny                       3    -1.740    -1.176    -2.353   -1.756
+sess/overlap                  3     0.270    -0.834    -0.507   -0.357
+side+sess/buy/asia            3     2.406    -3.674    -6.451   -2.573
+side+sess/buy/london          3    -1.167    -1.582    -1.091   -1.280
+side+sess/buy/ny              3    -8.036    -1.413     3.417   -2.011
+side+sess/buy/overlap         3     5.886    -2.973    -0.262    0.884
+side+sess/sell/asia           3     0.456     1.826     2.947    1.743
+side+sess/sell/london         3     1.264     0.253     2.878    1.465
+side+sess/sell/ny             3     6.218    -0.991    -7.412   -0.728
+side+sess/sell/overlap        3    -6.511     1.247    -0.674   -1.979
+side/buy                      3    -0.533    -1.826    -0.141   -0.833
+side/sell                     3     0.501     0.270    -0.723    0.016
+strength/mid                  3     0.831     0.227     0.644    0.567
+strength/strong               3    -0.141    -0.962    -1.169   -0.757
+trend/against                 3    -0.076    -0.522     1.495    0.299
+trend/with                    3     0.016    -0.798    -1.754   -0.845

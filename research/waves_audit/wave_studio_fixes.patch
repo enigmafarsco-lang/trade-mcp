@@ -1,0 +1,229 @@
+--- waves/scripts/wave_studio.py	2026-12-05 17:34:25.000000000 +0000
++++ patchwork/scripts/wave_studio.py	2026-12-05 17:55:25.580209978 +0000
+@@ -338,7 +338,18 @@
+     if not rdr:
+         return [], "خالی", nostats
+ 
+-    return _rows_to_bars(rdr)
++    bars, note, stats = _rows_to_bars(rdr)
++    # FIX: حذف کندل‌های با زمان تکراری. اکسپورت «Save As» متاتریدر ردیف‌ها را
++    # تکرار می‌کند؛ تکرار یعنی «حرکت صفر» و توزیع حرکت مصنوعاً کوچک می‌شود.
++    if bars:
++        dedup = [bars[0]]
++        for b in bars[1:]:
++            if b["ts"] != dedup[-1]["ts"]:
++                dedup.append(b)
++        if len(dedup) != len(bars):
++            note += f" · {len(bars) - len(dedup)} کندل تکراری حذف شد"
++            bars = dedup
++    return bars, note, stats
+ 
+ 
+ def load_jsonl_ticks(path: Path) -> list[dict]:
+@@ -501,6 +512,63 @@
+     return round(_pct(moves, q) * mult, 2)
+ 
+ 
++def vol_floor(bars: list[dict], k: float = 0.10, tf_sec: int = 86400,
++              atr_period: int = 14) -> float:
++    """کف قیمتی از نوسان روزانه: `k × میانه‌ی ATR روزانه`.
++
++    جایگزینِ `suggest_floor` در حالت خودکار. دو ایراد آن نسخه:
++      ۱) کالیبراسیون دایره‌ای: کف را از «تعداد هدف سیگنال در روز» می‌ساخت،
++         ولی تعداد سیگنال خودش تابع کف است. یک عدد را دو بار تعیین می‌کرد.
++      ۲) `× mult` در آخر: کف بعداً در find_waves/detect_ignition هم در mult
++         ضرب می‌شد، یعنی آستانه‌ی مؤثر mult² × حرکت بود. روی طلای واقعی
++         این یعنی روزی ~۱.۹ سیگنال به‌جای ۱۰.
++    `k × ATR روزانه` مستقل از تعداد سیگنال است و با نوسان بازار بزرگ/کوچک
++    می‌شود، پس بین سال‌ها قابل مقایسه است. پیش‌فرض k=0.10 روی طلا
++    حدود ۳ تا ۵ سیگنال در روز می‌دهد.
++    """
++    if len(bars) < 100:
++        return 0.0
++    tf = _aggregate(bars, tf_sec)
++    if len(tf) < atr_period + 5:
++        return 0.0
++    trs = []
++    for i in range(1, len(tf)):
++        pc = tf[i - 1]["c"]
++        trs.append(max(tf[i]["h"] - tf[i]["l"],
++                       abs(tf[i]["h"] - pc), abs(tf[i]["l"] - pc)))
++    # ATR وایلدر
++    a = sum(trs[:atr_period]) / atr_period
++    series = [a]
++    for tr in trs[atr_period:]:
++        a = (a * (atr_period - 1) + tr) / atr_period
++        series.append(a)
++    series = [x for x in series if x > 0]
++    if not series:
++        return 0.0
++    series.sort()
++    return round(k * series[len(series) // 2], 3)
++
++
++def _aggregate(bars: list[dict], sec: int) -> list[dict]:
++    out: list[dict] = []
++    cur = None
++    key = None
++    for b in bars:
++        k = int(b["ts"] // sec) * sec
++        if k != key:
++            if cur is not None:
++                out.append(cur)
++            cur = {"ts": k, "o": b["o"], "h": b["h"], "l": b["l"], "c": b["c"]}
++            key = k
++        else:
++            cur["h"] = max(cur["h"], b["h"])
++            cur["l"] = min(cur["l"], b["l"])
++            cur["c"] = b["c"]
++    if cur is not None:
++        out.append(cur)
++    return out
++
++
+ def detect_ignition(bars: list[dict], mult: float = DEFAULT_MULT,
+                     window: float = DEFAULT_WINDOW,
+                     min_move: float = DEFAULT_MIN_MOVE) -> dict:
+@@ -747,7 +815,9 @@
+ def trades_on_bars(bars: list[dict], mult: float, window: float,
+                    min_move: float, risk: float, usd_unit: float,
+                    max_hold: float = 300.0, retrace: float = 0.5,
+-                   entry_mode: str = "ignition") -> list[dict]:
++                   entry_mode: str = "ignition", spread: float = 0.30,
++                   commission_price: float = 0.07,
++                   gap_max: float = 900.0) -> list[dict]:
+     """معامله روی کندل، با ورود در **کندلِ شلیک**.
+ 
+     `entry_mode`:
+@@ -765,7 +835,7 @@
+     ts = [b["ts"] for b in bars]
+     mids = [b["c"] for b in bars]
+     n = len(ts)
+-    spread = 0.30
++    half = spread * 0.5
+ 
+     # فهرست لحظه‌های ورود
+     fires: list[tuple[int, int]] = []          # (index, side)
+@@ -791,22 +861,33 @@
+     for (i, side) in fires:
+         if ts[i] < cooldown_until:
+             continue
++        # FIX: کندل اول پس از گپ (آخر هفته/تعطیلی) «انفجار» ندارد؛ دامنه‌اش
++        # خودِ گپ است. قبلاً همین کندل‌ها سیگنال می‌ساختند.
++        if i > 0 and ts[i] - ts[i - 1] > gap_max:
++            continue
+         b = bars[i]
+         # استاپ از دامنه‌ی خودِ کندلِ شلیک — نه از دامنه‌ی پنج دقیقه‌ی قبل
+         rng = max(b["h"] - b["l"], 2 * spread)
+         stop_d = max(rng * 1.2, 2 * spread)
+-        entry = mids[i]
++        # FIX: ورود روی قیمت واقعی (خرید=ask، فروش=bid)، نه close خام
++        entry = mids[i] + side * half
+         stop = entry - side * stop_d
+         best = entry
+         j = i + 1
+         exit_px = None
+         reason = "open"
+         while j < n:
++            # FIX: گپ تقویمی. استاپ داخل شنبه/یکشنبه پر نمی‌شود.
++            if j > i and ts[j] - ts[j - 1] > gap_max:
++                exit_px, reason = bars[j]["o"], "gap"
++                break
+             px = mids[j]
+             if side * (px - entry) > side * (best - entry):
+                 best = px
+             if (side == 1 and px <= stop) or (side == -1 and px >= stop):
+-                exit_px, reason = stop, "stop"
++                # FIX: اگر کندل زیر استاپ باز شده، پر شدن روی open است.
++                exit_px = min(stop, px) if side == 1 else max(stop, px)
++                reason = "stop"
+                 break
+             peak = side * (best - entry)
+             # تریل فقط بعد از سود واقعی — نه با نویزِ نصف اسپرد
+@@ -821,8 +902,10 @@
+         if exit_px is None or j >= n:
+             j = n - 1
+             exit_px, reason = mids[j], "eof"
++        exit_px -= side * half
+         lots = risk / (stop_d * usd_unit) if stop_d > 0 and usd_unit > 0 else 0.0
+-        pnl = side * (exit_px - entry) * lots * usd_unit
++        # FIX: کمیسیون per-lot (round turn). اسپرد در entry/exit اعمال شد.
++        pnl = side * (exit_px - entry) * lots * usd_unit - lots * commission_price * usd_unit
+         trades.append({"entry_ts": ts[i], "exit_ts": ts[j],
+                        "entry": round(entry, 3), "exit": round(exit_px, 3),
+                        "side": "buy" if side > 0 else "sell",
+--- waves/scripts/champions_replay_studio.py	2026-12-05 17:34:25.000000000 +0000
++++ patchwork/scripts/champions_replay_studio.py	2026-12-05 17:55:25.580209978 +0000
+@@ -67,6 +67,9 @@
+         self.usd_unit = a.usd_unit
+         self.mult = a.mult
+         self.window = a.window
++        self.k = a.floor_k
++        self.spread = a.spread
++        self.comm = a.commission / a.usd_unit
+         self._load_data(a.min_move)
+         self.candles = {tf: aggregate(self.bars, sec) for tf, sec in TF_SECONDS.items()}
+         self.default_tf = "M15" if len(self.bars) > 60000 else "M5"
+@@ -88,7 +91,8 @@
+         if min_move_arg and min_move_arg > 0:
+             self.min_move = float(min_move_arg)
+         else:
+-            self.min_move = (W.suggest_floor(wb, self.window, self.mult, 10.0)
++            # کف خودکار از نوسان (k×ATR روزانه) — نه از «تعداد سیگنال هدف»
++            self.min_move = (W.vol_floor(wb, self.k)
+                              if len(wb) > 200 else W.DEFAULT_MIN_MOVE)
+         self.note = note
+ 
+@@ -118,9 +122,11 @@
+     def trades_payload(self):
+         def build():
+             tr = W.trades_on_bars(self.dict_bars, self.mult, self.window,
+-                                  self.min_move, self.risk, self.usd_unit)
++                                  self.min_move, self.risk, self.usd_unit,
++                                  spread=self.spread, commission_price=self.comm)
+             return {"algo": W.SCRIPT_VERSION,
+                     "risk": self.risk, "usd_unit": self.usd_unit,
++                "floor_k": self.k, "spread": self.spread,
+                     "mult": self.mult, "window": self.window, "min_move": self.min_move,
+                     "trades": tr,
+                     "monthly": monthly_breakdown(tr)}
+@@ -137,7 +143,8 @@
+         if len(sel) > 20:
+             w = W.find_waves(sel, self.mult, self.window, W.DEFAULT_MAX_DUR, self.min_move)
+             tr = W.trades_on_bars(sel, self.mult, self.window, self.min_move,
+-                                  self.risk, self.usd_unit)
++                                  self.risk, self.usd_unit,
++                                  spread=self.spread, commission_price=self.comm)
+             ign = W.detect_ignition(sel, self.mult, self.window, self.min_move)["spots"]
+         else:
+             w, tr, ign = {"waves": [], "days": [], "typical": 0}, [], []
+@@ -157,6 +164,7 @@
+                 "default_tf": self.default_tf,
+                 "mult": self.mult, "window": self.window, "min_move": self.min_move,
+                 "risk": self.risk, "usd_unit": self.usd_unit,
++                "floor_k": self.k, "spread": self.spread,
+                 "wave_algo": W.SCRIPT_VERSION}
+ 
+ 
+@@ -485,7 +493,12 @@
+     ap.add_argument("--symbol", default="XAUUSD_i")
+     ap.add_argument("--mult", type=float, default=W.DEFAULT_MULT)
+     ap.add_argument("--window", type=float, default=W.DEFAULT_WINDOW)
+-    ap.add_argument("--min-move", type=float, default=0.0, help="0 = automatic floor suggested from the data")
++    ap.add_argument("--min-move", type=float, default=0.0,
++                    help="0 = automatic floor = k x median daily ATR")
++    ap.add_argument("--floor-k", type=float, default=0.10,
++                    help="hard floor = floor_k x median daily ATR (0.05=greedy, 0.15=selective)")
++    ap.add_argument("--spread", type=float, default=0.30, help="round-turn spread in price units")
++    ap.add_argument("--commission", type=float, default=7.0, help="USD per lot, round turn")
+     ap.add_argument("--risk", type=float, default=50.0, help="USD risk per trade")
+     ap.add_argument("--usd-unit", type=float, default=10.0)
+     ap.add_argument("--host", default="0.0.0.0")
+@@ -495,6 +508,7 @@
+     srv = ThreadingHTTPServer((a.host, a.port), make_handler(studio))
+     print(f"\n  Champions Replay Studio — offline algorithm — {studio.symbol} · {studio.source}")
+     print(f"  {len(studio.bars):,} M1 bars · waves algo {W.SCRIPT_VERSION} · mult {studio.mult} · window {studio.window}s · floor ${studio.min_move:.2f}")
++    print(f"  costs: spread ${studio.spread:.2f}/RT · commission ${studio.comm * studio.usd_unit:.2f}/lot/RT · risk ${studio.risk}/trade")
+     print(f"  Open:  http://127.0.0.1:{a.port}   (read-only, ORDERS=0)\n", flush=True)
+     try:
+         srv.serve_forever()
