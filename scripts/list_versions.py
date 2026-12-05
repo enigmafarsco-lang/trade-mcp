@@ -27,6 +27,7 @@ TOOLS = [
     ("simple",   "scripts/simple_replay.py"),
     ("replay",   "scripts/true_replay.py"),
     ("tune",     "scripts/tune_symbol.py"),
+    ("lab",      "scripts/entry_lab.py"),
 ]
 
 print("=" * 62)
