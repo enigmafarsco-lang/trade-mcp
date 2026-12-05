@@ -34,6 +34,7 @@ import argparse
 import csv
 import json
 import math
+import os
 import re
 import statistics
 import sys
@@ -49,7 +50,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-07.9"
+SCRIPT_VERSION = "2026-12-07.10"
 
 # ── تایم‌فریم‌های قابل انتخاب ──
 TFS: dict[str, int] = {
@@ -62,7 +63,6 @@ MAX_SENT = 20000          # بیشتر از این، مرورگر کند می‌
 DEFAULT_MULT = 4.0
 DEFAULT_WINDOW = 60.0
 DEFAULT_MIN_MOVE = 0.0   # ۰ = خودکار از خود داده
-DEFAULT_MULT = 4.0
 DEFAULT_MAX_DUR = 600.0
 
 
@@ -108,9 +108,14 @@ def _parse_ts(raw: str) -> float | None:
             continue
         return dt.replace(tzinfo=timezone.utc).timestamp()
     try:
-        return float(raw)
+        v = float(raw)
     except ValueError:
         return None
+    # فقط اپکِ زمانی معتبر: ۱۹۹۰ تا ۲۱۰۰. وگرنه «3650» (قیمت) به‌عنوان
+    # ثانیه قبول می‌شد و یک ردیف با ts سال ۱۹۷۰ داخل داده می‌نشست.
+    if 631152000.0 <= v <= 4102444800.0:
+        return v
+    return None
 
 
 def _norm_head(h: str) -> str:
@@ -164,7 +169,7 @@ def _find_cols(head: list[str]) -> tuple[dict, bool]:
     return idx, bool(idx)
 
 
-def load_csv_text(raw: bytes) -> tuple[list[dict], str]:
+def load_csv_text(raw: bytes) -> tuple[list[dict], str, dict]:
     """همان `load_csv` ولی از بایت — برای فایلی که از مرورگر آپلود می‌شود."""
     text = None
     for enc in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
@@ -174,10 +179,10 @@ def load_csv_text(raw: bytes) -> tuple[list[dict], str]:
         except UnicodeDecodeError:
             continue
     if text is None:
-        return [], "انکودینگ ناشناخته"
+        return [], "انکودینگ ناشناخته", {"rows": 0, "skipped": 0, "reasons": {}}
     lines = [ln for ln in text.splitlines() if ln.strip()]
     if not lines:
-        return [], "خالی"
+        return [], "خالی", {"rows": 0, "skipped": 0, "reasons": {}}
     # سرآمد را از میان ۳۰ خط اول پیدا کن، نه فقط خط اول — بعضی اکسپورت‌ها
     # چند خط عنوان دارند.
     for cut in range(0, min(30, len(lines))):
@@ -195,17 +200,28 @@ def load_csv_text(raw: bytes) -> tuple[list[dict], str]:
     return _parse_candles(tmp)
 
 
-def _parse_candles(text: str) -> tuple[list[dict], str]:
+def _parse_candles(text: str) -> tuple[list[dict], str, dict]:
     lines = [ln for ln in text.splitlines() if ln.strip()]
     delim = "\t" if "\t" in lines[0] else (";" if ";" in lines[0] else ",")
     rdr = list(csv.reader(lines, delimiter=delim))
     return _rows_to_bars(rdr)
 
 
-def _rows_to_bars(rdr: list[list[str]]) -> tuple[list[dict], str]:
-    """ردیف‌های CSV → کندل. مشترکِ خواندن از فایل و از آپلود مرورگر."""
+def _rows_to_bars(rdr: list[list[str]]) -> tuple[list[dict], str, dict]:
+    """ردیف‌های CSV → کندل. مشترکِ خواندن از فایل و از آپلود مرورگر.
+
+    خروجی سوم، آمار ردیف‌های دورریخته‌شده‌ست (rows/skipped/reasons) تا
+    مالک ببیند «چند تا از کندل‌های متاتریدر» کجا گم شده‌اند — قبلاً ساکت
+    دور ریخته می‌شدند و «داده کمتر از MT5» مبهم می‌ماند.
+    """
+    skipped = {"rows": 0, "skipped": 0, "reasons": {}}
+
+    def skip(reason, row=None):
+        skipped["skipped"] += 1
+        skipped["reasons"][reason] = skipped["reasons"].get(reason, 0) + 1
+
     if not rdr:
-        return [], "خالی"
+        return [], "خالی", skipped
     rows: list[dict] = []
     idx, has_header = _find_cols(rdr[0])
     # سرآمد واقعی آن است که ستون قیمت داشته باشد؛ وگرنه ردیف اول داده است
@@ -213,6 +229,7 @@ def _rows_to_bars(rdr: list[list[str]]) -> tuple[list[dict], str]:
         has_header = False
         idx = {}
     start = 1 if has_header else 0
+    skipped["rows"] = len(rdr) - start
 
     def num(row, k):
         c = idx.get(k)
@@ -220,8 +237,13 @@ def _rows_to_bars(rdr: list[list[str]]) -> tuple[list[dict], str]:
             return None
         return _num(row[c])
 
+    has_layout = ("date" in idx) or ("time" in idx)
+
     def stamp(row) -> float | None:
-        """زمان ردیف، از هر ستونی که هست."""
+        """زمان ردیف. اگر لی‌اوت ستون‌ها مشخص باشد (هدر شناخته‌شده)، فقط
+        همان ستون‌ها — افتادن روی ستون اول/دوم، قیمت را به‌جای زمان
+        قبول می‌کرد (مثلاً ردیف `notadate,3650,...` با ts=3650). فالبک
+        فقط وقتی هیچ سرآمدی نداریم مجاز است."""
         if idx.get("time") is not None and idx.get("date") is not None:
             d, t = idx["date"], idx["time"]
             if d < len(row) and t < len(row):
@@ -232,7 +254,9 @@ def _rows_to_bars(rdr: list[list[str]]) -> tuple[list[dict], str]:
             v = _parse_ts(row[idx["date"]])
             if v is not None:
                 return v
-        # افتادن روی ستون اول/دوم — هرگز استثنا نده
+        if has_layout:
+            return None  # زمان مشخص بود ولی خوانده نشد → ردیف رد می‌شود
+        # بدون سرآمد: حدس روی اولین ستون‌ها — هرگز استثنا نده
         for j in (0, 1):
             if j < len(row):
                 v = _parse_ts(row[j])
@@ -242,6 +266,7 @@ def _rows_to_bars(rdr: list[list[str]]) -> tuple[list[dict], str]:
 
     for row in rdr[start:]:
         if len(row) < 4:
+            skip("columns<4", row)
             continue
         ts = stamp(row)
         if idx:
@@ -261,21 +286,29 @@ def _rows_to_bars(rdr: list[list[str]]) -> tuple[list[dict], str]:
                     cand = k
                     break
             if cand is None:
+                skip("no_ohlc_shape", row)
                 continue
             o, h, l, c = nums[cand:cand + 4]
             v = nums[cand + 4] if len(nums) > cand + 4 and nums[cand + 4] is not None else 0.0
         if None in (ts, o, h, l, c):
+            skip("missing_ts_or_price", row)
             continue
         if h < l or c <= 0:
+            skip("h<l_or_c<=0", row)
             continue
         rows.append({"ts": float(ts), "o": float(o), "h": float(h),
                      "l": float(l), "c": float(c), "v": float(v or 0.0)})
     rows.sort(key=lambda r: r["ts"])
     head_note = ",".join(rdr[0][:8]) if has_header else "بدون سرآمد"
-    return rows, f"{len(rows):,} کندل · {head_note}"
+    note = f"{len(rows):,} کندل · {head_note}"
+    if skipped["skipped"]:
+        detail = ", ".join(f"{k}×{v}" for k, v in sorted(skipped["reasons"].items(),
+                                                       key=lambda kv: -kv[1]))
+        note += f" · {skipped['skipped']} ردیف رد شد ({detail})"
+    return rows, note, skipped
 
 
-def load_csv(path: Path) -> tuple[list[dict], str]:
+def load_csv(path: Path) -> tuple[list[dict], str, dict]:
     """CSV کندل را می‌خواند — هر قالبی که متاتریدر و اکسپورت‌هایش می‌دهند.
 
     سه چیز که نسخه‌ی اول را می‌شکست:
@@ -294,15 +327,16 @@ def load_csv(path: Path) -> tuple[list[dict], str]:
             break
         except UnicodeDecodeError:
             continue
+    nostats = {"rows": 0, "skipped": 0, "reasons": {}}
     if text is None:
-        return [], "انکودینگ ناشناخته"
+        return [], "انکودینگ ناشناخته", nostats
     lines = [ln for ln in text.splitlines() if ln.strip()]
     if not lines:
-        return [], "خالی"
+        return [], "خالی", nostats
     delim = "\t" if "\t" in lines[0] else (";" if ";" in lines[0] else ",")
     rdr = list(csv.reader(lines, delimiter=delim))
     if not rdr:
-        return [], "خالی"
+        return [], "خالی", nostats
 
     return _rows_to_bars(rdr)
 
@@ -665,7 +699,6 @@ def _burst_span(ts: list[float], mids: list[float], a: int, b: int,
     total = d * (p1 - p0)
     if total <= 0:
         return ts[b] - ts[a], (ts[a], ts[b])
-    target = p0 + d * need
     k = a
     while k < b and d * (mids[k] - p0) < need:
         k += 1
@@ -674,7 +707,6 @@ def _burst_span(ts: list[float], mids: list[float], a: int, b: int,
     # کف/سقف واقعی قبل از شروع جهش: یک قدم عقب‌تر، تا مدت صفر نشود
     if k > a:
         k -= 1
-    _ = target
     return max(ts[b] - ts[k], ts[a + 1] - ts[a] if a + 1 <= b else ts[b] - ts[a]), (ts[k], ts[b])
 
 
@@ -817,7 +849,10 @@ class Studio:
     cache: dict = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def set_bars(self, bars: list[dict], note: str = "") -> None:
+    skipped: dict = field(default_factory=dict)
+
+    def set_bars(self, bars: list[dict], note: str = "",
+                 skipped: dict | None = None) -> None:
         """داده‌ی تازه از آپلود مرورگر. کش‌ها باید پاک شوند.
 
         کفِ دلاری اگر «خودکار» بود باید از *همین* داده دوباره حساب شود؛
@@ -828,6 +863,7 @@ class Studio:
             self.cache.clear()
             self.synthetic = False
             self.source = note or "فایل آپلودی"
+            self.skipped = skipped or {}
         if getattr(self, "auto_floor", False) and len(bars) > 20:
             self.min_move = suggest_floor(bars, self.window, self.mult, 10.0)
 
@@ -846,7 +882,7 @@ class Studio:
                 "min_move": self.min_move, "risk": self.risk, "auto_tf": self.auto_tf(),
                 "timeframes": ["auto"] + list(TFS.keys()),
                 "entry_mode": "ignition", "ignition_mult": DEFAULT_MULT,
-                "usd_unit": self.usd_unit}
+                "usd_unit": self.usd_unit, "skipped": self.skipped or None}
 
     def waves(self, mult=None, window=None, min_move=None, max_dur=None) -> dict:
         mult = self.mult if mult is None else mult
@@ -862,7 +898,15 @@ class Studio:
             self.cache[key] = out
         return out
 
-    def candles(self, frm=None, to=None, tf: int = 60, limit=20000) -> list[dict]:
+    def _raw_slice(self, frm=None, to=None) -> list[dict]:
+        bars = self.bars
+        if frm is not None:
+            bars = [b for b in bars if b["ts"] >= frm]
+        if to is not None:
+            bars = [b for b in bars if b["ts"] <= to]
+        return bars
+
+    def candles(self, frm=None, to=None, tf: int = 60, limit=None) -> list[dict]:
         """کندل‌ها را در تایم‌فریم داده‌شده **تجمیع** می‌کند، نه نمونه‌برداری.
 
         نسخه‌ی اول وقتی تعداد کندل از سقف رد می‌شد «هر n اُمی» را برمی‌داشت.
@@ -870,17 +914,13 @@ class Studio:
         شد یک نوار عمودی لعنتی — نه کندل، یک دروغ بصری. تجمیع درست است:
         open اولین، high بیشترین، low کمترین، close آخرین، حجم جمع.
         """
-        bars = self.bars
-        if frm is not None:
-            bars = [b for b in bars if b["ts"] >= frm]
-        if to is not None:
-            bars = [b for b in bars if b["ts"] <= to]
+        bars = self._raw_slice(frm, to)
         tf = max(1, int(tf))
         # اگر تایم‌فریم خواسته شده، همیشه تجمیع کن. نسخه‌ی قبلی اینجا
         # «اگر تعداد کم بود دست نزن» داشت با سقف ۲۰٬۰۰۰ — پس یک هفته
         # ۱۰٬۰۸۱ کندلی خام می‌ماند و نمودار با انتخاب هم‌خوان نبود.
         if tf <= 1:
-            return bars[:limit]
+            return bars
         out: list[dict] = []
         cur_key = None
         cur = None
@@ -920,19 +960,22 @@ class Studio:
         bars = self.candles(frm, to, want)
         note = ""
         applied = want
+        raw_n = len(self._raw_slice(frm, to))
         if len(bars) > MAX_SENT:
-            # درشت‌ترین تایم‌فریمی که زیر سقف جا شود
+            # درشت‌ترین تایم‌فریمی که زیر سقف جا شود. این جایگزینی باید
+            # همیشه با note صریح (و toast در مرورگر) اعلام شود — قبلاً
+            # بی‌صدا بود و کاربر حس می‌کرد تایم‌فریم «دکوری» است.
             for name in ("M5", "M15", "M30", "H1", "H4", "D1"):
                 if TFS[name] <= want:
                     continue
                 b2 = self.candles(frm, to, TFS[name])
                 if len(b2) <= MAX_SENT:
                     bars, applied = b2, TFS[name]
-                    note = f"{tf_name or 'خودکار'} → {name}"
+                    note = f"بازۀ خیلی بزرگ برای {tf_name or 'خودکار'}؛ نمایش {name}"
                     break
         return {"tf": applied, "tf_name": _tf_name(applied),
                 "requested": tf_name, "note": note,
-                "count": len(bars), "candles": bars}
+                "count": len(bars), "candles": bars, "raw": raw_n}
 
     def auto_tf(self, frm=None, to=None, target=400) -> int:
         """تایم‌فریمی که ناحیه را در ~target کندل جا بدهد."""
@@ -1021,6 +1064,7 @@ th,td{padding:4px 6px;text-align:right;border-bottom:1px solid var(--line);white
 th{color:var(--sub);font-weight:500}td:first-child,th:first-child{text-align:left}
 .list{max-height:340px;overflow:auto}
 tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}tr.trade.sel{background:rgba(59,130,246,.22)}
+tr.zero td{color:#fb923c}.tfnote{color:#fb923c}
 #report{font-family:var(--mono);font-size:12px;white-space:pre-wrap;max-height:340px;overflow:auto;color:var(--text)}
 #selpre{margin:0;background:#0a0f1c;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:11px;direction:ltr;text-align:left;max-height:270px;overflow:auto;color:var(--sub);font-family:var(--mono)}
 .monthly{margin:0 16px 16px}
@@ -1063,7 +1107,9 @@ tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}tr.trade.
 <div id="toast"></div>
 <script>
 let META=null, CANDLES=[], TFNAME='auto', BARS=[], TRADES=[], DAYS=[], IGN=[];
-let view={start:0,count:220}, hover=null, selected=null, drag=null, sel=null, SELCACHE=null, LAST=null;
+let view={from:0,to:0}, hover=null, selected=null, drag=null, sel=null, SELCACHE=null, LAST=null;
+let TFACT='auto', TFNOTE='', TFCOUNT=0, TFRAW=0;
+let cacheWin={from:-1,to:-1}, viewTF='', fetchTimer=null, fetchSeq=0;
 let dpr=window.devicePixelRatio||1;
 const cv=document.getElementById('chart'), ctx=cv.getContext('2d');
 const $=id=>document.getElementById(id);
@@ -1074,22 +1120,54 @@ function tsStr(ts,full){const d=new Date(ts*1000);const p=n=>String(n).padStart(
   return full?d.getUTCFullYear()+'-'+p(d.getUTCMonth()+1)+'-'+p(d.getUTCDate())+' '+p(d.getUTCHours())+':'+p(d.getUTCMinutes())
              :p(d.getUTCMonth()+1)+'-'+p(d.getUTCDate())+' '+p(d.getUTCHours())+':'+p(d.getUTCMinutes());}
 async function j(url){const r=await fetch(url);return r.json();}
-function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),1800);}
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2200);}
 function lowerBound(arr,ts){let lo=0,hi=arr.length;while(lo<hi){const m=(lo+hi)>>1;if(arr[m].ts<ts)lo=m+1;else hi=m;}return lo;}
-function idxForTime(ts){if(!CANDLES.length)return 0;const i=lowerBound(CANDLES,ts);return Math.min(i,CANDLES.length-1);}
+function clampView(f,t){
+  const lo=META?META.from:0, hi=META?META.to:0;
+  const span=Math.max(120, t-f);
+  if(hi>lo){
+    if(f<lo){f=lo;t=Math.min(hi, lo+span);}
+    if(t>hi){t=hi;f=Math.max(lo, hi-span);}
+  }
+  return {from:f, to:Math.max(f+1, t)};
+}
+function visSlice(){return CANDLES.filter(c=>c.ts>=view.from-1e-6&&c.ts<=view.to+1e-6);}
 
 async function loadMeta(){META=await j('/api/meta');
   const tf=$('tf');tf.innerHTML='';META.timeframes.forEach(t=>{const o=document.createElement('option');o.value=t;o.textContent=t==='auto'?'auto (خودکار)':t;tf.appendChild(o);});
   TFNAME='auto';tf.value='auto';
   $('build').textContent='build '+META.version;
   if(!META.bars){$('meta').textContent='داده‌ای بارگذاری نشده — «📂 فایل CSV» را بزن';return false;}
-  $('meta').textContent=`${META.symbol} · ${META.source} · ${META.bars.toLocaleString()} bars · ${tsStr(META.from,true)} → ${tsStr(META.to,true)} UTC`;
+  view={from:META.from,to:META.to};
+  cacheWin={from:-1,to:-1};viewTF='';
+  renderMetaBar();
   return true;
 }
-async function loadCandles(){const d=await j('/api/candles?tf='+encodeURIComponent(TFNAME));
-  CANDLES=d.candles||[];BARS=CANDLES;
-  $('meta').textContent=`${META.symbol} · ${META.source} · ${META.bars.toLocaleString()} bars · نمایش ${d.tf_name} (${d.count})`+(d.note?` · ${d.note}`:'');
-  view.count=Math.min(220,CANDLES.length);view.start=Math.max(0,CANDLES.length-view.count);draw();}
+function renderMetaBar(extra){
+  if(!META)return;
+  $('meta').textContent=`${META.symbol} · ${META.source} · ${(META.bars||0).toLocaleString()} بار در فایل · نمایش ${TFACT} (${TFCOUNT} کندل${TFRAW?` از ${TFRAW.toLocaleString()} بار خام`:''})${TFNOTE?' · '+TFNOTE:''}${extra||''}`;
+  if(TFNOTE)toast(TFNOTE);
+}
+async function fetchView(force){
+  if(!META||!META.bars)return;
+  if(!force && viewTF===TFNAME && cacheWin.from<=view.from && view.to<=cacheWin.to){draw();return;}
+  const my=++fetchSeq;
+  const span=view.to-view.from, padT=span*0.15;
+  const f=Math.max(META.from, view.from-padT), t=Math.min(META.to, view.to+padT);
+  try{
+    const d=await j('/api/candles?tf='+encodeURIComponent(TFNAME)+'&from='+Math.floor(f)+'&to='+Math.ceil(t));
+    if(my!==fetchSeq)return;  // stale
+    CANDLES=d.candles||[];BARS=CANDLES;
+    TFACT=d.tf_name||'?'; TFNOTE=d.note||''; TFCOUNT=d.count||CANDLES.length; TFRAW=d.raw||0;
+    cacheWin={from:f,to:t};viewTF=TFNAME;
+    sel=null;$('selbox').style.display='none';
+    renderMetaBar();
+    draw();
+  }catch(err){$('meta').textContent='✗ '+err.message;}
+}
+function scheduleFetch(force){clearTimeout(fetchTimer);fetchTimer=setTimeout(()=>fetchView(force),130);}
+async function loadCandles(){await fetchView(true);}
+
 async function loadTrades(){const d=await j('/api/trades');
   TRADES=Array.isArray(d)?d:[];renderCards();renderTrades();renderMonthly();draw();}
 async function loadDays(){const q='';  // سرور مقادیر پیش‌فرض خودش را دارد
@@ -1125,8 +1203,9 @@ function renderMonthly(){const el=$('monthly');if(!TRADES.length){el.innerHTML='
     h+=`<tr><td>${k}</td><td>${r.n}</td><td class="${cls(r.net)}">${fmt$(r.net)}</td><td>${(100*r.w/r.n).toFixed(1)}</td></tr>`;});
   el.innerHTML=h+'</tbody></table>';}
 
-function selectTrade(i,jump){selected=i;const t=TRADES[i];if(!t)return;
-  if(jump){const idx=idxForTime(t.entry_ts);view.start=Math.max(0,Math.min(idx-Math.floor(view.count/2),CANDLES.length-view.count));}
+async function selectTrade(i,jump){selected=i;const t=TRADES[i];if(!t)return;
+  if(jump){const span=Math.max((view.to-view.from), 1800);
+    view=clampView(t.entry_ts-span/2, t.entry_ts+span/2);await fetchView(true);}
   $('report').textContent=
 `Trade #${i+1}  ${t.side.toUpperCase()}
 Entry : ${t.entry}   @ ${tsStr(t.entry_ts,true)} UTC
@@ -1139,31 +1218,38 @@ Exit reason: ${t.reason}   hold ${t.hold}s`;
 
 // ---- chart ------------------------------------------------------------
 function resize(){const w=cv.clientWidth,h=cv.clientHeight;cv.width=w*dpr;cv.height=h*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);draw();}
-function draw(){const W=cv.clientWidth,H=cv.clientHeight;ctx.clearRect(0,0,W,H);
-  if(!CANDLES.length)return;
-  const plotW=W-PR-PL,plotH=H-PB-PT;
-  view.start=Math.max(0,Math.min(view.start,Math.max(0,CANDLES.length-1)));
-  view.count=Math.max(20,Math.min(view.count,CANDLES.length));
-  if(view.start+view.count>CANDLES.length)view.start=CANDLES.length-view.count;
-  const s=view.start,n=view.count;const vis=CANDLES.slice(s,s+n);
+function buildScale(){
+  const W=cv.clientWidth,H=cv.clientHeight,plotW=W-PR-PL,plotH=H-PB-PT;
+  const vis=visSlice();const n=vis.length;
   let lo=Infinity,hi=-Infinity;vis.forEach(c=>{lo=Math.min(lo,c.l);hi=Math.max(hi,c.h);});
   const TR=$('showTr').checked?TRADES:[];
-  TR.forEach(t=>{const ei=idxForTime(t.entry_ts),xi=idxForTime(t.exit_ts);
-    if((ei>=s-2&&ei<=s+n+2)||(xi>=s-2&&xi<=s+n+2)){lo=Math.min(lo,t.entry,t.exit);hi=Math.max(hi,t.entry,t.exit);}});
+  TR.forEach(t=>{const a=t.entry_ts,b=t.exit_ts;
+    if((a>=view.from&&a<=view.to)||(b>=view.from&&b<=view.to)){lo=Math.min(lo,t.entry,t.exit);hi=Math.max(hi,t.entry,t.exit);}});
+  if(!isFinite(lo)){lo=0;hi=1;}
   const pad=(hi-lo)*0.08||1;lo-=pad;hi+=pad;
-  const x=i=>PL+(i-s+0.5)*plotW/n;const y=p=>PT+(hi-p)*plotH/(hi-lo);
+  return {W,H,plotW,plotH,vis,n,lo,hi,
+    x:i=>PL+(i+0.5)*plotW/n,
+    y:p=>PT+(hi-p)*plotH/(hi-lo),
+    timeAt:px=>{if(!n)return null;const i=Math.max(0,Math.min(n-1,Math.round((px-PL)/plotW*n-0.5)));return vis[i].ts;}};
+}
+function idxInVis(vis,ts){const i=lowerBound(vis,ts);return Math.max(0,Math.min(vis.length-1,i));}
+function draw(){const S=buildScale();ctx.clearRect(0,0,S.W,S.H);
+  const {W,H,plotW,plotH,vis,n,lo,hi,x,y}=S;
+  if(!n){ctx.fillStyle='#8ea3c4';ctx.font='12px sans-serif';ctx.fillText('کندلی در این بازه نیست',PL+10,PT+20);return;}
   ctx.font='11px '+getComputedStyle(document.body).fontFamily;ctx.fillStyle='#8ea3c4';ctx.strokeStyle='rgba(148,163,184,.12)';ctx.lineWidth=1;
   for(let g=0;g<=5;g++){const p=lo+(hi-lo)*g/5;const yy=y(p);ctx.beginPath();ctx.moveTo(PL,yy);ctx.lineTo(W-PR,yy);ctx.stroke();ctx.fillText(p.toFixed(2),W-PR+6,yy+4);}
   const step=Math.max(1,Math.floor(n/6));
-  for(let i=s;i<s+n;i+=step){const xx=x(i);ctx.fillText(tsStr(CANDLES[i].ts),xx-30,H-6);}
+  for(let i=0;i<n;i+=step){const xx=x(i);ctx.fillText(tsStr(vis[i].ts),xx-30,H-6);}
   const cw=Math.max(1,plotW/n*0.7);
-  for(let i=s;i<s+n;i++){const c=CANDLES[i];const up=c.c>=c.o;const col=up?'#10b981':'#f43f5e';
+  for(let i=0;i<n;i++){const c=vis[i];const up=c.c>=c.o;const col=up?'#10b981':'#f43f5e';
     const xx=x(i);ctx.strokeStyle=col;ctx.beginPath();ctx.moveTo(xx,y(c.h));ctx.lineTo(xx,y(c.l));ctx.stroke();
     ctx.fillStyle=col;const yo=y(c.o),yc=y(c.c);ctx.fillRect(xx-cw/2,Math.min(yo,yc),cw,Math.max(1,Math.abs(yc-yo)));}
   const labelBox=[];
-  const xr=plotW/Math.max(1,view.count);
-  TR.forEach((t,i)=>{const ei=idxForTime(t.entry_ts),xi=idxForTime(t.exit_ts);
-    if(ei<s-2&&xi<s-2)return;if(ei>s+n+2&&xi>s+n+2)return;
+  const xr=plotW/Math.max(1,n);
+  const TR=$('showTr').checked?TRADES:[];
+  TR.forEach((t,i)=>{const aIn=t.entry_ts>=view.from&&t.entry_ts<=view.to, bIn=t.exit_ts>=view.from&&t.exit_ts<=view.to;
+    if(!aIn&&!bIn)return;
+    const ei=idxInVis(vis,t.entry_ts),xi=idxInVis(vis,t.exit_ts);
     const ex=x(ei),ey=y(t.entry),xx=x(xi),xy=y(t.exit);const col=t.side==='buy'?'#10b981':'#f43f5e';
     ctx.save();ctx.strokeStyle=col;ctx.setLineDash([4,3]);ctx.lineWidth=selected===i?2:1.2;
     ctx.beginPath();ctx.moveTo(ex,ey);ctx.lineTo(xx,xy);ctx.stroke();ctx.setLineDash([]);
@@ -1174,13 +1260,17 @@ function draw(){const W=cv.clientWidth,H=cv.clientHeight;ctx.clearRect(0,0,W,H);
       if(!labelBox.some(b=>Math.abs(b.x-mx)<34&&Math.abs(b.y-my)<11)){labelBox.push({x:mx,y:my});
         ctx.font='11px monospace';ctx.fillStyle=t.pnl>=0?'#10b981':'#f43f5e';ctx.fillText(fmt$(t.pnl),mx-20,my-6);}}
     ctx.restore();});
-  // ignition bars
-  IGN.forEach(sp=>{const i=Math.round((sp.ts-CANDLES[0].ts)/Math.max(1,(CANDLES[1]?CANDLES[1].ts-CANDLES[0].ts:60)));
-    if(i<s-1||i>s+n)return;ctx.fillStyle=sp.side==='up'?'rgba(16,185,129,.85)':'rgba(244,63,94,.85)';
-    const xx=x(i);ctx.beginPath();ctx.moveTo(xx,y(CANDLES[i]?.h||sp.price)-6);ctx.lineTo(xx-4,y(CANDLES[i]?.h||sp.price)-12);ctx.lineTo(xx+4,y(CANDLES[i]?.h||sp.price)-12);ctx.fill();});
+  // ignition bars — جایشان با lowerBound روی کندل‌های همین ویو پیدا می‌شود
+  IGN.forEach(sp=>{if(sp.ts<view.from||sp.ts>view.to)return;
+    let i=lowerBound(vis,sp.ts);
+    if(i<vis.length&&vis[i].ts>sp.ts)i=Math.max(0,i-1);  // کندلِ حاویِ آن تیک
+    i=Math.min(i,vis.length-1);
+    ctx.fillStyle=sp.side==='up'?'rgba(16,185,129,.85)':'rgba(244,63,94,.85)';
+    const cRef=vis[i];const xx=x(i);const yy=y(cRef?cRef.h:sp.price);
+    ctx.beginPath();ctx.moveTo(xx,yy-6);ctx.lineTo(xx-4,yy-12);ctx.lineTo(xx+4,yy-12);ctx.fill();});
   if(hover){const {mx,my}=hover;ctx.strokeStyle='rgba(219,230,251,.3)';ctx.setLineDash([3,3]);
     ctx.beginPath();ctx.moveTo(mx,PT);ctx.lineTo(mx,H-PB);ctx.moveTo(PL,my);ctx.lineTo(W-PR,my);ctx.stroke();ctx.setLineDash([]);
-    const i=Math.round(s+(mx-PL)/plotW*n-0.5);if(i>=s&&i<s+n){const c=CANDLES[i];
+    const i=Math.round((mx-PL)/plotW*n-0.5);if(i>=0&&i<n){const c=vis[i];
       $('readout').textContent=`${tsStr(c.ts,true)}  O${c.o} H${c.h} L${c.l} C${c.c}`;}}
   if(sel)drawSelBox();
 }
@@ -1189,15 +1279,14 @@ function drawSelBox(){const box=$('selbox');
   box.style.display='block';box.style.left=x1+'px';box.style.top=PT+'px';
   box.style.width=Math.max(1,x2-x1)+'px';box.style.height=(cv.clientHeight-PT-PB)+'px';}
 
-function tsAtPx(px){const plotW=cv.clientWidth-PR-PL;
-  const i=Math.max(0,Math.min(CANDLES.length-1,Math.round(view.start+(px-PL)/plotW*view.count-0.5)));
-  return CANDLES[i]?CANDLES[i].ts:null;}
+function tsAtPx(px){const S=buildScale();return S.timeAt(px);}
 
 cv.addEventListener('mousedown',e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left;
-  drag={x1:x,x2:x,shift:e.shiftKey,start:view.start};if(!drag.shift){sel={x1:x,x2:x};drawSelBox();}});
+  drag={x1:x,x2:x,shift:e.shiftKey,startFrom:view.from,startTo:view.to};
+  if(!drag.shift){sel={x1:x,x2:x};drawSelBox();}});
 window.addEventListener('mouseup',async e=>{
   if(!drag)return;const wasShift=drag.shift;const d0=drag;drag=null;
-  if(wasShift){draw();return;}
+  if(wasShift){await fetchView(true);return;}
   const r=cv.getBoundingClientRect();const x2=e.clientX-r.left;
   const x1=Math.min(d0.x1,x2),x2b=Math.max(d0.x1,x2);
   if(x2b-x1<8){sel=null;$('selbox').style.display='none';draw();return;}
@@ -1206,26 +1295,28 @@ window.addEventListener('mouseup',async e=>{
   if(a!=null&&b!=null){LAST={start:a,end:b};await selectRange(a,b);}
 });
 cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();const mx=e.clientX-r.left,my=e.clientY-r.top;
-  if(drag){if(drag.shift){const plotW=cv.clientWidth-PR-PL;const dpx=Math.round((e.clientX-r.left-drag.x1)/ (plotW/view.count));
-      view.start=Math.max(0,drag.start-dpx);}
+  if(drag){if(drag.shift){const plotW=cv.clientWidth-PR-PL;const span=d0span(drag);
+      const dt=-(mx-drag.x1)/plotW*span;applyPan(drag.startFrom+dt,drag.startTo+dt);}
     else{drag.x2=mx;sel={x1:drag.x1,x2:mx};drawSelBox();}
     draw();return;}
   hover={mx,my};draw();});
+function d0span(d){return Math.max(1,d.startTo-d.startFrom);}
+function applyPan(f,t){const span=t-f;const c=clampView(f,t);view=c;scheduleFetch(false);}
 cv.addEventListener('mouseleave',()=>{hover=null;$('readout').textContent='';draw();});
 cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect();const mx=e.clientX-r.left;
-  const plotW=cv.clientWidth-PR-PL;const frac=(mx-PL)/plotW;const anchor=view.start+frac*view.count;
-  const f=e.deltaY>0?1.2:1/1.2;view.count=Math.round(view.count*f);view.start=Math.round(anchor-frac*view.count);draw();},{passive:false});
+  const plotW=cv.clientWidth-PR-PL;const frac=(mx-PL)/plotW;const span=view.to-view.from;
+  const anchor=view.from+frac*span;
+  const f=e.deltaY>0?1.2:1/1.2;
+  let newSpan=Math.max(180,Math.min(span*f,(META?META.to-META.from:span)*1.05));
+  view=clampView(anchor-frac*newSpan, anchor+(1-frac)*newSpan);
+  scheduleFetch(false);draw();},{passive:false});
 cv.addEventListener('dblclick',()=>{if(LAST)zoomToSel();});
 cv.addEventListener('click',e=>{if(sel&&Math.abs(sel.x1-sel.x2)>8)return;
   const r=cv.getBoundingClientRect();const mx=e.clientX-r.left,my=e.clientY-r.top;
-  const W=cv.clientWidth,H=cv.clientHeight,plotW=W-PL-PR,plotH=H-PT-PB;
-  const s=view.start,n=view.count;const vis=CANDLES.slice(s,s+n);
-  let lo=Infinity,hi=-Infinity;vis.forEach(c=>{lo=Math.min(lo,c.l);hi=Math.max(hi,c.h);});
-  ( $('showTr').checked?TRADES:[]).forEach(t=>{const ei=idxForTime(t.entry_ts),xi=idxForTime(t.exit_ts);
-    if((ei>=s-2&&ei<=s+n+2)||(xi>=s-2&&xi<=s+n+2)){lo=Math.min(lo,t.entry,t.exit);hi=Math.max(hi,t.entry,t.exit);}});
-  const pad=(hi-lo)*0.08||1;lo-=pad;hi+=pad;
-  const x=i=>PL+(i-s+0.5)*plotW/n;const y=p=>PT+(hi-p)*plotH/(hi-lo);
-  let best=-1,bd=14;( $('showTr').checked?TRADES:[]).forEach((t,i)=>{const ei=idxForTime(t.entry_ts),xi=idxForTime(t.exit_ts);
+  const S=buildScale();const {plotW,plotH,vis,n,x,y}=S;
+  let best=-1,bd=14;TRADES.forEach((t,i)=>{const aIn=t.entry_ts>=view.from&&t.entry_ts<=view.to, bIn=t.exit_ts>=view.from&&t.exit_ts<=view.to;
+    if(!aIn&&!bIn)return;
+    const ei=idxInVis(vis,t.entry_ts),xi=idxInVis(vis,t.exit_ts);
     [[x(ei),y(t.entry)],[x(xi),y(t.exit)]].forEach(([px,py])=>{const d=Math.hypot(px-mx,py-my);if(d<bd){bd=d;best=i;}});});
   if(best>=0)selectTrade(best,false);});
 
@@ -1243,17 +1334,15 @@ async function selectRange(a,b){
   }catch(err){$('selkv').textContent='خطا: '+err.message;}
 }
 function zoomToSel(){if(!LAST){toast('اول یک ناحیه بکش');return;}
-  const a=idxForTime(LAST.start),b=idxForTime(LAST.end);
-  let i0=Math.min(a,b),i1=Math.max(a,b);
-  view.count=Math.max(20,i1-i0+1);view.start=Math.max(0,i0);
-  sel=null;$('selbox').style.display='none';draw();toast('زوم روی ناحیه‌ی انتخاب‌شده');}
+  view=clampView(LAST.start, LAST.end);
+  sel=null;$('selbox').style.display='none';fetchView(true);toast('زوم روی ناحیه‌ی انتخاب‌شده');}
 
 $('zoomSel').onclick=zoomToSel;
-$('zoomIn').onclick=()=>{view.count=Math.round(view.count/1.3);draw();};
-$('zoomOut').onclick=()=>{view.count=Math.round(view.count*1.3);draw();};
-$('resetZoom').onclick=()=>{view.count=Math.min(220,CANDLES.length);view.start=Math.max(0,CANDLES.length-view.count);draw();};
+$('zoomIn').onclick=()=>{const c=(view.from+view.to)/2,s=(view.to-view.from)*0.7;view=clampView(c-s/2,c+s/2);fetchView(true);};
+$('zoomOut').onclick=()=>{const c=(view.from+view.to)/2,s=(view.to-view.from)/0.7;view=clampView(c-s/2,c+s/2);fetchView(true);};
+$('resetZoom').onclick=()=>{if(META&&META.bars){view={from:META.from,to:META.to};fetchView(true);}};
 $('showTr').addEventListener('change',draw);
-$('tf').addEventListener('change',async e=>{TFNAME=e.target.value;await loadCandles();toast('timeframe: '+e.target.value);});
+$('tf').addEventListener('change',async e=>{TFNAME=e.target.value;await fetchView(true);});
 $('copy').onclick=()=>{if(!SELCACHE)return toast('اول یک ناحیه بکش');
   navigator.clipboard.writeText(SELCACHE.csv).then(()=>toast('کپی شد')).catch(()=>toast('کپی نشد'));};
 $('copyjson').onclick=()=>{if(!SELCACHE)return toast('اول یک ناحیه بکش');
@@ -1266,8 +1355,8 @@ $('fileIn').addEventListener('change',async e=>{
   $('meta').textContent='در حال خواندن '+f.name+' …';
   try{const r=await fetch('/api/load',{method:'POST',body:f});
     const d=await r.json();if(!r.ok||d.error)throw new Error(d.error||('HTTP '+r.status));
-    META=d.meta;SELCACHE=null;LAST=null;
-    $('meta').textContent=`${META.symbol} · ${META.source} · ${META.bars.toLocaleString()} bars · ${tsStr(META.from,true)} → ${tsStr(META.to,true)} UTC`;
+    META=d.meta;SELCACHE=null;LAST=null;view={from:META.from,to:META.to};cacheWin={from:-1,to:-1};viewTF='';TFACT='auto';TFNOTE='';
+    renderMetaBar();
     await loadCandles();await loadTrades();await loadDays();toast('خوانده شد: '+f.name);
   }catch(err){$('meta').textContent='✗ '+err.message;toast('خوانده نشد');}});
 
@@ -1298,6 +1387,14 @@ def make_handler(st: Studio):
             self.end_headers()
             self.wfile.write(data)
 
+        def do_HEAD(self):
+            # برای سرویس‌های پشت پروکسی/health-check: 200 با هدر، بدون بدنه
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Studio-Build", SCRIPT_VERSION)
+            self.end_headers()
+
         def do_POST(self):
             u = urlparse(self.path)
             if u.path != "/api/load":
@@ -1313,11 +1410,11 @@ def make_handler(st: Studio):
                 return self._send(413, json.dumps({"error": "فایل بزرگ‌تر از ۲۰۰ مگابایت"}),
                                   "application/json")
             raw = self.rfile.read(n)
-            bars, note = load_csv_text(raw)
+            bars, note, stats = load_csv_text(raw)
             if not bars:
                 return self._send(200, json.dumps({"error": f"خوانده نشد: {note}"}),
                                   "application/json")
-            st.set_bars(bars, note)
+            st.set_bars(bars, note, stats)
             self._send(200, json.dumps({"ok": True, "meta": st.meta()}),
                        "application/json")
 
@@ -1336,6 +1433,7 @@ def make_handler(st: Studio):
                     self._send(200, json.dumps(st.meta()), "application/json")
                 elif u.path == "/api/candles":
                     a_, b_ = f("from"), f("to")
+
                     raw = q.get("tf")
                     tfq = raw[0] if raw else None
                     if tfq and tfq != "auto" and tfq not in TFS:
@@ -1406,11 +1504,12 @@ def find_csv(start: Path, max_depth: int = 4) -> Path | None:
 
     فقط فایلی که سرآمدش open/high/low/close دارد. پوشه‌های آشغال
     (کش، پکیج‌ها، egg-info، Programs) کنار گذاشته می‌شوند تا دوباره
-    `SOURCES.txt` انتخاب نشود.
+    `SOURCES.txt` انتخاب نشود. پیمایش با هرسِ پوشه‌ها انجام می‌شود —
+    نسخه‌ی قبل با rglob همه‌ی زیردرخت خانه را می‌خواند.
     """
     start = start.resolve()
-    skip = (".cache", ".local", ".git", "node_modules", "site-packages",
-            "egg-info", "dist-info", "Programs", ".venv", "venv", "__pycache__")
+    skip = {".cache", ".local", ".git", "node_modules", "site-packages",
+            "egg-info", "dist-info", "Programs", ".venv", "venv", "__pycache__"}
     roots = [start] + list(start.parents)[:2]
     home = Path.home()
     if home not in roots:
@@ -1421,17 +1520,19 @@ def find_csv(start: Path, max_depth: int = 4) -> Path | None:
         if not root.is_dir():
             continue
         base_depth = len(root.parts)
-        for path in root.rglob("*"):
-            if len(path.parts) - base_depth > max_depth:
-                continue
-            if any(sk in path.parts for sk in skip):
-                continue
-            if path.suffix.lower() not in (".csv", ".txt"):
-                continue
-            if path in seen or not path.is_file():
-                continue
-            seen.add(path)
-            cands.append(path)
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames
+                           if d not in skip and not d.startswith(".")]
+            if len(Path(dirpath).parts) - base_depth >= max_depth:
+                dirnames[:] = []
+            for fn in filenames:
+                path = Path(dirpath) / fn
+                if path.suffix.lower() not in (".csv", ".txt"):
+                    continue
+                if path in seen or not path.is_file():
+                    continue
+                seen.add(path)
+                cands.append(path)
         if cands:
             break
     if not cands:
@@ -1495,11 +1596,12 @@ def main() -> int:
             else:
                 print("  مسیر را از خروجی «ls -l» همان پوشه کپی کن.", file=sys.stderr)
             return 2
-        bars, note = load_csv(p)
+        bars, note, stats = load_csv(p)
         if not bars:
             print("✗ از CSV کندلی خوانده نشد.", file=sys.stderr)
             return 2
         st.bars = bars
+        st.skipped = stats
         st.source = f"{p.name} — {note}"
     elif a.ticks or a.ticks_dir:
         files: list[Path] = []

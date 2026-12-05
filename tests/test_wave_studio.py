@@ -17,6 +17,63 @@ def check(n, c, d=""):
         F.append(n)
 
 
+# ── فیxtureهای مصنوعی داخل /tmp موقت، نه فایل‌های خاص ماشین کسی ──
+import datetime as _dtf
+import tempfile as _tfd
+import shutil as _shf
+
+
+def _gen_year_fixture(path):
+    """~240 روز داده‌ی M1 مصنوعی (هر روز 7 ساعت) — کافی برای تست‌های
+    تایم‌فریم بدون نیاز به فایل واقعی متاتریدر."""
+    t0 = _dtf.datetime(2026, 1, 1, tzinfo=_dtf.timezone.utc).timestamp()
+    px = 3650.0
+    i = 0
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("time_utc,open,high,low,close,tick_volume\n")
+        for d in range(240):
+            for m in range(7 * 60):
+                ts = t0 + d * 86400 + m * 60
+                px += 0.02 * ((i % 7) - 3)
+                f.write(f"{_dtf.datetime.fromtimestamp(ts, _dtf.timezone.utc):%Y-%m-%d %H:%M:%S},"
+                        f"{px:.3f},{px + 0.6 + (i % 5) * 0.1:.3f},{px - 0.6 - (i % 3) * 0.1:.3f},"
+                        f"{px + 0.1 * ((i % 3) - 1):.3f},{50 + i % 80}\n")
+                i += 1
+
+
+def _gen_spike_fixture(path):
+    """۴۷ کندل M1: اولین کندل high=3652.09 (برای تست آپلود)، کندلِ شماره‌ی ۲۶
+    یک اسپایک ۵۵ دلاری رو به بالا (ورود buy بالای 3680)."""
+    t0 = _dtf.datetime(2026, 12, 4, 13, 0, tzinfo=_dtf.timezone.utc).timestamp()
+    lines = ["time_utc,open,high,low,close,tick_volume"]
+    px = 3650.0
+    for i in range(47):
+        ts = t0 + i * 60
+        if i == 0:
+            o, h, l, c = 3650.10, 3652.09, 3649.80, 3650.55
+        elif i == 26:
+            o = px
+            c = o + 55.0
+            h, l = c + 0.4, o - 0.4
+            px = c
+        else:
+            o = px
+            px += 0.05 * ((i % 5) - 2)
+            c = px
+            h, l = max(o, c) + 0.35, min(o, c) - 0.35
+        lines.append(
+            f"{_dtf.datetime.fromtimestamp(ts, _dtf.timezone.utc):%Y-%m-%d %H:%M:%S},"
+            f"{o:.2f},{h:.2f},{l:.2f},{c:.2f},120")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+_TMPDIR = _tfd.mkdtemp(prefix="wave_studio_test_")
+_YEAR_CSV = _TMPDIR + "/xauusd_m1_year.csv"
+_SPIKE_CSV = _TMPDIR + "/d1204.csv"
+_gen_year_fixture(_YEAR_CSV)
+_gen_spike_fixture(_SPIKE_CSV)
+
 print("۱) داده‌ی ساختگی ساخته شود")
 bars = W.demo_bars(days=5)
 check("کندل دارد", len(bars) > 1000, f" {len(bars)}")
@@ -116,7 +173,7 @@ csv_text = ("<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\n"
 with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8") as fh:
     fh.write(csv_text)
     tmp = fh.name
-got, note = W.load_csv(Path(tmp))
+got, note, stats = W.load_csv(Path(tmp))
 check("۳ کندل خوانده شد", len(got) == 3, f" {len(got)} — {note}")
 if len(got) == 3:
     check("open درست", abs(got[0]["o"] - 3650.10) < 1e-6, f" {got[0]['o']}")
@@ -159,7 +216,7 @@ def _try_csv(name, data, enc="utf-8"):
     pth = Path(_tf.mkstemp(suffix=".csv")[1])
     pth.write_bytes(data.encode(enc))
     try:
-        bars, note = W.load_csv(pth)
+        bars, note, stats = W.load_csv(pth)
         ok = bool(bars)
         detail = f" {len(bars)} کندل — {note[:40]}" if bars else f" خوانده نشد: {note}"
         return ok, bars, detail
@@ -264,7 +321,7 @@ check("کف خودکار از خود داده می‌آید نه عدد ثابت
 
 print("۱۷) تایم‌فریم‌ها: M1/M5/M15/M30/H1/H4/D1")
 st4 = W.Studio()
-st4.bars, _ = W.load_csv(Path("/tmp/xauusd_m1_year.csv")) if Path("/tmp/xauusd_m1_year.csv").exists() else ([], "")
+st4.bars, _, _ = W.load_csv(Path(_YEAR_CSV))
 if st4.bars:
     m4 = st4.meta()
     check("فهرست تایم‌فریم‌ها هست", "M1" in m4["timeframes"] and "D1" in m4["timeframes"],
@@ -296,14 +353,9 @@ else:
 
 print("۱۸) شلیک: موج از همان کندلِ اول گرفته می‌شود، نه بعد از خوابیدن")
 # داده‌ی واقعی مالک: ۱۲-۰۴ ساعت ۱۳:۳۰ یک کندل ۵۵ دلاری در بازاری با میانه ۲.۶۵
-_SPIKE = Path("/tmp/ud/d1204.csv")
+_SPIKE = Path(_SPIKE_CSV)
 if _SPIKE.exists():
-    sb = []
-    for _ln in _SPIKE.read_text().splitlines():
-        _p = _ln.strip().split(",")
-        if len(_p) >= 6:
-            sb.append({"ts": int(_p[0]), "o": float(_p[2]), "h": float(_p[3]),
-                       "l": float(_p[4]), "c": float(_p[5]), "v": 0.0})
+    sb, _note18, _stats18 = W.load_csv(_SPIKE)
     det = W.detect_ignition(sb, 4.0, 60.0, 0.0)
     spot = [x for x in det["spots"] if x["rng_x"] >= 15]
     check("شلیکِ ۲۱ برابری پیدا شد", len(spot) >= 1, f" {len(det['spots'])} شلیک")
@@ -330,7 +382,7 @@ check("انتخاب، بازه‌ی زمانی را نگه می‌دارد", "LA
 check("دوبار کلیک هم زوم می‌کند", "dblclick" in _h)
 check("کلید Z زوم می‌کند", "e.key==='z'" in _h)
 check("بیلد در هدر دیده می‌شود", 'id="build"' in _h)
-check("نسخه به‌روز است", W.SCRIPT_VERSION >= "2026-12-07.3", f" {W.SCRIPT_VERSION}")
+check("نسخه به‌روز است", W.SCRIPT_VERSION >= "2026-12-07.10", f" {W.SCRIPT_VERSION}")
 check("زوم اوت برچسب‌ها را خفه می‌کند", "if(xr>6||selected===i)" in _h)
 check("نشانه‌های معامله با زوم کوچک می‌شوند", "const r=Math.max(1.5,xr*0.25)" in _h)
 check("برچسب‌ها روی هم نمی‌افتند", "labelBox.some" in _h)
@@ -339,8 +391,13 @@ check("کلید خاموش‌کردن معامله‌ها هست", 'id="showTr"'
 print("۲۰) پیدا کردن خودکار CSV — مسیر جعلی دیگر اپ را نمی‌خواباند")
 import tempfile, os
 _td = tempfile.mkdtemp()
-import shutil
-shutil.copy("/tmp/cstest/XAUUSD_i_M1.csv", os.path.join(_td, "XAUUSD_i_M1.csv"))
+with open(os.path.join(_td, "XAUUSD_i_M1.csv"), "w", encoding="utf-8") as _f:
+    _f.write("time_utc,open,high,low,close,tick_volume\n")
+    _px = 3650.0
+    for _i in range(600):
+        _ts = 1767225600 + _i * 60
+        _px += 0.03 * ((_i % 7) - 3)
+        _f.write(f"2026-12-01 08:{_i % 60:02d}:00,{_px:.2f},{_px + 1.1:.2f},{_px - 1.1:.2f},{_px + 0.2:.2f},{40 + _i % 90}\n")
 _found = W.find_csv(Path(_td))
 check("فایل CSV بدون مسیر پیدا می‌شود", _found is not None and _found.name == "XAUUSD_i_M1.csv", f" {_found}")
 check("فایل هم‌نام XAU اولویت دارد", _found is not None and "xau" in _found.name.lower())
@@ -385,13 +442,93 @@ check("دکمه‌ی باز کردن فایل در صفحه هست", 'id="fileIn
 check("آپلود به /api/load می‌رود", "'/api/load'" in _h21)
 check("سرور POST را می‌پذیرد", "def do_POST" in (Path(W.__file__).read_text(encoding="utf-8")))
 # خواندن CSV بدون سرآمد (قالب خود مالک: ts,iso,o,h,l,c)
-_b21, _n21 = W.load_csv_text(Path("/tmp/ud/d1204.csv").read_bytes())
+# همان fixture بدون سرآمد (شبیه‌سازی اکسپورت ts,o,h,l,c,v)
+_lines = Path(_SPIKE_CSV).read_text(encoding="utf-8").splitlines()
+_nohdr_lines = _lines[1:]
+_b21, _n21, _s21 = W.load_csv_text(("\n".join(_nohdr_lines)).encode("utf-8"))
 check("CSV بدون سرآمد خوانده می‌شود", len(_b21) == 47, f" {len(_b21)} کندل")
 check("قیمت‌ها درست درآمده", _b21 and abs(_b21[0]["h"] - 3652.09) < 0.01,
       f" {_b21[0] if _b21 else None}")
+check("ردیف‌های رد‌شده شمارش می‌شوند", _s21["rows"] == 47 and _s21["skipped"] == 0,
+      f" {_s21}")
 
 print("۲۲) main قابل import")
 check("main موجود", hasattr(W, "main"))
+
+print("۲۳) پنجره‌ی from/to — کندل‌ها دقیقاً همان بازه‌اند (مثل MT5)")
+# داده‌ی M1 با تراز دقیقه (مثل خروجی MT5) — وگرنه تجمیع ۶۰s کندل را
+# روی مرز دقیقه می‌اندازد و با بازه هم‌خوان نیست
+_base23 = 1764936000.0
+_st23 = W.Studio()
+_st23.bars = [{"ts": _base23 + i * 60, "o": 3650.0 + (i % 9) * 0.1,
+               "h": 3651.0, "l": 3649.0, "c": 3650.2 + (i % 5) * 0.05,
+               "v": float(40 + i % 30)} for i in range(500)]
+_a23 = _st23.bars[100]["ts"]; _b23 = _st23.bars[400]["ts"]
+_w23 = _st23.candles(_a23, _b23, 60)
+check("همه کندل‌ها داخل بازه‌اند", all(_a23 <= c["ts"] <= _b23 for c in _w23), f" {len(_w23)}")
+check("تعداد کندل با بازه هم‌خوان است", len(_w23) == 301, f" {len(_w23)}")
+_r23 = _st23.candles_for_tf(_a23, _b23, "M1")
+check("M1 بدون جایگزینی (بازه‌ی کوچک)", _r23["tf"] == 60 and not _r23["note"],
+      f" tf={_r23['tf']} note={_r23['note']!r}")
+check("شمارنده‌ی بار خام (raw) برگردانده می‌شود", _r23.get("raw") == len(_w23),
+      f" raw={_r23.get('raw')}")
+# بازه‌ی عظیم با M1: باید جایگزینی صادقانه با note بدهد، نه بی‌صدا
+_big = [{"ts": 1764936000.0 + i * 60, "o": 3650.0 + (i % 9) * 0.01,
+         "h": 3650.5, "l": 3649.5, "c": 3650.0, "v": 1.0} for i in range(21050)]
+_st24 = W.Studio(); _st24.bars = _big
+_r24 = _st24.candles_for_tf(None, None, "M1")
+check("M1 روی بازه‌ی عظیم جایگزین می‌شود و note دارد",
+      _r24["tf"] > 60 and bool(_r24["note"]),
+      f" tf={_r24['tf']} note={_r24['note']!r}")
+check("هیچ کندلی دور ریخته نشد", _r24["raw"] == 21050, f" raw={_r24['raw']}")
+
+print("۲۴) آمار ردیف‌های رد‌شده — وقتی «داده کمتر از MT5» است، دلیلش دیده شود")
+_raw24 = (b"time_utc,open,high,low,close\n"
+          b"2026-12-01 08:00:00,3650,3651,3649,3650.5\n"
+          b"broken,row\n"
+          b"2026-12-01 08:01:00,3650.5,3653,3650,3652.5\n"
+          b"2026-12-01 08:02:00,3652.5,3654,3649,3653.0\n")
+_b24, _n24, _s24 = W.load_csv_text(_raw24)
+check("کندل‌های سالم خوانده شدند", len(_b24) == 3, f" {len(_b24)}")
+check("ردیف خراب شمارش شد", _s24["skipped"] >= 1 and _s24["reasons"], f" {_s24}")
+# یکی از قوانین اعتبارسنجی: high<low رد شود
+_s25 = W.load_csv_text(b"time_utc,open,high,low,close\n"
+                       b"2026-12-01 08:00:00,3650,3649,3651,3650.5\n")[2]
+check("h<l رد و شمارش شد", _s25["skipped"] == 1 and _s25["reasons"].get("h<l_or_c<=0") == 1,
+      f" {_s25}")
+# رگرسیون واقعی: ردیف خراب با هدر MT5 — «3650» نباید به‌عنوان ts قبول شود
+_b26, _n26, _s26 = W.load_csv_text(
+    b"time_utc,open,high,low,close\n"
+    b"2026-12-01 08:00:00,3650,3651,3649,3650.5\n"
+    b"notadate,3650,3651,3649,3650.5\n"
+    b"2026-12-01 08:01:00,3650.5,3653,3650,3652.5\n")
+check("قیمت به‌جای زمان قبول نمی‌شود (همه‌ی tsها > ۱۹۹۰)",
+      all(b["ts"] > 631152000 for b in _b26), f" {[b['ts'] for b in _b26]}")
+check("ردیف خرابِ notadate دور ریخته شد", len(_b26) == 2 and _s26["skipped"] == 1,
+      f" {len(_b26)} کندل، skipped={_s26['skipped']}")
+
+print("۲۵) HEAD و کش‌نشدن و قوانین .zero روز بی‌موج")
+import http.client as _hc, threading as _th
+_st25 = W.Studio(); _st25.bars = W.demo_bars(days=1)
+_srv = W.ThreadingHTTPServer(("127.0.0.1", 0), W.make_handler(_st25))
+_port25 = _srv.server_address[1]
+_th.Thread(target=_srv.serve_forever, daemon=True).start()
+try:
+    _c = _hc.HTTPConnection("127.0.0.1", _port25, timeout=5)
+    _c.request("HEAD", "/"); _r25 = _c.getresponse(); _r25.read()
+    check("HEAD 200 با هدر بیلد", _r25.status == 200 and bool(_r25.getheader("X-Studio-Build")),
+          f" {_r25.status}")
+    _c2 = _hc.HTTPConnection("127.0.0.1", _port25, timeout=5)
+    _c2.request("GET", "/api/meta"); _r26 = _c2.getresponse(); _r26.read()
+    check("no-store روی GET", (_r26.getheader("Cache-Control") or "").startswith("no-store"),
+          f" {_r26.getheader('Cache-Control')}")
+finally:
+    _srv.shutdown()
+check("قانون CSS برای روز بی‌موج هست", "tr.zero td" in W.HTML)
+check("marker ignition با lowerBound می‌گیرد (نه حدس خطی)",
+      "lowerBound(vis,sp.ts)" in W.HTML)
+check("fetchView/visSlice در JS هست", "function fetchView" in W.HTML and "function visSlice" in W.HTML)
+check("پنجره‌ی view در JS مبتنی بر زمان است", "view={from:META.from,to:META.to}" in W.HTML)
 
 print()
 if F:
