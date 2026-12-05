@@ -381,7 +381,18 @@ check("با وجود آشغال، CSV درست انتخاب می‌شود",
       (W.find_csv(Path(_td)) or Path("/x")).name == "XAUUSD_i_M1.csv",
       f" {(W.find_csv(Path(_td)))}")
 
-print("۲۱) main قابل import")
+print("۲۱) آپلود از مرورگر — بدون مسیر در ترمینال")
+_h21 = W.HTML
+check("دکمه‌ی باز کردن فایل در صفحه هست", 'id="fileIn"' in _h21)
+check("آپلود به /api/load می‌رود", "'/api/load'" in _h21)
+check("سرور POST را می‌پذیرد", "def do_POST" in (Path(W.__file__).read_text(encoding="utf-8")))
+# خواندن CSV بدون سرآمد (قالب خود مالک: ts,iso,o,h,l,c)
+_b21, _n21 = W.load_csv_text(Path("/tmp/ud/d1204.csv").read_bytes())
+check("CSV بدون سرآمد خوانده می‌شود", len(_b21) == 47, f" {len(_b21)} کندل")
+check("قیمت‌ها درست درآمده", _b21 and abs(_b21[0]["h"] - 3652.09) < 0.01,
+      f" {_b21[0] if _b21 else None}")
+
+print("۲۲) main قابل import")
 check("main موجود", hasattr(W, "main"))
 
 print()

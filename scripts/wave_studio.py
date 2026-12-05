@@ -49,7 +49,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-07.6"
+SCRIPT_VERSION = "2026-12-07.7"
 
 # ── تایم‌فریم‌های قابل انتخاب ──
 TFS: dict[str, int] = {
@@ -164,18 +164,8 @@ def _find_cols(head: list[str]) -> tuple[dict, bool]:
     return idx, bool(idx)
 
 
-def load_csv(path: Path) -> tuple[list[dict], str]:
-    """CSV کندل را می‌خواند — هر قالبی که متاتریدر و اکسپورت‌هایش می‌دهند.
-
-    سه چیز که نسخه‌ی اول را می‌شکست:
-      ۱) سرآمد `time_utc` (اکسپورت واقعی متاتریدر) شناخته نمی‌شد → KeyError
-      ۲) BOM یونیکد ستون اول را `\ufeffdate` می‌کرد
-      ۳) انکودینگ ANSI (اکسپورت با FILE_ANSI)
-    حالا هر سه پوشش داده شده و در بدترین حالت روی ستون اول می‌افتد،
-    نه اینکه استثنا بدهد.
-    """
-    rows: list[dict] = []
-    raw = path.read_bytes()
+def load_csv_text(raw: bytes) -> tuple[list[dict], str]:
+    """همان `load_csv` ولی از بایت — برای فایلی که از مرورگر آپلود می‌شود."""
     text = None
     for enc in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
         try:
@@ -188,11 +178,35 @@ def load_csv(path: Path) -> tuple[list[dict], str]:
     lines = [ln for ln in text.splitlines() if ln.strip()]
     if not lines:
         return [], "خالی"
+    # سرآمد را از میان ۳۰ خط اول پیدا کن، نه فقط خط اول — بعضی اکسپورت‌ها
+    # چند خط عنوان دارند.
+    for cut in range(0, min(30, len(lines))):
+        delim = "\t" if "\t" in lines[cut] else (";" if ";" in lines[cut] else ",")
+        probe = next(csv.reader([lines[cut]], delimiter=delim))
+        idx, _ = _find_cols(probe)
+        if "close" in idx and ("open" in idx or "high" in idx):
+            lines = lines[cut:]
+            break
+    else:
+        # سرآمدی نبود؟ با حدسِ ستون از روی شکل داده بخوان — اکسپورت بدون
+        # سرآمد هم باید کار کند، وگرنه همان «خوانده نشد» تکرار می‌شود.
+        pass
+    tmp = "\n".join(lines)
+    return _parse_candles(tmp)
+
+
+def _parse_candles(text: str) -> tuple[list[dict], str]:
+    lines = [ln for ln in text.splitlines() if ln.strip()]
     delim = "\t" if "\t" in lines[0] else (";" if ";" in lines[0] else ",")
     rdr = list(csv.reader(lines, delimiter=delim))
+    return _rows_to_bars(rdr)
+
+
+def _rows_to_bars(rdr: list[list[str]]) -> tuple[list[dict], str]:
+    """ردیف‌های CSV → کندل. مشترکِ خواندن از فایل و از آپلود مرورگر."""
     if not rdr:
         return [], "خالی"
-
+    rows: list[dict] = []
     idx, has_header = _find_cols(rdr[0])
     # سرآمد واقعی آن است که ستون قیمت داشته باشد؛ وگرنه ردیف اول داده است
     if not ("close" in idx and ("open" in idx or "high" in idx)):
@@ -234,9 +248,22 @@ def load_csv(path: Path) -> tuple[list[dict], str]:
             o, h, l, c = num(row, "open"), num(row, "high"), num(row, "low"), num(row, "close")
             v = num(row, "volume") or 0.0
         else:
-            # بدون سرآمد: ۶/۷ ستونی متاتریدر یا ts,o,h,l,c
-            o, h, l, c = _num(row[1]), _num(row[2]), _num(row[3]), _num(row[4])
-            v = (_num(row[5]) or 0.0) if len(row) > 5 else 0.0
+            # بدون سرآمد: ستون o/h/l/c را با *شکل داده* پیدا کن، نه با شماره.
+            # قالب‌های واقعی: `datetime,o,h,l,c`، `ts,iso,o,h,l,c`،
+            # `o,h,l,c,v`. حدس زدن شماره‌ی ثابت، دومی را می‌شکست.
+            nums = [_num(x) for x in row]
+            cand = None
+            for k in range(len(row) - 3):
+                quad = nums[k:k + 4]
+                if any(q is None for q in quad):
+                    continue
+                if quad[1] >= quad[2] and quad[2] > 0:
+                    cand = k
+                    break
+            if cand is None:
+                continue
+            o, h, l, c = nums[cand:cand + 4]
+            v = nums[cand + 4] if len(nums) > cand + 4 and nums[cand + 4] is not None else 0.0
         if None in (ts, o, h, l, c):
             continue
         if h < l or c <= 0:
@@ -246,6 +273,38 @@ def load_csv(path: Path) -> tuple[list[dict], str]:
     rows.sort(key=lambda r: r["ts"])
     head_note = ",".join(rdr[0][:8]) if has_header else "بدون سرآمد"
     return rows, f"{len(rows):,} کندل · {head_note}"
+
+
+def load_csv(path: Path) -> tuple[list[dict], str]:
+    """CSV کندل را می‌خواند — هر قالبی که متاتریدر و اکسپورت‌هایش می‌دهند.
+
+    سه چیز که نسخه‌ی اول را می‌شکست:
+      ۱) سرآمد `time_utc` (اکسپورت واقعی متاتریدر) شناخته نمی‌شد → KeyError
+      ۲) BOM یونیکد ستون اول را `\ufeffdate` می‌کرد
+      ۳) انکودینگ ANSI (اکسپورت با FILE_ANSI)
+    حالا هر سه پوشش داده شده و در بدترین حالت روی ستون اول می‌افتد،
+    نه اینکه استثنا بدهد.
+    """
+    rows: list[dict] = []
+    raw = path.read_bytes()
+    text = None
+    for enc in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        return [], "انکودینگ ناشناخته"
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return [], "خالی"
+    delim = "\t" if "\t" in lines[0] else (";" if ";" in lines[0] else ",")
+    rdr = list(csv.reader(lines, delimiter=delim))
+    if not rdr:
+        return [], "خالی"
+
+    return _rows_to_bars(rdr)
 
 
 def load_jsonl_ticks(path: Path) -> list[dict]:
@@ -758,6 +817,20 @@ class Studio:
     cache: dict = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
+    def set_bars(self, bars: list[dict], note: str = "") -> None:
+        """داده‌ی تازه از آپلود مرورگر. کش‌ها باید پاک شوند.
+
+        کفِ دلاری اگر «خودکار» بود باید از *همین* داده دوباره حساب شود؛
+        وگرنه کفی که روی داده‌ی خالی/قبلی حساب شده بود باقی می‌ماند.
+        """
+        with self.lock:
+            self.bars = bars
+            self.cache.clear()
+            self.synthetic = False
+            self.source = note or "فایل آپلودی"
+        if getattr(self, "auto_floor", False) and len(bars) > 20:
+            self.min_move = suggest_floor(bars, self.window, self.mult, 10.0)
+
     def bounds(self):
         if not self.bars:
             return {"from": 0, "to": 0}
@@ -991,6 +1064,8 @@ transition:opacity .2s;pointer-events:none;z-index:20;font-size:13px}
   <label class="badge">پنجره <input type="number" id="win" step="10" value="60"></label>
   <label class="badge">کف دلار <input type="number" id="mm" step="0.5" value="0"></label>
   <label class="badge"><input type="checkbox" id="showTr" checked> معامله‌ها</label>
+  <label class="badge" style="cursor:pointer;color:#38bdf8">📂 باز کردن فایل CSV
+    <input type="file" id="fileIn" accept=".csv,.txt,text/csv,text/plain" style="display:none"></label>
   <button class="p" id="go">شمارش موج</button>
   <button id="fit">نمایش کل</button>
 </header>
@@ -1053,6 +1128,10 @@ async function boot(){
   $('#mult').value=META.mult; $('#win').value=META.window; $('#mm').value=META.min_move;
   view={from:META.from,to:META.to};
   if(META.synthetic) $('#syn').textContent='⚠ ساختگی';
+  if(!META.bars){
+    $('#meta').textContent='داده‌ای بارگذاری نشده — «📂 باز کردن فایل CSV» را بزن';
+    return;                     // بدون داده، شمارش و نمودار معنی ندارد
+  }
   await loadBars(); await recount();
 }
 
@@ -1309,6 +1388,29 @@ $('#copyjson').onclick=()=>{if(!SELCACHE)return toast('اول یک ناحیه ب
     waves:SELCACHE.waves,trades:SELCACHE.trades,net:SELCACHE.net},null,1));};
 $('#go').onclick=recount;
 $('#showTr').addEventListener('change',draw);
+
+// انتخاب فایل از خود مرورگر — بدون مسیر، بدون ترمینال.
+// مالک سه بار مسیر را کپی کرد و اپ نخواند؛ اینجا فقط با موس فایل را
+// انتخاب می‌کند و همان لحظه نمودار می‌آید.
+$('#fileIn').addEventListener('change',async e=>{
+  const f=e.target.files&&e.target.files[0];
+  if(!f)return;
+  $('#meta').textContent='در حال خواندن '+f.name+' …';
+  try{
+    const r=await fetch('/api/load',{method:'POST',body:f});
+    const d=await r.json();
+    if(!r.ok||d.error){throw new Error(d.error||('HTTP '+r.status));}
+    META=d.meta; BARS=[]; WAVES=[]; DAYS=[]; TRADES=[]; SELCACHE=null; LASTTS=null;
+    $('#meta').textContent=`${META.symbol} · ${META.source} · ${META.bars.toLocaleString()} کندل`;
+    view={from:META.from,to:META.to};
+    sel=null;$('#selbox').style.display='none';
+    await loadBars(); await recount();
+    toast('خوانده شد: '+f.name);
+  }catch(err){
+    $('#meta').textContent='✗ '+err.message;
+    toast('خوانده نشد: '+err.message);
+  }
+});
 $('#fit').onclick=async()=>{view={from:META.from,to:META.to};
   sel=null;$('#selbox').style.display='none';await loadBars();};
 $('#zoomSel').onclick=zoomToSelection;
@@ -1347,6 +1449,29 @@ def make_handler(st: Studio):
             self.send_header("X-Studio-Build", SCRIPT_VERSION)
             self.end_headers()
             self.wfile.write(data)
+
+        def do_POST(self):
+            u = urlparse(self.path)
+            if u.path != "/api/load":
+                return self._send(404, "not found", "text/plain")
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = 0
+            if n <= 0:
+                return self._send(400, json.dumps({"error": "فایل خالی است"}),
+                                  "application/json")
+            if n > 200 * 1024 * 1024:
+                return self._send(413, json.dumps({"error": "فایل بزرگ‌تر از ۲۰۰ مگابایت"}),
+                                  "application/json")
+            raw = self.rfile.read(n)
+            bars, note = load_csv_text(raw)
+            if not bars:
+                return self._send(200, json.dumps({"error": f"خوانده نشد: {note}"}),
+                                  "application/json")
+            st.set_bars(bars, note)
+            self._send(200, json.dumps({"ok": True, "meta": st.meta()}),
+                       "application/json")
 
         def do_GET(self):
             u = urlparse(self.path)
@@ -1545,28 +1670,32 @@ def main() -> int:
         st.bars = ticks_to_bars(ticks, 60)
         st.source = f"{len(files)} فایل تیک — {len(ticks):,} تیک"
     else:
-        print("✗ یکی از --csv / --ticks / --ticks-dir / --demo لازم است.", file=sys.stderr)
-        return 2
+        # بدون هیچ داده‌ای هم بالا می‌آید: صفحه می‌گوید «فایل CSV را باز کن»
+        # و مالک با موس فایل را می‌دهد. دیگر هیچ مسیری در ترمینال لازم نیست.
+        print("  داده‌ای داده نشد — صفحه را باز کن و «📂 باز کردن فایل CSV» را بزن.")
 
-    if len(st.bars) < 30:
+    if st.bars and len(st.bars) < 30:
         print(f"✗ فقط {len(st.bars)} کندل — کم است.", file=sys.stderr)
         return 2
 
     # کف دلاری: صفر یعنی «خودت از داده حساب کن». یک عدد ثابت سلیقه‌ای
     # (۱ دلار) در طلا هر نویزی را موج می‌کند و روزی ۱۴۷ موج می‌دهد.
     if st.min_move <= 0:
-        st.min_move = suggest_floor(st.bars, st.window, st.mult, 10.0)
+        st.auto_floor = True
+        if st.bars:
+            st.min_move = suggest_floor(st.bars, st.window, st.mult, 10.0)
         auto_floor = True
     else:
         auto_floor = False
 
-    t0 = datetime.fromtimestamp(st.bars[0]["ts"], tz=timezone.utc)
-    t1 = datetime.fromtimestamp(st.bars[-1]["ts"], tz=timezone.utc)
     print("=" * 78)
     print(f"استودیوی موج   [{SCRIPT_VERSION}]   نماد {st.symbol}")
     print("=" * 78)
     print(f"  منبع:   {st.source}")
-    print(f"  کندل:   {len(st.bars):,}   {t0:%Y-%m-%d %H:%M} تا {t1:%Y-%m-%d %H:%M} UTC")
+    if st.bars:
+        t0 = datetime.fromtimestamp(st.bars[0]["ts"], tz=timezone.utc)
+        t1 = datetime.fromtimestamp(st.bars[-1]["ts"], tz=timezone.utc)
+        print(f"  کندل:   {len(st.bars):,}   {t0:%Y-%m-%d %H:%M} تا {t1:%Y-%m-%d %H:%M} UTC")
     print(f"  پارامتر موج: ضریب {st.mult} · پنجره {st.window:.0f}s · "
           f"کف {st.min_move} دلار{' (خودکار از داده)' if auto_floor else ''}")
     print(f"  تایم‌فریم نمایش: خودکار — از خام تا ۱ روز، بسته به بازه")
