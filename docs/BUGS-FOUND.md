@@ -284,3 +284,29 @@ Before quoting any number from `docs/`, check whether the document predates the
 fix listed here for the mechanism that produced it. The list is ordered by when
 the bug was found, not by severity; **B-01 is the one that still matters**,
 because it is the only one that would also be wrong with real money.
+
+
+---
+
+## B-15 … B-27 — باگ‌های موج‌سوار و ابزارهای ۲۰۲۶-۱۲-۰۵
+
+فهرست کامل با متن: `docs/VAZ-OL-JAM-FA.md` بخش ۳.
+
+| # | باگ | فایل |
+|---|---|---|
+| B-15 | `fetch_range` و `server_now` استفاده شده ولی هرگز تعریف نشده | `scripts/true_replay.py` |
+| B-16 | `feed.connect()` اسپک کامل بروکر می‌خواست → `missing_broker_spec` | `scripts/true_replay.py` |
+| B-17 | `.env` در مسیر غلط جستجو می‌شد | `scripts/true_replay.py` |
+| B-18 | کلیدهای `MCP_*` بدون پیشوند `TRADE_MCP_` خوانده می‌شدند | `scripts/true_replay.py` |
+| B-19 | جمع فصل‌ها با کل نمی‌خواند: هر فصل جدا با ۱۰۰ کندل گرم‌کردن همپوشان | `scripts/wave_battery.py` |
+| B-20 | شرط عبور به نال ۱ (ضعیف) وصل بود، نه نال ۲ (تیز) | `scripts/wave_battery.py` |
+| B-21 | ابزار «✓ بهتر از تصادفی» چاپ می‌کرد در حالی که `p≈20٪` بود | `scripts/wave_rider.py` |
+| B-22 | `exit_reason` را `reason` خوانده بودم؛ همه‌ی دلیل‌های خروج `?` شدند | `scripts/entry_lab.py` |
+| B-23 | استاپ و تریل هر دو `stop` برچسب می‌خوردند — ۱۴۸ از ۱۴۹ | `scripts/wave_rider.py` |
+| B-24 | پوزیشن باز در پایان سری از فهرست معاملات حذف می‌شد | `scripts/wave_rider.py` |
+| B-25 | چهار فیلد f-string با کوتیشن دوتایی داخل f-string دوتایی → `SyntaxError` | `scripts/wave_rider.py` |
+| B-26 | تست جایگشتی، خودِ کندل را می‌ریخت → فیلتر شیب همیشه رد می‌شد، صفر معامله | `scripts/wave_rider.py` |
+| B-27 | دستور اجرا بدون `curl`، پس فایل قدیمی اجرا می‌شد | گفتگو |
+
+**درس مشترک B-15…B-27:** `py_compile` تست نیست. هر یک از این‌ها با اجرای واقعی پیدا شد —
+و هزینه‌اش را کاربر با اجرای دستی داد.
