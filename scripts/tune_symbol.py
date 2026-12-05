@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import true_replay as tr  # noqa: E402
 
-SCRIPT_VERSION = "2026-12-05.3"
+SCRIPT_VERSION = "2026-12-05.4"
 
 GRID = {
     "sl_atr_mult": (1.2, 1.6, 2.0, 2.4),
@@ -100,6 +100,8 @@ def main() -> int:
                     help="همان تنظیم را با طول‌های مختلف گرم‌کردن بزن")
     ap.add_argument("--by-day", action="store_true",
                     help="روز به روز چاپ کن تا با replay مقایسه شود")
+    ap.add_argument("--three", action="store_true",
+                    help="سه تنظیم ثابت روی کل بازه، نیمه‌به‌نیمه — نه جست‌وجو")
     args = ap.parse_args()
 
     sym = args.symbol
@@ -182,6 +184,10 @@ def main() -> int:
                 uniq.append(b)
         bars_all = sorted(uniq, key=lambda b: float(b[0]))
         print(f"  {len(bars_all)} کندل M1")
+        if bars_all:
+            f0 = datetime.fromtimestamp(float(bars_all[0][0]), tz=timezone.utc)
+            f1 = datetime.fromtimestamp(float(bars_all[-1][0]), tz=timezone.utc)
+            print(f"  پوشش: {f0:%Y-%m-%d %H:%M} تا {f1:%Y-%m-%d %H:%M} UTC")
 
     # روزهای معاملاتی
     days_all = sorted({datetime.fromtimestamp(float(b[0]), tz=timezone.utc).strftime("%Y-%m-%d")
@@ -213,6 +219,34 @@ def main() -> int:
                          args.commission_per_lot, spec, {}, w)
             print(f"  {w:>6d} {a:>+10.2f} {b:>+10.2f} {a+b:>+10.2f}")
         print()
+        return 0
+
+    if args.three:
+        THREE = [
+            ("فعلی",        {}),
+            ("استاپ بازتر",  {"sl_atr_mult": 2.2}),
+            ("تریل دیرتر",   {"trail_arm_atr": 3.0}),
+        ]
+        print(f"{'='*76}")
+        print("  سه تنظیم ثابت  —  جست‌وجو نه، انتخاب نه. هر سه گزارش می‌شوند.")
+        print(f"{'='*76}")
+        print(f"  بازه: {usable[0]:%Y-%m-%d} تا {usable[-1]:%Y-%m-%d}  ({len(usable)} روز)")
+        print(f"  نیمه۱: {len(d1)} روز   نیمه۲: {len(d2)} روز")
+        print()
+        print(f"  {'تنظیم':<14s} {'نیمه۱':>10s} {'نیمه۲':>10s} {'کل':>10s}")
+        print("  " + "-" * 48)
+        for name, par in THREE:
+            a = run_days(bars_all, d1, sym, digits, usd_unit, spread,
+                         args.commission_per_lot, spec, par)
+            b = run_days(bars_all, d2, sym, digits, usd_unit, spread,
+                         args.commission_per_lot, spec, par)
+            print(f"  {name:<14s} {a:>+10.2f} {b:>+10.2f} {a+b:>+10.2f}")
+        print()
+        print("  قاعده‌ی خواندن: هر سه باید مثبت باشند. اگر یکی مثبت و")
+        print("  دو تای دیگر منفی، آن یکی شانس است — نه لبه.")
+        print()
+        print("  ⓘ ریپلی هر کندل را دو نقطه می‌بیند؛ لایو هر تیک.")
+        print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
         return 0
 
     if args.by_day:
