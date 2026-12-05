@@ -32,6 +32,7 @@ TOOLS = [
     ("wave",     "scripts/wave_rider.py"),
     ("battery",  "scripts/wave_battery.py"),
     ("spike",    "scripts/spike_check.py"),
+    ("ticks",    "scripts/ticks_probe.py"),
 ]
 
 print("=" * 62)

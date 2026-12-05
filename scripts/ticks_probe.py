@@ -22,25 +22,22 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-05.1"
+SCRIPT_VERSION = "2026-12-05.2"
 
 
 def call_ticks(feed, symbol: str, start: datetime, end: datetime, limit: int = 1450):
-    return feed._call("get_chart_ticks_history", {
-        "symbol": symbol,
-        "datetime_from": start.isoformat(timespec="seconds"),
-        "datetime_to": end.isoformat(timespec="seconds"),
-        "limit": int(limit),
-    })
+    return feed.ticks(start, end, limit)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="probe tick history shape (ORDERS=0)")
     ap.add_argument("symbol")
     ap.add_argument("--minutes", type=int, default=10)
+    ap.add_argument("--date", default="",
+                    help="روز معاملاتی گذشته YYYY-MM-DD؛ خالی = همین حالا")
     args = ap.parse_args()
 
-    from daytrade_m1_paper_window import ReadOnlyNativeFeed
+    from tick_feed import ReadOnlyTickFeed
     from daytrade_mt5_readonly_check import loopback_native
     from trade_mcp.config import Config, load_dotenv
 
@@ -63,15 +60,22 @@ def main() -> int:
     print()
 
     with loopback_native():
-        feed = ReadOnlyNativeFeed(cfg.mcp_url, cfg.mcp_token, args.symbol, timeout=60.0)
+        feed = ReadOnlyTickFeed(cfg.mcp_url, cfg.mcp_token, args.symbol, timeout=90.0)
         try:
             feed.client.connect()
         except Exception as e:
             print(f"✗ اتصال: {e}", file=sys.stderr)
             return 2
 
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
-        start = now - timedelta(minutes=args.minutes)
+        if args.date:
+            d = datetime.strptime(args.date, "%Y-%m-%d")
+            start = d + timedelta(hours=7)     # حدود باز شدن لندن
+            end = start + timedelta(minutes=args.minutes)
+            print(f"   (بازار بسته — بازه‌ی انتخابی از {args.date})")
+            now = end
+        else:
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            start = now - timedelta(minutes=args.minutes)
         print(f"۱) درخواست {args.minutes} دقیقه‌ی اخیر")
         print(f"   از {start:%Y-%m-%d %H:%M:%S} تا {now:%Y-%m-%d %H:%M:%S} UTC")
         try:
@@ -101,16 +105,7 @@ def main() -> int:
                 print(f"   نمونه[0]: {json.dumps(raw[0], ensure_ascii=False)[:300]}")
                 print(f"   نمونه[-1]: {json.dumps(raw[-1], ensure_ascii=False)[:300]}")
 
-        # استخراج لیست تیک
-        ticks = None
-        if isinstance(raw, dict):
-            for k in ("ticks", "data", "items", "result", "history"):
-                if isinstance(raw.get(k), list):
-                    ticks = raw[k]
-                    print(f"\n   لیست تیک از کلید «{k}»")
-                    break
-        elif isinstance(raw, list):
-            ticks = raw
+        ticks = raw if isinstance(raw, list) else []
         if not ticks:
             print("\n   ✗ لیست تیک پیدا نشد — باید با سازنده‌ی همین فایل هماهنگ شود.")
             return 1
