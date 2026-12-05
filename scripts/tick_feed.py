@@ -14,6 +14,7 @@ loopback-only و همان NoRedirect.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from daytrade_m1_paper_window import NoRedirect, build_opener, ProxyHandler
@@ -96,15 +97,26 @@ def tick_time(t: dict[str, Any]) -> float | None:
                 return v / 1e3
             return v
         if isinstance(v, str):
-            txt = v.strip().replace("Z", "")
+            txt = v.strip()
+            if txt.endswith("Z"):
+                txt = txt[:-1] + "+00:00"
+            # بروکر تاریخ را بدون منطقه می‌دهد و منظورش وقت خودش است.
+            # datetime.timestamp() روی تاریخ بدون منطقه، منطقه‌ی *محلی* را
+            # فرض می‌کند. روی این ماشین (تهران، +3:30) هر تیک ۳:۳۰ ساعت
+            # عقب می‌افتاد و ساعت‌ها با درخواست نمی‌خواند.
+            # پس هر تاریخِ بدون منطقه را UTC می‌گیریم.
             try:
-                return datetime.fromisoformat(txt).timestamp()
+                dt = datetime.fromisoformat(txt)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                return dt.timestamp()
             except Exception:
                 pass
             for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S",
                         "%Y.%m.%d %H:%M:%S.%f", "%Y.%m.%d %H:%M:%S"):
                 try:
-                    return datetime.strptime(txt, fmt).timestamp()
+                    dt = datetime.strptime(txt, fmt).replace(tzinfo=timezone.utc)
+                    return dt.timestamp()
                 except Exception:
                     continue
     return None

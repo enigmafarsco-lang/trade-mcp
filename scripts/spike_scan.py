@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-05.1"
+SCRIPT_VERSION = "2026-12-05.2"
 
 
 def main() -> int:
@@ -31,6 +31,8 @@ def main() -> int:
     ap.add_argument("--hours", default="7-21", help="ساعت UTC شروع-پایان، مثلا 7-21")
     ap.add_argument("--min-mult", type=float, default=4.0)
     ap.add_argument("--window", type=float, default=60.0)
+    ap.add_argument("--max-duration", type=float, default=600.0,
+                    help="حداکثر مدت اسپایک در ثانیه (پیش‌فرض ۶۰۰ = ۱۰ دقیقه)")
     args = ap.parse_args()
 
     from tick_feed import ReadOnlyTickFeed, load_ticks, find_spikes
@@ -59,7 +61,9 @@ def main() -> int:
     print("=" * 76)
     print(f"  {start:%Y-%m-%d %H:%M} تا {end:%Y-%m-%d %H:%M} UTC  "
           f"({(end-start).total_seconds()/3600:.0f} ساعت)")
-    print(f"  اسپایک = حرکت ≥ {args.min_mult}× معمول در {args.window:.0f} ثانیه")
+    print(f"  اسپایک = حرکت ≥ {args.min_mult}× معمول در {args.window:.0f} ثانیه، "
+          f"حداکثر {args.max_duration:.0f} ثانیه")
+    print(f"  (بیشتر از این = روند، نه اسپایک — جدا شمرده می‌شود)")
     print(f"  ORDERS=0")
     print()
 
@@ -90,9 +94,12 @@ def main() -> int:
     print()
 
     print(f"  یافتن اسپایک (≥{args.min_mult}× در {args.window:.0f}s)...")
-    spikes = find_spikes(ticks, window_sec=args.window, min_mult=args.min_mult)
-    print(f"  {len(spikes)} اسپایک در {dur_min/60:.1f} ساعت")
+    all_spikes = find_spikes(ticks, window_sec=args.window, min_mult=args.min_mult)
+    spikes = [s for s in all_spikes if s["dur_sec"] <= args.max_duration]
+    longs = [s for s in all_spikes if s["dur_sec"] > args.max_duration]
+    print(f"  {len(spikes)} اسپایک (≤{args.max_duration:.0f}s) در {dur_min/60:.1f} ساعت")
     print(f"  = یکی هر {dur_min/max(1,len(spikes)):.0f} دقیقه")
+    print(f"  جدا شد: {len(longs)} حرکت بلندتر از {args.max_duration:.0f}s (روند)")
     print()
 
     if spikes:
