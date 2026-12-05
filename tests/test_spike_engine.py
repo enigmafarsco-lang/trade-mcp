@@ -151,7 +151,55 @@ check("۴۵ ردیف", len(rows1) == 45, f" {len(rows1)}")
 check("تکرارپذیر", [r["net"] for r in rows1] == [r["net"] for r in rows2])
 check("همه استاپ دارند", all(r["n"] >= 0 for r in rows1))
 
-print("۱۴) main قابل import")
+print("۱۴) سقف: سیگنالِ واقعی باید سقف بلندتری از سکه داشته باشد")
+# بازار با اسپایک‌های ادامه‌دار: سیگنال باید MFE بیشتری از ورود تصادفی ببیند
+rcl = E.ceiling_null(build(), E.SpikeParams(usd_per_unit=10.0, risk_usd=50.0,
+                                            min_move_usd=0.5), null_draws=800)
+check("سیگنال دارد", rcl.get("n", 0) > 0, f" {rcl.get('n')}")
+if rcl.get("h"):
+    d300 = rcl["h"][300.0]["diff"]
+    check("سقف سیگنال بهتر از تصادفی", d300 > 0, f" diff={d300:+.3f}")
+
+print("۱۵) سقف در بازار صافِ بی‌اسپایک: اختلاف نباید بزرگ باشد")
+import random as _r
+_r.seed(31)
+flat = []
+px = 2000.0
+t = 1764936000.0
+for i in range(2500):
+    px += _r.gauss(0, 0.04)
+    flat.append({"ts": t, "bid": px, "ask": px + 0.45}); t += 0.35
+rfl = E.ceiling_null(flat, E.SpikeParams(usd_per_unit=10.0, risk_usd=50.0,
+                                         min_move_usd=4.0), null_draws=500)
+check("در بازار صاف سیگنال کم یا صفر", rfl.get("n", 0) <= 5, f" {rfl.get('n')}")
+
+print("۱۶) مسیر درهم‌ریخته: نوسان حفظ شود، ترتیب از بین برود")
+sr = E.surrogate(build(), 42)
+check("همان تعداد تیک", len(sr) == len(build()), f" {len(sr)}")
+check("همان بازه‌ی زمانی", sr[-1]["ts"] == build()[-1]["ts"])
+check("اسپرد حفظ شده", all(abs((t["ask"]-t["bid"]) - 0.30) < 1e-9 for t in sr[:50]))
+# بدون اسپایک، مسیر درهم باید تقریباً به همان نقطه برسد (مجموع بازده یکی است)
+rng0 = build()[-1]["bid"] - build()[0]["bid"]
+rng1 = sr[-1]["bid"] - sr[0]["bid"]
+check("دامنه‌ی کل تقریباً یکی", abs(rng0 - rng1) < 1.0, f" {rng0:.2f} vs {rng1:.2f}")
+
+print("۱۷) سنجه باید سوگیری نوسان را حذف کند")
+# در داده‌ی بی‌اسپایک، اختلاف زوجی نباید سیستماتیک مثبت باشد
+import random as _rr
+_rr.seed(77)
+plain = []
+px = 3000.0
+t = 1764936000.0
+for i in range(6000):
+    px += _rr.gauss(0, 0.05)
+    plain.append({"ts": t, "bid": px, "ask": px + 0.45}); t += 0.35
+rp = E.ceiling_null(plain, E.SpikeParams(usd_per_unit=10.0, risk_usd=50.0,
+                                         min_move_usd=0.0), null_draws=400)
+if rp.get("h") and 300.0 in rp["h"]:
+    check("بدون اسپایک، اختلاف کوچک", abs(rp["h"][300.0]["pair"]) < 2.0,
+          f" pair={rp['h'][300.0]['pair']:+.3f}")
+
+print("۱۸) main قابل import")
 check("main موجود", hasattr(E, "main"))
 
 print()

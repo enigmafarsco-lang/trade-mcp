@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-05.10"
+SCRIPT_VERSION = "2026-12-05.13"
 
 
 @dataclass
@@ -466,6 +466,155 @@ def entry_study(ticks: list[dict[str, Any]], p: SpikeParams,
 
 
 
+
+# ─────────────────── سقف در برابر سقفِ تصادفی ───────────────────
+# ستون «سقف» به‌تنهایی بی‌معنی است: هر ورودی، حتی سکه‌ای، اگر نگهش
+# داری بالاخره یک اوج می‌بیند. پس سقف سیگنال را با سقف ورود تصادفی
+# از همان روز مقایسه می‌کنیم. اگر سیگنال سقف بلندتری نداشته باشد،
+# «پول در موج هست» غلط است — موجی که این ورود می‌بیند از موج تصادفی
+# بهتر نیست، و هیچ خروجی نمی‌تواند آن را بسازد.
+#
+# MFE = بیشترین سود شناور در جهت معامله، تا افق مشخص.
+# برای هر دو گروه یکسان حساب می‌شود، با همان اسپرد کم‌شده.
+
+def ceiling_null(ticks: list[dict[str, Any]], p: SpikeParams,
+                 null_draws: int = 3000, seed: int = 23) -> dict[str, Any]:
+    """سقف در جهت سیگنال، در جهت مخالف، و در زمان تصادفی.
+
+    ستون «سقف» به‌تنهایی و حتی در برابر زمان تصادفی، گمراه‌کننده است:
+    سیگنال وقتی شلیک می‌شود که نوسان بالا رفته، و نوسانِ بالا خودش MFE
+    بزرگ‌تر می‌سازد — بدون هیچ اطلاعاتی از جهت. در یک گام تصادفی خالص
+    این سوگیری p=۳٪ می‌سازد و آدم خیال می‌کند لبه پیدا کرده.
+
+    کنترلِ درست: همان لحظه، جهت مخالف. همان زمان، همان نوسان، فقط
+    جهت برعکس. اگر «جهت سیگنال» از «جهت مخالف» بهتر نباشد، سیگنال
+    هیچ اطلاعاتی از جهت ندارد. در گام تصادفی این دو دقیقاً یکی‌اند.
+    """
+    prep = _prep(ticks, p)
+    if prep is None:
+        return {"n": 0}
+    ts, mids, n, typical = prep
+    thr = p.trigger_mult * typical
+    hs = (60.0, 120.0, 300.0, 600.0)
+
+    def mfe(i: int, h: float, d: float) -> float | None:
+        k = i
+        best = 0.0
+        while k < n and ts[k] - ts[i] < h:
+            e = d * (mids[k] - mids[i])
+            if e > best:
+                best = e
+            k += 1
+        if k >= n:
+            return None
+        return best
+
+    fwd: dict[float, list[tuple[float, float]]] = {h: [] for h in hs}
+    idx = []
+    armed = True
+    last_fire = -1e9
+    for i in range(n):
+        t = ts[i]
+        lo = i
+        while lo > 0 and t - ts[lo] < p.trigger_sec:
+            lo -= 1
+        move = mids[i] - mids[lo]
+        if abs(move) < thr * 0.5 and t - last_fire >= p.disarm_sec:
+            armed = True
+        if abs(move) >= max(thr, p.min_move_usd) and armed:
+            armed = False
+            last_fire = t
+            idx.append(i)
+            d = 1.0 if move > 0 else -1.0
+            sp = ticks[i]["ask"] - ticks[i]["bid"]
+            for h in hs:
+                a = mfe(i, h, d)
+                b = mfe(i, h, -d)
+                if a is None or b is None:
+                    continue
+                fwd[h].append((a - sp, b - sp))
+    if not idx:
+        return {"n": 0}
+
+    rnd = random.Random(seed)
+    nul: dict[float, list[float]] = {h: [] for h in hs}
+    for _ in range(null_draws):
+        i = rnd.randrange(n)
+        d = 1.0 if rnd.random() < 0.5 else -1.0
+        sp = ticks[i]["ask"] - ticks[i]["bid"]
+        for h in hs:
+            v = mfe(i, h, d)
+            if v is not None:
+                nul[h].append(v - sp)
+
+    brnd = random.Random(seed + 1)
+    out: dict[str, Any] = {"n": len(idx), "h": {}}
+    for h in hs:
+        rows = fwd[h]
+        b = nul[h]
+        if not rows or not b:
+            continue
+        same = [a for a, _c in rows]
+        opp = [c for _a, c in rows]
+        paired = [a - c for a, c in rows]
+        m_same = statistics.mean(same)
+        m_opp = statistics.mean(opp)
+        m_pair = statistics.mean(paired)
+        se = 0.0
+        pv = 0.0
+        if len(paired) > 1:
+            se = (statistics.variance(paired) / len(paired)) ** 0.5
+        if len(paired) > 1 and len(b) >= len(paired):
+            reps = 400
+            draws = []
+            for _ in range(reps):
+                samp = [b[brnd.randrange(len(b))] for _ in range(len(paired))]
+                draws.append(statistics.mean(samp))
+            # نالِ زوجی: تفاضل دو نمونه‌ی مستقل از همان توزیع
+            half = max(1, len(paired) // 2)
+            nd = []
+            for _ in range(reps):
+                s1 = statistics.mean([b[brnd.randrange(len(b))] for _ in range(half)])
+                s2 = statistics.mean([b[brnd.randrange(len(b))] for _ in range(half)])
+                nd.append(s1 - s2)
+            nd.sort()
+            pv = sum(1 for d in nd if d >= m_pair) / reps
+        out["h"][h] = {
+            "same": m_same, "opp": m_opp, "pair": m_pair,
+            "null": statistics.mean(b), "se": se, "p": pv,
+            "sig_pos": 100.0 * sum(1 for x in same if x > 0) / len(same),
+        }
+    return out
+
+
+
+# ─────────────── نالِ درست: همان روز، مسیر درهم‌ریخته ───────────────
+# «صفر» خط پایه‌ی درستی نیست. در گام تصادفی خالص، بعد از یک حرکت سریع
+# جهت مخالف بهتر است (بازگشت به میانگین)، پس اختلاف زوجیِ منفی طبیعی
+# است: ۱۰ دانه، ۱۸۰ سیگنال → −0.06 در ۶۰s و −0.44 در ۳۰۰s.
+# خط پایه را از خودِ همان روز می‌سازیم: بازده‌های تیک‌به‌تیک را
+# درهم می‌ریزیم و مسیر را از نو می‌سازیم. نوسان و اسپرد حفظ می‌شود،
+# ساختار ترتیب از بین می‌رود. هر چیزی که سنجه در آن مسیر بدهد،
+# سوگیریِ سنجه است، نه لبه.
+
+def surrogate(ticks: list[dict[str, Any]], seed: int) -> list[dict[str, Any]]:
+    rnd = random.Random(seed)
+    mids = [0.5 * (t["bid"] + t["ask"]) for t in ticks]
+    if len(mids) < 3:
+        return ticks
+    rets = [mids[i] - mids[i - 1] for i in range(1, len(mids))]
+    rnd.shuffle(rets)
+    px = mids[0]
+    out = [dict(ticks[0])]
+    for i, r in enumerate(rets, start=1):
+        px += r
+        t = dict(ticks[i])
+        sp = ticks[i]["ask"] - ticks[i]["bid"]
+        t["bid"] = px
+        t["ask"] = px + sp
+        out.append(t)
+    return out
+
 # ────────────────────────── جارو ──────────────────────────
 # اهرم عوض شده: حالا خروج مهم‌تر از تشخیص است. پس یک اجرا، همه‌ی
 # ترکیب‌ها را روی همان تیک‌ها می‌سنجد. هر عدد از پُر کردن واقعی
@@ -595,6 +744,7 @@ def main() -> int:
     per_day: list[dict[str, Any]] = []
     all_trades: list[dict[str, Any]] = []
     studies: list[dict[str, Any]] = []
+    ceilings: list[dict[str, Any]] = []
     sweep_days: list[tuple[str, list[dict[str, Any]]]] = []
     total_signals = 0
 
@@ -647,6 +797,9 @@ def main() -> int:
                                 "net": 0.0, "wins": 0, "losses": 0, "signals": 0})
                 continue
             studies.append(entry_study(ticks, p))
+            ceilings.append(ceiling_null(ticks, p))
+            for sseed in (101, 202):
+                ceilings.append(ceiling_null(surrogate(ticks, sseed), p))
             sweep_days.append((dstr, ticks))
             if args.study:
                 print(f"    (مطالعه) {len(ticks)} تیک")
@@ -750,6 +903,46 @@ def main() -> int:
         print("  ولی در زمان و جهت تصادفی، از همان روز. «اختلاف» = چیزی که")
         print("  سیگنال اضافه می‌کند. اگر اختلاف بعد از اسپرد مثبت نباشد،")
         print("  نقطه‌ی ورود اطلاعاتی ندارد و هیچ استاپی نجاتش نمی‌دهد.")
+
+    # ── جهت: سیگنال در برابر جهت مخالف، و در برابر مسیر درهم‌ریخته ──
+    print()
+    print("=" * 90)
+    print("  آیا سیگنال جهت را می‌داند؟ (همان لحظه، جهت مخالف = کنترل)")
+    print("=" * 90)
+    real_c = ceilings[0::3]
+    null_c = ceilings[1::3] + ceilings[2::3]
+    tot = sum(x.get("n", 0) for x in real_c)
+    tot_n = sum(x.get("n", 0) for x in null_c)
+    if not tot:
+        print("  سیگنالی نبود.")
+    else:
+        print(f"  {tot} سیگنال روی روز واقعی  |  {tot_n} سیگنال روی مسیر درهم‌ریخته")
+        print()
+        print(f"  {'افق':>7s} {'واقعی':>10s} {'درهم‌ریخته':>12s} "
+              f"{'سیگنال':>9s} {'مخالف':>9s} {'خطا':>7s} {'p':>6s}")
+        print("  " + "-" * 66)
+        for h in (60.0, 120.0, 300.0, 600.0):
+            rr = [x["h"][h] for x in real_c if x.get("n") and h in x["h"]]
+            nn = [x["h"][h] for x in null_c if x.get("n") and h in x["h"]]
+            if not rr:
+                continue
+            pair_r = statistics.mean([r["pair"] for r in rr])
+            pair_n = statistics.mean([r["pair"] for r in nn]) if nn else 0.0
+            same_r = statistics.mean([r["same"] for r in rr])
+            opp_r = statistics.mean([r["opp"] for r in rr])
+            se = max(r["se"] for r in rr)
+            pv = max(r["p"] for r in rr)
+            print(f"  {h:>6.0f}s {pair_r:>+10.3f} {pair_n:>+12.3f} "
+                  f"{same_r:>+9.3f} {opp_r:>+9.3f} {se:>7.3f} {pv:>5.0%}")
+        print()
+        print("  ستون «واقعی» = سیگنال منها جهت مخالف، زوج‌به‌زوج.")
+        print("  ستون «درهم‌ریخته» = همین سنجه روی همان روز با ترتیب بازده‌ها")
+        print("  درهم. این خط پایه است: هر قدر سنجه در آن مثبت باشد،")
+        print("  سوگیریِ سنجه است نه لبه‌ی بازار.")
+        print()
+        print("  شرط لبه: «واقعی» باید از «درهم‌ریخته» به‌روشنی بهتر باشد")
+        print("  و p ≤ ۵٪. اگر برابر باشند، سیگنال جهت را نمی‌داند و")
+        print("  هیچ خروجی‌ای نمی‌سازد.")
 
     if args.sweep and sweep_days:
         print()
