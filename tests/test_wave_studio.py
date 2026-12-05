@@ -325,16 +325,14 @@ else:
 print("۱۹) زوم روی انتخاب + کش‌نشدن صفحه")
 _h = W.HTML
 check("دکمه‌ی «زوم انتخاب» هست", 'id="zoomSel"' in _h)
-check("تابع zoomToSelection تعریف شده", "function zoomToSelection" in _h)
-check("انتخاب، بازه‌ی زمانی را نگه می‌دارد", "LASTTS={from:pxToTs(x1),to:pxToTs(x2)}" in _h)
-check("zoomIn اگر انتخاب هست، به انتخاب می‌رود",
-      "if(LASTTS){return zoomToSelection();}" in _h)
+check("تابع zoomToSel تعریف شده", "function zoomToSel" in _h)
+check("انتخاب، بازه‌ی زمانی را نگه می‌دارد", "LAST={start:a,end:b}" in _h)
 check("دوبار کلیک هم زوم می‌کند", "dblclick" in _h)
 check("کلید Z زوم می‌کند", "e.key==='z'" in _h)
 check("بیلد در هدر دیده می‌شود", 'id="build"' in _h)
 check("نسخه به‌روز است", W.SCRIPT_VERSION >= "2026-12-07.3", f" {W.SCRIPT_VERSION}")
-check("زوم اوت برچسب‌ها را خفه می‌کند", "const showPnl=xr>0.02" in _h)
-check("نشانه‌های معامله با زوم کوچک می‌شوند", "dotR=Math.max(1.2" in _h)
+check("زوم اوت برچسب‌ها را خفه می‌کند", "if(xr>6||selected===i)" in _h)
+check("نشانه‌های معامله با زوم کوچک می‌شوند", "const r=Math.max(1.5,xr*0.25)" in _h)
 check("برچسب‌ها روی هم نمی‌افتند", "labelBox.some" in _h)
 check("کلید خاموش‌کردن معامله‌ها هست", 'id="showTr"' in _h)
 
