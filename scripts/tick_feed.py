@@ -76,20 +76,37 @@ def extract_ticks(raw: Any) -> list[dict[str, Any]]:
 
 
 def tick_time(t: dict[str, Any]) -> float | None:
-    """زمان تیک به epoch ثانیه، هر شکلی که باشد."""
+    """زمان تیک به epoch ثانیه.
+
+    بروکر با کلید `time_ms` یک رشته‌ی ISO با میلی‌ثانیه می‌دهد:
+        {"time_ms": "2026-12-04T07:00:00.088", "bid": ..., "ask": ...}
+    این را نادیده می‌گرفتم و `None` می‌گرفتم. حالا همه‌ی شکل‌ها را می‌پذیرد.
+    """
     from datetime import datetime
-    for k in ("time", "timestamp", "datetime", "time_msc"):
+    for k in ("time_ms", "time", "timestamp", "datetime", "time_msc", "ms"):
         v = t.get(k)
         if v is None:
             continue
         if isinstance(v, (int, float)):
             v = float(v)
-            return v / 1000.0 if v > 1e11 else v
+            # میلی‌ثانیه یا میکروثانیه
+            if v > 1e14:
+                return v / 1e6
+            if v > 1e11:
+                return v / 1e3
+            return v
         if isinstance(v, str):
+            txt = v.strip().replace("Z", "")
             try:
-                return datetime.fromisoformat(v.replace("Z", "")).timestamp()
+                return datetime.fromisoformat(txt).timestamp()
             except Exception:
-                continue
+                pass
+            for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S",
+                        "%Y.%m.%d %H:%M:%S.%f", "%Y.%m.%d %H:%M:%S"):
+                try:
+                    return datetime.strptime(txt, fmt).timestamp()
+                except Exception:
+                    continue
     return None
 
 
@@ -112,3 +129,103 @@ def tick_price(t: dict[str, Any]) -> tuple[float, float] | None:
     except (TypeError, ValueError):
         return None
     return None
+
+
+# ────────────────────────── یافتن اسپایک ──────────────────────────
+
+def load_ticks(feed, start, end, chunk_minutes: int = 5,
+               progress=None) -> list[dict[str, Any]]:
+    """تیک‌ها را تیکه‌تیکه بگیر و مرتب کن.
+
+    هر فراخوانی ۵ دقیقه است چون ۱۶۴ تیک در دقیقه ≈ ۲۰٬۰۰۰ در ساعت.
+    """
+    from datetime import timedelta
+    out: list[dict[str, Any]] = []
+    cur = start
+    while cur < end:
+        step = min(cur + timedelta(minutes=chunk_minutes), end)
+        try:
+            batch = feed.ticks(cur, step, limit=200000)
+        except Exception:
+            batch = []
+        for t in batch:
+            ts = tick_time(t)
+            px = tick_price(t)
+            if ts is None or px is None:
+                continue
+            out.append({"ts": ts, "bid": px[0], "ask": px[1]})
+        if progress:
+            progress(cur, step, len(out))
+        cur = step
+    out.sort(key=lambda t: t["ts"])
+    # تکراری‌ها
+    seen, uniq = set(), []
+    for t in out:
+        k = round(t["ts"], 3)
+        if k in seen:
+            continue
+        seen.add(k)
+        uniq.append(t)
+    return uniq
+
+
+def find_spikes(ticks: list[dict[str, Any]], window_sec: float = 60.0,
+                min_mult: float = 4.0) -> list[dict[str, Any]]:
+    """ران‌های زمانی که قیمت در `window_sec` ثانیه بیش از `min_mult`×حد حرکت کرد.
+
+    «حد» = دامنه‌ی pohyb در یک دقیقه‌ی معمولی (میانه‌ی مطلق تغییرات ۶۰ ثانیه).
+    این تعریف عمداً ساده است: یک اسپایک = حرکت زیاد در زمان کم.
+    """
+    if len(ticks) < 50:
+        return []
+    mids = [0.5 * (t["bid"] + t["ask"]) for t in ticks]
+    ts = [t["ts"] for t in ticks]
+
+    # معیار معمول: میانه‌ی |تغییر| در هر ۶۰ ثانیه
+    import statistics
+    span_moves = []
+    j = 0
+    for i in range(len(ts)):
+        while j < len(ts) and ts[j] - ts[i] < window_sec:
+            j += 1
+        if j >= len(ts):
+            break
+        span_moves.append(abs(mids[j] - mids[i]))
+    if not span_moves:
+        return []
+    typical = statistics.median(span_moves)
+    if typical <= 0:
+        return []
+    thresh = min_mult * typical
+
+    spikes = []
+    i = 0
+    while i < len(ts) - 1:
+        j = i
+        while j < len(ts) and ts[j] - ts[i] <= 600 and abs(mids[j] - mids[i]) < thresh:
+            j += 1
+        if j < len(ts) and abs(mids[j] - mids[i]) >= thresh:
+            # جایی که آستانه شکست، شروع حرکت است نه آخرش.
+            # تا وقتی حرکت در همان جهت بزرگ‌تر می‌شود ادامه بده،
+            # و بیشترین نقطه را گزارش کن. قبلاً روی اولین عبور
+            # می‌ایستاد و یک اسپایک ۳۶ دلاری را ۰.۶۰ می‌گفت.
+            d = 1 if mids[j] > mids[i] else -1
+            best_j, best_mv = j, mids[j] - mids[i]
+            k = j
+            while k < len(ts) and ts[k] - ts[i] <= 900:
+                mv = mids[k] - mids[i]
+                if d * mv > d * best_mv:
+                    best_j, best_mv = k, mv
+                if d * mv < d * best_mv * 0.5 and best_j > j:
+                    break          # نصف حرکت برگشت → موج تمام شد
+                k += 1
+            spikes.append({
+                "start_ts": ts[i], "end_ts": ts[best_j],
+                "dur_sec": round(ts[best_j] - ts[i], 1),
+                "move": round(best_mv, 3),
+                "mult": round(abs(best_mv) / typical, 1),
+            })
+            i = best_j + 1
+        else:
+            i += 1
+    return spikes
