@@ -308,6 +308,12 @@ because it is the only one that would also be wrong with real money.
 | B-26 | تست جایگشتی، خودِ کندل را می‌ریخت → فیلتر شیب همیشه رد می‌شد، صفر معامله | `scripts/wave_rider.py` |
 | B-27 | دستور اجرا بدون `curl`، پس فایل قدیمی اجرا می‌شد | گفتگو |
 | B-28 | **`equity_curve` و `backtest_stack` بعد از `__main__` تعریف شدند → `NameError` در سه اجرا** | `scripts/wave_rider.py` |
+| B-29 | **`datetime.timestamp()` روی تاریخ بدون منطقه، منطقه‌ی محلی را فرض کرد → ۳:۳۰ ساعت جابه‌جایی روی ماشین تهران** | `scripts/tick_feed.py` |
+| B-30 | «معمول» با میانه‌ی ۳۰ ثانیه → آستانه ۹ برابر پایین → ۹۷۹ سیگنال در روز به‌جای ۱۰۵ | `scripts/spike_engine.py` |
+| B-31 | بدون حالت مسلح → هر تیک داخل اسپایک یک سیگنال | `scripts/spike_engine.py` |
+| B-32 | `local_atr` صفر برمی‌گرداند → استاپ صفر → معامله در همان تیک استاپ | `scripts/spike_engine.py` |
+| B-33 | بدون کف حرکت مطلق → در روز آرام «هر حرکتی ۴ برابر هیچ» | `scripts/spike_engine.py` |
+| B-34 | تست آفلاین خودش اسپایک داشت، پس «بازار آرام» واقعاً آرام نبود | `tests/test_spike_engine.py` |
 
 **درس مشترک B-15…B-27:** `py_compile` تست نیست. هر یک از این‌ها با اجرای واقعی پیدا شد —
 و هزینه‌اش را کاربر با اجرای دستی داد.

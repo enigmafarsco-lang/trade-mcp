@@ -37,12 +37,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-05.2"
+SCRIPT_VERSION = "2026-12-05.6"
 
 
 @dataclass
 class SpikeParams:
-    trigger_sec: float = 30.0
+    trigger_sec: float = 60.0      # هم‌واحد با اسکن
+    baseline_sec: float = 60.0     # پنجره‌ی «معمول»، هم‌واحد با اسکن
     trigger_mult: float = 4.0
     atr_sec: float = 60.0
     stop_atr: float = 1.5
@@ -50,10 +51,12 @@ class SpikeParams:
     max_positions: int = 3
     retrace_frac: float = 0.5   # برگشت نصف اوج → خروج
     max_hold_sec: float = 900.0
+    disarm_sec: float = 120.0
     risk_usd: float = 50.0
     usd_per_unit: float = 10.0
     commission_per_lot: float = 0.0
     min_stop_usd: float = 0.0   # کف استاپ به دلار
+    min_move_usd: float = 0.0   # حرکت مطلق لازم — نسبت تنها کافی نیست
     cooldown_sec: float = 20.0
 
 
@@ -85,36 +88,57 @@ def run_spike(ticks: list[dict[str, Any]], p: SpikeParams) -> dict[str, Any]:
 
     n = len(ticks)
 
-    # ── حرکت معمول: میانه‌ی |تغییر| در هر trigger_sec ──
+    # ── «معمول» باید با اسکن یکی باشد ──
+    # اسکن: میانه‌ی |حرکت| در ۶۰ ثانیه، روی کل روز.
+    # نسخه‌ی قبلی صدک ۲۵ در ۳۰ ثانیه بود → آستانه ۹ برابر پایین‌تر
+    # و ۹۷۹ سیگنال در روز به‌جای ۱۰۵. اینجا با اسکن هم‌واحد می‌شود.
     moves = []
     j = 0
     for i in range(n):
-        while j < n and ts[j] - ts[i] < p.trigger_sec:
+        while j < n and ts[j] - ts[i] < p.baseline_sec:
             j += 1
         if j >= n:
             break
         moves.append(abs(mids[j] - mids[i]))
     if not moves:
         return {"trades": [], "signals": 0}
-    # «معمول» باید از خودِ اسپایک آلوده نشود.
-    # میانه اینجا غلط بود: وقتی اسپایک ۶۰ ثانیه است و پنجره ۳۰ ثانیه،
-    # خودِ اسپایک بخش بزرگی از نمونه‌ها را می‌سازد و آستانه را بالا می‌برد.
-    # صدک ۲۵ = «حرکتِ یک دقیقه‌ی آرام».
-    typical = _pct(moves, 25)
-    if typical <= 0:
+    # «معمول» با نسبت تنها کافی نیست: در بازار کاملاً آرام، هر حرکت
+    # کوچکی نسبت بزرگی می‌سازد. کف مطلق هم لازم است.
+    # صدک ۳۵ در برابر میانه:
+    #   * میانه با ۱۰۵ اسپایک در ۴۳۲۰۰ ثانیه تقریباً آلوده نمی‌شود
+    #   * ولی در روز آرام یا بازه‌ی کوتاه، اسپایک سهم بزرگی می‌شود و
+    #     آستانه را بالاتر از خودِ اسپایک می‌برد (همان باگی که دیدیم)
+    #   * صدک ۳۵ = «حرکتِ یک دقیقه‌ی کمی آرام‌تر از معمولی»
+    # «معمول» با نسبت تنها کافی نیست: در بازار کاملاً آرام، هر حرکت
+    # کوچکی نسبت بزرگی می‌سازد. کف مطلق هم لازم است.
+    # صدک ۳۵ در برابر میانه:
+    #   * در روز واقعی، اسپایک‌ها ۲.۵٪ نمونه‌اند و میانه را آلوده نمی‌کنند
+    #   * در روز کاملاً آرام یا بازه‌ی کوتاه، بخش صافِ داده اکثریت است و
+    #     صدک ۳۵ صفر می‌شود؛ آن‌وقت نمی‌شود اسپایک را از «هیچ» جدا کرد.
+    #   * پس اگر صفر شد، از میانه استفاده کن — که در آن حالت عددی مثبت است.
+    typical = _pct(moves, 35)
+    if typical <= 0.0:
+        typical = statistics.median([m for m in moves if m > 0]) if any(m > 0 for m in moves) else 0.0
+    if typical <= 0.0:
         return {"trades": [], "signals": 0}
 
     # ── نوسان تیکی (ATR ساده روی پنجره‌ی atr_sec) ──
     def local_atr(i: int) -> float:
+        """دامنه‌ی حرکت در `atr_sec` اخیر — نباید صفر شود.
+
+        قبلاً میانه‌ی |تغییر تیک‌به‌تیک| × جذر تعداد بود. در بازار صاف
+        میانه صفر است → استاپ صفر → معامله در همان تیک استاپ می‌خورد.
+        حالا دامنه (سقف−کف) پنجره، با کفِ اسپرد.
+        """
         lo = i
         while lo > 0 and ts[i] - ts[lo] < p.atr_sec:
             lo -= 1
         seg = mids[lo:i + 1]
+        spread_now = max(asks[i] - bids[i], 1e-9)
         if len(seg) < 3:
-            return typical
-        d = [abs(seg[k + 1] - seg[k]) for k in range(len(seg) - 1)]
-        v = statistics.median(d) * max(1, len(d)) ** 0.5
-        return max(v, typical * 0.2)
+            return max(typical, spread_now)
+        rng = max(seg) - min(seg)
+        return max(rng * 0.5, typical, spread_now * 2.0)
 
     trades: list[dict[str, Any]] = []
     open_pos: list[dict[str, Any]] = []
@@ -122,6 +146,7 @@ def run_spike(ticks: list[dict[str, Any]], p: SpikeParams) -> dict[str, Any]:
     cooldown_until = 0.0
     last_signal_i = -1
     armed = True
+    last_fire_ts = -1e9
 
     i = 0
     k = 0
@@ -177,15 +202,20 @@ def run_spike(ticks: list[dict[str, Any]], p: SpikeParams) -> dict[str, Any]:
         # «مسلح» شدن: بعد از هر ورود، تا وقتی حرکت به زیر آستانه برنگردد
         # سیگنال جدید نمی‌گیریم. وگرنه هر تیک یک اسپایک جدید حساب می‌شود
         # و در ۱۲۰ تیک اسپایک ۹۱۹ سیگنال می‌گیریم.
-        if abs(move) < thr * 0.6:
+        # مسلح: حرکت باید به زیر نصف آستانه برگردد و از آخرین سیگنال
+        # دست‌کم disarm_sec گذشته باشد. قبلاً فقط حرکت کافی بود، و در
+        # نوسان معمولی هر ثانیه مسلح می‌شد → ۹۷۹ سیگنال در روز.
+        if (abs(move) < thr * 0.5 and ts[i] - last_fire_ts >= p.disarm_sec):
             armed = True
-        if abs(move) >= thr and ts[i] >= cooldown_until and armed:
+        big_enough = abs(move) >= max(thr, p.min_move_usd)
+        if big_enough and ts[i] >= cooldown_until and armed:
             signal_dir = 1 if move > 0 else -1
             armed = False
 
         if signal_dir and last_signal_i != i:
             signals += 1
             last_signal_i = i
+            last_fire_ts = ts[i]
             a = local_atr(i)
             stop_dist = max(p.stop_atr * a, p.min_stop_usd)
             if stop_dist > 0 and len(open_pos) < p.max_positions:
@@ -284,6 +314,8 @@ def main() -> int:
     ap.add_argument("--retrace-frac", type=float, default=0.5)
     ap.add_argument("--risk-usd", type=float, default=50.0)
     ap.add_argument("--commission-per-lot", type=float, default=0.0)
+    ap.add_argument("--min-move", type=float, default=0.0,
+                    help="حداقل حرکت مطلق به دلار (برای بازار آرام)")
     args = ap.parse_args()
 
     from tick_feed import ReadOnlyTickFeed, load_ticks
@@ -356,6 +388,7 @@ def main() -> int:
             max_positions=args.max_positions, retrace_frac=args.retrace_frac,
             risk_usd=args.risk_usd, usd_per_unit=usd_unit,
             commission_per_lot=args.commission_per_lot,
+            min_move_usd=args.min_move,
         )
 
         for dstr in dates:

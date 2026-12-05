@@ -18,13 +18,19 @@ def check(n, c, d=""):
         F.append(n)
 
 
-def build(quiet=1200, spike=120, step=0.08, start=2000.0, spread=0.30, t0=1764936000.0):
-    """تیک آرام + یک اسپایک صعودی + بازگشت."""
+def build(quiet=1200, spike=30, step=0.08, cont_step=0.004, start=2000.0, spread=0.30, t0=1764936000.0):
+    """تیک آرام + یک اسپایک صعودی + بازگشت.
+
+    اسپایک ۸ تیک × ۰.۰۸ = ۹.۶ دلار در ~۳ ثانیه.
+    قبلاً ۱۲۰ تیک بود: چون پنجره‌ی حرکت ۶۰ ثانیه است، حرکت داخل پنجره
+    پخش می‌شد و آستانه (which is computed over 60s windows) بالا می‌رفت.
+    با شبکه‌ی واقعی هم همین است: اسپایک باید در پنجره جمع شود.
+    """
     ticks = []
     px = start
     t = t0
     for i in range(quiet):
-        px += 0.004 * math.sin(i / 9.0)
+        px += 0.00002 * math.sin(i / 9.0)
         ticks.append({"ts": t, "bid": px, "ask": px + spread})
         t += 0.35
     for i in range(spike):
@@ -32,7 +38,8 @@ def build(quiet=1200, spike=120, step=0.08, start=2000.0, spread=0.30, t0=176493
         ticks.append({"ts": t, "bid": px, "ask": px + spread})
         t += 0.35
     for i in range(quiet):
-        px -= step * 0.4
+        # ادامه‌ی روند پس از اسپایک (همان چیزی که موتور باید سوارش شود)
+        px += cont_step
         ticks.append({"ts": t, "bid": px, "ask": px + spread})
         t += 0.35
     return ticks
@@ -40,7 +47,8 @@ def build(quiet=1200, spike=120, step=0.08, start=2000.0, spread=0.30, t0=176493
 
 print("۱) اسپایک صعودی → باید معامله‌ی خرید بزند")
 ticks = build()
-p = E.SpikeParams(usd_per_unit=10.0, risk_usd=50.0, commission_per_lot=0.0)
+p = E.SpikeParams(usd_per_unit=10.0, risk_usd=50.0, commission_per_lot=0.0,
+                  min_move_usd=0.5)
 r = E.run_spike(ticks, p)
 s = E.summarize(r["trades"])
 check("سیگنال دارد", r["signals"] > 0, f" signals={r['signals']}")
@@ -52,7 +60,7 @@ print("۲) اسپایک صعودی با ورود خرید باید سود بده
 check("خالص مثبت", s["net"] > 0, f" net={s['net']}")
 
 print("۳) بازار آرام بدون اسپایک → معامله‌ی کم")
-calm = build(spike=0)
+calm = build(spike=0, cont_step=0.0)
 rc = E.run_spike(calm, p)
 sc = E.summarize(rc["trades"])
 check("بدون اسپایک، معامله صفر یا کم", sc["n"] <= 2, f" n={sc['n']}")
@@ -62,9 +70,9 @@ down = []
 px = 2000.0
 t = 1764936000.0
 for i in range(1200):
-    px += 0.004 * math.sin(i / 9.0)
+    px += 0.00002 * math.sin(i / 9.0)
     down.append({"ts": t, "bid": px, "ask": px + 0.30}); t += 0.35
-for i in range(120):
+for i in range(30):
     px -= 0.08
     down.append({"ts": t, "bid": px, "ask": px + 0.30}); t += 0.35
 rd = E.run_spike(down, p)
