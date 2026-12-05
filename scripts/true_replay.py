@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-04.10"
+SCRIPT_VERSION = "2026-12-05.1"
 
 
 def _clock_day(back: int, now: datetime | None = None) -> datetime:
@@ -156,24 +156,42 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
     print(f"     قیمت {bid0:.{digits}f}  اسپرد {spread:.{digits}f}"
           f"  $/واحد {usd_unit:.2f}  digits {digits}")
 
+    # ── کندل را یک بار برای کل بازه بگیر (نه هر روز جدا) ──
+    first_day = _clock_day(days, now_srv)
+    fetch_start = first_day - timedelta(days=3)   # سه روز گرم‌کردن قبل از اولین روز
+    fetch_end = _clock_day(0, now_srv) + timedelta(days=1)
+
+    print(f"     دانلود {fetch_start:%Y-%m-%d} تا {fetch_end:%Y-%m-%d} ...", flush=True)
+    all_bars: list[list[float]] = []
+    cursor = fetch_start
+    while cursor < fetch_end:
+        step = min(cursor + timedelta(days=1), fetch_end)
+        got = fetch_range(feed, "M1", cursor, step, limit=1450)
+        all_bars.extend(got)
+        print(f"       {cursor:%Y-%m-%d}: {len(got):>4d}", flush=True)
+        cursor = step
+    # حذف تکراری‌ها، مرتب بر اساس زمان
+    seen_ts = set()
+    uniq = []
+    for b in all_bars:
+        t = float(b[0])
+        if t in seen_ts:
+            continue
+        seen_ts.add(t)
+        uniq.append(b)
+    all_bars = sorted(uniq, key=lambda b: float(b[0]))
+    if not all_bars:
+        print("     ✗ هیچ کندلی نیامد.")
+        return None
+    print(f"     جمع {len(all_bars)} کندل M1 یکتا")
+
     sym_total = 0.0
     ran_any = False
     for back in range(days, 0, -1):
         day = _clock_day(back, now_srv)
         end = day + timedelta(days=1)
-        # بازه‌ی تاریخی واقعی: از ۲ روز قبل از روز هدف تا پایان آن روز
-        want_start = day - timedelta(days=2)
-        want_end = end
-        chunks = []
-        cursor = want_start
-        while cursor < want_end:
-            step = cursor + timedelta(days=1)
-            chunk = fetch_range(feed, "M1", cursor, step, limit=1450)
-            chunks.extend(chunk)
-            cursor = step
-        bars = chunks
+        bars = all_bars
         if not bars:
-            print(f"     {day:%Y-%m-%d}: کندل نیامد (بازه‌ی خالی — تاریخ شاید خارج از پوشش بروکر است)")
             continue
 
         # جدا کردن بارهای همان روز (UTC)
@@ -182,8 +200,8 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
         todays = [b for b in bars if lo_ts <= float(b[0]) < hi_ts]
         warmup = [b for b in bars if float(b[0]) < lo_ts]
         if len(todays) < 30:
-            print(f"     {day:%Y-%m-%d}: فقط {len(todays)} کندل در این روز"
-                  f" (کل دریافتی {len(bars)}) — رد شد")
+            wd = day.strftime("%a")
+            print(f"     {day:%Y-%m-%d} ({wd}): فقط {len(todays)} کندل — رد شد")
             continue
         ran_any = True
 
