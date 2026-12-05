@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -28,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-04.4"
+SCRIPT_VERSION = "2026-12-04.6"
 
 
 def _clock_day(back: int) -> datetime:
@@ -65,8 +66,15 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
         q = feed.fetch_quote()
         bid0, ask0 = float(q["bid"]), float(q["ask"])
     except Exception as e:
-        print(f"     ✗ قیمت زنده نیامد ({type(e).__name__}: {e})")
-        return 0.0
+        msg = str(e)
+        if "Connection refused" in msg or "cannot reach" in msg:
+            print("     ✗ MT5 جواب نمی‌دهد.")
+            print("       سرور MCP در متاتریدر خاموش است.")
+            print("       متاتریدر → Tools → Options → MCP → فعال کن")
+            print(f"       ({app_cfg.mcp_url})")
+        else:
+            print(f"     ✗ قیمت زنده نیامد: {type(e).__name__}: {e}")
+        return None          # شکست، نه صفر
 
     if bid0 > 0:
         usd_unit = spec.usd_per_price_unit(bid0)
@@ -82,6 +90,7 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
           f"  $/واحد {usd_unit:.2f}  digits {digits}")
 
     sym_total = 0.0
+    ran_any = False
     for back in range(days, 0, -1):
         day = _clock_day(back)
         end = day + timedelta(days=1)
@@ -103,6 +112,7 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
         if len(todays) < 30:
             print(f"     {day:%Y-%m-%d}: فقط {len(todays)} کندل در این روز — رد شد")
             continue
+        ran_any = True
 
         cfg = build_m5_pullback_config(
             symbol=sym,
@@ -152,6 +162,9 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
         out.append({"symbol": sym, "day": f"{day:%Y-%m-%d}", "bars": len(todays),
                     "trades": len(closed), "net": round(net, 2),
                     "lots": round(lots, 2)})
+    if not ran_any:
+        print("     ✗ هیچ روزی اجرا نشد.")
+        return None
     return sym_total
 
 
@@ -202,39 +215,65 @@ def main() -> int:
         tried.append(cand)
         if cand.is_file():
             load_dotenv(cand)
+    # Config فقط کلیدهای *با پیشوند* را می‌خواند: TRADE_MCP_MCP_TOKEN.
+    # اگر .env کلید بدون پیشوند دارد، همان را دستی منتقل کن.
+    for bare, full in (("MCP_URL", "TRADE_MCP_MCP_URL"),
+                       ("MCP_TOKEN", "TRADE_MCP_MCP_TOKEN")):
+        if os.environ.get(bare) and not os.environ.get(full):
+            os.environ[full] = os.environ[bare]
+
     app_cfg = Config.from_env()
 
     src = next((str(c) for c in tried if c.is_file()), "(هیچ .env پیدا نشد)")
     if not app_cfg.mcp_token:
         print("✗ توکن MT5 پیدا نشد.", file=sys.stderr)
-        print(f"  .env جست‌وجو شد: ", file=sys.stderr)
+        print("  .env جست‌وجو شد:", file=sys.stderr)
         for c in tried:
             print(f"    {'✓' if c.is_file() else '✗'} {c}", file=sys.stderr)
-        print("  هر فایلی که پیدا شد خوانده شد ولی MCP_TOKEN خالی بود.", file=sys.stderr)
-        print("  دنبال یکی از این کلیدها بگرد: MCP_TOKEN / MT5_MCP_TOKEN", file=sys.stderr)
+        print("  Config فقط این کلیدها را می‌خواند:", file=sys.stderr)
+        print("    TRADE_MCP_MCP_URL    (پیشوند TRADE_MCP_ اجباری است)", file=sys.stderr)
+        print("    TRADE_MCP_MCP_TOKEN", file=sys.stderr)
+        print("  MCP_TOKEN بدون پیشوند هم پذیرفته شد، ولی خالی بود.", file=sys.stderr)
         return 2
     print(f"  MT5: {app_cfg.mcp_url}   (کلید از {src})")
     print()
 
+    failed: list[str] = []
     for s in syms:
         try:
-            totals[s] = run_symbol(s, args.days, args.commission_per_lot,
-                                   args.risk_mult, out, app_cfg)
+            r = run_symbol(s, args.days, args.commission_per_lot,
+                           args.risk_mult, out, app_cfg)
+            if r is None:
+                failed.append(s)
+            else:
+                totals[s] = r
         except Exception as e:
             print(f"  ✗ {s}: {type(e).__name__}: {e}")
             import traceback
             traceback.print_exc(limit=2)
+            failed.append(s)
         print()
 
     print("=" * 80)
     print("  نتیجه")
     print("=" * 80)
+    if not totals:
+        print("  ✗ هیچ نمادی اجرا نشد. عددی وجود ندارد.")
+        if failed:
+            print(f"    شکست خورده: {', '.join(failed)}")
+        print()
+        print("  ⓘ «جمع صفر» چاپ نمی‌شود، چون صفر نیست — چیزی اجرا نشده.")
+        print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
+        return 3
     grand = 0.0
     for s, v in totals.items():
         print(f"  {s:16s} {v:>+10.2f}")
         grand += v
     print("  " + "-" * 28)
     print(f"  {'جمع':16s} {grand:>+10.2f}")
+    if failed:
+        print()
+        print(f"  ⚠ این‌ها اجرا نشدند و در جمع نیستند: {', '.join(failed)}")
     print()
     print("  ⓘ این عدد از کندل واقعی و موتور واقعی آمده. لاگ خوانده نشد.")
     print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
