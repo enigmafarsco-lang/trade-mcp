@@ -47,7 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-05.3"
+SCRIPT_VERSION = "2026-12-05.4"
 
 # ────────────────────────── هسته‌ی محاسبات ──────────────────────────
 
@@ -324,6 +324,8 @@ def main() -> int:
     ap.add_argument("--retrace-atr", type=float, default=1.5)
     ap.add_argument("--risk-usd", type=float, default=50.0)
     ap.add_argument("--no-short", action="store_true")
+    ap.add_argument("--bench", action="store_true",
+                    help="مقایسه با خرید-و-نگه‌داشتن و نسخه‌های تک‌جهته")
     ap.add_argument("--shuffle", type=int, default=0,
                     help="N آزمون جایگشتی: ترتیب کندل‌ها را بشکن، همان موتور را بزن")
     args = ap.parse_args()
@@ -448,6 +450,127 @@ def main() -> int:
     print(f"  خرید: {len(longs):>4d}  {sum(t['pnl'] for t in longs):>+10.2f}")
     print(f"  فروش: {len(shorts):>4d}  {sum(t['pnl'] for t in shorts):>+10.2f}")
     print()
+
+    if args.bench:
+        print("=" * 76)
+        print("  بنچمارک  —  آیا این لبه است یا فقط «همیشه خرید در بازار صعودی»؟")
+        print("=" * 76)
+        # ۱) خرید و نگه‌داشتن، با همان ریسک
+        px0, px1 = float(hb[0][4]), float(hb[-1][4])
+        chg = (px1 - px0) / px0 * 100.0
+        days_span = (float(hb[-1][0]) - float(hb[0][0])) / 86400.0
+        print(f"  قیمت: {px0:.2f} → {px1:.2f}   ({chg:+.1f}٪ در {days_span:.0f} روز)")
+        print()
+
+        # «همیشه خرید» با همان استاپ/تریل: هر بار که فارغ شد، فوراً دوباره بخرد
+        def always_long(bars, pp):
+            import copy
+            q = copy.copy(pp)
+            q.slope_atr = 0.0          # بدون فیلتر
+            q.retrace_atr = 0.0        # بدون شرط موج → همیشه در جهت
+            st2 = WaveState()
+            st2.direction = 1          # همیشه موج صعودی
+            tr = []
+            i = max(q.atr_len, q.ema_len, 2)
+            while i < len(bars) - 1:
+                b = bars[i]
+                ts, _o, h, l, c = (float(b[0]), float(b[1]), float(b[2]),
+                                   float(b[3]), float(b[4]))
+                a = _atr_wilder(bars[:i + 1], q.atr_len)[i]
+                if a <= 0:
+                    i += 1; continue
+                if st2.position is not None:
+                    pos = st2.position
+                    pos["peak"] = max(pos["peak"], h)
+                    t = pos["peak"] - q.trail_atr * a
+                    if t > pos["stop"]:
+                        pos["stop"] = t; pos["trailed"] = True
+                    if l <= pos["stop"]:
+                        _close(pos, pos["stop"], ts,
+                               "trail" if pos["trailed"] else "stop", q, tr)
+                        st2.position = None
+                st2.direction = 1
+                st2.run_high = max(st2.run_high, h) if st2.run_high else h
+                st2.run_low = min(st2.run_low, l) if st2.run_low else l
+                if st2.position is None and i + 1 < len(bars):
+                    _open("buy", float(bars[i + 1][1]), a, ts, bars[i + 1][0], q, st2)
+                    if st2.position is not None:
+                        i += 1
+                i += 1
+            if st2.position is not None:
+                _close(st2.position, float(bars[-1][4]), float(bars[-1][0]), "eof", q, tr)
+            return tr
+
+        al = always_long(hb, p)
+        sal = summarize(al)
+        _l1 = "همیشه خرید (استاپ/تریل یکسان):"
+        print(f"  {_l1:<34s} {len(al):>4d} معامله  {sal['net']:>+10.2f}")
+        print()
+
+        # ۲) ورود تصادفی در همان جهت‌های واقعی
+        import random as _r2
+        rr = _r2.Random(777)
+        rnd_nets = []
+        for k in range(40):
+            # جهت ورود را تصادفی کن، همه‌ی بقیه یکسان
+            q = WaveParams(**{**p.__dict__})
+            q.slope_atr = 0.0
+            st3 = WaveState()
+            st3.direction = rr.choice([1, -1])
+            st3.run_high = st3.run_low = 0.0
+            tr = []
+            i = max(q.atr_len, q.ema_len, 2)
+            while i < len(hb) - 1:
+                b = hb[i]
+                ts, _o, h, l, c = (float(b[0]), float(b[1]), float(b[2]),
+                                   float(b[3]), float(b[4]))
+                a = _atr_wilder(hb[:i + 1], q.atr_len)[i]
+                if a <= 0:
+                    i += 1; continue
+                if st3.position is not None:
+                    pos = st3.position
+                    if pos["side"] == "buy":
+                        pos["peak"] = max(pos["peak"], h)
+                        t = pos["peak"] - q.trail_atr * a
+                        if t > pos["stop"]: pos["stop"] = t; pos["trailed"] = True
+                        if l <= pos["stop"]:
+                            _close(pos, pos["stop"], ts, "x", q, tr); st3.position = None
+                    else:
+                        pos["peak"] = min(pos["peak"], l)
+                        t = pos["peak"] + q.trail_atr * a
+                        if t < pos["stop"]: pos["stop"] = t; pos["trailed"] = True
+                        if h >= pos["stop"]:
+                            _close(pos, pos["stop"], ts, "x", q, tr); st3.position = None
+                if st3.position is None and i + 1 < len(hb):
+                    side = "buy" if rr.random() < 0.5 else "sell"
+                    _open(side, float(hb[i + 1][1]), a, ts, hb[i + 1][0], q, st3)
+                    if st3.position is not None:
+                        i += 1
+                i += 1
+            if st3.position is not None:
+                _close(st3.position, float(hb[-1][4]), float(hb[-1][0]), "eof", q, tr)
+            rnd_nets.append(summarize(tr)["net"])
+        rnd_nets.sort()
+        _l2 = "ورود تصادفی (40 بار):"
+        print(f"  {_l2:<34s} میانگین {sum(rnd_nets)/40:>+8.2f}  "
+              f"میانه {rnd_nets[20]:>+8.2f}  بهترین {rnd_nets[-1]:>+8.2f}")
+        print()
+
+        # ۳) جمع‌بندی
+        print("  " + "-" * 72)
+        print(f"  موج‌سوار:                 {st['net']:>+10.2f}")
+        print(f"  همیشه خرید:               {sal['net']:>+10.2f}")
+        print(f"  ورود تصادفی (میانه):      {rnd_nets[20]:>+10.2f}")
+        print()
+        if st["net"] <= sal["net"]:
+            print("  ✗ همیشه-خرید از موج‌سوار بهتر یا مساوی است.")
+            print("    یعنی انتخاب موج، ارزشی اضافه نکرده. این فقط بتا است.")
+        elif st["net"] <= rnd_nets[20]:
+            print("  ✗ ورود تصادفی از موج‌سوار بهتر است. لبه نیست.")
+        else:
+            print("  ✓ موج‌سوار از همیشه-خرید و از ورود تصادفی بهتر است.")
+            print("    این یعنی انتخاب موج، ارزش اضافه کرده — نه فقط جهت بازار.")
+        print()
 
     if args.shuffle > 0:
         import random as _rnd
