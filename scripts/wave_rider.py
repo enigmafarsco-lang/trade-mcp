@@ -47,7 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-05.1"
+SCRIPT_VERSION = "2026-12-05.2"
 
 # ────────────────────────── هسته‌ی محاسبات ──────────────────────────
 
@@ -147,16 +147,22 @@ def backtest_waves(h1_bars: list[list[float]], p: WaveParams,
             if pos["side"] == "buy":
                 pos["peak"] = max(pos["peak"], h)
                 trail = pos["peak"] - p.trail_atr * a
-                pos["stop"] = max(pos["stop"], trail)
+                if trail > pos["stop"]:
+                    pos["stop"] = trail
+                    pos["trailed"] = True
                 if l <= pos["stop"]:
-                    _close(pos, pos["stop"], ts, "stop", p, trades)
+                    _close(pos, pos["stop"], ts,
+                           "trail" if pos["trailed"] else "stop", p, trades)
                     st.position = None
             else:
                 pos["peak"] = min(pos["peak"], l)
                 trail = pos["peak"] + p.trail_atr * a
-                pos["stop"] = min(pos["stop"], trail)
+                if trail < pos["stop"]:
+                    pos["stop"] = trail
+                    pos["trailed"] = True
                 if h >= pos["stop"]:
-                    _close(pos, pos["stop"], ts, "stop", p, trades)
+                    _close(pos, pos["stop"], ts,
+                           "trail" if pos["trailed"] else "stop", p, trades)
                     st.position = None
 
         # ── به‌روزرسانی موج (فقط کندل بسته) ──
@@ -222,7 +228,7 @@ def _open(side, px, atr, sig_ts, fill_ts, p: WaveParams, st: WaveState):
     st.position = {
         "side": side, "entry": px, "stop": stop, "stop0": stop,
         "lots": lots, "peak": px, "opened": float(fill_ts),
-        "stop_dist": stop_dist,
+        "stop_dist": stop_dist, "trailed": False,
     }
 
 
