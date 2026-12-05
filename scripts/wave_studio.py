@@ -1,0 +1,1091 @@
+#!/usr/bin/env python3
+"""استودیوی موج — داده‌ی آفلاین را روی وب می‌آورد، موج‌ها را می‌شمارد، و با
+کشیدن موس روی یک ناحیه، داده‌ی همان ناحیه را برای کپی می‌دهد.
+
+    python3 scripts/wave_studio.py --csv /path/xauusd_m1_year.csv --symbol XAUUSD_i --port 8796
+    python3 scripts/wave_studio.py --ticks-dir ~/trade-mcp-live/logs --symbol XAUUSD_i
+    python3 scripts/wave_studio.py --demo          # داده‌ی ساختگی، برای آزمون
+
+صفحه در http://127.0.0.1:8796 بالا می‌آید.
+
+سه چیز که این اپ می‌دهد و جای دیگری نبود:
+
+  ۱) شمارش موج روز به روز — کدام روز موج داشت، چند تا، چقدر بزرگ، چه ساعتی.
+     «امکان داره توی یه روز اصلا موج نباشه» اینجا ستون است، نه استثنا.
+
+  ۲) کشیدن موس روی نمودار → همان بازه انتخاب می‌شود و متنِ داده‌ی خام
+     (زمان، open، high، low، close، حجم) در کلیپ‌بورد کپی می‌شود، و همان
+     بازه به موتور موج داده می‌شود تا بگوید در آن ناحیه چند موج هست.
+
+  ۳) موتور موج (همان `spike_engine`) روی همان داده اجرا می‌شود و معامله‌های
+     واقعی‌اش روی نمودار می‌آیند: نقطه توپر ورود، توخالی خروج، برچسب دلاری.
+
+هیچ سفارشی نمی‌رود. ORDERS=0. هیچ چیزی روی سیستم زنده تغییر نمی‌کند.
+
+فرمت‌های ورودی که می‌شناسد:
+  * CSV متاتریدر: ستون‌های تاریخ/ساعت یا datetime، open high low close (volume)
+  * CSV ساده: ts,open,high,low,close[,volume]
+  * JSONL تیک: {ts|time|time_ms, bid, ask}
+  * دایرکتوری s1_ticks_<SYMBOL>_*.jsonl
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import re
+import statistics
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+SCRIPT_VERSION = "2026-12-06.2"
+
+# ── پارامترهای موج که از رابط کاربری قابل تغییرند ──
+DEFAULT_MULT = 4.0
+DEFAULT_WINDOW = 60.0
+DEFAULT_MIN_MOVE = 1.0
+DEFAULT_MAX_DUR = 600.0
+
+
+# ═══════════════════════════ بارگذاری داده ═══════════════════════════
+
+def _num(s: str) -> float | None:
+    if s is None:
+        return None
+    s = s.strip().replace("\u200c", "")
+    if not s:
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _parse_ts(raw: str) -> float | None:
+    """هر قالبی که متاتریدر می‌دهد. بدون فرض منطقه‌ی محلی — UTC می‌گیریم."""
+    raw = raw.strip()
+    if not raw:
+        return None
+    # متاتریدر پیش‌فرض «YYYY.MM.DD» می‌دهد، ولی بعضی بروکرها و بعضی
+    # تنظیمات «DD.MM.YYYY». ترتیب مهم است: قالب لهستانی با نقطه گذاشته
+    # شد تا اول برده شود؛ اگر نبود، تاریخ ۰۳/۱۲/۲۰۲۶ به‌اشتباه سال ۱۷۹۶
+    # خوانده می‌شد (همین باگ در تست ۹ پیدا شد).
+    for fmt in ("%Y.%m.%d %H:%M:%S", "%Y.%m.%d %H:%M", "%Y-%m-%d %H:%M:%S",
+                "%Y-%m-%d %H:%M", "%Y.%m.%d", "%Y-%m-%d",
+                "%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M", "%d.%m.%Y",
+                "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y",
+                "%Y%m%d %H%M%S"):
+        try:
+            dt = datetime.strptime(raw, fmt)
+        except ValueError:
+            continue
+        # تاریخِ بی‌معنی را قبول نکن: ۱۷۹۶ یا ۲۱۰۰ یعنی قالب اشتباه بوده
+        if not (1990 <= dt.year <= 2100):
+            continue
+        return dt.replace(tzinfo=timezone.utc).timestamp()
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def load_csv(path: Path) -> tuple[list[dict], str]:
+    """CSV را به کندل تبدیل می‌کند. نام ستون‌ها را حدس می‌زند، ولی
+    ترتیب متاتریدر (date,time,o,h,l,c,v) را هم بی‌سر‌و‌صدا می‌خواند."""
+    rows: list[dict] = []
+    text = path.read_text(encoding="utf-8", errors="replace")
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return [], "empty"
+    delim = "\t" if "\t" in lines[0] else (";" if ";" in lines[0] else ",")
+    rdr = list(csv.reader(lines, delimiter=delim))
+    head = [c.strip().lower().strip("<>") for c in rdr[0]]
+    has_header = any(k in " ".join(head) for k in ("date", "time", "open", "close"))
+    start = 0
+    idx = {}
+    if has_header:
+        start = 1
+        for i, h in enumerate(head):
+            h2 = h.replace(" ", "").replace("_", "")
+            # ستون تاریخ و ستون ساعت جدا: باید هر دو نگه داشته شوند.
+            # نسخه‌ی اول «time» را به‌عنوان ستون تاریخ می‌گرفت و ساعت
+            # خورده می‌شد — همان چیزی که تست ۹ گرفت.
+            if h2 in ("dt", "datetime", "timestamp", "ts"):
+                idx.setdefault("date", i)
+            elif h2 in ("date", "day"):
+                idx.setdefault("date", i)
+            elif h2 == "time":
+                idx.setdefault("time", i)
+            elif h2 in ("open", "o", "<open>"):
+                idx["open"] = i
+            elif h2 in ("high", "h"):
+                idx["high"] = i
+            elif h2 in ("low", "l"):
+                idx["low"] = i
+            elif h2 in ("close", "c"):
+                idx["close"] = i
+            elif h2 in ("volume", "vol", "tickvol", "v", "tick_volume"):
+                idx["volume"] = i
+    for row in rdr[start:]:
+        if len(row) < 3:
+            continue
+        if has_header and "close" not in idx:
+            # سرآمد ناشناخته — از ترتیب متاتریدر استفاده کن
+            pass
+        try:
+            if has_header and idx.get("close") is not None:
+                o = _num(row[idx.get("open", 1)])
+                h = _num(row[idx.get("high", 2)])
+                l = _num(row[idx.get("low", 3)])
+                c = _num(row[idx["close"]])
+                if idx.get("time") is not None and idx["time"] < len(row):
+                    ts = _parse_ts(f"{row[idx['date']]} {row[idx['time']]}")
+                    if ts is None:
+                        ts = _parse_ts(row[idx["date"]])
+                else:
+                    ts = _parse_ts(row[idx["date"]])
+                v = _num(row[idx["volume"]]) if idx.get("volume") is not None and idx["volume"] < len(row) else 0.0
+            else:
+                # بدون سرآمد: یا ۶/۷ ستون متاتریدر، یا ts,o,h,l,c
+                ts = _parse_ts(row[0])
+                if len(row) >= 8 and _num(row[2]) is not None:
+                    o, h, l, c = (_num(row[2]), _num(row[3]), _num(row[4]), _num(row[5]))
+                    v = _num(row[6]) or 0.0
+                elif len(row) >= 6 and _parse_ts(row[0]) is not None and _parse_ts(row[1]) is None:
+                    o, h, l, c = (_num(row[1]), _num(row[2]), _num(row[3]), _num(row[4]))
+                    v = (_num(row[5]) or 0.0) if len(row) > 5 else 0.0
+                else:
+                    o, h, l, c = (_num(row[1]), _num(row[2]), _num(row[3]), _num(row[4]))
+                    v = (_num(row[5]) or 0.0) if len(row) > 5 else 0.0
+        except (IndexError, TypeError):
+            continue
+        if None in (ts, o, h, l, c):
+            continue
+        if h < l or c <= 0:
+            continue
+        rows.append({"ts": float(ts), "o": float(o), "h": float(h),
+                     "l": float(l), "c": float(c), "v": float(v or 0.0)})
+    rows.sort(key=lambda r: r["ts"])
+    return rows, f"CSV × {len(rows):,}"
+
+
+def load_jsonl_ticks(path: Path) -> list[dict]:
+    out = []
+    for ln in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        try:
+            d = json.loads(ln)
+        except json.JSONDecodeError:
+            continue
+        ts = d.get("ts") or d.get("time") or d.get("time_ms")
+        bid, ask = _num(str(d.get("bid"))), _num(str(d.get("ask")))
+        if bid is None or ask is None or ask < bid:
+            continue
+        if isinstance(ts, str):
+            # ISO با کسر ثانیه: «2026-12-04T07:00:00.088». strptime با
+            # %S آن را نمی‌خورد، پس کسر را جدا می‌کنیم — وگرنه همه‌ی
+            # تیک‌های ضبط‌شده دور ریخته می‌شدند.
+            raw_ts = ts.strip()
+            frac = 0.0
+            if "." in raw_ts and "T" in raw_ts:
+                head, dot_tail = raw_ts.rsplit(".", 1)
+                digits = "".join(c for c in dot_tail if c.isdigit())
+                if digits:
+                    frac = float("0." + digits)
+                    raw_ts = head
+            ts = _parse_ts(raw_ts.replace("T", " "))
+            if ts is not None:
+                ts = float(ts) + frac
+        if ts is None:
+            continue
+        ts = float(ts)
+        if ts > 1e11:      # میلی‌ثانیه
+            ts /= 1000.0
+        out.append({"ts": ts, "bid": bid, "ask": ask})
+    out.sort(key=lambda r: r["ts"])
+    return out
+
+
+def ticks_to_bars(ticks: list[dict], sec: int = 60) -> list[dict]:
+    """تیک را به کندل sec-ثانیه‌ای می‌ریزد. معامله در موتور روی تیک است،
+    کندل فقط برای دیدن و انتخاب با موس."""
+    if not ticks:
+        return []
+    bars: dict[int, dict] = {}
+    for t in ticks:
+        m = 0.5 * (t["bid"] + t["ask"])
+        k = int(t["ts"] // sec) * sec
+        b = bars.get(k)
+        if b is None:
+            bars[k] = {"ts": k, "o": m, "h": m, "l": m, "c": m, "v": 1.0}
+        else:
+            b["h"] = max(b["h"], m)
+            b["l"] = min(b["l"], m)
+            b["c"] = m
+            b["v"] += 1.0
+    return [bars[k] for k in sorted(bars)]
+
+
+def demo_bars(days: int = 6, seed: int = 3) -> list[dict]:
+    """داده‌ی ساختگی با چند روز که موج دارند و یک روز که ندارد.
+
+    این فقط برای آزمون خود اپ است، نه برای نتیجه‌گیری. برچسبش هم
+    «ساختگی» در صفحه نوشته می‌شود.
+    """
+    import random
+    rnd = random.Random(seed)
+    out = []
+    t0 = 1764800000.0
+    px = 3650.0
+    for d in range(days):
+        # روز ۳ عمداً بدون موج
+        n_spikes = 0 if d == 2 else rnd.randint(1, 4)
+        spikes = sorted(rnd.uniform(0, 40000) for _ in range(n_spikes))
+        si = 0
+        for m in range(0, 720, 1):
+            t = t0 + d * 86400 + m * 60
+            drift = rnd.gauss(0, 0.35)
+            if si < len(spikes) and m * 60 >= spikes[si]:
+                drift += rnd.choice([1, -1]) * rnd.uniform(3.0, 9.0)
+                if rnd.random() < 0.15:
+                    si += 1
+            o = px
+            px += drift
+            h = max(o, px) + abs(rnd.gauss(0, 0.12))
+            l = min(o, px) - abs(rnd.gauss(0, 0.12))
+            out.append({"ts": t, "o": o, "h": h, "l": l, "c": px,
+                        "v": float(rnd.randint(40, 200))})
+    return out
+
+
+# ═══════════════════════════ موتور موج ═══════════════════════════
+
+def prep_series(bars: list[dict]) -> tuple[list[float], list[float]]:
+    ts = [b["ts"] for b in bars]
+    mids = [b["c"] for b in bars]
+    return ts, mids
+
+
+def _pct(vals, q):
+    if not vals:
+        return 0.0
+    v = sorted(vals)
+    k = (len(v) - 1) * (q / 100.0)
+    lo = int(k)
+    hi = min(lo + 1, len(v) - 1)
+    return v[lo] * (1 - (k - lo)) + v[hi] * (k - lo)
+
+
+def typical_move(ts: list[float], mids: list[float], window: float) -> float:
+    moves = []
+    j = 0
+    n = len(ts)
+    for i in range(n):
+        while j < n and ts[j] - ts[i] < window:
+            j += 1
+        if j >= n:
+            break
+        moves.append(abs(mids[j] - mids[i]))
+    if not moves:
+        return 0.0
+    t = _pct(moves, 35)
+    if t <= 0:
+        pos = [m for m in moves if m > 0]
+        t = statistics.median(pos) if pos else 0.0
+    return t
+
+
+def find_waves(bars: list[dict], mult: float = DEFAULT_MULT,
+               window: float = DEFAULT_WINDOW, max_dur: float = DEFAULT_MAX_DUR,
+               min_move: float = DEFAULT_MIN_MOVE) -> dict:
+    """موج‌ها را با زیگزاگ پیدا می‌کند — نه با «بزرگ‌ترین حرکت از هر نقطه».
+
+    نسخه‌ی اول همین اپ از هر نقطه بزرگ‌ترین حرکتِ تا ۲۰ دقیقه بعد را
+    می‌گرفت و به قله می‌پرید. نتیجه: یک روند آرام کل روز را می‌بلعید و
+    روزهایی که موج داشتند «صفر موج» گزارش می‌شدند.
+
+    زیگزاگ درست است: مسیر را دنبال می‌کند، هر برگشت به اندازه‌ی آستانه یک
+    پا می‌سازد. هر پا که در ≤ max_dur ثانیه تمام شود **موج** است؛ بلندتر
+    **روند**. تعریف آستانه همان چیزی است که روی تیک سنجیدیم:
+    mult × «معمول» (میانه‌ی حرکت window ثانیه)، با کف مطلق min_move.
+    """
+    if len(bars) < 20:
+        return {"typical": 0.0, "threshold": 0.0, "waves": [], "trends": [], "days": []}
+    ts = [b["ts"] for b in bars]
+    mids = [b["c"] for b in bars]
+    n = len(mids)
+    typ = typical_move(ts, mids, window)
+    thr = mult * typ
+    floor = max(thr, min_move) if (thr > 0 or min_move > 0) else 0.0
+    if floor <= 0:
+        return {"typical": round(typ, 4), "threshold": 0.0,
+                "waves": [], "trends": [], "days": day_summary(bars, [])}
+
+    # ── زیگزاگ ──
+    # هر پیوت با «برگشت به اندازه‌ی آستانه» تأیید می‌شود، ولی خودِ پیوت
+    # روی اکسترمم ثبت می‌شود — پس طول پای درست است، نه طول انتظار.
+    # بافر روی *برگشت* اعمال می‌شود، نه روی اندازه‌ی موج — و باید کوچک‌تر
+    # از آستانه باشد. دو بار اشتباه شد: اول بدون بافر، کندلِ صاف بعد از
+    # اسپایک همان لحظه پیوت را تأیید می‌کرد؛ بعد بافر ۱.۵× گذاشتم و
+    # اسپایکِ ۱۰ دلاری با آستانه‌ی ۱ دلار دیگر قبول نمی‌شد (چون برگشت
+    # لازم برای بستن پیوت ۱.۵ دلار شده بود). حالا ۰.۷۵× آستانه.
+    buf = floor * 0.75
+    piv_i = [0]
+    piv_p = [mids[0]]
+    d = 0
+    hi_i, hi_p = 0, mids[0]
+    lo_i, lo_p = 0, mids[0]
+    for i in range(1, n):
+        px = mids[i]
+        if d >= 0:
+            if px > hi_p:
+                hi_i, hi_p = i, px
+            if hi_p - px >= buf:
+                if hi_i != piv_i[-1]:
+                    piv_i.append(hi_i)
+                    piv_p.append(hi_p)
+                d = -1
+                # هر دو اکسترمم ریست می‌شوند. قبلاً فقط یکی ریست می‌شد،
+                # پس اکسترممِ کهنه بلافاصله یک شکست جعلی می‌ساخت و پیوت
+                # بعدی از دست می‌رفت — همین باعث می‌شد یک اسپایک ۱۰ دلاری
+                # «صفر موج» گزارش شود.
+                lo_i, lo_p = i, px
+                hi_i, hi_p = i, px
+        if d <= 0:
+            if px < lo_p:
+                lo_i, lo_p = i, px
+            if px - lo_p >= buf:
+                if lo_i != piv_i[-1]:
+                    piv_i.append(lo_i)
+                    piv_p.append(lo_p)
+                d = 1
+                hi_i, hi_p = i, px
+                lo_i, lo_p = i, px
+
+    # انتهای باز: پیوت آخر هنوز تأیید نشده. باید بسته شود وگرنه آخرین
+    # موج (که اغلب همین موجی است که تازه تمام شد) از دست می‌رود.
+    end_i = hi_i if d >= 0 else lo_i
+    end_p = hi_p if d >= 0 else lo_p
+    if end_i != piv_i[-1]:
+        piv_i.append(end_i)
+        piv_p.append(end_p)
+
+    waves, trends = [], []
+    for k in range(1, len(piv_i)):
+        a, b = piv_i[k - 1], piv_i[k]
+        mv = piv_p[k] - piv_p[k - 1]
+        if abs(mv) < floor:
+            continue
+        # «مدت» = زمانِ بخش عمده‌ی حرکت، نه فاصله‌ی دو پیوت.
+        # یک اسپایک ۱۰ دلاری بعد از دو ساعت خزش، پای زیگزاگش از کف آن
+        # خزش شروع می‌شود و ۷۲۰۰ ثانیه «روند» شمرده می‌شد. اسپایکِ
+        # ناگهانی آن است که در چند دقیقه تمام می‌شود.
+        spent, burst = _burst_span(ts, mids, a, b, abs(mv) * 0.8)
+        dur = spent
+        rec = {"start_ts": burst[0], "end_ts": burst[1], "peak_ts": ts[b],
+               "leg_start_ts": ts[a], "leg_sec": round(ts[b] - ts[a], 1),
+               "dur": round(dur, 1), "move": round(mv, 3),
+               "mult": round(abs(mv) / typ, 1) if typ > 0 else 0.0,
+               "side": "up" if mv > 0 else "down"}
+        (waves if dur <= max_dur else trends).append(rec)
+
+    return {"typical": round(typ, 4), "threshold": round(floor, 4),
+            "waves": waves, "trends": trends, "days": day_summary(bars, waves)}
+
+
+def _burst_span(ts: list[float], mids: list[float], a: int, b: int,
+                need: float) -> tuple[float, tuple[float, float]]:
+    """چند ثانیه طول کشید تا ۸۰٪ حرکتِ یک پا انجام شود، و از کجا شروع شد.
+
+    برای «موج ناگهانی» این معیار درست است: اگر ۱۰ دلار در دو ساعت خزش و
+    بعد در ۳ دقیقه جمع شود، مدتی که مهم است ۳ دقیقه است، نه دو ساعت.
+    """
+    if b <= a:
+        return ts[b] - ts[a], (ts[a], ts[b])
+    p0, p1 = mids[a], mids[b]
+    d = 1.0 if p1 >= p0 else -1.0
+    total = d * (p1 - p0)
+    if total <= 0:
+        return ts[b] - ts[a], (ts[a], ts[b])
+    target = p0 + d * need
+    k = a
+    while k < b and d * (mids[k] - p0) < need:
+        k += 1
+    if k >= b:
+        k = b
+    # کف/سقف واقعی قبل از شروع جهش: یک قدم عقب‌تر، تا مدت صفر نشود
+    if k > a:
+        k -= 1
+    _ = target
+    return max(ts[b] - ts[k], ts[a + 1] - ts[a] if a + 1 <= b else ts[b] - ts[a]), (ts[k], ts[b])
+
+
+def day_summary(bars: list[dict], waves: list[dict]) -> list[dict]:
+    """روز به روز: تیک/کندل، تعداد موج، بزرگ‌ترین، مجموع حرکت."""
+    days: dict[str, dict] = {}
+    for b in bars:
+        d = datetime.fromtimestamp(b["ts"], tz=timezone.utc).strftime("%Y-%m-%d")
+        r = days.setdefault(d, {"date": d, "bars": 0, "waves": 0, "biggest": 0.0,
+                                "total_move": 0.0, "up": 0, "down": 0,
+                                "first": None, "last": None})
+        r["bars"] += 1
+        r["first"] = b["ts"] if r["first"] is None else min(r["first"], b["ts"])
+        r["last"] = b["ts"] if r["last"] is None else max(r["last"], b["ts"])
+    for w in waves:
+        d = datetime.fromtimestamp(w["start_ts"], tz=timezone.utc).strftime("%Y-%m-%d")
+        r = days.get(d)
+        if r is None:
+            continue
+        r["waves"] += 1
+        r["biggest"] = max(r["biggest"], abs(w["move"]))
+        r["total_move"] += abs(w["move"])
+        if w["side"] == "up":
+            r["up"] += 1
+        else:
+            r["down"] += 1
+    out = []
+    for d in sorted(days):
+        r = days[d]
+        span = max(1.0, (r["last"] - r["first"]) / 3600.0)
+        r["per_hour"] = round(r["waves"] / span, 2)
+        r["biggest"] = round(r["biggest"], 2)
+        r["total_move"] = round(r["total_move"], 2)
+        out.append(r)
+    return out
+
+
+def trades_on_bars(bars: list[dict], mult: float, window: float,
+                   min_move: float, risk: float, usd_unit: float,
+                   max_hold: float = 300.0, retrace: float = 0.5) -> list[dict]:
+    """معامله‌ی ساده روی کندل — فقط برای دیدن روی نمودار.
+
+    ورود همان کندلِ شکست، در جهت موج. استاپ ۱.۵×دامنه‌ی پنجره، کفِ اسپرد.
+    تریل ۵۰٪ اوج، فقط بعد از اوج ≥ ۶× اسپرد. خروج زمانی max_hold.
+    """
+    if len(bars) < 20:
+        return []
+    ts, mids = prep_series(bars)
+    typ = typical_move(ts, mids, window)
+    if typ <= 0:
+        return []
+    thr = max(mult * typ, min_move)
+    n = len(ts)
+    trades = []
+    last_fire = -1e9
+    i = 0
+    while i < n:
+        lo = i
+        while lo > 0 and ts[i] - ts[lo] < window:
+            lo -= 1
+        move = mids[i] - mids[lo]
+        if abs(move) >= thr and ts[i] - last_fire >= window:
+            last_fire = ts[i]
+            side = 1 if move > 0 else -1
+            # دامنه‌ی پنجره برای استاپ
+            seg = bars[lo:i + 1]
+            rng = max(b["h"] for b in seg) - min(b["l"] for b in seg)
+            stop_d = max(rng * 0.75, typ, 2 * 0.30)
+            entry = mids[i]
+            stop = entry - side * stop_d
+            best = entry
+            j = i
+            exit_px = None
+            reason = "open"
+            while j < n:
+                px = mids[j]
+                if side * (px - entry) > side * (best - entry):
+                    best = px
+                # استاپ
+                if (side == 1 and px <= stop) or (side == -1 and px >= stop):
+                    exit_px, reason = stop, "stop"
+                    break
+                peak = side * (best - entry)
+                if peak >= 6 * 0.30 and (peak - side * (px - entry)) >= retrace * peak:
+                    exit_px, reason = px, "trail"
+                    break
+                if ts[j] - ts[i] >= max_hold:
+                    exit_px, reason = px, "timeout"
+                    break
+                j += 1
+            if exit_px is None or j >= n:
+                # معامله تا انتهای داده باز مانده — روی آخرین کندل ببند.
+                # قبلاً j == n می‌شد و ts[j] بیرون از لیست بود → خطای ۵۰۰
+                # روی هر انتخاب بزرگ‌تر از ~۱۰۰۰ کندل.
+                j = n - 1
+                exit_px, reason = mids[j], "eof"
+            lots = risk / (stop_d * usd_unit) if stop_d > 0 and usd_unit > 0 else 0.0
+            pnl = side * (exit_px - entry) * lots * usd_unit
+            trades.append({"entry_ts": ts[i], "exit_ts": ts[j],
+                           "entry": round(entry, 3), "exit": round(exit_px, 3),
+                           "side": "buy" if side > 0 else "sell",
+                           "stop": round(stop, 3), "lots": round(lots, 4),
+                           "pnl": round(pnl, 2), "reason": reason,
+                           "hold": round(ts[j] - ts[i], 1)})
+            i = max(i + 1, j)
+        else:
+            i += 1
+    return trades
+
+
+# ═══════════════════════════ اپ ═══════════════════════════
+
+@dataclass
+class Studio:
+    bars: list[dict] = field(default_factory=list)
+    source: str = ""
+    symbol: str = "XAUUSD_i"
+    synthetic: bool = False
+    mult: float = DEFAULT_MULT
+    window: float = DEFAULT_WINDOW
+    min_move: float = DEFAULT_MIN_MOVE
+    risk: float = 50.0
+    usd_unit: float = 10.0
+    cache: dict = field(default_factory=dict)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def bounds(self):
+        if not self.bars:
+            return {"from": 0, "to": 0}
+        return {"from": self.bars[0]["ts"], "to": self.bars[-1]["ts"]}
+
+    def meta(self) -> dict:
+        b = self.bounds()
+        return {"symbol": self.symbol, "source": self.source,
+                "synthetic": self.synthetic, "bars": len(self.bars),
+                "from": b["from"], "to": b["to"],
+                "version": SCRIPT_VERSION,
+                "mult": self.mult, "window": self.window,
+                "min_move": self.min_move, "risk": self.risk,
+                "usd_unit": self.usd_unit}
+
+    def waves(self, mult=None, window=None, min_move=None, max_dur=None) -> dict:
+        mult = self.mult if mult is None else mult
+        window = self.window if window is None else window
+        min_move = self.min_move if min_move is None else min_move
+        max_dur = DEFAULT_MAX_DUR if max_dur is None else max_dur
+        key = ("w", round(mult, 3), round(window, 2), round(min_move, 3), round(max_dur, 1))
+        with self.lock:
+            if key in self.cache:
+                return self.cache[key]
+        out = find_waves(self.bars, mult, window, max_dur, min_move)
+        with self.lock:
+            self.cache[key] = out
+        return out
+
+    def candles(self, frm=None, to=None, limit=4000) -> list[dict]:
+        bars = self.bars
+        if frm is not None:
+            bars = [b for b in bars if b["ts"] >= frm]
+        if to is not None:
+            bars = [b for b in bars if b["ts"] <= to]
+        if len(bars) > limit:
+            step = len(bars) / limit
+            bars = [bars[int(i * step)] for i in range(limit)]
+        return bars
+
+    def trades(self, mult=None, window=None, min_move=None) -> list[dict]:
+        mult = self.mult if mult is None else mult
+        window = self.window if window is None else window
+        min_move = self.min_move if min_move is None else min_move
+        key = ("t", round(mult, 3), round(window, 2), round(min_move, 3),
+               round(self.risk, 2), round(self.usd_unit, 4))
+        with self.lock:
+            if key in self.cache:
+                return self.cache[key]
+        out = trades_on_bars(self.bars, mult, window, min_move,
+                             self.risk, self.usd_unit)
+        with self.lock:
+            self.cache[key] = out
+        return out
+
+    def selection(self, frm: float, to: float) -> dict:
+        """داده‌ی ناحیه‌ی انتخاب‌شده: متن خام برای کپی + موج‌های همان ناحیه."""
+        sel = [b for b in self.bars if frm <= b["ts"] <= to]
+        lines = ["ts,iso,open,high,low,close,volume"]
+        for b in sel:
+            iso = datetime.fromtimestamp(b["ts"], tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            lines.append(f"{b['ts']:.0f},{iso},{b['o']:.3f},{b['h']:.3f},"
+                         f"{b['l']:.3f},{b['c']:.3f},{b['v']:.0f}")
+        text = "\n".join(lines)
+        w = find_waves(sel, self.mult, self.window, DEFAULT_MAX_DUR, self.min_move) if len(sel) > 20 else {"waves": [], "days": [], "typical": 0}
+        tr = trades_on_bars(sel, self.mult, self.window, self.min_move,
+                            self.risk, self.usd_unit) if len(sel) > 20 else []
+        net = round(sum(t["pnl"] for t in tr), 2)
+        return {"from": frm, "to": to, "bars": len(sel),
+                "csv": text, "chars": len(text),
+                "waves": w["waves"], "typical": w.get("typical", 0),
+                "days": w.get("days", []),
+                "trades": tr, "net": net,
+                "wins": sum(1 for t in tr if t["pnl"] > 0),
+                "losses": sum(1 for t in tr if t["pnl"] <= 0)}
+
+
+HTML = r"""<!DOCTYPE html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>استودیوی موج</title>
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--line:#262b36;--ink:#e6e9ef;--dim:#8b93a3;
+--up:#3ddc84;--down:#ff5c6c;--accent:#4aa8ff;--warn:#ffb020}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 ui-sans-serif,system-ui,"Segoe UI",Tahoma}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;
+border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+header h1{font-size:15px;margin:0 10px 0 0;font-weight:600}
+.tag{font-size:11px;padding:2px 7px;border-radius:5px;background:#232838;color:var(--dim)}
+.tag.syn{background:#3a2a10;color:var(--warn)}
+.tag.off{background:#16301f;color:var(--up)}
+label.f{display:flex;gap:5px;align-items:center;font-size:12px;color:var(--dim)}
+input[type=number]{width:64px;background:#0c0e12;border:1px solid var(--line);
+color:var(--ink);border-radius:5px;padding:3px 5px;font:inherit}
+button{background:#232838;border:1px solid var(--line);color:var(--ink);
+border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}
+button:hover{background:#2c3242}
+button.p{background:#1d3a5c;border-color:#2a5b91}
+.wrap{padding:10px 14px;display:grid;gap:10px}
+#chartbox{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+canvas{display:block;cursor:crosshair;width:100%}
+#sel{position:absolute;border:1px solid var(--accent);background:rgba(74,168,255,.13);
+pointer-events:none;display:none}
+#hint{position:absolute;left:8px;bottom:6px;font-size:11px;color:var(--dim);
+background:rgba(15,17,21,.8);padding:2px 6px;border-radius:4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:960px){.grid2{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
+.card h2{font-size:13px;margin:0 0 8px;color:var(--dim);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{padding:4px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--dim);font-weight:500}
+tr.zero td{color:var(--warn)}
+tr:hover td{background:#1d2130}
+.pos{color:var(--up)}.neg{color:var(--down)}
+.scroll{max-height:300px;overflow:auto}
+pre{margin:0;background:#0c0e12;border:1px solid var(--line);border-radius:6px;
+padding:8px;max-height:240px;overflow:auto;font-size:11px;direction:ltr;text-align:left}
+.kv{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+.kv b{color:var(--ink);font-weight:600}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);
+background:#1d3a5c;border:1px solid #2a5b91;padding:7px 14px;border-radius:7px;
+opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
+#toast.on{opacity:1}
+.legend{display:flex;gap:12px;font-size:11px;color:var(--dim);flex-wrap:wrap}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:4px}
+</style></head>
+<body>
+<header>
+  <h1>استودیوی موج</h1>
+  <span class="tag" id="sym">—</span>
+  <span class="tag" id="src">—</span>
+  <span class="tag syn" id="syn" style="display:none">ساختگی</span>
+  <span class="tag off">ORDERS=0</span>
+  <label class="f">ضریب <input type="number" id="mult" step="0.5" value="4"></label>
+  <label class="f">پنجره <input type="number" id="win" step="10" value="60"></label>
+  <label class="f">کف دلار <input type="number" id="mm" step="0.5" value="1"></label>
+  <button class="p" id="go">شمارش موج</button>
+  <button id="fit">نمایش کل</button>
+  <span class="legend">
+    <span><i class="dot" style="background:#3ddc84"></i>موج صعودی</span>
+    <span><i class="dot" style="background:#ff5c6c"></i>موج نزولی</span>
+    <span><i class="dot" style="background:#4aa8ff"></i>ورود معامله</span>
+  </span>
+</header>
+
+<div class="wrap">
+  <div id="chartbox">
+    <canvas id="c" height="440"></canvas>
+    <div id="sel"></div>
+    <div id="hint">با موس روی نمودار بکش → داده‌ی همان ناحیه کپی می‌شود</div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>روز به روز — کدام روز موج داشت</h2>
+      <div class="scroll"><table id="days"><tbody></tbody></table></div>
+    </div>
+    <div class="card">
+      <h2>ناحیه‌ی انتخاب‌شده</h2>
+      <div class="kv" id="selkv"><span>چیزی انتخاب نشده</span></div>
+      <div style="margin:8px 0 6px">
+        <button id="copy">کپی داده‌ی ناحیه</button>
+        <button id="copyjson">کپی خلاصه JSON</button>
+        <span id="copied" style="font-size:11px;color:var(--dim)"></span>
+      </div>
+      <pre id="selpre">—</pre>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>موج‌ها <span id="wcount" style="color:var(--dim);font-weight:400"></span></h2>
+    <div class="scroll"><table id="waves"><tbody></tbody></table></div>
+  </div>
+
+  <div class="card">
+    <h2>معامله‌های موتور روی همین داده <span id="tn" style="color:var(--dim);font-weight:400"></span></h2>
+    <div class="kv" id="tstat"></div>
+    <div class="scroll" style="margin-top:8px"><table id="trades"><tbody></tbody></table></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script>
+const $=(s)=>document.querySelector(s);
+const cv=$('#c'), ctx=cv.getContext('2d');
+let META=null, BARS=[], WAVES=[], TRADES=[], DAYS=[];
+let view={from:0,to:0};          // بازه‌ی نمایش، ثانیه
+let drag=null, sel=null, SELCACHE=null;
+
+const fmtTs=(t)=>new Date(t*1000).toISOString().slice(0,19).replace('T',' ');
+const fmtDay=(t)=>new Date(t*1000).toISOString().slice(0,10);
+const fmtMoney=(v)=>(v>0?'+':'')+v.toFixed(2);
+
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');
+  clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),1600);}
+
+async function get(url){const r=await fetch(url); if(!r.ok) throw new Error(await r.text());
+  return r.json();}
+
+async function boot(){
+  META=await get('/api/meta');
+  $('#sym').textContent=META.symbol;
+  $('#src').textContent=META.source+' · '+META.bars.toLocaleString()+' کندل';
+  if(META.synthetic) $('#syn').style.display='';
+  $('#mult').value=META.mult; $('#win').value=META.window; $('#mm').value=META.min_move;
+  view={from:META.from,to:META.to};
+  await loadBars();
+  await recount();
+}
+
+async function loadBars(){
+  const d=await get('/api/candles?from='+view.from+'&to='+view.to+'&limit=5000');
+  BARS=d;
+  draw();
+}
+
+async function recount(){
+  const q='?mult='+$('#mult').value+'&window='+$('#win').value+'&min_move='+$('#mm').value;
+  const [w,t]=await Promise.all([get('/api/waves'+q), get('/api/trades'+q)]);
+  WAVES=w.waves||[]; DAYS=w.days||[]; TRADES=t||[];
+  renderDays(); renderWaves(); renderTrades();
+  draw();
+}
+
+function renderDays(){
+  let h='<thead><tr><th>روز</th><th>کندل</th><th>موج</th><th>صعودی</th><th>نزولی</th>'
+   +'<th>بزرگ‌ترین</th><th>موج/ساعت</th></tr></thead><tbody>';
+  for(const d of DAYS){
+    const cls = d.waves===0 ? ' class="zero"' : '';
+    h+=`<tr${cls}><td>${d.date}</td><td>${d.bars}</td><td><b>${d.waves}</b></td>`
+     +`<td>${d.up}</td><td>${d.down}</td><td>${d.biggest.toFixed(2)}</td>`
+     +`<td>${d.per_hour.toFixed(2)}</td></tr>`;
+  }
+  const tot=DAYS.reduce((a,d)=>a+d.waves,0);
+  h+=`</tbody><tfoot><tr><th>جمع</th><th>${DAYS.reduce((a,d)=>a+d.bars,0)}</th>`
+   +`<th>${tot}</th><th colspan="4">${DAYS.length} روز</th></tr></tfoot>`;
+  $('#days').innerHTML=h;
+}
+
+function renderWaves(){
+  $('#wcount').textContent=WAVES.length?`(${WAVES.length} موج)`:'(هیچ)';
+  let h='<thead><tr><th>#</th><th>شروع</th><th>جهت</th><th>حرکت</th>'
+   +'<th>مدت</th><th>×معمول</th></tr></thead><tbody>';
+  const top=[...WAVES].sort((a,b)=>Math.abs(b.move)-Math.abs(a.move)).slice(0,200);
+  for(let i=0;i<top.length;i++){const w=top[i];
+    h+=`<tr><td>${i+1}</td><td>${fmtTs(w.start_ts)}</td>`
+     +`<td class="${w.side==='up'?'pos':'neg'}">${w.side==='up'?'صعود':'نزول'}</td>`
+     +`<td>${w.move.toFixed(2)}</td><td>${w.dur.toFixed(0)}s</td>`
+     +`<td>${w.mult.toFixed(1)}×</td></tr>`;}
+  $('#waves').innerHTML=h+'</tbody>';
+}
+
+function renderTrades(){
+  const n=TRADES.length;
+  const net=TRADES.reduce((a,t)=>a+t.pnl,0);
+  const wins=TRADES.filter(t=>t.pnl>0).length;
+  $('#tn').textContent=n?`(${n} معامله)`:'(هیچ)';
+  $('#tstat').innerHTML = n? `<span>خالص <b class="${net>0?'pos':'neg'}">${fmtMoney(net)}</b></span>`
+   +`<span>برد <b>${wins}</b></span><span>باخت <b>${n-wins}</b></span>`
+   +`<span>نرخ <b>${(100*wins/n).toFixed(1)}%</b></span>` : '<span>موجی نبود → معامله‌ای نبود</span>';
+  let h='<thead><tr><th>ورود</th><th>جهت</th><th>ورود</th><th>خروج</th>'
+   +'<th>دلیل</th><th>مدت</th><th>سود</th></tr></thead><tbody>';
+  for(const t of TRADES.slice(0,300)){
+    h+=`<tr><td>${fmtTs(t.entry_ts)}</td>`
+     +`<td class="${t.side==='buy'?'pos':'neg'}">${t.side==='buy'?'خرید':'فروش'}</td>`
+     +`<td>${t.entry.toFixed(2)}</td><td>${t.exit.toFixed(2)}</td>`
+     +`<td>${t.reason}</td><td>${t.hold.toFixed(0)}s</td>`
+     +`<td class="${t.pnl>0?'pos':'neg'}">${fmtMoney(t.pnl)}</td></tr>`;}
+  $('#trades').innerHTML=h+'</tbody>';
+}
+
+// ── نمودار ──
+const PLOT_L=54, PLOT_R=8;                 // یک تعریف برای هر دو جهت
+const plotW=()=>Math.max(10, cv.clientWidth-PLOT_L-PLOT_R);
+function xOf(ts){const {from,to}=view; return (ts-from)/(to-from)*plotW()+PLOT_L;}
+function yOf(p,lo,hi){return cv.clientHeight-26-(p-lo)/(hi-lo)*(cv.clientHeight-40);}
+
+function draw(){
+  const W=cv.clientWidth, H=cv.clientHeight;
+  cv.width=W*devicePixelRatio; cv.height=H*devicePixelRatio;
+  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  ctx.clearRect(0,0,W,H);
+  if(!BARS.length) return;
+  const lo=Math.min(...BARS.map(b=>b.l)), hi=Math.max(...BARS.map(b=>b.h));
+  const pad=(hi-lo)*0.05||1; const LO=lo-pad, HI=hi+pad;
+  // شبکه
+  ctx.strokeStyle='#20242e'; ctx.lineWidth=1;
+  for(let i=0;i<=4;i++){const y=26+i*(H-52)/4;
+    ctx.beginPath();ctx.moveTo(PLOT_L,y);ctx.lineTo(W-PLOT_R,y);ctx.stroke();
+    ctx.fillStyle='#8b93a3';ctx.font='10px system-ui';ctx.textAlign='left';
+    ctx.fillText((HI-(HI-LO)*i/4).toFixed(2),4,y+3);}
+  // موج‌ها — ناحیه‌ی رنگی پشت کندل
+  for(const w of WAVES){
+    const x1=xOf(w.start_ts), x2=xOf(w.peak_ts);
+    if(x2<0||x1>W) continue;
+    ctx.fillStyle = w.side==='up' ? 'rgba(61,220,132,.09)' : 'rgba(255,92,108,.09)';
+    ctx.fillRect(Math.min(x1,x2),26,Math.max(1,Math.abs(x2-x1)),H-52);
+  }
+  // کندل
+  const bw=Math.max(1,plotW()/BARS.length*0.7);
+  for(const b of BARS){
+    const x=xOf(b.ts); if(x<PLOT_L||x>W-PLOT_R+1) continue;
+    const up=b.c>=b.o;
+    ctx.strokeStyle=up?'#3ddc84':'#ff5c6c';
+    ctx.fillStyle=up?'#3ddc84':'#ff5c6c';
+    ctx.beginPath();ctx.moveTo(x,yOf(b.h,LO,HI));ctx.lineTo(x,yOf(b.l,LO,HI));ctx.stroke();
+    const y1=yOf(b.o,LO,HI), y2=yOf(b.c,LO,HI);
+    ctx.fillRect(x-bw/2,Math.min(y1,y2),bw,Math.max(1,Math.abs(y2-y1)));
+  }
+  // معامله‌ها
+  for(const t of TRADES){
+    const x1=xOf(t.entry_ts), x2=xOf(t.exit_ts);
+    if((x1<0&&x2<0)||(x1>W&&x2>W)) continue;
+    const y1=yOf(t.entry,LO,HI), y2=yOf(t.exit,LO,HI);
+    ctx.strokeStyle=t.pnl>0?'rgba(61,220,132,.7)':'rgba(255,92,108,.7)';
+    ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle='#4aa8ff';ctx.beginPath();ctx.arc(x1,y1,3,0,7);ctx.fill();
+    ctx.strokeStyle=t.pnl>0?'#3ddc84':'#ff5c6c';
+    ctx.beginPath();ctx.arc(x2,y2,3,0,7);ctx.stroke();
+  }
+  // محور زمان
+  ctx.fillStyle='#8b93a3';ctx.font='10px system-ui';ctx.textAlign='center';
+  for(let i=0;i<=5;i++){const ts=view.from+(view.to-view.from)*i/5;
+    ctx.fillText(fmtTs(ts).slice(5,16),PLOT_L+i*plotW()/5,H-8);}
+  // مستطیل انتخاب
+  if(sel) drawSelBox();
+}
+
+function drawSelBox(){
+  const box=$('#sel'); const r=cv.getBoundingClientRect();
+  const x1=Math.min(sel.x1,sel.x2), x2=Math.max(sel.x1,sel.x2);
+  box.style.display='block'; box.style.left=x1+'px'; box.style.top='26px';
+  box.style.width=(x2-x1)+'px'; box.style.height=(cv.clientHeight-52)+'px';
+}
+
+function pxToTs(x){return view.from+(x-PLOT_L)/plotW()*(view.to-view.from);}
+
+cv.addEventListener('mousedown',e=>{
+  const r=cv.getBoundingClientRect(); const x=e.clientX-r.left;
+  drag={x1:x,x2:x}; sel={x1:x,x2:x}; drawSelBox();
+});
+cv.addEventListener('mousemove',e=>{
+  if(!drag) return; const r=cv.getBoundingClientRect();
+  drag.x2=e.clientX-r.left; sel={...drag}; drawSelBox();
+});
+cv.addEventListener('mouseup',async e=>{
+  if(!drag) return; const r=cv.getBoundingClientRect();
+  drag.x2=e.clientX-r.left;
+  const x1=Math.min(drag.x1,drag.x2), x2=Math.max(drag.x1,drag.x2);
+  drag=null;
+  // کشیدنِ کوچک = کلیک، نه انتخاب
+  if(Math.abs(x2-x1)<8){ sel=null; $('#sel').style.display='none'; return; }
+  await selectRange(pxToTs(x1), pxToTs(x2));
+});
+cv.addEventListener('mouseleave',()=>{ if(drag){drag=null;sel=null;$('#sel').style.display='none';} });
+
+async function selectRange(a,b){
+  const from=Math.floor(Math.min(a,b)), to=Math.ceil(Math.max(a,b));
+  $('#selkv').innerHTML='<span>در حال خواندن…</span>';
+  try{
+    const d=await get('/api/selection?from='+from+'&to='+to);
+    SELCACHE=d;
+    const net=d.net;
+    $('#selkv').innerHTML=
+      `<span>از <b>${fmtTs(d.from)}</b></span>`
+     +`<span>تا <b>${fmtTs(d.to)}</b></span>`
+     +`<span>کندل <b>${d.bars}</b></span>`
+     +`<span>موج <b>${d.waves.length}</b></span>`
+     +`<span>معامله <b>${d.trades.length}</b></span>`
+     +`<span>خالص <b class="${net>0?'pos':'neg'}">${fmtMoney(net)}</b></span>`;
+    $('#selpre').textContent=d.csv.slice(0,4000)+(d.chars>4000?'\n… (کپی کامل است)':'');
+    $('#copied').textContent=`${d.bars} کندل · ${d.chars.toLocaleString()} کاراکتر`;
+    await copyText(d.csv, true);
+  }catch(err){ $('#selkv').innerHTML='<span class="neg">خطا: '+err.message+'</span>'; }
+}
+
+async function copyText(t, silent){
+  try{ await navigator.clipboard.writeText(t); if(!silent) toast('کپی شد'); }
+  catch(e){ // fallback برای http بدون اجازه
+    const ta=document.createElement('textarea'); ta.value=t;
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy');
+    ta.remove(); if(!silent) toast('کپی شد');
+  }
+}
+
+$('#copy').onclick=()=>{ if(SELCACHE) copyText(SELCACHE.csv); else toast('اول یک ناحیه بکش'); };
+$('#copyjson').onclick=()=>{ if(!SELCACHE) return toast('اول یک ناحیه بکش');
+  copyText(JSON.stringify({from:SELCACHE.from,to:SELCACHE.to,bars:SELCACHE.bars,
+    waves:SELCACHE.waves,trades:SELCACHE.trades,net:SELCACHE.net},null,1)); };
+$('#go').onclick=recount;
+$('#fit').onclick=async()=>{ view={from:META.from,to:META.to}; await loadBars();
+  WAVES.forEach(()=>{}); draw(); };
+window.addEventListener('resize',()=>draw());
+boot().catch(e=>{document.body.innerHTML='<pre style="padding:20px;color:#ff5c6c">'+e.message+'</pre>';});
+</script></body></html>
+"""
+
+
+def make_handler(st: Studio):
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, body, ctype):
+            data = body.encode("utf-8") if isinstance(body, str) else body
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            q = parse_qs(u.query)
+
+            def f(k, d=None):
+                v = q.get(k)
+                return float(v[0]) if v else d
+
+            try:
+                if u.path == "/":
+                    self._send(200, HTML, "text/html; charset=utf-8")
+                elif u.path == "/api/meta":
+                    self._send(200, json.dumps(st.meta()), "application/json")
+                elif u.path == "/api/candles":
+                    bars = st.candles(f("from"), f("to"), int(f("limit", 5000) or 5000))
+                    self._send(200, json.dumps(bars), "application/json")
+                elif u.path == "/api/waves":
+                    w = st.waves(f("mult"), f("window"), f("min_move"))
+                    self._send(200, json.dumps(w), "application/json")
+                elif u.path == "/api/trades":
+                    t = st.trades(f("mult"), f("window"), f("min_move"))
+                    self._send(200, json.dumps(t), "application/json")
+                elif u.path == "/api/selection":
+                    a, b = f("from"), f("to")
+                    if a is None or b is None:
+                        return self._send(400, "from/to required", "text/plain")
+                    self._send(200, json.dumps(st.selection(a, b)), "application/json")
+                else:
+                    self._send(404, "not found", "text/plain")
+            except Exception as e:  # noqa: BLE001
+                self._send(500, f"error: {e}", "text/plain")
+    return H
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="استودیوی موج — آفلاین، فقط خواندن، ORDERS=0")
+    ap.add_argument("--csv", help="فایل CSV کندل (متاتریدر یا ساده)")
+    ap.add_argument("--ticks", help="فایل JSONL تیک")
+    ap.add_argument("--ticks-dir", help="دایرکتوری s1_ticks_<SYMBOL>_*.jsonl")
+    ap.add_argument("--demo", action="store_true", help="داده‌ی ساختگی برای آزمون اپ")
+    ap.add_argument("--symbol", default="XAUUSD_i")
+    ap.add_argument("--risk", type=float, default=50.0)
+    ap.add_argument("--usd-unit", type=float, default=10.0)
+    ap.add_argument("--mult", type=float, default=DEFAULT_MULT)
+    ap.add_argument("--window", type=float, default=DEFAULT_WINDOW)
+    ap.add_argument("--min-move", type=float, default=DEFAULT_MIN_MOVE)
+    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--port", type=int, default=8796)
+    a = ap.parse_args()
+
+    st = Studio(symbol=a.symbol, risk=a.risk, usd_unit=a.usd_unit,
+                mult=a.mult, window=a.window, min_move=a.min_move)
+
+    if a.demo:
+        st.bars = demo_bars()
+        st.source = "ساختگی (آزمون اپ)"
+        st.synthetic = True
+    elif a.csv:
+        p = Path(a.csv).expanduser()
+        if not p.exists():
+            print(f"✗ فایل نیست: {p}", file=sys.stderr)
+            return 2
+        bars, note = load_csv(p)
+        if not bars:
+            print("✗ از CSV کندلی خوانده نشد.", file=sys.stderr)
+            return 2
+        st.bars = bars
+        st.source = f"{p.name} — {note}"
+    elif a.ticks or a.ticks_dir:
+        files: list[Path] = []
+        if a.ticks:
+            files = [Path(a.ticks).expanduser()]
+        else:
+            d = Path(a.ticks_dir).expanduser()
+            files = sorted(d.glob(f"s1_ticks_{a.symbol}_*.jsonl*"))
+            if not files:
+                files = sorted(d.glob("*.jsonl*"))
+        if not files:
+            print("✗ فایل تیکی پیدا نشد.", file=sys.stderr)
+            return 2
+        ticks: list[dict] = []
+        for fl in files:
+            ticks.extend(load_jsonl_ticks(fl))
+        if not ticks:
+            print("✗ تیکی خوانده نشد.", file=sys.stderr)
+            return 2
+        st.bars = ticks_to_bars(ticks, 60)
+        st.source = f"{len(files)} فایل تیک — {len(ticks):,} تیک"
+    else:
+        print("✗ یکی از --csv / --ticks / --ticks-dir / --demo لازم است.", file=sys.stderr)
+        return 2
+
+    if len(st.bars) < 30:
+        print(f"✗ فقط {len(st.bars)} کندل — کم است.", file=sys.stderr)
+        return 2
+
+    t0 = datetime.fromtimestamp(st.bars[0]["ts"], tz=timezone.utc)
+    t1 = datetime.fromtimestamp(st.bars[-1]["ts"], tz=timezone.utc)
+    print("=" * 78)
+    print(f"استودیوی موج   [{SCRIPT_VERSION}]   نماد {st.symbol}")
+    print("=" * 78)
+    print(f"  منبع:   {st.source}")
+    print(f"  کندل:   {len(st.bars):,}   {t0:%Y-%m-%d %H:%M} تا {t1:%Y-%m-%d %H:%M} UTC")
+    print(f"  پارامتر موج: ضریب {st.mult} · پنجره {st.window:.0f}s · کف {st.min_move} دلار")
+    print(f"  آدرس:   http://127.0.0.1:{a.port}")
+    print("  ORDERS=0 — هیچ سفارشی نمی‌رود.")
+    print()
+
+    srv = ThreadingHTTPServer((a.host, a.port), make_handler(st))
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\n  متوقف شد.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

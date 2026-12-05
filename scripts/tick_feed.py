@@ -183,17 +183,22 @@ def load_ticks(feed, start, end, chunk_minutes: int = 5,
 
 def find_spikes(ticks: list[dict[str, Any]], window_sec: float = 60.0,
                 min_mult: float = 4.0) -> list[dict[str, Any]]:
-    """ران‌های زمانی که قیمت در `window_sec` ثانیه بیش از `min_mult`×حد حرکت کرد.
+    """موج‌ها را با زیگزاگ پیدا می‌کند — نه با «بزرگ‌ترین حرکت از هر نقطه».
 
-    «حد» = دامنه‌ی pohyb در یک دقیقه‌ی معمولی (میانه‌ی مطلق تغییرات ۶۰ ثانیه).
-    این تعریف عمداً ساده است: یک اسپایک = حرکت زیاد در زمان کم.
+    نسخه‌ی اول از هر نقطه بزرگ‌ترین حرکتِ تا ۱۵ دقیقه بعد را می‌گرفت و به
+    قله می‌پرید. نتیجه: یک روند آرام کل روز را می‌بلعید و شمارش روزانه کم
+    می‌شد. بدتر: همان تعریف در موتور اسپایک هم به کار می‌رفت، پس موتور
+    سیگنال‌هایی می‌زد که با اسکن هم‌خوان نبود.
+
+    زیگزاگ: مسیر دنبال می‌شود، هر برگشت به اندازه‌ی آستانه یک پا می‌سازد.
+    آستانه = min_mult × «معمول»، «معمول» = میانه‌ی |حرکت| در window_sec.
+    فیلد `dur_sec` همان مدت پاست؛ جدا کردن موج از روند کار فراخوان است.
     """
     if len(ticks) < 50:
         return []
     mids = [0.5 * (t["bid"] + t["ask"]) for t in ticks]
     ts = [t["ts"] for t in ticks]
 
-    # معیار معمول: میانه‌ی |تغییر| در هر ۶۰ ثانیه
     import statistics
     span_moves = []
     j = 0
@@ -207,37 +212,85 @@ def find_spikes(ticks: list[dict[str, Any]], window_sec: float = 60.0,
         return []
     typical = statistics.median(span_moves)
     if typical <= 0:
+        # در داده‌ی صاف یا متناوب، میانه صفر می‌شود. «معمول» را از
+        # حرکت‌های مثبت بگیر — وگرنه هر حرکتی بی‌نهایت برابرِ صفر است
+        # و هیچ‌چیز پیدا نمی‌شود. (همان اشتباهی که در spike_engine هم بود.)
+        pos = [m for m in span_moves if m > 0]
+        typical = statistics.median(pos) if pos else 0.0
+    if typical <= 0:
         return []
-    thresh = min_mult * typical
+    floor = min_mult * typical
+    n = len(mids)
 
-    spikes = []
-    i = 0
-    while i < len(ts) - 1:
-        j = i
-        while j < len(ts) and ts[j] - ts[i] <= 600 and abs(mids[j] - mids[i]) < thresh:
+    # ── زیگزاگ ──
+    # هر پیوت با برگشت به اندازه‌ی buf تأیید می‌شود، ولی خودِ پیوت روی
+    # اکسترمم ثبت می‌شود — پس طول پای درست است، نه طول انتظار.
+    # buf باید کوچک‌تر از آستانه باشد؛ با ۱.۵× یک اسپایک ۱۰ دلاری در
+    # برابر آستانه‌ی ۱ دلار دیگر قبول نمی‌شد.
+    buf = floor * 0.75
+    piv_i = [0]
+    piv_p = [mids[0]]
+    d = 0
+    hi_i, hi_p = 0, mids[0]
+    lo_i, lo_p = 0, mids[0]
+    for i in range(1, n):
+        px = mids[i]
+        if d >= 0:
+            if px > hi_p:
+                hi_i, hi_p = i, px
+            if hi_p - px >= buf:
+                if hi_i != piv_i[-1]:
+                    piv_i.append(hi_i)
+                    piv_p.append(hi_p)
+                d = -1
+                # هر دو اکسترمم ریست می‌شوند. قبلاً فقط یکی ریست می‌شد،
+                # پس اکسترممِ کهنه بلافاصله یک شکست جعلی می‌ساخت و پیوت
+                # بعدی از دست می‌رفت — همین باعث می‌شد یک اسپایک ۱۰ دلاری
+                # «صفر موج» گزارش شود.
+                lo_i, lo_p = i, px
+                hi_i, hi_p = i, px
+        if d <= 0:
+            if px < lo_p:
+                lo_i, lo_p = i, px
+            if px - lo_p >= buf:
+                if lo_i != piv_i[-1]:
+                    piv_i.append(lo_i)
+                    piv_p.append(lo_p)
+                d = 1
+                hi_i, hi_p = i, px
+                lo_i, lo_p = i, px
+
+    # انتهای باز: پیوت آخر هنوز تأیید نشده. باید بسته شود وگرنه آخرین
+    # موج از دست می‌رود.
+    end_i = hi_i if d >= 0 else lo_i
+    end_p = hi_p if d >= 0 else lo_p
+    if end_i != piv_i[-1]:
+        piv_i.append(end_i)
+        piv_p.append(end_p)
+
+    out = []
+    for k in range(1, len(piv_i)):
+        a, b = piv_i[k - 1], piv_i[k]
+        mv = piv_p[k] - piv_p[k - 1]
+        if abs(mv) < floor:
+            continue
+        # «مدت» = زمانِ بخش عمده‌ی حرکت (۸۰٪)، نه فاصله‌ی دو پیوت —
+        # وگرنه یک اسپایک بعد از خزش آرام، «روند» چندساعته شمرده می‌شد.
+        j = a
+        d = 1.0 if mv > 0 else -1.0
+        need = 0.8 * abs(mv)
+        p0 = piv_p[k - 1]
+        while j < b and d * (mids[j] - p0) < need:
             j += 1
-        if j < len(ts) and abs(mids[j] - mids[i]) >= thresh:
-            # جایی که آستانه شکست، شروع حرکت است نه آخرش.
-            # تا وقتی حرکت در همان جهت بزرگ‌تر می‌شود ادامه بده،
-            # و بیشترین نقطه را گزارش کن. قبلاً روی اولین عبور
-            # می‌ایستاد و یک اسپایک ۳۶ دلاری را ۰.۶۰ می‌گفت.
-            d = 1 if mids[j] > mids[i] else -1
-            best_j, best_mv = j, mids[j] - mids[i]
-            k = j
-            while k < len(ts) and ts[k] - ts[i] <= 900:
-                mv = mids[k] - mids[i]
-                if d * mv > d * best_mv:
-                    best_j, best_mv = k, mv
-                if d * mv < d * best_mv * 0.5 and best_j > j:
-                    break          # نصف حرکت برگشت → موج تمام شد
-                k += 1
-            spikes.append({
-                "start_ts": ts[i], "end_ts": ts[best_j],
-                "dur_sec": round(ts[best_j] - ts[i], 1),
-                "move": round(best_mv, 3),
-                "mult": round(abs(best_mv) / typical, 1),
-            })
-            i = best_j + 1
-        else:
-            i += 1
-    return spikes
+        j = min(j, b)
+        if j > a:
+            j -= 1
+        out.append({
+            "start_ts": ts[j], "end_ts": ts[b],
+            "leg_start_ts": ts[a],
+            "dur_sec": round(ts[b] - ts[j], 1),
+            "move": round(mv, 3),
+            "mult": round(abs(mv) / typical, 1),
+            "side": "up" if mv > 0 else "down",
+        })
+    return out
