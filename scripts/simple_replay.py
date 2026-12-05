@@ -27,8 +27,8 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-04.1"
-WARMUP_DAYS = 5
+SCRIPT_VERSION = "2026-12-04.2"
+WARMUP_DAYS = 1   # یک روز کافی است: انتخاب از *دیروز* انجام می‌شود، نه از امروز
 MAX_BAD_SYMBOLS = 3
 MAX_BAD_HOURS = 2
 
@@ -105,12 +105,14 @@ def run(rows, oracle=False, drop_sym=True, drop_hour=True):
                 kept = [r for r in today if r["sym"] not in bad_s and r["hour"] not in bad_h]
                 dropped = [r for r in today if r["sym"] in bad_s or r["hour"] in bad_h]
                 dropped_total += sum(r["pnl"] for r in dropped)
-                log.append((d, len(today), len(kept), sum(r["pnl"] for r in kept), bad_s, bad_h))
+                log.append((d, len(today), len(kept), sum(r["pnl"] for r in kept), bad_s, bad_h,
+                        sum(r["pnl"] for r in today)))
                 kept_total += sum(r["pnl"] for r in kept)
                 continue
         if not oracle:
             kept_total += sum(r["pnl"] for r in kept)
-            log.append((d, len(today), len(kept), sum(r["pnl"] for r in kept), [], []))
+            log.append((d, len(today), len(kept), sum(r["pnl"] for r in kept), [], [],
+                        sum(r["pnl"] for r in today)))
         else:
             bad_s = worst([(r["sym"], r["pnl"]) for r in hist])[:MAX_BAD_SYMBOLS] if drop_sym else []
             bad_h = worst([(r["hour"], r["pnl"]) for r in hist])[:MAX_BAD_HOURS] if drop_hour else []
@@ -118,7 +120,8 @@ def run(rows, oracle=False, drop_sym=True, drop_hour=True):
             dropped = [r for r in today if r["sym"] in bad_s or r["hour"] in bad_h]
             dropped_total += sum(r["pnl"] for r in dropped)
             kept_total += sum(r["pnl"] for r in kept)
-            log.append((d, len(today), len(kept), sum(r["pnl"] for r in kept), bad_s, bad_h))
+            log.append((d, len(today), len(kept), sum(r["pnl"] for r in kept), bad_s, bad_h,
+                        sum(r["pnl"] for r in today)))
     return kept_total, dropped_total, log
 
 
@@ -139,7 +142,7 @@ def main() -> int:
     print(f"SIMPLE  —  با قاعده‌ی ساده، بدون نگاه به آینده   [v{SCRIPT_VERSION}]")
     print("=" * 88)
     print(f"  {len(rows)} معامله روی {len(days)} روز")
-    print(f"  هیچ حذفی تا روز {WARMUP_DAYS} انجام نمی‌شود (برای اینکه تاریخچه داشته باشد)")
+    print(f"  حذف از روز دوم شروع می‌شود: انتخاب‌ها فقط از روزهای *قبل* می‌آیند")
     print(f"  حداکثر {MAX_BAD_SYMBOLS} نماد بد و {MAX_BAD_HOURS} ساعت بد، انتخاب‌شده از روزهای قبل")
     print()
 
@@ -150,7 +153,7 @@ def main() -> int:
 
     print(f"  {'روز':12s} {'معامله':>7s} {'نگه‌داشته':>10s} {'سود/ضرر':>11s}  {'نمادهای حذف‌شده':30s}")
     print("  " + "-" * 84)
-    for d, n, nk, pnl, bs, bh in log1:
+    for d, n, nk, pnl, bs, bh, _base in log1:
         bs_s = ",".join(bs) if bs else "—"
         print(f"  {d:12s} {n:>7d} {nk:>10d} {pnl:>+11.2f}  {bs_s[:30]:30s}")
 
@@ -165,21 +168,36 @@ def main() -> int:
     print(f"       ساعت بد حذف شود          {k4:>+10.2f}")
     print(f"  سقف با نگاه به آینده:          {k2:>+10.2f}   ← این عدد به درد نمی‌خورد")
     print()
+    applied = [l for l in log1 if l[4] or l[5]]
+    applied_n = len(applied)
     gap = k2 - k1
     print(f"  فاصله‌ی بین «واقعی» و «آرزو»: {gap:+.2f}")
     if gap > 50:
-        print("  ⚠ فاصله زیاد است: قاعده‌ی «از روزهای قبل» بیشتر آن چیزی که")
-        print("    با نگاه به آینده به‌دست می‌آید را از دست می‌دهد.")
+        print("  ⚠ قاعده‌ی «از روزهای قبل» بخشی از چیزی که با نگاه به آینده")
+        print("    به‌دست می‌آید را از دست می‌دهد. این طبیعی است، نه یک باگ.")
     print()
-
+    print(f"  قاعده فقط در {applied_n} روز از {len(days)} روز اجرا شد.")
+    if applied_n:
+        app_base = sum(l[6] for l in applied)
+        app_rule = sum(l[3] for l in applied)
+        print(f"    روی همان روزها:  پایه {app_base:+.2f}  →  با قاعده {app_rule:+.2f}"
+              f"  ({app_rule-app_base:+.2f})")
+        pos = sum(1 for l in applied if l[3] > 0)
+        print(f"    از این {applied_n} روز، {pos} روز مثبت شد.")
+        print("  ⓘ کل عدد پایه با «همان روزها» فرق دارد، چون روزهای اجرا‌نشده")
+        print("    هم در جمع پایه هستند.")
     kept_n = sum(l[2] for l in log1)
     print(f"  با قاعده: {kept_n} معامله از {len(rows)}")
     if kept_n:
         print(f"  هر معامله: {k1/kept_n:+.2f}")
     print()
-    print("  ⓘ یک هشدار: انتخاب «بدترین نماد» از تاریخچه، وقتی تاریخچه")
-    print("    هشت روز است، همان دو نمادی را برمی‌دارد که همه می‌دانند.")
-    print("    این لبه نیست — این همان حذف نماد است، فقط خودکار.")
+    if applied_n <= 4:
+        print(f"  ⚠ این عدد روی {applied_n} روز ساخته شده. با {applied_n} روز،")
+        print("    «قاعده» و «شانس» قابل تفکیک نیستند. این عدد یک نتیجه نیست،")
+        print("    یک مشاهده است.")
+    print("  ⓘ انتخاب «بدترین نماد» از تاریخچه، وقتی تاریخچه کوتاه است، همان")
+    print("    دو نمادی را برمی‌دارد که همه می‌دانند. این لبه نیست — این همان")
+    print("    حذف نماد است، فقط خودکار.")
     print()
     print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
     return 0
