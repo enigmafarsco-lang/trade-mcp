@@ -29,13 +29,49 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-04.9"
+SCRIPT_VERSION = "2026-12-04.10"
 
 
 def _clock_day(back: int, now: datetime | None = None) -> datetime:
     base = now or datetime.now(timezone.utc).replace(tzinfo=None)
     d = base - timedelta(days=back)
     return d.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def fetch_range(feed: Any, period: str, start: datetime, end: datetime,
+                limit: int = 1450) -> list[list[float]]:
+    """کندل در یک بازه‌ی تاریخی مشخص.
+
+    fetch_m1_bars فید فقط «آخرین N دقیقه تا الان» می‌دهد، پس برای روزهای
+    گذشته بی‌فایده است. این تابع datetime_from/datetime_to می‌فرستد.
+    """
+    from daytrade_mt5_readonly_check import Blocked, compact_bars
+    try:
+        data = feed._call("get_chart_history", {
+            "symbol": feed.symbol,
+            "period": period,
+            "datetime_from": start.isoformat(timespec="seconds"),
+            "datetime_to": end.isoformat(timespec="seconds"),
+            "limit": int(limit),
+        })
+        bars, _ = compact_bars(data)
+        return bars
+    except Blocked as exc:
+        if getattr(exc, "reason", None) in ("empty_data", "insufficient_history"):
+            return []
+        raise
+
+
+def server_now(feed: Any) -> datetime | None:
+    """ساعت سرور بروکر. ساعت سیستم ممکن است اختلاف زمانی داشته باشد."""
+    from daytrade_mt5_readonly_check import find, timestamp
+    try:
+        clock = feed._call("get_time_information", {})
+    except Exception:
+        return None
+    raw = find(clock, "trade_server_time") or find(clock, "trade_server_last_known_time")
+    dt = timestamp(raw)
+    return dt.replace(tzinfo=None) if dt is not None else None
 
 
 def _spread_of(feed: Any) -> float:
