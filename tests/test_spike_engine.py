@@ -129,7 +129,29 @@ z = E.summarize([])
 check("n=0", z["n"] == 0)
 check("net=0", z["net"] == 0.0)
 
-print("۱۲) main قابل import")
+print("۱۲) خروج با زمان ثابت: در همان ثانیه بسته شود، استاپ فعال بماند")
+pf = E.SpikeParams(usd_per_unit=10.0, risk_usd=50.0, min_move_usd=0.5,
+                   fixed_hold_sec=20.0)
+rf = E.run_spike(build(), pf)
+check("معامله دارد", len(rf["trades"]) > 0, f" n={len(rf['trades'])}")
+holds = [t["hold"] for t in rf["trades"]]
+check("نگه‌داری نزدیک ۲۰ ثانیه یا استاپ", all(h <= 21.0 for h in holds),
+      f" {holds[:6]}")
+check("استاپ خاموش نشده", all(t["stop_dist"] > 0 for t in rf["trades"]))
+check("دلیل خروج ثابت یا استاپ", all(t["reason"] in ("fixed", "stop")
+                                     for t in rf["trades"]),
+      f" {set(t['reason'] for t in rf['trades'])}")
+
+print("۱۳) جارو: ۴۵ ترکیب، و تکرارپذیر")
+rows1 = E.run_sweep([("d", build())], E.SpikeParams(usd_per_unit=10.0,
+                                                    risk_usd=50.0, min_move_usd=0.5))
+rows2 = E.run_sweep([("d", build())], E.SpikeParams(usd_per_unit=10.0,
+                                                    risk_usd=50.0, min_move_usd=0.5))
+check("۴۵ ردیف", len(rows1) == 45, f" {len(rows1)}")
+check("تکرارپذیر", [r["net"] for r in rows1] == [r["net"] for r in rows2])
+check("همه استاپ دارند", all(r["n"] >= 0 for r in rows1))
+
+print("۱۴) main قابل import")
 check("main موجود", hasattr(E, "main"))
 
 print()

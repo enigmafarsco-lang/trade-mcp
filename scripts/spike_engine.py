@@ -30,6 +30,7 @@ import os
 import statistics
 import sys
 from dataclasses import dataclass
+from dataclasses import replace as dataclasses_replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -38,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-05.9"
+SCRIPT_VERSION = "2026-12-05.10"
 
 
 @dataclass
@@ -65,6 +66,10 @@ class SpikeParams:
     trail_arm_spread: float = 6.0   # اوج ≥ ۶× اسپرد
     trail_arm_atr: float = 1.0      # یا ≥ ۱× نوسان پنجره
     slip_usd: float = 0.0           # لغزش هر پر کردن، به دلار
+    # خروج با زمان ثابت: صفر = خاموش. اگر >۰ باشد استاپ و تریل هر دو
+    # غیرفعال می‌شوند و معامله دقیقاً در آن ثانیه بسته می‌شود.
+    # مطالعه‌ی ورود نشان داد لبه در ۱۸۰ ثانیه است و بعد از آن برمی‌گردد.
+    fixed_hold_sec: float = 0.0
 
 
 def _pct(vals: list[float], q: float) -> float:
@@ -171,6 +176,7 @@ def run_spike(ticks: list[dict[str, Any]], p: SpikeParams) -> dict[str, Any]:
             if exc < pos["mae"]:
                 pos["mae"] = exc
 
+            # ── استاپ همیشه اول. هیچ معامله‌ای بدون استاپ نمی‌ماند. ──
             if pos["side"] == "buy":
                 best = max(pos["best"], price_mid)
                 pos["best"] = best
@@ -188,6 +194,15 @@ def run_spike(ticks: list[dict[str, Any]], p: SpikeParams) -> dict[str, Any]:
                     _close(pos, asks[i] + p.slip_usd, ts[i], "stop", p, trades)
                     open_pos.remove(pos)
                     continue
+
+            # ── خروج با زمان ثابت: استاپ بالا فعال است، تریل نیست ──
+            if p.fixed_hold_sec > 0:
+                if ts[i] - pos["opened"] >= p.fixed_hold_sec:
+                    px = (bids[i] - p.slip_usd) if pos["side"] == "buy" else (asks[i] + p.slip_usd)
+                    _close(pos, px, ts[i], "fixed", p, trades)
+                    open_pos.remove(pos)
+                    continue
+                continue          # تریل و تایم‌اوت خاموش
 
             peak = sgn * (best - pos["entry_mid"])   # بیشترین سود شناور
             # ── مسلح کردن تریل ──
@@ -450,6 +465,61 @@ def entry_study(ticks: list[dict[str, Any]], p: SpikeParams,
     return out
 
 
+
+# ────────────────────────── جارو ──────────────────────────
+# اهرم عوض شده: حالا خروج مهم‌تر از تشخیص است. پس یک اجرا، همه‌ی
+# ترکیب‌ها را روی همان تیک‌ها می‌سنجد. هر عدد از پُر کردن واقعی
+# (bid/ask) می‌آید، نه از ریاضیات فرضی. «سقف» ستون داوری است:
+# اگر بهترین ترکیب هم از سقفش فاصله‌ی زیادی داشته باشد، مشکل خروج است.
+# اگر ترکیبی روی کل روز مثبت شود، همان جواب است.
+
+def run_sweep(days: list[tuple[str, list[dict[str, Any]]]],
+              base: SpikeParams) -> list[dict[str, Any]]:
+    """ترکیب ورود × خروج. استاپ در همه‌ی ترکیب‌ها فعال است."""
+    rows: list[dict[str, Any]] = []
+    triggers = [(60.0, 4.0), (60.0, 6.0), (60.0, 8.0), (120.0, 4.0), (120.0, 6.0)]
+    exits = [("fixed", h) for h in (30.0, 60.0, 120.0, 180.0, 300.0)]
+    exits += [("trail", f) for f in (0.3, 0.4, 0.5, 0.7)]
+
+    for tsec, tmult in triggers:
+        for kind, val in exits:
+            all_t: list[dict[str, Any]] = []
+            sig = 0
+            for _dstr, ticks in days:
+                pp = dataclasses_replace(
+                    base, trigger_sec=tsec, baseline_sec=tsec, trigger_mult=tmult,
+                    fixed_hold_sec=(val if kind == "fixed" else 0.0),
+                    retrace_frac=(val if kind == "trail" else 0.5),
+                )
+                r = run_spike(ticks, pp)
+                sig += r["signals"]
+                all_t.extend(r["trades"])
+            sm = summarize(all_t)
+            rows.append({
+                "trigger": f"{tsec:.0f}s/{tmult:.0f}x",
+                "exit": (f"{val:.0f}s" if kind == "fixed" else f"trail {val:.1f}"),
+                "signals": sig, **sm,
+            })
+    return rows
+
+
+def run_best_per_day(days: list[tuple[str, list[dict[str, Any]]]],
+                     base: SpikeParams, tsec: float, tmult: float,
+                     kind: str, val: float) -> list[dict[str, Any]]:
+    """همان بهترین ترکیب، جدا برای هر روز — باید روی همه مثبت بماند."""
+    out = []
+    for dstr, ticks in days:
+        pp = dataclasses_replace(
+            base, trigger_sec=tsec, baseline_sec=tsec, trigger_mult=tmult,
+            fixed_hold_sec=(val if kind == "fixed" else 0.0),
+            retrace_frac=(val if kind == "trail" else 0.5),
+        )
+        r = run_spike(ticks, pp)
+        sm = summarize(r["trades"])
+        out.append({"date": dstr, "signals": r["signals"], **sm})
+    return out
+
+
 # ────────────────────────── خط فرمان ──────────────────────────
 
 def main() -> int:
@@ -457,7 +527,9 @@ def main() -> int:
     ap.add_argument("symbol")
     ap.add_argument("--dates", required=True, help="YYYY-MM-DD,YYYY-MM-DD,...")
     ap.add_argument("--hours", default="8-20")
-    ap.add_argument("--trigger-sec", type=float, default=30.0)
+    # پیش‌فرض باید با SpikeParams یکی باشد. قبلاً ۳۰ بود و دیتاکلاس ۶۰،
+    # پس سربرگ ۳۰s چاپ می‌کرد در حالی که «معمول» در ۶۰s حساب می‌شد.
+    ap.add_argument("--trigger-sec", type=float, default=60.0)
     ap.add_argument("--trigger-mult", type=float, default=4.0)
     ap.add_argument("--stop-atr", type=float, default=1.5)
     ap.add_argument("--add-step", type=float, default=0.5)
@@ -476,6 +548,10 @@ def main() -> int:
     ap.add_argument("--max-hold", type=float, default=900.0)
     ap.add_argument("--study", action="store_true",
                     help="فقط مطالعه‌ی ورود: بازده خام بعد از هر سیگنال")
+    ap.add_argument("--fixed-hold", type=float, default=0.0,
+                    help="خروج در این ثانیه، بدون استاپ و تریل (۰ = خاموش)")
+    ap.add_argument("--sweep", action="store_true",
+                    help="جارو: ۳۲ ترکیب ورود/خروج روی همان تیک‌ها")
     args = ap.parse_args()
 
     from tick_feed import ReadOnlyTickFeed, load_ticks
@@ -519,6 +595,7 @@ def main() -> int:
     per_day: list[dict[str, Any]] = []
     all_trades: list[dict[str, Any]] = []
     studies: list[dict[str, Any]] = []
+    sweep_days: list[tuple[str, list[dict[str, Any]]]] = []
     total_signals = 0
 
     with loopback_native():
@@ -555,6 +632,7 @@ def main() -> int:
             trail_arm_spread=args.trail_arm_spread,
             trail_arm_atr=args.trail_arm_atr,
             max_hold_sec=args.max_hold,
+            fixed_hold_sec=args.fixed_hold,
         )
 
         for dstr in dates:
@@ -569,6 +647,10 @@ def main() -> int:
                                 "net": 0.0, "wins": 0, "losses": 0, "signals": 0})
                 continue
             studies.append(entry_study(ticks, p))
+            sweep_days.append((dstr, ticks))
+            if args.study:
+                print(f"    (مطالعه) {len(ticks)} تیک")
+                continue
             r = run_spike(ticks, p)
             s = summarize(r["trades"])
             total_signals += r["signals"]
@@ -668,6 +750,42 @@ def main() -> int:
         print("  ولی در زمان و جهت تصادفی، از همان روز. «اختلاف» = چیزی که")
         print("  سیگنال اضافه می‌کند. اگر اختلاف بعد از اسپرد مثبت نباشد،")
         print("  نقطه‌ی ورود اطلاعاتی ندارد و هیچ استاپی نجاتش نمی‌دهد.")
+
+    if args.sweep and sweep_days:
+        print()
+        print("=" * 90)
+        print("  جارو — ترکیب ورود × خروج، همان تیک‌ها، پُر کردن واقعی")
+        print("=" * 90)
+        print(f"  {'ورود':>12s} {'خروج':>9s} {'سیگنال':>7s} {'معامله':>7s} "
+              f"{'برد':>5s} {'نرخ':>6s} {'خالص':>11s} {'سقف':>11s} {'افت':>9s}")
+        print("  " + "-" * 84)
+        rows = run_sweep(sweep_days, p)
+        for r in sorted(rows, key=lambda x: -x["net"]):
+            print(f"  {r['trigger']:>12s} {r['exit']:>9s} {r['signals']:>7d} "
+                  f"{r['n']:>7d} {r['wins']:>5d} {r['wr']:>5.1f}% "
+                  f"{r['net']:>+11.2f} {r['ceiling']:>+11.2f} {r['max_dd']:>9.2f}")
+        print()
+        best = max(rows, key=lambda x: x["net"])
+        pos = [r for r in rows if r["net"] > 0]
+        print(f"  ترکیب‌های مثبت: {len(pos)} از {len(rows)}")
+        print()
+        # همان ترکیب، روز به روز — برازش روی مجموع پنهان می‌ماند
+        bt, bx = best["trigger"], best["exit"]
+        tsec, tmult = (float(x.rstrip("sx")) for x in bt.split("/"))
+        kind = "fixed" if not bx.startswith("trail") else "trail"
+        val = float(bx.split()[-1].rstrip("s"))
+        print(f"  بهترین ترکیب روز به روز — ورود {bt} / خروج {bx}:")
+        print(f"  {'تاریخ':<12s}{'سیگنال':>8s}{'معامله':>8s}{'برد':>6s}{'باخت':>6s}{'خالص':>12s}{'سقف':>12s}")
+        print("  " + "-" * 64)
+        for r in run_best_per_day(sweep_days, p, tsec, tmult, kind, val):
+            print(f"  {r['date']:<12s}{r['signals']:>8d}{r['n']:>8d}"
+                  f"{r['wins']:>6d}{r['losses']:>6d}{r['net']:>+12.2f}{r['ceiling']:>+12.2f}")
+        print()
+        print("  ⓘ سقف = اگر هر معامله دقیقاً روی اوجش بسته می‌شد.")
+        print("    اگر سقف مثبت باشد ولی خالص منفی، پول در موج هست و")
+        print("    خروج آن را از دست می‌دهد → مشکل خروج.")
+        print("    اگر سقف هم منفی باشد، ورود غلط است → مشکل ورود.")
+        print("    اگر بهترین ترکیب فقط روی یک روز مثبت باشد، برازش است نه لبه.")
 
     print()
     print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
