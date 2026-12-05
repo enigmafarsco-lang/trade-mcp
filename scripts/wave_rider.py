@@ -47,7 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-05.8"
+SCRIPT_VERSION = "2026-12-05.9"
 
 # ────────────────────────── هسته‌ی محاسبات ──────────────────────────
 
@@ -341,12 +341,23 @@ def equity_curve(trades: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def backtest_stack(series: list[list[float]], p: "WaveParams",
-                   max_concurrent: int = 1) -> dict[str, Any]:
-    """مثل backtest_waves، ولی می‌تواند تا N معامله‌ی هم‌جهت را هم‌زمان باز نگه دارد.
+                   max_concurrent: int = 1, confirmed_only: bool = False,
+                   scale_in_atr: float = 0.0) -> dict[str, Any]:
+    """مثل backtest_waves، ولی تا N معامله‌ی هم‌جهت را هم‌زمان باز نگه می‌دارد.
 
-    هر معامله استاپ و تریل خودش را دارد. ورودهای اضافی فقط وقتی رخ می‌دهند
-    که جهت موج هنوز همان است و یک معامله‌ی باز از قبل سود داده
-    (pyramid مثبت) — وگرنه فقط میانگین‌گیری روی ضرر است.
+    دو حالت:
+
+      confirmed_only=False (رفتار قبلی)
+          هر کندلی که جهت و شیب هم‌جهت بودند، اگر جا بود، ورود اضافه.
+
+      confirmed_only=True (خواسته‌ی صاحب سیستم)
+          فقط وقتی یک موجِ تازه *تأیید* شد:
+            - موج قبلی تمام شد و موج تازه شروع شد، و
+            - اولین معامله‌ی آن موج در سود رفت به‌اندازه‌ی scale_in_atr×ATR
+          آن‌وقت معامله‌ی قبلی بسته می‌شود و یکی تازه باز می‌شود،
+          و اگر همان هم بالا رفت، دیگری — تا سقف max_concurrent.
+
+    هر معامله استاپ و تریل خودش را دارد.
     """
     closes = [float(b[4]) for b in series]
     atr = _atr_wilder(series, p.atr_len)
@@ -399,13 +410,22 @@ def backtest_stack(series: list[list[float]], p: "WaveParams",
         st.run_low = min(st.run_low, l) if st.run_low else l
         theta = p.retrace_atr * a
         if st.direction >= 0 and st.run_high > 0 and (st.run_high - l) >= theta:
+            st.swings.append(("up_end", st.run_high, ts))
             st.direction = -1
             st.run_low = l
             st.run_high = 0.0
         elif st.direction <= 0 and st.run_low > 0 and (h - st.run_low) >= theta:
+            st.swings.append(("dn_end", st.run_low, ts))
             st.direction = 1
             st.run_high = h
             st.run_low = 0.0
+        if confirmed_only:
+            # موج تازه تأیید شد → پوزیشن‌های موج قبلی بسته شوند
+            if st.swings and st.swings[-1][2] == ts and open_pos:
+                for pos in list(open_pos):
+                    mark = c
+                    _close(pos, mark, ts, "wave_confirm", p, trades)
+                    open_pos.remove(pos)
 
         # ورود
         if i + 1 < len(series) and st.direction != 0:
@@ -421,13 +441,13 @@ def backtest_stack(series: list[list[float]], p: "WaveParams",
             same_side = [q for q in open_pos
                          if q["side"] == ("buy" if st.direction > 0 else "sell")]
             can_add = len(same_side) < max_concurrent
-            # ورود اضافی فقط اگر معامله‌ی قبلی در سود باشد
             allowed = True
             if same_side and max_concurrent > 1:
                 last = same_side[-1]
                 mark = c
                 fav = (mark - last["entry"]) if last["side"] == "buy" else (last["entry"] - mark)
-                allowed = fav > 0.0
+                need = scale_in_atr * a if scale_in_atr > 0 else 0.0
+                allowed = fav > need
             if can_add and allowed and (up_ok or (dn_ok and p.allow_short)):
                 side = "buy" if up_ok else "sell"
                 n_open = float(series[i + 1][1])
@@ -463,6 +483,10 @@ def main() -> int:
     ap.add_argument("--retrace-atr", type=float, default=1.5)
     ap.add_argument("--risk-usd", type=float, default=50.0)
     ap.add_argument("--no-short", action="store_true")
+    ap.add_argument("--confirmed", action="store_true",
+                    help="فقط با تأیید موج تازه اضافه کن، و اولی را ببند")
+    ap.add_argument("--scale-in-atr", type=float, default=0.0,
+                    help="برای اضافه کردن، معامله‌ی قبلی باید این‌قدر در سود باشد")
     ap.add_argument("--concurrent", type=int, default=1,
                     help="چند معامله هم‌جهت هم‌زمان باز باشند (پیش‌فرض ۱)")
     ap.add_argument("--bench-runs", type=int, default=200,
@@ -564,8 +588,8 @@ def main() -> int:
     half = len(hb) // 2
     _bt = backtest_stack if args.concurrent > 1 else backtest_waves
     if args.concurrent > 1:
-        r1 = _bt(hb[:half + 100], p, args.concurrent)
-        r2 = _bt(hb[half:], p, args.concurrent)
+        r1 = _bt(hb[:half + 100], p, args.concurrent, args.confirmed, args.scale_in_atr)
+        r2 = _bt(hb[half:], p, args.concurrent, args.confirmed, args.scale_in_atr)
     else:
         r1 = _bt(hb[:half + 100], p)
         r2 = _bt(hb[half:], p)
@@ -781,7 +805,8 @@ def main() -> int:
                 hi = max(o, c) + pad
                 lo = min(o, c) - pad
                 sh.append([float(hb[j][0]), o, hi, lo, c])
-            rr = backtest_waves(sh, p)
+            rr = (_bt(sh, p, args.concurrent, args.confirmed, args.scale_in_atr)
+                  if args.concurrent > 1 else _bt(sh, p))
             sm = summarize(rr["trades"])
             nulls.append(sm["net"])
             n_tr.append(sm["n"])
