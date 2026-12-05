@@ -49,7 +49,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-07.8"
+SCRIPT_VERSION = "2026-12-07.9"
 
 # ── تایم‌فریم‌های قابل انتخاب ──
 TFS: dict[str, int] = {
@@ -1447,6 +1447,8 @@ def find_csv(start: Path, max_depth: int = 4) -> Path | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="استودیوی موج — آفلاین، فقط خواندن، ORDERS=0")
+    ap.add_argument("--mt5-csv", dest="mt5_csv",
+                    help="همان --csv (نامی که در champions استفاده می‌شد)")
     ap.add_argument("--csv", nargs="?", const="__auto__",
                     help="فایل CSV کندل. اگر مسیر ندهی، خودش نزدیک‌ترین CSV را پیدا می‌کند")
     ap.add_argument("--ticks", help="فایل JSONL تیک")
@@ -1462,6 +1464,8 @@ def main() -> int:
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8797)
     a = ap.parse_args()
+    if a.mt5_csv and not a.csv:
+        a.csv = a.mt5_csv
 
     st = Studio(symbol=a.symbol, risk=a.risk, usd_unit=a.usd_unit,
                 mult=a.mult, window=a.window, min_move=a.min_move)
