@@ -51,11 +51,13 @@ def main() -> int:
                  "_open", "_close"):
         check(name, hasattr(W, name))
 
-    print("۲) تابع بعد از بلوک __main__ تعریف نشده باشد")
+    print("۲) هیچ تابعی بعد از بلوک __main__ تعریف نشده باشد")
     src = (ROOT / "scripts" / "wave_rider.py").read_text(encoding="utf-8")
     main_idx = src.find('if __name__ == "__main__":')
     after = src[main_idx:]
-    check("__main__ آخرین بلوک است", "def main(" not in after)
+    late = [ln.strip()[:60] for ln in after.splitlines()
+            if ln.startswith("def ") or ln.startswith("class ")]
+    check("__main__ آخرین بلوک است", not late, f"بعد از __main__: {late}")
 
     print("۳) backtest_waves روی داده‌ی مصنوعی کار کند")
     b = synth()
@@ -93,6 +95,49 @@ def main() -> int:
                          "--help"], capture_output=True, text=True)
     check("--help موفق", rc.returncode == 0, rc.stderr[:200])
     check("--concurrent در help هست", "--concurrent" in rc.stdout)
+
+    print("۹) هیچ نامِ تعریف‌نشده‌ای در main() نباشد (باگ B-28)")
+    import ast
+    import builtins
+    tree = ast.parse(src)
+    # نام‌هایی که در سطح ماژول تعریف شده‌اند
+    defined = set(dir(builtins))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defined.add(node.name)
+        elif isinstance(node, ast.Assign):
+            for t in node.targets:
+                if isinstance(t, ast.Name):
+                    defined.add(t.id)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            defined.add(node.target.id)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for a in node.names:
+                defined.add((a.asname or a.name).split(".")[0])
+    # نام‌های آزاد داخل main()
+    main_fn = next((n for n in ast.walk(tree)
+                    if isinstance(n, ast.FunctionDef) and n.name == "main"), None)
+    check("main() پیدا شد", main_fn is not None)
+    if main_fn is not None:
+        local = set()
+        for n in ast.walk(main_fn):
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+                local.add(n.id)
+            elif isinstance(n, ast.arg):
+                local.add(n.arg)
+            elif isinstance(n, ast.ExceptHandler) and n.name:
+                local.add(n.name)
+            elif isinstance(n, (ast.Import, ast.ImportFrom)):
+                for a in n.names:
+                    local.add((a.asname or a.name).split(".")[0])
+            elif isinstance(n, (ast.FunctionDef, ast.ClassDef)):
+                local.add(n.name)
+        free = set()
+        for n in ast.walk(main_fn):
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+                if n.id not in local and n.id not in defined:
+                    free.add(n.id)
+        check("نام آزادِ تعریف‌نشده ندارد", not free, f"گمشده: {sorted(free)}")
 
     print()
     if FAILS:

@@ -47,7 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-05.7"
+SCRIPT_VERSION = "2026-12-05.8"
 
 # ────────────────────────── هسته‌ی محاسبات ──────────────────────────
 
@@ -311,6 +311,145 @@ def _fetch_m1(feed, days: int) -> tuple[list[list[float]], datetime]:
         if t not in seen:
             seen.add(t); uniq.append(b)
     return sorted(uniq, key=lambda b: float(b[0])), now_srv
+
+
+def equity_curve(trades: list[dict[str, Any]]) -> dict[str, Any]:
+    """منحنی سرمایه بر اساس ترتیب بسته شدن معاملات."""
+    tr = sorted(trades, key=lambda t: float(t["closed"]))
+    eq = 0.0
+    peak = 0.0
+    maxdd = 0.0
+    curve = []
+    streak = 0
+    worst_streak = 0
+    first_pos_at = None
+    for i, t in enumerate(tr, 1):
+        eq += float(t["pnl"])
+        peak = max(peak, eq)
+        maxdd = max(maxdd, peak - eq)
+        if eq > 0 and first_pos_at is None:
+            first_pos_at = i
+        if t["pnl"] > 0:
+            streak = 0
+        else:
+            streak += 1
+            worst_streak = max(worst_streak, streak)
+        curve.append((i, round(eq, 2)))
+    return {"curve": curve, "max_dd": round(maxdd, 2), "worst_streak": worst_streak,
+            "first_positive": first_pos_at, "final": round(eq, 2),
+            "peak": round(peak, 2)}
+
+
+def backtest_stack(series: list[list[float]], p: "WaveParams",
+                   max_concurrent: int = 1) -> dict[str, Any]:
+    """مثل backtest_waves، ولی می‌تواند تا N معامله‌ی هم‌جهت را هم‌زمان باز نگه دارد.
+
+    هر معامله استاپ و تریل خودش را دارد. ورودهای اضافی فقط وقتی رخ می‌دهند
+    که جهت موج هنوز همان است و یک معامله‌ی باز از قبل سود داده
+    (pyramid مثبت) — وگرنه فقط میانگین‌گیری روی ضرر است.
+    """
+    closes = [float(b[4]) for b in series]
+    atr = _atr_wilder(series, p.atr_len)
+    ema = _ema(closes, p.ema_len)
+
+    st = WaveState()
+    open_pos: list[dict[str, Any]] = []
+    trades: list[dict[str, Any]] = []
+
+    def close_all(ts, px, reason):
+        for pos in list(open_pos):
+            _close(pos, px, ts, reason, p, trades)
+            open_pos.remove(pos)
+
+    i = max(p.atr_len, p.ema_len, 2)
+    while i < len(series) - 1:
+        b = series[i]
+        ts, o, h, l, c = (float(b[0]), float(b[1]), float(b[2]),
+                          float(b[3]), float(b[4]))
+        a = atr[i]
+        if a <= 0:
+            i += 1
+            continue
+
+        # مدیریت هر پوزیشن باز
+        for pos in list(open_pos):
+            if pos["side"] == "buy":
+                pos["peak"] = max(pos["peak"], h)
+                t = pos["peak"] - p.trail_atr * a
+                if t > pos["stop"]:
+                    pos["stop"] = t
+                    pos["trailed"] = True
+                if l <= pos["stop"]:
+                    _close(pos, pos["stop"], ts,
+                           "trail" if pos["trailed"] else "stop", p, trades)
+                    open_pos.remove(pos)
+            else:
+                pos["peak"] = min(pos["peak"], l)
+                t = pos["peak"] + p.trail_atr * a
+                if t < pos["stop"]:
+                    pos["stop"] = t
+                    pos["trailed"] = True
+                if h >= pos["stop"]:
+                    _close(pos, pos["stop"], ts,
+                           "trail" if pos["trailed"] else "stop", p, trades)
+                    open_pos.remove(pos)
+
+        # به‌روزرسانی موج
+        st.run_high = max(st.run_high, h) if st.run_high else h
+        st.run_low = min(st.run_low, l) if st.run_low else l
+        theta = p.retrace_atr * a
+        if st.direction >= 0 and st.run_high > 0 and (st.run_high - l) >= theta:
+            st.direction = -1
+            st.run_low = l
+            st.run_high = 0.0
+        elif st.direction <= 0 and st.run_low > 0 and (h - st.run_low) >= theta:
+            st.direction = 1
+            st.run_high = h
+            st.run_low = 0.0
+
+        # ورود
+        if i + 1 < len(series) and st.direction != 0:
+            slope = 0.0
+            if i >= p.ema_slope_len:
+                slope = ema[i] - ema[i - p.ema_slope_len]
+            up_ok = st.direction > 0 and c > ema[i]
+            dn_ok = st.direction < 0 and c < ema[i]
+            if p.slope_atr > 0:
+                up_ok = up_ok and slope > p.slope_atr * a
+                dn_ok = dn_ok and slope < -p.slope_atr * a
+
+            same_side = [q for q in open_pos
+                         if q["side"] == ("buy" if st.direction > 0 else "sell")]
+            can_add = len(same_side) < max_concurrent
+            # ورود اضافی فقط اگر معامله‌ی قبلی در سود باشد
+            allowed = True
+            if same_side and max_concurrent > 1:
+                last = same_side[-1]
+                mark = c
+                fav = (mark - last["entry"]) if last["side"] == "buy" else (last["entry"] - mark)
+                allowed = fav > 0.0
+            if can_add and allowed and (up_ok or (dn_ok and p.allow_short)):
+                side = "buy" if up_ok else "sell"
+                n_open = float(series[i + 1][1])
+                stop_dist = max(p.stop_atr * a, p.min_stop_spread_mult * p.spread)
+                if stop_dist > 0 and p.usd_per_unit > 0:
+                    lots = p.risk_usd / (stop_dist * p.usd_per_unit)
+                    stop = n_open - stop_dist if side == "buy" else n_open + stop_dist
+                    open_pos.append({
+                        "side": side, "entry": n_open, "stop": stop, "stop0": stop,
+                        "lots": lots, "peak": n_open, "opened": float(series[i + 1][0]),
+                        "stop_dist": stop_dist, "trailed": False,
+                    })
+                    i += 1
+
+        i += 1
+
+    if open_pos:
+        for pos in list(open_pos):
+            _close(pos, float(series[-1][4]), float(series[-1][0]), "eof", p, trades)
+            open_pos.remove(pos)
+
+    return {"trades": trades, "swings": []}
 
 
 def main() -> int:
@@ -687,145 +826,6 @@ def main() -> int:
 
 
 # ────────────────────── منحنی سرمایه و چند معامله هم‌زمان ──────────────────────
-
-def equity_curve(trades: list[dict[str, Any]]) -> dict[str, Any]:
-    """منحنی سرمایه بر اساس ترتیب بسته شدن معاملات."""
-    tr = sorted(trades, key=lambda t: float(t["closed"]))
-    eq = 0.0
-    peak = 0.0
-    maxdd = 0.0
-    curve = []
-    streak = 0
-    worst_streak = 0
-    first_pos_at = None
-    for i, t in enumerate(tr, 1):
-        eq += float(t["pnl"])
-        peak = max(peak, eq)
-        maxdd = max(maxdd, peak - eq)
-        if eq > 0 and first_pos_at is None:
-            first_pos_at = i
-        if t["pnl"] > 0:
-            streak = 0
-        else:
-            streak += 1
-            worst_streak = max(worst_streak, streak)
-        curve.append((i, round(eq, 2)))
-    return {"curve": curve, "max_dd": round(maxdd, 2), "worst_streak": worst_streak,
-            "first_positive": first_pos_at, "final": round(eq, 2),
-            "peak": round(peak, 2)}
-
-
-def backtest_stack(series: list[list[float]], p: "WaveParams",
-                   max_concurrent: int = 1) -> dict[str, Any]:
-    """مثل backtest_waves، ولی می‌تواند تا N معامله‌ی هم‌جهت را هم‌زمان باز نگه دارد.
-
-    هر معامله استاپ و تریل خودش را دارد. ورودهای اضافی فقط وقتی رخ می‌دهند
-    که جهت موج هنوز همان است و یک معامله‌ی باز از قبل سود داده
-    (pyramid مثبت) — وگرنه فقط میانگین‌گیری روی ضرر است.
-    """
-    closes = [float(b[4]) for b in series]
-    atr = _atr_wilder(series, p.atr_len)
-    ema = _ema(closes, p.ema_len)
-
-    st = WaveState()
-    open_pos: list[dict[str, Any]] = []
-    trades: list[dict[str, Any]] = []
-
-    def close_all(ts, px, reason):
-        for pos in list(open_pos):
-            _close(pos, px, ts, reason, p, trades)
-            open_pos.remove(pos)
-
-    i = max(p.atr_len, p.ema_len, 2)
-    while i < len(series) - 1:
-        b = series[i]
-        ts, o, h, l, c = (float(b[0]), float(b[1]), float(b[2]),
-                          float(b[3]), float(b[4]))
-        a = atr[i]
-        if a <= 0:
-            i += 1
-            continue
-
-        # مدیریت هر پوزیشن باز
-        for pos in list(open_pos):
-            if pos["side"] == "buy":
-                pos["peak"] = max(pos["peak"], h)
-                t = pos["peak"] - p.trail_atr * a
-                if t > pos["stop"]:
-                    pos["stop"] = t
-                    pos["trailed"] = True
-                if l <= pos["stop"]:
-                    _close(pos, pos["stop"], ts,
-                           "trail" if pos["trailed"] else "stop", p, trades)
-                    open_pos.remove(pos)
-            else:
-                pos["peak"] = min(pos["peak"], l)
-                t = pos["peak"] + p.trail_atr * a
-                if t < pos["stop"]:
-                    pos["stop"] = t
-                    pos["trailed"] = True
-                if h >= pos["stop"]:
-                    _close(pos, pos["stop"], ts,
-                           "trail" if pos["trailed"] else "stop", p, trades)
-                    open_pos.remove(pos)
-
-        # به‌روزرسانی موج
-        st.run_high = max(st.run_high, h) if st.run_high else h
-        st.run_low = min(st.run_low, l) if st.run_low else l
-        theta = p.retrace_atr * a
-        if st.direction >= 0 and st.run_high > 0 and (st.run_high - l) >= theta:
-            st.direction = -1
-            st.run_low = l
-            st.run_high = 0.0
-        elif st.direction <= 0 and st.run_low > 0 and (h - st.run_low) >= theta:
-            st.direction = 1
-            st.run_high = h
-            st.run_low = 0.0
-
-        # ورود
-        if i + 1 < len(series) and st.direction != 0:
-            slope = 0.0
-            if i >= p.ema_slope_len:
-                slope = ema[i] - ema[i - p.ema_slope_len]
-            up_ok = st.direction > 0 and c > ema[i]
-            dn_ok = st.direction < 0 and c < ema[i]
-            if p.slope_atr > 0:
-                up_ok = up_ok and slope > p.slope_atr * a
-                dn_ok = dn_ok and slope < -p.slope_atr * a
-
-            same_side = [q for q in open_pos
-                         if q["side"] == ("buy" if st.direction > 0 else "sell")]
-            can_add = len(same_side) < max_concurrent
-            # ورود اضافی فقط اگر معامله‌ی قبلی در سود باشد
-            allowed = True
-            if same_side and max_concurrent > 1:
-                last = same_side[-1]
-                mark = c
-                fav = (mark - last["entry"]) if last["side"] == "buy" else (last["entry"] - mark)
-                allowed = fav > 0.0
-            if can_add and allowed and (up_ok or (dn_ok and p.allow_short)):
-                side = "buy" if up_ok else "sell"
-                n_open = float(series[i + 1][1])
-                stop_dist = max(p.stop_atr * a, p.min_stop_spread_mult * p.spread)
-                if stop_dist > 0 and p.usd_per_unit > 0:
-                    lots = p.risk_usd / (stop_dist * p.usd_per_unit)
-                    stop = n_open - stop_dist if side == "buy" else n_open + stop_dist
-                    open_pos.append({
-                        "side": side, "entry": n_open, "stop": stop, "stop0": stop,
-                        "lots": lots, "peak": n_open, "opened": float(series[i + 1][0]),
-                        "stop_dist": stop_dist, "trailed": False,
-                    })
-                    i += 1
-
-        i += 1
-
-    if open_pos:
-        for pos in list(open_pos):
-            _close(pos, float(series[-1][4]), float(series[-1][0]), "eof", p, trades)
-            open_pos.remove(pos)
-
-    return {"trades": trades, "swings": []}
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
