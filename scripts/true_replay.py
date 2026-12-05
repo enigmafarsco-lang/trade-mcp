@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""موتور واقعی روی کندل واقعی M1، tick به tick، روز به روز. لاگ تصمیم نمی‌دهد.
+
+    sh ./replay NAS100_i --days 1
+    sh ./replay --all --days 1 --commission-per-lot 3.5
+
+فرقش با `simple`: آن یکی تصمیم‌های خرید/فروش را از *لاگ* می‌خواند. این یکی
+موتور را از صفر روی کندل M1 می‌راند و موتور خودش تصمیم می‌گیرد. اگر جواب
+این دو یکی نبود، یعنی موتور و لاگ یکی نیستند — و آن خودش یک یافته است.
+
+  * کندل M1 از MT5، فقط خواندن
+  * هر کندل M1 = دو tick (open، close) با اسپرد بروکر
+  * موتور: M5CandleTrendEngine همان‌طور که لایو اجرا می‌شود
+  * هر روز جدا؛ موجودی هر روز از صفر
+  * کمیسیون با --commission-per-lot
+  * هیچ سفارشی نمی‌رود (ORDERS=0)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+SCRIPT_VERSION = "2026-12-04.2"
+
+
+def _clock_day(back: int) -> datetime:
+    d = datetime.now(timezone.utc) - timedelta(days=back)
+    return d.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _spread_of(feed: Any) -> float:
+    try:
+        q = feed.fetch_quote()
+        s = float(q["ask"]) - float(q["bid"])
+        if s > 0:
+            return s
+    except Exception:
+        pass
+    return 0.0
+
+
+def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
+               out: list[dict[str, Any]]) -> float:
+    from daytrade_m1_paper_window import ReadOnlyNativeFeed
+    from trade_mcp.m5_candle_trend_engine import (
+        M5CandleTrendEngine, build_m5_pullback_config,
+    )
+    from trade_mcp.multi_symbol_aw_v4 import DEFAULT_ALPARI_SPECS
+
+    spec = DEFAULT_ALPARI_SPECS[sym]
+    digits = int(spec.digits)
+    # قیمت واقعی $ هر ۱.۰۰ حرکت برای ۱ لات — همان نشانی که موتور لایو می‌گیرد
+    usd_unit = 0.0
+    feed = ReadOnlyNativeFeed(sym)
+
+    bid0 = ask0 = 0.0
+    try:
+        q = feed.fetch_quote()
+        bid0, ask0 = float(q["bid"]), float(q["ask"])
+    except Exception as e:
+        print(f"     ✗ قیمت زنده نیامد ({type(e).__name__}: {e})")
+        return 0.0
+
+    if bid0 > 0:
+        usd_unit = spec.usd_per_price_unit(bid0)
+    else:
+        usd_unit = float(spec.contract_size)
+
+    spread = _spread_of(feed)
+    if spread <= 0:
+        spread = max(10 ** (-digits) * 2, 1e-6)
+
+    print(f"  ── {sym} ──")
+    print(f"     قیمت {bid0:.{digits}f}  اسپرد {spread:.{digits}f}"
+          f"  $/واحد {usd_unit:.2f}  digits {digits}")
+
+    sym_total = 0.0
+    for back in range(days, 0, -1):
+        day = _clock_day(back)
+        end = day + timedelta(days=1)
+        try:
+            bars = feed.fetch_m1_bars(minutes=int((end - day).total_seconds() // 60) + 120,
+                                      limit=6000)
+        except Exception as e:
+            print(f"     {day:%Y-%m-%d}: کندل نیامد ({type(e).__name__})")
+            continue
+        if not bars:
+            print(f"     {day:%Y-%m-%d}: کندل خالی")
+            continue
+
+        # جدا کردن بارهای همان روز (UTC)
+        lo_ts = day.timestamp()
+        hi_ts = end.timestamp()
+        todays = [b for b in bars if lo_ts <= float(b[0]) < hi_ts]
+        warmup = [b for b in bars if float(b[0]) < lo_ts]
+        if len(todays) < 30:
+            print(f"     {day:%Y-%m-%d}: فقط {len(todays)} کندل در این روز — رد شد")
+            continue
+
+        cfg = build_m5_pullback_config(
+            symbol=sym,
+            usd_per_price_unit=usd_unit,
+            volume_min=float(spec.volume_min),
+            volume_step=float(spec.volume_step),
+            digits=digits,
+            risk_multiplier=risk_mult,
+        )
+        eng = M5CandleTrendEngine(cfg=cfg, initial_capital_usd=10000.0)
+
+        # گرم‌کردن با کندل‌های قبل از این روز
+        now_ts = float(todays[0][0])
+        eng.seed_m1_bars(warmup[-600:], server_now_ts=now_ts)
+
+        closed: list[dict[str, Any]] = []
+        for b in todays:
+            ts = float(b[0])
+            o, c = float(b[1]), float(b[4])
+            for px, t in ((o, ts), (c, ts + 59.0)):
+                bid = px - spread / 2.0
+                ask = px + spread / 2.0
+                evs = eng.on_tick(ts=t, bid=bid, ask=ask)
+                for ev in evs:
+                    if isinstance(ev, dict) and ev.get("type") == "CLOSE_ALL":
+                        w = ev.get("wave")
+                        if isinstance(w, dict):
+                            closed.append(w)
+
+        # هر چه باز مانده، با آخرین قیمت ببند
+        last = todays[-1]
+        o_last, c_last = float(last[1]), float(last[4])
+        ts_last = float(last[0]) + 59.0
+        tail = eng.force_close_open(ts=ts_last, bid=c_last - spread / 2.0,
+                                    ask=c_last + spread / 2.0, reason="day_end")
+        if isinstance(tail, dict):
+            closed.append(tail)
+
+        gross = sum(float(w.get("net_pnl_usd", 0.0)) for w in closed)
+        lots = sum(abs(float(w.get("total_volume", 0.0))) for w in closed)
+        cost = commission * lots
+        net = gross - cost
+        wins = sum(1 for w in closed if float(w.get("net_pnl_usd", 0.0)) > 0)
+        sym_total += net
+        print(f"     {day:%Y-%m-%d}  {len(todays):>4d} کندل  {len(closed):>3d} معامله"
+              f"  {net:>+9.2f}  برد {wins}/{len(closed) if closed else 0}")
+        out.append({"symbol": sym, "day": f"{day:%Y-%m-%d}", "bars": len(todays),
+                    "trades": len(closed), "net": round(net, 2),
+                    "lots": round(lots, 2)})
+    return sym_total
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="true engine replay on real M1 bars (ORDERS=0)")
+    ap.add_argument("symbols", nargs="*", default=[])
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--days", type=int, default=1)
+    ap.add_argument("--commission-per-lot", type=float, default=0.0)
+    ap.add_argument("--risk-mult", type=float, default=1.0)
+    ap.add_argument("--json-out", default="")
+    args = ap.parse_args()
+
+    try:
+        from daytrade_m1_paper_window import ReadOnlyNativeFeed  # noqa: F401
+        from trade_mcp.m5_candle_trend_engine import M5CandleTrendEngine  # noqa: F401
+    except Exception as e:
+        print(f"✗ ایمپورت شکست خورد: {type(e).__name__}: {e}", file=sys.stderr)
+        print("  این باید روی همان ماشین با MT5 باز اجرا شود.", file=sys.stderr)
+        return 2
+
+    syms = args.symbols or (["NAS100_i", "XAGUSD_i"] if not args.all else
+                            ["NAS100_i", "XAGUSD_i", "XAUUSD_i", "US500_i", "GER40_i",
+                             "WTI_i", "USDJPY_i", "GBPJPY_i"])
+
+    print("=" * 80)
+    print(f"TRUE REPLAY  —  موتور روی کندل واقعی   [v{SCRIPT_VERSION}]")
+    print("=" * 80)
+    print(f"  {', '.join(syms)}")
+    print(f"  {args.days} روز  کمیسیون {args.commission_per_lot}/لات  ORDERS=0")
+    print()
+
+    out: list[dict[str, Any]] = []
+    totals: dict[str, float] = {}
+    for s in syms:
+        try:
+            totals[s] = run_symbol(s, args.days, args.commission_per_lot,
+                                   args.risk_mult, out)
+        except Exception as e:
+            print(f"  ⚠ {s}: {type(e).__name__}: {e}")
+        print()
+
+    print("=" * 80)
+    print("  نتیجه")
+    print("=" * 80)
+    grand = 0.0
+    for s, v in totals.items():
+        print(f"  {s:16s} {v:>+10.2f}")
+        grand += v
+    print("  " + "-" * 28)
+    print(f"  {'جمع':16s} {grand:>+10.2f}")
+    print()
+    print("  ⓘ این عدد از کندل واقعی و موتور واقعی آمده. لاگ خوانده نشد.")
+    print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
+
+    if args.json_out:
+        Path(args.json_out).write_text(json.dumps(out, indent=1), encoding="utf-8")
+        print(f"  JSON: {args.json_out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
