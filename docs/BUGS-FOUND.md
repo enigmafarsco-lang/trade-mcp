@@ -343,3 +343,4 @@ because it is the only one that would also be wrong with real money.
 | B-50 | `_parse_ts` سال ۲۰۲۶ را ۱۷۹۶ می‌خواند (قالب روز/ماه/سال) | `wave_studio.py` |
 | B-51 | JSONL: `%S` کسر ثانیه (`07:00:00.088`) را نمی‌خورد → همه‌ی تیک‌ها دور ریخته می‌شدند | `wave_studio.py` |
 | B-52 | `find_spikes` انتهای باز زیگزاگ را نمی‌بست → چه «۰» و چه بی‌شمار | `tick_feed.py` |
+| B-53 | **پورت ۸۷۹۶ که مال استودیوی قهرمان بود را برای اپ جدید برداشتم** — هر اپ پورت خودش را دارد | `wave_studio.py` |

@@ -2,11 +2,11 @@
 """استودیوی موج — داده‌ی آفلاین را روی وب می‌آورد، موج‌ها را می‌شمارد، و با
 کشیدن موس روی یک ناحیه، داده‌ی همان ناحیه را برای کپی می‌دهد.
 
-    python3 scripts/wave_studio.py --csv /path/xauusd_m1_year.csv --symbol XAUUSD_i --port 8796
+    python3 scripts/wave_studio.py --csv /path/xauusd_m1_year.csv --symbol XAUUSD_i --port 8797
     python3 scripts/wave_studio.py --ticks-dir ~/trade-mcp-live/logs --symbol XAUUSD_i
     python3 scripts/wave_studio.py --demo          # داده‌ی ساختگی، برای آزمون
 
-صفحه در http://127.0.0.1:8796 بالا می‌آید.
+صفحه در http://127.0.0.1:8797 بالا می‌آید.
 
 سه چیز که این اپ می‌دهد و جای دیگری نبود:
 
@@ -1018,7 +1018,7 @@ def main() -> int:
     ap.add_argument("--window", type=float, default=DEFAULT_WINDOW)
     ap.add_argument("--min-move", type=float, default=DEFAULT_MIN_MOVE)
     ap.add_argument("--host", default="0.0.0.0")
-    ap.add_argument("--port", type=int, default=8796)
+    ap.add_argument("--port", type=int, default=8797)
     a = ap.parse_args()
 
     st = Studio(symbol=a.symbol, risk=a.risk, usd_unit=a.usd_unit,

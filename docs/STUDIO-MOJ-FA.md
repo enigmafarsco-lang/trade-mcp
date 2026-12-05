@@ -2,6 +2,19 @@
 
 `scripts/wave_studio.py` · `ORDERS=0`
 
+## پورت
+
+**۸۷۹۷** — که آزاد بود. پورت‌های گرفته‌شده در این سیستم:
+
+| پورت | چه چیزی |
+|---|---|
+| ۸۷۸۷ | پروتکل EA (`InpPort=8787`) |
+| ۸۷۹۰ | کنسول |
+| ۸۷۹۲ | وب‌ترمینال (mock) |
+| ۸۷۹۵ | استودیوی زنده |
+| ۸۷۹۶ | استودیوی قهرمان |
+| **۸۷۹۷** | **این اپ** |
+
 ## اجرا
 
 روی کامپیوتر خودت، با همان CSV یک‌ساله‌ی متاتریدر:
@@ -13,10 +26,10 @@ tar -xzf a.tgz --strip-components=1 --wildcards '*/scripts/*'
 rm -f a.tgz
 
 CSV="/media/joshua/Linux/Trade/MT5/prefix/drive_c/Program Files/MetaTrader 5/MQL5/Files/xauusd_m1_year.csv"
-python3 scripts/wave_studio.py --csv "$CSV" --symbol XAUUSD_i --port 8796
+python3 scripts/wave_studio.py --csv "$CSV" --symbol XAUUSD_i --port 8797
 ```
 
-بعد در مرورگر: **http://127.0.0.1:8796**
+بعد در مرورگر: **http://127.0.0.1:8797**
 
 گزینه‌های دیگر:
 
