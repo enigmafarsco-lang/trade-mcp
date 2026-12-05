@@ -18,7 +18,8 @@ def check(n, c, d=""):
         F.append(n)
 
 
-def build(quiet=1200, spike=30, step=0.08, cont_step=0.004, start=2000.0, spread=0.30, t0=1764936000.0):
+def build(quiet=1200, spike=30, step=0.08, cont_step=0.004, start=2000.0, spread=0.30,
+          t0=1764936000.0, decay=False):
     """تیک آرام + یک اسپایک صعودی + بازگشت.
 
     اسپایک ۸ تیک × ۰.۰۸ = ۹.۶ دلار در ~۳ ثانیه.
@@ -39,7 +40,7 @@ def build(quiet=1200, spike=30, step=0.08, cont_step=0.004, start=2000.0, spread
         t += 0.35
     for i in range(quiet):
         # ادامه‌ی روند پس از اسپایک (همان چیزی که موتور باید سوارش شود)
-        px += cont_step
+        px += (-cont_step if decay else cont_step)
         ticks.append({"ts": t, "bid": px, "ask": px + spread})
         t += 0.35
     return ticks
@@ -87,16 +88,48 @@ worst = min((t["pnl"] for t in r["trades"]), default=0)
 check("بدترین باخت > -risk×1.5", worst > -p.risk_usd * 1.5, f" worst={worst}")
 
 print("۷) استاپ و خروج واقعاً کار کنند")
-check("دلیل خروج معتبر", all(t["reason"] in ("stop", "retrace", "timeout", "eof")
+check("دلیل خروج معتبر", all(t["reason"] in ("stop", "trail", "timeout", "eof")
                             for t in r["trades"]),
       f" {set(t['reason'] for t in r['trades'])}")
 
-print("۸) summarize با لیست خالی")
+print("۸) باگ تریل: تریل نباید با اوجِ نویزی (نصف اسپرد) مسلح شود")
+# بازار آرام با نویز واقعی، بدون اسپایک. اگر تریل با اوج ۰.۰۱ مسلح شود،
+# هر معامله با برگشت نویزی بسته می‌شود — همان ۲۲۰ خروج میانگین −۴.۵۳.
+import random
+random.seed(7)
+noisy = []
+px = 2000.0
+t = 1764936000.0
+for i in range(3000):
+    px += random.gauss(0, 0.05)
+    noisy.append({"ts": t, "bid": px, "ask": px + 0.45})
+    t += 0.35
+rn = E.run_spike(noisy, E.SpikeParams(usd_per_unit=10.0, risk_usd=50.0,
+                                      min_move_usd=3.0))
+check("نویز با کف حرکت ۳ دلار → تقریباً بی‌معامله", len(rn["trades"]) <= 3,
+      f" n={len(rn['trades'])}")
+
+print("۹) MFE/MAE برای هر معامله ثبت شود")
+check("mfe موجود", all("mfe" in t for t in r["trades"]))
+check("ceiling در خلاصه", "ceiling" in s)
+check("ceiling ≥ خالص", s["ceiling"] >= s["net"],
+      f" ceiling={s['ceiling']} net={s['net']}")
+
+print("۱۰) سمت ورود: اسپایکی که برمی‌گردد نباید سود نشان دهد")
+# تشخیص درست، ورود دیرهنگام → سقف ممکن هم منفی. این تست می‌گوید
+# سودآوری از خروج نمی‌آید؛ اگر ورود بد باشد هیچ خروجی نجاتش نمی‌دهد.
+dec = build(cont_step=0.05, decay=True)
+rd2 = E.run_spike(dec, p)
+sd2 = E.summarize(rd2["trades"])
+check("با بازگشت کامل، سقف ممکن کوچک است", sd2["ceiling"] < 200,
+      f" ceiling={sd2['ceiling']} net={sd2['net']}")
+
+print("۱۱) summarize با لیست خالی")
 z = E.summarize([])
 check("n=0", z["n"] == 0)
 check("net=0", z["net"] == 0.0)
 
-print("۹) main قابل import")
+print("۱۲) main قابل import")
 check("main موجود", hasattr(E, "main"))
 
 print()

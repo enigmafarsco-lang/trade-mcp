@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import os
 import statistics
 import sys
@@ -37,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-05.6"
+SCRIPT_VERSION = "2026-12-05.9"
 
 
 @dataclass
@@ -58,6 +59,12 @@ class SpikeParams:
     min_stop_usd: float = 0.0   # کف استاپ به دلار
     min_move_usd: float = 0.0   # حرکت مطلق لازم — نسبت تنها کافی نیست
     cooldown_sec: float = 20.0
+    # ── تریل فقط وقتی مسلح می‌شود که اوج واقعاً ارزش محافظت داشته باشد ──
+    # قبلاً با هر اوج مثبتی (حتی ۰.۰۱) مسلح می‌شد و نویزِ نصف‌اسپرد
+    # معامله را می‌بست: ۲۲۰ از ۲۳۴ خروج با میانگین −۴.۵۳.
+    trail_arm_spread: float = 6.0   # اوج ≥ ۶× اسپرد
+    trail_arm_atr: float = 1.0      # یا ≥ ۱× نوسان پنجره
+    slip_usd: float = 0.0           # لغزش هر پر کردن، به دلار
 
 
 def _pct(vals: list[float], q: float) -> float:
@@ -156,37 +163,49 @@ def run_spike(ticks: list[dict[str, Any]], p: SpikeParams) -> dict[str, Any]:
 
         # ── مدیریت پوزیشن‌های باز ──
         for pos in list(open_pos):
+            sgn = 1.0 if pos["side"] == "buy" else -1.0
+            # اوج مطلوب نسبت به میانه‌ی ورود
+            exc = sgn * (price_mid - pos["entry_mid"])
+            if exc > pos["mfe"]:
+                pos["mfe"] = exc
+            if exc < pos["mae"]:
+                pos["mae"] = exc
+
             if pos["side"] == "buy":
                 best = max(pos["best"], price_mid)
                 pos["best"] = best
-                # استاپ
+                # استاپ: پر کردن روی قیمت بازار، نه روی خودِ استاپ.
+                # (قبلاً pos["stop"] پر می‌شد — خوش‌بینانه، چون تیک از
+                #  استاپ می‌پرد و شما بدتر پر می‌شوید.)
                 if bids[i] <= pos["stop"]:
-                    _close(pos, pos["stop"], ts[i], "stop", p, trades)
-                    open_pos.remove(pos)
-                    continue
-                # خروج با مرگ شتاب
-                peak = best - pos["entry_mid"]
-                now = price_mid - pos["entry_mid"]
-                if peak > 0 and (peak - now) >= p.retrace_frac * peak:
-                    _close(pos, bids[i], ts[i], "retrace", p, trades)
+                    _close(pos, bids[i] - p.slip_usd, ts[i], "stop", p, trades)
                     open_pos.remove(pos)
                     continue
             else:
                 best = min(pos["best"], price_mid)
                 pos["best"] = best
                 if asks[i] >= pos["stop"]:
-                    _close(pos, pos["stop"], ts[i], "stop", p, trades)
+                    _close(pos, asks[i] + p.slip_usd, ts[i], "stop", p, trades)
                     open_pos.remove(pos)
                     continue
-                peak = pos["entry_mid"] - best
-                now = pos["entry_mid"] - price_mid
-                if peak > 0 and (peak - now) >= p.retrace_frac * peak:
-                    _close(pos, asks[i], ts[i], "retrace", p, trades)
+
+            peak = sgn * (best - pos["entry_mid"])   # بیشترین سود شناور
+            # ── مسلح کردن تریل ──
+            arm = max(p.trail_arm_spread * pos["spread0"], p.trail_arm_atr * pos["atr0"])
+            if not pos["trail_on"] and peak >= arm:
+                pos["trail_on"] = True
+                pos["arm_level"] = arm
+            if pos["trail_on"]:
+                now = sgn * (price_mid - pos["entry_mid"])
+                if (peak - now) >= p.retrace_frac * peak:
+                    px = (bids[i] - p.slip_usd) if pos["side"] == "buy" else (asks[i] + p.slip_usd)
+                    _close(pos, px, ts[i], "trail", p, trades)
                     open_pos.remove(pos)
                     continue
+
             # تایم‌اوت
             if ts[i] - pos["opened"] > p.max_hold_sec:
-                px = bids[i] if pos["side"] == "buy" else asks[i]
+                px = (bids[i] - p.slip_usd) if pos["side"] == "buy" else (asks[i] + p.slip_usd)
                 _close(pos, px, ts[i], "timeout", p, trades)
                 open_pos.remove(pos)
 
@@ -222,7 +241,8 @@ def run_spike(ticks: list[dict[str, Any]], p: SpikeParams) -> dict[str, Any]:
                 side = "buy" if signal_dir > 0 else "sell"
                 # فقط اگر پوزیشن بازِ مخالف نیست
                 if not any(q["side"] != side for q in open_pos):
-                    _open(side, bids[i], asks[i], price_mid, stop_dist, ts[i], p, open_pos)
+                    _open(side, bids[i], asks[i], price_mid, stop_dist, ts[i], p, open_pos,
+                          atr0=a)
                     cooldown_until = ts[i] + p.cooldown_sec
         elif signal_dir:
             # اضافه کردن اگر همان جهت و در سود کافی
@@ -233,7 +253,8 @@ def run_spike(ticks: list[dict[str, Any]], p: SpikeParams) -> dict[str, Any]:
                        else (lastp["entry_mid"] - price_mid))
                 if fav >= p.add_step * lastp["stop_dist"]:
                     _open("buy" if signal_dir > 0 else "sell",
-                          bids[i], asks[i], price_mid, lastp["stop_dist"], ts[i], p, open_pos)
+                          bids[i], asks[i], price_mid, lastp["stop_dist"], ts[i], p, open_pos,
+                          atr0=lastp["atr0"])
 
         i += 1
 
@@ -246,8 +267,9 @@ def run_spike(ticks: list[dict[str, Any]], p: SpikeParams) -> dict[str, Any]:
     return {"trades": trades, "signals": signals}
 
 
-def _open(side, bid, ask, mid, stop_dist, t, p: SpikeParams, open_pos):
-    entry = ask if side == "buy" else bid
+def _open(side, bid, ask, mid, stop_dist, t, p: SpikeParams, open_pos,
+          atr0: float = 0.0):
+    entry = (ask + p.slip_usd) if side == "buy" else (bid - p.slip_usd)
     lots = p.risk_usd / (stop_dist * p.usd_per_unit) if p.usd_per_unit > 0 else 0.0
     if lots <= 0:
         return
@@ -255,6 +277,8 @@ def _open(side, bid, ask, mid, stop_dist, t, p: SpikeParams, open_pos):
     open_pos.append({
         "side": side, "entry": entry, "entry_mid": mid, "stop": stop,
         "stop_dist": stop_dist, "lots": lots, "best": mid, "opened": t,
+        "spread0": max(ask - bid, 1e-9), "atr0": max(atr0, 1e-9),
+        "trail_on": False, "arm_level": 0.0, "mfe": 0.0, "mae": 0.0,
     })
 
 
@@ -270,6 +294,8 @@ def _close(pos, px, t, reason, p: SpikeParams, out):
         "pnl": round(gross - cost, 2), "reason": reason,
         "opened": pos["opened"], "closed": t, "hold": round(t - pos["opened"], 1),
         "stop_dist": round(pos["stop_dist"], 3),
+        "mfe": round(pos["mfe"] * pos["lots"] * p.usd_per_unit, 2),
+        "mae": round(pos["mae"] * pos["lots"] * p.usd_per_unit, 2),
     })
 
 
@@ -277,7 +303,8 @@ def summarize(trades) -> dict[str, Any]:
     if not trades:
         return {"n": 0, "net": 0.0, "wr": 0.0, "wins": 0, "losses": 0,
                 "gross_w": 0.0, "gross_l": 0.0, "avg_w": 0.0, "avg_l": 0.0,
-                "hold": 0.0, "max_dd": 0.0}
+                "hold": 0.0, "max_dd": 0.0, "ceiling": 0.0, "mfe_med": 0.0,
+                "mfe_pos": 0}
     w = [t["pnl"] for t in trades if t["pnl"] > 0]
     l = [t["pnl"] for t in trades if t["pnl"] <= 0]
     eq = 0.0
@@ -287,8 +314,12 @@ def summarize(trades) -> dict[str, Any]:
         eq += t["pnl"]
         peak = max(peak, eq)
         dd = max(dd, peak - eq)
+    mfe = [t.get("mfe", 0.0) for t in trades]
     return {
         "n": len(trades), "net": round(sum(t["pnl"] for t in trades), 2),
+        "ceiling": round(sum(mfe), 2),
+        "mfe_med": round(statistics.median(mfe), 2) if mfe else 0.0,
+        "mfe_pos": sum(1 for m in mfe if m > 0),
         "wins": len(w), "losses": len(l),
         "wr": round(100.0 * len(w) / len(trades), 1),
         "gross_w": round(sum(w), 2), "gross_l": round(sum(l), 2),
@@ -297,6 +328,126 @@ def summarize(trades) -> dict[str, Any]:
         "hold": round(sum(t["hold"] for t in trades) / len(trades), 1),
         "max_dd": round(dd, 2),
     }
+
+
+
+
+# ────────────────────── مطالعه‌ی ورود ──────────────────────
+# آیا نقطه‌ای که موتور وارد می‌شود، اصلاً اطلاعاتی دارد؟
+# برای هر سیگنال، بدون هیچ استاپ و تریلی، بازده‌ی خام را در چند افق
+# اندازه می‌گیریم — در جهت سیگنال و در خلاف آن. اگر «خلاف» بهتر بود،
+# یعنی تشخیص دیر است و آنچه می‌خریم سقفِ موج است، نه شروعش.
+# هیچ هزینه‌ای لحاظ نمی‌شود؛ بعداً اسپرد از آن کم می‌شود.
+
+HORIZONS = (5.0, 10.0, 30.0, 60.0, 180.0)
+
+
+def _prep(ticks, p):
+    ts = [t["ts"] for t in ticks]
+    mids = [0.5 * (t["bid"] + t["ask"]) for t in ticks]
+    n = len(ticks)
+    moves = []
+    j = 0
+    for i in range(n):
+        while j < n and ts[j] - ts[i] < p.baseline_sec:
+            j += 1
+        if j >= n:
+            break
+        moves.append(abs(mids[j] - mids[i]))
+    if not moves:
+        return None
+    typical = _pct(moves, 35)
+    if typical <= 0.0:
+        pos = [m for m in moves if m > 0]
+        typical = statistics.median(pos) if pos else 0.0
+    if typical <= 0.0:
+        return None
+    return ts, mids, n, typical
+
+
+def _fwd(ts, mids, n, i, h, d):
+    """بازده خام در جهت d، دقیقاً h ثانیه بعد. None اگر داده تمام شود."""
+    k = i
+    while k < n and ts[k] - ts[i] < h:
+        k += 1
+    if k >= n:
+        return None
+    return d * (mids[k] - mids[i])
+
+
+def entry_study(ticks: list[dict[str, Any]], p: SpikeParams,
+                null_draws: int = 4000, seed: int = 11) -> dict[str, Any]:
+    """آیا نقطه‌ی ورود بهتر از یک ورود تصادفی است؟
+
+    برای هر سیگنال: بازده خام در جهت موج، بدون استاپ و تریل، در چند افق.
+    برای مقایسه: همان تعداد ورود تصادفی (زمان تصادفی، جهت تصادفی) از
+    همان روز، همان افق‌ها. «خلاف سیگنال» را حساب نمی‌کنیم — آن دقیقاً
+    منفیِ خودش است و هیچ چیزی ثابت نمی‌کند.
+    """
+    prep = _prep(ticks, p)
+    if prep is None:
+        return {"n": 0}
+    ts, mids, n, typical = prep
+    thr = p.trigger_mult * typical
+
+    sig: dict[float, list[tuple[float, float]]] = {h: [] for h in HORIZONS}
+    move_sizes = []
+    armed = True
+    last_fire = -1e9
+    idx = []
+
+    for i in range(n):
+        t = ts[i]
+        lo = i
+        while lo > 0 and t - ts[lo] < p.trigger_sec:
+            lo -= 1
+        move = mids[i] - mids[lo]
+        if abs(move) < thr * 0.5 and t - last_fire >= p.disarm_sec:
+            armed = True
+        if abs(move) >= max(thr, p.min_move_usd) and armed:
+            armed = False
+            last_fire = t
+            idx.append(i)
+            move_sizes.append(abs(move))
+            d = 1.0 if move > 0 else -1.0
+            sp = ticks[i]["ask"] - ticks[i]["bid"]
+            for h in HORIZONS:
+                v = _fwd(ts, mids, n, i, h, d)
+                if v is not None:
+                    sig[h].append((v, v - sp))
+    if not idx:
+        return {"n": 0}
+
+    # ── ورود تصادفی: همان روز، همان افق، جهت سکه‌ای ──
+    rnd = random.Random(seed)
+    null: dict[float, list[tuple[float, float]]] = {h: [] for h in HORIZONS}
+    for _ in range(null_draws):
+        i = rnd.randrange(n)
+        d = 1.0 if rnd.random() < 0.5 else -1.0
+        sp = ticks[i]["ask"] - ticks[i]["bid"]
+        for h in HORIZONS:
+            v = _fwd(ts, mids, n, i, h, d)
+            if v is not None:
+                null[h].append((v, v - sp))
+
+    def agg(v, j):
+        x = [a[j] for a in v]
+        if not x:
+            return (0, 0.0, 0.0)
+        return (len(x), statistics.mean(x), 100.0 * sum(1 for q in x if q > 0) / len(x))
+
+    out: dict[str, Any] = {"n": len(idx), "horizons": {},
+                           "move_med": statistics.median(move_sizes)}
+    for h in HORIZONS:
+        sn, sm, sw = agg(sig[h], 0)
+        _, smn, swn = agg(sig[h], 1)          # پس از اسپرد
+        nn, nm, nw = agg(null[h], 0)
+        _, nmn, _ = agg(null[h], 1)
+        out["horizons"][h] = {
+            "n": sn, "mean": sm, "win": sw, "net_mean": smn, "net_win": swn,
+            "null_mean": nm, "null_net": nmn, "null_win": nw, "null_n": nn,
+        }
+    return out
 
 
 # ────────────────────────── خط فرمان ──────────────────────────
@@ -314,8 +465,17 @@ def main() -> int:
     ap.add_argument("--retrace-frac", type=float, default=0.5)
     ap.add_argument("--risk-usd", type=float, default=50.0)
     ap.add_argument("--commission-per-lot", type=float, default=0.0)
-    ap.add_argument("--min-move", type=float, default=0.0,
+    ap.add_argument("--min-move", type=float, default=1.0,
                     help="حداقل حرکت مطلق به دلار (برای بازار آرام)")
+    ap.add_argument("--slip", type=float, default=0.0,
+                    help="لغزش هر پر کردن به دلار (۰ = بدترین حالت صفر)")
+    ap.add_argument("--trail-arm-spread", type=float, default=6.0,
+                    help="تریل فقط وقتی اوج ≥ این‌قدر × اسپرد")
+    ap.add_argument("--trail-arm-atr", type=float, default=1.0,
+                    help="یا اوج ≥ این‌قدر × نوسان پنجره")
+    ap.add_argument("--max-hold", type=float, default=900.0)
+    ap.add_argument("--study", action="store_true",
+                    help="فقط مطالعه‌ی ورود: بازده خام بعد از هر سیگنال")
     args = ap.parse_args()
 
     from tick_feed import ReadOnlyTickFeed, load_ticks
@@ -346,7 +506,9 @@ def main() -> int:
     print("=" * 90)
     print(f"  تشخیص {args.trigger_mult}× معمول در {args.trigger_sec:.0f}s  |  "
           f"استاپ {args.stop_atr}×ATR  |  اضافه هر {args.add_step}×استاپ تا {args.max_positions}")
-    print(f"  خروج: برگشت {args.retrace_frac:.0%} از اوج  |  ریسک {args.risk_usd:.0f} USD/معامله")
+    print(f"  خروج: تریل {args.retrace_frac:.0%} از اوج، فقط بعد از اوج ≥ "
+          f"{max(args.trail_arm_spread*0.45, 0):.2f} دلار")
+    print(f"  حداقل حرکت {args.min_move:.2f} دلار  |  ریسک {args.risk_usd:.0f} USD/معامله")
     print(f"  ORDERS=0")
     print()
 
@@ -356,6 +518,7 @@ def main() -> int:
     rows: list[dict[str, Any]] = []
     per_day: list[dict[str, Any]] = []
     all_trades: list[dict[str, Any]] = []
+    studies: list[dict[str, Any]] = []
     total_signals = 0
 
     with loopback_native():
@@ -388,7 +551,10 @@ def main() -> int:
             max_positions=args.max_positions, retrace_frac=args.retrace_frac,
             risk_usd=args.risk_usd, usd_per_unit=usd_unit,
             commission_per_lot=args.commission_per_lot,
-            min_move_usd=args.min_move,
+            min_move_usd=args.min_move, slip_usd=args.slip,
+            trail_arm_spread=args.trail_arm_spread,
+            trail_arm_atr=args.trail_arm_atr,
+            max_hold_sec=args.max_hold,
         )
 
         for dstr in dates:
@@ -402,6 +568,7 @@ def main() -> int:
                 per_day.append({"date": dstr, "ticks": len(ticks), "n": 0,
                                 "net": 0.0, "wins": 0, "losses": 0, "signals": 0})
                 continue
+            studies.append(entry_study(ticks, p))
             r = run_spike(ticks, p)
             s = summarize(r["trades"])
             total_signals += r["signals"]
@@ -445,6 +612,11 @@ def main() -> int:
     print(f"  جمع سود:        {s['gross_w']:+.2f}")
     print(f"  جمع ضرر:        {s['gross_l']:+.2f}")
     print(f"  بیشترین افت:    {s['max_dd']:+.2f}")
+    print()
+    print(f"  سقف ممکن (MFE):  {s['ceiling']:+.2f}   ← اگر هر معامله دقیقاً روی")
+    print(f"                   اوجش بسته می‌شد. میانه سود شناور هر معامله: {s['mfe_med']:+.2f}")
+    if s["n"]:
+        print(f"  معامله‌هایی که اصلاً سود شناور دیدند: {s['mfe_pos']} از {s['n']}")
     print(f"  میانگین مدت:    {s['hold']:.1f} ثانیه")
     print()
 
@@ -461,6 +633,41 @@ def main() -> int:
         shorts = [t for t in all_trades if t["side"] == "sell"]
         print(f"  خرید: {len(longs):>4d}  {sum(t['pnl'] for t in longs):>+10.2f}")
         print(f"  فروش: {len(shorts):>4d}  {sum(t['pnl'] for t in shorts):>+10.2f}")
+
+    # ── مطالعه‌ی ورود ──
+    print()
+    print("=" * 90)
+    print("  مطالعه‌ی ورود — آیا نقطه‌ی ورود اطلاعاتی دارد؟")
+    print("=" * 90)
+    tot = sum(x.get("n", 0) for x in studies)
+    if not tot:
+        print("  سیگنالی نبود.")
+    else:
+        print(f"  {tot} سیگنال  |  میانه اندازه‌ی حرکت هنگام سیگنال: "
+              f"{statistics.median([x['move_med'] for x in studies if x.get('n')]):.2f}")
+        print()
+        print(f"  {'افق':>6s} {'سیگنال':>10s} {'بعد اسپرد':>11s} "
+              f"{'تصادفی':>10s} {'تصادفی−اسپرد':>13s} {'اختلاف':>10s}")
+        print("  " + "-" * 64)
+        for h in HORIZONS:
+            rows = [x["horizons"][h] for x in studies if x.get("n")]
+            if not rows:
+                continue
+            nn = sum(r["n"] for r in rows)
+            if not nn:
+                continue
+            sm = sum(r["mean"] * r["n"] for r in rows) / nn
+            snm = sum(r["net_mean"] * r["n"] for r in rows) / nn
+            nm = sum(r["null_mean"] * r["null_n"] for r in rows) / max(1, sum(r["null_n"] for r in rows))
+            nnm = sum(r["null_net"] * r["null_n"] for r in rows) / max(1, sum(r["null_n"] for r in rows))
+            print(f"  {h:>5.0f}s {sm:>+10.3f} {snm:>+11.3f} {nm:>+10.3f} "
+                  f"{nnm:>+13.3f} {snm-nnm:>+10.3f}")
+        print()
+        print("  «سیگنال» = سود خام اگر بلافاصله در جهت موج وارد شوی و دقیقاً")
+        print("  بعد از آن افق ببندی، بدون استاپ و تریل. «تصادفی» = همان کار")
+        print("  ولی در زمان و جهت تصادفی، از همان روز. «اختلاف» = چیزی که")
+        print("  سیگنال اضافه می‌کند. اگر اختلاف بعد از اسپرد مثبت نباشد،")
+        print("  نقطه‌ی ورود اطلاعاتی ندارد و هیچ استاپی نجاتش نمی‌دهد.")
 
     print()
     print("  هیچ چیزی تغییر نکرد. ORDERS=0.")
