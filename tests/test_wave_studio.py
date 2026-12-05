@@ -294,7 +294,47 @@ if st4.bars:
 else:
     check("فایل نمونه هست (برای تست تایم‌فریم)", False, " /tmp/xauusd_m1_year.csv نیست")
 
-print("۱۸) main قابل import")
+print("۱۸) شلیک: موج از همان کندلِ اول گرفته می‌شود، نه بعد از خوابیدن")
+# داده‌ی واقعی مالک: ۱۲-۰۴ ساعت ۱۳:۳۰ یک کندل ۵۵ دلاری در بازاری با میانه ۲.۶۵
+_SPIKE = Path("/tmp/ud/d1204.csv")
+if _SPIKE.exists():
+    sb = []
+    for _ln in _SPIKE.read_text().splitlines():
+        _p = _ln.strip().split(",")
+        if len(_p) >= 6:
+            sb.append({"ts": int(_p[0]), "o": float(_p[2]), "h": float(_p[3]),
+                       "l": float(_p[4]), "c": float(_p[5]), "v": 0.0})
+    det = W.detect_ignition(sb, 4.0, 60.0, 0.0)
+    spot = [x for x in det["spots"] if x["rng_x"] >= 15]
+    check("شلیکِ ۲۱ برابری پیدا شد", len(spot) >= 1, f" {len(det['spots'])} شلیک")
+    if spot:
+        s0 = max(spot, key=lambda x: x["range"])
+        check("همان کندل ۱۳:۳۰ است (نه کندل بعدش)",
+              s0["range"] > 50 and s0["side"] == "up", f" {s0}")
+        check("نسبت ≥ ۱۵× ثبت شده", s0["rng_x"] >= 15, f" {s0['rng_x']}×")
+    # ورود: اولین معامله باید در همان کندلِ شلیک باز شود
+    tr = W.trades_on_bars(sb, 4.0, 60.0, 0.0, 50.0, 10.0, entry_mode="ignition")
+    check("معامله روی شلیک باز می‌شود", len(tr) >= 1, f" {len(tr)}")
+    if tr:
+        first = min(tr, key=lambda x: x["entry_ts"])
+        check("اولین ورود = کندلِ شلیک (۱۳:۳۰)", first["side"] == "buy"
+              and first["entry"] > 3680, f" {first}")
+else:
+    check("فایل شلیک هست", False, " /tmp/ud/d1204.csv نیست")
+
+print("۱۹) زوم روی انتخاب + کش‌نشدن صفحه")
+_h = W.HTML
+check("دکمه‌ی «زوم انتخاب» هست", 'id="zoomSel"' in _h)
+check("تابع zoomToSelection تعریف شده", "function zoomToSelection" in _h)
+check("انتخاب، بازه‌ی زمانی را نگه می‌دارد", "LASTTS={from:pxToTs(x1),to:pxToTs(x2)}" in _h)
+check("zoomIn اگر انتخاب هست، به انتخاب می‌رود",
+      "if(LASTTS){return zoomToSelection();}" in _h)
+check("دوبار کلیک هم زوم می‌کند", "dblclick" in _h)
+check("کلید Z زوم می‌کند", "e.key==='z'" in _h)
+check("بیلد در هدر دیده می‌شود", 'id="build"' in _h)
+check("نسخه به‌روز است", W.SCRIPT_VERSION >= "2026-12-07.3", f" {W.SCRIPT_VERSION}")
+
+print("۲۰) main قابل import")
 check("main موجود", hasattr(W, "main"))
 
 print()

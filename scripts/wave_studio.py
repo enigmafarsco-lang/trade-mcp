@@ -49,7 +49,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-07.2"
+SCRIPT_VERSION = "2026-12-07.3"
 
 # ── تایم‌فریم‌های قابل انتخاب ──
 TFS: dict[str, int] = {
@@ -408,6 +408,85 @@ def suggest_floor(bars: list[dict], window: float = DEFAULT_WINDOW,
     return round(_pct(moves, q) * mult, 2)
 
 
+def detect_ignition(bars: list[dict], mult: float = DEFAULT_MULT,
+                    window: float = DEFAULT_WINDOW,
+                    min_move: float = DEFAULT_MIN_MOVE) -> dict:
+    """لحظه‌ی شلیک: کندلی که از آستانه رد می‌شود — **همان کندل**، نه بعدش.
+
+    این همان چیزی است که مالک می‌خواهد و تعریفِ زیگزاگ نمی‌داد. در داده‌ی
+    خودش، کندل ۱۳:۳۰ روز ۱۲-۰۴ دامنه‌اش ۵۵ دلار است در برابر میانه‌ی
+    ۲.۶۵ دلار — ۲۱ برابر. زیگزاگ این را فقط **بعد از برگشت** تأیید
+    می‌کند، پس «موج خوابیده و دارد آرام می‌شود» تازه شروع به معامله
+    می‌کرد. تشخیص با دامنه‌ی کندل، همان کندل را می‌گیرد.
+
+    آستانه‌ها (هر کدام که اول بزند، همان لحظه):
+      * دامنه‌ی کندل  ≥ mult × میانه‌ی دامنه‌ی کندل‌های قبل
+      * یا جهشِ close    ≥ mult × میانه‌ی |تغییر| close
+      * به‌علاوه کف مطلق min_move
+    """
+    if len(bars) < 20:
+        return {"spots": [], "rng_med": 0.0, "chg_med": 0.0, "warmup": 0}
+    n = len(bars)
+    rng = [b["h"] - b["l"] for b in bars]
+    chg = [0.0] + [abs(bars[i]["c"] - bars[i - 1]["c"]) for i in range(1, n)]
+
+    # میانگین متحرک علّی: فقط ۶۰ کندل قبل، نه کل داده — وگرنه «معمول»
+    # بعد از یک موج بزرگ خودش بالا می‌رود و موج بعدی را نمی‌بیند.
+    look = 60
+    warm = min(20, n - 1)
+    spots = []
+    rng_med_now = 0.0
+    chg_med_now = 0.0
+    for i in range(warm, n):
+        lo = max(0, i - look)
+        rr = sorted(rng[lo:i])
+        cc = sorted(chg[lo:i])
+        if not rr or not cc:
+            continue
+        r_med = rr[len(rr) // 2]
+        c_med = cc[len(cc) // 2]
+        rng_med_now, chg_med_now = r_med, c_med
+        if r_med <= 0 or c_med <= 0:
+            continue
+        r_thr = mult * r_med
+        c_thr = mult * c_med
+
+        # کف مطلق: اگر صفر باشد، کف همان آستانه‌ی نسبی است
+        r_need = max(r_thr, min_move if min_move > 0 else 0.0)
+        c_need = max(c_thr, min_move if min_move > 0 else 0.0)
+
+        by_range = rng[i] >= r_need
+        # جهت از خود کندل: بدنه‌ی بزرگ به سمت بالا یا پایین
+        move = bars[i]["c"] - bars[i]["o"]
+        bear_wick = bars[i]["h"] - max(bars[i]["o"], bars[i]["c"])
+        bull_wick = min(bars[i]["o"], bars[i]["c"]) - bars[i]["l"]
+        by_jump = (chg[i] >= c_need and abs(move) >= 0.3 * rng[i])
+        if not (by_range or by_jump):
+            continue
+        # کدام جهت غالب است؟ بدنه، یا سایه‌ی طرف مقابل در اسپایک برگشتی
+        if abs(move) >= 0.3 * rng[i]:
+            side = 1 if move > 0 else -1
+        else:
+            # کندلِ دو طرفه با سایه‌ی نامتقارن
+            side = 1 if bull_wick > bear_wick else -1
+        spots.append({
+            "i": i,
+            "ts": bars[i]["ts"],
+            "side": "up" if side > 0 else "down",
+            "range": round(rng[i], 3),
+            "move": round(move, 3),
+            "chg": round(chg[i], 3),
+            "rng_x": round(rng[i] / r_med, 1),
+            "chg_x": round(chg[i] / c_med, 1),
+            "why": ("دامنه" if by_range else "") + ("+جهش" if by_jump else ""),
+            "price": bars[i]["c"],
+        })
+    return {"spots": spots, "warmup": warm,
+            "rng_med": round(rng_med_now, 3), "chg_med": round(chg_med_now, 3),
+            "r_thr": round(mult * rng_med_now, 3) if rng_med_now else 0.0,
+            "c_thr": round(mult * chg_med_now, 3) if chg_med_now else 0.0}
+
+
 def find_waves(bars: list[dict], mult: float = DEFAULT_MULT,
                window: float = DEFAULT_WINDOW, max_dur: float = DEFAULT_MAX_DUR,
                min_move: float = DEFAULT_MIN_MOVE) -> dict:
@@ -440,11 +519,8 @@ def find_waves(bars: list[dict], mult: float = DEFAULT_MULT,
     # ── زیگزاگ ──
     # هر پیوت با «برگشت به اندازه‌ی آستانه» تأیید می‌شود، ولی خودِ پیوت
     # روی اکسترمم ثبت می‌شود — پس طول پای درست است، نه طول انتظار.
-    # بافر روی *برگشت* اعمال می‌شود، نه روی اندازه‌ی موج — و باید کوچک‌تر
-    # از آستانه باشد. دو بار اشتباه شد: اول بدون بافر، کندلِ صاف بعد از
-    # اسپایک همان لحظه پیوت را تأیید می‌کرد؛ بعد بافر ۱.۵× گذاشتم و
-    # اسپایکِ ۱۰ دلاری با آستانه‌ی ۱ دلار دیگر قبول نمی‌شد (چون برگشت
-    # لازم برای بستن پیوت ۱.۵ دلار شده بود). حالا ۰.۷۵× آستانه.
+    # بافر روی *برگشت* اعمال می‌شود، نه روی اندازه‌ی موج، و باید کوچک‌تر
+    # از آستانه باشد.
     buf = floor * 0.75
     piv_i = [0]
     piv_p = [mids[0]]
@@ -461,10 +537,6 @@ def find_waves(bars: list[dict], mult: float = DEFAULT_MULT,
                     piv_i.append(hi_i)
                     piv_p.append(hi_p)
                 d = -1
-                # هر دو اکسترمم ریست می‌شوند. قبلاً فقط یکی ریست می‌شد،
-                # پس اکسترممِ کهنه بلافاصله یک شکست جعلی می‌ساخت و پیوت
-                # بعدی از دست می‌رفت — همین باعث می‌شد یک اسپایک ۱۰ دلاری
-                # «صفر موج» گزارش شود.
                 lo_i, lo_p = i, px
                 hi_i, hi_p = i, px
         if d <= 0:
@@ -478,8 +550,6 @@ def find_waves(bars: list[dict], mult: float = DEFAULT_MULT,
                 hi_i, hi_p = i, px
                 lo_i, lo_p = i, px
 
-    # انتهای باز: پیوت آخر هنوز تأیید نشده. باید بسته شود وگرنه آخرین
-    # موج (که اغلب همین موجی است که تازه تمام شد) از دست می‌رود.
     end_i = hi_i if d >= 0 else lo_i
     end_p = hi_p if d >= 0 else lo_p
     if end_i != piv_i[-1]:
@@ -585,74 +655,90 @@ def day_summary(bars: list[dict], waves: list[dict]) -> list[dict]:
 
 def trades_on_bars(bars: list[dict], mult: float, window: float,
                    min_move: float, risk: float, usd_unit: float,
-                   max_hold: float = 300.0, retrace: float = 0.5) -> list[dict]:
-    """معامله‌ی ساده روی کندل — فقط برای دیدن روی نمودار.
+                   max_hold: float = 300.0, retrace: float = 0.5,
+                   entry_mode: str = "ignition") -> list[dict]:
+    """معامله روی کندل، با ورود در **کندلِ شلیک**.
 
-    ورود همان کندلِ شکست، در جهت موج. استاپ ۱.۵×دامنه‌ی پنجره، کفِ اسپرد.
-    تریل ۵۰٪ اوج، فقط بعد از اوج ≥ ۶× اسپرد. خروج زمانی max_hold.
+    `entry_mode`:
+      * `ignition` (پیش‌فرض) — همان کندلی که دامنه/جهشش از آستانه رد شد.
+        این همان چیزی است که مالک خواست: «نقطه شروع دیر بسته شده».
+        با زیگزاگ، ورود بعد از برگشت تأیید می‌شد؛ آن‌وقت موج خوابیده بود.
+      * `zigzag` — رفتار قبلی، برای مقایسه.
+
+    استاپ: دامنه‌ی کندلِ شلیک (×۱.۲)، کفِ ۲×اسپرد. اگر کندل شلیک خودش
+    غول باشد، استاپ هم غول است و حجم کوچک می‌شود — ریسک دلاری ثابت است.
+    تریل: ۵۰٪ اوج، فقط بعد از اوج ≥ آستانه. خروج زمانی max_hold.
     """
     if len(bars) < 20:
         return []
-    ts, mids = prep_series(bars)
-    typ = typical_move(ts, mids, window)
-    if typ <= 0:
-        return []
-    thr = max(mult * typ, min_move)
+    ts = [b["ts"] for b in bars]
+    mids = [b["c"] for b in bars]
     n = len(ts)
+    spread = 0.30
+
+    # فهرست لحظه‌های ورود
+    fires: list[tuple[int, int]] = []          # (index, side)
+    if entry_mode == "ignition":
+        det = detect_ignition(bars, mult, window, min_move)
+        for sp in det["spots"]:
+            fires.append((sp["i"], 1 if sp["side"] == "up" else -1))
+    else:
+        typ = typical_move(ts, mids, window)
+        if typ <= 0:
+            return []
+        thr = max(mult * typ, min_move)
+        for i in range(1, n):
+            lo = i
+            while lo > 0 and ts[i] - ts[lo] < window:
+                lo -= 1
+            move = mids[i] - mids[lo]
+            if abs(move) >= thr:
+                fires.append((i, 1 if move > 0 else -1))
+
     trades = []
-    last_fire = -1e9
-    i = 0
-    while i < n:
-        lo = i
-        while lo > 0 and ts[i] - ts[lo] < window:
-            lo -= 1
-        move = mids[i] - mids[lo]
-        if abs(move) >= thr and ts[i] - last_fire >= window:
-            last_fire = ts[i]
-            side = 1 if move > 0 else -1
-            # دامنه‌ی پنجره برای استاپ
-            seg = bars[lo:i + 1]
-            rng = max(b["h"] for b in seg) - min(b["l"] for b in seg)
-            stop_d = max(rng * 0.75, typ, 2 * 0.30)
-            entry = mids[i]
-            stop = entry - side * stop_d
-            best = entry
-            j = i
-            exit_px = None
-            reason = "open"
-            while j < n:
-                px = mids[j]
-                if side * (px - entry) > side * (best - entry):
-                    best = px
-                # استاپ
-                if (side == 1 and px <= stop) or (side == -1 and px >= stop):
-                    exit_px, reason = stop, "stop"
-                    break
-                peak = side * (best - entry)
-                if peak >= 6 * 0.30 and (peak - side * (px - entry)) >= retrace * peak:
-                    exit_px, reason = px, "trail"
-                    break
-                if ts[j] - ts[i] >= max_hold:
-                    exit_px, reason = px, "timeout"
-                    break
-                j += 1
-            if exit_px is None or j >= n:
-                # معامله تا انتهای داده باز مانده — روی آخرین کندل ببند.
-                # قبلاً j == n می‌شد و ts[j] بیرون از لیست بود → خطای ۵۰۰
-                # روی هر انتخاب بزرگ‌تر از ~۱۰۰۰ کندل.
-                j = n - 1
-                exit_px, reason = mids[j], "eof"
-            lots = risk / (stop_d * usd_unit) if stop_d > 0 and usd_unit > 0 else 0.0
-            pnl = side * (exit_px - entry) * lots * usd_unit
-            trades.append({"entry_ts": ts[i], "exit_ts": ts[j],
-                           "entry": round(entry, 3), "exit": round(exit_px, 3),
-                           "side": "buy" if side > 0 else "sell",
-                           "stop": round(stop, 3), "lots": round(lots, 4),
-                           "pnl": round(pnl, 2), "reason": reason,
-                           "hold": round(ts[j] - ts[i], 1)})
-            i = max(i + 1, j)
-        else:
-            i += 1
+    cooldown_until = -1e9
+    for (i, side) in fires:
+        if ts[i] < cooldown_until:
+            continue
+        b = bars[i]
+        # استاپ از دامنه‌ی خودِ کندلِ شلیک — نه از دامنه‌ی پنج دقیقه‌ی قبل
+        rng = max(b["h"] - b["l"], 2 * spread)
+        stop_d = max(rng * 1.2, 2 * spread)
+        entry = mids[i]
+        stop = entry - side * stop_d
+        best = entry
+        j = i + 1
+        exit_px = None
+        reason = "open"
+        while j < n:
+            px = mids[j]
+            if side * (px - entry) > side * (best - entry):
+                best = px
+            if (side == 1 and px <= stop) or (side == -1 and px >= stop):
+                exit_px, reason = stop, "stop"
+                break
+            peak = side * (best - entry)
+            # تریل فقط بعد از سود واقعی — نه با نویزِ نصف اسپرد
+            if peak >= max(2.0 * spread, 0.5 * rng) and \
+                    (peak - side * (px - entry)) >= retrace * peak:
+                exit_px, reason = px, "trail"
+                break
+            if ts[j] - ts[i] >= max_hold:
+                exit_px, reason = px, "timeout"
+                break
+            j += 1
+        if exit_px is None or j >= n:
+            j = n - 1
+            exit_px, reason = mids[j], "eof"
+        lots = risk / (stop_d * usd_unit) if stop_d > 0 and usd_unit > 0 else 0.0
+        pnl = side * (exit_px - entry) * lots * usd_unit
+        trades.append({"entry_ts": ts[i], "exit_ts": ts[j],
+                       "entry": round(entry, 3), "exit": round(exit_px, 3),
+                       "side": "buy" if side > 0 else "sell",
+                       "stop": round(stop, 3), "stop_dist": round(stop_d, 3),
+                       "lots": round(lots, 4), "pnl": round(pnl, 2),
+                       "reason": reason, "hold": round(ts[j] - ts[i], 1)})
+        cooldown_until = ts[j] + 60
     return trades
 
 
@@ -686,6 +772,7 @@ class Studio:
                 "mult": self.mult, "window": self.window,
                 "min_move": self.min_move, "risk": self.risk, "auto_tf": self.auto_tf(),
                 "timeframes": ["auto"] + list(TFS.keys()),
+                "entry_mode": "ignition", "ignition_mult": DEFAULT_MULT,
                 "usd_unit": self.usd_unit}
 
     def waves(self, mult=None, window=None, min_move=None, max_dur=None) -> dict:
@@ -819,8 +906,11 @@ class Studio:
         w = find_waves(sel, self.mult, self.window, DEFAULT_MAX_DUR, self.min_move) if len(sel) > 20 else {"waves": [], "days": [], "typical": 0}
         tr = trades_on_bars(sel, self.mult, self.window, self.min_move,
                             self.risk, self.usd_unit) if len(sel) > 20 else []
+        ign = detect_ignition(sel, self.mult, self.window, self.min_move) if len(sel) > 20 else {"spots": []}
         net = round(sum(t["pnl"] for t in tr), 2)
         return {"from": frm, "to": to, "bars": len(sel),
+                "ignitions": ign["spots"],
+                "entry_mode": "ignition",
                 "csv": text, "chars": len(text),
                 "waves": w["waves"], "typical": w.get("typical", 0),
                 "days": w.get("days", []),
@@ -894,6 +984,7 @@ transition:opacity .2s;pointer-events:none;z-index:20;font-size:13px}
   <span class="badge" id="meta">بارگذاری…</span>
   <span class="badge" style="color:#fbbf24" id="syn" style="display:none"></span>
   <span class="badge" style="color:var(--green)">ORDERS=0</span>
+  <span class="badge" id="build" style="color:#38bdf8">بیلد …</span>
   <span style="flex:1"></span>
   <label class="badge">تایم‌فریم <select id="tf"></select></label>
   <label class="badge">ضریب <input type="number" id="mult" step="0.5" value="4"></label>
@@ -906,11 +997,11 @@ transition:opacity .2s;pointer-events:none;z-index:20;font-size:13px}
 <div class="cards" id="cards"></div>
 
 <div id="chartWrap">
-  <div id="toolbar"><button id="zoomIn">＋</button><button id="zoomOut">－</button></div>
+  <div id="toolbar"><button id="zoomSel" title="زوم روی ناحیه‌ی انتخاب‌شده">زوم انتخاب</button><button id="zoomIn">＋</button><button id="zoomOut">－</button></div>
   <canvas id="chart"></canvas>
   <div id="selbox"></div>
   <div id="readout"></div>
-  <div id="hint">بکش = انتخاب و کپی · چرخ = زوم · Shift+بکش = جابه‌جایی</div>
+  <div id="hint">بکش = انتخاب · «زوم انتخاب» یا دوبار کلیک = زوم روی همان ناحیه · چرخ = زوم · Shift+بکش = جابه‌جایی</div>
 </div>
 
 <div class="grid">
@@ -933,7 +1024,8 @@ transition:opacity .2s;pointer-events:none;z-index:20;font-size:13px}
 const $=s=>document.querySelector(s);
 const cv=$('#chart'), ctx=cv.getContext('2d');
 let META=null, BARS=[], WAVES=[], TRADES=[], DAYS=[], TF=0, TFNAME='auto';
-let view={from:0,to:0}, drag=null, sel=null, SELCACHE=null, hover=null;
+let view={from:0,to:0}, drag=null, sel=null, SELCACHE=null, hover=null,
+    LASTTS=null;   // آخرین ناحیه‌ی انتخاب‌شده، برای زوم
 let dpr=window.devicePixelRatio||1;
 const PL=8, PR=64, PT=10, PB=22;
 
@@ -956,6 +1048,7 @@ async function boot(){
     sel.appendChild(o);
   });
   TFNAME='auto'; sel.value='auto';
+  $('#build').textContent='بیلد '+META.version;   // تا معلوم شود کدام نسخه در حال اجراست
   $('#mult').value=META.mult; $('#win').value=META.window; $('#mm').value=META.min_move;
   view={from:META.from,to:META.to};
   if(META.synthetic) $('#syn').textContent='⚠ ساختگی';
@@ -1134,8 +1227,20 @@ cv.addEventListener('mouseup',async e=>{
   drag=null;
   if(wasShift){draw();return;}
   if(Math.abs(x2-x1)<8){sel=null;$('#selbox').style.display='none';draw();return;}
-  await selectRange(pxToTs(x1),pxToTs(x2));
+  sel={x1:x1,x2:x2};            // پیکسل‌ها را نگه می‌داریم: زوم از همین استفاده می‌کند
+  LASTTS={from:pxToTs(x1),to:pxToTs(x2)};
+  await selectRange(LASTTS.from,LASTTS.to);
 });
+
+// زوم روی همان ناحیه‌ای که کشیده شده — خواسته‌ی صریح مالک.
+async function zoomToSelection(){
+  if(!LASTTS){toast('اول یک ناحیه بکش');return;}
+  view={from:LASTTS.from,to:LASTTS.to};
+  sel=null;$('#selbox').style.display='none';
+  await loadBars();
+  toast('زوم روی ناحیه‌ی انتخاب‌شده');
+}
+cv.addEventListener('dblclick',e=>{if(LASTTS)zoomToSelection();});
 cv.addEventListener('wheel',async e=>{
   e.preventDefault();
   const r=cv.getBoundingClientRect(),mx=e.clientX-r.left;
@@ -1159,7 +1264,12 @@ async function selectRange(a,b){
     $('#selkv').innerHTML=
       `${fmtTs(d.from,true)} → ${fmtTs(d.to,true)}<br>`
      +`کندل <b>${d.bars}</b> · موج <b>${d.waves.length}</b> · `
-     +`معامله <b>${d.trades.length}</b> · خالص <b class="${d.net>0?'pos':'neg'}">${fmtMoney(d.net)}</b>`;
+     +`شلیک <b>${(d.ignitions||[]).length}</b> · `
+     +`معامله <b>${d.trades.length}</b> · خالص <b class="${d.net>0?'pos':'neg'}">${fmtMoney(d.net)}</b>`
+     +`<br><span style="color:#38bdf8">«زوم انتخاب» را بزن تا نمودار روی همین بازه بیاید.</span>`
+     +((d.ignitions||[]).length?`<br>شلیک‌ها: `
+       +d.ignitions.map(x=>fmtTs(x.ts,true).slice(11)+' '+x.side
+         +' '+x.rng_x+'×').join(' · '):'');
     $('#selpre').textContent=d.csv.slice(0,3000)+(d.chars>3000?'\n…\u200f':'');
     await copyText(d.csv,true);
     toast(`${d.bars} کندل کپی شد`);
@@ -1173,7 +1283,8 @@ async function copyText(t,silent){
     if(!silent)toast('کپی شد');}
 }
 
-$('#tf').addEventListener('change',async e=>{TFNAME=e.target.value;await loadBars();});
+$('#tf').addEventListener('change',async e=>{TFNAME=e.target.value;await loadBars();
+  toast('تایم‌فریم: '+(e.target.value==='auto'?'خودکار':e.target.value));});
 $('#copy').onclick=()=>{if(SELCACHE)copyText(SELCACHE.csv);else toast('اول یک ناحیه بکش');};
 $('#copyjson').onclick=()=>{if(!SELCACHE)return toast('اول یک ناحیه بکش');
   copyText(JSON.stringify({from:SELCACHE.from,to:SELCACHE.to,bars:SELCACHE.bars,
@@ -1181,7 +1292,13 @@ $('#copyjson').onclick=()=>{if(!SELCACHE)return toast('اول یک ناحیه ب
 $('#go').onclick=recount;
 $('#fit').onclick=async()=>{view={from:META.from,to:META.to};
   sel=null;$('#selbox').style.display='none';await loadBars();};
-$('#zoomIn').onclick=async()=>{const c=(view.from+view.to)/2,s=(view.to-view.from)/1.6;
+$('#zoomSel').onclick=zoomToSelection;
+window.addEventListener('keydown',e=>{
+  if(e.key==='z'||e.key==='Z'){if(LASTTS)zoomToSelection();}
+});
+$('#zoomIn').onclick=async()=>{
+  if(LASTTS){return zoomToSelection();}          // اگر انتخاب هست، همان اولویت دارد
+  const c=(view.from+view.to)/2,s=(view.to-view.from)/1.6;
   view.from=c-s/2;view.to=c+s/2;await loadBars();};
 $('#zoomOut').onclick=async()=>{const c=(view.from+view.to)/2,s=(view.to-view.from)*1.6;
   view.from=Math.max(META.from,c-s/2);view.to=Math.min(META.to,c+s/2);await loadBars();};
@@ -1203,6 +1320,12 @@ def make_handler(st: Studio):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Access-Control-Allow-Origin", "*")
+            # هرگز کش نشود: مالک صفحه‌ی قدیمی را می‌دید و کنترل‌ها «کار
+            # نمی‌کرد». با no-store، هر رفرش همان بیلدِ در حال اجراست.
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Expires", "0")
+            self.send_header("X-Studio-Build", SCRIPT_VERSION)
             self.end_headers()
             self.wfile.write(data)
 
@@ -1230,6 +1353,11 @@ def make_handler(st: Studio):
                 elif u.path == "/api/waves":
                     w = st.waves(f("mult"), f("window"), f("min_move"))
                     self._send(200, json.dumps(w), "application/json")
+                elif u.path == "/api/ignitions":
+                    det = detect_ignition(st.bars, f("mult", st.mult),
+                                          f("window", st.window),
+                                          f("min_move", st.min_move))
+                    self._send(200, json.dumps(det), "application/json")
                 elif u.path == "/api/trades":
                     t = st.trades(f("mult"), f("window"), f("min_move"))
                     self._send(200, json.dumps(t), "application/json")
