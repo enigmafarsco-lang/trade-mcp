@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-04.2"
+SCRIPT_VERSION = "2026-12-04.3"
 
 
 def _clock_day(back: int) -> datetime:
@@ -48,7 +48,7 @@ def _spread_of(feed: Any) -> float:
 
 
 def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
-               out: list[dict[str, Any]]) -> float:
+               out: list[dict[str, Any]], app_cfg: Any) -> float:
     from daytrade_m1_paper_window import ReadOnlyNativeFeed
     from trade_mcp.m5_candle_trend_engine import (
         M5CandleTrendEngine, build_m5_pullback_config,
@@ -57,9 +57,8 @@ def run_symbol(sym: str, days: int, commission: float, risk_mult: float,
 
     spec = DEFAULT_ALPARI_SPECS[sym]
     digits = int(spec.digits)
-    # قیمت واقعی $ هر ۱.۰۰ حرکت برای ۱ لات — همان نشانی که موتور لایو می‌گیرد
     usd_unit = 0.0
-    feed = ReadOnlyNativeFeed(sym)
+    feed = ReadOnlyNativeFeed(app_cfg.mcp_url, app_cfg.mcp_token, sym, timeout=20.0)
 
     bid0 = ask0 = 0.0
     try:
@@ -187,12 +186,31 @@ def main() -> int:
 
     out: list[dict[str, Any]] = []
     totals: dict[str, float] = {}
+    try:
+        from trade_mcp.config import Config, load_dotenv
+        load_dotenv(ROOT / ".env")
+        app_cfg = Config.from_env()
+    except Exception as e:
+        print(f"✗ خواندن .env نشد: {type(e).__name__}: {e}", file=sys.stderr)
+        print(f"  مسیر انتظاری: {ROOT / '.env'}", file=sys.stderr)
+        return 2
+    if not app_cfg.mcp_token:
+        print(f"✗ MCP_TOKEN خالی است.", file=sys.stderr)
+        print(f"  .env خوانده شد از: {ROOT / '.env'}", file=sys.stderr)
+        print(f"  کلیدها باید MCP_URL و MCP_TOKEN باشند.", file=sys.stderr)
+        print(f"  الان MCP_URL = {app_cfg.mcp_url}", file=sys.stderr)
+        return 2
+    print(f"  MT5: {app_cfg.mcp_url}")
+    print()
+
     for s in syms:
         try:
             totals[s] = run_symbol(s, args.days, args.commission_per_lot,
-                                   args.risk_mult, out)
+                                   args.risk_mult, out, app_cfg)
         except Exception as e:
-            print(f"  ⚠ {s}: {type(e).__name__}: {e}")
+            print(f"  ✗ {s}: {type(e).__name__}: {e}")
+            import traceback
+            traceback.print_exc(limit=2)
         print()
 
     print("=" * 80)
