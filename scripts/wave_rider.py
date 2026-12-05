@@ -47,7 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-05.4"
+SCRIPT_VERSION = "2026-12-05.5"
 
 # ────────────────────────── هسته‌ی محاسبات ──────────────────────────
 
@@ -554,6 +554,10 @@ def main() -> int:
         _l2 = "ورود تصادفی (40 بار):"
         print(f"  {_l2:<34s} میانگین {sum(rnd_nets)/40:>+8.2f}  "
               f"میانه {rnd_nets[20]:>+8.2f}  بهترین {rnd_nets[-1]:>+8.2f}")
+        beat = sum(1 for v in rnd_nets if v >= st["net"])
+        print(f"  {'':<34s} {beat} از 40 بهتر از موج‌سوار  →  p ≈ {100.0*beat/40:.0f}٪")
+        if beat > 0:
+            print(f"  {'':<34s} بالاترین تصادفی که موج‌سوار را زد: {rnd_nets[-beat]:>+8.2f}")
         print()
 
         # ۳) جمع‌بندی
