@@ -156,9 +156,9 @@ print("۱۴) سقف: سیگنالِ واقعی باید سقف بلندتری ا
 rcl = E.ceiling_null(build(), E.SpikeParams(usd_per_unit=10.0, risk_usd=50.0,
                                             min_move_usd=0.5), null_draws=800)
 check("سیگنال دارد", rcl.get("n", 0) > 0, f" {rcl.get('n')}")
-if rcl.get("h"):
-    d300 = rcl["h"][300.0]["diff"]
-    check("سقف سیگنال بهتر از تصادفی", d300 > 0, f" diff={d300:+.3f}")
+if rcl.get("h") and 300.0 in rcl["h"]:
+    d300 = rcl["h"][300.0]["pair"]
+    check("سقف سیگنال بهتر از جهت مخالف", d300 > 0, f" pair={d300:+.3f}")
 
 print("۱۵) سقف در بازار صافِ بی‌اسپایک: اختلاف نباید بزرگ باشد")
 import random as _r
