@@ -49,7 +49,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-SCRIPT_VERSION = "2026-12-07.3"
+SCRIPT_VERSION = "2026-12-07.4"
 
 # ── تایم‌فریم‌های قابل انتخاب ──
 TFS: dict[str, int] = {
@@ -990,6 +990,7 @@ transition:opacity .2s;pointer-events:none;z-index:20;font-size:13px}
   <label class="badge">ضریب <input type="number" id="mult" step="0.5" value="4"></label>
   <label class="badge">پنجره <input type="number" id="win" step="10" value="60"></label>
   <label class="badge">کف دلار <input type="number" id="mm" step="0.5" value="0"></label>
+  <label class="badge"><input type="checkbox" id="showTr" checked> معامله‌ها</label>
   <button class="p" id="go">شمارش موج</button>
   <button id="fit">نمایش کل</button>
 </header>
@@ -1156,19 +1157,36 @@ function draw(){
     const y1=y(b.o),y2=y(b.c);
     ctx.fillRect(x-cw/2,Math.min(y1,y2),Math.max(1,cw),Math.max(1,Math.abs(y2-y1)));
   }
-  TRADES.forEach(t=>{
+  const labelBox=[];
+  // ── معامله‌ها ──
+  // زوم اوت: هر معامله تقریباً «قاچ» می‌شد و صدها دایره و برچسب دلاری روی هم
+  // می‌افتاد و کندل‌ها را می‌پوشاند (گزارش مالک). حالا برچسب پول فقط وقتی
+  // جا هست و در زوم بالا نوشته می‌شود؛ نشانه‌ها هم با زوم کوچک می‌شوند.
+  const xr=Math.max(0.0001,(W-PL-PR)/Math.max(1,view.to-view.from));  // پیکسل بر ثانیه
+  const showPnl=xr>0.02;         // کمتر از این یعنی زوم اوت سنگین → برچسب نزن
+  const dotR=Math.max(1.2,Math.min(3.5,1+xr*12));
+  const TR = $('#showTr').checked ? TRADES : [];
+  TR.forEach(t=>{
     const x1=xOf(t.entry_ts),x2=xOf(t.exit_ts);
     if((x1<PL&&x2<PL)||(x1>W-PR&&x2>W-PR))return;
     const y1=y(t.entry),y2=y(t.exit);
     ctx.save();
-    ctx.strokeStyle=t.pnl>0?'rgba(16,185,129,.7)':'rgba(244,63,94,.7)';
-    ctx.setLineDash([4,3]);ctx.lineWidth=1.2;
+    const win=t.pnl>0;
+    ctx.strokeStyle=win?'rgba(16,185,129,.55)':'rgba(244,63,94,.55)';
+    ctx.setLineDash([4,3]);ctx.lineWidth=1;
     ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.setLineDash([]);
-    ctx.fillStyle='#3b82f6';ctx.beginPath();ctx.arc(x1,y1,3,0,7);ctx.fill();
-    ctx.strokeStyle=t.pnl>0?'#10b981':'#f43f5e';ctx.lineWidth=1.5;
-    ctx.beginPath();ctx.arc(x2,y2,3,0,7);ctx.stroke();
-    ctx.font='10px monospace';ctx.fillStyle=t.pnl>0?'#10b981':'#f43f5e';
-    ctx.fillText(fmtMoney(t.pnl),(x1+x2)/2-16,(y1+y2)/2-6);
+    ctx.fillStyle='#3b82f6';ctx.beginPath();ctx.arc(x1,y1,dotR*0.8,0,7);ctx.fill();
+    ctx.strokeStyle=win?'#10b981':'#f43f5e';ctx.lineWidth=Math.max(1,dotR*0.5);
+    ctx.beginPath();ctx.arc(x2,y2,dotR*0.8,0,7);ctx.stroke();
+    if(showPnl){
+      // فقط جایی که برچسب روی هم نیفتد
+      const lx=(x1+x2)/2-16,ly=(y1+y2)/2-6;
+      if(!labelBox.some(b=>Math.abs(b.x-lx)<34&&Math.abs(b.y-ly)<11)){
+        labelBox.push({x:lx,y:ly});
+        ctx.font='10px monospace';ctx.fillStyle=win?'#10b981':'#f43f5e';
+        ctx.fillText(fmtMoney(t.pnl),lx,ly);
+      }
+    }
     ctx.restore();
   });
   ctx.fillStyle='#8ea3c4';ctx.font='11px '+getComputedStyle(document.body).fontFamily;
@@ -1290,6 +1308,7 @@ $('#copyjson').onclick=()=>{if(!SELCACHE)return toast('اول یک ناحیه ب
   copyText(JSON.stringify({from:SELCACHE.from,to:SELCACHE.to,bars:SELCACHE.bars,
     waves:SELCACHE.waves,trades:SELCACHE.trades,net:SELCACHE.net},null,1));};
 $('#go').onclick=recount;
+$('#showTr').addEventListener('change',draw);
 $('#fit').onclick=async()=>{view={from:META.from,to:META.to};
   sel=null;$('#selbox').style.display='none';await loadBars();};
 $('#zoomSel').onclick=zoomToSelection;
