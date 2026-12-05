@@ -307,6 +307,7 @@ because it is the only one that would also be wrong with real money.
 | B-25 | چهار فیلد f-string با کوتیشن دوتایی داخل f-string دوتایی → `SyntaxError` | `scripts/wave_rider.py` |
 | B-26 | تست جایگشتی، خودِ کندل را می‌ریخت → فیلتر شیب همیشه رد می‌شد، صفر معامله | `scripts/wave_rider.py` |
 | B-27 | دستور اجرا بدون `curl`، پس فایل قدیمی اجرا می‌شد | گفتگو |
+| B-28 | **`equity_curve` و `backtest_stack` بعد از `__main__` تعریف شدند → `NameError` در سه اجرا** | `scripts/wave_rider.py` |
 
 **درس مشترک B-15…B-27:** `py_compile` تست نیست. هر یک از این‌ها با اجرای واقعی پیدا شد —
 و هزینه‌اش را کاربر با اجرای دستی داد.

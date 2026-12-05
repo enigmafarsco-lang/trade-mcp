@@ -686,10 +686,6 @@ def main() -> int:
     return 0
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
-
-
 # ────────────────────── منحنی سرمایه و چند معامله هم‌زمان ──────────────────────
 
 def equity_curve(trades: list[dict[str, Any]]) -> dict[str, Any]:
@@ -829,3 +825,7 @@ def backtest_stack(series: list[list[float]], p: "WaveParams",
             open_pos.remove(pos)
 
     return {"trades": trades, "swings": []}
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
