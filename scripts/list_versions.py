@@ -31,6 +31,7 @@ TOOLS = [
     ("tf",       "scripts/fetch_tf.py"),
     ("wave",     "scripts/wave_rider.py"),
     ("battery",  "scripts/wave_battery.py"),
+    ("spike",    "scripts/spike_check.py"),
 ]
 
 print("=" * 62)
