@@ -27,3 +27,6 @@ logs/
 .idea/
 .vscode/
 .DS_Store
+
+# Third-party bulk data (owner's upload, 7 MB) — not tracked
+data/gold_m1_3month.csv
