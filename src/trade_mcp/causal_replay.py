@@ -640,6 +640,7 @@ class DecisionContext:
     context_start: datetime
     latest_available: dict[str, Any] | None
     windows: Mapping[str, Mapping[str, Any]]
+    observed_market_gaps: Mapping[str, Any]
     prior_cycles: tuple[Mapping[str, Any], ...]
 
     def public(self) -> dict[str, Any]:
@@ -651,6 +652,9 @@ class DecisionContext:
             "context_start": self.context_start.isoformat(),
             "latest_available": self.latest_available,
             "windows": self.windows,
+            # No-row intervals are exposed as observations from the prefix; no
+            # missing candles are filled and no broker calendar is invented.
+            "observed_market_gaps": self.observed_market_gaps,
             # These are outcomes already known before this decision.  They are
             # intentionally not market rows from after ``as_of``.
             "prior_cycles": list(self.prior_cycles),
@@ -674,6 +678,83 @@ def _floor_time(value: datetime, minutes: int) -> datetime:
     seconds = int(value.timestamp())
     bucket = minutes * 60
     return datetime.fromtimestamp(seconds - seconds % bucket, tz=UTC)
+
+
+def _gap_kind(previous: MarketRecord, current: MarketRecord) -> str:
+    previous_day = previous.timestamp.weekday()
+    current_day = current.timestamp.weekday()
+    if previous_day == 4 and current_day == 6:
+        return "observed_weekend_closure_pattern"
+    if previous.timestamp.date() == current.timestamp.date() and previous_day < 5:
+        return "observed_same_day_session_break_pattern"
+    return "observed_multi_day_or_unclassified_gap"
+
+
+def _observed_gap_between(
+    previous: MarketRecord, current: MarketRecord,
+) -> dict[str, Any] | None:
+    if previous.mode != M1 or current.mode != M1:
+        return None
+    seconds = (current.timestamp - previous.timestamp).total_seconds()
+    if seconds <= 60:
+        return None
+    return {
+        "from": _iso(previous.timestamp),
+        "to": _iso(current.timestamp),
+        "gap_seconds": seconds,
+        "kind": _gap_kind(previous, current),
+    }
+
+
+def market_gap_audit(
+    records: Sequence[MarketRecord], *,
+    start: datetime | None = None, end: datetime | None = None,
+) -> dict[str, Any]:
+    """Describe observed M1 no-row intervals without filling or calendar guessing.
+
+    A Friday-to-Sunday interval is labelled as an observed weekend pattern and
+    a same-day interval as an observed session-break pattern.  These labels are
+    evidence from the file, not a claim that every Alpari symbol follows the
+    same schedule; broker session metadata can refine them later.
+    """
+    if not records or records[0].mode != M1:
+        return {
+            "mode": records[0].mode if records else None,
+            "expected_step_seconds": 60,
+            "observed_gap_count": 0,
+            "weekend_pattern_count": 0,
+            "same_day_break_pattern_count": 0,
+            "unclassified_gap_count": 0,
+            "max_gap_seconds": 0.0,
+            "gaps": [],
+        }
+    gaps: list[dict[str, Any]] = []
+    for previous, current in zip(records[:-1], records[1:], strict=True):
+        if start is not None and current.timestamp < start:
+            continue
+        if end is not None and current.timestamp > end:
+            break
+        gap = _observed_gap_between(previous, current)
+        if gap is not None:
+            gaps.append(gap)
+    counts = {
+        "observed_weekend_closure_pattern": sum(
+            gap["kind"] == "observed_weekend_closure_pattern" for gap in gaps
+        ),
+        "observed_same_day_session_break_pattern": sum(
+            gap["kind"] == "observed_same_day_session_break_pattern" for gap in gaps
+        ),
+    }
+    return {
+        "mode": M1,
+        "expected_step_seconds": 60,
+        "observed_gap_count": len(gaps),
+        "weekend_pattern_count": counts["observed_weekend_closure_pattern"],
+        "same_day_break_pattern_count": counts["observed_same_day_session_break_pattern"],
+        "unclassified_gap_count": len(gaps) - sum(counts.values()),
+        "max_gap_seconds": max((gap["gap_seconds"] for gap in gaps), default=0.0),
+        "gaps": gaps,
+    }
 
 
 def _bar_from_group(
@@ -841,6 +922,11 @@ def build_context(
         context_start=cutoff - timedelta(minutes=cfg.context_lookback_minutes),
         latest_available=_latest_available(records, cutoff),
         windows=windows,
+        observed_market_gaps=market_gap_audit(
+            records,
+            start=cutoff - timedelta(minutes=cfg.context_lookback_minutes),
+            end=cutoff,
+        ),
         prior_cycles=tuple(dict(item) for item in prior_cycles),
     )
 
@@ -1006,20 +1092,37 @@ def _simulate_m1(
 ) -> dict[str, Any]:
     assert decision.stop_loss is not None and decision.take_profit is not None
     observed = 0
+    previous = records[entry_index]
+
+    def attach_gap(result: dict[str, Any], gap: dict[str, Any] | None) -> dict[str, Any]:
+        if gap is not None:
+            result["market_gap_before_observation"] = gap
+        return result
+
     for row in records[entry_index + 1:]:
         observed += 1
-        assert row.high is not None and row.low is not None and row.close is not None
+        assert row.bar_open is not None and row.high is not None
+        assert row.low is not None and row.close is not None
+        gap = _observed_gap_between(previous, row)
         # A complete M1 candle that straddles the exact horizon does not tell us
         # whether a level was reached before or after that horizon.  Do not use
         # the candle's future half to manufacture an exit ordering.
         if row.timestamp < horizon_end <= row.end_timestamp:
-            return {
+            return attach_gap({
                 "status": "unresolved", "outcome": "horizon_inside_unobservable_m1_bar",
                 "exit_timestamp": _iso(row.end_timestamp), "future_rows_observed": observed,
                 "price_pnl": None, "cash_pnl": None,
                 "exit_basis": "m1_ohlc_cannot_locate_horizon_intrabar",
-            }
+            }, gap)
         if row.timestamp >= horizon_end:
+            if gap is not None:
+                # There was no observable price at the horizon.  A close from
+                # the reopening bar would be a made-up time fill, so censor it.
+                return attach_gap({
+                    "status": "unresolved", "outcome": "horizon_after_observed_market_gap",
+                    "future_rows_observed": observed, "price_pnl": None, "cash_pnl": None,
+                    "exit_basis": "m1_no_observation_across_market_gap",
+                }, gap)
             price_pnl, cash_pnl = _pnl(entry, row.close, decision)
             return {
                 "status": "closed", "outcome": "time_exit_m1_close",
@@ -1029,26 +1132,42 @@ def _simulate_m1(
                 "price_pnl": price_pnl, "cash_pnl": cash_pnl,
                 "price_quality": "bar_bound_not_intrabar_quote",
             }
+        gap_stop = gap is not None and (
+            row.bar_open <= decision.stop_loss if decision.action == "buy"
+            else row.bar_open >= decision.stop_loss
+        )
+        gap_target = gap is not None and (
+            row.bar_open >= decision.take_profit if decision.action == "buy"
+            else row.bar_open <= decision.take_profit
+        )
+        if gap_stop or gap_target:
+            return attach_gap({
+                "status": "unresolved", "outcome": "gap_through_protective_level",
+                "exit_timestamp": _iso(row.timestamp), "future_rows_observed": observed,
+                "price_pnl": None, "cash_pnl": None,
+                "exit_basis": "m1_gap_open_crossed_level_without_fill_quote",
+            }, gap)
         hit_stop = row.low <= decision.stop_loss if decision.action == "buy" else row.high >= decision.stop_loss
         hit_target = row.high >= decision.take_profit if decision.action == "buy" else row.low <= decision.take_profit
         if hit_stop and hit_target:
-            return {
+            return attach_gap({
                 "status": "unresolved", "outcome": "ambiguous_intrabar_path",
                 "exit_timestamp": _iso(row.end_timestamp), "future_rows_observed": observed,
                 "price_pnl": None, "cash_pnl": None,
                 "exit_basis": "m1_ohlc_cannot_order_both_levels",
-            }
+            }, gap)
         if hit_stop or hit_target:
             reason = "stop_loss" if hit_stop else "take_profit"
             level = decision.stop_loss if hit_stop else decision.take_profit
             price_pnl, cash_pnl = _pnl(entry, level, decision)
-            return {
+            return attach_gap({
                 "status": "closed", "outcome": "loss" if reason == "stop_loss" else "win",
                 "exit_timestamp": _iso(row.end_timestamp), "exit_price": level,
                 "exit_reason": reason, "exit_basis": "decision_level_confirmed_by_m1_ohlc",
                 "future_rows_observed": observed, "price_pnl": price_pnl, "cash_pnl": cash_pnl,
                 "price_quality": "bar_bound_not_intrabar_quote",
-            }
+            }, gap)
+        previous = row
     return {
         "status": "unresolved", "outcome": "censored_no_later_m1_bar",
         "future_rows_observed": observed, "price_pnl": None, "cash_pnl": None,
@@ -1076,10 +1195,15 @@ def _entry_and_outcome(
         entry_index = index
         break
     if entry_index is None:
-        return {
+        result: dict[str, Any] = {
             "status": "unresolved", "outcome": "entry_not_observed_within_wait_window",
             "future_rows_observed": 0,
         }
+        if records[0].mode == M1 and future_start < len(records) and future_start > 0:
+            gap = _observed_gap_between(records[future_start - 1], records[future_start])
+            if gap is not None:
+                result["market_gap_before_entry"] = gap
+        return result
 
     row = records[entry_index]
     entry, entry_basis = _entry_observation(row, decision.action)
@@ -1101,6 +1225,10 @@ def _entry_and_outcome(
         "entry_timestamp": _iso(row.timestamp), "entry_price": entry,
         "entry_basis": entry_basis,
     })
+    if row.mode == M1 and entry_index > 0:
+        gap = _observed_gap_between(records[entry_index - 1], row)
+        if gap is not None:
+            result["market_gap_before_entry"] = gap
     return result
 
 
@@ -1453,6 +1581,7 @@ def run_causal_replay(
             "spread_guessed": False,
             "bid_ask_guessed": False,
             "timestamp_guessed": False,
+            "market_gap_audit": market_gap_audit(records),
         },
         "protocol": {
             "context_timeframes_minutes": list(cfg.context_timeframes_minutes),
@@ -1463,6 +1592,7 @@ def run_causal_replay(
             "position_rule": "one paper position; next decision only after its outcome or censoring",
             "future_hidden_during_decision": True,
             "future_read_after_decision_only": True,
+            "m1_session_rule": "only observed bars are tradable; observed no-row intervals are never filled",
             "live_orders": False,
             "execution_authorized": False,
         },
@@ -1472,6 +1602,8 @@ def run_causal_replay(
             "This is a local paper experiment, not a live execution or profitability proof.",
             "Tick outcomes use the next observed bid/ask and can miss events between quotes.",
             "M1 outcomes are bar-bound; both levels touched in one candle are unresolved.",
+            "Observed daily/weekend no-row intervals are surfaced; no missing M1 bars are filled.",
+            "An M1 gap-through level or horizon across a no-row interval is unresolved rather than filled at a guessed price.",
             "No commission, swap, slippage, margin, or historical contract conversion is invented.",
             "Cash PnL is reported only when a multiplier is explicitly supplied by the decision or config.",
             "A decision callback must not retain or inspect the full dataset outside its context argument.",
@@ -1498,6 +1630,6 @@ def write_report(path: str | Path, report: Mapping[str, Any]) -> Path:
 __all__ = [
     "DecisionContext", "DecisionError", "MarketRecord", "ReplayConfig", "ReplayDataError",
     "CausalPaperSession", "TradeDecision", "build_context", "context_fingerprint",
-    "load_records", "parse_decision", "parse_records", "records_fingerprint",
+    "load_records", "market_gap_audit", "parse_decision", "parse_records", "records_fingerprint",
     "run_causal_replay", "write_report",
 ]

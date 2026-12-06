@@ -2,7 +2,15 @@
   "schema": "local-market-data-audit/v1",
   "source_file": "3month.csv",
   "source_sha256": "de0b71e7b7b9a674571c9591e4563bb56eb722d620ab3547f8d23cce05dceb7e",
-  "observed_header": ["ts", "datetime", "open", "high", "low", "close", ""],
+  "observed_header": [
+    "ts",
+    "datetime",
+    "open",
+    "high",
+    "low",
+    "close",
+    ""
+  ],
   "format": "split_datetime_export",
   "rows": 107999,
   "mode": "m1",
@@ -34,8 +42,60 @@
   "profitability_proven": false,
   "notes": [
     "The header has six labels plus a trailing empty field; each data row has ts,date,time,open,high,low,close.",
-    "The loader uses numeric ts as the authoritative timestamp and the final four numeric fields as OHLC.",
-    "Large gaps remain visible to the causal session; missing bars are not filled or synthesized.",
+    "The loader uses numeric ts as the authoritative epoch-second timestamp and the final four numeric fields as OHLC.",
+    "The attached file visibly contains recurring same-day breaks and Friday-to-Sunday no-row intervals; these are surfaced as observed session patterns, not filled bars.",
+    "The observed schedule is not promoted to a universal Alpari calendar without broker symbol-session metadata.",
     "One initial current-model paper cycle was recorded as wait/not_traded; no PnL was claimed."
-  ]
+  ],
+  "market_session_audit": {
+    "expected_m1_step_seconds": 60,
+    "observed_gap_count": 79,
+    "weekend_pattern_count": 15,
+    "same_day_break_pattern_count": 64,
+    "unclassified_gap_count": 0,
+    "patterns_utc": [
+      {
+        "kind": "observed_same_day_session_break_pattern",
+        "from": "21:54",
+        "to": "23:05",
+        "count": 58
+      },
+      {
+        "kind": "observed_weekend_closure_pattern",
+        "from": "21:54",
+        "to": "23:05",
+        "count": 12
+      },
+      {
+        "kind": "observed_same_day_session_break_pattern",
+        "from": "20:54",
+        "to": "22:05",
+        "count": 4
+      },
+      {
+        "kind": "observed_same_day_session_break_pattern",
+        "from": "19:29",
+        "to": "23:05",
+        "count": 2
+      },
+      {
+        "kind": "observed_weekend_closure_pattern",
+        "from": "19:44",
+        "to": "23:05",
+        "count": 1
+      },
+      {
+        "kind": "observed_weekend_closure_pattern",
+        "from": "20:54",
+        "to": "23:05",
+        "count": 1
+      },
+      {
+        "kind": "observed_weekend_closure_pattern",
+        "from": "21:54",
+        "to": "22:15",
+        "count": 1
+      }
+    ]
+  }
 }

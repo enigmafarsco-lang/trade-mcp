@@ -153,8 +153,10 @@ ambiguous می‌ماند و tick برای fill دقیق‌تر است.
 loader CSVهای MT5/Alpari و archiveهای JSONL را با schema واقعی می‌خواند، اما
 timestamp متنیِ broker wall-clock را بدون قرارداد صریح timezone قبول نمی‌کند؛ حتی
 نام `time_utc` به‌تنهایی UTC محسوب نمی‌شود. برای archive چندتکه، directory و
-`--file-pattern` وجود دارد و overlap/duplicate رد می‌شود. پیش از تعیین timezone
-واقعی، فقط loader را با داده بررسی کنید و replay را اجرا نکنید.
+`--file-pattern` وجود دارد و overlap/duplicate رد می‌شود. تعطیلی‌های روزانه و
+فاصلهٔ جمعه تا یکشنبه نیز به‌عنوان gap مشاهده‌شده ثبت می‌شوند؛ bar بین آن‌ها
+ساخته نمی‌شود و fill عبوری unresolved می‌ماند. پیش از تعیین timezone واقعی، فقط
+loader را با داده بررسی کنید و replay را اجرا نکنید.
 
 ```bash
 # فقط دادهٔ محلی؛ این command هیچ MT5، OpenCode یا order API را صدا نمی‌زند.

@@ -13,6 +13,7 @@ from trade_mcp.causal_replay import (
     ReplayDataError,
     build_context,
     load_records,
+    market_gap_audit,
     parse_decision,
     parse_records,
     run_causal_replay,
@@ -226,6 +227,62 @@ def test_m1_ohlc_outcome_is_explicitly_bar_bound():
     assert cycle["exit_basis"] == "decision_level_confirmed_by_m1_ohlc"
     assert cycle["price_quality"] == "bar_bound_not_intrabar_quote"
     assert cycle["outcome"] == "win"
+
+
+def test_market_gap_audit_labels_weekend_without_filling_bars():
+    start = datetime(2026, 1, 2, 21, 53, tzinfo=UTC)  # Friday
+    rows = [
+        {
+            "time": int((start + timedelta(minutes=index)).timestamp()),
+            "open": 100.0, "high": 100.2, "low": 99.8, "close": 100.0,
+        }
+        for index in range(2)
+    ]
+    sunday = datetime(2026, 1, 4, 23, 5, tzinfo=UTC)
+    rows.append({
+        "time": int(sunday.timestamp()),
+        "open": 100.0, "high": 100.2, "low": 99.8, "close": 100.0,
+    })
+    records = parse_records(rows, mode="m1")
+    audit = market_gap_audit(records)
+    assert audit["observed_gap_count"] == 1
+    assert audit["weekend_pattern_count"] == 1
+    assert audit["gaps"][0]["kind"] == "observed_weekend_closure_pattern"
+    assert audit["gaps"][0]["gap_seconds"] > 24 * 3600
+
+
+def test_m1_gap_through_level_is_unresolved_not_filled_at_level():
+    friday = datetime(2026, 1, 2, 21, 50, tzinfo=UTC)
+    rows = [
+        {
+            "time": int((friday + timedelta(minutes=index)).timestamp()),
+            "open": 100.0, "high": 100.2, "low": 99.8, "close": 100.0,
+        }
+        for index in range(3)
+    ]
+    sunday = datetime(2026, 1, 4, 23, 5, tzinfo=UTC)
+    rows.extend([
+        {"time": int(sunday.timestamp()), "open": 102.0, "high": 103.0, "low": 101.5, "close": 102.5},
+        {"time": int((sunday + timedelta(minutes=1)).timestamp()), "open": 102.5, "high": 102.7, "low": 102.3, "close": 102.4},
+    ])
+    records = parse_records(rows, mode="m1")
+    report = run_causal_replay(
+        records,
+        lambda _context: {
+            "action": "buy", "stop_loss": 99, "take_profit": 101,
+            "horizon_seconds": 200000,
+        },
+        config=ReplayConfig(
+            warmup_minutes=1, context_lookback_minutes=1, max_cycles=1,
+            max_horizon_seconds=300000,
+        ),
+    )
+    cycle = report["cycles"][0]
+    assert cycle["status"] == "unresolved"
+    assert cycle["outcome"] == "gap_through_protective_level"
+    assert cycle["price_pnl"] is None
+    assert cycle["market_gap_before_observation"]["kind"] == "observed_weekend_closure_pattern"
+    assert report["source"]["market_gap_audit"]["weekend_pattern_count"] == 1
 
 
 def test_m1_both_levels_in_one_bar_are_not_ordered_by_guess():
