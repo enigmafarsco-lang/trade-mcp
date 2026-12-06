@@ -1,0 +1,41 @@
+{
+  "schema": "local-market-data-audit/v1",
+  "source_file": "3month.csv",
+  "source_sha256": "de0b71e7b7b9a674571c9591e4563bb56eb722d620ab3547f8d23cce05dceb7e",
+  "observed_header": ["ts", "datetime", "open", "high", "low", "close", ""],
+  "format": "split_datetime_export",
+  "rows": 107999,
+  "mode": "m1",
+  "timestamp_contract": {
+    "field": "ts",
+    "unit": "epoch_seconds",
+    "normalization": "UTC",
+    "display_date_and_clock_used_as_timezone_source": false,
+    "display_labels_match_epoch_utc": true
+  },
+  "first_timestamp_utc": "2026-08-17T11:00:00+00:00",
+  "last_timestamp_utc": "2026-12-04T14:18:00+00:00",
+  "distinct_display_dates": 95,
+  "gap_audit_seconds": {
+    "normal_60": 107919,
+    "4260": 62,
+    "12960": 2,
+    "174060": 1,
+    "177060": 12,
+    "180660": 1,
+    "184860": 1
+  },
+  "non_60_gaps": 79,
+  "max_gap_seconds": 184860,
+  "continuous_m1_verified": false,
+  "loader_fingerprint": "99b3615a8b1d97450ca7b6398604e5dc4eb7750c7b2b68665a2205eba7e70938",
+  "paper_only": true,
+  "orders_submitted": 0,
+  "profitability_proven": false,
+  "notes": [
+    "The header has six labels plus a trailing empty field; each data row has ts,date,time,open,high,low,close.",
+    "The loader uses numeric ts as the authoritative timestamp and the final four numeric fields as OHLC.",
+    "Large gaps remain visible to the causal session; missing bars are not filled or synthesized.",
+    "One initial current-model paper cycle was recorded as wait/not_traded; no PnL was claimed."
+  ]
+}

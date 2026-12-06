@@ -75,6 +75,22 @@ def test_mt5_csv_shape_keeps_broker_wall_clock_unresolved_until_timezone_is_supp
     assert records[1].close == pytest.approx(101.0)
 
 
+def test_split_datetime_export_uses_numeric_ts_and_correct_ohlc_columns(tmp_path):
+    path = tmp_path / "3month.csv"
+    path.write_text(
+        "ts,datetime,open,high,low,close,\n"
+        "1786964400,2026-08-17,11:00:00 AM,4395.63,4396.01,4394.54,4395.34\n"
+        "1786964460,2026-08-17,11:01:00 AM,4395.34,4395.71,4394.84,4395.09\n",
+        encoding="utf-8",
+    )
+    records = load_records(path, mode="m1")
+    assert records[0].timestamp.isoformat() == "2026-08-17T11:00:00+00:00"
+    assert records[0].bar_open == pytest.approx(4395.63)
+    assert records[0].high == pytest.approx(4396.01)
+    assert records[0].low == pytest.approx(4394.54)
+    assert records[0].close == pytest.approx(4395.34)
+
+
 def test_time_utc_header_is_not_a_timezone_assertion(tmp_path):
     path = tmp_path / "bars.csv"
     path.write_text(

@@ -255,6 +255,26 @@ def _read_rows(path: str | Path) -> list[dict[str, Any]]:
             raise ReplayDataError("CSV file has no usable rows")
         if header_index is not None:
             header = table[0]
+            normalized_header = [_normalize_name(value) for value in header]
+            if normalized_header == ["ts", "datetime", "open", "high", "low", "close", ""]:
+                # The attached three-month export has a split display
+                # datetime: ts,date,time,open,high,low,close, while its header
+                # contains only the unsplit `datetime` label. The numeric `ts`
+                # is the authoritative epoch-second timestamp; date/time here
+                # are display columns and are not assigned a guessed timezone.
+                rows = []
+                for line_number, values in enumerate(table[1:], 2):
+                    if len(values) != 7:
+                        raise ReplayDataError(
+                            f"split-datetime CSV row {line_number} must have seven columns"
+                        )
+                    rows.append({
+                        "ts": values[0], "open": values[3], "high": values[4],
+                        "low": values[5], "close": values[6],
+                    })
+                if not rows:
+                    raise ReplayDataError("CSV file has a header but no data rows")
+                return rows
             rows = [dict(zip(header, values, strict=False)) for values in table[1:]]
             if not rows:
                 raise ReplayDataError("CSV file has a header but no data rows")
