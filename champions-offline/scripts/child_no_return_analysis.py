@@ -26,6 +26,11 @@ champions_studio_cache.json خوانده می‌شوند؛ وگرنه بازپخ
 کامیت‌های دیگر؛ تیک‌ها به M1 تبدیل می‌شوند، اسپرد واقعی هر دقیقه از bid/ask):
     python3 scripts/child_no_return_analysis.py --logs-dir ~/trade-mcp-live/logs \
         --symbol XAUUSD_i --variants baseline pyramid_1r_true --out child_ticks.json
+
+یا یک فایل تیکِ واحد با هر اسمی (مثلاً خروجی اکسپورتر gold-second-ticks):
+    python3 scripts/child_no_return_analysis.py \
+        --tick-file ~/gold-second-ticks-XAUUSD/gold-second-ticks-2026-11-25_to_2026-12-04_9days.jsonl \
+        --variants baseline pyramid_1r_true --out child_gold_ticks.json
 """
 from __future__ import annotations
 
@@ -213,6 +218,8 @@ def main():
     ap.add_argument("--mt5-csv", default=None)
     ap.add_argument("--logs-dir", default=None,
                     help="folder with recorded s1_ticks_<SYMBOL>_*.jsonl[.gz] (tick-second logs)")
+    ap.add_argument("--tick-file", default=None,
+                    help="one tick-second JSONL file ({ts,bid,ask} per line), any filename")
     ap.add_argument("--symbol", default="XAUUSD_i")
     ap.add_argument("--variants", nargs="*", default=["baseline"])
     ap.add_argument("--capital", type=float, default=1000.0)
@@ -226,8 +233,8 @@ def main():
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
-    if bool(a.mt5_csv) == bool(a.logs_dir):
-        raise SystemExit("give exactly one of --mt5-csv or --logs-dir")
+    if sum(bool(x) for x in (a.mt5_csv, a.logs_dir, a.tick_file)) != 1:
+        raise SystemExit("give exactly one of --mt5-csv, --logs-dir or --tick-file")
     if a.mt5_csv:
         csv_path = Path(a.mt5_csv).expanduser()
         bars, spreads, idx = load_bars(csv_path)
@@ -235,6 +242,18 @@ def main():
         stt = csv_path.stat()
         data_sig = f"{csv_path.resolve()}|{stt.st_size}|{int(stt.st_mtime)}"
         source = str(csv_path)
+    elif a.tick_file:
+        tf = Path(a.tick_file).expanduser()
+        if not tf.exists():
+            raise SystemExit(f"tick file not found: {tf}")
+        bars, spreads, tmeta = cor.load_s1_ticks([tf])
+        if not bars:
+            raise SystemExit("no usable ticks in tick file")
+        idx = [int(b[0]) for b in bars]
+        spec = cor.load_spec(tf, None)
+        stt = tf.stat()
+        data_sig = f"{tf.resolve()}|{stt.st_size}|{int(stt.st_mtime)}"
+        source = f"tick file {tf.name} ({tmeta.get('quotes', 0):,} ticks)"
     else:
         ld = Path(a.logs_dir).expanduser()
         files = sorted(ld.glob(f"s1_ticks_{a.symbol}_*.jsonl*"))
