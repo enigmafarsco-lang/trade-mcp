@@ -8,6 +8,9 @@
 
   "$schema": "https://opencode.ai/config.json",
 
+  // Project-local .opencode/agent/trade-cycle.md supervises a read-only
+  // two-call AI cycle. It may propose parameters, never confirm orders.
+
   // ---- OpenCode V2 (server names live under mcp.servers) --------------------
   "mcp": {
     "servers": {

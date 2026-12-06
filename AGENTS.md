@@ -6,7 +6,7 @@
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest                 # ۴۱ تست آفلاین، بدون MT5
+.venv/bin/python -m pytest                 # ۴۹ تست آفلاین، بدون MT5
 .venv/bin/trade-mcp --mock doctor          # سلامت کامل بدون متاتریدر
 .venv/bin/trade-mcp --mock serve           # اجرای MCP روی stdio
 .venv/bin/trade-mcp tools                  # فهرست ابزارها
@@ -31,6 +31,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 | مسیر | نقش |
 |---|---|
 | `src/trade_mcp/server.py` | ابزارهای MCP و دستورالعمل مدل (اینجا اضافه‌کردن ابزار = فقط یک تابع `@mcp.tool()`) |
+| `src/trade_mcp/ai_cycle.py` | قرارداد read-only برای انتخاب پارامتر توسط OpenCode و اعتبارسنجی قطعی |
 | `src/trade_mcp/analysis.py` | پروفایل تایم‌فریم، هم‌گرایی، سناریو، آمار تاریخچه |
 | `src/trade_mcp/indicators.py` | اندیکاتورهای خالص پایتون (بدون numpy/pandas) |
 | `src/trade_mcp/risk.py` | حجم، اعتبارسنجی سفارش (منبع حقیقت گاردها) |

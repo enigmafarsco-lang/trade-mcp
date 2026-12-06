@@ -9,7 +9,7 @@ cd /media/joshua/Linux/Trade/AI-Trading/trade-mcp     # یا هر مسیری ک�
 python3 -m venv .venv
 .venv/bin/pip install -e .
 .venv/bin/trade-mcp --mock doctor        # باید OK بدهد (بدون متاتریدر)
-.venv/bin/trade-mcp tools                # فهرست ۱۸ ابزار
+.venv/bin/trade-mcp tools                # فهرست ۱۹ ابزار
 ```
 
 نکته‌ی مهم: در کانفیگ OpenCode باید **مسیر مطلق** فایل اجرایی داخل venv را بدهی

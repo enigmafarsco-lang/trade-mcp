@@ -37,7 +37,8 @@
 ```
 trade-mcp/
 ├── src/trade_mcp/
-│   ├── server.py        # ۱۸ ابزار MCP + ۲ پرامپت آماده
+│   ├── server.py        # ۱۹ ابزار MCP + ۲ پرامپت آماده
+│   ├── ai_cycle.py      # قرارداد امن چرخهٔ تصمیم OpenCode (بدون اجرای سفارش)
 │   ├── analysis.py      # تحلیل مولتی‌تایم‌فریم + سناریوی قیمت‌خورده
 │   ├── indicators.py    # EMA/RSI/ATR/ADX/Bollinger/Donchian/Swing (بدون numpy)
 │   ├── risk.py          # حجم بر اساس ریسک، اعتبارسنجی سفارش، گاردها
@@ -48,7 +49,7 @@ trade-mcp/
 │   └── TradeMCPConnector.mq5   # اکسپرت متاتریدر
 ├── docs/                # نصب، OpenCode، معماری، پروتکل
 ├── examples/opencode.jsonc
-└── tests/               # ۴۱ تست، کامل آفلاین
+└── tests/               # ۴۹ تست، کامل آفلاین
 ```
 
 ## نصب سریع (۵ دقیقه)
@@ -124,6 +125,14 @@ opencode mcp list          # باید trade را connected ببینی
 /trade:gold_session_briefing XAUUSD
 ```
 
+برای چرخه‌ای که OpenCode جهت و پارامترهای پیشنهادی را انتخاب کند، Agent محلی
+`.opencode/agent/trade-cycle.md` و ابزار `trade_ai_trade_cycle` را استفاده کن.
+چرخه ابتدا شواهد قطعی و قیمت بروکر را می‌گیرد، سپس مدل `buy`/`sell`/`wait` و
+حد ضرر، هدف، ریسک، confidence و تایم‌فریم اجرا را پیشنهاد می‌دهد؛ فراخوانی دوم
+همان تصمیم را با گاردهای قطعی اعتبارسنجی می‌کند. این ابزار **فقط خواندنی** است و
+proposal یا سفارش نمی‌سازد. راهنمای کامل تحقیق ۱۱ skill و نمونهٔ چرخه در
+[docs/AI-CYCLE.md](docs/AI-CYCLE.md) است.
+
 یا مستقیم:
 
 > «طلا را در M15 و H1 و H4 بررسی کن، سناریوی معاملاتی با حد ضرر و دو هدف بده و
@@ -140,6 +149,7 @@ opencode mcp list          # باید trade را connected ببینی
 | `get_candles` | کندل‌های OHLC به شکل فشرده |
 | `market_snapshot` | خوانش اندیکاتورها در چند تایم‌فریم |
 | `analyze_market` | بسته‌ی کامل شواهد + سناریوی ورود/استاپ/دو هدف/RR/اطمینان/حجم |
+| `ai_trade_cycle` | چرخهٔ دو فراخوانی برای انتخاب AI جهت/پارامتر و اعتبارسنجی read-only |
 | `position_size` | محاسبه‌ی حجم از ریسک و فاصله‌ی استاپ |
 | `list_positions` | پوزیشن‌های باز و سفارش‌های معلق |
 | `trade_history` | آمار معاملات بسته‌شده: وین‌ریت، پروفیت‌فاکتور، انتظار ریاضی |
@@ -168,7 +178,7 @@ opencode mcp list          # باید trade را connected ببینی
 
 ```bash
 .venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest        # ۴۱ تست، بدون نیاز به MT5 و اینترنت
+.venv/bin/python -m pytest        # ۴۹ تست، بدون نیاز به MT5 و اینترنت
 ```
 
 ## مستندات
@@ -182,7 +192,8 @@ opencode mcp list          # باید trade را connected ببینی
 
 ## وضعیت پروژه
 
-- [x] لایه‌ی اتصال + ۱۸ ابزار MCP + پرامپت‌های آماده
+- [x] لایه‌ی اتصال + ۱۹ ابزار MCP + پرامپت‌های آماده
+- [x] قرارداد چرخهٔ OpenCode برای انتخاب advisory جهت/پارامتر و اعتبارسنجی قطعی
 - [x] تحلیل مولتی‌تایم‌فریم، سناریوساز، محاسبه‌ی ریسک و حجم
 - [x] جریان دو مرحله‌ای سفارش با ژورنال SQLite
 - [x] بک‌اند ساختگی (mock) برای توسعه بدون متاتریدر
@@ -199,13 +210,14 @@ The Windows-only part (market access + `OrderSend`) stays inside an MQL5 Expert
 Advisor; Python talks to it over a newline-delimited JSON socket, so there is no
 Windows Python, no `MetaTrader5` pip package and no DLL mess under Wine.
 
-* 18 MCP tools: account/symbol data, candles, multi-timeframe analysis with a
-  priced scenario, position sizing, risk report, trade history, and a two-step
+* 19 MCP tools: account/symbol data, candles, multi-timeframe analysis with a
+  priced scenario, an OpenCode-driven read-only decision cycle, position sizing,
+  risk report, trade history, and a two-step
   order flow (`propose_order` → human confirms → `confirm_proposal`).
 * Hard guard rails: trading off by default, max lot / max risk / max positions /
   max spread / symbol allow-list, 1R price-drift check, proposal expiry,
   stop-widening refused.
-* `--mock` backend and 41 offline tests so you can develop without MetaTrader.
+* `--mock` backend and 49 offline tests so you can develop without MetaTrader.
 * Works with OpenCode, Claude Desktop or any MCP client over stdio.
 
 Quick start: `python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/trade-mcp --mock doctor`

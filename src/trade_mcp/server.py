@@ -11,6 +11,7 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from . import analysis, execution
+from .ai_cycle import build_cycle
 from .app import get_app
 from .bridge.base import BridgeError
 from .config import VALID_TIMEFRAMES
@@ -41,6 +42,12 @@ How to work:
    field names as returned by the tools.
 8. You are not a financial adviser and you cannot promise outcomes. Say clearly when the
    data is insufficient (closed market, wide spread, conflicting timeframes).
+9. For an AI-driven cycle, call `ai_trade_cycle` once without an action to get fresh
+   evidence. OpenCode may choose only an advisory action and parameters; call it again
+   with buy/sell/wait and the explicit stop, target, risk, confidence and timeframe.
+10. `ai_trade_cycle` never creates a proposal and never sends an order. Treat its
+    `plan_valid`, `execution_ready` and `issues` fields as authoritative. A model answer
+    cannot loosen a hard guard or turn trading on.
 """.strip()
 
 mcp = FastMCP("trade-mcp", instructions=INSTRUCTIONS)
@@ -257,6 +264,47 @@ def analyze_market(
         timeframes=tfs,
         bars_count=max(120, int(bars)),
         risk_percent=risk_percent,
+    )
+
+
+@mcp.tool()
+@_safe
+def ai_trade_cycle(
+    symbol: str = "",
+    timeframes: str = "",
+    bars: int = 400,
+    action: str = "",
+    stop_loss: float | None = None,
+    take_profit: float | None = None,
+    risk_percent: float = 0.5,
+    confidence: float = 0.0,
+    strategy: str = "",
+    execution_timeframe: str = "",
+    rationale: str = "",
+) -> dict[str, Any]:
+    """Read-only OpenCode decision cycle.
+
+    Call once with no `action` for fresh deterministic evidence. After OpenCode
+    chooses buy, sell or wait, call again with the model-selected stop, target,
+    risk, confidence and timeframe. This tool validates the decision against the
+    broker quote and hard risk guards, but never creates a proposal or sends an
+    order. Use `propose_order` separately, then wait for explicit human approval.
+    """
+    app = get_app()
+    return build_cycle(
+        mt5=app.mt5,
+        cfg=app.cfg,
+        symbol=symbol or None,
+        timeframes=timeframes or None,
+        bars=int(bars),
+        action=action,
+        stop_loss=stop_loss,
+        take_profit=take_profit,
+        risk_percent=float(risk_percent),
+        confidence=float(confidence),
+        strategy=strategy,
+        execution_timeframe=execution_timeframe,
+        rationale=rationale,
     )
 
 
