@@ -1,0 +1,15 @@
+{
+ "config": {
+  "threshold_sigma": 8.0,
+  "hold_min": 60
+ },
+ "train": {
+  "n": 2646
+ },
+ "test": {
+  "n": 2396
+ },
+ "all": {
+  "n": 5042
+ }
+}
