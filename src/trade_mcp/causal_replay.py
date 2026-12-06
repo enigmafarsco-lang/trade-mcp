@@ -21,7 +21,7 @@ import json
 import math
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -924,6 +924,184 @@ def context_fingerprint(context: DecisionContext) -> str:
     return _fingerprint(context.public())
 
 
+def records_fingerprint(records: Sequence[MarketRecord]) -> str:
+    """Fingerprint the exact ordered local input, including all quote fields."""
+    payload = {"rows": [record.public() for record in records]}
+    return _fingerprint(payload)
+
+
+@dataclass(slots=True)
+class CausalPaperSession:
+    """A turn-by-turn paper session controlled by the current model.
+
+    ``next_context`` is the only method that exposes market context.  The
+    caller then invokes ``record_decision`` with the model's answer.  This is
+    useful when the decision-maker is the current conversational model rather
+    than an offline batch file: no future context needs to be pre-generated.
+    """
+
+    records: Sequence[MarketRecord]
+    config: ReplayConfig = field(default_factory=ReplayConfig)
+    cursor: int = 0
+    results: list[dict[str, Any]] = field(default_factory=list)
+    prior_cycles: list[dict[str, Any]] = field(default_factory=list)
+    pending: dict[str, Any] | None = None
+    finished: bool = False
+    _cutoffs: list[datetime] = field(init=False, repr=False)
+    input_sha256: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        if not self.records:
+            raise ReplayDataError("at least one record is required")
+        mode = self.records[0].mode
+        if mode not in MODES or any(row.mode != mode for row in self.records):
+            raise ReplayDataError("records must use one mode")
+        self._cutoffs = _candidate_cutoffs(self.records, self.config)
+        self.input_sha256 = records_fingerprint(self.records)
+
+    def _context_for_pending(self) -> DecisionContext:
+        if not self.pending:
+            raise DecisionError("there is no pending context; call next_context first")
+        cutoff = datetime.fromisoformat(str(self.pending["decision_cutoff"]))
+        context = build_context(
+            self.records, cutoff, cycle_index=int(self.pending["cycle_index"]),
+            prior_cycles=self.prior_cycles, config=self.config,
+        )
+        if context_fingerprint(context) != self.pending["context_sha256"]:
+            raise ReplayDataError("pending context no longer matches the local input")
+        return context
+
+    def next_context(self) -> DecisionContext | None:
+        """Return one new prefix context, or ``None`` when the session is done."""
+        if self.pending:
+            raise DecisionError("record the pending decision before requesting another context")
+        if self.finished or self.cursor >= len(self._cutoffs) or len(self.results) >= self.config.max_cycles:
+            self.finished = True
+            return None
+        cutoff = self._cutoffs[self.cursor]
+        context = build_context(
+            self.records, cutoff, cycle_index=len(self.results) + 1,
+            prior_cycles=self.prior_cycles, config=self.config,
+        )
+        self.pending = {
+            "cursor": self.cursor,
+            "cycle_index": len(self.results) + 1,
+            "decision_cutoff": _iso(cutoff),
+            "context_sha256": context_fingerprint(context),
+        }
+        return context
+
+    def record_decision(self, raw: Mapping[str, Any] | TradeDecision) -> dict[str, Any]:
+        """Record one model answer, consume its allowed future, and return outcome."""
+        context = self._context_for_pending()
+        cutoff = context.as_of
+        input_hash = self.pending["context_sha256"] if self.pending else context_fingerprint(context)
+        try:
+            decision = parse_decision(raw, config=self.config)
+        except (DecisionError, ValueError, TypeError) as exc:
+            result = {
+                "cycle_index": context.cycle_index,
+                "decision_cutoff": _iso(cutoff),
+                "status": "rejected", "outcome": "invalid_model_decision",
+                "action": None, "skill_version": "unversioned", "decision": None,
+                "decision_context_sha256": input_hash,
+                "decision_context_last_timestamp": context.latest_available.get("timestamp")
+                if context.latest_available else None,
+                "reason": str(exc), "future_rows_observed": 0,
+            }
+            self._finish_cycle(result, cutoff)
+            return result
+
+        result: dict[str, Any] = {
+            "cycle_index": context.cycle_index,
+            "decision_cutoff": _iso(cutoff),
+            "status": "wait" if decision.action == "wait" else "pending",
+            "outcome": "not_traded" if decision.action == "wait" else "decision_recorded",
+            "action": decision.action,
+            "skill_version": decision.skill_version,
+            "decision": decision.public(),
+            "decision_context_sha256": input_hash,
+            "decision_context_last_timestamp": context.latest_available.get("timestamp")
+            if context.latest_available else None,
+            "decision_input_contract": "prefix_at_or_before_cutoff_only",
+        }
+        if decision.action == "wait":
+            result["future_rows_observed"] = 0
+            self._finish_cycle(result, cutoff)
+            return result
+
+        result.update(_entry_and_outcome(self.records, cutoff, decision, self.config))
+        self._finish_cycle(result, cutoff)
+        return result
+
+    def _finish_cycle(self, result: dict[str, Any], cutoff: datetime) -> None:
+        self.results.append(result)
+        self.prior_cycles.append(_result_summary(result))
+        latest_time = cutoff
+        for key in ("exit_timestamp", "entry_timestamp"):
+            value = result.get(key)
+            if value:
+                latest_time = max(latest_time, datetime.fromisoformat(value))
+        pending_cursor = int(self.pending["cursor"]) if self.pending else self.cursor
+        self.cursor = _advance_after(self._cutoffs, pending_cursor + 1, latest_time)
+        self.pending = None
+        if result.get("status") == "unresolved" and result.get("entry_timestamp"):
+            self.finished = True
+        if self.cursor >= len(self._cutoffs) or len(self.results) >= self.config.max_cycles:
+            self.finished = True
+
+    def state(self) -> dict[str, Any]:
+        """Return a JSON-safe state file payload; market rows are not copied."""
+        return {
+            "schema": "causal-paper-session/v1",
+            "input_sha256": self.input_sha256,
+            "symbol": self.config.symbol,
+            "mode": self.records[0].mode,
+            "cursor": self.cursor,
+            "results": self.results,
+            "prior_cycles": self.prior_cycles,
+            "pending": self.pending,
+            "finished": self.finished,
+            "config": {
+                "context_timeframes_minutes": list(self.config.context_timeframes_minutes),
+                "context_lookback_minutes": self.config.context_lookback_minutes,
+                "warmup_minutes": self.config.warmup_minutes,
+                "decision_interval_seconds": self.config.decision_interval_seconds,
+                "entry_wait_seconds": self.config.entry_wait_seconds,
+                "default_horizon_seconds": self.config.default_horizon_seconds,
+                "max_horizon_seconds": self.config.max_horizon_seconds,
+                "max_cycles": self.config.max_cycles,
+                "default_volume": self.config.default_volume,
+                "cash_multiplier": self.config.cash_multiplier,
+                "max_risk_percent": self.config.max_risk_percent,
+            },
+        }
+
+    @classmethod
+    def from_state(
+        cls, records: Sequence[MarketRecord], state: Mapping[str, Any],
+    ) -> CausalPaperSession:
+        if state.get("schema") != "causal-paper-session/v1":
+            raise ReplayDataError("unsupported paper session state schema")
+        config_data = dict(state.get("config") or {})
+        config_data["symbol"] = str(state.get("symbol") or "XAUUSD")
+        if "context_timeframes_minutes" in config_data:
+            config_data["context_timeframes_minutes"] = tuple(config_data["context_timeframes_minutes"])
+        session = cls(records, ReplayConfig(**config_data))
+        if state.get("input_sha256") != session.input_sha256:
+            raise ReplayDataError("local input changed since the paper session was created")
+        if state.get("mode") != records[0].mode:
+            raise ReplayDataError("paper session mode does not match local input")
+        session.cursor = int(state.get("cursor", 0))
+        session.results = [dict(item) for item in state.get("results", [])]
+        session.prior_cycles = [dict(item) for item in state.get("prior_cycles", [])]
+        session.pending = dict(state["pending"]) if state.get("pending") else None
+        session.finished = bool(state.get("finished", False))
+        if session.cursor < 0 or session.cursor > len(session._cutoffs):
+            raise ReplayDataError("invalid paper session cursor")
+        return session
+
+
 def run_causal_replay(
     records: Sequence[MarketRecord], decision_fn: DecisionFn, *, config: ReplayConfig | None = None,
 ) -> dict[str, Any]:
@@ -1071,6 +1249,7 @@ def write_report(path: str | Path, report: Mapping[str, Any]) -> Path:
 
 __all__ = [
     "DecisionContext", "DecisionError", "MarketRecord", "ReplayConfig", "ReplayDataError",
-    "TradeDecision", "build_context", "context_fingerprint", "load_records", "parse_decision",
-    "parse_records", "run_causal_replay", "write_report",
+    "CausalPaperSession", "TradeDecision", "build_context", "context_fingerprint",
+    "load_records", "parse_decision", "parse_records", "records_fingerprint",
+    "run_causal_replay", "write_report",
 ]

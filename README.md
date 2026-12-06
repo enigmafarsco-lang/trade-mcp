@@ -152,13 +152,18 @@ ambiguous می‌ماند و tick برای fill دقیق‌تر است.
 
 ```bash
 # فقط دادهٔ محلی؛ این command هیچ MT5، OpenCode یا order API را صدا نمی‌زند.
-.venv/bin/python scripts/run_causal_paper_replay.py \
-  --data data/xauusd_ticks.jsonl --decisions data/decisions.jsonl --mode tick
+.venv/bin/python scripts/paper_session.py init \
+  --data data/xauusd_ticks.jsonl --state logs/xauusd-paper-session.json --mode tick
+
+# تصمیم را مدل فعلی بعد از دیدن context ثبت می‌کند؛ outcome و context بعدی برمی‌گردد.
+.venv/bin/python scripts/paper_session.py decide \
+  --data data/xauusd_ticks.jsonl --state logs/xauusd-paper-session.json \
+  --decision-json '{"action":"wait","skill_version":"gold-v0"}'
 ```
 
-فایل تصمیم باید به‌ترتیب و بدون نگاه‌کردن به آینده توسط مدل فعلی تولید شود. تا
-وقتی دادهٔ واقعی کاربر در workspace نیست، هیچ cycle یا نتیجهٔ سود/زیان واقعی
-ثبت نشده است.
+تا وقتی دادهٔ واقعی کاربر در workspace نیست، هیچ cycle یا نتیجهٔ سود/زیان واقعی
+ثبت نشده است. حالت batch با `run_causal_paper_replay.py` فقط برای تصمیم‌هایی است
+که قبلاً، بدون نگاه‌کردن به آینده، ثبت شده‌اند.
 
 ## ابزارهایی که مدل در اختیار دارد
 

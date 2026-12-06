@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from trade_mcp.causal_replay import (
+    CausalPaperSession,
     DecisionError,
     ReplayConfig,
     ReplayDataError,
@@ -194,6 +195,41 @@ def test_decision_cannot_supply_entry_or_openecode_source():
         parse_decision({"action": "buy", "entry": 100, "stop_loss": 99, "take_profit": 101}, config=config)
     with pytest.raises(DecisionError, match="OpenCode"):
         parse_decision({"action": "wait", "source": "opencode"}, config=config)
+
+
+def test_stepwise_session_exposes_one_context_then_records_outcome():
+    rows = tick_rows()
+    rows[302]["bid"], rows[302]["ask"] = 101.0, 101.1
+    records = parse_records(rows)
+    session = CausalPaperSession(
+        records,
+        ReplayConfig(warmup_minutes=5, context_lookback_minutes=5, max_cycles=1),
+    )
+    context = session.next_context()
+    assert context is not None
+    assert session.pending["decision_cutoff"] == context.as_of.isoformat()
+    result = session.record_decision({
+        "action": "buy", "stop_loss": 99, "take_profit": 100.8, "horizon_seconds": 120,
+    })
+    assert result["outcome"] == "win"
+    assert session.finished is True
+    assert session.next_context() is None
+    restored = CausalPaperSession.from_state(records, session.state())
+    assert restored.finished is True
+    assert restored.results == session.results
+
+
+def test_stepwise_session_rejects_changed_input():
+    records = parse_records(tick_rows())
+    session = CausalPaperSession(
+        records,
+        ReplayConfig(warmup_minutes=5, context_lookback_minutes=5, max_cycles=1),
+    )
+    session.next_context()
+    changed = list(tick_rows())
+    changed[0]["bid"] = 99.9
+    with pytest.raises(ReplayDataError, match="input changed"):
+        CausalPaperSession.from_state(parse_records(changed), session.state())
 
 
 def test_cash_pnl_requires_explicit_multiplier():
