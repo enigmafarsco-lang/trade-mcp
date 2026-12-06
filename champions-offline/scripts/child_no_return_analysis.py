@@ -21,6 +21,11 @@
 
 اگر استودیو قبلاً روی همین فایل اجرا شده باشد، معاملات از
 champions_studio_cache.json خوانده می‌شوند؛ وگرنه بازپخش انجام می‌شود.
+
+منبع داده می‌تواند لاگ تیک‌ثانیه‌ای ضبط‌شده هم باشد (همان s1_ticks های
+کامیت‌های دیگر؛ تیک‌ها به M1 تبدیل می‌شوند، اسپرد واقعی هر دقیقه از bid/ask):
+    python3 scripts/child_no_return_analysis.py --logs-dir ~/trade-mcp-live/logs \
+        --symbol XAUUSD_i --variants baseline pyramid_1r_true --out child_ticks.json
 """
 from __future__ import annotations
 
@@ -46,11 +51,9 @@ def load_bars(csv_path: Path):
     return bars, spreads, idx
 
 
-def trades_from_cache(csv_path: Path, variants: list[str], cache_file: Path):
+def trades_from_cache(sig: str, variants: list[str], cache_file: Path):
     if not cache_file.exists():
         return {}
-    stt = csv_path.stat()
-    sig = f"{csv_path.resolve()}|{stt.st_size}|{int(stt.st_mtime)}"
     try:
         d = json.loads(cache_file.read_text())
     except Exception:
@@ -66,8 +69,7 @@ def trades_from_cache(csv_path: Path, variants: list[str], cache_file: Path):
     return out
 
 
-def trades_by_replay(bars, spreads, csv_path: Path, variants: list[str], a):
-    spec = cor.load_spec(csv_path, None)
+def trades_by_replay(bars, spreads, spec, variants: list[str], a):
     closes = [b[4] for b in bars]
     median_close = sorted(closes)[len(closes) // 2]
     min_h1_atr = 5.0 if "XAU" in a.symbol.upper() else median_close * 0.0015
@@ -208,7 +210,9 @@ def by_engine(kids):
 
 def main():
     ap = argparse.ArgumentParser(description="No-return candle + child-rule analysis (ORDERS=0)")
-    ap.add_argument("--mt5-csv", required=True)
+    ap.add_argument("--mt5-csv", default=None)
+    ap.add_argument("--logs-dir", default=None,
+                    help="folder with recorded s1_ticks_<SYMBOL>_*.jsonl[.gz] (tick-second logs)")
     ap.add_argument("--symbol", default="XAUUSD_i")
     ap.add_argument("--variants", nargs="*", default=["baseline"])
     ap.add_argument("--capital", type=float, default=1000.0)
@@ -222,20 +226,39 @@ def main():
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
-    csv_path = Path(a.mt5_csv).expanduser()
-    bars, spreads, idx = load_bars(csv_path)
-    print(f"{len(bars):,} M1 bars loaded", file=sys.stderr)
+    if bool(a.mt5_csv) == bool(a.logs_dir):
+        raise SystemExit("give exactly one of --mt5-csv or --logs-dir")
+    if a.mt5_csv:
+        csv_path = Path(a.mt5_csv).expanduser()
+        bars, spreads, idx = load_bars(csv_path)
+        spec = cor.load_spec(csv_path, None)
+        stt = csv_path.stat()
+        data_sig = f"{csv_path.resolve()}|{stt.st_size}|{int(stt.st_mtime)}"
+        source = str(csv_path)
+    else:
+        ld = Path(a.logs_dir).expanduser()
+        files = sorted(ld.glob(f"s1_ticks_{a.symbol}_*.jsonl*"))
+        if not files:
+            raise SystemExit(f"No s1_ticks_{a.symbol}_*.jsonl in {ld}")
+        bars, spreads, _meta = cor.load_s1_ticks(files)
+        if not bars:
+            raise SystemExit("no usable ticks in logs")
+        idx = [int(b[0]) for b in bars]
+        spec = cor.load_spec(files[0], None)
+        data_sig = "logs|" + "|".join(f"{f.name}:{f.stat().st_size}" for f in files)
+        source = f"{len(files)} tick-log files in {ld}"
+    print(f"{len(bars):,} M1 bars loaded ({source})", file=sys.stderr)
 
     trades = {}
     if not a.no_cache:
-        trades = trades_from_cache(csv_path, a.variants, Path(a.cache))
+        trades = trades_from_cache(data_sig, a.variants, Path(a.cache))
         for v in trades:
             print(f"  {v}: {len(trades[v])} trades from studio cache", file=sys.stderr)
     missing = [v for v in a.variants if v not in trades]
     if missing:
-        trades.update(trades_by_replay(bars, spreads, csv_path, missing, a))
+        trades.update(trades_by_replay(bars, spreads, spec, missing, a))
 
-    report = {"csv": str(csv_path), "bars": len(bars), "variants": {}}
+    report = {"source": source, "bars": len(bars), "variants": {}}
     for name in a.variants:
         trs = sorted(trades.get(name, []), key=lambda t: t["opened_at"])
         win_k, lose_k, win_frac = [], [], []
