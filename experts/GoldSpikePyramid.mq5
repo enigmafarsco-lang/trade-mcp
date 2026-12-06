@@ -34,7 +34,7 @@ input double CooldownSec    = 20;    // فاصلهٔ بین دو تکان
 input bool   DEMO_ONLY      = true;  // اگر false شد، خطر!
 input int    Magic          = 260612;
 input string InpSessionHours = "13,14,15,1,2";  // ساعت‌های UTC مجاز (خالی = همیشه)
-input bool   PushAlert      = true;             // اعلان به گوشی وقتی سبد باز/بسته می‌شود
+input bool   PushAlert      = false;             // اعلان به گوشی وقتی سبد باز/بسته می‌شود
 
 //------ حالت داخلی --------------------------------------------------
 CTrade   trade;
