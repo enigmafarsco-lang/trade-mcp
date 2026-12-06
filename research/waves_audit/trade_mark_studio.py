@@ -15,6 +15,12 @@
   ۳) جعبهٔ «پیست داده» — همان چیزی که مالک نشان داد: خطوط را کپی/پیست کن
      و همان‌جا روی چارت بیاید؛ نیازی به ذخیرهٔ فایل نیست.
 
+۴) «معامله‌گر کاغذی — بازپخش مثل اکسپرت»:
+  روی کندل‌های لودشده، همان قواعد اکسپرت (شکست سطحِ ۲۴۰ کندل بسته + رنج ≥ ۲× میانهٔ ۶۰)
+  اجرا می‌شود و سبدهای خودکار روی چارت (خط‌چین بنفش) و لیست کناری نشان داده می‌شوند.
+  ورود = «level» (قیمت سطح) — هیچ سفارشی نمی‌رود؛ فقط محاسبه + نمایش + کپی JSON.
+  پر شدنِ پایهٔ ۲ تا ۱۰ روی رنجِ کندل فرض می‌شود (خوشبینانه)؛ مسیر داخل کندل معلوم نیست.
+
 روش علامت‌گذاری (با موس):
   ۱) دکمهٔ «خرید» یا «فروش» را بزن
   ۲) یک‌بار روی نمودار کلیک کن = ورود
@@ -98,6 +104,10 @@ PAGE = r"""<!doctype html>
          border:1px solid #30363d; border-radius:6px; padding:4px 8px; font-size:11px;
          pointer-events:none; }
   .big { font-size:15px; font-weight:bold; }
+  #autoSummary { font-size:11px; color:#8b949e; margin:4px 0; line-height:1.7; }
+  .auto-trade { border-color:#6e40c9 !important; }
+  .auto-trade b { color:#d2a8ff; }
+  #autoList .trade { cursor:default; }
 </style>
 </head>
 <body>
@@ -125,6 +135,22 @@ PAGE = r"""<!doctype html>
     <h3>معاملات ثبت‌شده</h3>
     <div id="tradeList">هیچ معامله‌ای ثبت نشده</div>
     <div id="totals" class="big" style="margin-top:6px"></div>
+    <h3>معامله‌گر کاغذی — بازپخش مثل اکسپرت</h3>
+    <div style="font-size:10px;color:#8b949e;line-height:1.7">
+      فقط محاسبه و نمایش است؛ هیچ سفارشی نمی‌رود. سطح ورود = شکستِ بالاترین/پایین‌ترین کندل‌های
+      ۲۴۰ بستهٔ قبل (مثل اکسپرت، ورود «level»). کندل M1 مسیر داخل کندل را نشان نمی‌دهد،
+      پس پر شدنِ پایهٔ ۲ تا ۱۰ روی رنجِ کندل <b>فرضی (خوشبینانه)</b> است.
+    </div>
+    <label style="font-size:11px;display:block;margin:4px 0">ساعت‌های UTC مجاز (با کاما — خالی = همه):
+      <input id="sessInput" style="width:120px" value="13,14,15,1,2">
+    </label>
+    <div style="display:flex; gap:6px; margin:4px 0">
+      <button id="autoRunBtn" style="flex:1">▶ اجرای بازپخش</button>
+      <button id="autoClearBtn" class="gray">پاک کردن خودکار</button>
+    </div>
+    <div id="autoSummary"></div>
+    <div id="autoList"></div>
+    <button id="autoCopyBtn" class="gray" style="width:100%; margin-top:2px">کپی JSON نتایج خودکار</button>
     <div id="pastePane">
       <h3>پیست داده (جایگزین فایل)</h3>
       <div style="color:#8b949e; font-size:10px; direction:ltr; text-align:left">
@@ -152,7 +178,94 @@ const MIN_BAR = 0.0001;
 let tool = 'buy';             // 'buy' | 'sell' | 'exit' | 'none'
 let pending = null;           // {side, entry_t, entry_p}
 let trades = [];              // completed trades
+let autoTrades = [];          // basket trades from the paper replay engine
+let autoRan = false;
 let symbol = 'XAUUSD_i';
+
+// ==== PAPER ENGINE START ====
+// همان قواعد اکسپرت (ورود level) روی کندل‌های لودشده — فقط محاسبه، بدون سفارش.
+const PAPER = {LOOKBACK: 240, MED: 60, BARX: 2.0, LEG_STEP: 1.0, MAX_LEGS: 10,
+               LOT: 0.1, GIVEBACK: 1.0, MAXHOLD_SEC: 150, COOLDOWN_SEC: 20};
+function paperMedian(a){
+  const s = [...a].sort((x, y) => x - y);
+  const n = s.length;
+  return (n % 2) ? s[(n - 1) / 2] : 0.5 * (s[n / 2 - 1] + s[n / 2]);
+}
+function paperSim(barsArr, sessionHours){
+  // sessionHours: Set از عدد ساعت UTC، یا null = همهٔ ساعات
+  const n = barsArr.length, out = [];
+  let cooldownUntil = 0;
+  let i = PAPER.LOOKBACK + PAPER.MED + 1;
+  while (i < n){
+    const b = barsArr[i];
+    const t = b.t;
+    if (t >= cooldownUntil){
+      const hour = new Date(t * 1000).getUTCHours();
+      if (sessionHours === null || sessionHours.has(hour)){
+        let lvlHi = -Infinity, lvlLo = Infinity;
+        for (let k = i - PAPER.LOOKBACK; k < i; k++){
+          const x = barsArr[k];
+          if (x.h > lvlHi) lvlHi = x.h;
+          if (x.l < lvlLo) lvlLo = x.l;
+        }
+        const med = paperMedian(barsArr.slice(i - PAPER.MED, i).map(x => x.h - x.l));
+        const rng = b.h - b.l;
+        let side = 0;
+        if (b.h > lvlHi) side = 1; else if (b.l < lvlLo) side = -1;
+        if (med > 0 && rng >= PAPER.BARX * med && side !== 0){
+          const entry = (side > 0) ? lvlHi : lvlLo;
+          // شبیه‌سازی سبد
+          const legs = [entry];
+          let lastLeg = entry, peak = entry;
+          let exitPx = null, exitReason = '', exitTs = t, exitBar = i;
+          for (let j = i; j < n; j++){
+            const bj = barsArr[j];
+            if (side > 0){
+              if (bj.h > peak) peak = bj.h;
+              while (legs.length < PAPER.MAX_LEGS && bj.h >= lastLeg + PAPER.LEG_STEP){
+                lastLeg += PAPER.LEG_STEP; legs.push(lastLeg);
+              }
+              if (bj.l <= peak - PAPER.GIVEBACK){
+                exitPx = peak - PAPER.GIVEBACK; exitReason = 'برگشت $۱ از قله'; exitTs = bj.t; exitBar = j; break;
+              }
+              if (j > i && bj.h < peak){
+                exitPx = bj.c; exitReason = 'شتاب خوابید (کندل)'; exitTs = bj.t; exitBar = j; break;
+              }
+            } else {
+              if (bj.l < peak) peak = bj.l;
+              while (legs.length < PAPER.MAX_LEGS && bj.l <= lastLeg - PAPER.LEG_STEP){
+                lastLeg -= PAPER.LEG_STEP; legs.push(lastLeg);
+              }
+              if (bj.h >= peak + PAPER.GIVEBACK){
+                exitPx = peak + PAPER.GIVEBACK; exitReason = 'برگشت $۱ از کف'; exitTs = bj.t; exitBar = j; break;
+              }
+              if (j > i && bj.l > peak){
+                exitPx = bj.c; exitReason = 'شتاب خوابید (کندل)'; exitTs = bj.t; exitBar = j; break;
+              }
+            }
+            if (bj.t - t >= PAPER.MAXHOLD_SEC){
+              exitPx = bj.c; exitReason = '۱۵۰ ثانیه'; exitTs = bj.t; exitBar = j; break;
+            }
+            if (j - i >= 20){
+              exitPx = bj.c; exitReason = '۲۰ کندل'; exitTs = bj.t; exitBar = j; break;
+            }
+          }
+          if (exitPx === null){ exitPx = barsArr[n-1].c; exitReason = 'پایان داده'; exitTs = barsArr[n-1].t; exitBar = n - 1; }
+          const pnl = legs.reduce((a, p) => a + side * (exitPx - p), 0) * 100 * PAPER.LOT;
+          out.push({side: side > 0 ? 'buy' : 'sell', entry_t: t, entry_p: entry,
+                    exit_t: exitTs, exit_p: exitPx, legs: legs.length,
+                    reason: exitReason, pnl, lot: PAPER.LOT});
+          cooldownUntil = exitTs + PAPER.COOLDOWN_SEC;
+          i = exitBar + 1;
+          continue;
+        }
+      }
+    }
+    i += 1;
+  }
+  return out;
+}
+// ==== PAPER ENGINE END ====
 
 // ---------- بارگذاری ----------
 const DEMO = __DEMO_JSON__;
@@ -162,6 +275,7 @@ function setData(payload, sym){
   symbol = sym || payload.symbol || 'XAUUSD_i';
   document.getElementById('symbol').textContent = symbol;
   trades = []; pending = null;
+  autoTrades = []; autoRan = false;
   if (mode === 'bars') {
     bars = payload.rows.map(r => ({t:+r[0], o:+r[2], h:+r[3], l:+r[4], c:+r[5]}));
     ticks = [];
@@ -171,6 +285,7 @@ function setData(payload, sym){
   }
   resetView(true);
   renderTrades();
+  renderAutoTrades();
 }
 function resetView(fit){
   const arr = (mode==='bars') ? bars : ticks;
@@ -233,8 +348,10 @@ function draw(){
     ctx.fillText(new Date(t*1000).toISOString().slice(11,19), x + 2, H - 4);
   }
   if (mode === 'bars') drawBars(st, W, H); else drawTicks(st, W, H);
-  // معاملات
+  // معاملات (دستی)
   for (const tr of trades) drawTrade(tr, st, W, H, false);
+  // معاملاتِ خودکارِ کاغذی — خط‌چین بنفش/نارنجی
+  for (const t of autoTrades) drawAutoTrade(t, st, W, H);
   if (pending) drawPending(st, W, H);
   hud.textContent = mode === 'bars'
     ? `کندل: ${bars.length} | نمای فعلی: ${new Date(view.start*1000).toISOString().slice(11,19)} → ${new Date(view.end*1000).toISOString().slice(11,19)}`
@@ -281,6 +398,23 @@ function drawTrade(tr, st, W, H, isPendingGhost){
   ctx.fillStyle = col; ctx.font = 'bold 11px Tahoma';
   const lx = Math.min(Math.max((x1+x2)/2 - 30, 2), W - 64);
   ctx.fillText(label, lx, Math.min(Math.min(y1, y2) - 6, H - 4));
+}
+function drawAutoTrade(t, st, W, H){
+  const x1 = X(t.entry_t, W), y1 = Y(t.entry_p, H, st);
+  const x2 = X(t.exit_t, W),  y2 = Y(t.exit_p, H, st);
+  const col = t.pnl >= 0 ? '#d2a8ff' : '#f0a020';   // بنفش = کاغذیِ سودده، نارنجی = کاغذیِ زیان
+  ctx.save();
+  ctx.setLineDash([5, 4]);
+  ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.setLineDash([]);
+  // ورود = لوزی
+  ctx.fillStyle = col;
+  ctx.beginPath(); ctx.moveTo(x1, y1 - 6); ctx.lineTo(x1 + 5, y1); ctx.lineTo(x1, y1 + 6); ctx.lineTo(x1 - 5, y1); ctx.closePath(); ctx.fill();
+  // خروج = دایره توخالی
+  ctx.lineWidth = 2; ctx.strokeStyle = col;
+  ctx.beginPath(); ctx.arc(x2, y2, 4.5, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
 }
 function drawPending(st, W, H){
   const x = X(pending.entry_t, W), y = Y(pending.entry_p, H, st);
@@ -374,7 +508,8 @@ document.getElementById('delBtn').addEventListener('click', () => {
   trades.pop(); renderTrades(); draw();
 });
 document.getElementById('clearBtn').addEventListener('click', () => {
-  trades = []; pending = null; renderTrades(); draw();
+  trades = []; pending = null; autoTrades = []; autoRan = false;
+  renderTrades(); renderAutoTrades(); draw();
 });
 function fmt(t){ return new Date(t*1000).toISOString().replace('T', ' ').slice(0, 19); }
 function renderTrades(){
