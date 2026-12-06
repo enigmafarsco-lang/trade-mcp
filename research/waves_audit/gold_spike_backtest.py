@@ -126,7 +126,7 @@ def simulate(bars, session_hours, entry_model):
                 while len(leg_prices) < MAX_LEGS and bj["high"] >= last_leg + LEG_STEP:
                     last_leg += LEG_STEP
                     leg_prices.append(last_leg)
-                if bj["low"] <= peak - GIVEBACK:
+                if j > i and bj["low"] <= peak - GIVEBACK:  # کندلِ ورود: مسیر داخل‌کندلی معلوم نیست — توقف از کندلِ بعد
                     exit_px = peak - GIVEBACK
                     exit_reason = "برگشت از قله ($۱)"
                     exit_ts = bj["ts"]
@@ -143,7 +143,7 @@ def simulate(bars, session_hours, entry_model):
                 while len(leg_prices) < MAX_LEGS and bj["low"] <= last_leg - LEG_STEP:
                     last_leg -= LEG_STEP
                     leg_prices.append(last_leg)
-                if bj["high"] >= peak + GIVEBACK:
+                if j > i and bj["high"] >= peak + GIVEBACK:  # کندلِ ورود: توقف از کندلِ بعد
                     exit_px = peak + GIVEBACK
                     exit_reason = "برگشت از کف ($۱)"
                     exit_ts = bj["ts"]

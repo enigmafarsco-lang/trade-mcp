@@ -2,7 +2,7 @@
 """trade_mark_studio.py — نمایش آفلاینٔ دادهٔ M1/تیک روی مرورگر + علامت‌گذاری معاملات.
 
     python3 trade_mark_studio.py                       # دادهٔ نمونه (همان ۱۳:۳۰ِ ۴ دسامبر)
-    python3 trade_mark_studio.py --csv /path/bars.csv  # فایل CSV خودت (ts,datetime,o,h,l,c)
+    python3 trade_mark_studio.py --csv /path/bars.csv  # CSV: (ts,datetime,o,h,l,c) یا (ts,date,time,o,h,l,c) — هر دو خوانده می‌شوند
     python3 trade_mark_studio.py --ticks /path/ticks.jsonl
     python3 trade_mark_studio.py --port 8801
 
@@ -225,7 +225,7 @@ function paperSim(barsArr, sessionHours){
               while (legs.length < PAPER.MAX_LEGS && bj.h >= lastLeg + PAPER.LEG_STEP){
                 lastLeg += PAPER.LEG_STEP; legs.push(lastLeg);
               }
-              if (bj.l <= peak - PAPER.GIVEBACK){
+              if (j > i && bj.l <= peak - PAPER.GIVEBACK){  // کندلِ ورود: توقف از کندلِ بعد
                 exitPx = peak - PAPER.GIVEBACK; exitReason = 'برگشت $۱ از قله'; exitTs = bj.t; exitBar = j; break;
               }
               if (j > i && bj.h < peak){
@@ -236,7 +236,7 @@ function paperSim(barsArr, sessionHours){
               while (legs.length < PAPER.MAX_LEGS && bj.l <= lastLeg - PAPER.LEG_STEP){
                 lastLeg -= PAPER.LEG_STEP; legs.push(lastLeg);
               }
-              if (bj.h >= peak + PAPER.GIVEBACK){
+              if (j > i && bj.h >= peak + PAPER.GIVEBACK){  // کندلِ ورود: توقف از کندلِ بعد
                 exitPx = peak + PAPER.GIVEBACK; exitReason = 'برگشت $۱ از کف'; exitTs = bj.t; exitBar = j; break;
               }
               if (j > i && bj.l > peak){
@@ -550,6 +550,9 @@ document.getElementById('pngBtn').addEventListener('click', () => {
 });
 
 // ---------- پیست داده ----------
+function isTimeToken(s){
+  return /^\d{1,2}:\d{2}(:\d{2})?\s?(AM|PM|am|pm)?$/.test((s || '').trim());
+}
 function parsePasted(text){
   const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   const barsOut = [], ticksOut = [];
@@ -587,8 +590,12 @@ function parsePasted(text){
     if (f.length >= 6 && isFinite(nums[0])) {
       // آیا ستون ۱ عددی است یا تاریخ؟
       if (!isFinite(nums[1])) {
-        // ts,datetime,o,h,l,c
-        if (isFinite(nums[2])) barsOut.push({t: nums[0], o: nums[2], h: nums[3], l: nums[4], c: nums[5]});
+        // ts,date,time,o,h,l,c  |  ts,datetime,o,h,l,c
+        if (f.length >= 7 && isTimeToken(f[2]) && isFinite(nums[3])) {
+          barsOut.push({t: nums[0], o: nums[3], h: nums[4], l: nums[5], c: nums[6]});
+        } else if (isFinite(nums[2])) {
+          barsOut.push({t: nums[0], o: nums[2], h: nums[3], l: nums[4], c: nums[5]});
+        }
       } else {
         barsOut.push({t: nums[0], o: nums[1], h: nums[2], l: nums[3], c: nums[4]});
       }
@@ -646,15 +653,23 @@ def load_bars(path: Path):
                 continue
             try:
                 ts = float(line[0])
-                # ts,datetime,o,h,l,c  یا  ts,o,h,l,c
+                # ts,date,time,o,h,l,c  |  ts,datetime,o,h,l,c  |  ts,o,h,l,c
                 if not _is_num(line[1]):
-                    o, h, l, c = (float(line[2]), float(line[3]), float(line[4]), float(line[5]))
+                    if len(line) >= 7 and _is_time(line[2]):
+                        o, h, l, c = (float(line[3]), float(line[4]), float(line[5]), float(line[6]))
+                    else:
+                        o, h, l, c = (float(line[2]), float(line[3]), float(line[4]), float(line[5]))
                 else:
                     o, h, l, c = (float(line[1]), float(line[2]), float(line[3]), float(line[4]))
                 rows.append([ts, "", o, h, l, c])
             except Exception:
                 continue
     return rows
+
+
+def _is_time(s: str) -> bool:
+    import re
+    return bool(re.match(r"^\d{1,2}:\d{2}(:\d{2})?\s?(AM|PM|am|pm)?$", s.strip()))
 
 
 def _is_num(s: str) -> bool:

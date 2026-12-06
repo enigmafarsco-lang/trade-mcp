@@ -1,682 +1,682 @@
 {
   "همهٔ ساعات (UTC) | ورود=level": {
     "net0.4": {
-      "n": 1560,
+      "n": 1285,
       "days_traded": 90,
-      "win_rate_pct": 58.8,
-      "sum_pnl": 101576.9,
-      "avg_pnl": 65.11,
+      "win_rate_pct": 68.2,
+      "sum_pnl": 145897.1,
+      "avg_pnl": 113.54,
       "best": 6242.0,
       "worst": -10.8,
-      "max_drawdown": 89.3,
-      "gross_profit": 105095.6,
-      "gross_loss": -3518.7,
+      "max_drawdown": 51.7,
+      "gross_profit": 147998.7,
+      "gross_loss": -2101.6,
       "by_hour": {
         "0": {
-          "n": 88,
-          "pnl": 2555.3
+          "n": 72,
+          "pnl": 3679.6
         },
         "1": {
-          "n": 162,
-          "pnl": 6329.8
+          "n": 134,
+          "pnl": 9493.1
         },
         "2": {
-          "n": 94,
-          "pnl": 3668.0
+          "n": 78,
+          "pnl": 6776.5
         },
         "3": {
-          "n": 48,
-          "pnl": 4000.9
+          "n": 46,
+          "pnl": 5636.6
         },
         "4": {
-          "n": 22,
-          "pnl": 421.8
+          "n": 18,
+          "pnl": 720.7
         },
         "5": {
-          "n": 86,
-          "pnl": 3739.1
+          "n": 73,
+          "pnl": 5754.5
         },
         "6": {
-          "n": 101,
-          "pnl": 1474.6
+          "n": 88,
+          "pnl": 2673.6
         },
         "7": {
-          "n": 47,
-          "pnl": 1040.4
+          "n": 40,
+          "pnl": 2266.7
         },
         "8": {
-          "n": 50,
-          "pnl": 1321.1
+          "n": 45,
+          "pnl": 2105.1
         },
         "9": {
-          "n": 36,
-          "pnl": 2224.8
+          "n": 32,
+          "pnl": 3673.9
         },
         "10": {
-          "n": 30,
-          "pnl": 2475.6
+          "n": 28,
+          "pnl": 2871.4
         },
         "11": {
-          "n": 45,
-          "pnl": 1783.1
+          "n": 39,
+          "pnl": 2920.5
         },
         "12": {
-          "n": 76,
-          "pnl": 1911.4
+          "n": 63,
+          "pnl": 3253.6
         },
         "13": {
-          "n": 183,
-          "pnl": 37980.8
+          "n": 140,
+          "pnl": 46950.8
         },
         "14": {
-          "n": 89,
-          "pnl": 7047.6
+          "n": 72,
+          "pnl": 10033.4
         },
         "15": {
-          "n": 52,
-          "pnl": 6836.4
+          "n": 41,
+          "pnl": 11460.0
         },
         "16": {
-          "n": 29,
-          "pnl": 1790.1
+          "n": 25,
+          "pnl": 3079.8
         },
         "17": {
-          "n": 24,
-          "pnl": 1446.8
+          "n": 20,
+          "pnl": 1806.3
         },
         "18": {
-          "n": 49,
-          "pnl": 1536.7
+          "n": 39,
+          "pnl": 2466.5
         },
         "19": {
-          "n": 68,
-          "pnl": 2798.8
+          "n": 49,
+          "pnl": 5267.2
         },
         "20": {
-          "n": 59,
-          "pnl": 1239.1
+          "n": 47,
+          "pnl": 2230.2
         },
         "21": {
-          "n": 29,
-          "pnl": 1413.9
+          "n": 23,
+          "pnl": 2040.3
         },
         "22": {
           "n": 1,
           "pnl": -0.9
         },
         "23": {
-          "n": 92,
-          "pnl": 6541.7
+          "n": 72,
+          "pnl": 8737.7
         }
       },
-      "worst_day": -16.8,
-      "best_day": 8082.4,
+      "worst_day": -5.4,
+      "best_day": 8301.9,
       "best_day_date": "2026-09-04",
-      "top3_days_pnl": 16028.7,
-      "top3_days_share_pct": 15.8,
-      "sum_without_top3_days": 85548.2,
-      "oos_first_half_pnl": 50459.4,
-      "oos_second_half_pnl": 51117.5,
-      "pnl_from_hour13": 37980.8,
-      "hour13_share_pct": 37.4,
-      "leg1_only_pnl": 29175.8,
-      "pyramid_extra_pnl": 72401.1
+      "top3_days_pnl": 18812.0,
+      "top3_days_share_pct": 12.9,
+      "sum_without_top3_days": 127085.1,
+      "oos_first_half_pnl": 72741.6,
+      "oos_second_half_pnl": 73155.5,
+      "pnl_from_hour13": 46950.8,
+      "hour13_share_pct": 32.2,
+      "leg1_only_pnl": 36294.3,
+      "pyramid_extra_pnl": 109602.8
     },
     "gross": {
-      "n": 1560,
+      "n": 1285,
       "days_traded": 90,
-      "win_rate_pct": 60.6,
-      "sum_pnl": 103558.9,
-      "avg_pnl": 66.38,
+      "win_rate_pct": 69.9,
+      "sum_pnl": 147910.3,
+      "avg_pnl": 115.11,
       "best": 6246.0,
       "worst": -10.0,
-      "max_drawdown": 82.9,
-      "gross_profit": 106749.6,
-      "gross_loss": -3190.7,
+      "max_drawdown": 44.9,
+      "gross_profit": 149795.5,
+      "gross_loss": -1885.2,
       "by_hour": {
         "0": {
-          "n": 88,
-          "pnl": 2644.1
+          "n": 72,
+          "pnl": 3770.0
         },
         "1": {
-          "n": 162,
-          "pnl": 6509.4
+          "n": 134,
+          "pnl": 9679.9
         },
         "2": {
-          "n": 94,
-          "pnl": 3787.6
+          "n": 78,
+          "pnl": 6902.9
         },
         "3": {
-          "n": 48,
-          "pnl": 4074.1
+          "n": 46,
+          "pnl": 5717.8
         },
         "4": {
-          "n": 22,
-          "pnl": 442.2
+          "n": 18,
+          "pnl": 744.3
         },
         "5": {
-          "n": 86,
-          "pnl": 3840.3
+          "n": 73,
+          "pnl": 5854.9
         },
         "6": {
-          "n": 101,
-          "pnl": 1575.4
+          "n": 88,
+          "pnl": 2778.8
         },
         "7": {
-          "n": 47,
-          "pnl": 1092.8
+          "n": 40,
+          "pnl": 2325.5
         },
         "8": {
-          "n": 50,
-          "pnl": 1378.7
+          "n": 45,
+          "pnl": 2169.1
         },
         "9": {
-          "n": 36,
-          "pnl": 2274.8
+          "n": 32,
+          "pnl": 3723.1
         },
         "10": {
-          "n": 30,
-          "pnl": 2516.0
+          "n": 28,
+          "pnl": 2913.4
         },
         "11": {
-          "n": 45,
-          "pnl": 1830.3
+          "n": 39,
+          "pnl": 2969.3
         },
         "12": {
-          "n": 76,
-          "pnl": 1993.4
+          "n": 63,
+          "pnl": 3340.4
         },
         "13": {
-          "n": 183,
-          "pnl": 38284.8
+          "n": 140,
+          "pnl": 47246.0
         },
         "14": {
-          "n": 89,
-          "pnl": 7192.0
+          "n": 72,
+          "pnl": 10179.4
         },
         "15": {
-          "n": 52,
-          "pnl": 6932.8
+          "n": 41,
+          "pnl": 11554.8
         },
         "16": {
-          "n": 29,
-          "pnl": 1836.5
+          "n": 25,
+          "pnl": 3125.8
         },
         "17": {
-          "n": 24,
-          "pnl": 1478.8
+          "n": 20,
+          "pnl": 1839.1
         },
         "18": {
-          "n": 49,
-          "pnl": 1594.7
+          "n": 39,
+          "pnl": 2525.3
         },
         "19": {
-          "n": 68,
-          "pnl": 2878.8
+          "n": 49,
+          "pnl": 5342.8
         },
         "20": {
-          "n": 59,
-          "pnl": 1303.5
+          "n": 47,
+          "pnl": 2294.6
         },
         "21": {
-          "n": 29,
-          "pnl": 1450.3
+          "n": 23,
+          "pnl": 2078.3
         },
         "22": {
           "n": 1,
           "pnl": 0.3
         },
         "23": {
-          "n": 92,
-          "pnl": 6647.3
+          "n": 72,
+          "pnl": 8834.5
         }
       },
-      "worst_day": -15.2,
-      "best_day": 8098.8,
+      "worst_day": -5.0,
+      "best_day": 8319.1,
       "best_day_date": "2026-09-04",
-      "top3_days_pnl": 16104.7,
-      "top3_days_share_pct": 15.6,
-      "sum_without_top3_days": 87454.2,
-      "oos_first_half_pnl": 51431.8,
-      "oos_second_half_pnl": 52127.1,
-      "pnl_from_hour13": 38284.8,
-      "hour13_share_pct": 37.0,
-      "leg1_only_pnl": 29175.8,
-      "pyramid_extra_pnl": 74383.1
+      "top3_days_pnl": 18904.4,
+      "top3_days_share_pct": 12.8,
+      "sum_without_top3_days": 129005.9,
+      "oos_first_half_pnl": 73742.4,
+      "oos_second_half_pnl": 74167.9,
+      "pnl_from_hour13": 47246.0,
+      "hour13_share_pct": 31.9,
+      "leg1_only_pnl": 36294.3,
+      "pyramid_extra_pnl": 111616.0
     }
   },
   "همهٔ ساعات (UTC) | ورود=grow": {
     "net0.4": {
-      "n": 1560,
+      "n": 1285,
       "days_traded": 90,
-      "win_rate_pct": 20.4,
-      "sum_pnl": 40417.5,
-      "avg_pnl": 25.91,
+      "win_rate_pct": 38.8,
+      "sum_pnl": 77414.2,
+      "avg_pnl": 60.24,
       "best": 6242.0,
       "worst": -10.8,
-      "max_drawdown": 758.5,
-      "gross_profit": 50488.2,
-      "gross_loss": -10070.7,
+      "max_drawdown": 198.4,
+      "gross_profit": 83175.2,
+      "gross_loss": -5761.0,
       "by_hour": {
         "0": {
-          "n": 88,
-          "pnl": 604.7
+          "n": 72,
+          "pnl": 1336.2
         },
         "1": {
-          "n": 162,
-          "pnl": 1544.2
+          "n": 134,
+          "pnl": 3676.0
         },
         "2": {
-          "n": 94,
-          "pnl": 162.2
+          "n": 78,
+          "pnl": 2410.3
         },
         "3": {
-          "n": 48,
-          "pnl": 1035.5
+          "n": 46,
+          "pnl": 2023.2
         },
         "4": {
-          "n": 22,
-          "pnl": -135.4
+          "n": 18,
+          "pnl": 151.4
         },
         "5": {
-          "n": 86,
-          "pnl": 682.3
+          "n": 73,
+          "pnl": 2614.3
         },
         "6": {
-          "n": 101,
-          "pnl": -163.2
+          "n": 88,
+          "pnl": 825.8
         },
         "7": {
-          "n": 47,
-          "pnl": -271.4
+          "n": 40,
+          "pnl": 421.6
         },
         "8": {
-          "n": 50,
-          "pnl": -212.8
+          "n": 45,
+          "pnl": 258.0
         },
         "9": {
-          "n": 36,
-          "pnl": 1030.1
+          "n": 32,
+          "pnl": 2157.9
         },
         "10": {
-          "n": 30,
-          "pnl": 953.7
+          "n": 28,
+          "pnl": 1462.1
         },
         "11": {
-          "n": 45,
-          "pnl": 570.0
+          "n": 39,
+          "pnl": 1493.6
         },
         "12": {
-          "n": 76,
-          "pnl": -18.9
+          "n": 63,
+          "pnl": 1370.6
         },
         "13": {
-          "n": 183,
-          "pnl": 29135.5
+          "n": 140,
+          "pnl": 37839.0
         },
         "14": {
-          "n": 89,
-          "pnl": 1128.5
+          "n": 72,
+          "pnl": 3506.7
         },
         "15": {
-          "n": 52,
-          "pnl": 2268.0
+          "n": 41,
+          "pnl": 5995.9
         },
         "16": {
-          "n": 29,
-          "pnl": 322.9
+          "n": 25,
+          "pnl": 1304.8
         },
         "17": {
-          "n": 24,
-          "pnl": 76.8
+          "n": 20,
+          "pnl": 309.1
         },
         "18": {
-          "n": 49,
-          "pnl": 348.1
+          "n": 39,
+          "pnl": 1181.8
         },
         "19": {
-          "n": 68,
-          "pnl": 617.1
+          "n": 49,
+          "pnl": 2831.5
         },
         "20": {
-          "n": 59,
-          "pnl": -210.2
+          "n": 47,
+          "pnl": 496.0
         },
         "21": {
-          "n": 29,
-          "pnl": 191.6
+          "n": 23,
+          "pnl": 795.5
         },
         "22": {
           "n": 1,
           "pnl": 5.8
         },
         "23": {
-          "n": 92,
-          "pnl": 752.4
+          "n": 72,
+          "pnl": 2947.1
         }
       },
-      "worst_day": -226.5,
-      "best_day": 8000.700000000001,
+      "worst_day": -103.2,
+      "best_day": 8169.8,
       "best_day_date": "2026-09-04",
-      "top3_days_pnl": 14482.8,
-      "top3_days_share_pct": 35.8,
-      "sum_without_top3_days": 25934.7,
-      "oos_first_half_pnl": 22632.4,
-      "oos_second_half_pnl": 17785.1,
-      "pnl_from_hour13": 29135.5,
-      "hour13_share_pct": 72.1,
-      "leg1_only_pnl": 3321.1,
-      "pyramid_extra_pnl": 37096.4
+      "top3_days_pnl": 16358.2,
+      "top3_days_share_pct": 21.1,
+      "sum_without_top3_days": 61056.0,
+      "oos_first_half_pnl": 40404.2,
+      "oos_second_half_pnl": 37010.0,
+      "pnl_from_hour13": 37839.0,
+      "hour13_share_pct": 48.9,
+      "leg1_only_pnl": 15618.3,
+      "pyramid_extra_pnl": 61795.9
     },
     "gross": {
-      "n": 1560,
+      "n": 1285,
       "days_traded": 90,
-      "win_rate_pct": 21.2,
-      "sum_pnl": 41530.7,
-      "avg_pnl": 26.62,
+      "win_rate_pct": 39.7,
+      "sum_pnl": 78732.6,
+      "avg_pnl": 61.27,
       "best": 6246.0,
       "worst": -10.0,
-      "max_drawdown": 633.7,
-      "gross_profit": 51057.3,
-      "gross_loss": -9526.6,
+      "max_drawdown": 178.4,
+      "gross_profit": 84127.7,
+      "gross_loss": -5395.1,
       "by_hour": {
         "0": {
-          "n": 88,
-          "pnl": 659.1
+          "n": 72,
+          "pnl": 1398.6
         },
         "1": {
-          "n": 162,
-          "pnl": 1651.8
+          "n": 134,
+          "pnl": 3801.2
         },
         "2": {
-          "n": 94,
-          "pnl": 223.0
+          "n": 78,
+          "pnl": 2490.3
         },
         "3": {
-          "n": 48,
-          "pnl": 1068.7
+          "n": 46,
+          "pnl": 2066.0
         },
         "4": {
-          "n": 22,
-          "pnl": -124.2
+          "n": 18,
+          "pnl": 165.8
         },
         "5": {
-          "n": 86,
-          "pnl": 740.3
+          "n": 73,
+          "pnl": 2676.7
         },
         "6": {
-          "n": 101,
-          "pnl": -105.2
+          "n": 88,
+          "pnl": 894.6
         },
         "7": {
-          "n": 47,
-          "pnl": -247.8
+          "n": 40,
+          "pnl": 453.6
         },
         "8": {
-          "n": 50,
-          "pnl": -184.4
+          "n": 45,
+          "pnl": 293.6
         },
         "9": {
-          "n": 36,
-          "pnl": 1059.7
+          "n": 32,
+          "pnl": 2187.9
         },
         "10": {
-          "n": 30,
-          "pnl": 978.5
+          "n": 28,
+          "pnl": 1490.1
         },
         "11": {
-          "n": 45,
-          "pnl": 599.6
+          "n": 39,
+          "pnl": 1525.6
         },
         "12": {
-          "n": 76,
-          "pnl": 28.3
+          "n": 63,
+          "pnl": 1431.4
         },
         "13": {
-          "n": 183,
-          "pnl": 29331.9
+          "n": 140,
+          "pnl": 38060.2
         },
         "14": {
-          "n": 89,
-          "pnl": 1194.9
+          "n": 72,
+          "pnl": 3590.3
         },
         "15": {
-          "n": 52,
-          "pnl": 2316.8
+          "n": 41,
+          "pnl": 6060.7
         },
         "16": {
-          "n": 29,
-          "pnl": 346.1
+          "n": 25,
+          "pnl": 1333.6
         },
         "17": {
-          "n": 24,
-          "pnl": 93.6
+          "n": 20,
+          "pnl": 328.3
         },
         "18": {
-          "n": 49,
-          "pnl": 384.1
+          "n": 39,
+          "pnl": 1223.4
         },
         "19": {
-          "n": 68,
-          "pnl": 664.7
+          "n": 49,
+          "pnl": 2886.3
         },
         "20": {
-          "n": 59,
-          "pnl": -175.8
+          "n": 47,
+          "pnl": 536.8
         },
         "21": {
-          "n": 29,
-          "pnl": 209.6
+          "n": 23,
+          "pnl": 818.7
         },
         "22": {
           "n": 1,
           "pnl": 6.6
         },
         "23": {
-          "n": 92,
-          "pnl": 810.8
+          "n": 72,
+          "pnl": 3012.3
         }
       },
-      "worst_day": -204.1,
-      "best_day": 8015.1,
+      "worst_day": -90.8,
+      "best_day": 8185.4,
       "best_day_date": "2026-09-04",
-      "top3_days_pnl": 14537.6,
-      "top3_days_share_pct": 35.0,
-      "sum_without_top3_days": 26993.1,
-      "oos_first_half_pnl": 23187.2,
-      "oos_second_half_pnl": 18343.5,
-      "pnl_from_hour13": 29331.9,
-      "hour13_share_pct": 70.6,
-      "leg1_only_pnl": 3321.1,
-      "pyramid_extra_pnl": 38209.6
+      "top3_days_pnl": 16409.4,
+      "top3_days_share_pct": 20.8,
+      "sum_without_top3_days": 62323.2,
+      "oos_first_half_pnl": 41068.6,
+      "oos_second_half_pnl": 37664.0,
+      "pnl_from_hour13": 38060.2,
+      "hour13_share_pct": 48.3,
+      "leg1_only_pnl": 15618.3,
+      "pyramid_extra_pnl": 63114.3
     }
   },
   "ساعت‌های مالک 13,14,15,1,2 (UTC) | ورود=level": {
     "net0.4": {
-      "n": 580,
+      "n": 465,
       "days_traded": 78,
-      "win_rate_pct": 64.0,
-      "sum_pnl": 61862.6,
-      "avg_pnl": 106.66,
+      "win_rate_pct": 75.5,
+      "sum_pnl": 84713.8,
+      "avg_pnl": 182.18,
       "best": 6242.0,
       "worst": -10.3,
-      "max_drawdown": 74.3,
-      "gross_profit": 63017.8,
-      "gross_loss": -1155.2,
+      "max_drawdown": 37.1,
+      "gross_profit": 85315.3,
+      "gross_loss": -601.5,
       "by_hour": {
         "1": {
-          "n": 162,
-          "pnl": 6329.8
+          "n": 134,
+          "pnl": 9493.1
         },
         "2": {
-          "n": 94,
-          "pnl": 3668.0
+          "n": 78,
+          "pnl": 6776.5
         },
         "13": {
-          "n": 183,
-          "pnl": 37980.8
+          "n": 140,
+          "pnl": 46950.8
         },
         "14": {
-          "n": 89,
-          "pnl": 7047.6
+          "n": 72,
+          "pnl": 10033.4
         },
         "15": {
-          "n": 52,
-          "pnl": 6836.4
+          "n": 41,
+          "pnl": 11460.0
         }
       },
-      "worst_day": -18.8,
-      "best_day": 8016.9,
+      "worst_day": -9.0,
+      "best_day": 8164.0,
       "best_day_date": "2026-09-04",
-      "top3_days_pnl": 15293.2,
-      "top3_days_share_pct": 24.7,
-      "sum_without_top3_days": 46569.4,
-      "oos_first_half_pnl": 32787.5,
-      "oos_second_half_pnl": 29075.1,
-      "pnl_from_hour13": 37980.8,
-      "hour13_share_pct": 61.4,
-      "leg1_only_pnl": 14913.8,
-      "pyramid_extra_pnl": 46948.8
+      "top3_days_pnl": 16814.5,
+      "top3_days_share_pct": 19.8,
+      "sum_without_top3_days": 67899.3,
+      "oos_first_half_pnl": 44087.9,
+      "oos_second_half_pnl": 40625.9,
+      "pnl_from_hour13": 46950.8,
+      "hour13_share_pct": 55.4,
+      "leg1_only_pnl": 18029.8,
+      "pyramid_extra_pnl": 66684.0
     },
     "gross": {
-      "n": 580,
+      "n": 465,
       "days_traded": 78,
-      "win_rate_pct": 65.0,
-      "sum_pnl": 62706.6,
-      "avg_pnl": 108.11,
+      "win_rate_pct": 76.1,
+      "sum_pnl": 85563.0,
+      "avg_pnl": 184.01,
       "best": 6246.0,
       "worst": -9.9,
-      "max_drawdown": 67.5,
-      "gross_profit": 63757.7,
-      "gross_loss": -1051.1,
+      "max_drawdown": 30.7,
+      "gross_profit": 86104.1,
+      "gross_loss": -541.1,
       "by_hour": {
         "1": {
-          "n": 162,
-          "pnl": 6509.4
+          "n": 134,
+          "pnl": 9679.9
         },
         "2": {
-          "n": 94,
-          "pnl": 3787.6
+          "n": 78,
+          "pnl": 6902.9
         },
         "13": {
-          "n": 183,
-          "pnl": 38284.8
+          "n": 140,
+          "pnl": 47246.0
         },
         "14": {
-          "n": 89,
-          "pnl": 7192.0
+          "n": 72,
+          "pnl": 10179.4
         },
         "15": {
-          "n": 52,
-          "pnl": 6932.8
+          "n": 41,
+          "pnl": 11554.8
         }
       },
-      "worst_day": -15.6,
-      "best_day": 8031.3,
+      "worst_day": -8.6,
+      "best_day": 8178.4,
       "best_day_date": "2026-09-04",
-      "top3_days_pnl": 15340.4,
-      "top3_days_share_pct": 24.5,
-      "sum_without_top3_days": 47366.2,
-      "oos_first_half_pnl": 33203.1,
-      "oos_second_half_pnl": 29503.5,
-      "pnl_from_hour13": 38284.8,
-      "hour13_share_pct": 61.1,
-      "leg1_only_pnl": 14913.8,
-      "pyramid_extra_pnl": 47792.8
+      "top3_days_pnl": 16867.3,
+      "top3_days_share_pct": 19.7,
+      "sum_without_top3_days": 68695.7,
+      "oos_first_half_pnl": 44514.7,
+      "oos_second_half_pnl": 41048.3,
+      "pnl_from_hour13": 47246.0,
+      "hour13_share_pct": 55.2,
+      "leg1_only_pnl": 18029.8,
+      "pyramid_extra_pnl": 67533.2
     }
   },
   "ساعت‌های مالک 13,14,15,1,2 (UTC) | ورود=grow": {
     "net0.4": {
-      "n": 580,
+      "n": 465,
       "days_traded": 78,
-      "win_rate_pct": 26.7,
-      "sum_pnl": 34238.4,
-      "avg_pnl": 59.03,
+      "win_rate_pct": 46.2,
+      "sum_pnl": 53427.9,
+      "avg_pnl": 114.9,
       "best": 6242.0,
-      "worst": -10.8,
-      "max_drawdown": 296.6,
-      "gross_profit": 37701.9,
-      "gross_loss": -3463.5,
+      "worst": -10.6,
+      "max_drawdown": 73.3,
+      "gross_profit": 55248.3,
+      "gross_loss": -1820.4,
       "by_hour": {
         "1": {
-          "n": 162,
-          "pnl": 1544.2
+          "n": 134,
+          "pnl": 3676.0
         },
         "2": {
-          "n": 94,
-          "pnl": 162.2
+          "n": 78,
+          "pnl": 2410.3
         },
         "13": {
-          "n": 183,
-          "pnl": 29135.5
+          "n": 140,
+          "pnl": 37839.0
         },
         "14": {
-          "n": 89,
-          "pnl": 1128.5
+          "n": 72,
+          "pnl": 3506.7
         },
         "15": {
-          "n": 52,
-          "pnl": 2268.0
+          "n": 41,
+          "pnl": 5995.9
         }
       },
-      "worst_day": -77.2,
-      "best_day": 8001.400000000001,
+      "worst_day": -38.8,
+      "best_day": 8152.1,
       "best_day_date": "2026-09-04",
-      "top3_days_pnl": 14407.7,
-      "top3_days_share_pct": 42.1,
-      "sum_without_top3_days": 19830.7,
-      "oos_first_half_pnl": 20214.5,
-      "oos_second_half_pnl": 14023.9,
-      "pnl_from_hour13": 29135.5,
-      "hour13_share_pct": 85.1,
-      "leg1_only_pnl": 4333.6,
-      "pyramid_extra_pnl": 29904.8
+      "top3_days_pnl": 15688.0,
+      "top3_days_share_pct": 29.4,
+      "sum_without_top3_days": 37739.9,
+      "oos_first_half_pnl": 29224.3,
+      "oos_second_half_pnl": 24203.6,
+      "pnl_from_hour13": 37839.0,
+      "hour13_share_pct": 70.8,
+      "leg1_only_pnl": 9798.7,
+      "pyramid_extra_pnl": 43629.2
     },
     "gross": {
-      "n": 580,
+      "n": 465,
       "days_traded": 78,
-      "win_rate_pct": 27.8,
-      "sum_pnl": 34718.4,
-      "avg_pnl": 59.86,
+      "win_rate_pct": 46.9,
+      "sum_pnl": 54002.7,
+      "avg_pnl": 116.13,
       "best": 6246.0,
       "worst": -10.0,
-      "max_drawdown": 263.0,
-      "gross_profit": 37998.8,
-      "gross_loss": -3280.4,
+      "max_drawdown": 68.9,
+      "gross_profit": 55705.1,
+      "gross_loss": -1702.4,
       "by_hour": {
         "1": {
-          "n": 162,
-          "pnl": 1651.8
+          "n": 134,
+          "pnl": 3801.2
         },
         "2": {
-          "n": 94,
-          "pnl": 223.0
+          "n": 78,
+          "pnl": 2490.3
         },
         "13": {
-          "n": 183,
-          "pnl": 29331.9
+          "n": 140,
+          "pnl": 38060.2
         },
         "14": {
-          "n": 89,
-          "pnl": 1194.9
+          "n": 72,
+          "pnl": 3590.3
         },
         "15": {
-          "n": 52,
-          "pnl": 2316.8
+          "n": 41,
+          "pnl": 6060.7
         }
       },
-      "worst_day": -74.0,
-      "best_day": 8015.4,
+      "worst_day": -36.8,
+      "best_day": 8166.5,
       "best_day_date": "2026-09-04",
-      "top3_days_pnl": 14447.3,
-      "top3_days_share_pct": 41.6,
-      "sum_without_top3_days": 20271.1,
-      "oos_first_half_pnl": 20464.5,
-      "oos_second_half_pnl": 14253.9,
-      "pnl_from_hour13": 29331.9,
-      "hour13_share_pct": 84.5,
-      "leg1_only_pnl": 4333.6,
-      "pyramid_extra_pnl": 30384.8
+      "top3_days_pnl": 15726.0,
+      "top3_days_share_pct": 29.1,
+      "sum_without_top3_days": 38276.7,
+      "oos_first_half_pnl": 29520.3,
+      "oos_second_half_pnl": 24482.4,
+      "pnl_from_hour13": 38060.2,
+      "hour13_share_pct": 70.5,
+      "leg1_only_pnl": 9798.7,
+      "pyramid_extra_pnl": 44204.0
     }
   }
 }
