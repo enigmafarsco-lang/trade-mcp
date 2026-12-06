@@ -27,3 +27,6 @@ logs/
 .idea/
 .vscode/
 .DS_Store
+
+# AI paper-trader replay outputs (regenerable)
+reports/ai_trader/

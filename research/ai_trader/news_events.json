@@ -1,0 +1,18 @@
+{
+  "_comment": "High-impact US events relevant to XAUUSD, Sep-Dec 2026 window. Times are release times converted to UTC. FOMC statement 14:00 ET (18:00 UTC during EDT, 19:00 UTC during EST). 8:30 ET releases are 12:30 UTC (EDT, to 2026-11-01) and 13:30 UTC (EST, after 2026-11-01). Sources: federalreserve.gov FOMC calendar; bls.gov 2026 release schedule (verified 2026-12-06 via web search). Only events inside 2026-08-17..2026-12-04 (the dataset span) are actionable; later ones are listed for completeness and ignored by the replay.",
+  "window_minutes_default": 20,
+  "events": [
+    {"utc": "2026-09-04T12:30:00+00:00", "name": "NFP August 2026 (Employment Situation)", "tier": "high"},
+    {"utc": "2026-09-10T12:30:00+00:00", "name": "PPI August 2026", "tier": "high"},
+    {"utc": "2026-09-11T12:30:00+00:00", "name": "CPI August 2026", "tier": "high"},
+    {"utc": "2026-09-16T18:00:00+00:00", "name": "FOMC decision 2026-09-16 (statement)", "tier": "high"},
+    {"utc": "2026-10-02T12:30:00+00:00", "name": "NFP September 2026 (Employment Situation)", "tier": "high"},
+    {"utc": "2026-10-14T12:30:00+00:00", "name": "CPI September 2026", "tier": "high"},
+    {"utc": "2026-10-15T12:30:00+00:00", "name": "PPI September 2026", "tier": "high"},
+    {"utc": "2026-10-28T18:00:00+00:00", "name": "FOMC decision 2026-10-28 (statement)", "tier": "high"},
+    {"utc": "2026-11-06T13:30:00+00:00", "name": "NFP October 2026 (Employment Situation)", "tier": "high"},
+    {"utc": "2026-11-10T13:30:00+00:00", "name": "CPI October 2026", "tier": "high"},
+    {"utc": "2026-11-13T13:30:00+00:00", "name": "PPI October 2026", "tier": "high"},
+    {"utc": "2026-12-04T13:30:00+00:00", "name": "NFP November 2026 (Employment Situation)", "tier": "high"}
+  ]
+}
