@@ -1,0 +1,46 @@
+[
+ {
+  "year": "2023",
+  "bars": 351969,
+  "median_spread": 0.2,
+  "waves": 608,
+  "trades": 608,
+  "net_usd": -2867.89,
+  "pf": 0.522,
+  "win_pct": 34.4,
+  "expectancy_R": -0.0943
+ },
+ {
+  "year": "2024",
+  "bars": 351927,
+  "median_spread": 0.2,
+  "waves": 464,
+  "trades": 464,
+  "net_usd": -2172.09,
+  "pf": 0.515,
+  "win_pct": 35.3,
+  "expectancy_R": -0.0936
+ },
+ {
+  "year": "2025",
+  "bars": 353081,
+  "median_spread": 0.16,
+  "waves": 413,
+  "trades": 413,
+  "net_usd": -1159.07,
+  "pf": 0.679,
+  "win_pct": 41.2,
+  "expectancy_R": -0.0561
+ },
+ {
+  "year": "2026",
+  "bars": 322470,
+  "median_spread": 0.26,
+  "waves": 465,
+  "trades": 465,
+  "net_usd": -738.66,
+  "pf": 0.797,
+  "win_pct": 42.8,
+  "expectancy_R": -0.0318
+ }
+]

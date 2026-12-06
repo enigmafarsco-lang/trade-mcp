@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import bisect
 import csv
+import gzip
 import json
 import math
 import statistics
@@ -59,6 +60,52 @@ def _parse_ts(raw: str) -> float | None:
     except ValueError:
         return None
     return v if 631152000.0 <= v <= 4102444800.0 else None
+
+
+def load_exness_csv(path: str | Path) -> list[dict]:
+    """داده‌ی Exness XAUUSDm که در `research/champions_upgrade/replay.py` استفاده شده.
+
+    ستون‌ها: `time_utc,open,high,low,close,tick_volume,spread_avg,spread_min,spread_max`
+    برخلاف اکسپورت MT5، اینجا **اسپرد واقعی هر دقیقه** هست (واحد point،
+    ۱ point = ۰.۰۰۱ دلار) و کندل‌ها bid هستند. اسپرد در `sp` نگه داشته می‌شود.
+    """
+    path = Path(path).expanduser()
+    opener = gzip.open if path.suffix == ".gz" else open
+    bars: list[dict] = []
+    with opener(path, "rt", encoding="utf-8", errors="replace") as fh:
+        rdr = csv.DictReader(fh)
+        for row in rdr:
+            try:
+                ts = datetime.strptime(row["time_utc"], "%Y-%m-%d %H:%M:%S") \
+                    .replace(tzinfo=timezone.utc).timestamp()
+                o, h, l, c = (float(row[k]) for k in ("open", "high", "low", "close"))
+            except (KeyError, ValueError, TypeError):
+                continue
+            if not (h >= l and c > 0):
+                continue
+            try:
+                sp = float(row.get("spread_avg") or 0.0) * 0.001
+            except (TypeError, ValueError):
+                sp = 0.0
+            # سقف معقول: اسپرد طلا بالای ۲ دلار یعنی داده‌ی خبری/خراب
+            sp = max(0.05, min(sp, 2.0)) if sp > 0 else 0.0
+            bars.append({"ts": ts, "o": o, "h": h, "l": l, "c": c,
+                         "v": float(row.get("tick_volume") or 0.0), "sp": sp})
+    bars.sort(key=lambda b: b["ts"])
+    dedup: list[dict] = []
+    last = None
+    for b in bars:
+        if b["ts"] != last:
+            dedup.append(b)
+            last = b["ts"]
+    return dedup
+
+
+def spread_series(bars: list[dict], default: float = 0.16) -> list[float]:
+    """اسپرد هر کندل. اگر داده اسپرد ندارد (اکسپورت MT5) همان ثابت برمی‌گردد."""
+    if any(b.get("sp") for b in bars):
+        return [b.get("sp") or default for b in bars]
+    return [default] * len(bars)
 
 
 def load_mt5_csv(path: str | Path) -> list[dict]:
@@ -504,6 +551,7 @@ class Variant:
     max_hold: float = 300.0
     # مدیریت
     cooldown_after_exit: float = 60.0
+    real_spread: bool = False      # اگر داده اسپرد هر کندل دارد، از همان استفاده کن
     months_block: tuple[int, ...] = ()   # ماه‌های میلادی که معامله نمی‌شود
     side_allow: tuple[int, ...] = (1, -1)  # فقط این جهت‌ها
     # واقع‌گرایی
@@ -524,6 +572,7 @@ def simulate(bars: list[dict], spots: list[dict], v: Variant, risk_usd: float = 
     n = len(bars)
     if n < 30 or not spots:
         return {"trades": [], "stats": {}}
+    spreads = spread_series(bars, costs.spread) if getattr(v, "real_spread", False) else None
     spread_half = costs.half_spread if v.pay_costs else 0.0
     comm = costs.commission_price if v.pay_costs else 0.0
 
@@ -594,6 +643,8 @@ def simulate(bars: list[dict], spots: list[dict], v: Variant, risk_usd: float = 
             continue
 
         # ── ورود ──
+        if spreads is not None:
+            spread_half = spreads[i] * 0.5
         if v.entry_mode == "close":
             j = i + 1
             if j >= n:
@@ -824,6 +875,7 @@ K = 0.10  # k × میانه ATR روزانه
 
 VARIANTS: dict[str, Variant] = {
     "base": Variant(name="base"),
+    "base_real_spread": Variant(name="base_real_spread", real_spread=True),
     "no_costs": Variant(name="no_costs", pay_costs=False),
     "costs_no_intrabar": Variant(name="costs_no_intrabar", intrabar_stops=False),
     "no_costs_no_intrabar_no_gap": Variant(name="naked", intrabar_stops=False,

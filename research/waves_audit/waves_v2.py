@@ -364,6 +364,31 @@ def cmd_test(args) -> None:
         print(f"\nwritten {args.json}")
 
 
+# ═══════════════════════════ ۵) آزمون ۲۰۲۶ (خارج‌نمونه‌ی واقعی) ═══════════════════════════
+
+def cmd_oos2026(args) -> None:
+    """۲۰۲۶ هیچ‌وقت در انتخاب پارامتر استفاده نشد. یک بار، همین حالا، به‌عنوان حکم."""
+    years = [(y, A.load_exness_csv(p)) for y, p in
+             (("2023", args.csv2023), ("2024", args.csv2024),
+              ("2025", args.csv2025), ("2026", args.csv2026)) if p]
+    print(f"{'year':6s} {'bars':>8s} {'med spread':>10s} {'waves':>6s} {'trades':>6s} "
+          f"{'net$':>8s} {'PF':>5s} {'WR%':>5s} {'R/trade':>8s}")
+    for label, bars in years:
+        sp = A.spread_series(bars)
+        mm = A.vol_floor(bars, DEF["min_size_floor_k"])
+        waves = detect_bursts(bars, args.mult, DEF["look"], args.giveback,
+                              DEF["max_dur"], min_size=mm)
+        costs = A.Costs(spread=sorted(sp)[len(sp) // 2], commission_per_lot=args.cost_comm)
+        r = simulate_waves(bars, waves, costs=costs, risk_usd=args.risk)
+        s = r["stats"]
+        print(f"{label:6s} {len(bars):8,d} {sorted(sp)[len(sp)//2]:10.2f} {len(waves):6d} "
+              f"{s.get('n',0):6d} {s.get('net_usd',0):8.0f} {s.get('pf',0):5.2f} "
+              f"{s.get('win_pct',0):5.1f} {s.get('expectancy_R',0):8.3f}", flush=True)
+        if label == "2026" and args.detail:
+            print("  reasons:", s.get("reasons"))
+            print("  monthly:", [(m["month"], m["n"], m["R"]) for m in A.monthly if False] or "")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="burst-wave engine: start/end of big waves + time stats")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -386,6 +411,18 @@ def main() -> int:
     t.add_argument("--cost-comm", type=float, default=7.0)
     t.add_argument("--json", default="")
     t.set_defaults(func=cmd_test)
+
+    o = sub.add_parser("oos2026", help="final verdict: the burst engine on untouched 2026 data")
+    o.add_argument("--csv2023", default="")
+    o.add_argument("--csv2024", default="")
+    o.add_argument("--csv2025", default="")
+    o.add_argument("--csv2026", required=True)
+    o.add_argument("--mult", type=float, default=DEF["mult"])
+    o.add_argument("--giveback", type=float, default=DEF["giveback"])
+    o.add_argument("--risk", type=float, default=50.0)
+    o.add_argument("--cost-comm", type=float, default=7.0)
+    o.add_argument("--detail", action="store_true")
+    o.set_defaults(func=cmd_oos2026)
 
     a = ap.parse_args()
     a.func(a)
