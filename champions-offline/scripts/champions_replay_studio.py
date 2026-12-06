@@ -19,9 +19,7 @@ then open the printed URL. Bind 0.0.0.0 so it also works through a proxy/preview
 from __future__ import annotations
 
 import argparse
-import io
 import json
-import os
 import re
 import sys
 import threading
@@ -36,7 +34,7 @@ import champions_offline_report as cor  # noqa: E402  (sets up KIT/snapshot path
 
 TF_SECONDS = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600}
 STUDIO_CACHE = "champions_studio_cache.json"
-DATA_DIR = ROOT / "data_in"  # uploaded / copied-in CSV files land here
+DATA_DIR = ROOT / "data_in"  # files copied in from the page land here
 
 
 def aggregate(bars, sec):
@@ -82,9 +80,9 @@ class Studio:
         self.results = {}
         self.status = {v: {"state": "queued"} for v in self.variants}
         self.lock = threading.Lock()
-        self._gen = 0
         self.data_path = None
         self.data_sig = ""
+        self._gen = 0
         self._load_data()
         self.min_h1_atr = a.min_h1_atr
         if self.min_h1_atr is None:
@@ -118,13 +116,13 @@ class Studio:
             self.data_sig = "logs|" + "|".join(f"{f.name}:{f.stat().st_size}" for f in files)
             self.source = f"recorded ticks: {len(files)} files"
         else:
-            # Boot with NO data (like the wave studio B-66): the page opens and
-            # the owner uploads / selects a CSV from the data bar.
+            # Booted without data: the page opens and the CSV is copied in
+            # from the data bar (POST /api/load), like the wave studio.
             self.bars, self.spreads = [], []
             self.spec = dict(cor.DEFAULT_SPEC)
             self.data_path = None
             self.data_sig = "empty"
-            self.source = "no data yet — upload or select a CSV"
+            self.source = "no data yet - choose a CSV file above"
             self.median_close = 2600.0
             self.range = [0, 0]
             return
@@ -180,9 +178,38 @@ class Studio:
         except Exception:
             pass
 
-    # ---- data switching (upload / select) ----------------------------------
+    # ---- replay -----------------------------------------------------------
+    def start(self):
+        if self.pending and self.bars:
+            threading.Thread(target=self._worker, args=(self._gen,), daemon=True).start()
+
+    def _worker(self, gen=0):
+        for name in list(self.pending):
+            if gen != self._gen:
+                return  # data switched under us; the new worker owns the run
+            with self.lock:
+                self.status[name] = {"state": "running", "started": time.time()}
+            try:
+                kw = dict(spec=self.spec, enable_accel_engines=False, risk_pct=self.risk,
+                          min_h1_atr=self.min_h1_atr, initial_capital_usd=self.capital)
+                knobs = cor.VARIANTS[name]
+                factory = (lambda: cor.LabChampions(**kw, **knobs)) if knobs else (lambda: cor.ChampionsPaperEngine(**kw))
+                t0 = time.time()
+                res = cor.replay(self.bars, self.spreads, engine_factory=factory, commission_per_lot=self.commission)
+                if gen != self._gen:
+                    return  # data switched mid-replay; discard the stale result
+                el = round(time.time() - t0, 1)
+                with self.lock:
+                    self.results[name] = {"summary": res.summary, "trades": res.trades, "elapsed": el}
+                    self.status[name] = {"state": "done", "elapsed": el}
+                self._save_cache(name)
+            except Exception as e:  # noqa: BLE001
+                with self.lock:
+                    self.status[name] = {"state": "error", "error": str(e)}
+
+    # ---- data copy-in / region selection ----------------------------------
     def switch_data(self, path: Path, source_label: str | None = None) -> dict:
-        """Load a new CSV at runtime and replay all variants on it."""
+        """A CSV copied in from the page becomes the new data; variants replay."""
         bars, spreads, meta = cor.load_m1_any(path, 0.30)
         if not bars:
             raise ValueError("no usable bars parsed from that file")
@@ -208,89 +235,19 @@ class Studio:
         self.start()
         return self.meta()
 
-    @staticmethod
-    def _looks_like_candles(p: Path) -> bool:
-        try:
-            with open(p, "rb") as fh:
-                head = fh.read(4096)
-            if head[:2] == b"\x1f\x8b":
-                import gzip as _gz
-                head = _gz.GzipFile(fileobj=io.BytesIO(head)).read(4096)
-            t = head.decode("utf-8", "ignore").lower()
-            if "open" in t and "close" in t:
-                return True
-            first = t.splitlines()[0] if t.splitlines() else ""
-            return bool(re.match(r"\s*\d{4}[.\-/]\d{2}[.\-/]\d{2}", first))
-        except Exception:
-            return False
-
-    def list_files(self) -> list[dict]:
-        """CSV candidates near the app (validated by a header sniff)."""
-        roots = [DATA_DIR, ROOT, ROOT.parent, Path.cwd(),
-                 Path.home() / "lat-audit", Path("/home/user/trade-mcp/incoming")]
-        skip = {"__pycache__", ".git", "snapshot", "node_modules", ".venv", "venv"}
-        found: dict[str, dict] = {}
-        for root in roots:
-            try:
-                root = root.resolve()
-            except Exception:
-                continue
-            if not root.is_dir():
-                continue
-            for dirpath, dirnames, filenames in os.walk(root):
-                depth = len(Path(dirpath).relative_to(root).parts) if Path(dirpath) != root else 0
-                if depth > 3:
-                    dirnames[:] = []
-                    continue
-                dirnames[:] = [d for d in dirnames if d not in skip and not d.endswith("egg-info")]
-                for fn in filenames:
-                    low = fn.lower()
-                    if not (low.endswith(".csv") or low.endswith(".csv.gz") or low.endswith(".txt")):
-                        continue
-                    fp = Path(dirpath) / fn
-                    key = str(fp)
-                    if key in found:
-                        continue
-                    try:
-                        if not self._looks_like_candles(fp):
-                            continue
-                        found[key] = {"name": fn, "path": key, "size": fp.stat().st_size}
-                    except Exception:
-                        continue
-        out = sorted(found.values(),
-                     key=lambda d: (0 if ("xau" in d["name"].lower() or "gold" in d["name"].lower()) else 1,
-                                    -d["size"]))
-        return out[:60]
-
-    # ---- replay -----------------------------------------------------------
-    def start(self):
-        if self.pending and self.bars:
-            threading.Thread(target=self._worker, args=(self._gen,), daemon=True).start()
-
-    def _worker(self, gen: int = 0):
-        for name in list(self.pending):
-            if gen != self._gen:
-                return  # data switched under us; a fresh worker owns the run
-
-            with self.lock:
-                self.status[name] = {"state": "running", "started": time.time()}
-            try:
-                kw = dict(spec=self.spec, enable_accel_engines=False, risk_pct=self.risk,
-                          min_h1_atr=self.min_h1_atr, initial_capital_usd=self.capital)
-                knobs = cor.VARIANTS[name]
-                factory = (lambda: cor.LabChampions(**kw, **knobs)) if knobs else (lambda: cor.ChampionsPaperEngine(**kw))
-                t0 = time.time()
-                res = cor.replay(self.bars, self.spreads, engine_factory=factory, commission_per_lot=self.commission)
-                if gen != self._gen:
-                    return  # data switched mid-replay; discard stale result
-                el = round(time.time() - t0, 1)
-                with self.lock:
-                    self.results[name] = {"summary": res.summary, "trades": res.trades, "elapsed": el}
-                    self.status[name] = {"state": "done", "elapsed": el}
-                self._save_cache(name)
-            except Exception as e:  # noqa: BLE001
-                with self.lock:
-                    self.status[name] = {"state": "error", "error": str(e)}
+    def selection(self, name, frm, to):
+        rows = [b for b in self.bars if frm <= b[0] <= to]
+        csv = "ts,datetime,open,high,low,close\n" + "\n".join(
+            f"{int(b[0])},{time.strftime('%Y-%m-%d %H:%M', time.gmtime(b[0]))},{b[1]},{b[2]},{b[3]},{b[4]}"
+            for b in rows)
+        payload = self.trades_payload(name)
+        trs = [t for t in payload.get("trades", [])
+               if t.get("opened_at") is not None and frm <= t["opened_at"] <= to]
+        return {"from": frm, "to": to, "bars": len(rows), "trades": trs,
+                "net": round(sum(t["net"] or 0 for t in trs), 2),
+                "wins": sum(1 for t in trs if (t["net"] or 0) > 0),
+                "losses": sum(1 for t in trs if (t["net"] or 0) < 0),
+                "csv": csv, "chars": len(csv)}
 
     # ---- API payloads -----------------------------------------------------
     def meta(self):
@@ -349,6 +306,11 @@ th{color:var(--sub);font-weight:500}td:first-child,th:first-child{text-align:lef
 #tradeList{max-height:340px;overflow:auto}
 tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}tr.trade.sel{background:rgba(59,130,246,.22)}
 #report{font-family:var(--mono);font-size:12px;white-space:pre-wrap;max-height:340px;overflow:auto;color:var(--text)}
+#selbox{position:absolute;border:1px dashed #3b82f6;background:rgba(59,130,246,.14);pointer-events:none;display:none;z-index:4}
+#selwrap{margin:0 16px 16px}
+#selpre{margin:0;background:#0a0f1c;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:11px;max-height:240px;overflow:auto;color:var(--sub);font-family:var(--mono)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#16314f;border:1px solid #2a5b91;padding:8px 16px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20;font-size:13px}
+#toast.on{opacity:1}
 .monthly{margin:0 16px 16px}
 @media(max-width:900px){.grid{grid-template-columns:1fr}}
 </style></head>
@@ -358,14 +320,8 @@ tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}tr.trade.
   <span class="badge" id="meta">loading…</span>
   <span style="flex:1"></span>
   <label class="badge">variant <select id="variant"></select></label>
-  <div style="flex-basis:100%;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-    <span class="badge">📂 data:</span>
-    <input type="file" id="fileIn" accept=".csv,.csv.gz,.txt" style="font-size:12px;color:var(--sub)">
-    <select id="fileSel" style="max-width:380px"></select>
-    <button id="loadSel">Load selected</button>
-    <button id="refreshFiles">↻ files</button>
-    <span class="badge" id="loadMsg"></span>
-  </div>
+  <label class="badge">📂 data <input type="file" id="fileIn" accept=".csv,.csv.gz,.txt" style="font-size:12px"></label>
+  <span class="badge" id="loadMsg"></span>
   <label class="badge">timeframe <select id="tf"></select></label>
   <button id="resetZoom">Reset zoom</button>
 </header>
@@ -373,19 +329,29 @@ tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}tr.trade.
 <div id="chartWrap">
   <div id="toolbar"><button id="zoomIn">＋</button><button id="zoomOut">－</button></div>
   <canvas id="chart"></canvas>
+  <div id="selbox"></div>
   <div id="readout"></div>
-  <div id="hint">drag = pan · wheel = zoom · click a trade dot or a row = inspect</div>
+  <div id="hint">drag = select region · shift+drag = pan · wheel = zoom · double-click = zoom to selection · click a trade = inspect</div>
+</div>
+<div class="panel" id="selwrap"><h2>Region selection</h2>
+  <div id="selkv" class="badge">Drag a region on the chart — its candles, trades and net will appear here.</div>
+  <div style="margin:8px 0"><button id="copycsv">Copy CSV</button> <button id="copyjson">Copy JSON</button> <button id="zoomsel">Zoom to selection</button> <button id="clearsel">Clear</button></div>
+  <pre id="selpre">—</pre>
 </div>
 <div class="grid">
   <div class="panel"><h2>Trades <span id="tradeCount" class="badge"></span></h2><div id="tradeList"></div></div>
   <div class="panel"><h2>Trade report</h2><div id="report">Click a trade (row or chart dot) to see entry → exit, legs, R, MFE/MAE and exit reason.</div></div>
 </div>
+<div id="toast"></div>
 <div class="panel monthly"><h2>Monthly breakdown</h2><div id="monthly"></div></div>
 <script>
 let META=null, CANDLES=[], TF=null, VARIANT=null, TRADES=[], SUMMARY=null, MONTHLY=[];
 let view={start:0,count:220}, hover=null, selected=null, dpr=window.devicePixelRatio||1;
+let sel=null, SELCACHE=null, LAST=null;
+const PT=10, PB=22;
 const cv=document.getElementById('chart'), ctx=cv.getContext('2d');
 const $=id=>document.getElementById(id);
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),2200);}
 function fmt$(x){if(x==null)return '–';const s=x<0?'−':'+';return s+'$'+Math.abs(x).toFixed(2);}
 function cls(x){return x>0?'pos':(x<0?'neg':'');}
 function tsStr(ts,full){const d=new Date(ts*1000);const p=n=>String(n).padStart(2,'0');
@@ -396,7 +362,7 @@ function lowerBound(arr,ts){let lo=0,hi=arr.length;while(lo<hi){const m=(lo+hi)>
 function idxForTime(ts){if(!CANDLES.length)return 0;const i=lowerBound(CANDLES,ts);return Math.min(i,CANDLES.length-1);}
 
 async function loadMeta(){META=await j('/api/meta');
-  $('meta').textContent=`${META.symbol} · ${META.source} · ${META.bars.toLocaleString()} M1 bars · ${tsStr(META.range[0],true)} → ${tsStr(META.range[1],true)} UTC`;
+  $('meta').textContent=`${META.symbol} · ${META.source} · ${META.bars.toLocaleString()} M1 bars${META.bars?' · '+tsStr(META.range[0],true)+' → '+tsStr(META.range[1],true)+' UTC':''}`;
   const vs=$('variant');vs.innerHTML='';META.variants.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;vs.appendChild(o);});
   VARIANT=META.variants[0];vs.value=VARIANT;
   const ts=$('tf');ts.innerHTML='';META.timeframes.forEach(t=>{const o=document.createElement('option');o.value=t;o.textContent=t;ts.appendChild(o);});
@@ -492,17 +458,55 @@ function draw(){const W=cv.clientWidth,H=cv.clientHeight;ctx.clearRect(0,0,W,H);
     const i=Math.round(s+(mx-padL)/plotW*n-0.5);if(i>=s&&i<s+n){const c=CANDLES[i];
       $('readout').textContent=`${tsStr(c[0],true)}  O${c[1]} H${c[2]} L${c[3]} C${c[4]}`;}}
 }
+// ---- region selection (drag with the mouse) ------------------------------
+function drawSelBox(){const box=$('selbox');if(!sel){box.style.display='none';return;}
+  const x1=Math.min(sel.x1,sel.x2),x2=Math.max(sel.x1,sel.x2);
+  box.style.display='block';box.style.left=x1+'px';box.style.top=PT+'px';
+  box.style.width=Math.max(1,x2-x1)+'px';box.style.height=(cv.clientHeight-PT-PB)+'px';}
+function pxToIndex(px){const W=cv.clientWidth,padL=8,padR=64,n=view.count;
+  const plotW=W-padL-padR;const s=view.start;
+  return Math.max(0,Math.min(CANDLES.length-1, s+Math.floor((px-padL)/plotW*n)));}
+async function selectRange(i1,i2){
+  const a=Math.min(i1,i2),b=Math.max(i1,i2);
+  const frm=CANDLES[a][0],to=CANDLES[b][0]; LAST={start:a,to:b};
+  $('selkv').textContent='reading…';
+  try{
+    const d=await j('/api/selection?variant='+encodeURIComponent(VARIANT)+'&from='+Math.floor(frm)+'&to='+Math.ceil(to));
+    SELCACHE=d;
+    $('selkv').innerHTML=`${tsStr(d.from,true)} → ${tsStr(d.to,true)} UTC<br>`+
+      `candles <b>${d.bars}</b> · trades <b>${d.trades.length}</b> (W ${d.wins} / L ${d.losses}) · net <b class="${cls(d.net)}">${fmt$(d.net)}</b>`;
+    $('selpre').textContent=d.csv.slice(0,3000)+(d.chars>3000?'\n…':'');
+    try{await navigator.clipboard.writeText(d.csv);toast(`${d.bars} candles copied`);}
+    catch(_){toast(`${d.bars} candles ready (Copy CSV button)`);}
+  }catch(err){$('selkv').textContent='error: '+err.message;}
+}
+function zoomToSel(){if(!LAST){toast('Drag a region first');return;}
+  view.start=LAST.start;view.count=Math.max(20,LAST.to-LAST.start+1);
+  sel=null;drawSelBox();draw();toast('Zoomed to selection');}
+function clearSel(){sel=null;SELCACHE=null;LAST=null;drawSelBox();
+  $('selkv').textContent='Drag a region on the chart — its candles, trades and net will appear here.';$('selpre').textContent='—';}
+
 // ---- interaction ------------------------------------------------------
-let dragging=false,dragX=0,dragStart=0;
-cv.addEventListener('mousedown',e=>{dragging=true;dragX=e.clientX;dragStart=view.start;});
-window.addEventListener('mouseup',()=>dragging=false);
+let dragging=false,dragX=0,dragStart=0,dragMode='sel';
+cv.addEventListener('mousedown',e=>{dragging=true;dragX=e.clientX;dragStart=view.start;
+  const r=cv.getBoundingClientRect();const mx=e.clientX-r.left;
+  if(e.shiftKey){dragMode='pan';}else{dragMode='sel';sel={x1:mx,x2:mx};drawSelBox();}});
+window.addEventListener('mouseup',e=>{if(!dragging)return;dragging=false;
+  if(dragMode==='sel'&&sel){const r=cv.getBoundingClientRect();const mx=e.clientX-r.left;
+    sel.x2=mx;drawSelBox();
+    if(Math.abs(sel.x2-sel.x1)>8){selectRange(pxToIndex(sel.x1),pxToIndex(sel.x2));}
+    else{sel=null;drawSelBox();}}});
 cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();const mx=e.clientX-r.left,my=e.clientY-r.top;
-  if(dragging){const plotW=cv.clientWidth-72;const per=plotW/view.count;view.start=dragStart-Math.round((e.clientX-dragX)/per);draw();}
-  else{hover={mx,my};draw();}});
+  if(dragging){
+    if(dragMode==='pan'){const plotW=cv.clientWidth-72;const per=plotW/view.count;view.start=dragStart-Math.round((e.clientX-dragX)/per);draw();}
+    else if(sel){sel.x2=mx;drawSelBox();}
+    return;}
+  hover={mx,my};draw();});
 cv.addEventListener('mouseleave',()=>{hover=null;$('readout').textContent='';draw();});
 cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect();const mx=e.clientX-r.left;
   const plotW=cv.clientWidth-72;const frac=(mx-8)/plotW;const anchor=view.start+frac*view.count;
   const f=e.deltaY>0?1.2:1/1.2;view.count=Math.round(view.count*f);view.start=Math.round(anchor-frac*view.count);draw();},{passive:false});
+cv.addEventListener('dblclick',()=>{if(LAST)zoomToSel();});
 cv.addEventListener('click',e=>{if(Math.abs(e.clientX-dragX)>4)return;const r=cv.getBoundingClientRect();const mx=e.clientX-r.left,my=e.clientY-r.top;
   const W=cv.clientWidth,padL=8,padR=64,plotW=W-padL-padR;const s=view.start,n=view.count;
   const x=i=>padL+(i-s+0.5)*plotW/n;
@@ -513,33 +517,27 @@ cv.addEventListener('click',e=>{if(Math.abs(e.clientX-dragX)>4)return;const r=cv
   let best=-1,bd=14;TRADES.forEach((t,i)=>{const ei=idxForTime(t.opened_at),xi=idxForTime(t.closed_at);
     [[x(ei),y(t.entry)],[x(xi),y(t.exit)]].forEach(([px,py])=>{const d=Math.hypot(px-mx,py-my);if(d<bd){bd=d;best=i;}});});
   if(best>=0)selectTrade(best,false);});
-// ---- data select / upload (copies the file INTO the app, then replays) ----
-async function loadFiles(){try{const d=await j('/api/files');const sel=$('fileSel');sel.innerHTML='';
-  if(!d.files.length){const o=document.createElement('option');o.textContent='(no CSV found — upload one)';sel.appendChild(o);return;}
-  d.files.forEach(f=>{const o=document.createElement('option');o.value=f.path;
-    o.textContent=f.name+' ('+(f.size/1048576).toFixed(1)+' MB)';if(f.path===d.current)o.selected=true;sel.appendChild(o);});}catch(e){}}
-async function afterDataSwitch(){selected=null;SUMMARY=null;TRADES=[];MONTHLY=[];renderCards();renderTrades();renderMonthly();draw();
-  await loadMeta();loadFiles();}
+$('variant').addEventListener('change',async e=>{VARIANT=e.target.value;selected=null;SUMMARY=null;clearSel();await loadTrades();poll();});
+$('tf').addEventListener('change',async e=>{TF=e.target.value;clearSel();await loadCandles();});
+$('copycsv').addEventListener('click',()=>{if(!SELCACHE)return toast('Drag a region first');
+  navigator.clipboard.writeText(SELCACHE.csv).then(()=>toast('CSV copied')).catch(()=>toast('copy failed'));});
+$('copyjson').addEventListener('click',()=>{if(!SELCACHE)return toast('Drag a region first');
+  const d=SELCACHE;const payload={from:d.from,to:d.to,bars:d.bars,trades:d.trades,net:d.net,wins:d.wins,losses:d.losses};
+  navigator.clipboard.writeText(JSON.stringify(payload,null,1)).then(()=>toast('JSON copied')).catch(()=>toast('copy failed'));});
+$('zoomsel').addEventListener('click',zoomToSel);
+$('clearsel').addEventListener('click',clearSel);
 $('fileIn').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
-  $('loadMsg').textContent='copying '+f.name+' into the app …';
+  $('loadMsg').textContent='copying '+f.name+' into the app…';
   try{const r=await fetch('/api/load?name='+encodeURIComponent(f.name),{method:'POST',body:f});
     const d=await r.json();if(!r.ok||d.error)throw new Error(d.error||('HTTP '+r.status));
-    $('loadMsg').textContent='✓ copied: '+f.name+' — replay running, trades will appear';await afterDataSwitch();
+    $('loadMsg').textContent='✓ copied: '+f.name+' — replay running';
+    selected=null;SUMMARY=null;clearSel();await loadMeta();
   }catch(err){$('loadMsg').textContent='✗ '+err.message;}});
-$('loadSel').addEventListener('click',async()=>{const p=$('fileSel').value;if(!p)return;
-  $('loadMsg').textContent='loading selected file …';
-  try{const r=await fetch('/api/select?path='+encodeURIComponent(p),{method:'POST'});
-    const d=await r.json();if(!r.ok||d.error)throw new Error(d.error||('HTTP '+r.status));
-    $('loadMsg').textContent='✓ loaded — replay running';await afterDataSwitch();
-  }catch(err){$('loadMsg').textContent='✗ '+err.message;}});
-$('refreshFiles').addEventListener('click',loadFiles);
-$('variant').addEventListener('change',async e=>{VARIANT=e.target.value;selected=null;SUMMARY=null;await loadTrades();poll();});
-$('tf').addEventListener('change',async e=>{TF=e.target.value;await loadCandles();});
 $('resetZoom').addEventListener('click',()=>{view.count=Math.min(220,CANDLES.length);view.start=CANDLES.length-view.count;draw();});
 $('zoomIn').addEventListener('click',()=>{view.count=Math.round(view.count/1.3);draw();});
 $('zoomOut').addEventListener('click',()=>{view.count=Math.round(view.count*1.3);draw();});
 window.addEventListener('resize',resize);
-loadMeta().then(()=>{resize();loadFiles();});
+loadMeta().then(resize);
 </script>
 </body></html>"""
 
@@ -554,9 +552,32 @@ def make_handler(studio):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
             self.end_headers()
             self.wfile.write(data)
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            q = parse_qs(u.query)
+            if u.path == "/":
+                self._send(200, HTML, "text/html; charset=utf-8")
+            elif u.path == "/api/meta":
+                self._send(200, json.dumps(studio.meta()), "application/json")
+            elif u.path == "/api/candles":
+                tf = (q.get("tf") or [studio.default_tf])[0]
+                tf = tf if tf in TF_SECONDS else studio.default_tf
+                self._send(200, json.dumps({"tf": tf, "candles": studio.candles[tf]}), "application/json")
+            elif u.path == "/api/selection":
+                name = (q.get("variant") or [studio.variants[0]])[0]
+                try:
+                    frm = int(float((q.get("from") or ["0"])[0])); to = int(float((q.get("to") or ["0"])[0]))
+                except ValueError:
+                    frm, to = 0, 0
+                self._send(200, json.dumps(studio.selection(name, frm, to)), "application/json")
+            elif u.path == "/api/trades":
+                name = (q.get("variant") or [studio.variants[0]])[0]
+                self._send(200, json.dumps(studio.trades_payload(name)), "application/json")
+            else:
+                self._send(404, "not found", "text/plain")
 
         def do_POST(self):
             u = urlparse(self.path)
@@ -579,43 +600,12 @@ def make_handler(studio):
                     DATA_DIR.mkdir(parents=True, exist_ok=True)
                     dest = DATA_DIR / name
                     dest.write_bytes(raw)
-                    meta = studio.switch_data(dest, f"upload: {name}")
-                    self._send(200, json.dumps({"ok": True, "meta": meta}), "application/json")
-                except Exception as e:  # noqa: BLE001
-                    self._send(400, json.dumps({"error": str(e)}), "application/json")
-                return
-            if u.path == "/api/select":
-                want = (q.get("path") or [""])[0]
-                allowed = {f["path"] for f in studio.list_files()}
-                if want not in allowed:
-                    return self._send(400, json.dumps({"error": "file not in candidate list"}), "application/json")
-                try:
-                    meta = studio.switch_data(Path(want), f"selected: {Path(want).name}")
+                    meta = studio.switch_data(dest, f"copied in: {name}")
                     self._send(200, json.dumps({"ok": True, "meta": meta}), "application/json")
                 except Exception as e:  # noqa: BLE001
                     self._send(400, json.dumps({"error": str(e)}), "application/json")
                 return
             self._send(404, "not found", "text/plain")
-
-        def do_GET(self):
-            u = urlparse(self.path)
-            q = parse_qs(u.query)
-            if u.path == "/":
-                self._send(200, HTML, "text/html; charset=utf-8")
-            elif u.path == "/api/meta":
-                self._send(200, json.dumps(studio.meta()), "application/json")
-            elif u.path == "/api/candles":
-                tf = (q.get("tf") or [studio.default_tf])[0]
-                tf = tf if tf in TF_SECONDS else studio.default_tf
-                self._send(200, json.dumps({"tf": tf, "candles": studio.candles[tf]}), "application/json")
-            elif u.path == "/api/files":
-                cur = str(studio.data_path) if studio.data_path else ""
-                self._send(200, json.dumps({"files": studio.list_files(), "current": cur}), "application/json")
-            elif u.path == "/api/trades":
-                name = (q.get("variant") or [studio.variants[0]])[0]
-                self._send(200, json.dumps(studio.trades_payload(name)), "application/json")
-            else:
-                self._send(404, "not found", "text/plain")
     return H
 
 
