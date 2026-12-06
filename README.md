@@ -38,7 +38,8 @@
 trade-mcp/
 ├── src/trade_mcp/
 │   ├── server.py        # ۱۹ ابزار MCP + ۲ پرامپت آماده
-│   ├── ai_cycle.py      # قرارداد امن چرخهٔ تصمیم OpenCode (بدون اجرای سفارش)
+│   ├── ai_cycle.py      # قرارداد advisory قبلی برای تصمیم OpenCode (بدون اجرای سفارش)
+│   ├── causal_replay.py # replay علّی paper روی tick/M1 محلی، بدون live/OpenCode
 │   ├── analysis.py      # تحلیل مولتی‌تایم‌فریم + سناریوی قیمت‌خورده
 │   ├── indicators.py    # EMA/RSI/ATR/ADX/Bollinger/Donchian/Swing (بدون numpy)
 │   ├── risk.py          # حجم بر اساس ریسک، اعتبارسنجی سفارش، گاردها
@@ -138,6 +139,27 @@ proposal یا سفارش نمی‌سازد. راهنمای کامل تحقیق �
 > «طلا را در M15 و H1 و H4 بررسی کن، سناریوی معاملاتی با حد ضرر و دو هدف بده و
 > حجم را بر اساس ۰.۵٪ ریسک حساب حساب کن.»
 
+## پژوهش paper آفلاین و علّی Gold/XAUUSD
+
+فعلاً مسیر درست آزمایش، فایل محلی tick یا M1 است؛ نه دیدن live MT5 و نه ورود به
+OpenCode. `src/trade_mcp/causal_replay.py` برای هر cutoff فقط prefix گذشته را به
+callback مدل می‌دهد، سپس entry را از quote/bar بعدی می‌خواند و بعد از ثبت تصمیم
+رکوردهای آینده را ترتیبی برای SL/TP/horizon مصرف می‌کند. entry price، bid/ask،
+spread و timestamp حدس زده نمی‌شوند. نتیجهٔ M1 اگر هر دو سطح در یک کندل لمس شوند
+ambiguous می‌ماند و tick برای fill دقیق‌تر است.
+
+راهنمای پروتکل و schema داده: [docs/CAUSAL-PAPER-REPLAY.md](docs/CAUSAL-PAPER-REPLAY.md).
+
+```bash
+# فقط دادهٔ محلی؛ این command هیچ MT5، OpenCode یا order API را صدا نمی‌زند.
+.venv/bin/python scripts/run_causal_paper_replay.py \
+  --data data/xauusd_ticks.jsonl --decisions data/decisions.jsonl --mode tick
+```
+
+فایل تصمیم باید به‌ترتیب و بدون نگاه‌کردن به آینده توسط مدل فعلی تولید شود. تا
+وقتی دادهٔ واقعی کاربر در workspace نیست، هیچ cycle یا نتیجهٔ سود/زیان واقعی
+ثبت نشده است.
+
 ## ابزارهایی که مدل در اختیار دارد
 
 | ابزار | کار |
@@ -188,6 +210,8 @@ proposal یا سفارش نمی‌سازد. راهنمای کامل تحقیق �
 | [docs/SETUP-LINUX-MT5.md](docs/SETUP-LINUX-MT5.md) | نصب MT5 روی Wine/ویندوز، نصب EA، عیب‌یابی سوکت |
 | [docs/OPENCODE.md](docs/OPENCODE.md) | کانفیگ OpenCode، اجازه‌ها، نمونه گفتگو |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | تصمیم‌های طراحی و لایه‌بندی |
+| [docs/GOLD-XAU-AUDIT.md](docs/GOLD-XAU-AUDIT.md) | تفکیک skill/agent/engineهای Gold/XAU در branchها |
+| [docs/CAUSAL-PAPER-REPLAY.md](docs/CAUSAL-PAPER-REPLAY.md) | replay علّی محلی، schema داده و no-lookahead |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | پروتکل سوکت: دستورها و شکل پیام‌ها |
 
 ## وضعیت پروژه
@@ -197,7 +221,8 @@ proposal یا سفارش نمی‌سازد. راهنمای کامل تحقیق �
 - [x] تحلیل مولتی‌تایم‌فریم، سناریوساز، محاسبه‌ی ریسک و حجم
 - [x] جریان دو مرحله‌ای سفارش با ژورنال SQLite
 - [x] بک‌اند ساختگی (mock) برای توسعه بدون متاتریدر
-- [ ] بک‌تست روی کندل‌های تاریخی (مرحله‌ی بعد)
+- [x] اسکلت replay paper علّی روی tick/M1 محلی با no-lookahead و outcome audit
+- [ ] اجرای replay روی دادهٔ واقعی tick/M1 کاربر و walk-forward چندبازه‌ای
 - [ ] پشتیبانی از چند حساب/چند ترمینال همزمان
 
 ---

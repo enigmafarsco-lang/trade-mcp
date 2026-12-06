@@ -1,0 +1,212 @@
+"""Causal paper replay tests; all market rows here are synthetic test fixtures."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from trade_mcp.causal_replay import (
+    DecisionError,
+    ReplayConfig,
+    ReplayDataError,
+    build_context,
+    parse_decision,
+    parse_records,
+    run_causal_replay,
+)
+
+UTC = timezone.utc
+
+
+def tick_rows(count: int = 700):
+    start = datetime(2026, 1, 2, tzinfo=UTC)
+    return [
+        {
+            "time_ms": int((start + timedelta(seconds=index)).timestamp() * 1000),
+            "bid": 100.0,
+            "ask": 100.1,
+        }
+        for index in range(count)
+    ]
+
+
+def m1_rows(count: int = 20):
+    start = datetime(2026, 1, 2, tzinfo=UTC)
+    return [
+        {
+            "time": int((start + timedelta(minutes=index)).timestamp()),
+            "open": 100.0,
+            "high": 100.2,
+            "low": 99.8,
+            "close": 100.0,
+        }
+        for index in range(count)
+    ]
+
+
+def test_loader_requires_ordered_real_fields_and_does_not_sort():
+    with pytest.raises(ReplayDataError, match="strictly increasing"):
+        parse_records([
+            {"time": "2026-01-01T00:00:01+00:00", "bid": 100, "ask": 100.1},
+            {"time": "2026-01-01T00:00:00+00:00", "bid": 100, "ask": 100.1},
+        ])
+
+    with pytest.raises(ReplayDataError, match="timezone"):
+        parse_records([{"time": "2026-01-01T00:00:00", "bid": 100, "ask": 100.1}])
+
+
+def test_context_uses_only_prefix_and_excludes_forming_m1_bucket():
+    records = parse_records(m1_rows())
+    cutoff = records[5].end_timestamp
+    context = build_context(
+        records,
+        cutoff,
+        config=ReplayConfig(warmup_minutes=5, context_lookback_minutes=5),
+    )
+    assert context.latest_available["timestamp"] == records[5].timestamp.isoformat()
+    for window in context.windows.values():
+        assert all(bar["end"] <= cutoff.isoformat() for bar in window["bars"])
+    assert all(
+        record.timestamp + timedelta(minutes=1) <= cutoff
+        for record in records[:6]
+    )
+
+
+def test_tick_cycle_records_decision_before_next_quote_and_uses_actual_ask_bid():
+    rows = tick_rows()
+    rows[302]["bid"], rows[302]["ask"] = 101.0, 101.1
+    records = parse_records(rows)
+    seen = []
+
+    def decide(context):
+        seen.append(context.public())
+        assert context.latest_available["timestamp"] <= context.as_of.isoformat()
+        return {
+            "action": "buy",
+            "stop_loss": 99.0,
+            "take_profit": 100.8,
+            "horizon_seconds": 120,
+            "volume": 1,
+            "skill_version": "test-v1",
+        }
+
+    report = run_causal_replay(
+        records,
+        decide,
+        config=ReplayConfig(warmup_minutes=5, context_lookback_minutes=5, max_cycles=1),
+    )
+    cycle = report["cycles"][0]
+    assert len(seen) == 1
+    assert cycle["decision_cutoff"] == records[300].timestamp.isoformat()
+    assert cycle["entry_timestamp"] == records[301].timestamp.isoformat()
+    assert cycle["entry_price"] == pytest.approx(100.1)
+    assert cycle["exit_timestamp"] == records[302].timestamp.isoformat()
+    assert cycle["exit_price"] == pytest.approx(101.0)
+    assert cycle["outcome"] == "win"
+    assert cycle["price_pnl"] == pytest.approx(0.9)
+    assert cycle["cash_pnl"] is None
+    assert report["protocol"]["future_hidden_during_decision"] is True
+    assert report["execution_authorized"] is False
+
+
+def test_entry_price_gap_rejects_old_levels_instead_of_repricing_them():
+    rows = tick_rows()
+    rows[301]["bid"], rows[301]["ask"] = 102.0, 102.2
+    records = parse_records(rows)
+
+    report = run_causal_replay(
+        records,
+        lambda _context: {
+            "action": "buy", "stop_loss": 99, "take_profit": 101, "horizon_seconds": 60,
+        },
+        config=ReplayConfig(warmup_minutes=5, context_lookback_minutes=5, max_cycles=1),
+    )
+    cycle = report["cycles"][0]
+    assert cycle["status"] == "rejected"
+    assert cycle["outcome"] == "levels_invalid_at_observed_entry"
+    assert cycle["entry_price"] == pytest.approx(102.2)
+
+
+def test_m1_ohlc_outcome_is_explicitly_bar_bound():
+    rows = m1_rows()
+    rows[6]["high"] = 102.0
+    records = parse_records(rows)
+    report = run_causal_replay(
+        records,
+        lambda _context: {
+            "action": "buy", "stop_loss": 99, "take_profit": 101, "horizon_seconds": 300,
+        },
+        config=ReplayConfig(warmup_minutes=5, context_lookback_minutes=5, max_cycles=1),
+    )
+    cycle = report["cycles"][0]
+    assert cycle["entry_basis"] == "next_m1_bar_open_no_bid_ask"
+    assert cycle["exit_basis"] == "decision_level_confirmed_by_m1_ohlc"
+    assert cycle["price_quality"] == "bar_bound_not_intrabar_quote"
+    assert cycle["outcome"] == "win"
+
+
+def test_m1_both_levels_in_one_bar_are_not_ordered_by_guess():
+    rows = m1_rows()
+    rows[6]["high"], rows[6]["low"] = 102.0, 98.0
+    records = parse_records(rows)
+    report = run_causal_replay(
+        records,
+        lambda _context: {
+            "action": "buy", "stop_loss": 99, "take_profit": 101, "horizon_seconds": 300,
+        },
+        config=ReplayConfig(warmup_minutes=5, context_lookback_minutes=5, max_cycles=1),
+    )
+    cycle = report["cycles"][0]
+    assert cycle["status"] == "unresolved"
+    assert cycle["outcome"] == "ambiguous_intrabar_path"
+    assert cycle["price_pnl"] is None
+
+
+def test_next_decision_receives_only_prior_cycle_summary():
+    rows = tick_rows(1_000)
+    records = parse_records(rows)
+    contexts = []
+
+    def decide(context):
+        contexts.append(context)
+        if context.cycle_index == 1:
+            return {"action": "wait", "skill_version": "a"}
+        return {"action": "wait", "skill_version": "b"}
+
+    report = run_causal_replay(
+        records,
+        decide,
+        config=ReplayConfig(
+            warmup_minutes=5, context_lookback_minutes=5, decision_interval_seconds=60, max_cycles=2,
+        ),
+    )
+    assert [context.cycle_index for context in contexts] == [1, 2]
+    assert contexts[0].prior_cycles == ()
+    assert len(contexts[1].prior_cycles) == 1
+    assert contexts[1].prior_cycles[0]["outcome"] == "not_traded"
+    assert report["summary"]["decisions_wait"] == 2
+
+
+def test_decision_cannot_supply_entry_or_openecode_source():
+    config = ReplayConfig()
+    with pytest.raises(DecisionError, match="entry price"):
+        parse_decision({"action": "buy", "entry": 100, "stop_loss": 99, "take_profit": 101}, config=config)
+    with pytest.raises(DecisionError, match="OpenCode"):
+        parse_decision({"action": "wait", "source": "opencode"}, config=config)
+
+
+def test_cash_pnl_requires_explicit_multiplier():
+    rows = tick_rows()
+    rows[302]["bid"], rows[302]["ask"] = 101.0, 101.1
+    records = parse_records(rows)
+    report = run_causal_replay(
+        records,
+        lambda _context: {
+            "action": "buy", "stop_loss": 99, "take_profit": 100.8,
+            "horizon_seconds": 120, "volume": 2, "multiplier": 10,
+        },
+        config=ReplayConfig(warmup_minutes=5, context_lookback_minutes=5, max_cycles=1),
+    )
+    assert report["cycles"][0]["cash_pnl"] == pytest.approx(18.0)
+    assert report["summary"]["cash_pnl_available"] == pytest.approx(18.0)
