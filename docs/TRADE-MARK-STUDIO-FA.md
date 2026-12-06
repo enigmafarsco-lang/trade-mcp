@@ -22,7 +22,7 @@ python3 trade-mcp-studio/research/waves_audit/trade_mark_studio.py
 ```bash
 mkdir -p ~/mark-studio && cd ~/mark-studio
 curl -L -o trade_mark_studio.py \
-  https://raw.githubusercontent.com/enigmafarsco-lang/trade-mcp/2217a8c/research/waves_audit/trade_mark_studio.py
+  https://raw.githubusercontent.com/enigmafarsco-lang/trade-mcp/arena/c65e541c-trade-mcp/research/waves_audit/trade_mark_studio.py
 python3 trade_mark_studio.py
 ```
 
