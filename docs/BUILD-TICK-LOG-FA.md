@@ -40,7 +40,7 @@
 mkdir -p ~/gold-second-ticks-build && cd ~/gold-second-ticks-build
 
 # ۲) اسکریپت را از همین شاخه، با همان کامیت، دانلود کن
-curl -L -o build_tick_log.py https://raw.githubusercontent.com/enigmafarsco-lang/trade-mcp/COMMIT_HASH/research/waves_audit/build_tick_log.py
+curl -L -o build_tick_log.py https://raw.githubusercontent.com/enigmafarsco-lang/trade-mcp/668e541/research/waves_audit/build_tick_log.py
 
 # ۳) یک بار فقط ببین چه پیدا می‌کند — هیچ فایلی نمی‌سازد
 python3 build_tick_log.py --dry-run
