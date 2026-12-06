@@ -110,7 +110,7 @@ t همه زیر ۲ است (n=۱۰۹ برای صعودی، ۱۱۰ برای نزو
 
 ```bash
 cd ~/gold-test
-curl -sSLo tick_edge.py "https://raw.githubusercontent.com/enigmafarsco-lang/trade-mcp/COMMIT/research/waves_audit/tick_edge.py"
+curl -sSLo tick_edge.py "https://raw.githubusercontent.com/enigmafarsco-lang/trade-mcp/0fb8a2e02ea1780d14184e9dd9bc3484d295c60f/research/waves_audit/tick_edge.py"
 python3 tick_edge.py --dir ./logs2 --symbol XAUUSD_i --json te.json
 ```
 
