@@ -19,12 +19,14 @@ import csv
 import hashlib
 import json
 import math
+import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 UTC = timezone.utc
 TICK = "tick"
@@ -65,13 +67,62 @@ def _optional_number(value: Any, field_name: str) -> float | None:
     return _finite(value, field_name)
 
 
-def _timestamp(value: Any, *, field_name: str, milliseconds: bool = False) -> datetime:
-    """Parse an explicitly-shaped timestamp without using the workstation clock.
+_OFFSET_RE = re.compile(r"^[+-](?:[01]\d|2[0-3]):[0-5]\d$")
+
+
+def _naive_timezone(value: str) -> timezone | ZoneInfo:
+    """Resolve a caller-supplied basis for naive broker wall-clock labels."""
+    basis = str(value).strip()
+    if not basis or basis.lower() == "reject":
+        raise ReplayDataError(
+            "naive timestamp requires --naive-timezone; the column name is not a timezone contract"
+        )
+    if basis.lower() in {"utc", "z", "+00:00"}:
+        return UTC
+    if _OFFSET_RE.fullmatch(basis):
+        sign = 1 if basis[0] == "+" else -1
+        hours, minutes = (int(part) for part in basis[1:].split(":"))
+        return timezone(sign * timedelta(hours=hours, minutes=minutes))
+    try:
+        return ZoneInfo(basis)
+    except ZoneInfoNotFoundError as exc:
+        raise ReplayDataError(
+            f"unknown naive timestamp timezone {basis!r}; use UTC, an offset such as +02:00, or an IANA zone"
+        ) from exc
+
+
+def _parse_text_datetime(text: str, field_name: str) -> datetime:
+    normalized = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+    try:
+        return datetime.fromisoformat(normalized)
+    except ValueError:
+        # MetaTrader/Alpari exports commonly use a broker-wall-clock date
+        # such as 2026.01.02 07:00.  Parsing the shape is safe; assigning its
+        # timezone is deliberately left to _timestamp's explicit contract.
+        for fmt in (
+            "%Y.%m.%d %H:%M:%S.%f", "%Y.%m.%d %H:%M:%S", "%Y.%m.%d %H:%M",
+            "%Y/%m/%d %H:%M:%S.%f", "%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M",
+            "%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M",
+            "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M",
+            "%Y%m%d %H%M%S", "%Y%m%d %H%M",
+        ):
+            try:
+                return datetime.strptime(text, fmt)
+            except ValueError:
+                continue
+    raise ReplayDataError(f"invalid {field_name} timestamp")
+
+
+def _timestamp(
+    value: Any, *, field_name: str, milliseconds: bool = False,
+    naive_time_basis: str = "reject",
+) -> datetime:
+    """Parse a timestamp without consulting the workstation timezone.
 
     Numeric ``time``/``ts`` fields are epoch seconds, while ``time_ms`` and
-    ``time_msc`` are epoch milliseconds.  ISO timestamps must carry a timezone;
-    a naive label is rejected instead of being silently interpreted as UTC or
-    local time.
+    ``time_msc`` are epoch milliseconds.  Text without an offset is a broker
+    wall-clock label and is rejected unless the caller supplies its verified
+    timezone.  A header such as ``time_utc`` is not treated as proof by itself.
     """
     if isinstance(value, datetime):
         result = value
@@ -96,33 +147,63 @@ def _timestamp(value: Any, *, field_name: str, milliseconds: bool = False) -> da
                 number /= 1000.0
             result = datetime.fromtimestamp(number, tz=UTC)
         else:
-            normalized = text[:-1] + "+00:00" if text.endswith("Z") else text
-            try:
-                result = datetime.fromisoformat(normalized)
-            except ValueError as exc:
-                raise ReplayDataError(f"invalid {field_name} timestamp") from exc
+            result = _parse_text_datetime(text, field_name)
     if result.tzinfo is None or result.utcoffset() is None:
-        raise ReplayDataError(f"{field_name} timestamp must include a timezone")
+        if naive_time_basis == "reject":
+            raise ReplayDataError(
+                f"{field_name} timestamp must include a timezone or an explicit UTC basis"
+            )
+        tz = _naive_timezone(naive_time_basis)
+        # ZoneInfo can have an ambiguous or nonexistent local wall-clock time.
+        # Refuse both rather than choosing fold=0 or silently shifting it.
+        candidates = []
+        for fold in (0, 1):
+            candidate = result.replace(tzinfo=tz, fold=fold)
+            round_trip = candidate.astimezone(UTC).astimezone(tz).replace(tzinfo=None)
+            if round_trip == result:
+                candidates.append(candidate)
+        if not candidates:
+            raise ReplayDataError(f"{field_name} timestamp is nonexistent in {naive_time_basis}")
+        if len({candidate.astimezone(UTC) for candidate in candidates}) > 1:
+            raise ReplayDataError(f"{field_name} timestamp is ambiguous in {naive_time_basis}")
+        result = candidates[0]
     return result.astimezone(UTC)
 
 
+def _normalize_name(value: Any) -> str:
+    text = str(value).replace("\ufeff", "").strip().strip('<>\"\' ').lower()
+    return "".join(char for char in text if char not in " _-.")
+
+
 def _value(row: Mapping[str, Any], *names: str) -> tuple[Any, str | None]:
-    lowered = {str(key).strip().lower(): value for key, value in row.items()}
+    lowered = {_normalize_name(key): value for key, value in row.items()}
     for name in names:
-        key = name.lower()
+        key = _normalize_name(name)
         if key in lowered and lowered[key] not in (None, ""):
             return lowered[key], name
     return None, None
 
 
-def _row_timestamp(row: Mapping[str, Any]) -> datetime:
+def _row_timestamp(row: Mapping[str, Any], *, naive_time_basis: str = "reject") -> datetime:
     value, key = _value(row, "time_ms", "time_msc", "timestamp_ms", "ts_ms")
     if key:
-        return _timestamp(value, field_name=key, milliseconds=True)
+        return _timestamp(value, field_name=key, milliseconds=True, naive_time_basis=naive_time_basis)
+    value, key = _value(row, "time_utc")
+    if key:
+        return _timestamp(value, field_name=key, naive_time_basis=naive_time_basis)
+    date_value, date_key = _value(row, "date", "day")
+    time_value, time_key = _value(row, "time", "clock")
+    if date_key and time_key and not isinstance(date_value, (int, float)):
+        return _timestamp(
+            f"{date_value} {time_value}", field_name=f"{date_key}+{time_key}",
+            naive_time_basis=naive_time_basis,
+        )
     value, key = _value(row, "timestamp", "datetime", "date", "time", "ts")
     if key:
-        return _timestamp(value, field_name=key)
-    raise ReplayDataError("each row requires time_ms, time_msc, timestamp, time, or ts")
+        return _timestamp(value, field_name=key, naive_time_basis=naive_time_basis)
+    raise ReplayDataError(
+        "each row requires time_ms, time_msc, time_utc, timestamp, time, or ts"
+    )
 
 
 def _read_rows(path: str | Path) -> list[dict[str, Any]]:
@@ -132,11 +213,91 @@ def _read_rows(path: str | Path) -> list[dict[str, Any]]:
     if source.stat().st_size > 512 * 1024 * 1024:
         raise ReplayDataError("data file exceeds the 512 MiB safety limit")
 
-    raw = source.read_text(encoding="utf-8", errors="strict")
-    if source.suffix.lower() == ".csv":
-        rows = list(csv.DictReader(raw.splitlines()))
-        if not rows or any(not isinstance(row, dict) for row in rows):
+    raw = None
+    for encoding in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+        try:
+            raw = source.read_text(encoding=encoding, errors="strict")
+            break
+        except UnicodeDecodeError:
+            continue
+    if raw is None:
+        raise ReplayDataError("file encoding is not supported")
+    if source.suffix.lower() in {".csv", ".txt"}:
+        lines = [line for line in raw.splitlines() if line.strip()]
+        if not lines:
+            raise ReplayDataError("CSV file is empty")
+
+        def delimiter_for(line: str) -> str:
+            return "\t" if "\t" in line else ";" if ";" in line else ","
+
+        def is_header(values: Sequence[str]) -> bool:
+            names = {_normalize_name(value) for value in values}
+            time_fields = {
+                "time", "timeutc", "timems", "timemsc", "timestampms", "tsms",
+                "timestamp", "datetime", "date", "day", "ts",
+            }
+            price_fields = {"open", "high", "low", "close", "bid", "ask"}
+            return bool(names & time_fields) and bool(names & price_fields)
+
+        # Ignore a bounded textual preamble only when a real price/time header
+        # is found. If there is no header, all rows remain candidate data.
+        header_index: int | None = None
+        delimiter = delimiter_for(lines[0])
+        for index, line in enumerate(lines[:30]):
+            candidate_delimiter = delimiter_for(line)
+            candidate = next(csv.reader([line], delimiter=candidate_delimiter))
+            if is_header(candidate):
+                header_index, delimiter = index, candidate_delimiter
+                break
+        table = list(csv.reader(lines[header_index:] if header_index is not None else lines,
+                                delimiter=delimiter))
+        if not table:
             raise ReplayDataError("CSV file has no usable rows")
+        if header_index is not None:
+            header = table[0]
+            rows = [dict(zip(header, values, strict=False)) for values in table[1:]]
+            if not rows:
+                raise ReplayDataError("CSV file has a header but no data rows")
+            return rows
+
+        def number(value: str) -> float | None:
+            try:
+                result = float(value.strip())
+            except (TypeError, ValueError):
+                return None
+            return result if math.isfinite(result) else None
+
+        def clock_label(value: str) -> bool:
+            return bool(re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?", value.strip()))
+
+        # Headerless exports seen in the Gold branches include either
+        # timestamp,open,high,low,close[,volume],
+        # date,time,open,high,low,close[,volume], or
+        # epoch,iso,open,high,low,close[,volume].
+        rows = []
+        for line_number, values in enumerate(table, 1):
+            if len(values) >= 6 and (
+                number(values[0]) is None and clock_label(values[1])
+                and all(number(value) is not None for value in values[2:6])
+            ):
+                rows.append({
+                    "timestamp": f"{values[0]} {values[1]}",
+                    "open": values[2], "high": values[3], "low": values[4],
+                    "close": values[5], "volume": values[6] if len(values) > 6 else None,
+                })
+            elif len(values) >= 7 and all(number(value) is not None for value in values[2:6]):
+                rows.append({
+                    "timestamp": values[0], "open": values[2], "high": values[3],
+                    "low": values[4], "close": values[5], "volume": values[6],
+                })
+            elif len(values) >= 5:
+                rows.append({
+                    "timestamp": values[0], "open": values[1], "high": values[2],
+                    "low": values[3], "close": values[4],
+                    "volume": values[5] if len(values) > 5 else None,
+                })
+            else:
+                raise ReplayDataError(f"headerless CSV row {line_number} has too few columns")
         return rows
 
     try:
@@ -167,7 +328,18 @@ def _read_rows(path: str | Path) -> list[dict[str, Any]]:
                 rows = candidate
                 break
         if rows is None:
-            raise ReplayDataError("JSON object must contain rows, rates, ticks, bars, or data")
+            # A one-line JSONL segment is also valid JSON as a single object.
+            # Accept it only when it has a recognizable market-row field; do
+            # not reinterpret arbitrary metadata objects as one observation.
+            names = {_normalize_name(key) for key in payload}
+            if names & {
+                "timems", "timemsc", "timestampms", "tsms", "timestamp",
+                "datetime", "date", "time", "timeutc", "ts", "bid", "ask",
+                "open", "high", "low", "close",
+            }:
+                rows = [payload]
+            else:
+                raise ReplayDataError("JSON object must contain rows, rates, ticks, bars, data, or one market row")
     else:
         raise ReplayDataError("JSON root must be an array or an object containing rows")
     if not rows or any(not isinstance(row, dict) for row in rows):
@@ -221,8 +393,13 @@ class MarketRecord:
         return result
 
 
-def parse_records(rows: Iterable[Mapping[str, Any]], mode: str = "auto") -> list[MarketRecord]:
+def parse_records(
+    rows: Iterable[Mapping[str, Any]], mode: str = "auto", *,
+    naive_time_basis: str = "reject",
+) -> list[MarketRecord]:
     """Parse strict tick or M1 rows without sorting, filling, or deduplicating."""
+    if not isinstance(naive_time_basis, str) or not naive_time_basis.strip():
+        raise ReplayDataError("naive_time_basis must be reject or an explicit timezone")
     selected = str(mode).strip().lower()
     if selected not in {"auto", *MODES}:
         raise ReplayDataError("mode must be auto, tick, or m1")
@@ -233,7 +410,7 @@ def parse_records(rows: Iterable[Mapping[str, Any]], mode: str = "auto") -> list
     for index, row in enumerate(rows):
         if not isinstance(row, Mapping):
             raise ReplayDataError(f"row {index} is not an object")
-        timestamp = _row_timestamp(row)
+        timestamp = _row_timestamp(row, naive_time_basis=naive_time_basis)
         bid_value, _ = _value(row, "bid", "bid_price")
         ask_value, _ = _value(row, "ask", "ask_price")
         o_value, _ = _value(row, "open", "o")
@@ -301,9 +478,59 @@ def parse_records(rows: Iterable[Mapping[str, Any]], mode: str = "auto") -> list
     return records
 
 
-def load_records(path: str | Path, mode: str = "auto") -> list[MarketRecord]:
-    """Load a CSV, JSON array, JSON object, or JSONL local market file."""
-    return parse_records(_read_rows(path), mode=mode)
+def load_records(
+    path: str | Path, mode: str = "auto", *, naive_time_basis: str = "reject",
+    file_pattern: str = "*.jsonl",
+) -> list[MarketRecord]:
+    """Load one local file or an explicitly-patterned directory of tick files.
+
+    ``naive_time_basis`` is a caller-supplied timezone such as ``+02:00`` or
+    ``Europe/Helsinki``; its default rejects broker wall-clock labels. Directory
+    segments are ordered by their first timestamp and must not overlap. Empty
+    files are ignored; non-empty malformed or overlapping files fail closed
+    rather than being silently repaired.
+    """
+    source = Path(path).expanduser()
+    if source.is_dir():
+        paths = sorted(source.glob(file_pattern))
+        if not paths:
+            raise ReplayDataError(f"no files match {file_pattern!r} in {source}")
+        segments: list[list[MarketRecord]] = []
+        for child in paths:
+            if not child.is_file() or child.stat().st_size == 0:
+                continue
+            segment = parse_records(
+                _read_rows(child), mode=mode, naive_time_basis=naive_time_basis,
+            )
+            if segment:
+                segments.append(segment)
+        if not segments:
+            raise ReplayDataError(f"matching files in {source} are empty")
+        segments.sort(key=lambda segment: segment[0].timestamp)
+        segment_mode = segments[0][0].mode
+        if any(segment[0].mode != segment_mode for segment in segments):
+            raise ReplayDataError("data directory mixes tick and M1 files")
+        merged: list[MarketRecord] = []
+        for segment in segments:
+            if merged and segment[0].timestamp <= merged[-1].timestamp:
+                raise ReplayDataError(
+                    "tick directory contains overlapping or duplicate time ranges; "
+                    "no rows were deduplicated"
+                )
+            offset = len(merged)
+            merged.extend(
+                MarketRecord(
+                    record.timestamp, record.mode, offset + index,
+                    bid=record.bid, ask=record.ask, bar_open=record.bar_open,
+                    high=record.high, low=record.low, close=record.close,
+                    spread=record.spread,
+                )
+                for index, record in enumerate(segment)
+            )
+        return merged
+    return parse_records(
+        _read_rows(source), mode=mode, naive_time_basis=naive_time_basis,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1195,6 +1422,7 @@ def run_causal_replay(
         "source": {
             "mode": mode,
             "rows": len(records),
+            "input_sha256": records_fingerprint(records),
             "first_timestamp": _iso(source_start),
             "last_timestamp": _iso(source_end),
             "max_input_gap_seconds": max(gaps) if gaps else 0.0,

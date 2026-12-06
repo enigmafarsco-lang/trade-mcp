@@ -90,9 +90,17 @@ class DecisionBook:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", required=True, help="local CSV, JSON, or JSONL tick/M1 file")
+    parser.add_argument("--data", required=True, help="local CSV, JSON, JSONL, or a tick-file directory")
     parser.add_argument("--decisions", required=True, help="chronological JSONL/JSON decision file")
     parser.add_argument("--mode", choices=("auto", "tick", "m1"), default="auto")
+    parser.add_argument(
+        "--naive-timezone", default="",
+        help="verified timezone for naive broker wall-clock timestamps; never inferred from a column name",
+    )
+    parser.add_argument(
+        "--file-pattern", default="*.jsonl",
+        help="when --data is a directory, the local JSON/JSONL glob to read",
+    )
     parser.add_argument("--symbol", default="XAUUSD")
     parser.add_argument("--warmup-minutes", type=int, default=180)
     parser.add_argument("--lookback-minutes", type=int, default=180)
@@ -112,7 +120,12 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.warmup_minutes <= 0 or args.lookback_minutes <= 0:
         raise SystemExit("warmup and lookback must be positive")
-    records = load_records(args.data, mode=args.mode)
+    records = load_records(
+        args.data,
+        mode=args.mode,
+        naive_time_basis=args.naive_timezone or "reject",
+        file_pattern=args.file_pattern,
+    )
     decisions = _load_decisions(Path(args.decisions).expanduser())
     config = ReplayConfig(
         symbol=args.symbol,
@@ -126,6 +139,11 @@ def main(argv: list[str] | None = None) -> int:
         cash_multiplier=args.cash_multiplier,
     )
     report = run_causal_replay(records, DecisionBook(decisions), config=config)
+    report["source"]["loader_contract"] = {
+        "naive_time_basis": args.naive_timezone or "reject",
+        "file_pattern": args.file_pattern,
+        "timestamp_column_names_are_not_timezone_proof": True,
+    }
     output = Path(args.out).expanduser() if args.out else ROOT / "logs" / (
         f"causal-paper-replay-{uuid.uuid4().hex[:12]}.json"
     )

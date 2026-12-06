@@ -76,6 +76,6 @@ project-specific Gold تعمیم داده شود.
 - `execution_authorized=false` و `profitability_proven=false` را حفظ می‌کند؛
 - هیچ import از OpenCode، MT5 order API یا network ندارد.
 
-این انتخاب به معنی تأیید هیچ‌یک از engineهای Gold یا ادعای سوددهی آن‌ها نیست. تا
-زمانی که tick/M1 واقعی کاربر در workspace نباشد، replay نتیجهٔ واقعی تولید
-نمی‌کند.
+این انتخاب به معنی تأیید هیچ‌یک از engineهای Gold یا ادعای سوددهی آن‌ها نیست.
+فایل واقعی tick/M1 روی host کاربر موجود است؛ تا زمانی که فایل canonical به
+workspace اجرای این branch attach/copy نشود، replay نتیجهٔ واقعی تولید نمی‌کند.

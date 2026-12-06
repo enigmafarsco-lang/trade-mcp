@@ -77,6 +77,48 @@ M1 حداقل به `time` یا `timestamp` واقعی و `open`, `high`, `low`, 
 `bar_bound_not_intrabar_quote` است و نباید با fill دقیق tick اشتباه شود. برای
 نتیجهٔ quote-based، tick را بر M1 مقدم بدانید.
 
+### قالب‌های CSV و timezone
+
+loader همان شکل‌های ممیزی‌شدهٔ Gold branchها را می‌پذیرد: CSV دارای header مانند
+`time,open,high,low,close,tick_volume` یا export متاتریدر با
+`<DATE>,<TIME>,<OPEN>,<HIGH>,<LOW>,<CLOSE>`؛ headerهای دارای BOM و delimiter
+تب/semicolon هم خوانده می‌شوند. CSV بدون header در شکل
+`timestamp,open,high,low,close[,volume]`، شکل انتخابی
+`epoch,iso,open,high,low,close[,volume]`، و شکل `date,time,open,high,low,close`
+نیز فقط وقتی تشخیص آن قطعی باشد پذیرفته می‌شود.
+
+- epoch عددی در ستون `time`/`timestamp` ثانیه و در `time_ms`/`time_msc`
+  میلی‌ثانیه است؛ این قرارداد از نام field می‌آید، نه از مقدار حدس‌زده‌شده.
+- timestamp متنیِ دارای `Z` یا offset استفاده می‌شود. timestamp بی‌منطقه، از
+  جملهٔ broker wall-clock متاتریدر، پیش‌فرضاً رد می‌شود.
+- نامی مثل `time_utc` به‌تنهایی اثبات UTC نیست. فقط پس از بررسی metadata منبع،
+  timezone را صریح بدهید؛ برای نمونه `--naive-timezone +02:00` یا
+  `--naive-timezone Europe/Helsinki`. اگر timezone/DST یا semantics بروکر معلوم
+  نیست، loader باید متوقف شود و نباید replay اجرا شود.
+- برای archive چندتکه، `--data` می‌تواند directory باشد. فقط فایل‌های مطابق
+  `--file-pattern` خوانده می‌شوند؛ segmentها بر اساس نخستین timestamp مرتب
+  می‌شوند، overlap/duplicate رد می‌شود و هیچ rowی deduplicate نمی‌شود.
+
+مثال بررسی/اجرا، بدون تعیین timezone ناشناخته:
+
+```bash
+# epoch/offsetدار یا tick JSONL — بدون تفسیر wall-clock
+.venv/bin/python scripts/paper_session.py init \
+  --data data/xauusd_m1_year.csv --mode m1
+
+# فقط بعد از تأیید broker timezone در metadata/اکسپورت:
+.venv/bin/python scripts/paper_session.py init \
+  --data data/xauusd_m1_year.csv --mode m1 \
+  --naive-timezone Europe/Helsinki
+
+# tick archiveهای چندفایلی؛ pattern را به نام واقعی archive محدود کن
+.venv/bin/python scripts/paper_session.py init \
+  --data logs --file-pattern 's1_ticks_XAUUSD_i_*.jsonl' --mode tick
+```
+
+قرارداد loader در state session ذخیره می‌شود و در `next`/`decide` باید عیناً
+حفظ شود؛ بنابراین تغییر ناخواستهٔ timezone یا glob وسط replay ممکن نیست.
+
 ## context مدل
 
 پیش‌فرض، بعد از warm-up سه‌ساعته، contextهای بستهٔ ۵، ۱۵، ۶۰ و ۱۸۰ دقیقه‌ای را
@@ -100,14 +142,14 @@ M1 حداقل به `time` یا `timestamp` واقعی و `open`, `high`, `low`, 
 ```bash
 # یک‌بار برای هر فایل داده
 .venv/bin/python scripts/paper_session.py init \
-  --data data/xauusd_ticks.jsonl \\
-  --state logs/xauusd-paper-session.json \\
+  --data data/xauusd_ticks.jsonl \
+  --state logs/xauusd-paper-session.json \
   --mode tick
 
 # بعد از اینکه مدل فعلی context خروجی را بررسی کرد، تصمیم همان چرخه ثبت می‌شود
 .venv/bin/python scripts/paper_session.py decide \
-  --data data/xauusd_ticks.jsonl \\
-  --state logs/xauusd-paper-session.json \\
+  --data data/xauusd_ticks.jsonl \
+  --state logs/xauusd-paper-session.json \
   --decision-json '{"action":"wait","skill_version":"gold-v0"}'
 ```
 
@@ -160,7 +202,8 @@ OpenCode در آن وجود ندارد. اگر session قطع شود، state م�
 
 ## پیش از نتیجه‌گیری
 
-- نبود فایل واقعی tick/M1 یعنی هنوز هیچ cycle یا نتیجهٔ سود/زیان جدیدی اجرا نشده
+- فایل واقعی tick/M1 روی سیستم کاربر موجود است، اما تا وقتی همان فایل به محیط
+  اجرای این branch attach/copy نشود، هیچ cycle یا نتیجهٔ سود/زیان واقعی اجرا نشده
   است؛ تست‌های repository فقط synthetic unit test هستند.
 - نتیجهٔ یک روز یا یک آرشیو کوچک evidence سودآوری نیست. باید تصمیم‌ها از قبل
   version شوند، walk-forward روی بازه‌های پی‌درپی اجرا شود، censor و ambiguity

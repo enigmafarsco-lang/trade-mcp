@@ -150,6 +150,12 @@ ambiguous می‌ماند و tick برای fill دقیق‌تر است.
 
 راهنمای پروتکل و schema داده: [docs/CAUSAL-PAPER-REPLAY.md](docs/CAUSAL-PAPER-REPLAY.md).
 
+loader CSVهای MT5/Alpari و archiveهای JSONL را با schema واقعی می‌خواند، اما
+timestamp متنیِ broker wall-clock را بدون قرارداد صریح timezone قبول نمی‌کند؛ حتی
+نام `time_utc` به‌تنهایی UTC محسوب نمی‌شود. برای archive چندتکه، directory و
+`--file-pattern` وجود دارد و overlap/duplicate رد می‌شود. پیش از تعیین timezone
+واقعی، فقط loader را با داده بررسی کنید و replay را اجرا نکنید.
+
 ```bash
 # فقط دادهٔ محلی؛ این command هیچ MT5، OpenCode یا order API را صدا نمی‌زند.
 .venv/bin/python scripts/paper_session.py init \
@@ -161,8 +167,9 @@ ambiguous می‌ماند و tick برای fill دقیق‌تر است.
   --decision-json '{"action":"wait","skill_version":"gold-v0"}'
 ```
 
-تا وقتی دادهٔ واقعی کاربر در workspace نیست، هیچ cycle یا نتیجهٔ سود/زیان واقعی
-ثبت نشده است. حالت batch با `run_causal_paper_replay.py` فقط برای تصمیم‌هایی است
+دادهٔ واقعی کاربر روی host او موجود است؛ تا وقتی فایل canonical به workspace
+اجرای این branch attach/copy نشود، هیچ cycle یا نتیجهٔ سود/زیان واقعی ثبت نشده
+است. حالت batch با `run_causal_paper_replay.py` فقط برای تصمیم‌هایی است
 که قبلاً، بدون نگاه‌کردن به آینده، ثبت شده‌اند.
 
 ## ابزارهایی که مدل در اختیار دارد

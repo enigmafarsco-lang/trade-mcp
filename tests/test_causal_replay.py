@@ -12,6 +12,7 @@ from trade_mcp.causal_replay import (
     ReplayConfig,
     ReplayDataError,
     build_context,
+    load_records,
     parse_decision,
     parse_records,
     run_causal_replay,
@@ -55,6 +56,70 @@ def test_loader_requires_ordered_real_fields_and_does_not_sort():
 
     with pytest.raises(ReplayDataError, match="timezone"):
         parse_records([{"time": "2026-01-01T00:00:00", "bid": 100, "ask": 100.1}])
+
+
+def test_mt5_csv_shape_keeps_broker_wall_clock_unresolved_until_timezone_is_supplied(tmp_path):
+    path = tmp_path / "xauusd_m1_year.csv"
+    path.write_text(
+        "\ufeff<DATE>,<TIME>,<OPEN>,<HIGH>,<LOW>,<CLOSE>,<TICKVOL>\n"
+        "2026.01.02,07:00,100,101,99,100.5,2\n"
+        "2026.01.02,07:01,100.5,102,100,101,3\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ReplayDataError, match="explicit UTC basis"):
+        load_records(path, mode="m1")
+
+    records = load_records(path, mode="m1", naive_time_basis="+02:00")
+    assert records[0].timestamp.isoformat() == "2026-01-02T05:00:00+00:00"
+    assert records[0].bar_open == pytest.approx(100.0)
+    assert records[1].close == pytest.approx(101.0)
+
+
+def test_time_utc_header_is_not_a_timezone_assertion(tmp_path):
+    path = tmp_path / "bars.csv"
+    path.write_text(
+        "time_utc,open,high,low,close\n"
+        "2026-01-02 07:00,100,101,99,100\n"
+        "2026-01-02 07:01,100,101,99,100\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ReplayDataError, match="explicit UTC basis"):
+        load_records(path, mode="m1")
+    records = load_records(path, mode="m1", naive_time_basis="utc")
+    assert records[0].timestamp.isoformat() == "2026-01-02T07:00:00+00:00"
+
+
+def test_headerless_gold_export_and_tick_directory_are_explicitly_supported(tmp_path):
+    bars = tmp_path / "bars.csv"
+    bars.write_text(
+        "1767337200,2026-01-02T07:00:00Z,100,101,99,100.5,2\n"
+        "1767337260,2026-01-02T07:01:00Z,100.5,102,100,101,3\n",
+        encoding="utf-8",
+    )
+    records = load_records(bars, mode="m1")
+    assert [record.source_index for record in records] == [0, 1]
+    assert records[0].bar_open == pytest.approx(100.0)
+
+    ticks = tmp_path / "ticks"
+    ticks.mkdir()
+    (ticks / "late.jsonl").write_text(
+        '{"time_ms": 1767337261000, "bid": 100.2, "ask": 100.3}\n',
+        encoding="utf-8",
+    )
+    (ticks / "early.jsonl").write_text(
+        '{"time_ms": 1767337200000, "bid": 100.0, "ask": 100.1}\n',
+        encoding="utf-8",
+    )
+    merged = load_records(ticks, mode="tick")
+    assert [record.timestamp for record in merged] == sorted(record.timestamp for record in merged)
+    assert [record.source_index for record in merged] == [0, 1]
+
+    (ticks / "overlap.jsonl").write_text(
+        '{"time_ms": 1767337261000, "bid": 100.2, "ask": 100.3}\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ReplayDataError, match="overlapping"):
+        load_records(ticks, mode="tick")
 
 
 def test_context_uses_only_prefix_and_excludes_forming_m1_bucket():
