@@ -1,6 +1,6 @@
 # اکسپرت GoldSpikePyramid — روش خودت، آمادهٔ اجرا روی چارت دمو
 
-> تاریخ: ۲۰۲۶-۱۲-۰۶ · کامیت `EXPERT_HASH`
+> تاریخ: ۲۰۲۶-۱۲-۰۶ · کامیت `fd4ee3c`
 > پاسخ به «حالا مگه بهت نگفتیم بشین روشت رو اولِ چت پیاده کن"
 
 این دقیقاً همان روشت است که در اولِ چت تعریف کردی — نه قاعدهٔ من، نه
@@ -49,7 +49,7 @@ ls ~/trade-mcp-owner/experts/GoldSpikePyramid.mq5
 
 ```bash
 curl -L -o ~/GoldSpikePyramid.mq5 \
-  https://raw.githubusercontent.com/enigmafarsco-lang/trade-mcp/EXPERT_HASH/experts/GoldSpikePyramid.mq5
+  https://raw.githubusercontent.com/enigmafarsco-lang/trade-mcp/fd4ee3c/experts/GoldSpikePyramid.mq5
 ```
 
 ### کامپایل (همان‌طور که MT5 باز می‌شود)
