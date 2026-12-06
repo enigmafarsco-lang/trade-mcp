@@ -33,6 +33,8 @@ input double MaxHoldSeconds = 150;   // حداکثر ماندن در معامل�
 input double CooldownSec    = 20;    // فاصلهٔ بین دو تکان
 input bool   DEMO_ONLY      = true;  // اگر false شد، خطر!
 input int    Magic          = 260612;
+input string InpSessionHours = "13,14,15,1,2";  // ساعت‌های UTC مجاز (خالی = همیشه)
+input bool   PushAlert      = true;             // اعلان به گوشی وقتی سبد باز/بسته می‌شود
 
 //------ حالت داخلی --------------------------------------------------
 CTrade   trade;
@@ -63,6 +65,33 @@ int    g_ringCount = 0;
 
 int    g_bursts = 0;
 double g_basketPnlSum = 0.0;
+
+// ساعت‌های UTC مجاز — خالی = همه‌ی ساعات
+int    g_session[24];
+bool   g_sessionAll = true;
+
+void ParseSessions()
+{
+   ArrayInitialize(g_session, 0);
+   string raw = StringTrimRight(StringTrimLeft(InpSessionHours));
+   if(raw == "") { g_sessionAll = true; return; }
+   g_sessionAll = false;
+   string parts[];
+   int n = StringSplit(raw, ',', parts);
+   for(int i = 0; i < n; i++)
+   {
+      int h = (int)StringToInteger(StringTrimRight(StringTrimLeft(parts[i])));
+      if(h >= 0 && h < 24) g_session[h] = 1;
+   }
+}
+
+bool SessionOk()
+{
+   if(g_sessionAll) return true;
+   MqlDateTime dt;
+   TimeToStruct(TimeGMT(), dt);
+   return g_session[dt.hour] == 1;
+}
 
 //+------------------------------------------------------------------+
 void RingPush(ulong msc, double price)
@@ -133,6 +162,9 @@ void CloseAllMine(string why)
    g_bursts++;
    PrintFormat("[GoldSpikePyramid] بستن سبد (%s): %d پایه بسته شد | خالص = %.2f$ | مجموع تکان‌ها: %d | مجموع سود: %.2f$",
                why, closed, net, g_bursts, g_basketPnlSum);
+   if(PushAlert)
+      SendNotification(StringFormat("GoldSpikePyramid: سبد %s بسته شد — %+.2f$ (مجموع: %+.2f$)",
+                                    why, net, g_basketPnlSum));
    g_legs = 0;
    g_side = 0;
    g_cooldownUntil = (ulong)TimeCurrent() + (ulong)CooldownSec;
@@ -236,8 +268,10 @@ int OnInit()
       Print("[GoldSpikePyramid] فقط روی حساب DEMO اجرا می‌شود.");
       return INIT_FAILED;
    }
-   PrintFormat("[GoldSpikePyramid] آماده. SYMBOL=%s | Lot=%.2f | سطح=%dساعت | شتاب=%.2f$ در %dث | حداکثر %d پایه",
-               _Symbol, Lot, LookHours, AccelPoints, AccelWindowSec, MaxLegs);
+   ParseSessions();
+   PrintFormat("[GoldSpikePyramid] آماده. SYMBOL=%s | Lot=%.2f | سطح=%dساعت | شتاب=%.2f$ در %dث | حداکثر %d پایه | ساعت‌های مجاز UTC: %s",
+               _Symbol, Lot, LookHours, AccelPoints, AccelWindowSec, MaxLegs,
+               (g_sessionAll ? "همه" : InpSessionHours));
    return INIT_SUCCEEDED;
 }
 
@@ -332,10 +366,18 @@ void OnTick()
    }
 
    // --- ورود: فقط وقتی هر سه شرط برقرار شوند ---------------------
-   if(g_legs == 0 && (ulong)TimeCurrent() >= g_cooldownUntil && fastBar)
+   if(g_legs == 0 && (ulong)TimeCurrent() >= g_cooldownUntil && fastBar && SessionOk())
    {
-      if(bid > g_lvlHigh && accelUp)        OpenLeg(1, ask, true);
-      else if(bid < g_lvlLow && accelDown)  OpenLeg(-1, bid, true);
+      int side = 0;
+      if(bid > g_lvlHigh && accelUp)        side = 1;
+      else if(bid < g_lvlLow && accelDown)  side = -1;
+      if(side != 0)
+      {
+         bool opened = OpenLeg(side, side > 0 ? ask : bid, true);
+         if(opened && PushAlert)
+            SendNotification(StringFormat("GoldSpikePyramid: %s %s — کندل سریع بزرگ شد",
+                                          _Symbol, side > 0 ? "خرید" : "فروش"));
+      }
    }
 }
 //+------------------------------------------------------------------+
