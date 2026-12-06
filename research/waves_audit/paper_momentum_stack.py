@@ -169,9 +169,14 @@ def run_day(ticks, *, equity=100.0, lot=0.1, compound=False, risk_pct=20.0,
         if len(window) < 10:
             i += 1
             continue
-        res = max(x[2] for x in window[:-1]) if len(window) > 1 else window[0][2]
-        sup = min(x[3] for x in window[:-1]) if len(window) > 1 else window[0][3]
+        past = window[:-1] if len(window) > 1 else window
+        res = max(x[2] for x in past)
+        sup = min(x[3] for x in past)
         price = mids[i]
+        # BUG-1 (رفع): اگر سقف «گذشته» از قیمت پایین‌تر است، آن یک سطح نیست —
+        # مقاومت شکسته‌شده است. سطح باید بالای قیمت باشد.
+        if res <= price:
+            res = price + max(spread_at(i), 0.01)
 
         # --- تریگر: قیمت بالای مقاومت یا زیر حمایت (با حاشیهٔ اسپرد)
         spr = spread_at(i)
@@ -216,7 +221,9 @@ def run_day(ticks, *, equity=100.0, lot=0.1, compound=False, risk_pct=20.0,
             entry = a if side > 0 else b        # اسپرد ورود
             if compound:
                 cap_lots = (equity * (risk_pct / 100.0) * leverage) / (entry * contract)
-                leg_lot = min(lot, max(0.0, round(cap_lots, 2)))
+                # BUG-2 (رفع): `min(lot, cap)` اندازه را هیچ‌وقت بزرگ‌تر از lot
+                # نمی‌کرد، پس --compound عملاً بی‌اثر بود (همان ۰.۱ می‌ماند).
+                leg_lot = max(0.0, round(cap_lots, 2))
             else:
                 leg_lot = lot
             if leg_lot <= 0:
@@ -267,6 +274,9 @@ def run_day(ticks, *, equity=100.0, lot=0.1, compound=False, risk_pct=20.0,
         points = side * (exit_px - avg_entry)
         pnl = points * contract * total_lots
         equity += pnl
+        if equity < 0:            # BUG-3: در واقعیت حساب در صفر بسته می‌شود
+            pnl += equity         # سود را تا سقف موجودی کم کن
+            equity = 0.0
         events.append({
             "t": start_t, "side": side, "legs": len(legs), "lots": round(total_lots, 2),
             "entry": round(avg_entry, 2), "exit": round(exit_px, 2),
