@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""آمار روش ۱۰ فرزندی زیر همان فیلترهای مادر baseline. ORDERS=0.
+
+ساختار ۱۰ فرزند ثابت است: ده کندل با بیشترین سود فرزند ‎۱x و ضریب‌های
+‎۲x تا ‎۱۰x بر اساس قدرت کندل، با قانون ترتیبی فرزندها (اولین کندل
+انتخاب‌شده‌ای که مادر در آن باز/سودده نباشد، بقیه‌ی فرزندهای همان
+مادر را متوقف می‌کند). فیلترها روی مادر اعمال می‌شوند و اگر مادر حذف
+شود، فرزندهایش هم حذف می‌شوند:
+
+  بدون حذف | حذف ساعت بد | زنجیره‌ی ۳ ضرر + ‎۳۰۰۰ کندل | ساعت بد +
+  زنجیره‌ی ۳ | قانون ۲ ضرر + ‎۲۰۰ کندل | قانون ۲ و بعد قانون ۳ |
+  هر سه با هم.
+
+خروجی هر ردیف: مادرهای باقی‌مانده، خالص مادرها، جمع فرزندها و سبد.
+
+اجرا:
+    python3 scripts/child_ten_filter_stats.py --mt5-csv "$CSV" --variants baseline
+"""
+from __future__ import annotations
+
+import argparse
+import bisect
+import json
+import math
+import sys
+from datetime import datetime, time, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import champions_offline_report as cor  # noqa: E402
+import child_no_return_analysis as cna  # noqa: E402
+
+MAX_CANDLE = 220
+CHILD_COUNT = 10
+MULTIPLIERS_BY_STRENGTH = [10.0, 10.0, 9.0, 8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0]
+SESSIONS = [("London", "Europe/London", time(8, 0)),
+            ("NewYork", "America/New_York", time(8, 0))]
+
+
+def load_data(a):
+    if a.mt5_csv:
+        csv_path = Path(a.mt5_csv).expanduser()
+        bars, spreads, idx = cna.load_bars(csv_path)
+        spec = cor.load_spec(csv_path, None)
+        stt = csv_path.stat()
+        return bars, spreads, idx, spec, f"{csv_path.resolve()}|{stt.st_size}|{int(stt.st_mtime)}", str(csv_path)
+    if a.tick_file:
+        tf = Path(a.tick_file).expanduser()
+        bars, spreads, _m = cor.load_s1_ticks([tf])
+        idx = [int(b[0]) for b in bars]
+        spec = cor.load_spec(tf, None)
+        stt = tf.stat()
+        return bars, spreads, idx, spec, f"{tf.resolve()}|{stt.st_size}|{int(stt.st_mtime)}", f"tick file {tf.name}"
+    ld = Path(a.logs_dir).expanduser()
+    files = sorted(ld.glob(f"s1_ticks_{a.symbol}_*.jsonl*"))
+    if not files:
+        raise SystemExit(f"No s1_ticks_{a.symbol}_*.jsonl in {ld}")
+    bars, spreads, _m = cor.load_s1_ticks(files)
+    idx = [int(b[0]) for b in bars]
+    spec = cor.load_spec(files[0], None)
+    sig = "logs|" + "|".join(f"{f.name}:{f.stat().st_size}" for f in files)
+    return bars, spreads, idx, spec, sig, f"{len(files)} tick-log files in {ld}"
+
+
+def rel_bucket(ts, tz_name, open_time):
+    tz = ZoneInfo(tz_name)
+    local = datetime.fromtimestamp(float(ts), tz=timezone.utc).astimezone(tz)
+    open_dt = datetime(local.year, local.month, local.day,
+                       open_time.hour, open_time.minute, tzinfo=tz)
+    return int(math.floor((float(ts) - open_dt.timestamp()) / 3600.0))
+
+
+def apply_cooldown(trades, trigger_n, cooldown):
+    cur = 0
+    sid = 0
+    for t in trades:
+        if not t["_won"]:
+            if cur == 0:
+                sid += 1
+            cur += 1
+            t["_sid"] = sid
+            t["_spos"] = cur
+        else:
+            cur = 0
+            t["_sid"] = 0
+            t["_spos"] = 0
+    members = {}
+    for t in trades:
+        if t["_sid"]:
+            members.setdefault(t["_sid"], []).append(t)
+    trig = [ms[trigger_n - 1]["_close_idx"] for ms in members.values() if len(ms) >= trigger_n]
+    kept, skipped = [], []
+    for t in trades:
+        (skipped if any(0 < t["_open_idx"] - ci <= cooldown for ci in trig) else kept).append(t)
+    return kept, skipped, len(trig)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Ten-children stats under baseline mother filters (ORDERS=0)")
+    ap.add_argument("--mt5-csv", default=None)
+    ap.add_argument("--logs-dir", default=None)
+    ap.add_argument("--tick-file", default=None)
+    ap.add_argument("--symbol", default="XAUUSD_i")
+    ap.add_argument("--variants", nargs="*", default=["baseline"])
+    ap.add_argument("--capital", type=float, default=1000.0)
+    ap.add_argument("--risk-pct", type=float, default=1.5)
+    ap.add_argument("--commission", type=float, default=7.0)
+    ap.add_argument("--cache", default="champions_studio_cache.json")
+    ap.add_argument("--no-cache", action="store_true")
+    ap.add_argument("--min-r", type=float, default=0.0)
+    ap.add_argument("--min-bucket-n", type=int, default=5)
+    ap.add_argument("--out", default=None)
+    a = ap.parse_args()
+
+    if sum(bool(x) for x in (a.mt5_csv, a.logs_dir, a.tick_file)) != 1:
+        raise SystemExit("give exactly one of --mt5-csv, --logs-dir or --tick-file")
+    bars, spreads, idx, spec, data_sig, source = load_data(a)
+    print(f"{len(bars):,} M1 bars loaded ({source})", file=sys.stderr)
+
+    trades = {}
+    if not a.no_cache:
+        trades = cna.trades_from_cache(data_sig, a.variants, Path(a.cache))
+        for v in trades:
+            print(f"  {v}: {len(trades[v])} trades from studio cache", file=sys.stderr)
+    missing = [v for v in a.variants if v not in trades]
+    if missing:
+        trades.update(cna.trades_by_replay(bars, spreads, spec, missing, a))
+
+    report = {"source": source, "variants": {}}
+    for name in a.variants:
+        moms = []
+        for t in trades.get(name, []):
+            e = dict(t)
+            e["_open_idx"] = bisect.bisect_left(idx, int(t["opened_at"]))
+            e["_close_idx"] = bisect.bisect_right(idx, int(t["closed_at"])) - 1
+            e["_won"] = t["net_after_cost_usd"] > 0
+            for sname, tz_name, open_time in SESSIONS:
+                e[f"_rel_{sname}"] = rel_bucket(t["opened_at"], tz_name, open_time)
+            got = cna.r_path(bars, idx, t)
+            stop = t["initial_stop_dist_price"]
+            vol = t.get("volume") or 0.0
+            if got:
+                oi, path = got
+                e["_oi"] = oi
+                e["_path"] = path
+            else:
+                e["_oi"] = e["_open_idx"]
+                e["_path"] = None
+            e["_vol"] = vol
+            e["_conv"] = (t["initial_risk_usd"] / (stop * vol)) if vol and stop else 100.0
+            moms.append(e)
+        moms.sort(key=lambda t: t["opened_at"])
+
+        def child_net_1x(m, x):
+            j = m["_oi"] + x
+            sc = (spreads[j] if j < len(spreads) else 0.30) * m["_vol"] * m["_conv"]
+            return (m["_path"][-1] - m["_path"][x]) * m["initial_risk_usd"] - sc
+
+        tot = {}
+        for m in moms:
+            if not m["_path"]:
+                continue
+            last = len(m["_path"]) - 1
+            for x in range(1, min(last, MAX_CANDLE + 1)):
+                if m["_path"][x] <= a.min_r:
+                    continue
+                s, n = tot.get(x, (0.0, 0))
+                tot[x] = (s + child_net_1x(m, x), n + 1)
+        ranked = sorted(tot.items(), key=lambda kv: kv[1][0], reverse=True)
+        chosen = [(x, s, n) for x, (s, n) in ranked[:CHILD_COUNT]]
+        assignment = {x: mm for (x, _s, _n), mm in zip(chosen, MULTIPLIERS_BY_STRENGTH)}
+        candles_sorted = sorted(assignment)
+
+        for m in moms:
+            if not m["_path"]:
+                m["_child_usd"] = 0.0
+                m["_child_entries"] = 0
+                continue
+            last = len(m["_path"]) - 1
+            blocked = False
+            usd = 0.0
+            entries = 0
+            for x in candles_sorted:
+                if blocked:
+                    continue
+                if x < last and m["_path"][x] > a.min_r:
+                    usd += assignment[x] * child_net_1x(m, x)
+                    entries += 1
+                else:
+                    blocked = True
+            m["_child_usd"] = round(usd, 2)
+            m["_child_entries"] = entries
+
+        # bad session-relative buckets on all mothers (dollar net < 0)
+        bad = {}
+        for sname, _tz, _ot in SESSIONS:
+            stats = {}
+            for t in moms:
+                d = stats.setdefault(t[f"_rel_{sname}"], [0, 0.0])
+                d[0] += 1
+                d[1] += t["net_after_cost_usd"]
+            bad[sname] = {b for b, (n, net) in stats.items() if net < 0 and n >= a.min_bucket_n}
+
+        def is_bad(t):
+            return any(t[f"_rel_{sname}"] in bad[sname] for sname, _tz, _ot in SESSIONS)
+
+        kept_chain3, skipped_chain3, _tg = apply_cooldown(list(moms), 3, 3000)
+        chain3_skip_ids = {id(t) for t in skipped_chain3}
+        kept_rule2, _sk2, _tg2 = apply_cooldown(list(moms), 2, 200)
+        kept_combo, _skc, _tgc = apply_cooldown(list(kept_rule2), 3, 3000)
+        combo_ids = {id(t) for t in kept_combo}
+
+        variants = [
+            ("no_filter", moms),
+            ("bad_hour_only", [t for t in moms if not is_bad(t)]),
+            ("chain3_only", [t for t in moms if id(t) not in chain3_skip_ids]),
+            ("bad_plus_chain3", [t for t in moms if not is_bad(t) and id(t) not in chain3_skip_ids]),
+            ("rule2_only", kept_rule2),
+            ("rule2_then_rule3", kept_combo),
+            ("bad_plus_rule2_rule3", [t for t in moms if not is_bad(t) and id(t) in combo_ids]),
+        ]
+
+        rows = []
+        base_basket = None
+        for label, kept in variants:
+            mnet = round(sum(t["net_after_cost_usd"] for t in kept), 2)
+            cusd = round(sum(t["_child_usd"] for t in kept), 2)
+            basket = round(mnet + cusd, 2)
+            if base_basket is None:
+                base_basket = basket
+            rows.append({"row": label, "kept_mothers": len(kept), "mothers_net": mnet,
+                         "child_entries": sum(t["_child_entries"] for t in kept),
+                         "children_usd": cusd, "basket": basket,
+                         "delta_vs_no_filter": round(basket - base_basket, 2)})
+        report["variants"][name] = {
+            "mothers": len(moms),
+            "children_arrangement": [{"candle": x, "mult": assignment[x]} for x in candles_sorted],
+            "bad_buckets": {k: sorted(v) for k, v in bad.items()},
+            "rows": rows,
+        }
+
+        print(f"\n===== {name}: {len(moms)} mothers | ten children (sequential) =====")
+        print("arrangement:", ", ".join(f"c{x}:{assignment[x]:.0f}x" for x in candles_sorted))
+        print(f"bad buckets London {sorted(bad['London'])} | NewYork {sorted(bad['NewYork'])}")
+        print(f"  {'row':<22} {'keptMom':>7} {'momNet $':>11} {'childN':>6} {'children $':>12} {'basket $':>12} {'delta':>10}")
+        for r in rows:
+            print(f"  {r['row']:<22} {r['kept_mothers']:>7} {r['mothers_net']:>+11.2f} "
+                  f"{r['child_entries']:>6} {r['children_usd']:>+12.2f} {r['basket']:>+12.2f} {r['delta_vs_no_filter']:>+10.2f}")
+
+    if a.out:
+        Path(a.out).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"\nwrote {a.out}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

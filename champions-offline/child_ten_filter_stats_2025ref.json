@@ -1,0 +1,130 @@
+{
+ "source": "/tmp/xau-data/xauusd-m1-data-main/data/XAUUSDm_M1_2025.csv.gz",
+ "variants": {
+  "baseline": {
+   "mothers": 181,
+   "children_arrangement": [
+    {
+     "candle": 55,
+     "mult": 5.0
+    },
+    {
+     "candle": 67,
+     "mult": 6.0
+    },
+    {
+     "candle": 69,
+     "mult": 4.0
+    },
+    {
+     "candle": 157,
+     "mult": 3.0
+    },
+    {
+     "candle": 179,
+     "mult": 7.0
+    },
+    {
+     "candle": 180,
+     "mult": 10.0
+    },
+    {
+     "candle": 181,
+     "mult": 10.0
+    },
+    {
+     "candle": 182,
+     "mult": 9.0
+    },
+    {
+     "candle": 183,
+     "mult": 8.0
+    },
+    {
+     "candle": 194,
+     "mult": 2.0
+    }
+   ],
+   "bad_buckets": {
+    "London": [
+     0,
+     3,
+     6,
+     10
+    ],
+    "NewYork": [
+     -5,
+     -4,
+     -2,
+     0,
+     5
+    ]
+   },
+   "rows": [
+    {
+     "row": "no_filter",
+     "kept_mothers": 181,
+     "mothers_net": 433.9,
+     "child_entries": 315,
+     "children_usd": 26467.39,
+     "basket": 26901.29,
+     "delta_vs_no_filter": 0.0
+    },
+    {
+     "row": "bad_hour_only",
+     "kept_mothers": 75,
+     "mothers_net": 752.41,
+     "child_entries": 166,
+     "children_usd": 29464.34,
+     "basket": 30216.75,
+     "delta_vs_no_filter": 3315.46
+    },
+    {
+     "row": "chain3_only",
+     "kept_mothers": 165,
+     "mothers_net": 343.63,
+     "child_entries": 276,
+     "children_usd": 22045.49,
+     "basket": 22389.12,
+     "delta_vs_no_filter": -4512.17
+    },
+    {
+     "row": "bad_plus_chain3",
+     "kept_mothers": 69,
+     "mothers_net": 638.14,
+     "child_entries": 140,
+     "children_usd": 25970.92,
+     "basket": 26609.06,
+     "delta_vs_no_filter": -292.23
+    },
+    {
+     "row": "rule2_only",
+     "kept_mothers": 171,
+     "mothers_net": 473.1,
+     "child_entries": 315,
+     "children_usd": 26467.39,
+     "basket": 26940.49,
+     "delta_vs_no_filter": 39.2
+    },
+    {
+     "row": "rule2_then_rule3",
+     "kept_mothers": 156,
+     "mothers_net": 452.88,
+     "child_entries": 272,
+     "children_usd": 27460.9,
+     "basket": 27913.78,
+     "delta_vs_no_filter": 1012.49
+    },
+    {
+     "row": "bad_plus_rule2_rule3",
+     "kept_mothers": 70,
+     "mothers_net": 710.07,
+     "child_entries": 156,
+     "children_usd": 29033.95,
+     "basket": 29744.02,
+     "delta_vs_no_filter": 2842.73
+    }
+   ]
+  }
+ }
+}
