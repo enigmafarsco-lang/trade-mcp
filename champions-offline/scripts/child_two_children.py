@@ -153,14 +153,20 @@ def main():
             print(f"  {f['scenario']:<5} {f['child1_mult']:.0f}x/{f['child2_mult']:.0f}x    "
                   f"{f['child1_usd']:>+10.2f} {f['child2_usd']:>+10.2f} "
                   f"{f['combined_usd']:>+11.2f} {f['basket_usd']:>+10.2f}")
-        for sname, _m1, _m2 in SCENARIOS:
-            print(f"\n-- entry-pair scan [{sname}] top {a.top} by combined (X2 > X1, gap enforced) --")
-            print(f"  {'X1':>4} {'n1':>4} {'child1 $':>10} | {'X2':>4} {'n2':>4} {'child2 $':>10} | "
-                  f"{'combined $':>11} {'basket $':>10}")
-            for p in scan[sname][:a.top]:
-                print(f"  {p['x1']:>4} {p['n1']:>4} {p['child1_usd']:>+10.2f} | "
-                      f"{p['x2']:>4} {p['n2']:>4} {p['child2_usd']:>+10.2f} | "
-                      f"{p['combined_usd']:>+11.2f} {p['basket_usd']:>+10.2f}")
+        # full per-X1 tables: for each child1 candle, child2 over all higher candles
+        for x1 in X_GRID:
+            t1, k1 = tot(x1)
+            rows = [(x2, tot(x2)) for x2 in X_GRID if x2 > x1]
+            if not rows:
+                continue
+            scen_c1 = "  ".join(f"{s}={m1 * t1:+.2f}" for s, m1, _m2 in SCENARIOS)
+            print(f"\n-- child1 @ candle {x1} (n={k1}, child1@1x {t1:+.2f} | child1 by case: {scen_c1}) --")
+            print(f"  {'X2':>4} {'n2':>4} {'child2@1x $':>12} {'S1 comb':>10} {'S2 comb':>10} "
+                  f"{'S3 comb':>10} {'S4 comb':>10}")
+            for x2, (t2, k2) in rows:
+                comb = {s: round(m1 * t1 + m2 * t2, 2) for s, m1, m2 in SCENARIOS}
+                print(f"  {x2:>4} {k2:>4} {t2:>+12.2f} {comb['S1']:>+10.2f} {comb['S2']:>+10.2f} "
+                      f"{comb['S3']:>+10.2f} {comb['S4']:>+10.2f}")
 
     if a.out:
         Path(a.out).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
