@@ -4,7 +4,8 @@
 بخش‌ها:
   ۱) ماهانه: معاملات مادر سودده/ضررده در هر ماه ورود، با درصد هرکدام
      از کل گروه خودش و خالص دلاری ماه.
-  ۲) زنجیره‌ی ضرر: معاملات بر اساس زمان بسته‌شدن مرتب می‌شوند؛ طول
+  ۲) زنجیره‌ی ضرر: معاملات بر اساس زمان بازشدن مرتب می‌شوند و هر
+     معامله‌ی سودده‌ای که وسط زنجیره بیاید آن را قطع می‌کند؛ طول
      زنجیره‌های ضرر پشت سر هم (۱، ۲، ۳، ۴، ‎۵+) با تعداد زنجیره، تعداد
      معامله و جمع ضرر.
   ۳) ورود بعد از ضرر: برای هر ورود، آخرین معامله‌ای که قبل از آن بسته
@@ -148,11 +149,11 @@ def main():
                            "total_n": len(mt),
                            "net_usd": round(sum(t["net_after_cost_usd"] for t in mt), 2)})
 
-        # ---- loss streaks by close order -----------------------------
+        # ---- loss streaks by ENTRY order; any winning trade breaks it --
         by_close = sorted(trs, key=lambda t: (t["closed_at"], t["opened_at"]))
         cur = 0
         sid = 0
-        for t in by_close:
+        for t in trs:  # trs is sorted by opened_at
             if not t["_won"]:
                 if cur == 0:
                     sid += 1
@@ -164,9 +165,9 @@ def main():
                 t["_streak_id"] = 0
                 t["_streak_pos"] = 0
         streak_len = {}
-        for t in by_close:
+        for t in trs:
             if not t["_won"] and t["_streak_pos"] == 1:
-                members = [z for z in by_close if z.get("_streak_id") == t["_streak_id"]]
+                members = [z for z in trs if z.get("_streak_id") == t["_streak_id"]]
                 streak_len[t["_streak_id"]] = (len(members),
                                                round(sum(z["net_after_cost_usd"] for z in members), 2))
         streak_rows = []
@@ -240,7 +241,7 @@ def main():
         for r in months:
             print(f"  {r['month']:>7} {r['won_n']:>5} {r['won_pct_of_won']:>6.1f} {r['lost_n']:>5} "
                   f"{r['lost_pct_of_lost']:>6.1f} {r['total_n']:>5} {r['net_usd']:>+11.2f}")
-        print("-- consecutive loss streaks (by close order) --")
+        print("-- consecutive loss streaks (by entry order; a winning trade breaks the streak) --")
         print(f"  {'length':>6} {'streaks':>7} {'lostTrades':>10} {'%lost':>6} {'loss $':>11}")
         for r in streak_rows:
             print(f"  {r['streak_length']:>6} {r['streaks']:>7} {r['losing_trades']:>10} "

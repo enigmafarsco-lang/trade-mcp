@@ -119,38 +119,38 @@
    "loss_streaks": [
     {
      "streak_length": "1",
-     "streaks": 16,
-     "losing_trades": 16,
-     "pct_of_lost": 14.5,
-     "loss_usd": -287.87
+     "streaks": 18,
+     "losing_trades": 18,
+     "pct_of_lost": 16.4,
+     "loss_usd": -288.32
     },
     {
      "streak_length": "2",
      "streaks": 6,
      "losing_trades": 12,
      "pct_of_lost": 10.9,
-     "loss_usd": -214.75
+     "loss_usd": -192.7
     },
     {
      "streak_length": "3",
-     "streaks": 8,
-     "losing_trades": 24,
-     "pct_of_lost": 21.8,
-     "loss_usd": -310.78
+     "streaks": 7,
+     "losing_trades": 21,
+     "pct_of_lost": 19.1,
+     "loss_usd": -229.25
     },
     {
      "streak_length": "4",
-     "streaks": 4,
-     "losing_trades": 16,
-     "pct_of_lost": 14.5,
-     "loss_usd": -193.01
+     "streaks": 5,
+     "losing_trades": 20,
+     "pct_of_lost": 18.2,
+     "loss_usd": -271.13
     },
     {
      "streak_length": "5+",
-     "streaks": 6,
-     "losing_trades": 42,
-     "pct_of_lost": 38.2,
-     "loss_usd": -500.43
+     "streaks": 5,
+     "losing_trades": 39,
+     "pct_of_lost": 35.5,
+     "loss_usd": -525.42
     }
    ],
    "reentry_thresholds": [
