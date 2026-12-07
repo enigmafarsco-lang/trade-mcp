@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""تست دو فرزند — فرزند اول کندل ۱، فرزند دوم با فاصله. ORDERS=0.
+"""تست دو فرزند — هر سه معامله هم‌زمان با مادر خارج می‌شوند. ORDERS=0.
 
-ساختار (تعریف کاربر): مادر ‎۱x؛ فرزند اول در کندل ۱، فرزند دوم در
-کندل ۵ (با فاصله از اولی). هر فرزند فقط وقتی وارد می‌شود که مادر در
-کندل ورودش هنوز باز و در سود باشد؛ هم‌جهت با مادر، خروج با مادر،
-اسپرد ورود هر فرزند جدا کسر می‌شود.
+ساختار (تعریف کاربر): مادر ‎۱x؛ فرزند اول در کندل ورود X1 و فرزند دوم
+در کندل ورود X2 (با فاصله از اولی، X2 > X1). هر فرزند فقط وقتی وارد
+می‌شود که مادر در کندل ورودش هنوز باز و در سود باشد؛ هم‌جهت با مادر.
+خروج هر دو فرزند = خروج مادر (هر سه هم‌زمان بسته می‌شوند).
 
-حالت‌های لات که گزارش می‌شوند:
-  S1: فرزند اول ‎۱x، فرزند دوم ‎۲x
-  S2: جابه‌جایی لات‌ها — اول ‎۲x، دوم ‎۱x
+حالت‌های لات:
+  S1: فرزند اول ‎۱x، فرزند دوم ‎۲x      (مثال کاربر: کندل ۱ و کندل ۵)
+  S2: جابه‌جایی — اول ‎۲x، دوم ‎۱x
   S3: به‌جای ‎۱x در فرزند اول ‎۳x — اول ‎۳x، دوم ‎۲x
   S4: به‌جای ‎۱x در فرزند دوم ‎۳x — اول ‎۲x، دوم ‎۳x
 
-به‌علاوه «جدول فاصله»: فرزند اول ثابت در کندل ۱، کندل ورود فرزند دوم
-از روی شبکه‌ی کندلی اسکن می‌شود تا فاصله از روی آمار خوانده شود.
-برای هر حالت: سود فرزند اول تنها، سود فرزند دوم تنها، جمع، و سبد
-(مادرها + دو فرزند).
+خروجی: جدول لنگر (X1=۱, X2=۵) برای هر حالت، و اسکن آماری همه‌ی جفت‌های
+(X1, X2) با فاصله، تا نقطه‌های ورود از روی آمار خوانده شوند. برای هر
+جفت: سود فرزند اول تنها، فرزند دوم تنها، جمع، و سبد (مادرها + فرزندها).
+اسپرد ورود هر فرزند جدا کسر می‌شود.
 
 اجرا:
     python3 scripts/child_two_children.py --mt5-csv "$CSV" --variants baseline
@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -37,7 +38,7 @@ SCENARIOS = [("S1", 1.0, 2.0), ("S2", 2.0, 1.0), ("S3", 3.0, 2.0), ("S4", 2.0, 3
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Two children: child1 candle 1, child2 later (ORDERS=0)")
+    ap = argparse.ArgumentParser(description="Two children, both exit with mother (ORDERS=0)")
     ap.add_argument("--mt5-csv", default=None)
     ap.add_argument("--logs-dir", default=None)
     ap.add_argument("--tick-file", default=None)
@@ -49,8 +50,9 @@ def main():
     ap.add_argument("--cache", default="champions_studio_cache.json")
     ap.add_argument("--no-cache", action="store_true")
     ap.add_argument("--min-r", type=float, default=0.0)
-    ap.add_argument("--x1", type=int, default=1, help="child1 entry candle")
-    ap.add_argument("--x2", type=int, default=5, help="child2 entry candle")
+    ap.add_argument("--x1", type=int, default=1, help="anchor: child1 entry candle")
+    ap.add_argument("--x2", type=int, default=5, help="anchor: child2 entry candle")
+    ap.add_argument("--top", type=int, default=12)
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -92,12 +94,12 @@ def main():
     if missing:
         trades.update(cna.trades_by_replay(bars, spreads, spec, missing, a))
 
-    report = {"source": source, "x1": a.x1, "x2": a.x2, "variants": {}}
+    report = {"source": source, "anchor": {"x1": a.x1, "x2": a.x2}, "variants": {}}
     for name in a.variants:
         trs = sorted(trades.get(name, []), key=lambda t: t["opened_at"])
         mothers_net = round(sum(t["net_after_cost_usd"] for t in trs), 2)
 
-        per_x = {x: [] for x in X_GRID}  # child net at 1x lot per entry candle
+        per_x = {x: [] for x in X_GRID}  # child net at 1x, exit with mother
         for tr in trs:
             got = cna.r_path(bars, idx, tr)
             if not got:
@@ -115,41 +117,50 @@ def main():
         def tot(x):
             return round(sum(per_x.get(x, [])), 2), len(per_x.get(x, []))
 
+        # anchor table (user's example: X1=1, X2=5)
+        anchor = []
         c1_1x, n1 = tot(a.x1)
-        fixed = []
+        c2_1x, n2 = tot(a.x2)
         for sname, m1, m2 in SCENARIOS:
-            c2_1x, n2 = tot(a.x2)
             c1, c2 = round(m1 * c1_1x, 2), round(m2 * c2_1x, 2)
-            fixed.append({"scenario": sname, "child1_mult": m1, "child2_mult": m2,
-                          "n1": n1, "child1_usd": c1, "n2": n2, "child2_usd": c2,
-                          "combined_usd": round(c1 + c2, 2),
-                          "basket_usd": round(mothers_net + c1 + c2, 2)})
-        gap_rows = []
-        for x2 in X_GRID:
-            if x2 <= a.x1:
-                continue
-            c2_1x, n2 = tot(x2)
-            row = {"x2": x2, "gap": x2 - a.x1, "n2": n2, "child2_1x_usd": c2_1x}
-            for sname, m1, m2 in SCENARIOS:
-                row[f"combined_{sname}"] = round(m1 * c1_1x + m2 * c2_1x, 2)
-            gap_rows.append(row)
-        report["variants"][name] = {"trades": len(trs), "mothers_net": mothers_net,
-                                    "fixed_scenarios": fixed, "gap_scan": gap_rows}
+            anchor.append({"scenario": sname, "child1_mult": m1, "child2_mult": m2,
+                           "child1_usd": c1, "child2_usd": c2,
+                           "combined_usd": round(c1 + c2, 2),
+                           "basket_usd": round(mothers_net + c1 + c2, 2)})
 
-        print(f"\n===== {name}: {len(trs)} trades, mothers net {mothers_net:+.2f} | "
-              f"child1 @ candle {a.x1} (n={n1}, at 1x: {c1_1x:+.2f}), child2 @ candle {a.x2} =====")
+        # statistical scan: all entry pairs with a gap (X2 > X1)
+        scan = {sname: [] for sname, _m1, _m2 in SCENARIOS}
+        for x1, x2 in itertools.combinations(X_GRID, 2):
+            t1, k1 = tot(x1)
+            t2, k2 = tot(x2)
+            for sname, m1, m2 in SCENARIOS:
+                c1, c2 = round(m1 * t1, 2), round(m2 * t2, 2)
+                scan[sname].append({"x1": x1, "n1": k1, "child1_usd": c1,
+                                     "x2": x2, "n2": k2, "child2_usd": c2,
+                                     "combined_usd": round(c1 + c2, 2),
+                                     "basket_usd": round(mothers_net + c1 + c2, 2)})
+        for sname in scan:
+            scan[sname].sort(key=lambda p: p["combined_usd"], reverse=True)
+        report["variants"][name] = {"trades": len(trs), "mothers_net": mothers_net,
+                                    "anchor": anchor, "scan_top": {k: v[:a.top] for k, v in scan.items()},
+                                    "scan_all": scan}
+
+        print(f"\n===== {name}: {len(trs)} trades, mothers net {mothers_net:+.2f} =====")
+        print(f"-- anchor: child1 @ candle {a.x1} (n={n1}), child2 @ candle {a.x2} (n={n2}); "
+              f"both exit with mother --")
         print(f"  {'case':<5} {'lots':>7} {'child1 $':>10} {'child2 $':>10} {'combined $':>11} {'basket $':>10}")
-        for f in fixed:
+        for f in anchor:
             print(f"  {f['scenario']:<5} {f['child1_mult']:.0f}x/{f['child2_mult']:.0f}x    "
                   f"{f['child1_usd']:>+10.2f} {f['child2_usd']:>+10.2f} "
                   f"{f['combined_usd']:>+11.2f} {f['basket_usd']:>+10.2f}")
-        print(f"\n  -- gap scan: child1 fixed @ candle {a.x1}; child2 entry candle varies --")
-        print(f"  {'X2':>4} {'gap':>4} {'n2':>4} {'child2@1x $':>12} {'S1 comb':>10} {'S2 comb':>10} "
-              f"{'S3 comb':>10} {'S4 comb':>10}")
-        for r in gap_rows:
-            print(f"  {r['x2']:>4} {r['gap']:>4} {r['n2']:>4} {r['child2_1x_usd']:>+12.2f} "
-                  f"{r['combined_S1']:>+10.2f} {r['combined_S2']:>+10.2f} "
-                  f"{r['combined_S3']:>+10.2f} {r['combined_S4']:>+10.2f}")
+        for sname, _m1, _m2 in SCENARIOS:
+            print(f"\n-- entry-pair scan [{sname}] top {a.top} by combined (X2 > X1, gap enforced) --")
+            print(f"  {'X1':>4} {'n1':>4} {'child1 $':>10} | {'X2':>4} {'n2':>4} {'child2 $':>10} | "
+                  f"{'combined $':>11} {'basket $':>10}")
+            for p in scan[sname][:a.top]:
+                print(f"  {p['x1']:>4} {p['n1']:>4} {p['child1_usd']:>+10.2f} | "
+                      f"{p['x2']:>4} {p['n2']:>4} {p['child2_usd']:>+10.2f} | "
+                      f"{p['combined_usd']:>+11.2f} {p['basket_usd']:>+10.2f}")
 
     if a.out:
         Path(a.out).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
