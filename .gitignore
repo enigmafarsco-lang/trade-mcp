@@ -30,3 +30,5 @@ logs/
 
 # AI paper-trader replay outputs (regenerable)
 reports/ai_trader/
+
+.arena-artifacts/
