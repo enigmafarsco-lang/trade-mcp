@@ -27,6 +27,14 @@ CANDIDATES = ["baseline", "pyramid_1r", "pyramid_05r", "pyramid15r", "pyramid1r_
               "pyramid1r_frac05", "adx_no_cap", "trail_arm12", "nocap_pyr1r_arm12",
               "nocap_arm12_chand25", "adx_min15", "adx_cap45"]
 
+
+
+def _net(t):
+    if "net_after_cost_usd" in t and t["net_after_cost_usd"] is not None:
+        return float(t["net_after_cost_usd"])
+    n = float(t.get("net_pnl_usd", 0.0))
+    return n - float(t.get("commission_usd", 0.0))
+
 def _ts(tr, key):
     v = tr.get(key)
     if v is None:
@@ -42,7 +50,7 @@ def month_stats(trades):
         ct = _ts(t, "closed_at") or _ts(t, "opened_at") or _ts(t, "entry_ts") or _ts(t, "exit_ts")
         if ct is None:
             continue
-        by[month_of(ct)].append(float(t["net_after_cost_usd"]))
+        by[month_of(ct)].append(_net(t))
     out = {}
     for m, pnls in by.items():
         gp = sum(p for p in pnls if p > 0)
@@ -100,9 +108,9 @@ def main() -> int:
             gp = 0.0; gl = 0.0
             for p in prev:
                 # recompute pf from raw trades in those months (need trades, not monthly summary)
-                gp += sum(max(0.0, float(t["net_after_cost_usd"])) for t in trades_by[v]
+                gp += sum(max(0.0, _net(t)) for t in trades_by[v]
                           if (_ts(t, "closed_at") or _ts(t, "opened_at") or _ts(t, "entry_ts") or _ts(t, "exit_ts")) and month_of(_ts(t, "closed_at") or _ts(t, "opened_at") or _ts(t, "entry_ts") or _ts(t, "exit_ts")) == p)
-                gl += sum(-min(0.0, float(t["net_after_cost_usd"])) for t in trades_by[v]
+                gl += sum(-min(0.0, _net(t)) for t in trades_by[v]
                           if (_ts(t, "closed_at") or _ts(t, "opened_at") or _ts(t, "entry_ts") or _ts(t, "exit_ts")) and month_of(_ts(t, "closed_at") or _ts(t, "opened_at") or _ts(t, "entry_ts") or _ts(t, "exit_ts")) == p)
             pf = gp / gl if gl else (99.0 if gp else 0.0)
             perf[v] = (n, net, pf)
@@ -136,7 +144,7 @@ def main() -> int:
                 continue
             ot = _ts(t, "opened_at") or _ts(t, "entry_ts") or ct
             h = datetime.fromtimestamp(ot, tz=timezone.utc).hour
-            p = float(t["net_after_cost_usd"])
+            p = _net(t)
             if ct < SEL_END:
                 sel_by_hour[h].append(p)
             else:
@@ -153,3 +161,6 @@ def main() -> int:
         dd_u = dd_usd([p for _, p in conf])
         dd_f = dd_usd([p for h, p in conf if h not in blocked])
         print(f"{v:22s} blocked_h={sorted(blocked)} | unfiltered {net_u:+.2f} (DD {dd_u}) | filtered {net_f:+.2f} (DD {dd_f}) | n={len(conf)}")
+
+if __name__ == "__main__":
+    raise SystemExit(main())
