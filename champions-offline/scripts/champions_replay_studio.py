@@ -19,14 +19,18 @@ then open the printed URL. Bind 0.0.0.0 so it also works through a proxy/preview
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
+import math
 import re
 import sys
 import threading
 import time
+from datetime import datetime, time as dtime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -35,6 +39,15 @@ import champions_offline_report as cor  # noqa: E402  (sets up KIT/snapshot path
 TF_SECONDS = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600}
 STUDIO_CACHE = "champions_studio_cache.json"
 DATA_DIR = ROOT / "data_in"  # files copied in from the page land here
+CHILD_MAX_CANDLE = 220
+CHILD_MULTS_10 = [10.0, 10.0, 9.0, 8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0]
+SESSION_DEFS = [("London", "Europe/London", dtime(8, 0)),
+                ("NewYork", "America/New_York", dtime(8, 0))]
+
+
+def default_mults(n):
+    """Default lot multipliers by candle strength (strongest first)."""
+    return list(CHILD_MULTS_10[:n])
 
 
 def aggregate(bars, sec):
@@ -82,6 +95,7 @@ class Studio:
         self.lock = threading.Lock()
         self.data_path = None
         self.data_sig = ""
+        self.bar_ts = []
         self._gen = 0
         self._load_data()
         self.min_h1_atr = a.min_h1_atr
@@ -125,9 +139,11 @@ class Studio:
             self.source = "no data yet - choose a CSV file above"
             self.median_close = 2600.0
             self.range = [0, 0]
+            self.bar_ts = []
             return
         if not self.bars:
             raise SystemExit("No bars loaded.")
+        self.bar_ts = [int(b[0]) for b in self.bars]
         self.median_close = sorted(b[4] for b in self.bars)[len(self.bars) // 2]
         self.range = [int(self.bars[0][0]), int(self.bars[-1][0])]
 
@@ -218,6 +234,7 @@ class Studio:
         with self.lock:
             self._gen += 1
             self.bars, self.spreads, self.spec = bars, spreads, spec
+            self.bar_ts = [int(b[0]) for b in bars]
             self.data_path = path
             self.data_sig = f"{path.resolve()}|{st.st_size}|{int(st.st_mtime)}"
             self.source = source_label or f"MT5 CSV: {path.name}"
@@ -276,6 +293,217 @@ class Studio:
         return {"variant": name, "ready": True, "status": st, "summary": r["summary"],
                 "monthly": monthly_breakdown(r["trades"]), "trades": trs}
 
+    # ---- children algorithm + mother filters -----------------------------
+    def _rel_bucket(self, ts, tz_name, open_time):
+        tz = ZoneInfo(tz_name)
+        local = datetime.fromtimestamp(float(ts), tz=timezone.utc).astimezone(tz)
+        open_dt = datetime(local.year, local.month, local.day,
+                           open_time.hour, open_time.minute, tzinfo=tz)
+        return int(math.floor((float(ts) - open_dt.timestamp()) / 3600.0))
+
+    def _enrich_mothers(self, name):
+        with self.lock:
+            r = self.results.get(name)
+        if not r:
+            return None
+        moms = []
+        for t in r["trades"]:
+            e = dict(t)
+            e["_open_idx"] = bisect.bisect_left(self.bar_ts, int(t["opened_at"]))
+            e["_close_idx"] = bisect.bisect_right(self.bar_ts, int(t["closed_at"])) - 1
+            e["_won"] = t["net_after_cost_usd"] > 0
+            for sname, tz_name, open_time in SESSION_DEFS:
+                e[f"_rel_{sname}"] = self._rel_bucket(t["opened_at"], tz_name, open_time)
+            oi = bisect.bisect_left(self.bar_ts, int(t["opened_at"]))
+            ci = bisect.bisect_right(self.bar_ts, int(t["closed_at"])) - 1
+            stop = t.get("initial_stop_dist_price") or 0
+            if ci > oi and stop:
+                sgn = 1.0 if t["side"] == "buy" else -1.0
+                path = [sgn * (self.bars[j][4] - t["entry"]) / stop for j in range(oi, ci)]
+                path.append(t.get("r_multiple") or 0.0)
+                vol = t.get("volume") or 0.0
+                e["_oi"] = oi
+                e["_path"] = path
+                e["_vol"] = vol
+                e["_conv"] = (t["initial_risk_usd"] / (stop * vol)) if vol else 100.0
+            else:
+                e["_oi"] = oi
+                e["_path"] = None
+                e["_vol"] = t.get("volume") or 0.0
+                e["_conv"] = 100.0
+            moms.append(e)
+        moms.sort(key=lambda t: t["opened_at"])
+        return moms
+
+    def _child_net_1x(self, m, x):
+        j = m["_oi"] + x
+        sc = (self.spreads[j] if j < len(self.spreads) else 0.30) * m["_vol"] * m["_conv"]
+        return (m["_path"][-1] - m["_path"][x]) * m["initial_risk_usd"] - sc
+
+    def _children_setup(self, moms, child_count, mults):
+        tot = {}
+        for m in moms:
+            if not m["_path"]:
+                continue
+            last = len(m["_path"]) - 1
+            for x in range(1, min(last, CHILD_MAX_CANDLE + 1)):
+                if m["_path"][x] <= 0:
+                    continue
+                s, n = tot.get(x, (0.0, 0))
+                tot[x] = (s + self._child_net_1x(m, x), n + 1)
+        ranked = sorted(tot.items(), key=lambda kv: kv[1][0], reverse=True)
+        chosen = [(x, s, n) for x, (s, n) in ranked[:child_count]]
+        assignment = {x: float(mults[i]) for i, (x, _s, _n) in enumerate(chosen)}
+        candles_sorted = sorted(assignment)
+        by_candle = {x: (s, n) for x, s, n in chosen}
+        arrangement = [{"candle": x, "mult": assignment[x],
+                        "n1x": by_candle[x][1], "usd1x": round(by_candle[x][0], 2)}
+                       for x in candles_sorted]
+        for m in moms:
+            kids = []
+            usd = gp = gl = 0.0
+            if m["_path"]:
+                last = len(m["_path"]) - 1
+                blocked = False
+                for x in candles_sorted:
+                    if blocked:
+                        continue
+                    if x < last and m["_path"][x] > 0:
+                        one = assignment[x] * self._child_net_1x(m, x)
+                        usd += one
+                        if one > 0:
+                            gp += one
+                        elif one < 0:
+                            gl += one
+                        kids.append({"candle": x, "mult": assignment[x],
+                                     "volume": round(m["_vol"] * assignment[x], 4),
+                                     "opened_at": int(self.bars[m["_oi"] + x][0]),
+                                     "closed_at": m["closed_at"], "side": m["side"],
+                                     "entry": round(float(self.bars[m["_oi"] + x][4]), 2),
+                                     "exit": m["exit"], "net": round(one, 2)})
+                    else:
+                        blocked = True
+            m["_children"] = kids
+            m["_child_usd"] = round(usd, 2)
+            m["_child_gp"] = round(gp, 2)
+            m["_child_gl"] = round(gl, 2)
+        return arrangement
+
+    def _bad_stats(self, moms):
+        out = {}
+        for sname, _tz, _ot in SESSION_DEFS:
+            stats = {}
+            for t in moms:
+                d = stats.setdefault(t[f"_rel_{sname}"], {"bucket": t[f"_rel_{sname}"],
+                                                          "won_n": 0, "won_usd": 0.0, "lost_n": 0,
+                                                          "lost_usd": 0.0, "total_n": 0, "net_usd": 0.0})
+                d["total_n"] += 1
+                d["net_usd"] += t["net_after_cost_usd"]
+                if t["_won"]:
+                    d["won_n"] += 1
+                    d["won_usd"] += t["net_after_cost_usd"]
+                else:
+                    d["lost_n"] += 1
+                    d["lost_usd"] += t["net_after_cost_usd"]
+            rows = []
+            for b in sorted(stats):
+                d = stats[b]
+                for k in ("won_usd", "lost_usd", "net_usd"):
+                    d[k] = round(d[k], 2)
+                d["bad_default"] = bool(d["net_usd"] < 0 and d["total_n"] >= 5)
+                rows.append(d)
+            out[sname] = rows
+        return out
+
+    @staticmethod
+    def _apply_cooldown(trades, trigger_n, cooldown):
+        cur = 0
+        sid = 0
+        for t in trades:
+            if not t["_won"]:
+                if cur == 0:
+                    sid += 1
+                cur += 1
+                t["_sid"] = sid
+                t["_spos"] = cur
+            else:
+                cur = 0
+                t["_sid"] = 0
+                t["_spos"] = 0
+        members = {}
+        for t in trades:
+            if t["_sid"]:
+                members.setdefault(t["_sid"], []).append(t)
+        trig = [ms[trigger_n - 1]["_close_idx"] for ms in members.values() if len(ms) >= trigger_n]
+        kept, skipped = [], []
+        for t in trades:
+            (skipped if any(0 < t["_open_idx"] - ci <= cooldown for ci in trig) else kept).append(t)
+        return kept, skipped
+
+    def algo_meta(self, name):
+        moms = self._enrich_mothers(name)
+        if moms is None:
+            return {"variant": name, "ready": False}
+        arrangement = self._children_setup(moms, 10, CHILD_MULTS_10)
+        return {"variant": name, "ready": True, "arrangement": arrangement,
+                "bad": self._bad_stats(moms), "default_mults": CHILD_MULTS_10}
+
+    def algo_payload(self, name, p):
+        moms = self._enrich_mothers(name)
+        if moms is None:
+            return {"variant": name, "ready": False}
+        child_count = max(2, min(10, int(p.get("children", 10))))
+        mults = p.get("mults") or default_mults(child_count)
+        mults = (list(mults) + default_mults(child_count))[:child_count]
+        arrangement = self._children_setup(moms, child_count, mults)
+        bad_stats = self._bad_stats(moms)
+
+        kept = list(moms)
+        if p.get("rule2"):
+            kept, _sk = self._apply_cooldown(kept, 2, int(p.get("k2", 200)))
+        if p.get("rule3"):
+            kept, _sk = self._apply_cooldown(kept, 3, int(p.get("k3", 3000)))
+        if p.get("bad"):
+            bad_l = set(p.get("badLondon") or [])
+            bad_n = set(p.get("badNY") or [])
+            kept = [t for t in kept if t["_rel_London"] not in bad_l and t["_rel_NewYork"] not in bad_n]
+
+        trs = []
+        child_trades = []
+        combined_monthly = []
+        for i, t in enumerate(kept):
+            trs.append({"id": t.get("trade_id"), "engine": t.get("engine"), "side": t.get("side"),
+                        "entry": t.get("entry"), "exit": t.get("exit"),
+                        "opened_at": t.get("opened_at"), "closed_at": t.get("closed_at"),
+                        "legs": t.get("legs_count", 1), "volume": t.get("volume"),
+                        "net": t.get("net_after_cost_usd"), "r": t.get("r_multiple"),
+                        "reason": t.get("exit_reason"), "mfe_r": t.get("mfe_r"), "mae_r": t.get("mae_r"),
+                        "risk_usd": t.get("initial_risk_usd"), "stop_dist": t.get("initial_stop_dist_price"),
+                        "child_entries": len(t["_children"]), "child_usd": t["_child_usd"],
+                        "children": t["_children"]})
+            combined_monthly.append(t)
+            for k in t["_children"]:
+                kk = dict(k)
+                kk["mother_i"] = i
+                kk["mother_id"] = t.get("trade_id")
+                child_trades.append(kk)
+                combined_monthly.append({"closed_at": k["closed_at"], "net_after_cost_usd": k["net"], "legs_count": 1})
+        mgp = round(sum(t["net_after_cost_usd"] for t in kept if t["net_after_cost_usd"] > 0), 2)
+        mgl = round(sum(t["net_after_cost_usd"] for t in kept if t["net_after_cost_usd"] <= 0), 2)
+        cgp = round(sum(t["_child_gp"] for t in kept), 2)
+        cgl = round(sum(t["_child_gl"] for t in kept), 2)
+        summary = {"kept_mothers": len(kept), "removed_mothers": len(moms) - len(kept),
+                   "mother_gross_profit": mgp, "mother_gross_loss": mgl,
+                   "mothers_net": round(mgp + mgl, 2), "child_entries": len(child_trades),
+                   "child_gross_profit": cgp, "child_gross_loss": cgl,
+                   "children_net": round(cgp + cgl, 2),
+                   "total_gross_profit": round(mgp + cgp, 2),
+                   "total_gross_loss": round(mgl + cgl, 2),
+                   "basket": round(mgp + mgl + cgp + cgl, 2)}
+        return {"variant": name, "ready": True, "arrangement": arrangement, "bad": bad_stats,
+                "summary": summary, "monthly": monthly_breakdown(combined_monthly),
+                "trades": trs, "childTrades": child_trades}
+
 
 HTML = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -312,6 +540,12 @@ tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}tr.trade.
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#16314f;border:1px solid #2a5b91;padding:8px 16px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20;font-size:13px}
 #toast.on{opacity:1}
 .monthly{margin:0 16px 16px}
+#algoPanel{margin:0 16px 12px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.ctl label{display:inline-flex;gap:5px;align-items:center;font-size:12px;color:var(--sub)}
+.ctl input[type=number]{width:62px;background:#0b1220;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font-size:12px}
+.bucket{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:2px 7px;margin:2px;font-family:var(--mono);font-size:11px;color:var(--sub)}
+.bucket b{color:var(--text)}
 @media(max-width:900px){.grid{grid-template-columns:1fr}}
 </style></head>
 <body>
@@ -326,6 +560,23 @@ tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}tr.trade.
   <button id="resetZoom">Reset zoom</button>
 </header>
 <div class="cards" id="cards"></div>
+<div class="panel" id="algoPanel"><h2>الگوریتم فرزندها + فیلترها</h2>
+  <div class="ctl">
+    <label><input type="checkbox" id="algoOn"> فعال‌سازی فرزندها</label>
+    <label>تعداد فرزند <input type="number" id="childCount" min="2" max="10" value="10"></label>
+    <span id="multBox"></span>
+    <label><input type="checkbox" id="badOn"> حذف ساعت بد</label>
+    <label><input type="checkbox" id="rule2On"> بعد از ۲ ضرر <input type="number" id="k2" value="200" min="0"> کندل صبر</label>
+    <label><input type="checkbox" id="rule3On"> بعد از ۳ ضرر <input type="number" id="k3" value="3000" min="0"> کندل صبر</label>
+    <label><input type="checkbox" id="gridDay"> گرید روزانه</label>
+    <label><input type="checkbox" id="gridMonth"> گرید ماهانه</label>
+    <button id="applyAlgo">اعمال</button>
+    <button id="clearAlgo">حالت عادی</button>
+    <span class="badge" id="algoInfo"></span>
+  </div>
+  <div id="badBuckets" style="margin-top:6px"></div>
+  <div id="arrangement" class="badge" style="margin-top:4px"></div>
+</div>
 <div id="chartWrap">
   <div id="toolbar"><button id="zoomIn">＋</button><button id="zoomOut">－</button></div>
   <canvas id="chart"></canvas>
@@ -346,6 +597,7 @@ tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}tr.trade.
 <div class="panel monthly"><h2>Monthly breakdown</h2><div id="monthly"></div></div>
 <script>
 let META=null, CANDLES=[], TF=null, VARIANT=null, TRADES=[], SUMMARY=null, MONTHLY=[];
+let ALGO_SUMMARY=null, CHILDTRADES=[], ALGOMETA=null;
 let view={start:0,count:220}, hover=null, selected=null, dpr=window.devicePixelRatio||1;
 let sel=null, SELCACHE=null, LAST=null;
 const PT=10, PB=22;
@@ -360,11 +612,45 @@ function tsStr(ts,full){const d=new Date(ts*1000);const p=n=>String(n).padStart(
 async function j(url){const r=await fetch(url);return r.json();}
 function lowerBound(arr,ts){let lo=0,hi=arr.length;while(lo<hi){const m=(lo+hi)>>1;if(arr[m][0]<ts)lo=m+1;else hi=m;}return lo;}
 function idxForTime(ts){if(!CANDLES.length)return 0;const i=lowerBound(CANDLES,ts);return Math.min(i,CANDLES.length-1);}
+function defaultMults(n){return [10,10,9,8,7,6,5,4,3,2].slice(0,n);}
+function renderMultInputs(){const n=Math.max(2,Math.min(10,+$('childCount').value||10));$('childCount').value=n;
+  const old=[...document.querySelectorAll('.multIn')].map(e=>e.value);
+  const defs=defaultMults(n);let h='<span class="badge">حجم فرزندها (ضریب مادر، به‌ترتیب قدرت کندل):</span> ';
+  const ranked=(ALGOMETA&&ALGOMETA.ready)?[...ALGOMETA.arrangement].sort((a,b)=>b.usd1x-a.usd1x).slice(0,n):[];
+  for(let i=0;i<n;i++){const v=old[i]!==undefined&&old[i]!==''?old[i]:defs[i];
+    const candleLab=ranked[i]?` · c${ranked[i].candle}`:'';
+    h+=`<label>فرزند${i+1}${candleLab} <input class="multIn" type="number" step="0.5" min="0" value="${v}"></label>`;}
+  $('multBox').innerHTML=h;}
+function renderBadBuckets(){const el=$('badBuckets');if(!ALGOMETA||!ALGOMETA.ready){el.innerHTML='';$('arrangement').textContent='';return;}
+  $('arrangement').textContent='چیدمان: '+ALGOMETA.arrangement.map(a=>`c${a.candle}:${a.mult}x`).join(', ');
+  let h='';
+  [['London','لندن'],['NewYork','نیویورک']].forEach(([key,label])=>{
+    const bad=(ALGOMETA.bad[key]||[]).filter(b=>b.bad_default);
+    h+=`<div><span class="badge">ساعت بد ${label}:</span> `+bad.map(b=>
+      `<label class="bucket"><input type="checkbox" class="badCk" data-session="${key}" value="${b.bucket}" checked> <b>${b.bucket>=0?'+':''}${b.bucket}</b> n=${b.total_n} net=${fmt$(b.net_usd)}</label>`).join('')+'</div>';});
+  el.innerHTML=h;}
+async function loadAlgoMeta(){try{const d=await j('/api/algo/meta?variant='+encodeURIComponent(VARIANT));ALGOMETA=d;renderBadBuckets();renderMultInputs();}catch(e){}}
+async function applyAlgo(){if(!$('algoOn').checked){clearAlgoMode();return;}
+  const n=+$('childCount').value||10;
+  const mults=[...document.querySelectorAll('.multIn')].map(e=>+e.value||0).join(',');
+  const sel=key=>[...document.querySelectorAll(`.badCk[data-session="${key}"]:checked`)].map(e=>e.value).join(',');
+  const q=new URLSearchParams({variant:VARIANT,children:n,mults,bad:$('badOn').checked?'1':'0',
+    badLondon:sel('London'),badNY:sel('NewYork'),rule2:$('rule2On').checked?'1':'0',k2:$('k2').value||200,
+    rule3:$('rule3On').checked?'1':'0',k3:$('k3').value||3000});
+  $('algoInfo').textContent='در حال محاسبه…';
+  const d=await j('/api/algo/trades?'+q.toString());
+  if(!d.ready){$('algoInfo').textContent='بازپخش هنوز آماده نیست';return;}
+  ALGO_SUMMARY=d.summary;TRADES=d.trades;CHILDTRADES=d.childTrades;MONTHLY=d.monthly;SUMMARY=null;selected=null;
+  $('arrangement').textContent='چیدمان: '+d.arrangement.map(a=>`c${a.candle}:${a.mult}x`).join(', ');
+  $('algoInfo').textContent=`مادر مانده ${d.summary.kept_mothers} · ورود فرزند ${d.summary.child_entries} · سبد ${fmt$(d.summary.basket)}`;
+  renderCards();renderTrades();renderMonthly();draw();}
+function clearAlgoMode(){ALGO_SUMMARY=null;CHILDTRADES=[];selected=null;$('algoInfo').textContent='';loadTrades();}
 
 async function loadMeta(){META=await j('/api/meta');
   $('meta').textContent=`${META.symbol} · ${META.source} · ${META.bars.toLocaleString()} M1 bars${META.bars?' · '+tsStr(META.range[0],true)+' → '+tsStr(META.range[1],true)+' UTC':''}`;
   const vs=$('variant');vs.innerHTML='';META.variants.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;vs.appendChild(o);});
   VARIANT=META.variants[0];vs.value=VARIANT;
+  ALGO_SUMMARY=null;CHILDTRADES=[];ALGOMETA=null;selected=null;renderMultInputs();
   const ts=$('tf');ts.innerHTML='';META.timeframes.forEach(t=>{const o=document.createElement('option');o.value=t;o.textContent=t;ts.appendChild(o);});
   TF=META.default_tf;ts.value=TF;
   await loadCandles(); await loadTrades(); poll();
@@ -373,16 +659,23 @@ async function loadCandles(){const d=await j('/api/candles?tf='+TF);CANDLES=d.ca
   view.count=Math.min(220,CANDLES.length);view.start=Math.max(0,CANDLES.length-view.count);draw();}
 async function loadTrades(){const d=await j('/api/trades?variant='+VARIANT);
   if(d.ready){TRADES=d.trades;SUMMARY=d.summary;MONTHLY=d.monthly;}else{TRADES=[];SUMMARY=null;MONTHLY=[];}
-  renderCards();renderTrades();renderMonthly();draw();}
+  renderCards();renderTrades();renderMonthly();draw();
+  if(d.ready&&!ALGOMETA)loadAlgoMeta();}
 let pollTimer=null;
 async function poll(){const m=await j('/api/meta');META.status=m.status;
   const running=Object.values(m.status).some(s=>s.state==='running'||s.state==='queued');
   const cur=m.status[VARIANT];
-  if(cur&&cur.state==='done'&&(!SUMMARY)){await loadTrades();}
+  if(cur&&cur.state==='done'&&(!SUMMARY)&&(!ALGO_SUMMARY)){await loadTrades();}
   renderCards();
   if(running){pollTimer=setTimeout(poll,2000);}else if(pollTimer){clearTimeout(pollTimer);pollTimer=null;}}
 
 function renderCards(){const c=$('cards');const st=META.status[VARIANT]||{};
+  if(ALGO_SUMMARY){const s=ALGO_SUMMARY;const items=[['basket',fmt$(s.basket),cls(s.basket)],['mothers net',fmt$(s.mothers_net),cls(s.mothers_net)],
+    ['mother profit',fmt$(s.mother_gross_profit),'pos'],['mother loss',fmt$(s.mother_gross_loss),'neg'],
+    ['children net',fmt$(s.children_net),cls(s.children_net)],['child profit',fmt$(s.child_gross_profit),'pos'],['child loss',fmt$(s.child_gross_loss),'neg'],
+    ['total profit',fmt$(s.total_gross_profit),'pos'],['total loss',fmt$(s.total_gross_loss),'neg'],
+    ['kept mothers',s.kept_mothers,''],['removed mothers',s.removed_mothers,''],['child entries',s.child_entries,'']];
+    c.innerHTML=items.map(([k,v,cl])=>`<div class="card"><div class="k">${k}</div><div class="v ${cl}">${v}</div></div>`).join('');return;}
   if(!SUMMARY){c.innerHTML=`<div class="card"><div class="k">status</div><div class="v" style="font-size:13px">${st.state||'…'}${st.state==='running'?' ⏳':''}</div></div>`;return;}
   const s=SUMMARY;const items=[['net',fmt$(s.net_after_cost_usd),cls(s.net_after_cost_usd)],['PF',s.pf??'–',''],['max DD','$'+(s.max_dd_usd_after??0).toFixed(0),'neg'],
     ['trades',s.trades??0,''],['win %',(s.win_rate_pct??0).toFixed(1),''],['exp R',(s.expectancy_r??0).toFixed(3),cls(s.expectancy_r)]];
@@ -412,6 +705,8 @@ Volume: ${t.volume} lot   initial risk $${(t.risk_usd||0).toFixed(2)}   stop dis
 Net   : ${fmt$(t.net)}   R = ${t.r==null?'–':t.r.toFixed(3)}
 MFE   : ${t.mfe_r==null?'–':t.mfe_r.toFixed(2)+' R'}   MAE: ${t.mae_r==null?'–':t.mae_r.toFixed(2)+' R'}
 Exit reason: ${t.reason||'–'}`;
+  if(t.child_usd!==undefined){$('report').textContent+=`\nChildren: ${t.child_entries} entries · net ${fmt$(t.child_usd)}`+
+    (t.children&&t.children.length?'\n'+t.children.map(k=>`  candle ${k.candle} · ${k.mult}x · ${k.volume} lot · ${tsStr(k.opened_at,true)} · ${fmt$(k.net)}`).join('\n'):'');}
   renderTrades();draw();}
 
 // ---- chart ------------------------------------------------------------
@@ -435,6 +730,21 @@ function draw(){const W=cv.clientWidth,H=cv.clientHeight;ctx.clearRect(0,0,W,H);
   // time axis
   const step=Math.max(1,Math.floor(n/6));
   for(let i=s;i<s+n;i+=step){const xx=x(i);ctx.fillText(tsStr(CANDLES[i][0]),xx-30,H-6);}
+  // optional vertical UTC day/month grid
+  const showDay=$('gridDay')&&$('gridDay').checked, showMonth=$('gridMonth')&&$('gridMonth').checked;
+  if(showDay||showMonth){let prevDay='',prevMonth='';
+    if(s>0){const pd=new Date(CANDLES[s-1][0]*1000);prevDay=pd.getUTCFullYear()+'-'+pd.getUTCMonth()+'-'+pd.getUTCDate();prevMonth=pd.getUTCFullYear()+'-'+pd.getUTCMonth();}
+    for(let i=s;i<s+n;i++){const d=new Date(CANDLES[i][0]*1000);
+      const dayKey=d.getUTCFullYear()+'-'+d.getUTCMonth()+'-'+d.getUTCDate();
+      const monthKey=d.getUTCFullYear()+'-'+d.getUTCMonth();
+      const isDay=dayKey!==prevDay,isMonth=monthKey!==prevMonth;
+      if((showMonth&&isMonth)||(showDay&&isDay)){const xx=x(i);ctx.save();
+        ctx.strokeStyle=(showMonth&&isMonth)?'rgba(251,191,36,.55)':'rgba(148,163,184,.30)';
+        ctx.lineWidth=(showMonth&&isMonth)?1.4:1;ctx.beginPath();ctx.moveTo(xx,padT);ctx.lineTo(xx,H-padB);ctx.stroke();
+        ctx.fillStyle=(showMonth&&isMonth)?'#fbbf24':'#8ea3c4';ctx.font='10px monospace';
+        const lab=(showMonth&&isMonth)?d.toLocaleDateString('en-GB',{month:'short',year:'2-digit',timeZone:'UTC'}):String(d.getUTCDate()).padStart(2,'0');
+        ctx.fillText(lab,xx+3,padT+12);ctx.restore();}
+      prevDay=dayKey;prevMonth=monthKey;}}
   // candles
   const cw=Math.max(1,plotW/n*0.7);
   for(let i=s;i<s+n;i++){const c=CANDLES[i];const up=c[4]>=c[1];const col=up?'#10b981':'#f43f5e';
@@ -452,6 +762,15 @@ function draw(){const W=cv.clientWidth,H=cv.clientHeight;ctx.clearRect(0,0,W,H);
     if(t.legs>1){ctx.fillStyle='#fbbf24';ctx.font='10px monospace';ctx.fillText('×'+t.legs,ex+6,ey-6);}
     const mx=(ex+xx)/2,my=(ey+xy)/2;ctx.font='11px monospace';ctx.fillStyle=t.net>=0?'#10b981':'#f43f5e';
     ctx.fillText(fmt$(t.net),mx-20,my-6);ctx.restore();});
+  // child entry markers (amber), all exiting at the mother's exit
+  if(CHILDTRADES.length){CHILDTRADES.forEach(k=>{const ci=idxForTime(k.opened_at),xi=idxForTime(k.closed_at);
+    if(ci<s-2&&xi<s-2)return;if(ci>s+n+2&&xi>s+n+2)return;
+    const cx=x(ci),cy=y(k.entry),xx=x(xi),xy=y(k.exit);const isSel=selected===k.mother_i;
+    ctx.save();ctx.strokeStyle=isSel?'rgba(251,191,36,.85)':'rgba(251,191,36,.38)';ctx.setLineDash([2,3]);ctx.lineWidth=isSel?1.4:1;
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(xx,xy);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle='#fbbf24';ctx.beginPath();ctx.arc(cx,cy,isSel?4.5:2.6,0,7);ctx.fill();
+    if(isSel){ctx.font='10px monospace';ctx.fillText(`C${k.candle} · ${k.mult}x`,cx+5,cy-5);}
+    ctx.restore();});}
   // crosshair
   if(hover){const {mx,my}=hover;ctx.strokeStyle='rgba(219,230,251,.3)';ctx.setLineDash([3,3]);
     ctx.beginPath();ctx.moveTo(mx,padT);ctx.lineTo(mx,H-padB);ctx.moveTo(padL,my);ctx.lineTo(W-padR,my);ctx.stroke();ctx.setLineDash([]);
@@ -517,7 +836,7 @@ cv.addEventListener('click',e=>{if(Math.abs(e.clientX-dragX)>4)return;const r=cv
   let best=-1,bd=14;TRADES.forEach((t,i)=>{const ei=idxForTime(t.opened_at),xi=idxForTime(t.closed_at);
     [[x(ei),y(t.entry)],[x(xi),y(t.exit)]].forEach(([px,py])=>{const d=Math.hypot(px-mx,py-my);if(d<bd){bd=d;best=i;}});});
   if(best>=0)selectTrade(best,false);});
-$('variant').addEventListener('change',async e=>{VARIANT=e.target.value;selected=null;SUMMARY=null;clearSel();await loadTrades();poll();});
+$('variant').addEventListener('change',async e=>{VARIANT=e.target.value;selected=null;SUMMARY=null;ALGO_SUMMARY=null;CHILDTRADES=[];ALGOMETA=null;$('algoInfo').textContent='';renderMultInputs();clearSel();await loadTrades();poll();});
 $('tf').addEventListener('change',async e=>{TF=e.target.value;clearSel();await loadCandles();});
 $('copycsv').addEventListener('click',()=>{if(!SELCACHE)return toast('Drag a region first');
   navigator.clipboard.writeText(SELCACHE.csv).then(()=>toast('CSV copied')).catch(()=>toast('copy failed'));});
@@ -536,7 +855,14 @@ $('fileIn').addEventListener('change',async e=>{const f=e.target.files&&e.target
 $('resetZoom').addEventListener('click',()=>{view.count=Math.min(220,CANDLES.length);view.start=CANDLES.length-view.count;draw();});
 $('zoomIn').addEventListener('click',()=>{view.count=Math.round(view.count/1.3);draw();});
 $('zoomOut').addEventListener('click',()=>{view.count=Math.round(view.count*1.3);draw();});
+$('childCount').addEventListener('change',renderMultInputs);
+$('applyAlgo').addEventListener('click',applyAlgo);
+$('clearAlgo').addEventListener('click',()=>{$('algoOn').checked=false;clearAlgoMode();});
+$('algoOn').addEventListener('change',e=>{if(!e.target.checked)clearAlgoMode();});
+$('gridDay').addEventListener('change',draw);
+$('gridMonth').addEventListener('change',draw);
 window.addEventListener('resize',resize);
+renderMultInputs();
 loadMeta().then(resize);
 </script>
 </body></html>"""
@@ -576,6 +902,26 @@ def make_handler(studio):
             elif u.path == "/api/trades":
                 name = (q.get("variant") or [studio.variants[0]])[0]
                 self._send(200, json.dumps(studio.trades_payload(name)), "application/json")
+            elif u.path == "/api/algo/meta":
+                name = (q.get("variant") or [studio.variants[0]])[0]
+                self._send(200, json.dumps(studio.algo_meta(name)), "application/json")
+            elif u.path == "/api/algo/trades":
+                name = (q.get("variant") or [studio.variants[0]])[0]
+                def _il(key):
+                    raw = (q.get(key) or [""])[0]
+                    return [int(x) for x in raw.split(",") if x.strip() != ""]
+                def _fl(key):
+                    raw = (q.get(key) or [""])[0]
+                    return [float(x) for x in raw.split(",") if x.strip() != ""]
+                p = {"children": int((q.get("children") or ["10"])[0]),
+                     "mults": _fl("mults"),
+                     "bad": (q.get("bad") or ["0"])[0] == "1",
+                     "badLondon": _il("badLondon"), "badNY": _il("badNY"),
+                     "rule2": (q.get("rule2") or ["0"])[0] == "1",
+                     "k2": int((q.get("k2") or ["200"])[0]),
+                     "rule3": (q.get("rule3") or ["0"])[0] == "1",
+                     "k3": int((q.get("k3") or ["3000"])[0])}
+                self._send(200, json.dumps(studio.algo_payload(name, p)), "application/json")
             else:
                 self._send(404, "not found", "text/plain")
 
