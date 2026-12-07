@@ -1,0 +1,212 @@
+{
+ "source": "/tmp/xau-data/xauusd-m1-data-main/data/XAUUSDm_M1_2025.csv.gz",
+ "variants": {
+  "baseline": {
+   "trades": 181,
+   "skipped": 1,
+   "winners": 71,
+   "losers": 109,
+   "winners_final_price_profit_usd": 1948.92,
+   "losers_final_price_profit_usd": -1461.11,
+   "winner_bucket_shares": [
+    {
+     "bucket": "کندل ورود",
+     "usd": 46.72,
+     "share_pct": 2.4,
+     "cum_share_pct": 2.4
+    },
+    {
+     "bucket": "۱ تا ۵",
+     "usd": 109.52,
+     "share_pct": 5.6,
+     "cum_share_pct": 8.0
+    },
+    {
+     "bucket": "۶ تا ۱۰",
+     "usd": 103.47,
+     "share_pct": 5.3,
+     "cum_share_pct": 13.3
+    },
+    {
+     "bucket": "۱۱ تا ۲۰",
+     "usd": 163.34,
+     "share_pct": 8.4,
+     "cum_share_pct": 21.7
+    },
+    {
+     "bucket": "۲۱ تا ۳۰",
+     "usd": 100.37,
+     "share_pct": 5.2,
+     "cum_share_pct": 26.9
+    },
+    {
+     "bucket": "۳۱ تا ۵۰",
+     "usd": 186.01,
+     "share_pct": 9.5,
+     "cum_share_pct": 36.4
+    },
+    {
+     "bucket": "۵۱ تا ۱۰۰",
+     "usd": 41.25,
+     "share_pct": 2.1,
+     "cum_share_pct": 38.5
+    },
+    {
+     "bucket": "۱۰۱ به بعد",
+     "usd": 1198.24,
+     "share_pct": 61.5,
+     "cum_share_pct": 100.0
+    }
+   ],
+   "loser_bucket_shares": [
+    {
+     "bucket": "کندل ورود",
+     "usd": -13.84,
+     "share_pct": 0.9,
+     "cum_share_pct": 0.9
+    },
+    {
+     "bucket": "۱ تا ۵",
+     "usd": -209.12,
+     "share_pct": 14.3,
+     "cum_share_pct": 15.3
+    },
+    {
+     "bucket": "۶ تا ۱۰",
+     "usd": -93.27,
+     "share_pct": 6.4,
+     "cum_share_pct": 21.6
+    },
+    {
+     "bucket": "۱۱ تا ۲۰",
+     "usd": -147.88,
+     "share_pct": 10.1,
+     "cum_share_pct": 31.8
+    },
+    {
+     "bucket": "۲۱ تا ۳۰",
+     "usd": -112.41,
+     "share_pct": 7.7,
+     "cum_share_pct": 39.5
+    },
+    {
+     "bucket": "۳۱ تا ۵۰",
+     "usd": -168.02,
+     "share_pct": 11.5,
+     "cum_share_pct": 51.0
+    },
+    {
+     "bucket": "۵۱ تا ۱۰۰",
+     "usd": -95.28,
+     "share_pct": 6.5,
+     "cum_share_pct": 57.5
+    },
+    {
+     "bucket": "۱۰۱ به بعد",
+     "usd": -621.29,
+     "share_pct": 42.5,
+     "cum_share_pct": 100.0
+    }
+   ],
+   "winner_reach_50_candle_median": 24,
+   "winner_reach_90_candle_median": 72,
+   "loser_reach_90_loss_candle_median": 23.0,
+   "winner_mfe_candle_median": 403,
+   "winner_giveback_pct_median": 49.4,
+   "loser_mae_candle_median": 25,
+   "floating_curve": [
+    {
+     "candle": 1,
+     "open_trades": 180,
+     "median_R_all": 0.01,
+     "median_R_winners": 0.05,
+     "median_R_losers": -0.02
+    },
+    {
+     "candle": 2,
+     "open_trades": 179,
+     "median_R_all": 0.02,
+     "median_R_winners": 0.09,
+     "median_R_losers": -0.02
+    },
+    {
+     "candle": 3,
+     "open_trades": 174,
+     "median_R_all": 0.01,
+     "median_R_winners": 0.07,
+     "median_R_losers": -0.03
+    },
+    {
+     "candle": 5,
+     "open_trades": 161,
+     "median_R_all": 0.02,
+     "median_R_winners": 0.08,
+     "median_R_losers": -0.03
+    },
+    {
+     "candle": 10,
+     "open_trades": 144,
+     "median_R_all": 0.01,
+     "median_R_winners": 0.14,
+     "median_R_losers": -0.03
+    },
+    {
+     "candle": 15,
+     "open_trades": 134,
+     "median_R_all": 0.07,
+     "median_R_winners": 0.18,
+     "median_R_losers": -0.03
+    },
+    {
+     "candle": 20,
+     "open_trades": 127,
+     "median_R_all": 0.08,
+     "median_R_winners": 0.25,
+     "median_R_losers": -0.05
+    },
+    {
+     "candle": 30,
+     "open_trades": 114,
+     "median_R_all": 0.0,
+     "median_R_winners": 0.16,
+     "median_R_losers": -0.09
+    },
+    {
+     "candle": 50,
+     "open_trades": 93,
+     "median_R_all": 0.07,
+     "median_R_winners": 0.2,
+     "median_R_losers": -0.13
+    },
+    {
+     "candle": 75,
+     "open_trades": 78,
+     "median_R_all": 0.01,
+     "median_R_winners": 0.27,
+     "median_R_losers": -0.12
+    },
+    {
+     "candle": 100,
+     "open_trades": 75,
+     "median_R_all": 0.09,
+     "median_R_winners": 0.22,
+     "median_R_losers": -0.13
+    },
+    {
+     "candle": 150,
+     "open_trades": 67,
+     "median_R_all": 0.13,
+     "median_R_winners": 0.27,
+     "median_R_losers": -0.03
+    },
+    {
+     "candle": 200,
+     "open_trades": 65,
+     "median_R_all": 0.15,
+     "median_R_winners": 0.48,
+     "median_R_losers": 0.02
+    }
+   ]
+  }
+ }
+}
