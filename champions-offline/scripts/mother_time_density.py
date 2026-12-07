@@ -113,6 +113,13 @@ def main():
         won = [t for t in trs if t["net_after_cost_usd"] > 0]
         lost = [t for t in trs if t["net_after_cost_usd"] <= 0]
 
+        bar_counts = {"hour": [0] * 24, "weekday": [0] * 7}
+        for b in bars:
+            dt = datetime.fromtimestamp(float(b[0]) + a.tz_offset_hours * 3600,
+                                        tz=timezone.utc)
+            bar_counts["hour"][dt.hour] += 1
+            bar_counts["weekday"][dt.weekday()] += 1
+
         def bucket_rows(kind):
             rows = []
             keys = range(24) if kind == "hour" else range(7)
@@ -124,6 +131,8 @@ def main():
                 wn = sum(1 for t in won if sel(t))
                 ln = sum(1 for t in lost if sel(t))
                 rows.append({"bucket": k if kind == "hour" else WEEKDAYS[k],
+                             "bar_n": bar_counts[kind][k],
+                             "bar_pct_of_bars": pct(bar_counts[kind][k], len(bars)),
                              "won_n": wn, "won_pct_of_won": pct(wn, len(won)),
                              "lost_n": ln, "lost_pct_of_lost": pct(ln, len(lost)),
                              "total_n": wn + ln, "total_pct_of_all": pct(wn + ln, total),
@@ -144,15 +153,15 @@ def main():
         print(f"\n===== {name}: {total} mother trades | won {len(won)} | lost {len(lost)} "
               f"| entry time = file time (UTC{'+offset' if a.tz_offset_hours else ''}) =====")
         print("-- by entry hour --")
-        print(f"  {'hour':>4} {'wonN':>5} {'won%':>6} {'lostN':>5} {'lost%':>6} {'allN':>5} {'all%':>6} {'wonShare%':>9}")
+        print(f"  {'hour':>4} {'barN':>7} {'bar%':>6} {'wonN':>5} {'won%':>6} {'lostN':>5} {'lost%':>6} {'allN':>5} {'all%':>6} {'wonShare%':>9}")
         for r in hours:
-            print(f"  {r['bucket']:>4} {r['won_n']:>5} {r['won_pct_of_won']:>6.1f} "
+            print(f"  {r['bucket']:>4} {r['bar_n']:>7} {r['bar_pct_of_bars']:>6.1f} {r['won_n']:>5} {r['won_pct_of_won']:>6.1f} "
                   f"{r['lost_n']:>5} {r['lost_pct_of_lost']:>6.1f} {r['total_n']:>5} "
                   f"{r['total_pct_of_all']:>6.1f} {r['won_share_in_bucket_pct']:>9.1f}")
         print("-- by entry weekday --")
-        print(f"  {'day':>4} {'wonN':>5} {'won%':>6} {'lostN':>5} {'lost%':>6} {'allN':>5} {'all%':>6} {'wonShare%':>9}")
+        print(f"  {'day':>4} {'barN':>7} {'bar%':>6} {'wonN':>5} {'won%':>6} {'lostN':>5} {'lost%':>6} {'allN':>5} {'all%':>6} {'wonShare%':>9}")
         for r in days:
-            print(f"  {r['bucket']:>4} {r['won_n']:>5} {r['won_pct_of_won']:>6.1f} "
+            print(f"  {r['bucket']:>4} {r['bar_n']:>7} {r['bar_pct_of_bars']:>6.1f} {r['won_n']:>5} {r['won_pct_of_won']:>6.1f} "
                   f"{r['lost_n']:>5} {r['lost_pct_of_lost']:>6.1f} {r['total_n']:>5} "
                   f"{r['total_pct_of_all']:>6.1f} {r['won_share_in_bucket_pct']:>9.1f}")
         print("-- smallest buckets reaching 80% of each group --")
