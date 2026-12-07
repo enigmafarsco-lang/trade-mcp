@@ -1,0 +1,229 @@
+{
+ "source": "/tmp/xau-data/xauusd-m1-data-main/data/XAUUSDm_M1_2025.csv.gz",
+ "x1": 1,
+ "x2": 5,
+ "variants": {
+  "baseline": {
+   "trades": 181,
+   "mothers_net": 433.9,
+   "fixed_scenarios": [
+    {
+     "scenario": "S1",
+     "child1_mult": 1.0,
+     "child2_mult": 2.0,
+     "n1": 93,
+     "child1_usd": 78.93,
+     "n2": 87,
+     "child2_usd": 467.72,
+     "combined_usd": 546.65,
+     "basket_usd": 980.55
+    },
+    {
+     "scenario": "S2",
+     "child1_mult": 2.0,
+     "child2_mult": 1.0,
+     "n1": 93,
+     "child1_usd": 157.86,
+     "n2": 87,
+     "child2_usd": 233.86,
+     "combined_usd": 391.72,
+     "basket_usd": 825.62
+    },
+    {
+     "scenario": "S3",
+     "child1_mult": 3.0,
+     "child2_mult": 2.0,
+     "n1": 93,
+     "child1_usd": 236.79,
+     "n2": 87,
+     "child2_usd": 467.72,
+     "combined_usd": 704.51,
+     "basket_usd": 1138.41
+    },
+    {
+     "scenario": "S4",
+     "child1_mult": 2.0,
+     "child2_mult": 3.0,
+     "n1": 93,
+     "child1_usd": 157.86,
+     "n2": 87,
+     "child2_usd": 701.58,
+     "combined_usd": 859.44,
+     "basket_usd": 1293.34
+    }
+   ],
+   "gap_scan": [
+    {
+     "x2": 2,
+     "gap": 1,
+     "n2": 99,
+     "child2_1x_usd": 116.86,
+     "combined_S1": 312.65,
+     "combined_S2": 274.72,
+     "combined_S3": 470.51,
+     "combined_S4": 508.44
+    },
+    {
+     "x2": 3,
+     "gap": 2,
+     "n2": 95,
+     "child2_1x_usd": 235.07,
+     "combined_S1": 549.07,
+     "combined_S2": 392.93,
+     "combined_S3": 706.93,
+     "combined_S4": 863.07
+    },
+    {
+     "x2": 5,
+     "gap": 4,
+     "n2": 87,
+     "child2_1x_usd": 233.86,
+     "combined_S1": 546.65,
+     "combined_S2": 391.72,
+     "combined_S3": 704.51,
+     "combined_S4": 859.44
+    },
+    {
+     "x2": 7,
+     "gap": 6,
+     "n2": 83,
+     "child2_1x_usd": 13.32,
+     "combined_S1": 105.57,
+     "combined_S2": 171.18,
+     "combined_S3": 263.43,
+     "combined_S4": 197.82
+    },
+    {
+     "x2": 10,
+     "gap": 9,
+     "n2": 73,
+     "child2_1x_usd": 132.61,
+     "combined_S1": 344.15,
+     "combined_S2": 290.47,
+     "combined_S3": 502.01,
+     "combined_S4": 555.69
+    },
+    {
+     "x2": 15,
+     "gap": 14,
+     "n2": 80,
+     "child2_1x_usd": 190.77,
+     "combined_S1": 460.47,
+     "combined_S2": 348.63,
+     "combined_S3": 618.33,
+     "combined_S4": 730.17
+    },
+    {
+     "x2": 20,
+     "gap": 19,
+     "n2": 73,
+     "child2_1x_usd": 246.99,
+     "combined_S1": 572.91,
+     "combined_S2": 404.85,
+     "combined_S3": 730.77,
+     "combined_S4": 898.83
+    },
+    {
+     "x2": 25,
+     "gap": 24,
+     "n2": 65,
+     "child2_1x_usd": 225.95,
+     "combined_S1": 530.83,
+     "combined_S2": 383.81,
+     "combined_S3": 688.69,
+     "combined_S4": 835.71
+    },
+    {
+     "x2": 30,
+     "gap": 29,
+     "n2": 59,
+     "child2_1x_usd": 166.59,
+     "combined_S1": 412.11,
+     "combined_S2": 324.45,
+     "combined_S3": 569.97,
+     "combined_S4": 657.63
+    },
+    {
+     "x2": 40,
+     "gap": 39,
+     "n2": 58,
+     "child2_1x_usd": 7.65,
+     "combined_S1": 94.23,
+     "combined_S2": 165.51,
+     "combined_S3": 252.09,
+     "combined_S4": 180.81
+    },
+    {
+     "x2": 50,
+     "gap": 49,
+     "n2": 49,
+     "child2_1x_usd": 343.25,
+     "combined_S1": 765.43,
+     "combined_S2": 501.11,
+     "combined_S3": 923.29,
+     "combined_S4": 1187.61
+    },
+    {
+     "x2": 60,
+     "gap": 59,
+     "n2": 42,
+     "child2_1x_usd": 264.72,
+     "combined_S1": 608.37,
+     "combined_S2": 422.58,
+     "combined_S3": 766.23,
+     "combined_S4": 952.02
+    },
+    {
+     "x2": 75,
+     "gap": 74,
+     "n2": 42,
+     "child2_1x_usd": 325.38,
+     "combined_S1": 729.69,
+     "combined_S2": 483.24,
+     "combined_S3": 887.55,
+     "combined_S4": 1134.0
+    },
+    {
+     "x2": 100,
+     "gap": 99,
+     "n2": 42,
+     "child2_1x_usd": 175.37,
+     "combined_S1": 429.67,
+     "combined_S2": 333.23,
+     "combined_S3": 587.53,
+     "combined_S4": 683.97
+    },
+    {
+     "x2": 125,
+     "gap": 124,
+     "n2": 44,
+     "child2_1x_usd": 228.55,
+     "combined_S1": 536.03,
+     "combined_S2": 386.41,
+     "combined_S3": 693.89,
+     "combined_S4": 843.51
+    },
+    {
+     "x2": 150,
+     "gap": 149,
+     "n2": 41,
+     "child2_1x_usd": 401.61,
+     "combined_S1": 882.15,
+     "combined_S2": 559.47,
+     "combined_S3": 1040.01,
+     "combined_S4": 1362.69
+    },
+    {
+     "x2": 200,
+     "gap": 199,
+     "n2": 44,
+     "child2_1x_usd": 354.67,
+     "combined_S1": 788.27,
+     "combined_S2": 512.53,
+     "combined_S3": 946.13,
+     "combined_S4": 1221.87
+    }
+   ]
+  }
+ }
+}
