@@ -391,6 +391,7 @@ DEFAULT_PARAMS: dict[str, Any] = {
     "be_trigger_r": 1.0,           # move stop to entry after +1R (0 = off)
     "trail_atr_mult": 0.0,         # ATR trail after entry (0 = off)
     "spread_cost": 0.35,           # round-trip cost in price units (XAUUSD)
+    "blocked_entry_hours": [],     # UTC hours where NEW entries are skipped (positions still managed)
     "session_start_hour": 7,       # UTC, inclusive
     "session_end_hour": 21,        # UTC, exclusive
     "daily_break_start": "21:45",  # observed Alpari break (audit): flatten, no new entries
@@ -465,6 +466,9 @@ def decide(i: int, bars, closes, ema_f, ema_s, adx, rsi, atr, p, news_events) ->
     if in_daily_break(ts, p):
         return None
     if not in_session(ts, p):
+        return None
+    _bh = p.get("blocked_entry_hours") or []
+    if _bh and datetime.fromtimestamp(int(ts), tz=UTC).hour in {int(h) for h in _bh}:
         return None
     if in_news_blackout(ts, news_events, int(p["news_window_minutes"]), str(p["news_tier"])):
         return None
