@@ -1,0 +1,484 @@
+{
+ "source": "/tmp/xau-data/xauusd-m1-data-main/data/XAUUSDm_M1_2025.csv.gz",
+ "variants": {
+  "baseline": {
+   "trades": 181,
+   "lost": 110,
+   "mothers_net": 433.9,
+   "exact_streak_lengths": [
+    {
+     "length": 1,
+     "streaks": 18,
+     "losing_trades": 18,
+     "pct_of_lost": 16.4,
+     "loss_usd": -288.32
+    },
+    {
+     "length": 2,
+     "streaks": 6,
+     "losing_trades": 12,
+     "pct_of_lost": 10.9,
+     "loss_usd": -192.7
+    },
+    {
+     "length": 3,
+     "streaks": 7,
+     "losing_trades": 21,
+     "pct_of_lost": 19.1,
+     "loss_usd": -229.25
+    },
+    {
+     "length": 4,
+     "streaks": 5,
+     "losing_trades": 20,
+     "pct_of_lost": 18.2,
+     "loss_usd": -271.13
+    },
+    {
+     "length": 5,
+     "streaks": 1,
+     "losing_trades": 5,
+     "pct_of_lost": 4.5,
+     "loss_usd": -66.3
+    },
+    {
+     "length": 6,
+     "streaks": 2,
+     "losing_trades": 12,
+     "pct_of_lost": 10.9,
+     "loss_usd": -243.73
+    },
+    {
+     "length": 11,
+     "streaks": 2,
+     "losing_trades": 22,
+     "pct_of_lost": 20.0,
+     "loss_usd": -215.39
+    }
+   ],
+   "triggers": [
+    {
+     "streak_id": 1,
+     "streak_length": 3,
+     "streak_loss_usd": -51.3,
+     "first3_loss_usd": -51.3,
+     "start_open": "2025-01-06 08:01",
+     "trigger_open": "2025-01-07 14:01",
+     "trigger_close": "2025-01-07 15:05",
+     "gap_to_next_entry": 2559,
+     "gap_to_next_winner": 2559,
+     "losers_before_next_winner": 0,
+     "net_before_next_winner_usd": 0
+    },
+    {
+     "streak_id": 2,
+     "streak_length": 4,
+     "streak_loss_usd": -45.89,
+     "first3_loss_usd": -39.3,
+     "start_open": "2025-01-15 14:01",
+     "trigger_open": "2025-01-16 10:01",
+     "trigger_close": "2025-01-17 21:01",
+     "gap_to_next_entry": 1800,
+     "gap_to_next_winner": 1800,
+     "losers_before_next_winner": 0,
+     "net_before_next_winner_usd": 0
+    },
+    {
+     "streak_id": 3,
+     "streak_length": 3,
+     "streak_loss_usd": -23.82,
+     "first3_loss_usd": -23.82,
+     "start_open": "2025-01-24 07:46",
+     "trigger_open": "2025-01-24 14:01",
+     "trigger_close": "2025-01-26 23:05",
+     "gap_to_next_entry": 688,
+     "gap_to_next_winner": 688,
+     "losers_before_next_winner": 0,
+     "net_before_next_winner_usd": 0
+    },
+    {
+     "streak_id": 7,
+     "streak_length": 4,
+     "streak_loss_usd": -57.98,
+     "first3_loss_usd": -41.26,
+     "start_open": "2025-02-10 12:56",
+     "trigger_open": "2025-02-19 10:01",
+     "trigger_close": "2025-02-19 15:58",
+     "gap_to_next_entry": 960,
+     "gap_to_next_winner": 7840,
+     "losers_before_next_winner": 1,
+     "net_before_next_winner_usd": -16.72
+    },
+    {
+     "streak_id": 8,
+     "streak_length": 3,
+     "streak_loss_usd": -21.96,
+     "first3_loss_usd": -21.96,
+     "start_open": "2025-03-10 14:31",
+     "trigger_open": "2025-03-10 19:41",
+     "trigger_close": "2025-03-10 19:51",
+     "gap_to_next_entry": 3540,
+     "gap_to_next_winner": 3540,
+     "losers_before_next_winner": 0,
+     "net_before_next_winner_usd": 0
+    },
+    {
+     "streak_id": 13,
+     "streak_length": 3,
+     "streak_loss_usd": -57.3,
+     "first3_loss_usd": -57.3,
+     "start_open": "2025-04-07 17:34",
+     "trigger_open": "2025-04-09 14:01",
+     "trigger_close": "2025-04-09 18:15",
+     "gap_to_next_entry": 1183,
+     "gap_to_next_winner": 1183,
+     "losers_before_next_winner": 0,
+     "net_before_next_winner_usd": 0
+    },
+    {
+     "streak_id": 15,
+     "streak_length": 6,
+     "streak_loss_usd": -112.69,
+     "first3_loss_usd": -55.19,
+     "start_open": "2025-04-21 12:21",
+     "trigger_open": "2025-04-24 10:01",
+     "trigger_close": "2025-04-24 10:18",
+     "gap_to_next_entry": 5528,
+     "gap_to_next_winner": 6948,
+     "losers_before_next_winner": 3,
+     "net_before_next_winner_usd": -57.5
+    },
+    {
+     "streak_id": 17,
+     "streak_length": 11,
+     "streak_loss_usd": -129.03,
+     "first3_loss_usd": -45.31,
+     "start_open": "2025-05-23 07:51",
+     "trigger_open": "2025-05-23 12:41",
+     "trigger_close": "2025-05-23 13:26",
+     "gap_to_next_entry": 245,
+     "gap_to_next_winner": 7762,
+     "losers_before_next_winner": 8,
+     "net_before_next_winner_usd": -83.73
+    },
+    {
+     "streak_id": 21,
+     "streak_length": 11,
+     "streak_loss_usd": -86.36,
+     "first3_loss_usd": -2.32,
+     "start_open": "2025-06-12 11:06",
+     "trigger_open": "2025-06-12 12:41",
+     "trigger_close": "2025-06-12 13:12",
+     "gap_to_next_entry": 7969,
+     "gap_to_next_winner": 20832,
+     "losers_before_next_winner": 8,
+     "net_before_next_winner_usd": -84.03
+    },
+    {
+     "streak_id": 22,
+     "streak_length": 4,
+     "streak_loss_usd": -25.08,
+     "first3_loss_usd": -21.74,
+     "start_open": "2025-07-04 10:26",
+     "trigger_open": "2025-07-08 18:34",
+     "trigger_close": "2025-07-08 18:41",
+     "gap_to_next_entry": 3668,
+     "gap_to_next_winner": 3779,
+     "losers_before_next_winner": 1,
+     "net_before_next_winner_usd": -3.35
+    },
+    {
+     "streak_id": 23,
+     "streak_length": 3,
+     "streak_loss_usd": -31.6,
+     "first3_loss_usd": -31.6,
+     "start_open": "2025-07-16 15:36",
+     "trigger_open": "2025-07-21 10:06",
+     "trigger_close": "2025-07-21 10:21",
+     "gap_to_next_entry": 100,
+     "gap_to_next_winner": 100,
+     "losers_before_next_winner": 0,
+     "net_before_next_winner_usd": 0
+    },
+    {
+     "streak_id": 25,
+     "streak_length": 4,
+     "streak_loss_usd": -47.08,
+     "first3_loss_usd": -25.57,
+     "start_open": "2025-08-07 08:01",
+     "trigger_open": "2025-08-19 17:31",
+     "trigger_close": "2025-08-19 17:41",
+     "gap_to_next_entry": 3968,
+     "gap_to_next_winner": 9109,
+     "losers_before_next_winner": 1,
+     "net_before_next_winner_usd": -21.51
+    },
+    {
+     "streak_id": 29,
+     "streak_length": 3,
+     "streak_loss_usd": -34.77,
+     "first3_loss_usd": -34.77,
+     "start_open": "2025-09-17 18:11",
+     "trigger_open": "2025-09-18 12:26",
+     "trigger_close": "2025-09-18 12:34",
+     "gap_to_next_entry": 2536,
+     "gap_to_next_winner": 2536,
+     "losers_before_next_winner": 0,
+     "net_before_next_winner_usd": 0
+    },
+    {
+     "streak_id": 37,
+     "streak_length": 4,
+     "streak_loss_usd": -95.1,
+     "first3_loss_usd": -67.99,
+     "start_open": "2025-10-27 20:57",
+     "trigger_open": "2025-11-04 18:41",
+     "trigger_close": "2025-11-05 01:27",
+     "gap_to_next_entry": 1772,
+     "gap_to_next_winner": 4587,
+     "losers_before_next_winner": 1,
+     "net_before_next_winner_usd": -27.1
+    },
+    {
+     "streak_id": 38,
+     "streak_length": 6,
+     "streak_loss_usd": -131.04,
+     "first3_loss_usd": -79.24,
+     "start_open": "2025-11-13 08:01",
+     "trigger_open": "2025-11-19 10:01",
+     "trigger_close": "2025-11-19 16:01",
+     "gap_to_next_entry": 1239,
+     "gap_to_next_winner": 9337,
+     "losers_before_next_winner": 2,
+     "net_before_next_winner_usd": -31.09
+    },
+    {
+     "streak_id": 39,
+     "streak_length": 5,
+     "streak_loss_usd": -66.3,
+     "first3_loss_usd": -49.1,
+     "start_open": "2025-12-05 15:01",
+     "trigger_open": "2025-12-09 13:06",
+     "trigger_close": "2025-12-09 13:16",
+     "gap_to_next_entry": 93,
+     "gap_to_next_winner": 3816,
+     "losers_before_next_winner": 2,
+     "net_before_next_winner_usd": -17.2
+    },
+    {
+     "streak_id": 40,
+     "streak_length": 3,
+     "streak_loss_usd": -8.5,
+     "first3_loss_usd": -8.5,
+     "start_open": "2025-12-15 08:31",
+     "trigger_open": "2025-12-16 15:36",
+     "trigger_close": "2025-12-16 15:41",
+     "gap_to_next_entry": 5399,
+     "gap_to_next_winner": 5399,
+     "losers_before_next_winner": 0,
+     "net_before_next_winner_usd": 0
+    }
+   ],
+   "gap_to_next_winner": [
+    {
+     "gap_candles": "0-50",
+     "triggers": 0,
+     "pct_of_triggers": 0.0,
+     "cum_pct": 0.0
+    },
+    {
+     "gap_candles": "51-100",
+     "triggers": 1,
+     "pct_of_triggers": 5.9,
+     "cum_pct": 5.9
+    },
+    {
+     "gap_candles": "101-200",
+     "triggers": 0,
+     "pct_of_triggers": 0.0,
+     "cum_pct": 5.9
+    },
+    {
+     "gap_candles": "201-300",
+     "triggers": 0,
+     "pct_of_triggers": 0.0,
+     "cum_pct": 5.9
+    },
+    {
+     "gap_candles": "301-500",
+     "triggers": 0,
+     "pct_of_triggers": 0.0,
+     "cum_pct": 5.9
+    },
+    {
+     "gap_candles": "501-750",
+     "triggers": 1,
+     "pct_of_triggers": 5.9,
+     "cum_pct": 11.8
+    },
+    {
+     "gap_candles": "751-1000",
+     "triggers": 0,
+     "pct_of_triggers": 0.0,
+     "cum_pct": 11.8
+    },
+    {
+     "gap_candles": "1001-1500",
+     "triggers": 1,
+     "pct_of_triggers": 5.9,
+     "cum_pct": 17.6
+    },
+    {
+     "gap_candles": "1501-2000",
+     "triggers": 1,
+     "pct_of_triggers": 5.9,
+     "cum_pct": 23.5
+    },
+    {
+     "gap_candles": "2001-+",
+     "triggers": 13,
+     "pct_of_triggers": 76.5,
+     "cum_pct": 100.0
+    },
+    {
+     "gap_candles": "no_winner_after",
+     "triggers": 0,
+     "pct_of_triggers": 0.0,
+     "cum_pct": 100.0
+    }
+   ],
+   "cooldown_scan": [
+    {
+     "cooldown_candles": 0,
+     "skipped_entries": 0,
+     "skipped_won_n": 0,
+     "skipped_won_usd": 0,
+     "skipped_lost_n": 0,
+     "skipped_lost_usd": 0,
+     "skipped_net_usd": 0,
+     "mothers_net_if_removed": 433.9
+    },
+    {
+     "cooldown_candles": 50,
+     "skipped_entries": 0,
+     "skipped_won_n": 0,
+     "skipped_won_usd": 0,
+     "skipped_lost_n": 0,
+     "skipped_lost_usd": 0,
+     "skipped_net_usd": 0,
+     "mothers_net_if_removed": 433.9
+    },
+    {
+     "cooldown_candles": 100,
+     "skipped_entries": 2,
+     "skipped_won_n": 1,
+     "skipped_won_usd": 43.46,
+     "skipped_lost_n": 1,
+     "skipped_lost_usd": -9.5,
+     "skipped_net_usd": 33.96,
+     "mothers_net_if_removed": 399.94
+    },
+    {
+     "cooldown_candles": 150,
+     "skipped_entries": 3,
+     "skipped_won_n": 2,
+     "skipped_won_usd": 49.41,
+     "skipped_lost_n": 1,
+     "skipped_lost_usd": -9.5,
+     "skipped_net_usd": 39.91,
+     "mothers_net_if_removed": 393.99
+    },
+    {
+     "cooldown_candles": 200,
+     "skipped_entries": 3,
+     "skipped_won_n": 2,
+     "skipped_won_usd": 49.41,
+     "skipped_lost_n": 1,
+     "skipped_lost_usd": -9.5,
+     "skipped_net_usd": 39.91,
+     "mothers_net_if_removed": 393.99
+    },
+    {
+     "cooldown_candles": 300,
+     "skipped_entries": 4,
+     "skipped_won_n": 2,
+     "skipped_won_usd": 49.41,
+     "skipped_lost_n": 2,
+     "skipped_lost_usd": -22.99,
+     "skipped_net_usd": 26.41,
+     "mothers_net_if_removed": 407.49
+    },
+    {
+     "cooldown_candles": 500,
+     "skipped_entries": 4,
+     "skipped_won_n": 2,
+     "skipped_won_usd": 49.41,
+     "skipped_lost_n": 2,
+     "skipped_lost_usd": -22.99,
+     "skipped_net_usd": 26.41,
+     "mothers_net_if_removed": 407.49
+    },
+    {
+     "cooldown_candles": 750,
+     "skipped_entries": 5,
+     "skipped_won_n": 3,
+     "skipped_won_usd": 56.88,
+     "skipped_lost_n": 2,
+     "skipped_lost_usd": -22.99,
+     "skipped_net_usd": 33.89,
+     "mothers_net_if_removed": 400.01
+    },
+    {
+     "cooldown_candles": 1000,
+     "skipped_entries": 6,
+     "skipped_won_n": 3,
+     "skipped_won_usd": 56.88,
+     "skipped_lost_n": 3,
+     "skipped_lost_usd": -39.71,
+     "skipped_net_usd": 17.17,
+     "mothers_net_if_removed": 416.73
+    },
+    {
+     "cooldown_candles": 1500,
+     "skipped_entries": 8,
+     "skipped_won_n": 4,
+     "skipped_won_usd": 106.28,
+     "skipped_lost_n": 4,
+     "skipped_lost_usd": -44.29,
+     "skipped_net_usd": 61.98,
+     "mothers_net_if_removed": 371.92
+    },
+    {
+     "cooldown_candles": 2000,
+     "skipped_entries": 11,
+     "skipped_won_n": 6,
+     "skipped_won_usd": 129.79,
+     "skipped_lost_n": 5,
+     "skipped_lost_usd": -71.39,
+     "skipped_net_usd": 58.39,
+     "mothers_net_if_removed": 375.51
+    },
+    {
+     "cooldown_candles": 3000,
+     "skipped_entries": 16,
+     "skipped_won_n": 9,
+     "skipped_won_usd": 189.06,
+     "skipped_lost_n": 7,
+     "skipped_lost_usd": -98.79,
+     "skipped_net_usd": 90.27,
+     "mothers_net_if_removed": 343.63
+    },
+    {
+     "cooldown_candles": 5000,
+     "skipped_entries": 25,
+     "skipped_won_n": 15,
+     "skipped_won_usd": 334.78,
+     "skipped_lost_n": 10,
+     "skipped_lost_usd": -131.34,
+     "skipped_net_usd": 203.44,
+     "mothers_net_if_removed": 230.46
+    }
+   ]
+  }
+ }
+}
