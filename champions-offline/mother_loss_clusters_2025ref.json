@@ -1,0 +1,316 @@
+{
+ "source": "/tmp/xau-data/xauusd-m1-data-main/data/XAUUSDm_M1_2025.csv.gz",
+ "variants": {
+  "baseline": {
+   "trades": 181,
+   "won": 71,
+   "lost": 110,
+   "mothers_net": 433.9,
+   "monthly": [
+    {
+     "month": "2025-01",
+     "won_n": 6,
+     "won_pct_of_won": 8.5,
+     "lost_n": 11,
+     "lost_pct_of_lost": 10.0,
+     "total_n": 17,
+     "net_usd": -36.98
+    },
+    {
+     "month": "2025-02",
+     "won_n": 7,
+     "won_pct_of_won": 9.9,
+     "lost_n": 6,
+     "lost_pct_of_lost": 5.5,
+     "total_n": 13,
+     "net_usd": 73.42
+    },
+    {
+     "month": "2025-03",
+     "won_n": 7,
+     "won_pct_of_won": 9.9,
+     "lost_n": 6,
+     "lost_pct_of_lost": 5.5,
+     "total_n": 13,
+     "net_usd": 42.01
+    },
+    {
+     "month": "2025-04",
+     "won_n": 6,
+     "won_pct_of_won": 8.5,
+     "lost_n": 10,
+     "lost_pct_of_lost": 9.1,
+     "total_n": 16,
+     "net_usd": -60.51
+    },
+    {
+     "month": "2025-05",
+     "won_n": 5,
+     "won_pct_of_won": 7.0,
+     "lost_n": 14,
+     "lost_pct_of_lost": 12.7,
+     "total_n": 19,
+     "net_usd": -13.54
+    },
+    {
+     "month": "2025-06",
+     "won_n": 4,
+     "won_pct_of_won": 5.6,
+     "lost_n": 14,
+     "lost_pct_of_lost": 12.7,
+     "total_n": 18,
+     "net_usd": -60.24
+    },
+    {
+     "month": "2025-07",
+     "won_n": 8,
+     "won_pct_of_won": 11.3,
+     "lost_n": 10,
+     "lost_pct_of_lost": 9.1,
+     "total_n": 18,
+     "net_usd": -33.41
+    },
+    {
+     "month": "2025-08",
+     "won_n": 4,
+     "won_pct_of_won": 5.6,
+     "lost_n": 6,
+     "lost_pct_of_lost": 5.5,
+     "total_n": 10,
+     "net_usd": 74.71
+    },
+    {
+     "month": "2025-09",
+     "won_n": 6,
+     "won_pct_of_won": 8.5,
+     "lost_n": 6,
+     "lost_pct_of_lost": 5.5,
+     "total_n": 12,
+     "net_usd": 142.88
+    },
+    {
+     "month": "2025-10",
+     "won_n": 10,
+     "won_pct_of_won": 14.1,
+     "lost_n": 9,
+     "lost_pct_of_lost": 8.2,
+     "total_n": 19,
+     "net_usd": 389.15
+    },
+    {
+     "month": "2025-11",
+     "won_n": 4,
+     "won_pct_of_won": 5.6,
+     "lost_n": 9,
+     "lost_pct_of_lost": 8.2,
+     "total_n": 13,
+     "net_usd": -124.56
+    },
+    {
+     "month": "2025-12",
+     "won_n": 4,
+     "won_pct_of_won": 5.6,
+     "lost_n": 9,
+     "lost_pct_of_lost": 8.2,
+     "total_n": 13,
+     "net_usd": 40.97
+    }
+   ],
+   "loss_streaks": [
+    {
+     "streak_length": "1",
+     "streaks": 16,
+     "losing_trades": 16,
+     "pct_of_lost": 14.5,
+     "loss_usd": -287.87
+    },
+    {
+     "streak_length": "2",
+     "streaks": 6,
+     "losing_trades": 12,
+     "pct_of_lost": 10.9,
+     "loss_usd": -214.75
+    },
+    {
+     "streak_length": "3",
+     "streaks": 8,
+     "losing_trades": 24,
+     "pct_of_lost": 21.8,
+     "loss_usd": -310.78
+    },
+    {
+     "streak_length": "4",
+     "streaks": 4,
+     "losing_trades": 16,
+     "pct_of_lost": 14.5,
+     "loss_usd": -193.01
+    },
+    {
+     "streak_length": "5+",
+     "streaks": 6,
+     "losing_trades": 42,
+     "pct_of_lost": 38.2,
+     "loss_usd": -500.43
+    }
+   ],
+   "reentry_thresholds": [
+    {
+     "within_candles": 10,
+     "entries_after_loss": 2,
+     "won_n": 0,
+     "lost_n": 2,
+     "lost_pct_of_entries": 100.0,
+     "repeat_loss_pct_of_all_lost": 1.8,
+     "net_usd": -20.91
+    },
+    {
+     "within_candles": 30,
+     "entries_after_loss": 7,
+     "won_n": 1,
+     "lost_n": 6,
+     "lost_pct_of_entries": 85.7,
+     "repeat_loss_pct_of_all_lost": 5.5,
+     "net_usd": -21.72
+    },
+    {
+     "within_candles": 50,
+     "entries_after_loss": 11,
+     "won_n": 2,
+     "lost_n": 9,
+     "lost_pct_of_entries": 81.8,
+     "repeat_loss_pct_of_all_lost": 8.2,
+     "net_usd": -25.23
+    },
+    {
+     "within_candles": 100,
+     "entries_after_loss": 24,
+     "won_n": 9,
+     "lost_n": 15,
+     "lost_pct_of_entries": 62.5,
+     "repeat_loss_pct_of_all_lost": 13.6,
+     "net_usd": 80.09
+    },
+    {
+     "within_candles": 200,
+     "entries_after_loss": 35,
+     "won_n": 12,
+     "lost_n": 23,
+     "lost_pct_of_entries": 65.7,
+     "repeat_loss_pct_of_all_lost": 20.9,
+     "net_usd": 62.74
+    }
+   ],
+   "losing_by_gap_bucket": [
+    {
+     "gap_since_prev_loss_close": "no_prev_closed_loss",
+     "losing_trades": 42,
+     "pct_of_lost": 38.2,
+     "loss_usd": -697.47
+    },
+    {
+     "gap_since_prev_loss_close": "0-10",
+     "losing_trades": 2,
+     "pct_of_lost": 1.8,
+     "loss_usd": -20.91
+    },
+    {
+     "gap_since_prev_loss_close": "11-30",
+     "losing_trades": 4,
+     "pct_of_lost": 3.6,
+     "loss_usd": -27.95
+    },
+    {
+     "gap_since_prev_loss_close": "31-50",
+     "losing_trades": 3,
+     "pct_of_lost": 2.7,
+     "loss_usd": -33.51
+    },
+    {
+     "gap_since_prev_loss_close": "51-100",
+     "losing_trades": 6,
+     "pct_of_lost": 5.5,
+     "loss_usd": -69.02
+    },
+    {
+     "gap_since_prev_loss_close": "101-200",
+     "losing_trades": 8,
+     "pct_of_lost": 7.3,
+     "loss_usd": -114.85
+    },
+    {
+     "gap_since_prev_loss_close": ">200",
+     "losing_trades": 45,
+     "pct_of_lost": 40.9,
+     "loss_usd": -543.12
+    }
+   ],
+   "repeat_losses_le50": 9,
+   "repeat_loss_sessions": {
+    "London": [
+     {
+      "hours_from_open": 1,
+      "repeat_losses": 1,
+      "pct_of_repeat_losses": 11.1
+     },
+     {
+      "hours_from_open": 2,
+      "repeat_losses": 1,
+      "pct_of_repeat_losses": 11.1
+     },
+     {
+      "hours_from_open": 3,
+      "repeat_losses": 0,
+      "pct_of_repeat_losses": 0.0
+     },
+     {
+      "hours_from_open": 4,
+      "repeat_losses": 1,
+      "pct_of_repeat_losses": 11.1
+     },
+     {
+      "hours_from_open": 5,
+      "repeat_losses": 3,
+      "pct_of_repeat_losses": 33.3
+     },
+     {
+      "hours_from_open": 6,
+      "repeat_losses": 3,
+      "pct_of_repeat_losses": 33.3
+     }
+    ],
+    "NewYork": [
+     {
+      "hours_from_open": -4,
+      "repeat_losses": 1,
+      "pct_of_repeat_losses": 11.1
+     },
+     {
+      "hours_from_open": -3,
+      "repeat_losses": 1,
+      "pct_of_repeat_losses": 11.1
+     },
+     {
+      "hours_from_open": -2,
+      "repeat_losses": 0,
+      "pct_of_repeat_losses": 0.0
+     },
+     {
+      "hours_from_open": -1,
+      "repeat_losses": 1,
+      "pct_of_repeat_losses": 11.1
+     },
+     {
+      "hours_from_open": 0,
+      "repeat_losses": 3,
+      "pct_of_repeat_losses": 33.3
+     },
+     {
+      "hours_from_open": 1,
+      "repeat_losses": 3,
+      "pct_of_repeat_losses": 33.3
+     }
+    ]
+   }
+  }
+ }
+}
