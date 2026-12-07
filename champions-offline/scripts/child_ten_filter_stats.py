@@ -177,21 +177,32 @@ def main():
             if not m["_path"]:
                 m["_child_usd"] = 0.0
                 m["_child_entries"] = 0
+                m["_child_gp"] = 0.0
+                m["_child_gl"] = 0.0
                 continue
             last = len(m["_path"]) - 1
             blocked = False
             usd = 0.0
             entries = 0
+            gp = 0.0
+            gl = 0.0
             for x in candles_sorted:
                 if blocked:
                     continue
                 if x < last and m["_path"][x] > a.min_r:
-                    usd += assignment[x] * child_net_1x(m, x)
+                    one = assignment[x] * child_net_1x(m, x)
+                    usd += one
                     entries += 1
+                    if one > 0:
+                        gp += one
+                    elif one < 0:
+                        gl += one
                 else:
                     blocked = True
             m["_child_usd"] = round(usd, 2)
             m["_child_entries"] = entries
+            m["_child_gp"] = round(gp, 2)
+            m["_child_gl"] = round(gl, 2)
 
         # bad session-relative buckets on all mothers (dollar net < 0)
         bad = {}
@@ -225,14 +236,22 @@ def main():
         rows = []
         base_basket = None
         for label, kept in variants:
-            mnet = round(sum(t["net_after_cost_usd"] for t in kept), 2)
-            cusd = round(sum(t["_child_usd"] for t in kept), 2)
+            mgp = round(sum(t["net_after_cost_usd"] for t in kept if t["net_after_cost_usd"] > 0), 2)
+            mgl = round(sum(t["net_after_cost_usd"] for t in kept if t["net_after_cost_usd"] <= 0), 2)
+            mnet = round(mgp + mgl, 2)
+            cgp = round(sum(t["_child_gp"] for t in kept), 2)
+            cgl = round(sum(t["_child_gl"] for t in kept), 2)
+            cusd = round(cgp + cgl, 2)
             basket = round(mnet + cusd, 2)
             if base_basket is None:
                 base_basket = basket
-            rows.append({"row": label, "kept_mothers": len(kept), "mothers_net": mnet,
+            rows.append({"row": label, "kept_mothers": len(kept),
+                         "mother_gross_profit": mgp, "mother_gross_loss": mgl, "mothers_net": mnet,
                          "child_entries": sum(t["_child_entries"] for t in kept),
-                         "children_usd": cusd, "basket": basket,
+                         "child_gross_profit": cgp, "child_gross_loss": cgl, "children_usd": cusd,
+                         "total_gross_profit": round(mgp + cgp, 2),
+                         "total_gross_loss": round(mgl + cgl, 2),
+                         "basket": basket,
                          "delta_vs_no_filter": round(basket - base_basket, 2)})
         report["variants"][name] = {
             "mothers": len(moms),
@@ -244,10 +263,13 @@ def main():
         print(f"\n===== {name}: {len(moms)} mothers | ten children (sequential) =====")
         print("arrangement:", ", ".join(f"c{x}:{assignment[x]:.0f}x" for x in candles_sorted))
         print(f"bad buckets London {sorted(bad['London'])} | NewYork {sorted(bad['NewYork'])}")
-        print(f"  {'row':<22} {'keptMom':>7} {'momNet $':>11} {'childN':>6} {'children $':>12} {'basket $':>12} {'delta':>10}")
+        print(f"  {'row':<22} {'kept':>5} {'momProfit':>11} {'momLoss':>11} {'momNet':>11} "
+              f"{'childProfit':>12} {'childLoss':>12} {'childNet':>12} {'totProfit':>12} {'totLoss':>12} {'basket':>12}")
         for r in rows:
-            print(f"  {r['row']:<22} {r['kept_mothers']:>7} {r['mothers_net']:>+11.2f} "
-                  f"{r['child_entries']:>6} {r['children_usd']:>+12.2f} {r['basket']:>+12.2f} {r['delta_vs_no_filter']:>+10.2f}")
+            print(f"  {r['row']:<22} {r['kept_mothers']:>5} {r['mother_gross_profit']:>+11.2f} "
+                  f"{r['mother_gross_loss']:>+11.2f} {r['mothers_net']:>+11.2f} "
+                  f"{r['child_gross_profit']:>+12.2f} {r['child_gross_loss']:>+12.2f} {r['children_usd']:>+12.2f} "
+                  f"{r['total_gross_profit']:>+12.2f} {r['total_gross_loss']:>+12.2f} {r['basket']:>+12.2f}")
 
     if a.out:
         Path(a.out).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
