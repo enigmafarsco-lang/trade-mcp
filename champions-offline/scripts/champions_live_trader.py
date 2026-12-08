@@ -54,6 +54,7 @@ import math
 import os
 import sys
 import time
+import uuid
 from datetime import datetime, time as dtime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -684,22 +685,157 @@ class LiveTrader:
             time.sleep(float(self.a.poll))
 
 
+# ------------------------------------------------- embedded bridge client --
+class BridgeError(Exception):
+    pass
+
+
+class FileMT5:
+    """Minimal self-contained client for the TradeMCPFile EA bridge.
+
+    Wire protocol (identical to src/trade_mcp/bridge/file.py):
+      request : MQL5/Files/trade-mcp/in/<id>.json  {"id","cmd","params"}
+      response: MQL5/Files/trade-mcp/out/<id>.json {"ok","data","error"}
+    """
+
+    def __init__(self, files_dir, timeout=20.0, poll=0.02):
+        self.root = Path(files_dir).expanduser() / "trade-mcp"
+        self.inbox = self.root / "in"
+        self.outbox = self.root / "out"
+        self.status_file = self.root / "status.json"
+        self.timeout = float(timeout)
+        self.poll = float(poll)
+        self.inbox.mkdir(parents=True, exist_ok=True)
+        self.outbox.mkdir(parents=True, exist_ok=True)
+
+    def _atomic_write(self, path, text):
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+
+    def status(self):
+        try:
+            data = json.loads(self.status_file.read_text(
+                encoding="utf-8-sig", errors="replace"))
+        except Exception:
+            return {"ea_connected": False,
+                    "reason": "no status.json - is TradeMCPFile.mq5 attached?"}
+        age = time.time() - float(data.get("updated_at") or 0)
+        if age < -5 or age > 3600:
+            try:
+                age = time.time() - self.status_file.stat().st_mtime
+            except OSError:
+                age = 9999.0
+        return {"ea_connected": bool(data.get("alive", True)) and age <= 8.0,
+                "age_seconds": round(max(0.0, age), 2), "ea_hello": data}
+
+    def request(self, cmd, **params):
+        req_id = uuid.uuid4().hex[:12]
+        req_path = self.inbox / f"{req_id}.json"
+        res_path = self.outbox / f"{req_id}.json"
+        self._atomic_write(req_path, json.dumps(
+            {"id": req_id, "cmd": cmd, "params": params}, ensure_ascii=False))
+        deadline = time.monotonic() + self.timeout
+        first_seen = None
+        data = None
+        while time.monotonic() < deadline:
+            try:
+                text = res_path.read_text(
+                    encoding="utf-8-sig", errors="replace").strip()
+            except OSError:
+                time.sleep(self.poll)
+                continue
+            if not text:
+                time.sleep(self.poll)
+                continue
+            if first_seen is None:
+                first_seen = time.monotonic()
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError:
+                if time.monotonic() - first_seen > 0.75:
+                    self._cleanup(req_path, res_path)
+                    raise BridgeError("EA wrote a response that is not valid JSON")
+                time.sleep(self.poll)
+                continue
+            if isinstance(parsed, dict):
+                data = parsed
+                break
+            time.sleep(self.poll)
+        if data is None:
+            self._cleanup(req_path, res_path)
+            st = self.status()
+            extra = "" if st.get("ea_connected") else \
+                f" ({st.get('reason') or 'no heartbeat from the EA'})"
+            raise BridgeError(
+                f"no answer for '{cmd}' within {self.timeout:.0f}s{extra}. "
+                "Is TradeMCPFile.mq5 attached to a chart with algorithmic "
+                "trading on?")
+        self._cleanup(req_path, res_path)
+        if not data.get("ok", False):
+            err = data.get("error") or {}
+            msg = err.get("message") if isinstance(err, dict) else str(err)
+            raise BridgeError(f"EA error on '{cmd}': {msg}")
+        return data.get("data")
+
+    @staticmethod
+    def _cleanup(*paths):
+        for p in paths:
+            try:
+                p.unlink()
+            except OSError:
+                pass
+
+    # --- typed helpers (same shapes the trader uses) ---
+    def account_info(self):
+        return self.request("account_info")
+
+    def symbol_info(self, symbol):
+        return self.request("symbol_info", symbol=symbol)
+
+    def tick(self, symbol):
+        return self.request("tick", symbol=symbol)
+
+    def candles(self, symbol, timeframe="M1", count=300):
+        data = self.request("rates", symbol=symbol, timeframe=timeframe,
+                            count=int(count))
+        rates = data.get("rates") if isinstance(data, dict) else data
+        return list(rates or [])
+
+    def positions(self):
+        return list(self.request("positions") or [])
+
+    def open_order(self, symbol, side, volume, sl=0.0, tp=0.0, comment="",
+                   magic=0, deviation=30):
+        return self.request("trade_open", symbol=symbol, side=side,
+                            volume=float(volume), sl=float(sl or 0),
+                            tp=float(tp or 0), comment=comment,
+                            magic=int(magic), deviation=int(deviation))
+
+    def modify_position(self, ticket, sl=0.0, tp=0.0):
+        return self.request("trade_modify", ticket=int(ticket),
+                            sl=float(sl or 0), tp=float(tp or 0))
+
+    def close_position(self, ticket, volume=0.0, deviation=30):
+        return self.request("trade_close", ticket=int(ticket),
+                            volume=float(volume or 0), deviation=int(deviation))
+
+
 # ------------------------------------------------------------------- main --
 def build_mt5(a):
-    from trade_mcp.bridge.file import FileBridge, discover_files_dirs
-    files_dir = a.files_dir
+    files_dir = a.files_dir or os.environ.get("TRADE_MCP_FILES_DIR", "")
     if not files_dir:
-        found = discover_files_dirs()
-        if not found:
-            raise SystemExit("STOP: --files-dir not given and no MQL5/Files "
-                             "directory auto-discovered.")
-        files_dir = str(found[0])
-    bridge = FileBridge(files_dir)
-    bridge.ensure_dirs()
-    from trade_mcp.bridge.client import MT5
-    mt5 = MT5(bridge, default_symbol=a.symbol)
+        raise SystemExit("STOP: pass --files-dir pointing at the terminal's "
+                         "MQL5/Files folder.")
+    if not Path(files_dir).expanduser().is_dir():
+        raise SystemExit(f"STOP: files dir not found: {files_dir}")
+    mt5 = FileMT5(files_dir)
     st = mt5.status()
     print(f"bridge: files_dir={files_dir} status={st}", flush=True)
+    if not st.get("ea_connected"):
+        print("WARNING: EA heartbeat not fresh yet - requests will fail "
+              "until TradeMCPFile is attached and algo trading is on.",
+              flush=True)
     return mt5
 
 
@@ -729,11 +865,13 @@ def main(argv=None):
                     help="skip mother entries above this spread (0=off)")
     ap.add_argument("--dry-run", action="store_true",
                     help="no orders; log everything")
+    ap.add_argument("--max-loops", type=int, default=0,
+                    help="stop after N poll loops (0 = run forever; testing)")
     a = ap.parse_args(argv)
 
     mt5 = build_mt5(a)
     trader = LiveTrader(mt5, a)
-    return trader.run()
+    return trader.run(max_loops=a.max_loops or None)
 
 
 if __name__ == "__main__":
