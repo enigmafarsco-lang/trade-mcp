@@ -136,10 +136,13 @@ bool ExportOne(string sym, datetime from, datetime to, long server_offset_second
       int copied = CopyRates(sym, PERIOD_M1, cursor, chunk_to, rates);
       if(copied < 0)
       {
+         // Do NOT abort the whole symbol: some symbols (e.g. crypto) have no
+         // history in the earliest chunks. Skip this chunk and keep going;
+         // the export then starts at the first chunk that has bars.
          Print("  CopyRates failed ", sym, " chunk ", TimeToString(cursor), " (", GetLastError(),
-               "; open its M1 chart & scroll back)");
-         FileClose(f);
-         return false;
+               "; skipping chunk - history may start later)");
+         cursor = (datetime)((long)chunk_to + 60);
+         continue;
       }
       for(int i = 0; i < copied; i++)
       {
