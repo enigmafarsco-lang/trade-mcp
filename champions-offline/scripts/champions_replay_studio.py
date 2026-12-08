@@ -9,6 +9,17 @@ Data sources (pick one):
   --mt5-csv  /path/to/xauusd_m1_year.csv     (your MT5 export, a full year)
   --logs-dir ~/trade-mcp-live/logs           (recorded s1_ticks_*.jsonl)
 
+Default view (the latest researched algorithm, on baseline mothers):
+  ten children (lot multipliers 10,10,9,8,7,6,5,4,3,2 x mother, assigned to
+  the strongest entry candles; sequential rule: the first selected candle
+  where the mother is closed or not in floating profit cancels her later
+  children), bad session-relative hour buckets removed, and a loss-chain
+  cooldown (3 straight losses -> skip entries for 3000 candles). The panel
+  starts switched ON with these defaults; untick / "حالت عادی" restores the
+  plain mother view. Pyramid-family variants are replayed with the honest
+  volume-weighted leg accounting (lab_pyr_true_pnl, commit 8ca8245); the
+  baseline champion engine itself is untouched.
+
 Zero third-party dependencies (Python stdlib + the vendored engine). ORDERS=0.
 The chart appears immediately; trades stream in as the replay finishes and are
 cached, so the next launch is instant.
@@ -41,6 +52,13 @@ STUDIO_CACHE = "champions_studio_cache.json"
 DATA_DIR = ROOT / "data_in"  # files copied in from the page land here
 CHILD_MAX_CANDLE = 220
 CHILD_MULTS_10 = [10.0, 10.0, 9.0, 8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0]
+# Default algorithm shown on load: ten children + bad-hour removal +
+# 3-loss chain cooldown (3000 candles), on baseline mothers.
+ALGO_DEFAULT_CHILDREN = 10
+ALGO_DEFAULT_CHAIN3_CANDLES = 3000
+# Bump when the replay accounting changes so stale cached results (e.g.
+# pre-fix pyramid accounting) are never reused silently.
+ENGINE_REV = "truepnl1"
 SESSION_DEFS = [("London", "Europe/London", dtime(8, 0)),
                 ("NewYork", "America/New_York", dtime(8, 0))]
 
@@ -151,6 +169,7 @@ class Studio:
     def _key(self, name):
         return json.dumps({"sig": self.data_sig, "variant": name, "capital": self.capital,
                            "risk": self.risk, "commission": self.commission,
+                           "engine_rev": ENGINE_REV,
                            "min_h1_atr": self.min_h1_atr}, sort_keys=True)
 
     def _load_caches(self):
@@ -166,6 +185,11 @@ class Studio:
                         and k.get("risk") == self.risk and k.get("commission") == self.commission):
                     for r in d.get("results", []):
                         if r["variant"] in self.variants:
+                            if "pyr" in r["variant"]:
+                                # Pre-fix caches marked every pyramid leg at the
+                                # mother's entry (commit 8ca8245: gross overstated
+                                # 126-324%). Never reuse them; recompute honestly.
+                                continue
                             self.results[r["variant"]] = {"summary": r["summary"], "trades": r["trades"]}
                             self.status[r["variant"]] = {"state": "done", "elapsed": r.get("elapsed", 0), "from": "report-cache"}
         except Exception:
@@ -208,7 +232,12 @@ class Studio:
             try:
                 kw = dict(spec=self.spec, enable_accel_engines=False, risk_pct=self.risk,
                           min_h1_atr=self.min_h1_atr, initial_capital_usd=self.capital)
-                knobs = cor.VARIANTS[name]
+                knobs = dict(cor.VARIANTS[name])
+                if knobs.get("lab_pyr_step_r") is not None and not knobs.get("lab_pyr_true_pnl"):
+                    # Honest pyramid accounting (commit 8ca8245 / re-measured in
+                    # 337aafd): legs must be valued at their own entries
+                    # (volume-weighted), not marked at the mother's entry.
+                    knobs["lab_pyr_true_pnl"] = True
                 factory = (lambda: cor.LabChampions(**kw, **knobs)) if knobs else (lambda: cor.ChampionsPaperEngine(**kw))
                 t0 = time.time()
                 res = cor.replay(self.bars, self.spreads, engine_factory=factory, commission_per_lot=self.commission)
@@ -273,6 +302,10 @@ class Studio:
         return {"symbol": self.symbol, "source": self.source, "bars": len(self.bars),
                 "range": self.range, "variants": self.variants, "status": status,
                 "capital": self.capital, "risk": self.risk, "default_tf": self.default_tf,
+                "algo_default": {"children": ALGO_DEFAULT_CHILDREN, "mults": CHILD_MULTS_10,
+                                 "bad_hour": True, "chain3_candles": ALGO_DEFAULT_CHAIN3_CANDLES,
+                                 "note": "ten children + bad-hour + 3-loss chain, on baseline mothers"},
+                "pyramid_accounting": "lab_pyr_true_pnl (volume-weighted legs)",
                 "timeframes": list(TF_SECONDS)}
 
     def trades_payload(self, name):
@@ -346,7 +379,10 @@ class Studio:
             if not m["_path"]:
                 continue
             last = len(m["_path"]) - 1
-            for x in range(1, min(last, CHILD_MAX_CANDLE + 1)):
+            # Ranking domain identical to the reference research scripts
+            # (child_ten_children.py / child_ten_filter_stats.py): candle
+            # indices 1..min(last, 220); entries still require x < last.
+            for x in range(1, min(last, CHILD_MAX_CANDLE) + 1):
                 if m["_path"][x] <= 0:
                     continue
                 s, n = tot.get(x, (0.0, 0))
@@ -562,12 +598,12 @@ tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}tr.trade.
 <div class="cards" id="cards"></div>
 <div class="panel" id="algoPanel"><h2>الگوریتم فرزندها + فیلترها</h2>
   <div class="ctl">
-    <label><input type="checkbox" id="algoOn"> فعال‌سازی فرزندها</label>
+    <label><input type="checkbox" id="algoOn" checked> فعال‌سازی فرزندها</label>
     <label>تعداد فرزند <input type="number" id="childCount" min="2" max="10" value="10"></label>
     <span id="multBox"></span>
-    <label><input type="checkbox" id="badOn"> حذف ساعت بد</label>
+    <label><input type="checkbox" id="badOn" checked> حذف ساعت بد</label>
     <label><input type="checkbox" id="rule2On"> بعد از ۲ ضرر <input type="number" id="k2" value="200" min="0"> کندل صبر</label>
-    <label><input type="checkbox" id="rule3On"> بعد از ۳ ضرر <input type="number" id="k3" value="3000" min="0"> کندل صبر</label>
+    <label><input type="checkbox" id="rule3On" checked> بعد از ۳ ضرر <input type="number" id="k3" value="3000" min="0"> کندل صبر</label>
     <label><input type="checkbox" id="gridDay"> گرید روزانه</label>
     <label><input type="checkbox" id="gridMonth"> گرید ماهانه</label>
     <button id="applyAlgo">اعمال</button>
@@ -598,6 +634,7 @@ tr.trade{cursor:pointer}tr.trade:hover{background:rgba(59,130,246,.12)}tr.trade.
 <script>
 let META=null, CANDLES=[], TF=null, VARIANT=null, TRADES=[], SUMMARY=null, MONTHLY=[];
 let ALGO_SUMMARY=null, CHILDTRADES=[], ALGOMETA=null;
+let algoAutoDone=false; // default algorithm auto-applies once per variant/data
 let view={start:0,count:220}, hover=null, selected=null, dpr=window.devicePixelRatio||1;
 let sel=null, SELCACHE=null, LAST=null;
 const PT=10, PB=22;
@@ -629,7 +666,8 @@ function renderBadBuckets(){const el=$('badBuckets');if(!ALGOMETA||!ALGOMETA.rea
     h+=`<div><span class="badge">ساعت بد ${label}:</span> `+bad.map(b=>
       `<label class="bucket"><input type="checkbox" class="badCk" data-session="${key}" value="${b.bucket}" checked> <b>${b.bucket>=0?'+':''}${b.bucket}</b> n=${b.total_n} net=${fmt$(b.net_usd)}</label>`).join('')+'</div>';});
   el.innerHTML=h;}
-async function loadAlgoMeta(){try{const d=await j('/api/algo/meta?variant='+encodeURIComponent(VARIANT));ALGOMETA=d;renderBadBuckets();renderMultInputs();}catch(e){}}
+async function loadAlgoMeta(){try{const d=await j('/api/algo/meta?variant='+encodeURIComponent(VARIANT));ALGOMETA=d;renderBadBuckets();renderMultInputs();
+  if($('algoOn').checked&&!algoAutoDone){algoAutoDone=true;applyAlgo();}}catch(e){}}
 async function applyAlgo(){if(!$('algoOn').checked){clearAlgoMode();return;}
   const n=+$('childCount').value||10;
   const mults=[...document.querySelectorAll('.multIn')].map(e=>+e.value||0).join(',');
@@ -650,7 +688,7 @@ async function loadMeta(){META=await j('/api/meta');
   $('meta').textContent=`${META.symbol} · ${META.source} · ${META.bars.toLocaleString()} M1 bars${META.bars?' · '+tsStr(META.range[0],true)+' → '+tsStr(META.range[1],true)+' UTC':''}`;
   const vs=$('variant');vs.innerHTML='';META.variants.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;vs.appendChild(o);});
   VARIANT=META.variants[0];vs.value=VARIANT;
-  ALGO_SUMMARY=null;CHILDTRADES=[];ALGOMETA=null;selected=null;renderMultInputs();
+  ALGO_SUMMARY=null;CHILDTRADES=[];ALGOMETA=null;algoAutoDone=false;selected=null;renderMultInputs();
   const ts=$('tf');ts.innerHTML='';META.timeframes.forEach(t=>{const o=document.createElement('option');o.value=t;o.textContent=t;ts.appendChild(o);});
   TF=META.default_tf;ts.value=TF;
   await loadCandles(); await loadTrades(); poll();
@@ -836,7 +874,7 @@ cv.addEventListener('click',e=>{if(Math.abs(e.clientX-dragX)>4)return;const r=cv
   let best=-1,bd=14;TRADES.forEach((t,i)=>{const ei=idxForTime(t.opened_at),xi=idxForTime(t.closed_at);
     [[x(ei),y(t.entry)],[x(xi),y(t.exit)]].forEach(([px,py])=>{const d=Math.hypot(px-mx,py-my);if(d<bd){bd=d;best=i;}});});
   if(best>=0)selectTrade(best,false);});
-$('variant').addEventListener('change',async e=>{VARIANT=e.target.value;selected=null;SUMMARY=null;ALGO_SUMMARY=null;CHILDTRADES=[];ALGOMETA=null;$('algoInfo').textContent='';renderMultInputs();clearSel();await loadTrades();poll();});
+$('variant').addEventListener('change',async e=>{VARIANT=e.target.value;selected=null;SUMMARY=null;ALGO_SUMMARY=null;CHILDTRADES=[];ALGOMETA=null;algoAutoDone=false;$('algoInfo').textContent='';renderMultInputs();clearSel();await loadTrades();poll();});
 $('tf').addEventListener('change',async e=>{TF=e.target.value;clearSel();await loadCandles();});
 $('copycsv').addEventListener('click',()=>{if(!SELCACHE)return toast('Drag a region first');
   navigator.clipboard.writeText(SELCACHE.csv).then(()=>toast('CSV copied')).catch(()=>toast('copy failed'));});
@@ -960,7 +998,7 @@ def main():
     ap.add_argument("--mt5-csv", help="MT5 M1 export CSV (a year of gold)")
     ap.add_argument("--logs-dir", help="folder with recorded s1_ticks_<SYMBOL>_*.jsonl")
     ap.add_argument("--symbol", default="XAUUSD_i")
-    ap.add_argument("--variants", nargs="*", default=["pyramid_1r", "baseline"])
+    ap.add_argument("--variants", nargs="*", default=["baseline", "pyramid_1r"])
     ap.add_argument("--capital", type=float, default=1000.0)
     ap.add_argument("--risk-pct", type=float, default=1.5)
     ap.add_argument("--commission", type=float, default=7.0)
