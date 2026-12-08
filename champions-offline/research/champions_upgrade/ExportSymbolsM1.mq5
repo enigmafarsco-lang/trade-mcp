@@ -1,27 +1,46 @@
 //+------------------------------------------------------------------+
-//| ExportSymbolsM1.mq5 — read-only M1 export for MANY symbols.        |
-//| NO trading, NO orders, NO login. ORDERS=0.                         |
+//| ExportSymbolsM1.mq5 — read-only M1 export for MANY symbols.      |
+//| NO trading, NO orders, NO login. ORDERS=0.                       |
 //|                                                                  |
-//| Writes one <symbol>_m1_year.csv + <symbol>_m1_year.spec.json per   |
-//| symbol into MQL5/Files, so the offline kit can screen them all.    |
+//| Corrected audit version:                                         |
+//| * Default range starts at 2024.01.01 so calendar-year tests for  |
+//|   2025 and 2026 also have the prior year needed for calibration. |
+//| * Spread is NOT rounded through the old gold-centric             |
+//|   "spread_points * 0.001" unit. The CSV keeps BOTH:              |
+//|     spread_points = raw MT5 MqlRates.spread, in broker points;   |
+//|     spread_price  = spread_points * SYMBOL_POINT, in price units.|
+//| * The .spec.json sidecar keeps full-precision point/tick values  |
+//|   plus tick_value_profit/loss, stops/freeze levels and swaps.    |
+//|                                                                  |
+//| Writes one <symbol><InpSuffix> CSV + matching .spec.json per     |
+//| symbol into MQL5/Files.                                          |
 //|                                                                  |
 //| How to run (once):                                               |
-//|   1) MetaEditor (F4) -> open this file -> Compile.                 |
-//|   2) MT5 -> Navigator -> Scripts -> ExportSymbolsM1 -> drag on any |
-//|      chart. In the inputs dialog set InpSymbols (comma-separated)  |
-//|      or leave EMPTY to export every Market Watch symbol.           |
-//|   3) It exports each symbol's ~1 year of M1.                       |
+//|   1) Put this file in MQL5/Scripts (download command is in the   |
+//|      offline README / chat instructions).                        |
+//|   2) MetaEditor (F4) -> open ExportSymbolsM1.mq5 -> Compile.     |
+//|   3) MT5 -> Navigator -> Scripts -> ExportSymbolsM1 -> drag on   |
+//|      any chart. Leave InpSymbols EMPTY to export every visible   |
+//|      Market Watch symbol, or give a comma-separated list.        |
+//|   4) Check Experts: it must print the symbol count you expect    |
+//|      (for example 21) and finish with DONE ok/total.             |
 //|                                                                  |
-//| If a symbol returns little history: open its M1 chart, scroll back |
-//| to load deep history (Tools>Options>Charts>Max bars = large), then |
-//| run again.                                                        |
+//| If a symbol returns little history: open its M1 chart, set       |
+//| Tools>Options>Charts>Max bars to a large value, scroll back to   |
+//| load deep history, then run again.                               |
+//|                                                                  |
+//| Time note: MqlRates.time is broker server time. This script      |
+//| converts it with the CURRENT TimeCurrent()-TimeGMT() offset, so  |
+//| older bars can be off by one hour across server DST changes.     |
 //+------------------------------------------------------------------+
 #property script_show_inputs
 #property strict
 
-input int    InpDays    = 365;                 // days of history per symbol
-input string InpSymbols = "";                  // comma-separated; EMPTY = all Market Watch symbols
-input string InpSuffix  = "_m1_year.csv";      // output file suffix (MQL5/Files)
+input datetime InpFrom    = D'2024.01.01 00:00'; // range start (server time); 0 = use InpDays
+input datetime InpTo      = 0;                   // range end (server time); 0 = now
+input int      InpDays    = 1096;                // fallback days when InpFrom=0
+input string   InpSymbols = "";                  // comma-separated; EMPTY = all Market Watch symbols
+input string   InpSuffix  = "_m1_2024_2026.csv"; // output suffix in MQL5/Files
 
 string Sanitize(string s)
 {
@@ -34,20 +53,67 @@ string Sanitize(string s)
    return out;
 }
 
-bool ExportOne(string sym, long off, datetime from, datetime to)
+string JsonEscape(string s)
+{
+   string out = s;
+   StringReplace(out, "\\", "\\\\");
+   StringReplace(out, "\"", "\\\"");
+   return out;
+}
+
+bool WriteSpec(string sym, string fname, double point, int digits, long server_offset_seconds)
+{
+   string specName = fname;
+   StringReplace(specName, ".csv", ".spec.json");
+   int g = FileOpen(specName, FILE_WRITE | FILE_ANSI);
+   if(g == INVALID_HANDLE) return false;
+
+   double tick_value_profit = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE_PROFIT);
+   double tick_value_loss   = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE_LOSS);
+   long spread_now_points   = SymbolInfoInteger(sym, SYMBOL_SPREAD);
+   double bid = SymbolInfoDouble(sym, SYMBOL_BID);
+   double ask = SymbolInfoDouble(sym, SYMBOL_ASK);
+
+   string js = "{\n";
+   js += StringFormat("  \"symbol\": \"%s\",\n", JsonEscape(sym));
+   js += StringFormat("  \"point\": %.10f,\n", point);
+   js += StringFormat("  \"digits\": %d,\n", digits);
+   js += StringFormat("  \"currency_base\": \"%s\",\n", JsonEscape(SymbolInfoString(sym, SYMBOL_CURRENCY_BASE)));
+   js += StringFormat("  \"currency_profit\": \"%s\",\n", JsonEscape(SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT)));
+   js += StringFormat("  \"currency_margin\": \"%s\",\n", JsonEscape(SymbolInfoString(sym, SYMBOL_CURRENCY_MARGIN)));
+   js += StringFormat("  \"trade_contract_size\": %.10f,\n", SymbolInfoDouble(sym, SYMBOL_TRADE_CONTRACT_SIZE));
+   js += StringFormat("  \"trade_tick_size\": %.10f,\n", SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE));
+   js += StringFormat("  \"trade_tick_value\": %.10f,\n", SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE));
+   js += StringFormat("  \"trade_tick_value_profit\": %.10f,\n", tick_value_profit);
+   js += StringFormat("  \"trade_tick_value_loss\": %.10f,\n", tick_value_loss);
+   js += StringFormat("  \"trade_calc_mode\": %d,\n", (int)SymbolInfoInteger(sym, SYMBOL_TRADE_CALC_MODE));
+   js += StringFormat("  \"volume_min\": %.10f,\n", SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN));
+   js += StringFormat("  \"volume_max\": %.10f,\n", SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX));
+   js += StringFormat("  \"volume_step\": %.10f,\n", SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP));
+   js += StringFormat("  \"trade_stops_level_points\": %d,\n", (int)SymbolInfoInteger(sym, SYMBOL_TRADE_STOPS_LEVEL));
+   js += StringFormat("  \"trade_freeze_level_points\": %d,\n", (int)SymbolInfoInteger(sym, SYMBOL_TRADE_FREEZE_LEVEL));
+   js += StringFormat("  \"spread_points_current\": %d,\n", (int)spread_now_points);
+   js += StringFormat("  \"spread_price_current\": %.10f,\n", (double)spread_now_points * point);
+   js += StringFormat("  \"spread_float\": %s,\n", (SymbolInfoInteger(sym, SYMBOL_SPREAD_FLOAT) != 0 ? "true" : "false"));
+   js += StringFormat("  \"swap_long\": %.10f,\n", SymbolInfoDouble(sym, SYMBOL_SWAP_LONG));
+   js += StringFormat("  \"swap_short\": %.10f,\n", SymbolInfoDouble(sym, SYMBOL_SWAP_SHORT));
+   js += StringFormat("  \"bid_at_export\": %.10f,\n", bid);
+   js += StringFormat("  \"ask_at_export\": %.10f,\n", ask);
+   js += StringFormat("  \"server_utc_offset_seconds_at_export\": %d\n", (int)server_offset_seconds);
+   js += "}\n";
+   FileWriteString(g, js);
+   FileClose(g);
+   return true;
+}
+
+bool ExportOne(string sym, datetime from, datetime to, long server_offset_seconds)
 {
    if(!SymbolSelect(sym, true))
    {
       Print("  skip ", sym, " (SymbolSelect failed)");
       return false;
    }
-   MqlRates rates[];
-   int copied = CopyRates(sym, PERIOD_M1, from, to, rates);
-   if(copied <= 0)
-   {
-      Print("  skip ", sym, " (CopyRates=", GetLastError(), "; open its M1 chart & scroll back)");
-      return false;
-   }
+
    double point = SymbolInfoDouble(sym, SYMBOL_POINT);
    if(point <= 0) point = 0.01;
    int digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
@@ -55,54 +121,68 @@ bool ExportOne(string sym, long off, datetime from, datetime to)
    string fname = Sanitize(sym) + InpSuffix;
    int f = FileOpen(fname, FILE_WRITE | FILE_CSV | FILE_ANSI, ',');
    if(f == INVALID_HANDLE) { Print("  FileOpen failed ", sym, ": ", GetLastError()); return false; }
-   FileWrite(f, "time_utc", "open", "high", "low", "close", "tick_volume", "spread_points");
-   for(int i = 0; i < copied; i++)
+   FileWrite(f, "time_utc", "open", "high", "low", "close", "tick_volume", "spread_points", "spread_price");
+
+   long total = 0;
+   datetime last_written = 0;
+   datetime first_written = 0;
+   datetime cursor = from;
+   while(cursor <= to)
    {
-      datetime utc = (datetime)((long)rates[i].time - off);
-      MqlDateTime dt; TimeToStruct(utc, dt);
-      string ts = StringFormat("%04d-%02d-%02d %02d:%02d:%02d",
-                               dt.year, dt.mon, dt.day, dt.hour, dt.min, dt.sec);
-      int sp_norm = (int)MathRound(rates[i].spread * point / 0.001);
-      FileWrite(f, ts,
-                DoubleToString(rates[i].open,  digits),
-                DoubleToString(rates[i].high,  digits),
-                DoubleToString(rates[i].low,   digits),
-                DoubleToString(rates[i].close, digits),
-                IntegerToString((long)rates[i].tick_volume),
-                IntegerToString(sp_norm));
+      datetime chunk_to = (datetime)((long)cursor + 31 * 86400 - 1);
+      if(chunk_to > to) chunk_to = to;
+      MqlRates rates[];
+      ResetLastError();
+      int copied = CopyRates(sym, PERIOD_M1, cursor, chunk_to, rates);
+      if(copied < 0)
+      {
+         Print("  CopyRates failed ", sym, " chunk ", TimeToString(cursor), " (", GetLastError(),
+               "; open its M1 chart & scroll back)");
+         FileClose(f);
+         return false;
+      }
+      for(int i = 0; i < copied; i++)
+      {
+         if(rates[i].time <= last_written) continue; // chunk-boundary dedupe
+         last_written = rates[i].time;
+         if(first_written == 0) first_written = rates[i].time;
+         datetime utc = (datetime)((long)rates[i].time - server_offset_seconds);
+         MqlDateTime dt; TimeToStruct(utc, dt);
+         string ts = StringFormat("%04d-%02d-%02d %02d:%02d:%02d",
+                                  dt.year, dt.mon, dt.day, dt.hour, dt.min, dt.sec);
+         FileWrite(f, ts,
+                   DoubleToString(rates[i].open,  digits),
+                   DoubleToString(rates[i].high,  digits),
+                   DoubleToString(rates[i].low,   digits),
+                   DoubleToString(rates[i].close, digits),
+                   IntegerToString((long)rates[i].tick_volume),
+                   IntegerToString((long)rates[i].spread),
+                   DoubleToString((double)rates[i].spread * point, digits));
+         total++;
+      }
+      cursor = (datetime)((long)chunk_to + 60);
    }
    FileClose(f);
 
-   string specName = fname; StringReplace(specName, ".csv", ".spec.json");
-   int g = FileOpen(specName, FILE_WRITE | FILE_ANSI);
-   if(g != INVALID_HANDLE)
+   if(total <= 0)
    {
-      string js = "{\n";
-      js += StringFormat("  \"symbol\": \"%s\",\n", sym);
-      js += StringFormat("  \"point\": %.5f,\n", point);
-      js += StringFormat("  \"digits\": %d,\n", digits);
-      js += StringFormat("  \"currency_profit\": \"%s\",\n", SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT));
-      js += StringFormat("  \"trade_contract_size\": %.2f,\n", SymbolInfoDouble(sym, SYMBOL_TRADE_CONTRACT_SIZE));
-      js += StringFormat("  \"trade_tick_size\": %.5f,\n", SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE));
-      js += StringFormat("  \"trade_tick_value\": %.5f,\n", SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE));
-      js += StringFormat("  \"trade_calc_mode\": %d,\n", (int)SymbolInfoInteger(sym, SYMBOL_TRADE_CALC_MODE));
-      js += StringFormat("  \"volume_min\": %.2f,\n", SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN));
-      js += StringFormat("  \"volume_max\": %.2f,\n", SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX));
-      js += StringFormat("  \"volume_step\": %.2f\n", SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP));
-      js += "}\n";
-      FileWriteString(g, js);
-      FileClose(g);
+      Print("  skip ", sym, " (0 M1 bars in range; open its M1 chart & scroll back)");
+      return false;
    }
-   Print("  exported ", sym, ": ", copied, " M1 bars -> ", fname);
+   if(!WriteSpec(sym, fname, point, digits, server_offset_seconds))
+      Print("  warning: spec sidecar failed for ", sym, ": ", GetLastError());
+   Print("  exported ", sym, ": ", total, " M1 bars ", TimeToString(first_written),
+         " .. ", TimeToString(last_written), " -> ", fname);
    return true;
 }
 
 void OnStart()
 {
-   datetime to   = TimeCurrent();
-   long span     = (long)InpDays * 86400;
-   datetime from = (datetime)((long)to - span);
-   long off      = (long)(TimeCurrent() - TimeGMT());
+   datetime to = (InpTo > 0 ? InpTo : TimeCurrent());
+   datetime from = InpFrom;
+   if(from <= 0) from = (datetime)((long)to - (long)InpDays * 86400);
+   if(from >= to) { Print("Bad range: InpFrom must be before InpTo/now."); return; }
+   long server_offset_seconds = (long)(TimeCurrent() - TimeGMT());
 
    string syms[];
    int n = 0;
@@ -114,8 +194,7 @@ void OnStart()
       ArrayResize(syms, cnt);
       for(int i = 0; i < cnt; i++)
       {
-         string s = parts[i];
-         StringTrimLeft(s); StringTrimRight(s);
+         string s = parts[i]; StringTrimLeft(s); StringTrimRight(s);
          syms[i] = s;
       }
    }
@@ -127,16 +206,16 @@ void OnStart()
       for(int i = 0; i < total; i++) syms[i] = SymbolName(i, true);
    }
 
-   Print("Exporting ", n, " symbols, ", InpDays, " days each ...");
+   Print("Exporting ", n, " symbols, M1 ", TimeToString(from), " .. ", TimeToString(to),
+         " (server time; written as UTC with current offset) ...");
    int ok = 0;
    for(int i = 0; i < n; i++)
    {
       if(StringLen(syms[i]) == 0) continue;
-      if(ExportOne(syms[i], off, from, to)) ok++;
+      if(ExportOne(syms[i], from, to, server_offset_seconds)) ok++;
    }
    string dataPath = TerminalInfoString(TERMINAL_DATA_PATH);
    Print("DONE: ", ok, "/", n, " symbols exported to ", dataPath, "\\MQL5\\Files\\");
-   Print("Copy that whole Files folder (or the *_m1_year.csv + .spec.json) to the Linux box,");
-   Print("then run the offline report with --screen-dir pointing at it.");
+   Print("Copy the *_m1_2024_2026.csv and *_m1_2024_2026.spec.json files (or the whole Files folder) back for the audit.");
 }
 //+------------------------------------------------------------------+

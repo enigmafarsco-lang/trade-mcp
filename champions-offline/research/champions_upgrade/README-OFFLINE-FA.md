@@ -48,11 +48,12 @@ python3 scripts/champions_offline_report.py --no-logs --symbol XAUUSD_i \
 - **بهینه‌سازی:** `--capital 1000` و `--risk-pct 1.5` را می‌توانی عوض کنی (مثلاً `--risk-pct 0.75` برای نصف‌کردن سود و دراوداون). هر تغییرِ پارامتر، کش را بی‌اعتبار می‌کند و replay دوباره اجرا می‌شود.
 
 ### ب) خروجی گرفتنِ همه‌ی نمادها از متاتریدر
-اسکریپت `ExportSymbolsM1.mq5` را در MetaEditor کامپایل کن و در MT5 اجرا کن (Navigator → Scripts). در پنجره‌ی inputs:
-- `InpSymbols` را خالی بگذار تا **همه‌ی نمادهای Market Watch** (مثلاً همان ۲۲ نماد الپاری) خروجی گرفته شوند؛ یا لیستِ کاماجدا بده.
-- برای هر نماد یک `<symbol>_m1_year.csv` + `.spec.json` در `MQL5/Files` ساخته می‌شود.
+اسکریپت آماده و اصلاح‌شده‌ی `ExportSymbolsM1.mq5` همین‌جا در ریپو است: `champions-offline/research/champions_upgrade/ExportSymbolsM1.mq5`. نسخه‌ی اصلاح‌شده اسپرد را با واحد طلاییِ قدیم (`spread_points × 0.001`) گرد نمی‌کند؛ دو ستون جدا می‌دهد: `spread_points` خامِ MT5 برحسب point و `spread_price = spread_points × point`. آن را در MetaEditor کامپایل کن و در MT5 اجرا کن (Navigator → Scripts). در پنجره‌ی inputs:
+- `InpFrom` به‌صورت پیش‌فرض `2024.01.01` است تا برای تست تقویمی ۲۰۲۵ و ۲۰۲۶، سال قبلِ کالیبراسیون هم داخل خروجی باشد؛ `InpTo=0` یعنی تا همین حالا.
+- `InpSymbols` را خالی بگذار تا **همه‌ی نمادهای Market Watch** خروجی گرفته شوند؛ یا لیستِ کاماجدا بده. در تب Experts باید تعداد نمادها و `DONE: ok/total` را ببینی.
+- برای هر نماد یک `<symbol>_m1_2024_2026.csv` + `.spec.json` در `MQL5/Files` ساخته می‌شود.
 - اگر نمادی تاریخچه‌ی کم داد، چارت M1 همان نماد را باز کن و به عقب اسکرول کن تا تاریخچه‌ی عمیق دانلود شود، بعد دوباره اجرا کن.
-بعد کل پوشه‌ی `MQL5/Files` (یا فقط `*_m1_year.csv` و `.spec.json`) را به لینوکس کپی کن.
+بعد کل پوشه‌ی `MQL5/Files` (یا فقط `*_m1_2024_2026.csv` و `*.spec.json`) را به لینوکس کپی کن.
 
 ### ج) غربال چند‌نمادی (کدام نماد ارزش دارد)
 ```bash
