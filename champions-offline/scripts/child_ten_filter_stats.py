@@ -111,6 +111,8 @@ def main():
     ap.add_argument("--no-cache", action="store_true")
     ap.add_argument("--min-r", type=float, default=0.0)
     ap.add_argument("--min-bucket-n", type=int, default=5)
+    ap.add_argument("--start", default=None, help="YYYY-MM-DD: only mothers opened on/after this date")
+    ap.add_argument("--end", default=None, help="YYYY-MM-DD: only mothers opened before this date")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -152,6 +154,11 @@ def main():
             e["_conv"] = (t["initial_risk_usd"] / (stop * vol)) if vol and stop else 100.0
             moms.append(e)
         moms.sort(key=lambda t: t["opened_at"])
+        if a.start or a.end:
+            lo = datetime.fromisoformat(a.start).replace(tzinfo=timezone.utc).timestamp() if a.start else 0
+            hi = datetime.fromisoformat(a.end).replace(tzinfo=timezone.utc).timestamp() if a.end else float("inf")
+            moms = [m for m in moms if lo <= float(m["opened_at"]) < hi]
+            print(f"  window {a.start}..{a.end}: {len(moms)} mothers kept", file=sys.stderr)
 
         def child_net_1x(m, x):
             j = m["_oi"] + x
@@ -179,6 +186,8 @@ def main():
                 m["_child_entries"] = 0
                 m["_child_gp"] = 0.0
                 m["_child_gl"] = 0.0
+                m["_child_won"] = 0
+                m["_child_lost"] = 0
                 continue
             last = len(m["_path"]) - 1
             blocked = False
@@ -186,6 +195,8 @@ def main():
             entries = 0
             gp = 0.0
             gl = 0.0
+            won = 0
+            lost = 0
             for x in candles_sorted:
                 if blocked:
                     continue
@@ -195,14 +206,18 @@ def main():
                     entries += 1
                     if one > 0:
                         gp += one
+                        won += 1
                     elif one < 0:
                         gl += one
+                        lost += 1
                 else:
                     blocked = True
             m["_child_usd"] = round(usd, 2)
             m["_child_entries"] = entries
             m["_child_gp"] = round(gp, 2)
             m["_child_gl"] = round(gl, 2)
+            m["_child_won"] = won
+            m["_child_lost"] = lost
 
         # bad session-relative buckets on all mothers (dollar net < 0)
         bad = {}
@@ -245,7 +260,19 @@ def main():
             basket = round(mnet + cusd, 2)
             if base_basket is None:
                 base_basket = basket
+            mwon = sum(1 for t in kept if t["net_after_cost_usd"] > 0)
+            mlost = len(kept) - mwon
+            cwon = sum(t["_child_won"] for t in kept)
+            clost = sum(t["_child_lost"] for t in kept)
             rows.append({"row": label, "kept_mothers": len(kept),
+                         "mother_won": mwon, "mother_lost": mlost,
+                         "mother_win_pct": round(100.0 * mwon / len(kept), 1) if kept else 0.0,
+                         "mother_pf": round(mgp / -mgl, 4) if mgl else None,
+                         "child_won": cwon, "child_lost": clost,
+                         "child_win_pct": round(100.0 * cwon / (cwon + clost), 1) if (cwon + clost) else 0.0,
+                         "child_pf": round(cgp / -cgl, 4) if cgl else None,
+                         "basket_pf": round((mgp + cgp) / -(mgl + cgl), 4) if (mgl + cgl) else None,
+                         "basket_win_pct": round(100.0 * (mwon + cwon) / (len(kept) + cwon + clost), 1) if (len(kept) + cwon + clost) else 0.0,
                          "mother_gross_profit": mgp, "mother_gross_loss": mgl, "mothers_net": mnet,
                          "child_entries": sum(t["_child_entries"] for t in kept),
                          "child_gross_profit": cgp, "child_gross_loss": cgl, "children_usd": cusd,
@@ -261,6 +288,8 @@ def main():
         }
 
         print(f"\n===== {name}: {len(moms)} mothers | ten children (sequential) =====")
+        for r in rows:
+            print(f"  [{r['row']}] basket PF={r['basket_pf']} win%={r['basket_win_pct']} | mothers PF={r['mother_pf']} win%={r['mother_win_pct']} | children PF={r['child_pf']} win%={r['child_win_pct']}")
         print("arrangement:", ", ".join(f"c{x}:{assignment[x]:.0f}x" for x in candles_sorted))
         print(f"bad buckets London {sorted(bad['London'])} | NewYork {sorted(bad['NewYork'])}")
         print(f"  {'row':<22} {'kept':>5} {'momProfit':>11} {'momLoss':>11} {'momNet':>11} "
