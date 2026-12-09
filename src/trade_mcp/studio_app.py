@@ -799,10 +799,101 @@ class StudioDataReader:
         self._mt5_candles_cache: dict[tuple[str, str], tuple[float, dict[int, list[float]]]] = {}
         self._mt5_backoff_until: float = 0.0
         self._mt5_last_error: str = ""
+        self._file_lock = threading.Lock()
+        self._file_client: Any = None
+        self._file_client_retry_after: float = 0.0
+        self._tick_cache: dict[str, tuple[float, dict[str, float]]] = {}
         self._excursions = ExcursionIndex()
         self._replay_lock = threading.Lock()
         # (sym_upper, risk_key) -> {"sig": tuple, "ts": float, "trades": list, "ticks": int}
         self._replay_cache: dict[tuple[str, str, str], dict[str, Any]] = {}
+
+
+    # ------------------------------------------------- EA file-bridge feed
+    def _file_bridge_client(self, symbol: str):
+        """MT5 client over the TradeMCPFile EA file bridge, or None.
+
+        This is the fallback data channel for machines where the
+        terminal's native MCP server is unavailable (no token / 401):
+        the EA bridge demonstrably answers account/tick/rates there.
+        """
+        if self._file_client is not None:
+            return self._file_client
+        if time.monotonic() < self._file_client_retry_after:
+            return None
+        with self._file_lock:
+            if self._file_client is not None:
+                return self._file_client
+            try:
+                fd = (os.environ.get("TRADE_MCP_FILES_DIR")
+                      or os.environ.get("FILES_DIR") or "").strip()
+                if not fd:
+                    from trade_mcp.config import Config, load_dotenv
+
+                    load_dotenv(self.root / ".env")
+                    fd = (Config.from_env().files_dir or "").strip()
+                if not fd:
+                    from trade_mcp.bridge.file import discover_files_dirs
+
+                    found = discover_files_dirs()
+                    fd = str(found[0]) if found else ""
+                if not fd:
+                    self._file_client_retry_after = time.monotonic() + 30.0
+                    return None
+                from trade_mcp.bridge.client import MT5
+                from trade_mcp.bridge.file import FileBridge
+
+                bridge = FileBridge(fd)
+                bridge.ensure_dirs()
+                self._file_client = MT5(bridge, default_symbol=symbol)
+                return self._file_client
+            except Exception:
+                self._file_client_retry_after = time.monotonic() + 30.0
+                return None
+
+    def _bridge_tick(self, symbol: str) -> dict[str, float]:
+        now_m = time.monotonic()
+        hit = self._tick_cache.get(symbol)
+        if hit is not None and (now_m - hit[0]) < 5.0:
+            return hit[1]
+        out: dict[str, float] = {}
+        mt5 = self._file_bridge_client(symbol)
+        if mt5 is not None:
+            try:
+                t = mt5.tick(symbol) or {}
+                bid = _safe_float(t.get("bid"), 0.0)
+                ask = _safe_float(t.get("ask"), 0.0)
+                if bid > 0.0:
+                    out = {"bid": bid, "ask": ask if ask >= bid else bid}
+            except Exception:
+                out = {}
+        self._tick_cache[symbol] = (now_m, out)
+        return out
+
+    def _file_candles(self, symbol: str, tf_key: str,
+                      limit: int) -> dict[int, list[float]]:
+        mt5 = self._file_bridge_client(symbol)
+        if mt5 is None:
+            return {}
+        tf_sec = CANDLE_TIMEFRAMES.get(tf_key, 300)
+        bars_map: dict[int, list[float]] = {}
+        rows = mt5.candles(symbol, timeframe=tf_key,
+                           count=min(max(limit, 300), 600))
+        for r in rows or []:
+            if not isinstance(r, dict):
+                continue
+            t_raw = int(_safe_float(r.get("time_chart", r.get("time")), 0.0))
+            op = _safe_float(r.get("open"), 0.0)
+            hi = _safe_float(r.get("high"), 0.0)
+            lo = _safe_float(r.get("low"), 0.0)
+            cl = _safe_float(r.get("close"), 0.0)
+            vol = _safe_float(r.get("tick_volume"), 1.0)
+            if t_raw <= 0 or op <= 0.0 or cl <= 0.0:
+                continue
+            tb = (t_raw // tf_sec) * tf_sec
+            bars_map[tb] = [op, max(op, hi, lo, cl), min(op, hi, lo, cl),
+                            cl, max(1.0, vol)]
+        return bars_map
 
     def _fetch_mt5_candles(self, symbol: str, tf_key: str, limit: int) -> dict[int, list[float]]:
         """Best-effort read-only historical OHLC bar fetch from local MT5 Bridge (cached, non-blocking).
@@ -836,14 +927,16 @@ class StudioDataReader:
             host_only = (urlparse(cfg.mcp_url).hostname or "").strip().lower()
             if not cfg.mcp_url or host_only not in ("127.0.0.1", "localhost", "::1"):
                 return {}
-            bridge = NativeBridge(
-                url=cfg.mcp_url,
-                token=cfg.mcp_token,
-                timeout=8.0,
-                default_symbol=symbol,
-            )
-            mt5 = MT5(bridge, default_symbol=symbol)
-            rows = mt5.candles(symbol, timeframe=tf_key, count=min(max(limit, 300), 600))
+            rows = []
+            if cfg.mcp_token:
+                bridge = NativeBridge(
+                    url=cfg.mcp_url,
+                    token=cfg.mcp_token,
+                    timeout=8.0,
+                    default_symbol=symbol,
+                )
+                mt5 = MT5(bridge, default_symbol=symbol)
+                rows = mt5.candles(symbol, timeframe=tf_key, count=min(max(limit, 300), 600))
             for r in rows or []:
                 if not isinstance(r, dict):
                     continue
@@ -857,6 +950,8 @@ class StudioDataReader:
                     continue
                 tb = (t_raw // tf_sec) * tf_sec
                 bars_map[tb] = [op, max(op, hi, lo, cl), min(op, hi, lo, cl), cl, max(1.0, vol)]
+            if not bars_map:
+                bars_map = self._file_candles(symbol, tf_key, limit)
             if bars_map:
                 with self._mt5_lock:
                     self._mt5_last_error = ""
@@ -1108,6 +1203,26 @@ class StudioDataReader:
                         "open_ts": _parse_iso_ts(p.get("opened_utc")),
                     })
 
+        # Live quote/account via the EA file bridge when no worker
+        # snapshot provides them (native MCP unavailable).
+        if gold_balance <= 0.0 or gold_bid <= 0.0:
+            if gold_bid <= 0.0:
+                _bt = self._bridge_tick("XAUUSD_i")
+                if _bt:
+                    gold_bid = _bt["bid"]
+                    gold_ask = _bt["ask"]
+            if gold_balance <= 0.0:
+                _fb = self._file_bridge_client("XAUUSD_i")
+                if _fb is not None:
+                    try:
+                        _ac = _fb.account_info() or {}
+                        gold_balance = round(_safe_float(_ac.get("balance"), 0.0), 2)
+                        gold_equity = round(_safe_float(_ac.get("equity"), gold_balance), 2)
+                        gold_login = _ac.get("login") or gold_login
+                        gold_server = str(_ac.get("server") or gold_server)
+                    except Exception:
+                        pass
+
         # 2) All non-Gold PAPER symbols (proven + watchlist).
         multi_symbols_map = (multi_raw or {}).get("symbols") or {}
         multi_open: list[dict[str, Any]] = []
@@ -1178,6 +1293,8 @@ class StudioDataReader:
             q = (sdata or {}).get("quote") or {}
             meta = (sdata or {}).get("meta") or {}
             price = _safe_float(q.get("bid"), tstat["last_bid"]) or scan_quotes.get(sym, 0.0)
+            if not price:
+                price = self._bridge_tick(sym).get("bid", 0.0)
             session_cnt = int(acct.get("trades_count") or 0)
             session_realized = _account_realized_pnl(acct)
             floating = _safe_float(acct.get("floating_pnl_usd"), 0.0)
