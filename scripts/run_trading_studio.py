@@ -24,7 +24,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from trade_mcp.studio_app import StudioDataReader, create_studio_server, studio_build_label  # noqa: E402
+from trade_mcp.studio_app import (  # noqa: E402
+    StudioDataReader,
+    autostart_champion,
+    create_studio_server,
+    studio_build_label,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -41,6 +46,23 @@ def main(argv: list[str] | None = None) -> int:
         "--report",
         action="store_true",
         help="Print one-shot full Studio status report to stdout and exit",
+    )
+    parser.add_argument(
+        "--start-champion",
+        action="store_true",
+        help="Auto-start the CHAMPION gold worker once the TradeMCPFile EA "
+             "is connected (boot autostart; respects the trader STOP file)",
+    )
+    parser.add_argument(
+        "--champion-dry-run",
+        action="store_true",
+        help="With --start-champion: run the champion in dry-run (shadow) mode",
+    )
+    parser.add_argument(
+        "--champion-wait",
+        type=float,
+        default=1800.0,
+        help="Seconds to wait for the EA when auto-starting CHAMPION (default 1800)",
     )
     args = parser.parse_args(argv)
 
@@ -75,6 +97,24 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.open:
         webbrowser.open(url)
+
+    if args.start_champion:
+        if args.read_only:
+            print("[STUDIO] --start-champion ignored in read-only mode.", flush=True)
+        else:
+            import threading
+
+            threading.Thread(
+                target=autostart_champion,
+                args=(supervisor, ROOT),
+                kwargs={
+                    "dry_run": bool(args.champion_dry_run),
+                    "wait_seconds": float(args.champion_wait),
+                },
+                daemon=True,
+            ).start()
+            print("[STUDIO] CHAMPION autostart armed: it starts as soon as "
+                  "the TradeMCPFile EA is connected.", flush=True)
 
     try:
         server.serve_forever(poll_interval=0.5)

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Champions Studio (Auto)
+Comment=Start MT5 + All-Weather V5 Studio; CHAMPION gold auto-starts once the EA is connected
+Exec=/home/joshua/champions-studio/trade-mcp-studio/scripts/boot_champions.sh
+Icon=utilities-terminal
+Terminal=false
+Categories=Finance;
+X-GNOME-Autostart-enabled=true

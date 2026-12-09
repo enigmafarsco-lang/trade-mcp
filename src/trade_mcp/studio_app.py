@@ -777,6 +777,98 @@ class ProcessSupervisor:
         return self.start_worker("gold_demo", cmd, cmd_label=lbl)
 
 
+def _champion_ea_status() -> dict[str, Any]:
+    """EA file-bridge status for the champion autostart wait loop."""
+    fd = (os.environ.get("TRADE_MCP_FILES_DIR")
+          or os.environ.get("FILES_DIR") or "").strip()
+    if not fd:
+        try:
+            from trade_mcp.bridge.file import discover_files_dirs
+
+            found = discover_files_dirs()
+            fd = str(found[0]) if found else ""
+        except Exception:
+            fd = ""
+    if not fd:
+        return {}
+    try:
+        from trade_mcp.bridge.file import FileBridge
+
+        return FileBridge(fd).status() or {}
+    except Exception:
+        return {}
+
+
+def autostart_champion(supervisor: "ProcessSupervisor", root: Path, *,
+                       dry_run: bool = False, wait_seconds: float = 1800.0,
+                       poll_seconds: float = 5.0, max_attempts: int = 3,
+                       status_fn=None, log=None,
+                       sleep_fn=time.sleep,
+                       monotonic_fn=time.monotonic) -> dict[str, Any]:
+    """Boot autostart for the CHAMPION gold worker.
+
+    Waits until the TradeMCPFile EA answers on the file bridge (MT5 may
+    still be starting after a reboot), then starts the champion worker
+    through the supervisor exactly like the Start button does.  A STOP
+    file in the trader state dir is an emergency stop: it is respected,
+    never overridden.  If the worker dies during its own startup window
+    (e.g. the EA flapped), the start is retried up to ``max_attempts``.
+    """
+    log = log or (lambda msg: print(f"[STUDIO][autostart] {msg}", flush=True))
+    root = Path(root)
+    stop_file = root / "champions-offline" / "live_state" / "STOP"
+    if stop_file.exists():
+        log(f"STOP file present ({stop_file}) -> champion NOT auto-started. "
+            "Delete that file and start Gold from the Studio when ready.")
+        return {"ok": False, "error": "STOP file present"}
+    status_fn = status_fn or _champion_ea_status
+    for attempt in range(1, max_attempts + 1):
+        deadline = monotonic_fn() + float(wait_seconds)
+        while True:
+            try:
+                connected = bool((status_fn() or {}).get("ea_connected"))
+            except Exception:
+                connected = False
+            if connected:
+                break
+            if monotonic_fn() >= deadline:
+                log(f"EA not connected after {wait_seconds:.0f}s "
+                    f"(attempt {attempt}) -> giving up for now; start Gold "
+                    "from the Studio once MT5 + TradeMCPFile are up.")
+                return {"ok": False, "error": "EA not connected in time"}
+            sleep_fn(float(poll_seconds))
+        if stop_file.exists():
+            log("STOP file appeared while waiting -> champion NOT started.")
+            return {"ok": False, "error": "STOP file present"}
+        res = supervisor._start_champion(dry_run=dry_run)
+        if not res.get("ok"):
+            log(f"champion start failed: {res.get('error')}")
+            return res
+        log(f"champion started (attempt {attempt}, "
+            f"dry_run={dry_run}, pid={res.get('pid')}); watching startup…")
+        watch_until = monotonic_fn() + 240.0
+        died = False
+        while monotonic_fn() < watch_until:
+            try:
+                running = bool(supervisor.status()
+                               .get("workers", {}).get("gold_demo", {})
+                               .get("running"))
+            except Exception:
+                running = True
+            if not running:
+                died = True
+                break
+            sleep_fn(float(poll_seconds))
+        if not died:
+            log("champion worker is running.")
+            return {"ok": True, "worker": "gold_demo", "pid": res.get("pid")}
+        log(f"champion exited during startup (attempt {attempt}"
+            f"/{max_attempts}).")
+        sleep_fn(30.0)
+    return {"ok": False,
+            "error": "champion kept exiting during startup; see its log"}
+
+
 class StudioDataReader:
     """Aggregates live Gold Demo, Multi-Symbol Paper, Order Logs, MT5 History, and Tick Charts."""
 
