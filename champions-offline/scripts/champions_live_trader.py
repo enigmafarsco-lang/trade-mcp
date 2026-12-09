@@ -288,9 +288,17 @@ class LiveTrader:
         self.vol_step = float(info.get("volume_step") or 0.01)
         self.spec = dict(info)
         capital = float(self.a.capital) if self.a.capital > 0 else float(balance or 1000.0)
+        min_h1_atr = float(self.a.min_h1_atr)
+        if min_h1_atr <= 0:
+            if "XAU" in self.symbol.upper():
+                min_h1_atr = 5.0
+            else:
+                px = float(info.get("bid") or info.get("ask") or 0.0)
+                min_h1_atr = px * 0.0015 if px > 0 else 5.0
+        self.min_h1_atr = min_h1_atr
         self.eng = cor.ChampionsPaperEngine(
             spec=self.spec, symbol=self.symbol, enable_accel_engines=False,
-            risk_pct=self.a.risk, min_h1_atr=self.a.min_h1_atr,
+            risk_pct=self.a.risk, min_h1_atr=min_h1_atr,
             initial_capital_usd=capital)
         self.multiplier = float(self.eng.multiplier)
         if self.multiplier <= 0:
@@ -301,7 +309,7 @@ class LiveTrader:
                  f"tick_value={info.get('trade_tick_value')} "
                  f"tick_size={info.get('trade_tick_size')} "
                  f"pricing_basis={self.eng.pricing_basis} multiplier={self.multiplier} "
-                 f"engine_capital={capital}")
+                 f"engine_capital={capital} min_h1_atr={min_h1_atr}")
 
     def load_or_compute_layout(self):
         lp = Path(self.a.layout_file).expanduser() if self.a.layout_file \
@@ -401,10 +409,11 @@ class LiveTrader:
             if rel_bucket(opened, tz_name, open_time) in \
                     set(self.layout["bad_buckets"].get(sname, [])):
                 return f"bad-hour {sname}"
-        entry_bar = int(opened // 60)
-        for trig in self.state.get("triggers", []):
-            if 0 < entry_bar - int(trig) <= CHAIN_COOLDOWN_CANDLES:
-                return f"3-loss chain cooldown (trigger bar {trig})"
+        if not getattr(self.a, "no_chain", False):
+            entry_bar = int(opened // 60)
+            for trig in self.state.get("triggers", []):
+                if 0 < entry_bar - int(trig) <= CHAIN_COOLDOWN_CANDLES:
+                    return f"3-loss chain cooldown (trigger bar {trig})"
         if self.a.max_spread > 0 and self.last_ask - self.last_bid > self.a.max_spread:
             return f"spread {self.last_ask - self.last_bid:.3f} > {self.a.max_spread}"
         return None
@@ -475,7 +484,8 @@ class LiveTrader:
             self.state["loss_streak"] = 0
         else:
             self.state["loss_streak"] = int(self.state.get("loss_streak", 0)) + 1
-            if self.state["loss_streak"] == CHAIN_TRIGGER_N:
+            if self.state["loss_streak"] == CHAIN_TRIGGER_N and \
+                    not getattr(self.a, "no_chain", False):
                 trig_bar = int(float(trade["closed_at"]) // 60)
                 self.state.setdefault("triggers", []).append(trig_bar)
                 self.state["triggers"] = self.state["triggers"][-20:]
@@ -694,7 +704,7 @@ class LiveTrader:
         self.flatten_own("startup clean start")
         self.do_warmup()
         self.log(f"LIVE on {self.symbol} (demo). poll={self.a.poll}s "
-                 f"dry_run={self.a.dry_run}. STOP file: "
+                 f"dry_run={self.a.dry_run} chain={'OFF' if getattr(self.a, 'no_chain', False) else 'ON'}. STOP file: "
                  f"{self.state_dir / 'STOP'}")
         while not self.stop_requested:
             self._loops += 1
@@ -899,7 +909,13 @@ def main(argv=None):
     ap.add_argument("--capital", type=float, default=0.0,
                     help="engine capital USD; 0 = account balance")
     ap.add_argument("--commission", type=float, default=7.0)
-    ap.add_argument("--min-h1-atr", type=float, default=5.0)
+    ap.add_argument("--min-h1-atr", type=float, default=0.0,
+                    help="H1 ATR gate in price units; 0 = auto (gold 5.0, "
+                         "other symbols 0.15%% of price, same rule as the "
+                         "offline audits)")
+    ap.add_argument("--no-chain", action="store_true",
+                    help="disable the 3-loss chain cooldown filter "
+                         "(bad-hour filter stays on)")
     ap.add_argument("--warmup-bars", type=int, default=5000)
     ap.add_argument("--poll", type=float, default=1.0)
     ap.add_argument("--magic-mother", type=int, default=770101)

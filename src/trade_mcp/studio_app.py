@@ -522,6 +522,7 @@ class ProcessSupervisor:
         self._procs: dict[str, subprocess.Popen[str]] = {}
         self._logs: dict[str, deque[str]] = {
             "gold_demo": deque(maxlen=250),
+            "brent_demo": deque(maxlen=250),
             "multi_paper": deque(maxlen=250),
             "preflight": deque(maxlen=120),
         }
@@ -556,7 +557,7 @@ class ProcessSupervisor:
     def status(self) -> dict[str, Any]:
         with self._lock:
             out: dict[str, Any] = {"read_only": self.read_only, "workers": {}}
-            for name in ("gold_demo", "multi_paper", "preflight"):
+            for name in ("gold_demo", "brent_demo", "multi_paper", "preflight"):
                 proc = self._procs.get(name)
                 alive = bool(proc is not None and proc.poll() is None)
                 meta = dict(self._meta.get(name) or {})
@@ -714,7 +715,10 @@ class ProcessSupervisor:
             lbl = f"Gold {'DRY-RUN' if dry_run else 'MT5 DEMO LIVE'} ({rm:.2g}x · {gm} + Record)"
             return self.start_worker("gold_demo", cmd, cmd_label=lbl)
         if action == "stop_gold":
-            return self.stop_worker("gold_demo")
+            r_gold = self.stop_worker("gold_demo")
+            r_brent = self.stop_worker("brent_demo")
+            return {"ok": bool(r_gold.get("ok") and r_brent.get("ok")),
+                    "gold_demo": r_gold, "brent_demo": r_brent}
         if action == "start_multi":
             preset = str(body.get("preset") or "all").strip()
             if preset not in ("proven", "top4", "all"):
@@ -742,10 +746,24 @@ class ProcessSupervisor:
             return close_paper_position(self.root, body)
         return {"ok": False, "error": f"Unknown action: {action}"}
 
+    # Champion live engines: Gold + Brent, mothers + ten sequential
+    # children + bad-hour removal; the 3-loss chain is disabled for now
+    # (--no-chain), per the 2026 Alpari audit choice (bad-hour only was
+    # the strongest row for both symbols).
+    _CHAMPION_ENGINES = (
+        {"symbol": "XAUUSD_i", "worker": "gold_demo",
+         "magic_mother": 770101, "magic_child": 770102,
+         "state_subdir": "live_state", "label": "Gold"},
+        {"symbol": "BRN_i", "worker": "brent_demo",
+         "magic_mother": 770201, "magic_child": 770202,
+         "state_subdir": "live_state_brent", "label": "Brent"},
+    )
+
     def _start_champion(self, *, dry_run: bool) -> dict[str, Any]:
-        """Champion algorithm as a gold model: baseline mothers + ten
-        sequential children + bad-hour removal + 3-loss chain, executed
-        live on the demo account by the standalone champion trader."""
+        """Champion algorithm on Gold + Brent: baseline mothers + ten
+        sequential children + bad-hour removal (chain disabled),
+        executed live on the demo account by the standalone champion
+        trader, one worker per symbol."""
         py = self._python_exe()
         trader = (self.root / "champions-offline" / "scripts"
                   / "champions_live_trader.py")
@@ -764,18 +782,34 @@ class ProcessSupervisor:
             return {"ok": False,
                     "error": "TRADE_MCP_FILES_DIR is not set and no MT5 "
                              "MQL5/Files directory was discovered"}
-        cmd = [py, str(trader), "--files-dir", fd]
-        csvs = (sorted(Path(fd).glob("XAUUSD_i_m1_*.csv"))
-                + sorted(Path(fd).glob("XAUUSD_i_M1*.csv")))
-        if csvs:
-            newest = max(csvs, key=lambda p: p.stat().st_mtime)
-            cmd += ["--history-csv", str(newest)]
-        if dry_run:
-            cmd.append("--dry-run")
-        lbl = (f"Gold CHAMPION baseline+10children "
-               f"({'DRY-RUN' if dry_run else 'MT5 DEMO LIVE'})")
-        return self.start_worker("gold_demo", cmd, cmd_label=lbl)
-
+        results: dict[str, Any] = {}
+        for eng in self._CHAMPION_ENGINES:
+            sym = eng["symbol"]
+            cmd = [py, str(trader), "--files-dir", fd,
+                   "--symbol", sym,
+                   "--magic-mother", str(eng["magic_mother"]),
+                   "--magic-child", str(eng["magic_child"]),
+                   "--no-chain",
+                   "--state-dir", str(self.root / "champions-offline"
+                                      / eng["state_subdir"])]
+            csvs = (sorted(Path(fd).glob(f"{sym}_m1_*.csv"))
+                    + sorted(Path(fd).glob(f"{sym}_M1*.csv")))
+            if csvs:
+                newest = max(csvs, key=lambda p: p.stat().st_mtime)
+                cmd += ["--history-csv", str(newest)]
+            if dry_run:
+                cmd.append("--dry-run")
+            lbl = (f"{eng['label']} CHAMPION baseline+10children "
+                   f"({'DRY-RUN' if dry_run else 'MT5 DEMO LIVE'})")
+            res = self.start_worker(eng["worker"], cmd, cmd_label=lbl)
+            if not res.get("ok") and "already running" in str(res.get("error") or ""):
+                res = {"ok": True, "worker": eng["worker"],
+                       "status": "already running"}
+            results[eng["worker"]] = res
+        gold = results.get("gold_demo") or {}
+        return {"ok": bool(gold.get("ok")),
+                "worker": "gold_demo", "pid": gold.get("pid"),
+                "workers": results}
 
 def _champion_ea_status() -> dict[str, Any]:
     """EA file-bridge status for the champion autostart wait loop."""
@@ -2942,6 +2976,7 @@ class StudioDataReader:
             f"Studio build: {self.studio_build}",
             (
                 f"Workers: Gold={'RUN' if (workers.get('gold_demo') or {}).get('running') else 'OFF'} | "
+                f"Brent={'RUN' if (workers.get('brent_demo') or {}).get('running') else 'OFF'} | "
                 f"All-{len(ALL_STUDIO_SYMBOLS) - 1}={'RUN' if (workers.get('multi_paper') or {}).get('running') else 'OFF'} | "
                 f"Recording Logs: {sm['recording_active_symbols']}/{sm['total_symbols']}"
             ),
