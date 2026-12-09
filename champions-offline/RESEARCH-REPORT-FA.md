@@ -415,17 +415,17 @@ PF ‎1.2972 خوب‌اند، سود بدون بهترین معامله ‎−5
   به‌خاطر قدیمی‌تر بودن ماژول daytrade این شاخه هنوز رد می‌شوند و ربطی
   به قهرمان ندارند.
 
-### ۹٫۲) دانلود و اجرا (نسخه‌ی نهایی درست — کامیت `82b0ec5`)
+### ۹٫۲) دانلود و اجرا (نسخه‌ی نهایی درست — کامیت `828894b`)
 
 ```bash
 cd /home/joshua/champions-studio
-curl -sL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/82b0ec50fb34e2454b599c9dd188ac7f93f35f46" -o trade-mcp-new.tar.gz
+curl -sL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/828894b4ca8e6da7f2b4da07338bc0e960990d90" -o trade-mcp-new.tar.gz
 wc -c trade-mcp-new.tar.gz
 rm -rf trade-mcp-studio
 mkdir -p trade-mcp-studio
 tar -xzf trade-mcp-new.tar.gz -C trade-mcp-studio --strip-components=1
 ```
-عدد کنترل: **2802326**
+عدد کنترل: **2817091**
 
 ```bash
 pkill -f run_trading_studio.py
@@ -451,7 +451,7 @@ Algo Trading روشن. در صفحه، مدل طلا روی CHAMPION است؛ ا
   (`layout.json`) در چند ثانیه خوانده می‌شود و وضعیت زنجیره‌ی ضرر
   (باخت‌های متوالی + تریگرها) در `state.json` بین اجراها حفظ می‌شود.
 - سرگیری خودکار بعد از بوت: لانچر استودیو فلگ `--start-champion` گرفت
-  (کامیت بعد از `82b0ec5`) — استودیو صبر می‌کند EA ‏TradeMCPFile وصل شود
+  (کامیت `828894b`) — استودیو صبر می‌کند EA ‏TradeMCPFile وصل شود
   (تا ۳۰ دقیقه) و بعد ورکر قهرمان را دقیقاً مثل دکمه‌ی Start اجرا می‌کند؛
   اگر فایل اضطراری `live_state/STOP` وجود داشته باشد هرگز خودکار شروع
   نمی‌کند. اسکریپت `scripts/boot_champions.sh` قبلش MT5 را هم (اگر در
@@ -477,6 +477,50 @@ Algo Trading روشن. در صفحه، مدل طلا روی CHAMPION است؛ ا
   `CHM-`/`CHC-` مال این الگوریتم‌اند. بخش All-21 ذاتاً Paper است و به
   حساب سفارش نمی‌فرستد.
 
+### ۹٫۵) کامندهای نهایی: به‌روزرسانی امن + اجرای خودکار هنگام روشن‌شدن
+
+**الف) به‌روزرسانی به نسخه‌ی `828894b`** — اول در صفحه Stop Gold Demo و
+بعد Shutdown Studio؛ چون پوشه عوض می‌شود، وضعیت تریدر (چیدمان و زنجیره‌ی
+ضرر در `live_state`) قبلش بک‌آپ و بعدش برگردانده می‌شود:
+
+```bash
+cp -r ~/champions-studio/trade-mcp-studio/champions-offline/live_state ~/champions-studio/live_state-backup
+cd ~/champions-studio
+curl -sL "https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/828894b4ca8e6da7f2b4da07338bc0e960990d90" -o trade-mcp-new.tar.gz
+wc -c trade-mcp-new.tar.gz
+rm -rf trade-mcp-studio
+mkdir -p trade-mcp-studio
+tar -xzf trade-mcp-new.tar.gz -C trade-mcp-studio --strip-components=1
+mkdir -p trade-mcp-studio/champions-offline/live_state
+cp -r ~/champions-studio/live_state-backup/. trade-mcp-studio/champions-offline/live_state/
+```
+عدد کنترل: **2817091**
+
+**ب) نصب اجرای خودکار بعد از روشن‌شدن/لاگین** (یک بار برای همیشه):
+
+```bash
+chmod +x ~/champions-studio/trade-mcp-studio/scripts/boot_champions.sh
+mkdir -p ~/.config/autostart
+cp ~/champions-studio/trade-mcp-studio/scripts/champions-studio-autostart.desktop ~/.config/autostart/
+```
+
+از آن لحظه در هر بوت: اسکریپت `boot_champions.sh` اول MT5 را بالا
+می‌آورد (اگر در حال اجرا نباشد)، بعد استودیو را با `--start-champion`
+اجرا می‌کند؛ استودیو تا وصل‌شدن EA صبر می‌کند و قهرمان خودکار LIVE
+می‌شود. لاگ بوت در `trade-mcp-studio/boot.log` می‌نشیند. پیش‌نیاز
+یک‌باره: MT5 با اکسپرت `TradeMCPFile` روی یک چارت و Algo Trading روشن
+رها شده باشد تا بعد از بازشدن خودش همان‌طور برگردد.
+
+**ج) تست اجرای بوت بدون ری‌استارت** (استودیو باید بسته باشد):
+
+```bash
+~/champions-studio/trade-mcp-studio/scripts/boot_champions.sh
+```
+
+در لاگ استودیو باید `[STUDIO] CHAMPION autostart armed` و بعد از وصل
+بودن EA، `champion worker is running` و در لاگ ورکر `LIVE on XAUUSD_i
+(demo)` دیده شود.
+
 ---
 
 ## ۱۰) فایل‌ها و کامیت‌های کلیدی
@@ -493,6 +537,7 @@ Algo Trading روشن. در صفحه، مدل طلا روی CHAMPION است؛ ا
 | تریدر لایو (ورکر قهرمان) | `champions-offline/scripts/champions_live_trader.py` |
 | استودیو V5 + مدل CHAMPION | `3f4f8c6` · `scripts/run_trading_studio.py`، `src/trade_mcp/studio_app.py`، `src/trade_mcp/web/studio.html` |
 | فال‌بک داده‌ی استودیو از بریج فایل | `82b0ec5` · `src/trade_mcp/studio_app.py` |
+| autostart قهرمان هنگام بوت + اسکریپت بوت | `828894b` · `scripts/run_trading_studio.py` (`--start-champion`)، `scripts/boot_champions.sh`، `scripts/champions-studio-autostart.desktop` |
 | سند نتایج V2 و هرم | `docs/CHAMPIONS-V2-RESULTS-FA.md` |
 | تحلیل کندل قفل سود | `champions-offline/CHILD-ANALYSIS-FA.md` |
 
