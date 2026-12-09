@@ -639,8 +639,41 @@ class LiveTrader:
                          f"magic={p.get('magic')} -> closing")
                 self.close_ticket(int(p["ticket"]), "orphan")
 
+    def wait_for_ea(self):
+        """Original bridge behaviour (FileBridge.wait_for_ea): wait until
+        the EA heartbeat is fresh instead of firing requests into the void."""
+        if not hasattr(self.mt5, "status"):
+            return {}
+        st = self.mt5.status()
+        if st.get("ea_connected"):
+            return st
+        hello = st.get("ea_hello") or {}
+        if hello and not hello.get("alive", True):
+            self.log("EA heartbeat says alive=false: TradeMCPFile was "
+                     "stopped/removed. Re-attach it to a chart.")
+        else:
+            self.log("EA heartbeat is stale/absent.")
+        wait = float(getattr(self.a, "ea_wait", 180.0))
+        self.log(f"waiting up to {wait:.0f}s for TradeMCPFile EA "
+                 f"(attach to any chart, Algo Trading ON)...")
+        deadline = time.monotonic() + wait
+        last_note = 0.0
+        while time.monotonic() < deadline:
+            time.sleep(1.0)
+            st = self.mt5.status()
+            if st.get("ea_connected"):
+                self.log("EA connected.")
+                return st
+            if time.monotonic() - last_note > 15:
+                last_note = time.monotonic()
+                self.log(f"still waiting for EA... (age={st.get('age_seconds')}s)")
+        raise SystemExit(
+            "STOP: TradeMCPFile EA is not answering. Open MT5, attach "
+            "TradeMCPFile to a chart, turn Algo Trading ON, then re-run.")
+
     # ----------------------------------------------------------------- run
     def run(self, max_loops=None):
+        self.wait_for_ea()
         acct = self.check_demo_account()
         self.setup_symbol_and_engine(acct.get("balance"))
         self.load_or_compute_layout()
@@ -867,11 +900,17 @@ def main(argv=None):
                     help="no orders; log everything")
     ap.add_argument("--max-loops", type=int, default=0,
                     help="stop after N poll loops (0 = run forever; testing)")
+    ap.add_argument("--ea-wait", type=float, default=180.0,
+                    help="seconds to wait for the EA heartbeat at startup")
     a = ap.parse_args(argv)
 
     mt5 = build_mt5(a)
     trader = LiveTrader(mt5, a)
-    return trader.run(max_loops=a.max_loops or None)
+    try:
+        return trader.run(max_loops=a.max_loops or None)
+    except BridgeError as e:
+        print(f"STOP: bridge error: {e}", flush=True)
+        return 2
 
 
 if __name__ == "__main__":
