@@ -49,6 +49,7 @@
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import math
 import os
@@ -224,11 +225,15 @@ class LiveTrader:
         self.warmup = True
         self._last_reconcile = 0.0
         self._loops = 0
+        self.stop_requested = False
+        self._log_lines = collections.deque(maxlen=400)
+        self.last_account = None
 
     # ------------------------------------------------------------ logging
     def log(self, msg):
         line = f"[{now_iso()}] {msg}"
         print(line, flush=True)
+        self._log_lines.append(line)
         try:
             with open(self.log_file, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
@@ -268,6 +273,7 @@ class LiveTrader:
                 "This trader only runs on demo accounts.")
         self.log(f"account ok: login={login} DEMO balance={acct.get('balance')} "
                  f"equity={acct.get('equity')} currency={acct.get('currency')}")
+        self.last_account = acct
         return acct
 
     # -------------------------------------------------------------- setup
@@ -658,7 +664,7 @@ class LiveTrader:
                  f"(attach to any chart, Algo Trading ON)...")
         deadline = time.monotonic() + wait
         last_note = 0.0
-        while time.monotonic() < deadline:
+        while time.monotonic() < deadline and not self.stop_requested:
             time.sleep(1.0)
             st = self.mt5.status()
             if st.get("ea_connected"):
@@ -667,6 +673,8 @@ class LiveTrader:
             if time.monotonic() - last_note > 15:
                 last_note = time.monotonic()
                 self.log(f"still waiting for EA... (age={st.get('age_seconds')}s)")
+        if self.stop_requested:
+            return st
         raise SystemExit(
             "STOP: TradeMCPFile EA is not answering. Open MT5, attach "
             "TradeMCPFile to a chart, turn Algo Trading ON, then re-run.")
@@ -688,7 +696,7 @@ class LiveTrader:
         self.log(f"LIVE on {self.symbol} (demo). poll={self.a.poll}s "
                  f"dry_run={self.a.dry_run}. STOP file: "
                  f"{self.state_dir / 'STOP'}")
-        while True:
+        while not self.stop_requested:
             self._loops += 1
             if (self.state_dir / "STOP").exists():
                 self.log("STOP file found -> flatten & exit")
@@ -716,6 +724,8 @@ class LiveTrader:
             if max_loops and self._loops >= max_loops:
                 return 0
             time.sleep(float(self.a.poll))
+        self.log("stopped by request.")
+        return 0
 
 
 # ------------------------------------------------- embedded bridge client --

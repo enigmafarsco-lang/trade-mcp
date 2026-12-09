@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import os
 import json
 import math
 import re
@@ -46,6 +47,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import champions_offline_report as cor  # noqa: E402  (sets up KIT/snapshot paths)
+import champions_live_trader as lt  # noqa: E402  (live demo trading engine)
 
 TF_SECONDS = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600}
 STUDIO_CACHE = "champions_studio_cache.json"
@@ -124,6 +126,7 @@ class Studio:
         self._load_caches()
         self.pending = [v for v in self.variants if v not in self.results]
         self.t0 = time.time()
+        self.live = LiveController(self, a)
 
     def _load_data(self):
         a = self.a
@@ -903,7 +906,157 @@ window.addEventListener('resize',resize);
 renderMultInputs();
 loadMeta().then(resize);
 </script>
+
+<div class="panel" id="livePanel"><h2>🔴 ترید لایو (دمو)</h2>
+  <div>
+    <label><input type="checkbox" id="liveDry"> اجرای آزمایشی (بدون سفارش)</label>
+    <button id="liveStart">شروع ترید</button>
+    <button id="liveStop">توقف</button>
+    <button id="liveFlatten">توقف + بستن همه</button>
+    <span class="badge" id="livePhase"></span>
+  </div>
+  <div id="liveInfo" style="white-space:pre-wrap;margin:6px 0"></div>
+  <div id="liveMothers" style="white-space:pre-wrap"></div>
+  <pre id="liveLog" style="max-height:240px;overflow:auto"></pre>
+</div>
+<script>
+async function livePost(path, body){try{return await (await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})})).json()}catch(e){return {ok:false,error:String(e)}}}
+document.getElementById('liveStart').onclick=async()=>{const r=await livePost('/api/live/start',{dry_run:document.getElementById('liveDry').checked}); if(!r.ok) alert(r.error||'start failed'); pollLive();};
+document.getElementById('liveStop').onclick=async()=>{await livePost('/api/live/stop',{flatten:false}); pollLive();};
+document.getElementById('liveFlatten').onclick=async()=>{if(confirm('همه پوزیشن‌های تریدر بسته شود؟')){await livePost('/api/live/stop',{flatten:true}); pollLive();}};
+async function pollLive(){try{const d=await (await fetch('/api/live/status')).json();
+  document.getElementById('livePhase').textContent=(d.running?('در حال اجرا · '+d.phase):'متوقف')+(d.error?(' · خطا: '+d.error):'');
+  const ea=d.ea||{}; const ac=d.account||{};
+  document.getElementById('liveInfo').textContent='EA: '+(ea.ea_connected?'وصل':'قطع')+' | حساب: '+(ac.login?((ac.login)+' · '+(ac.trade_mode)+' · بالانس '+(ac.balance)):'—')+' | اسپرد: '+((d.ask&&d.bid)?(d.ask-d.bid).toFixed(2):'—')+' | زنجیره ضرر: '+(d.loss_streak!=null?d.loss_streak:'—')+' | آمار: '+JSON.stringify(d.stats||{});
+  document.getElementById('liveMothers').textContent=(d.mothers||[]).map(m=>m.engine+' '+m.side+' @'+m.entry+' ticket='+(m.ticket||'—')+' فرزند:'+m.children+(m.traded?'':' (سایه)')).join('\n');
+  const lg=document.getElementById('liveLog'); lg.textContent=(d.log||[]).join('\n'); lg.scrollTop=lg.scrollHeight;
+}catch(e){}}
+setInterval(pollLive,2000); pollLive();
+</script>
 </body></html>"""
+
+
+
+class LiveController:
+    """Live demo trading on THIS studio: the researched algorithm
+    (baseline mothers + ten sequential children + bad-hour removal +
+    3-loss chain) executed on the demo account via the TradeMCPFile
+    bridge. The layout (child candles + bad buckets) is taken from the
+    studio's own computed arrangement on the loaded data — exactly the
+    numbers the algo panel shows. Demo-only guard lives in the trader.
+    """
+
+    def __init__(self, studio, a):
+        self.studio = studio
+        self.a = a
+        self.trader = None
+        self.thread = None
+        self.error = None
+        self._mt5 = None
+
+    def _files_dir(self):
+        return self.a.live_files_dir or os.environ.get("TRADE_MCP_FILES_DIR", "")
+
+    def _client(self):
+        if self._mt5 is None:
+            fd = self._files_dir()
+            if not fd:
+                return None
+            self._mt5 = lt.FileMT5(fd)
+        return self._mt5
+
+    def layout(self):
+        meta = self.studio.algo_meta("baseline")
+        if not meta.get("ready"):
+            return None
+        candles = {str(r["candle"]): float(r["mult"]) for r in meta["arrangement"]}
+        bad = {sname: [r["bucket"] for r in rows if r.get("bad_default")]
+               for sname, rows in meta["bad"].items()}
+        return {"version": 1, "symbol": self.a.live_symbol, "candles": candles,
+                "bad_buckets": bad, "min_r": 0.0,
+                "source": "studio arrangement on loaded data"}
+
+    def start(self, dry_run):
+        if self.thread and self.thread.is_alive():
+            return {"ok": False, "error": "already running"}
+        fd = self._files_dir()
+        if not fd:
+            return {"ok": False, "error": "live files dir not set (--live-files-dir)"}
+        lay = self.layout()
+        if lay is None:
+            return {"ok": False, "error": "baseline replay not ready yet"}
+        state_dir = Path(self.a.live_state_dir).expanduser()
+        state_dir.mkdir(parents=True, exist_ok=True)
+        layout_path = state_dir / "layout.json"
+        layout_path.write_text(json.dumps(lay, ensure_ascii=False, indent=1),
+                               encoding="utf-8")
+        targs = argparse.Namespace(
+            symbol=self.a.live_symbol, state_dir=str(state_dir),
+            layout_file=str(layout_path), refresh_layout=False,
+            history_csv="", risk=self.studio.risk,
+            capital=float(self.a.live_capital or 0.0),
+            commission=self.studio.commission,
+            min_h1_atr=self.studio.min_h1_atr, warmup_bars=5000, poll=1.0,
+            magic_mother=770101, magic_child=770102, max_spread=0.0,
+            dry_run=bool(dry_run), layout_only=False, files_dir=fd,
+            ea_wait=float(self.a.live_ea_wait), max_loops=0)
+        self.error = None
+        self.trader = lt.LiveTrader(lt.FileMT5(fd), targs)
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+        return {"ok": True}
+
+    def _run(self):
+        try:
+            self.trader.run()
+        except SystemExit as e:
+            self.error = str(e)
+        except Exception as e:  # noqa: BLE001
+            self.error = f"{type(e).__name__}: {e}"
+
+    def stop(self, flatten):
+        if self.trader is None:
+            return {"ok": False, "error": "not running"}
+        self.trader.stop_requested = True
+        if flatten:
+            try:
+                self.trader.flatten_own("studio stop+flatten")
+            except Exception as e:  # noqa: BLE001
+                return {"ok": True, "warning": str(e)}
+        return {"ok": True}
+
+    def status(self):
+        out = {"running": bool(self.thread and self.thread.is_alive()),
+               "error": self.error, "symbol": self.a.live_symbol,
+               "files_dir": self._files_dir()}
+        c = self._client()
+        if c is not None:
+            try:
+                out["ea"] = c.status()
+            except Exception as e:  # noqa: BLE001
+                out["ea"] = {"ea_connected": False, "reason": str(e)}
+        t = self.trader
+        if t is None:
+            out["phase"] = "idle"
+            return out
+        out["account"] = t.last_account
+        out["phase"] = ("layout" if t.layout is None else
+                        "warmup" if t.warmup else "live")
+        if not out["running"] and not self.error:
+            out["phase"] = "stopped"
+        out["bid"], out["ask"] = t.last_bid, t.last_ask
+        out["stats"] = t.state.get("stats", {})
+        out["loss_streak"] = t.state.get("loss_streak", 0)
+        out["triggers"] = len(t.state.get("triggers", []))
+        out["layout"] = t.layout
+        out["mothers"] = [
+            {"engine": m["engine"], "side": m["side"], "entry": m["entry"],
+             "ticket": m.get("ticket"), "traded": m.get("traded"),
+             "blocked": m.get("blocked"),
+             "children": len(m.get("children", {}))}
+            for m in t.mothers.values()]
+        out["log"] = list(t._log_lines)[-80:]
+        return out
 
 
 def make_handler(studio):
@@ -940,6 +1093,8 @@ def make_handler(studio):
             elif u.path == "/api/trades":
                 name = (q.get("variant") or [studio.variants[0]])[0]
                 self._send(200, json.dumps(studio.trades_payload(name)), "application/json")
+            elif u.path == "/api/live/status":
+                self._send(200, json.dumps(studio.live.status()), "application/json")
             elif u.path == "/api/algo/meta":
                 name = (q.get("variant") or [studio.variants[0]])[0]
                 self._send(200, json.dumps(studio.algo_meta(name)), "application/json")
@@ -966,6 +1121,23 @@ def make_handler(studio):
         def do_POST(self):
             u = urlparse(self.path)
             q = parse_qs(u.query)
+            if u.path in ("/api/live/start", "/api/live/stop"):
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    n = 0
+                body = {}
+                if n > 0:
+                    try:
+                        body = json.loads(self.rfile.read(n) or b"{}")
+                    except Exception:
+                        body = {}
+                if u.path == "/api/live/start":
+                    r = studio.live.start(bool(body.get("dry_run")))
+                else:
+                    r = studio.live.stop(bool(body.get("flatten")))
+                self._send(200, json.dumps(r), "application/json")
+                return
             if u.path == "/api/load":
                 try:
                     n = int(self.headers.get("Content-Length") or 0)
@@ -1006,6 +1178,13 @@ def main():
     ap.add_argument("--spec", default=None)
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8796)
+    ap.add_argument("--live-files-dir", default="",
+                    help="MQL5/Files dir for live demo trading (TradeMCPFile EA)")
+    ap.add_argument("--live-symbol", default="XAUUSD_i")
+    ap.add_argument("--live-state-dir", default=str(ROOT / "live_state"))
+    ap.add_argument("--live-capital", type=float, default=0.0,
+                    help="engine capital for live sizing; 0 = account balance")
+    ap.add_argument("--live-ea-wait", type=float, default=180.0)
     a = ap.parse_args()
     for v in a.variants:
         if v not in cor.VARIANTS and v != "baseline":
@@ -1015,7 +1194,7 @@ def main():
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(studio))
     print(f"\n  Champions Replay Studio — {studio.symbol} · {studio.source}")
     print(f"  {len(studio.bars):,} M1 bars · variants {studio.variants}")
-    print(f"  Open:  http://127.0.0.1:{a.port}   (read-only, ORDERS=0)")
+    print(f"  Open:  http://127.0.0.1:{a.port}   (live DEMO trading panel inside; demo-only guard)")
     print(f"  Chart shows now; trades stream in as the replay finishes (cached after).\n", flush=True)
     try:
         srv.serve_forever()
