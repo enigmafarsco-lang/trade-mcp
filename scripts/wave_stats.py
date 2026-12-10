@@ -30,6 +30,14 @@ def _median(values: list[float]) -> float:
     return statistics.median(values) if values else 0.0
 
 
+def _pct(values: list[float], p: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    index = min(len(ordered) - 1, max(0, int(round(p / 100.0 * (len(ordered) - 1)))))
+    return ordered[index]
+
+
 def _arm(path: Path) -> dict[str, dict[str, Any]]:
     data = json.loads(path.read_text(encoding="utf-8"))
     items = data.get("symbols") if isinstance(data, dict) else data
@@ -83,6 +91,10 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
             "n": len(rs),
             "risk_median_usd": round(_median(risks), 2),
             "risk_mean_usd": round(sum(risks) / len(risks), 2) if risks else 0.0,
+            "risk_p10_usd": round(_pct(risks, 10), 2),
+            "risk_p90_usd": round(_pct(risks, 90), 2),
+            "risk_max_usd": round(max(risks), 2) if risks else 0.0,
+            "risk_over_1_5x": sum(1 for r in risks if r > 1.5 * _median(risks)) if risks else 0,
             "sl_atr_median": round(_median(sl_atr), 2),
             "sl_atr_initial": round(_median(sl_atr_initial), 2),
             "sl_atr_final": round(_median(sl_atr_final), 2),
@@ -134,6 +146,10 @@ def main(argv: list[str] | None = None) -> int:
         row("معامله", "n", "{}")
         row("ریسک میانه $", "risk_median_usd", "{:.2f}")
         row("ریسک میانگین $", "risk_mean_usd", "{:.2f}")
+        row("ریسک صدک ۱۰ $", "risk_p10_usd", "{:.2f}")
+        row("ریسک صدک ۹۰ $", "risk_p90_usd", "{:.2f}")
+        row("بیشترین ریسک $", "risk_max_usd", "{:.2f}")
+        row("تعداد ریسک > ۱٫۵× میانه", "risk_over_1_5x", "{}")
         row("SL در ATR", "sl_atr_median", "{:.2f}")
         row("SL اولیه در ATR", "sl_atr_initial", "{:.2f}")
         row("SL نهایی در ATR", "sl_atr_final", "{:.2f}")
@@ -142,7 +158,11 @@ def main(argv: list[str] | None = None) -> int:
         row("برد% (R>0)", "win_pct", "{}%")
         row("حجم میانه (لات)", "volume_median", "{}")
         row("میانهٔ نگه‌داری (دقیقه)", "hold_median_min", "{}")
-        row("پوشش (قابل‌محاسبه/کل)", "waves_total", "{}")
+        covered = []
+        for _label, table in arms:
+            item = table.get(symbol)
+            covered.append("—" if not item else f"{item['n']}/{item['waves_total']}")
+        print("| پوشش (قابل‌محاسبه/کل) | " + " | ".join(covered) + " |")
 
         if args.by_engine:
             for label, table in arms:
