@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Plain report per symbol and per engine: trades, wins, losses, win rate, net $.
+
+Deliberately ignores stops, ATR and R. Nothing here depends on the stop fields, so
+every wave with a net PnL counts -- coverage is 100% by construction, and there is no
+way for a normalized/native unit mix-up to distort the numbers.
+
+Usage:
+    python3 scripts/simple_report.py --arm a=out/nas_diag2.json
+    python3 scripts/simple_report.py --arm a=out/nas_diag2.json --arm b=out/nas_atr1.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+def _money(v: float) -> str:
+    return f"{v:+.2f}$" if abs(v) >= 0.005 else "0.00$"
+
+
+def _day(wave: dict[str, Any]) -> str:
+    ts = wave.get("closed_at")
+    if isinstance(ts, (int, float)) and ts > 0:
+        return datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime("%Y-%m-%d")
+    iso = str(wave.get("closed_utc") or "")
+    return iso[:10] if len(iso) >= 10 else "?"
+
+
+def _engine(wave: dict[str, Any]) -> str:
+    return str(wave.get("engine_label") or wave.get("engine") or "?")
+
+
+def _is_hard_stop(reason: str) -> bool:
+    r = reason.lower()
+    return "hard" in r or r in ("sl", "stop_loss")
+
+
+def _block(waves: list[dict[str, Any]]) -> dict[str, Any]:
+    pnls = [float(w.get("net_pnl_usd") or 0.0) for w in waves]
+    wins = [p for p in pnls if p > 0]
+    losses = [p for p in pnls if p <= 0]
+    days = {_day(w) for w in waves}
+    hard = [w for w in waves if _is_hard_stop(str(w.get("exit_reason") or ""))]
+    hard_pnls = [float(w.get("net_pnl_usd") or 0.0) for w in hard]
+    return {
+        "n": len(pnls),
+        "wins": len(wins),
+        "losses": len(losses),
+        "win_pct": (100.0 * len(wins) / len(pnls)) if pnls else 0.0,
+        "net": sum(pnls),
+        "avg_win": (sum(wins) / len(wins)) if wins else 0.0,
+        "avg_loss": (sum(losses) / len(losses)) if losses else 0.0,
+        "worst": min(pnls) if pnls else 0.0,
+        "best": max(pnls) if pnls else 0.0,
+        "days": days,
+        "hard_n": len(hard),
+        "hard_avg": (sum(hard_pnls) / len(hard_pnls)) if hard_pnls else 0.0,
+        "hard_worst": min(hard_pnls) if hard_pnls else 0.0,
+        "rows": waves,
+    }
+
+
+def _arm(path: Path) -> dict[str, list[dict[str, Any]]]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    items = data.get("symbols") if isinstance(data, dict) else data
+    if isinstance(items, dict):
+        items = list(items.values())
+    out: dict[str, list[dict[str, Any]]] = {}
+    for item in items or []:
+        if not isinstance(item, dict) or not item.get("symbol"):
+            continue
+        out[str(item["symbol"])] = list(item.get("waves") or [])
+    return out
+
+
+def _table(symbol: str, label: str, waves: list[dict[str, Any]]) -> None:
+    total = _block(waves)
+    engines: dict[str, list[dict[str, Any]]] = {}
+    for w in waves:
+        engines.setdefault(_engine(w), []).append(w)
+    order = sorted(engines, key=lambda k: -len(engines[k]))
+    cols = [("کل", total)] + [(name, _block(engines[name])) for name in order]
+
+    print(f"\n## {symbol} — {label}\n")
+    print("| معیار | " + " | ".join(name for name, _ in cols) + " |")
+    print("|---|" + "---|" * len(cols))
+
+    def row(title: str, render) -> None:
+        print(f"| {title} | " + " | ".join(render(b) for _, b in cols) + " |")
+
+    row("معامله", lambda b: str(b["n"]))
+    row("برد", lambda b: str(b["wins"]))
+    row("باخت", lambda b: str(b["losses"]))
+    row("وین‌ریت", lambda b: f"{b['win_pct']:.1f}%")
+    row("سود خالص", lambda b: _money(b["net"]))
+    row("میانگین سود", lambda b: _money(b["avg_win"]))
+    row("میانگین ضرر", lambda b: _money(b["avg_loss"]))
+    row("بدترین ضرر", lambda b: _money(b["worst"]))
+    row("بهترین سود", lambda b: _money(b["best"]))
+    row("روزهای معامله", lambda b: str(len(b["days"])))
+    row("معامله در روز", lambda b: f"{b['n'] / max(1, len(b['days'])):.1f}")
+    row("توقف سخت: تعداد", lambda b: str(b["hard_n"]))
+    row("توقف سخت: میانگین ضرر", lambda b: _money(b["hard_avg"]))
+    row("توقف سخت: بدترین", lambda b: _money(b["hard_worst"]))
+
+    days: dict[str, list[float]] = {}
+    for w in waves:
+        days.setdefault(_day(w), []).append(float(w.get("net_pnl_usd") or 0.0))
+    if days:
+        print(f"\n**روز‌به‌روز — {symbol} ({label}):**\n")
+        print("| روز | معامله | سود خالص | برد% |")
+        print("|---|---|---|---|")
+        for day in sorted(days):
+            pnls = days[day]
+            wins = sum(1 for p in pnls if p > 0)
+            print(f"| {day} | {len(pnls)} | {_money(sum(pnls))} | {100.0 * wins / len(pnls):.0f}% |")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--arm", action="append", required=True, metavar="LABEL=JSON")
+    args = parser.parse_args(argv)
+
+    arms: list[tuple[str, dict[str, list[dict[str, Any]]]]] = []
+    for item in args.arm:
+        label, _, path = item.partition("=")
+        if not path:
+            parser.error(f"--arm needs LABEL=JSON, got {item!r}")
+        arms.append((label, _arm(Path(path).expanduser())))
+
+    symbols: list[str] = []
+    for _label, table in arms:
+        for symbol in table:
+            if symbol not in symbols:
+                symbols.append(symbol)
+
+    for symbol in symbols:
+        for label, table in arms:
+            if symbol in table:
+                _table(symbol, label, table[symbol])
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
