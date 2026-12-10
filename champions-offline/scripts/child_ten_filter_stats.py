@@ -113,6 +113,9 @@ def main():
     ap.add_argument("--min-bucket-n", type=int, default=5)
     ap.add_argument("--start", default=None, help="YYYY-MM-DD: only mothers opened on/after this date")
     ap.add_argument("--end", default=None, help="YYYY-MM-DD: only mothers opened before this date")
+    ap.add_argument("--since-hours", type=float, default=0.0,
+                    help="keep only mothers opened in the last N hours of the CSV "
+                         "(anchored to the CSV's last bar; prints that bar time)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -154,6 +157,20 @@ def main():
             e["_conv"] = (t["initial_risk_usd"] / (stop * vol)) if vol and stop else 100.0
             moms.append(e)
         moms.sort(key=lambda t: t["opened_at"])
+        # --since-hours: layout / bad buckets / cooldown are learned on the FULL
+        # sample (same as the live trader's layout); only the reported rows are
+        # restricted to the window.
+        win_lo = None
+        if a.since_hours and a.since_hours > 0:
+            anchor = float(bars[-1][0]) + 60.0  # end of the last closed M1 bar
+            win_lo = anchor - a.since_hours * 3600.0
+            print(f"  since-hours {a.since_hours:g}: window "
+                  f"{datetime.fromtimestamp(win_lo, tz=timezone.utc):%Y-%m-%d %H:%M} .. "
+                  f"{datetime.fromtimestamp(anchor, tz=timezone.utc):%Y-%m-%d %H:%M} UTC "
+                  f"(CSV last bar)", file=sys.stderr)
+
+        def in_win(t):
+            return win_lo is None or float(t["opened_at"]) >= win_lo
         if a.start or a.end:
             lo = datetime.fromisoformat(a.start).replace(tzinfo=timezone.utc).timestamp() if a.start else 0
             hi = datetime.fromisoformat(a.end).replace(tzinfo=timezone.utc).timestamp() if a.end else float("inf")
@@ -229,6 +246,8 @@ def main():
                 d[1] += t["net_after_cost_usd"]
             bad[sname] = {b for b, (n, net) in stats.items() if net < 0 and n >= a.min_bucket_n}
 
+        bad_sets = bad
+
         def is_bad(t):
             return any(t[f"_rel_{sname}"] in bad[sname] for sname, _tz, _ot in SESSIONS)
 
@@ -247,6 +266,10 @@ def main():
             ("rule2_then_rule3", kept_combo),
             ("bad_plus_rule2_rule3", [t for t in moms if not is_bad(t) and id(t) in combo_ids]),
         ]
+
+        if win_lo is not None:
+            variants = [(lbl, [t for t in kept if in_win(t)]) for lbl, kept in variants]
+            print(f"  mothers in window: {sum(1 for t in moms if in_win(t))} of {len(moms)}", file=sys.stderr)
 
         rows = []
         base_basket = None
@@ -286,6 +309,20 @@ def main():
             "bad_buckets": {k: sorted(v) for k, v in bad.items()},
             "rows": rows,
         }
+
+        if a.since_hours and a.since_hours > 0:
+            print(f"\n===== {name}: TRADE LIST (last {a.since_hours:g}h of CSV) =====")
+            print(f"  {'open UTC':<17} {'Tehran':<17} {'mother net$':>12} "
+                  f"{'bad-hour':>9} {'child entries':>13} {'child net$':>11}  status")
+            for m in [m for m in moms if in_win(m)]:
+                ut = datetime.fromtimestamp(float(m["opened_at"]), tz=timezone.utc)
+                th = ut.astimezone(ZoneInfo("Asia/Tehran"))
+                bad_hit = any(m[f"_rel_{sn}"] in bad_sets[sn] for sn, _tz, _ot in SESSIONS)
+                st = "SKIPPED bad-hour" if bad_hit else "traded"
+                print(f"  {ut:%m-%d %H:%M}        {th:%m-%d %H:%M}        "
+                      f"{m['net_after_cost_usd']:>+12.2f} {'yes' if bad_hit else 'no':>9} "
+                      f"{m['_child_entries']:>13} {m['_child_usd']:>+11.2f}  {st}")
+            print("  (times: CSV clock treated as UTC, same convention as the layout)")
 
         print(f"\n===== {name}: {len(moms)} mothers | ten children (sequential) =====")
         for r in rows:
