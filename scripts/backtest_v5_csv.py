@@ -468,10 +468,10 @@ def report(result: dict[str, Any], hour_tz: str) -> None:
         m = by_month[month]
         net = m["gross_profit"] - m["gross_loss"]
         pf = (m["gross_profit"] / m["gross_loss"]) if m["gross_loss"] > 0 else None
+        pf_txt = f"{pf:5.2f}" if pf is not None else "  inf"
         print(
             f"{month:8s} {int(m['trades']):6d} {int(m['wins']):4d} {int(m['losses']):4d} "
-            f"{m['gross_profit']:10.2f} {m['gross_loss']:10.2f} {net:10.2f} "
-            f"{(pf if pf is not None else 0):5.2f}"
+            f"{m['gross_profit']:10.2f} {m['gross_loss']:10.2f} {net:10.2f} {pf_txt}"
         )
 
     print(f"\nENTRY HOURS ({hour_tz})  win/loss counts")
