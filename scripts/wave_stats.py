@@ -42,6 +42,9 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
         usd = float(item.get("usd_per_price_unit") or 1.0)
         risks: list[float] = []
         sl_atr: list[float] = []
+        sl_atr_initial: list[float] = []
+        sl_atr_final: list[float] = []
+        skipped = 0
         rs: list[float] = []
         holds: list[float] = []
         by_engine: dict[str, list[float]] = {}
@@ -53,6 +56,7 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
             volume = float(wave.get("total_volume") or 0.0)
             pnl = float(wave.get("net_pnl_usd") or 0.0)
             if not entry or not stop or not volume:
+                skipped += 1
                 continue
             distance = abs(entry - stop)
             risk = distance * volume * usd
@@ -65,6 +69,13 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
             volumes.append(volume)
             if atr > 0:
                 sl_atr.append(distance / atr)
+                for key, bucket in (
+                    ("stop_initial", sl_atr_initial),
+                    ("stop_final", sl_atr_final),
+                ):
+                    other = float(wave.get(key) or 0.0)
+                    if other:
+                        bucket.append(abs(entry - other) / atr)
             hold = wave.get("hold_seconds")
             if hold:
                 holds.append(float(hold))
@@ -73,6 +84,10 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
             "risk_median_usd": round(_median(risks), 2),
             "risk_mean_usd": round(sum(risks) / len(risks), 2) if risks else 0.0,
             "sl_atr_median": round(_median(sl_atr), 2),
+            "sl_atr_initial": round(_median(sl_atr_initial), 2),
+            "sl_atr_final": round(_median(sl_atr_final), 2),
+            "waves_total": len(item.get("waves") or []),
+            "skipped": skipped,
             "r_mean": round(sum(rs) / len(rs), 3) if rs else 0.0,
             "r_sum": round(sum(rs), 2) if rs else 0.0,
             "win_pct": round(100.0 * sum(1 for r in rs if r > 0) / len(rs), 1) if rs else 0.0,
@@ -120,11 +135,14 @@ def main(argv: list[str] | None = None) -> int:
         row("ریسک میانه $", "risk_median_usd", "{:.2f}")
         row("ریسک میانگین $", "risk_mean_usd", "{:.2f}")
         row("SL در ATR", "sl_atr_median", "{:.2f}")
+        row("SL اولیه در ATR", "sl_atr_initial", "{:.2f}")
+        row("SL نهایی در ATR", "sl_atr_final", "{:.2f}")
         row("میانگین R", "r_mean", "{:+.3f}")
         row("جمع R", "r_sum", "{:+.2f}")
         row("برد% (R>0)", "win_pct", "{}%")
         row("حجم میانه (لات)", "volume_median", "{}")
         row("میانهٔ نگه‌داری (دقیقه)", "hold_median_min", "{}")
+        row("پوشش (قابل‌محاسبه/کل)", "waves_total", "{}")
 
         if args.by_engine:
             for label, table in arms:
