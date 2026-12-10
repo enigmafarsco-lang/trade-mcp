@@ -51,6 +51,8 @@ def _load(path: Path) -> dict[str, dict[str, Any]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--arm", action="append", required=True, metavar="LABEL=JSON")
+    parser.add_argument("--keys", action="store_true",
+                        help="print the keys carried by each wave, then exit")
     args = parser.parse_args(argv)
 
     arms: list[tuple[str, dict[str, dict[str, Any]]]] = []
@@ -59,6 +61,14 @@ def main(argv: list[str] | None = None) -> int:
         if not path:
             parser.error(f"--arm needs LABEL=JSON, got {item!r}")
         arms.append((label, _load(Path(path).expanduser())))
+
+    if args.keys:
+        for label, table in arms:
+            for symbol, item in table.items():
+                waves = item.get("waves") or []
+                keys = sorted(waves[0]) if waves else []
+                print(f"{label} · {symbol}: {len(waves)} waves · keys={keys}")
+        return 0
 
     symbols: list[str] = []
     for _label, table in arms:
