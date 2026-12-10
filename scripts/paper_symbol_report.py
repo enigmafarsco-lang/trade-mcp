@@ -60,6 +60,7 @@ PNL_KEYS = ("net_pnl_usd", "pnl_usd", "profit_usd", "pnl", "profit", "net_profit
 SYMBOL_KEYS = ("symbol", "sym", "instrument")
 SIDE_KEYS = ("side", "type", "action")
 REASON_KEYS = ("exit_reason", "reason", "close_reason")
+ENGINE_KEYS = ("engine_label", "engine", "model", "strategy")
 VOLUME_KEYS = ("total_volume", "volume", "lots", "lot")
 WAVE_KEYS = ("wave_id", "trade_id", "id")
 
@@ -153,6 +154,7 @@ def load_journal(path: Path, default_symbol: str = "") -> tuple[list[dict[str, A
                     "opened": opened,
                     "side": str(_first(record, SIDE_KEYS) or "").upper(),
                     "reason": str(_first(record, REASON_KEYS) or ""),
+                    "engine": str(_first(record, ENGINE_KEYS) or "?"),
                     "volume": _num(_first(record, VOLUME_KEYS)) or 0.0,
                     "wave_id": _first(record, WAVE_KEYS),
                     "journal": path.name,
@@ -463,6 +465,98 @@ def write_csv(report: dict[str, Any], path: Path) -> None:
         writer.writerow(["ALL", "trades"] + [report["totals_day"][day]["trades"] for day in days] + [report["grand"]["trades"]])
 
 
+def print_engines(rows: list[dict[str, Any]], tz_name: str) -> None:
+    """Which engine produced the trades, per symbol and per day."""
+    if ZoneInfo is None:
+        print("zoneinfo در دسترس نیست؛ --engines کار نمی‌کند.", file=sys.stderr)
+        return
+    tz = ZoneInfo(tz_name)
+    by_sym: dict[tuple[str, str], dict[str, float]] = defaultdict(
+        lambda: {"trades": 0, "wins": 0, "losses": 0, "net": 0.0}
+    )
+    by_day: dict[tuple[str, str], dict[str, float]] = defaultdict(
+        lambda: {"trades": 0, "wins": 0, "losses": 0, "net": 0.0}
+    )
+    for row in rows:
+        engine = row.get("engine") or "?"
+        day = (row["opened"] or row["closed"]).astimezone(tz).date().isoformat()
+        for bucket in (by_sym[(row["symbol"], engine)], by_day[(day, engine)]):
+            bucket["trades"] += 1
+            bucket["net"] += row["pnl"]
+            if row["pnl"] > 0:
+                bucket["wins"] += 1
+            elif row["pnl"] < 0:
+                bucket["losses"] += 1
+
+    def dump(title: str, data: dict[tuple[str, str], dict[str, float]], key_order: list[str]) -> None:
+        print(f"\n{title}")
+        print(f"{'key':22s} {'engine':24s} {'trades':>6s} {'W':>4s} {'L':>4s} {'win%':>6s} {'net$':>10s} {'avg$':>8s}")
+        for key in key_order:
+            for engine in sorted({e for k, e in data if k == key}, key=lambda e: -data[(key, e)]["net"]):
+                g = data[(key, engine)]
+                n = int(g["trades"])
+                print(f"{key:22s} {engine:24.24s} {n:6d} {int(g['wins']):4d} {int(g['losses']):4d} "
+                      f"{100.0 * g['wins'] / n:6.1f} {g['net']:10.2f} {g['net'] / n:8.2f}")
+
+    symbols = []
+    for symbol in sorted({k for k, _ in by_sym}):
+        if symbol not in symbols:
+            symbols.append(symbol)
+    dump("ENGINES — per symbol", by_sym, symbols)
+    dump("ENGINES — per day", by_day, sorted({k for k, _ in by_day}))
+
+
+def print_hours(rows: list[dict[str, Any]], tz_name: str) -> None:
+    """Entry-hour breakdown. Uses opened time when present, else close time."""
+    if ZoneInfo is None:
+        print("zoneinfo در دسترس نیست؛ --hours کار نمی‌کند.", file=sys.stderr)
+        return
+    tz = ZoneInfo(tz_name)
+    groups: dict[tuple[str, int], dict[str, float]] = defaultdict(
+        lambda: {"trades": 0, "wins": 0, "losses": 0, "net": 0.0}
+    )
+    missing_open = 0
+    for row in rows:
+        moment = row["opened"] or row["closed"]
+        if row["opened"] is None:
+            missing_open += 1
+        hour = moment.astimezone(tz).hour
+        g = groups[(row["symbol"], hour)]
+        g["trades"] += 1
+        g["net"] += row["pnl"]
+        if row["pnl"] > 0:
+            g["wins"] += 1
+        elif row["pnl"] < 0:
+            g["losses"] += 1
+
+    print(f"\nENTRY HOURS  (day tz = {tz_name}; {len(rows) - missing_open}/{len(rows)} rows have an open time)")
+    print(f"{'symbol':22s} {'h':>2s} {'trades':>6s} {'W':>4s} {'L':>4s} {'win%':>6s} {'net$':>10s} {'avg$':>8s}")
+    symbols = sorted({s for s, _ in groups}, key=lambda x: -sum(g["net"] for (s, _), g in groups.items() if s == x))
+    for symbol in symbols:
+        for hour in sorted(h for s, h in groups if s == symbol):
+            g = groups[(symbol, hour)]
+            n = int(g["trades"])
+            print(f"{symbol:22s} {hour:2d} {n:6d} {int(g['wins']):4d} {int(g['losses']):4d} "
+                  f"{100.0 * g['wins'] / n:6.1f} {g['net']:10.2f} {g['net'] / n:8.2f}")
+
+    print(f"\n{'ALL':22s} {'h':>2s} {'trades':>6s} {'W':>4s} {'L':>4s} {'win%':>6s} {'net$':>10s} {'avg$':>8s}")
+    for hour in sorted({h for _, h in groups}):
+        n = sum(int(groups[(s, h)]["trades"]) for s, h in groups if h == hour)
+        w = sum(int(groups[(s, h)]["wins"]) for s, h in groups if h == hour)
+        l = sum(int(groups[(s, h)]["losses"]) for s, h in groups if h == hour)
+        net = sum(groups[(s, h)]["net"] for s, h in groups if h == hour)
+        print(f"{'ALL':22s} {hour:2d} {n:6d} {w:4d} {l:4d} {100.0 * w / n:6.1f} {net:10.2f} {net / n:8.2f}")
+
+    print("\nBAD HOURS  (>= 3 trades and net < 0, per symbol)")
+    bad = [(s, h, g) for (s, h), g in groups.items() if g["trades"] >= 3 and g["net"] < 0]
+    if not bad:
+        print("  هیچ ساعتی با شرط بالا ضررده نبود.")
+    for s, h, g in sorted(bad, key=lambda x: x[2]["net"]):
+        print(f"  {s:22s} {h:02d}:00  trades={int(g['trades']):3d}  net={g['net']:+9.2f}  "
+              f"win={100.0 * g['wins'] / g['trades']:5.1f}%")
+    print()
+
+
 def print_matrix(report: dict[str, Any]) -> None:
     """Compact fixed-width symbol x day tables (net USD and trade counts)."""
     days = list(report["days"])
@@ -562,6 +656,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", default="", help="Write the aggregate JSON to this path")
     parser.add_argument("--no-dedupe", action="store_true", help="Keep exact duplicate journal rows")
     parser.add_argument("--matrix", action="store_true", help="Print only the symbol x day matrices (compact, paste-friendly)")
+    parser.add_argument("--hours", action="store_true", help="Print entry-hour breakdown per symbol (uses --day-tz)")
+    parser.add_argument("--only", default="", help="Comma-separated symbols to keep (e.g. CRUDEF7_i,NAS100_i)")
+    parser.add_argument("--engines", action="store_true", help="Print engine breakdown per symbol and per day")
     parser.add_argument("--self-test", action="store_true", help="Run built-in assertions and exit")
     args = parser.parse_args(argv)
 
@@ -599,6 +696,16 @@ def main(argv: list[str] | None = None) -> int:
         all_rows.extend(rows)
         journals.append(str(path))
 
+    if args.only:
+        wanted = [x.strip() for x in args.only.split(",") if x.strip()]
+        available = {row["symbol"] for row in all_rows}
+        missing = [x for x in wanted if x not in available]
+        if missing:
+            print(f"[ERROR] symbol(s) not in journal: {', '.join(missing)}", file=sys.stderr)
+            print(f"[INFO] available: {', '.join(sorted(available))}", file=sys.stderr)
+            return 2
+        all_rows = [row for row in all_rows if row["symbol"] in set(wanted)]
+
     dropped = 0
     if not args.no_dedupe:
         all_rows, dropped = dedupe(all_rows)
@@ -631,7 +738,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[INFO] Markdown: {out}", file=sys.stderr)
     if args.matrix:
         print_matrix(report)
-    else:
+    if args.hours:
+        print_hours(all_rows, args.day_tz)
+    if args.engines:
+        print_engines(all_rows, args.day_tz)
+    if not args.matrix and not args.hours and not args.engines:
         print_console(report)
     return 0
 

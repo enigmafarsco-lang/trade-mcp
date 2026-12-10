@@ -258,7 +258,19 @@ python3 ~/lat-audit/paper_symbol_report.py --discover \
 # ۲) ماتریس فشرده برای نگاه سریع
 python3 ~/lat-audit/paper_symbol_report.py \
   --journal "$HOME/paper-trades-all-8days.jsonl" --day-tz Asia/Tehran --matrix
+
+# ۳) ساعت ورود (برای «کدام ساعت ضرر می‌دهد»)
+python3 ~/lat-audit/paper_symbol_report.py \
+  --journal "$HOME/paper-trades-all-8days.jsonl" --day-tz Asia/Tehran \
+  --only 'CRUDEF7_i,MICRON TECH CFD_i,NAS100_i' --hours
+
+# ۴) کدام موتور معامله را ساخته
+python3 ~/lat-audit/paper_symbol_report.py \
+  --journal "$HOME/paper-trades-all-8days.jsonl" --only NAS100_i --engines
 ```
+
+سه نماد سودده، ساعت معاملات، و آزمون ۶ ماه در سند جدا آمده:
+`docs/THREE-SYMBOLS-NEXT-FA.md`.
 
 ---
 
