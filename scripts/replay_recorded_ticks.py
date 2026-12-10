@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Replay the ticks that the live paper driver actually recorded.
+
+This is the faithful path for a tick-driven engine: ``logs/s1_ticks_<SYM>_<DAY>.jsonl``
+contains the broker bid/ask and the M1 context that live passed to ``on_tick``.
+Unlike ``daytrade_multi_symbol_live.py --replay`` this script does **not** call
+``reset_segment()`` at session gaps, because live did not either.
+
+Usage:
+
+    python scripts/replay_recorded_ticks.py \
+        --logs-dir ~/trade-mcp-live/logs \
+        --symbols NAS100_i "MICRON TECH CFD_i" CRUDEF7_i \
+        --model v5_m5_pullback \
+        --out ~/trade-mcp-live/out/ticks_9d.json
+
+The JSON has the same shape as ``backtest_v5_csv.py --out`` so it can be fed to
+``scripts/analyze_v5_json.py``.
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import statistics
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from trade_mcp.multi_symbol_aw_v4 import (  # noqa: E402
+    GOLD_REF_SPREAD,
+    NormalizedAllWeatherV5,
+    compute_risk_parity_lot_scale,
+    load_alpari_specs,
+)
+
+NEUTRAL_M1: dict[str, Any] = {
+    "bias": 0,
+    "label": "NO_M1",
+    "support": None,
+    "resistance": None,
+    "atr_m1": 0.0,
+}
+
+
+def _safe_symbol(symbol: str) -> str:
+    return "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in symbol)
+
+
+def _load_ticks(logs_dir: Path, symbol: str) -> tuple[list[tuple[float, float, float, dict[str, Any]]], int]:
+    pattern = str(logs_dir / f"s1_ticks_{_safe_symbol(symbol)}_*.jsonl")
+    files = sorted(glob.glob(pattern))
+    if not files:
+        return [], 0
+    ticks: list[tuple[float, float, float, dict[str, Any]]] = []
+    raw = 0
+    for name in files:
+        try:
+            handle = open(name, "r", encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                raw += 1
+                try:
+                    row = json.loads(line)
+                    ts = float(row.get("ts") or (float(row.get("time_msc") or 0.0) / 1000.0))
+                    bid = float(row["bid"])
+                    ask = float(row["ask"])
+                except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if ts <= 0 or bid <= 0 or ask <= 0 or ask < bid:
+                    continue
+                m1 = row.get("m1")
+                if not isinstance(m1, dict):
+                    m1 = NEUTRAL_M1
+                ticks.append((ts, bid, ask, m1))
+    # chronological, then drop exact duplicates that the recorder may have written twice
+    ticks.sort(key=lambda t: t[0])
+    deduped: list[tuple[float, float, float, dict[str, Any]]] = []
+    last: tuple[float, float, float] | None = None
+    for tick in ticks:
+        key = (round(tick[0], 3), tick[1], tick[2])
+        if key != last:
+            deduped.append(tick)
+            last = key
+    return deduped, raw
+
+
+def _build_engine(
+    *,
+    symbol: str,
+    ticks: list[tuple[float, float, float, dict[str, Any]]],
+    capital: float,
+    risk_mult: float,
+    model: str,
+):
+    specs = load_alpari_specs(ROOT / "reports" / "paper_live" / "alpari_wave_symbols_scan.json")
+    spec = specs.get(symbol)
+    if spec is None:
+        raise ValueError(f"{symbol}: no Alpari spec (add it to DEFAULT_ALPARI_SPECS)")
+
+    spreads = sorted(ask - bid for _, bid, ask, _ in ticks)
+    ref_spread = spreads[len(spreads) // 2]
+    if ref_spread <= 0:
+        ref_spread = 0.40
+    mid_ts, mid_bid, mid_ask, _ = ticks[len(ticks) // 2]
+    mid_price = 0.5 * (mid_bid + mid_ask)
+    usd_per_price_unit = float(spec.usd_per_price_unit(mid_price))
+    price_scale = max(ref_spread / GOLD_REF_SPREAD, 1e-7)
+    lot_scale, q_lot, _sl_usd, _clamped = compute_risk_parity_lot_scale(
+        price_scale=price_scale,
+        usd_per_price_unit=usd_per_price_unit,
+        volume_min=float(spec.volume_min),
+        volume_step=float(spec.volume_step),
+    )
+    allow_partial = q_lot >= (2.0 * float(spec.volume_min) - 1e-9)
+    engine = NormalizedAllWeatherV5(
+        symbol=symbol,
+        price_scale=price_scale,
+        usd_per_price_unit=usd_per_price_unit,
+        lot_scale=lot_scale,
+        digits=int(spec.digits),
+        volume_min=float(spec.volume_min),
+        volume_step=float(spec.volume_step),
+        initial_capital_usd=float(capital),
+        engine_version="v5",
+        risk_multiplier=1.0,
+        m5_risk_multiplier=float(risk_mult),
+        allow_partial_split=allow_partial,
+        active_hours_srv=None,
+        wave_model=model,
+    )
+    return engine, spec, ref_spread, usd_per_price_unit, price_scale, lot_scale
+
+
+def _replay_symbol(
+    *,
+    symbol: str,
+    logs_dir: Path,
+    capital: float,
+    risk_mult: float,
+    model: str,
+    reset_on_gap: bool,
+    window_start: float,
+    window_end: float,
+) -> dict[str, Any]:
+    ticks, raw = _load_ticks(logs_dir, symbol)
+    print(f"[INFO] {symbol}: {len(ticks):,} ticks (raw {raw:,}) from {logs_dir}", file=sys.stderr, flush=True)
+    if len(ticks) < 100:
+        return {"ok": False, "reason": f"only {len(ticks)} ticks", "symbol": symbol,
+                "trades": 0, "net_pnl_usd": 0.0}
+
+    engine, spec, ref_spread, usd, price_scale, lot_scale = _build_engine(
+        symbol=symbol, ticks=ticks, capital=capital, risk_mult=risk_mult, model=model
+    )
+
+    prev_ts = ticks[0][0]
+    last_bid = ticks[0][1]
+    last_ask = ticks[0][2]
+    for ts, bid, ask, m1 in ticks:
+        if reset_on_gap and ts - prev_ts > 300.0:
+            engine.reset_segment()
+        engine.on_tick(ts, bid, ask, m1)
+        prev_ts, last_bid, last_ask = ts, bid, ask
+
+    engine.close_open(prev_ts + 1.0, last_bid, last_ask, reason="eof_ticks")
+    waves = engine.waves_closed
+    if window_start:
+        waves = [w for w in waves if float(w.get("opened_at") or 0.0) >= window_start]
+    if window_end:
+        waves = [w for w in waves if float(w.get("opened_at") or 0.0) < window_end]
+
+    wins = [w for w in waves if float(w.get("net_pnl_usd") or 0.0) > 0]
+    losses = [w for w in waves if float(w.get("net_pnl_usd") or 0.0) < 0]
+    gross_win = sum(float(w.get("net_pnl_usd") or 0.0) for w in wins)
+    gross_loss = abs(sum(float(w.get("net_pnl_usd") or 0.0) for w in losses))
+    net = sum(float(w.get("net_pnl_usd") or 0.0) for w in waves)
+    equity = 0.0
+    peak = 0.0
+    max_dd = 0.0
+    for wave in sorted(waves, key=lambda w: float(w.get("closed_at") or 0.0)):
+        equity += float(wave.get("net_pnl_usd") or 0.0)
+        peak = max(peak, equity)
+        max_dd = max(max_dd, peak - equity)
+
+    return {
+        "ok": True,
+        "symbol": symbol,
+        "bars": len(ticks),
+        "first_bar_utc": datetime.fromtimestamp(ticks[0][0], tz=timezone.utc).isoformat(timespec="seconds"),
+        "last_bar_utc": datetime.fromtimestamp(ticks[-1][0], tz=timezone.utc).isoformat(timespec="seconds"),
+        "spread_median_price": round(ref_spread, 8),
+        "usd_per_price_unit": usd,
+        "digits": int(spec.digits),
+        "price_scale": price_scale,
+        "lot_scale": lot_scale,
+        "model": model,
+        "risk_mult": risk_mult,
+        "trades": len(waves),
+        "wins": len(wins),
+        "losses": len(losses),
+        "win_rate_pct": round(100.0 * len(wins) / len(waves), 1) if waves else 0.0,
+        "net_pnl_usd": round(net, 2),
+        "avg_per_trade": round(net / len(waves), 2) if waves else 0.0,
+        "profit_factor": round(gross_win / gross_loss, 2) if gross_loss > 0 else None,
+        "max_dd_usd": round(max_dd, 2),
+        "engines": dict(Counter(str(w.get("engine_label") or w.get("engine") or "?") for w in waves)),
+        "waves": waves,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--logs-dir", default=str(ROOT / "logs"))
+    parser.add_argument("--symbols", nargs="+", default=["NAS100_i", "MICRON TECH CFD_i", "CRUDEF7_i"])
+    parser.add_argument("--model", default="v5_m5_pullback")
+    parser.add_argument("--capital", type=float, default=1000.0)
+    parser.add_argument("--risk-mult", type=float, default=1.0)
+    parser.add_argument("--start", default="", help="report trades opened on/after this UTC date")
+    parser.add_argument("--end", default="", help="report trades opened before this UTC date")
+    parser.add_argument("--reset-on-gap", action="store_true",
+                        help="old behaviour: reset at >5min gaps (live did NOT do this)")
+    parser.add_argument("--out", default="", help="write the full per-symbol JSON list here")
+    args = parser.parse_args(argv)
+
+    logs_dir = Path(args.logs_dir).expanduser()
+    start_ts = (
+        datetime.strptime(args.start, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
+        if args.start else 0.0
+    )
+    end_ts = (
+        datetime.strptime(args.end, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
+        if args.end else 0.0
+    )
+    results: list[dict[str, Any]] = []
+    for symbol in args.symbols:
+        result = _replay_symbol(
+            symbol=symbol,
+            logs_dir=logs_dir,
+            capital=args.capital,
+            risk_mult=args.risk_mult,
+            model=args.model,
+            reset_on_gap=args.reset_on_gap,
+            window_start=start_ts,
+            window_end=end_ts,
+        )
+        results.append(result)
+        if not result.get("ok"):
+            print(f"[SKIP] {symbol}: {result.get('reason')}", file=sys.stderr)
+            continue
+        print(
+            f"\n=== {symbol} ===\n"
+            f"ticks={result['bars']:,}  {result['first_bar_utc']} .. {result['last_bar_utc']}\n"
+            f"spread_med={result['spread_median_price']}  usd/price={result['usd_per_price_unit']}\n"
+            f"trades={result['trades']}  W/L={result['wins']}/{result['losses']}  "
+            f"win={result['win_rate_pct']}%  net={result['net_pnl_usd']:+.2f}$  "
+            f"PF={result['profit_factor']}  maxDD={result['max_dd_usd']:.2f}$"
+        )
+
+    if args.out:
+        out = Path(args.out).expanduser()
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(results, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        print(f"[INFO] JSON: {out}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
