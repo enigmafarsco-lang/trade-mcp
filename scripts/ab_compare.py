@@ -31,6 +31,7 @@ def _load(path: Path) -> dict[str, dict[str, Any]]:
         item = dict(item)
         item["_avg_win"] = round(sum(wins) / len(wins), 2) if wins else 0.0
         item["_avg_loss"] = round(sum(losses) / len(losses), 2) if losses else 0.0
+        item["_has_waves"] = bool(pnls)
         item["_payoff"] = (
             round((sum(wins) / len(wins)) / abs(sum(losses) / len(losses)), 2)
             if wins and losses else 0.0
@@ -74,9 +75,9 @@ def main(argv: list[str] | None = None) -> int:
         print(row("خالص $", lambda i: f"{float(i.get('net_pnl_usd') or 0.0):+.2f}"))
         print(row("میانگین $", lambda i: f"{float(i.get('avg_per_trade') or 0.0):+.2f}"))
         print(row("PF", lambda i: f"{i.get('profit_factor')}" if i.get("profit_factor") else "—"))
-        print(row("میانگین برد $", lambda i: f"{i.get('_avg_win', 0.0):+.2f}"))
-        print(row("میانگین باخت $", lambda i: f"{i.get('_avg_loss', 0.0):+.2f}"))
-        print(row("نسبت برد/باخت", lambda i: f"{i.get('_payoff', 0.0):.2f}"))
+        print(row("میانگین برد $", lambda i: f"{i.get('_avg_win', 0.0):+.2f}" if i.get("_has_waves") else "—"))
+        print(row("میانگین باخت $", lambda i: f"{i.get('_avg_loss', 0.0):+.2f}" if i.get("_has_waves") else "—"))
+        print(row("نسبت برد/باخت", lambda i: f"{i.get('_payoff', 0.0):.2f}" if i.get("_has_waves") else "—"))
         print(row("بیشترین افت $", lambda i: f"{float(i.get('max_dd_usd') or 0.0):.2f}"))
     print()
     return 0
