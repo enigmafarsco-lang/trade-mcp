@@ -85,8 +85,9 @@ def _parse_ts(text: str) -> float:
     raise ValueError(f"unrecognized time: {text!r}")
 
 
-def load_csv(path: Path) -> tuple[list[list[float]], float, dict[str, Any]]:
+def load_csv(path: Path) -> tuple[list[list[float]], dict[int, float], float, dict[str, Any]]:
     bars: list[list[float]] = []
+    spread_by_ts: dict[int, float] = {}
     spreads: list[float] = []
     point = 0.0
     spec: dict[str, Any] = {}
@@ -124,12 +125,13 @@ def load_csv(path: Path) -> tuple[list[list[float]], float, dict[str, Any]]:
                     value = 0.0
             if value > 0:
                 spreads.append(value)
+                spread_by_ts[int(ts)] = value
 
     bars.sort(key=lambda b: b[0])
     if not bars:
         raise ValueError("no usable OHLC rows")
     spread = statistics.median(spreads) if spreads else 0.0
-    return bars, spread, spec
+    return bars, spread_by_ts, spread, spec
 
 
 def spec_economics(spec: dict[str, Any], digits: int) -> tuple[float, int, float, float]:
@@ -155,6 +157,7 @@ def replay(
     symbol: str,
     bars: list[list[float]],
     spread: float,
+    spread_by_ts: dict[int, float] | None = None,
     usd_per_price_unit: float,
     digits: int,
     volume_min: float,
@@ -174,12 +177,13 @@ def replay(
         return {"ok": False, "reason": f"only {len(clean)} bars", "trades": 0, "net_pnl_usd": 0.0}
 
     price_scale = max(float(spread) / GOLD_REF_SPREAD, 1e-7)
-    lot_scale, _real_vsnap_lot, _actual_sl_usd, _clamped = compute_risk_parity_lot_scale(
+    lot_scale, q_vsnap_lot, _actual_sl_usd, _clamped = compute_risk_parity_lot_scale(
         price_scale=price_scale,
         usd_per_price_unit=usd_per_price_unit,
         volume_min=volume_min,
         volume_step=volume_step,
     )
+    allow_partial = q_vsnap_lot >= (2.0 * volume_min - 1e-9)
     eng = NormalizedAllWeatherV5(
         symbol=symbol,
         price_scale=price_scale,
@@ -190,8 +194,9 @@ def replay(
         volume_step=volume_step,
         initial_capital_usd=1000.0,
         engine_version="v5",
-        risk_multiplier=float(risk_mult),
-        allow_partial_split=True,
+        risk_multiplier=1.0,          # live bakes risk into quantised lot_scale
+        m5_risk_multiplier=float(risk_mult),
+        allow_partial_split=allow_partial,
         active_hours_srv=None,
         wave_model=model,
     )
@@ -229,7 +234,11 @@ def replay(
         m1_ctx = analyze_scale_free_m1_context(list(m1_win), server_now_ts=bts)
 
         bar_rng = max(0.0, h - low)
-        sp_bar = spread * (1.15 if bar_rng > 3.0 * avg_bar_rng else 1.0)
+        sp_bar = (spread_by_ts or {}).get(int(bts), spread)
+        if sp_bar <= 0:
+            sp_bar = spread
+        if bar_rng > 3.0 * avg_bar_rng:
+            sp_bar *= 1.15
         half_sp = 0.5 * sp_bar
 
         path_px = (o, low, h, c) if c >= o else (o, h, low, c)
@@ -302,6 +311,115 @@ def replay(
     }
 
 
+def write_hour_svg(result: dict[str, Any], path: Path, hour_tz: str) -> None:
+    """Grouped win/loss histogram by entry hour + net P&L panel (no dependencies)."""
+    if not result.get("ok") or not result["waves"]:
+        return
+    tz = ZoneInfo(hour_tz)
+    wins = [0] * 24
+    losses = [0] * 24
+    net = [0.0] * 24
+    for wave in result["waves"]:
+        opened = datetime.fromtimestamp(float(wave.get("opened_at") or 0.0), tz=timezone.utc)
+        hour = opened.astimezone(tz).hour
+        pnl = float(wave.get("net_pnl_usd") or 0.0)
+        net[hour] += pnl
+        if pnl > 0:
+            wins[hour] += 1
+        elif pnl < 0:
+            losses[hour] += 1
+
+    width, height = 1200, 620
+    left, right = 70, 30
+    plot_w = width - left - right
+    top_y, top_h = 50, 290
+    bot_y, bot_h = 380, 180
+    max_count = max(max(wins), max(losses), 1)
+    max_abs_net = max(abs(v) for v in net) or 1.0
+    slot = plot_w / 24.0
+    bar_w = slot * 0.34
+
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}" font-family="DejaVu Sans, Arial, sans-serif">',
+        f'<rect width="{width}" height="{height}" fill="#ffffff"/>',
+        f'<text x="{left}" y="26" font-size="17" font-weight="bold">'
+        f'{result["symbol"]} — entry hour distribution ({hour_tz})</text>',
+        f'<text x="{left}" y="44" font-size="12" fill="#555">'
+        f'trades={result["trades"]}  win={result["win_rate_pct"]}%  net={result["net_pnl_usd"]:+.2f}$  '
+        f'PF={result["profit_factor"]}</text>',
+        f'<text x="{left}" y="{top_y - 8}" font-size="12" fill="#333">trade count</text>',
+    ]
+    # y grid top
+    for frac in (0.25, 0.5, 0.75, 1.0):
+        y = top_y + top_h - frac * top_h
+        parts.append(f'<line x1="{left}" y1="{y:.1f}" x2="{left + plot_w}" y2="{y:.1f}" stroke="#e5e5e5"/>')
+        parts.append(f'<text x="{left - 8}" y="{y + 4:.1f}" font-size="10" text-anchor="end" fill="#666">'
+                     f'{int(frac * max_count)}</text>')
+    for hour in range(24):
+        x0 = left + hour * slot
+        h_win = (wins[hour] / max_count) * top_h
+        h_loss = (losses[hour] / max_count) * top_h
+        parts.append(f'<rect x="{x0 + slot * 0.08:.1f}" y="{top_y + top_h - h_win:.1f}" '
+                     f'width="{bar_w:.1f}" height="{h_win:.1f}" fill="#2e9e5b"/>')
+        parts.append(f'<rect x="{x0 + slot * 0.08 + bar_w:.1f}" y="{top_y + top_h - h_loss:.1f}" '
+                     f'width="{bar_w:.1f}" height="{h_loss:.1f}" fill="#c0392b"/>')
+        parts.append(f'<text x="{x0 + slot / 2:.1f}" y="{top_y + top_h + 16}" font-size="10" '
+                     f'text-anchor="middle" fill="#444">{hour:02d}</text>')
+    parts.append(f'<line x1="{left}" y1="{top_y + top_h}" x2="{left + plot_w}" y2="{top_y + top_h}" stroke="#999"/>')
+
+    # net panel
+    zero = bot_y + bot_h / 2
+    parts.append(f'<text x="{left}" y="{bot_y - 10}" font-size="12" fill="#333">net P&amp;L by entry hour ($)</text>')
+    parts.append(f'<line x1="{left}" y1="{zero}" x2="{left + plot_w}" y2="{zero}" stroke="#999"/>')
+    for hour in range(24):
+        x0 = left + hour * slot
+        h = (net[hour] / max_abs_net) * (bot_h / 2)
+        color = "#2e9e5b" if net[hour] >= 0 else "#c0392b"
+        y = zero - h if h >= 0 else zero
+        parts.append(f'<rect x="{x0 + slot * 0.18:.1f}" y="{y:.1f}" width="{slot * 0.64:.1f}" '
+                     f'height="{abs(h):.1f}" fill="{color}" opacity="0.85"/>')
+        if abs(net[hour]) > 0.15 * max_abs_net:
+            ty = (zero - h - 4) if h >= 0 else (zero - h + 12)
+            parts.append(f'<text x="{x0 + slot / 2:.1f}" y="{ty:.1f}" font-size="9" text-anchor="middle" '
+                         f'fill="#333">{net[hour]:+.1f}</text>')
+    parts.append(f'<text x="{left}" y="{bot_y + bot_h + 26}" font-size="11" fill="#555">'
+                 f'green = winning trades, red = losing trades (top); net USD (bottom)</text>')
+    parts.append('</svg>')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(parts), encoding="utf-8")
+
+
+def write_monthly_csv(result: dict[str, Any], path: Path) -> None:
+    import csv as _csv
+    rows: dict[str, dict[str, float]] = defaultdict(
+        lambda: {"trades": 0, "wins": 0, "losses": 0, "gross_profit": 0.0, "gross_loss": 0.0}
+    )
+    for wave in result["waves"]:
+        pnl = float(wave.get("net_pnl_usd") or 0.0)
+        month = datetime.fromtimestamp(float(wave.get("closed_at") or 0.0), tz=timezone.utc).strftime("%Y-%m")
+        r = rows[month]
+        r["trades"] += 1
+        if pnl > 0:
+            r["wins"] += 1
+            r["gross_profit"] += pnl
+        elif pnl < 0:
+            r["losses"] += 1
+            r["gross_loss"] += -pnl
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = _csv.writer(handle)
+        writer.writerow(["symbol", "month", "trades", "wins", "losses", "gross_profit_usd",
+                         "gross_loss_usd", "net_usd", "pf"])
+        for month in sorted(rows):
+            r = rows[month]
+            net = r["gross_profit"] - r["gross_loss"]
+            pf = (r["gross_profit"] / r["gross_loss"]) if r["gross_loss"] > 0 else ""
+            writer.writerow([result["symbol"], month, int(r["trades"]), int(r["wins"]), int(r["losses"]),
+                             round(r["gross_profit"], 2), round(r["gross_loss"], 2), round(net, 2),
+                             round(pf, 3) if pf != "" else ""])
+
+
 def report(result: dict[str, Any], hour_tz: str) -> None:
     if not result.get("ok"):
         print(f"{result.get('symbol', '?')}: SKIPPED — {result.get('reason')}")
@@ -318,22 +436,53 @@ def report(result: dict[str, Any], hour_tz: str) -> None:
     )
 
     tz = ZoneInfo(hour_tz)
-    by_month: dict[str, float] = defaultdict(float)
-    by_hour: dict[int, list[float]] = defaultdict(list)
+    by_month: dict[str, dict[str, float]] = defaultdict(
+        lambda: {"trades": 0, "wins": 0, "losses": 0, "gross_profit": 0.0, "gross_loss": 0.0}
+    )
+    by_hour: dict[int, dict[str, float]] = defaultdict(
+        lambda: {"trades": 0, "wins": 0, "losses": 0, "net": 0.0}
+    )
     for wave in result["waves"]:
+        pnl = float(wave.get("net_pnl_usd") or 0.0)
         closed = datetime.fromtimestamp(float(wave.get("closed_at") or 0.0), tz=timezone.utc)
         opened = datetime.fromtimestamp(float(wave.get("opened_at") or 0.0), tz=timezone.utc)
-        by_month[closed.strftime("%Y-%m")] += float(wave.get("net_pnl_usd") or 0.0)
-        by_hour[opened.astimezone(tz).hour].append(float(wave.get("net_pnl_usd") or 0.0))
+        m = by_month[closed.strftime("%Y-%m")]
+        m["trades"] += 1
+        if pnl > 0:
+            m["wins"] += 1
+            m["gross_profit"] += pnl
+        elif pnl < 0:
+            m["losses"] += 1
+            m["gross_loss"] += -pnl
+        h = by_hour[opened.astimezone(tz).hour]
+        h["trades"] += 1
+        h["net"] += pnl
+        if pnl > 0:
+            h["wins"] += 1
+        elif pnl < 0:
+            h["losses"] += 1
 
-    print("monthly: " + "  ".join(f"{m}:{v:+.0f}" for m, v in sorted(by_month.items())))
-    print(f"entry hours ({hour_tz}):")
-    for hour in sorted(by_hour):
-        vals = by_hour[hour]
-        wins_h = sum(1 for v in vals if v > 0)
+    print(f"\nMONTHLY  (profit = sum of winners, loss = sum of losers, net = profit - loss)")
+    print(f"{'month':8s} {'trades':>6s} {'W':>4s} {'L':>4s} {'profit$':>10s} {'loss$':>10s} {'net$':>10s} {'PF':>5s}")
+    for month in sorted(by_month):
+        m = by_month[month]
+        net = m["gross_profit"] - m["gross_loss"]
+        pf = (m["gross_profit"] / m["gross_loss"]) if m["gross_loss"] > 0 else None
         print(
-            f"  {hour:02d}:00  n={len(vals):4d}  win={100.0 * wins_h / len(vals):5.1f}%  "
-            f"net={sum(vals):+9.1f}$"
+            f"{month:8s} {int(m['trades']):6d} {int(m['wins']):4d} {int(m['losses']):4d} "
+            f"{m['gross_profit']:10.2f} {m['gross_loss']:10.2f} {net:10.2f} "
+            f"{(pf if pf is not None else 0):5.2f}"
+        )
+
+    print(f"\nENTRY HOURS ({hour_tz})  win/loss counts")
+    print(f"{'hour':>4s} {'trades':>6s} {'wins':>5s} {'losses':>6s} {'win%':>6s} {'net$':>10s}")
+    for hour in range(24):
+        if hour not in by_hour:
+            continue
+        h = by_hour[hour]
+        print(
+            f"{hour:4d} {int(h['trades']):6d} {int(h['wins']):5d} {int(h['losses']):6d} "
+            f"{100.0 * h['wins'] / h['trades']:6.1f} {h['net']:10.2f}"
         )
 
 
@@ -353,6 +502,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--usd-per-price-unit", type=float, default=0.0,
                         help="fallback when the .spec.json is missing")
     parser.add_argument("--out", default="", help="write full JSON result here")
+    parser.add_argument("--svg", default="", help="write an hourly win/loss + net SVG chart here")
+    parser.add_argument("--monthly-csv", default="", help="write the monthly profit/loss table CSV here")
+    parser.add_argument("--warmup-days", type=float, default=0.0,
+                        help="when --start is set, load this many extra days before it for warm-up (default 0 = full file)")
     args = parser.parse_args(argv)
 
     results: list[dict[str, Any]] = []
@@ -363,7 +516,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         symbol = args.symbol or path.name.split("_m1")[0].replace(".csv.gz", "").replace(".csv", "")
         try:
-            bars, spread, spec = load_csv(path)
+            bars, spread_by_ts, spread, spec = load_csv(path)
             symbol = str(spec.get("symbol") or symbol)
             start_ts = (
                 datetime.strptime(args.start, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
@@ -373,6 +526,9 @@ def main(argv: list[str] | None = None) -> int:
                 datetime.strptime(args.end, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
                 if args.end else 0.0
             )
+            if start_ts and args.warmup_days > 0:
+                load_from = start_ts - args.warmup_days * 86400.0
+                bars = [b for b in bars if b[0] >= load_from]
             if spread <= 0:
                 print(f"[ERROR] {path}: no positive spread column", file=sys.stderr)
                 return 2
@@ -389,6 +545,7 @@ def main(argv: list[str] | None = None) -> int:
             symbol=symbol,
             bars=bars,
             spread=spread,
+            spread_by_ts=spread_by_ts,
             usd_per_price_unit=usd_per_price_unit,
             digits=digits,
             volume_min=volume_min,
@@ -403,6 +560,18 @@ def main(argv: list[str] | None = None) -> int:
         )
         results.append(result)
         report(result, args.hours_tz)
+        if args.svg:
+            svg_path = Path(args.svg).expanduser()
+            if len(args.csv) > 1:
+                svg_path = svg_path.with_name(f"{svg_path.stem}_{symbol.replace(' ', '_')}{svg_path.suffix}")
+            write_hour_svg(result, svg_path, args.hours_tz)
+            print(f"[INFO] SVG: {svg_path}", file=sys.stderr)
+        if args.monthly_csv:
+            csv_path = Path(args.monthly_csv).expanduser()
+            if len(args.csv) > 1:
+                csv_path = csv_path.with_name(f"{csv_path.stem}_{symbol.replace(' ', '_')}{csv_path.suffix}")
+            write_monthly_csv(result, csv_path)
+            print(f"[INFO] monthly CSV: {csv_path}", file=sys.stderr)
 
     if args.out:
         out = Path(args.out).expanduser()
