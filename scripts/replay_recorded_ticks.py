@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import os
 import gzip
 import json
 import re
@@ -43,6 +44,26 @@ from trade_mcp.multi_symbol_aw_v4 import (  # noqa: E402
     compute_risk_parity_lot_scale,
     load_alpari_specs,
 )
+
+# Engine risk switches that would silently change both arms of an A/B.
+SWITCH_ENV: tuple[str, ...] = (
+    "TRADE_MCP_SL_MIN_ATR",
+    "TRADE_MCP_MAX_DAILY_LOSS_USD",
+    "TRADE_MCP_STOP_STREAK_PAUSE_SEC",
+    "TRADE_MCP_STOP_STREAK_COUNT",
+    "TRADE_MCP_M5_RESEED_AFTER_GAP",
+)
+
+
+def apply_risk_env(sl_min_atr: float) -> list[str]:
+    """Set only the switch this run tests; drop the rest and report strays."""
+    stray = [name for name in SWITCH_ENV if name != "TRADE_MCP_SL_MIN_ATR" and name in os.environ]
+    for name in SWITCH_ENV:
+        os.environ.pop(name, None)
+    if sl_min_atr > 0:
+        os.environ["TRADE_MCP_SL_MIN_ATR"] = f"{sl_min_atr:g}"
+    return stray
+
 
 NEUTRAL_M1: dict[str, Any] = {
     "bias": 0,
@@ -296,6 +317,7 @@ def _replay_symbol(
         "lot_scale": lot_scale,
         "model": model,
         "risk_mult": risk_mult,
+        "sl_min_atr": float(os.environ.get("TRADE_MCP_SL_MIN_ATR") or 0.0),
         "trades": len(waves),
         "wins": len(wins),
         "losses": len(losses),
@@ -326,6 +348,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="with --day-from, also read this many days before it (default 3)")
     parser.add_argument("--start", default="", help="report trades opened on/after this UTC date")
     parser.add_argument("--end", default="", help="report trades opened before this UTC date")
+    parser.add_argument("--sl-min-atr", type=float, default=0.0,
+                        help="minimum stop distance in ATR multiples (0 = engine default, i.e. the fixed stop)")
     parser.add_argument("--hours-mode", choices=("24h", "spec"), default="24h",
                         help="24h = old replay behaviour; spec = gate on the symbol's broker hours")
     parser.add_argument("--reset-on-gap", action="store_true",
@@ -342,6 +366,12 @@ def main(argv: list[str] | None = None) -> int:
         datetime.strptime(args.end, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
         if args.end else 0.0
     )
+    strays = apply_risk_env(args.sl_min_atr)
+    if strays:
+        print(f"[WARN] dropped stray risk switches from the shell: {', '.join(strays)}",
+              file=sys.stderr, flush=True)
+    print(f"[INFO] sl_min_atr={args.sl_min_atr:g} (0 = fixed stop)", file=sys.stderr, flush=True)
+
     model_map: dict[str, str] = {}
     for item in args.model_map:
         if "=" not in item:
