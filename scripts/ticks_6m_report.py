@@ -972,7 +972,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--to", dest="day_to", default="")
     parser.add_argument("--capital", type=float, default=1000.0)
     parser.add_argument("--risk-mult", type=float, default=1.0)
-    parser.add_argument("--model", default="v5_m5_pullback")
+    parser.add_argument("--model", default="v5_m5_pullback",
+                        help="fallback model for symbols not listed in --model-map")
+    parser.add_argument("--model-map", action="append", default=[], metavar="SYMBOL=MODEL",
+                        help="per-symbol model, repeatable: --model-map 'NAS100_i=v5_m5_pullback'")
     parser.add_argument("--reset-on-gap", action="store_true")
     parser.add_argument("--atr-scale", action="store_true",
                         help="re-anchor the stop to volatility (A/B test)")
@@ -1006,19 +1009,28 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[INFO] label time mode: {shift}{' (assumed)' if assumed else ''}",
           file=sys.stderr, flush=True)
 
+    model_map: dict[str, str] = {}
+    for item in args.model_map:
+        if "=" not in item:
+            parser.error(f"--model-map needs SYMBOL=MODEL, got {item!r}")
+        sym_key, sym_model = item.split("=", 1)
+        model_map[sym_key.strip()] = sym_model.strip()
+
     aggregates: list[dict[str, Any]] = []
     for symbol in args.symbols:
+        model = model_map.get(symbol, args.model)
+        print(f"[INFO] {symbol}: model={model}", file=sys.stderr, flush=True)
         if args.atr_scale:
             result = replay_symbol_atr_scale(
                 symbol=symbol, data_dir=Path(args.data_dir).expanduser(),
                 day_from=args.day_from, day_to=args.day_to, capital=args.capital,
-                risk_mult=args.risk_mult, model=args.model, reset_on_gap=args.reset_on_gap,
+                risk_mult=args.risk_mult, model=model, reset_on_gap=args.reset_on_gap,
                 fake=args.fake_engine, shift_mode=shift, mode=args.atr_scale_mode)
         else:
             result = replay_symbol(symbol=symbol, data_dir=Path(args.data_dir).expanduser(),
                                    day_from=args.day_from, day_to=args.day_to,
                                    capital=args.capital, risk_mult=args.risk_mult,
-                                   model=args.model, reset_on_gap=args.reset_on_gap,
+                                   model=model, reset_on_gap=args.reset_on_gap,
                                    fake=args.fake_engine)
         if not result.get("ok"):
             print(f"[SKIP] {symbol}: {result.get('reason')}", file=sys.stderr, flush=True)
