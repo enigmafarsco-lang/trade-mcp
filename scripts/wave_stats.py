@@ -11,7 +11,7 @@ actually carried (stop distance x volume x usd/price) and reports R.
 
 Per symbol, per arm:
   n                trades
-  ریسک میانه $    median risk per trade, from the wave's own stop and volume
+  ریسک میانه $    median risk per trade, from stop_initial (the entry stop) and volume
   SL در ATR        median stop distance expressed in ATR at entry
   میانگین R        mean P&L divided by the risk it carried
   جمع R            sum of R (the whole arm in risk units)
@@ -59,7 +59,9 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
         volumes: list[float] = []
         for wave in item.get("waves") or []:
             entry = float(wave.get("avg_entry") or 0.0)
-            stop = float(wave.get("stop_at_entry") or wave.get("stop_initial") or 0.0)
+            # stop_at_entry is the stop AT CLOSE TIME (trail/BE already moved it).
+            # Only stop_initial is the protective distance the trade actually carried.
+            stop = float(wave.get("stop_initial") or wave.get("stop_at_entry") or 0.0)
             atr = float(wave.get("atr_at_entry") or 0.0)
             volume = float(wave.get("total_volume") or 0.0)
             pnl = float(wave.get("net_pnl_usd") or 0.0)
@@ -78,7 +80,7 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
             if atr > 0:
                 sl_atr.append(distance / atr)
                 for key, bucket in (
-                    ("stop_initial", sl_atr_initial),
+                    ("stop_at_entry", sl_atr_initial),
                     ("stop_final", sl_atr_final),
                 ):
                     other = float(wave.get(key) or 0.0)
@@ -150,9 +152,9 @@ def main(argv: list[str] | None = None) -> int:
         row("ریسک صدک ۹۰ $", "risk_p90_usd", "{:.2f}")
         row("بیشترین ریسک $", "risk_max_usd", "{:.2f}")
         row("تعداد ریسک > ۱٫۵× میانه", "risk_over_1_5x", "{}")
-        row("SL در ATR", "sl_atr_median", "{:.2f}")
-        row("SL اولیه در ATR", "sl_atr_initial", "{:.2f}")
-        row("SL نهایی در ATR", "sl_atr_final", "{:.2f}")
+        row("SL ورود در ATR", "sl_atr_median", "{:.2f}")
+        row("SL لحظهٔ بستن در ATR", "sl_atr_initial", "{:.2f}")
+        row("SL نهایی (تریلی) در ATR", "sl_atr_final", "{:.2f}")
         row("میانگین R", "r_mean", "{:+.3f}")
         row("جمع R", "r_sum", "{:+.2f}")
         row("برد% (R>0)", "win_pct", "{}%")
