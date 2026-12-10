@@ -26,10 +26,27 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from trade_mcp.bridge.native import DEFAULT_URL, NativeBridge, records  # noqa: E402
+from trade_mcp.config import Config, load_dotenv  # noqa: E402
 from trade_mcp.mcpclient import McpHttpClient  # noqa: E402
 
 
+def _load_env() -> Config:
+    """The live repo's .env holds MCP_TOKEN; load it before Config.from_env()."""
+    for candidate in (
+        ROOT / ".env",
+        Path.home() / "trade-mcp-live" / ".env",
+        Path.home() / "trade-mcp" / ".env",
+    ):
+        load_dotenv(candidate)
+    return Config.from_env()
+
+
 def _client(url: str, token: str) -> McpHttpClient:
+    if not token:
+        raise SystemExit(
+            "MCP_TOKEN is empty. Put it in ~/trade-mcp-live/.env (MCP_TOKEN=...) "
+            "or pass --token. The key is in MT5: Tools > Options > MCP."
+        )
     return McpHttpClient(url=url, token=token, timeout=15.0).connect()
 
 
@@ -101,8 +118,8 @@ def _tick_probe(bridge: NativeBridge, symbol: str, dt_from: str, dt_to: str) -> 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", default=DEFAULT_URL)
-    parser.add_argument("--token", default="")
+    parser.add_argument("--url", default="", help="default: MCP_URL from .env")
+    parser.add_argument("--token", default="", help="default: MCP_TOKEN from .env")
     parser.add_argument("--list-tools", action="store_true")
     parser.add_argument("--pattern", default="", help="substring, e.g. CRUDE")
     parser.add_argument("--symbol", default="", help="exact symbol")
@@ -112,11 +129,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ticks", action="store_true", help="also probe tick-history tools")
     args = parser.parse_args(argv)
 
+    cfg = _load_env()
+    url = args.url or cfg.mcp_url or DEFAULT_URL
+    token = args.token or cfg.mcp_token
     if args.list_tools:
-        _list_tools(args.url, args.token)
+        _list_tools(url, token)
         return 0
 
-    bridge = NativeBridge(url=args.url, token=args.token, default_symbol=args.symbol or "NAS100_i")
+    bridge = NativeBridge(url=url, token=token, default_symbol=args.symbol or "NAS100_i")
     try:
         if args.pattern:
             _symbols(bridge, args.pattern)
