@@ -161,7 +161,8 @@ def _safe(symbol: str) -> str:
     return "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in symbol)
 
 
-def _files(data_dir: Path, symbol: str, day_from: str, day_to: str) -> list[Path]:
+def _files(data_dir: Path, symbol: str, day_from: str, day_to: str,
+           month: str = "") -> list[Path]:
     folder = data_dir / _safe(symbol)
     if not folder.is_dir():
         return []
@@ -173,6 +174,8 @@ def _files(data_dir: Path, symbol: str, day_from: str, day_to: str) -> list[Path
         if day_from and day < day_from:
             continue
         if day_to and day >= day_to:
+            continue
+        if month and not day.startswith(month):
             continue
         out.append(path)
     return out
@@ -245,7 +248,7 @@ class _FakeEngine:
 
 
 def _build_real_engine(symbol: str, ref_spread: float, mid_price: float, capital: float,
-                       risk_mult: float, model: str) -> Any:
+                       risk_mult: float, model: str, scale_mult: float = 1.0) -> Any:
     from trade_mcp.multi_symbol_aw_v4 import (  # noqa: PLC0415
         GOLD_REF_SPREAD,
         NormalizedAllWeatherV5,
@@ -258,7 +261,9 @@ def _build_real_engine(symbol: str, ref_spread: float, mid_price: float, capital
     if spec is None:
         raise SystemExit(f"{symbol}: no Alpari spec -> cannot size the engine")
     usd = float(spec.usd_per_price_unit(mid_price))
-    price_scale = max(ref_spread / GOLD_REF_SPREAD, 1e-7)
+    # ``scale_mult`` > 1 widens the stop (and the sizing follows) without touching
+    # the engine source: used by --atr-scale to make the stop track volatility.
+    price_scale = max(ref_spread / GOLD_REF_SPREAD, 1e-7) * float(scale_mult)
     lot_scale, q_lot, _sl, _clamped = compute_risk_parity_lot_scale(
         price_scale=price_scale,
         usd_per_price_unit=usd,
@@ -285,8 +290,11 @@ def _build_real_engine(symbol: str, ref_spread: float, mid_price: float, capital
 
 
 def replay_symbol(*, symbol: str, data_dir: Path, day_from: str, day_to: str, capital: float,
-                  risk_mult: float, model: str, reset_on_gap: bool, fake: bool) -> dict[str, Any]:
-    files = _files(data_dir, symbol, day_from, day_to)
+                  risk_mult: float, model: str, reset_on_gap: bool, fake: bool,
+                  files: list[Path] | None = None, scale_mult: float = 1.0,
+                  quiet: bool = False) -> dict[str, Any]:
+    if files is None:
+        files = _files(data_dir, symbol, day_from, day_to)
     if not files:
         return {"ok": False, "symbol": symbol, "reason": "no tick files in window", "waves": []}
 
@@ -296,7 +304,7 @@ def replay_symbol(*, symbol: str, data_dir: Path, day_from: str, day_to: str, ca
         usd = price_scale = lot_scale = 1.0
     else:
         engine, usd, price_scale, lot_scale = _build_real_engine(
-            symbol, ref_spread, mid_price, capital, risk_mult, model)
+            symbol, ref_spread, mid_price, capital, risk_mult, model, scale_mult)
 
     prev_ts = -1.0
     m1_win: deque[list[float]] = deque(maxlen=220)
@@ -339,7 +347,7 @@ def replay_symbol(*, symbol: str, data_dir: Path, day_from: str, day_to: str, ca
             last_ts = ts
             last_bid, last_ask = bid, ask
             ticks += 1
-        if index % 20 == 0 or index == len(files):
+        if not quiet and (index % 20 == 0 or index == len(files)):
             print(f"[{symbol}] {index}/{len(files)} files, {ticks:,} ticks", file=sys.stderr, flush=True)
 
     engine.close_open(last_ts + 1.0, last_bid, last_ask, reason="eof_ticks")
@@ -359,6 +367,91 @@ def replay_symbol(*, symbol: str, data_dir: Path, day_from: str, day_to: str, ca
         "engine": "fake" if fake else "v5_m5_pullback",
         "waves": waves,
     }
+
+
+def monthly_atr(data_dir: Path, symbol: str, shift_mode: str,
+                day_from: str = "", day_to: str = "") -> dict[str, float]:
+    """Median M1 range (ATR proxy) per broker month -- the volatility ruler."""
+    files = _files(data_dir, symbol, day_from, day_to)
+    ranges: dict[str, list[float]] = defaultdict(list)
+    for path in files:
+        cur_min: int | None = None
+        hi = lo = 0.0
+        month_of_minute = ""
+        for ts, bid, ask in _iter_ticks(path):
+            mid = 0.5 * (bid + ask)
+            minute = int(ts // 60) * 60
+            month = _hz(minute + label_shift(minute, shift_mode), TEHRAN).strftime("%Y-%m")
+            if cur_min is None:
+                cur_min, hi, lo, month_of_minute = minute, mid, mid, month
+            elif minute != cur_min:
+                if hi >= lo > 0:
+                    ranges[month_of_minute].append(hi - lo)
+                cur_min, hi, lo, month_of_minute = minute, mid, mid, month
+            else:
+                hi = max(hi, mid)
+                lo = min(lo, mid)
+        if hi >= lo > 0:
+            ranges[month_of_minute].append(hi - lo)
+    return {month: statistics.median(values) for month, values in ranges.items() if values}
+
+
+def replay_symbol_atr_scale(*, symbol: str, data_dir: Path, day_from: str, day_to: str,
+                            capital: float, risk_mult: float, model: str, reset_on_gap: bool,
+                            fake: bool, shift_mode: str,
+                            mode: str = "causal") -> dict[str, Any]:
+    """Replay month by month with ``price_scale`` multiplied by ATR(month)/ATR(median).
+
+    The engine's stop is a fixed multiple of the *spread*; here the same stop is
+    re-anchored to the month's own volatility, and the lot is re-derived so the
+    dollar risk stays at the engine's reference. Month boundaries restart the
+    engine state -- that is the price of per-month sizing.
+    """
+    atr = monthly_atr(data_dir, symbol, shift_mode, day_from, day_to)
+    if not atr:
+        return {"ok": False, "symbol": symbol, "reason": "no ticks for ATR", "waves": []}
+    ref = statistics.median(atr.values())
+    waves: list[dict[str, Any]] = []
+    ticks = 0
+    first_ts = 0.0
+    last_tsmain = 0.0
+    multipliers = {}
+    known: list[float] = []
+    for month in sorted(atr):
+        if mode == "month":
+            # PROOF OF CONCEPT ONLY: uses the month's own realised volatility,
+            # which nobody knows while that month is trading (look-ahead).
+            mult = atr[month] / ref if ref > 0 else 1.0
+        else:
+            # CAUSAL: only months that already finished may size the next month.
+            if len(known) < 2:
+                mult = 1.0
+            else:
+                ref_known = statistics.median(known)
+                mult = (known[-1] / ref_known) if ref_known > 0 else 1.0
+            mult = max(0.5, min(2.0, mult))
+        known.append(atr[month])
+        multipliers[month] = round(mult, 4)
+        part = replay_symbol(symbol=symbol, data_dir=data_dir, day_from=day_from, day_to=day_to,
+                             capital=capital, risk_mult=risk_mult, model=model,
+                             reset_on_gap=reset_on_gap, fake=fake,
+                             files=_files(data_dir, symbol, day_from, day_to, month=month),
+                             scale_mult=mult, quiet=True)
+        if not part.get("ok"):
+            continue
+        waves.extend(part["waves"])
+        ticks += int(part.get("ticks") or 0)
+        if part.get("first_ts"):
+            first_ts = part["first_ts"] if not first_ts else min(first_ts, part["first_ts"])
+        last_tsmain = max(last_tsmain, float(part.get("last_ts") or 0.0))
+        print(f"[{symbol}] {month}: ATR={atr[month]:.4f} scale_mult={mult:.3f} "
+              f"trades={len(part['waves'])}  [{mode}]", file=sys.stderr, flush=True)
+    return {"ok": True, "symbol": symbol, "files": 0, "ticks": ticks,
+            "first_ts": first_ts, "last_ts": last_tsmain,
+            "spread_median_price": None, "usd_per_price_unit": None,
+            "price_scale": None, "lot_scale": None,
+            "engine": "fake" if fake else "v5_m5_pullback", "atr_scale": multipliers,
+            "waves": waves}
 
 
 # ---------------------------------------------------------------------------
@@ -881,6 +974,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--risk-mult", type=float, default=1.0)
     parser.add_argument("--model", default="v5_m5_pullback")
     parser.add_argument("--reset-on-gap", action="store_true")
+    parser.add_argument("--atr-scale", action="store_true",
+                        help="re-anchor the stop to volatility (A/B test)")
+    parser.add_argument("--atr-scale-mode", choices=["causal", "month"], default="causal",
+                        help="causal = only finished months size the next one (honest); "
+                             "month = the month's own ATR (look-ahead, proof of concept)")
     parser.add_argument("--min-trades", type=int, default=6)
     parser.add_argument("--time-mode", choices=["auto", "fixed", "eet_dst"], default="auto",
                         help="hour labels: auto uses the audit verdict for broker DST")
@@ -910,10 +1008,18 @@ def main(argv: list[str] | None = None) -> int:
 
     aggregates: list[dict[str, Any]] = []
     for symbol in args.symbols:
-        result = replay_symbol(symbol=symbol, data_dir=Path(args.data_dir).expanduser(),
-                               day_from=args.day_from, day_to=args.day_to,
-                               capital=args.capital, risk_mult=args.risk_mult, model=args.model,
-                               reset_on_gap=args.reset_on_gap, fake=args.fake_engine)
+        if args.atr_scale:
+            result = replay_symbol_atr_scale(
+                symbol=symbol, data_dir=Path(args.data_dir).expanduser(),
+                day_from=args.day_from, day_to=args.day_to, capital=args.capital,
+                risk_mult=args.risk_mult, model=args.model, reset_on_gap=args.reset_on_gap,
+                fake=args.fake_engine, shift_mode=shift, mode=args.atr_scale_mode)
+        else:
+            result = replay_symbol(symbol=symbol, data_dir=Path(args.data_dir).expanduser(),
+                                   day_from=args.day_from, day_to=args.day_to,
+                                   capital=args.capital, risk_mult=args.risk_mult,
+                                   model=args.model, reset_on_gap=args.reset_on_gap,
+                                   fake=args.fake_engine)
         if not result.get("ok"):
             print(f"[SKIP] {symbol}: {result.get('reason')}", file=sys.stderr, flush=True)
             aggregates.append({"symbol": symbol, "ok": False, "reason": result.get("reason")})
