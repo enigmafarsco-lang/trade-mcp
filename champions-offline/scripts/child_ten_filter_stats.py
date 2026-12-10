@@ -23,7 +23,7 @@ import bisect
 import json
 import math
 import sys
-from datetime import datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -70,6 +70,22 @@ def rel_bucket(ts, tz_name, open_time):
     open_dt = datetime(local.year, local.month, local.day,
                        open_time.hour, open_time.minute, tzinfo=tz)
     return int(math.floor((float(ts) - open_dt.timestamp()) / 3600.0))
+
+
+WINTER_REF = date(2026, 12, 15)  # reference dates for clock conversion (DST differs by season)
+SUMMER_REF = date(2026, 7, 15)
+
+
+def clock_window(tz_name, open_time, b, ref, offset_h):
+    """Clock window of session-relative bucket b (one hour wide).
+    offset_h=None -> the session's own local clock (London or New York);
+    otherwise a fixed UTC offset in hours (0 = UTC, 3.5 = Tehran)."""
+    s = datetime(ref.year, ref.month, ref.day, open_time.hour, open_time.minute,
+                 tzinfo=ZoneInfo(tz_name)) + timedelta(hours=b)
+    if offset_h is not None:
+        s = s.astimezone(timezone.utc) + timedelta(hours=offset_h)
+    e = s + timedelta(hours=1)
+    return f"{s:%H:%M}-{e:%H:%M}"
 
 
 def apply_cooldown(trades, trigger_n, cooldown):
@@ -119,6 +135,10 @@ def main():
     ap.add_argument("--warm-days", type=float, default=0.0,
                     help="with --start: replay only from (start - N days) instead of the whole CSV "
                          "(engine needs ~2 weeks of context; 21 is safe). 0 = whole CSV")
+    ap.add_argument("--broker-winter", type=float, default=2.0,
+                    help="MT5 server offset from UTC in December (check TimeCurrent()-TimeGMT() on the terminal)")
+    ap.add_argument("--broker-summer", type=float, default=3.0,
+                    help="MT5 server offset from UTC in July")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -255,6 +275,47 @@ def main():
                 d[0] += 1
                 d[1] += t["net_after_cost_usd"]
             bad[sname] = {b for b, (n, net) in stats.items() if net < 0 and n >= a.min_bucket_n}
+
+        # per-bucket table over ALL mothers, before any filter: exactly what the bad-hour rule would remove
+        bucket_out = {}
+        for sname, tz_name, open_time in SESSIONS:
+            agg = {}
+            for t in moms:
+                d = agg.setdefault(t[f"_rel_{sname}"], {"n": 0, "bwin": 0, "mnet": 0.0, "cnet": 0.0, "bgp": 0.0, "bgl": 0.0})
+                bt = t["net_after_cost_usd"] + t["_child_usd"]
+                d["n"] += 1
+                d["mnet"] += t["net_after_cost_usd"]
+                d["cnet"] += t["_child_usd"]
+                if bt > 0:
+                    d["bwin"] += 1
+                    d["bgp"] += bt
+                else:
+                    d["bgl"] += bt
+            print(f"\n===== {name}: {sname} hour buckets (all {len(moms)} mothers, BEFORE any filter) =====")
+            print(f"  {'bkt':>4} {'local '+sname:<22} {'trades':>6} {'basketWin%':>10} {'mNet$':>10} {'childNet$':>10} "
+                  f"{'basketNet$':>11} {'profit$':>10} {'loss$':>10} | {'UTC Dec':<11} {'UTC Jul':<11} | {'broker Dec':<11} {'broker Jul':<11} | {'Tehran':<11}")
+            out = []
+            for b in sorted(agg):
+                d = agg[b]
+                n = d["n"]
+                bnet = round(d["bgp"] + d["bgl"], 2)
+                wpct = round(100.0 * d["bwin"] / n, 1) if n else 0.0
+                loc = clock_window(tz_name, open_time, b, WINTER_REF, None)
+                u_w = clock_window(tz_name, open_time, b, WINTER_REF, 0.0)
+                u_s = clock_window(tz_name, open_time, b, SUMMER_REF, 0.0)
+                b_w = clock_window(tz_name, open_time, b, WINTER_REF, a.broker_winter)
+                b_s = clock_window(tz_name, open_time, b, SUMMER_REF, a.broker_summer)
+                teh = clock_window(tz_name, open_time, b, WINTER_REF, 3.5)
+                print(f"  {b:>4} {loc:<22} {n:>6} {wpct:>9.1f}% {d['mnet']:>+10.2f} {d['cnet']:>+10.2f} "
+                      f"{bnet:>+11.2f} {d['bgp']:>+10.2f} {d['bgl']:>+10.2f} | {u_w:<11} {u_s:<11} | {b_w:<11} {b_s:<11} | {teh:<11}")
+                out.append({"bucket": b, "local": loc, "trades": n, "basket_won": d["bwin"], "basket_win_pct": wpct,
+                            "mother_net": round(d["mnet"], 2), "child_net": round(d["cnet"], 2), "basket_net": bnet,
+                            "basket_profit": round(d["bgp"], 2), "basket_loss": round(d["bgl"], 2),
+                            "utc_dec": u_w, "utc_jul": u_s, "broker_dec": b_w, "broker_jul": b_s, "tehran": teh})
+            bucket_out[sname] = out
+        report.setdefault("bucket_table", {})[name] = bucket_out
+        print(f"  notes: UTC = CSV clock (ExportSymbolsM1 already converted server time to UTC). "
+              f"broker = UTC+{a.broker_winter:g} (Dec) / UTC+{a.broker_summer:g} (Jul); verify on terminal. Tehran = UTC+3:30 fixed.")
 
         bad_sets = bad
 
