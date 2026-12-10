@@ -69,12 +69,17 @@ def main():
           f"{datetime.fromtimestamp(anchor, tz=TEHRAN):%H:%M})", flush=True)
 
     # ---- layout (live algorithm) ----------------------------------------
-    lp = Path(a.layout).expanduser() if a.layout else default_layout_path(a.symbol)
+    cached = Path.home() / f"paper_layout_{a.symbol}.json"
+    if a.layout:
+        lp = Path(a.layout).expanduser()
+    else:
+        lp = next((c for c in (default_layout_path(a.symbol), cached) if c.exists()),
+                  default_layout_path(a.symbol))
     if lp.exists():
         layout = json.loads(lp.read_text(encoding="utf-8"))
         print(f"layout: {lp}  (mothers={layout.get('mothers')})", flush=True)
     else:
-        lp = Path.home() / f"paper_layout_{a.symbol}.json"
+        lp = cached
         print("layout: not found -> computing ONCE from full history "
               "(slow, only the first time)…", flush=True)
         layout = clt.compute_layout(bars, spreads, idx, spec, symbol=a.symbol,
