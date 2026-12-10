@@ -129,6 +129,40 @@ def _worst(symbol: str, label: str, waves: list[dict[str, Any]], n: int) -> None
         )
 
 
+def _hour_of(wave: dict[str, Any], offset_hours: int) -> int | None:
+    """Entry hour in broker-server time (opened_at, falling back to closed_at)."""
+    ts = wave.get("opened_at") or wave.get("closed_at")
+    if not isinstance(ts, (int, float)) or ts <= 0:
+        return None
+    return int(((float(ts) + offset_hours * 3600.0) % 86400.0) // 3600.0)
+
+
+def _by_hour(symbol: str, label: str, waves: list[dict[str, Any]], offset_hours: int) -> None:
+    """Which hours of the day actually pay, in server time -- sessions are not uniform."""
+    buckets: dict[int, list[float]] = {}
+    for w in waves:
+        h = _hour_of(w, offset_hours)
+        if h is None:
+            continue
+        buckets.setdefault(h, []).append(float(w.get("net_pnl_usd") or 0.0))
+    if not buckets:
+        return
+    print(f"\n**ساعت‌به‌ساعت — {symbol} ({label}) · ساعت سرور (UTC+{offset_hours}):**\n")
+    print("| ساعت | معامله | برد / باخت | وین‌ریت | سود خالص |")
+    print("|---|---|---|---|---|")
+    for hour in sorted(buckets):
+        pnls = buckets[hour]
+        wins = sum(1 for p in pnls if p > 0)
+        print(
+            f"| {hour:02d} | {len(pnls)} | {wins} / {len(pnls) - wins} "
+            f"| {100.0 * wins / len(pnls):.0f}% | {_money(sum(pnls))} |"
+        )
+    ranked = sorted(buckets.items(), key=lambda kv: -sum(kv[1]))
+    best = " · ".join(f"{h:02d}:۰۰ {_money(sum(v))}" for h, v in ranked[:3])
+    worst = " · ".join(f"{h:02d}:۰۰ {_money(sum(v))}" for h, v in ranked[-3:][::-1])
+    print(f"\n> سودده‌ترین ساعت‌ها: {best}\n>\n> ضررده‌ترین ساعت‌ها: {worst}")
+
+
 def _table(symbol: str, label: str, waves: list[dict[str, Any]], short: bool = False) -> None:
     total = _block(waves)
     engines: dict[str, list[dict[str, Any]]] = {}
@@ -190,6 +224,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--arm", action="append", required=True, metavar="LABEL=JSON")
     parser.add_argument("--short", action="store_true",
                         help="only the five lines that matter: trades, W/L, win%, net $, days")
+    parser.add_argument("--by-hour", action="store_true",
+                        help="also break each arm down by entry hour (server time)")
+    parser.add_argument("--tz-offset", type=int, default=3,
+                        help="broker server offset from UTC in hours (default 3)")
     parser.add_argument("--worst", type=int, default=0, metavar="N",
                         help="also list the N worst trades per symbol (day, engine, reason, $)")
     args = parser.parse_args(argv)
@@ -211,6 +249,8 @@ def main(argv: list[str] | None = None) -> int:
         for label, table in arms:
             if symbol in table:
                 _table(symbol, label, table[symbol], short=args.short)
+                if args.by_hour:
+                    _by_hour(symbol, label, table[symbol], args.tz_offset)
                 if args.worst > 0 and not args.short:
                     _worst(symbol, label, table[symbol], args.worst)
     print()
