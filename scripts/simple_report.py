@@ -129,7 +129,7 @@ def _worst(symbol: str, label: str, waves: list[dict[str, Any]], n: int) -> None
         )
 
 
-def _table(symbol: str, label: str, waves: list[dict[str, Any]]) -> None:
+def _table(symbol: str, label: str, waves: list[dict[str, Any]], short: bool = False) -> None:
     total = _block(waves)
     engines: dict[str, list[dict[str, Any]]] = {}
     for w in waves:
@@ -145,6 +145,12 @@ def _table(symbol: str, label: str, waves: list[dict[str, Any]]) -> None:
         print(f"| {title} | " + " | ".join(render(b) for _, b in cols) + " |")
 
     row("معامله", lambda b: str(b["n"]))
+    if short:
+        row("برد / باخت", lambda b: f"{b['wins']} / {b['losses']}")
+        row("وین‌ریت", lambda b: f"{b['win_pct']:.1f}%")
+        row("سود خالص", lambda b: _money(b["net"]))
+        row("روزهای معامله", lambda b: str(len(b["days"])))
+        return
     row("برد", lambda b: str(b["wins"]))
     row("باخت", lambda b: str(b["losses"]))
     row("وین‌ریت", lambda b: f"{b['win_pct']:.1f}%")
@@ -182,6 +188,8 @@ def _table(symbol: str, label: str, waves: list[dict[str, Any]]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--arm", action="append", required=True, metavar="LABEL=JSON")
+    parser.add_argument("--short", action="store_true",
+                        help="only the five lines that matter: trades, W/L, win%, net $, days")
     parser.add_argument("--worst", type=int, default=0, metavar="N",
                         help="also list the N worst trades per symbol (day, engine, reason, $)")
     args = parser.parse_args(argv)
@@ -202,8 +210,8 @@ def main(argv: list[str] | None = None) -> int:
     for symbol in symbols:
         for label, table in arms:
             if symbol in table:
-                _table(symbol, label, table[symbol])
-                if args.worst > 0:
+                _table(symbol, label, table[symbol], short=args.short)
+                if args.worst > 0 and not args.short:
                     _worst(symbol, label, table[symbol], args.worst)
     print()
     return 0
