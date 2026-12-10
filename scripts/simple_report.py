@@ -84,8 +84,30 @@ def _arm(path: Path) -> dict[str, list[dict[str, Any]]]:
     for item in items or []:
         if not isinstance(item, dict) or not item.get("symbol"):
             continue
-        out[str(item["symbol"])] = list(item.get("waves") or [])
+        usd = float(item.get("usd_per_price_unit") or 1.0)
+        waves = list(item.get("waves") or [])
+        for w in waves:
+            w["_usd"] = usd
+        out[str(item["symbol"])] = waves
     return out
+
+
+def _stamp(wave: dict[str, Any], key: str) -> str:
+    iso = str(wave.get(key) or "")
+    return f"{iso[5:10]} {iso[11:16]}" if len(iso) >= 16 else "?"
+
+
+def _past_stop_usd(wave: dict[str, Any]) -> float:
+    """How much of the loss came from filling BEYOND the stop level (a gap), in dollars."""
+    stop = float(wave.get("stop_at_entry") or 0.0)
+    exit_px = float(wave.get("exit_price") or 0.0)
+    vol = float(wave.get("total_volume") or 0.0)
+    usd = float(wave.get("_usd") or 1.0)
+    if not stop or not exit_px or not vol:
+        return 0.0
+    side = str(wave.get("side") or "")
+    over = (stop - exit_px) if side == "buy" else (exit_px - stop)
+    return over * vol * usd if over > 0 else 0.0
 
 
 def _worst(symbol: str, label: str, waves: list[dict[str, Any]], n: int) -> None:
@@ -93,12 +115,17 @@ def _worst(symbol: str, label: str, waves: list[dict[str, Any]], n: int) -> None
     if not rows:
         return
     print(f"\n**بدترین معامله‌ها — {symbol} ({label}):**\n")
-    print("| روز | موتور | دلیل بستن | نتیجه |")
-    print("|---|---|---|---|")
+    print("| روز | موتور | دلیل بستن | نتیجه | ورود | خروج | نگه‌داری | قیمت ورود | قیمت بستن | حد ضرر | عبور از حد ضرر |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
     for w in rows:
+        hold = float(w.get("hold_seconds") or 0.0) / 60.0
+        past = _past_stop_usd(w)
         print(
             f"| {_day(w)} | `{_engine(w)}` | `{w.get('exit_reason') or '?'}` "
-            f"| {_money(float(w.get('net_pnl_usd') or 0.0))} |"
+            f"| {_money(float(w.get('net_pnl_usd') or 0.0))} "
+            f"| {_stamp(w, 'opened_utc')} | {_stamp(w, 'closed_utc')} | {hold:.0f}د "
+            f"| {float(w.get('avg_entry') or 0.0):.3f} | {float(w.get('exit_price') or 0.0):.3f} "
+            f"| {float(w.get('stop_at_entry') or 0.0):.3f} | {_money(past)} |"
         )
 
 
