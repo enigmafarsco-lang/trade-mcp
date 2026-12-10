@@ -86,6 +86,8 @@ def main(argv: list[str] | None = None) -> int:
         print(row("میانگین برد $", lambda i: f"{i.get('_avg_win', 0.0):+.2f}" if i.get("_has_waves") else "—"))
         print(row("میانگین باخت $", lambda i: f"{i.get('_avg_loss', 0.0):+.2f}" if i.get("_has_waves") else "—"))
         print(row("نسبت برد/باخت", lambda i: f"{i.get('_payoff', 0.0):.2f}" if i.get("_has_waves") else "—"))
+        print(row("نرخ برد سربه‌سر", lambda i: f"{100.0 / (1.0 + i['_payoff']):.1f}%" if i.get("_has_waves") and i.get("_payoff") else "—"))
+        print(row("حاشیه تا سربه‌سر", lambda i: f"{i.get('win_rate_pct', 0.0) - 100.0 / (1.0 + i['_payoff']):+.1f} واحد" if i.get("_has_waves") and i.get("_payoff") else "—"))
         print(row("بیشترین افت $", lambda i: f"{float(i.get('max_dd_usd') or 0.0):.2f}"))
         for label, table in arms:
             item = table.get(symbol) or {}
