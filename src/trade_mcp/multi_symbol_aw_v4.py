@@ -619,7 +619,18 @@ class NormalizedAllWeatherV4:
         ls = self.lot_scale
         d = max(1, min(6, int(self.digits)))
         w = dict(raw_wave)
-        for pk in ("avg_entry", "leg1_entry", "exit_price", "stop_final"):
+        for pk in (
+            "avg_entry",
+            "leg1_entry",
+            "exit_price",
+            "stop_final",
+            # diagnostic fields added by the legacy engines; they are in native
+            # symbol prices too, so they must be scaled like the rest or the
+            # risk column mixes normalized and native units.
+            "stop_initial",
+            "stop_at_entry",
+            "atr_at_entry",
+        ):
             if pk in w and isinstance(w[pk], (int, float)):
                 w[pk] = round(float(w[pk]) * s, d)
         if "total_volume" in w and isinstance(w["total_volume"], (int, float)):

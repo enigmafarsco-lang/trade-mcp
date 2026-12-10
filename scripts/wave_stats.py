@@ -38,6 +38,25 @@ def _pct(values: list[float], p: float) -> float:
     return ordered[index]
 
 
+
+def _engine_rows(
+    measured: dict[str, list[float]],
+    totals: dict[str, int],
+    skipped: dict[str, int],
+) -> dict[str, dict[str, Any]]:
+    """Per-engine R summary, including engines whose waves carry no stop (n=0)."""
+    rows = {
+        name: {
+            "n": len(measured.get(name, [])),
+            "r_sum": round(sum(measured.get(name, [])), 2),
+            "total": total,
+            "no_risk": skipped.get(name, 0),
+        }
+        for name, total in totals.items()
+    }
+    return dict(sorted(rows.items(), key=lambda kv: (-kv[1]["n"], kv[0])))
+
+
 def _arm(path: Path) -> dict[str, dict[str, Any]]:
     data = json.loads(path.read_text(encoding="utf-8"))
     items = data.get("symbols") if isinstance(data, dict) else data
@@ -56,8 +75,12 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
         rs: list[float] = []
         holds: list[float] = []
         by_engine: dict[str, list[float]] = {}
+        engine_total: dict[str, int] = {}
+        engine_skipped: dict[str, int] = {}
         volumes: list[float] = []
         for wave in item.get("waves") or []:
+            engine = str(wave.get("engine_label") or wave.get("engine") or "?")
+            engine_total[engine] = engine_total.get(engine, 0) + 1
             entry = float(wave.get("avg_entry") or 0.0)
             # stop_at_entry is the stop AT CLOSE TIME (trail/BE already moved it).
             # Only stop_initial is the protective distance the trade actually carried.
@@ -67,6 +90,7 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
             pnl = float(wave.get("net_pnl_usd") or 0.0)
             if not entry or not stop or not volume:
                 skipped += 1
+                engine_skipped[engine] = engine_skipped.get(engine, 0) + 1
                 continue
             distance = abs(entry - stop)
             risk = distance * volume * usd
@@ -74,7 +98,6 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
                 continue
             risks.append(risk)
             rs.append(pnl / risk)
-            engine = str(wave.get("engine_label") or wave.get("engine") or "?")
             by_engine.setdefault(engine, []).append(pnl / risk)
             volumes.append(volume)
             if atr > 0:
@@ -107,8 +130,7 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
             "win_pct": round(100.0 * sum(1 for r in rs if r > 0) / len(rs), 1) if rs else 0.0,
             "volume_median": round(_median(volumes), 3),
             "hold_median_min": round(_median(holds) / 60.0, 1) if holds else 0.0,
-            "by_engine": {name: {"n": len(vals), "r_sum": round(sum(vals), 2)}
-                          for name, vals in sorted(by_engine.items(), key=lambda kv: -len(kv[1]))},
+            "by_engine": _engine_rows(by_engine, engine_total, engine_skipped),
         }
     return out
 
@@ -166,15 +188,29 @@ def main(argv: list[str] | None = None) -> int:
             covered.append("—" if not item else f"{item['n']}/{item['waves_total']}")
         print("| پوشش (قابل‌محاسبه/کل) | " + " | ".join(covered) + " |")
 
+        # Guard against unit bugs: a risk that is orders of magnitude above the median
+        # means the wave mixed normalized and native prices (or lots), so R is garbage.
+        for label, table in arms:
+            item = table.get(symbol)
+            if not item or not item["risk_median_usd"]:
+                continue
+            ratio = item["risk_max_usd"] / item["risk_median_usd"]
+            if ratio > 10.0:
+                print(f"> هشدار [{label}]: بیشترین ریسک {ratio:.0f}× میانه است — واحد نرمال/نیتیو قاطی شده.")
+
         if args.by_engine:
             for label, table in arms:
                 item = table.get(symbol) or {}
                 engines = item.get("by_engine") or {}
                 if not engines:
                     continue
-                print(f"\n**موتور — {label}:** " + " · ".join(
-                    f"`{name}` {info['n']} معامله، جمع R {info['r_sum']:+.2f}"
-                    for name, info in engines.items()))
+                parts = []
+                for name, info in engines.items():
+                    extra = ""
+                    if info.get("no_risk"):
+                        extra = f"، {info['no_risk']} بدون ریسک"
+                    parts.append(f"`{name}` {info['n']} معامله، جمع R {info['r_sum']:+.2f}{extra}")
+                print(f"\n**موتور — {label}:** " + " · ".join(parts))
     print()
     return 0
 
