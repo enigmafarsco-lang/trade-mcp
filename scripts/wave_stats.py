@@ -44,6 +44,7 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
         sl_atr: list[float] = []
         rs: list[float] = []
         holds: list[float] = []
+        by_engine: dict[str, list[float]] = {}
         volumes: list[float] = []
         for wave in item.get("waves") or []:
             entry = float(wave.get("avg_entry") or 0.0)
@@ -59,6 +60,8 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
                 continue
             risks.append(risk)
             rs.append(pnl / risk)
+            engine = str(wave.get("engine_label") or wave.get("engine") or "?")
+            by_engine.setdefault(engine, []).append(pnl / risk)
             volumes.append(volume)
             if atr > 0:
                 sl_atr.append(distance / atr)
@@ -75,6 +78,8 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
             "win_pct": round(100.0 * sum(1 for r in rs if r > 0) / len(rs), 1) if rs else 0.0,
             "volume_median": round(_median(volumes), 3),
             "hold_median_min": round(_median(holds) / 60.0, 1) if holds else 0.0,
+            "by_engine": {name: {"n": len(vals), "r_sum": round(sum(vals), 2)}
+                          for name, vals in sorted(by_engine.items(), key=lambda kv: -len(kv[1]))},
         }
     return out
 
@@ -82,6 +87,8 @@ def _arm(path: Path) -> dict[str, dict[str, Any]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--arm", action="append", required=True, metavar="LABEL=JSON")
+    parser.add_argument("--by-engine", action="store_true",
+                        help="also break each symbol down by the engine label that traded it")
     args = parser.parse_args(argv)
 
     arms: list[tuple[str, dict[str, dict[str, Any]]]] = []
@@ -118,6 +125,16 @@ def main(argv: list[str] | None = None) -> int:
         row("برد% (R>0)", "win_pct", "{}%")
         row("حجم میانه (لات)", "volume_median", "{}")
         row("میانهٔ نگه‌داری (دقیقه)", "hold_median_min", "{}")
+
+        if args.by_engine:
+            for label, table in arms:
+                item = table.get(symbol) or {}
+                engines = item.get("by_engine") or {}
+                if not engines:
+                    continue
+                print(f"\n**موتور — {label}:** " + " · ".join(
+                    f"`{name}` {info['n']} معامله، جمع R {info['r_sum']:+.2f}"
+                    for name, info in engines.items()))
     print()
     return 0
 
