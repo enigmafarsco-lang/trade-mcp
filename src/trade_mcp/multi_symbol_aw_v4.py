@@ -24,7 +24,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from trade_mcp.all_weather_paper import AllWeatherPaperSuite, env_stop_overrides
+from trade_mcp.all_weather_paper import (
+    AllWeatherPaperSuite,
+    env_latency_overrides,
+    env_stop_overrides,
+)
 from trade_mcp.crypto_wave_engine import CryptoWaveConfig, CryptoWaveEngine
 from trade_mcp.m1_momentum import atr_series, clean_ohlcv_bars, compute_m1_impulse, ema_series
 from trade_mcp.m5_candle_trend_engine import (
@@ -390,23 +394,35 @@ def _scale_m1_context(m1_ctx: dict[str, Any], price_scale: float) -> dict[str, A
     return out
 
 
-def _apply_wrapper_stop_floor(eng: Any) -> None:
-    """Map TRADE_MCP_SL_MIN_ATR onto the engines the wrapper builds itself.
+def _apply_wrapper_env_overrides(eng: Any) -> None:
+    """Map the TRADE_MCP_* knobs onto the engines the wrapper builds itself.
 
     The M5 candle engine is constructed by the wrapper, not by AllWeatherPaperSuite,
-    so the suite's override pass never saw it -- which is exactly the engine that owns
-    most of the real closes.
+    so the suite's override passes never saw it -- and that is the engine owning most
+    of the real closes. Both families of knobs have to be applied here:
+
+    * the ATR stop floor (`TRADE_MCP_SL_MIN_ATR`),
+    * the quote-level exits (`TRADE_MCP_M5_GIVEBACK_ATR`, reseed, cooldown...).
+
+    Until this pass existed, setting either variable changed nothing on this path.
     """
-    overrides = env_stop_overrides()
-    mult = float(overrides.get("min_sl_atr_mult") or 0.0)
-    if mult <= 0.0:
-        return
     m5 = getattr(eng, "m5_engine", None)
-    if m5 is not None and hasattr(m5.cfg, "min_stop_atr_mult"):
-        m5.cfg.min_stop_atr_mult = mult
     crypto = getattr(eng, "crypto_engine", None)
-    if crypto is not None and hasattr(crypto.cfg, "min_stop_atr_mult"):
-        crypto.cfg.min_stop_atr_mult = mult
+
+    mult = float(env_stop_overrides().get("min_sl_atr_mult") or 0.0)
+    if mult > 0.0:
+        for engine in (m5, crypto):
+            if engine is not None and hasattr(engine.cfg, "min_stop_atr_mult"):
+                engine.cfg.min_stop_atr_mult = mult
+
+    latency = env_latency_overrides()
+    if latency and m5 is not None:
+        for key, value in latency.items():
+            if hasattr(m5.cfg, key):
+                setattr(m5.cfg, key, value)
+
+
+_apply_wrapper_stop_floor = _apply_wrapper_env_overrides
 
 
 @dataclass
@@ -555,7 +571,7 @@ class NormalizedAllWeatherV4:
                 )
         # Exact USD PnL isomorphism: diff_norm * vol_norm * (usd_per_unit * S * lot_scale) == diff_real * vol_real * usd_per_unit
         self._apply_engine_overrides()
-        _apply_wrapper_stop_floor(self)
+        _apply_wrapper_env_overrides(self)
 
     def reset_segment(self) -> None:
         """Reset per-engine rolling buffers across >120s gaps while preserving closed trade history."""
