@@ -523,6 +523,8 @@ class ProcessSupervisor:
         self._logs: dict[str, deque[str]] = {
             "gold_demo": deque(maxlen=250),
             "brent_demo": deque(maxlen=250),
+            "btc_demo": deque(maxlen=250),
+            "eth_demo": deque(maxlen=250),
             "multi_paper": deque(maxlen=250),
             "preflight": deque(maxlen=120),
         }
@@ -557,7 +559,7 @@ class ProcessSupervisor:
     def status(self) -> dict[str, Any]:
         with self._lock:
             out: dict[str, Any] = {"read_only": self.read_only, "workers": {}}
-            for name in ("gold_demo", "brent_demo", "multi_paper", "preflight"):
+            for name in ("gold_demo", "brent_demo", "btc_demo", "eth_demo", "multi_paper", "preflight"):
                 proc = self._procs.get(name)
                 alive = bool(proc is not None and proc.poll() is None)
                 meta = dict(self._meta.get(name) or {})
@@ -716,9 +718,11 @@ class ProcessSupervisor:
             return self.start_worker("gold_demo", cmd, cmd_label=lbl)
         if action == "stop_gold":
             r_gold = self.stop_worker("gold_demo")
-            r_brent = self.stop_worker("brent_demo")
-            return {"ok": bool(r_gold.get("ok") and r_brent.get("ok")),
-                    "gold_demo": r_gold, "brent_demo": r_brent}
+            results = {"gold_demo": r_gold}
+            for eng in self._CHAMPION_ENGINES:
+                if eng["worker"] != "gold_demo":
+                    results[eng["worker"]] = self.stop_worker(eng["worker"])
+            return {"ok": all(r.get("ok") for r in results.values()), **results}
         if action == "start_multi":
             preset = str(body.get("preset") or "all").strip()
             if preset not in ("proven", "top4", "all"):
@@ -757,6 +761,12 @@ class ProcessSupervisor:
         {"symbol": "BRN_i", "worker": "brent_demo",
          "magic_mother": 770201, "magic_child": 770202,
          "state_subdir": "live_state_brent", "label": "Brent"},
+        {"symbol": "BITCOIN_i", "worker": "btc_demo",
+         "magic_mother": 770301, "magic_child": 770302,
+         "state_subdir": "live_state_btc", "label": "Bitcoin"},
+        {"symbol": "ETHEREUM_i", "worker": "eth_demo",
+         "magic_mother": 770401, "magic_child": 770402,
+         "state_subdir": "live_state_eth", "label": "Ethereum"},
     )
 
     def _start_champion(self, *, dry_run: bool) -> dict[str, Any]:
@@ -2977,6 +2987,8 @@ class StudioDataReader:
             (
                 f"Workers: Gold={'RUN' if (workers.get('gold_demo') or {}).get('running') else 'OFF'} | "
                 f"Brent={'RUN' if (workers.get('brent_demo') or {}).get('running') else 'OFF'} | "
+                f"BTC={'RUN' if (workers.get('btc_demo') or {}).get('running') else 'OFF'} | "
+                f"ETH={'RUN' if (workers.get('eth_demo') or {}).get('running') else 'OFF'} | "
                 f"All-{len(ALL_STUDIO_SYMBOLS) - 1}={'RUN' if (workers.get('multi_paper') or {}).get('running') else 'OFF'} | "
                 f"Recording Logs: {sm['recording_active_symbols']}/{sm['total_symbols']}"
             ),

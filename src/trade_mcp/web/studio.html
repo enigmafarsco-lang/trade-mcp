@@ -557,7 +557,7 @@
         <option value="2.0">Gold 2x</option>
       </select>
       <select id="goldModelSelect" title="Gold MT5 Demo Strategy Model">
-        <option value="champion" selected>Gold+Brent: CHAMPION — Baseline + 10 Children (Default)</option>
+        <option value="champion" selected>Gold+Brent+BTC+ETH: CHAMPION — Baseline + 10 Children (Default)</option>
         <option value="v5_m5_pullback">Gold: V5 + M5 Pullback Pro</option>
         <option value="v5_m5_supertrend">Gold: V5 + M5 Supertrend Flip</option>
         <option value="m5_pullback_only">Gold: M5 Pullback Pro Only (No Spike)</option>
@@ -831,6 +831,8 @@
         <div class="log-tabs">
           <button class="sym-tab active" data-worker="gold_demo" onclick="selectLogTab('gold_demo', this)">Gold MT5 Demo</button>
           <button class="sym-tab" data-worker="brent_demo" onclick="selectLogTab('brent_demo', this)">Brent MT5 Demo</button>
+          <button class="sym-tab" data-worker="btc_demo" onclick="selectLogTab('btc_demo', this)">Bitcoin MT5 Demo</button>
+          <button class="sym-tab" data-worker="eth_demo" onclick="selectLogTab('eth_demo', this)">Ethereum MT5 Demo</button>
           <button class="sym-tab" data-worker="multi_paper" onclick="selectLogTab('multi_paper', this)">All 21 Symbols Paper</button>
           <button class="sym-tab" data-worker="preflight" onclick="selectLogTab('preflight', this)">MT5 Preflight Check</button>
         </div>
@@ -2664,6 +2666,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const workers = sup.workers || {};
       const gRun = Boolean((workers.gold_demo || {}).running);
       const bRun = Boolean((workers.brent_demo || {}).running);
+      const btcRun = Boolean((workers.btc_demo || {}).running);
+      const ethRun = Boolean((workers.eth_demo || {}).running);
       const mRun = Boolean((workers.multi_paper || {}).running);
 
       document.getElementById("btnPreflight").disabled = ro;
@@ -2679,7 +2683,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
 
       document.getElementById("supStatusTxt").textContent = ro
         ? "Preview / Monitor Mode (controls run on your local PC)"
-        : `Gold: ${workers.gold_demo?.external ? "External" : gRun ? "RUNNING" : "Stopped"} | Brent: ${bRun ? "RUNNING" : "Stopped"} | 21 Symbols: ${workers.multi_paper?.external ? "External" : mRun ? "RUNNING" : "Stopped"}`;
+        : `Gold: ${workers.gold_demo?.external ? "External" : gRun ? "RUNNING" : "Stopped"} | Brent: ${bRun ? "RUNNING" : "Stopped"} | BTC: ${btcRun ? "RUNNING" : "Stopped"} | ETH: ${ethRun ? "RUNNING" : "Stopped"} | 21 Symbols: ${workers.multi_paper?.external ? "External" : mRun ? "RUNNING" : "Stopped"}`;
     }
 
     async function paperCloseSymbol(sym) {
@@ -3404,6 +3408,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           const labels = {
             gold_demo: "Gold MT5 Demo",
             brent_demo: "Brent MT5 Demo",
+            btc_demo: "Bitcoin MT5 Demo",
+            eth_demo: "Ethereum MT5 Demo",
             multi_paper: "All 21 Symbols Paper",
             preflight: "MT5 Preflight Check",
           };
