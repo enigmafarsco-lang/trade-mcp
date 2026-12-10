@@ -463,6 +463,44 @@ def write_csv(report: dict[str, Any], path: Path) -> None:
         writer.writerow(["ALL", "trades"] + [report["totals_day"][day]["trades"] for day in days] + [report["grand"]["trades"]])
 
 
+def print_matrix(report: dict[str, Any]) -> None:
+    """Compact fixed-width symbol x day tables (net USD and trade counts)."""
+    days = list(report["days"])
+    labels = [d[5:] for d in days]
+    symbols = sorted(report["symbols"], key=lambda s: -report["totals_symbol"][s]["net"])
+    width = max(20, max(len(s) for s in symbols) + 2)
+
+    def block(title: str, field: str) -> None:
+        print()
+        print(title)
+        print(" " * width + "".join(f"{lab:>9s}" for lab in labels) + f"{'total':>10s}")
+        for symbol in symbols:
+            cells = []
+            for day in days:
+                bucket = report["by_symbol_day"].get(symbol, {}).get(day)
+                if not bucket or not bucket["trades"]:
+                    cells.append(" " * 9)
+                elif field == "net":
+                    cells.append(f"{bucket['net']:9.2f}")
+                else:
+                    cells.append(f"{bucket['trades']:9d}")
+            total = report["totals_symbol"][symbol]
+            tail = f"{total['net']:10.2f}" if field == "net" else f"{total['trades']:10d}"
+            print(f"{symbol:{width}s}" + "".join(cells) + tail)
+        print(" " * width + "".join(f"{'':>9s}" for _ in labels) + f"{'-' * 10:>10s}")
+        day_vals = []
+        for day in days:
+            value = report["totals_day"][day]["net"] if field == "net" else report["totals_day"][day]["trades"]
+            day_vals.append(f"{value:9.2f}" if field == "net" else f"{value:9d}")
+        grand = report["grand"]["net"] if field == "net" else report["grand"]["trades"]
+        tail = f"{grand:10.2f}" if field == "net" else f"{grand:10d}"
+        print(f"{'ALL':{width}s}" + "".join(day_vals) + tail)
+
+    block("NET USD  (day = " + report["day_tz"] + ")", "net")
+    block("TRADES", "trades")
+    print()
+
+
 def print_console(report: dict[str, Any]) -> None:
     grand = report["grand"]
     print()
@@ -523,6 +561,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--csv", default="", help="Write the symbol x day matrix as CSV")
     parser.add_argument("--json", default="", help="Write the aggregate JSON to this path")
     parser.add_argument("--no-dedupe", action="store_true", help="Keep exact duplicate journal rows")
+    parser.add_argument("--matrix", action="store_true", help="Print only the symbol x day matrices (compact, paste-friendly)")
     parser.add_argument("--self-test", action="store_true", help="Run built-in assertions and exit")
     args = parser.parse_args(argv)
 
@@ -590,7 +629,10 @@ def main(argv: list[str] | None = None) -> int:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(markdown_report(report, journals), encoding="utf-8")
         print(f"[INFO] Markdown: {out}", file=sys.stderr)
-    print_console(report)
+    if args.matrix:
+        print_matrix(report)
+    else:
+        print_console(report)
     return 0
 
 
