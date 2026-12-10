@@ -211,6 +211,42 @@ def _by_hour_combined(
         print(f"> در هر دو دوره ضررده: {', '.join(f'{h:02d}' for h in both_lose)}")
 
 
+def _month_of(wave: dict[str, Any]) -> str:
+    ts = wave.get("closed_at")
+    if isinstance(ts, (int, float)) and ts > 0:
+        return datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime("%Y-%m")
+    iso = str(wave.get("closed_utc") or "")
+    return iso[:7] if len(iso) >= 7 else "?"
+
+
+def _month_rows(waves: list[dict[str, Any]]) -> list[tuple[str, list[float]]]:
+    buckets: dict[str, list[float]] = {}
+    for w in waves:
+        buckets.setdefault(_month_of(w), []).append(float(w.get("net_pnl_usd") or 0.0))
+    return sorted(buckets.items())
+
+
+def _by_month(symbol: str, label: str, waves: list[dict[str, Any]]) -> None:
+    """One row per month -- the only way to see whether an engine pays every month."""
+    engines: dict[str, list[dict[str, Any]]] = {}
+    for w in waves:
+        engines.setdefault(_engine(w), []).append(w)
+    blocks = [("کل", waves)] + [(name, engines[name]) for name in sorted(engines, key=lambda k: -len(engines[k]))]
+    for name, subset in blocks:
+        rows = _month_rows(subset)
+        if not rows:
+            continue
+        print(f"\n**ماه‌به‌ماه — {symbol} / {name} ({label}):**\n")
+        print("| ماه | معامله | برد / باخت | وین‌ریت | سود خالص |")
+        print("|---|---|---|---|---|")
+        for month, pnls in rows:
+            wins = sum(1 for p in pnls if p > 0)
+            print(
+                f"| {month} | {len(pnls)} | {wins} / {len(pnls) - wins} "
+                f"| {100.0 * wins / len(pnls):.0f}% | {_money(sum(pnls))} |"
+            )
+
+
 def _table(symbol: str, label: str, waves: list[dict[str, Any]], short: bool = False) -> None:
     total = _block(waves)
     engines: dict[str, list[dict[str, Any]]] = {}
@@ -276,6 +312,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--arm", action="append", required=True, metavar="LABEL=JSON")
     parser.add_argument("--short", action="store_true",
                         help="only the five lines that matter: trades, W/L, win%, net $, days")
+    parser.add_argument("--by-month", action="store_true",
+                        help="one row per month, per engine -- does the edge repeat every month")
     parser.add_argument("--by-hour", action="store_true",
                         help="also break each arm down by entry hour (server time)")
     parser.add_argument("--tz-offset", type=int, default=0,
@@ -307,6 +345,8 @@ def main(argv: list[str] | None = None) -> int:
         for label, table in arms:
             if symbol in table:
                 _table(symbol, label, table[symbol], short=args.short)
+                if args.by_month:
+                    _by_month(symbol, label, table[symbol])
                 if args.by_hour and len(arms) == 1:
                     _by_hour(symbol, label, table[symbol], args.tz_offset)
                 if args.worst > 0 and not args.short:
