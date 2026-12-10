@@ -76,7 +76,9 @@ def trades_from_cache(sig: str, variants: list[str], cache_file: Path):
 
 def trades_by_replay(bars, spreads, spec, variants: list[str], a):
     closes = [b[4] for b in bars]
-    median_close = sorted(closes)[len(closes) // 2]
+    # full-CSV median (set by the caller before any warm-up slicing) so the H1 gate
+    # is the same as with the whole file; falls back to this slice's median.
+    median_close = getattr(a, "full_median_close", None) or sorted(closes)[len(closes) // 2]
     min_h1_atr = 5.0 if "XAU" in a.symbol.upper() else median_close * 0.0015
     out = {}
     for name in variants:

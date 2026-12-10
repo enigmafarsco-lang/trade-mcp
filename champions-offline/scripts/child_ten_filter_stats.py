@@ -126,6 +126,7 @@ def main():
         raise SystemExit("give exactly one of --mt5-csv, --logs-dir or --tick-file")
     bars, spreads, idx, spec, data_sig, source = load_data(a)
     print(f"{len(bars):,} M1 bars loaded ({source})", file=sys.stderr)
+    a.full_median_close = sorted(b[4] for b in bars)[len(bars) // 2] if bars else None
     if a.start and a.warm_days > 0:
         warm_ts = datetime.fromisoformat(a.start).replace(tzinfo=timezone.utc).timestamp() - a.warm_days * 86400.0
         i0 = bisect.bisect_left(idx, warm_ts)
