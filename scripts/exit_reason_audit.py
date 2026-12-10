@@ -47,7 +47,34 @@ def _fmt(value: Any) -> str:
     return str(value)
 
 
-def build(journal_paths: list[str], start: str, end: str) -> dict[str, Any]:
+STOP_MARKERS = ("hard_sl", "hard_stop", "stop_loss", "sl_hit")
+
+
+def _is_stop(reason: str) -> bool:
+    lowered = reason.lower()
+    return any(marker in lowered for marker in STOP_MARKERS)
+
+
+def _stop_leak(block: dict[str, Any], nominal: float) -> dict[str, Any]:
+    """Realised stop losses vs the constant risk the engine designs for."""
+    stops = [(reason, st) for reason, st in block["reasons"].items() if _is_stop(reason)]
+    n = sum(st["n"] for _r, st in stops)
+    realised = round(sum(st["net_usd"] for _r, st in stops), 2)
+    worst = min((st["worst_usd"] for _r, st in stops), default=0.0)
+    designed = round(-nominal * n, 2)
+    return {
+        "stops": n,
+        "designed_usd": designed,
+        "realised_usd": realised,
+        "leak_usd": round(realised - designed, 2),
+        "avg_usd": round(realised / n, 2) if n else 0.0,
+        "worst_usd": worst,
+        "worst_x": round(abs(worst) / nominal, 2) if nominal and worst else 0.0,
+        "reasons": [reason for reason, _st in stops],
+    }
+
+
+def build(journal_paths: list[str], start: str, end: str, nominal_risk: float = 5.6) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     dropped = 0
     for path in journal_paths:
@@ -84,12 +111,14 @@ def build(journal_paths: list[str], start: str, end: str) -> dict[str, Any]:
                 "best_usd": round(max(pnls), 2) if pnls else 0.0,
             }
         all_pnls = [r["pnl"] for group in reasons.values() for r in group]
-        symbols[symbol] = {
+        block = {
             "n": len(all_pnls),
             "net_usd": round(sum(all_pnls), 2),
             "reasons": dict(sorted(table.items(), key=lambda kv: -kv[1]["n"])),
             "volumes": sorted({round(float(r["volume"] or 0.0), 3) for group in reasons.values() for r in group}),
         }
+        block["stop_leak"] = _stop_leak(block, nominal_risk)
+        symbols[symbol] = block
     return {
         "rows": len(rows),
         "duplicates_dropped": dropped,
@@ -106,6 +135,14 @@ def markdown(res: dict[str, Any]) -> str:
         out.append(f"\n## {symbol}\n")
         out.append(f"کل معامله: {block['n']} · خالص: {_fmt(block['net_usd'])}$ · "
                    f"حجم‌ها: {', '.join(str(v) for v in block['volumes']) or '—'}\n")
+        leak = block["stop_leak"]
+        if leak["stops"]:
+            out.append(
+                f"توقف‌ها: {leak['stops']} · طراحی (۵٫۶$ هر کدام): {_fmt(leak['designed_usd'])}$ · "
+                f"واقعی: {_fmt(leak['realised_usd'])}$ · نشتی: {_fmt(leak['leak_usd'])}$ · "
+                f"میانگین هر توقف: {_fmt(leak['avg_usd'])}$ · بدترین: {_fmt(leak['worst_usd'])}$ "
+                f"({leak['worst_x']}×)\n"
+            )
         out.append("| دلیل بستن | معامله | برد | وین‌ریت | خالص $ | میانگین $ | بدترین $ | بهترین $ |")
         out.append("|---|---|---|---|---|---|---|---|")
         for reason, st in block["reasons"].items():
@@ -120,13 +157,15 @@ def markdown(res: dict[str, Any]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--journal", action="append", required=True)
+    parser.add_argument("--nominal-risk", type=float, default=5.6,
+                        help="risk per trade the engine designs for (GOLD_REF_SL_RISK_USD)")
     parser.add_argument("--start", default="", help="UTC ISO")
     parser.add_argument("--end", default="", help="UTC ISO (exclusive)")
     parser.add_argument("--md", default="")
     parser.add_argument("--json", default="")
     args = parser.parse_args(argv)
 
-    res = build(args.journal, args.start, args.end)
+    res = build(args.journal, args.start, args.end, args.nominal_risk)
     if args.json:
         path = Path(args.json).expanduser()
         path.parent.mkdir(parents=True, exist_ok=True)
