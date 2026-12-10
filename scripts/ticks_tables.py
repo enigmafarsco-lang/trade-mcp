@@ -118,6 +118,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", default="out/ticks_6m.json")
     parser.add_argument("--md", default="")
     parser.add_argument("--symbols", nargs="*", default=[])
+    parser.add_argument("--from", dest="day_from", default="", help="broker date YYYY-MM-DD (inclusive)")
+    parser.add_argument("--to", dest="day_to", default="", help="broker date YYYY-MM-DD (inclusive)")
+    parser.add_argument("--last-days", type=int, default=0,
+                        help="keep only the last N calendar days present in the data")
     args = parser.parse_args(argv)
 
     payload = json.loads(Path(args.json).expanduser().read_text(encoding="utf-8"))
@@ -135,11 +139,23 @@ def main(argv: list[str] | None = None) -> int:
             trades.append({"pnl": float(wave["pnl"]),
                            "broker_hour": broker.hour,
                            "session": session_of(ts)[0],
+                           "date": broker.strftime("%Y-%m-%d"),
                            "month": broker.strftime("%Y-%m")})
+        if args.last_days and trades:
+            last = max(t["date"] for t in trades)
+            start = (datetime.strptime(last, "%Y-%m-%d").date()
+                     - timedelta(days=args.last_days - 1)).isoformat()
+            trades = [t for t in trades if t["date"] >= start]
+        if args.day_from:
+            trades = [t for t in trades if t["date"] >= args.day_from]
+        if args.day_to:
+            trades = [t for t in trades if t["date"] <= args.day_to]
         if not trades:
             continue
 
-        lines = [f"## {sym['symbol']}", ""]
+        dates = sorted(t["date"] for t in trades)
+        lines = [f"## {sym['symbol']}", "",
+                 f"بازه (تاریخ بروکر): {dates[0]} تا {dates[-1]}", ""]
         overall = agg([t["pnl"] for t in trades])
         lines += [f"کل: {int(overall['n'])} معامله | برد {overall['win']:.1f}% | "
                   f"سود {overall['gw']:,.2f}$ | ضرر {-overall['gl']:,.2f}$ | "
