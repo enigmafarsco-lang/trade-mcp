@@ -233,7 +233,10 @@ def audit_symbol(data_dir: Path, symbol: str) -> dict[str, Any]:
     ordered = [all_days[d] for d in sorted(all_days)]
     live = [row for row in ordered if row["rows"] > 0]
     trading_days = [d for d in sorted(all_days) if d.weekday() < 5 and not _holiday_name(d)]
-    zero_weekdays = [d for d in trading_days if all_days[d]["rows"] == 0]
+    # The newest day was exported while the session was still running; a zero or
+    # short span there is not a data gap, so it is reported separately.
+    last_day = date.fromisoformat(ordered[-1]["date"]) if ordered else None
+    zero_weekdays = [d for d in trading_days if all_days[d]["rows"] == 0 and d != last_day]
 
     # monthly aggregation
     months: dict[str, dict[str, Any]] = {}
@@ -276,6 +279,18 @@ def audit_symbol(data_dir: Path, symbol: str) -> dict[str, Any]:
     short_days = [row for row in live if median_span and row["span_h"] < 0.92 * median_span]
     short_days.sort(key=lambda r: r["date"])
 
+    partial_days = []
+    if last_day is not None:
+        row = all_days[last_day]
+        if last_day.weekday() < 5 and not _holiday_name(last_day):
+            if row["rows"] == 0 or (median_span and row["span_h"] < 0.92 * median_span):
+                partial_days.append({
+                    "date": last_day.isoformat(),
+                    "rows": row["rows"],
+                    "span_h": row["span_h"],
+                    "last_utc": _iso(row["last_ts"]),
+                })
+
     quality = {
         "files": len(files),
         "days": len(ordered),
@@ -312,9 +327,10 @@ def audit_symbol(data_dir: Path, symbol: str) -> dict[str, Any]:
              "last_et": _et_time(row["last_ts"]),
              "last_tehran": _tehran_time(row["last_ts"]),
              "span_h": row["span_h"]}
-            for row in short_days
+            for row in short_days if row["date"] != (last_day.isoformat() if last_day else "")
         ],
         "dead_hours": _dead_hours(live),
+        "partial_days": partial_days,
     }
 
 
@@ -489,6 +505,10 @@ def render(results: list[dict[str, Any]], offset: dict[str, Any]) -> str:
             ]
         else:
             lines += ["همهٔ روزهای کاری، تیک دارند (روزهای خالی فقط تعطیلی/آخر هفته).", ""]
+        for part in result.get("partial_days") or []:
+            lines += [f"**روز ناقص (اکسپورت وسط روز):** {part['date']} — {part['rows']:,} ردیف، "
+                      f"آخرین تیک {str(part['last_utc']).replace('T', ' ')[:19]} UTC. "
+                      f"این روز در شمارش «روز کاری خالی» نیامده.", ""]
         if result["dead_hours"]:
             lines += ["**ساعت‌های UTC بدون پوشش:** " + "، ".join(
                 f"{h['utc_hour']:02d}:00 ({h['coverage_pct']}%)" for h in result["dead_hours"]), ""]
