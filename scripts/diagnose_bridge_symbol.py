@@ -17,6 +17,7 @@ No Windows Python, no MetaTrader5 pip package. The live app already talks to
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -73,8 +74,25 @@ def _clipboard_text() -> str:
         return ""
 
 
-def _resolve_token(explicit: str, cfg_token: str, *, wait_for_copy: bool) -> str:
-    token = (explicit or cfg_token or "").strip()
+TOKEN_FILE = Path.home() / ".config" / "trade-mcp" / "mcp_token"
+
+
+def _saved_token() -> str:
+    try:
+        return TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _save_token(token: str) -> None:
+    TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    TOKEN_FILE.write_text(token.strip() + "\n", encoding="utf-8")
+    TOKEN_FILE.chmod(0o600)
+    print(f"کلید در {TOKEN_FILE} ذخیره شد (فقط خواندنی برای خودت).", flush=True)
+
+
+def _resolve_token(explicit: str, cfg_token: str, *, wait_for_copy: bool, save: bool = False) -> str:
+    token = (explicit or cfg_token or _saved_token() or "").strip()
     if token:
         return token
     if not wait_for_copy:
@@ -98,6 +116,8 @@ def _resolve_token(explicit: str, cfg_token: str, *, wait_for_copy: bool) -> str
             "یا کلید را مستقیم بده: --token \"...\""
         )
     print(f"کلید از کلیپ‌بورد خوانده شد ({len(token)} کاراکتر).", flush=True)
+    if save:
+        _save_token(token)
     return token
 
 
@@ -108,6 +128,15 @@ def _client(url: str, token: str) -> McpHttpClient:
             "or pass --token. The key is in MT5: Tools > Options > MCP."
         )
     return McpHttpClient(url=url, token=token, timeout=15.0).connect()
+
+
+def _schema(url: str, token: str, name: str) -> None:
+    client = _client(url, token)
+    for tool in client.list_tools():
+        if str(tool.get("name")) == name:
+            print(json.dumps(tool.get("inputSchema") or tool.get("input_schema") or {}, indent=2, ensure_ascii=False))
+            return
+    raise SystemExit(f"tool {name!r} not found")
 
 
 def _list_tools(url: str, token: str) -> None:
@@ -151,7 +180,7 @@ def _m1_range(bridge: NativeBridge, symbol: str, dt_from: str, dt_to: str) -> No
 def _tick_probe(bridge: NativeBridge, symbol: str, dt_from: str, dt_to: str) -> None:
     """Try the common native tool names; print whatever the terminal supports."""
     tried = 0
-    for name in ("get_ticks", "get_tick_history", "get_history_ticks", "get_chart_ticks"):
+    for name in ("get_chart_ticks_history", "get_ticks", "get_tick_history", "get_history_ticks"):
         try:
             raw = bridge.call(
                 name,
@@ -182,7 +211,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--token", default="", help="default: MCP_TOKEN from .env")
     parser.add_argument("--no-wait", action="store_true",
                         help="never prompt for the clipboard (for non-interactive runs)")
+    parser.add_argument("--save-token", action="store_true",
+                        help="cache the clipboard key in ~/.config/trade-mcp/mcp_token (0600)")
     parser.add_argument("--list-tools", action="store_true")
+    parser.add_argument("--schema", default="", help="print the input schema of one tool")
     parser.add_argument("--pattern", default="", help="substring, e.g. CRUDE")
     parser.add_argument("--symbol", default="", help="exact symbol")
     parser.add_argument("--select", action="store_true", help="add the symbol to Market Watch")
@@ -193,9 +225,12 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = _load_env()
     url = args.url or cfg.mcp_url or DEFAULT_URL
-    token = _resolve_token(args.token, cfg.mcp_token, wait_for_copy=not args.no_wait)
+    token = _resolve_token(args.token, cfg.mcp_token, wait_for_copy=not args.no_wait, save=args.save_token)
     if args.list_tools:
         _list_tools(url, token)
+        return 0
+    if args.schema:
+        _schema(url, token, args.schema)
         return 0
 
     bridge = NativeBridge(url=url, token=token, default_symbol=args.symbol or "NAS100_i")
