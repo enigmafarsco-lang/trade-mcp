@@ -163,6 +163,7 @@ def _build_engine(
     risk_mult: float,
     model: str,
     hours_mode: str = "24h",
+    ref_spread_pin: float = 0.0,
 ):
     specs = load_alpari_specs(ROOT / "reports" / "paper_live" / "alpari_wave_symbols_scan.json")
     spec = specs.get(symbol)
@@ -171,6 +172,11 @@ def _build_engine(
 
     spreads = sorted(ask - bid for _, bid, ask, _ in ticks)
     ref_spread = spreads[len(spreads) // 2]
+    median_spread_raw = ref_spread
+    if ref_spread_pin and ref_spread_pin > 0:
+        # price_scale drives BOTH the stop distance and the lot size, so an
+        # unpinned replay silently changes the risk unit when the sample changes.
+        ref_spread = float(ref_spread_pin)
     if ref_spread <= 0:
         ref_spread = 0.40
     mid_ts, mid_bid, mid_ask, _ = ticks[len(ticks) // 2]
@@ -208,6 +214,8 @@ def _build_engine(
         active_hours_srv=active_hours,
         wave_model=model,
     )
+    print(f"[INFO] {symbol}: ref_spread={ref_spread:.4f} "
+          f"(median in sample {median_spread_raw:.4f})", file=sys.stderr, flush=True)
     return engine, spec, ref_spread, usd_per_price_unit, price_scale, lot_scale
 
 
@@ -225,6 +233,7 @@ def _replay_symbol(
     day_from: str = "",
     day_to: str = "",
     warmup_days: int = 3,
+    ref_spread_pin: float = 0.0,
 ) -> dict[str, Any]:
     t_load0 = time.perf_counter()
     files_day_from, files_day_to = day_from, day_to
@@ -242,7 +251,7 @@ def _replay_symbol(
 
     engine, spec, ref_spread, usd, price_scale, lot_scale = _build_engine(
         symbol=symbol, ticks=ticks, capital=capital, risk_mult=risk_mult, model=model,
-        hours_mode=hours_mode,
+        hours_mode=hours_mode, ref_spread_pin=ref_spread_pin,
     )
 
     prev_ts = ticks[0][0]
@@ -311,6 +320,7 @@ def _replay_symbol(
         "first_bar_utc": datetime.fromtimestamp(ticks[0][0], tz=timezone.utc).isoformat(timespec="seconds"),
         "last_bar_utc": datetime.fromtimestamp(ticks[-1][0], tz=timezone.utc).isoformat(timespec="seconds"),
         "spread_median_price": round(ref_spread, 8),
+        "spread_pinned": bool(ref_spread_pin and ref_spread_pin > 0),
         "usd_per_price_unit": usd,
         "digits": int(spec.digits),
         "price_scale": price_scale,
@@ -344,6 +354,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--day-from", default="",
                         help="only read tick files from this UTC day (YYYY-MM-DD); big speed-up")
     parser.add_argument("--day-to", default="", help="only read tick files before this UTC day")
+    parser.add_argument("--ref-spread", type=float, default=0.0,
+                        help="pin the reference spread used for price_scale (0 = median of the loaded ticks)")
     parser.add_argument("--warmup-days", type=int, default=3,
                         help="with --day-from, also read this many days before it (default 3)")
     parser.add_argument("--start", default="", help="report trades opened on/after this UTC date")
@@ -398,6 +410,7 @@ def main(argv: list[str] | None = None) -> int:
             day_from=args.day_from,
             day_to=args.day_to,
             warmup_days=args.warmup_days,
+            ref_spread_pin=args.ref_spread,
         )
         results.append(result)
         if not result.get("ok"):
