@@ -116,6 +116,9 @@ def main():
     ap.add_argument("--since-hours", type=float, default=0.0,
                     help="keep only mothers opened in the last N hours of the CSV "
                          "(anchored to the CSV's last bar; prints that bar time)")
+    ap.add_argument("--warm-days", type=float, default=0.0,
+                    help="with --start: replay only from (start - N days) instead of the whole CSV "
+                         "(engine needs ~2 weeks of context; 21 is safe). 0 = whole CSV")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -123,6 +126,12 @@ def main():
         raise SystemExit("give exactly one of --mt5-csv, --logs-dir or --tick-file")
     bars, spreads, idx, spec, data_sig, source = load_data(a)
     print(f"{len(bars):,} M1 bars loaded ({source})", file=sys.stderr)
+    if a.start and a.warm_days > 0:
+        warm_ts = datetime.fromisoformat(a.start).replace(tzinfo=timezone.utc).timestamp() - a.warm_days * 86400.0
+        i0 = bisect.bisect_left(idx, warm_ts)
+        bars, spreads, idx = bars[i0:], spreads[i0:], idx[i0:]
+        print(f"  warm-up: replay from {datetime.fromtimestamp(warm_ts, tz=timezone.utc):%Y-%m-%d} "
+              f"({len(bars):,} bars), mothers kept from {a.start}", file=sys.stderr)
 
     trades = {}
     if not a.no_cache:
