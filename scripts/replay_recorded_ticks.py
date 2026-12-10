@@ -263,7 +263,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--logs-dir", default=str(ROOT / "logs"))
     parser.add_argument("--symbols", nargs="+", default=["NAS100_i", "MICRON TECH CFD_i", "CRUDEF7_i"])
-    parser.add_argument("--model", default="v5_m5_pullback")
+    parser.add_argument("--model", default="v5_m5_pullback",
+                        help="fallback model for symbols not listed in --model-map")
+    parser.add_argument("--model-map", action="append", default=[], metavar="SYMBOL=MODEL",
+                        help="per-symbol model, repeatable: --model-map 'NAS100_i=v5_m5_pullback'")
     parser.add_argument("--capital", type=float, default=1000.0)
     parser.add_argument("--risk-mult", type=float, default=1.0)
     parser.add_argument("--start", default="", help="report trades opened on/after this UTC date")
@@ -284,14 +287,25 @@ def main(argv: list[str] | None = None) -> int:
         datetime.strptime(args.end, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
         if args.end else 0.0
     )
+    model_map: dict[str, str] = {}
+    for item in args.model_map:
+        if "=" not in item:
+            parser.error(f"--model-map needs SYMBOL=MODEL, got {item!r}")
+        sym_key, sym_model = item.split("=", 1)
+        model_map[sym_key.strip()] = sym_model.strip()
+        if sym_key.strip() not in args.symbols:
+            print(f"[WARN] --model-map symbol {sym_key!r} is not in --symbols", file=sys.stderr, flush=True)
+
     results: list[dict[str, Any]] = []
     for symbol in args.symbols:
+        model = model_map.get(symbol, args.model)
+        print(f"[INFO] {symbol}: model={model}", file=sys.stderr, flush=True)
         result = _replay_symbol(
             symbol=symbol,
             logs_dir=logs_dir,
             capital=args.capital,
             risk_mult=args.risk_mult,
-            model=args.model,
+            model=model,
             hours_mode=args.hours_mode,
             reset_on_gap=args.reset_on_gap,
             window_start=start_ts,
