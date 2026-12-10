@@ -88,6 +88,17 @@ def clock_window(tz_name, open_time, b, ref, offset_h):
     return f"{s:%H:%M}-{e:%H:%M}"
 
 
+def max_drawdown(trades):
+    """Max peak-to-trough drop (USD) of the cumulative basket net, in open-time order.
+    Approximation: trades are treated as sequential (overlaps are not re-marked)."""
+    eq = peak = dd = 0.0
+    for t in sorted(trades, key=lambda x: float(x["opened_at"])):
+        eq += t["net_after_cost_usd"] + t["_child_usd"]
+        peak = max(peak, eq)
+        dd = max(dd, peak - eq)
+    return round(dd, 2)
+
+
 def apply_cooldown(trades, trigger_n, cooldown):
     cur = 0
     sid = 0
@@ -139,6 +150,13 @@ def main():
                     help="MT5 server offset from UTC in December (check TimeCurrent()-TimeGMT() on the terminal)")
     ap.add_argument("--broker-summer", type=float, default=3.0,
                     help="MT5 server offset from UTC in July")
+    ap.add_argument("--learn-start", default=None,
+                    help="YYYY-MM-DD: layout + bad buckets learned only from mothers opened on/after this date")
+    ap.add_argument("--learn-end", default=None,
+                    help="YYYY-MM-DD: layout + bad buckets learned only from mothers opened before this date "
+                         "(out-of-sample: learn on the past, test with --start)")
+    ap.add_argument("--trades-file", default=None,
+                    help="JSON: reuse replayed trades when its signature matches, else replay and save here")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -159,9 +177,22 @@ def main():
         trades = cna.trades_from_cache(data_sig, a.variants, Path(a.cache))
         for v in trades:
             print(f"  {v}: {len(trades[v])} trades from studio cache", file=sys.stderr)
+    sig_full = f"{data_sig}|cap={a.capital}|risk={a.risk_pct}|comm={a.commission}|warm={a.warm_days}"
+    tfile = Path(a.trades_file).expanduser() if a.trades_file else None
+    if tfile and tfile.exists():
+        blob = json.loads(tfile.read_text(encoding="utf-8"))
+        if blob.get("sig") == sig_full:
+            for v in a.variants:
+                if v in blob.get("trades", {}):
+                    trades[v] = blob["trades"][v]
+            print(f"  trades reused from {tfile}: {sorted(trades)}", file=sys.stderr)
     missing = [v for v in a.variants if v not in trades]
     if missing:
         trades.update(cna.trades_by_replay(bars, spreads, spec, missing, a))
+        if tfile:
+            blob = {"sig": sig_full, "trades": {v: trades[v] for v in a.variants if v in trades}}
+            tfile.write_text(json.dumps(blob), encoding="utf-8")
+            print(f"  trades saved to {tfile}", file=sys.stderr)
 
     report = {"source": source, "variants": {}}
     for name in a.variants:
@@ -201,11 +232,20 @@ def main():
 
         def in_win(t):
             return win_lo is None or float(t["opened_at"]) >= win_lo
+        all_moms = list(moms)
         if a.start or a.end:
             lo = datetime.fromisoformat(a.start).replace(tzinfo=timezone.utc).timestamp() if a.start else 0
             hi = datetime.fromisoformat(a.end).replace(tzinfo=timezone.utc).timestamp() if a.end else float("inf")
             moms = [m for m in moms if lo <= float(m["opened_at"]) < hi]
             print(f"  window {a.start}..{a.end}: {len(moms)} mothers kept", file=sys.stderr)
+        learn_moms = moms
+        if a.learn_start or a.learn_end:
+            llo = datetime.fromisoformat(a.learn_start).replace(tzinfo=timezone.utc).timestamp() if a.learn_start else 0
+            lhi = datetime.fromisoformat(a.learn_end).replace(tzinfo=timezone.utc).timestamp() if a.learn_end else float("inf")
+            learn_moms = [m for m in all_moms if llo <= float(m["opened_at"]) < lhi]
+            print(f"  learn window {a.learn_start or 'start'}..{a.learn_end or 'end'}: {len(learn_moms)} mothers "
+                  f"-> layout + bad buckets (test window {a.start or 'start'}..{a.end or 'end'}: {len(moms)} mothers)",
+                  file=sys.stderr)
 
         def child_net_1x(m, x):
             j = m["_oi"] + x
@@ -213,7 +253,7 @@ def main():
             return (m["_path"][-1] - m["_path"][x]) * m["initial_risk_usd"] - sc
 
         tot = {}
-        for m in moms:
+        for m in learn_moms:
             if not m["_path"]:
                 continue
             last = len(m["_path"]) - 1
@@ -227,7 +267,7 @@ def main():
         assignment = {x: mm for (x, _s, _n), mm in zip(chosen, MULTIPLIERS_BY_STRENGTH)}
         candles_sorted = sorted(assignment)
 
-        for m in moms:
+        for m in all_moms:  # children for every mother: learning may use mothers outside the test window
             if not m["_path"]:
                 m["_child_usd"] = 0.0
                 m["_child_entries"] = 0
@@ -268,13 +308,20 @@ def main():
 
         # bad session-relative buckets on all mothers (dollar net < 0)
         bad = {}
+        bad_b = {}
         for sname, _tz, _ot in SESSIONS:
             stats = {}
-            for t in moms:
-                d = stats.setdefault(t[f"_rel_{sname}"], [0, 0.0])
+            stats_b = {}
+            for t in learn_moms:
+                k = t[f"_rel_{sname}"]
+                d = stats.setdefault(k, [0, 0.0])
                 d[0] += 1
                 d[1] += t["net_after_cost_usd"]
+                db = stats_b.setdefault(k, [0, 0.0])
+                db[0] += 1
+                db[1] += t["net_after_cost_usd"] + t["_child_usd"]
             bad[sname] = {b for b, (n, net) in stats.items() if net < 0 and n >= a.min_bucket_n}
+            bad_b[sname] = {b for b, (n, net) in stats_b.items() if net < 0 and n >= a.min_bucket_n}
 
         # per-bucket table over ALL mothers, before any filter: exactly what the bad-hour rule would remove
         bucket_out = {}
@@ -322,6 +369,9 @@ def main():
         def is_bad(t):
             return any(t[f"_rel_{sname}"] in bad[sname] for sname, _tz, _ot in SESSIONS)
 
+        def is_bad_b(t):
+            return any(t[f"_rel_{sname}"] in bad_b[sname] for sname, _tz, _ot in SESSIONS)
+
         kept_chain3, skipped_chain3, _tg = apply_cooldown(list(moms), 3, 3000)
         chain3_skip_ids = {id(t) for t in skipped_chain3}
         kept_rule2, _sk2, _tg2 = apply_cooldown(list(moms), 2, 200)
@@ -331,6 +381,7 @@ def main():
         variants = [
             ("no_filter", moms),
             ("bad_hour_only", [t for t in moms if not is_bad(t)]),
+            ("bad_hour_basket", [t for t in moms if not is_bad_b(t)]),
             ("chain3_only", [t for t in moms if id(t) not in chain3_skip_ids]),
             ("bad_plus_chain3", [t for t in moms if not is_bad(t) and id(t) not in chain3_skip_ids]),
             ("rule2_only", kept_rule2),
@@ -373,11 +424,13 @@ def main():
                          "total_gross_profit": round(mgp + cgp, 2),
                          "total_gross_loss": round(mgl + cgl, 2),
                          "basket": basket,
-                         "delta_vs_no_filter": round(basket - base_basket, 2)})
+                         "delta_vs_no_filter": round(basket - base_basket, 2),
+                         "basket_max_dd": max_drawdown(kept)})
         report["variants"][name] = {
             "mothers": len(moms),
             "children_arrangement": [{"candle": x, "mult": assignment[x]} for x in candles_sorted],
             "bad_buckets": {k: sorted(v) for k, v in bad.items()},
+            "bad_buckets_basket": {k: sorted(v) for k, v in bad_b.items()},
             "rows": rows,
         }
 
@@ -400,6 +453,8 @@ def main():
             print(f"  [{r['row']}] basket PF={r['basket_pf']} win%={r['basket_win_pct']} | mothers PF={r['mother_pf']} win%={r['mother_win_pct']} | children PF={r['child_pf']} win%={r['child_win_pct']}")
         print("arrangement:", ", ".join(f"c{x}:{assignment[x]:.0f}x" for x in candles_sorted))
         print(f"bad buckets London {sorted(bad['London'])} | NewYork {sorted(bad['NewYork'])}")
+        print(f"bad buckets, BASKET rule London {sorted(bad_b['London'])} | NewYork {sorted(bad_b['NewYork'])}")
+        print("  basket max drawdown $ (time order): " + " | ".join(f"{r['row']} {r['basket_max_dd']:.2f}" for r in rows))
         print(f"  {'row':<22} {'kept':>5} {'momProfit':>11} {'momLoss':>11} {'momNet':>11} "
               f"{'childProfit':>12} {'childLoss':>12} {'childNet':>12} {'totProfit':>12} {'totLoss':>12} {'basket':>12}")
         for r in rows:
