@@ -387,6 +387,9 @@ class FastSnapEngine:
             "leg1_entry": b["legs"][0]["entry"],
             "exit_price": round(exit_px, 4),
             "stop_final": b["stop"],
+            "stop_at_entry": b["stop"],
+            "stop_initial": b.get("stop_initial") or b["stop"],
+            "atr_at_entry": float(getattr(self.cfg, "_atr_hint", 0.0) or 0.0),
             "opened_at": b["opened_at"],
             "opened_utc": _iso_utc(b["opened_at"]),
             "closed_at": float(ts),
@@ -635,6 +638,7 @@ class FastSnapEngine:
                     "avg_entry": fill_px,
                     "best_px": bid if side == "buy" else ask,
                     "stop": stop,
+                    "stop_initial": stop,
                     "stop_locked": False,
                 }
                 events.append({
@@ -645,6 +649,7 @@ class FastSnapEngine:
                     "leg_lot": lot,
                     "total_volume": lot,
                     "stop": stop,
+                    "stop_initial": stop,
                 })
             elif pend["kind"] == "add" and self.basket is not None:
                 b = self.basket
