@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 import sys
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,13 @@ def _load(path: Path) -> dict[str, dict[str, Any]]:
         item["_avg_win"] = round(sum(wins) / len(wins), 2) if wins else 0.0
         item["_avg_loss"] = round(sum(losses) / len(losses), 2) if losses else 0.0
         item["_has_waves"] = bool(pnls)
+        reasons: Counter[str] = Counter()
+        for wave in item.get("waves") or []:
+            for key in ("exit_reason", "reason", "close_reason"):
+                if wave.get(key):
+                    reasons[str(wave[key])] += 1
+                    break
+        item["_reasons"] = reasons
         item["_payoff"] = (
             round((sum(wins) / len(wins)) / abs(sum(losses) / len(losses)), 2)
             if wins and losses else 0.0
@@ -79,6 +87,12 @@ def main(argv: list[str] | None = None) -> int:
         print(row("میانگین باخت $", lambda i: f"{i.get('_avg_loss', 0.0):+.2f}" if i.get("_has_waves") else "—"))
         print(row("نسبت برد/باخت", lambda i: f"{i.get('_payoff', 0.0):.2f}" if i.get("_has_waves") else "—"))
         print(row("بیشترین افت $", lambda i: f"{float(i.get('max_dd_usd') or 0.0):.2f}"))
+        for label, table in arms:
+            item = table.get(symbol) or {}
+            reasons = item.get("_reasons") or {}
+            if reasons:
+                summary = " · ".join(f"`{r}` {n}" for r, n in list(reasons.most_common(6)))
+                print(f"\n**دلیل بستن — {label}:** {summary}")
     print()
     return 0
 
