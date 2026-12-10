@@ -114,6 +114,7 @@ def _build_engine(
     capital: float,
     risk_mult: float,
     model: str,
+    hours_mode: str = "24h",
 ):
     specs = load_alpari_specs(ROOT / "reports" / "paper_live" / "alpari_wave_symbols_scan.json")
     spec = specs.get(symbol)
@@ -135,6 +136,14 @@ def _build_engine(
         volume_step=float(spec.volume_step),
     )
     allow_partial = q_lot >= (2.0 * float(spec.volume_min) - 1e-9)
+    hours = getattr(spec, "active_hours_srv", None)
+    if hours_mode == "spec" and hours:
+        active_hours = tuple(int(h) for h in hours)
+    else:
+        if hours_mode == "spec":
+            print(f"[WARN] {symbol}: spec has no active_hours_srv -> 24h", file=sys.stderr, flush=True)
+        active_hours = None
+    print(f"[INFO] {symbol}: active_hours_srv={active_hours or '24h'}", file=sys.stderr, flush=True)
     engine = NormalizedAllWeatherV5(
         symbol=symbol,
         price_scale=price_scale,
@@ -148,7 +157,7 @@ def _build_engine(
         risk_multiplier=1.0,
         m5_risk_multiplier=float(risk_mult),
         allow_partial_split=allow_partial,
-        active_hours_srv=None,
+        active_hours_srv=active_hours,
         wave_model=model,
     )
     return engine, spec, ref_spread, usd_per_price_unit, price_scale, lot_scale
@@ -161,6 +170,7 @@ def _replay_symbol(
     capital: float,
     risk_mult: float,
     model: str,
+    hours_mode: str,
     reset_on_gap: bool,
     window_start: float,
     window_end: float,
@@ -172,7 +182,8 @@ def _replay_symbol(
                 "trades": 0, "net_pnl_usd": 0.0}
 
     engine, spec, ref_spread, usd, price_scale, lot_scale = _build_engine(
-        symbol=symbol, ticks=ticks, capital=capital, risk_mult=risk_mult, model=model
+        symbol=symbol, ticks=ticks, capital=capital, risk_mult=risk_mult, model=model,
+        hours_mode=hours_mode,
     )
 
     prev_ts = ticks[0][0]
@@ -257,6 +268,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--risk-mult", type=float, default=1.0)
     parser.add_argument("--start", default="", help="report trades opened on/after this UTC date")
     parser.add_argument("--end", default="", help="report trades opened before this UTC date")
+    parser.add_argument("--hours-mode", choices=("24h", "spec"), default="24h",
+                        help="24h = old replay behaviour; spec = gate on the symbol's broker hours")
     parser.add_argument("--reset-on-gap", action="store_true",
                         help="old behaviour: reset at >5min gaps (live did NOT do this)")
     parser.add_argument("--out", default="", help="write the full per-symbol JSON list here")
@@ -279,6 +292,7 @@ def main(argv: list[str] | None = None) -> int:
             capital=args.capital,
             risk_mult=args.risk_mult,
             model=args.model,
+            hours_mode=args.hours_mode,
             reset_on_gap=args.reset_on_gap,
             window_start=start_ts,
             window_end=end_ts,
