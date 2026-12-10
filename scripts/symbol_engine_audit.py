@@ -150,11 +150,25 @@ def markdown(res: dict[str, Any]) -> str:
     return "\n".join(out) + "\n"
 
 
+def brief(res: dict[str, Any]) -> str:
+    """One line per symbol: what the live app actually ran, and how it did."""
+    lines = []
+    for symbol, block in res["symbols"].items():
+        total = block["all_rows"]
+        models = ",".join(block["engines"])
+        lines.append(
+            f"{symbol:22} {block['primary_engine']:14} n={total['n']:4} "
+            f"win={total['win_rate_pct']:5}% net={total['net_usd']:+9.2f}  models={models}"
+        )
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--journal", action="append", required=True)
     parser.add_argument("--start", default="", help="UTC ISO")
     parser.add_argument("--end", default="", help="UTC ISO (exclusive)")
+    parser.add_argument("--brief", action="store_true", help="one line per symbol on stdout")
     parser.add_argument("--md", default="")
     parser.add_argument("--json", default="")
     args = parser.parse_args(argv)
@@ -165,6 +179,9 @@ def main(argv: list[str] | None = None) -> int:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"[INFO] JSON: {path}", file=sys.stderr)
+    if args.brief:
+        print(brief(res))
+        return 0
     text = markdown(res)
     if args.md:
         path = Path(args.md).expanduser()
