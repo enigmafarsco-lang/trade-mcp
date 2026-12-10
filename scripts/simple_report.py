@@ -289,6 +289,48 @@ def _by_hour_engine(symbol: str, label: str, waves: list[dict[str, Any]], offset
         print("\n> هیچ خانه‌ای با حداقل ۱۵ معامله مثبت نماند.")
 
 
+def _cell_months(symbol: str, label: str, waves: list[dict[str, Any]], offset_hours: int) -> None:
+    """One row per (engine, hour) cell with its monthly net -- the out-of-sample screen.
+
+    A cell positive on the whole file can be one lucky month. A cell positive in most
+    months is a candidate. Pick on the early months, judge on the later ones.
+    """
+    cells: dict[tuple[str, int], dict[str, list[float]]] = {}
+    for w in waves:
+        h = _hour_of(w, offset_hours)
+        if h is None:
+            continue
+        cells.setdefault((_engine(w), h), {}).setdefault(_month_of(w), []).append(
+            float(w.get("net_pnl_usd") or 0.0)
+        )
+    months = sorted({m for per in cells.values() for m in per})
+    rows = []
+    for (engine, hour), per in cells.items():
+        pnls = [p for v in per.values() for p in v]
+        if len(pnls) < 15:
+            continue
+        rows.append((sum(pnls), engine, hour, per, len(pnls)))
+    if not rows:
+        print(f"\n> هیچ خانه‌ای با حداقل ۱۵ معامله نبود — {symbol}")
+        return
+    rows.sort(reverse=True)
+    short_month = {m: m[2:] for m in months}
+    print(f"\n**خانه‌های پرحجم، ماه‌به‌ماه — {symbol} ({label}):**\n")
+    print("| موتور | ساعت | معامله | " + " | ".join(short_month[m] for m in months) + " | جمع | ماه‌های مثبت |")
+    print("|---|---|---|" + "---|" * len(months) + "---|---|")
+    for total, engine, hour, per, n in rows:
+        cells_txt = []
+        for m in months:
+            v = per.get(m) or []
+            cells_txt.append("—" if not v else _money(sum(v)))
+        pos_months = sum(1 for m in months if (per.get(m) and sum(per[m]) > 0))
+        traded_months = sum(1 for m in months if per.get(m))
+        print(
+            f"| `{engine}` | {hour:02d} | {n} | " + " | ".join(cells_txt)
+            + f" | {_money(total)} | {pos_months} از {traded_months} |"
+        )
+
+
 def _table(symbol: str, label: str, waves: list[dict[str, Any]], short: bool = False) -> None:
     total = _block(waves)
     engines: dict[str, list[dict[str, Any]]] = {}
@@ -356,6 +398,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="only the five lines that matter: trades, W/L, win%, net $, days")
     parser.add_argument("--by-month", action="store_true",
                         help="one row per month, per engine -- does the edge repeat every month")
+    parser.add_argument("--cell-months", action="store_true",
+                        help="per (engine, hour) cell: monthly net, so one lucky month is visible")
     parser.add_argument("--by-hour-engine", action="store_true",
                         help="net $ per (hour, engine) over the whole file -- the edge screen")
     parser.add_argument("--by-hour", action="store_true",
@@ -389,6 +433,8 @@ def main(argv: list[str] | None = None) -> int:
         for label, table in arms:
             if symbol in table:
                 _table(symbol, label, table[symbol], short=args.short)
+                if args.cell_months:
+                    _cell_months(symbol, label, table[symbol], args.tz_offset)
                 if args.by_hour_engine:
                     _by_hour_engine(symbol, label, table[symbol], args.tz_offset)
                 if args.by_month:
