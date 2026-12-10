@@ -163,6 +163,9 @@ def replay(
     model: str,
     max_bars: int,
     progress_every: int,
+    reset_on_gap: bool = False,
+    window_start: float = 0.0,
+    window_end: float = 0.0,
 ) -> dict[str, Any]:
     clean = clean_ohlcv_bars(bars)
     if max_bars and len(clean) > max_bars:
@@ -215,9 +218,12 @@ def replay(
 
         gap = bts - prev_bar_ts
         if gap > 7200.0:
+            # Close at the last quote of the old session, then keep engine state.
+            # Live never calls reset_segment() at a session gap; it only resets
+            # when a frozen quote thaws. Resetting here made the replay overtrade
+            # the first minutes after every open.
             eng.close_open(prev_bar_ts + 59.0, last_bid, last_ask, reason="session_gap")
-            eng.reset_segment()
-        elif gap > 300.0:
+        if reset_on_gap and gap > 300.0:
             eng.reset_segment()
 
         m1_ctx = analyze_scale_free_m1_context(list(m1_win), server_now_ts=bts)
@@ -252,6 +258,10 @@ def replay(
     eng.close_open(prev_bar_ts + 59.0, last_bid, last_ask, reason="eof_replay")
 
     waves = eng.waves_closed
+    if window_start:
+        waves = [w for w in waves if float(w.get("opened_at") or 0.0) >= window_start]
+    if window_end:
+        waves = [w for w in waves if float(w.get("opened_at") or 0.0) < window_end]
     wins = [w for w in waves if float(w.get("net_pnl_usd") or 0.0) > 0]
     losses = [w for w in waves if float(w.get("net_pnl_usd") or 0.0) < 0]
     gross_win = sum(float(w.get("net_pnl_usd") or 0.0) for w in wins)
@@ -336,8 +346,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-bars", type=int, default=0, help="replay only the last N bars (0 = all)")
     parser.add_argument("--progress-every", type=int, default=25000, help="progress line every N bars (0 = quiet)")
     parser.add_argument("--hours-tz", default="Asia/Tehran")
-    parser.add_argument("--start", default="", help="keep bars on/after this UTC date (YYYY-MM-DD)")
-    parser.add_argument("--end", default="", help="keep bars before this UTC date (YYYY-MM-DD)")
+    parser.add_argument("--reset-on-gap", action="store_true",
+                        help="reset engine state at >5min gaps (old scan behaviour; NOT what live does)")
+    parser.add_argument("--start", default="", help="report trades opened on/after this UTC date (warm-up still uses all earlier bars)")
+    parser.add_argument("--end", default="", help="report trades opened before this UTC date")
     parser.add_argument("--usd-per-price-unit", type=float, default=0.0,
                         help="fallback when the .spec.json is missing")
     parser.add_argument("--out", default="", help="write full JSON result here")
@@ -353,15 +365,14 @@ def main(argv: list[str] | None = None) -> int:
         try:
             bars, spread, spec = load_csv(path)
             symbol = str(spec.get("symbol") or symbol)
-            if args.start:
-                start_ts = datetime.strptime(args.start, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
-                bars = [b for b in bars if b[0] >= start_ts]
-            if args.end:
-                end_ts = datetime.strptime(args.end, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
-                bars = [b for b in bars if b[0] < end_ts]
-            if not bars:
-                print(f"[ERROR] {path}: no bars in requested date range", file=sys.stderr)
-                return 2
+            start_ts = (
+                datetime.strptime(args.start, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
+                if args.start else 0.0
+            )
+            end_ts = (
+                datetime.strptime(args.end, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
+                if args.end else 0.0
+            )
             if spread <= 0:
                 print(f"[ERROR] {path}: no positive spread column", file=sys.stderr)
                 return 2
@@ -386,6 +397,9 @@ def main(argv: list[str] | None = None) -> int:
             model=args.model,
             max_bars=args.max_bars,
             progress_every=args.progress_every,
+            reset_on_gap=args.reset_on_gap,
+            window_start=start_ts,
+            window_end=end_ts,
         )
         results.append(result)
         report(result, args.hours_tz)
