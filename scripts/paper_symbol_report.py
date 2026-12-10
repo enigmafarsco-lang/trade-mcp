@@ -60,7 +60,8 @@ PNL_KEYS = ("net_pnl_usd", "pnl_usd", "profit_usd", "pnl", "profit", "net_profit
 SYMBOL_KEYS = ("symbol", "sym", "instrument")
 SIDE_KEYS = ("side", "type", "action")
 REASON_KEYS = ("exit_reason", "reason", "close_reason")
-ENGINE_KEYS = ("engine_label", "engine", "model", "strategy")
+ENGINE_KEYS = ("engine_label", "engine_name", "engine", "wave_model", "model_name",
+                "model", "strategy_name", "strategy", "source")
 VOLUME_KEYS = ("total_volume", "volume", "lots", "lot")
 WAVE_KEYS = ("wave_id", "trade_id", "id")
 
