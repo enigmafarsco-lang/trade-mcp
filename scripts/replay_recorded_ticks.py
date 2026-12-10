@@ -23,10 +23,12 @@ import argparse
 import glob
 import gzip
 import json
+import re
 import statistics
 import sys
+import time
 from collections import Counter, deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -55,7 +57,16 @@ def _safe_symbol(symbol: str) -> str:
     return "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in symbol)
 
 
-def _load_ticks(logs_dir: Path, symbol: str) -> tuple[list[tuple[float, float, float, dict[str, Any]]], int]:
+_DAY_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
+
+
+def _file_day(name: str) -> str:
+    found = _DAY_RE.findall(Path(name).name)
+    return found[-1] if found else ""
+
+
+def _load_ticks(logs_dir: Path, symbol: str, day_from: str = "", day_to: str = ""
+                ) -> tuple[list[tuple[float, float, float, dict[str, Any]]], int]:
     files = sorted({
         name
         for pattern in (
@@ -65,7 +76,21 @@ def _load_ticks(logs_dir: Path, symbol: str) -> tuple[list[tuple[float, float, f
             f"{_safe_symbol(symbol)}_*.jsonl.gz",
         )
         for name in glob.glob(str(logs_dir / pattern))
-    } | set(glob.glob(str(logs_dir / "**" / f"{_safe_symbol(symbol)}_*.jsonl.gz"), recursive=True)))
+    } | set(glob.glob(str(logs_dir / "**" / f"{_safe_symbol(symbol)}_*.jsonl.gz"), recursive=True))
+      | set(glob.glob(str(logs_dir / "**" / f"{_safe_symbol(symbol)}_*.jsonl"), recursive=True)))
+    if day_from or day_to:
+        kept = []
+        for name in files:
+            day = _file_day(name)
+            if not day:
+                kept.append(name)      # unknown naming: never silently drop
+                continue
+            if day_from and day < day_from:
+                continue
+            if day_to and day >= day_to:
+                continue
+            kept.append(name)
+        files = kept
     if not files:
         return [], 0
     ticks: list[tuple[float, float, float, dict[str, Any]]] = []
@@ -95,8 +120,10 @@ def _load_ticks(logs_dir: Path, symbol: str) -> tuple[list[tuple[float, float, f
                     continue
                 m1 = row.get("m1")
                 ticks.append((ts, bid, ask, m1 if isinstance(m1, dict) else None))
-    # chronological, then drop exact duplicates that the recorder may have written twice
-    ticks.sort(key=lambda t: t[0])
+    # chronological only when needed: sorting 10M tuples costs more than the check
+    if any(ticks[i][0] < ticks[i - 1][0] for i in range(1, len(ticks))):
+        print(f"[INFO] {symbol}: ticks were out of order, sorting", file=sys.stderr, flush=True)
+        ticks.sort(key=lambda t: t[0])
     deduped: list[tuple[float, float, float, dict[str, Any]]] = []
     last: tuple[float, float, float] | None = None
     for tick in ticks:
@@ -174,9 +201,20 @@ def _replay_symbol(
     reset_on_gap: bool,
     window_start: float,
     window_end: float,
+    day_from: str = "",
+    day_to: str = "",
+    warmup_days: int = 3,
 ) -> dict[str, Any]:
-    ticks, raw = _load_ticks(logs_dir, symbol)
-    print(f"[INFO] {symbol}: {len(ticks):,} ticks (raw {raw:,}) from {logs_dir}", file=sys.stderr, flush=True)
+    t_load0 = time.perf_counter()
+    files_day_from, files_day_to = day_from, day_to
+    if warmup_days > 0 and day_from:
+        start_day = datetime.strptime(day_from, "%Y-%m-%d").date()
+        files_day_from = (start_day - timedelta(days=warmup_days)).isoformat()
+    ticks, raw = _load_ticks(logs_dir, symbol, files_day_from, files_day_to)
+    t_load = time.perf_counter() - t_load0
+    print(f"[INFO] {symbol}: {len(ticks):,} ticks (raw {raw:,}) from {logs_dir} "
+          f"loaded in {t_load:.1f}s (files {files_day_from or '...'} .. {files_day_to or '...'})",
+          file=sys.stderr, flush=True)
     if len(ticks) < 100:
         return {"ok": False, "reason": f"only {len(ticks)} ticks", "symbol": symbol,
                 "trades": 0, "net_pnl_usd": 0.0}
@@ -193,6 +231,8 @@ def _replay_symbol(
     cur_min: int | None = None
     bo = bh = bl = bc = 0.0
     ctx: dict[str, Any] = dict(NEUTRAL_M1)
+    ctx_dirty = False
+    t_loop0 = time.perf_counter()
     for ts, bid, ask, logged in ticks:
         if reset_on_gap and ts - prev_ts > 300.0:
             engine.reset_segment()
@@ -203,16 +243,26 @@ def _replay_symbol(
             cur_min, bo, bh, bl, bc = minute, mid, mid, mid, mid
         elif minute != cur_min:
             m1_win.append([float(cur_min), bo, bh, bl, bc, 1.0])
-            ctx = analyze_scale_free_m1_context(list(m1_win), server_now_ts=minute)
+            ctx_dirty = True
             cur_min, bo, bh, bl, bc = minute, mid, mid, mid, mid
         else:
             bh = max(bh, mid)
             bl = min(bl, mid)
             bc = mid
-        m1 = logged if logged and str(logged.get("label") or "") not in ("", "NO_M1") else ctx
+        if logged and str(logged.get("label") or "") not in ("", "NO_M1"):
+            m1 = logged
+        else:
+            if ctx_dirty:
+                ctx = analyze_scale_free_m1_context(list(m1_win), server_now_ts=cur_min or minute)
+                ctx_dirty = False
+            m1 = ctx
         engine.on_tick(ts, bid, ask, m1)
         prev_ts, last_bid, last_ask = ts, bid, ask
 
+    t_loop = time.perf_counter() - t_loop0
+    rate = len(ticks) / t_loop if t_loop > 0 else 0.0
+    print(f"[INFO] {symbol}: engine loop {t_loop:.1f}s ({rate:,.0f} ticks/s)",
+          file=sys.stderr, flush=True)
     engine.close_open(prev_ts + 1.0, last_bid, last_ask, reason="eof_ticks")
     waves = engine.waves_closed
     if window_start:
@@ -269,6 +319,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="per-symbol model, repeatable: --model-map 'NAS100_i=v5_m5_pullback'")
     parser.add_argument("--capital", type=float, default=1000.0)
     parser.add_argument("--risk-mult", type=float, default=1.0)
+    parser.add_argument("--day-from", default="",
+                        help="only read tick files from this UTC day (YYYY-MM-DD); big speed-up")
+    parser.add_argument("--day-to", default="", help="only read tick files before this UTC day")
+    parser.add_argument("--warmup-days", type=int, default=3,
+                        help="with --day-from, also read this many days before it (default 3)")
     parser.add_argument("--start", default="", help="report trades opened on/after this UTC date")
     parser.add_argument("--end", default="", help="report trades opened before this UTC date")
     parser.add_argument("--hours-mode", choices=("24h", "spec"), default="24h",
@@ -310,6 +365,9 @@ def main(argv: list[str] | None = None) -> int:
             reset_on_gap=args.reset_on_gap,
             window_start=start_ts,
             window_end=end_ts,
+            day_from=args.day_from,
+            day_to=args.day_to,
+            warmup_days=args.warmup_days,
         )
         results.append(result)
         if not result.get("ok"):
