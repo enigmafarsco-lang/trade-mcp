@@ -17,6 +17,8 @@ No Windows Python, no MetaTrader5 pip package. The live app already talks to
 from __future__ import annotations
 
 import argparse
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -39,6 +41,64 @@ def _load_env() -> Config:
     ):
         load_dotenv(candidate)
     return Config.from_env()
+
+
+def _clipboard_text() -> str:
+    """Read the Linux clipboard (X11 or Wayland) without extra dependencies."""
+    commands = (
+        ("wl-paste", ["wl-paste", "-n"]),
+        ("xclip", ["xclip", "-selection", "clipboard", "-o"]),
+        ("xsel", ["xsel", "--clipboard", "--output"]),
+    )
+    for binary, cmd in commands:
+        if shutil.which(binary) is None:
+            continue
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+            text = (out.stdout or "").strip()
+            if text:
+                return text
+        except (OSError, subprocess.SubprocessError):
+            continue
+    try:  # tkinter ships with python3-tk on most desktops
+        import tkinter  # noqa: PLC0415
+
+        root = tkinter.Tk()
+        root.withdraw()
+        try:
+            return str(root.clipboard_get()).strip()
+        finally:
+            root.destroy()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _resolve_token(explicit: str, cfg_token: str, *, wait_for_copy: bool) -> str:
+    token = (explicit or cfg_token or "").strip()
+    if token:
+        return token
+    if not wait_for_copy:
+        raise SystemExit(
+            "MCP_TOKEN is empty. Pass --token, or run without --no-wait to read the clipboard."
+        )
+    print(
+        "کلید MCP خالی است.\n"
+        "در MT5 برو به Tools > Options > MCP، کلید را با دکمهٔ Copy کپی کن،\n"
+        "بعد برگرد به این ترمینال و Enter بزن. منتظر می‌مانم...",
+        flush=True,
+    )
+    try:
+        input()
+    except EOFError:
+        raise SystemExit("stdin بسته است؛ کلید را با --token بده.") from None
+    token = _clipboard_text()
+    if not token:
+        raise SystemExit(
+            "کلیپ‌بورد خالی بود. یکی از xclip / xsel / wl-paste را نصب کن،\n"
+            "یا کلید را مستقیم بده: --token \"...\""
+        )
+    print(f"کلید از کلیپ‌بورد خوانده شد ({len(token)} کاراکتر).", flush=True)
+    return token
 
 
 def _client(url: str, token: str) -> McpHttpClient:
@@ -120,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="", help="default: MCP_URL from .env")
     parser.add_argument("--token", default="", help="default: MCP_TOKEN from .env")
+    parser.add_argument("--no-wait", action="store_true",
+                        help="never prompt for the clipboard (for non-interactive runs)")
     parser.add_argument("--list-tools", action="store_true")
     parser.add_argument("--pattern", default="", help="substring, e.g. CRUDE")
     parser.add_argument("--symbol", default="", help="exact symbol")
@@ -131,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = _load_env()
     url = args.url or cfg.mcp_url or DEFAULT_URL
-    token = args.token or cfg.mcp_token
+    token = _resolve_token(args.token, cfg.mcp_token, wait_for_copy=not args.no_wait)
     if args.list_tools:
         _list_tools(url, token)
         return 0
