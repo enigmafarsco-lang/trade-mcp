@@ -147,7 +147,8 @@ def _by_hour(symbol: str, label: str, waves: list[dict[str, Any]], offset_hours:
         buckets.setdefault(h, []).append(float(w.get("net_pnl_usd") or 0.0))
     if not buckets:
         return
-    print(f"\n**ساعت‌به‌ساعت — {symbol} ({label}) · ساعت سرور (UTC+{offset_hours}):**\n")
+    frame = "UTC" if offset_hours == 0 else f"UTC+{offset_hours}"
+    print(f"\n**ساعت‌به‌ساعت — {symbol} ({label}) · همان مبنای ساعت موتور ({frame}):**\n")
     print("| ساعت | معامله | برد / باخت | وین‌ریت | سود خالص |")
     print("|---|---|---|---|---|")
     for hour in sorted(buckets):
@@ -161,6 +162,51 @@ def _by_hour(symbol: str, label: str, waves: list[dict[str, Any]], offset_hours:
     best = " · ".join(f"{h:02d}:۰۰ {_money(sum(v))}" for h, v in ranked[:3])
     worst = " · ".join(f"{h:02d}:۰۰ {_money(sum(v))}" for h, v in ranked[-3:][::-1])
     print(f"\n> سودده‌ترین ساعت‌ها: {best}\n>\n> ضررده‌ترین ساعت‌ها: {worst}")
+
+
+def _by_hour_combined(
+    symbol: str,
+    series: list[tuple[str, list[dict[str, Any]]]],
+    offset_hours: int,
+) -> None:
+    """One row per hour, one (count, net) pair per arm -- does the same hour pay twice?"""
+    per: list[tuple[str, dict[int, list[float]]]] = []
+    for label, waves in series:
+        buckets: dict[int, list[float]] = {}
+        for w in waves:
+            h = _hour_of(w, offset_hours)
+            if h is None:
+                continue
+            buckets.setdefault(h, []).append(float(w.get("net_pnl_usd") or 0.0))
+        per.append((label, buckets))
+    hours = sorted({h for _l, b in per for h in b})
+    if not hours:
+        return
+    frame = "UTC" if offset_hours == 0 else f"UTC+{offset_hours}"
+    print(f"\n**ساعت‌به‌ساعت، مقایسهٔ دوره‌ها — {symbol} ({frame}):**\n")
+    head = "| ساعت | " + " | ".join(f"{label} معامله | {label} سود" for label, _b in per) + " |"
+    print(head)
+    print("|---|" + "---|---|" * len(per))
+    for hour in hours:
+        cells = []
+        for _label, buckets in per:
+            pnls = buckets.get(hour) or []
+            cells.append("—" if not pnls else str(len(pnls)))
+            cells.append("—" if not pnls else _money(sum(pnls)))
+        print(f"| {hour:02d} | " + " | ".join(cells) + " |")
+
+    both_win = [
+        h for h in hours
+        if all((b.get(h) and sum(b[h]) > 0) for _l, b in per)
+    ]
+    both_lose = [
+        h for h in hours
+        if all((b.get(h) and sum(b[h]) < 0) for _l, b in per)
+    ]
+    if both_win:
+        print(f"\n> در هر دو دوره سودده: {', '.join(f'{h:02d}' for h in both_win)}")
+    if both_lose:
+        print(f"> در هر دو دوره ضررده: {', '.join(f'{h:02d}' for h in both_lose)}")
 
 
 def _table(symbol: str, label: str, waves: list[dict[str, Any]], short: bool = False) -> None:
@@ -226,8 +272,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="only the five lines that matter: trades, W/L, win%, net $, days")
     parser.add_argument("--by-hour", action="store_true",
                         help="also break each arm down by entry hour (server time)")
-    parser.add_argument("--tz-offset", type=int, default=3,
-                        help="broker server offset from UTC in hours (default 3)")
+    parser.add_argument("--tz-offset", type=int, default=0,
+                        help="hours to add to the tick ts before bucketing (default 0: the "
+                             "same frame the engine gates on -- it reads ts as UTC hours and "
+                             "compares them with active_server_hours)")
     parser.add_argument("--worst", type=int, default=0, metavar="N",
                         help="also list the N worst trades per symbol (day, engine, reason, $)")
     args = parser.parse_args(argv)
@@ -246,10 +294,14 @@ def main(argv: list[str] | None = None) -> int:
                 symbols.append(symbol)
 
     for symbol in symbols:
+        if args.by_hour and len(arms) > 1:
+            present = [(label, table[symbol]) for label, table in arms if symbol in table]
+            if present:
+                _by_hour_combined(symbol, present, args.tz_offset)
         for label, table in arms:
             if symbol in table:
                 _table(symbol, label, table[symbol], short=args.short)
-                if args.by_hour:
+                if args.by_hour and len(arms) == 1:
                     _by_hour(symbol, label, table[symbol], args.tz_offset)
                 if args.worst > 0 and not args.short:
                     _worst(symbol, label, table[symbol], args.worst)
