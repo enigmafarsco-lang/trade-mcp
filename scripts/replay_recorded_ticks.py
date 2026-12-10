@@ -158,6 +158,26 @@ def _load_ticks(logs_dir: Path, symbol: str, day_from: str = "", day_to: str = "
     return deduped, raw
 
 
+def _parse_hours(items: list[str]) -> dict[str, tuple[int, ...]]:
+    """SYMBOL=10,14-16 -> {symbol: hours}. Used to test an hour filter for real."""
+    out: dict[str, tuple[int, ...]] = {}
+    for raw in items:
+        symbol, _, spec = raw.partition("=")
+        hours: set[int] = set()
+        for part in spec.replace(" ", "").split(","):
+            if not part:
+                continue
+            if "-" in part:
+                lo, _, hi = part.partition("-")
+                hours.update(range(int(lo), int(hi) + 1))
+            else:
+                hours.add(int(part))
+        if not symbol or not hours:
+            raise SystemExit(f"--hours needs SYMBOL=10,14-16, got {raw!r}")
+        out[symbol] = tuple(sorted(h for h in hours if 0 <= h <= 23))
+    return out
+
+
 def _build_engine(
     *,
     symbol: str,
@@ -167,6 +187,7 @@ def _build_engine(
     model: str,
     hours_mode: str = "24h",
     ref_spread_pin: float = 0.0,
+    hours_override: dict[str, tuple[int, ...]] | None = None,
 ):
     specs = load_alpari_specs(ROOT / "reports" / "paper_live" / "alpari_wave_symbols_scan.json")
     spec = specs.get(symbol)
@@ -200,6 +221,9 @@ def _build_engine(
         if hours_mode == "spec":
             print(f"[WARN] {symbol}: spec has no active_hours_srv -> 24h", file=sys.stderr, flush=True)
         active_hours = None
+    if hours_override and symbol in hours_override:
+        active_hours = hours_override[symbol]
+        print(f"[INFO] {symbol}: active_hours_srv OVERRIDDEN -> {active_hours}", file=sys.stderr, flush=True)
     print(f"[INFO] {symbol}: active_hours_srv={active_hours or '24h'}", file=sys.stderr, flush=True)
     engine = NormalizedAllWeatherV5(
         symbol=symbol,
@@ -237,6 +261,7 @@ def _replay_symbol(
     day_to: str = "",
     warmup_days: int = 3,
     ref_spread_pin: float = 0.0,
+    hours_override: dict[str, tuple[int, ...]] | None = None,
 ) -> dict[str, Any]:
     t_load0 = time.perf_counter()
     files_day_from, files_day_to = day_from, day_to
@@ -255,6 +280,7 @@ def _replay_symbol(
     engine, spec, ref_spread, usd, price_scale, lot_scale = _build_engine(
         symbol=symbol, ticks=ticks, capital=capital, risk_mult=risk_mult, model=model,
         hours_mode=hours_mode, ref_spread_pin=ref_spread_pin,
+        hours_override=hours_override,
     )
 
     prev_ts = ticks[0][0]
@@ -354,6 +380,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="per-symbol model, repeatable: --model-map 'NAS100_i=v5_m5_pullback'")
     parser.add_argument("--capital", type=float, default=1000.0)
     parser.add_argument("--risk-mult", type=float, default=1.0)
+    parser.add_argument("--hours", action="append", default=[], metavar="SYMBOL=10,14-16",
+                        help="override the symbol's session gate, e.g. CRUDEF7_i=14,16")
     parser.add_argument("--day-from", default="",
                         help="only read tick files from this UTC day (YYYY-MM-DD); big speed-up")
     parser.add_argument("--day-to", default="", help="only read tick files before this UTC day")
@@ -399,6 +427,7 @@ def main(argv: list[str] | None = None) -> int:
         if sym_key.strip() not in args.symbols:
             print(f"[WARN] --model-map symbol {sym_key!r} is not in --symbols", file=sys.stderr, flush=True)
 
+    hours_override = _parse_hours(args.hours)
     results: list[dict[str, Any]] = []
     for symbol in args.symbols:
         model = model_map.get(symbol, args.model)
@@ -410,6 +439,7 @@ def main(argv: list[str] | None = None) -> int:
             risk_mult=args.risk_mult,
             model=model,
             hours_mode=args.hours_mode,
+            hours_override=hours_override,
             reset_on_gap=args.reset_on_gap,
             window_start=start_ts,
             window_end=end_ts,
