@@ -159,6 +159,10 @@ class M5CandleTrendConfig:
     #    is the hard stop. giveback_exit_atr closes on the QUOTE once price has
     #    given back this many ATR from the in-trade peak while the trade is
     #    still in profit.
+    # 0 = disabled. Most of the largest losses in the ledger were positions opened in
+    # the last half hour and filled at the FIRST tick of the next session, far through
+    # their stop. This closes them inside the session instead of letting them gap.
+    flat_before_close_min: float = 0.0
     giveback_exit_atr: float = 0.0        # 0 = disabled (byte-identical)
     giveback_min_peak_atr: float = 0.8    # only arm once the peak reached this x ATR
     # 2) Entry latency after silence: a >gap_reset_sec hole or a frozen feed
@@ -415,7 +419,24 @@ class M5CandleTrendEngine:
         if not self.cfg.active_server_hours:
             return True
         hr = datetime.fromtimestamp(float(ts), tz=timezone.utc).hour
-        return hr in self.cfg.active_server_hours
+        if hr not in self.cfg.active_server_hours:
+            return False
+        limit = float(getattr(self.cfg, "flat_before_close_min", 0.0) or 0.0)
+        if limit > 0.0:
+            left = self._minutes_to_close(ts)
+            if left is not None and left <= limit:
+                return False        # the flat window is not an entry window
+        return True
+
+    def _minutes_to_close(self, ts: float) -> float | None:
+        """Minutes left until the session's last hour rolls over (None if 24h)."""
+        hours = self.cfg.active_server_hours
+        if not hours:
+            return None
+        moment = datetime.fromtimestamp(float(ts), tz=timezone.utc)
+        now = moment.hour * 60 + moment.minute
+        close_hour = (max(int(h) for h in hours) + 1) % 24
+        return float((close_hour * 60 - now) % 1440)
 
     def _ingest_closed_bar_indicators(self, bar: tuple[int, float, float, float, float]) -> None:
         """Strictly causal indicator update from one newly closed OHLC bar."""
@@ -939,6 +960,13 @@ class M5CandleTrendEngine:
         mid = 0.5 * (bid + ask)
         if bool(self.cfg.reseed_after_gap):
             self._track_live_m1(float(ts), mid)
+
+        # 0a) Session-end flatten: never carry a position across the close.
+        b_flat = self.basket
+        if b_flat is not None and float(getattr(self.cfg, "flat_before_close_min", 0.0) or 0.0) > 0.0:
+            left = self._minutes_to_close(ts)
+            if left is not None and left <= float(self.cfg.flat_before_close_min):
+                events.extend(self.close_open(float(ts), bid, ask, reason="eod_flat"))
 
         # 0) Quote-level give-back exit: bar-level rules can only fire on an M5
         #    boundary, so a trade that was green and then rolls over sits until the
