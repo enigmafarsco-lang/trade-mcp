@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Side-by-side table for A/B arms produced by replay_recorded_ticks.py.
+
+    python scripts/ab_compare.py --arm fixed=out/nas_nov_atr0.json \
+                                 --arm atr1.1=out/nas_nov_atr1.1.json \
+                                 --arm atr1.5=out/nas_nov_atr1.5.json
+
+One table per symbol; the arms are columns, so nothing is summed across symbols.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+
+def _load(path: Path) -> dict[str, dict[str, Any]]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    items = data.get("symbols") if isinstance(data, dict) else data
+    if isinstance(items, dict):
+        items = list(items.values())
+    out: dict[str, dict[str, Any]] = {}
+    for item in items or []:
+        if isinstance(item, dict) and item.get("symbol"):
+            out[str(item["symbol"])] = item
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--arm", action="append", required=True, metavar="LABEL=JSON")
+    args = parser.parse_args(argv)
+
+    arms: list[tuple[str, dict[str, dict[str, Any]]]] = []
+    for item in args.arm:
+        label, _, path = item.partition("=")
+        if not path:
+            parser.error(f"--arm needs LABEL=JSON, got {item!r}")
+        arms.append((label, _load(Path(path).expanduser())))
+
+    symbols: list[str] = []
+    for _label, table in arms:
+        for symbol in table:
+            if symbol not in symbols:
+                symbols.append(symbol)
+
+    for symbol in symbols:
+        print(f"\n## {symbol}\n")
+        print("| معیار | " + " | ".join(label for label, _ in arms) + " |")
+        print("|---|" + "---|" * len(arms))
+
+        def row(name: str, getter) -> str:
+            cells = []
+            for _label, table in arms:
+                item = table.get(symbol)
+                cells.append("—" if not item else getter(item))
+            return f"| {name} | " + " | ".join(cells) + " |"
+
+        print(row("معامله", lambda i: str(i.get("trades", 0))))
+        print(row("نرخ برد", lambda i: f"{i.get('win_rate_pct', 0.0)}%"))
+        print(row("خالص $", lambda i: f"{float(i.get('net_pnl_usd') or 0.0):+.2f}"))
+        print(row("میانگین $", lambda i: f"{float(i.get('avg_per_trade') or 0.0):+.2f}"))
+        print(row("PF", lambda i: f"{i.get('profit_factor')}" if i.get("profit_factor") else "—"))
+        print(row("بیشترین افت $", lambda i: f"{float(i.get('max_dd_usd') or 0.0):.2f}"))
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
