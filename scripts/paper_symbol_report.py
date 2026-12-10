@@ -465,6 +465,37 @@ def write_csv(report: dict[str, Any], path: Path) -> None:
         writer.writerow(["ALL", "trades"] + [report["totals_day"][day]["trades"] for day in days] + [report["grand"]["trades"]])
 
 
+def print_hour_days(rows: list[dict[str, Any]], tz_name: str) -> None:
+    """Net USD per entry hour x day, one table per symbol."""
+    if ZoneInfo is None:
+        print("zoneinfo در دسترس نیست؛ --hours-days کار نمی‌کند.", file=sys.stderr)
+        return
+    tz = ZoneInfo(tz_name)
+    days = sorted({(r["opened"] or r["closed"]).astimezone(tz).date() for r in rows})
+    labels = [d.strftime("%m-%d") for d in days]
+    symbols = sorted({r["symbol"] for r in rows})
+    for symbol in symbols:
+        grid: dict[tuple[int, Any], float] = defaultdict(float)
+        count: dict[tuple[int, Any], int] = defaultdict(int)
+        for row in rows:
+            if row["symbol"] != symbol:
+                continue
+            moment = (row["opened"] or row["closed"]).astimezone(tz)
+            key = (moment.hour, moment.date())
+            grid[key] += row["pnl"]
+            count[key] += 1
+        print(f"\nHOUR x DAY — {symbol}")
+        print(f"{'h':>2s} " + "".join(f"{lab:>7s}" for lab in labels) + f"{'total':>9s}")
+        for hour in sorted({h for h, _ in grid}):
+            cells = []
+            for day in days:
+                n = count.get((hour, day), 0)
+                cells.append(f"{grid.get((hour, day), 0.0):7.2f}" if n else "      —")
+            total = sum(grid[(hour, d)] for d in days if (hour, d) in grid)
+            print(f"{hour:2d} " + "".join(cells) + f"{total:9.2f}")
+        print()
+
+
 def print_engines(rows: list[dict[str, Any]], tz_name: str) -> None:
     """Which engine produced the trades, per symbol and per day."""
     if ZoneInfo is None:
@@ -506,7 +537,7 @@ def print_engines(rows: list[dict[str, Any]], tz_name: str) -> None:
     dump("ENGINES — per day", by_day, sorted({k for k, _ in by_day}))
 
 
-def print_hours(rows: list[dict[str, Any]], tz_name: str) -> None:
+def print_hours(rows: list[dict[str, Any]], tz_name: str, min_trades: int = 3) -> None:
     """Entry-hour breakdown. Uses opened time when present, else close time."""
     if ZoneInfo is None:
         print("zoneinfo در دسترس نیست؛ --hours کار نمی‌کند.", file=sys.stderr)
@@ -547,8 +578,8 @@ def print_hours(rows: list[dict[str, Any]], tz_name: str) -> None:
         net = sum(groups[(s, h)]["net"] for s, h in groups if h == hour)
         print(f"{'ALL':22s} {hour:2d} {n:6d} {w:4d} {l:4d} {100.0 * w / n:6.1f} {net:10.2f} {net / n:8.2f}")
 
-    print("\nBAD HOURS  (>= 3 trades and net < 0, per symbol)")
-    bad = [(s, h, g) for (s, h), g in groups.items() if g["trades"] >= 3 and g["net"] < 0]
+    print(f"\nBAD HOURS  (>= {min_trades} trades and net < 0, per symbol)")
+    bad = [(s, h, g) for (s, h), g in groups.items() if g["trades"] >= min_trades and g["net"] < 0]
     if not bad:
         print("  هیچ ساعتی با شرط بالا ضررده نبود.")
     for s, h, g in sorted(bad, key=lambda x: x[2]["net"]):
@@ -659,6 +690,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hours", action="store_true", help="Print entry-hour breakdown per symbol (uses --day-tz)")
     parser.add_argument("--only", default="", help="Comma-separated symbols to keep (e.g. CRUDEF7_i,NAS100_i)")
     parser.add_argument("--engines", action="store_true", help="Print engine breakdown per symbol and per day")
+    parser.add_argument("--hours-days", action="store_true", help="Print an hour x day net matrix per selected symbol")
+    parser.add_argument("--min-hour-trades", type=int, default=3, help="BAD HOURS threshold (default 3)")
     parser.add_argument("--self-test", action="store_true", help="Run built-in assertions and exit")
     args = parser.parse_args(argv)
 
@@ -739,10 +772,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.matrix:
         print_matrix(report)
     if args.hours:
-        print_hours(all_rows, args.day_tz)
+        print_hours(all_rows, args.day_tz, args.min_hour_trades)
+    if args.hours_days:
+        print_hour_days(all_rows, args.day_tz)
     if args.engines:
         print_engines(all_rows, args.day_tz)
-    if not args.matrix and not args.hours and not args.engines:
+    if not args.matrix and not args.hours and not args.engines and not args.hours_days:
         print_console(report)
     return 0
 
