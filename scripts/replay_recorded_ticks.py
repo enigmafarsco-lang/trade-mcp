@@ -21,10 +21,11 @@ from __future__ import annotations
 
 import argparse
 import glob
+import gzip
 import json
 import statistics
 import sys
-from collections import Counter
+from collections import Counter, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,7 @@ if str(ROOT / "src") not in sys.path:
 from trade_mcp.multi_symbol_aw_v4 import (  # noqa: E402
     GOLD_REF_SPREAD,
     NormalizedAllWeatherV5,
+    analyze_scale_free_m1_context,
     compute_risk_parity_lot_scale,
     load_alpari_specs,
 )
@@ -54,15 +56,26 @@ def _safe_symbol(symbol: str) -> str:
 
 
 def _load_ticks(logs_dir: Path, symbol: str) -> tuple[list[tuple[float, float, float, dict[str, Any]]], int]:
-    pattern = str(logs_dir / f"s1_ticks_{_safe_symbol(symbol)}_*.jsonl")
-    files = sorted(glob.glob(pattern))
+    files = sorted({
+        name
+        for pattern in (
+            f"s1_ticks_{_safe_symbol(symbol)}_*.jsonl",
+            f"s1_ticks_{_safe_symbol(symbol)}_*.jsonl.gz",
+            f"{_safe_symbol(symbol)}_*.jsonl",
+            f"{_safe_symbol(symbol)}_*.jsonl.gz",
+        )
+        for name in glob.glob(str(logs_dir / pattern))
+    } | set(glob.glob(str(logs_dir / "**" / f"{_safe_symbol(symbol)}_*.jsonl.gz"), recursive=True)))
     if not files:
         return [], 0
     ticks: list[tuple[float, float, float, dict[str, Any]]] = []
     raw = 0
     for name in files:
         try:
-            handle = open(name, "r", encoding="utf-8", errors="replace")
+            if name.endswith(".gz"):
+                handle = gzip.open(name, "rt", encoding="utf-8", errors="replace")
+            else:
+                handle = open(name, "r", encoding="utf-8", errors="replace")
         except OSError:
             continue
         with handle:
@@ -81,9 +94,7 @@ def _load_ticks(logs_dir: Path, symbol: str) -> tuple[list[tuple[float, float, f
                 if ts <= 0 or bid <= 0 or ask <= 0 or ask < bid:
                     continue
                 m1 = row.get("m1")
-                if not isinstance(m1, dict):
-                    m1 = NEUTRAL_M1
-                ticks.append((ts, bid, ask, m1))
+                ticks.append((ts, bid, ask, m1 if isinstance(m1, dict) else None))
     # chronological, then drop exact duplicates that the recorder may have written twice
     ticks.sort(key=lambda t: t[0])
     deduped: list[tuple[float, float, float, dict[str, Any]]] = []
@@ -167,9 +178,27 @@ def _replay_symbol(
     prev_ts = ticks[0][0]
     last_bid = ticks[0][1]
     last_ask = ticks[0][2]
-    for ts, bid, ask, m1 in ticks:
+    m1_win: deque[list[float]] = deque(maxlen=220)
+    cur_min: int | None = None
+    bo = bh = bl = bc = 0.0
+    ctx: dict[str, Any] = dict(NEUTRAL_M1)
+    for ts, bid, ask, logged in ticks:
         if reset_on_gap and ts - prev_ts > 300.0:
             engine.reset_segment()
+            cur_min = None
+        mid = 0.5 * (bid + ask)
+        minute = int(ts // 60) * 60
+        if cur_min is None:
+            cur_min, bo, bh, bl, bc = minute, mid, mid, mid, mid
+        elif minute != cur_min:
+            m1_win.append([float(cur_min), bo, bh, bl, bc, 1.0])
+            ctx = analyze_scale_free_m1_context(list(m1_win), server_now_ts=minute)
+            cur_min, bo, bh, bl, bc = minute, mid, mid, mid, mid
+        else:
+            bh = max(bh, mid)
+            bl = min(bl, mid)
+            bc = mid
+        m1 = logged if logged and str(logged.get("label") or "") not in ("", "NO_M1") else ctx
         engine.on_tick(ts, bid, ask, m1)
         prev_ts, last_bid, last_ask = ts, bid, ask
 
