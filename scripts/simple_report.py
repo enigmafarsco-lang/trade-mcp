@@ -247,6 +247,48 @@ def _by_month(symbol: str, label: str, waves: list[dict[str, Any]]) -> None:
             )
 
 
+def _by_hour_engine(symbol: str, label: str, waves: list[dict[str, Any]], offset_hours: int) -> None:
+    """Net $ per (hour, engine): the screen for 'is there any cell that pays every month'."""
+    engines: dict[str, list[dict[str, Any]]] = {}
+    for w in waves:
+        engines.setdefault(_engine(w), []).append(w)
+    order = [name for name in sorted(engines, key=lambda k: -len(engines[k])) if len(engines[name]) >= 25]
+    if not order:
+        return
+    cells: dict[int, dict[str, list[float]]] = {}
+    for name in order:
+        for w in engines[name]:
+            h = _hour_of(w, offset_hours)
+            if h is None:
+                continue
+            cells.setdefault(h, {}).setdefault(name, []).append(float(w.get("net_pnl_usd") or 0.0))
+    if not cells:
+        return
+    frame = "UTC" if offset_hours == 0 else f"UTC+{offset_hours}"
+    print(f"\n**ساعت × موتور — {symbol} ({label}, {frame}) · عدد = سود خالص (تعداد):**\n")
+    print("| ساعت | " + " | ".join(order) + " |")
+    print("|---|" + "---|" * len(order))
+    for hour in sorted(cells):
+        row = []
+        for name in order:
+            pnls = cells[hour].get(name) or []
+            row.append("—" if not pnls else f"{_money(sum(pnls))} ({len(pnls)})")
+        print(f"| {hour:02d} | " + " | ".join(row) + " |")
+
+    winners = [
+        (sum(v), h, name, len(v))
+        for h, per in cells.items()
+        for name, v in per.items()
+        if len(v) >= 15 and sum(v) > 0
+    ]
+    if winners:
+        winners.sort(reverse=True)
+        print("\n> خانه‌هایی که با حداقل ۱۵ معامله مثبت مانده‌اند: " + " · ".join(
+            f"{name} ساعت {h:02d} {_money(net)} ({n})" for net, h, name, n in winners[:6]))
+    else:
+        print("\n> هیچ خانه‌ای با حداقل ۱۵ معامله مثبت نماند.")
+
+
 def _table(symbol: str, label: str, waves: list[dict[str, Any]], short: bool = False) -> None:
     total = _block(waves)
     engines: dict[str, list[dict[str, Any]]] = {}
@@ -314,6 +356,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="only the five lines that matter: trades, W/L, win%, net $, days")
     parser.add_argument("--by-month", action="store_true",
                         help="one row per month, per engine -- does the edge repeat every month")
+    parser.add_argument("--by-hour-engine", action="store_true",
+                        help="net $ per (hour, engine) over the whole file -- the edge screen")
     parser.add_argument("--by-hour", action="store_true",
                         help="also break each arm down by entry hour (server time)")
     parser.add_argument("--tz-offset", type=int, default=0,
@@ -345,6 +389,8 @@ def main(argv: list[str] | None = None) -> int:
         for label, table in arms:
             if symbol in table:
                 _table(symbol, label, table[symbol], short=args.short)
+                if args.by_hour_engine:
+                    _by_hour_engine(symbol, label, table[symbol], args.tz_offset)
                 if args.by_month:
                     _by_month(symbol, label, table[symbol])
                 if args.by_hour and len(arms) == 1:
