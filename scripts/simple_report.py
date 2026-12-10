@@ -69,6 +69,8 @@ def _block(waves: list[dict[str, Any]]) -> dict[str, Any]:
         "hard_avg": (sum(hard_pnls) / len(hard_pnls)) if hard_pnls else 0.0,
         "hard_worst": min(hard_pnls) if hard_pnls else 0.0,
         "per_trade": (sum(pnls) / len(pnls)) if pnls else 0.0,
+        "net_ex_top1": sum(pnls) - sum(sorted(pnls)[-1:]) if pnls else 0.0,
+        "net_ex_top3": sum(pnls) - sum(sorted(pnls)[-3:]) if pnls else 0.0,
         "loose_loss": loose_loss,
         "loose_reason": loose_reason,
         "rows": waves,
@@ -229,6 +231,8 @@ def _table(symbol: str, label: str, waves: list[dict[str, Any]], short: bool = F
         row("برد / باخت", lambda b: f"{b['wins']} / {b['losses']}")
         row("وین‌ریت", lambda b: f"{b['win_pct']:.1f}%")
         row("سود خالص", lambda b: _money(b["net"]))
+        row("بدون بهترین معامله", lambda b: _money(b["net_ex_top1"]))
+        row("بدون ۳ برد بزرگ", lambda b: _money(b["net_ex_top3"]))
         row("روزهای معامله", lambda b: str(len(b["days"])))
         return
     row("برد", lambda b: str(b["wins"]))
@@ -239,6 +243,8 @@ def _table(symbol: str, label: str, waves: list[dict[str, Any]], short: bool = F
     row("میانگین ضرر", lambda b: _money(b["avg_loss"]))
     row("بدترین ضرر", lambda b: _money(b["worst"]))
     row("بهترین سود", lambda b: _money(b["best"]))
+    row("سود خالص بدون بهترین معامله", lambda b: _money(b["net_ex_top1"]))
+    row("سود خالص بدون ۳ برد بزرگ", lambda b: _money(b["net_ex_top3"]))
     row("روزهای معامله", lambda b: str(len(b["days"])))
     row("معامله در روز", lambda b: f"{b['n'] / max(1, len(b['days'])):.1f}")
     row("متوسط هر معامله", lambda b: _money(b["per_trade"]))
