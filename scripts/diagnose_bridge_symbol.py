@@ -198,6 +198,19 @@ def _tick_probe(bridge: NativeBridge, symbol: str, dt_from: str, dt_to: str) -> 
         rows = records(raw, "ticks", "data", "history")
         print(f"  {name}: keys={list(raw)[:8] if isinstance(raw, dict) else type(raw).__name__} "
               f"ticks={len(rows)}")
+        if isinstance(raw, dict):
+            print(f"    ok={raw.get('ok')}  period={raw.get('period')}  "
+                  f"data_available_from={raw.get('data_available_from')}")
+            history = raw.get("history")
+            if isinstance(history, list):
+                print(f"    history: list len={len(history)}")
+                for row in history[:2]:
+                    print(f"      {row}")
+            elif isinstance(history, dict):
+                print(f"    history: dict keys={list(history)[:10]}")
+                print(f"      {json.dumps(history, ensure_ascii=False)[:900]}")
+            elif history is not None:
+                print(f"    history: {type(history).__name__} {str(history)[:300]}")
         if rows:
             print(f"    first={rows[0]}")
             print(f"    last ={rows[-1]}")
