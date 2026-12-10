@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Linux-side MT5 diagnostic through the terminal's built-in MCP server.
+
+No Windows Python, no MetaTrader5 pip package. The live app already talks to
+``http://127.0.0.1:22346/mcp``; this script uses the same bridge.
+
+    # what history/tick tools does this terminal expose?
+    PYTHONPATH=src python3 scripts/diagnose_bridge_symbol.py --list-tools
+
+    # find CRUDEF7, show whether it is in Market Watch, add it, probe M1 history
+    PYTHONPATH=src python3 scripts/diagnose_bridge_symbol.py --pattern CRUDE --select
+
+    # M1 availability for a specific range (default: June 2026)
+    PYTHONPATH=src python3 scripts/diagnose_bridge_symbol.py --symbol NAS100_i \
+        --from 2026-06-01 --to 2026-06-15
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from trade_mcp.bridge.native import DEFAULT_URL, NativeBridge, records  # noqa: E402
+from trade_mcp.mcpclient import McpHttpClient  # noqa: E402
+
+
+def _client(url: str, token: str) -> McpHttpClient:
+    return McpHttpClient(url=url, token=token, timeout=15.0).connect()
+
+
+def _list_tools(url: str, token: str) -> None:
+    client = _client(url, token)
+    tools = client.list_tools()
+    print(f"{len(tools)} tools on {url}\n")
+    for tool in tools:
+        name = str(tool.get("name") or "")
+        desc = str(tool.get("description") or "").replace("\n", " ")[:110]
+        low = (name + " " + desc).lower()
+        mark = "  <-- history/tick" if any(k in low for k in ("tick", "history", "rates", "candle")) else ""
+        print(f"  {name:38s} {desc}{mark}")
+
+
+def _symbols(bridge: NativeBridge, pattern: str) -> None:
+    rows = bridge._cmd_symbols_list(pattern=pattern, limit=500)
+    print(f"symbols matching {pattern!r}: {len(rows)}")
+    for row in rows:
+        print(f"  {row.get('symbol'):28s} visible={row.get('visible')} select={row.get('select')} "
+              f"digits={row.get('digits')} contract={row.get('contract_size')}")
+
+
+def _m1_range(bridge: NativeBridge, symbol: str, dt_from: str, dt_to: str) -> None:
+    raw = bridge.call(
+        "get_chart_history",
+        {
+            "symbol": symbol,
+            "period": "M1",
+            "datetime_from": f"{dt_from}T00:00:00",
+            "datetime_to": f"{dt_to}T00:00:00",
+            "limit": 20000,
+        },
+    )
+    rows = records(raw, "candles", "rates", "bars", "history", "data")
+    print(f"M1 {symbol} {dt_from}..{dt_to}: {len(rows)} rows")
+    if rows:
+        print(f"  first: {rows[0]}")
+        print(f"  last : {rows[-1]}")
+
+
+def _tick_probe(bridge: NativeBridge, symbol: str, dt_from: str, dt_to: str) -> None:
+    """Try the common native tool names; print whatever the terminal supports."""
+    tried = 0
+    for name in ("get_ticks", "get_tick_history", "get_history_ticks", "get_chart_ticks"):
+        try:
+            raw = bridge.call(
+                name,
+                {
+                    "symbol": symbol,
+                    "datetime_from": f"{dt_from}T00:00:00",
+                    "datetime_to": f"{dt_to}T00:00:00",
+                    "limit": 5000,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - diagnostic only
+            print(f"  {name}: {type(exc).__name__}: {exc}")
+            continue
+        tried += 1
+        rows = records(raw, "ticks", "data", "history")
+        print(f"  {name}: keys={list(raw)[:8] if isinstance(raw, dict) else type(raw).__name__} "
+              f"ticks={len(rows)}")
+        if rows:
+            print(f"    first={rows[0]}")
+            print(f"    last ={rows[-1]}")
+    if not tried:
+        print("  no tick-history tool answered; this terminal exposes chart history only")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--url", default=DEFAULT_URL)
+    parser.add_argument("--token", default="")
+    parser.add_argument("--list-tools", action="store_true")
+    parser.add_argument("--pattern", default="", help="substring, e.g. CRUDE")
+    parser.add_argument("--symbol", default="", help="exact symbol")
+    parser.add_argument("--select", action="store_true", help="add the symbol to Market Watch")
+    parser.add_argument("--from", dest="dt_from", default="2026-06-01")
+    parser.add_argument("--to", dest="dt_to", default="2026-06-15")
+    parser.add_argument("--ticks", action="store_true", help="also probe tick-history tools")
+    args = parser.parse_args(argv)
+
+    if args.list_tools:
+        _list_tools(args.url, args.token)
+        return 0
+
+    bridge = NativeBridge(url=args.url, token=args.token, default_symbol=args.symbol or "NAS100_i")
+    try:
+        if args.pattern:
+            _symbols(bridge, args.pattern)
+        if not args.symbol:
+            return 0
+        try:
+            info = bridge._cmd_symbol_info(symbol=args.symbol)
+            print(f"\n{args.symbol}: in Market Watch")
+            for key in ("symbol", "description", "visible", "select", "digits", "contract_size",
+                        "volume_min", "volume_step"):
+                print(f"  {key:16s} = {info.get(key)}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"\n{args.symbol}: not in Market Watch ({exc})")
+            if args.select:
+                print("  selecting:", bridge._cmd_symbol_select(symbol=args.symbol, enable=True))
+                info = bridge._cmd_symbol_info(symbol=args.symbol)
+                print(f"  now visible={info.get('visible')} select={info.get('select')}")
+        _m1_range(bridge, args.symbol, args.dt_from, args.dt_to)
+        if args.ticks:
+            _tick_probe(bridge, args.symbol, args.dt_from, args.dt_to)
+    finally:
+        bridge.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
