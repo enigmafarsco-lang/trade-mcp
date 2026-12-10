@@ -23,7 +23,7 @@ from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
 NY = ZoneInfo("America/New_York")
-TEHRAN = ZoneInfo("Asia/Tehran")
+LONDON = ZoneInfo("Europe/London")
 
 
 def _last_sunday(year: int, month: int) -> date:
@@ -41,6 +41,35 @@ def _true_utc(ts: float, mode: str) -> float:
     if mode != "eet_dst":
         return ts
     return ts - 3600 if _eu_dst(datetime.fromtimestamp(ts, tz=timezone.utc).date()) else ts
+
+
+def broker_time(ts: float, mode: str) -> datetime:
+    """MT5 server clock: EET = UTC+2, EEST = UTC+3 (same EU switches as London)."""
+    day = datetime.fromtimestamp(ts, tz=timezone.utc).date()
+    offset = 2 if (mode != "eet_dst" or not _eu_dst(day)) else 3
+    return datetime.fromtimestamp(ts + offset * 3600, tz=timezone.utc)
+
+
+SESSIONS = [
+    ("آسیا", 0, 7 * 60),
+    ("پیش‌بازار لندن", 7 * 60, 8 * 60),
+    ("بازگشایی لندن", 8 * 60, 9 * 60),
+    ("لندن (تا بازگشایی نیویورک)", 9 * 60, 14 * 60 + 30),
+    ("بازگشایی نیویورک (۰۹:۳۰–۱۰:۳۰ NY)", 14 * 60 + 30, 15 * 60 + 30),
+    ("میانهٔ نیویورک (۱۰:۳۰–۱۵:۰۰ NY)", 15 * 60 + 30, 20 * 60),
+    ("ساعت آخر نیویورک (۱۵:۰۰–۱۶:۰۰ NY)", 20 * 60, 21 * 60),
+    ("پس از بازار نیویورک (۱۶:۰۰–۲۰:۰۰ NY)", 21 * 60, 24 * 60),
+]
+
+
+def session_of(ts: float) -> tuple[str, int, int]:
+    """Sessions are anchored in London time; NY is London + 5h."""
+    lon = datetime.fromtimestamp(ts, tz=timezone.utc).astimezone(LONDON)
+    minutes = lon.hour * 60 + lon.minute
+    for name, start, end in SESSIONS:
+        if start <= minutes < end:
+            return name, start, end
+    return SESSIONS[0][0], SESSIONS[0][1], SESSIONS[0][2]
 
 
 def agg(pnls: list[float]) -> dict[str, float]:
@@ -64,6 +93,12 @@ def _fmt(row: dict[str, float]) -> list[str]:
             f"{row['avg']:+.2f}", f"{row['pf']:.2f}", f"{row['t']:+.2f}"]
 
 
+def _span(start: int, end: int, shift_min: int) -> str:
+    a = (start + shift_min) % (24 * 60)
+    b = (end + shift_min) % (24 * 60)
+    return f"{a // 60:02d}:{a % 60:02d}–{b // 60:02d}:{b % 60:02d}"
+
+
 def _table(header: list[str], rows: Iterable[list[Any]], total: list[Any] | None) -> str:
     out = ["| " + " | ".join(header) + " |", "|" + "|".join(["---"] * len(header)) + "|"]
     out += ["| " + " | ".join(str(c) for c in row) + " |" for row in rows]
@@ -73,8 +108,8 @@ def _table(header: list[str], rows: Iterable[list[Any]], total: list[Any] | None
 
 
 MONTHS = ["معامله", "برد", "باخت", "وین‌ریت", "سود $", "ضرر $", "خالص $", "میانگین $", "PF", "t"]
-HOURS = ["ساعت ET", "ساعت تهران", "معامله", "برد", "باخت", "وین‌ریت",
-         "سود $", "ضرر $", "خالص $", "میانگین $", "PF", "t"]
+HOURS = ["ساعت بروکر", "لندن", "نیویورک (زمستان/تابستان)", "معامله", "برد", "باخت",
+         "وین‌ریت", "سود $", "ضرر $", "خالص $", "میانگین $", "PF", "t"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -96,10 +131,11 @@ def main(argv: list[str] | None = None) -> int:
         trades = []
         for wave in sym.get("waves_min") or []:
             ts = _true_utc(float(wave["ts"]), mode)
+            broker = broker_time(ts, mode)
             trades.append({"pnl": float(wave["pnl"]),
-                           "et_hour": datetime.fromtimestamp(ts, tz=timezone.utc).astimezone(NY).hour,
-                           "tehran_hour": datetime.fromtimestamp(ts, tz=timezone.utc).astimezone(TEHRAN).hour,
-                           "month": datetime.fromtimestamp(ts, tz=timezone.utc).astimezone(TEHRAN).strftime("%Y-%m")})
+                           "broker_hour": broker.hour,
+                           "session": session_of(ts)[0],
+                           "month": broker.strftime("%Y-%m")})
         if not trades:
             continue
 
@@ -117,17 +153,37 @@ def main(argv: list[str] | None = None) -> int:
                   _table(["ماه"] + MONTHS, month_rows, ["**جمع**"] + _fmt(overall)), ""]
 
         by_hour: dict[int, list[float]] = defaultdict(list)
-        tehran_of: dict[int, Counter] = defaultdict(Counter)
         for trade in trades:
-            by_hour[trade["et_hour"]].append(trade["pnl"])
-            tehran_of[trade["et_hour"]][trade["tehran_hour"]] += 1
+            by_hour[trade["broker_hour"]].append(trade["pnl"])
         hour_rows = []
         for hour in sorted(by_hour):
-            row = agg(by_hour[hour])
-            tehran = "، ".join(f"{h:02d}" for h, _ in sorted(tehran_of[hour].items()))
-            hour_rows.append([f"{hour:02d}:00 ET", tehran] + _fmt(row))
-        lines += ["### ساعت‌به‌ساعت", "",
-                  _table(HOURS, hour_rows, ["**جمع**", ""] + _fmt(overall)), ""]
+            london = (hour - 2) % 24
+            ny_win, ny_sum = (hour - 7) % 24, (hour - 6) % 24
+            hour_rows.append([f"{hour:02d}:00",
+                              f"{london:02d}–{(london + 1) % 24:02d}",
+                              f"{ny_win:02d}/{ny_sum:02d}"] + _fmt(agg(by_hour[hour])))
+        lines += ["### ساعت‌به‌ساعت (ساعت بروکر)", "",
+                  _table(HOURS, hour_rows, ["**جمع**", "", ""] + _fmt(overall)), ""]
+
+        by_session: dict[tuple[int, str], list[float]] = defaultdict(list)
+        for trade in trades:
+            by_session[trade["session"]].append(trade["pnl"])
+        order = {name: (start, end) for name, start, end in SESSIONS}
+        session_rows = []
+        for name in [s[0] for s in SESSIONS]:
+            pnls = by_session.get(name) or []
+            if not pnls:
+                continue
+            start, end = order[name]
+            session_rows.append([
+                name,
+                _span(start, end, 0),
+                _span(start, end, -5 * 60),
+                _span(start, end, 2 * 60),
+            ] + _fmt(agg(pnls)))
+        lines += ["### سشن‌ها", "",
+                  _table(["سشن", "لندن", "نیویورک", "بروکر"] + MONTHS, session_rows,
+                         ["**جمع**", "", "", ""] + _fmt(overall)), ""]
         blocks.append("\n".join(lines))
 
     text = "\n".join(blocks)
