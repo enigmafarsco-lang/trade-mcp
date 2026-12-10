@@ -47,6 +47,13 @@ def _block(waves: list[dict[str, Any]]) -> dict[str, Any]:
     days = {_day(w) for w in waves}
     hard = [w for w in waves if _is_hard_stop(str(w.get("exit_reason") or ""))]
     hard_pnls = [float(w.get("net_pnl_usd") or 0.0) for w in hard]
+    # A loss that did NOT come from a hard stop is the one that escaped the stop.
+    loose = [
+        (float(w.get("net_pnl_usd") or 0.0), str(w.get("exit_reason") or "?"))
+        for w in waves
+        if not _is_hard_stop(str(w.get("exit_reason") or "")) and float(w.get("net_pnl_usd") or 0.0) < 0
+    ]
+    loose_loss, loose_reason = (min(loose) if loose else (0.0, ""))
     return {
         "n": len(pnls),
         "wins": len(wins),
@@ -61,6 +68,9 @@ def _block(waves: list[dict[str, Any]]) -> dict[str, Any]:
         "hard_n": len(hard),
         "hard_avg": (sum(hard_pnls) / len(hard_pnls)) if hard_pnls else 0.0,
         "hard_worst": min(hard_pnls) if hard_pnls else 0.0,
+        "per_trade": (sum(pnls) / len(pnls)) if pnls else 0.0,
+        "loose_loss": loose_loss,
+        "loose_reason": loose_reason,
         "rows": waves,
     }
 
@@ -76,6 +86,20 @@ def _arm(path: Path) -> dict[str, list[dict[str, Any]]]:
             continue
         out[str(item["symbol"])] = list(item.get("waves") or [])
     return out
+
+
+def _worst(symbol: str, label: str, waves: list[dict[str, Any]], n: int) -> None:
+    rows = sorted(waves, key=lambda w: float(w.get("net_pnl_usd") or 0.0))[:n]
+    if not rows:
+        return
+    print(f"\n**بدترین معامله‌ها — {symbol} ({label}):**\n")
+    print("| روز | موتور | دلیل بستن | نتیجه |")
+    print("|---|---|---|---|")
+    for w in rows:
+        print(
+            f"| {_day(w)} | `{_engine(w)}` | `{w.get('exit_reason') or '?'}` "
+            f"| {_money(float(w.get('net_pnl_usd') or 0.0))} |"
+        )
 
 
 def _table(symbol: str, label: str, waves: list[dict[str, Any]]) -> None:
@@ -104,9 +128,16 @@ def _table(symbol: str, label: str, waves: list[dict[str, Any]]) -> None:
     row("بهترین سود", lambda b: _money(b["best"]))
     row("روزهای معامله", lambda b: str(len(b["days"])))
     row("معامله در روز", lambda b: f"{b['n'] / max(1, len(b['days'])):.1f}")
+    row("متوسط هر معامله", lambda b: _money(b["per_trade"]))
     row("توقف سخت: تعداد", lambda b: str(b["hard_n"]))
     row("توقف سخت: میانگین ضرر", lambda b: _money(b["hard_avg"]))
     row("توقف سخت: بدترین", lambda b: _money(b["hard_worst"]))
+
+    if total["loose_loss"]:
+        print(
+            f"\n> بدترین ضرری که توقف سخت نبود: {_money(total['loose_loss'])} "
+            f"(دلیل بستن: `{total['loose_reason']}`) — این یکی از دست حد ضرر در رفته."
+        )
 
     days: dict[str, list[float]] = {}
     for w in waves:
@@ -124,6 +155,8 @@ def _table(symbol: str, label: str, waves: list[dict[str, Any]]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--arm", action="append", required=True, metavar="LABEL=JSON")
+    parser.add_argument("--worst", type=int, default=0, metavar="N",
+                        help="also list the N worst trades per symbol (day, engine, reason, $)")
     args = parser.parse_args(argv)
 
     arms: list[tuple[str, dict[str, list[dict[str, Any]]]]] = []
@@ -143,6 +176,8 @@ def main(argv: list[str] | None = None) -> int:
         for label, table in arms:
             if symbol in table:
                 _table(symbol, label, table[symbol])
+                if args.worst > 0:
+                    _worst(symbol, label, table[symbol], args.worst)
     print()
     return 0
 
