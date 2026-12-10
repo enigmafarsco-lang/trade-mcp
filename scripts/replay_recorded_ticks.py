@@ -54,6 +54,7 @@ SWITCH_ENV: tuple[str, ...] = (
     "TRADE_MCP_M5_RESEED_AFTER_GAP",
     "TRADE_MCP_M5_GIVEBACK_ATR",
     "TRADE_MCP_M5_FLAT_BEFORE_CLOSE_MIN",
+    "TRADE_MCP_M5_CLOSE_HOUR",
 )
 
 
@@ -402,6 +403,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--flat-at-close", type=float, default=0.0, metavar="MIN",
                         help="close every position this many minutes before the session ends, "
                              "and stop opening new ones (0 = off)")
+    parser.add_argument("--close-hour", type=int, default=-1, metavar="H",
+                        help="last traded server hour; the flat window ends here "
+                             "(-1 = derive it from the symbol's session spec)")
     parser.add_argument("--giveback-atr", type=float, default=0.0,
                         help="close an in-profit trade once it hands back N x ATR from its peak (0 = off)")
     parser.add_argument("--hours-mode", choices=("24h", "spec"), default="24h",
@@ -421,12 +425,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.end else 0.0
     )
     strays = apply_risk_env(args.sl_min_atr, args.giveback_atr, args.flat_at_close)
+    if args.close_hour >= 0:
+        os.environ["TRADE_MCP_M5_CLOSE_HOUR"] = str(args.close_hour)
     if strays:
         print(f"[WARN] dropped stray risk switches from the shell: {', '.join(strays)}",
               file=sys.stderr, flush=True)
     print(f"[INFO] sl_min_atr={args.sl_min_atr:g} (0 = fixed stop)", file=sys.stderr, flush=True)
     print(f"[INFO] m5_giveback_atr={args.giveback_atr:g} (0 = off)", file=sys.stderr, flush=True)
-    print(f"[INFO] m5_flat_before_close={args.flat_at_close:g} min (0 = off)", file=sys.stderr, flush=True)
+    print(f"[INFO] m5_flat_before_close={args.flat_at_close:g} min (0 = off) "
+          f"close_hour={args.close_hour}", file=sys.stderr, flush=True)
 
     model_map: dict[str, str] = {}
     for item in args.model_map:

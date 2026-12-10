@@ -163,6 +163,10 @@ class M5CandleTrendConfig:
     # the last half hour and filled at the FIRST tick of the next session, far through
     # their stop. This closes them inside the session instead of letting them gap.
     flat_before_close_min: float = 0.0
+    # -1 = derive from active_server_hours (max+1). The recorded feed often stops an
+    # hour earlier than the broker's nominal session, and then the derived boundary
+    # never arrives and the flatten silently never fires.
+    close_hour: int = -1
     giveback_exit_atr: float = 0.0        # 0 = disabled (byte-identical)
     giveback_min_peak_atr: float = 0.8    # only arm once the peak reached this x ATR
     # 2) Entry latency after silence: a >gap_reset_sec hole or a frozen feed
@@ -435,7 +439,8 @@ class M5CandleTrendEngine:
             return None
         moment = datetime.fromtimestamp(float(ts), tz=timezone.utc)
         now = moment.hour * 60 + moment.minute
-        close_hour = (max(int(h) for h in hours) + 1) % 24
+        fixed = int(getattr(self.cfg, "close_hour", -1))
+        close_hour = fixed % 24 if fixed >= 0 else (max(int(h) for h in hours) + 1) % 24
         return float((close_hour * 60 - now) % 1440)
 
     def _ingest_closed_bar_indicators(self, bar: tuple[int, float, float, float, float]) -> None:

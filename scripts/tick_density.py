@@ -48,6 +48,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     per_month: dict[str, dict[str, float]] = defaultdict(lambda: {"days": 0.0, "ticks": 0.0, "spreads": []})
+    per_hour: dict[int, int] = defaultdict(int)
     for name in files:
         found = re.search(r"(\d{4}-\d{2}-\d{2})", Path(name).name)
         if not found:
@@ -69,10 +70,13 @@ def main(argv: list[str] | None = None) -> int:
                         row = json.loads(line)
                         bid = float(row["bid"])
                         ask = float(row["ask"])
+                        ts = float(row.get("ts") or (float(row.get("time_msc") or 0.0) / 1000.0))
                     except (KeyError, TypeError, ValueError, json.JSONDecodeError):
                         continue
                     if ask >= bid > 0:
                         bucket["spreads"].append(ask - bid)
+                        if ts > 0:
+                            per_hour[int((ts % 86400) // 3600)] += max(1, args.sample)
         except OSError:
             continue
         bucket["ticks"] += n
@@ -90,6 +94,13 @@ def main(argv: list[str] | None = None) -> int:
         ticks = int(b["ticks"])
         spread = statistics.median(b["spreads"]) if b["spreads"] else 0.0
         print(f"| {month} | {days} | {ticks:,} | {ticks // max(1, days):,} | {spread:.3f} |")
+
+    if per_hour:
+        print("\n**ساعت‌های واقعی فید (ساعت سرور، همان مبنای سشن):**\n")
+        print("| ساعت | تیک (تقریبی) |")
+        print("|---|---|")
+        for hour in sorted(per_hour):
+            print(f"| {hour:02d} | {per_hour[hour]:,} |")
     print()
     return 0
 
