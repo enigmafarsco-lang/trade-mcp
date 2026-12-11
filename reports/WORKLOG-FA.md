@@ -1208,6 +1208,7 @@ PYTHONPATH=src python3 scripts/atr_spread_hist.py --symbol "MICRON TECH CFD_i"
 | `scripts/edge_probe.py --by-hour` | اسپرد/حرکت/ادامه به تفکیک ساعت UTC و پنج ناحیهٔ ساختاری سشن |
 | `scripts/session_edge_pnl.py` | سود خالص معاملات در همان پنج ناحیه (مرز از خود تیک‌ها) |
 | `scripts/lead_lag.py` | جهتِ یک نماد روی نماد دیگر، بر حسب اسپرد پیرو، با آزمون دو دوره |
+| `scripts/bridge_symbols.py` | نام واقعی نمادها روی ترمینال (به‌جای حدس‌زدن `DXY_i`) |
 
 ---
 
@@ -1257,6 +1258,20 @@ PYTHONPATH=src python3 scripts/atr_spread_hist.py --symbol "MICRON TECH CFD_i"
 اگر هیچ جفت نمادی این را پاس نکرد، جواب صادقانه این است: **در این داده اطلاعات جهتی وجود
 ندارد**، و اضافه‌کردن یک نماد جدید فقط وقتی معنی دارد که **کانال اطلاعاتی تازه** بیاورد، نه
 فقط یک تیکر دیگر:
+
+**اولین مانع عملی (اندازه‌گیری‌شده):** `DXY_i` و `AAPL_i` روی ترمینال الپاری وجود ندارند —
+`get_chart_ticks_history` جواب می‌دهد «symbol not found». یعنی نام‌ها باید از خود ترمینال
+خوانده شوند، نه حدس زده شوند. `scripts/bridge_symbols.py` برای همین اضافه شد (فقط‌خواندنی،
+هیچ سفارشی باز نمی‌کند):
+
+```
+PYTHONPATH=src python3 scripts/bridge_symbols.py --pattern DXY --pattern USDX \
+    --pattern AAPL --pattern EUR --pattern GOLD
+```
+
+آنچه تا اینجا دانلود شد و سالم است: `XAUUSD_i` (حدود ۷۷ هزار تیک در روز) و `US500_i` (حدود ۳۰
+هزار) — بازه از ۲۰۲۶-۰۸-۱۰. پس **کانال «شاخص → تشکیل‌دهنده» همین حالا قابل تست است**، بدون
+نیاز به سهام تک‌نماد: `US500_i → MICRON TECH CFD_i` و `US500_i → NAS100_i`.
 
 | کانال | جفت منطقی | چرا کانال تازه است |
 |---|---|---|
