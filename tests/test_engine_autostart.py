@@ -191,3 +191,29 @@ def test_an_empty_row_says_why_instead_of_nothing(tmp_path):
     rows2 = sa.autostart_rows(sup2)
     assert "warm-up" in rows2["btc_demo"]["needs"][0] or "warming up" in rows2["btc_demo"]["needs"][0]
     proc.kill()
+
+
+def test_the_boot_wait_reopens_a_closed_terminal(tmp_path, monkeypatch):
+    """Waiting for an EA whose terminal nobody opened is not a recovery.
+
+    2026-12-11: MT5 was closed, all four engines warned, and the app sat there
+    until a human reopened it 128 s later.
+    """
+    from trade_mcp import broker_clock
+
+    opened: list[int] = []
+    monkeypatch.setattr(broker_clock, "ensure_terminal_if_closed",
+                        lambda: opened.append(1) or {"ok": True, "started": True})
+    answers = {"n": 0}
+
+    def status_fn():
+        answers["n"] += 1
+        return {"ea_connected": answers["n"] > 2}   # the terminal comes back
+
+    sup = FakeSupervisor()
+    res = studio_app.autostart_engines(
+        sup, tmp_path, wait_seconds=5, poll_seconds=0, status_fn=status_fn,
+        sleep_fn=lambda s: None, monotonic_fn=_clock(), log=lambda m: None)
+    assert res["ok"] is True
+    assert len(opened) >= 1, "the boot wait must try to open a closed terminal"
+    assert len(opened) == 2, "one attempt per failed poll, and none once it answers"

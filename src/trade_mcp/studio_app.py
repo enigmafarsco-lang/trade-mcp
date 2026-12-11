@@ -656,7 +656,17 @@ class ProcessSupervisor:
             if worker in LIVE_WORKERS:
                 try:
                     if worker_running(self.root, worker):
-                        return {"ok": False, "error": f"{worker} is running outside this Studio"}
+                        # An engine started by a Studio from before the last
+                        # update still owns the lock for a few seconds while it
+                        # finishes the tick it is on. Say that, with the run id,
+                        # so the answer is not a dead end (2026-12-11).
+                        return {"ok": False, "worker": worker,
+                                "error": f"{worker} is running outside this Studio",
+                                "holder": worker_session(self.root, worker),
+                                "retryable": True,
+                                "hint": ("an engine from an earlier session still "
+                                         "holds this symbol; start it again in a "
+                                         "few seconds — no position is touched")}
                 except OSError as exc:
                     return {"ok": False, "error": f"Cannot check {worker} lock: {exc}"}
             self._logs.setdefault(worker, deque(maxlen=250)).clear()
@@ -792,17 +802,34 @@ class ProcessSupervisor:
                 cmd.append("--execute-demo")
             lbl = f"Gold {'DRY-RUN' if dry_run else 'MT5 DEMO LIVE'} ({rm:.2g}x · {gm} + Record)"
             return self.start_worker("gold_demo", cmd, cmd_label=lbl)
+        if action in ("open_mt5", "open_terminal"):
+            res = open_mt5_if_closed()
+            return {"ok": bool(res.get("ok")), **res}
         if action == "restart_engine":
             worker = str(body.get("worker") or "").strip()
             known = {e["worker"] for e in self._CHAMPION_ENGINES} | {"gold_demo"}
             if worker not in known:
                 return {"ok": False, "error": f"unknown worker: {worker or '(empty)'}"}
+            # An engine restart is also the moment to bring a closed terminal
+            # back: without it the new process would only wait for an EA that
+            # nobody is going to start (2026-12-11).
+            terminal = open_mt5_if_closed()
             # A stop never closes a position: the engine exits, SL/TP stay on
             # the broker, and the start below adopts it again.
             stop = self.stop_worker(worker, wait=6.0)
-            if not stop.get("ok") and "not running" not in str(stop.get("error") or ""):
-                return {"ok": False, "error": stop.get("error") or "stop failed",
-                        "worker": worker}
+            # Exactly what the stop did, so the toast is never a bare "failed":
+            # "stopped", "was not running", or a real reason.
+            stop_label = ("stopped" if stop.get("stopped")
+                          else "was not running" if stop.get("already_stopped")
+                          else "stop failed")
+            if not stop.get("ok"):
+                return {**stop, "worker": worker, "terminal": terminal,
+                        "stop": stop_label,
+                        "error": (f"{worker} could not be stopped: "
+                                  f"{stop.get('error') or 'unknown reason'}"),
+                        "hint": ("the old process still owns this engine; let it "
+                                 "finish the tick it is on and press restart "
+                                 "again — no position was closed")}
             dry = bool(body.get("dry_run", False))
             if worker in {e["worker"] for e in self._CHAMPION_ENGINES}:
                 # `only` restarts just this worker; the other three stay as they are
@@ -814,8 +841,14 @@ class ProcessSupervisor:
                      str(self.root / "scripts" / "daytrade_gold_demo_live.py")],
                     cmd_label="gold demo",
                 )
-            start = {**start, "worker": worker}
+            start = {**start, "worker": worker, "terminal": terminal,
+                     "stop": stop_label}
             start["status"] = start.get("status") or ("starting" if start.get("ok") else "failed")
+            if not start.get("ok"):
+                start["error"] = (start.get("error")
+                                  or "the worker did not start — see its log")
+            if terminal.get("started"):
+                start["note"] = "MetaTrader was closed and is opening now"
             return start
         if action == "stop_gold":
             r_gold = self.stop_worker("gold_demo")
@@ -949,6 +982,30 @@ class ProcessSupervisor:
                 "worker": "gold_demo", "pid": gold.get("pid"),
                 "workers": results}
 
+def open_mt5_if_closed(ea: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Open MetaTrader when the EA is gone; return the sentence to show.
+
+    The EA only answers while the terminal is open, so a dead heartbeat almost
+    always means "MT5 is closed". Bringing it back is the app's job — the engines
+    then reconnect on their own (2026-12-11: MT5 was closed and the Studio just
+    said 'EA down' forever). Only a *closed* terminal is opened: with MT5 running
+    and the EA silent, the problem is the EA, not the terminal.
+    """
+    state = (ea or {}).get("terminal")
+    if isinstance(state, dict) and state:
+        return state                      # already decided by this page's probe
+    try:
+        from trade_mcp import broker_clock as bc
+
+        return bc.ensure_terminal_if_closed() or {
+            "ok": True, "started": False, "already_running": True,
+            "reason": "MetaTrader is running — if the EA is silent, put "
+                      "TradeMCPFile on a chart and switch Algo Trading on"}
+    except Exception as exc:                              # noqa: BLE001
+        return {"ok": False, "started": False,
+                "reason": f"could not check MetaTrader: {exc}"}
+
+
 def _champion_ea_status() -> dict[str, Any]:
     """EA file-bridge status for the champion autostart wait loop."""
     fd = (os.environ.get("TRADE_MCP_FILES_DIR")
@@ -990,12 +1047,20 @@ def champion_broker_clock(root: Path) -> dict[str, Any]:
 
     files_dir = bc.resolve_files_dir(root)
     ea = bc.probe_ea_cached(files_dir) if files_dir else {}
+    if not ea:
+        # Nothing to probe (no Files dir): still answer the question the user
+        # actually asked — is the terminal open, and can we open it?
+        ea = {"ea_connected": False,
+              "reason": "no MT5 MQL5/Files directory found (set TRADE_MCP_FILES_DIR)"}
+        opened = bc.ensure_terminal_if_closed()
+        if opened is not None:
+            ea["terminal"] = opened
     now = time.time()
     row = bc.time_row(now, server_offset=ea.get("server_offset_seconds"))
     return {
         "ok": True,
         "files_dir": files_dir,
-        "ea": ea or {"ea_connected": False, "reason": "no MT5 MQL5/Files directory found"},
+        "ea": ea,
         "clock_source": (ea or {}).get("server_offset_source") or "",
         "ea_gmt_hint": (ea or {}).get("server_offset_ea_hint"),
         "host_clock_matches_ea": (ea or {}).get("host_clock_matches_ea"),
@@ -1246,6 +1311,7 @@ def autostart_engines(supervisor: "ProcessSupervisor", root: Path, *,
 
     supervisor._note_autostart(state="waiting", message="در انتظار اتصال EA…")
     status_fn = status_fn or _champion_ea_status
+    from trade_mcp import broker_clock as bc
     closed = False
     deadline = monotonic_fn() + float(wait_seconds)
     last_hint = 0.0
@@ -1256,6 +1322,9 @@ def autostart_engines(supervisor: "ProcessSupervisor", root: Path, *,
             connected = False
         if connected:
             break
+        # "Wait for the EA" was only half an answer: when the terminal was
+        # closed, nothing opened it and the engines stayed down (2026-12-11).
+        bc.ensure_terminal_if_closed()
         if monotonic_fn() >= deadline:
             log(f"EA not connected after {wait_seconds:.0f}s -> engines NOT started; "
                 "the Studio keeps retrying in the background once the EA appears")
@@ -1361,232 +1430,6 @@ def autostart_watchdog(supervisor: "ProcessSupervisor", root: Path, *,
         except Exception as exc:  # noqa: BLE001 - the watchdog must never die
             log(f"watchdog error: {exc}")
 
-
-CHAMPION_ENGINE_LOGS = {
-    "gold_demo": ("XAUUSD_i", "live_state"),
-    "brent_demo": ("BRN_i", "live_state_brent"),
-    "btc_demo": ("BITCOIN_i", "live_state_btc"),
-    "eth_demo": ("ETHEREUM_i", "live_state_eth"),
-}
-
-
-def champion_broker_clock(root: Path) -> dict[str, Any]:
-    """EA state + broker-server clock for the Studio header and ledger.
-
-    The three clocks (UTC log, Tehran display, broker server on deals) are
-    the thing that looked "wrong" on 2026-12-11; this endpoint is the single
-    place that measures the third one instead of assuming it.
-    """
-    from trade_mcp import broker_clock as bc
-
-    files_dir = bc.resolve_files_dir(root)
-    ea = bc.probe_ea_cached(files_dir) if files_dir else {}
-    now = time.time()
-    row = bc.time_row(now, server_offset=ea.get("server_offset_seconds"))
-    return {
-        "ok": True,
-        "files_dir": files_dir,
-        "ea": ea or {"ea_connected": False, "reason": "no MT5 MQL5/Files directory found"},
-        "clock_source": (ea or {}).get("server_offset_source") or "",
-        "ea_gmt_hint": (ea or {}).get("server_offset_ea_hint"),
-        "host_clock_matches_ea": (ea or {}).get("host_clock_matches_ea"),
-        "now": row,
-        "note": "utc = log clock, tehran = UTC+3:30, srv = broker server clock (measured)",
-    }
-
-
-def _log_day_lines(lines: list[str], day: str | None = None) -> list[str]:
-    """Keep only the lines of the current run (or of ``day``).
-
-    ``trader.log`` used to be appended forever: a file from 2026-12-09 still
-    showed the 2026-12-10 outage, so the Studio looked permanently broken. The
-    viewer now starts at the last ``===== new process`` marker (written on each
-    engine start) and otherwise filters by the UTC date in the line stamp.
-    """
-    if not lines:
-        return []
-    marker = "===== new process"
-    for i in range(len(lines) - 1, -1, -1):
-        if marker in lines[i][:80]:
-            return lines[i:]
-    want = day or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    kept = [ln for ln in lines if ln.startswith(f"[{want}")]
-    # No marker (engine older than this build) and nothing from today: show a
-    # short tail but the caller must say it is from an earlier run, never let
-    # yesterday's outage look like today's.
-    return kept or lines[-20:]
-
-
-def _archived_runs(path: Path) -> list[str]:
-    try:
-        return sorted((p.name for p in path.parent.glob(f"{path.stem}-*.log")), reverse=True)[:10]
-    except OSError:
-        return []
-
-
-def champion_engine_log(root: Path, worker: str, *, limit: int = 400,
-                        supervisor: Any = None, scope: str = "today",
-                        all_days: bool = False) -> dict[str, Any]:
-    """Tail of one champion engine's ``trader.log`` (Studio- or boot-started).
-
-    ``scope``: ``today`` (default) = the current run only, ``all`` = the whole
-    file on disk. Yesterday's lines are still on disk (and in the rotated
-    ``trader-<stamp>.log`` files) — they are just not mixed into today's view.
-    """
-    from trade_mcp import broker_clock as bc
-    from trade_mcp import champion_ledger as cl
-
-    info = CHAMPION_ENGINE_LOGS.get(worker)
-    if info is None:
-        return {"ok": False, "error": f"unknown champion worker: {worker}", "lines": []}
-    symbol, subdir = info
-    path = Path(root) / "champions-offline" / subdir / "trader.log"
-    raw_lines: list[str] = []
-    if path.is_file():
-        try:
-            with path.open("rb") as fh:
-                fh.seek(0, 2)
-                size = fh.tell()
-                fh.seek(max(0, size - 2048 * 1024))
-                raw = fh.read().decode("utf-8", errors="replace")
-            raw_lines = [ln for ln in raw.splitlines() if ln.strip()]
-        except OSError as exc:
-            return {"ok": False, "error": str(exc), "worker": worker, "symbol": symbol, "lines": []}
-    if all_days or scope == "all":
-        scoped, only_older = raw_lines, False
-    else:
-        scoped = _log_day_lines(raw_lines)
-        only_older = bool(scoped) and not any(
-            ln.startswith(f"[{datetime.now(timezone.utc):%Y-%m-%d}") for ln in scoped)
-    lines = scoped[-max(1, int(limit)):]
-    prog = supervisor.get_logs(worker) if supervisor is not None else []
-    if not lines and prog:
-        lines = list(prog)
-    files_dir = bc.resolve_files_dir(Path(root))
-    ea = bc.probe_ea_cached(files_dir) if files_dir else {}
-    events = cl.parse_log_lines(lines, symbol) if lines else []
-    events = cl.collapse_loop_errors(events)
-    # Fill srv_offset/srv_label even when the EA cannot be probed right now.
-    cl._apply_server_clock(events, (ea or {}).get("server_offset_seconds"))
-    stamp = None
-    if path.is_file():
-        try:
-            stamp = path.stat().st_mtime
-        except OSError:
-            stamp = None
-    # "Is this process older than the code?" — the engine prints its own
-    # checkout stamp on startup, so a stale process is visible, not guessable.
-    running_code = None
-    for ln in reversed(scoped):
-        if "new process pid=" in ln:
-            running_code = ln.split("code=", 1)[-1].split(" (", 1)[0].strip()
-            break
-    repo_code = None
-    try:
-        import subprocess
-        repo_code = subprocess.run(
-            ["git", "-C", str(root), "log", "-1", "--format=%h %ad", "--date=short"],
-            capture_output=True, text=True, timeout=3.0).stdout.strip() or None
-    except Exception:  # noqa: BLE001 - a missing git must not break the Studio
-        repo_code = None
-    return {
-        "ok": True,
-        "worker": worker,
-        "symbol": symbol,
-        "path": str(path),
-        "exists": path.is_file(),
-        "mtime": stamp,
-        "age_seconds": round(max(0.0, time.time() - stamp), 1) if stamp else None,
-        "scope": "all" if (all_days or scope == "all") else "today",
-        "file_lines": len(raw_lines),
-        "today_lines": len(scoped),
-        "older_lines_hidden": max(0, len(raw_lines) - len(scoped)),
-        "only_older": only_older,
-        "archived_runs": _archived_runs(path),
-        "code_running": running_code,
-        "code_on_disk": repo_code,
-        "code_stale": bool(running_code and repo_code and running_code.split()[0] != repo_code.split()[0]),
-        "lines": lines,
-        # Copy/read view: identical text minus the bridge-timeout flood, one
-        # NOTE line per outage window (the file on disk is never touched).
-        "without_loop_errors": cl.condense_loop_errors(lines) if lines else [],
-        "events": events,
-        "day": (events[-1].get("day") if events else None),
-        "loop_error_windows": sum(1 for e in events if e["kind"] == "loop_error"),
-        "ea": {"connected": bool(ea.get("ea_connected")),
-               "server_offset_label": ea.get("server_offset_label") or "UTC?",
-               "reason": ea.get("reason") or ""},
-    }
-
-
-def autostart_champion(supervisor: "ProcessSupervisor", root: Path, *,
-                       dry_run: bool = False, wait_seconds: float = 1800.0,
-                       poll_seconds: float = 5.0, max_attempts: int = 3,
-                       status_fn=None, log=None,
-                       sleep_fn=time.sleep,
-                       monotonic_fn=time.monotonic) -> dict[str, Any]:
-    """Boot autostart for the CHAMPION gold worker.
-
-    Waits until the TradeMCPFile EA answers on the file bridge (MT5 may
-    still be starting after a reboot), then starts the champion worker
-    through the supervisor exactly like the Start button does.  A STOP
-    file in the trader state dir is an emergency stop: it is respected,
-    never overridden.  If the worker dies during its own startup window
-    (e.g. the EA flapped), the start is retried up to ``max_attempts``.
-    """
-    log = log or (lambda msg: print(f"[STUDIO][autostart] {msg}", flush=True))
-    root = Path(root)
-    stop_file = root / "champions-offline" / "live_state" / "STOP"
-    if stop_file.exists():
-        log(f"STOP file present ({stop_file}) -> champion NOT auto-started. "
-            "Delete that file and start Gold from the Studio when ready.")
-        return {"ok": False, "error": "STOP file present"}
-    status_fn = status_fn or _champion_ea_status
-    for attempt in range(1, max_attempts + 1):
-        deadline = monotonic_fn() + float(wait_seconds)
-        while True:
-            try:
-                connected = bool((status_fn() or {}).get("ea_connected"))
-            except Exception:
-                connected = False
-            if connected:
-                break
-            if monotonic_fn() >= deadline:
-                log(f"EA not connected after {wait_seconds:.0f}s "
-                    f"(attempt {attempt}) -> giving up for now; start Gold "
-                    "from the Studio once MT5 + TradeMCPFile are up.")
-                return {"ok": False, "error": "EA not connected in time"}
-            sleep_fn(float(poll_seconds))
-        if stop_file.exists():
-            log("STOP file appeared while waiting -> champion NOT started.")
-            return {"ok": False, "error": "STOP file present"}
-        res = supervisor._start_champion(dry_run=dry_run)
-        if not res.get("ok"):
-            log(f"champion start failed: {res.get('error')}")
-            return res
-        log(f"champion started (attempt {attempt}, "
-            f"dry_run={dry_run}, pid={res.get('pid')}); watching startup…")
-        watch_until = monotonic_fn() + 240.0
-        died = False
-        while monotonic_fn() < watch_until:
-            try:
-                running = bool(supervisor.status()
-                               .get("workers", {}).get("gold_demo", {})
-                               .get("running"))
-            except Exception:
-                running = True
-            if not running:
-                died = True
-                break
-            sleep_fn(float(poll_seconds))
-        if not died:
-            log("champion worker is running.")
-            return {"ok": True, "worker": "gold_demo", "pid": res.get("pid")}
-        log(f"champion exited during startup (attempt {attempt}"
-            f"/{max_attempts}).")
-        sleep_fn(30.0)
-    return {"ok": False,
-            "error": "champion kept exiting during startup; see its log"}
 
 
 class StudioDataReader:
@@ -4124,17 +3967,29 @@ def create_studio_server(
 
     shutdown_started = threading.Event()
 
-    def _shutdown_server() -> None:
+    def _shutdown_server(open_mt5: bool = False) -> None:
         """Stop workers and the HTTP listener from a helper thread.
 
         ``BaseHTTPRequestHandler`` runs on a ``serve_forever`` worker thread;
         calling ``server.shutdown()`` on that same thread would deadlock.
+
+        ``open_mt5`` answers the shutdown: MetaTrader is what runs the EA, so it
+        is reopened if it is closed instead of being left dead (2026-12-11).
         """
         if shutdown_started.is_set():
             return
         shutdown_started.set()
-        with contextlib.suppress(Exception):
+        try:
             supervisor.stop_all(timeout=4.0)
+        except TypeError:  # a stop_all() with no budget argument still runs
+            supervisor.stop_all()
+        except Exception:  # noqa: BLE001 - shutdown must finish either way
+            pass
+        if open_mt5:
+            with contextlib.suppress(Exception):
+                from trade_mcp import mt5_terminal
+
+                mt5_terminal.open_terminal()
         with contextlib.suppress(Exception):
             server.shutdown()
 
@@ -4352,13 +4207,26 @@ def create_studio_server(
             if parsed.path == "/api/shutdown":
                 if not self._require_localhost():
                     return
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                    body = (json.loads(self.rfile.read(min(length, 4_096)).decode("utf-8"))
+                            if length > 0 else {})
+                except (ValueError, OSError):
+                    body = {}
+                keep_mt5 = bool((body or {}).get("keep_mt5", True))
                 self._send_json({
                     "ok": True,
                     "shutting_down": True,
-                    "message": "Studio workers and HTTP server are shutting down.",
+                    "reopens_mt5": keep_mt5,
+                    "message": ("Studio workers and HTTP server are shutting down; "
+                                "MetaTrader stays open (and is reopened if it was "
+                                "closed) so the EA keeps running."
+                                if keep_mt5 else
+                                "Studio workers and HTTP server are shutting down."),
                 })
                 # Let the response flush before serve_forever() exits.
-                threading.Timer(0.20, _shutdown_server).start()
+                threading.Timer(0.20, _shutdown_server,
+                                kwargs={"open_mt5": keep_mt5}).start()
                 return
             if parsed.path != "/api/control":
                 self._send_json({"ok": False, "error": "not_found"}, status=HTTPStatus.NOT_FOUND)

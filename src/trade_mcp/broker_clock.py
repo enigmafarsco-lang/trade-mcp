@@ -189,8 +189,56 @@ def heartbeat_age(files_dir: str | Path, data: dict[str, Any] | None = None) -> 
         return None
 
 
+# One attempt to reopen MetaTrader per this many seconds, no matter how many
+# panels ask. Without it every 5-second poll would start a terminal.
+_OPEN_ATTEMPT_AT: float = 0.0
+_OPEN_ATTEMPT_RESULT: dict[str, Any] = {}
+OPEN_COOLDOWN = 60.0
+
+
+def ensure_terminal(*, stale_after: float = 10.0) -> dict[str, Any]:
+    """If the EA is gone because MT5 is closed, open it — once per minute.
+
+    The EA only answers while the terminal runs, so "EA down" is usually "the
+    terminal is closed". Reporting that forever is not an answer (2026-12-11:
+    the Studio said EA down and waited while MT5 was simply not open).
+    """
+    global _OPEN_ATTEMPT_AT, _OPEN_ATTEMPT_RESULT
+    import time as _time
+
+    if _time.monotonic() - _OPEN_ATTEMPT_AT < OPEN_COOLDOWN:
+        return _OPEN_ATTEMPT_RESULT
+    _OPEN_ATTEMPT_AT = _time.monotonic()
+    try:
+        from trade_mcp import mt5_terminal
+
+        _OPEN_ATTEMPT_RESULT = mt5_terminal.open_terminal()
+    except Exception as exc:                              # noqa: BLE001
+        _OPEN_ATTEMPT_RESULT = {"ok": False, "started": False,
+                                "reason": f"could not check MetaTrader: {exc}"}
+    return _OPEN_ATTEMPT_RESULT
+
+
+def ensure_terminal_if_closed() -> dict[str, Any] | None:
+    """Open MetaTrader only when it is *not running*; ``None`` otherwise.
+
+    The terminal is the authority: when it runs and the EA is silent, the answer
+    is "the EA is not on a chart / algo trading is off", and starting a second
+    terminal would not help. Shared by every caller so the 60 s cooldown applies
+    once, not once per panel.
+    """
+    try:
+        from trade_mcp import mt5_terminal
+
+        if mt5_terminal.running():
+            return None
+    except Exception:                                     # noqa: BLE001
+        return None
+    return ensure_terminal()
+
+
 def probe_ea(files_dir: str | Path, *, stale_after: float = 8.0,
-             ping_timeout: float = 3.0) -> dict[str, Any]:
+             ping_timeout: float = 3.0, open_if_closed: bool = True) -> dict[str, Any]:
     """Is the EA answering right now, and what is the broker clock?
 
     ``ea_connected`` is True only when the heartbeat is fresh AND a ``ping``
@@ -218,9 +266,20 @@ def probe_ea(files_dir: str | Path, *, stale_after: float = 8.0,
     data = read_status(files_dir)
     age = heartbeat_age(files_dir, data)
     out["heartbeat_age_seconds"] = None if age is None else round(age, 2)
+
+    def _maybe_open() -> None:
+        """The EA is gone: if the terminal is closed, open it (once a minute)."""
+        if not open_if_closed:
+            return
+        state = ensure_terminal_if_closed()
+        if state is not None:
+            out["terminal"] = state
+
     if not data:
         out["reason"] = "no status.json - is TradeMCPFile.mq5 attached to a chart?"
+        _maybe_open()
         return out
+
     out["ea_version"] = data.get("version")
     out["server_epoch"] = data.get("server_epoch")
     alive = bool(data.get("alive", True))
@@ -231,6 +290,7 @@ def probe_ea(files_dir: str | Path, *, stale_after: float = 8.0,
             "or algorithmic trading off"
             if age is not None else "EA heartbeat unavailable"
         )
+        _maybe_open()
         return out
     # Fresh heartbeat: confirm with a real round-trip (the EA could be alive
     # but not draining the inbox).
@@ -261,6 +321,7 @@ def probe_ea(files_dir: str | Path, *, stale_after: float = 8.0,
             out["reason"] = "the EA answered status.json but not 'ping'"
     except Exception as exc:  # noqa: BLE001 - any bridge failure is "not connected"
         out["reason"] = f"ping failed: {type(exc).__name__}: {exc}"
+        _maybe_open()
         # No ping, but status.json still carries the EA's own server clock
         # (v1.02 writes it every second). Host UTC is preferred here too, for
         # the same Wine reason; the tolerance absorbs the heartbeat age.

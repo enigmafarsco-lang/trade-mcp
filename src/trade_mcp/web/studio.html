@@ -1077,6 +1077,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <span id="engLogEa" class="pill pill-idle">EA ?</span>
+            <button class="zoom-btn" id="engLogMt5" onclick="openMt5()"
+                    title="اگر متاتریدر بسته باشد بازش می‌کند؛ ترید باز بسته نمی‌شود">🖥 باز کردن متاتریدر</button>
             <span id="engAutoPill" class="pill pill-idle" title="وضعیت روشن‌شدن خودکار موتورها">Engines: —</span>
             <button class="zoom-btn" id="btnCopyEngLog" onclick="copyEngineLog()" title="همه‌ی خطوط همین موتور در حافظه کپی می‌شود">📋 کپی کل لاگ</button>
             <button class="zoom-btn" id="btnCopyEngEvents" onclick="copyEngineEvents()" title="فقط جدول رویدادهای مهم (بدون خطاهای تکراری)">📋 کپی رویدادها</button>
@@ -1353,7 +1355,10 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       el.textContent = msg;
       el.classList.add("show");
       clearTimeout(el._t);
-      el._t = setTimeout(() => el.classList.remove("show"), 3200);
+      // A one-line confirmation can go in 3 s; an explanation of a failure
+      // cannot be read in 3 s, so it stays long enough to be read.
+      el._t = setTimeout(() => el.classList.remove("show"),
+                         msg && msg.length > 60 ? 12000 : 3200);
     }
 
     function switchView(view) {
@@ -2953,7 +2958,14 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           }
         }
         const eaPill = document.getElementById("engLogEa");
-        eaPill.textContent = d.ea && d.ea.connected ? `EA connected · ${d.ea.server_offset_label || ""}` : "EA disconnected";
+        const eaT = d.ea && d.ea.terminal;
+        const eaWhy = !d.ea ? "" : (d.ea.reason || "");
+        eaPill.textContent = d.ea && d.ea.connected
+          ? `EA connected · ${d.ea.server_offset_label || ""}`
+          : (eaT && eaT.started ? "EA down — متاتریدر باز شد، منتظر EA"
+             : eaT && eaT.already_running ? "EA down — متاتریدر باز است، EA روی چارت نیست"
+             : "EA disconnected");
+        eaPill.title = eaWhy || "";
         eaPill.className = "pill " + (d.ea && d.ea.connected ? "pill-ok" : "pill-warn");
         const evs = (d.events || []).filter(e => e.kind !== "start" && e.kind !== "stop");
         const rows = evs.slice(-60).reverse().map(e => {
@@ -3076,11 +3088,11 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const resp = await fetch("/api/shutdown", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: "{}",
+          body: JSON.stringify({ keep_mt5: true }),
         });
         const data = await resp.json();
         if (resp.ok && data.ok) {
-          message = "همه‌ی workerها متوقف شدند و پورت Studio بسته شد. می‌توانید این تب را ببندید.";
+          message = "همه‌ی workerها متوقف شدند و پورت Studio بسته شد. متاتریدر بسته نمی‌شود و ترید باز دست‌نخورده می‌ماند؛ می‌توانید این تب را ببندید.";
         } else {
           message = data.error || message;
         }
@@ -3105,15 +3117,48 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           body: JSON.stringify({ action: "restart_engine", worker }),
         });
         const data = await resp.json();
-        showToast(!resp.ok || !data.ok
-          ? (data.error || "ری‌استارت انجام نشد")
-          : `${worker}: ${data.status || "starting"}`);
+        // Never a bare "ری‌استارت انجام نشد": say what the stop did, whether
+        // MetaTrader had to be reopened, and what to do next (2026-12-11).
+        if (!resp.ok || !data.ok) {
+          let why = data.error || "ری‌استارت انجام نشد";
+          if (data.hint) why += ` — ${data.hint}`;
+          if (data.stop) why += ` (stop: ${data.stop})`;
+          showToast(why);
+        } else {
+          let ok = `${worker}: ${data.status || "starting"}`;
+          if (data.note) ok += ` · ${data.note}`;
+          showToast(ok);
+        }
       } catch (e) {
-        showToast("Connection error");
+        showToast("Connection error — the Studio did not answer; is it still running?");
       }
       fetchState();
       setTimeout(fetchEngineLog, 1500);
       setTimeout(fetchEngineLog, 6000);
+    }
+
+    // MetaTrader is the thing that runs the EA. If it is closed the EA cannot
+    // answer, and the engines just wait — so the panel carries the button that
+    // opens it (2026-12-11: MT5 was closed and nothing reopened it).
+    async function openMt5() {
+      const btn = document.getElementById("engLogMt5");
+      if (btn) btn.disabled = true;
+      try {
+        const resp = await fetch("/api/control", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "open_mt5" }),
+        });
+        const d = await resp.json();
+        if (d.started) showToast("متاتریدر باز شد؛ چند ثانیه صبر کنید تا EA جواب بدهد");
+        else if (d.already_running) showToast("متاتریدر از قبل باز است — اگر EA جواب نمی‌دهد، روی چارت است؟");
+        else showToast(d.reason || "متاتریدر باز نشد");
+      } catch (e) {
+        showToast("Connection error");
+      }
+      if (btn) btn.disabled = false;
+      fetchBrokerClock();
+      setTimeout(fetchEngineLog, 4000);
     }
 
     async function runControl(payload) {
