@@ -449,7 +449,10 @@ def test_the_spread_evidence_is_read_from_the_skip_line(tmp_path, monkeypatch):
     sh = eng["shadows"][0]
     # the logged bucket is the honest one -> the refusal is a real session rule
     assert sh.get("server_clock_bug") is None
-    assert "no clock shift" in sh["clock_verdict"]
+    # The verdict must name what actually refused it (the bad hours, on the
+    # correct clock) instead of the old, empty "no clock shift leaves them".
+    assert sh.get("real_reason") == "layout bad hours"
+    assert "this is NOT a clock error" in sh["clock_verdict"]
 
 
 def test_a_trade_closed_by_a_restart_is_named_not_hidden(tmp_path, monkeypatch):
@@ -513,7 +516,10 @@ def test_a_bucket_logged_in_an_archive_is_not_reported_missing(tmp_path, monkeyp
     sh = sa.shadow_audit(tmp_path, hours=24,
                          files_dir=str(tmp_path / "MQL5" / "Files"))["engines"]["BITCOIN_i"]["shadows"][0]
     assert not sh.get("clock_unknown"), sh["clock_verdict"]
-    assert "COULD have refused it" in sh["clock_verdict"]
+    # The line WAS found, and because it says +7 — the honest bucket — the
+    # verdict names the bad hours instead of blaming a clock error.
+    assert sh.get("bucket_logged") == 7
+    assert sh.get("real_reason") == "layout bad hours"
 
 
 def test_the_window_reader_hands_back_lines_in_chronological_order(tmp_path):
@@ -560,3 +566,92 @@ def test_a_session_line_written_before_the_skip_in_the_same_minute_still_counts(
     # own line was used instead of "the run logged no bucket".
     assert "+1h -> +2" in sh["clock_verdict"]
     assert "engine's own session line" in sh.get("clock_evidence", "")
+
+
+def _btc_with_line(tmp_path, monkeypatch, extra: str, bad: str, log: str = ""):
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T15:01:00Z] MOTHER H1_DONCHIAN50_LONDON sell entry=45646.27 "
+        "SKIPPED (bad-hour London) — shadow only, no order sent\n"
+        "[2026-12-11T15:01:00Z]   session math for H1_DONCHIAN50_LONDON: London bucket=+7 "
+        "[session opened 08:00 Europe/London] UTC 15:01 | Tehran 18:31 | local 15:01"
+        + extra + "\n" + log)
+    (base / "layout.json").write_text('{"bad_buckets": {"London": ' + bad + ', "NewYork": []}}')
+    (tmp_path / "MQL5" / "Files").mkdir(parents=True)
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {"server_offset_seconds": 7200})
+    return sa.shadow_audit(tmp_path, hours=24,
+                           files_dir=str(tmp_path / "MQL5" / "Files"))["engines"]["BITCOIN_i"]["shadows"][0]
+
+
+def test_the_newyork_bucket_is_the_second_opinion_on_the_same_clock(tmp_path, monkeypatch):
+    """One line, two sessions: London right and NewYork right means the clock is right."""
+    sh = _btc_with_line(tmp_path, monkeypatch,
+                        " | NewYork bucket=+2 [session opened 08:00 America/New_York] "
+                        "UTC 15:01 | Tehran 18:31 | local 10:01", "[7]")
+    assert sh["bucket"]["NewYork"] == 2
+
+
+def test_a_stale_export_is_not_reported_as_a_verified_clock(tmp_path):
+    """"consistent with UTC" for a file written the day before is a non-answer.
+
+    Their audit printed that for BITCOIN_i_m1_2025_2026_fresh.csv: last bar
+    2026-12-10 09:33 while the run was at 15:53 the NEXT day. The bar/filename
+    test only proves the export was not shifted; it cannot vouch for today's
+    clock, and it must say so.
+    """
+    from trade_mcp import shadow_audit as sa
+    d = tmp_path / "Files"
+    d.mkdir()
+    csv = d / "BITCOIN_i_m1_2025_2026_fresh.csv"
+    csv.write_text("2026.12.09 09:00;100;101\n2026.12.10 09:33;100;101\n2026.12.10 09:34;100;101\n")
+    import os, time
+    old = time.time() - 6 * 3600
+    os.utime(csv, (old, old))
+    out = sa._csv_clock_check(str(d), "BITCOIN_i")
+    assert out["stale"] is True
+    assert "CANNOT confirm" in out["verdict"]
+
+
+def test_the_close_answer_is_numbers_not_a_python_dict(tmp_path, monkeypatch):
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 "
+        "entry=45646.27 stop=46000.0 risk=$10.0 ticket=413942828\n"
+        "[2026-12-11T10:38:09Z] flatten (startup clean start) ticket=413942828 -> "
+        "{'retcode': 10009, 'retcode_text': 'Request executed', 'order': 413989}\n")
+    (base / "layout.json").write_text('{"bad_buckets": {"London": [], "NewYork": []}}')
+    (tmp_path / "MQL5" / "Files").mkdir(parents=True)
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {})
+    rows = sa.shadow_audit(tmp_path, hours=24,
+                           files_dir=str(tmp_path / "MQL5" / "Files"))["engines"]["BITCOIN_i"]["trade_lifecycle"]
+    assert rows and rows[0]["close_retcode"]["retcode"] == 10009
+    assert rows[0]["close_retcode"]["order"] == 413989
+
+
+def test_a_metatrader_two_column_date_time_export_is_read(tmp_path):
+    """DATE and TIME are two columns in an MT5 export; reading one found nothing.
+
+    Their BITCOIN_i_m1_2025_2026_fresh.csv happened to parse only because the
+    date and time sat in one cell. The usual MT5 shape
+    ("2026.12.10,09:33,open,…") returned None and the clock check went silent
+    instead of reporting the file's age.
+    """
+    import os, time
+    from trade_mcp import shadow_audit as sa
+    d = tmp_path / "Files"
+    d.mkdir()
+    csv = d / "BITCOIN_i_m1_2025_2026_fresh.csv"
+    csv.write_text("2026.12.09,08:00,100,101,99,100,5,0,10\n"
+                   "2026.12.10,09:32,100,101,99,100,5,0,10\n"
+                   "2026.12.10,09:33,100,101,99,100,5,0,10\n")
+    old = time.time() - 6 * 3600
+    os.utime(csv, (old, old))
+    out = sa._csv_clock_check(str(d), "BITCOIN_i")
+    assert out is not None
+    assert out["last_bar_as_stamped"] == "2026-12-10 09:33:00"   # normalised

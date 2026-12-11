@@ -112,8 +112,9 @@ def main(argv=None) -> int:
             print("   engine: " + " | ".join(bits))
         csvc = eng.get("csv_clock")
         if csvc:
+            flag = "  [STALE FILE]" if csvc.get("stale") else ""
             print(f"   csv clock: {csvc['file']} — last bar {csvc['last_bar_as_stamped']}, "
-                  f"file {csvc['file_mtime']} ({csvc['ahead_minutes']:+.1f} min)")
+                  f"file {csvc['file_mtime']} ({csvc['ahead_minutes']:+.1f} min){flag}")
             print(f"      {csvc['verdict']}")
         print(f"   mothers opened={eng.get('mothers_opened', 0)} "
               f"skipped={eng.get('mothers_skipped', 0)} "
@@ -137,6 +138,13 @@ def main(argv=None) -> int:
             print(f"   engine's own session line: logged bucket {ls['logged_bucket']:+d} "
                   f"at {ls['utc_in_line']} UTC -> honest bucket "
                   f"{ls['bucket_from_log_utc']:+d} ({ls['note']})")
+            others = [p for p in (ls.get("pairs") or [])
+                      if p.get("session") != ls.get("session")]
+            if others:
+                print("   second opinion on the same clock: " + "; ".join(
+                    f"{p['session']} logged {p['logged_bucket']:+d} -> honest "
+                    f"{p['bucket_from_log_utc']:+d} "
+                    f"({'agrees' if p['agrees'] else 'DISAGREES'})" for p in others))
         ls_spread = eng.get("logged_spread")
         if ls_spread:
             print(f"   engine's spread check: spread={ls_spread['spread']:.5f} "
@@ -144,9 +152,12 @@ def main(argv=None) -> int:
                   f"{'BLOCKS entries' if ls_spread['blocks'] else 'does not block'}")
         for row in eng.get("trade_lifecycle") or []:
             if row.get("closed_utc"):
+                ret = row.get("close_retcode") or {}
+                ret_txt = (f"  [{ret.get('retcode')} {ret.get('retcode_text')}]"
+                           if isinstance(ret, dict) and ret.get("retcode") else "")
                 print(f"   TRADE {row['ticket']} opened {row['opened_utc']} {row['side']} "
                       f"vol={row['volume']} -> closed {row['closed_utc']} by "
-                      f"{row['closed_by']}")
+                      f"{row['closed_by']}{ret_txt}")
             else:
                 print(f"   TRADE {row['ticket']} opened {row['opened_utc']} {row['side']} "
                       f"vol={row['volume']} -> NO closing line in the log "
@@ -163,9 +174,20 @@ def main(argv=None) -> int:
                       "are written for every skip, so re-run after the restart")
             elif s.get("clock_verdict"):
                 print(f"          verdict: {s['clock_verdict']}")
-        for m in eng.get("shift_test") or []:
-            print(f"   shift {m['shift_h']:+d}h -> {m['why']} bucket becomes "
-                  f"{m['bucket_after_shift']:+d}")
+            # The shifts are arithmetic on a HYPOTHESIS: "if the engine's clock
+            # were off by an hour". Printing them without saying whether a shift
+            # would change the skip turned them into an accusation — "COULD have
+            # refused it" — that contradicts a verdict saying the clock is fine.
+            own = [m for m in (eng.get("shift_test") or [])
+                   if m.get("ts_utc") == s.get("ts_utc")]
+            if own:
+                if s.get("real_reason") or "COULD have refused" in (s.get("clock_verdict") or ""):
+                    print(f"          if the clock were off (hypothesis, not evidence): "
+                          + ", ".join(f"{m['shift_h']:+d}h -> {m['bucket_after_shift']:+d}"
+                                      for m in own))
+                else:
+                    print("          if the clock were off: no shift avoids the refusal "
+                          "(see the verdict above)")
         if eng.get("loss_streak"):
             print(f"   loss_streak={eng['loss_streak']} triggers={eng.get('triggers')}")
 

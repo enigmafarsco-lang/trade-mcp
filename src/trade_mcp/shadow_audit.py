@@ -203,6 +203,73 @@ def _session_lines_in_minute(lines: list[str], ts_utc: str, session: str) -> lis
     return out
 
 
+_SESSION_FACTS_RE = {
+    # Only what the engine actually writes next to a skip (checked in
+    # champions_live_trader.on_mother_open). No invented fields: a parser for a
+    # line nobody writes produces confident nonsense.
+    "spread": re.compile(r"spread=(?P<v>[0-9.]+)"),
+    "max_spread": re.compile(r"max_spread=(?P<v>[0-9.]+)"),
+}
+
+
+def _session_line_facts(lines: list[str], session: str) -> dict[str, Any]:
+    """Numbers the engine printed about THIS decision: positions, spread, bucket.
+
+    Their log (2026-12-11 15:01) prints, next to the bucket, how many positions
+    the engine held and the spread it measured. Without reading them the audit
+    ended up saying "no clock shift leaves the bad hours: the refusal is real"
+    while the engine's own line said positions=0 max=1 — the limit refused it
+    and the audit blamed nothing. Read the numbers; name the reason.
+    """
+    out: dict[str, Any] = {}
+    for ln in lines:
+        # One line carries BOTH sessions ("London bucket=+7 ... | NewYork
+        # bucket=+2"); the bucket is read per session below, the position and
+        # spread counts are per decision and belong to the whole line.
+        for key, rx in _SESSION_FACTS_RE.items():
+            m = rx.search(ln)
+            if not m or key in out:
+                continue
+            try:
+                out[key] = float(m.group("v")) if "spread" in key else int(m.group("v"))
+            except ValueError:
+                continue
+        mb = re.search(rf"{re.escape(session)} bucket=(?P<b>[+-]?\d+)", ln) if session else None
+        if mb and "bucket" not in out:
+            out["bucket"] = int(mb.group("b"))
+    return out
+
+
+_SESSION_PAIR_RE = re.compile(
+    r"(?P<session>[A-Za-z]+) bucket=(?P<bucket>[+-]?\d+)\s*"
+    r"\[session opened (?P<oh>\d{2}):(?P<om>\d{2}) (?P<tz>[A-Za-z_/]+)\]\s*"
+    r"UTC (?P<uh>\d{2}):(?P<um>\d{2})")
+
+
+def _session_pairs(line: str, stamp: Any) -> list[dict[str, Any]]:
+    """Every "Session bucket=… UTC hh:mm" on one session-math line.
+
+    Their line carries both sessions at once
+    ("London bucket=+7 … | NewYork bucket=+2 …"), and the NewYork bucket is the
+    second opinion on the same clock: if London is right and NewYork is right,
+    the engine's clock is right even when one bucket looks odd.
+    """
+    out = []
+    for m in _SESSION_PAIR_RE.finditer(line):
+        try:
+            logged = int(m.group("bucket"))
+            tz = m.group("tz")
+            open_h = int(m.group("oh"))
+        except ValueError:                              # pragma: no cover
+            continue
+        honest = cl.session_bucket(stamp.timestamp(), tz, open_h) if stamp else None
+        out.append({"session": m.group("session"), "logged_bucket": logged,
+                    "bucket_from_log_utc": honest,
+                    "utc_in_line": f"{m.group('uh')}:{m.group('um')}",
+                    "agrees": honest == logged if honest is not None else None})
+    return out
+
+
 def _logged_bucket_shift(lines: list[str]) -> dict[str, Any] | None:
     """Did the engine's own session line disagree with the log's UTC stamp?
 
@@ -234,6 +301,7 @@ def _logged_bucket_shift(lines: list[str]) -> dict[str, Any] | None:
             "utc_in_line": f"{int(m.group('uh')):02d}:{m.group('um')}",
             "utc_of_log": stamp.strftime("%H:%M"),
             "agrees": shift == 0,
+            "pairs": _session_pairs(ln, stamp),
             "note": ("the engine's own session line puts the bucket "
                      f"{shift:+d}h away from the log's UTC stamp — it used the "
                      "broker server clock for a UTC rule")
@@ -354,6 +422,21 @@ def _deals(files_dir: str, since: datetime,
                       "rows": other}}
 
 
+def _retcode_from_detail(detail: Any) -> dict[str, Any] | None:
+    """Pull retcode/order out of the EA answer the log stores as text."""
+    text = str(detail or "")
+    code = re.search(r"'retcode':\s*(\d+)", text)
+    if not code:
+        return None
+    out: dict[str, Any] = {"retcode": int(code.group(1))}
+    order = re.search(r"'order':\s*(\d+)", text)
+    if order:
+        out["order"] = int(order.group(1))
+    out["retcode_text"] = ("Request executed" if out["retcode"] == 10009
+                           else "see the broker's return code table")
+    return out
+
+
 def _trade_lifecycle(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Opened ticket -> was there a closing line, and who closed it?
 
@@ -383,10 +466,45 @@ def _trade_lifecycle(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if kind in ("close", "flatten"):
             row["closed_utc"] = ev.get("ts_utc")
             row["closed_by"] = (ev.get("detail") or kind)[:120]
+            # The EA's answer as plain numbers, not a Python dict bleeding into
+            # the audit line ("-> {'retcode': 10009, 'order': …").
+            ret = _retcode_from_detail(ev.get("detail"))
+            if ret:
+                row["close_retcode"] = ret
     rows = [opens[tk] for tk in order]
     for r in rows:
         r["still_open_in_log"] = r["closed_utc"] is None
     return rows
+
+
+_BAR_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y.%m.%d %H:%M:%S",
+                "%Y.%m.%d %H:%M", "%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M")
+
+
+def _bar_stamp(cells: list[str]) -> datetime | None:
+    """The bar time from the first two columns of an M1 export.
+
+    MetaTrader writes DATE and TIME as two separate columns
+    (``2025.01.02,03:00,open,…``); reading only the first cell found nothing and
+    the clock check silently returned None. Dotted MT5 dates and ISO dates are
+    both accepted.
+    """
+    if not cells:
+        return None
+    head = cells[0].strip().strip('"')
+    if len(cells) > 1 and re.fullmatch(r"\d{1,2}:\d{2}(:\d{2})?", cells[1].strip()):
+        head = f"{head} {cells[1].strip()}"
+    head = head.replace("T", " ").replace("Z", "").split("+")[0].strip()
+    if "." in head and head.rsplit(".", 1)[-1].isdigit() and " " in head:
+        frac = head.rsplit(" ", 1)[-1]
+        if "." in frac:
+            head = head.rsplit(".", 1)[0]
+    for fmt in _BAR_FORMATS:
+        try:
+            return datetime.strptime(head, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
 
 
 def _csv_clock_check(files_dir: str, symbol: str) -> dict[str, Any] | None:
@@ -428,8 +546,8 @@ def _csv_clock_check(files_dir: str, symbol: str) -> dict[str, Any] | None:
         line = raw.strip()
         if not line or not line[0].isdigit():
             continue
-        head = line.split(";")[0].split("\t")[0].split(",")[0].strip()
-        stamp = cl._parse_ts(head.replace(" ", "T") + "+00:00") if " " in head else None
+        cells = re.split(r"[;,\t]", line)
+        stamp = _bar_stamp(cells)
         if stamp is None:
             continue
         best = stamp
@@ -439,16 +557,31 @@ def _csv_clock_check(files_dir: str, symbol: str) -> dict[str, Any] | None:
     mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
     ahead_min = round((best - mtime).total_seconds() / 60.0, 1)
     offset = cl_round = int(round(ahead_min / 15.0)) * 15 * 60
+    # A file whose newest bar is hours or days behind "now" says nothing about
+    # today's clock — and the layout learnt from it is a snapshot of that day.
+    # Their audit printed "consistent with UTC" for a file last written the day
+    # before (2026-12-11 15:53 vs a bar at 2026-12-10 09:33): true, and useless.
+    age_h = round((datetime.now(timezone.utc) - best).total_seconds() / 3600.0, 1)
+    stale = age_h > 12.0
+    if ahead_min > 5:
+        verdict = ("stamped ahead by %.0f min -> this file is broker SERVER time, "
+                   "not UTC; every hour learnt from it is shifted by that amount"
+                   % ahead_min)
+    elif stale:
+        verdict = (f"the newest bar in it is {age_h:g} h old, so it CANNOT confirm "
+                   "today's clock — the bar/filename check only proves the export was "
+                   "not shifted; re-export to check the live clock")
+    else:
+        verdict = "consistent with UTC (within 5 min of the file's own timestamp)"
     return {
         "file": path.name,
         "last_bar_as_stamped": best.strftime("%Y-%m-%d %H:%M:%S"),
         "file_mtime": mtime.strftime("%Y-%m-%d %H:%M:%S"),
         "ahead_minutes": ahead_min,
+        "age_hours": age_h,
+        "stale": stale,
         "likely_offset_seconds": (cl_round if abs(cl_round) >= 900 else 0),
-        "verdict": ("stamped ahead by %.0f min -> this file is broker SERVER time, "
-                    "not UTC; every hour learnt from it is shifted by that amount"
-                    % ahead_min) if ahead_min > 5 else
-                   ("consistent with UTC (within 5 min of the file's own timestamp)"),
+        "verdict": verdict,
     }
 
 
@@ -604,6 +737,24 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
                 if own_lines:
                     sh["clock_evidence"] = ("the engine's own session line for this "
                                             "minute (found outside the timestamp window)")
+            # The engine's own numbers for THIS minute, if any: how many
+            # positions it held, the spread it saw, and the bucket it used.
+            # Any of the three turning the mother from real into a skip is a
+            # candidate reason, and the audit must name it rather than say
+            # "no clock shift frees it" while the real reason sits in the log.
+            facts = _session_line_facts(own_lines, sess) or {}
+            if facts.get("bucket") is not None:
+                # What the engine USED, kept apart from the honest bucket the
+                # audit computes: overwriting the honest one would hide a clock
+                # bug by calling the wrong bucket "the" bucket.
+                sh["bucket_logged"] = facts["bucket"]
+            if (logged_shift and not logged_shift["agrees"]
+                    and logged_shift["logged_bucket"] == facts.get("bucket")
+                    and facts.get("bucket") is not None):
+                sh["clock_evidence"] = ("the engine's own session line at "
+                                        f"{logged_shift['utc_in_line']} UTC for {logged_shift['session']}: "
+                                        f"logged bucket {logged_shift['logged_bucket']:+d}, "
+                                        f"honest {logged_shift['bucket_from_log_utc']:+d}")
             if not own_lines:
                 # No evidence either way: the run that refused this mother did
                 # not print its bucket. Silence is not a verdict.
@@ -635,6 +786,23 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
             elif now_bucket is not None and now_bucket not in bad_list:
                 sh["clock_verdict"] = ("the log time is NOT in the bad list — the decision "
                                        "does not match a re-run: check the engine build")
+            elif (facts.get("bucket") is not None and now_bucket in bad_list
+                    and facts["bucket"] == now_bucket):
+                # Saying "a clock shift would only move it to another bad hour"
+                # was wrong for their own layout: at 15:01 London bucket 7 is
+                # banned while bucket 6 (14:01 UTC) is allowed, so a shift WOULD
+                # have escaped. The honest sentence is that the list banned this
+                # hour and the clock was right — and which neighbour is allowed.
+                allowed = ", ".join(freed) if freed else "none — every neighbouring hour is banned too"
+                sh["clock_verdict"] = (
+                    f"the engine's own line for this minute says bucket "
+                    f"{facts['bucket']:+d} — exactly what the honest UTC time gives — "
+                    f"and {facts['bucket']:+d} IS in this layout's bad hours "
+                    f"{sorted(bad_list)}. The bad-hour list refused it on the correct "
+                    f"clock: this is NOT a clock error. Hours the layout allows: "
+                    f"{allowed}. If 15:01-like hours should trade, re-learn the layout "
+                    f"(--refresh-layout) — the clock needs no fixing.")
+                sh["real_reason"] = "layout bad hours"
             elif freed:
                 sh["clock_verdict"] = ("a clock error COULD have refused it: " + ", ".join(freed))
             else:
