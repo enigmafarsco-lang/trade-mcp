@@ -733,3 +733,35 @@ def test_the_report_says_whether_the_engine_process_exists(tmp_path):
     alive, why = sa._engine_process_alive(tmp_path / "no_such_state_dir")
     assert alive in (False, None)
     assert why
+
+
+def test_an_undocumented_skip_gets_the_build_date_that_explains_it(tmp_path, monkeypatch):
+    """BRN_i 09:01 has no session line, and `grep -c` proves why.
+
+    Their grep: 0 in every file up to 13:50, 1+ after 14:47. The line was added
+    on 2026-12-11 13:59 UTC (de25edd), so the 09:01 skip ran on an older build —
+    an answer, not a shrug. A skip AFTER the first line in the window could not
+    be undocumented, and must not be excused the same way.
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+    base = tmp_path / "champions-offline" / "live_state_brent"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell entry=85.2 "
+        "SKIPPED (bad-hour London)\n"
+        "[2026-12-11T15:01:01Z]   session math for H1_DONCHIAN50_LONDON: London bucket=+7 "
+        "[session opened 08:00 Europe/London] UTC 15:01\n"
+        "[2026-12-11T15:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell entry=85.9 "
+        "SKIPPED (bad-hour London)\n")
+    (base / "layout.json").write_text(
+        '{"bad_buckets": {"London": [0, 1, 3, 4, 6, 7, 8, 9, 10, 12], "NewYork": []}}')
+    (tmp_path / "MQL5" / "Files").mkdir(parents=True)
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {"server_offset_seconds": 7200})
+    shadows = sa.shadow_audit(tmp_path, hours=24, symbol="BRN_i",
+                              files_dir=str(tmp_path / "MQL5" / "Files"))["engines"]["BRN_i"]["shadows"]
+    early = [s for s in shadows if s["ts_utc"].endswith("09:01:01")][0]
+    assert "build older than that" in early["clock_verdict"]
+    assert "2026-12-11 13:59" in early["clock_verdict"]
+    late = [s for s in shadows if s["ts_utc"].endswith("15:01:01")][0]
+    assert not late.get("clock_unknown")

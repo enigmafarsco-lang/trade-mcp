@@ -850,10 +850,11 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
                 sh["clock_verdict"] = (
                     "NOT DECIDABLE from this log: the run that refused this mother "
                     "wrote no 'session math' line, so the bucket it actually used "
-                    "is not recorded." + would_have
-                    + (f" The engine writes this line for every skip, so the build "
-                       f"that refused it predates {first_session} UTC (first line in "
-                       "this window); a skip after that time cannot be undocumented."
+                    "is not recorded." + would_have + "."
+                    + (f" Every build since 2026-12-11 13:59 UTC (de25edd) writes "
+                       f"this line for every skip, so this one ran on a build older than that "
+                       f"(the first line in the window is {first_session} UTC) — the "
+                       "line can no longer be missing that way."
                        if first_session else
                        " The engine writes this line for every skip, so the build "
                        "that refused it predates this window.")

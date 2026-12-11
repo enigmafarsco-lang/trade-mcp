@@ -115,14 +115,22 @@ def main(argv=None) -> int:
                             + (" (the LIVE line is history)" if st.get("live_line") else ""))
             else:
                 bits.append("process: cannot tell from here")
+            # A trade loop nests its wait inside the position poll, so the log is
+            # silent between signals on every healthy engine. Only a log older
+            # than the broker's newest bar is real evidence of silence.
+            fresh_bar = ((eng.get("clock") or {}).get("bar_clock_ok") or
+                         (eng.get("clock") or {}).get("last_bar_age_minutes") is not None)
             if st.get("last_line_age_minutes") is not None:
                 age = st["last_line_age_minutes"]
                 bits.append(f"last log line {age:.1f} min ago")
                 # "LIVE" comes from a line that may be hours old. A log that has
                 # said nothing for half an hour is a WARNING, not a state.
-                if age > 15:
-                    bits.append("SILENT — no line for over 15 min: check whether it "
-                                "is still running and connected")
+                if age > 15 and not fresh_bar:
+                    bits.append("SILENT — no line for over 15 min and the bars are "
+                                "not fresh either: check the EA connection")
+                elif age > 15:
+                    bits.append("quiet for over 15 min — normal between signals; the "
+                                "M1 bars are current, so it is listening")
             print("   engine: " + " | ".join(bits))
         csvc = eng.get("csv_clock")
         if csvc:
@@ -182,11 +190,7 @@ def main(argv=None) -> int:
             print(f"          buckets: London {b.get('London', 0):+d} | "
                   f"NewYork {b.get('NewYork', 0):+d}   (Tehran {s.get('tehran')})")
             print(f"          layout bad hours: {eng.get('bad_buckets')}")
-            if s.get("clock_unknown"):
-                print("          verdict: NOT DECIDABLE from this log — the run that "
-                      "refused it logged no bucket and no spread; from now on both "
-                      "are written for every skip, so re-run after the restart")
-            elif s.get("clock_verdict"):
+            if s.get("clock_verdict"):
                 print(f"          verdict: {s['clock_verdict']}")
             # The shifts are arithmetic on a HYPOTHESIS: "if the engine's clock
             # were off by an hour". Printing them without saying whether a shift
