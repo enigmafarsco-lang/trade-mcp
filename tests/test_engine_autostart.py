@@ -108,3 +108,52 @@ def test_studio_starts_engines_without_a_flag(tmp_path):
     assert "want_engines = not args.no_autostart" in text
     assert "autostart_engines," in text
     assert "autostart_watchdog" in text
+
+
+def test_each_of_the_four_symbols_says_live_paper_or_blocked(tmp_path, monkeypatch):
+    """"The app must trade all four in MetaTrader, not paper" needs four facts.
+
+    _start_champion starts one worker per symbol; the result of each must say
+    whether it is live (dry_run=False), paper (dry_run=True), or blocked because
+    it has neither a CSV to learn a layout from nor a layout on disk.
+    """
+    from trade_mcp import studio_app as sa
+
+    root = tmp_path
+    (root / "champions-offline" / "scripts").mkdir(parents=True)
+    (root / "champions-offline" / "scripts" / "champions_live_trader.py").write_text("# stub\n")
+    fd = tmp_path / "Files"
+    fd.mkdir()
+    # only Bitcoin has an export
+    (fd / "BITCOIN_i_m1_2024_2026.csv").write_text("time_utc,open\n")
+
+    sup = sa.ProcessSupervisor(root)
+    seen = []
+
+    def fake_start(worker, cmd, *, cmd_label, extra=None):
+        seen.append((worker, extra))
+        return {"ok": True, "worker": worker, "pid": 1}
+
+    monkeypatch.setattr(sup, "start_worker", fake_start)
+    monkeypatch.setenv("TRADE_MCP_FILES_DIR", str(fd))
+    res = sup._start_champion(dry_run=False)
+
+    workers = res.get("workers") or {}
+    assert set(workers) == {"gold_demo", "brent_demo", "btc_demo", "eth_demo"}
+    assert workers["btc_demo"].get("needs", []) == []
+    for w in ("gold_demo", "brent_demo", "eth_demo"):
+        assert workers[w]["ok"] is False
+        assert "ExportSymbolsM1" in workers[w]["needs"][0]
+    assert all(v["dry_run"] is False for v in workers.values())
+
+
+def test_the_logs_tab_lists_the_four_symbols_with_their_mode():
+    """The user asked for a report, not a promise: four rows, live/paper/off."""
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1] / "src" / "trade_mcp"
+            / "web" / "studio.html").read_text()
+    assert 'id="autostartTable"' in html
+    assert "زنده در متاتریدر" in html
+    assert "کاغذی (dry_run=True)" in html
+    assert "چه چیزی کم است" in html
+    assert "counts" in html

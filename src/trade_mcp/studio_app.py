@@ -593,6 +593,11 @@ class ProcessSupervisor:
                     "started_utc": meta.get("started_utc"),
                     "exit_code": None if alive else meta.get("exit_code"),
                     "cmd_label": meta.get("cmd_label", ""),
+                    # "is this symbol really trading MetaTrader, or paper, or
+                    # unable to start at all?" — answered by the start, not guessed
+                    "dry_run": meta.get("dry_run"),
+                    "symbol": meta.get("symbol"),
+                    "needs": meta.get("needs") or [],
                 }
             return out
 
@@ -600,7 +605,8 @@ class ProcessSupervisor:
         with self._lock:
             return list(self._logs.get(worker, deque()))
 
-    def start_worker(self, worker: str, cmd: list[str], *, cmd_label: str) -> dict[str, Any]:
+    def start_worker(self, worker: str, cmd: list[str], *, cmd_label: str,
+                     extra: dict[str, Any] | None = None) -> dict[str, Any]:
         if self.read_only:
             return {"ok": False, "error": "Studio is in read-only mode"}
         with self._lock:
@@ -640,6 +646,7 @@ class ProcessSupervisor:
                 "started_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "exit_code": None,
                 "cmd_label": cmd_label,
+                **(extra or {}),
             }
             startup = threading.Event()
             threading.Thread(target=self._pump_output, args=(worker, proc, startup), daemon=True).start()
@@ -825,8 +832,20 @@ class ProcessSupervisor:
                    "--worker-name", eng["worker"],
                    "--state-dir", str(self.root / "champions-offline"
                                       / eng["state_subdir"])]
+            # Without a CSV the engine can only ever start if a layout file
+            # already exists; it cannot learn one. Say that here, in the start
+            # result, instead of letting the worker die with a sentence nobody
+            # reads (2026-12-11: three symbols had no CSV).
             csvs = (sorted(Path(fd).glob(f"{sym}_m1_*.csv"))
                     + sorted(Path(fd).glob(f"{sym}_M1*.csv")))
+            layout_file = (self.root / "champions-offline"
+                           / eng["state_subdir"] / "layout.json")
+            needs = []
+            if not csvs and not layout_file.exists():
+                needs.append(f"no {sym}_m1_*.csv export and no layout.json: "
+                             f"run ExportSymbolsM1 in MT5 for {sym} "
+                             f"(InpSymbols={sym}) — without it this engine cannot "
+                             f"trade anything")
             if csvs:
                 newest = max(csvs, key=lambda p: p.stat().st_mtime)
                 cmd += ["--history-csv", str(newest)]
@@ -834,10 +853,18 @@ class ProcessSupervisor:
                 cmd.append("--dry-run")
             lbl = (f"{eng['label']} CHAMPION baseline+10children "
                    f"({'DRY-RUN' if dry_run else 'MT5 DEMO LIVE'})")
-            res = self.start_worker(eng["worker"], cmd, cmd_label=lbl)
+            res = self.start_worker(eng["worker"], cmd, cmd_label=lbl,
+                                    extra={"dry_run": bool(dry_run),
+                                           "symbol": sym, "needs": needs})
             if not res.get("ok") and "already running" in str(res.get("error") or ""):
                 res = {"ok": True, "worker": eng["worker"],
                        "status": "already running"}
+            if needs:
+                res = {**res, "ok": False, "dry_run": bool(dry_run),
+                       "needs": needs, "symbol": sym}
+                print(f"[STUDIO][champion] {eng['worker']}: {needs[0]}", flush=True)
+            else:
+                res = {**res, "dry_run": bool(dry_run), "symbol": sym}
             results[eng["worker"]] = res
         gold = results.get("gold_demo") or {}
         return {"ok": bool(gold.get("ok")),
@@ -4100,11 +4127,35 @@ def create_studio_server(
                 # Cheap poll: what the boot autostart did + which engines run.
                 st = supervisor.status() if supervisor is not None else {"workers": {}}
                 mine = {"gold_demo", "brent_demo", "btc_demo", "eth_demo"}
+                rows = {w: v for w, v in (st.get("workers") or {}).items()
+                        if w in mine}
+                # Per symbol: MetaTrader-live, paper, or blocked and why. The
+                # engine's own LIVE line is the ground truth; the start metadata
+                # says what was asked for (dry_run) and what is missing.
+                for w, row in rows.items():
+                    sub = {"gold_demo": "live_state", "brent_demo": "live_state_brent",
+                           "btc_demo": "live_state_btc", "eth_demo": "live_state_eth"}[w]
+                    live_line = ""
+                    log_file = self.root / "champions-offline" / sub / "trader.log"
+                    try:
+                        tail = log_file.read_text(encoding="utf-8",
+                                                  errors="replace").splitlines()[-400:]
+                        live_line = next((ln for ln in reversed(tail)
+                                          if "LIVE on " in ln), "")
+                    except OSError:
+                        live_line = ""
+                    row["mode"] = ("live" if "dry_run=False" in live_line else
+                                   "paper" if "dry_run=True" in live_line else
+                                   "not started")
+                    row["live_line"] = live_line.strip()
                 self._send_json({
                     "ok": True,
                     "autostart": (getattr(supervisor, "autostart", {}) if supervisor else {}),
-                    "workers": {w: v for w, v in (st.get("workers") or {}).items()
-                                if w in mine},
+                    "workers": rows,
+                    "counts": {"live": sum(1 for r in rows.values() if r.get("mode") == "live"),
+                               "paper": sum(1 for r in rows.values() if r.get("mode") == "paper"),
+                               "not_started": sum(1 for r in rows.values()
+                                                  if r.get("mode") == "not started")},
                 })
                 return
             if path == "/api/state":

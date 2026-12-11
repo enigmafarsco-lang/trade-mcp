@@ -1105,6 +1105,9 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           <div class="sub-clock" id="auditDeals" style="padding-top:6px"></div>
         </div>
         <div id="engAutoNote" class="sub-clock" style="padding-bottom:4px;"></div>
+        <div class="cl-wrap" style="max-height:24vh">
+          <table class="cl-table" id="autostartTable"></table>
+        </div>
         <div class="sub-clock" style="padding-bottom:6px;">
           رویدادهای مهم امروز (خطاها و معاملات). errorهای اتصال در یک پنجره جمع می‌شوند؛ متن خام پایین‌تر است.
         </div>
@@ -2856,6 +2859,31 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         if (box) {
           box.textContent = a.message ? `${a.message}${a.updated_utc ? " · " + a.updated_utc : ""}` : "";
           box.style.color = state === "failed" ? "var(--red, #f87171)" : "var(--text-dim, #94a3b8)";
+        }
+        // "Is each of the four symbols really trading MetaTrader, or paper, or
+        // not started at all?" — one row per symbol, from the engine's own LIVE
+        // line, never from the label on the button that started it.
+        const tbl = document.getElementById("autostartTable");
+        if (tbl) {
+          const names = {gold_demo: "XAUUSD_i", brent_demo: "BRN_i",
+                         btc_demo: "BITCOIN_i", eth_demo: "ETHEREUM_i"};
+          const rows = mine.map(w => {
+            const r = workers[w] || {};
+            const mode = r.mode || "not started";
+            const cls = mode === "live" ? "cl-good" : mode === "paper" ? "cl-bad" : "cl-detail";
+            const label = mode === "live" ? "زنده در متاتریدر (dry_run=False)"
+              : mode === "paper" ? "کاغذی (dry_run=True) — سفارش نمی‌فرستد"
+              : "استارت نشده";
+            const need = (r.needs || [])[0] || "";
+            return `<tr><td>${esc(names[w] || w)}</td><td class="${cls}">${esc(label)}</td>`
+              + `<td>${r.running ? "در حال اجرا" : "خاموش"}</td>`
+              + `<td class="cl-detail">${esc(need)}</td></tr>`;
+          });
+          const c = d.counts || {};
+          tbl.innerHTML = `<tr><th>نماد</th><th>حالت</th><th>پروسه</th><th>چه چیزی کم است</th></tr>`
+            + rows.join("")
+            + `<tr><td colspan="4" class="cl-detail">جمع: زنده ${c.live || 0}/۴ · کاغذی ${c.paper || 0}`
+            + ` · استارت‌نشده ${c.not_started || 0}</td></tr>`;
         }
       } catch (e) { /* status poll is best-effort */ }
     }
