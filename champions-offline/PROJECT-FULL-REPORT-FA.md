@@ -291,9 +291,13 @@ python3 scripts/run_trading_studio.py --no-watchdog      # موتورها را �
 
 ```bash
 cd ~/trade-mcp
-.venv/bin/python champions-offline/scripts/champions_audit.py --hours 24
-.venv/bin/python champions-offline/scripts/champions_audit.py --hours 6 --symbol BITCOIN_i
+bash scripts/audit.sh          # ۲۴ ساعت، هر چهار موتور
+bash scripts/audit.sh 6        # ۶ ساعت آخر
+bash scripts/audit.sh 24 BITCOIN_i
 ```
+
+(اسکریپت پایتونی مستقیم هم هست: `champions-offline/scripts/champions_audit.py`؛
+ولی از `scripts/audit.sh` استفاده کن که مسیرش کوتاه است و در ترمینال/چت خراب نمی‌شود.)
 
 در استودیو: تب **Logs & Clocks** → کارت «۶/۲۴ ساعت گذشته» (با دکمهٔ **📋 کپی**).
 همین خلاصه در گزارش متنی (`[0] CHAMPION ENGINES`) هم می‌آید.

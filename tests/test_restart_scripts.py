@@ -64,3 +64,11 @@ def test_restart_studio_pulls_the_branch_by_name():
     s = _read("restart_studio.sh")
     assert 'git pull --ff-only --no-rebase origin "$BRANCH"' in s
     assert "arena/9bbc2e2a-trade-mcp" in s
+
+
+def test_audit_wrapper_has_a_short_name_and_forwards_the_window():
+    s = _read("audit.sh")
+    assert "champions_audit.py" in s
+    assert 'HOURS="${1:-24}"' in s and 'SYMBOL="${2:-ALL}"' in s
+    # the chat used to turn the long python path into champions_[audit.py](...)
+    assert "audit.py]" not in s and "](" not in s
