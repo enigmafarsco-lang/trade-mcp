@@ -2436,9 +2436,12 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           tri.textContent = `UTC ${(now.utc || "—").slice(11, 19)} · تهران ${(now.tehran || "—").slice(11, 19)}`
             + ` · بروکر ${now.srv ? now.srv.slice(11, 19) + " " + now.srv_label : "نامعلوم"}`;
         }
-        document.getElementById("clockEaReason").textContent = ea.ea_connected
-          ? (d.note || "")
-          : (ea.reason || "اکسپرت پاسخ نمی‌دهد — قیمت و دیل‌ها تازه نیستند");
+        const warnClock = d.host_clock_matches_ea === false
+          ? ` هشدار: ساعت ویندوز/واین اینستنس MT5 (${d.ea_gmt_hint}) با UTC این سیستم نمی‌خواند؛ آفست بروکر از UTC سیستم محاسبه شد.`
+          : "";
+        document.getElementById("clockEaReason").textContent = (ea.ea_connected
+          ? `${d.note || ""} · منبع آفست: ${d.clock_source === "host-utc" ? "UTC سیستم" : d.clock_source === "ea-gmt" ? "TimeGMT اکسپرت" : "نامعلوم"}`
+          : (ea.reason || "اکسپرت پاسخ نمی‌دهد — قیمت و دیل‌ها تازه نیستند")) + warnClock;
       } catch (e) {}
     }
 

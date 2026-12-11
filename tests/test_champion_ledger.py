@@ -1,4 +1,5 @@
 """Champion trade ledger: parses the engines' trader.log files (real line formats)."""
+import time
 from pathlib import Path
 
 from trade_mcp import champion_ledger as cl
@@ -241,3 +242,39 @@ def test_exit_deal_on_the_next_server_day_still_confirms_the_close(tmp_path, mon
     assert mother["status"] == "بسته شد (تأیید MT5)"
     assert mother["net_usd"] == -2.0
     assert r["summary"]["close_errors_confirmed_by_mt5"] == 1
+
+
+def test_wine_tz_is_not_trusted_for_the_broker_offset(tmp_path, monkeypatch):
+    """TimeGMT() inside MT5 follows the (often wrong) guest tz under Wine.
+
+    The broker epoch is correct, but the EA's epoch-minus-GMT is 2 h off.
+    The host UTC must win; the EA hint is kept only as a cross-check.
+    """
+    from trade_mcp import broker_clock as bc
+    import trade_mcp.bridge.file as bf
+
+    now = time.time()
+    base = tmp_path / "trade-mcp"
+    base.mkdir()
+    (base / "status.json").write_text(
+        f'{{"alive": true, "version": "1.02", "updated_at": {int(now)}}}', encoding="utf-8")
+
+    class FakeBridge:  # the EA answer for 'ping'
+        def __init__(self, *a, **k):
+            pass
+
+        def request(self, cmd):
+            assert cmd == "ping"
+            return {"pong": True, "ea_version": "1.02",
+                    "epoch": int(now) + 10800,        # true broker clock, UTC+3
+                    "utc_epoch": int(now) - 7200,     # Wine GMT is 2 h behind
+                    "server_offset_seconds": 18000}   # ... so EA's delta says +5 h
+
+    monkeypatch.setattr(bf, "FileBridge", FakeBridge)
+    out = bc.probe_ea(tmp_path, ping_timeout=1)
+    assert out["ea_connected"] is True
+    assert out["server_offset_seconds"] in (10800, 10800 + 1)   # host-trusted, not 18000
+    assert out["server_offset_label"] == "UTC+3"
+    assert out["server_offset_source"] == "host-utc"
+    assert out["server_offset_ea_hint"] == "UTC+5"
+    assert out["host_clock_matches_ea"] is False

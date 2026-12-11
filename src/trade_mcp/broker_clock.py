@@ -179,6 +179,9 @@ def probe_ea(files_dir: str | Path, *, stale_after: float = 8.0,
         "server_epoch": None,
         "server_offset_seconds": None,
         "server_offset_label": "UTC?",
+        "server_offset_source": "",
+        "server_offset_ea_hint": None,
+        "host_clock_matches_ea": None,
         "reason": "",
     }
     if not str(files_dir or "").strip():
@@ -211,27 +214,40 @@ def probe_ea(files_dir: str | Path, *, stale_after: float = 8.0,
         out["ea_version"] = pong.get("ea_version") or out["ea_version"]
         out["server_time"] = pong.get("server_time")
         out["server_epoch"] = pong.get("epoch") if pong.get("epoch") is not None else out["server_epoch"]
-        # Prefer the EA's own GMT/UTC pair (v1.02): same tick, no file latency.
+        # v1.02 sends the EA's own server-minus-GMT delta, but inside MT5
+        # TimeGMT() is derived from the *terminal's local clock*, and under
+        # Wine that clock is often misconfigured. So the EA delta is only a
+        # hint: it is cross-checked against this machine's UTC (the host clock
+        # the trader's own timestamps come from). They usually differ by the
+        # few milliseconds of the file round-trip.
         raw = pong.get("server_offset_seconds")
-        offset = plausible_offset(raw) if raw is not None \
-            else measure_offset(out["server_epoch"], pong.get("utc_epoch") or time.time())
+        host = measure_offset(out["server_epoch"], time.time())
+        ea_hint = plausible_offset(raw)
+        offset = host if host is not None else ea_hint
         out["server_offset_seconds"] = offset
         out["server_offset_label"] = offset_label(offset)
+        out["server_offset_source"] = "host-utc" if host is not None else ("ea-gmt" if ea_hint is not None else "")
+        out["server_offset_ea_hint"] = offset_label(ea_hint) if ea_hint is not None else None
+        out["host_clock_matches_ea"] = (ea_hint == host) if (ea_hint is not None and host is not None) else None
         if not out["ea_connected"]:
             out["reason"] = "the EA answered status.json but not 'ping'"
     except Exception as exc:  # noqa: BLE001 - any bridge failure is "not connected"
         out["reason"] = f"ping failed: {type(exc).__name__}: {exc}"
         # No ping, but status.json still carries the EA's own server clock
-        # (v1.02 measures the offset on the same tick). A status.json written
-        # a minute ago is still good to 15 minutes because real broker offsets
-        # are whole quarter hours.
-        offset = plausible_offset(data.get("server_offset_seconds"))
-        if offset is None and out["server_epoch"] is not None:
+        # (v1.02 writes it every second). Host UTC is preferred here too, for
+        # the same Wine reason; the tolerance absorbs the heartbeat age.
+        offset, source = None, ""
+        if out["server_epoch"] is not None:
             server = _stamp(out["server_epoch"])
             if server is not None:
                 offset = plausible_offset(server.timestamp() - time.time(), tolerance=90)
+                source = "host-utc" if offset is not None else ""
+        if offset is None:
+            offset = plausible_offset(data.get("server_offset_seconds"))
+            source = "ea-gmt" if offset is not None else ""
         out["server_offset_seconds"] = offset
         out["server_offset_label"] = offset_label(offset)
+        out["server_offset_source"] = source
     out["ok"] = True
     return out
 

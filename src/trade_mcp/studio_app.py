@@ -871,6 +871,9 @@ def champion_broker_clock(root: Path) -> dict[str, Any]:
         "ok": True,
         "files_dir": files_dir,
         "ea": ea or {"ea_connected": False, "reason": "no MT5 MQL5/Files directory found"},
+        "clock_source": (ea or {}).get("server_offset_source") or "",
+        "ea_gmt_hint": (ea or {}).get("server_offset_ea_hint"),
+        "host_clock_matches_ea": (ea or {}).get("host_clock_matches_ea"),
         "now": row,
         "note": "utc = log clock, tehran = UTC+3:30, srv = broker server clock (measured)",
     }
