@@ -64,3 +64,35 @@ def test_build_ledger_from_tree_without_mt5(tmp_path: Path):
 def test_mt5_missing_folder_reports_error(tmp_path: Path):
     res = cl.fetch_mt5_deals(str(tmp_path / "nope"), 0.0, 1.0, timeout=0.5)
     assert res["ok"] is False and res["deals"] == []
+
+
+def test_startup_flatten_closes_the_mother_in_ledger():
+    """Real 2026-12-11 BTC lines: the restart flatten closed ticket 413942828.
+
+    Before this rule the ledger showed the mother as still open.
+    """
+    lines = [
+        "[2026-12-11T09:01:01Z] OPEN sell 0.02 BITCOIN_i sl=47816.77 tp=0.0 magic=770301 "
+        "comment=CHM-H1_DONCHIAN50_LONDON -> ticket=413942828 resp={'retcode': 10009, 'order': 413942828}\n",
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 entry=46379.88 stop=47816.7703 "
+        "risk=$28.7378 ticket=413942828\n",
+        "[2026-12-11T10:38:09Z] flatten (startup clean start) ticket=413942828 -> "
+        "{'retcode': 10009, 'retcode_text': 'Request executed', 'order': 413989172, 'deal': 368208564, "
+        "'ticket': 413942828, 'volume': 0.02, 'price': 46761.2}\n",
+    ]
+    evs = cl.parse_log_lines(lines, "BITCOIN_i")
+    cl._link_mothers(evs)
+    # plain OPEN rows are dropped on purpose (the MOTHER row carries the same ticket)
+    assert [e["kind"] for e in evs] == ["mother_open", "flatten"]
+    mother = evs[0]
+    assert mother["status"] == "بسته شد (flatten)"
+    assert evs[1]["ticket"] == "413942828"
+
+
+def test_own_position_at_startup_is_reported_not_closed():
+    evs = cl.parse_log_lines(
+        ["[2026-12-11T10:38:08Z] startup: own position found ticket=413942828 side=1 vol=0.02 "
+         "price=46379.88 sl=47816.77 -> NOT managed, NOT closed\n"],
+        "BITCOIN_i",
+    )
+    assert evs[0]["kind"] == "own_found"

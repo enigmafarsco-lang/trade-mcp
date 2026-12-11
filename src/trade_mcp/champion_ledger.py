@@ -43,6 +43,8 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
     ("child_stop", re.compile(r"^CHILD \S+ candle \d+: R=.*sequential stop")),
     ("child_open", re.compile(r"^CHILD (?P<eng>\S+) candle (?P<candle>\d+) (?P<mult>[\d.]+)x vol=")),
     ("child_skip", re.compile(r"^CHILD ")),
+    ("flatten", re.compile(r"^flatten \((?P<why>[^)]*)\) ticket=(?P<ticket>\S+) -> (?P<resp>.*)$")),
+    ("own_found", re.compile(r"^startup: own position found ticket=(?P<ticket>\S+)")),
     ("close", re.compile(r"^CLOSE ticket=(?P<ticket>\S+) \((?P<why>[^)]*)\)")),
     ("close_error", re.compile(r"^WARN close ticket=(?P<ticket>\S+)")),
     ("safety", re.compile(r"^SAFETY")),
@@ -63,6 +65,8 @@ KIND_LABEL = {
     "child_stop": "توقف توالی فرزندها",
     "child_skip": "فرزند",
     "close": "درخواست بستن",
+    "flatten": "بستن پوزیشن (flatten)",
+    "own_found": "پوزیشن موجود هنگام شروع (فقط گزارش)",
     "close_error": "خطای بستن",
     "safety": "اقدام ایمنی (orphan)",
     "note": "یادداشت",
@@ -140,6 +144,13 @@ def _link_mothers(events: list[dict[str, Any]]) -> None:
             open_mother = None
         elif ev["kind"] == "close" and open_mother is not None and ev["ticket"] == open_mother["ticket"]:
             open_mother["status"] = "درخواست بستن ثبت شد"
+        elif ev["kind"] == "flatten" and open_mother is not None and ev["ticket"] == open_mother["ticket"]:
+            # resp is the EA's answer dict as text; retcode 10009 = executed.
+            ok = "'retcode': 10009" in str(ev.get("detail", ""))
+            open_mother["status"] = "بسته شد (flatten)" if ok else "flatten ناموفق"
+            open_mother["net_usd"] = None  # net is in MT5 history; not in the log
+            ev["note"] = "startup flatten (see MT5 deal)"
+            open_mother = None
 
 
 def read_log_events(root: Path) -> list[dict[str, Any]]:
