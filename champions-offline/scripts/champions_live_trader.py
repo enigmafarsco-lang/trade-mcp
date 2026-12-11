@@ -242,6 +242,41 @@ class LiveTrader:
         except OSError:
             pass
 
+    def _code_version(self) -> str:
+        """Short git stamp of the code that is actually running.
+
+        The user's ritual starts the Studio (stop -> stop -> pull -> start), but
+        an engine process that was already alive keeps running the OLD file on
+        disk. Printing the version into the log makes "am I on the new code?"
+        answerable instead of guessable.
+        """
+        try:
+            import subprocess
+            out = subprocess.run(
+                ["git", "-C", str(Path(__file__).resolve().parents[2]),
+                 "log", "-1", "--format=%h %ad", "--date=short"],
+                capture_output=True, text=True, timeout=2.0)
+            return (out.stdout or "").strip() or "unknown"
+        except Exception:  # noqa: BLE001 - never block the engine on this
+            return "unknown"
+
+    def _archive_previous_run(self):
+        """Keep yesterday's log, but move it out of today's view.
+
+        trader.log was appended forever, so days of buffer piled up and the
+        Studio showed yesterday's outage (2026-12-10: 1330 timeouts) as if it
+        were happening now. On each start the old file becomes
+        trader-<stamp>.log next to it: nothing is deleted, today starts clean.
+        """
+        try:
+            if self.log_file.exists() and self.log_file.stat().st_size > 0:
+                stamp = datetime.datetime.now(
+                    datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                self.log_file.rename(
+                    self.log_file.with_name(f"{self.log_file.stem}-{stamp}.log"))
+        except OSError:
+            pass
+
     # -------------------------------------------------------------- state
     def _load_state(self):
         p = self.state_dir / "state.json"
@@ -347,7 +382,12 @@ class LiveTrader:
         try:
             return self.mt5.positions()
         except Exception as e:
-            self.log(f"WARN positions() failed: {e}")
+            # One line per outage: this is called every reconcile (15 s), so
+            # logging each failure buried the whole file (2026-12-10).
+            self._pos_fail = getattr(self, "_pos_fail", 0) + 1
+            if self._pos_fail == 1:
+                self.log(f"WARN positions() failed: {e} -> EA not answering; "
+                         "further identical failures are counted, not logged")
             return []
 
     def our_positions(self):
@@ -721,6 +761,9 @@ class LiveTrader:
 
     # ----------------------------------------------------------------- run
     def run(self, max_loops=None):
+        self._archive_previous_run()
+        self.log(f"===== new process pid={os.getpid()} code={self._code_version()} "
+                 f"(if this line is old, the engine is running the previous checkout) =====")
         self.wait_for_ea()
         acct = self.check_demo_account()
         self.setup_symbol_and_engine(acct.get("balance"))
@@ -765,6 +808,10 @@ class LiveTrader:
                 tick = self.mt5.tick(self.symbol)
                 self.last_bid, self.last_ask = float(tick["bid"]), float(tick["ask"])
                 self.last_tick_ts = float(tick.get("time") or time.time())
+                if getattr(self, "_pos_fail", 0):
+                    self.log(f"positions() answered again after "
+                             f"{self._pos_fail} failed attempt(s)")
+                    self._pos_fail = 0
                 if self._ea_down_since is not None:
                     self.log(f"EA answered again after "
                              f"{int(time.time() - self._ea_down_since)}s down")

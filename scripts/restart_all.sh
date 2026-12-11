@@ -55,8 +55,10 @@ else
 fi
 say "  4. start Studio     scripts/restart_studio.sh (PULL=0, EA + clock check)"
 say ""
-say "engines: $(pgrep -f champions_live_trader >/dev/null 2>&1 && echo RUNNING || echo none)" \
-    "| studio: $(pgrep -f run_trading_studio.py >/dev/null 2>&1 && echo RUNNING || echo none)" \
+. "$REPO/scripts/lib_procs.sh"
+eng_state=none; any_matching_python champions_live_trader && eng_state=RUNNING
+st_state=none; any_matching_python run_trading_studio.py && st_state=RUNNING
+say "engines: $eng_state | studio: $st_state" \
     "| branch: $(git rev-parse --abbrev-ref HEAD) @ $(git log -1 --format='%h')"
 
 if [ "$DRY" = "1" ]; then say ""; say "--dry-run: nothing executed"; exit 0; fi
@@ -103,4 +105,8 @@ fi
 
 say ""
 say "=== 4/4 start the Studio"
+# exec replaces this shell, but python modules already imported by the probes
+# above (from the pre-pull tree) would be inherited: re-import from disk so the
+# running Studio is the code that was just pulled, not a cached copy.
+export PYTHONDONTWRITEBYTECODE=1
 PULL=0 exec bash "$REPO/scripts/restart_studio.sh"

@@ -369,3 +369,54 @@ def test_engine_log_payload_feeds_the_copy_button(tmp_path, monkeypatch):
     assert len(d["without_loop_errors"]) == 3
     assert d["day"] == "2026-12-11"
     assert any(e["kind"] == "mother_open" for e in d["events"])
+
+
+def test_log_view_shows_the_current_run_not_yesterday(tmp_path, monkeypatch):
+    """The Studio showed 2026-12-10's outage as if it were live (2026-12-11).
+
+    trader.log is appended across starts, so the view must begin at the last
+    "new process" marker; if the engine is older than that build, it must say
+    so instead of presenting old lines as today.
+    """
+    from datetime import datetime, timezone
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import studio_app
+
+    root = tmp_path
+    log = root / "champions-offline" / "live_state" / "trader.log"
+    log.parent.mkdir(parents=True)
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    old = ["[2026-12-09T18:34:13Z] account ok: login=53291684 DEMO balance=2410.66",
+           "[2026-12-10T07:23:46Z] WARN positions() failed: no answer for 'positions'"]
+    marker = ("===== new process pid=9999 code=abc1234 2026-12-11 "
+              "(if this line is old, the engine is running the previous checkout) =====")
+    new = [f"[{today}T13:22:19Z] account ok: login=53291684 DEMO balance=2400.43",
+           f"[{today}T13:22:23Z] LIVE on XAUUSD_i (demo). poll=1.0s dry_run=False"]
+    log.write_text("\n".join(old + [f"[{today}T13:22:18Z] {marker}"] + new) + "\n")
+    monkeypatch.setattr(bc, "resolve_files_dir", lambda *a, **k: "")
+
+    d = studio_app.champion_engine_log(root, "gold_demo", limit=2000)
+    assert d["file_lines"] == 5 and d["today_lines"] == 3
+    assert d["older_lines_hidden"] == 2 and d["only_older"] is False
+    text = "\n".join(d["without_loop_errors"])
+    assert "2026-12-10" not in text and "WARN positions() failed" not in text
+    assert d["code_running"].startswith("abc1234")
+
+    # engine without the marker and nothing from today: say it is old
+    log.write_text("\n".join(old) + "\n")
+    d2 = studio_app.champion_engine_log(root, "gold_demo", limit=2000)
+    assert d2["only_older"] is True
+    assert "2026-12-10" in "\n".join(d2["without_loop_errors"])
+
+    # explicit opt-in still gives the whole file
+    d3 = studio_app.champion_engine_log(root, "gold_demo", limit=2000, all_days=True)
+    assert d3["scope"] == "all" and d3["today_lines"] == 2
+
+
+def test_positions_timeout_is_condensed_like_a_loop_error():
+    from trade_mcp import champion_ledger as cl
+    lines = [f"[2026-12-10T09:0{i}:07Z] WARN positions() failed: no answer for 'positions' "
+             "within 20s (no heartbeat from the EA)." for i in range(4)]
+    out = cl.condense_loop_errors(lines)
+    assert len(out) == 1
+    assert out[0].startswith("[2026-12-10T09:00:07Z .. 2026-12-10T09:03:07Z] NOTE: 4 bridge timeouts")

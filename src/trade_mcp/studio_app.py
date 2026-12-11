@@ -879,14 +879,43 @@ def champion_broker_clock(root: Path) -> dict[str, Any]:
     }
 
 
+def _log_day_lines(lines: list[str], day: str | None = None) -> list[str]:
+    """Keep only the lines of the current run (or of ``day``).
+
+    ``trader.log`` used to be appended forever: a file from 2026-12-09 still
+    showed the 2026-12-10 outage, so the Studio looked permanently broken. The
+    viewer now starts at the last ``===== new process`` marker (written on each
+    engine start) and otherwise filters by the UTC date in the line stamp.
+    """
+    if not lines:
+        return []
+    marker = "===== new process"
+    for i in range(len(lines) - 1, -1, -1):
+        if marker in lines[i][:80]:
+            return lines[i:]
+    want = day or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    kept = [ln for ln in lines if ln.startswith(f"[{want}")]
+    # No marker (engine older than this build) and nothing from today: show a
+    # short tail but the caller must say it is from an earlier run, never let
+    # yesterday's outage look like today's.
+    return kept or lines[-20:]
+
+
+def _archived_runs(path: Path) -> list[str]:
+    try:
+        return sorted((p.name for p in path.parent.glob(f"{path.stem}-*.log")), reverse=True)[:10]
+    except OSError:
+        return []
+
+
 def champion_engine_log(root: Path, worker: str, *, limit: int = 400,
-                        supervisor: Any = None) -> dict[str, Any]:
+                        supervisor: Any = None, scope: str = "today",
+                        all_days: bool = False) -> dict[str, Any]:
     """Tail of one champion engine's ``trader.log`` (Studio- or boot-started).
 
-    The "Live Terminal Output" tabs used to read only the Studio supervisor's
-    in-memory pipe, so when the engines were started by ``boot_champions.sh``
-    (or by hand) the tab was empty while the engine was busy. This reads the
-    on-disk log the engine always writes, so the log is there either way.
+    ``scope``: ``today`` (default) = the current run only, ``all`` = the whole
+    file on disk. Yesterday's lines are still on disk (and in the rotated
+    ``trader-<stamp>.log`` files) — they are just not mixed into today's view.
     """
     from trade_mcp import broker_clock as bc
     from trade_mcp import champion_ledger as cl
@@ -896,17 +925,24 @@ def champion_engine_log(root: Path, worker: str, *, limit: int = 400,
         return {"ok": False, "error": f"unknown champion worker: {worker}", "lines": []}
     symbol, subdir = info
     path = Path(root) / "champions-offline" / subdir / "trader.log"
-    lines: list[str] = []
+    raw_lines: list[str] = []
     if path.is_file():
         try:
             with path.open("rb") as fh:
                 fh.seek(0, 2)
                 size = fh.tell()
-                fh.seek(max(0, size - 512 * 1024))
+                fh.seek(max(0, size - 2048 * 1024))
                 raw = fh.read().decode("utf-8", errors="replace")
-            lines = [ln for ln in raw.splitlines() if ln.strip()][-max(1, int(limit)):]
+            raw_lines = [ln for ln in raw.splitlines() if ln.strip()]
         except OSError as exc:
             return {"ok": False, "error": str(exc), "worker": worker, "symbol": symbol, "lines": []}
+    if all_days or scope == "all":
+        scoped, only_older = raw_lines, False
+    else:
+        scoped = _log_day_lines(raw_lines)
+        only_older = bool(scoped) and not any(
+            ln.startswith(f"[{datetime.now(timezone.utc):%Y-%m-%d}") for ln in scoped)
+    lines = scoped[-max(1, int(limit)):]
     prog = supervisor.get_logs(worker) if supervisor is not None else []
     if not lines and prog:
         lines = list(prog)
@@ -922,6 +958,21 @@ def champion_engine_log(root: Path, worker: str, *, limit: int = 400,
             stamp = path.stat().st_mtime
         except OSError:
             stamp = None
+    # "Is this process older than the code?" — the engine prints its own
+    # checkout stamp on startup, so a stale process is visible, not guessable.
+    running_code = None
+    for ln in reversed(scoped):
+        if "new process pid=" in ln:
+            running_code = ln.split("code=", 1)[-1].split(" (", 1)[0].strip()
+            break
+    repo_code = None
+    try:
+        import subprocess
+        repo_code = subprocess.run(
+            ["git", "-C", str(root), "log", "-1", "--format=%h %ad", "--date=short"],
+            capture_output=True, text=True, timeout=3.0).stdout.strip() or None
+    except Exception:  # noqa: BLE001 - a missing git must not break the Studio
+        repo_code = None
     return {
         "ok": True,
         "worker": worker,
@@ -930,6 +981,15 @@ def champion_engine_log(root: Path, worker: str, *, limit: int = 400,
         "exists": path.is_file(),
         "mtime": stamp,
         "age_seconds": round(max(0.0, time.time() - stamp), 1) if stamp else None,
+        "scope": "all" if (all_days or scope == "all") else "today",
+        "file_lines": len(raw_lines),
+        "today_lines": len(scoped),
+        "older_lines_hidden": max(0, len(raw_lines) - len(scoped)),
+        "only_older": only_older,
+        "archived_runs": _archived_runs(path),
+        "code_running": running_code,
+        "code_on_disk": repo_code,
+        "code_stale": bool(running_code and repo_code and running_code.split()[0] != repo_code.split()[0]),
         "lines": lines,
         # Copy/read view: identical text minus the bridge-timeout flood, one
         # NOTE line per outage window (the file on disk is never touched).
@@ -3642,8 +3702,10 @@ def create_studio_server(
             if path == "/api/engine-log":
                 worker = (qs.get("worker") or ["btc_demo"])[0]
                 lim = int(_safe_float((qs.get("limit") or ["400"])[0], 400))
+                all_days = (qs.get("all") or ["0"])[0] in ("1", "true", "yes")
                 self._send_json(champion_engine_log(root, worker, limit=lim,
-                                                    supervisor=supervisor))
+                                                    supervisor=supervisor,
+                                                    all_days=all_days))
                 return
             if path == "/api/broker-clock":
                 self._send_json(champion_broker_clock(root))

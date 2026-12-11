@@ -329,14 +329,19 @@ def condense_loop_errors(lines: list[str], gap_seconds: float = 120.0) -> list[s
             first, last = window[0][1], window[-1][1]
             fmt = "%Y-%m-%dT%H:%M:%SZ"
             span = first.strftime(fmt) if first == last else f"{first.strftime(fmt)} .. {last.strftime(fmt)}"
-            out.append(f"[{span}] NOTE: {len(window)} bridge timeouts in this window "
-                       "(EA not answering) — collapsed")
+            out.append(f"[{span}] NOTE: {len(window)} bridge timeouts / positions() "
+                       "failures in this window (EA not answering) — collapsed")
         window.clear()
 
     for raw in lines:
         m = LINE_RE.match(raw.rstrip("\n"))
         ts = _parse_ts(m.group("ts")) if m else None
-        noisy = bool(m and ts is not None and m.group("msg").startswith("WARN loop error"))
+        # Connection noise comes in two shapes from the engine: the loop error
+        # and the positions() timeout (same cause, one per poll). Both are
+        # collapsed; anything else is a real event and stays verbatim.
+        noisy = bool(m and ts is not None and (
+            m.group("msg").startswith("WARN loop error")
+            or m.group("msg").startswith("WARN positions() failed")))
         if not noisy:
             flush()
             out.append(raw)

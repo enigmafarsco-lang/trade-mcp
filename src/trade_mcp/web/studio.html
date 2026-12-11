@@ -1066,6 +1066,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           <div>
             <span class="card-title">Engine Log — <span id="engLogTitle" class="num" style="color:var(--text)">BITCOIN_i</span></span>
             <div id="engLogMeta" class="sub-clock">trader.log</div>
+            <div id="engLogCode" class="sub-clock" style="padding-top:4px;">—</div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <span id="engLogEa" class="pill pill-idle">EA ?</span>
@@ -1092,6 +1093,9 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           </label>
           <label class="sub-clock" style="display:flex;gap:6px;align-items:center">
             <input type="checkbox" id="engLogAuto" checked> به‌روزرسانی خودکار هر ۵ ثانیه
+          </label>
+          <label class="sub-clock" style="display:flex;gap:6px;align-items:center">
+            <input type="checkbox" id="engLogScopeAll" onchange="fetchEngineLog()"> کل فایل (شامل روزهای قبل)
           </label>
         </div>
         <textarea id="engLogBox" class="log-box log-area" style="height:300px" spellcheck="false" readonly>—</textarea>
@@ -2592,7 +2596,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     async function fetchEngineLog() {
       const box = document.getElementById("engLogBox");
       try {
-        const resp = await fetch(`/api/engine-log?worker=${encodeURIComponent(selectedEngineLog)}&limit=2000`, { cache: "no-store" });
+        const scopeAll = document.getElementById("engLogScopeAll").checked ? "1" : "0";
+        const resp = await fetch(`/api/engine-log?worker=${encodeURIComponent(selectedEngineLog)}&limit=2000&all=${scopeAll}`, { cache: "no-store" });
         const d = await resp.json();
         lastEngineLog = d;
         const hidden = (d.lines || []).length - (d.without_loop_errors || []).length;
@@ -2600,7 +2605,25 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const age = d.age_seconds == null ? "?" : `${Math.round(d.age_seconds)}s ago`;
         document.getElementById("engLogMeta").textContent =
           `${d.path || ""} · ${age} · ${(d.lines || []).length} خط` +
-          (hidden ? ` · ${hidden} خط تکراری جمع شد` : "");
+          (d.scope === "all" ? " (کل فایل)" : " (همین اجرا)") +
+          (hidden ? ` · ${hidden} خط تکراری جمع شد` : "") +
+          (d.older_lines_hidden ? ` · ${d.older_lines_hidden} خط از اجراهای قبلی پنهان` : "") +
+          (d.only_older ? " · ⚠ هیچ خطی از امروز نیست؛ متن زیر از اجرای قبلی است" : "");
+        // Which code is the RUNNING process on? A pull does not restart an
+        // engine that is already alive, so this must be visible.
+        const codeEl = document.getElementById("engLogCode");
+        if (codeEl) {
+          if (d.code_stale) {
+            codeEl.textContent = `⚠ این پروسه با کد ${d.code_running} اجرا می‌شود ولی روی دیسک ${d.code_on_disk} است — باید ری‌استارت شود`;
+            codeEl.style.color = "var(--red, #f87171)";
+          } else if (d.code_running) {
+            codeEl.textContent = `کد در حال اجرا: ${d.code_running} (همان چیزی که روی دیسک است)`;
+            codeEl.style.color = "var(--text-dim, #94a3b8)";
+          } else {
+            codeEl.textContent = "این پروسه نسخه‌ی کدش را در لاگ ننوشته (موتور قدیمی) — یک‌بار استاپ/استارت لازم است";
+            codeEl.style.color = "var(--amber, #f59e0b)";
+          }
+        }
         const eaPill = document.getElementById("engLogEa");
         eaPill.textContent = d.ea && d.ea.connected ? `EA connected · ${d.ea.server_offset_label || ""}` : "EA disconnected";
         eaPill.className = "pill " + (d.ea && d.ea.connected ? "pill-ok" : "pill-warn");

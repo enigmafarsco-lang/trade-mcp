@@ -185,9 +185,23 @@ if [ "$ok" = "1" ]; then
   # The server binds every interface; print the URLs that actually answer, so
   # a host name that does not resolve is never the reason "it does not open".
   "$PY" - "$PORT" "$FD" <<'PYEOF' 2>/dev/null | sed 's/^/    /'
-import json, socket, sys, urllib.request
+import json, socket, sys
 
-port, files_dir = sys.argv[1], sys.argv[2]
+port = sys.argv[1]
+# The server code was just pulled/updated by this script; python had already
+# loaded src/trade_mcp when the script started (lib_procs/broker_clock helpers),
+# so a stale module would answer this check and the Studio would then run the
+# OLD code — the exact "new version does not apply" problem. Drop those modules
+# so the probes below use what is on disk right now.
+for name in [m for m in list(sys.modules) if m == "trade_mcp" or m.startswith("trade_mcp.")]:
+    del sys.modules[name]
+import importlib, urllib.request
+try:
+    import trade_mcp.broker_clock as _bc  # noqa: F401  (re-imported from disk)
+except Exception:
+    pass
+
+
 addrs = {"127.0.0.1"}
 try:
     out = __import__("subprocess").run(["hostname", "-I"], capture_output=True, text=True).stdout
