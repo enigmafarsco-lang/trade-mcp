@@ -9,6 +9,8 @@ matter how the stop is set.
 
 Usage:
     python3 scripts/edge_probe.py --symbol NAS100_i --from 2026-06-01 --to 2026-12-10
+    python3 scripts/edge_probe.py --symbol NAS100_i --by-month
+    python3 scripts/edge_probe.py --symbol NAS100_i --by-hour
 """
 
 from __future__ import annotations
@@ -61,6 +63,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--by-month", action="store_true",
                    help="one row per month: spread, average move and continuation")
     p.add_argument("--horizon", type=int, default=5, help="horizon for --by-month (default 5m)")
+    p.add_argument("--by-hour", action="store_true",
+                   help="one row per UTC hour, plus the first and last hour of every session")
     args = p.parse_args(argv)
 
     files = _files(Path(args.logs_dir).expanduser(), args.symbol, args.day_from, args.day_to)
@@ -71,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     closes: dict[int, float] = {}
     spreads: list[float] = []
     month_spreads: dict[str, list[float]] = defaultdict(list)
+    minute_spread: dict[int, float] = {}
+    day_minutes: dict[str, list[int]] = defaultdict(list)
     for name in files:
         opener = gzip.open if name.endswith(".gz") else open
         try:
@@ -90,6 +96,11 @@ def main(argv: list[str] | None = None) -> int:
                     closes[int(ts // 60)] = 0.5 * (bid + ask)  # close of the M1 bar
                     spreads.append(ask - bid)
                     month_spreads[datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m")].append(ask - bid)
+                    stamp = datetime.fromtimestamp(ts, tz=timezone.utc)
+                    minute_spread[int(ts // 60)] = ask - bid
+                    day_key = stamp.strftime("%Y-%m-%d")
+                    if not day_minutes[day_key] or day_minutes[day_key][-1] != int(ts // 60):
+                        day_minutes[day_key].append(int(ts // 60))
         except OSError:
             continue
 
@@ -98,17 +109,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"only {len(minutes)} M1 bars -- not enough")
         return 1
 
-    def _runs(minute_keys: list[int]) -> list[list[float]]:
+    def _runs(minute_keys: list[int], min_len: int = 31) -> list[list[float]]:
         """Keep contiguous runs only, so a weekend gap is not read as a move."""
         runs: list[list[float]] = []
         cur: list[float] = []
         for i, m in enumerate(minute_keys):
             if i and m - minute_keys[i - 1] > 3:
-                if len(cur) > 30:
+                if len(cur) >= min_len:
                     runs.append(cur)
                 cur = []
             cur.append(closes[m])
-        if len(cur) > 30:
+        if len(cur) >= min_len:
             runs.append(cur)
         return runs
 
@@ -145,6 +156,69 @@ def main(argv: list[str] | None = None) -> int:
             cont, move, ratio = _stats(runs_m, sp, args.horizon)
             print(f"| {month} | {len(runs_m)} | {len(keys)} | {sp:.3f} | {move:.3f} | "
                   f"{ratio:.1f}× | {cont:.1f}% |")
+        return 0
+
+    if args.by_hour:
+        def _edge(minute_keys: list[int]) -> tuple[int, float, float, float, float]:
+            sp_list = [minute_spread[m] for m in minute_keys if minute_spread.get(m, 0.0) > 0]
+            sp = statistics.median(sp_list) if sp_list else 0.0
+            cont, move, ratio = _stats(
+                _runs(sorted(minute_keys), min_len=args.horizon + 3), sp, args.horizon
+            )
+            return len(minute_keys), sp, move, ratio, cont
+
+        by_hour: dict[int, list[int]] = defaultdict(list)
+        for m in minutes:
+            by_hour[(m // 60) % 24].append(m)
+
+        print(f"\n{args.symbol}: per UTC hour (horizon {args.horizon}m)\n")
+        print(f"| ساعت UTC | کندل M1 | اسپرد | حرکت @{args.horizon}m | حرکت÷اسپرد | ادامه |")
+        print("|---|---|---|---|---|---|")
+        for hour in sorted(by_hour):
+            n, sp, move, ratio, cont = _edge(by_hour[hour])
+            print(f"| {hour:02d} | {n} | {sp:.3f} | {move:.3f} | {ratio:.1f}× | {cont:.1f}% |")
+
+        # Structural buckets: the first/last hour and the first/last quarter-hour of the
+        # session, both detected from the data itself -- so a DST shift moves the boundary
+        # with the session instead of silently relabelling an ordinary hour.
+        buckets: dict[str, list[int]] = {
+            "اولین ۱۵ دقیقه": [], "اولین ساعت": [], "ساعت‌های میانی": [],
+            "آخرین ساعت": [], "آخرین ۱۵ دقیقه": [],
+        }
+        for day, keys in day_minutes.items():
+            keys = sorted(keys)
+            if len(keys) < 180:          # a half-day of data tells nothing
+                continue
+            lo, hi = keys[0], keys[-1]
+            first_hour, last_hour = (lo // 60) % 24, (hi // 60) % 24
+            if first_hour == last_hour:
+                buckets["ساعت‌های میانی"].extend(keys)
+                continue
+            for m in keys:
+                hour = (m // 60) % 24
+                if m - lo < 15:
+                    buckets["اولین ۱۵ دقیقه"].append(m)
+                elif hi - m < 15:
+                    buckets["آخرین ۱۵ دقیقه"].append(m)
+                elif hour == first_hour:
+                    buckets["اولین ساعت"].append(m)
+                elif hour == last_hour:
+                    buckets["آخرین ساعت"].append(m)
+                else:
+                    buckets["ساعت‌های میانی"].append(m)
+
+        print(f"\n**لبهٔ سشن — {args.symbol} ({args.horizon}m):**\n")
+        print(f"| ناحیه | اسپرد | حرکت @{args.horizon}m | حرکت÷اسپرد | ادامه |")
+        print("|---|---|---|---|---|")
+        for name in ("اولین ۱۵ دقیقه", "اولین ساعت", "ساعت‌های میانی",
+                     "آخرین ساعت", "آخرین ۱۵ دقیقه"):
+            if not buckets[name]:
+                print(f"| {name} | — | — | — | — |")
+                continue
+            n, sp, move, ratio, cont = _edge(buckets[name])
+            print(f"| {name} | {sp:.3f} | {move:.3f} | {ratio:.1f}× | {cont:.1f}% |")
+        print("\n> مرز سشن از خود داده تشخیص داده می‌شود، نه از ساعت روی ساعت. "
+              "جابه‌جایی DST مرز را جابه‌جا می‌کند و نتیجه را جعل نمی‌کند.\n")
         return 0
 
     runs = _runs(minutes)
