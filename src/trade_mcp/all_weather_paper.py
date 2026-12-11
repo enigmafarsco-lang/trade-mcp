@@ -49,6 +49,10 @@ _LATENCY_ENV: tuple[tuple[str, str, type], ...] = (
     ("TRADE_MCP_M5_FRESH_BAR_AFTER_EXIT", "require_fresh_bar_after_exit", bool),
     ("TRADE_MCP_M5_FLAT_BEFORE_CLOSE_MIN", "flat_before_close_min", float),
     ("TRADE_MCP_M5_CLOSE_HOUR", "close_hour", int),
+    # Entry gate: ATR must be at least this many times the live spread. The default is
+    # 1.35, i.e. the stop is only ~2.2 spreads wide; anything tighter filters exactly
+    # the trades where the spread eats the move.
+    ("TRADE_MCP_M5_MIN_ATR_SPREAD", "min_atr_spread_mult", float),
 )
 
 # Env -> stop-distance floor for the z-score / shock engines. Those place a flat dollar
