@@ -532,7 +532,21 @@ class ProcessSupervisor:
             "preflight": deque(maxlen=120),
         }
         self._meta: dict[str, dict[str, Any]] = {}
+        # Report of the engines this Studio started by itself on boot, so the
+        # UI can say "started", "waiting for the EA" or "not started: STOP".
+        self.autostart: dict[str, Any] = {"state": "idle", "engines": {},
+                                          "message": "", "updated_utc": None}
         atexit.register(self.stop_all)
+
+    def _note_autostart(self, *, state: str, message: str = "",
+                        engines: dict[str, Any] | None = None) -> None:
+        with self._lock:
+            self.autostart = {
+                "state": state,
+                "message": message,
+                "engines": engines if engines is not None else self.autostart.get("engines", {}),
+                "updated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            }
 
     def _python_exe(self) -> str:
         venv_py = self.root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -772,7 +786,8 @@ class ProcessSupervisor:
          "state_subdir": "live_state_eth", "label": "Ethereum"},
     )
 
-    def _start_champion(self, *, dry_run: bool) -> dict[str, Any]:
+    def _start_champion(self, *, dry_run: bool,
+                        only: list[str] | None = None) -> dict[str, Any]:
         """Champion algorithm on Gold + Brent: baseline mothers + ten
         sequential children + bad-hour removal (chain disabled),
         executed live on the demo account by the standalone champion
@@ -797,12 +812,17 @@ class ProcessSupervisor:
                              "MQL5/Files directory was discovered"}
         results: dict[str, Any] = {}
         for eng in self._CHAMPION_ENGINES:
+            if only is not None and eng["worker"] not in only:
+                continue
             sym = eng["symbol"]
             cmd = [py, str(trader), "--files-dir", fd,
                    "--symbol", sym,
                    "--magic-mother", str(eng["magic_mother"]),
                    "--magic-child", str(eng["magic_child"]),
                    "--no-chain",
+                   # hold the Studio's live-worker lock: start_worker() waits for
+                   # the READY line, so a slow layout/warm-up is not "failed".
+                   "--worker-name", eng["worker"],
                    "--state-dir", str(self.root / "champions-offline"
                                       / eng["state_subdir"])]
             csvs = (sorted(Path(fd).glob(f"{sym}_m1_*.csv"))
@@ -844,6 +864,397 @@ def _champion_ea_status() -> dict[str, Any]:
         return FileBridge(fd).status() or {}
     except Exception:
         return {}
+
+
+CHAMPION_ENGINE_LOGS = {
+    "gold_demo": ("XAUUSD_i", "live_state"),
+    "brent_demo": ("BRN_i", "live_state_brent"),
+    "btc_demo": ("BITCOIN_i", "live_state_btc"),
+    "eth_demo": ("ETHEREUM_i", "live_state_eth"),
+}
+
+
+def champion_broker_clock(root: Path) -> dict[str, Any]:
+    """EA state + broker-server clock for the Studio header and ledger.
+
+    The three clocks (UTC log, Tehran display, broker server on deals) are
+    the thing that looked "wrong" on 2026-12-11; this endpoint is the single
+    place that measures the third one instead of assuming it.
+    """
+    from trade_mcp import broker_clock as bc
+
+    files_dir = bc.resolve_files_dir(root)
+    ea = bc.probe_ea_cached(files_dir) if files_dir else {}
+    now = time.time()
+    row = bc.time_row(now, server_offset=ea.get("server_offset_seconds"))
+    return {
+        "ok": True,
+        "files_dir": files_dir,
+        "ea": ea or {"ea_connected": False, "reason": "no MT5 MQL5/Files directory found"},
+        "clock_source": (ea or {}).get("server_offset_source") or "",
+        "ea_gmt_hint": (ea or {}).get("server_offset_ea_hint"),
+        "host_clock_matches_ea": (ea or {}).get("host_clock_matches_ea"),
+        "now": row,
+        "note": "utc = log clock, tehran = UTC+3:30, srv = broker server clock (measured)",
+    }
+
+
+def _log_day_lines(lines: list[str], day: str | None = None) -> list[str]:
+    """Keep only the lines of the current run (or of ``day``).
+
+    ``trader.log`` used to be appended forever: a file from 2026-12-09 still
+    showed the 2026-12-10 outage, so the Studio looked permanently broken. The
+    viewer now starts at the last ``===== new process`` marker (written on each
+    engine start) and otherwise filters by the UTC date in the line stamp.
+    """
+    if not lines:
+        return []
+    marker = "===== new process"
+    for i in range(len(lines) - 1, -1, -1):
+        if marker in lines[i][:80]:
+            return lines[i:]
+    want = day or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    kept = [ln for ln in lines if ln.startswith(f"[{want}")]
+    # No marker (engine older than this build) and nothing from today: show a
+    # short tail but the caller must say it is from an earlier run, never let
+    # yesterday's outage look like today's.
+    return kept or lines[-20:]
+
+
+def _archived_runs(path: Path) -> list[str]:
+    try:
+        return sorted((p.name for p in path.parent.glob(f"{path.stem}-*.log")), reverse=True)[:10]
+    except OSError:
+        return []
+
+
+def champion_engine_log(root: Path, worker: str, *, limit: int = 400,
+                        supervisor: Any = None, scope: str = "today",
+                        all_days: bool = False) -> dict[str, Any]:
+    """Tail of one champion engine's ``trader.log`` (Studio- or boot-started).
+
+    ``scope``: ``today`` (default) = the current run only, ``all`` = the whole
+    file on disk. Yesterday's lines are still on disk (and in the rotated
+    ``trader-<stamp>.log`` files) — they are just not mixed into today's view.
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import champion_ledger as cl
+
+    info = CHAMPION_ENGINE_LOGS.get(worker)
+    if info is None:
+        return {"ok": False, "error": f"unknown champion worker: {worker}", "lines": []}
+    symbol, subdir = info
+    path = Path(root) / "champions-offline" / subdir / "trader.log"
+    raw_lines: list[str] = []
+    if path.is_file():
+        try:
+            with path.open("rb") as fh:
+                fh.seek(0, 2)
+                size = fh.tell()
+                fh.seek(max(0, size - 2048 * 1024))
+                raw = fh.read().decode("utf-8", errors="replace")
+            raw_lines = [ln for ln in raw.splitlines() if ln.strip()]
+        except OSError as exc:
+            return {"ok": False, "error": str(exc), "worker": worker, "symbol": symbol, "lines": []}
+    if all_days or scope == "all":
+        scoped, only_older = raw_lines, False
+    else:
+        scoped = _log_day_lines(raw_lines)
+        only_older = bool(scoped) and not any(
+            ln.startswith(f"[{datetime.now(timezone.utc):%Y-%m-%d}") for ln in scoped)
+    lines = scoped[-max(1, int(limit)):]
+    prog = supervisor.get_logs(worker) if supervisor is not None else []
+    if not lines and prog:
+        lines = list(prog)
+    files_dir = bc.resolve_files_dir(Path(root))
+    ea = bc.probe_ea_cached(files_dir) if files_dir else {}
+    events = cl.parse_log_lines(lines, symbol) if lines else []
+    events = cl.collapse_loop_errors(events)
+    # Fill srv_offset/srv_label even when the EA cannot be probed right now.
+    cl._apply_server_clock(events, (ea or {}).get("server_offset_seconds"))
+    stamp = None
+    if path.is_file():
+        try:
+            stamp = path.stat().st_mtime
+        except OSError:
+            stamp = None
+    # "Is this process older than the code?" — the engine prints its own
+    # checkout stamp on startup, so a stale process is visible, not guessable.
+    running_code = None
+    for ln in reversed(scoped):
+        if "new process pid=" in ln:
+            running_code = ln.split("code=", 1)[-1].split(" (", 1)[0].strip()
+            break
+    repo_code = None
+    try:
+        import subprocess
+        repo_code = subprocess.run(
+            ["git", "-C", str(root), "log", "-1", "--format=%h %ad", "--date=short"],
+            capture_output=True, text=True, timeout=3.0).stdout.strip() or None
+    except Exception:  # noqa: BLE001 - a missing git must not break the Studio
+        repo_code = None
+    return {
+        "ok": True,
+        "worker": worker,
+        "symbol": symbol,
+        "path": str(path),
+        "exists": path.is_file(),
+        "mtime": stamp,
+        "age_seconds": round(max(0.0, time.time() - stamp), 1) if stamp else None,
+        "scope": "all" if (all_days or scope == "all") else "today",
+        "file_lines": len(raw_lines),
+        "today_lines": len(scoped),
+        "older_lines_hidden": max(0, len(raw_lines) - len(scoped)),
+        "only_older": only_older,
+        "archived_runs": _archived_runs(path),
+        "code_running": running_code,
+        "code_on_disk": repo_code,
+        "code_stale": bool(running_code and repo_code and running_code.split()[0] != repo_code.split()[0]),
+        "lines": lines,
+        # Copy/read view: identical text minus the bridge-timeout flood, one
+        # NOTE line per outage window (the file on disk is never touched).
+        "without_loop_errors": cl.condense_loop_errors(lines) if lines else [],
+        "events": events,
+        "day": (events[-1].get("day") if events else None),
+        "loop_error_windows": sum(1 for e in events if e["kind"] == "loop_error"),
+        "ea": {"connected": bool(ea.get("ea_connected")),
+               "server_offset_label": ea.get("server_offset_label") or "UTC?",
+               "reason": ea.get("reason") or ""},
+    }
+
+
+AUTOSTART_SETTLE_SECONDS = 45.0
+
+
+def _explain_start(supervisor: "ProcessSupervisor", worker: str, res: dict[str, Any]) -> str:
+    """Human reason why a worker did not come up (never an empty "failed")."""
+    if res.get("error"):
+        return str(res["error"])
+    meta = (supervisor._meta.get(worker) or {})  # noqa: SLF001 - same object
+    tail = list(supervisor.get_logs(worker))[-6:]
+    interesting = [ln for ln in tail if any(
+        k in ln for k in ("STOP", "ERROR", "Error", "error", "Traceback",
+                          "no layout", "SystemExit", "WARN"))] or tail[-2:]
+    code = meta.get("exit_code")
+    hint = ""
+    if "no layout" in " ".join(interesting) or "history-csv" in " ".join(interesting):
+        hint = (" — دلیل: فایل layout.json یا CSV ماهانهٔ M1 برای این نماد پیدا نشد "
+                "(ExportSymbolsM1.mq5).")
+    elif code not in (None, 0):
+        hint = f" — خروج با کد {code}."
+    return (" | ".join(ln[:150] for ln in interesting) + hint).strip(" |") or "reason unknown"
+
+
+def _engine_stop_file(root: Path, state_subdir: str) -> Path:
+    return Path(root) / "champions-offline" / state_subdir / "STOP"
+
+
+def _start_engines_with_retry(supervisor: "ProcessSupervisor", root: Path, *,
+                              dry_run: bool, log, max_attempts: int = 3,
+                              sleep_fn=time.sleep, monotonic_fn=time.monotonic) -> dict[str, Any]:
+    """Start the engines that are not running yet; retry the ones that die.
+
+    A STOP file means "user stopped this on purpose": that symbol stays off and
+    is reported, never silently restarted. An engine that exits during its own
+    startup window (EA flapped, MT5 not ready) is retried.
+    """
+    root = Path(root)
+    engines = {eng["worker"]: eng for eng in supervisor._CHAMPION_ENGINES}
+    wanted, blocked = [], {}
+    for worker, eng in engines.items():
+        if _engine_stop_file(root, eng["state_subdir"]).exists():
+            blocked[worker] = "STOP file present (stopped on purpose)"
+        else:
+            wanted.append(worker)
+    if blocked:
+        log("STOP file found for: " + ", ".join(sorted(blocked))
+            + " -> those stay stopped (delete the STOP file to re-arm)")
+    for worker, reason in blocked.items():
+        supervisor._note_autostart(state="partial", message=reason,
+                                   engines={**supervisor.autostart.get("engines", {}),
+                                            worker: {"state": "blocked", "detail": reason}})
+
+    started: dict[str, Any] = {}
+    for attempt in range(1, max_attempts + 1):
+        res = supervisor._start_champion(dry_run=dry_run, only=wanted)
+        for worker, r in (res.get("workers") or {}).items():
+            started[worker] = r
+        running = []
+        for worker in wanted:
+            w = (supervisor.status().get("workers") or {}).get(worker) or {}
+            if w.get("running"):
+                running.append(worker)
+        pending = [w for w in wanted if w not in running]
+        # A worker that never even got a PID has failed already — do not spend
+        # the whole settle window waiting for it (the full window is only for
+        # processes that are alive and warming up).
+        failed_now = [w for w in pending
+                      if (started.get(w) or {}).get("ok") is False]
+        if failed_now:
+            log("start refused: " + ", ".join(
+                f"{w} ({_explain_start(supervisor, w, started.get(w) or {})})"
+                for w in failed_now))
+            pending = failed_now
+        # Watch our own children for the whole startup window: the champion
+        # trader computes/loads its layout and warms up 4999 M1 bars before it
+        # prints LIVE, which took ~10 s on the user's machine and must not be
+        # mistaken for a crash.
+        deadline = monotonic_fn() + AUTOSTART_SETTLE_SECONDS
+        while pending and monotonic_fn() < deadline:
+            sleep_fn(1.0)
+            pending = [w for w in pending
+                       if not (supervisor.status().get("workers") or {}).get(w, {}).get("running")]
+        if not pending:
+            return {"ok": True, "running": running, "blocked": blocked,
+                    "attempts": attempt, "results": started}
+        log(f"engines not up yet after attempt {attempt}: {', '.join(pending)}")
+        if attempt < max_attempts:
+            sleep_fn(10.0)
+    return {"ok": False, "running": [w for w in wanted
+                                     if (supervisor.status().get("workers") or {}).get(w, {}).get("running")],
+            "pending": pending, "blocked": blocked, "results": started}
+
+
+def autostart_engines(supervisor: "ProcessSupervisor", root: Path, *,
+                      dry_run: bool = False, wait_seconds: float = 1800.0,
+                      poll_seconds: float = 5.0, max_attempts: int = 3,
+                      status_fn=None, log=None,
+                      sleep_fn=time.sleep,
+                      monotonic_fn=time.monotonic) -> dict[str, Any]:
+    """Boot autostart: bring ALL FOUR champion engines up with the Studio.
+
+    The Studio is useless until the engines run, so opening it must not leave
+    that to a click. Order of the checks: an engine that is already running is
+    left alone, a STOP file keeps that symbol stopped (on purpose), and only
+    then does the EA have to answer — MT5 may still be starting after a reboot,
+    so the wait is long and visible instead of a silent failure.
+    """
+    log = log or (lambda msg: print(f"[STUDIO][autostart] {msg}", flush=True))
+    root = Path(root)
+    running = [w for w, v in (supervisor.status().get("workers") or {}).items()
+               if v.get("running") and w in {e["worker"] for e in supervisor._CHAMPION_ENGINES}]
+    if len(running) == len(supervisor._CHAMPION_ENGINES):
+        log("all four engines are already running")
+        supervisor._note_autostart(state="done", message="همهٔ موتورها از قبل روشن بودند",
+                                   engines={w: {"state": "already-running"} for w in running})
+        return {"ok": True, "already": running}
+
+    supervisor._note_autostart(state="waiting", message="در انتظار اتصال EA…")
+    status_fn = status_fn or _champion_ea_status
+    closed = False
+    deadline = monotonic_fn() + float(wait_seconds)
+    last_hint = 0.0
+    while True:
+        try:
+            connected = bool((status_fn() or {}).get("ea_connected"))
+        except Exception:
+            connected = False
+        if connected:
+            break
+        if monotonic_fn() >= deadline:
+            log(f"EA not connected after {wait_seconds:.0f}s -> engines NOT started; "
+                "the Studio keeps retrying in the background once the EA appears")
+            supervisor._note_autostart(
+                state="waiting", message=(
+                    f"EA بعد از {wait_seconds:.0f} ثانیه وصل نشد؛ موتورها روشن نشدند. "
+                    "استودیو خودش دوباره تلاش می‌کند — MT5 و TradeMCPFile را چک کن."))
+            return {"ok": False, "error": "EA not connected in time"}
+        if monotonic_fn() - last_hint > 60:
+            last_hint = monotonic_fn()
+            log("waiting for the TradeMCPFile EA (MT5 open, EA on a chart, "
+                "Algo Trading ON)…")
+            supervisor._note_autostart(
+                state="waiting",
+                message="MT5/EA آماده نیست؛ موتورها به‌محض اتصال EA روشن می‌شوند.")
+        closed_any = [w for w, v in (supervisor.status().get("workers") or {}).items()
+                      if w in {e["worker"] for e in supervisor._CHAMPION_ENGINES} and v.get("running")]
+        if len(closed_any) == len(supervisor._CHAMPION_ENGINES):
+            break
+        sleep_fn(float(poll_seconds))
+
+    res = _start_engines_with_retry(supervisor, root, dry_run=dry_run, log=log,
+                                    max_attempts=max_attempts,
+                                    sleep_fn=sleep_fn, monotonic_fn=monotonic_fn)
+    live = supervisor.status().get("workers") or {}
+    all_workers = [e["worker"] for e in supervisor._CHAMPION_ENGINES]
+    wanted = [w for w in all_workers if w not in (res.get("blocked") or {})]
+    engines_report: dict[str, Any] = {}
+    for worker in all_workers:
+        w = live.get(worker) or {}
+        engines_report[worker] = {"state": "running"} if w.get("running") else {"state": "stopped"}
+    for w, reason in (res.get("blocked") or {}).items():
+        engines_report[w] = {"state": "blocked", "detail": reason}
+    really_up = [w for w in res.get("running", []) if (live.get(w) or {}).get("running")]
+    # Anyone the supervisor refused at start (missing layout file, layout-only,
+    # EA error...) never becomes "running": explain it instead of claiming 4/4.
+    not_up = [w for w in wanted if w not in really_up]
+    if not not_up:
+        supervisor._note_autostart(
+            state="done" if not res.get("blocked") else "partial",
+            message=(f"{len(really_up)} موتور روشن شد"
+                     + (f"؛ {', '.join(sorted(res['blocked']))} به‌خاطر STOP روشن نشد"
+                        if res.get("blocked") else "")),
+            engines=engines_report)
+        log(f"engines up: {', '.join(really_up)}")
+        return {"ok": True, "running": really_up, "blocked": res.get("blocked")}
+    reasons = {}
+    for worker in not_up:
+        reasons[worker] = _explain_start(supervisor, worker, started.get(worker) or {})
+        engines_report[worker] = {"state": "failed", "detail": reasons[worker]}
+        log(f"{worker} did not stay up: {reasons[worker]}")
+    detail = "; ".join(f"{w}: {r}" for w, r in reasons.items())[:400]
+    supervisor._note_autostart(
+        state="failed" if not really_up else "partial",
+        message=((f"{len(really_up)}/4 روشن — " if really_up else "")
+                 + "بالا نیامد: " + detail),
+        engines=engines_report)
+    return {"ok": False, "pending": not_up, "blocked": res.get("blocked"),
+            "reasons": reasons, "running": really_up}
+
+
+def autostart_champion(supervisor: "ProcessSupervisor", root: Path, *,
+                       dry_run: bool = False, wait_seconds: float = 1800.0,
+                       **kw) -> dict[str, Any]:
+    """Old name, kept for callers/tests: now starts every champion engine."""
+    return autostart_engines(supervisor, root, dry_run=dry_run,
+                             wait_seconds=wait_seconds, **kw)
+
+
+def autostart_watchdog(supervisor: "ProcessSupervisor", root: Path, *,
+                       dry_run: bool = False, interval: float = 60.0,
+                       sleep_fn=time.sleep, status_fn=None) -> None:
+    """Keep the engines alive after boot: if one dies, try to bring it back.
+
+    Never resurrects a symbol the user stopped (STOP file). Runs forever in a
+    daemon thread; the Studio shutting down stops it.
+    """
+    log = lambda msg: print(f"[STUDIO][watchdog] {msg}", flush=True)  # noqa: E731
+    status_fn = status_fn or _champion_ea_status
+    while True:
+        sleep_fn(max(10.0, float(interval)))
+        try:
+            st = supervisor.status().get("workers") or {}
+            wanted = [e["worker"] for e in supervisor._CHAMPION_ENGINES
+                      if not _engine_stop_file(root, e["state_subdir"]).exists()]
+            down = [w for w in wanted if not (st.get(w) or {}).get("running")]
+            if not down:
+                continue
+            try:
+                connected = bool((status_fn() or {}).get("ea_connected"))
+            except Exception:
+                connected = False
+            if not connected:
+                continue  # the EA is the blocker; do not thrash the engines
+            log(f"engine(s) down: {', '.join(down)} -> restarting")
+            res = supervisor._start_champion(dry_run=dry_run, only=down)
+            for worker, r in (res.get("workers") or {}).items():
+                if not r.get("ok"):
+                    log(f"{worker}: {r.get('error')}")
+            supervisor._note_autostart(state="partial",
+                                       message=f"watchdog: {', '.join(down)} دوباره استارت شد",
+                                       engines=supervisor.autostart.get("engines", {}))
+        except Exception as exc:  # noqa: BLE001 - the watchdog must never die
+            log(f"watchdog error: {exc}")
 
 
 CHAMPION_ENGINE_LOGS = {
@@ -1814,6 +2225,7 @@ class StudioDataReader:
             "time_buckets": _compute_time_buckets(all_closed_trades, ref_ts=now_ts),
             "activity_feed": feed[:50],
             "supervisor": supervisor.status() if supervisor is not None else {"read_only": True, "workers": {}},
+            "autostart": (getattr(supervisor, "autostart", {}) if supervisor is not None else {}),
         }
 
     def _collect_trade_pairs(self, sym: str, t_min: float, t_max: float) -> list[dict[str, Any]]:
@@ -3606,6 +4018,17 @@ def create_studio_server(
                     self._send_bytes(b"studio.html missing", "text/plain", status=500)
                     return
                 self._send_bytes(html_path.read_bytes(), "text/html; charset=utf-8")
+                return
+            if path == "/api/autostart":
+                # Cheap poll: what the boot autostart did + which engines run.
+                st = supervisor.status() if supervisor is not None else {"workers": {}}
+                mine = {"gold_demo", "brent_demo", "btc_demo", "eth_demo"}
+                self._send_json({
+                    "ok": True,
+                    "autostart": (getattr(supervisor, "autostart", {}) if supervisor else {}),
+                    "workers": {w: v for w, v in (st.get("workers") or {}).items()
+                                if w in mine},
+                })
                 return
             if path == "/api/state":
                 self._send_json(reader.build_state(supervisor))

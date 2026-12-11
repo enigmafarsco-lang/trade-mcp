@@ -1070,6 +1070,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <span id="engLogEa" class="pill pill-idle">EA ?</span>
+            <span id="engAutoPill" class="pill pill-idle" title="وضعیت روشن‌شدن خودکار موتورها">Engines: —</span>
             <button class="zoom-btn" id="btnCopyEngLog" onclick="copyEngineLog()" title="همه‌ی خطوط همین موتور در حافظه کپی می‌شود">📋 کپی کل لاگ</button>
             <button class="zoom-btn" id="btnCopyEngEvents" onclick="copyEngineEvents()" title="فقط جدول رویدادهای مهم (بدون خطاهای تکراری)">📋 کپی رویدادها</button>
             <button class="zoom-btn" id="btnDownloadEngLog" onclick="downloadEngineLog()" title="ذخیره‌ی فایل log کامل">⤓ فایل</button>
@@ -1082,6 +1083,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           <button class="sym-tab" data-englog="btc_demo" onclick="selectEngineLog('btc_demo', this)">Bitcoin MT5 Demo</button>
           <button class="sym-tab" data-englog="eth_demo" onclick="selectEngineLog('eth_demo', this)">Ethereum MT5 Demo</button>
         </div>
+        <div id="engAutoNote" class="sub-clock" style="padding-bottom:4px;"></div>
         <div class="sub-clock" style="padding-bottom:6px;">
           رویدادهای مهم امروز (خطاها و معاملات). errorهای اتصال در یک پنجره جمع می‌شوند؛ متن خام پایین‌تر است.
         </div>
@@ -2593,6 +2595,37 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       box.scrollTop = box.scrollHeight;
     }
 
+    // The Studio starts the engines by itself on boot; show what it managed to
+    // do instead of leaving the user to wonder whether they must click.
+    async function refreshAutostartPill() {
+      const pill = document.getElementById("engAutoPill");
+      if (!pill) return;
+      try {
+        const resp = await fetch("/api/autostart", { cache: "no-store" });
+        const d = await resp.json();
+        const a = d.autostart || {};
+        const workers = d.workers || {};
+        const mine = ["gold_demo", "brent_demo", "btc_demo", "eth_demo"];
+        const up = mine.filter(w => (workers[w] || {}).running).length;
+        const state = a.state || "idle";
+        if (state === "failed" || (state === "partial" && up < 4)) {
+          // "Engines: 0/4" with no reason is the thing that made the user ask
+          // "why is it not running?" — always show the engine's own words.
+          const why = document.getElementById("engAutoNote");
+          if (why && a.message) why.textContent = "⚠ " + a.message;
+        }
+        const icon = up === 4 ? "4/4" : `${up}/4`;
+        pill.textContent = `Engines: ${icon}` + (state === "waiting" ? " (منتظر EA)" : state === "failed" ? " (خطا)" : "");
+        pill.className = "pill " + (up === 4 ? "pill-ok" : state === "failed" ? "pill-warn" : "pill-idle");
+        pill.title = (a.message || "") + (a.updated_utc ? ` — ${a.updated_utc}` : "");
+        const box = document.getElementById("engAutoNote");
+        if (box) {
+          box.textContent = a.message ? `${a.message}${a.updated_utc ? " · " + a.updated_utc : ""}` : "";
+          box.style.color = state === "failed" ? "var(--red, #f87171)" : "var(--text-dim, #94a3b8)";
+        }
+      } catch (e) { /* status poll is best-effort */ }
+    }
+
     async function fetchEngineLog() {
       const box = document.getElementById("engLogBox");
       try {
@@ -3830,6 +3863,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       setInterval(() => { if (!studioShuttingDown && activeView === "pnl" && pnlMode === "live") fetchPnlCurve(); }, 3000),
       setInterval(() => { if (!studioShuttingDown) fetchLogs(); }, 2500),
       setInterval(() => { if (!studioShuttingDown) fetchBrokerClock(); }, 15000),
+      refreshAutostartPill(),
+      setInterval(refreshAutostartPill, 5000),
       setInterval(() => {
         const auto = document.getElementById("engLogAuto");
         if (studioShuttingDown || activeView !== "logs") return;

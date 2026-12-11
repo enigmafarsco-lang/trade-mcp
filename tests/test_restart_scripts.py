@@ -25,8 +25,10 @@ def test_restart_all_runs_stop_then_pull_then_start():
     for label in ("=== 1/4 stop the Studio", "=== 2/4 stop the engines",
                   "=== 3/4 download the new code", "=== 4/4 start the Studio"):
         assert label in s
-    # engines are never started as a side effect of an update
-    assert "--start-champion" not in s
+    # the ritual passes no engine flag: starting them is the Studio's own job
+    # now (it auto-starts all four once the EA answers), so an update never
+    # decides which symbols trade.
+    assert "--start-champion" not in s and "--start-engines" not in s
 
 
 def test_stop_engines_uses_the_stop_file_not_a_kill():

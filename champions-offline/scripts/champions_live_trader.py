@@ -53,12 +53,16 @@ import collections
 import json
 import math
 import os
+import signal
 import sys
 import time
 import uuid
 from datetime import datetime, time as dtime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+from trade_mcp.worker_lock import live_worker_lock  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]          # champions-offline/
 REPO = ROOT.parent                                   # repo root
@@ -231,6 +235,32 @@ class LiveTrader:
         self._ea_notice_at = 0.0        # last "EA still down" reminder
         self.last_account = None
 
+    # ------------------------------------------------------------- signals
+    def _install_signal_handlers(self):
+        """SIGTERM/SIGINT = stop like a STOP file, not like a trip on a cable.
+
+        The Studio stops a worker with SIGINT. Without this handler the loop is
+        killed wherever it is: an open request never logs its answer, and the
+        state file is not written. Turning the signal into "finish this step,
+        flatten only my own positions, exit" makes a restart safe.
+        """
+        def _handle(signum, _frame):
+            if self.stop_requested:
+                return            # second signal: the loop is allowed to die
+            self.stop_requested = True
+            try:
+                name = signal.Signals(signum).name
+            except ValueError:
+                name = str(signum)
+            self.log(f"signal {name} received -> finishing the current step, "
+                     "flattening my own positions, then exit")
+
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            try:
+                signal.signal(sig, _handle)
+            except (ValueError, OSError):
+                pass          # not the main thread: nothing to install
+
     # ------------------------------------------------------------ logging
     def log(self, msg):
         line = f"[{now_iso()}] {msg}"
@@ -270,8 +300,7 @@ class LiveTrader:
         """
         try:
             if self.log_file.exists() and self.log_file.stat().st_size > 0:
-                stamp = datetime.datetime.now(
-                    datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                 self.log_file.rename(
                     self.log_file.with_name(f"{self.log_file.stem}-{stamp}.log"))
         except OSError:
@@ -761,16 +790,20 @@ class LiveTrader:
 
     # ----------------------------------------------------------------- run
     def run(self, max_loops=None):
+        self._install_signal_handlers()
         self._archive_previous_run()
         self.log(f"===== new process pid={os.getpid()} code={self._code_version()} "
                  f"(if this line is old, the engine is running the previous checkout) =====")
+        self.log("startup: waiting for the TradeMCPFile EA…")
         self.wait_for_ea()
         acct = self.check_demo_account()
         self.setup_symbol_and_engine(acct.get("balance"))
+        self.log("startup: symbol ready, loading layout…")
         self.load_or_compute_layout()
         if self.a.layout_only:
             self.log("layout-only mode: done, not trading.")
             return 0
+        self.log("startup: reading the first tick…")
         tick = self.mt5.tick(self.symbol)
         self.last_bid, self.last_ask = float(tick["bid"]), float(tick["ask"])
         self.last_tick_ts = float(tick.get("time") or time.time())
@@ -781,6 +814,7 @@ class LiveTrader:
             self.log(f"startup: own position found ticket={p.get('ticket')} "
                      f"side={p.get('type')} vol={p.get('volume')} "
                      f"price={p.get('price_open')} sl={p.get('sl')} -> NOT managed, NOT closed")
+        self.log("startup: warming up the engine…")
         self.do_warmup()
         self.log(f"LIVE on {self.symbol} (demo). poll={self.a.poll}s "
                  f"dry_run={self.a.dry_run} chain={'OFF' if getattr(self.a, 'no_chain', False) else 'ON'}. STOP file: "
@@ -848,6 +882,15 @@ class LiveTrader:
             if max_loops and self._loops >= max_loops:
                 return 0
             time.sleep(float(self.a.poll))
+        if self.stop_requested:
+            # Reached only through a signal (a STOP file returns further up),
+            # so close what is ours before the process disappears.
+            self.log("stop requested -> flatten & exit")
+            try:
+                self.flatten_own("stop requested")
+            except Exception as exc:  # noqa: BLE001 - exit as cleanly as possible
+                self.log(f"WARN flatten on stop failed: {exc}")
+            self.persist()
         self.log("stopped by request.")
         return 0
 
@@ -1019,6 +1062,10 @@ def main(argv=None):
     ap.add_argument("--layout-only", action="store_true",
                     help="compute/load layout and exit (no trading)")
     ap.add_argument("--state-dir", default=str(ROOT / "live_state"))
+    ap.add_argument("--worker-name", default="",
+                    help="Studio live-worker name (gold_demo/...); when set, the "
+                         "same advisory lock the Studio probes is taken, so the "
+                         "Studio sees a real 'running' worker instead of 'failed'")
     ap.add_argument("--risk", type=float, default=1.5)
     ap.add_argument("--capital", type=float, default=0.0,
                     help="engine capital USD; 0 = account balance")
@@ -1046,11 +1093,22 @@ def main(argv=None):
 
     mt5 = build_mt5(a)
     trader = LiveTrader(mt5, a)
-    try:
-        return trader.run(max_loops=a.max_loops or None)
-    except BridgeError as e:
-        print(f"STOP: bridge error: {e}", flush=True)
-        return 2
+    if not a.worker_name:
+        try:
+            return trader.run(max_loops=a.max_loops or None)
+        except BridgeError as e:
+            print(f"STOP: bridge error: {e}", flush=True)
+            return 2
+    # Live worker: hold the Studio's advisory lock for the whole run. The
+    # Studio's start_worker() waits for the READY line that this prints, so the
+    # engine is either honestly "running" or honestly "failed" — never a
+    # false failure because the layout load took longer than 5 seconds.
+    with live_worker_lock(ROOT, a.worker_name):
+        try:
+            return trader.run(max_loops=a.max_loops or None)
+        except BridgeError as e:
+            print(f"STOP: bridge error: {e}", flush=True)
+            return 2
 
 
 if __name__ == "__main__":

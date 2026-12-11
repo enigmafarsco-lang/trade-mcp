@@ -55,6 +55,11 @@ else
 fi
 say "  4. start Studio     scripts/restart_studio.sh (PULL=0, EA + clock check)"
 say ""
+# Same default MQL5/Files directory the Studio uses, exported before the state
+# report so "engines: ..." and the started Studio agree (and the engines can
+# actually find the EA instead of failing with "TRADE_MCP_FILES_DIR is not set").
+[ -n "${TRADE_MCP_FILES_DIR:-}${FILES_DIR:-}" ] || \
+  export TRADE_MCP_FILES_DIR="/media/joshua/Linux/Trade/MT5/prefix/drive_c/Program Files/MetaTrader 5/MQL5/Files"
 . "$REPO/scripts/lib_procs.sh"
 eng_state=none; any_matching_python champions_live_trader && eng_state=RUNNING
 st_state=none; any_matching_python run_trading_studio.py && st_state=RUNNING

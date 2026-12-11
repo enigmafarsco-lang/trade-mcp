@@ -12,7 +12,12 @@ from contextlib import contextmanager
 from pathlib import Path
 
 READY_PREFIX = "[STUDIO] Live worker lock acquired: "
-LIVE_WORKERS = frozenset({"multi_paper", "gold_demo"})
+# Every worker the Studio can start and probe (champion engines included).
+# Brent/Bitcoin/Ethereum were missing, so their engines crashed on
+# "Unknown live worker: brent_demo" and the Studio could never see them running.
+LIVE_WORKERS = frozenset({
+    "multi_paper", "gold_demo", "brent_demo", "btc_demo", "eth_demo",
+})
 
 
 class WorkerAlreadyRunning(RuntimeError):

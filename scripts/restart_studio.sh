@@ -182,6 +182,10 @@ done
 
 if [ "$ok" = "1" ]; then
   say "[studio] UP: http://127.0.0.1:$PORT   (tab: Logs & Clocks for the three clocks)"
+  # Engines: this script starts the Studio, and the Studio starts the engines
+  # by itself (as soon as the EA answers). Report that, so nobody has to click.
+  say "[studio] engines: the Studio starts all four by itself once the EA answers"
+  say "         (a STOP file keeps a symbol stopped; --no-autostart turns it off)"
   # The server binds every interface; print the URLs that actually answer, so
   # a host name that does not resolve is never the reason "it does not open".
   "$PY" - "$PORT" "$FD" <<'PYEOF' 2>/dev/null | sed 's/^/    /'

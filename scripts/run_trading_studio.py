@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import signal
 import sys
+import time
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,8 @@ if str(ROOT / "src") not in sys.path:
 
 from trade_mcp.studio_app import (  # noqa: E402
     StudioDataReader,
-    autostart_champion,
+    autostart_engines,
+    autostart_watchdog,
     create_studio_server,
     studio_build_label,
 )
@@ -50,8 +52,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--start-champion",
         action="store_true",
-        help="Auto-start the CHAMPION gold worker once the TradeMCPFile EA "
-             "is connected (boot autostart; respects the trader STOP file)",
+        help="Deprecated alias of --start-engines.",
+    )
+    parser.add_argument(
+        "--start-engines",
+        action="store_true",
+        help="Auto-start the four champion engines once the TradeMCPFile EA is "
+             "connected (a STOP file keeps that symbol stopped).",
+    )
+    parser.add_argument(
+        "--no-autostart",
+        action="store_true",
+        help="Open the Studio without starting the engines (they stay as they are).",
+    )
+    parser.add_argument(
+        "--no-watchdog",
+        action="store_true",
+        help="Do not restart an engine that dies after boot.",
     )
     parser.add_argument(
         "--champion-dry-run",
@@ -98,23 +115,51 @@ def main(argv: list[str] | None = None) -> int:
     if args.open:
         webbrowser.open(url)
 
-    if args.start_champion:
-        if args.read_only:
-            print("[STUDIO] --start-champion ignored in read-only mode.", flush=True)
-        else:
-            import threading
+    # Opening the Studio must leave the engines running, not ask for a click.
+    # Default is ON (a STOP file still wins); --no-autostart is the escape hatch.
+    want_engines = not args.no_autostart
+    if args.read_only:
+        want_engines = False
+    def _autostart_loop() -> None:
+        """Never give up: if the engines are not up, try again a minute later.
 
+        A daemon thread that dies silently looks exactly like "the autostart is
+        broken" — the user waited 60 s and saw nothing. Every attempt is logged,
+        and the loop keeps the Studio's report (egAutoPill) up to date.
+        """
+        while True:
+            try:
+                res = autostart_engines(
+                    supervisor, ROOT,
+                    dry_run=bool(args.champion_dry_run),
+                    wait_seconds=float(args.champion_wait),
+                )
+            except Exception as exc:  # noqa: BLE001 - never die silently
+                print(f"[STUDIO][autostart] error: {exc}", flush=True)
+                res = {"ok": False}
+            st = supervisor.status().get("workers") or {}
+            up = sum(1 for w in ("gold_demo", "brent_demo", "btc_demo", "eth_demo")
+                     if (st.get(w) or {}).get("running"))
+            if res.get("ok") and up == 4:
+                print("[STUDIO][autostart] all four engines are up", flush=True)
+                return
+            print(f"[STUDIO][autostart] {up}/4 up -> retrying in 60 s", flush=True)
+            time.sleep(60.0)
+
+    if want_engines:
+        import threading
+
+        threading.Thread(target=_autostart_loop, daemon=True).start()
+        print("[STUDIO] engine autostart armed: the four champion engines start "
+              "as soon as the TradeMCPFile EA answers (STOP file respected).",
+              flush=True)
+        if not args.no_watchdog:
             threading.Thread(
-                target=autostart_champion,
+                target=autostart_watchdog,
                 args=(supervisor, ROOT),
-                kwargs={
-                    "dry_run": bool(args.champion_dry_run),
-                    "wait_seconds": float(args.champion_wait),
-                },
+                kwargs={"dry_run": bool(args.champion_dry_run)},
                 daemon=True,
             ).start()
-            print("[STUDIO] CHAMPION autostart armed: it starts as soon as "
-                  "the TradeMCPFile EA is connected.", flush=True)
 
     try:
         server.serve_forever(poll_interval=0.5)

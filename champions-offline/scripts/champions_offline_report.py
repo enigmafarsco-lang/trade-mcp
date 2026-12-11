@@ -25,11 +25,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 KIT = ROOT / "research" / "champions_upgrade"
+# Repo src first: importing the snapshot's trade_mcp package used to shadow the
+# real one (or fail outright when the snapshot was incomplete), and the live
+# trader then died with "No module named trade_mcp.champions_paper_engine".
+sys.path.insert(0, str(ROOT.parent / "src"))
 sys.path.insert(0, str(KIT / "snapshot" / "src"))
 sys.path.insert(0, str(KIT))
 
-from replay import replay, SPEC as DEFAULT_SPEC  # noqa: E402
+# trade_mcp must be the real package from src/, never the research snapshot's
+# partial copy (it lacks champions_paper_engine). Drop any half-imported copy
+# first, then put src/ in front of everything the KIT pushed in front of it.
+for _name in [m for m in list(sys.modules) if m == "trade_mcp" or m.startswith("trade_mcp.")]:
+    del sys.modules[_name]
+sys.path.insert(0, str(ROOT.parent / "src"))
+
+# Import the engine BEFORE ``replay``: replay.py also pushes the research
+# snapshot to the front of sys.path (run_offline_test.py does), which would
+# shadow the real package again.
 from trade_mcp.champions_paper_engine import ChampionsPaperEngine  # noqa: E402
+
+from replay import replay, SPEC as DEFAULT_SPEC  # noqa: E402
 from lab_engine import LabChampions  # noqa: E402
 from run_experiments import VARIANTS  # noqa: E402
 from run_offline_test import load_m1_any, load_spec  # noqa: E402
