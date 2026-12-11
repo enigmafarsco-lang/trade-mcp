@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -157,8 +157,21 @@ def _session_line_after(lines: list[str], ts_utc: str) -> list[str]:
     return out
 
 
-def _logged_spread(lines: list[str]) -> dict[str, Any] | None:
-    """"spread check for X: spread=0.14 max_spread=0.0 (does not block)"."""
+def _logged_spread(lines: list[str], ts_utc: str | None = None) -> dict[str, Any] | None:
+    """"spread check for X: spread=0.14 max_spread=0.0 (does not block)".
+
+    With ``ts_utc`` the LATEST check at or before that moment is returned: a
+    spread quoted from tomorrow's line says nothing about the skip being
+    explained (BRN_i's stale line came from a much later run).
+    """
+    if ts_utc:
+        want = ts_utc.replace(" ", "T")
+        for ln in list(lines)[::-1]:
+            if ln[1:20] > want:
+                continue
+            got = _logged_spread([ln])
+            if got:
+                return got
     for ln in lines:
         m = re.search(r"spread check for (?P<eng>[^:]+): spread=(?P<sp>[-\d.]+) "
                       r"max_spread=(?P<mx>[-\d.]+) \((?P<v>[^)]*)\)", ln)
@@ -657,6 +670,67 @@ def _engine_process_alive(base: Path) -> tuple[bool | None, str]:
     return False, "no process"
 
 
+_SESSION_OPEN_CACHE: tuple[int, int] | None = None
+
+
+def _engine_session_rule() -> tuple[int, int]:
+    """The session rule the engine actually uses: SESSIONS in the trader.
+
+    Read from the file rather than imported: importing the trader pulls MT5
+    client code and would tie this audit to the engine's process. The open hour
+    matters (08:00 London), and a wrong guess would report the wrong tradeable
+    hours.
+    """
+    global _SESSION_OPEN_CACHE
+    if _SESSION_OPEN_CACHE is not None:
+        return _SESSION_OPEN_CACHE
+    out = (8, 0)
+    try:
+        path = (Path(__file__).resolve().parents[2] / "champions-offline" /
+                "scripts" / "champions_live_trader.py")
+        text = path.read_text(encoding="utf-8", errors="replace")
+        m = re.search(r'SESSIONS\s*=\s*\[[^\]]*?time\((?P<h>\d{1,2}),\s*(?P<m>\d{1,2})',
+                      text)
+        if m:
+            out = (int(m.group("h")), int(m.group("m")))
+    except Exception:                                     # noqa: BLE001
+        pass
+    _SESSION_OPEN_CACHE = out
+    return out
+
+
+def _open_hours(layout: dict[str, Any], hours: int = 24) -> dict[str, Any]:
+    """Which UTC hours can pass the bad-hour filter with this layout — today.
+
+    Their XAUUSD_i, BRN_i and ETHEREUM_i produced no order all day, and the
+    reason is arithmetic, not mood: the layout learnt bad hours from a stale CSV
+    and those hours cover most of the day. "It will trade when a signal comes"
+    is not an answer; the list of hours it CAN trade is.
+    """
+    from zoneinfo import ZoneInfo
+    bad = (layout or {}).get("bad_buckets") or {}
+    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    open_h, open_m = _engine_session_rule()
+    rows = []
+    for h in range(hours):
+        at = now + timedelta(hours=h)
+        ts = at.timestamp()
+        banned_by = []
+        for sname, tz_name in (("London", "Europe/London"),
+                               ("NewYork", "America/New_York")):
+            tz = ZoneInfo(tz_name)
+            local = datetime.fromtimestamp(ts, tz=timezone.utc).astimezone(tz)
+            open_dt = datetime(local.year, local.month, local.day, open_h, open_m,
+                               tzinfo=tz)
+            bucket = int((ts - open_dt.timestamp()) // 3600)
+            if bucket in set(bad.get(sname) or []):
+                banned_by.append(sname)
+        if not banned_by:
+            rows.append(at.strftime("%H:%MZ"))
+    return {"hours_allowed": len(rows), "next_allowed_utc": rows[:6],
+            "window_hours": hours}
+
+
 def _engine_status(base: Path, lines: list[str], layout: dict[str, Any],
                    now: datetime) -> dict[str, Any]:
     """One honest line per symbol: is it running, live, laid out, trading?
@@ -780,6 +854,7 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
         logged_shift = _logged_bucket_shift(lines)
         logged_by_ts = {sh.get("ts_utc"): _session_line_after(lines, sh.get("ts_utc") or "")
                         for sh in audit.get("shadows") or []}
+        # per skip below: the spread quoted must be the one at that moment
         logged_spread = _logged_spread(lines)
         # For every shadow: does a clock shift change the verdict? The bucket
         # must leave the layout's bad list for that session at some shift.
@@ -818,6 +893,10 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
             # candidate reason, and the audit must name it rather than say
             # "no clock shift frees it" while the real reason sits in the log.
             facts = _session_line_facts(own_lines, sess) or {}
+            spread_then = _logged_spread(lines, sh.get("ts_utc")) or {}
+            if spread_then:
+                facts.setdefault("spread", spread_then.get("spread"))
+                facts.setdefault("max_spread", spread_then.get("max_spread"))
             if facts.get("bucket") is not None:
                 # What the engine USED, kept apart from the honest bucket the
                 # audit computes: overwriting the honest one would hide a clock
@@ -915,6 +994,7 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
             "mothers_skipped": sum(1 for e in audit.get("all_events", [])
                                    if e.get("kind") == "skipped"),
             "bad_buckets": layout.get("bad_buckets") or {},
+            "open_hours": _open_hours(layout),
             "logged_session_math": logged_shift,
             "logged_spread": logged_spread,
             "status": _engine_status(base, lines, layout, datetime.now(timezone.utc)),

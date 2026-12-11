@@ -765,3 +765,22 @@ def test_an_undocumented_skip_gets_the_build_date_that_explains_it(tmp_path, mon
     assert "2026-12-11 13:59" in early["clock_verdict"]
     late = [s for s in shadows if s["ts_utc"].endswith("15:01:01")][0]
     assert not late.get("clock_unknown")
+
+
+def test_the_layouts_tradeable_hours_are_stated(tmp_path):
+    """"mothers opened=0" needs an answer, not a mood.
+
+    XAUUSD_i produced no order all day with a layout whose bad hours cover most
+    of the day. The audit now says which hours can pass the filter in the next
+    24 h, using the engine's own session open (08:00 London, read from the
+    trader, not guessed).
+    """
+    from trade_mcp import shadow_audit as sa
+    assert sa._engine_session_rule() == (8, 0)
+    wide = sa._open_hours({"bad_buckets": {"London": [0, 4, 5, 7, 8, 9, 10, 12, 13],
+                                           "NewYork": []}})
+    none = sa._open_hours({"bad_buckets": {"London": list(range(-24, 25)),
+                                           "NewYork": list(range(-24, 25))}})
+    assert 0 < wide["hours_allowed"] < 24
+    assert none["hours_allowed"] == 0
+    assert all(h.endswith("Z") for h in wide["next_allowed_utc"])

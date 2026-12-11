@@ -138,6 +138,16 @@ def main(argv=None) -> int:
             print(f"   csv clock: {csvc['file']} — last bar {csvc['last_bar_as_stamped']}, "
                   f"file {csvc['file_mtime']} ({csvc['ahead_minutes']:+.1f} min){flag}")
             print(f"      {csvc['verdict']}")
+        oh = eng.get("open_hours") or {}
+        if oh:
+            if oh.get("hours_allowed"):
+                print(f"   tradeable hours (next {oh.get('window_hours')}h, this "
+                      f"layout): {oh['hours_allowed']}/{oh.get('window_hours')} — next "
+                      f"{', '.join(oh.get('next_allowed_utc') or [])}")
+            else:
+                print("   tradeable hours (next 24h, this layout): NONE — the bad-hour "
+                      "list blocks every hour, so no signal can become an order "
+                      "until the layout is re-learnt")
         print(f"   mothers opened={eng.get('mothers_opened', 0)} "
               f"skipped={eng.get('mothers_skipped', 0)} "
               f"shadow={len(eng.get('shadows') or [])} "

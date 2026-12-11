@@ -415,6 +415,10 @@ proسسه در `state=S waiting-on=do_select` گیر کرده بود. دامپ `
 - خط `if the clock were off (hypothesis, not evidence)` فقط فرض است، نه اتهام.
 - `csv clock … [STALE FILE]` یعنی فایل M1 قدیمی است و **نمی‌تواند** ساعت امروز را
   تأیید کند؛ تأیید ساعت امروز فقط با `last M1 bar … vs host -> OK` است.
+- `tradeable hours (next 24h, this layout): 15/24 — next 19:00Z, 22:00Z, …` یعنی
+  با همین layout، این نماد در آن ساعت‌ها می‌تواند سفارش بدهد. اگر `NONE` بود،
+  هیچ سیگنالی به سفارش تبدیل نمی‌شود تا layout تازه شود — همان چیزی که
+  «mothers opened=0» را توضیح می‌دهد.
 - `process: running (pid …)` / `process: NOT RUNNING` از `/proc/cmdline` خوانده
   می‌شود، نه از لاگ: خط `LIVE` ممکن است مال یک پروسهٔ مرده باشد. اگر `/proc` نبود،
   «cannot tell» می‌نویسد و حدس نمی‌زند.
