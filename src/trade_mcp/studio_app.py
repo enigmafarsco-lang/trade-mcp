@@ -3651,6 +3651,13 @@ class StudioDataReader:
                     + (f" | last M1 bar {_c.get('last_m1_bar_utc')} "
                        f"({_c.get('last_bar_age_minutes'):+.1f} min)"
                        if _c.get("last_m1_bar_utc") else ""))
+            # One line per trade the engine put on: opened -> who closed it.
+            for _sym, _e in (_audit.get("engines") or {}).items():
+                for _tl in _e.get("trade_lifecycle") or []:
+                    _state = (f"closed {_tl['closed_utc']} by {_tl['closed_by']}"
+                              if _tl.get("closed_utc") else "NO closing line in the log")
+                    lines.append(f"  trade {_tl.get('ticket')} {_sym} "
+                                 f"{_tl.get('opened_utc')} -> {_state}")
             # Trades that never closed are not in the deal history at all, so
             # they get their own line above the deals (2026-12-11).
             _op = _audit.get("open_positions") or {}

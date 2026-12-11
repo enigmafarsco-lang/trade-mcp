@@ -2693,6 +2693,11 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           if (c.last_m1_bar_utc) {
             clkBits.push(`آخرین کندل M1 ${c.last_m1_bar_utc.slice(11, 16)} UTC (${fmtSigned(c.last_bar_age_minutes, "m")}) ${c.bar_clock_ok ? "✔" : "✘"}`);
           }
+          for (const row of eng.trade_lifecycle || []) {
+            clkBits.push(row.closed_utc
+              ? `${sym} تیکت ${row.ticket}: باز ${String(row.opened_utc).slice(5, 16)} → بسته ${String(row.closed_utc).slice(5, 16)} توسط «${row.closed_by}»`
+              : `${sym} تیکت ${row.ticket}: باز ${String(row.opened_utc).slice(5, 16)} → هیچ خط بسته‌شدنی در لاگ نیست`);
+          }
           if (eng.logged_spread) {
             const sp = eng.logged_spread;
             clkBits.push(`${sym}: اسپرد ${sp.spread} / سقف ${sp.max_spread} → `
@@ -2784,6 +2789,11 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const out = [`# shadow audit ${d.hours}h — since ${d.since_utc}`];
       out.push(`# UTC ${d.now?.utc} | Tehran ${d.now?.tehran} | broker ${d.now?.srv || "?"} ${d.now?.srv_label || ""}`);
       for (const [sym, eng] of Object.entries(d.engines || {})) {
+        for (const row of eng.trade_lifecycle || []) {
+          out.push(`   TRADE ${row.ticket} opened ${row.opened_utc} ${row.side} vol=${row.volume}`
+            + (row.closed_utc ? ` -> closed ${row.closed_utc} by ${row.closed_by}`
+                              : " -> no closing line in the log"));
+        }
         out.push(`-- ${sym}: ${eng.log_lines} lines from ${(eng.log_files || []).join(", ") || "-"},`
           + ` mothers opened=${eng.mothers_opened ?? 0} skipped=${eng.mothers_skipped ?? 0},`
           + ` orders=${eng.orders_seen_in_log}`);

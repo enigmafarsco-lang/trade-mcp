@@ -120,6 +120,15 @@ def main(argv=None) -> int:
             print(f"   engine's spread check: spread={ls_spread['spread']:.5f} "
                   f"max={ls_spread['max_spread']} -> "
                   f"{'BLOCKS entries' if ls_spread['blocks'] else 'does not block'}")
+        for row in eng.get("trade_lifecycle") or []:
+            if row.get("closed_utc"):
+                print(f"   TRADE {row['ticket']} opened {row['opened_utc']} {row['side']} "
+                      f"vol={row['volume']} -> closed {row['closed_utc']} by "
+                      f"{row['closed_by']}")
+            else:
+                print(f"   TRADE {row['ticket']} opened {row['opened_utc']} {row['side']} "
+                      f"vol={row['volume']} -> NO closing line in the log "
+                      f"(check OPEN above)")
         for s in eng.get("shadows") or []:
             b = s.get("bucket") or {}
             print(f"   SHADOW {s.get('ts_utc')}  {s.get('label')}  why={s.get('why')}")

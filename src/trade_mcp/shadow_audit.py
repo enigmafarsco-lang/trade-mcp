@@ -306,6 +306,41 @@ def _deals(files_dir: str, since: datetime,
                       "rows": other}}
 
 
+def _trade_lifecycle(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Opened ticket -> was there a closing line, and who closed it?
+
+    Every mother the engine put on the broker gets one row: the open, then the
+    first line that ends it (CLOSE by the engine's own rule, or a shutdown
+    ``flatten (why)``), and a plain flag ``still_open_in_log`` when no such line
+    exists. That is how "the trade closed, but not by the strategy" becomes
+    visible: a restart / STOP file is named in the row.
+    """
+    opens: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+    for ev in events:
+        if ev.get("kind") == "mother_open" and ev.get("ticket"):
+            tk = str(ev["ticket"])
+            if tk not in opens:
+                opens[tk] = {"ticket": tk, "opened_utc": ev.get("ts_utc"),
+                             "side": ev.get("side"), "volume": ev.get("volume"),
+                             "entry": ev.get("entry"), "closed_utc": None,
+                             "closed_by": None}
+                order.append(tk)
+    for ev in events:
+        tk = str(ev.get("ticket") or "")
+        row = opens.get(tk)
+        if not row or row["closed_utc"]:
+            continue
+        kind = ev.get("kind")
+        if kind in ("close", "flatten"):
+            row["closed_utc"] = ev.get("ts_utc")
+            row["closed_by"] = (ev.get("detail") or kind)[:120]
+    rows = [opens[tk] for tk in order]
+    for r in rows:
+        r["still_open_in_log"] = r["closed_utc"] is None
+    return rows
+
+
 def _open_positions(files_dir: str, offset: int | None) -> dict[str, Any]:
     """Positions that are STILL OPEN right now — the trades that never closed.
 
@@ -465,6 +500,7 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
             "bad_buckets": layout.get("bad_buckets") or {},
             "logged_session_math": logged_shift,
             "logged_spread": logged_spread,
+            "trade_lifecycle": _trade_lifecycle(audit.get("all_events") or []),
             "loss_streak": state.get("loss_streak"),
             "triggers": (state.get("triggers") or [])[-5:],
             **audit,

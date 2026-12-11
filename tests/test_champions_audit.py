@@ -450,3 +450,33 @@ def test_the_spread_evidence_is_read_from_the_skip_line(tmp_path, monkeypatch):
     # the logged bucket is the honest one -> the refusal is a real session rule
     assert sh.get("server_clock_bug") is None
     assert "no clock shift" in sh["clock_verdict"]
+
+
+def test_a_trade_closed_by_a_restart_is_named_not_hidden(tmp_path, monkeypatch):
+    """The BTC sell of 09:01Z was not closed by the strategy: a restart did it.
+
+    The log shows `MOTHER … ticket=413942828` and no MOTHER CLOSED, so grepping
+    for CLOSED says "still open". The closing line is `flatten (...)` from the
+    shutdown path — the audit must join the two and say who ended the trade.
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 entry=46379.88 "
+        "stop=47816.7703 risk=$28.7378 ticket=413942828\n"
+        "[2026-12-11T09:17:01Z] CHILD H1_DONCHIAN50_LONDON candle 15: R=-0.103 <= 0 "
+        "-> sequential stop, no more children\n"
+        "[2026-12-11T13:01:22Z] flatten (startup clean start) ticket=413942828 -> {\\\"ok\\\": true}\n")
+    (tmp_path / "MQL5" / "Files").mkdir(parents=True)
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {})
+
+    eng = sa.shadow_audit(tmp_path, hours=24,
+                          files_dir=str(tmp_path / "MQL5" / "Files"))["engines"]["BITCOIN_i"]
+    row = eng["trade_lifecycle"][0]
+    assert row["ticket"] == "413942828"
+    assert row["closed_utc"] == "2026-12-11 13:01:22"
+    assert "startup clean start" in row["closed_by"]
+    assert row["still_open_in_log"] is False
