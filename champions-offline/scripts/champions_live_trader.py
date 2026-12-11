@@ -827,6 +827,61 @@ class LiveTrader:
                  f"last_fed={self.last_fed_ts}")
 
     # ------------------------------------------------------------ reconcile
+    def adopt_unknown_own_positions(self):
+        """Take ownership of own positions the current process did not open.
+
+        After a restart the in-memory map is empty, so every position this engine
+        opened before the restart was reported as a SAFETY ALERT and then left
+        alone forever: nothing managed its stop and nothing closed it. That is
+        literally "trades that opened and never closed" (2026-12-11). A restart
+        is not a reason to orphan a live trade — the magic says it is ours, so it
+        is adopted with its real entry/stop and managed from now on.
+        """
+        adopted = 0
+        known = {int(ctx.get("ticket") or 0) for ctx in self.mothers.values()}
+        known |= {int(tk) for ctx in self.mothers.values()
+                  for tk in (ctx.get("children") or {}).values() if tk}
+        for p in self.our_positions():
+            ticket = int(p.get("ticket") or 0)
+            if not ticket or ticket in known:
+                continue
+            magic = int(p.get("magic") or 0)
+            child_ticket = magic == int(self.a.magic_child)
+            side = str(p.get("type") or "buy").lower()
+            entry = float(p.get("price_open") or 0.0)
+            stop = float(p.get("sl") or 0.0)
+            if not stop:
+                # No stop on the broker: derive one from the layout's risk so the
+                # adopted trade is not blindly naked; the engine's own rule wins
+                # as soon as it manages the position.
+                dist = entry * 0.01 if entry else 0.0
+                stop = entry - dist if side == "buy" else entry + dist
+            ctx = {
+                "engine": f"adopted-{ticket}",
+                "side": side,
+                "volume": float(p.get("volume") or self.vol_min),
+                "entry": entry,
+                "stop0": stop,
+                "risk_usd": abs(entry - stop) * float(p.get("volume") or 0.0) * (self.multiplier or 1.0),
+                "tp": float(p.get("tp") or 0.0),
+                "ticket": None if child_ticket else ticket,
+                "children": ({0: ticket} if child_ticket else {}),
+                "child_ptr": 1 if child_ticket else 0,
+                "blocked": False,
+                "traded": True,
+                "adopted": True,
+                "opened_at": self.to_utc(p.get("time") or 0),
+            }
+            self.mothers[ctx["engine"]] = ctx
+            adopted += 1
+            self.log(f"ADOPTED own position ticket={ticket} magic={magic} {side} "
+                     f"vol={p.get('volume')} entry={entry} sl={stop} (opened "
+                     f"{datetime.fromtimestamp(ctx['opened_at'], timezone.utc):%Y-%m-%d %H:%M}Z) "
+                     f"-> managed from now on, not closed")
+        if adopted:
+            self.persist()
+        return adopted
+
     def reconcile(self):
         live = {int(p["ticket"]) for p in self.our_positions()}
         known = set()
@@ -910,7 +965,8 @@ class LiveTrader:
         for p in self.our_positions():
             self.log(f"startup: own position found ticket={p.get('ticket')} "
                      f"side={p.get('type')} vol={p.get('volume')} "
-                     f"price={p.get('price_open')} sl={p.get('sl')} -> NOT managed, NOT closed")
+                     f"price={p.get('price_open')} sl={p.get('sl')} -> not closed, adopted below")
+        self.adopt_unknown_own_positions()
         self.log("startup: warming up the engine…")
         self.do_warmup()
         self.log(f"LIVE on {self.symbol} (demo). poll={self.a.poll}s "

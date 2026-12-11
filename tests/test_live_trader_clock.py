@@ -118,3 +118,38 @@ def test_the_offset_comes_from_server_epoch_not_the_ea_gmt_hint(tmp_path):
     t = _trader(tmp_path, _HintedMT5())
     assert t.measure_server_offset() == 7200
     assert "server_epoch" in t.server_offset_source
+
+
+def test_positions_opened_before_a_restart_are_adopted_not_orphaned(tmp_path):
+    """"Trades that opened and never closed": a restart used to orphan them.
+
+    The in-memory map starts empty after every restart, so positions this engine
+    opened were only reported as SAFETY ALERT and then left unmanaged forever.
+    The magic says they are ours, so they must be adopted and managed.
+    """
+    class _WithPositions(_FakeMT5):
+        def positions(self):
+            return [
+                {"ticket": 5001, "symbol": "BITCOIN_i", "type": "sell", "volume": 0.01,
+                 "magic": 1, "price_open": 46000.0, "sl": 46310.0, "tp": 0.0,
+                 "time": datetime.now(timezone.utc).timestamp() + OFFSET - 3600},
+                {"ticket": 5002, "symbol": "BITCOIN_i", "type": "sell", "volume": 0.02,
+                 "magic": 2, "price_open": 46000.0, "sl": 46310.0, "tp": 0.0,
+                 "time": datetime.now(timezone.utc).timestamp() + OFFSET - 1800},
+                {"ticket": 5003, "symbol": "BITCOIN_i", "type": "buy", "volume": 0.5,
+                 "magic": 0, "price_open": 1.0, "sl": 0.0, "tp": 0.0,
+                 "time": datetime.now(timezone.utc).timestamp() + OFFSET},
+            ]
+
+    t = _trader(tmp_path, _WithPositions())
+    t.measure_server_offset()
+    assert t.adopt_unknown_own_positions() == 2            # magic 0 is not ours
+    ctxs = list(t.mothers.values())
+    assert any(c.get("ticket") == 5001 for c in ctxs)      # mother
+    assert any(5002 in (c.get("children") or {}).values() for c in ctxs)  # child
+    assert all(c.get("adopted") for c in ctxs)
+    log = (tmp_path / "trader.log").read_text()
+    assert "ADOPTED own position ticket=5001" in log
+    assert "not closed" in log
+    # running it again adopts nothing (no duplicate contexts)
+    assert t.adopt_unknown_own_positions() == 0
