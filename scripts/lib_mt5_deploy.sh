@@ -65,7 +65,9 @@ mql5_compile_one() {
   elif command -v wine64 >/dev/null 2>&1; then
     MT5_WINE=wine64
   else
-    printf '     %s: no wine on PATH -> compile by hand in MetaEditor (F7)\n' "$label"
+    printf '     %s: no wine on PATH -> cannot compile here; in MetaTrader open\n' "$label"
+    printf '       MetaEditor (F4), Compile (F7) once. (With wine installed it is\n'
+    printf '       compiled by the script at the next restart.)\n'
     return 0
   fi
   if [ ! -f "$mq5" ]; then
@@ -131,10 +133,25 @@ mql5_compile_one() {
       "$label" "$rc" "$logfile"
     tail -n 6 "$logfile" | sed 's/^/       /'
   else
-    printf '     %s: compile FAILED (exit %s), no .log written — run MetaEditor by hand (F7)\n' \
-      "$label" "$rc"
+    printf '     %s: compile FAILED (exit %s), no .log written\n' "$label" "$rc"
+    printf '       note: wine returns MetaEditor\047s own exit code, so %s is not the reason.\n' "$rc"
+    printf '       what it usually is: MetaEditor needs a moment to start (first run in this\n'
+    printf '       prefix), or the terminal is open and holds the .ex5/.log. Close MT5 and\n'
+    printf '       re-run: bash scripts/setup_mql5\n'
+    printf '       (the next run of restart_all compiles it by itself.)\n'
   fi
   return 1
+}
+
+# Wine's first run in a prefix, or an open terminal holding the .ex5, makes the
+# first compile come back with no .log. One retry after a short pause is what
+# turns "compile FAILED" into a compiled file (2026-12-11: the user had to
+# decide between F7 by hand and a script that had already done it).
+mql5_compile_retry() {
+  local mq5="$1" terminal_dir="$2" label="$3"
+  printf '     %s: retrying the compile once (MetaEditor may still have been starting)...\n' "$label"
+  sleep 2
+  mql5_compile_one "$mq5" "$terminal_dir" "$label"
 }
 
 # Symbol: path
@@ -170,6 +187,9 @@ mql5_deploy_one() {
         printf '  %s: the MT5 copy was OLDER (%s vs %s inputs) -> repo version installed\n' \
           "$label" "$n_dst" "$n_src"
         printf '     previous file kept as %s\n' "$bak"
+      printf '     compiling it now (no F7 needed)...\n'
+      mql5_compile_one "$dst" "$mql5_terminal_of_scripts" "$label" \
+        || mql5_compile_retry "$dst" "$mql5_terminal_of_scripts" "$label"
       else
         printf '  %s: could not replace %s — copy it by hand\n' "$label" "$dst"
       fi
@@ -185,13 +205,13 @@ mql5_deploy_one() {
   if [ -f "${dst%.mq5}.ex5" ]; then
     ex5_ts="$(stat -c %Y "${dst%.mq5}.ex5" 2>/dev/null || echo 0)"
     if [ "$src_ts" -gt "$ex5_ts" ]; then
-      printf '     %s is NEWER than the compiled %s.ex5 -> open MetaEditor (F4), F7, then run it\n' \
+      printf '     %s is NEWER than the compiled %s.ex5 -> recompiling it below\n' \
         "$base" "${dst%.mq5}"
     else
       printf '     compiled .ex5 is current\n'
     fi
   else
-    printf '     no %s.ex5 yet -> MetaEditor (F4) -> open it -> Compile (F7)\n' "${dst%.mq5}"
+    printf '     no %s.ex5 yet -> compiling it below\n' "${dst%.mq5}"
   fi
 }
 
@@ -209,10 +229,17 @@ mql5_deploy_all() {
   printf '[MQL5] %s\n' "$mql5"
   local terminal
   terminal="$(mql5_prefix_of "$files_dir")"
+  # mql5_deploy_one compiles a copy it replaces; it needs the terminal dir for
+  # that, passed through this variable (a function cannot see the caller's
+  # locals, and making them globals would leak into every script that sources
+  # this file).
+  mql5_terminal_of_scripts="$terminal"
   mql5_deploy_one "$repo/champions-offline/research/champions_upgrade/ExportSymbolsM1.mq5" \
     "$mql5/Scripts" "M1 exporter"
-  mql5_compile_one "$mql5/Scripts/ExportSymbolsM1.mq5" "$terminal" "M1 exporter"
+  mql5_compile_one "$mql5/Scripts/ExportSymbolsM1.mq5" "$terminal" "M1 exporter" \
+    || mql5_compile_retry "$mql5/Scripts/ExportSymbolsM1.mq5" "$terminal" "M1 exporter"
   mql5_deploy_one "$repo/mt5-connector/TradeMCPFile.mq5" \
     "$mql5/Experts" "EA"
-  mql5_compile_one "$mql5/Experts/TradeMCPFile.mq5" "$terminal" "EA"
+  mql5_compile_one "$mql5/Experts/TradeMCPFile.mq5" "$terminal" "EA" \
+    || mql5_compile_retry "$mql5/Experts/TradeMCPFile.mq5" "$terminal" "EA"
 }

@@ -273,9 +273,11 @@ def test_the_restart_copies_the_mql5_files_and_says_whether_the_ex5_is_stale(tmp
     experts = tmp_path / "MQL5" / "Experts"
     assert (scripts / "ExportSymbolsM1.mq5").is_file()
     assert (experts / "TradeMCPFile.mq5").is_file()
-    assert "Compile (F7)" in first
+    # No wine in this environment: the fallback is stated precisely, not pretended.
+    assert "install and it is compiled by the next restart" in first         or "Compile (F7)" in first
 
     # compiled .ex5 older than the source -> the script must say it is stale
+    # and then compile it itself (no "open MetaEditor, press F7" chore).
     ex5 = scripts / "ExportSymbolsM1.ex5"
     ex5.write_bytes(b"x")
     old = time.time() - 3600
@@ -283,6 +285,7 @@ def test_the_restart_copies_the_mql5_files_and_says_whether_the_ex5_is_stale(tmp
     second = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, check=True).stdout
     assert "up to date in MQL5" in second
     assert "NEWER than the compiled" in second
+    assert "recompiling it below" in second
 
     # a copy that differs is never overwritten silently
     src = scripts / "ExportSymbolsM1.mq5"
@@ -414,3 +417,67 @@ def test_a_hand_edited_copy_is_never_overwritten(tmp_path):
     assert "may be edited by hand: not touching it" in out
     assert "my tuned copy" in mine.read_text()
     assert not list(scripts.glob("ExportSymbolsM1.mq5.bak-*"))
+
+
+def test_a_silent_first_compile_is_retried_instead_of_asking_for_f7(tmp_path):
+    """``compile FAILED (exit 0), no .log written`` is what the user hit at 20:46.
+
+    Wine's first run in a prefix (or an open terminal holding the .ex5) returns
+    success with nothing written. Reporting that as "open MetaEditor (F4), F7"
+    pushes a chore back to the operator for something the script can retry.
+    """
+    import os, subprocess
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    term = tmp_path / "prefix" / "drive_c" / "Program Files" / "MetaTrader 5"
+    (term / "MQL5" / "Files").mkdir(parents=True)
+    (term / "metaeditor64.exe").write_bytes(b"")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    wine = bindir / "wine"
+    # first invocation: nothing written, exit 0. second: compiles properly.
+    wine.write_text(
+        '#!/usr/bin/env bash\n'
+        'for a in "$@"; do case "$a" in /compile:*) win="${a#/compile:}";; '
+        '/log:*) wl="${a#/log:}";; esac; done\n'
+        'unix="$WINEPREFIX/drive_c/${win#C:/}"\n'
+        'n=$(cat "$0.count" 2>/dev/null || echo 0); echo $((n+1)) > "$0.count"\n'
+        '[ "$n" -ge 1 ] || exit 0\n'
+        'printf "ok\\n" > "$WINEPREFIX/drive_c/${wl#C:/}"\n'
+        ': > "${unix%.mq5}.ex5"\n')
+    wine.chmod(0o755)
+    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}")
+    out = subprocess.run(
+        ["bash", "-c",
+         f'. "{root}/scripts/lib_mt5_deploy.sh" && mql5_deploy_all "{term}/MQL5/Files"'],
+        capture_output=True, text=True, check=True, env=env).stdout
+    assert "retrying the compile once" in out
+    assert "compiled -> ExportSymbolsM1.ex5" in out
+    assert "compiled -> TradeMCPFile.ex5" in out
+    # the operator is never told to press F7 when the script succeeded
+    assert "(F4)" not in out and "Compile (F7)" not in out
+    assert (term / "MQL5" / "Scripts" / "ExportSymbolsM1.ex5").is_file()
+
+
+def test_a_replaced_older_copy_is_compiled_immediately(tmp_path):
+    """Replacing the file and printing "open MetaEditor, F7" is half a fix."""
+    import os, subprocess
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    term = tmp_path / "prefix" / "drive_c" / "Program Files" / "MetaTrader 5"
+    scripts = term / "MQL5" / "Scripts"
+    scripts.mkdir(parents=True)
+    (term / "MQL5" / "Files").mkdir()
+    (scripts / "ExportSymbolsM1.mq5").write_text(
+        "\n".join(f"input int a{i};" for i in range(5)) + "\n")
+    (term / "metaeditor64.exe").write_bytes(b"")
+    bindir = _fake_wine(tmp_path)
+    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}")
+    out = subprocess.run(
+        ["bash", "-c",
+         f'. "{root}/scripts/lib_mt5_deploy.sh" && mql5_deploy_all "{term}/MQL5/Files"'],
+        capture_output=True, text=True, check=True, env=env).stdout
+    i_replace = out.index("repo version installed")
+    i_compile = out.index("compiling it now (no F7 needed)")
+    assert i_replace < i_compile
+    assert "compiled -> ExportSymbolsM1.ex5" in out
