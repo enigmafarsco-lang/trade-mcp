@@ -81,8 +81,8 @@ def _stats(edges: list[float]) -> tuple[int, float, float, float] | None:
 
 
 def _backtest(closes_by_day: dict[str, dict[str, float]], costs: dict[str, float],
-              lookback: int, hold: int, slice_frac: float, long_only: bool
-              ) -> list[tuple[str, float]]:
+              lookback: int, hold: int, slice_frac: float, long_only: bool,
+              rng: random.Random | None = None) -> list[tuple[str, float]]:
     """Return (date, edge-in-spreads) per position booked."""
     days = sorted({d for series in closes_by_day.values() for d in series})
     if len(days) < lookback + hold + 2:
@@ -102,15 +102,49 @@ def _backtest(closes_by_day: dict[str, dict[str, float]], costs: dict[str, float
             continue
         scored.sort()
         take = max(1, int(len(scored) * slice_frac))
-        picks = [(s, 1) for _r, s in scored[-take:]]
-        if not long_only:
-            picks += [(s, -1) for _r, s in scored[:take]]
+        if rng is None:
+            picks = [(s, 1) for _r, s in scored[-take:]]
+            if not long_only:
+                picks += [(s, -1) for _r, s in scored[:take]]
+        else:
+            # Same count, same sides, same days -- only the *choice* is throwaway. In a
+            # market that drifts upward, random picks make money too; that is the baseline
+            # the ranking has to beat.
+            names = [s for _r, s in scored]
+            rng.shuffle(names)
+            picks = [(s, 1) for s in names[:take]]
+            if not long_only:
+                picks += [(s, -1) for s in names[take:2 * take]]
         for symbol, side in picks:
             now, later = closes_by_day[symbol].get(day), closes_by_day[symbol].get(exit_day)
             if not now or not later:
                 continue
             out.append((day, side * (later - now) / costs[symbol]))
     return out
+
+
+def _permutation_p(closes_by_day: dict[str, dict[str, float]], costs: dict[str, float],
+                   lookback: int, hold: int, slice_frac: float, long_only: bool,
+                   trials: int, seed: int = 13) -> dict[str, float] | None:
+    """Real ranking versus random picks, both measured per rebalance."""
+    real = _stats(_per_rebalance(_backtest(closes_by_day, costs, lookback, hold,
+                                           slice_frac, long_only)))
+    if not real:
+        return None
+    rng = random.Random(seed)
+    null: list[float] = []
+    for _ in range(trials):
+        got = _stats(_per_rebalance(_backtest(closes_by_day, costs, lookback, hold,
+                                              slice_frac, long_only, rng=rng)))
+        if got:
+            null.append(got[3])
+    if len(null) < 20:
+        return None
+    null.sort()
+    beaten = sum(1 for t in null if abs(t) >= abs(real[3]))
+    return {"t": real[3], "median": statistics.median(null),
+            "p95": null[int(0.95 * (len(null) - 1))],
+            "p": (1 + beaten) / (1 + len(null)), "trials": len(null)}
 
 
 def _self_test() -> int:
@@ -188,6 +222,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="date to cut the two halves; 'auto' = the median rebalance date")
     p.add_argument("--url", default="")
     p.add_argument("--token", default="")
+    p.add_argument("--permute", type=int, default=0,
+                   help="trials comparing the ranking against random picks, e.g. 200")
     p.add_argument("--self-test", action="store_true")
     args = p.parse_args(argv)
 
@@ -276,6 +312,19 @@ def main(argv: list[str] | None = None) -> int:
         per_n = f"{per[0]:,}" if per else "—"
         print(f"| {title} | {n:,} | {hit:.1f} | {mean:+.2f}{flag} | {t:+.2f} | "
               f"**{per_txt}** | {per_n} |")
+    if args.permute:
+        got = _permutation_p(closes_by_day, costs, args.lookback, args.hold, args.slice,
+                             args.long_only, args.permute)
+        print(f"\n**آزمون جای‌گشت: رتبه‌بندی واقعی در برابر انتخاب تصادفی ({args.permute} بار)**\n")
+        if not got:
+            print("_داده کافی نیست_\n")
+        else:
+            verdict = "**رتبه‌بندی بهتر از تصادف**" if got["p"] < 0.05 else "داخل نوسان تصادف"
+            print("| t واقعی (هر بازتوازن) | میانهٔ تصادفی | صدک ۹۵ | p | حکم |")
+            print("|---|---|---|---|---|")
+            print(f"| {got['t']:+.2f} | {got['median']:+.2f} | {got['p95']:+.2f} "
+                  f"| {got['p']:.3f} | {verdict} |")
+
     print("\n> سود هر موقعیت بر حسب اسپرد همان نماد است، تا نماد پراسپردتر نتیجه را نبرد. "
           "قاعدهٔ قبولی: |سود| ≥ ۱ اسپرد **و** |t| ≥ ۲ **و** همان علامت در هر دو دوره.\n")
     return 0

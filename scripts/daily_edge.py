@@ -83,9 +83,7 @@ def _signals(closes: list[float], k: int, skip: int = 0) -> list[int]:
     return out
 
 
-def _leader_signals(leader_by_day: dict[str, float], days: list[str], k: int, skip: int,
-                    invert: bool) -> list[int]:
-    """The leader's own k-day move, in time order, mapped onto the follower's days."""
+def _leader_series(leader_by_day: dict[str, float], days: list[str]) -> tuple[list[float], list[int]]:
     seq: list[float] = []
     idx: list[int] = []
     for n, day in enumerate(days):
@@ -93,6 +91,15 @@ def _leader_signals(leader_by_day: dict[str, float], days: list[str], k: int, sk
         if value:
             seq.append(value)
             idx.append(n)
+    return seq, idx
+
+
+def _leader_signals(leader_by_day: dict[str, float], days: list[str], k: int, skip: int,
+                    invert: bool, seq: list[float] | None = None,
+                    idx: list[int] | None = None) -> list[int]:
+    """The leader's own k-day move, in time order, mapped onto the follower's days."""
+    if seq is None or idx is None:
+        seq, idx = _leader_series(leader_by_day, days)
     out = [0] * len(days)
     for pos, n in enumerate(idx):
         if pos - k < 0:
@@ -131,6 +138,46 @@ def _table(title: str, signals: list[int], closes: list[float], cost: float, str
     return rows
 
 
+def _permutation_p(leader_by_day: dict[str, float], days: list[str], closes: list[float],
+                   k: int, skip: int, invert: bool, stride: int, horizon: int, trials: int,
+                   seed: int = 11) -> dict[str, float] | None:
+    """How often does a *misaligned* leader do as well as the real one?
+
+    The null rotates the leader's own series by a random offset. Rotation keeps the leader's
+    autocorrelation and keeps the follower's trend intact, so the null still earns whatever a
+    rising market hands out -- it only destroys the day-to-day alignment between the two. If
+    the real t sits inside that spread, the "edge" was the market, not the leader.
+    """
+    seq, idx = _leader_series(leader_by_day, days)
+    if len(seq) < 4 * (k + horizon) + 20:
+        return None
+    real = _edge_stats(_leader_signals(leader_by_day, days, k, skip, invert, seq, idx),
+                       closes, stride, horizon)
+    if not real:
+        return None
+    rng = random.Random(seed)
+    null: list[float] = []
+    span = len(seq)
+    for _ in range(trials):
+        offset = rng.randint(1, span - 1)
+        rotated = seq[-offset:] + seq[:-offset]
+        got = _edge_stats(_leader_signals(leader_by_day, days, k, skip, invert, rotated, idx),
+                          closes, stride, horizon)
+        if got:
+            null.append(got[3])
+    if len(null) < 20:
+        return None
+    null.sort()
+    beaten = sum(1 for t in null if abs(t) >= abs(real[3]))
+    return {
+        "t": real[3],
+        "median": statistics.median(null),
+        "p95": null[int(0.95 * (len(null) - 1))],
+        "p": (1 + beaten) / (1 + len(null)),
+        "trials": len(null),
+    }
+
+
 def _self_test() -> int:
     """The maths has to find a planted trend and find nothing in a random walk."""
     rng = random.Random(11)
@@ -147,9 +194,24 @@ def _self_test() -> int:
                                          cost, stride, lookbacks, 0)}
     trend_ok = trend_rows.get(5, (0,) * 6)[5] >= 2.0
     walk_ok = all(abs(r[5]) < 2.0 for r in walk_rows.values())
+
+    # A leader that IS tomorrow's follower must beat the rotated null; an unrelated leader
+    # must not. Without this the permutation test could pass anything and prove nothing.
+    days = [f"d{i:04d}" for i in range(1200)]
+    follower = trending
+    cheat = {d: follower[min(i + 5, len(follower) - 1)] for i, d in enumerate(days)}
+    noise = {d: random_walk[i] for i, d in enumerate(days)}
+    p_cheat = _permutation_p(cheat, days, follower, 5, 0, False, 1, 1, 120)
+    p_noise = _permutation_p(noise, days, follower, 5, 0, False, 1, 1, 120)
+    perm_ok = bool(p_cheat) and bool(p_noise) and p_cheat["p"] < 0.05 and p_noise["p"] >= 0.05
+    print(f"\npermutation: planted leader p={p_cheat['p'] if p_cheat else float('nan'):.3f} "
+          f"(<0.05 needed) · unrelated leader p={p_noise['p'] if p_noise else float('nan'):.3f} "
+          f"(>=0.05 needed) -> {'ok' if perm_ok else 'FAILED'}")
+
     print(f"\nself-test: trend t>=2 at 5d {'ok' if trend_ok else 'FAILED'} · "
-          f"random walk |t|<2 {'ok' if walk_ok else 'FAILED'}\n")
-    return 0 if (trend_ok and walk_ok) else 1
+          f"random walk |t|<2 {'ok' if walk_ok else 'FAILED'} · "
+          f"permutation {'ok' if perm_ok else 'FAILED'}\n")
+    return 0 if (trend_ok and walk_ok and perm_ok) else 1
 
 
 def _bars(bridge, symbol: str, timeframe: str, count: int) -> list[dict]:
@@ -175,6 +237,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--split", default="", help="also print both halves, split on this UTC date")
     p.add_argument("--url", default="")
     p.add_argument("--token", default="")
+    p.add_argument("--permute", type=int, default=0,
+                   help="trials for the misaligned-leader test, e.g. 200 (leader mode only)")
     p.add_argument("--self-test", action="store_true", help="check the maths, no bridge needed")
     args = p.parse_args(argv)
 
@@ -254,6 +318,20 @@ def main(argv: list[str] | None = None) -> int:
             print("| نگاه به عقب | معامله | برد جهت (٪) | سود هر معامله (اسپرد) | سود (٪ قیمت) | t |")
             print("|---|---|---|---|---|---|")
         render(f"{symbol} — کل", days, closes)
+
+        if args.permute and args.leader:
+            print(f"\n**{symbol} — آزمون جای‌گشت: رهبرِ واقعی در برابر رهبرِ چرخانده‌شده**\n")
+            print("| نگاه به عقب | t واقعی | میانهٔ تصادفی | صدک ۹۵ | p | حکم |")
+            print("|---|---|---|---|---|---|")
+            for k in lookbacks:
+                got = _permutation_p(leader_by_day, days, closes, k, args.skip, args.invert,
+                                     k if args.non_overlap else 1, 1, args.permute)
+                if not got:
+                    print(f"| {k} روز | — | — | — | — | _داده کافی نیست_ |")
+                    continue
+                verdict = "**بهتر از تصادف**" if got["p"] < 0.05 else "داخل نوسان تصادف"
+                print(f"| {k} روز | {got['t']:+.2f} | {got['median']:+.2f} | {got['p95']:+.2f} "
+                      f"| {got['p']:.3f} | {verdict} |")
 
         if args.split:
             early = [(d, c) for d, c in zip(days, closes) if d < args.split]
