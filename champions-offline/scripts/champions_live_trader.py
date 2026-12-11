@@ -439,6 +439,10 @@ class LiveTrader:
         self.log(f"computing layout from {csv_path} (baseline replay, "
                  f"{self.a.risk}% risk) — this can take a few minutes…")
         bars, spreads, idx = cna.load_bars(csv_path)
+        self.log(f"layout replay: {len(bars)} M1 bars "
+                 f"({datetime.fromtimestamp(bars[0][0], timezone.utc):%Y-%m-%d} .. "
+                 f"{datetime.fromtimestamp(bars[-1][0], timezone.utc):%Y-%m-%d}) — "
+                 f"this is the one-off step; the next starts reuse it")
         spec = cor.load_spec(csv_path, None)
         capital = float(self.a.capital or 0.0) or float(
             (self.last_account or {}).get("balance") or 0.0) or 1000.0

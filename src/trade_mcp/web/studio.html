@@ -2697,8 +2697,14 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
             clkBits.push(`آخرین کندل M1 ${c.last_m1_bar_utc.slice(11, 16)} UTC (${fmtSigned(c.last_bar_age_minutes, "m")}) ${c.bar_clock_ok ? "✔" : "✘"}`);
           }
           for (const row of eng.trade_lifecycle || []) {
+            const who = String(row.closed_by || "");
+            const why = who.startsWith("flatten (")
+              ? "بسته‌شدن هنگام خاموش‌کردن: " + who.slice(9, who.indexOf(")") || 80)
+              : who.startsWith("close")
+                ? "بستن توسط موتور"
+                : who.slice(0, 60);
             clkBits.push(row.closed_utc
-              ? `${sym} تیکت ${row.ticket}: باز ${String(row.opened_utc).slice(5, 16)} → بسته ${String(row.closed_utc).slice(5, 16)} توسط «${row.closed_by}»`
+              ? `${sym} تیکت ${row.ticket}: باز ${String(row.opened_utc).slice(5, 16)} → بسته ${String(row.closed_utc).slice(5, 16)} — ${why}`
               : `${sym} تیکت ${row.ticket}: باز ${String(row.opened_utc).slice(5, 16)} → هیچ خط بسته‌شدنی در لاگ نیست`);
           }
           if (eng.logged_spread) {
