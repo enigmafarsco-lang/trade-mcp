@@ -37,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
+from trade_mcp.all_weather_paper import ENGINE_LABELS  # noqa: E402
 from trade_mcp.multi_symbol_aw_v4 import (  # noqa: E402
     GOLD_REF_SPREAD,
     NormalizedAllWeatherV5,
@@ -254,6 +255,32 @@ def _build_engine(
     return engine, spec, ref_spread, usd_per_price_unit, price_scale, lot_scale
 
 
+def _drop_engines(engine: Any, raw: str) -> None:
+    """Remove whole engines from the suite (e.g. MACRO_WAVE) without touching the rest.
+
+    The suite steps whatever sits in ``engine_order``, so filtering that list is the
+    whole switch: a dropped engine is never ticked, never opens and never closes.
+    Names are accepted either raw (MACRO_WAVE_DYN) or as the report labels.
+    """
+    wanted = {x.strip().upper() for x in raw.replace(",", " ").split() if x.strip()}
+    if not wanted:
+        return
+    suite = getattr(engine, "suite", None)
+    if suite is None:
+        return
+    kept, dropped = [], []
+    for name in list(suite.engine_order):
+        label = str(ENGINE_LABELS.get(name, name)).upper()
+        if label in wanted or str(name).upper() in wanted:
+            dropped.append(name)
+        else:
+            kept.append(name)
+    if dropped:
+        suite.engine_order = kept
+        print(f"[INFO] dropped engines: {', '.join(dropped)} "
+              f"(kept: {', '.join(kept) or 'none'})", file=sys.stderr, flush=True)
+
+
 def _replay_symbol(
     *,
     symbol: str,
@@ -271,6 +298,7 @@ def _replay_symbol(
     ref_spread_pin: float = 0.0,
     hours_override: dict[str, tuple[int, ...]] | None = None,
     spread_scale: float = 1.0,
+    drop_engines: str = "",
 ) -> dict[str, Any]:
     t_load0 = time.perf_counter()
     files_day_from, files_day_to = day_from, day_to
@@ -304,6 +332,9 @@ def _replay_symbol(
         hours_mode=hours_mode, ref_spread_pin=ref_spread_pin,
         hours_override=hours_override,
     )
+
+    if drop_engines:
+        _drop_engines(engine, drop_engines)
 
     prev_ts = ticks[0][0]
     last_bid = ticks[0][1]
@@ -407,6 +438,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--day-from", default="",
                         help="only read tick files from this UTC day (YYYY-MM-DD); big speed-up")
     parser.add_argument("--day-to", default="", help="only read tick files before this UTC day")
+    parser.add_argument("--drop-engines", default="", metavar="LIST",
+                        help="comma list of engines to remove from the suite: "
+                             "MACRO_WAVE,NEWS_SHOCK,ZSCORE_MR,FAST_SHOCK6")
     parser.add_argument("--spread-scale", type=float, default=1.0, metavar="F",
                         help="scale the quoted spread around the mid (cost what-if; "
                              "1 = untouched, 0.5 = half the spread of a raw account)")
@@ -488,6 +522,7 @@ def main(argv: list[str] | None = None) -> int:
             warmup_days=args.warmup_days,
             ref_spread_pin=args.ref_spread,
             spread_scale=args.spread_scale,
+            drop_engines=args.drop_engines,
         )
         results.append(result)
         if not result.get("ok"):
