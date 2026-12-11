@@ -707,7 +707,13 @@ class LiveTrader:
         tick = self.mt5.tick(self.symbol)
         self.last_bid, self.last_ask = float(tick["bid"]), float(tick["ask"])
         self.last_tick_ts = float(tick.get("time") or time.time())
-        self.flatten_own("startup clean start")
+        # v1.02: never close own positions on startup. A restart used to
+        # flatten them (BTC ticket 413942828 was closed this way on 2026-12-11
+        # at 10:38Z). Positions found at startup are only reported.
+        for p in self.our_positions():
+            self.log(f"startup: own position found ticket={p.get('ticket')} "
+                     f"side={p.get('type')} vol={p.get('volume')} "
+                     f"price={p.get('price_open')} sl={p.get('sl')} -> NOT managed, NOT closed")
         self.do_warmup()
         self.log(f"LIVE on {self.symbol} (demo). poll={self.a.poll}s "
                  f"dry_run={self.a.dry_run} chain={'OFF' if getattr(self.a, 'no_chain', False) else 'ON'}. STOP file: "
