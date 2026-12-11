@@ -627,6 +627,36 @@ def _csv_clock_check(files_dir: str, symbol: str) -> dict[str, Any] | None:
     }
 
 
+def _engine_process_alive(base: Path) -> tuple[bool | None, str]:
+    """Does a trader process for THIS state dir exist? (None = cannot tell)
+
+    "engine: LIVE" comes from a log line, and a log line survives the process.
+    Their audit showed four engines whose last line was 36 minutes old — either
+    they were idle, or the Studio had stopped them and the log was all that was
+    left. /proc answers this exactly when it is available; elsewhere the answer
+    is "cannot tell", never a guess.
+    """
+    try:
+        import os
+        entries = os.listdir("/proc")
+    except OSError:
+        return None, "no /proc here — cannot tell"
+    want = str(base)
+    for name in entries:
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/cmdline", "rb") as fh:
+                cmd = fh.read().decode("utf-8", "replace").split("\0")
+        except OSError:
+            continue
+        if not any("champions_live_trader" in part for part in cmd):
+            continue
+        if any(want in part for part in cmd if part):
+            return True, f"pid {name}"
+    return False, "no process"
+
+
 def _engine_status(base: Path, lines: list[str], layout: dict[str, Any],
                    now: datetime) -> dict[str, Any]:
     """One honest line per symbol: is it running, live, laid out, trading?
@@ -648,7 +678,10 @@ def _engine_status(base: Path, lines: list[str], layout: dict[str, Any],
             stamp = cl._parse_ts(ln[1:ln.index("]")]) if "]" in ln else None
             if stamp and (last_ts is None or stamp > last_ts):
                 last_ts = stamp
+    alive, alive_why = _engine_process_alive(base)
     return {
+        "process_alive": alive,
+        "process_note": alive_why,
         "last_line_utc": last_ts.strftime("%Y-%m-%d %H:%M:%S") if last_ts else None,
         "last_line_age_minutes": (round((now - last_ts).total_seconds() / 60.0, 1)
                                   if last_ts else None),

@@ -107,6 +107,14 @@ def main(argv=None) -> int:
                 bits.append("a STOP file is holding it down")
             if not st.get("layout_exists"):
                 bits.append("no layout.json — it cannot trade until one exists")
+            alive = st.get("process_alive")
+            if alive is True:
+                bits.append("process: running (" + str(st.get("process_note") or "") + ")")
+            elif alive is False:
+                bits.append("process: NOT RUNNING — nothing is trading this symbol"
+                            + (" (the LIVE line is history)" if st.get("live_line") else ""))
+            else:
+                bits.append("process: cannot tell from here")
             if st.get("last_line_age_minutes") is not None:
                 age = st["last_line_age_minutes"]
                 bits.append(f"last log line {age:.1f} min ago")

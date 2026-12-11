@@ -720,3 +720,16 @@ def test_a_silent_engine_is_flagged_not_just_timed(tmp_path):
     st = sa._engine_status(base, [f"[{old}] LIVE on BITCOIN_i dry_run=False"], {},
                            datetime.now(timezone.utc))
     assert st["last_line_age_minutes"] > 15
+
+
+def test_the_report_says_whether_the_engine_process_exists(tmp_path):
+    """LIVE is read from a log line, and a log line outlives the process.
+
+    Their 16:29 audit showed four engines "LIVE" with the last line 36 minutes
+    old — either idle, or stopped with only their logs left. /proc answers it
+    when it can; when /proc is missing the answer is "cannot tell".
+    """
+    from trade_mcp import shadow_audit as sa
+    alive, why = sa._engine_process_alive(tmp_path / "no_such_state_dir")
+    assert alive in (False, None)
+    assert why

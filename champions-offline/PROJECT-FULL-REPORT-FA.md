@@ -415,6 +415,9 @@ proسسه در `state=S waiting-on=do_select` گیر کرده بود. دامپ `
 - خط `if the clock were off (hypothesis, not evidence)` فقط فرض است، نه اتهام.
 - `csv clock … [STALE FILE]` یعنی فایل M1 قدیمی است و **نمی‌تواند** ساعت امروز را
   تأیید کند؛ تأیید ساعت امروز فقط با `last M1 bar … vs host -> OK` است.
+- `process: running (pid …)` / `process: NOT RUNNING` از `/proc/cmdline` خوانده
+  می‌شود، نه از لاگ: خط `LIVE` ممکن است مال یک پروسهٔ مرده باشد. اگر `/proc` نبود،
+  «cannot tell» می‌نویسد و حدس نمی‌زند.
 - `SILENT — no line for over 15 min` روی خط موتور یعنی «LIVE» از یک خط ۳۶ دقیقه
   پیش خوانده شده؛ اول ببین موتور زنده است و به EA وصل است.
 
