@@ -5,9 +5,8 @@
 #   bash scripts/audit.sh 6          # last 6 hours
 #   bash scripts/audit.sh 24 BITCOIN_i
 #
-# Short name on purpose: the long python path used to arrive in the terminal
-# mangled by chat auto-linking (the filename came out wrapped in brackets and a
-# URL), and the shell then looked for a file with brackets in its name.
+# This file is the ".sh" name; scripts/audit (no extension) is the copy that a
+# chat client cannot turn into a link. Both do the same thing.
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO" || exit 1

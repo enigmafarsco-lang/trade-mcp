@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Same thing as scripts/restart_all.sh, dotless so a chat message cannot turn the
+# filename into a link:  bash scripts/restart_all
+#
+#   1. download the latest code   2. stop the old Studio + engines   3. start
+set -u
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec bash "$REPO/scripts/restart_all.sh" "$@"

@@ -66,6 +66,23 @@ def test_restart_studio_pulls_the_branch_by_name():
     assert "arena/9bbc2e2a-trade-mcp" in s
 
 
+def test_dotless_wrappers_exist_because_chat_links_wreck_filenames():
+    """'scripts/[audit.sh](http://audit.sh)' is what arrived in the terminal.
+
+    Any "name.ext" inside a chat message can become a markdown link, so the
+    commands the user copies are dotless files.
+    """
+    for name, target in (("audit", "champions_audit.py"),
+                         ("restart_all", "restart_all.sh")):
+        path = ROOT / name
+        assert path.is_file(), name
+        text = path.read_text()
+        assert target in text
+        assert text.startswith("#!")
+        # no other file may be needed for the short form to work
+        assert "exec bash" in text or "exec \"$PY\"" in text
+
+
 def test_audit_wrapper_has_a_short_name_and_forwards_the_window():
     s = _read("audit.sh")
     assert "champions_audit.py" in s

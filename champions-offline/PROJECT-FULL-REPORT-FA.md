@@ -219,8 +219,10 @@ cp ~/trade-mcp/scripts/champions-studio-autostart.desktop ~/.config/autostart/
 ### ۵٫۱ اجرای روزانه — یک دستور، بدون سوییچ
 
 ```bash
-cd ~/trade-mcp && bash scripts/restart_all.sh
+cd ~/trade-mcp && bash scripts/restart_all
 ```
+
+(`scripts/restart_all.sh` هم همان است؛ نام بدون پسوند را بزن که در چت خراب نشود.)
 
 همین و بس. نه فلگ، نه سؤال، نه گزینهٔ انتخابی. دقیقاً به این ترتیب:
 
@@ -291,13 +293,17 @@ python3 scripts/run_trading_studio.py --no-watchdog      # موتورها را �
 
 ```bash
 cd ~/trade-mcp
-bash scripts/audit.sh          # ۲۴ ساعت، هر چهار موتور
-bash scripts/audit.sh 6        # ۶ ساعت آخر
-bash scripts/audit.sh 24 BITCOIN_i
+bash scripts/audit            # ۲۴ ساعت، هر چهار موتور
+bash scripts/audit 6          # ۶ ساعت آخر
+bash scripts/audit 24 BITCOIN_i
 ```
 
-(اسکریپت پایتونی مستقیم هم هست: `champions-offline/scripts/champions_audit.py`؛
-ولی از `scripts/audit.sh` استفاده کن که مسیرش کوتاه است و در ترمینال/چت خراب نمی‌شود.)
+> اسم فایل‌ها بدون پسوند نوشته شده (`scripts/audit`، `scripts/restart_all`) چون
+> چت هر «name.ext» را به لینک تبدیل می‌کند و فرمانِ کپی‌شده به
+> `scripts/[audit.sh](http://audit.sh)` تبدیل می‌شود. نسخهٔ `.sh` هم هست، ولی
+> از همین دستور استفاده کن.
+
+اسکریپت پایتونی مستقیم: `champions-offline/scripts/champions_audit.py`.
 
 در استودیو: تب **Logs & Clocks** → کارت «۶/۲۴ ساعت گذشته» (با دکمهٔ **📋 کپی**).
 همین خلاصه در گزارش متنی (`[0] CHAMPION ENGINES`) هم می‌آید.

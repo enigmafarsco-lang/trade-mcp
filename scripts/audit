@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Shadow / clock / other-trades audit of the last hours (read-only).
+#
+#   bash scripts/audit            # 24 hours, all four engines
+#   bash scripts/audit 6          # last 6 hours
+#   bash scripts/audit 24 BITCOIN_i
+#
+# Deliberately no ".sh" extension: chat clients turn any "name.ext" in a message
+# into a markdown link, so the copied command becomes "scripts/[audit.sh](http://...)"
+# and bash looks for a file literally named that. A dotless name cannot break.
+set -u
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO" || exit 1
+PY="$REPO/.venv/bin/python"
+[ -x "$PY" ] || PY="$(command -v python3)"
+exec "$PY" "$REPO/champions-offline/scripts/champions_audit.py" \
+  --hours "${1:-24}" --symbol "${2:-ALL}"
