@@ -963,8 +963,11 @@ class LiveTrader:
         self.last_bid, self.last_ask = float(tick["bid"]), float(tick["ask"])
         self.last_tick_ts = self.tick_utc(tick)
         # v1.02: never close own positions on startup. A restart used to
-        # flatten them (BTC ticket 413942828 was closed this way on 2026-12-11
-        # at 10:38Z). Positions found at startup are only reported.
+        # flatten them (BTC ticket 413942828 was closed on 2026-12-11, 15:01
+        # broker / 13:01 UTC: a sell from the 09:01Z signal, wiped by the very
+        # restart that deployed the fix). Positions found at startup are not
+        # closed — they are adopted and managed (no log line, so a user grep for
+        # "CLOSED" never sees it; the log says ADOPTED).
         for p in self.our_positions():
             self.log(f"startup: own position found ticket={p.get('ticket')} "
                      f"side={p.get('type')} vol={p.get('volume')} "
