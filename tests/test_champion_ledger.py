@@ -115,3 +115,19 @@ def test_close_error_confirmed_by_mt5_exit_deal(tmp_path, monkeypatch):
     assert r["summary"]["close_errors"] == 0
     assert r["summary"]["close_errors_confirmed_by_mt5"] == 1
     assert r["events"][0]["label"].startswith("خطای ظاهری")
+
+
+def test_mt5_deals_are_filtered_by_symbol(tmp_path, monkeypatch):
+    """Gold/Brent/ETH must not show BTC deals (bug seen 2026-12-11)."""
+    base = tmp_path / "champions-offline" / "live_state"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text("", encoding="utf-8")
+    deal = {"ticket": 1, "position_id": 2, "order_id": 2, "symbol": "BITCOIN_i", "magic": 770301,
+            "side": "sell", "entry": "in", "volume": 0.02, "price": 1.0, "profit": 0.0, "swap": 0.0,
+            "commission": 0.0, "net_usd": 0.0, "srv_time": "2026-12-11 11:01:00",
+            "srv_day": "2026-12-11", "comment": "x"}
+    monkeypatch.setattr(cl, "fetch_mt5_deals", lambda *a, **k: {"ok": True, "error": None, "deals": [deal]})
+    gold = cl.build_ledger(tmp_path, "2026-12-11", "XAUUSD_i", True, str(tmp_path))
+    btc = cl.build_ledger(tmp_path, "2026-12-11", "BITCOIN_i", True, str(tmp_path))
+    assert gold["summary"]["mt5_deals"] == 0
+    assert btc["summary"]["mt5_deals"] == 1

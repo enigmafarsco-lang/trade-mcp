@@ -269,7 +269,10 @@ def build_ledger(root: Path, day: str = "", symbol: str = "ALL",
     if not day or day == "latest":
         day = days[-1] if days else ""
     day_events = [e for e in events if e["day"] == day]
-    day_mt5 = [d for d in mt5["deals"] if d["srv_day"] == day]
+    # MT5 deals are fetched for all champion magics; keep only this symbol's deals
+    # (otherwise every engine's view shows the BTC deals, as seen 2026-12-11).
+    day_mt5 = [d for d in mt5["deals"] if d["srv_day"] == day
+               and (not symbol or symbol == "ALL" or d.get("symbol") == symbol)]
 
     # A "close error" in the log is not a real failure when MT5 has an exit
     # deal for that position (2026-12-11: the 829/830 closes were executed,
