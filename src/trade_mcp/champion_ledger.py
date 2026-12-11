@@ -257,12 +257,13 @@ def build_ledger(root: Path, day: str = "", symbol: str = "ALL",
     mt5: dict[str, Any] = {"ok": False, "error": "MT5 not requested", "deals": []}
     if use_mt5 and files_dir:
         # Pull a wider window so every day listed in the logs can be shown.
-        first = min((e["epoch"] for e in events), default=None)
-        if first is not None:
-            end = datetime.now(timezone.utc).timestamp()
-            mt5 = fetch_mt5_deals(files_dir, first, end)
-            if mt5["ok"]:
-                days = sorted(set(days) | {d["srv_day"] for d in mt5["deals"]})
+        # Always ask MT5 (also for a symbol with no log lines yet). Without
+        # log lines the window falls back to the last 7 days.
+        end = datetime.now(timezone.utc).timestamp()
+        first = min((e["epoch"] for e in events), default=end - 7 * 86400)
+        mt5 = fetch_mt5_deals(files_dir, first, end)
+        if mt5["ok"]:
+            days = sorted(set(days) | {d["srv_day"] for d in mt5["deals"]})
     elif use_mt5:
         mt5 = {"ok": False, "error": "no MT5 MQL5/Files directory found (set TRADE_MCP_FILES_DIR)", "deals": []}
 
