@@ -4,7 +4,23 @@
 دستورهایی زده شد، هر الگوریتم چه می‌کند، چه عددی درآمد، و چه چیزهایی رد شد.
 هر عددی که اینجا هست از اجرای واقعی روی تیک واقعی الپاری آمده — نه از بک‌تست کندلی.
 
-آخرین به‌روزرسانی: ۲۰۲۶-۱۲-۱۰ · شاخهٔ `arena/965dc88e-trade-mcp`.
+آخرین به‌روزرسانی: **۲۰۲۶-۱۲-۱۱** · شاخهٔ `arena/965dc88e-trade-mcp` · نسخهٔ نهایی
+(۱۱۱ کامیت).
+
+## فهرست
+
+| بخش | چه چیزی |
+|---|---|
+| ۰ | خلاصهٔ یک‌نگاه |
+| ۱–۳ | داده: از کجا آمد، کجا نشست، چه شکلی است |
+| ۴ | ابزار ری‌پلی و گزارش |
+| ۵ | نتایج: موتور درون‌روز (§۵٫۱–۵٫۲)، نزدک (§۵٫۳)، نفت (§۵٫۴)، ۹ روز (§۵٫۵)، و شکار جهت (§۵٫۶، §۵٫۲٫۱۳–۵٫۲٫۱۹) |
+| ۶ | چه چیزهایی رد شد و چرا |
+| ۷ | نقشهٔ کد |
+| ۸–۹ | کارهای باز و قدم بعدی |
+| ۱۰ | مسیر «جهت از نماد دیگر» |
+| **۱۱** | **حکم نهایی: لبهٔ واقعی یا شانس؟** |
+| **۱۲** | **ضمیمه: همهٔ اسکریپت‌ها، همهٔ آزمون‌ها، همهٔ خطاها، همهٔ دستورها، تاریخ کامل کامیت‌ها** |
 
 ---
 
@@ -20,6 +36,11 @@
 هر تیک **۴۹٫۴ تا ۴۹٫۹ درصد** در افق‌های ۱/۵/۱۵/۳۰ دقیقه است — جهت سکه است، پس انتظار ریاضی
 هر معامله تقریباً برابر است با **منهای هزینهٔ اسپرد**. همهٔ اندازه‌گیری‌های پولی همین را
 تأیید کردند: درون‌روز، ۰٫۲ تا ۰٫۹ دلار ضرر به ازای هر معامله، در یازده پیکربندی مختلف.
+
+**و خط «شکار جهت» هم بسته شد (§۱۱):** درون‌روز (۱۱ پیکربندی)، مرز سشن، کانال شاخص،
+مومنتوم روزانه، مومنتوم مقطعی، کانال دلار و فاکتور دلار روی ۱۱ سال — حدود **۶۰ آزمون**،
+**یک** p < ۰٫۰۵ که با دادهٔ بیشتر مرد. حساب صادقانه: با آستانهٔ ۵٪ باید ۳ ردِ غلط می‌دیدیم.
+**کمتر از شانس** سیگنال پیدا کردیم، نه بیشتر.
 
 **بهترین چیزی که پیدا شد، و بعد فرو ریخت:** گیت نوسان ۸× و ۹× روی میکرون با حذف سه موتور:
 −۱۹۷٫۶۰$ → **+۲۷۸٫۹۷$** (۲۱۱ معامله، PF ۱٫۴۶، افت ۵۸٫۲۶$، بدون ۳ برد بزرگ +۸۸٫۰۳$).
@@ -1415,6 +1436,11 @@ PYTHONPATH=src python3 scripts/atr_spread_hist.py --symbol "MICRON TECH CFD_i"
 
 ## ۸) کارهای باز
 
+> **توجه:** این فهرست در تاریخ خودش نوشته شده. تصمیم نهایی دربارهٔ «ادامه دادن یا نه» در
+> §۱۱ است؛ آنجا نتیجه گرفته شد که شکار جهت با این داده بسته است و کارهای بازِ زیر فقط وقتی
+> معنی دارند که دادهٔ تازه (نه برشِ تازه) وارد شود.
+
+
 1. **گیت هزینه:** روی MICRON تست شد و بی‌اثر بود (۵٫۴٫۱). قبل از تکرار روی نماد
    دیگر، اول `atr_spread_hist.py` را بزن و عددی بالای صدک ۶۰ انتخاب کن — وگرنه باز
    هم فقط ۱–۲ معامله حذف می‌شود.
@@ -1495,6 +1521,10 @@ PYTHONPATH=src python3 scripts/bridge_symbols.py --pattern DXY --pattern USDX \
 
 ## ۹) قدم بعدی که منطقی است
 
+> **توجه:** این بخش پیش از §۱۱ نوشته شده و با حکم نهایی جایگزین شده است. تاریخچه است، نه
+> برنامهٔ کاری.
+
+
 **۱. این موتور، این سه نماد: بسته.** درون‌روز در یازده پیکربندی منفی ماند و در سه پیکربندی
 مستقل دقیقاً «منهای هزینهٔ اسپرد» بود (§۵٫۲٫۱۰ و ۵٫۲٫۱۲). تنها چیز مثبت، نگه‌داری شبانه بود
 که در هر دو دوره روی «بدون ۳ برد بزرگ» نمی‌ایستد. چرخاندن پارامتر دوازدهم وقت تلف‌کردن است.
@@ -1548,3 +1578,280 @@ PYTHONPATH=src python3 scripts/bridge_symbols.py --pattern DXY --pattern USDX \
 - **یا پذیرفتنِ نتیجه:** در این ترمینال، با این هزینه‌ها، لبهٔ جهت‌دارِ قابل اثبات وجود ندارد —
   و هر کاری که سود می‌دهد باید از **اجرا** بیاید (هزینه، اسلیپیج، ساعت)، نه از پیش‌بینی جهت.
 
+---
+
+## ۱۲) ضمیمه: هیچ‌چیز از قلم نیفتاده
+
+این بخش فهرستِ بستهٔ کار است: همهٔ ابزارها، همهٔ کامیت‌ها، همهٔ آزمون‌ها، همهٔ خطاها، همهٔ دستورها.
+
+### ۱۲٫۱ همهٔ اسکریپت‌ها
+
+| فایل | کار | فلگ‌های مهم |
+|---|---|---|
+| `_bridge_env.py` | محل واحد URL و کلید API؛ `resolve_url()`، `token_with_source()`، `looks_like_token()`، `prompt_for_token()` (getpass)، `save_token()` با دسترسی ۶۰۰ | — |
+| `bridge_symbols.py` | نام واقعی نمادها روی ترمینال (۲۰۶ نماد، فیلترشده) | `--pattern`, `--add`, `--limit` |
+| `export_bridge_ticks.py` | دانلود تیک/M1 از پل MCP به JSONL روزانه | `--symbol`, `--from`, `--to` |
+| `replay_recorded_ticks.py` | ری‌پلی تیک‌به‌تیک روی دادهٔ ضبط‌شده، با اسپرد واقعی | `--hours`, `--drop-engines`, `--spread-scale`, `--pin-spread` |
+| `simple_report.py` | گزارش پنج‌عددی: معامله، برد/باخت، وین‌ریت، سود خالص، روز | `--short`, `--by-hour`, `--by-month`, `--by-hour-engine`, `--cell-months`, `--worst` |
+| `tick_density.py` | تیک در روز و میانهٔ اسپرد هر ماه | — |
+| `edge_probe.py` | ادامه/بازگشت و حرکت÷اسپرد در چهار افق؛ به تفکیک ساعت و ماه | `--by-hour`, `--by-month` |
+| `session_edge_pnl.py` | سود خالص در پنج ناحیهٔ ساختاری سشن (مرز از خود تیک‌ها) | `--split` |
+| `lead_lag.py` | جهتِ یک نماد روی نماد دیگر، بر حسب اسپرد پیرو، با آزمون دو دوره | `--leader`, `--lags` |
+| `daily_edge.py` | مومنتوم روزانه: اسپرد، درصد قیمت، t، دو نیمه، رهبر، غیرهم‌پوشان، جای‌گشت | `--lookbacks`, `--skip`, `--leader`, `--invert`, `--non-overlap`, `--permute`, `--split` |
+| `xsec_momentum.py` | مومنتوم مقطعی: رتبه‌بندی جهان و خرید برنده‌ها / فروش بازنده‌ها | `--universe`, `--lookback`, `--hold`, `--slice`, `--long-only`, `--permute`, `--split auto` |
+| `dollar_factor.py` | فاکتور دلار از ۴ جفت با علامتِ از پیش تعیین‌شده، ۱۱ سال، یک سری | `--lookbacks`, `--permute`, `--split` |
+| `atr_spread_hist.py` | توزیع ATR÷اسپرد در کندل‌های M5 (انتخاب گیت از داده) | — |
+| `audit_tick_data.py` | بازرسی فایل‌های تیک قبل از نقل هر عدد | — |
+| `ab_compare.py` | جدول مقایسهٔ بازوهای A/B | — |
+| `wave_stats.py` | آمار موج به‌صورت R (ریسک‌نرمال) برای مقایسهٔ بازوها | — |
+| `volatility_regime.py` | نوسان محقق‌شده، اسپرد و سود هر ماه در یک جدول | — |
+| `worst_hours.py` | ساعت‌های ضررده با آمار و ناحیهٔ سشن | — |
+| `forward_watch.py` | واچ فوروارد روزانه: دانلود، ری‌پلی پنجرهٔ دیده‌نشده، ثبت امتیاز | — |
+| `tick_probe.py` | چاپ تیک‌های خام اطراف یک خروج (تشخیص تله‌پورت) | — |
+| `compare_journal_vs_replay` | `compare_journal_ticks.py` / `live_journal_vs_replay.py` — ژورنال زنده در برابر ری‌پلی | — |
+| `snapshot_*`, `ticks_*` | `ticks_summary`, `ticks_tables`, `ticks_rebucket`, `ticks_6m_report`, `paper_symbol_report`, `symbol_engine_audit`, `engine_param_audit`, `exit_reason_audit`, `analyze_v5_json`, `backtest_v5_csv`, `diagnose_bridge_symbol`, `diagnose_mt5_symbol` | گزارش‌های خواندنی روی ژورنال/CSV؛ هیچ‌کدام سفارش باز نمی‌کند |
+
+### ۱۲٫۲ فهرست کامل آزمون‌ها و نتیجهٔ هر کدام
+
+| # | آزمون | عدد کلید | حکم | بخش |
+|---|---|---|---|---|
+| ۱ | موتور درون‌روز، سه نماد، بازوی پایه (۶ ماه) | MICRON ۴۶۲ معامله، ۴۳٫۳٪، +۱٫۹۵$، PF ۱٫۰۰ | مثبت ولی سربه‌سر | §۵٫۱ |
+| ۲ | حذف موتورهای مرده + آزمون هزینه | NAS−۴۷۹$ · ZSCORE برد ۷۵٫۹٪ با سود منفی | حذف شد | §۵٫۲٫۱ |
+| ۳ | فقط M5 + FAST_SHOCK6 | اولین بازوی مثبت با اسپرد واقعی | نوید، نه لبه | §۵٫۲٫۲ |
+| ۴ | گیت نوسان ۸× | تنها بازویی که هر سه آزمون را پاس کرد | بهترین عدد پروژه | §۵٫۲٫۳ |
+| ۵ | آزمون پلاتو (گیت ۶/۸/۱۰) | ۶ منفی · ۸ قوی · ۱۰ ضعیف | پلاتو نیست | §۵٫۲٫۴ |
+| ۶ | گیت ۷ و ۹ | ۷ تا ۱۰ مثبت، قله در ۹ | ناحیه بود، نه قله | §۵٫۲٫۵ |
+| ۷ | فیلتر ساعت (ساختاری) | حذف ساعت‌های بد ضرر را بیشتر کرد | رد | §۵٫۲٫۶ |
+| ۸ | مرز سشن، اندازه‌گیری | پول در دقایق آخر است | کشف | §۵٫۲٫۷ |
+| ۹ | مرز سشن در بازوی پایه | تأیید در دو دوره | بهترین عدد پروژه | §۵٫۲٫۸ |
+| ۱۰ | فرضیهٔ «مدل نویز عوض می‌شود» | قابل تست، ارزان | رد | §۵٫۲٫۹ |
+| ۱۱ | آن ۱۵ دقیقه چیست؟ | **نگه‌داری شبانه**؛ بستن اجباری −۲۱۶٫۹۲$ | بسته | §۵٫۲٫۱۰ |
+| ۱۲ | کف ATR روی حد ضرر | ریسک بهتر (DD −۳۴٪)، لبه نه (PF ۱٫۰۲) | رد | §۵٫۲٫۱۱ |
+| ۱۳ | آزمون نهایی درون‌روز | −۰٫۸$ هر معامله، در سه پیکربندی | پرونده بسته | §۵٫۲٫۱۲ |
+| ۱۴ | کانال شاخص (دقیقه‌ای، ۴۹ جفت) | corr ≤ ۰٫۰۳۲ · سود ≤ ۰٫۰۶ اسپرد | صفر | §۵٫۲٫۱۳ |
+| ۱۵ | مومنتوم روزانه، ۵ نماد | بهترین t = ۱٫۳۳ (طلا، ۶۰ روزه) | زیر آستانه | §۵٫۲٫۱۴ |
+| ۱۶ | مومنتوم مقطعی | −۰٫۶۰ و +۴٫۶۱ اسپرد، t ≤ ۰٫۹۳ | صفر | §۵٫۲٫۱۵ |
+| ۱۷ | کانال دلار، ۳ نگاه | طلا +۳٫۴۸ (t ۱٫۲۱) · یورو +۱٫۹۰ (t ۲٫۱۰) | زیر آستانه / هم‌گویه | §۵٫۲٫۱۵ |
+| ۱۸ | طلا ← دلار، غیرهم‌پوشان | ۶۶ معامله، +۰٫۹۰، t = +۰٫۱۰ | صفر | §۵٫۲٫۱۶ |
+| ۱۹ | نزدک ← میکرون، روزانه | +۰٫۹۵ (t ۱٫۰۰) و +۰٫۹۷ (t ۰٫۹۹) | زیر آستانه | §۵٫۲٫۱۶ |
+| ۲۰ | مقطعی با نمونهٔ درست (۵۸ بازتوازن) | t هر بازتوازن +۰٫۶۰ | صفر | §۵٫۲٫۱۶ |
+| ۲۱ | جای‌گشت روی طلا ← دلار | t ۱٫۲۶ · p ۰٫۱۵۹ | داخل نوسان | §۵٫۲٫۱۷ |
+| ۲۲ | جای‌گشت روی یورو ← دلار | t ۱٫۹۳ · p ۰٫۰۳۰ | تنها p<۰٫۰۵ پروژه | §۵٫۲٫۱۷ |
+| ۲۳ | جای‌گشت مقطعی | t ۰٫۳۹ · p ۰٫۷۰۱ | صفر | §۵٫۲٫۱۷ |
+| ۲۴ | پنج جفت با رهبر دلار | یورو/پوند/استرالیا مثبت، ین/فرانک **آینهٔ منفی** | یک نتیجه + خطای علامت | §۵٫۲٫۱۸ |
+| ۲۵ | مومنتوم خودِ جفت‌ارز، ۱۱ سال | t = −۰٫۱۳ · −۰٫۶۹ · +۰٫۰۱ · +۰٫۵۲ | صفر | §۵٫۲٫۱۸ |
+| ۲۶ | **فاکتور دلار، ۱۱ سال، یک سری** | t ≤ ۰٫۵ · شارپ ≤ ۰٫۰۶ · p ≥ ۰٫۴۳ | **صفر — حکم نهایی** | §۵٫۲٫۱۹ |
+
+
+### ۱۲٫۳ همهٔ خطاها و دام‌ها (تا دوباره تکرار نشوند)
+
+**خطاهای فنی**
+
+| خطا | چه شد | رفع |
+|---|---|---|
+| `DXY_i` و `AAPL_i` وجود ندارند | `symbol not found` | `bridge_symbols.py`؛ جایگزین واقعی: `USDInd_i` |
+| `CRUDEF7_i` منقضی است | فقط ۳۹ کندل D1 | `USOUSD` (WTI indicative) |
+| ستون اسپردِ `symbols_list` همیشه ۰٫۰ | هیچ هزینه‌ای از آن درنمی‌آید | `symbol_info` → `point × spread` |
+| خطای لاتین-۱ | متن فارسی کلیپ‌بورد در هدر HTTP رفت | اعتبارسنجی ASCII + پرامپت `getpass` |
+| HTTP 401 | کلید نبود / غلط بود | `~/.config/trade-mcp/mcp_token` + چاپ منبع کلید |
+| کلید روی خط فرمان | در history و `ps` می‌ماند | `getpass`، ذخیرهٔ اختیاری با ۶۰۰ |
+| باگ `r += phi*r` در آزمون ساختگی | AR(1) نبود، جمع تجمعی؛ گشت تصادفی t = +۶۵ | `r = phi*r`؛ حالا فی=۰٫۲۵ ⇒ p ۰٫۰۴۵ |
+| `--split` در جهانِ کوتاه | ۲ موقعیت در دورهٔ اول | `--split auto` = میانهٔ بازتوازن‌ها |
+| `str.localeCompare` در پایتون نیست | پیش از ارسال گرفته شد | مقایسهٔ رشته‌ای مستقیم |
+| آزمون ساختگی مقطعی با یک بذر | یک بذر تصادفی t = −۲٫۷۵ داد | پنج بذر + آستانهٔ ۲٫۵ |
+| آستانهٔ غلط در `--self-test` اولیه | FAILED | دو شرط: روند t≥۲ و گشت |t|<۲ |
+
+**دام‌های روش‌شناختی (مهم‌تر از خطاهای فنی)**
+
+| دام | چه کرد | درمان |
+|---|---|---|
+| پنجره‌های هم‌پوشان | t را خوش‌بین می‌کند (۱۲۵۱ مشاهده به‌جای ۶۰) | `--non-overlap` + جای‌گشت |
+| شمارش موقعیت به‌جای بازتوازن | ۱۸۸ «نمونه» که ۳۷ مشاهده بود | ستون «t هر بازتوازن» |
+| پنج آزمون همبسته | پنج t = ±۲ که یک چیز بودند | میانگین‌گیری به یک سری |
+| گزارش فقط به اسپرد | «۱٫۸۵ اسپرد» روی طلا = ۰٫۰۱۵٪ قیمت | ستون «٪ قیمت» |
+| بتای بازار به‌جای لبه | هر قاعدهٔ روندی در بازار صعودی سود می‌دهد | جای‌گشت (چرخاندن رهبر/سیگنال) |
+| خطای علامت در جفت‌ارز | ین و فرانک USD/XXX هستند، معکوس‌کردن غلط است | علامت از پیش تعیین‌شده |
+| برشِ پس‌رو | بهترین ساعت/پارامتر از خود داده | ساعت فقط با مکانیزم (مرز سشن) |
+| مقایسهٔ چندگانه | ۶۰ آزمون ⇒ ۳ ردِ غلط انتظار | شمارش صریح: ۱ مشاهده |
+
+
+### ۱۲٫۴ محیط، داده و کلید
+
+| مورد | مقدار |
+|---|---|
+| مخزن (ماشین کاربر) | `~/arena-965dc88e-trade-mcp/` |
+| شاخه | `arena/965dc88e-trade-mcp` |
+| کلید API | `~/.config/trade-mcp/mcp_token` (دسترسی ۶۰۰) |
+| پل | MCP محلی ترمینال الپاری — فقط‌خواندنی برای این کار |
+| `data_ticks/US500_i` | ۱۸۷٬۴۷۸ کندل M1 · اسپرد واقعی ۱٫۴۰ · پین ۹٫۷۵ |
+| `data_ticks/NAS100_i` | ۱۸۹٬۵۵۱ کندل M1 · اسپرد ۴٫۲۰ · پین ۱٫۵۰ |
+| `data_ticks/MICRON` | ۵۱٬۴۰۸ کندل M1 · اسپرد ۰٫۵۷ · پین ۱٫۴۲۵ |
+| `data_ticks/XAUUSD_i` | از ۲۰۲۶-۰۸-۱۰ · اسپرد ۰٫۴۱ |
+| `data_ticks/CRUDE` | پین ۰٫۱۰۷۵ · `CRUDEF7_i` منقضی (۳۹ کندل D1) |
+| D1 روی ترمینال | طلا/یورو/پوند/استرالیایی/ین: ۳٬۰۰۰ کندل (۲۰۱۵) · نزدک/US500/میکرون: ۱٫۱–۱٫۳ هزار · فرانک ۱٫۵ هزار · کانادا ۱٫۳ هزار |
+| هزینهٔ اندازه‌گیری‌شده (D1) | XAUUSD ۰٫۴۱ · US500 ۰٫۹۰ · NAS100 ۱٫۵۰ · MICRON ۰٫۴۹ |
+| هزینهٔ اندازه‌گیری‌شده (ارز) | EURUSD ۰٫۰۰۰۱۶ · GBPUSD ۰٫۰۰۰۱۹ · USDJPY ۰٫۰۲۳ · AUDUSD ۰٫۰۰۰۱۳ |
+
+### ۱۲٫۵ همهٔ دستورهای بازتولید
+
+```bash
+# ── نام واقعی نمادها ────────────────────────────────────────────────
+PYTHONPATH=src python3 scripts/bridge_symbols.py --pattern HAS --limit 300
+
+# ── آزمون‌های جهت، از ارزان به گران ────────────────────────────────
+# ۱) ادامه/بازگشت و حرکت÷اسپرد
+PYTHONPATH=src python3 scripts/edge_probe.py --symbols NAS100_i "MICRON TECH CFD_i" --by-hour --by-month
+# ۲) کانال رهبر→پیرو (دقیقه‌ای)
+PYTHONPATH=src python3 scripts/lead_lag.py --leader NAS100_i --symbols "MICRON TECH CFD_i" --lags 0 1 2 5
+# ۳) مومنتوم روزانه
+PYTHONPATH=src python3 scripts/daily_edge.py --symbols XAUUSD_i US500_i --lookbacks 1 5 20 60 --split 2023-01-01
+# ۴) همان، با رهبر و آزمون جای‌گشت
+PYTHONPATH=src python3 scripts/daily_edge.py --symbols EURUSD_i --leader USDInd_i --invert     --lookbacks 20 --permute 200 --split 2023-06-01
+# ۵) غیرهم‌پوشان (نمونهٔ مستقل)
+PYTHONPATH=src python3 scripts/daily_edge.py --symbols XAUUSD_i --lookbacks 20 --non-overlap --split 2023-01-01
+# ۶) مومنتوم مقطعی
+PYTHONPATH=src python3 scripts/xsec_momentum.py --universe fx --lookback 60 --hold 21 --split auto --permute 200
+# ۷) فاکتور دلار، ۱۱ سال
+PYTHONPATH=src python3 scripts/dollar_factor.py --lookbacks 5 20 60 --permute 400
+
+# ── آزمون خودکار ریاضی (بدون ترمینال، بدون کلید) ───────────────────
+PYTHONPATH=src python3 scripts/daily_edge.py --self-test
+PYTHONPATH=src python3 scripts/xsec_momentum.py --self-test
+PYTHONPATH=src python3 scripts/dollar_factor.py --self-test
+```
+
+### ۱۲٫۶ واژه‌نامهٔ واحدها
+
+| واحد | معنی | چرا مهم است |
+|---|---|---|
+| **اسپرد** | سود هر معامله ÷ هزینهٔ اسپرد همان نماد | تنها واحدی که با هزینه قابل مقایسه است |
+| **٪ قیمت** | همان سود به درصد قیمت نماد | اسپرد تنها گمراه می‌کند: ۱٫۸۵ اسپرد طلا = ۰٫۰۱۵٪ |
+| **t** | میانگین ÷ (انحراف معیار ÷ √n) | با پنجرهٔ هم‌پوشان خوش‌بین است؛ با جای‌گشت تصحیح می‌شود |
+| **p (جای‌گشت)** | چند بار رهبر/سیگنالِ **چرخانده‌شده** به‌همان خوبی عمل کرد | بتای بازار را در هر دو طرف آزمون نگه می‌دارد |
+| **بازتوازن** | یک روزِ رتبه‌بندی در مومنتوم مقطعی | نمونهٔ واقعی، نه تعداد موقعیت‌ها |
+| **غیرهم‌پوشان** | هر k روز یک معامله، بدون هم‌پوشانی | نمونهٔ مستقل؛ تعداد کم می‌شود ولی t صادق است |
+| **bps** | یک‌صدمِ واحد پایه (۰٫۰۰۰۱) | برای مقایسهٔ فاکتور دلار با خودش |
+| **🚩** | هر سه شرط با هم: |سود| ≥ ۱ اسپرد، |t| ≥ ۲، هر دو نیمه هم‌علامت | علامت «قبول»؛ پس از افزودن جای‌گشت، p < ۰٫۰۵ هم شرط شد |
+
+### ۱۲٫۷ جمع‌بندی یک‌خطی
+
+**حدود ۶۰ آزمون، یک p<۰٫۰۵ که با دادهٔ بیشتر مرد، و یک دلیلِ اندازه‌گیری‌شده: جهت در قیمت نیست (۴۹٪ ادامه). در این ترمینال و با این هزینه‌ها، لبهٔ جهت‌دارِ قابل اثبات وجود ندارد؛ آنچه سود می‌دهد از اجرا می‌آید — هزینه، اسلیپیج، ساعت — نه از پیش‌بینی جهت.**
+
+
+### ۱۲٫۸ تاریخ کامل کامیت‌ها
+
+مجموع: **111** کامیت تا `c6ca88a`.
+
+| کامیت | تاریخ | کار |
+|---|---|---|
+| `c6ca88a` | 2026-12-11 | docs: final verdict -- eleven years of the dollar factor killed the only surviving candidate; 1 hit out of ~60 tests is fewer than chance |
+| `04f15d3` | 2026-12-11 | feat(research): dollar factor tester -- five pairs were one result and one sign error; audit the quoting convention, average into a single series over eleven years, and prove the null is wide |
+| `da1e7cc` | 2026-12-11 | feat(research): permutation test for own-signal momentum, record that the rotated null is conservative (AR(1) phi=0.08: naive t 1.94 -> p 0.11) and that one p<0.05 out of ~60 tests is fewer than chance |
+| `7119149` | 2026-12-11 | feat(research): permutation tests -- rotate the leader / randomise the ranking to separate skill from market beta; both validated against planted and null signals |
+| `71ffd72` | 2026-12-11 | fix(report): count rebalances, not positions, as the sample -- positions opened the same day are one observation; auto split; record the dollar-channel results and the DXY/EUR tautology |
+| `36e1a8d` | 2026-12-11 | feat(research): daily horizon measured -- 60-day momentum positive on 4 of 4 symbols but no /t/>=2; add --leader/--invert, --non-overlap and a cross-sectional momentum tester |
+| `569c5cf` | 2026-12-11 | feat(bridge): ask for the key in the terminal instead of on the command line -- getpass prompt, validation, optional 0600 save |
+| `4ed45eb` | 2026-12-11 | fix(bridge): validate the API key instead of trusting the clipboard -- a pasted sentence broke the latin-1 header with a misleading error; print where the key came from |
+| `9313fa2` | 2026-12-11 | feat(research): index channel is flat (/corr/<=0.03, edge 0.06 spread) at the minute scale; add daily_edge (D1 momentum with t-stat and two halves) plus a shared bridge token resolver that fixes the 401 |
+| `393eacf` | 2026-12-11 | feat(bridge): bridge_symbols -- read the terminal's real symbol names instead of guessing; note that DXY_i/AAPL_i do not exist there |
+| `0787fff` | 2026-12-11 | feat(probe): lead_lag -- the only remaining source of direction, measured in the follower's spread, with the two-period split |
+| `8378c50` | 2026-12-11 | docs(report): final intraday test fails with the close boundary fixed (+29.95 -> -216.92 once overnight carry is removed); regime hypothesis fails the two-period test; the parameter file is closed |
+| `63dc1b0` | 2026-12-11 | docs(report): ATR stop floor fixes risk shape (DD -34%, win +4.4pt) but not edge (PF 1.02); flat-at-close was anchored two hours past the feed's end -- require --close-hour in the UTC frame and warn |
+| `69a4b52` | 2026-12-11 | docs(report): the closing-15m bucket is a 17.7h overnight hold, not a session edge (median 1061 min, trail_sl); intraday is a stable -0.8$/trade across three configs; close the gate line |
+| `7449b65` | 2026-12-11 | docs(report): fix the drop-arm total (594 trades, -24.88), the closing 15m carries the whole difference |
+| `66321ae` | 2026-12-11 | docs(report): base and drop arms confirm the closing 15 minutes (55 trades, +375, ex-top3 +81); NAS rollover cut changes per-trade PnL by 0.008$; regime hypothesis gets a pre-declared ATR-stop test |
+| `5d8d821` | 2026-12-11 | feat(report): session_edge_pnl --split for the two-period test, plus median hold and dominant exit reason per bucket |
+| `2e6862b` | 2026-12-11 | docs(report): session-edge measured -- edges are the cheapest hours by move/spread (prediction refuted), removing them hurts both arms, and 76% of trades in the middle are flat while ~3 closing trades carry the total |
+| `c9dddb5` | 2026-12-11 | feat(probe): structural session-edge measurement -- edge_probe --by-hour plus session_edge_pnl, boundary detected from ticks so DST cannot fake it |
+| `c662cff` | 2026-12-11 | docs(report): ex-top3 shrinks the band to gates 8-9 (gate 9 best on every axis); crude gate is untestable, not negative; add hour-filter test design |
+| `2d3c0c8` | 2026-12-11 | docs(report): gates 7 and 9 measured -- it is a band (7..10 positive, peak at 9), not a lone peak; crude does not transfer |
+| `2b9c697` | 2026-12-11 | docs(report): the plateau test fails -- gate 6 negative, 8 strong, 10 weak; 85% of the gap is trade selection |
+| `484762b` | 2026-12-11 | docs(report): gate 8x on MICRON -- first arm that passes all three tests, and the cost/R mechanism |
+| `7b79858` | 2026-12-11 | docs(report): monthly volatility vs P&L (r=0.72) and the fact that October+December are M5-only |
+| `042d6fe` | 2026-12-11 | feat(diag): edge_probe --by-month (spread, average move, continuation per month); report the spread vs volatility finding |
+| `9cd4a0e` | 2026-12-11 | docs(report): the two-engine arm -- first positive net at real spread, and the H1/H2 split in four arms |
+| `e86c9dc` | 2026-12-11 | feat(forward): daily walk-forward watch -- export, replay the unseen window, log the score |
+| `003168b` | 2026-12-11 | docs(report): MACRO_WAVE removal, the cost what-if and the two-period split |
+| `2f6e48e` | 2026-12-11 | fix(replay): a dropped engine must leave the engines dict too -- SHOCK10 was re-appended and traded once |
+| `812c38b` | 2026-12-11 | feat(replay): --drop-engines removes a whole engine from the suite (test MACRO_WAVE removal) |
+| `d692c0b` | 2026-12-11 | feat(replay): --spread-scale, a cost what-if that scales only the quoted spread |
+| `7397c92` | 2026-12-11 | docs(report): NAS100 gate arms (6x/8x/M5-only); correct FAST_SHOCK6 net on the index |
+| `792a353` | 2026-12-11 | feat(diag): atr_spread_hist -- pick the entry gate from the ATR/spread distribution; record the inert gate result |
+| `6801f86` | 2026-12-11 | docs(report): full work log -- tick export from Alpari, data paths, every engine, every command and every number |
+| `4436a57` | 2026-12-11 | fix(export): Config carries MCP_URL/MCP_TOKEN so tick export needs no flags; simple_report --help; ignore data_ticks/out |
+| `c7ff7f1` | 2026-12-11 | feat(m5): --min-atr-spread entry gate, the cost filter |
+| `d27e893` | 2026-12-10 | feat(diag): explicit close hour for the flatten window; show the feed's real tick hours |
+| `b9376d6` | 2026-12-10 | feat(m5): flat-before-close -- close inside the session and never carry a position across it |
+| `aa5efc8` | 2026-12-10 | feat(diag): edge_probe -- continuation vs reversion and move/spread ratio per horizon |
+| `4be32f6` | 2026-12-10 | feat(replay): --hours SYMBOL=10,14-16 overrides the session gate for a real hour-filter test |
+| `e3867b7` | 2026-12-10 | feat(diag): tick_density -- ticks per day and median spread per month |
+| `29fac30` | 2026-12-10 | feat(report): --cell-months shows each engine-hour cell month by month |
+| `c38a12b` | 2026-12-10 | feat(report): --by-hour-engine screen: net per (hour, engine) with a 15-trade floor |
+| `31d4492` | 2026-12-10 | feat(report): --by-month per engine; net without the best trade(s) |
+| `d33ac5c` | 2026-12-10 | feat(report): net without the best trade(s) -- is the edge or one lucky fill |
+| `610044a` | 2026-12-10 | fix(report): bucket hours in the engine's own frame; add the two-period comparison table |
+| `1cfedb2` | 2026-12-10 | feat(report): --by-hour breakdown in broker-server time with best/worst hours |
+| `ef69fb4` | 2026-12-10 | feat(report): --short prints only trades, W/L, win%, net and days |
+| `bf6ae9c` | 2026-12-10 | fix(wrapper): apply the M5 latency knobs to the engine the wrapper builds; add --giveback-atr |
+| `a7d8124` | 2026-12-10 | feat(diag): tick_probe prints the raw ticks around an exit and flags teleports |
+| `21e40eb` | 2026-12-10 | feat(report): show entry/exit times, prices and dollars lost beyond the stop in --worst |
+| `dce2f71` | 2026-12-10 | docs(report): clean per-symbol, per-engine PnL tables for the nine-day replay |
+| `bf394bd` | 2026-12-10 | feat(report): per-trade average, non-stop worst loss, --worst N listing |
+| `e6bf613` | 2026-12-10 | feat(report): plain per-engine PnL report (trades, wins, losses, win%, net, days) |
+| `9008d9c` | 2026-12-10 | fix(audit): scale the legacy diagnostic fields back to native units; show per-engine coverage |
+| `cd8fee6` | 2026-12-10 | diag(engines): freeze the entry stop and ATR on the legacy engines' close records |
+| `d37e323` | 2026-12-10 | vendor the legacy suite engines for the stop audit |
+| `b70fea9` | 2026-12-10 | fix(audit): measure risk from stop_initial, not the trail-moved stop_at_entry |
+| `f14e890` | 2026-12-10 | vendor the live engine sources for the sizing audit |
+| `b508110` | 2026-12-10 | feat(audit): risk distribution percentiles and a correct coverage row |
+| `638ba7f` | 2026-12-10 | feat(audit): stop distance at entry/initial/final and field coverage in wave stats |
+| `eb5387f` | 2026-12-10 | feat(audit): per-engine R breakdown in wave stats |
+| `b37bd56` | 2026-12-10 | feat(audit): risk-normalised (R-multiple) wave stats so arms can be compared without the sizing confound |
+| `0895baf` | 2026-12-10 | feat(audit): --keys to list the fields each replay wave carries |
+| `5f771f9` | 2026-12-10 | feat(audit): break-even win rate and margin rows in the A/B table |
+| `fd6de99` | 2026-12-10 | feat(replay): pin the reference spread so runs on different tick windows stay comparable |
+| `e8eb84d` | 2026-12-10 | feat(audit): exit-reason counts per A/B arm |
+| `e0d14b7` | 2026-12-10 | fix(audit): show a dash when an arm JSON carries no wave list |
+| `b7c1624` | 2026-12-10 | feat(audit): avg win/loss and payoff ratio columns in the A/B table |
+| `a8cc5cf` | 2026-12-10 | feat(audit): A/B arm comparison table, one table per symbol |
+| `e179f49` | 2026-12-10 | feat(replay): --sl-min-atr to run the ATR stop A/B inside the tick replay |
+| `a3d36fb` | 2026-12-10 | feat(audit): realised stop-loss leakage vs the designed constant risk, per symbol |
+| `6efd82a` | 2026-12-10 | feat(audit): per-symbol exit-reason table from the live journal |
+| `9d1c69a` | 2026-12-10 | fix(journal): recognise more engine/model field names when reading trade rows |
+| `aa730a6` | 2026-12-10 | feat(audit): --brief one-line-per-symbol output for the engine audit |
+| `42f0bca` | 2026-12-10 | perf(replay): day-windowed tick loading, skip needless 10M sort, lazy M1 context, timing |
+| `8736f40` | 2026-12-10 | feat(report): per-symbol model selection in the 6m tick report |
+| `f063002` | 2026-12-10 | feat(audit): per-symbol engine audit and per-symbol model selection in replay |
+| `a8f1a54` | 2026-12-10 | feat(audit): live-journal vs replay comparison + optional broker-hours gating in replay |
+| `23f44a9` | 2026-12-10 | feat(audit): causal (no look-ahead) volatility scaling for the ATR A/B test |
+| `0c34639` | 2026-12-10 | feat(audit): monthly volatility/spread vs PnL table, and engine constant dump for the fixed-stop question |
+| `da841d0` | 2026-12-10 | feat(audit): date window filter (--from/--to/--last-days) for the tables |
+| `4d58b9d` | 2026-12-10 | feat(audit): tables by broker server hour with London/New York mapping and session table |
+| `c56a920` | 2026-12-10 | feat(audit): tables-only output (monthly + hourly per symbol: trades, wins, losses, win%, gross profit/loss, net, PF) |
+| `54b82db` | 2026-12-10 | feat(audit): re-bucket the finished run by New York hour and simulate hour cuts |
+| `1e96164` | 2026-12-10 | feat(audit): compact terminal summary; do not count the in-progress export day as a data gap |
+| `097bc03` | 2026-12-10 | feat(audit): six-month real-tick report per symbol/month/hour with data audit and DST verdict |
+| `7848e5a` | 2026-12-10 | feat(audit): page MT5 tick history over the bridge and replay 1s ticks with build-up M1 context |
+| `a3018ed` | 2026-12-10 | fix(audit): show tick response structure and data_available_from |
+| `322e3d1` | 2026-12-10 | feat(audit): print tool schemas and optionally cache the MCP key (0600) |
+| `844df06` | 2026-12-10 | feat(audit): wait for the MCP key to be copied, then read it from the Linux clipboard |
+| `5b7c82d` | 2026-12-10 | feat(audit): load MCP token from .env; per-symbol loss-hour blocks with t-stats and ET sessions |
+| `8564aec` | 2026-12-10 | feat(audit): Linux-side MT5 symbol/history diagnostic through the native MCP bridge |
+| `9d7c923` | 2026-12-10 | docs: real-tick validation vs journal and the 6-month data limit |
+| `4230c44` | 2026-12-10 | feat(audit): compare recorded-tick replay with the live journal on the same window |
+| `f501190` | 2026-12-10 | feat(audit): recorded-tick replay without session resets + MT5 symbol diagnostic |
+| `58826bb` | 2026-12-10 | docs: per-symbol monthly and hourly win-rate statistics with Wilson CI |
+| `548a52c` | 2026-12-10 | docs: record corrected six-month Alpari results and verdict |
+| `e59d63d` | 2026-12-10 | fix(report): show inf instead of 0.00 PF for a month with no losses |
+| `7c87c8f` | 2026-12-10 | chore(run): add one-shot 6-month replay runner for a clean clone |
+| `cbe0f55` | 2026-12-10 | fix(replay): per-bar spread + live sizing; add monthly P&L table and hourly histogram |
+| `f3337a9` | 2026-12-10 | fix(replay): match live session handling; document first 6-month run |
+| `6b6f5c9` | 2026-12-10 | docs: troubleshoot MT5 export error 4401 |
+| `d1c9665` | 2026-12-10 | docs: fix typo |
+| `91bf56b` | 2026-12-10 | docs: 9-day hourly results for the three candidate symbols |
+| `4c7f7df` | 2026-12-10 | feat(report): hour x day matrix and configurable bad-hour threshold |
+| `f7584ca` | 2026-12-10 | feat: hourly/engine breakdown, symbol filter, and offline V5 6-month CSV replay |
+| `2e25e55` | 2026-12-10 | docs: final 951-trade, 9-day per-symbol/day P&L report (Asia/Tehran) |
+| `846e245` | 2026-12-10 | feat(report): add --matrix compact symbol x day tables |
+| `d210a94` | 2026-12-10 | docs+tool: trace tick/journal commits and build merged per-symbol daily P&L report |
+| `fe4407a` | 2026-11-12 | Merge pull request #2 from enigmafarsco-lang/arena/1d5093ca-trade-mcp |
