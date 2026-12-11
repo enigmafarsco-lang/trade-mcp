@@ -803,5 +803,6 @@ def test_a_stale_file_says_how_to_fix_it(tmp_path):
     os.utime(csv, (old, old))
     out = sa._csv_clock_check(str(d), "BRN_i")
     assert out["stale"] is True
+    assert "scripts/setup_mql5" in out["verdict"]      # one command, not a menu path
     assert "ExportSymbolsM1" in out["verdict"]
     assert "--refresh-layout" in out["verdict"]

@@ -440,14 +440,27 @@ proسسه در `state=S waiting-on=do_select` گیر کرده بود. دامپ `
 2. `TradeMCPFile.mq5` را در `MQL5/Experts` همان‌طور.
 3. می‌گوید `.ex5` از `.mq5` قدیمی‌تر است یا نه.
 
-تنها کاری که هیچ اسکریپتی نمی‌تواند بکند **کامپایل** است: فایل `.mq5` تا وقتی در
-MetaEditor با **F7** کامپایل نشود اجرا نمی‌شود. پس روال کامل:
+کامپایل هم اسکریپتی است (`wine … metaeditor64.exe /compile:`)؛ `restart_all`
+هم کپی و کامپایل را انجام می‌دهد. روال کامل:
 
 ```bash
-cd ~/trade-mcp && bash scripts/restart_all          # کپی + گزارش وضعیت .ex5
-# MetaEditor (F4) -> ExportSymbolsM1.mq5 -> F7 (Compile)
-# MT5 -> Navigator -> Scripts -> ExportSymbolsM1
+cd ~/trade-mcp && bash scripts/setup_mql5     # کپی + کامپایل با wine (F7 دستی لازم نیست)
+# MT5 -> Navigator -> Scripts -> ExportSymbolsM1   (فقط همین یک کار دستی می‌ماند)
 ```
+
+`setup_mql5` همین دو کار را می‌کند:
+
+```bash
+wine "<prefix>/drive_c/Program Files/MetaTrader 5/metaeditor64.exe" \
+     /compile:"C:/Program Files/MetaTrader 5/MQL5/Scripts/ExportSymbolsM1.mq5" \
+     /log:"C:/Program Files/MetaTrader 5/MQL5/Scripts/ExportSymbolsM1.compile.log"
+```
+
+با `WINEPREFIX` همان prefixی که `drive_c` را دارد؛ اگر `WINEPREFIX` همراه مسیر
+`C:/…` داده نشود، متاتریدر داخل `~/.wine` کامپایل می‌کند و `.ex5` جایی می‌افتد
+که ترمینال نگاه نمی‌کند — همان اشتباهی که نباید تکرار شود. اگر `wine` روی PATH
+نبود یا `metaeditor64.exe` پیدا نشد، اسکریپت صریح می‌گوید «دستی F7 بزن»، نه
+اینکه ساکت رد شود.
 
 مقادیر دیالوگ، عیناً همان‌هایی که فایل اعلام می‌کند (فایل ۷ ورودی دارد؛ اگر
 ۴–۵ ورودی دیدی، نسخهٔ قدیمی است):

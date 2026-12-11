@@ -15,6 +15,91 @@
 #
 # Sourced by scripts/restart_all.sh and scripts/restart_studio.sh.
 
+# Terminal path inside the Windows prefix, e.g.
+#   /media/joshua/Linux/Trade/MT5/prefix/drive_c
+# The MQL5 folder is at <prefix>/drive_c/Program Files/MetaTrader 5/MQL5.
+mql5_prefix_of() {
+  local files_dir="$1" mql5
+  mql5="$(dirname "$files_dir")"          # .../MetaTrader 5/MQL5
+  printf '%s\n' "$(dirname "$mql5")"      # .../MetaTrader 5
+}
+
+# Compile one .mq5 with the terminal's own MetaEditor under Wine.
+#
+#   metaeditor64.exe /compile:"C:\...\file.mq5" /log:"C:\...\file.log"
+#
+# This is the step that turns a copied file into something MetaTrader can run.
+# It was a chat instruction ("F7 in MetaEditor") for a long time, which is why
+# the operator could be running a two-inputs-older script while the repo was
+# correct (2026-12-11). A script can do it; F7 is only the manual fallback.
+mql5_compile_one() {
+  local mq5="$1" terminal_dir="$2" label="$3"
+  local exe log win_mq5 win_log
+  case "$(uname -s)" in
+    Linux*)  ;;
+    *) printf '     %s: not Linux — compile by hand (F7)\n' "$label"; return 0 ;;
+  esac
+  if [ -n "${MT5_WINE:-}" ]; then
+    :
+  elif command -v wine >/dev/null 2>&1; then
+    MT5_WINE=wine
+  elif command -v wine64 >/dev/null 2>&1; then
+    MT5_WINE=wine64
+  else
+    printf '     %s: no wine on PATH -> compile by hand in MetaEditor (F7)\n' "$label"
+    return 0
+  fi
+  if [ ! -f "$mq5" ]; then
+    printf '     %s: %s not found — nothing to compile\n' "$label" "$mq5"
+    return 1
+  fi
+  exe=""
+  for cand in metaeditor64.exe metaeditor.exe; do
+    if [ -f "$terminal_dir/$cand" ]; then exe="$terminal_dir/$cand"; break; fi
+  done
+  if [ -z "$exe" ]; then
+    printf '     %s: no metaeditor*.exe next to the terminal -> compile by hand (F7)\n' "$label"
+    return 0
+  fi
+  # Wine needs BOTH a Windows path (C:/...) and the prefix that owns that C:.
+  # Passing the path without WINEPREFIX makes MetaEditor compile inside ~/.wine,
+  # where the terminal will never look — the .ex5 silently lands nowhere. The
+  # prefix is the parent of the drive_c that holds this terminal.
+  local prefix_root
+  prefix_root="$(printf '%s' "$terminal_dir" | sed -n 's|\(.*/drive_c\)/.*|\1|p')"
+  win_mq5="$(printf '%s' "$mq5" | sed 's|.*/drive_c/|C:/|')"
+  win_log="${win_mq5%.mq5}.compile.log"
+  local wnprefix="${MT5_WINEPREFIX:-}"
+  if [ -z "$wnprefix" ] && [ -n "$prefix_root" ]; then
+    wnprefix="$(dirname "$prefix_root")"
+  fi
+  if [ -z "$prefix_root" ] && [ -z "$wnprefix" ]; then
+    printf '     %s: path is not inside a wine drive_c and no WINEPREFIX given -> F7\n' "$label"
+    return 1
+  fi
+  if [ -n "$wnprefix" ]; then
+    WINEPREFIX="$wnprefix" "$MT5_WINE" "$exe" "/compile:$win_mq5" "/log:$win_log" \
+      >/dev/null 2>&1
+  else
+    "$MT5_WINE" "$exe" "/compile:$win_mq5" "/log:$win_log" >/dev/null 2>&1
+  fi
+  local rc=$?
+  local logfile="${mq5%.mq5}.compile.log"
+  if [ -f "${mq5%.mq5}.ex5" ] && [ "${mq5%.mq5}.ex5" -nt "$mq5" ]; then
+    printf '     %s: compiled -> %s.ex5\n' "$label" "$(basename "${mq5%.mq5}")"
+    return 0
+  fi
+  if [ -f "$logfile" ]; then
+    printf '     %s: compile FAILED (exit %s) — last lines of %s:\n' \
+      "$label" "$rc" "$logfile"
+    tail -n 6 "$logfile" | sed 's/^/       /'
+  else
+    printf '     %s: compile FAILED (exit %s), no .log written — run MetaEditor by hand (F7)\n' \
+      "$label" "$rc"
+  fi
+  return 1
+}
+
 # Symbol: path
 mql5_deploy_one() {
   local src="$1" dst_dir="$2" label="$3"
@@ -69,8 +154,12 @@ mql5_deploy_all() {
   local repo
   repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   printf '[MQL5] %s\n' "$mql5"
+  local terminal
+  terminal="$(mql5_prefix_of "$files_dir")"
   mql5_deploy_one "$repo/champions-offline/research/champions_upgrade/ExportSymbolsM1.mq5" \
     "$mql5/Scripts" "M1 exporter"
+  mql5_compile_one "$mql5/Scripts/ExportSymbolsM1.mq5" "$terminal" "M1 exporter"
   mql5_deploy_one "$repo/mt5-connector/TradeMCPFile.mq5" \
     "$mql5/Experts" "EA"
+  mql5_compile_one "$mql5/Experts/TradeMCPFile.mq5" "$terminal" "EA"
 }

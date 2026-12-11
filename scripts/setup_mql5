@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Put the repo's MQL5 files into MetaTrader, compile them through Wine, and say
+# what is left to do (which is: run the exporter once, on a chart).
+#
+#   bash scripts/setup_mql5
+#   bash scripts/setup_mql5 --only-export
+#
+# Why this is a script and not a sentence in a chat: MetaTrader reads its own
+# MQL5 folder, a git pull never writes there, and a copied .mq5 does nothing
+# until it is compiled. Both steps are scriptable (cp + metaeditor64.exe
+# /compile under Wine); the only manual part left is dragging the compiled
+# script onto a chart, which is what the operator always did.
+set -u
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+FD="${TRADE_MCP_FILES_DIR:-${FILES_DIR:-}}"
+if [ -z "$FD" ]; then
+  FD="/media/joshua/Linux/Trade/MT5/prefix/drive_c/Program Files/MetaTrader 5/MQL5/Files"
+fi
+if [ ! -d "$FD" ]; then
+  printf 'MQL5/Files not found: %s\n' "$FD" >&2
+  printf 'set TRADE_MCP_FILES_DIR to the terminal MQL5/Files folder\n' >&2
+  exit 1
+fi
+. "$REPO/scripts/lib_mt5_deploy.sh"
+MQL5="$(dirname "$FD")"
+mql5_deploy_all "$FD"
+cat <<'TXT'
+
+next (one time, in MetaTrader):
+  Navigator -> Scripts -> ExportSymbolsM1   (drag on any chart)
+  inputs: InpSymbols=XAUUSD_i,BRN_i,BITCOIN_i,ETHEREUM_i
+          InpFrom=D2024.01.01 00:00, InpTo=0, InpDays=1096
+          InpServerOffsetHours=2, InpServerOffsetAuto=false
+          InpSuffix=_m1_2024_2026.csv
+  it prints "DONE: N/N symbols exported" in the Experts tab.
+then:
+  bash scripts/restart_all          # engines start on the fresh layout
+TXT

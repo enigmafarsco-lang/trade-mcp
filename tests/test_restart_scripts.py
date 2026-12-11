@@ -300,3 +300,64 @@ def test_restart_all_deploys_before_starting():
     assert "lib_mt5_deploy.sh" in script
     assert script.index("mql5_deploy_all") < script.index("restart_studio.sh")
     assert "git pull" in script
+
+
+def _fake_wine(tmp_path):
+    """A stand-in for wine that behaves like MetaEditor /compile."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    wine = bindir / "wine"
+    wine.write_text(
+        '#!/usr/bin/env bash\n'
+        'for a in "$@"; do case "$a" in /compile:*) win="${a#/compile:}";; '
+        '/log:*) wl="${a#/log:}";; esac; done\n'
+        'unix="$WINEPREFIX/drive_c/${win#C:/}"\n'
+        '[ -f "$unix" ] || { echo "missing $unix" >&2; exit 2; }\n'
+        'printf "ok\\n" > "$WINEPREFIX/drive_c/${wl#C:/}"\n'
+        ': > "${unix%.mq5}.ex5"\n'
+        'echo "$WINEPREFIX" > "$0.prefix"\n')
+    wine.chmod(0o755)
+    return bindir
+
+
+def test_the_script_compiles_the_mq5_through_wine(tmp_path):
+    """Compiling is the step that was left as "press F7" for the operator.
+
+    metaeditor64.exe /compile:... needs a Windows path AND the WINEPREFIX that
+    owns that C: — passing the path alone compiles into ~/.wine, where the
+    terminal never looks and the .ex5 silently lands nowhere.
+    """
+    import os, subprocess
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    term = tmp_path / "prefix" / "drive_c" / "Program Files" / "MetaTrader 5"
+    (term / "MQL5" / "Files").mkdir(parents=True)
+    (term / "metaeditor64.exe").write_bytes(b"")
+    bindir = _fake_wine(tmp_path)
+
+    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}")
+    out = subprocess.run(
+        ["bash", "-c",
+         f'. "{root}/scripts/lib_mt5_deploy.sh" && mql5_deploy_all "{term}/MQL5/Files"'],
+        capture_output=True, text=True, check=True, env=env).stdout
+    assert "compiled -> ExportSymbolsM1.ex5" in out
+    assert "compiled -> TradeMCPFile.ex5" in out
+    assert (term / "MQL5" / "Scripts" / "ExportSymbolsM1.ex5").is_file()
+    # the prefix travelled with the command, or the ex5 would land in ~/.wine
+    assert (bindir / "wine.prefix").read_text().strip() == str(tmp_path / "prefix")
+
+
+def test_without_wine_the_script_says_so_instead_of_pretending(tmp_path):
+    import os, subprocess
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    term = tmp_path / "prefix" / "drive_c" / "Program Files" / "MetaTrader 5"
+    (term / "MQL5" / "Files").mkdir(parents=True)
+    (term / "metaeditor64.exe").write_bytes(b"")
+    env = dict(os.environ, PATH="/usr/bin:/bin")
+    out = subprocess.run(
+        ["bash", "-c",
+         f'. "{root}/scripts/lib_mt5_deploy.sh" && mql5_deploy_all "{term}/MQL5/Files"'],
+        capture_output=True, text=True, check=True, env=env).stdout
+    assert "no wine on PATH" in out
+    assert not (term / "MQL5" / "Scripts" / "ExportSymbolsM1.ex5").exists()

@@ -625,9 +625,9 @@ def _csv_clock_check(files_dir: str, symbol: str) -> dict[str, Any] | None:
     elif stale:
         verdict = (f"the newest bar in it is {age_h:g} h old, so it CANNOT confirm "
                    "today's clock, and the layout learnt from it describes that older "
-                   "day. In MT5 run the export that is in the repo "
-                   "(champions-offline/research/champions_upgrade/ExportSymbolsM1.mq5, "
-                   "copied to MQL5/Scripts and compiled): InpSymbols=" + symbol +
+                   "day. Run bash scripts/setup_mql5 (copies ExportSymbolsM1.mq5 "
+                   "into MQL5/Scripts and compiles it through wine), then in MT5 run "
+                   "Navigator -> Scripts -> ExportSymbolsM1 with InpSymbols=" + symbol +
                    ", InpFrom=D2024.01.01 00:00, InpTo=0, InpDays=1096, "
                    "InpServerOffsetHours=2, InpServerOffsetAuto=false, "
                    "InpSuffix=_m1_2024_2026.csv — then start the engine with "

@@ -440,8 +440,9 @@ class LiveTrader:
         if not self.a.history_csv:
             raise SystemExit(
                 "STOP: no layout file and no --history-csv to compute it from. "
-                "Export M1 history with ExportSymbolsM1.mq5 and pass "
-                "--history-csv /path/to/XAUUSD_i_M1.csv")
+                "Copy + compile the exporter (bash scripts/setup_mql5), run it once "
+                "in MT5 (Navigator -> Scripts -> ExportSymbolsM1), then pass "
+                f"--history-csv \"<MQL5/Files>/{self.symbol}_m1_2024_2026.csv\"")
         csv_path = Path(self.a.history_csv).expanduser()
         self.log(f"computing layout from {csv_path} (baseline replay, "
                  f"{self.a.risk}% risk) — this can take a few minutes…")
