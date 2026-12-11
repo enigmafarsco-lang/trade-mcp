@@ -13,7 +13,9 @@
 #
 # Usage:
 #   bash scripts/restart_studio.sh                 # pull + start
-#   PULL=0 bash scripts/restart_studio.sh          # start only, no network
+#   PULL=0 bash scripts/restart_studio.sh          # start only (used by
+#                                                  # restart_all.sh, which
+#                                                  # already pulled)
 #   STUDIO_PORT=8796 bash scripts/restart_studio.sh
 #   START_MT5=1 STAT=...                           # see scripts/boot_champions.sh
 #

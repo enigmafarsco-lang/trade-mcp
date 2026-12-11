@@ -14,21 +14,30 @@ def _read(name: str) -> str:
     return (ROOT / name).read_text(encoding="utf-8")
 
 
-def test_restart_all_runs_stop_then_pull_then_start():
+def test_restart_all_pulls_then_stops_then_starts_without_options():
+    """One command: latest code downloaded, old app stopped, new app started.
+
+    The user's rule (2026-12-11): no switches, no questions, no optional paths.
+    The pull comes first so a failed download leaves the running session alive.
+    """
     s = _read("restart_all.sh")
-    i_studio = s.index('run bash "$REPO/scripts/stop_studio.sh"')
-    i_engines = s.index('bash "$REPO/scripts/stop_engines.sh"')
     i_pull = s.index('git pull --ff-only --no-rebase origin "$BRANCH"')
+    i_studio = s.index('bash "$REPO/scripts/stop_studio.sh"')
+    i_engines = s.index('bash "$REPO/scripts/stop_engines.sh"')
     i_start = s.index('exec bash "$REPO/scripts/restart_studio.sh"')
-    assert i_studio < i_engines < i_pull < i_start
-    # the four steps are labelled so the user can see which one is running
-    for label in ("=== 1/4 stop the Studio", "=== 2/4 stop the engines",
-                  "=== 3/4 download the new code", "=== 4/4 start the Studio"):
-        assert label in s
-    # the ritual passes no engine flag: starting them is the Studio's own job
-    # now (it auto-starts all four once the EA answers), so an update never
-    # decides which symbols trade.
-    assert "--start-champion" not in s and "--start-engines" not in s
+    assert i_pull < i_studio < i_engines < i_start
+    for step in ("=== 1/3 download the latest code",
+                 "=== 2/3 stop the old Studio and the engines",
+                 "=== 3/3 start the Studio"):
+        assert step in s, step
+    # a failed download must not stop anything
+    assert "DOWNLOAD FAILED" in s and s.index("exit 1") < i_studio
+    # no choices at all: no prompt, no SKIP_* switches, no option loop
+    assert "read -r ans" not in s
+    assert "SKIP_" not in s
+    assert "--dry-run" not in s and "--yes" not in s
+    # engines are never started by the script itself; the Studio does it
+    assert "--start-engines" not in s and "--start-champion" not in s
 
 
 def test_stop_engines_uses_the_stop_file_not_a_kill():

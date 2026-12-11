@@ -7,9 +7,9 @@
 # does this script offer (never performs by default) a hard kill.
 #
 #   bash scripts/stop_engines.sh
-#   KEEP_STOP=1 bash scripts/stop_engines.sh   # leave the STOP files in place
-#   STOP_WAIT=120 bash scripts/stop_engines.sh # wait longer for the flatten
-#   FORCE=1 bash scripts/stop_engines.sh       # SIGKILL the leftovers
+#
+# Recovery only (not part of the normal update): if an engine refuses to exit,
+#   FORCE=1 bash scripts/stop_engines.sh   # SIGKILL leftovers, does NOT flatten
 #
 # Run it BEFORE git pull / before starting anything again. The STOP files are
 # removed after a confirmed exit, otherwise the next engine start would exit
