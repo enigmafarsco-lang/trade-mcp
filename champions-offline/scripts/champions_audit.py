@@ -144,12 +144,14 @@ def main(argv=None) -> int:
                   f"{op.get('champion_open', 0)}, other {op.get('other_open', 0)}")
             for r in rows:
                 age = r.get("age_hours")
+                flag = "  ⚠ CHAMPION" if r["champion"] else ""
+                if age is not None and r["champion"] and age >= 8:
+                    flag += "  ⚠ old — check the SL"
+                age_txt = f" ({age:.1f}h open)" if age is not None else ""
                 print(f"   {r['opened_utc']}  {r['symbol']:<12} {str(r['side']):<4} "
                       f"vol={r['volume']} magic={r['magic']} ticket={r['ticket']} "
                       f"open={r['price_open']} sl={r['sl']} "
-                      f"profit={r['profit']}  "
-                      f"({age:.1f}h open{'  ⚠ CHAMPION' if r['champion'] else ''})"
-                      if age is not None else f"   {r['ticket']} {r['symbol']}")
+                      f"profit={r['profit']}{age_txt}{flag}")
 
     deals = report.get("deals") or {}
     print()
