@@ -76,7 +76,15 @@ def _lines_since(path: Path, since: datetime) -> list[str]:
 
 
 def _all_lines_since(base: Path, since: datetime) -> tuple[list[str], list[str]]:
-    """(lines in the window, log file names that were read) — archives included."""
+    """(lines in the window IN CHRONOLOGICAL ORDER, log file names read).
+
+    Order matters, not just completeness: the files come back newest-first and a
+    reader that walks the list ("the session line written after this decision")
+    broke out at the first older-stamped line and declared the evidence missing.
+    That is why a skip whose bucket WAS logged still read "NOT DECIDABLE"
+    (2026-12-11, with eight rotated files). Sort by timestamp; the original
+    position is the tie-breaker so lines sharing a second keep their order.
+    """
     lines: list[str] = []
     names: list[str] = []
     seen: set[str] = set()
@@ -88,7 +96,16 @@ def _all_lines_since(base: Path, since: datetime) -> tuple[list[str], list[str]]
             if ln not in seen:              # a rotated file may repeat a line
                 seen.add(ln)
                 lines.append(ln)
-    return lines, names
+
+    def _key(item: tuple[int, str]) -> tuple[float, int]:
+        idx, ln = item
+        try:
+            stamp = cl._parse_ts(ln[1:ln.index("]")])
+        except ValueError:
+            stamp = None
+        return (stamp.timestamp() if stamp else float("inf"), idx)
+
+    return [ln for _, ln in sorted(enumerate(lines), key=_key)], names
 
 
 # "[...] session math for H1:x: London bucket=+0 [session opened 08:00
@@ -153,6 +170,37 @@ def _logged_spread(lines: list[str]) -> dict[str, Any] | None:
             except ValueError:
                 continue
     return None
+
+
+def _session_lines_in_minute(lines: list[str], ts_utc: str, session: str) -> list[str]:
+    """Session-math lines stamped in the SAME minute as the decision.
+
+    Second net under `_session_line_after`: if that timestamp-windowed reader
+    comes back empty while the engine's own line for this session sits on the
+    same minute (an archive line, a line written a second earlier), the audit
+    must use it instead of reporting "the run logged no bucket".
+    """
+    if not ts_utc:
+        return []
+    want = cl._parse_ts(ts_utc.replace(" ", "T") + "+00:00")
+    if want is None:
+        return []
+    want_minute = want.replace(second=0, microsecond=0)
+    out = []
+    for ln in lines:
+        if "session math for" not in ln or not ln.startswith("[") or "]" not in ln[:27]:
+            continue
+        try:
+            at = cl._parse_ts(ln[1:ln.index("]")])
+        except ValueError:
+            continue
+        if at is None or at.replace(second=0, microsecond=0) != want_minute:
+            continue
+        sess_in_line = re.search(_SESSION_MATH_RE, ln)
+        if session and sess_in_line and sess_in_line.group("session") != session:
+            continue
+        out.append(ln)
+    return out
 
 
 def _logged_bucket_shift(lines: list[str]) -> dict[str, Any] | None:
@@ -551,6 +599,11 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
                                             "Europe/London" if sess == "London"
                                             else "America/New_York", 8)
             own_lines = logged_by_ts.get(sh.get("ts_utc")) or []
+            if not own_lines:
+                own_lines = _session_lines_in_minute(lines, sh.get("ts_utc") or "", sess)
+                if own_lines:
+                    sh["clock_evidence"] = ("the engine's own session line for this "
+                                            "minute (found outside the timestamp window)")
             if not own_lines:
                 # No evidence either way: the run that refused this mother did
                 # not print its bucket. Silence is not a verdict.

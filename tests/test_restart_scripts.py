@@ -166,3 +166,85 @@ def test_a_blocked_studio_reports_what_it_waits_on():
     assert "why_alive" in stop and "What it is waiting on" in stop
     assert "why_alive" in restart
     assert "safe to repeat" in restart
+
+
+def _free_port() -> int:
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _studio_launcher_proc(port: int):
+    import subprocess, sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    return subprocess.Popen(
+        [sys.executable, str(root / "scripts" / "run_trading_studio.py"),
+         "--port", str(port), "--host", "127.0.0.1", "--read-only"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=str(root))
+
+
+def test_studio_leaves_when_asked_instead_of_sitting_in_select():
+    """The stop that printed "Shutting down" and then stayed alive.
+
+    2026-12-11: stop_studio.sh logged "Shutting down... (children get 4 s)…"
+    while the process kept state=S waiting-on=do_select, and the script printed
+    STILL RUNNING. A faulthandler dump showed why: the SIGTERM handler called
+    server.shutdown(), which waits for serve_forever() — and serve_forever() is
+    the very thread the handler is running on. Self-deadlock. Both signals and
+    /api/shutdown must leave within a couple of seconds.
+    """
+    import json, signal, time, urllib.request
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        port = _free_port()
+        proc = _studio_launcher_proc(port)
+        try:
+            for _ in range(60):
+                try:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1)
+                    break
+                except Exception:  # noqa: BLE001
+                    time.sleep(0.25)
+            started = time.monotonic()
+            proc.send_signal(sig)
+            proc.communicate(timeout=8)
+            assert time.monotonic() - started < 8.0
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+    port = _free_port()
+    proc = _studio_launcher_proc(port)
+    try:
+        for _ in range(60):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1)
+                break
+            except Exception:  # noqa: BLE001
+                time.sleep(0.25)
+        started = time.monotonic()
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/shutdown",
+                                     data=json.dumps({}).encode(),
+                                     headers={"Content-Type": "application/json"},
+                                     method="POST")
+        urllib.request.urlopen(req, timeout=5).read()
+        proc.communicate(timeout=8)
+        assert time.monotonic() - started < 8.0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_the_signal_handler_never_calls_server_shutdown():
+    """Guard the exact call that deadlocked: it waits for its own thread."""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "scripts" / "run_trading_studio.py").read_text()
+    head, _, tail = src.partition("def _shutdown(")
+    handler_body = tail.split("def _hard_exit")[0]
+    code_only = "\n".join(ln for ln in handler_body.splitlines()
+                          if not ln.strip().startswith("#"))
+    assert "server.shutdown()" not in code_only  # the comment explains why not
+    assert "_hard_exit()" in handler_body
+    assert "os._exit(0)" in tail

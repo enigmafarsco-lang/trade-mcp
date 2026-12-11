@@ -14,8 +14,11 @@ Then open http://127.0.0.1:8795 in your browser to watch:
 from __future__ import annotations
 
 import argparse
+import contextlib
+import os
 import signal
 import sys
+import threading
 import time
 import webbrowser
 from pathlib import Path
@@ -94,13 +97,41 @@ def main(argv: list[str] | None = None) -> int:
         read_only=args.read_only,
     )
 
+    shutdown_done = threading.Event()
+
     def _shutdown(_sig: int, _frame: Any) -> None:
         # Bounded: the installer gives 10 s, and waiting 5 s per child engine
         # made the Studio look hung and aborted the update (2026-12-11).
         print("\n[STUDIO] Shutting down... (children get 4 s, nothing is closed)",
               flush=True)
-        supervisor.stop_all(timeout=4.0)
-        raise KeyboardInterrupt
+        if shutdown_done.is_set():
+            print("[STUDIO] second stop request: leaving now", flush=True)
+            os._exit(0)
+        shutdown_done.set()
+        with contextlib.suppress(Exception):
+            supervisor.stop_all(timeout=4.0)
+        # NOT server.shutdown() here. It sets a flag and then WAITS for
+        # serve_forever() to return — but serve_forever() runs on this very
+        # thread, which is sitting inside the handler. Self-deadlock, caught in
+        # the act 2026-12-11: a faulthandler dump showed the handler parked in
+        # socketserver.shutdown -> threading.wait while stop_studio.sh counted
+        # down to STILL RUNNING. Leaving the process is enough: the socket dies
+        # with it, and stop_all() has already dealt with the children.
+        _hard_exit()
+
+    def _hard_exit() -> None:
+        """Leave even if a daemon thread is still sitting in a blocking call.
+
+        Proven failure (2026-12-11): stop_studio.sh sent SIGTERM, the log
+        printed "Shutting down... (children get 4 s, nothing is closed)", the
+        child engines were gone — and the process stayed in select() until the
+        10 s grace expired and stop_studio.sh printed STILL RUNNING. Waiting for
+        the interpreter to fall off the end is not a contract. Nothing is
+        closed here: stop_all() already ran, the engines keep their positions.
+        """
+        print("[STUDIO] stopped without closing any position (SL/TP stay on the broker)",
+              flush=True)
+        os._exit(0)
 
     signal.signal(signal.SIGINT, _shutdown)
     if hasattr(signal, "SIGTERM"):
@@ -150,8 +181,6 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(60.0)
 
     if want_engines:
-        import threading
-
         threading.Thread(target=_autostart_loop, daemon=True).start()
         print("[STUDIO] engine autostart armed: the four champion engines start "
               "as soon as the TradeMCPFile EA answers (STOP file respected).",
@@ -169,8 +198,11 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        supervisor.stop_all(timeout=3.0)
-        server.server_close()
+        with contextlib.suppress(Exception):
+            supervisor.stop_all(timeout=3.0)
+        with contextlib.suppress(Exception):
+            server.server_close()
+        _hard_exit()
     return 0
 
 

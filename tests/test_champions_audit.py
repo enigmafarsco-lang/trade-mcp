@@ -480,3 +480,83 @@ def test_a_trade_closed_by_a_restart_is_named_not_hidden(tmp_path, monkeypatch):
     assert row["closed_utc"] == "2026-12-11 13:01:22"
     assert "startup clean start" in row["closed_by"]
     assert row["still_open_in_log"] is False
+
+
+def test_a_bucket_logged_in_an_archive_is_not_reported_missing(tmp_path, monkeypatch):
+    """Their real layout: trader.log first, archives after, eight of them.
+
+    The refused mother's session line sat in trader-…152900Z.log while
+    trader.log only held later lines. The reader walked newest-file-first,
+    hit a later stamp, stopped, and reported "the run logged no bucket" for a
+    skip whose bucket was right there in the same window — the audit then
+    contradicted the "engine's own session line" block it printed two inches
+    above (2026-12-11, BITCOIN_i 15:01).
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T15:37:27Z] ===== new process =====\n"
+        "[2026-12-11T15:38:00Z] LIVE on BITCOIN_i\n")
+    (base / "trader-20261211T152900Z.log").write_text(
+        "[2026-12-11T15:01:00Z] MOTHER H1_DONCHIAN50_LONDON sell entry=45646.27 "
+        "SKIPPED (bad-hour London) — shadow only, no order sent\n"
+        "[2026-12-11T15:01:00Z]   session math for H1_DONCHIAN50_LONDON: London bucket=+7 "
+        "[session opened 08:00 Europe/London] UTC 15:01 | Tehran 18:31 | local 15:01\n")
+    (base / "layout.json").write_text('{"candles": {"2": 7.0}, '
+                                      '"bad_buckets": {"London": [7], "NewYork": []}}')
+    (tmp_path / "MQL5" / "Files").mkdir(parents=True)
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {"server_offset_seconds": 3600})
+
+    sh = sa.shadow_audit(tmp_path, hours=24,
+                         files_dir=str(tmp_path / "MQL5" / "Files"))["engines"]["BITCOIN_i"]["shadows"][0]
+    assert not sh.get("clock_unknown"), sh["clock_verdict"]
+    assert "COULD have refused it" in sh["clock_verdict"]
+
+
+def test_the_window_reader_hands_back_lines_in_chronological_order(tmp_path):
+    """The audit walks this list forward and stops at an older stamp."""
+    from datetime import datetime, timezone
+    from trade_mcp import shadow_audit as sa
+
+    base = tmp_path / "live_state_btc"
+    base.mkdir()
+    (base / "trader.log").write_text("[2026-12-11T23:00:00Z] later, in the live file\n")
+    (base / "trader-20261211T120000Z.log").write_text(
+        "[2026-12-11T12:00:00Z] earlier, in the archive\n")
+    lines, _ = sa._all_lines_since(base, datetime(2026, 12, 11, tzinfo=timezone.utc))
+    stamps = [ln[1:20] for ln in lines]
+    assert stamps == sorted(stamps)
+
+
+def test_a_session_line_written_before_the_skip_in_the_same_minute_still_counts(tmp_path, monkeypatch):
+    """The engine may print the session math first and the SKIPPED line after.
+
+    That line is before the decision in file order, so the "written after it"
+    reader misses it. It is still the engine's own bucket for this minute and
+    must be used instead of "the run logged no bucket".
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+
+    base = tmp_path / "champions-offline" / "live_state_brent"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T09:01:00Z]   session math for H1_DONCHIAN50_LONDON: London bucket=+1 "
+        "[session opened 08:00 Europe/London] UTC 09:01 | Tehran 12:31 | local 09:01\n"
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON buy entry=85.4 "
+        "SKIPPED (bad-hour London)\n")
+    (base / "layout.json").write_text('{"bad_buckets": {"London": [1], "NewYork": []}}')
+    (tmp_path / "MQL5" / "Files").mkdir(parents=True)
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {"server_offset_seconds": 7200})
+
+    sh = sa.shadow_audit(tmp_path, hours=24,
+                         files_dir=str(tmp_path / "MQL5" / "Files"))["engines"]["BRN_i"]["shadows"][0]
+    assert not sh.get("clock_unknown"), sh["clock_verdict"]
+    # 09:01 London is bucket +1 — the logged line agrees, so the verdict is
+    # about the bad hours, not about the clock. What matters is that the log's
+    # own line was used instead of "the run logged no bucket".
+    assert "+1h -> +2" in sh["clock_verdict"]
+    assert "engine's own session line" in sh.get("clock_evidence", "")

@@ -34,7 +34,15 @@ if any_matching_python "$PATTERN"; then
     done
     say "      the Studio log says (last 3 lines):"
     tail -n 3 "${STUDIO_LOG:-$REPO/boot.log}" 2>/dev/null | sed 's/^/        /'
-    say "      It is most likely stopping its child engines (up to 5 s each)."
+    if tail -n 3 "${STUDIO_LOG:-$REPO/boot.log}" 2>/dev/null | grep -q "Shutting down"; then
+      say "      It already printed 'Shutting down...' and is still here: that is the"
+      say "      old-build deadlock in server.shutdown() (fixed: the launcher now"
+      say "      returns immediately). Either update and re-run, or:"
+    else
+      say "      It is still stopping its child engines, or an old build is in place."
+    fi
+    say "      FORCE=1 bash scripts/stop_studio.sh SIGKILLs it; engines and their"
+    say "      positions are untouched (they keep SL/TP on the broker)."
     say "      Studio is STILL RUNNING"
     exit 1
   fi
