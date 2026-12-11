@@ -55,6 +55,20 @@ UNIVERSES: dict[str, list[str]] = {
 }
 
 
+def _per_rebalance(positions: list[tuple[str, float]]) -> list[float]:
+    """One number per rebalance date: the average edge of the positions opened that day.
+
+    Positions opened on the same day are not independent observations -- they share the
+    day, the regime and, in a correlated universe like FX, most of the move. Counting 188
+    positions as 188 samples overstates the evidence; the number of rebalances is the real
+    sample size.
+    """
+    by_day: dict[str, list[float]] = {}
+    for day, edge in positions:
+        by_day.setdefault(day, []).append(edge)
+    return [statistics.fmean(v) for _d, v in sorted(by_day.items())]
+
+
 def _stats(edges: list[float]) -> tuple[int, float, float, float] | None:
     n = len(edges)
     if n < 20:
@@ -170,7 +184,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--slice", type=float, default=0.25, help="fraction of the universe per side")
     p.add_argument("--long-only", action="store_true")
     p.add_argument("--count", type=int, default=3000)
-    p.add_argument("--split", default="")
+    p.add_argument("--split", default="auto",
+                   help="date to cut the two halves; 'auto' = the median rebalance date")
     p.add_argument("--url", default="")
     p.add_argument("--token", default="")
     p.add_argument("--self-test", action="store_true")
@@ -230,22 +245,37 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n## {len(closes_by_day)} نماد · نگاه {args.lookback} روز · نگهداری {args.hold} روز "
           f"· {'فقط خرید' if args.long_only else 'خرید و فروش'}\n")
     positions = _backtest(closes_by_day, costs, args.lookback, args.hold, args.slice, args.long_only)
-    blocks: list[tuple[str, list[float]]] = [("کل", [e for _d, e in positions])]
-    if args.split:
-        blocks.append((f"دورهٔ اول (تا {args.split})",
-                       [e for d, e in positions if d < args.split]))
-        blocks.append((f"دورهٔ دوم (از {args.split})",
-                       [e for d, e in positions if d >= args.split]))
-    print("| دوره | موقعیت | برد (٪) | سود هر موقعیت (اسپرد) | t |")
-    print("|---|---|---|---|---|")
-    for title, edges in blocks:
+    if not positions:
+        print("no positions booked -- the universe has no common history long enough")
+        return 1
+    days_booked = sorted({d for d, _e in positions})
+    split = args.split
+    if split == "auto" or (not split and False):
+        split = days_booked[len(days_booked) // 2]
+    print(f"positions from {days_booked[0]} to {days_booked[-1]} · "
+          f"{len(days_booked)} rebalances")
+    blocks: list[tuple[str, list[tuple[str, float]]]] = [("کل", positions)]
+    if split:
+        blocks.append((f"دورهٔ اول (تا {split})",
+                       [p for p in positions if p[0] < split]))
+        blocks.append((f"دورهٔ دوم (از {split})",
+                       [p for p in positions if p[0] >= split]))
+    print("\n| دوره | موقعیت | برد (٪) | سود هر موقعیت (اسپرد) | t موقعیت | "
+          "**t هر بازتوازن** | بازتوازن |")
+    print("|---|---|---|---|---|---|---|")
+    for title, rows in blocks:
+        edges = [e for _d, e in rows]
         got = _stats(edges)
+        per = _stats(_per_rebalance(rows))
         if not got:
-            print(f"| {title} | {len(edges)} | — | — | — |")
+            print(f"| {title} | {len(edges)} | — | — | — | — | — |")
             continue
         n, hit, mean, t = got
-        flag = " 🚩" if mean >= 1.0 and t >= 2.0 else ""
-        print(f"| {title} | {n:,} | {hit:.1f} | {mean:+.2f}{flag} | {t:+.2f} |")
+        flag = " 🚩" if mean >= 1.0 and per is not None and per[3] >= 2.0 else ""
+        per_txt = f"{per[3]:+.2f}" if per else "—"
+        per_n = f"{per[0]:,}" if per else "—"
+        print(f"| {title} | {n:,} | {hit:.1f} | {mean:+.2f}{flag} | {t:+.2f} | "
+              f"**{per_txt}** | {per_n} |")
     print("\n> سود هر موقعیت بر حسب اسپرد همان نماد است، تا نماد پراسپردتر نتیجه را نبرد. "
           "قاعدهٔ قبولی: |سود| ≥ ۱ اسپرد **و** |t| ≥ ۲ **و** همان علامت در هر دو دوره.\n")
     return 0
