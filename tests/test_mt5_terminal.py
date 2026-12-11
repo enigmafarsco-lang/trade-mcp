@@ -295,3 +295,44 @@ def test_shutdown_keeps_metatrader_by_default(tmp_path, monkeypatch):
     assert payload["reopens_mt5"] is True
     assert "MetaTrader" in payload["message"]
     assert opened, "a closed terminal must be reopened when the Studio goes away"
+
+
+def test_restarting_bitcoin_answers_about_bitcoin(tmp_path, monkeypatch):
+    """`only=[btc_demo]` used to answer with gold's verdict, not bitcoin's.
+
+    On 2026-12-11 the panel showed a restart that did not happen; one of the
+    reasons a restart can look failed is an answer about a different engine.
+    """
+    from trade_mcp import studio_app
+
+    sup = studio_app.ProcessSupervisor(tmp_path)
+    monkeypatch.setattr(studio_app, "open_mt5_if_closed",
+                        lambda ea=None: {"ok": True, "started": False})
+    monkeypatch.setattr(sup, "stop_worker", lambda worker, wait=0.0: {"ok": True, "stopped": True})
+    monkeypatch.setattr(sup, "_start_champion", lambda **kw: {
+        "ok": False, "worker": "gold_demo", "pid": None, "workers": {
+            "btc_demo": {"ok": True, "pid": 77, "worker": "btc_demo"}},
+        "error": None, "needs": []})
+    res = sup.handle_action({"action": "restart_engine", "worker": "btc_demo"})
+    assert res["ok"] is True, res
+    assert res["pid"] == 77
+    assert res["worker"] == "btc_demo"
+    assert res["status"] == "starting"
+
+
+def test_restart_of_a_missing_layout_names_the_reason(tmp_path, monkeypatch):
+    from trade_mcp import studio_app
+
+    sup = studio_app.ProcessSupervisor(tmp_path)
+    monkeypatch.setattr(studio_app, "open_mt5_if_closed",
+                        lambda ea=None: {"ok": True, "started": False})
+    monkeypatch.setattr(sup, "stop_worker", lambda worker, wait=0.0: {"ok": True, "stopped": True})
+    monkeypatch.setattr(sup, "_start_champion", lambda **kw: {
+        "ok": False, "worker": "eth_demo",
+        "workers": {"eth_demo": {"ok": False, "error": None,
+                                 "needs": ["no ETHEREUM_i_m1_*.csv export"]}},
+        "error": None, "needs": ["no ETHEREUM_i_m1_*.csv export"]})
+    res = sup.handle_action({"action": "restart_engine", "worker": "eth_demo"})
+    assert res["ok"] is False
+    assert res["needs"] == ["no ETHEREUM_i_m1_*.csv export"]
+    assert res["error"] and "log" in res["error"]

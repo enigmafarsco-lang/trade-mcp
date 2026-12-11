@@ -833,7 +833,14 @@ class ProcessSupervisor:
             dry = bool(body.get("dry_run", False))
             if worker in {e["worker"] for e in self._CHAMPION_ENGINES}:
                 # `only` restarts just this worker; the other three stay as they are
-                start = self._start_champion(dry_run=dry, only=[worker])
+                res = self._start_champion(dry_run=dry, only=[worker])
+                # The per-worker truth: ``start`` is a summary about gold.
+                start = dict((res.get("workers") or {}).get(worker) or res)
+                if not start.get("ok"):
+                    start.setdefault("error", res.get("error"))
+                    start.setdefault("needs", res.get("needs") or [])
+                else:
+                    start["ok"] = True
             else:
                 start = self.start_worker(
                     worker,
@@ -978,8 +985,16 @@ class ProcessSupervisor:
                 res = {**res, "dry_run": bool(dry_run), "symbol": sym}
             results[eng["worker"]] = res
         gold = results.get("gold_demo") or {}
-        return {"ok": bool(gold.get("ok")),
-                "worker": "gold_demo", "pid": gold.get("pid"),
+        # ``only=[worker]`` means only that one engine was started: the answer
+        # must be about THAT engine, not about gold. Returning gold's verdict
+        # made restarting Bitcoin report gold's result — and when gold was not
+        # in the request, a pointless ``ok: false`` (2026-12-11).
+        head = (results.get(only[0]) if only else gold) or gold
+        return {"ok": bool(head.get("ok")),
+                "worker": (only[0] if only else "gold_demo"),
+                "pid": head.get("pid"),
+                "error": head.get("error"),
+                "needs": head.get("needs") or [],
                 "workers": results}
 
 def open_mt5_if_closed(ea: dict[str, Any] | None = None) -> dict[str, Any]:
