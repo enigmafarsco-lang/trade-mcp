@@ -108,3 +108,18 @@ def test_runtime_state_is_never_tracked():
             assert tracked.returncode != 0, f"{path} must not be tracked"
     ignored = (ROOT.parent / ".gitignore").read_text()
     assert "champions-offline/live_state*/" in ignored
+
+
+def test_gitignore_still_covers_the_whole_repo():
+    """4ffa33d replaced the 36-line .gitignore with 8 lines by accident.
+
+    A short .gitignore silently un-ignores dist/, caches, *.log and the runtime
+    journal. Keep the real entries and add the two runtime ones.
+    """
+    text = (ROOT.parent / ".gitignore").read_text()
+    for needed in ("__pycache__/", ".venv/", ".pytest_cache/", "logs/", "*.log",
+                   "dist/", "build/", ".env"):
+        assert needed in text, needed
+    assert "champions-offline/live_state*/" in text
+    assert "champions-offline/logs/" in text
+    assert len(text.splitlines()) > 35
