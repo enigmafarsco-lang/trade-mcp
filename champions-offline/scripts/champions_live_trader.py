@@ -580,6 +580,23 @@ class LiveTrader:
                 if int(p.get("magic") or 0) in magics
                 and p.get("symbol") == self.symbol]
 
+    def stop_and_exit(self, how):
+        """Leave WITHOUT closing anything, and say what was left open.
+
+        One method for every stop path (STOP file, SIGINT/SIGTERM): the message
+        and the behaviour cannot drift apart, which is what happened when the
+        log still promised a flatten months after the code stopped doing it
+        (2026-12-11). The broker SL/TP stay on the positions; the next start
+        adopts them.
+        """
+        own = self.our_positions()
+        self.log(f"{how} -> exit WITHOUT closing ({len(own)} own position(s) left "
+                 f"open, SL/TP stay on the broker"
+                 + (": " + ", ".join(f"ticket={p.get('ticket')}" for p in own)
+                    if own else "") + ")")
+        self.persist()
+        return 0
+
     def flatten_own(self, why):
         """Close our own positions — only when a HUMAN asks for it.
 
@@ -1026,6 +1043,21 @@ class LiveTrader:
         if self.a.layout_only:
             self.log("layout-only mode: done, not trading.")
             return 0
+        # A STOP file that is already there is obeyed BEFORE the first tick,
+        # not one poll later: every restart wrote STOP, and the engine then
+        # traded a startup's worth of bars while being told to stop. It is
+        # reported after the adoption lines, so "exited without closing" and
+        # "adopted ticket …" appear together and can be read as one fact.
+        stopped_at_startup = (self.state_dir / "STOP").exists()
+        if stopped_at_startup:
+            # Adopt first (so the ticket is named), then leave without a tick.
+            for p in self.our_positions():
+                self.log(f"startup: own position found ticket={p.get('ticket')} "
+                         f"side={p.get('type')} vol={p.get('volume')} "
+                         f"price={p.get('price_open')} sl={p.get('sl')} -> not closed, "
+                         f"adopted below")
+            self.adopt_unknown_own_positions()
+            return self.stop_and_exit("STOP file found at startup")
         self.log("startup: reading the first tick…")
         tick = self.mt5.tick(self.symbol)
         self.last_bid, self.last_ask = float(tick["bid"]), float(tick["ask"])
@@ -1064,17 +1096,8 @@ class LiveTrader:
             if (self.state_dir / "STOP").exists():
                 # A stop is not a market event. Closing on the way out turned
                 # every restart into a forced close of whatever was open
-                # (ETHEREUM_i 414139519 at 15:28, "flatten (stop requested)"),
-                # and the SL/TP on the broker keep protecting the position while
-                # the engine is down. Leave it, say so, exit.
-                own = self.our_positions()
-                self.log(f"STOP file found -> exit WITHOUT closing "
-                         f"({len(own)} own position(s) left open, SL/TP stay on "
-                         f"the broker" + (": " + ", ".join(
-                             f"ticket={p.get('ticket')}" for p in own) if own else "")
-                         + ")")
-                self.persist()
-                return 0
+                # (ETHEREUM_i 414139519 at 15:28, "flatten (stop requested)").
+                return self.stop_and_exit("STOP file found")
             try:
                 tick = self.mt5.tick(self.symbol)
                 self.last_bid, self.last_ask = float(tick["bid"]), float(tick["ask"])
@@ -1122,13 +1145,7 @@ class LiveTrader:
         if self.stop_requested:
             # A signal is an operator action, not an exit signal for the trade.
             # Closing here is what killed ETHEREUM_i 414139519 on 2026-12-11.
-            own = self.our_positions()
-            self.log(f"stop requested -> exit WITHOUT closing "
-                     f"({len(own)} own position(s) left open, the broker SL/TP "
-                     f"stay in place; adopt them again on the next start)"
-                     + (": " + ", ".join(f"ticket={p.get('ticket')}" for p in own)
-                        if own else ""))
-            self.persist()
+            self.stop_and_exit("stop requested")
         self.log("stopped by request.")
         return 0
 

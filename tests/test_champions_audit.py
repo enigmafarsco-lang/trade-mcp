@@ -784,3 +784,24 @@ def test_the_layouts_tradeable_hours_are_stated(tmp_path):
     assert 0 < wide["hours_allowed"] < 24
     assert none["hours_allowed"] == 0
     assert all(h.endswith("Z") for h in wide["next_allowed_utc"])
+
+
+def test_a_stale_file_says_how_to_fix_it(tmp_path):
+    """A warning without the next step is noise.
+
+    The exporter is a script the operator runs in MT5
+    (ExportSymbolsM1.mq5, InpServerOffsetHours=2), and the engine then needs
+    --refresh-layout. Naming both is the difference between a report and a task.
+    """
+    import os, time
+    from trade_mcp import shadow_audit as sa
+    d = tmp_path / "Files"
+    d.mkdir()
+    csv = d / "BRN_i_m1_2024_2026_fresh.csv"
+    csv.write_text("2026.12.09,08:00,1,1,1,1,5,0,10\n2026.12.10,07:25,1,1,1,1,5,0,10\n")
+    old = time.time() - 20 * 3600
+    os.utime(csv, (old, old))
+    out = sa._csv_clock_check(str(d), "BRN_i")
+    assert out["stale"] is True
+    assert "ExportSymbolsM1" in out["verdict"]
+    assert "--refresh-layout" in out["verdict"]

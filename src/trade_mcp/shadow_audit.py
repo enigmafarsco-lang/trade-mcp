@@ -624,8 +624,10 @@ def _csv_clock_check(files_dir: str, symbol: str) -> dict[str, Any] | None:
                    % ahead_min)
     elif stale:
         verdict = (f"the newest bar in it is {age_h:g} h old, so it CANNOT confirm "
-                   "today's clock — the bar/filename check only proves the export was "
-                   "not shifted; re-export to check the live clock")
+                   "today's clock, and the layout learnt from it describes that older "
+                   "day. Run ExportSymbolsM1.mq5 in MT5 (Scripts -> ExportSymbolsM1, "
+                   "InpServerOffsetHours=2, InpSymbols=" + symbol +
+                   ") and start the engine with --refresh-layout")
     else:
         verdict = "consistent with UTC (within 5 min of the file's own timestamp)"
     return {

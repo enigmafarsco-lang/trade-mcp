@@ -304,7 +304,7 @@ def test_stopping_the_app_never_closes_an_open_trade(tmp_path):
     t = clt.LiveTrader(mt5, a)
     t.run(max_loops=1)
     log = (tmp_path / "trader.log").read_text()
-    assert "STOP file found -> exit WITHOUT closing" in log
+    assert "STOP file found at startup -> exit WITHOUT closing" in log
     assert "ticket=414139519" in log
     assert mt5.closed == []                     # nothing was closed
     assert t.our_positions()[0]["ticket"] == 414139519
@@ -410,3 +410,64 @@ def test_a_real_sigterm_leaves_the_position_open_and_the_next_start_adopts_it(tm
     log = (tmp_path / "trader.log").read_text()
     assert "ADOPTED own position" in log and "ticket=414139519" in log
     assert mt5_2.closed == []
+
+
+def test_a_stop_file_present_at_startup_stops_before_the_first_tick(tmp_path):
+    """Every restart wrote a STOP file; the engine must obey it at once.
+
+    Before this, the STOP was only checked after the first tick, warm-up and
+    LIVE line — so an engine told to stop still went through a startup's worth
+    of bars. It must exit before trading anything, and still leave positions
+    alone (adopted, not closed).
+    """
+    import json
+
+    class _Bridge(_FakeMT5):
+        def __init__(self):
+            super().__init__()
+            self.closed, self.ticks = [], 0
+
+        def tick(self, _s):
+            self.ticks += 1
+            raise AssertionError("no tick may be read after a STOP file was found")
+
+        def positions(self):
+            return [{"ticket": 414139519, "symbol": "ETHEREUM_i", "type": "sell",
+                     "volume": 0.10, "magic": 1, "price_open": 4260.0, "sl": 4300.0,
+                     "tp": 4100.0, "time": datetime.now(timezone.utc).timestamp() + OFFSET}]
+
+        def close_position(self, t):
+            self.closed.append(t)
+            return {"retcode": 10009}
+
+        def account_info(self):
+            return {"login": 1, "trade_mode": "demo", "balance": 2413.0,
+                    "equity": 2413.0, "currency": "USD"}
+
+        def symbol_info(self, _s):
+            return {"digits": 2, "volume_min": 0.01, "volume_max": 1.0,
+                    "volume_step": 0.01, "bid": 4260.0, "ask": 4261.0,
+                    "trade_contract_size": 1.0, "trade_tick_size": 0.01,
+                    "trade_tick_value": 0.01, "trade_tick_value_loss": 0.01,
+                    "trade_tick_value_profit": 0.01, "point": 0.01}
+
+        def candles(self, *a, **k):
+            return []
+
+    (tmp_path / "layout.json").write_text(json.dumps(
+        {"candles": {"2": 7.0}, "bad_buckets": {"London": [], "NewYork": []},
+         "engine_capital_usd": 2413.0, "clock_fix": "x"}))
+    (tmp_path / "STOP").write_text("stop")
+    a = argparse.Namespace(symbol="ETHEREUM_i", state_dir=str(tmp_path),
+                           magic_mother=1, magic_child=2, max_spread=0.0,
+                           no_chain=False, history_csv="", layout_file="",
+                           refresh_layout=False, capital=0, risk=1.5,
+                           min_h1_atr=0.0, dry_run=False, commission=0.0,
+                           max_loops=0, poll=0.05, layout_only=False,
+                           warmup_bars=200)
+    mt5 = _Bridge()
+    clt.LiveTrader(mt5, a).run(max_loops=1)
+    log = (tmp_path / "trader.log").read_text()
+    assert "STOP file found at startup -> exit WITHOUT closing" in log
+    assert "ADOPTED own position" in log
+    assert mt5.closed == []
