@@ -11,7 +11,12 @@ Resolution order, first hit wins:
   2. $MCP_TOKEN / $MCP_URL,
   3. ~/.config/trade-mcp/mcp_token (the file the export script writes),
   4. .env in the repo root, then ~/trade-mcp-live/.env,
-  5. the clipboard (only for the token, and only if a clipboard tool exists).
+  5. the clipboard (only for the token, and only if it looks like a key).
+
+Every candidate is checked before it is used. The terminal's MCP server takes the key in
+an HTTP header, and HTTP headers are latin-1: a clipboard holding a Persian sentence is
+not a key, and passing it through fails with "'latin-1' codec can't encode characters"
+instead of "unauthorised". That error cost an evening, so it is now impossible.
 """
 
 from __future__ import annotations
@@ -24,6 +29,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN_FILE = Path.home() / ".config" / "trade-mcp" / "mcp_token"
 DEFAULT_URL = "http://127.0.0.1:22346/mcp"
+
+
+def looks_like_token(value: str) -> bool:
+    """A key is short, printable ASCII with no spaces. Nothing else can go in a header."""
+    text = (value or "").strip()
+    if not 8 <= len(text) <= 200:
+        return False
+    if any(ord(ch) < 33 or ord(ch) > 126 for ch in text):
+        return False
+    return True
 
 
 def _dotenv(path: Path) -> dict[str, str]:
@@ -70,16 +85,26 @@ def resolve_url(explicit: str = "") -> str:
     return DEFAULT_URL
 
 
-def resolve_token(explicit: str = "", *, allow_clipboard: bool = True) -> str:
-    if explicit:
-        return explicit
-    for candidate in (os.environ.get("MCP_TOKEN"), _env_files().get("MCP_TOKEN")):
-        if candidate:
-            return candidate.strip()
+def token_with_source(explicit: str = "", *, allow_clipboard: bool = True) -> tuple[str, str]:
+    """The key and where it came from -- so a wrong source is visible, not guessed."""
+    if explicit and looks_like_token(explicit):
+        return explicit.strip(), "--token"
+    for label, candidate in (("$MCP_TOKEN", os.environ.get("MCP_TOKEN")),
+                             (".env", _env_files().get("MCP_TOKEN"))):
+        if candidate and looks_like_token(candidate):
+            return candidate.strip(), label
     try:
         saved = TOKEN_FILE.read_text(encoding="utf-8").strip()
-        if saved:
-            return saved
+        if looks_like_token(saved):
+            return saved, str(TOKEN_FILE)
     except OSError:
         pass
-    return _clipboard() if allow_clipboard else ""
+    if allow_clipboard:
+        clipped = _clipboard()
+        if looks_like_token(clipped):
+            return clipped, "clipboard"
+    return "", ""
+
+
+def resolve_token(explicit: str = "", *, allow_clipboard: bool = True) -> str:
+    return token_with_source(explicit, allow_clipboard=allow_clipboard)[0]

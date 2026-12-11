@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from _bridge_env import resolve_token, resolve_url  # noqa: E402
+from _bridge_env import resolve_url, token_with_source  # noqa: E402
 
 LOOKBACKS = (1, 5, 20, 60)
 
@@ -129,10 +129,15 @@ def main(argv: list[str] | None = None) -> int:
 
     from trade_mcp.bridge.native import NativeBridge  # imported late so --self-test needs no bridge
 
-    token = resolve_token(args.token)
+    token, source = token_with_source(args.token)
     if not token:
-        print("no API key found: put it in ~/.config/trade-mcp/mcp_token or export MCP_TOKEN")
+        print("no API key found. Copy it from the terminal (Tools > Options > MCP) and save it "
+              "once:\n"
+              "  mkdir -p ~/.config/trade-mcp && printf '%s' '<KEY>' > ~/.config/trade-mcp/mcp_token\n"
+              "or pass --token <KEY>. Only printable ASCII is accepted: the key travels in an "
+              "HTTP header, so a pasted sentence fails with a latin-1 error.")
         return 2
+    print(f"[i] key from {source}")
     bridge = NativeBridge(url=resolve_url(args.url), token=token, timeout=60.0)
 
     for symbol in args.symbols:
