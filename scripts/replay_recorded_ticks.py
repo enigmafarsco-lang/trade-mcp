@@ -270,6 +270,7 @@ def _replay_symbol(
     warmup_days: int = 3,
     ref_spread_pin: float = 0.0,
     hours_override: dict[str, tuple[int, ...]] | None = None,
+    spread_scale: float = 1.0,
 ) -> dict[str, Any]:
     t_load0 = time.perf_counter()
     files_day_from, files_day_to = day_from, day_to
@@ -284,6 +285,19 @@ def _replay_symbol(
     if len(ticks) < 100:
         return {"ok": False, "reason": f"only {len(ticks)} ticks", "symbol": symbol,
                 "trades": 0, "net_pnl_usd": 0.0}
+    if spread_scale and abs(float(spread_scale) - 1.0) > 1e-12:
+        # Cost-sensitivity what-if: keep the mid unchanged and scale ONLY the
+        # quoted spread, i.e. "same market, a raw-spread account". Everything the
+        # engine charges (entry at ask / exit at bid) follows the new spread; the
+        # risk unit stays where --ref-spread pinned it, so the comparison is clean.
+        scaled = []
+        for ts_i, bid_i, ask_i, meta_i in ticks:
+            mid_i = 0.5 * (bid_i + ask_i)
+            half_i = 0.5 * (ask_i - bid_i) * float(spread_scale)
+            scaled.append((ts_i, mid_i - half_i, mid_i + half_i, meta_i))
+        ticks = scaled
+        print(f"[INFO] {symbol}: spread scaled x{float(spread_scale):g} "
+              f"(mid unchanged; cost what-if)", file=sys.stderr, flush=True)
 
     engine, spec, ref_spread, usd, price_scale, lot_scale = _build_engine(
         symbol=symbol, ticks=ticks, capital=capital, risk_mult=risk_mult, model=model,
@@ -393,6 +407,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--day-from", default="",
                         help="only read tick files from this UTC day (YYYY-MM-DD); big speed-up")
     parser.add_argument("--day-to", default="", help="only read tick files before this UTC day")
+    parser.add_argument("--spread-scale", type=float, default=1.0, metavar="F",
+                        help="scale the quoted spread around the mid (cost what-if; "
+                             "1 = untouched, 0.5 = half the spread of a raw account)")
     parser.add_argument("--ref-spread", type=float, default=0.0,
                         help="pin the reference spread used for price_scale (0 = median of the loaded ticks)")
     parser.add_argument("--warmup-days", type=int, default=3,
@@ -470,6 +487,7 @@ def main(argv: list[str] | None = None) -> int:
             day_to=args.day_to,
             warmup_days=args.warmup_days,
             ref_spread_pin=args.ref_spread,
+            spread_scale=args.spread_scale,
         )
         results.append(result)
         if not result.get("ok"):
