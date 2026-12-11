@@ -89,3 +89,22 @@ def test_audit_wrapper_has_a_short_name_and_forwards_the_window():
     assert 'HOURS="${1:-24}"' in s and 'SYMBOL="${2:-ALL}"' in s
     # the chat used to turn the long python path into champions_[audit.py](...)
     assert "audit.py]" not in s and "](" not in s
+
+
+def test_runtime_state_is_never_tracked():
+    """layout.json/state.json/trader.log are runtime state, not source.
+
+    They were committed once by accident; every pull afterwards died with
+    'untracked working tree files would be overwritten by merge' on the user's
+    machine because the engine keeps rewriting them.
+    """
+    import subprocess
+
+    for sub in ("live_state", "live_state_brent", "live_state_btc", "live_state_eth"):
+        for name in ("layout.json", "state.json", "trader.log"):
+            path = f"champions-offline/{sub}/{name}"
+            tracked = subprocess.run(["git", "ls-files", "--error-unmatch", path],
+                                     cwd=ROOT.parent, capture_output=True, text=True)
+            assert tracked.returncode != 0, f"{path} must not be tracked"
+    ignored = (ROOT.parent / ".gitignore").read_text()
+    assert "champions-offline/live_state*/" in ignored
