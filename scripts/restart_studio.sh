@@ -31,6 +31,27 @@ PY="${STUDIO_PYTHON:-$REPO/.venv/bin/python}"
 cd "$REPO" || exit 1
 say() { printf '%s\n' "$*"; }
 
+# Open the Studio and *report* whether an opener existed. webbrowser.open()
+# inside the Studio fails silently on a machine with no default browser, which
+# looked like "the page does not open".
+open_url() {
+  url="$1"
+  if [ -n "${BROWSER:-}" ] && command -v "${BROWSER%% *}" >/dev/null 2>&1; then
+    ($BROWSER "$url" >/dev/null 2>&1 &) ; say "[studio] opened with \$BROWSER"
+  elif command -v xdg-open >/dev/null 2>&1; then
+    if xdg-open "$url" >/dev/null 2>&1; then say "[studio] opened with xdg-open"
+    else say "[studio] xdg-open found but failed -> open $url by hand"; fi
+  elif command -v gio >/dev/null 2>&1; then
+    if gio open "$url" >/dev/null 2>&1; then say "[studio] opened with gio open"
+    else say "[studio] gio open failed -> open $url by hand"; fi
+  elif command -v sensible-browser >/dev/null 2>&1; then
+    (sensible-browser "$url" >/dev/null 2>&1 &) ; say "[studio] opened with sensible-browser"
+  else
+    say "[studio] no browser opener here (no \$BROWSER, xdg-open, gio,"
+    say "         sensible-browser). Open this URL yourself: $url"
+  fi
+}
+
 # ---------------------------------------------------------------- 1. stop ---
 if pgrep -f "run_trading_studio.py" >/dev/null 2>&1; then
   say "[studio] stopping the running Studio (it would keep port $PORT with old code)"
@@ -62,18 +83,28 @@ if port_busy; then
   done
 fi
 
-# ---------------------------------------------------------------- 2. pull ---
+# ---------------------------------------------- 2. branch check and pull ----
+current="$(git rev-parse --abbrev-ref HEAD)"
+if [ "$current" != "$BRANCH" ]; then
+  say "[studio] WARNING: this checkout is on '$current' but the Studio you are"
+  say "         starting comes from '$BRANCH'."
+  say "         switch with:  git checkout $BRANCH && git pull --ff-only origin $BRANCH"
+  tracked="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || echo none)"
+  [ "$tracked" != "origin/$current" ] && \
+    say "         (upstream of this branch is '$tracked' - that is why a plain"
+  [ "$tracked" != "origin/$current" ] && \
+    say "          'git pull' can say success without fetching what you expect)"
+fi
 if [ "${PULL:-1}" = "1" ]; then
-  if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
-    say "[studio] git pull --ff-only $(git rev-parse --abbrev-ref '@{u}')"
-    if ! git pull --ff-only --no-rebase 2>&1 | sed 's/^/    /'; then
-      say "[studio] WARNING: pull failed (offline or local edits). Starting the"
-      say "         code that is already on disk: $(git log -1 --format='%h %s')"
-    fi
+  # Pull the branch this script was shipped in, not whatever upstream the
+  # local branch happens to track (a stale tracking ref made "git pull" claim
+  # success while fetching an unrelated branch).
+  say "[studio] git pull --ff-only origin $BRANCH"
+  if git pull --ff-only --no-rebase origin "$BRANCH" 2>&1 | sed 's/^/    /'; then
+    :
   else
-    say "[studio] branch has no upstream; trying origin/$BRANCH"
-    git pull --ff-only --no-rebase origin "$BRANCH" 2>&1 | sed 's/^/    /' || \
-      say "[studio] WARNING: pull failed; starting the local checkout"
+    say "[studio] WARNING: pull failed (offline or local edits). Starting the"
+    say "         code that is already on disk: $(git log -1 --format='%h %s')"
   fi
 else
   say "[studio] PULL=0 -> using the local checkout as is"
@@ -122,8 +153,12 @@ if port_busy; then
   exit 1
 fi
 
-say "[studio] starting: $PY scripts/run_trading_studio.py --port $PORT"
-nohup "$PY" "$REPO/scripts/run_trading_studio.py" --port "$PORT" >>"$LOGFILE" 2>&1 &
+OPEN_FLAG=""
+[ "${OPEN:-1}" = "1" ] && OPEN_FLAG="--open"
+
+say "[studio] starting: $PY scripts/run_trading_studio.py --port $PORT${OPEN_FLAG:+ --open}"
+# shellcheck disable=SC2086
+nohup "$PY" "$REPO/scripts/run_trading_studio.py" --port "$PORT" $OPEN_FLAG >>"$LOGFILE" 2>&1 &
 STUDIO_PID=$!
 say "[studio] pid $STUDIO_PID, log: $LOGFILE"
 
@@ -173,6 +208,11 @@ try:
 except Exception as exc:
     print(f"broker-clock check failed: {exc}")
 PYEOF
+  if [ -z "$OPEN_FLAG" ]; then
+    say "[studio] browser not opened (OPEN=0); open the URL above yourself."
+  else
+    open_url "http://127.0.0.1:$PORT"
+  fi
   say "[studio] stop it later with: pkill -f run_trading_studio.py"
   exit 0
 fi
