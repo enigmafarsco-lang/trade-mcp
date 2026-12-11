@@ -11,7 +11,9 @@ Resolution order, first hit wins:
   2. $MCP_TOKEN / $MCP_URL,
   3. ~/.config/trade-mcp/mcp_token (the file the export script writes),
   4. .env in the repo root, then ~/trade-mcp-live/.env,
-  5. the clipboard (only for the token, and only if it looks like a key).
+  5. the clipboard (only for the token, and only if it looks like a key),
+  6. an interactive prompt, when the caller allows it -- the recommended path, because a
+     key typed on a command line lands in the shell history and in `ps`.
 
 Every candidate is checked before it is used. The terminal's MCP server takes the key in
 an HTTP header, and HTTP headers are latin-1: a clipboard holding a Persian sentence is
@@ -21,9 +23,11 @@ instead of "unauthorised". That error cost an evening, so it is now impossible.
 
 from __future__ import annotations
 
+import getpass
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,7 +89,8 @@ def resolve_url(explicit: str = "") -> str:
     return DEFAULT_URL
 
 
-def token_with_source(explicit: str = "", *, allow_clipboard: bool = True) -> tuple[str, str]:
+def token_with_source(explicit: str = "", *, allow_clipboard: bool = True,
+                      allow_prompt: bool = False) -> tuple[str, str]:
     """The key and where it came from -- so a wrong source is visible, not guessed."""
     if explicit and looks_like_token(explicit):
         return explicit.strip(), "--token"
@@ -99,12 +104,60 @@ def token_with_source(explicit: str = "", *, allow_clipboard: bool = True) -> tu
             return saved, str(TOKEN_FILE)
     except OSError:
         pass
-    if allow_clipboard:
-        clipped = _clipboard()
-        if looks_like_token(clipped):
-            return clipped, "clipboard"
+    clipped = _clipboard() if allow_clipboard else ""
+    if looks_like_token(clipped):
+        return clipped, "clipboard"
+    if allow_prompt:
+        typed = prompt_for_token()
+        if typed:
+            return typed, "prompt"
     return "", ""
 
 
-def resolve_token(explicit: str = "", *, allow_clipboard: bool = True) -> str:
-    return token_with_source(explicit, allow_clipboard=allow_clipboard)[0]
+def save_token(token: str) -> str:
+    """Write the key once, owner-readable only, so no run depends on the clipboard again."""
+    TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    TOKEN_FILE.write_text(token + "\n", encoding="utf-8")
+    try:
+        TOKEN_FILE.chmod(0o600)
+    except OSError:
+        pass
+    return str(TOKEN_FILE)
+
+
+def prompt_for_token(*, save: bool = True) -> str:
+    """Ask for the key in the terminal, so it can be pasted instead of typed into a command line.
+
+    A key pasted into the command line ends up in the shell history and in `ps`; a key saved
+    in a file has to be written correctly once. Asking here is the only path that is neither:
+    the terminal echoes nothing, and the value is validated before it goes anywhere near an
+    HTTP header.
+    """
+    if not sys.stdin.isatty():
+        return ""
+    print("کلید MCP را از ترمینال بردارید (Tools > Options > MCP) و همان‌جا Paste کنید؛ "
+          "در صفحه نمایش داده نمی‌شود.")
+    for attempt in range(3):
+        try:
+            value = getpass.getpass("MCP key> ").strip().strip("'\"`")
+        except (EOFError, KeyboardInterrupt):
+            print("\nبی‌خیال شد.")
+            return ""
+        if looks_like_token(value):
+            if save:
+                try:
+                    answer = input("ذخیره در ~/.config/trade-mcp/mcp_token؟ [Y/n] ").strip().lower()
+                except (EOFError, KeyboardInterrupt):
+                    answer = ""
+                if answer in ("", "y", "yes", "بله", "ب"):
+                    print(f"[i] saved to {save_token(value)}")
+            return value
+        print(f"  این کلید نیست (تلاش {attempt + 1}/۳): باید ASCII چاپ‌شدنی و ۸ تا ۲۰۰ کاراکتر باشد. "
+              f"طول دریافتی {len(value)}.")
+    return ""
+
+
+def resolve_token(explicit: str = "", *, allow_clipboard: bool = True,
+                  allow_prompt: bool = False) -> str:
+    return token_with_source(explicit, allow_clipboard=allow_clipboard,
+                             allow_prompt=allow_prompt)[0]

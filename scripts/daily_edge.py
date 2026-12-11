@@ -129,13 +129,12 @@ def main(argv: list[str] | None = None) -> int:
 
     from trade_mcp.bridge.native import NativeBridge  # imported late so --self-test needs no bridge
 
-    token, source = token_with_source(args.token)
+    token, source = token_with_source(args.token, allow_prompt=True)
     if not token:
-        print("no API key found. Copy it from the terminal (Tools > Options > MCP) and save it "
-              "once:\n"
+        print("no API key: run this in a terminal and paste it at the prompt, or save it once with\n"
               "  mkdir -p ~/.config/trade-mcp && printf '%s' '<KEY>' > ~/.config/trade-mcp/mcp_token\n"
               "or pass --token <KEY>. Only printable ASCII is accepted: the key travels in an "
-              "HTTP header, so a pasted sentence fails with a latin-1 error.")
+              "HTTP header (latin-1).")
         return 2
     print(f"[i] key from {source}")
     bridge = NativeBridge(url=resolve_url(args.url), token=token, timeout=60.0)

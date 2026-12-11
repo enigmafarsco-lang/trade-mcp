@@ -43,13 +43,12 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     url = resolve_url(args.url)
-    token, source = token_with_source(args.token)
+    token, source = token_with_source(args.token, allow_prompt=True)
     if not token:
-        print("no API key found. Copy it from the terminal (Tools > Options > MCP) and save it "
-              "once:\n"
+        print("no API key: run this in a terminal and paste it at the prompt, or save it once with\n"
               "  mkdir -p ~/.config/trade-mcp && printf '%s' '<KEY>' > ~/.config/trade-mcp/mcp_token\n"
-              "or pass --token <KEY>. Anything that is not printable ASCII is rejected, because "
-              "the key travels in an HTTP header (latin-1) and a pasted sentence would fail there.")
+              "or pass --token <KEY>. Only printable ASCII is accepted: the key travels in an "
+              "HTTP header (latin-1).")
         return 2
     print(f"[i] key from {source} · bridge {url}")
     bridge = NativeBridge(url=url, token=token, timeout=60.0)
