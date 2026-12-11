@@ -29,6 +29,7 @@
 | `src/trade_mcp/champions_v2.py` | موتور شبیه‌سازی قهرمان (`ChampionsPaperEngine`، `LabChampions`)؛ پیش‌فرض ریسک `1.0`، DD governor `12٪` |
 | `scripts/run_trading_studio.py` | نقطه‌ی ورود استودیو: پورت `8795`، `--open`، `--start-champion` |
 | `scripts/boot_champions.sh` | بوت ورود به سیستم: اجرای MT5 (اختیاری)، `sleep 20`، سپس استودیو |
+| `scripts/restart_studio.sh` | ری‌استارت امن: بستن استودیوی قبلی → `git pull --ff-only` → چک نسخه‌ی اکسپرت → اجرا → تأیید URL و ساعت‌ها |
 | `scripts/champions-studio-autostart.desktop` | فایل autostart لینوکس؛ `Exec=/home/joshua/trade-mcp/scripts/boot_champions.sh` |
 | `mt5-connector/TradeMCPFile.mq5` | EA داخل MT5؛ هر ثانیه `status.json` می‌نویسد و درخواست‌ها را اجرا می‌کند |
 | `champions-offline/scripts/champions_live_trader.py` | **تریدر زنده**: مادر + فرزند + فیلتر، فقط با magic خودش |
@@ -214,14 +215,23 @@ cp ~/trade-mcp/scripts/champions-studio-autostart.desktop ~/.config/autostart/
 ### ۵٫۱ اجرای روزانه
 
 ```bash
-# بوت کامل (MT5 + استودیو + قهرمان)
+# کد جدید + ری‌استارت استودیو، با تأیید بالا آمدن و ساعت‌ها:
+bash ~/trade-mcp/scripts/restart_studio.sh
+
+# بوت کامل (MT5 + استودیو + قهرمان) — برای autostart هنگام ورود
 bash ~/trade-mcp/scripts/boot_champions.sh
 
 # فقط استودیو و قهرمان (MT5 از قبل باز است)
 cd ~/trade-mcp && python3 scripts/run_trading_studio.py --open --start-champion
 ```
 
-**هشدار:** اگر استودیو باز است، `boot_champions.sh` دوباره اجرا نکن (`Address already in use`).
+**چرا «استودیو باز نمی‌شود» اتفاق می‌افتد:** معمولاً یک استودیوی قدیمی هنوز روی
+پورت `8795` زنده است، پس نسخه‌ی قبلی را نشان می‌دهد یا با
+`Address already in use` بالا نمی‌آید. `restart_studio.sh` اول همان پروسه را
+می‌بندد، منتظر آزاد شدن پورت می‌ماند، `git pull --ff-only` می‌زند و بعد از
+بالا آمدن، `http://127.0.0.1:8795` و ساعت UTC/تهران/بروکر را چاپ می‌کند.
+اگر استودیو باز باشد، `boot_champions.sh` باز هم خطای پورت می‌دهد — از
+`restart_studio.sh` استفاده کن.
 
 ### ۵٫۲ تریدر دستی (بدون استودیو)
 
