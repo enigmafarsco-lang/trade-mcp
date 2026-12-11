@@ -39,6 +39,25 @@ mql5_compile_one() {
     Linux*)  ;;
     *) printf '     %s: not Linux — compile by hand (F7)\n' "$label"; return 0 ;;
   esac
+  # A native Linux MetaEditor (the official MT5-for-Linux package) takes a plain
+  # unix path; the Windows .exe under a prefix needs wine + WINEPREFIX.
+  MT5_NATIVE_EDITOR=""
+  if [ -n "${MT5_METAEDITOR_NATIVE:-}" ]; then
+    MT5_NATIVE_EDITOR="$MT5_METAEDITOR_NATIVE"
+  elif command -v metaeditor >/dev/null 2>&1; then
+    MT5_NATIVE_EDITOR="$(command -v metaeditor)"
+  fi
+  if [ -n "$MT5_NATIVE_EDITOR" ]; then
+    if "$MT5_NATIVE_EDITOR" "/compile:$mq5" "/log:${mq5%.mq5}.compile.log" >/dev/null 2>&1 \
+       && [ -f "${mq5%.mq5}.ex5" ] && [ "${mq5%.mq5}.ex5" -nt "$mq5" ]; then
+      printf '     %s: compiled with the native MetaEditor -> %s.ex5\n' \
+        "$label" "$(basename "${mq5%.mq5}")"
+      return 0
+    fi
+    printf '     %s: native MetaEditor failed — see %s.compile.log\n' "$label" \
+      "$(basename "${mq5%.mq5}")"
+    return 1
+  fi
   if [ -n "${MT5_WINE:-}" ]; then
     :
   elif command -v wine >/dev/null 2>&1; then
@@ -53,20 +72,38 @@ mql5_compile_one() {
     printf '     %s: %s not found — nothing to compile\n' "$label" "$mq5"
     return 1
   fi
+  # MetaEditor does NOT always sit next to the terminal: a Wine install can
+  # keep the terminal in "Program Files/MetaTrader 5" and the editor in the
+  # prefix root, and a native install puts both in ~/.local/share. Search the
+  # places it actually is before telling the operator to do it by hand
+  # (2026-12-11: "no metaeditor*.exe next to the terminal" was simply wrong).
   exe=""
-  for cand in metaeditor64.exe metaeditor.exe; do
-    if [ -f "$terminal_dir/$cand" ]; then exe="$terminal_dir/$cand"; break; fi
+  for cand in "$terminal_dir/metaeditor64.exe" "$terminal_dir/metaeditor.exe" \
+              "${MT5_METAEDITOR:-}" \
+              "$(dirname "$terminal_dir")/..//metaeditor64.exe" \
+              "$(dirname "$terminal_dir")/../metaeditor64.exe"; do
+    [ -n "$cand" ] && [ -f "$cand" ] && { exe="$cand"; break; }
   done
   if [ -z "$exe" ]; then
-    printf '     %s: no metaeditor*.exe next to the terminal -> compile by hand (F7)\n' "$label"
+    exe="$(find "$(dirname "$(dirname "$terminal_dir")")" -maxdepth 3 \
+             -iname 'metaeditor*.exe' -print -quit 2>/dev/null || true)"
+  fi
+  if [ -z "$exe" ]; then
+    printf '     %s: no metaeditor*.exe found under the prefix -> compile by hand\n' "$label"
+    printf '       searched: %s, its parent, and %s (3 levels)\n' \
+      "$terminal_dir" "$(dirname "$(dirname "$terminal_dir")")"
+    printf '       if it lives elsewhere: MT5_METAEDITOR=/path/to/metaeditor64.exe bash scripts/setup_mql5\n'
     return 0
   fi
+  printf '     %s: using %s\n' "$label" "$exe"
   # Wine needs BOTH a Windows path (C:/...) and the prefix that owns that C:.
   # Passing the path without WINEPREFIX makes MetaEditor compile inside ~/.wine,
   # where the terminal will never look — the .ex5 silently lands nowhere. The
   # prefix is the parent of the drive_c that holds this terminal.
   local prefix_root
-  prefix_root="$(printf '%s' "$terminal_dir" | sed -n 's|\(.*/drive_c\)/.*|\1|p')"
+  prefix_root="$(printf '%s' "$exe" | sed -n 's|\(.*/drive_c\)/.*|\1|p')"
+  [ -n "$prefix_root" ] || \
+    prefix_root="$(printf '%s' "$terminal_dir" | sed -n 's|\(.*/drive_c\)/.*|\1|p')"
   win_mq5="$(printf '%s' "$mq5" | sed 's|.*/drive_c/|C:/|')"
   win_log="${win_mq5%.mq5}.compile.log"
   local wnprefix="${MT5_WINEPREFIX:-}"
@@ -118,15 +155,31 @@ mql5_deploy_one() {
   elif cmp -s "$src" "$dst"; then
     printf '  %s: up to date in MQL5\n' "$label"
   else
-    # The operator's copy differs: it may be an older version. Say so with the
-    # one line that decides it (how many inputs the file declares) instead of
-    # overwriting a file somebody may have tuned by hand.
-    printf '  %s: the copy in MT5 DIFFERS from the repo (%s vs %s input lines)\n' \
-      "$label" \
-      "$(grep -c '^input' "$src" 2>/dev/null || echo '?')" \
-      "$(grep -c '^input' "$dst" 2>/dev/null || echo '?')"
-    printf '     repo file: %s\n     your file: %s\n' "$src" "$dst"
-    printf '     to take the repo version:  cp "%s" "%s"\n' "$src" "$dst"
+    # The copies differ. Two very different cases, and guessing between them is
+    # how the terminal kept running a 5-input script while the repo had 7:
+    #   * the MT5 copy declares FEWER inputs -> it is older. Install the repo
+    #     version, keep the old one as .bak-<stamp>, and say so.
+    #   * they declare the same (or more) -> somebody may have edited it. Do not
+    #     touch; print both paths.
+    local n_src n_dst
+    n_src="$(grep -c '^input' "$src" 2>/dev/null || echo 0)"
+    n_dst="$(grep -c '^input' "$dst" 2>/dev/null || echo 0)"
+    if [ "$n_dst" -lt "$n_src" ]; then
+      local bak="$dst.bak-$(date +%Y%m%d-%H%M%S)"
+      if cp "$dst" "$bak" 2>/dev/null && cp "$src" "$dst" 2>/dev/null; then
+        printf '  %s: the MT5 copy was OLDER (%s vs %s inputs) -> repo version installed\n' \
+          "$label" "$n_dst" "$n_src"
+        printf '     previous file kept as %s\n' "$bak"
+      else
+        printf '  %s: could not replace %s — copy it by hand\n' "$label" "$dst"
+      fi
+    else
+      printf '  %s: the copy in MT5 DIFFERS from the repo (%s vs %s input lines)\n' \
+        "$label" "$n_dst" "$n_src"
+      printf '     repo file: %s\n     your file: %s\n' "$src" "$dst"
+      printf '     it declares at least as many inputs, so it may be edited by hand: not touching it\n'
+      printf '     to take the repo version anyway:  cp "%s" "%s"\n' "$src" "$dst"
+    fi
   fi
   src_ts="$(stat -c %Y "$dst" 2>/dev/null || echo 0)"
   if [ -f "${dst%.mq5}.ex5" ]; then

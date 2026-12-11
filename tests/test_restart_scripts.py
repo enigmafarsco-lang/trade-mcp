@@ -361,3 +361,56 @@ def test_without_wine_the_script_says_so_instead_of_pretending(tmp_path):
         capture_output=True, text=True, check=True, env=env).stdout
     assert "no wine on PATH" in out
     assert not (term / "MQL5" / "Scripts" / "ExportSymbolsM1.ex5").exists()
+
+
+def test_an_older_copy_in_mt5_is_replaced_and_kept_as_a_backup(tmp_path):
+    """Detecting "7 vs 5 inputs" and stopping there left the old file in place.
+
+    Their terminal kept running a 5-input ExportSymbolsM1 while the repo had 7.
+    A copy that declares FEWER inputs is older: install the repo version and
+    keep the old one as .bak-<stamp>. A copy with the same count may be edited
+    by hand and is never touched.
+    """
+    import os, subprocess
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    term = tmp_path / "prefix" / "drive_c" / "Program Files" / "MetaTrader 5"
+    scripts = term / "MQL5" / "Scripts"
+    scripts.mkdir(parents=True)
+    (term / "MQL5" / "Files").mkdir()
+    old = scripts / "ExportSymbolsM1.mq5"
+    old.write_text("\n".join(f"input int a{i};" for i in range(5)) + "\n")
+    bindir = _fake_wine(tmp_path)
+    # the editor sits ONE level above the terminal, like a real wine install
+    (term.parent / "metaeditor64.exe").write_bytes(b"")
+    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}")
+    out = subprocess.run(
+        ["bash", "-c",
+         f'. "{root}/scripts/lib_mt5_deploy.sh" && mql5_deploy_all "{term}/MQL5/Files"'],
+        capture_output=True, text=True, check=True, env=env).stdout
+    assert "OLD copy" in out or "was OLDER" in out
+    text = old.read_text()
+    assert text.count("input ") == 7                      # repo version installed
+    backups = list(scripts.glob("ExportSymbolsM1.mq5.bak-*"))
+    assert backups and backups[0].read_text().count("input ") == 5
+    assert "compiled -> ExportSymbolsM1.ex5" in out       # and then compiled
+
+
+def test_a_hand_edited_copy_is_never_overwritten(tmp_path):
+    import os, subprocess
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    term = tmp_path / "prefix" / "drive_c" / "Program Files" / "MetaTrader 5"
+    scripts = term / "MQL5" / "Scripts"
+    scripts.mkdir(parents=True)
+    (term / "MQL5" / "Files").mkdir()
+    mine = scripts / "ExportSymbolsM1.mq5"
+    mine.write_text("// my tuned copy\n" + "\n".join(f"input int a{i};" for i in range(9)) + "\n")
+    env = dict(os.environ, PATH="/usr/bin:/bin")
+    out = subprocess.run(
+        ["bash", "-c",
+         f'. "{root}/scripts/lib_mt5_deploy.sh" && mql5_deploy_all "{term}/MQL5/Files"'],
+        capture_output=True, text=True, check=True, env=env).stdout
+    assert "may be edited by hand: not touching it" in out
+    assert "my tuned copy" in mine.read_text()
+    assert not list(scripts.glob("ExportSymbolsM1.mq5.bak-*"))
