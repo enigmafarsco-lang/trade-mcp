@@ -68,7 +68,10 @@ def test_audit_script_compiles_and_exposes_the_three_questions():
     assert "def clocks_agree(" in text          # was the clock wrong?
     assert "def deals_report(" in text          # was there any other trade?
     assert "def main(" in text and "--hours" in text
-    assert "shifts_hours=(1, 2, -1, -2)" in text   # is the verdict clock-dependent?
+    # the ±1 h / ±2 h re-test lives in the shared audit module now
+    shared = (path.parents[2] / "src" / "trade_mcp" / "shadow_audit.py").read_text()
+    assert "shifts_hours=(1, 2, -1, -2)" in shared   # is the verdict clock-dependent?
+    assert "clocks_agree(" in text and "deals_report(" in text
 
 
 def test_shadow_audit_answers_all_three_questions(tmp_path, monkeypatch):
@@ -101,7 +104,10 @@ def test_shadow_audit_answers_all_three_questions(tmp_path, monkeypatch):
 
     def fake_bridge(files_dir, cmd, timeout=8.0, **kw):
         if cmd == "rates":
-            return {"rates": [{"time": now_ts - 60, "open": 1, "high": 1, "low": 1, "close": 1}]}
+            # MT5 serves bar times in SERVER time (+2h here): the audit must
+            # remove the measured offset before calling a bar stale.
+            return {"rates": [{"time": now_ts - 60 + 7200, "open": 1, "high": 1,
+                               "low": 1, "close": 1}]}
         if cmd == "history_deals":
             return [{"symbol": "BITCOIN_i", "ticket": 1, "magic": 770301, "entry": "out",
                      "profit": -10.0, "commission": -0.23, "swap": 0.0,
@@ -120,3 +126,62 @@ def test_shadow_audit_answers_all_three_questions(tmp_path, monkeypatch):
     assert out["deals"]["status"] == "verified"              # other trades: broker truth
     assert out["deals"]["per_symbol"]["BITCOIN_i"]["deals"] == 1
     assert out["deals"]["per_symbol"]["BITCOIN_i"]["net_usd"] == -10.23
+    # the bar arrived in server time; UTC after the offset must be fresh
+    assert eng["clock"]["last_bar_age_minutes"] < 5
+    assert "server time" in eng["clock"].get("bar_clock_note", "")
+
+
+def test_audit_reads_the_rotated_logs_too(tmp_path, monkeypatch):
+    """A 24 h window spans several logs: the engine archives on every start.
+
+    Reading only trader.log reported "no shadow mothers" while the refused
+    mother of the morning sat in trader-<stamp>.log (2026-12-11).
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    inner = (base / "trader-20261211T062000Z.log")
+    inner.write_text(
+        "[2026-12-11T06:20:00Z] MOTHER H1_DONCHIAN50_LONDON sell entry=46000.0 "
+        "SKIPPED (bad-hour London) — shadow only, no order sent\n"
+        "[2026-12-11T08:00:00Z] SHADOW MOTHER CLOSED H1_DONCHIAN50_LONDON net_after_cost=-3.10\n")
+    (base / "trader.log").write_text("[2026-12-11T12:00:00Z] LIVE on BITCOIN_i (demo). poll=1.0s\n")
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {})
+
+    out = sa.shadow_audit(tmp_path, hours=24, files_dir="")
+    eng = out["engines"]["BITCOIN_i"]
+    assert len(eng["shadows"]) == 1
+    assert eng["shadows"][0]["ts_utc"] == "2026-12-11 06:20:00"
+    assert eng["shadows"][0]["bucket"]["London"] == -2   # 06:20 is before the 08:00 open
+    assert sorted(eng["log_files"]) == ["trader-20261211T062000Z.log", "trader.log"]
+
+
+def test_a_server_clock_refusal_is_named_as_such(tmp_path, monkeypatch):
+    """The 2026-12-11 defect: the engine judged the session on broker time.
+
+    06:20 UTC is London bucket -2 (never marked bad). The EA stamps deals and
+    ticks in server time (UTC+2), so the engine saw bucket 0 — a bad hour —
+    and refused a mother that the strategy wanted. The audit must say that
+    instead of blaming the strategy.
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T06:20:00Z] MOTHER H1_DONCHIAN50_LONDON sell entry=46000.0 "
+        "SKIPPED (bad-hour London) — shadow only, no order sent\n")
+    # bucket 0 is bad in this layout, -2 is not
+    (base / "layout.json").write_text('{"candles": {"2": 7.0}, '
+                                      '"bad_buckets": {"London": [0, 3], "NewYork": []}}')
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {"server_offset_seconds": 7200})
+
+    out = sa.shadow_audit(tmp_path, hours=24, files_dir=str(tmp_path / "MQL5" / "Files"))
+    sh = out["engines"]["BITCOIN_i"]["shadows"][0]
+    assert sh["bucket"]["London"] == -2            # the honest UTC bucket
+    assert sh["server_clock_bug"] is True
+    assert "SERVER-CLOCK BUG" in sh["clock_verdict"]
+    assert "+2h" in sh["clock_verdict"]

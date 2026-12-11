@@ -37,6 +37,26 @@ ENGINE_DIRS = {
 TEHRAN = ZoneInfo("Asia/Tehran")
 
 
+def _log_files(base: Path) -> list[Path]:
+    """trader.log plus every rotated trader-<stamp>.log of this engine.
+
+    The engine archives its log on each start, so a 24 h window almost always
+    spans more than one file. Reading only trader.log made today's audit report
+    "no shadow mothers" while the refused mother of 06:00 sat in an archive
+    (2026-12-11: the audit was right about the file it read and wrong about the
+    day).
+    """
+    files = []
+    current = base / "trader.log"
+    if current.is_file():
+        files.append(current)
+    try:
+        files += sorted(base.glob("trader-*.log"))
+    except OSError:
+        pass
+    return files
+
+
 def _lines_since(path: Path, since: datetime) -> list[str]:
     if not path.is_file():
         return []
@@ -52,6 +72,22 @@ def _lines_since(path: Path, since: datetime) -> list[str]:
         if stamp is not None and stamp >= since:
             kept.append(ln)
     return kept
+
+
+def _all_lines_since(base: Path, since: datetime) -> tuple[list[str], list[str]]:
+    """(lines in the window, log file names that were read) — archives included."""
+    lines: list[str] = []
+    names: list[str] = []
+    seen: set[str] = set()
+    for path in _log_files(base):
+        part = _lines_since(path, since)
+        if part:
+            names.append(path.name)
+        for ln in part:
+            if ln not in seen:              # a rotated file may repeat a line
+                seen.add(ln)
+                lines.append(ln)
+    return lines, names
 
 
 def _clock_cross_check(files_dir: str, symbol: str) -> dict[str, Any]:
@@ -74,13 +110,25 @@ def _clock_cross_check(files_dir: str, symbol: str) -> dict[str, Any]:
             rows = cl._bridge_request(files_dir, "rates", timeout=3.0, symbol=symbol,
                                       timeframe="M1", count=3) or []
             bars = (rows.get("rates") if isinstance(rows, dict) else rows) or []
+            offset = hello.get("server_offset_seconds")
             if bars:
                 bar = max(bars, key=lambda r: float(r.get("time") or 0))
-                bar_ts = float(bar.get("time") or 0)
+                raw_bar_ts = float(bar.get("time") or 0)          # broker SERVER time
+                # MT5 serves bar times in server time. Comparing them to the host
+                # clock without removing the offset reported a 2h-old "stale"
+                # market on a live feed (2026-12-11) — the bars were correct.
+                bar_ts = raw_bar_ts - float(offset) if offset is not None else raw_bar_ts
                 now_ts = datetime.now(timezone.utc).timestamp()
-                out["last_m1_bar_utc"] = datetime.fromtimestamp(bar_ts, tz=timezone.utc).isoformat(timespec="seconds")
+                out["server_offset_seconds"] = offset
+                out["last_m1_bar_server"] = datetime.fromtimestamp(
+                    raw_bar_ts, tz=timezone.utc).isoformat(timespec="seconds")
+                out["last_m1_bar_utc"] = datetime.fromtimestamp(
+                    bar_ts, tz=timezone.utc).isoformat(timespec="seconds")
                 out["last_bar_age_minutes"] = round((now_ts - bar_ts) / 60.0, 1)
                 out["bar_clock_ok"] = abs(now_ts - bar_ts) <= 900
+                if offset is not None:
+                    out["bar_clock_note"] = (f"bar time is server time; "
+                                             f"{int(offset) // 3600:+d}h removed -> UTC")
         except Exception as exc:                          # noqa: BLE001
             out["bars_reason"] = str(exc)
     return out
@@ -143,11 +191,20 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
     if symbol and symbol.upper() != "ALL":
         wanted = [s for s in wanted if s.upper() == symbol.upper()]
 
+    # The broker offset is needed twice: to turn bar times into UTC, and to
+    # check whether a shadow was refused only because the engine read server
+    # time as if it were UTC (the 2026-12-11 defect).
+    try:
+        hello = bc.read_status(files_dir) if files_dir else {}
+    except Exception:                                     # noqa: BLE001
+        hello = {}
+    offset = hello.get("server_offset_seconds")
+
     engines: dict[str, Any] = {}
     for sym in wanted:
         sub, mother, child = ENGINE_DIRS[sym]
         base = root / "champions-offline" / sub
-        lines = _lines_since(base / "trader.log", since_dt)
+        lines, log_files = _all_lines_since(base, since_dt)
         audit = cl.audit_log_lines(lines, sym, shifts_hours=(1, 2, -1, -2))
         layout: dict[str, Any] = {}
         try:
@@ -163,9 +220,55 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
             state = {}
         # real orders that the broker still/again holds are visible in the log
         orders = [ln for ln in lines if "OPEN " in ln and "ticket=" in ln]
+        # For every shadow: does a clock shift change the verdict? The bucket
+        # must leave the layout's bad list for that session at some shift.
+        bad = (layout.get("bad_buckets") or {})
+        for sh in audit.get("shadows") or []:
+            why = sh.get("why") or ""
+            if not why.startswith("bad-hour"):
+                sh["clock_verdict"] = "not a clock filter — a shift changes nothing"
+                continue
+            sess = why.split()[-1]
+            bad_list = bad.get(sess) or []
+            now_bucket = (sh.get("bucket") or {}).get(sess)
+            freed = []
+            for shift in (1, 2, -1, -2):
+                b = cl.session_bucket((sh.get("epoch") or 0) + shift * 3600,
+                                      "Europe/London" if sess == "London" else "America/New_York", 8)
+                if b not in bad_list:
+                    freed.append(f"{shift:+d}h -> {b:+d}")
+            # The decisive test: the engine used the EA's server clock for the
+            # session rule. If the bucket only becomes "bad" after adding the
+            # measured broker offset, that offset is what refused the mother.
+            shifted = None
+            if offset:
+                shifted = cl.session_bucket((sh.get("epoch") or 0) + float(offset),
+                                            "Europe/London" if sess == "London"
+                                            else "America/New_York", 8)
+            if shifted is not None and shifted in bad_list and now_bucket not in bad_list:
+                sh["clock_verdict"] = (
+                    f"SERVER-CLOCK BUG: at the logged UTC hour the bucket is "
+                    f"{now_bucket:+d} (not bad); adding the broker offset "
+                    f"({int(offset) // 3600:+d}h) gives {shifted:+d}, which IS in the "
+                    f"bad hours. The engine read broker server time as UTC, so this "
+                    f"mother was refused by a clock, not by the strategy.")
+                sh["server_clock_bug"] = True
+            elif now_bucket is not None and now_bucket not in bad_list:
+                sh["clock_verdict"] = ("the log time is NOT in the bad list — the decision "
+                                       "does not match a re-run: check the engine build")
+            elif freed:
+                sh["clock_verdict"] = ("a clock error COULD have refused it: " + ", ".join(freed))
+            else:
+                sh["clock_verdict"] = ("no clock shift (±1 h / ±2 h) leaves the bad hours: "
+                                       "the refusal is real, not a clock error")
         engines[sym] = {
             "state_dir": sub, "magics": [mother, child], "log_lines": len(lines),
+            "log_files": log_files,
             "orders_seen_in_log": len(orders),
+            "mothers_opened": sum(1 for e in audit.get("all_events", [])
+                                  if e.get("kind") == "mother_open"),
+            "mothers_skipped": sum(1 for e in audit.get("all_events", [])
+                                   if e.get("kind") == "skipped"),
             "bad_buckets": layout.get("bad_buckets") or {},
             "loss_streak": state.get("loss_streak"),
             "triggers": (state.get("triggers") or [])[-5:],

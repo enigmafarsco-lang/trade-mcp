@@ -249,6 +249,11 @@ class LiveTrader:
         self.last_bid = 0.0
         self.last_ask = 0.0
         self.last_tick_ts = 0.0
+        # The EA returns broker SERVER time (tick.time, rate.time, deals).
+        # Session hours are UTC rules, so this offset is measured and removed
+        # before any bucket math — see measure_server_offset().
+        self.server_offset = 0.0
+        self.server_offset_source = "not measured yet"
         self.warmup = True
         self._last_reconcile = 0.0
         self._loops = 0
@@ -428,6 +433,60 @@ class LiveTrader:
         self.log(f"layout computed on {len(bars)} bars / "
                  f"{self.layout['mothers']} mothers -> {lp}: "
                  f"candles={self.layout['candles']} bad={self.layout['bad_buckets']}")
+
+    # -------------------------------------------------------------- clocks
+    def measure_server_offset(self):
+        """Broker server clock minus UTC, in seconds — measured, never assumed.
+
+        Every timestamp the EA hands over (``tick.time``, ``rate.time``, deal
+        times) is broker *server* time, while the session rules ("London opened
+        at 08:00") are UTC rules. Until 2026-12-11 the trader compared server
+        epochs to them directly, so every bucket was shifted by the broker
+        offset: a mother at 06:20 UTC was bucketed as 08:20 local and could be
+        refused by an hour the layout had never marked bad. The refused
+        mothers of that day were exactly this bug, not a strategy choice.
+        """
+        off, src = None, ""
+        try:
+            hello = (self.mt5.status() or {}).get("ea_hello") or {}
+            off = hello.get("server_offset_seconds")
+            src = "EA status.json"
+        except Exception:                                  # noqa: BLE001
+            off = None
+        if off is None:
+            # Fallback: compare the broker's own tick clock with the host clock
+            # and round to the nearest 15 min (all brokers sit on :00/:30/:45).
+            try:
+                raw = float((self.mt5.tick(self.symbol) or {}).get("time") or 0)
+                if raw > 0:
+                    off = round((raw - time.time()) / 900.0) * 900
+                    src = "tick time vs host clock (rounded to 15 min)"
+            except Exception:                              # noqa: BLE001
+                off = None
+        if off is None:
+            self.server_offset = 0.0
+            self.server_offset_source = "UNKNOWN -> 0 (session math may be shifted)"
+            self.log("WARN broker server offset could not be measured: assuming 0. "
+                     "Session buckets may be shifted until the EA answers.")
+            return 0.0
+        self.server_offset = float(off)
+        self.server_offset_source = src
+        self.log(f"broker server offset: {self.server_offset:+.0f}s "
+                 f"({self.server_offset / 3600.0:+.2f}h) from {src} -> every "
+                 f"timestamp from the EA is shifted to UTC before session math "
+                 f"and before it is logged")
+        return self.server_offset
+
+    def to_utc(self, server_ts) -> float:
+        """Broker server epoch -> UTC epoch (the clock every rule uses)."""
+        try:
+            return float(server_ts) - float(self.server_offset)
+        except (TypeError, ValueError):
+            return time.time()
+
+    def tick_utc(self, tick) -> float:
+        raw = (tick or {}).get("time")
+        return self.to_utc(raw) if raw else time.time()
 
     # ------------------------------------------------------------- orders
     def broker_positions(self):
@@ -727,7 +786,8 @@ class LiveTrader:
         bars = []
         for r in rows or []:
             try:
-                bars.append([int(r["time"]), float(r["open"]), float(r["high"]),
+                bars.append([int(round(self.to_utc(r["time"]))), float(r["open"]),
+                             float(r["high"]),
                              float(r["low"]), float(r["close"]),
                              float(r.get("tick_volume") or r.get("volume") or 0.0)])
             except Exception:
@@ -825,6 +885,7 @@ class LiveTrader:
         self.wait_for_ea()
         acct = self.check_demo_account()
         self.setup_symbol_and_engine(acct.get("balance"))
+        self.measure_server_offset()
         self.log("startup: symbol ready, loading layout…")
         self.load_or_compute_layout()
         if self.a.layout_only:
@@ -833,7 +894,7 @@ class LiveTrader:
         self.log("startup: reading the first tick…")
         tick = self.mt5.tick(self.symbol)
         self.last_bid, self.last_ask = float(tick["bid"]), float(tick["ask"])
-        self.last_tick_ts = float(tick.get("time") or time.time())
+        self.last_tick_ts = self.tick_utc(tick)
         # v1.02: never close own positions on startup. A restart used to
         # flatten them (BTC ticket 413942828 was closed this way on 2026-12-11
         # at 10:38Z). Positions found at startup are only reported.
@@ -868,7 +929,7 @@ class LiveTrader:
             try:
                 tick = self.mt5.tick(self.symbol)
                 self.last_bid, self.last_ask = float(tick["bid"]), float(tick["ask"])
-                self.last_tick_ts = float(tick.get("time") or time.time())
+                self.last_tick_ts = self.tick_utc(tick)
                 if getattr(self, "_pos_fail", 0):
                     self.log(f"positions() answered again after "
                              f"{self._pos_fail} failed attempt(s)")

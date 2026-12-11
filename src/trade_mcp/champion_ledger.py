@@ -368,6 +368,7 @@ def audit_log_lines(lines: list[str], symbol: str, *, day: str = "",
                                   "shift_h": shift,
                                   "bucket_after_shift": session_bucket(ts, tz_name, open_h)})
     return {"symbol": symbol, "day": day, "events": len(events),
+            "all_events": events,
             "shadows": shadow, "shift_test": moved, "lines": len(lines)}
 
 
