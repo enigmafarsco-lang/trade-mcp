@@ -463,8 +463,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-atr-spread", type=float, default=0.0, metavar="X",
                         help="entry gate: require ATR >= X x live spread (0 = engine default 1.35)")
     parser.add_argument("--close-hour", type=int, default=-1, metavar="H",
-                        help="last traded server hour; the flat window ends here "
-                             "(-1 = derive it from the symbol's session spec)")
+                        help="hour the flat window ends, in the SAME frame the engine compares "
+                             "against, which is the UTC hour of the tick (-1 = derive it from the "
+                             "symbol's session spec as max(server hour)+1)")
+
+
     parser.add_argument("--giveback-atr", type=float, default=0.0,
                         help="close an in-profit trade once it hands back N x ATR from its peak (0 = off)")
     parser.add_argument("--hours-mode", choices=("24h", "spec"), default="24h",
@@ -493,6 +496,13 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr, flush=True)
     print(f"[INFO] sl_min_atr={args.sl_min_atr:g} (0 = fixed stop)", file=sys.stderr, flush=True)
     print(f"[INFO] m5_giveback_atr={args.giveback_atr:g} (0 = off)", file=sys.stderr, flush=True)
+    if args.flat_at_close > 0 and args.close_hour < 0:
+        print(
+            "[WARN] --flat-at-close with --close-hour -1 derives the close as max(server hour)+1 "
+            "and then compares it against the tick's UTC hour, so on a feed that ends two hours "
+            "before that number the window never opens. Pass --close-hour explicitly (the last "
+            "UTC hour the feed is alive) or the flatten does nothing.",
+            file=sys.stderr, flush=True)
     print(f"[INFO] m5_flat_before_close={args.flat_at_close:g} min (0 = off) "
           f"close_hour={args.close_hour} min_atr_spread={args.min_atr_spread:g}",
           file=sys.stderr, flush=True)
