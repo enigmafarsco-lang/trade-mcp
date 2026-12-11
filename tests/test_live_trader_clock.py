@@ -153,3 +153,30 @@ def test_positions_opened_before_a_restart_are_adopted_not_orphaned(tmp_path):
     assert "not closed" in log
     # running it again adopts nothing (no duplicate contexts)
     assert t.adopt_unknown_own_positions() == 0
+
+
+def test_the_sizing_capital_is_printed_next_to_the_live_balance(tmp_path):
+    """0.02 lot x 1437 stop = $28.74 is 1.19% of 2410, not the 1.5% asked for.
+
+    The engine sizes from --capital, not from the account balance, so the two
+    numbers have to be printed side by side or the size looks wrong forever.
+    """
+    class _Acct(_FakeMT5):
+        def symbol_info(self, _symbol):
+            return {"digits": 2, "volume_min": 0.01, "volume_max": 1.0,
+                    "volume_step": 0.01, "bid": 46000.0, "ask": 46010.0,
+                    "trade_contract_size": 1.0, "trade_tick_size": 0.01,
+                    "trade_tick_value": 0.01, "trade_tick_value_loss": 0.01,
+                    "trade_tick_value_profit": 0.01, "point": 0.01}
+
+    a = argparse.Namespace(symbol="BITCOIN_i", state_dir=str(tmp_path),
+                           magic_mother=1, magic_child=2, max_spread=0.0,
+                           no_chain=False, history_csv="", layout_file="",
+                           refresh_layout=False, capital=1916.0, risk=1.5,
+                           min_h1_atr=0.0, dry_run=False)
+    t = clt.LiveTrader(_Acct(), a)
+    t.setup_symbol_and_engine(2410.43)
+    log = (tmp_path / "trader.log").read_text()
+    assert "capital for sizing: engine=1916.00" in log
+    assert "live balance=2410.43" in log
+    assert "set --capital 0" in log

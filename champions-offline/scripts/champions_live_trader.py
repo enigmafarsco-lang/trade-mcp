@@ -397,6 +397,17 @@ class LiveTrader:
         self.multiplier = float(self.eng.multiplier)
         if self.multiplier <= 0:
             raise SystemExit("STOP: engine multiplier <= 0 (bad spec/pricing basis)")
+        # The lot is sized from this number, so print it next to the account
+        # balance it was supposed to come from (2026-12-11: 0.02 x 1437 = $28.74
+        # risk on a 2410 balance is 1.19%, not the configured 1.5% — the engine
+        # was started with a capital that is not the live balance).
+        _live = float(balance or 0.0)
+        self.log(f"capital for sizing: engine={capital:.2f} risk={self.a.risk}% "
+                 f"-> risk/1x-lot at this stop = {capital * self.a.risk / 100.0:+.2f} USD"
+                 + ("" if not _live else f" | live balance={_live:.2f}"
+                    f" (differs from the engine capital by {capital - _live:+.2f} — "
+                    f"set --capital 0 to size from the live balance)")
+                 if _live and abs(capital - _live) > 0.01 else "")
         self.log(f"symbol {self.symbol}: digits={self.digits} "
                  f"vol {self.vol_min}..{self.vol_max} step {self.vol_step} "
                  f"contract={info.get('trade_contract_size')} "
