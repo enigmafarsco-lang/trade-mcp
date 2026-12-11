@@ -57,8 +57,17 @@ say "    now on: $(git log -1 --format='%h %s')"
 say ""
 say "=== 2/3 stop the old Studio and the engines"
 bash "$REPO/scripts/stop_studio.sh" || {
-  say "    the old Studio did not stop -> port busy, new code would not load."
-  say "    run: bash scripts/stop_studio.sh   (FORCE=1 to insist)"
+  say ""
+  say "    The old Studio is still holding port 8795, so it would keep serving the"
+  say "    OLD code. Its process id(s):"
+  for p in $(pids_matching_python "${STUDIO_PATTERN:-run_trading_studio.py}"); do
+    why_alive "$p" | sed 's/^/      /'
+  done
+  say ""
+  say "    Usually it is busy stopping its own child engines (that is bounded now)."
+  say "    Wait a few seconds and run the same command again — it is safe to repeat:"
+  say "      bash scripts/restart_all"
+  say "    Nothing was killed and no position was closed."
   exit 1
 }
 bash "$REPO/scripts/stop_engines.sh" || {

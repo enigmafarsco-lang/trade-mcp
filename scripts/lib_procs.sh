@@ -28,6 +28,20 @@ any_matching_python() {
 # stop_matching_python <pattern> <grace_seconds> <hard:0|1>
 # TERM, wait for the grace period, SIGKILL only when asked. Returns 0 when
 # nothing is left, 1 when processes are still alive.
+# why_alive <pid>: one line on what a process is doing right now — so "still
+# alive" is never a mystery (2026-12-11: the Studio was waiting on its engines).
+why_alive() {
+  local p="$1" st="" wchan="" cmd=""
+  st="$(sed 's/.*) //' "/proc/$p/stat" 2>/dev/null | cut -d' ' -f1)"
+  wchan="$(cat "/proc/$p/wchan" 2>/dev/null)"
+  cmd="$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | cut -c1-90)"
+  if [ -n "$wchan" ]; then
+    printf '%s  state=%s  waiting-on=%s  cmd=%s\n' "$p" "${st:-?}" "$wchan" "$cmd"
+  else
+    printf '%s  state=%s  cmd=%s\n' "$p" "${st:-?}" "$cmd"
+  fi
+}
+
 stop_matching_python() {
   pattern="$1"
   grace="${2:-10}"

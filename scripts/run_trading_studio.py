@@ -95,8 +95,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     def _shutdown(_sig: int, _frame: Any) -> None:
-        print("\n[STUDIO] Shutting down...", flush=True)
-        supervisor.stop_all()
+        # Bounded: the installer gives 10 s, and waiting 5 s per child engine
+        # made the Studio look hung and aborted the update (2026-12-11).
+        print("\n[STUDIO] Shutting down... (children get 4 s, nothing is closed)",
+              flush=True)
+        supervisor.stop_all(timeout=4.0)
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGINT, _shutdown)
@@ -166,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        supervisor.stop_all()
+        supervisor.stop_all(timeout=3.0)
         server.server_close()
     return 0
 

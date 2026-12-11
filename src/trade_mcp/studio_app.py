@@ -698,7 +698,7 @@ class ProcessSupervisor:
                 return {"ok": False, "worker": worker, "error": "Worker failed to start; see its log."}
         return {"ok": True, "worker": worker, "pid": proc.pid}
 
-    def stop_worker(self, worker: str) -> dict[str, Any]:
+    def stop_worker(self, worker: str, *, wait: float = 5.0) -> dict[str, Any]:
         if self.read_only:
             return {"ok": False, "error": "Studio is in read-only mode"}
         with self._lock:
@@ -712,7 +712,7 @@ class ProcessSupervisor:
                 proc.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
         # Wait briefly outside lock so SIGINT graceful shutdown flushes JSON & closes handles
         try:
-            proc.wait(timeout=5.0)
+            proc.wait(timeout=max(0.5, float(wait)))
         except subprocess.TimeoutExpired:
             with contextlib.suppress(Exception):
                 proc.terminate()
@@ -725,13 +725,21 @@ class ProcessSupervisor:
             return {"ok": False, "error": f"{worker} has not exited"}
         return {"ok": True, "worker": worker, "stopped": True}
 
-    def stop_all(self) -> None:
+    def stop_all(self, timeout: float = 0.0) -> None:
         """Stop every Studio-owned worker and wait for its process to exit.
 
         Called from the Studio shutdown endpoint, launcher signals and atexit.
         Waiting here is important: a browser-initiated shutdown must not leave
         worker children (or the listening socket) behind after the UI is gone.
+
+        ``timeout`` bounds the WHOLE shutdown, not each child. The engine's own
+        graceful exit can take seconds per child, and a per-child wait made
+        ``scripts/stop_studio.sh`` see the Studio "still running" after its 10 s
+        grace and abort the update (2026-12-11). Children that are still busy
+        after the budget are SIGKILLed — the engines keep their positions either
+        way, and the user asked for the Studio to stop.
         """
+        deadline = time.monotonic() + float(timeout) if timeout else None
         for name in list(self._procs.keys()):
             with contextlib.suppress(Exception):
                 proc = self._procs.get(name)
@@ -740,7 +748,11 @@ class ProcessSupervisor:
                 if self.read_only:
                     proc.terminate()
                     continue
-                self.stop_worker(name)
+                if deadline is not None:
+                    self.stop_worker(name, wait=(max(0.5, deadline - time.monotonic())
+                                                 if deadline else 5.0))
+                else:
+                    self.stop_worker(name)
         if self.read_only:
             # read-only supervisors never launch workers, but adopt nothing and
             # still give any externally supplied process a brief chance to exit.
@@ -4095,7 +4107,7 @@ def create_studio_server(
             return
         shutdown_started.set()
         with contextlib.suppress(Exception):
-            supervisor.stop_all()
+            supervisor.stop_all(timeout=4.0)
         with contextlib.suppress(Exception):
             server.shutdown()
 

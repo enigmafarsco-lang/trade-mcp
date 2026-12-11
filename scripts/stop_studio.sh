@@ -28,8 +28,13 @@ if any_matching_python "$PATTERN"; then
   if stop_matching_python "$PATTERN" 10 "${FORCE:-0}"; then
     say "      Studio stopped"
   else
-    say "      WARNING: still alive after 10 s (it may be finishing a trade or a report)."
-    say "               run again with FORCE=1 if you are sure."
+    say "      WARNING: still alive after 10 s. What it is waiting on:"
+    for p in $(pids_matching_python "$PATTERN"); do
+      why_alive "$p" | sed 's/^/        /'
+    done
+    say "      the Studio log says (last 3 lines):"
+    tail -n 3 "${STUDIO_LOG:-$REPO/boot.log}" 2>/dev/null | sed 's/^/        /'
+    say "      It is most likely stopping its child engines (up to 5 s each)."
     say "      Studio is STILL RUNNING"
     exit 1
   fi

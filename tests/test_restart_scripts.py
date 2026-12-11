@@ -135,3 +135,34 @@ def test_a_stale_stop_file_is_removed_when_nothing_is_running():
     text = (Path(__file__).resolve().parents[1] / "scripts" / "stop_engines.sh").read_text()
     assert "was left over from an earlier stop" in text
     assert 'rm -f "$d/STOP"' in text
+
+
+def test_studio_shutdown_is_bounded_not_five_seconds_per_child():
+    """restart_all aborted because the Studio was still alive after 10 s.
+
+    Its SIGTERM handler called supervisor.stop_all(), which waited 5 s PER child
+    engine — four engines = 20 s, so the installer's 10 s grace expired while the
+    Studio was still politely stopping its children.
+    """
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    app = (root / "src" / "trade_mcp" / "studio_app.py").read_text()
+    launcher = (root / "scripts" / "run_trading_studio.py").read_text()
+    assert "def stop_all(self, timeout: float = 0.0)" in app
+    assert "deadline = time.monotonic() + float(timeout)" in app
+    assert "stop_all(timeout=4.0)" in launcher
+    assert "stop_all(timeout=3.0)" in launcher
+
+
+def test_a_blocked_studio_reports_what_it_waits_on():
+    """"STILL RUNNING" without a reason is not an error message."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    lib = (root / "scripts" / "lib_procs.sh").read_text()
+    stop = (root / "scripts" / "stop_studio.sh").read_text()
+    restart = (root / "scripts" / "restart_all.sh").read_text()
+    assert "why_alive()" in lib
+    assert "waiting-on=" in lib
+    assert "why_alive" in stop and "What it is waiting on" in stop
+    assert "why_alive" in restart
+    assert "safe to repeat" in restart
