@@ -548,8 +548,9 @@ def autostart_rows(supervisor) -> dict[str, Any]:
             why.append("the process is not running — the autostart thread starts it "
                        "once the EA answers (boot: [STUDIO][autostart])"
                        if not row.get("running") else
-                       "the process is running but has not printed its LIVE line "
-                       "yet (warm-up)")
+                       "still starting: loading/warming up (or recomputing its "
+                       "layout, which is a one-off replay) — it prints 'LIVE on …' "
+                       "when it can trade")
         row["needs"] = why
     return rows
 

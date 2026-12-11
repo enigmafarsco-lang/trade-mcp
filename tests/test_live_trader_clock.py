@@ -208,12 +208,16 @@ def test_a_layout_learnt_for_another_balance_is_rebuilt(tmp_path):
         t.last_account = {"balance": 2413.48}
         return t
 
+    # Another capital alone is NOT a stale layout: the multipliers and the bad
+    # hours are scale-free and the lot is sized from the live capital. It must
+    # only be a note, or every restart replays minutes of history.
     old = {"candles": {"2": 7.0}, "bad_buckets": {"London": [0, 7], "NewYork": []},
            "engine_capital_usd": 1916.0}
     t = _trader_with_layout(old)
     t.layout = json.loads((base / "layout.json").read_text())
-    assert t._layout_is_stale() is True
-    assert "balance is 2413.48" in "; ".join(t._stale_reasons)
+    assert t._layout_is_stale() is True          # only because the clock marker is absent
+    assert "clock marker" in "; ".join(t._stale_reasons)
+    assert "layout note: it was learnt for 1916.00" in (base / "trader.log").read_text()
 
     fresh = dict(old, engine_capital_usd=2413.48, clock_fix="server-offset measured")
     t2 = _trader_with_layout(fresh)

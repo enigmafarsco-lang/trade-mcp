@@ -440,12 +440,14 @@ class LiveTrader:
                  f"{self.a.risk}% risk) — this can take a few minutes…")
         bars, spreads, idx = cna.load_bars(csv_path)
         spec = cor.load_spec(csv_path, None)
+        capital = float(self.a.capital or 0.0) or float(
+            (self.last_account or {}).get("balance") or 0.0) or 1000.0
         self.layout = compute_layout(
             bars, spreads, idx, spec, symbol=self.symbol,
-            risk_pct=self.a.risk, capital=self.a.capital or 1000.0,
+            risk_pct=self.a.risk, capital=capital,
             commission=self.a.commission)
         # Provenance, so the next start can tell a fresh layout from a stale one.
-        self.layout["engine_capital_usd"] = float(self.a.capital or 1000.0)
+        self.layout["engine_capital_usd"] = float(capital)
         self.layout["clock_fix"] = "server-offset measured from server_epoch"
         self.layout["built_utc"] = now_iso()
         lp.parent.mkdir(parents=True, exist_ok=True)
@@ -533,9 +535,15 @@ class LiveTrader:
         cap = lay.get("engine_capital_usd")
         live = float((self.last_account or {}).get("balance") or 0.0)
         if cap and live and abs(float(cap) - live) / live > 0.02:
-            reasons.append(f"learnt for {float(cap):.2f}, balance is {live:.2f}")
-        cal = lay.get("clock_fix")
-        if not cal:
+            # NOT a reason to recompute: the candle multipliers and the bad hours
+            # are scale-free, and the lot itself is sized from the live capital
+            # at run time. A balance that moves with every trade would otherwise
+            # trigger a multi-minute replay on every restart (2026-12-11).
+            self.log(f"layout note: it was learnt for {float(cap):.2f} and the "
+                     f"balance is {live:.2f}; the lot uses the live balance, so "
+                     f"this is only a note. To re-learn it for this balance: "
+                     f"--refresh-layout")
+        if not lay.get("clock_fix"):
             reasons.append("no clock marker (learnt before the server-clock fix)")
         self._stale_reasons = reasons
         if reasons:

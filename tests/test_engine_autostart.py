@@ -179,3 +179,15 @@ def test_an_empty_row_says_why_instead_of_nothing(tmp_path):
     assert rows["eth_demo"]["mode"] == "not started"
     assert rows["eth_demo"]["needs"]
     assert "autostart" in rows["eth_demo"]["needs"][0]
+    # a running-but-warming-up engine says what is happening, not just "no"
+    sup2 = sa.ProcessSupervisor(tmp_path)
+    proc = sa.subprocess.Popen([sa.sys.executable, "-c", "import time;time.sleep(30)"])
+
+    class _P:
+        def poll(self):
+            return None
+        pid = 1
+    sup2._procs["btc_demo"] = _P()
+    rows2 = sa.autostart_rows(sup2)
+    assert "warm-up" in rows2["btc_demo"]["needs"][0] or "warming up" in rows2["btc_demo"]["needs"][0]
+    proc.kill()
