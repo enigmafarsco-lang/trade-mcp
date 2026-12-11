@@ -204,11 +204,13 @@ def _deals(files_dir: str, since: datetime) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     for d in raw:
         magic = d.get("magic")
+        # "Was there any OTHER trade?" means every deal, not only the champion
+        # magics: a manual trade (magic 0) or another EA's trade is exactly what
+        # the question is about. Champion deals are flagged, the rest are kept.
         try:
-            if magic is not None and int(magic) not in cl.CHAMPION_MAGICS:
-                continue
+            champion = magic is not None and int(magic) in cl.CHAMPION_MAGICS
         except (TypeError, ValueError):
-            continue
+            champion = False
         entry = str(d.get("entry") if d.get("entry") is not None else "").strip().lower()
         if entry in ("0", "in", "deal_entry_in"):
             continue                                      # only round-trips
@@ -218,6 +220,7 @@ def _deals(files_dir: str, since: datetime) -> dict[str, Any]:
             continue
         rows.append({
             "symbol": d.get("symbol"), "ticket": d.get("ticket"), "magic": magic,
+            "champion": champion,
             "profit": round(float(d.get("profit") or 0) + float(d.get("commission") or 0)
                             + float(d.get("swap") or 0), 2),
             "closed_utc": ts.isoformat(timespec="seconds"),
@@ -225,11 +228,18 @@ def _deals(files_dir: str, since: datetime) -> dict[str, Any]:
         })
     per_symbol: dict[str, dict[str, Any]] = {}
     for r in rows:
-        s = per_symbol.setdefault(str(r["symbol"]), {"deals": 0, "net_usd": 0.0})
+        s = per_symbol.setdefault(str(r["symbol"]), {"deals": 0, "net_usd": 0.0,
+                                                     "champion_deals": 0,
+                                                     "other_deals": 0})
         s["deals"] += 1
+        s["champion_deals" if r.get("champion") else "other_deals"] += 1
         s["net_usd"] = round(s["net_usd"] + r["profit"], 2)
+    other = [r for r in rows if not r.get("champion")]
     return {"status": "verified", "offset_label": cl.offset_label(offset),
-            "rows": rows, "per_symbol": per_symbol}
+            "rows": rows, "per_symbol": per_symbol,
+            "other": {"deals": len(other),
+                      "net_usd": round(sum(r["profit"] for r in other), 2),
+                      "rows": other}}
 
 
 def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",

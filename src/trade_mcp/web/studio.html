@@ -2702,10 +2702,20 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         if (dl.status === "verified") {
           const per = dl.per_symbol || {};
           const total = Object.values(per).reduce((a, v) => a + (v.deals || 0), 0);
-          dealsEl.textContent = total
-            ? `معاملات بسته‌شده در بروکر (${dl.offset_label || ""}): ` +
-              Object.entries(per).map(([k, v]) => `${k} ${v.deals} معامله ${v.net_usd > 0 ? "+" : ""}${v.net_usd}$`).join(" · ")
-            : "در این بازه هیچ معامله‌ای در بروکر بسته نشد (فقط شادو بود).";
+          const other = dl.other || {};
+          const parts = [];
+          if (total) {
+            parts.push(`معاملات بسته‌شده در بروکر (${dl.offset_label || ""}): ` +
+              Object.entries(per).map(([k, v]) => `${k} ${v.deals} معامله ${v.net_usd > 0 ? "+" : ""}${v.net_usd}$`
+                + ` (قهرمان ${v.champion_deals ?? 0} / غیرقهرمان ${v.other_deals ?? 0})`).join(" · "));
+          } else {
+            parts.push("در این بازه هیچ معامله‌ای در بروکر بسته نشد — نه با magicهای قهرمان، نه دستی، نه هیچ EA دیگر.");
+          }
+          if (other.deals) {
+            parts.push(`⚠ ${other.deals} معاملهٔ خارج از قهرمان‌ها (دستی/EA دیگر): `
+              + (other.rows || []).map(r => `${(r.closed_utc || "").slice(5, 16)} ${r.symbol} magic=${r.magic} ${r.profit}$`).join(" · "));
+          }
+          dealsEl.textContent = parts.join(" — ");
         } else {
           dealsEl.textContent = "تاریخچهٔ معاملات MT5 در دسترس نبود: " + (dl.reason || "");
         }

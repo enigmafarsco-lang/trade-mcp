@@ -234,3 +234,42 @@ def test_the_logs_card_shows_the_verdict_and_the_offset():
     # the copy button carries the verdict, not just the buckets
     assert "verdict: ${s.clock_verdict}" in html
     assert "engine's own session line" in html
+
+
+def test_deals_answer_any_other_trade_not_only_champion_magics(tmp_path, monkeypatch):
+    """"Was there any OTHER trade?" includes manual trades and other EAs.
+
+    Filtering the deal history down to the champion magics answered a narrower
+    question than the one asked: a manual click (magic 0) was invisible.
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import champion_ledger as cl
+    from trade_mcp import shadow_audit as sa
+
+    fd = tmp_path / "MQL5" / "Files"
+    fd.mkdir(parents=True)
+    for sub in ("live_state", "live_state_brent", "live_state_btc", "live_state_eth"):
+        (tmp_path / "champions-offline" / sub).mkdir(parents=True)
+
+    now = int(datetime.now(timezone.utc).timestamp()) - 600   # inside the window
+    deals = [
+        {"ticket": 1, "symbol": "BITCOIN_i", "magic": 770301, "entry": 0, "time": now,
+         "profit": -10.23, "commission": 0, "swap": 0},
+        {"ticket": 2, "symbol": "XAUUSD_i", "magic": 0, "entry": 0, "time": now,
+         "profit": -3.50, "commission": 0, "swap": 0},          # manual
+        {"ticket": 3, "symbol": "BITCOIN_i", "magic": 770301, "entry": 0, "time": now,
+         "profit": 99.0, "commission": 0, "swap": 0},           # the entry deal
+    ]
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {"server_offset_seconds": 0})
+    monkeypatch.setattr(cl, "_bridge_request",
+                        lambda *a, **k: [dict(d, entry=(0 if d["ticket"] == 3 else 1))
+                                         for d in deals])
+
+    out = sa.shadow_audit(tmp_path, hours=24, files_dir=str(fd))
+    d = out["deals"]
+    assert d["status"] == "verified"
+    assert d["per_symbol"]["BITCOIN_i"]["champion_deals"] == 1
+    assert d["per_symbol"]["BITCOIN_i"]["deals"] == 1        # entry deal excluded
+    assert d["other"]["deals"] == 1
+    assert d["other"]["rows"][0]["magic"] == 0
+    assert d["other"]["net_usd"] == -3.5

@@ -60,7 +60,7 @@ def deals_report(report: dict) -> str:
     per = deals.get("per_symbol") or {}
     total = sum(v.get("deals", 0) for v in per.values())
     if not total:
-        return "0 broker deals in the window (nothing closed)"
+        return "0 broker deals in the window (nothing closed — by anyone, any magic)"
     net = sum(v.get("net_usd", 0.0) for v in per.values())
     parts = ", ".join(f"{s} {v['deals']} net={v['net_usd']:+.2f}" for s, v in sorted(per.items()))
     return f"{total} broker deals, net {net:+.2f} USD ({parts})"
@@ -135,7 +135,15 @@ def main(argv=None) -> int:
     per = deals.get("per_symbol") or {}
     for sym, v in sorted(per.items()):
         print(f"   {sym:<12} deals={v['deals']:>3}  net={v['net_usd']:+.2f} USD "
-              f"(server time, {deals.get('offset_label')})")
+              f"(champion {v.get('champion_deals', 0)}, other "
+              f"{v.get('other_deals', 0)}) (server time, {deals.get('offset_label')})")
+    other = deals.get("other") or {}
+    if other.get("deals"):
+        print(f"   NOT ours: {other['deals']} deal(s) net {other['net_usd']:+.2f} USD "
+              f"(manual / another EA — magic not in the champion set)")
+        for r in other.get("rows") or []:
+            print(f"      {r['closed_utc']} {r['symbol']} magic={r['magic']} "
+                  f"ticket={r['ticket']} net={r['profit']:+.2f}")
     if any(s.get("server_clock_bug") for e in (report.get("engines") or {}).values()
            for s in (e.get("shadows") or [])):
         print()
