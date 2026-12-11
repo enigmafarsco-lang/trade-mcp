@@ -38,6 +38,12 @@
 //+------------------------------------------------------------------+
 #property script_show_inputs
 #property strict
+#property version   "2026.12.11"
+#property description "M1 export, read-only (no orders). 7 inputs: InpServerOffsetHours, InpServerOffsetAuto, InpFrom, InpTo, InpDays, InpSymbols, InpSuffix"
+// If you see FEWER than 7 inputs in the dialog, MetaTrader is running an older
+// copy from ITS OWN MQL5/Scripts folder — not this file. bash scripts/restart_all
+// copies this source into that folder and prints whether the .ex5 is stale;
+// then MetaEditor (F4) -> F7. A script that is only copied is not runnable.
 
 input double   InpServerOffsetHours = 2.0;        // broker server minus UTC (hours); this account: +2
 input bool     InpServerOffsetAuto  = false;      // true = use TimeGMT (can be wrong under Wine)

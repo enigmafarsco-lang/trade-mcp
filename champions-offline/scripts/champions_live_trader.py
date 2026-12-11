@@ -1023,9 +1023,29 @@ class LiveTrader:
                 self.log(f"still waiting for EA... (age={st.get('age_seconds')}s)")
         if self.stop_requested:
             return st
-        raise SystemExit(
-            "STOP: TradeMCPFile EA is not answering. Open MT5, attach "
-            "TradeMCPFile to a chart, turn Algo Trading ON, then re-run.")
+        # Closing MT5 for five minutes is not a crash: the engine waits for the
+        # EA to come back instead of dying and needing a human (2026-12-11: the
+        # engine exited with SystemExit and an open position stayed unmanaged).
+        # A 180 s wait is the startup grace; after it, keep waiting but say so
+        # every 5 minutes, and exit at once if a STOP file appears.
+        self.log("EA did not answer within the startup grace: WAITING for it "
+                 "(no orders are sent while it is down). Reopen MT5, attach "
+                 "TradeMCPFile to a chart, Algo Trading ON — or stop the engine.")
+        last_note = time.monotonic()
+        while not self.stop_requested:
+            if (self.state_dir / "STOP").exists():
+                return self.stop_and_exit("STOP file found while waiting for the EA")
+            time.sleep(2.0)
+            st = self.mt5.status()
+            if st.get("ea_connected"):
+                self.log(f"EA connected again after "
+                         f"{int(time.monotonic() - deadline)}s of waiting.")
+                return st
+            if time.monotonic() - last_note > 300:
+                last_note = time.monotonic()
+                self.log("still waiting for the EA "
+                         f"(age={st.get('age_seconds')}s) — no orders are being sent")
+        return st
 
     # ----------------------------------------------------------------- run
     def run(self, max_loops=None):

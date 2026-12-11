@@ -125,6 +125,13 @@ fi
 EXPERTS="$(dirname "$FD")/Experts"
 export TRADE_MCP_FILES_DIR="$FD"
 
+# The terminal reads its own MQL5 folder, not this checkout: copying the sources
+# there and saying whether the .ex5 is stale is part of starting, not a to-do
+# list for the operator (2026-12-11: the Scripts copy was 2 inputs behind).
+# shellcheck source=scripts/lib_mt5_deploy.sh
+. "$REPO/scripts/lib_mt5_deploy.sh"
+mql5_deploy_all "$FD" 2>/dev/null || true
+
 repo_ver="$(grep -m1 '#define EA_VERSION' "$REPO/mt5-connector/TradeMCPFile.mq5" 2>/dev/null | cut -d'"' -f2)"
 ea_ver=""
 if [ -f "$EXPERTS/TradeMCPFile.mq5" ]; then

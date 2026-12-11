@@ -1068,7 +1068,12 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           <div>
             <span class="card-title">Engine Log — <span id="engLogTitle" class="num" style="color:var(--text)">BITCOIN_i</span></span>
             <div id="engLogMeta" class="sub-clock">trader.log</div>
-            <div id="engLogCode" class="sub-clock" style="padding-top:4px;">—</div>
+            <div class="sub-clock" style="padding-top:4px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <span id="engLogCode">—</span>
+              <button id="engLogRestart" class="zoom-btn" style="display:none"
+                      onclick="restartStaleEngine()"
+                      title="همین یک موتور را با کد روی دیسک دوباره اجرا می‌کند">↻ ری‌استارت همین موتور</button>
+            </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <span id="engLogEa" class="pill pill-idle">EA ?</span>
@@ -2699,7 +2704,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           for (const row of eng.trade_lifecycle || []) {
             const who = String(row.closed_by || "");
             const why = who.startsWith("flatten (")
-              ? "بسته‌شدن هنگام خاموش‌کردن: " + who.slice(9, who.indexOf(")") || 80)
+              ? "بسته‌شدن هنگام خاموش‌کردن: " + who.slice(9, who.includes(")") ? who.indexOf(")") : undefined)
               : who.startsWith("close")
                 ? "بستن توسط موتور"
                 : who.slice(0, 60);
@@ -2770,7 +2775,24 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
 
     // A verdict has to read like an answer, in Persian, and name the clock and
     // the amount when a clock is the cause (2026-12-11: broker offset +2h).
+    // One source of truth: the engine's own evidence decides the sentence.
+    // This used to translate a substring ("COULD have refused") into "maybe a
+    // clock error" even when the line above proved the clock was right, so the
+    // panel contradicted itself in the same row.
+    const REASON_FA = {
+      "layout bad hours": "ساعت سالم بود؛ این ساعت در لیست «ساعت‌های بدِ» layout است — برای معامله در این ساعت layout را با دادهٔ تازه بازآموزی کن (--refresh-layout).",
+      "spread": "ساعت سالم بود؛ اسپرد از سقف نماد بیشتر بود.",
+      "max positions": "ساعت سالم بود؛ سقف تعداد پوزیشن نماد اجازه نداد.",
+    };
+
     function verdictFa(s, eng) {
+      if (s.real_reason && REASON_FA[s.real_reason]) {
+        let txt = REASON_FA[s.real_reason];
+        const b = (s.bucket || {})[String(s.why || "").split(" ").pop()];
+        if (b != null) txt += ` (باکت ${b > 0 ? "+" : ""}${b})`;
+        return txt;
+      }
+      if (s.clock_evidence) return s.clock_evidence + " — شاهد از خط خود موتور.";
       if (s.server_clock_bug) {
         const ls = eng.logged_session_math || {};
         const shift = ls.shift_hours ?? 2;
@@ -2781,12 +2803,13 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       }
       if (s.clock_unknown) {
         return "از این لاگ نمی‌شود گفت — اجرایی که این مادر را رد کرد باکت و اسپردش را "
-          + "ننوشته بود. از این نسخه برای هر رد شدن هر دو نوشته می‌شود؛ بعد از ری‌استارت "
-          + "دوباره بررسی کن تا جواب قطعی بیاید.";
+          + "ننوشته بود؛ اما هیچ ری‌استارتی روی نسخهٔ قدیمی فروشنده است: هر رد شدن از "
+          + "2026-12-11 13:59 UTC به بعد باکت و اسپرد را می‌نویسد، پس این یکی روی "
+          + "نسخهٔ قدیمی‌تر اجرا شده. جزئیات در bash scripts/audit.";
       }
       const cv = String(s.clock_verdict || "");
       if (cv.includes("not a clock filter")) return "این فیلتر به ساعت ربطی ندارد؛ شیفت ساعت چیزی را عوض نمی‌کند.";
-      if (cv.includes("COULD have refused")) return "ممکن است خطای ساعت باعث رد شدن شده باشد — ببین با کدام شیفت از ساعت بد خارج می‌شود.";
+      if (cv.includes("COULD have refused")) return "شاهدِ قطعی در لاگ نیست؛ ولی یک شیفت ساعتی این مادر را از لیست ساعت بد خارج می‌کند — تا خط سشن‌مث نوشته شود این فقط احتمال است، نه حکم.";
       if (cv.includes("not in the bad list")) return "زمان لاگ در لیست ساعت بد نیست؛ تصمیم با اجرای دوباره نمی‌خواند — نسخهٔ کد موتور را بررسی کن.";
       if (cv.includes("no clock shift")) return "با هیچ شیفت ±۱/±۲ ساعتی از ساعت بد خارج نمی‌شود؛ رد شدن واقعی است، نه خطای ساعت.";
       return "—";
@@ -2916,8 +2939,10 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         // engine that is already alive, so this must be visible.
         const codeEl = document.getElementById("engLogCode");
         if (codeEl) {
+          const restartBtn = document.getElementById("engLogRestart");
+          if (restartBtn) restartBtn.style.display = d.code_stale ? "" : "none";
           if (d.code_stale) {
-            codeEl.textContent = `⚠ این پروسه با کد ${d.code_running} اجرا می‌شود ولی روی دیسک ${d.code_on_disk} است — باید ری‌استارت شود`;
+            codeEl.textContent = `⚠ این پروسه با کد ${d.code_running} اجرا می‌شود ولی روی دیسک ${d.code_on_disk} است — دکمهٔ ری‌استارت را بزن`;
             codeEl.style.color = "var(--red, #f87171)";
           } else if (d.code_running) {
             codeEl.textContent = `کد در حال اجرا: ${d.code_running} (همان چیزی که روی دیسک است)`;
@@ -3063,6 +3088,32 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         message = "ارتباط با Studio قطع شد؛ سرور و پورت آن بسته شده‌اند. می‌توانید این تب را ببندید.";
       }
       showShutdownOverlay(message);
+    }
+
+    // A warning that says "it must be restarted" without a way to restart it is
+    // a complaint, not a control (2026-12-11). This restarts the ONE engine the
+    // log belongs to; a stop never closes a position (SL/TP stay on the broker)
+    // and the next start adopts them.
+    async function restartStaleEngine() {
+      const worker = selectedEngineLog;
+      if (!worker) return;
+      if (!confirm(`ری‌استارت ${worker} با کد روی دیسک؟\nپوزیشن باز بسته نمی‌شود؛ SL/TP روی بروکر می‌مانند و استارت بعدی آن را تحویل می‌گیرد.`)) return;
+      try {
+        const resp = await fetch("/api/control", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "restart_engine", worker }),
+        });
+        const data = await resp.json();
+        showToast(!resp.ok || !data.ok
+          ? (data.error || "ری‌استارت انجام نشد")
+          : `${worker}: ${data.status || "starting"}`);
+      } catch (e) {
+        showToast("Connection error");
+      }
+      fetchState();
+      setTimeout(fetchEngineLog, 1500);
+      setTimeout(fetchEngineLog, 6000);
     }
 
     async function runControl(payload) {

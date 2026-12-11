@@ -24,11 +24,15 @@ def test_restart_all_pulls_then_stops_then_starts_without_options():
     i_pull = s.index('git pull --ff-only --no-rebase origin "$BRANCH"')
     i_studio = s.index('bash "$REPO/scripts/stop_studio.sh"')
     i_engines = s.index('bash "$REPO/scripts/stop_engines.sh"')
+    i_deploy = s.index("mql5_deploy_all")
     i_start = s.index('exec bash "$REPO/scripts/restart_studio.sh"')
-    assert i_pull < i_studio < i_engines < i_start
-    for step in ("=== 1/3 download the latest code",
-                 "=== 2/3 stop the old Studio and the engines",
-                 "=== 3/3 start the Studio"):
+    # deploy comes after the pull (new sources) and before the start, so the
+    # terminal has the files the engines/audit will ask for
+    assert i_pull < i_studio < i_engines < i_deploy < i_start
+    for step in ("=== 1/4 download the latest code",
+                 "=== 2/4 stop the old Studio and the engines",
+                 "=== 3/4 put the MT5 scripts where MetaTrader looks",
+                 "=== 4/4 start the Studio"):
         assert step in s, step
     # a failed download must not stop anything
     assert "DOWNLOAD FAILED" in s and s.index("exit 1") < i_studio
@@ -248,3 +252,51 @@ def test_the_signal_handler_never_calls_server_shutdown():
     assert "server.shutdown()" not in code_only  # the comment explains why not
     assert "_hard_exit()" in handler_body
     assert "os._exit(0)" in tail
+
+
+def test_the_restart_copies_the_mql5_files_and_says_whether_the_ex5_is_stale(tmp_path):
+    """A git pull does not put anything into MetaTrader's folder.
+
+    The operator ran the Scripts copy and saw five inputs while the repo file
+    has seven — the checkout was right, the terminal was reading an older file
+    (2026-12-11). restart_all must copy the sources into MQL5 and say whether
+    the compiled .ex5 is older than the .mq5 it would run.
+    """
+    import os, subprocess, time
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    files = tmp_path / "MQL5" / "Files"
+    files.mkdir(parents=True)
+    cmd = f'. "{root}/scripts/lib_mt5_deploy.sh" && mql5_deploy_all "{files}"'
+    first = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, check=True).stdout
+    scripts = tmp_path / "MQL5" / "Scripts"
+    experts = tmp_path / "MQL5" / "Experts"
+    assert (scripts / "ExportSymbolsM1.mq5").is_file()
+    assert (experts / "TradeMCPFile.mq5").is_file()
+    assert "Compile (F7)" in first
+
+    # compiled .ex5 older than the source -> the script must say it is stale
+    ex5 = scripts / "ExportSymbolsM1.ex5"
+    ex5.write_bytes(b"x")
+    old = time.time() - 3600
+    os.utime(ex5, (old, old))
+    second = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, check=True).stdout
+    assert "up to date in MQL5" in second
+    assert "NEWER than the compiled" in second
+
+    # a copy that differs is never overwritten silently
+    src = scripts / "ExportSymbolsM1.mq5"
+    src.write_text("// someone's older copy\n")
+    third = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, check=True).stdout
+    assert "DIFFERS from the repo" in third
+    assert "to take the repo version" in third
+    assert "someone's older copy" in src.read_text()
+
+
+def test_restart_all_deploys_before_starting():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    script = (root / "scripts" / "restart_all.sh").read_text()
+    assert "lib_mt5_deploy.sh" in script
+    assert script.index("mql5_deploy_all") < script.index("restart_studio.sh")
+    assert "git pull" in script

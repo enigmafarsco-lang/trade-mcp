@@ -9,7 +9,10 @@
 #   2. stop       the old Studio, then the four engines (STOP file: each engine
 #                 keeps its positions (SL/TP stay on the
 #                 broker), logs them, exits)
-#   3. start      the Studio from the new code, which starts all four engines
+#   3. deploy     the repo's MQL5 files into the MT5 data folder (a git pull
+#                 does NOT do this: the terminal reads its own MQL5 folder, not
+#                 this checkout) and say whether the .ex5 is newer than the .mq5
+#   4. start      the Studio from the new code, which starts all four engines
 #                 by itself as soon as the TradeMCPFile EA answers
 #
 # There is nothing to choose: no flags, no switches, no questions. If the
@@ -24,7 +27,7 @@ BRANCH="arena/9bbc2e2a-trade-mcp"
 say() { printf '%s\n' "$*"; }
 
 if [ "$#" -gt 0 ]; then
-  say "[1/3] note: this script takes no options — running the full update anyway"
+  say "[1/4] note: this script takes no options — running the full update anyway"
 fi
 
 # Keep the Studio's MQL5/Files directory visible to the engines it will start.
@@ -36,7 +39,7 @@ fi
 
 # ------------------------------------------------------- 1. download the code
 say ""
-say "=== 1/3 download the latest code"
+say "=== 1/4 download the latest code"
 say "    branch: $BRANCH   (current: $(git rev-parse --abbrev-ref HEAD) @ $(git log -1 --format='%h %s'))"
 cur="$(git rev-parse --abbrev-ref HEAD)"
 if [ "$cur" != "$BRANCH" ]; then
@@ -55,7 +58,7 @@ say "    now on: $(git log -1 --format='%h %s')"
 
 # ------------------------------------------------------ 2. stop what is running
 say ""
-say "=== 2/3 stop the old Studio and the engines"
+say "=== 2/4 stop the old Studio and the engines"
 bash "$REPO/scripts/stop_studio.sh" || {
   say ""
   say "    The old Studio is still holding port 8795, so it would keep serving the"
@@ -76,8 +79,14 @@ bash "$REPO/scripts/stop_engines.sh" || {
   exit 1
 }
 
-# --------------------------------------------------- 3. start the new version
+# ------------------------------------------------- 3. put the MQL5 files in MT5
 say ""
-say "=== 3/3 start the Studio (it starts the four engines by itself)"
+say "=== 3/4 put the MT5 scripts where MetaTrader looks"
+. "$REPO/scripts/lib_mt5_deploy.sh"
+mql5_deploy_all "$TRADE_MCP_FILES_DIR"
+
+# --------------------------------------------------- 4. start the new version
+say ""
+say "=== 4/4 start the Studio (it starts the four engines by itself)"
 export PYTHONDONTWRITEBYTECODE=1
 PULL=0 exec bash "$REPO/scripts/restart_studio.sh"

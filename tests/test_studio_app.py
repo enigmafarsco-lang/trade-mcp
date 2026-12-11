@@ -1891,3 +1891,24 @@ def test_broker_clock_endpoint_and_logs_tab_are_served(tmp_path: Path, monkeypat
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_a_stale_build_warning_can_be_fixed_from_the_panel(tmp_path):
+    """A warning that says "restart it" without a button is a complaint.
+
+    The panel showed "this process runs 34b31e7 while disk has 08903d9 — it must
+    be restarted" and offered nothing. The button posts restart_engine, which
+    stops that one worker (never closing a position) and starts it again on the
+    code on disk.
+    """
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "src" / "trade_mcp" / "web" / "studio.html").read_text()
+    app = (root / "src" / "trade_mcp" / "studio_app.py").read_text()
+    assert "restartStaleEngine" in html
+    assert 'action: "restart_engine"' in html
+    assert 'action == "restart_engine"' in app
+    # the restart must not be a flatten: it stops, then starts
+    handler = app.split('action == "restart_engine"')[1].split('if action == "stop_gold"')[0]
+    assert "stop_worker" in handler and "_start_champion" in handler
+    assert "flatten" not in handler

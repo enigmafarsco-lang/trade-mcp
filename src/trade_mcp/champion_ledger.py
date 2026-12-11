@@ -188,6 +188,30 @@ def read_log_events(root: Path) -> list[dict[str, Any]]:
     return events
 
 
+# Short memory of EA failures: a dead EA (MT5 closed, EA detached) used to cost
+# every caller its own 8-second wait, so one HTTP page fanned out into a minute
+# of blocked reads. One failure now fails the next callers fast and briefly.
+_BRIDGE_DOWN_UNTIL: float = 0.0
+_BRIDGE_LAST_ERROR: str = ""
+BRIDGE_DOWN_COOLDOWN = 3.0
+
+
+def _bridge_down_note() -> str:
+    return _BRIDGE_LAST_ERROR or "the EA is not answering"
+
+
+def _bridge_heartbeat_fresh(files_dir: str, stale_after: float = 10.0) -> bool | None:
+    """True/False from status.json's age, None when there is no status at all."""
+    try:
+        from trade_mcp import broker_clock as bc
+        age = bc.heartbeat_age(files_dir)
+    except Exception:                                     # noqa: BLE001
+        return None
+    if age is None:
+        return None
+    return age <= stale_after
+
+
 def _bridge_request(files_dir: str, cmd: str, timeout: float, **params: Any) -> Any:
     """Minimal client for the TradeMCPFile EA file bridge (same protocol as
     champions_live_trader.FileMT5). Kept local on purpose: importing the live
@@ -197,10 +221,24 @@ def _bridge_request(files_dir: str, cmd: str, timeout: float, **params: Any) -> 
     import time
     import uuid
 
+    global _BRIDGE_DOWN_UNTIL, _BRIDGE_LAST_ERROR
+
     root = Path(files_dir).expanduser() / "trade-mcp"
     inbox, outbox = root / "in", root / "out"
     if not outbox.is_dir():
         raise RuntimeError(f"bridge folder not found: {outbox}")
+
+    # 1) a stale heartbeat means the EA is gone (MT5 restarting): do not spend
+    #    the whole timeout writing requests nobody will answer.
+    fresh = _bridge_heartbeat_fresh(files_dir)
+    if fresh is False:
+        _BRIDGE_DOWN_UNTIL = time.monotonic() + BRIDGE_DOWN_COOLDOWN
+        _BRIDGE_LAST_ERROR = ("no fresh EA heartbeat (MT5 closed or the EA is "
+                              "detached) -> waiting for it, no orders")
+        raise RuntimeError(_BRIDGE_LAST_ERROR)
+    # 2) recent failure: fail fast, do not queue one wait per caller.
+    if time.monotonic() < _BRIDGE_DOWN_UNTIL:
+        raise RuntimeError(_bridge_down_note())
     inbox.mkdir(parents=True, exist_ok=True)
     req_id = uuid.uuid4().hex[:12]
     req_path = inbox / f"{req_id}.json"
@@ -228,7 +266,13 @@ def _bridge_request(files_dir: str, cmd: str, timeout: float, **params: Any) -> 
         except OSError:
             pass
     if data is None:
-        raise RuntimeError(f"no answer from the EA for '{cmd}' within {timeout:.0f}s (is TradeMCPFile attached with algo trading on?)")
+        _BRIDGE_DOWN_UNTIL = time.monotonic() + BRIDGE_DOWN_COOLDOWN
+        _BRIDGE_LAST_ERROR = (f"no answer from the EA for '{cmd}' within "
+                              f"{timeout:.0f}s (is TradeMCPFile attached with algo "
+                              f"trading on?)")
+        raise RuntimeError(_BRIDGE_LAST_ERROR)
+    _BRIDGE_DOWN_UNTIL = 0.0
+    _BRIDGE_LAST_ERROR = ""
     if not data.get("ok", False):
         err = data.get("error") or {}
         raise RuntimeError(f"EA error on '{cmd}': {err.get('message') if isinstance(err, dict) else err}")

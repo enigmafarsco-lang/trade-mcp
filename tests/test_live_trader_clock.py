@@ -471,3 +471,61 @@ def test_a_stop_file_present_at_startup_stops_before_the_first_tick(tmp_path):
     assert "STOP file found at startup -> exit WITHOUT closing" in log
     assert "ADOPTED own position" in log
     assert mt5.closed == []
+
+
+def test_an_engine_waits_for_the_ea_instead_of_dying(tmp_path, monkeypatch):
+    """Closing MT5 for a few minutes must not kill the engine.
+
+    Their engine exited with SystemExit when the EA missed 180 s, and came back
+    only because a human restarted it — with an open position unmanaged in the
+    meantime. Now it waits, says so every 5 minutes, sends nothing, and leaves
+    at once on a STOP file.
+    """
+    import json, time
+
+    class _NoEA(_FakeMT5):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        def status(self):
+            self.calls += 1
+            # "connected" on the 3rd status call after the grace expired
+            return {"ea_connected": self.calls > 3, "age_seconds": 900}
+
+        def tick(self, _s):
+            return {"bid": 4260.0, "ask": 4261.0,
+                    "time": datetime.now(timezone.utc).timestamp() + OFFSET}
+
+        def account_info(self):
+            return {"login": 1, "trade_mode": "demo", "balance": 2413.0,
+                    "equity": 2413.0, "currency": "USD"}
+
+        def symbol_info(self, _s):
+            return {"digits": 2, "volume_min": 0.01, "volume_max": 1.0,
+                    "volume_step": 0.01, "bid": 4260.0, "ask": 4261.0,
+                    "trade_contract_size": 1.0, "trade_tick_size": 0.01,
+                    "trade_tick_value": 0.01, "trade_tick_value_loss": 0.01,
+                    "trade_tick_value_profit": 0.01, "point": 0.01}
+
+        def candles(self, *a, **k):
+            return []
+
+        def positions(self):
+            return []
+
+    (tmp_path / "layout.json").write_text(json.dumps(
+        {"candles": {"2": 7.0}, "bad_buckets": {"London": [], "NewYork": []},
+         "engine_capital_usd": 2413.0, "clock_fix": "x"}))
+    a = argparse.Namespace(symbol="ETHEREUM_i", state_dir=str(tmp_path),
+                           magic_mother=1, magic_child=2, max_spread=0.0,
+                           no_chain=False, history_csv="", layout_file="",
+                           refresh_layout=False, capital=0, risk=1.5,
+                           min_h1_atr=0.0, dry_run=False, commission=0.0,
+                           max_loops=1, poll=0.02, layout_only=False,
+                           warmup_bars=50, ea_wait=0.3)
+    t = clt.LiveTrader(_NoEA(), a)
+    t.run(max_loops=1)          # must return, not raise SystemExit
+    log = (tmp_path / "trader.log").read_text()
+    assert "WAITING for it" in log
+    assert "EA connected again" in log

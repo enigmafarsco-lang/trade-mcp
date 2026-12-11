@@ -792,6 +792,31 @@ class ProcessSupervisor:
                 cmd.append("--execute-demo")
             lbl = f"Gold {'DRY-RUN' if dry_run else 'MT5 DEMO LIVE'} ({rm:.2g}x · {gm} + Record)"
             return self.start_worker("gold_demo", cmd, cmd_label=lbl)
+        if action == "restart_engine":
+            worker = str(body.get("worker") or "").strip()
+            known = {e["worker"] for e in self._CHAMPION_ENGINES} | {"gold_demo"}
+            if worker not in known:
+                return {"ok": False, "error": f"unknown worker: {worker or '(empty)'}"}
+            # A stop never closes a position: the engine exits, SL/TP stay on
+            # the broker, and the start below adopts it again.
+            stop = self.stop_worker(worker, wait=6.0)
+            if not stop.get("ok") and "not running" not in str(stop.get("error") or ""):
+                return {"ok": False, "error": stop.get("error") or "stop failed",
+                        "worker": worker}
+            dry = bool(body.get("dry_run", False))
+            if worker in {e["worker"] for e in self._CHAMPION_ENGINES}:
+                # `only` restarts just this worker; the other three stay as they are
+                start = self._start_champion(dry_run=dry, only=[worker])
+            else:
+                start = self.start_worker(
+                    worker,
+                    [self._python_exe(),
+                     str(self.root / "scripts" / "daytrade_gold_demo_live.py")],
+                    cmd_label="gold demo",
+                )
+            start = {**start, "worker": worker}
+            start["status"] = start.get("status") or ("starting" if start.get("ok") else "failed")
+            return start
         if action == "stop_gold":
             r_gold = self.stop_worker("gold_demo")
             results = {"gold_demo": r_gold}
@@ -896,8 +921,9 @@ class ProcessSupervisor:
             if not csvs and not layout_file.exists():
                 needs.append(f"no {sym}_m1_*.csv export and no layout.json: "
                              f"run ExportSymbolsM1 in MT5 for {sym} "
-                             f"(InpSymbols={sym}) — without it this engine cannot "
-                             f"trade anything")
+                             f"(InpSymbols={sym}, InpFrom=2024.01.01 00:00, "
+                             f"InpTo=0, InpServerOffsetHours=2) — without it this "
+                             f"engine cannot trade anything")
             if csvs:
                 newest = max(csvs, key=lambda p: p.stat().st_mtime)
                 cmd += ["--history-csv", str(newest)]
