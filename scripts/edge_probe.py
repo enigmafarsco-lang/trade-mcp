@@ -19,6 +19,7 @@ import gzip
 import json
 import statistics
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -57,6 +58,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--symbol", required=True)
     p.add_argument("--from", dest="day_from", default="")
     p.add_argument("--to", dest="day_to", default="")
+    p.add_argument("--by-month", action="store_true",
+                   help="one row per month: spread, average move and continuation")
+    p.add_argument("--horizon", type=int, default=5, help="horizon for --by-month (default 5m)")
     args = p.parse_args(argv)
 
     files = _files(Path(args.logs_dir).expanduser(), args.symbol, args.day_from, args.day_to)
@@ -66,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
 
     closes: dict[int, float] = {}
     spreads: list[float] = []
+    month_spreads: dict[str, list[float]] = defaultdict(list)
     for name in files:
         opener = gzip.open if name.endswith(".gz") else open
         try:
@@ -84,6 +89,7 @@ def main(argv: list[str] | None = None) -> int:
                         continue
                     closes[int(ts // 60)] = 0.5 * (bid + ask)  # close of the M1 bar
                     spreads.append(ask - bid)
+                    month_spreads[datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m")].append(ask - bid)
         except OSError:
             continue
 
@@ -92,24 +98,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"only {len(minutes)} M1 bars -- not enough")
         return 1
 
-    # keep contiguous runs only, so a weekend gap is not read as a move
-    runs: list[list[float]] = []
-    cur: list[float] = []
-    for i, m in enumerate(minutes):
-        if i and m - minutes[i - 1] > 3:
-            if len(cur) > 30:
-                runs.append(cur)
-            cur = []
-        cur.append(closes[m])
-    if len(cur) > 30:
-        runs.append(cur)
+    def _runs(minute_keys: list[int]) -> list[list[float]]:
+        """Keep contiguous runs only, so a weekend gap is not read as a move."""
+        runs: list[list[float]] = []
+        cur: list[float] = []
+        for i, m in enumerate(minute_keys):
+            if i and m - minute_keys[i - 1] > 3:
+                if len(cur) > 30:
+                    runs.append(cur)
+                cur = []
+            cur.append(closes[m])
+        if len(cur) > 30:
+            runs.append(cur)
+        return runs
 
-    spread_med = statistics.median(spreads) if spreads else 0.0
-    print(f"\n{args.symbol}: {len(minutes):,} M1 bars in {len(runs)} sessions · median spread {spread_med:.3f}\n")
-    print("| افق (دقیقه) | ادامه (٪) | برگشت (٪) | میانگین حرکت | حرکت ÷ اسپرد |")
-    print("|---|---|---|---|---|")
-
-    for horizon in (1, 5, 15, 30):
+    def _stats(runs: list[list[float]], spread_med: float, horizon: int
+               ) -> tuple[float, float, float]:
         same = total = 0
         moves: list[float] = []
         for run in runs:
@@ -125,6 +129,33 @@ def main(argv: list[str] | None = None) -> int:
         cont = 100.0 * same / total if total else 0.0
         avg_move = statistics.mean(moves) if moves else 0.0
         ratio = avg_move / spread_med if spread_med else 0.0
+        return cont, avg_move, ratio
+
+    if args.by_month:
+        print(f"\n{args.symbol}: move and continuation per month (horizon {args.horizon}m)\n")
+        print(f"| ماه | سشن | کندل M1 | اسپرد | حرکت @{args.horizon}m | حرکت÷اسپرد | ادامه |")
+        print("|---|---|---|---|---|---|---|")
+        by_month: dict[str, list[int]] = defaultdict(list)
+        for m in minutes:
+            by_month[datetime.fromtimestamp(m * 60, tz=timezone.utc).strftime("%Y-%m")].append(m)
+        for month in sorted(by_month):
+            keys = by_month[month]
+            runs_m = _runs(keys)
+            sp = statistics.median(month_spreads[month]) if month_spreads[month] else 0.0
+            cont, move, ratio = _stats(runs_m, sp, args.horizon)
+            print(f"| {month} | {len(runs_m)} | {len(keys)} | {sp:.3f} | {move:.3f} | "
+                  f"{ratio:.1f}× | {cont:.1f}% |")
+        return 0
+
+    runs = _runs(minutes)
+
+    spread_med = statistics.median(spreads) if spreads else 0.0
+    print(f"\n{args.symbol}: {len(minutes):,} M1 bars in {len(runs)} sessions · median spread {spread_med:.3f}\n")
+    print("| افق (دقیقه) | ادامه (٪) | برگشت (٪) | میانگین حرکت | حرکت ÷ اسپرد |")
+    print("|---|---|---|---|---|")
+
+    for horizon in (1, 5, 15, 30):
+        cont, avg_move, ratio = _stats(runs, spread_med, horizon)
         print(
             f"| {horizon} | {cont:.1f}% | {100.0 - cont:.1f}% | {avg_move:.3f} | {ratio:.1f}× |"
         )
