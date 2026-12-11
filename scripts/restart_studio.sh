@@ -19,6 +19,9 @@
 #
 # Engines are NOT started here: the Studio starts them from its own buttons
 # (or use scripts/boot_champions.sh for the login autostart path).
+#
+# This is step 4 of the update ritual. The full ordered sequence — stop the
+# Studio, stop the engines, pull, then start — is scripts/restart_all.sh.
 set -u
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -29,6 +32,8 @@ PY="${STUDIO_PYTHON:-$REPO/.venv/bin/python}"
 [ -x "$PY" ] || PY="$(command -v python3)"
 
 cd "$REPO" || exit 1
+# shellcheck source=scripts/lib_procs.sh
+. "$REPO/scripts/lib_procs.sh"
 say() { printf '%s\n' "$*"; }
 
 # Open the Studio and *report* whether an opener existed. webbrowser.open()
@@ -53,18 +58,15 @@ open_url() {
 }
 
 # ---------------------------------------------------------------- 1. stop ---
-if pgrep -f "run_trading_studio.py" >/dev/null 2>&1; then
+# Only a real python process is stopped: `pkill -f run_trading_studio.py` also
+# matches the terminal that happens to mention the name.
+if any_matching_python "run_trading_studio.py"; then
   say "[studio] stopping the running Studio (it would keep port $PORT with old code)"
-  pkill -f "run_trading_studio.py" 2>/dev/null
-  for _ in $(seq 1 20); do
-    pgrep -f "run_trading_studio.py" >/dev/null 2>&1 || break
-    sleep 0.5
-  done
-  pgrep -f "run_trading_studio.py" >/dev/null 2>&1 && {
-    say "[studio] still alive after 10s -> killing hard"
-    pkill -9 -f "run_trading_studio.py" 2>/dev/null
-    sleep 1
-  }
+  if stop_matching_python "run_trading_studio.py" 10 1; then
+    say "[studio] old Studio stopped"
+  else
+    say "[studio] WARNING: the old Studio did not stop; port $PORT may stay busy"
+  fi
 else
   say "[studio] no running Studio found"
 fi
@@ -213,7 +215,7 @@ PYEOF
   else
     open_url "http://127.0.0.1:$PORT"
   fi
-  say "[studio] stop it later with: pkill -f run_trading_studio.py"
+  say "[studio] stop it later with: bash scripts/stop_studio.sh"
   exit 0
 fi
 
