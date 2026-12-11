@@ -130,7 +130,9 @@ def _day_of(ts: float) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
 
 
-def _table(title: str, buckets: dict[str, list[float]], short: bool = False) -> None:
+def _table(title: str, buckets: dict[str, list[float]], short: bool = False,
+           holds: dict[str, list[float]] | None = None,
+           reasons: dict[str, list[str]] | None = None) -> None:
     print(f"\n{title}\n")
     if short:
         print("| ناحیه | معامله | وین‌ریت | سود خالص | بدون ۳ برد بزرگ |")
@@ -149,7 +151,7 @@ def _table(title: str, buckets: dict[str, list[float]], short: bool = False) -> 
     print("| ناحیه | معامله | وین‌ریت | سود خالص | بدون بهترین | بدون ۳ برد بزرگ | نگه‌داری (دقیقه) | دلیل بستن |")
     print("|---|---|---|---|---|---|---|---|")
     for name in ORDER:
-        print(f"| {FA[name]} {_stats(buckets[name])} {_hold(name, holds, reasons)}")
+        print(f"| {FA[name]} {_stats(buckets[name])} {_hold(name, holds or {}, reasons or {})} |")
     edges = buckets["first15"] + buckets["last15"]
     widened = buckets["first60"] + buckets["last60"]
     print(f"| **لبه‌ها (۱۵ دقیقهٔ اول+آخر)** {_stats(edges)} — | — |")
@@ -207,15 +209,8 @@ def _arm(path: Path, logs_dir: Path, bounds_cache: dict[str, dict[str, tuple[int
             print(f"\n**{symbol} — {path.name} · دورهٔ دوم از {split} ({n_l} معامله)**")
             _table("دورهٔ دوم:", late, short=True)
             continue
-        print(f"\n**{symbol} — {path.name} ({total} معامله):**\n")
-        print("| ناحیه | معامله | وین‌ریت | سود خالص | بدون بهترین | بدون ۳ برد بزرگ | نگه‌داری (دقیقه) | دلیل بستن |")
-        print("|---|---|---|---|---|---|---|---|")
-        for name in ORDER:
-            print(f"| {FA[name]} {_stats(buckets[name])} {_hold(name, holds, reasons)} |")
-        edges = buckets["first15"] + buckets["last15"]
-        widened = buckets["first60"] + buckets["last60"]
-        print(f"| **لبه‌ها (۱۵ دقیقهٔ اول+آخر)** {_stats(edges)}")
-        print(f"| **لبه‌ها (ساعت اول+آخر)** {_stats(widened)}")
+        print(f"\n**{symbol} — {path.name} ({total} معامله):**")
+        _table("کل:", buckets, holds=holds, reasons=reasons)
 
 
 def main(argv: list[str] | None = None) -> int:
