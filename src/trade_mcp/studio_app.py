@@ -931,7 +931,11 @@ def champion_engine_log(root: Path, worker: str, *, limit: int = 400,
         "mtime": stamp,
         "age_seconds": round(max(0.0, time.time() - stamp), 1) if stamp else None,
         "lines": lines,
+        # Copy/read view: identical text minus the bridge-timeout flood, one
+        # NOTE line per outage window (the file on disk is never touched).
+        "without_loop_errors": cl.condense_loop_errors(lines) if lines else [],
         "events": events,
+        "day": (events[-1].get("day") if events else None),
         "loop_error_windows": sum(1 for e in events if e["kind"] == "loop_error"),
         "ea": {"connected": bool(ea.get("ea_connected")),
                "server_offset_label": ea.get("server_offset_label") or "UTC?",

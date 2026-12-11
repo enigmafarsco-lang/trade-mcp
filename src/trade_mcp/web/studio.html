@@ -487,6 +487,23 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
+    .log-area {
+      width: 100%;
+      display: block;
+      resize: vertical;
+      white-space: pre;
+      overflow: auto;
+      border-radius: 9px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      color: #cbd5e1;
+      outline: none;
+      tab-size: 4;
+      cursor: text;
+      user-select: text;
+    }
+    .log-area:focus { border-color: var(--amber); }
     .toast {
       position: fixed;
       bottom: 18px;
@@ -828,7 +845,11 @@
       <div class="card">
         <div class="card-head">
           <span class="card-title">Live Terminal Output</span>
-          <span id="supStatusTxt" class="sub-clock">Ready</span>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span id="supStatusTxt" class="sub-clock">Ready</span>
+            <button class="zoom-btn" onclick="copyLiveTerminal()" title="کپی همه‌ی خروجی ترمینال">📋 کپی</button>
+            <button class="zoom-btn" onclick="selectLiveTerminal()" title="انتخاب کل متن (برای Ctrl+C)">انتخاب همه</button>
+          </div>
         </div>
         <div class="log-tabs">
           <button class="sym-tab active" data-worker="gold_demo" onclick="selectLogTab('gold_demo', this)">Gold MT5 Demo</button>
@@ -838,7 +859,7 @@
           <button class="sym-tab" data-worker="multi_paper" onclick="selectLogTab('multi_paper', this)">All 21 Symbols Paper</button>
           <button class="sym-tab" data-worker="preflight" onclick="selectLogTab('preflight', this)">MT5 Preflight Check</button>
         </div>
-        <div id="logBox" class="log-box">Studio ready. Click "Check MT5 Demo" or start a runner above (or run from terminal — live reports sync automatically).</div>
+        <textarea id="logBox" class="log-box log-area" style="height:185px" spellcheck="false" readonly>Studio ready. Click "Check MT5 Demo" or start a runner above (or run from terminal — live reports sync automatically).</textarea>
       </div>
       <!-- Champion trade ledger: every mother/child/skip/close from the engine logs + MT5 deal history, by day -->
       <style>
@@ -1048,6 +1069,9 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <span id="engLogEa" class="pill pill-idle">EA ?</span>
+            <button class="zoom-btn" id="btnCopyEngLog" onclick="copyEngineLog()" title="همه‌ی خطوط همین موتور در حافظه کپی می‌شود">📋 کپی کل لاگ</button>
+            <button class="zoom-btn" id="btnCopyEngEvents" onclick="copyEngineEvents()" title="فقط جدول رویدادهای مهم (بدون خطاهای تکراری)">📋 کپی رویدادها</button>
+            <button class="zoom-btn" id="btnDownloadEngLog" onclick="downloadEngineLog()" title="ذخیره‌ی فایل log کامل">⤓ فایل</button>
             <button class="zoom-btn" onclick="fetchEngineLog()">Refresh</button>
           </div>
         </div>
@@ -1061,8 +1085,21 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           رویدادهای مهم امروز (خطاها و معاملات). errorهای اتصال در یک پنجره جمع می‌شوند؛ متن خام پایین‌تر است.
         </div>
         <div class="cl-wrap" style="max-height:34vh"><table class="cl-table" id="engLogEvents"></table></div>
-        <div class="sub-clock" style="padding:10px 0 6px;">خروجی خام (آخرین خطوط) — قابل انتخاب و کپی</div>
-        <div id="engLogBox" class="log-box" style="height:300px">—</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0 6px;flex-wrap:wrap;gap:8px">
+          <span class="sub-clock">خروجی خام — خطاهای تکراری اتصال حذف شده‌اند (خودکار، بدون تغییر فایل)</span>
+          <label class="sub-clock" style="display:flex;gap:6px;align-items:center">
+            <input type="checkbox" id="engLogRawAll" onchange="renderEngineRaw()"> نمایش همه‌ی خطوط خام (با خطاهای اتصال)
+          </label>
+          <label class="sub-clock" style="display:flex;gap:6px;align-items:center">
+            <input type="checkbox" id="engLogAuto" checked> به‌روزرسانی خودکار هر ۵ ثانیه
+          </label>
+        </div>
+        <textarea id="engLogBox" class="log-box log-area" style="height:300px" spellcheck="false" readonly>—</textarea>
+        <div style="display:flex;gap:8px;align-items:center;padding-top:8px;flex-wrap:wrap">
+          <button class="zoom-btn" onclick="copyEngineLog()">📋 کپی همین متن</button>
+          <button class="zoom-btn" onclick="selectRawEngineLog()">انتخاب همه</button>
+          <span class="sub-clock">یا داخل کادر کلیک کن و Ctrl+A و Ctrl+C</span>
+        </div>
       </div>
     </section>
   </main>
@@ -2452,15 +2489,118 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       fetchEngineLog();
     }
 
+    let lastEngineLog = null;      // {worker, symbol, path, lines, events, without_loop_errors}
+
+    // --- copy helpers (navigator.clipboard needs no permission on localhost,
+    // http://127.0.0.1 is a secure context; the textarea path is the fallback
+    // for older browsers). Every button reports success or failure on screen.
+    async function copyText(text, okMsg) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          showToast(okMsg);
+          return true;
+        }
+      } catch (e) { /* fall through to the legacy path */ }
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        showToast(ok ? okMsg : "کپی نشد — متن را دستی انتخاب کن");
+        return ok;
+      } catch (e) {
+        showToast("کپی نشد: " + e);
+        return false;
+      }
+    }
+
+    function copyLiveTerminal() {
+      const box = document.getElementById("logBox");
+      const txt = box ? (box.value || box.textContent || "") : "";
+      if (!txt.trim()) { showToast("ترمینال خالی است"); return; }
+      copyText(txt, `کپی شد: ${txt.split("\n").length} خط از ترمینال`);
+    }
+
+    function selectLiveTerminal() {
+      const box = document.getElementById("logBox");
+      box.focus();
+      box.select();
+      showToast("انتخاب شد — Ctrl+C بزن");
+    }
+
+    function selectRawEngineLog() {
+      const box = document.getElementById("engLogBox");
+      box.focus();
+      box.select();
+      showToast("انتخاب شد — Ctrl+C بزن");
+    }
+
+    function copyEngineLog() {
+      if (!lastEngineLog) { showToast("هنوز لاگی خوانده نشده؛ Refresh بزن"); return; }
+      const lines = (lastEngineLog.without_loop_errors || lastEngineLog.lines || []);
+      copyText(lines.join("\n"), `کپی شد: ${lines.length} خط از ${lastEngineLog.symbol || lastEngineLog.worker}`);
+    }
+
+    function copyEngineEvents() {
+      if (!lastEngineLog) { showToast("هنوز لاگی خوانده نشده؛ Refresh بزن"); return; }
+      const head = `# ${lastEngineLog.symbol} — ${lastEngineLog.path} — روز ${lastEngineLog.day || ""}`;
+      const rows = (lastEngineLog.events || [])
+        .filter(e => e.kind !== "start" && e.kind !== "stop")
+        .map(e => {
+          const span = e.errors > 1 ? `${e.ts_utc_last || ""}..${e.ts_utc}` : e.ts_utc;
+          const parts = [span, e.label, e.ticket || "", e.status || "", (e.detail || "").slice(0, 180)];
+          return parts.join(" | ");
+        });
+      copyText([head, ...rows].join("\n"), `کپی شد: ${rows.length} رویداد (${lastEngineLog.symbol || ""})`);
+    }
+
+    function downloadEngineLog() {
+      if (!lastEngineLog) { showToast("هنوز لاگی خوانده نشده؛ Refresh بزن"); return; }
+      const blob = new Blob((lastEngineLog.lines || []).join("\n"), { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${lastEngineLog.symbol || "engine"}_trader.log`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      showToast("فایل ذخیره شد: " + a.download);
+    }
+
+    // Rebuild the raw box from the already-fetched lines: no refetch, so the
+    // checkbox is instant. Loop-error lines are dropped unless asked for.
+    function renderEngineRaw() {
+      const box = document.getElementById("engLogBox");
+      const all = document.getElementById("engLogRawAll");
+      if (!lastEngineLog) { box.value = "—"; return; }
+      const showAll = !!(all && all.checked);
+      if (document.activeElement === box) return;   // user is selecting text right now
+      const lines = showAll ? (lastEngineLog.lines || []) : (lastEngineLog.without_loop_errors || []);
+      const hidden = (lastEngineLog.lines || []).length - (lastEngineLog.without_loop_errors || []).length;
+      box.value = lines.length
+        ? lines.join("\n")
+        : `فایل log این موتور خالی است یا فقط خطای اتصال دارد: ${lastEngineLog.path || ""}`;
+      void hidden;
+      box.scrollTop = box.scrollHeight;
+    }
+
     async function fetchEngineLog() {
       const box = document.getElementById("engLogBox");
       try {
-        const resp = await fetch(`/api/engine-log?worker=${encodeURIComponent(selectedEngineLog)}&limit=500`, { cache: "no-store" });
+        const resp = await fetch(`/api/engine-log?worker=${encodeURIComponent(selectedEngineLog)}&limit=2000`, { cache: "no-store" });
         const d = await resp.json();
+        lastEngineLog = d;
+        const hidden = (d.lines || []).length - (d.without_loop_errors || []).length;
         document.getElementById("engLogTitle").textContent = d.symbol || selectedEngineLog;
         const age = d.age_seconds == null ? "?" : `${Math.round(d.age_seconds)}s ago`;
         document.getElementById("engLogMeta").textContent =
-          `${d.path || ""} · ${age} · ${(d.lines || []).length} lines`;
+          `${d.path || ""} · ${age} · ${(d.lines || []).length} خط` +
+          (hidden ? ` · ${hidden} خط تکراری جمع شد` : "");
         const eaPill = document.getElementById("engLogEa");
         eaPill.textContent = d.ea && d.ea.connected ? `EA connected · ${d.ea.server_offset_label || ""}` : "EA disconnected";
         eaPill.className = "pill " + (d.ea && d.ea.connected ? "pill-ok" : "pill-warn");
@@ -2468,19 +2608,21 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const rows = evs.slice(-60).reverse().map(e => {
           const bad = ["safety", "close_error", "loop_error", "error"].includes(e.kind);
           const span = e.errors > 1
-            ? `${esc((e.ts_utc_last || "").slice(11))} … ${esc((e.ts_utc || "").slice(11))}`
+            ? `${esc((e.ts_utc || "").slice(11))} … ${esc((e.ts_utc_last || "").slice(11))}`
             : esc((e.ts_utc || "").slice(11));
-          return `<tr class="${bad ? "cl-bad" : ""}"><td>${span}</td><td>${esc(e.label)}</td>`
+          const srv = esc((e.srv || "").slice(11) || "—");
+          const thn = esc((e.tehran || "").slice(11) || "—");
+          const note = e.errors > 1 ? ` (${e.errors} خط تکراری در این بازه)` : "";
+          return `<tr class="${bad ? "cl-bad" : ""}"><td>${span}</td><td>${thn}</td><td>${srv}</td><td>${esc(e.label)}</td>`
             + `<td>${esc(e.ticket || "")}</td><td>${esc(e.status || "")}</td>`
-            + `<td class="cl-detail">${esc((e.detail || "").slice(0, 220))}</td></tr>`;
+            + `<td class="cl-detail">${esc((e.detail || "").slice(0, 220))}${esc(note)}</td></tr>`;
         }).join("");
         document.getElementById("engLogEvents").innerHTML =
-          `<tr><th>UTC</th><th>رویداد</th><th>تیکت</th><th>وضعیت</th><th>شرح</th></tr>`
-          + (rows || `<tr><td colspan="5">رویداد مهمی در این بخش از log نیست.</td></tr>`);
-        box.textContent = (d.lines || []).join("\n") || `فایل log این موتور خالی است: ${d.path || ""}`;
-        box.scrollTop = box.scrollHeight;
+          `<tr><th>UTC (log)</th><th>تهران</th><th>srv</th><th>رویداد</th><th>تیکت</th><th>وضعیت</th><th>شرح</th></tr>`
+          + (rows || `<tr><td colspan="7">رویداد مهمی در این بخش از log نیست.</td></tr>`);
+        renderEngineRaw();
       } catch (e) {
-        box.textContent = "خطا در خواندن log: " + e;
+        box.value = "خطا در خواندن log: " + e;
       }
     }
 
@@ -2632,22 +2774,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const data = await resp.json();
         const txt = (data && data.report) || "";
         if (!txt) { showToast("Report empty"); return; }
-        let copied = false;
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          try { await navigator.clipboard.writeText(txt); copied = true; } catch (_) {}
-        }
+        const copied = await copyText(txt, "Report copied! Paste it in chat (Ctrl+V).");
         if (!copied) {
-          const ta = document.createElement("textarea");
-          ta.value = txt;
-          ta.style.position = "fixed"; ta.style.opacity = "0";
-          document.body.appendChild(ta);
-          ta.focus(); ta.select();
-          try { copied = document.execCommand("copy"); } catch (_) {}
-          document.body.removeChild(ta);
-        }
-        if (copied) {
-          showToast("Report copied! Paste it in chat (Ctrl+V).");
-        } else {
           const area = document.getElementById("reportArea");
           area.value = txt;
           document.getElementById("reportModal").classList.add("open");
@@ -3608,7 +3736,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const data = await resp.json();
         const box = document.getElementById("logBox");
         if (data.lines && data.lines.length) {
-          box.textContent = data.lines.join("\n");
+          box.value = data.lines.join("\n");
           box.scrollTop = box.scrollHeight;
         } else {
           const labels = {
@@ -3619,7 +3747,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
             multi_paper: "All 21 Symbols Paper",
             preflight: "MT5 Preflight Check",
           };
-          box.textContent = `No output yet for ${labels[selectedLogWorker] || selectedLogWorker}. Click a button above to launch it here, or run from terminal (live data syncs automatically).`;
+          box.value = `No output yet for ${labels[selectedLogWorker] || selectedLogWorker}. Click a button above to launch it here, or run from terminal (live data syncs automatically).`;
         }
       } catch (e) {}
     }
@@ -3679,7 +3807,12 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       setInterval(() => { if (!studioShuttingDown && activeView === "pnl" && pnlMode === "live") fetchPnlCurve(); }, 3000),
       setInterval(() => { if (!studioShuttingDown) fetchLogs(); }, 2500),
       setInterval(() => { if (!studioShuttingDown) fetchBrokerClock(); }, 15000),
-      setInterval(() => { if (!studioShuttingDown && activeView === "logs") fetchEngineLog(); }, 5000),
+      setInterval(() => {
+        const auto = document.getElementById("engLogAuto");
+        if (studioShuttingDown || activeView !== "logs") return;
+        if (auto && !auto.checked) return;
+        fetchEngineLog();
+      }, 5000),
     );
   </script>
 </body>

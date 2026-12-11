@@ -308,6 +308,46 @@ def collapse_loop_errors(events: list[dict[str, Any]], gap_seconds: float = 120.
     return out
 
 
+def condense_loop_errors(lines: list[str], gap_seconds: float = 120.0) -> list[str]:
+    """Same collapse as :func:`collapse_loop_errors`, but on the raw text.
+
+    The Studio raw-log box shows the file itself, so it has to be cleaned the
+    same way the tables are: a dropped EA writes one ``WARN loop error`` per
+    poll (thousands a day). Each outage window of two or more lines becomes one
+    ``NOTE`` line that keeps the count and the first/last timestamp; a single
+    noisy line and every other line are kept verbatim, in the original order.
+    """
+    out: list[str] = []
+    window: list[tuple[str, datetime]] = []
+
+    def flush() -> None:
+        if not window:
+            return
+        if len(window) == 1:
+            out.append(window[0][0])
+        else:
+            first, last = window[0][1], window[-1][1]
+            fmt = "%Y-%m-%dT%H:%M:%SZ"
+            span = first.strftime(fmt) if first == last else f"{first.strftime(fmt)} .. {last.strftime(fmt)}"
+            out.append(f"[{span}] NOTE: {len(window)} bridge timeouts in this window "
+                       "(EA not answering) — collapsed")
+        window.clear()
+
+    for raw in lines:
+        m = LINE_RE.match(raw.rstrip("\n"))
+        ts = _parse_ts(m.group("ts")) if m else None
+        noisy = bool(m and ts is not None and m.group("msg").startswith("WARN loop error"))
+        if not noisy:
+            flush()
+            out.append(raw)
+            continue
+        if window and (ts - window[-1][1]).total_seconds() > gap_seconds:
+            flush()
+        window.append((raw, ts))
+    flush()
+    return out
+
+
 def _apply_server_clock(rows: list[dict[str, Any]], offset: int | None) -> None:
     """Fill the ``srv`` column of events and deals with the measured offset."""
     label = offset_label(offset)

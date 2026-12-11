@@ -319,3 +319,53 @@ def test_broker_day_reads_deals_through_the_file_bridge(tmp_path, monkeypatch):
     assert out["rows"][0]["closed_utc"] == "2026-12-11T10:00:00+00:00"
     assert out["server_offset_label"] == "UTC+2"
     assert out["source"] == "file-bridge"
+
+
+def test_copy_view_collapses_the_bridge_timeout_flood():
+    """The Studio copy button must not put 400 identical timeouts on the clipboard.
+
+    The user's log view dumped ~474 ``WARN loop error`` lines and buried the one
+    real trade (2026-12-11). Raw text is condensed per outage window; every
+    non-noise line keeps its exact text and order, and the file is untouched.
+    """
+    from trade_mcp import champion_ledger as cl
+
+    noise = [f"[2026-12-11T05:{m:02d}:00Z] WARN loop error: bridge timeout" for m in range(0, 60)]
+    lines = noise + [
+        "[2026-12-11T08:48:00Z] account ok balance=2400.43",
+        "[2026-12-11T09:10:00Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.01 entry=85.43 "
+        "stop=86.10 risk=$1.00 ticket=123456",
+        "[2026-12-11T11:00:00Z] MOTHER CLOSED H1_DONCHIAN50_LONDON net_after_cost=-1.90",
+    ]
+    out = cl.condense_loop_errors(lines)
+    assert len(out) == 4                                   # 60 noise lines -> one NOTE
+    assert out[0].startswith("[2026-12-11T05:00:00Z .. 2026-12-11T05:59:00Z] NOTE: 60 bridge timeouts")
+    assert out[1] == lines[60]                              # untouched, same order
+    assert out[2] == lines[61]
+    assert out[3] == lines[62]
+    assert sum(1 for ln in out if "loop error" in ln) == 0
+    # A single noisy line stays verbatim (no information invented).
+    single = ["[2026-12-11T12:36:00Z] WARN loop error: bridge timeout"]
+    assert cl.condense_loop_errors(single) == single
+
+
+def test_engine_log_payload_feeds_the_copy_button(tmp_path, monkeypatch):
+    """``/api/engine-log`` carries both the raw tail and the condensed copy view."""
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import studio_app
+
+    log = tmp_path / "champions-offline" / "live_state_btc" / "trader.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("\n".join(
+        ["[2026-12-11T05:28:00Z] WARN loop error: bridge timeout"] * 3
+        + ["[2026-12-11T09:10:00Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.01 entry=85.43 "
+           "stop=86.10 risk=$1.00 ticket=123456",
+           "[2026-12-11T11:00:00Z] MOTHER CLOSED H1_DONCHIAN50_LONDON net_after_cost=-1.90"]
+    ) + "\n")
+    monkeypatch.setattr(bc, "resolve_files_dir", lambda *a, **k: "")
+    d = studio_app.champion_engine_log(tmp_path, "btc_demo", limit=2000)
+    assert d["ok"] and d["symbol"] == "BITCOIN_i"
+    assert len(d["lines"]) == 5
+    assert len(d["without_loop_errors"]) == 3
+    assert d["day"] == "2026-12-11"
+    assert any(e["kind"] == "mother_open" for e in d["events"])
