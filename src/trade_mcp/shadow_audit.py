@@ -422,6 +422,29 @@ def _deals(files_dir: str, since: datetime,
                       "rows": other}}
 
 
+def _log_was_reset(lines: list[str], ts_utc: str) -> str | None:
+    """The restart that explains a gap: the last "new process" line near it.
+
+    The trader rotates trader.log into trader-<stamp>.log at every start, and a
+    skip whose session line was never written cannot be recovered later. The
+    restart time is the honest explanation for the gap — not a guess.
+    """
+    best = None
+    for ln in lines:
+        if "new process" not in ln or not ln.startswith("["):
+            continue
+        try:
+            at = cl._parse_ts(ln[1:ln.index("]")])
+        except ValueError:
+            continue
+        if at is None:
+            continue
+        if ts_utc and at.strftime("%Y-%m-%d %H:%M:%S") > ts_utc:
+            continue
+        best = at.strftime("%Y-%m-%d %H:%M:%S")
+    return best
+
+
 def _retcode_from_detail(detail: Any) -> dict[str, Any] | None:
     """Pull retcode/order out of the EA answer the log stores as text."""
     text = str(detail or "")
@@ -465,7 +488,12 @@ def _trade_lifecycle(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         kind = ev.get("kind")
         if kind in ("close", "flatten"):
             row["closed_utc"] = ev.get("ts_utc")
-            row["closed_by"] = (ev.get("detail") or kind)[:120]
+            # detail is the whole log message, EA answer included
+            # ("flatten (startup clean start) ticket=413942828 -> {'retcode': …").
+            # Keep the reason; the answer is parsed into its own field.
+            reason = re.split(r"\s*->\s*", str(ev.get("detail") or kind))[0]
+            reason = re.sub(r"\s+ticket=\S+", "", reason).strip() or kind
+            row["closed_by"] = reason[:120]
             # The EA's answer as plain numbers, not a Python dict bleeding into
             # the audit line ("-> {'retcode': 10009, 'order': …").
             ret = _retcode_from_detail(ev.get("detail"))
@@ -757,11 +785,22 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
                                         f"honest {logged_shift['bucket_from_log_utc']:+d}")
             if not own_lines:
                 # No evidence either way: the run that refused this mother did
-                # not print its bucket. Silence is not a verdict.
+                # not print its bucket. Silence is not a verdict — but saying
+                # only that leaves the reader stuck, so say what IS decidable:
+                # the engine that wiped its own evidence restarted at X, and a
+                # clock shift WOULD have avoided the skip. Both are facts.
+                wiped = _log_was_reset(lines, sh.get("ts_utc") or "")
+                would_have = (" but a clock shift WOULD have avoided this skip "
+                              f"({', '.join(freed)}), so the missing line matters"
+                              if freed else ", and no clock shift (±1 h / ±2 h) "
+                              "would have avoided it either — the refusal most "
+                              "likely came from the bad-hour list itself")
                 sh["clock_verdict"] = (
-                    "unknown — the engine run that refused this mother wrote no "
-                    "'session math' line, so the bucket it really used is not in "
-                    "the log. Re-run from now on records it for every skip.")
+                    "NOT DECIDABLE from this log: the run that refused this mother "
+                    "wrote no 'session math' line, so the bucket it actually used "
+                    "is not recorded." + would_have + "."
+                    + (f" The gap starts at the restart logged {wiped} UTC; every "
+                       "skip from now on records the line." if wiped else ""))
                 sh["clock_unknown"] = True
                 continue
             if (logged_shift and not logged_shift["agrees"]

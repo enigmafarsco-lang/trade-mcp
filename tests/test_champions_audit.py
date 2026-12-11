@@ -655,3 +655,51 @@ def test_a_metatrader_two_column_date_time_export_is_read(tmp_path):
     out = sa._csv_clock_check(str(d), "BITCOIN_i")
     assert out is not None
     assert out["last_bar_as_stamped"] == "2026-12-10 09:33:00"   # normalised
+
+
+def test_the_close_line_keeps_the_reason_and_drops_the_dict(tmp_path, monkeypatch):
+    """'closed by flatten (startup clean start) ticket=… -> {retcode…' is noise."""
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 "
+        "entry=45646.27 stop=46000.0 risk=$10.0 ticket=413942828\n"
+        "[2026-12-11T10:38:09Z] flatten (startup clean start) ticket=413942828 -> "
+        "{'retcode': 10009, 'retcode_text': 'Request executed', 'order': 413989}\n")
+    (base / "layout.json").write_text('{"bad_buckets": {"London": [], "NewYork": []}}')
+    (tmp_path / "MQL5" / "Files").mkdir(parents=True)
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {})
+    row = sa.shadow_audit(tmp_path, hours=24, files_dir=str(tmp_path / "MQL5" / "Files"))[
+        "engines"]["BITCOIN_i"]["trade_lifecycle"][0]
+    assert row["closed_by"] == "flatten (startup clean start)"
+    assert "retcode" not in row["closed_by"]
+    assert row["close_retcode"]["retcode"] == 10009
+
+
+def test_the_unknown_verdict_says_what_is_still_decidable(tmp_path, monkeypatch):
+    """BRN_i 09:01 was refused by a run that logged no bucket.
+
+    "not decidable" alone leaves the reader with nothing. Two facts do not need
+    that line: whether a clock shift would have avoided the skip, and when the
+    engine restarted (which is why the line is missing).
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+    base = tmp_path / "champions-offline" / "live_state_brent"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T13:50:09Z] ===== new process =====\n"
+        "[2026-12-11T15:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell entry=85.2 "
+        "SKIPPED (bad-hour London)\n")
+    (base / "layout.json").write_text(
+        '{"bad_buckets": {"London": [0, 1, 3, 4, 6, 7, 8, 9, 10, 12], "NewYork": []}}')
+    (tmp_path / "MQL5" / "Files").mkdir(parents=True)
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {"server_offset_seconds": 7200})
+    sh = sa.shadow_audit(tmp_path, hours=24, files_dir=str(tmp_path / "MQL5" / "Files"))[
+        "engines"]["BRN_i"]["shadows"][0]
+    assert sh.get("clock_unknown") is True
+    assert "NOT DECIDABLE" in sh["clock_verdict"]
+    assert "WOULD have avoided this skip" in sh["clock_verdict"]
+    assert "restart logged 2026-12-11 13:50:09 UTC" in sh["clock_verdict"]
