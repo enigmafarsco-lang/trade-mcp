@@ -67,9 +67,11 @@ def _clock_cross_check(files_dir: str, symbol: str) -> dict[str, Any]:
         out["ea_utc"] = datetime.fromtimestamp(float(ea_epoch), tz=timezone.utc).isoformat(timespec="seconds")
         out["host_minus_ea_seconds"] = round(skew, 1)
         out["agrees"] = abs(skew) <= 5
-    if files_dir:
+    # Only ask the bridge when the EA is actually alive: a 6 s timeout per
+    # symbol x 4 symbols made the audit look hung when MT5 was closed.
+    if files_dir and hello.get("updated_at"):
         try:
-            rows = cl._bridge_request(files_dir, "rates", timeout=6.0, symbol=symbol,
+            rows = cl._bridge_request(files_dir, "rates", timeout=3.0, symbol=symbol,
                                       timeframe="M1", count=3) or []
             bars = (rows.get("rates") if isinstance(rows, dict) else rows) or []
             if bars:
@@ -89,7 +91,9 @@ def _deals(files_dir: str, since: datetime) -> dict[str, Any]:
         return {"status": "unavailable", "reason": "no MQL5/Files directory"}
     offset = None
     try:
-        offset = (bc.probe_ea(files_dir) or {}).get("server_offset_seconds")
+        hello = bc.read_status(files_dir) or {}
+        if hello.get("updated_at"):
+            offset = (bc.probe_ea(files_dir, ping_timeout=2.5) or {}).get("server_offset_seconds")
     except Exception:                                     # noqa: BLE001
         offset = None
     start = int(since.timestamp()) - 86400

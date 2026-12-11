@@ -1,10 +1,43 @@
-# Never commit trading state: layout.json/state.json/trader.log belong to the
-# machine that trades. They were committed once by accident, and every later
-# `git pull` then refused to update, because the engine keeps rewriting them
-# ("untracked working tree files would be overwritten by merge").
-champions-offline/live_state*/
-champions-offline/live_state*/
-*.pyc
+# Python
 __pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.eggs/
+
+# Environments
 .venv/
-boot.log
+venv/
+.env
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local runtime data (journal, logs)
+journal.sqlite3
+journal.sqlite3-*
+data/
+logs/
+*.log
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Optional isolated research environment
+.venv-research/
+
+# Optional root-level paper simulation journal
+/trades_log.json
+/trades_log.json.lock
+
+# Trading runtime state (belongs to the machine that trades, not to git).
+# Committed once by accident, and every pull then refused to update because the
+# engine keeps rewriting them ("untracked working tree files would be
+# overwritten by merge").
+champions-offline/live_state*/
+champions-offline/logs/

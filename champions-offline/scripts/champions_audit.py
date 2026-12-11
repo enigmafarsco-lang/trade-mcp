@@ -164,6 +164,7 @@ def main(argv=None) -> int:
 
     since = datetime.now(timezone.utc) - timedelta(hours=float(a.hours))
     files_dir = a.files_dir or bc.resolve_files_dir(ROOT) or ""
+    print(f"reading {files_dir or 'no MQL5/Files dir'} …", flush=True)
     report: dict = {"since_utc": since.isoformat(timespec="seconds"),
                     "hours": a.hours, "symbol_filter": a.symbol,
                     "clock": clock_report(files_dir),
@@ -206,6 +207,8 @@ def main(argv=None) -> int:
         verdict = "OK" if agree.get("agrees") else "MISMATCH"
         print(f"        host clock vs EA: {agree['host_vs_ea_seconds']:+.1f}s -> {verdict}"
               f"   (EA UTC {agree.get('ea_utc')})")
+    if "bars_reason" in agree:
+        print(f"        bars: {agree['bars_reason']}")
     if "last_m1_bar_utc" in agree:
         state = "OK" if agree.get("bar_clock_ok") else "STALE/MISMATCHED"
         print(f"        last M1 bar: {agree['last_m1_bar_utc']} "
