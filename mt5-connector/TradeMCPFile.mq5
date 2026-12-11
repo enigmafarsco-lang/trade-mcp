@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright "trade-mcp"
 #property link      "https://github.com/enigmafarsco-lang/trade-mcp"
-#property version   "1.00"
+#property version   "1.02"
 #property description "MetaTrader 5 <-> trade-mcp bridge over MQL5\\Files (no socket)"
 
 //--- inputs ---------------------------------------------------------
@@ -32,10 +32,13 @@ input int    InpMaxPerTick    = 16;           // requests handled per timer tick
 
 //--- globals --------------------------------------------------------
 #define EA_NAME    "TradeMCPFile"
-#define EA_VERSION "1.01"
+#define EA_VERSION "1.02"
 
 long   g_requests  = 0;
 long   g_errors    = 0;
+// v1.02: ping also reports utc_epoch + server_offset_seconds and status.json
+// carries server_epoch, so the Studio can label broker-server times instead
+// of guessing the broker's UTC offset.
 // Request de-duplication (v1.01). A request file that is still present after
 // it was answered (delete failed / file locked) used to be executed again on
 // the next timer tick, so one trade_open became several market orders.
@@ -284,10 +287,17 @@ ENUM_ORDER_TYPE_FILLING FillMode(const string symbol)
 //+------------------------------------------------------------------+
 string DataPing()
 {
+   long srvEpoch = (long)TimeCurrent();   // broker server wall clock as epoch
+   long utcEpoch = (long)TimeGMT();       // true UTC from the terminal
    string b = "";
    b = AddField(b, "\"pong\":" + JB(true));
    b = AddField(b, "\"server_time\":" + JS(TimeToString(TimeCurrent(), TIME_DATE | TIME_SECONDS)));
-   b = AddField(b, "\"epoch\":" + JI((long)TimeCurrent()));
+   b = AddField(b, "\"epoch\":" + JI(srvEpoch));
+   // v1.02: publish the server clock against UTC so Python can measure the
+   // broker offset instead of assuming it (deals are stamped in server time).
+   b = AddField(b, "\"utc_time\":" + JS(TimeToString(TimeGMT(), TIME_DATE | TIME_SECONDS)));
+   b = AddField(b, "\"utc_epoch\":" + JI(utcEpoch));
+   b = AddField(b, "\"server_offset_seconds\":" + JI(srvEpoch - utcEpoch));
    b = AddField(b, "\"symbol\":" + JS(_Symbol));
    b = AddField(b, "\"requests\":" + JI(g_requests));
    b = AddField(b, "\"errors\":" + JI(g_errors));
@@ -1050,6 +1060,8 @@ void WriteStatus(const bool alive)
    b = AddField(b, "\"transport\":\"file\"");
    b = AddField(b, "\"updated_at\":" + JI((long)TimeGMT()));
    b = AddField(b, "\"updated_local\":" + JI((long)TimeLocal()));
+   b = AddField(b, "\"server_epoch\":" + JI((long)TimeCurrent()));
+   b = AddField(b, "\"server_offset_seconds\":" + JI((long)TimeCurrent() - (long)TimeGMT()));
    b = AddField(b, "\"symbol\":" + JS(_Symbol));
    b = AddField(b, "\"timeframe\":" + JS(TfName((ENUM_TIMEFRAMES)Period())));
    b = AddField(b, "\"login\":" + JI((long)AccountInfoInteger(ACCOUNT_LOGIN)));

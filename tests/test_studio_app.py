@@ -1841,3 +1841,53 @@ def test_stopped_gold_tickets_are_saved_snapshot_not_live_positions(tmp_path: Pa
     report = StudioDataReader(tmp_path, enable_mt5_history=False).build_text_report()
     assert "STOPPED SNAPSHOT" in report
     assert "NOT monitored" in report
+
+
+def test_engine_log_endpoint_reads_trader_log_without_the_supervisor(tmp_path: Path) -> None:
+    """2026-12-11: engines started by boot_champions.sh had no Studio log tab."""
+    from trade_mcp.studio_app import champion_engine_log
+
+    d = tmp_path / "champions-offline" / "live_state_btc"
+    d.mkdir(parents=True)
+    lines = [
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 entry=46379.88 "
+        "stop=47816.7703 risk=$28.7378 ticket=413942828",
+        "[2026-12-11T09:01:11Z] WARN close ticket=413942829 (orphan): EA error on 'trade_close'",
+    ]
+    lines += [f"[2026-12-11T00:31:{i % 60:02d}Z] WARN loop error: BridgeError: no answer for 'tick'"
+              for i in range(50)]
+    (d / "trader.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out = champion_engine_log(tmp_path, "btc_demo", limit=500)
+    assert out["ok"] is True and out["symbol"] == "BITCOIN_i"
+    assert out["exists"] is True and len(out["lines"]) == 52
+    kinds = [e["kind"] for e in out["events"]]
+    assert "loop_error" in kinds and kinds.count("loop_error") == 1  # one window, not 50 rows
+    assert out["loop_error_windows"] == 1
+
+
+def test_engine_log_endpoint_rejects_unknown_worker(tmp_path: Path) -> None:
+    from trade_mcp.studio_app import champion_engine_log
+
+    assert champion_engine_log(tmp_path, "nope")["ok"] is False
+
+
+def test_broker_clock_endpoint_and_logs_tab_are_served(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setattr("trade_mcp.broker_clock.resolve_files_dir", lambda root: "")
+    server, _, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+        st, raw = _http_get(f"{base}/api/broker-clock")
+        assert st == 200
+        clock = json.loads(raw)
+        assert clock["ok"] is True
+        assert clock["now"]["tehran"] and clock["now"]["utc"]
+        assert clock["now"]["srv_label"] in ("UTC?", "UTC")
+        st, html = _http_get(f"{base}/")
+        assert st == 200
+        assert 'id="viewLogs"' in html and 'id="tabBtnLogs"' in html
+        assert "/api/engine-log" in html
+    finally:
+        server.shutdown()
+        server.server_close()

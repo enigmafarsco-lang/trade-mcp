@@ -131,3 +131,113 @@ def test_mt5_deals_are_filtered_by_symbol(tmp_path, monkeypatch):
     btc = cl.build_ledger(tmp_path, "2026-12-11", "BITCOIN_i", True, str(tmp_path))
     assert gold["summary"]["mt5_deals"] == 0
     assert btc["summary"]["mt5_deals"] == 1
+
+
+# --------------------------------------------------------------- clocks ---
+def test_broker_offset_is_measured_not_assumed():
+    from trade_mcp import broker_clock as bc
+
+    # Alpari demo in winter: server = UTC+2, Tehran = UTC+3:30
+    assert bc.measure_offset(1796990470 + 7200, 1796990470) == 7200
+    assert bc.offset_label(7200) == "UTC+2"
+    assert bc.offset_label(12600) == "UTC+3:30"
+    assert bc.offset_label(-7200) == "UTC-2"
+    assert bc.offset_label(0) == "UTC"
+    assert bc.offset_label(None) == "UTC?"
+    # Implausible / misaligned pairs are rejected instead of shown as truth.
+    assert bc.measure_offset(1796990470 + 30, 1796990470) is None
+    assert bc.measure_offset(1796990470 + 40 * 3600, 1796990470) is None
+
+
+def test_time_row_shows_three_clocks_with_the_measured_offset():
+    from trade_mcp import broker_clock as bc
+
+    row = bc.time_row("2026-12-11 09:01:01", server_offset=7200)
+    assert row["utc"] == "2026-12-11 09:01:01"
+    assert row["tehran"] == "2026-12-11 12:31:01"
+    assert row["srv"] == "2026-12-11 11:01:01"      # broker winter clock
+    assert row["srv_label"] == "UTC+2"
+    blind = bc.time_row("2026-12-11 09:01:01")
+    assert blind["srv"] is None and blind["srv_label"] == "UTC?"
+
+
+def test_loop_errors_collapse_into_one_outage_window():
+    lines = [f"[2026-12-11T00:{31 + i // 3:02d}:{(i * 7) % 60:02d}Z] "
+             f"WARN loop error: BridgeError: no answer for 'tick' within 20s" for i in range(12)]
+    evs = cl.parse_log_lines(lines, "BITCOIN_i")
+    assert len(evs) == 12
+    merged = cl.collapse_loop_errors(evs)
+    assert len(merged) == 1
+    assert merged[0]["kind"] == "loop_error"
+    assert merged[0]["errors"] == 12
+    assert merged[0]["ts_utc_last"] >= merged[0]["ts_utc"]
+
+
+def test_ledger_day_has_utc_tehran_and_labelled_srv(tmp_path, monkeypatch):
+    """2026-12-11: the srv column must come from the measured offset."""
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text("\n".join(BTC_LOG) + "\n", encoding="utf-8")
+    deal = {"ticket": 368165451, "position_id": 413942829, "order_id": 413942865,
+            "symbol": "BITCOIN_i", "magic": 770301, "side": "buy", "entry": "out",
+            "volume": 0.02, "price": 46442.31, "profit": -1.26, "swap": 0.0,
+            "commission": 0.0, "net_usd": -1.26, "srv_time": "2026-12-11 11:01:10",
+            "srv_day": "2026-12-11", "epoch": 1796990470, "comment": "trade-mcp"}
+    monkeypatch.setattr(cl, "fetch_mt5_deals", lambda *a, **k: {"ok": True, "error": None, "deals": [deal]})
+    monkeypatch.setattr(cl, "probe_ea", lambda *a, **k: {"ea_connected": True, "ea_version": "1.02",
+                                                         "server_offset_seconds": 7200, "reason": ""})
+    r = cl.build_ledger(tmp_path, "2026-12-11", "BITCOIN_i", True, str(tmp_path))
+    mother = next(e for e in r["events"] if e["kind"] == "mother_open")
+    assert mother["tehran"] == "2026-12-11 12:31:01"
+    assert mother["srv"] == "2026-12-11 11:01:01"
+    assert mother["srv_label"] == "UTC+2"
+    assert r["mt5"]["server_offset_label"] == "UTC+2"
+    assert r["ea"]["connected"] is True
+
+
+def test_confirmed_close_marks_the_mother_as_closed(tmp_path, monkeypatch):
+    """The mother must not stay "open" when MT5 has its exit deal."""
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 entry=46379.88 "
+        "stop=47816.7703 risk=$28.7378 ticket=413942828\n"
+        "[2026-12-11T09:01:11Z] WARN close ticket=413942828 (orphan): EA error on 'trade_close': "
+        "Order to close this position already exists\n", encoding="utf-8")
+    deal = {"ticket": 368208564, "position_id": 413942828, "order_id": 413989172,
+            "symbol": "BITCOIN_i", "magic": 770301, "side": "buy", "entry": "out",
+            "volume": 0.02, "price": 46761.27, "profit": -7.61, "swap": 0.0,
+            "commission": 0.0, "net_usd": -7.61, "srv_time": "2026-12-11 12:38:09",
+            "srv_day": "2026-12-11", "epoch": 1796995689, "comment": "trade-mcp"}
+    monkeypatch.setattr(cl, "fetch_mt5_deals", lambda *a, **k: {"ok": True, "error": None, "deals": [deal]})
+    monkeypatch.setattr(cl, "probe_ea", lambda *a, **k: {"ea_connected": True, "server_offset_seconds": 7200})
+    r = cl.build_ledger(tmp_path, "2026-12-11", "BITCOIN_i", True, str(tmp_path))
+    mother = next(e for e in r["events"] if e["kind"] == "mother_open")
+    assert mother["status"] == "بسته شد (تأیید MT5)"
+    assert mother["net_usd"] == -7.61
+    assert r["summary"]["close_errors"] == 0
+    assert r["summary"]["close_errors_confirmed_by_mt5"] == 1
+
+
+def test_exit_deal_on_the_next_server_day_still_confirms_the_close(tmp_path, monkeypatch):
+    """A UTC-evening exit lands on the *next* broker day; the match must hold."""
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T20:30:00Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 entry=46000 "
+        "stop=47000 risk=$20.0000 ticket=900001\n"
+        "[2026-12-11T20:30:05Z] WARN close ticket=900001 (orphan): EA error on 'trade_close': "
+        "Order to close this position already exists\n", encoding="utf-8")
+    # 23:10 UTC on the 11th == 02:10 server time on the 12th with UTC+3
+    deal = {"ticket": 1, "position_id": 900001, "order_id": 2, "symbol": "BITCOIN_i",
+            "magic": 770301, "side": "buy", "entry": "out", "volume": 0.02, "price": 46100,
+            "profit": -2.0, "swap": 0.0, "commission": 0.0, "net_usd": -2.0,
+            "srv_time": "2026-12-12 02:10:00", "srv_day": "2026-12-12",
+            "epoch": 1797037800, "comment": "trade-mcp"}
+    monkeypatch.setattr(cl, "fetch_mt5_deals", lambda *a, **k: {"ok": True, "error": None, "deals": [deal]})
+    monkeypatch.setattr(cl, "probe_ea", lambda *a, **k: {"ea_connected": True, "server_offset_seconds": 10800})
+    r = cl.build_ledger(tmp_path, "2026-12-11", "BITCOIN_i", True, str(tmp_path))
+    mother = next(e for e in r["events"] if e["kind"] == "mother_open")
+    assert mother["status"] == "بسته شد (تأیید MT5)"
+    assert mother["net_usd"] == -2.0
+    assert r["summary"]["close_errors_confirmed_by_mt5"] == 1

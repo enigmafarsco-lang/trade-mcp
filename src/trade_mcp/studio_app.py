@@ -846,6 +846,96 @@ def _champion_ea_status() -> dict[str, Any]:
         return {}
 
 
+CHAMPION_ENGINE_LOGS = {
+    "gold_demo": ("XAUUSD_i", "live_state"),
+    "brent_demo": ("BRN_i", "live_state_brent"),
+    "btc_demo": ("BITCOIN_i", "live_state_btc"),
+    "eth_demo": ("ETHEREUM_i", "live_state_eth"),
+}
+
+
+def champion_broker_clock(root: Path) -> dict[str, Any]:
+    """EA state + broker-server clock for the Studio header and ledger.
+
+    The three clocks (UTC log, Tehran display, broker server on deals) are
+    the thing that looked "wrong" on 2026-12-11; this endpoint is the single
+    place that measures the third one instead of assuming it.
+    """
+    from trade_mcp import broker_clock as bc
+
+    files_dir = bc.resolve_files_dir(root)
+    ea = bc.probe_ea_cached(files_dir) if files_dir else {}
+    now = time.time()
+    row = bc.time_row(now, server_offset=ea.get("server_offset_seconds"))
+    return {
+        "ok": True,
+        "files_dir": files_dir,
+        "ea": ea or {"ea_connected": False, "reason": "no MT5 MQL5/Files directory found"},
+        "now": row,
+        "note": "utc = log clock, tehran = UTC+3:30, srv = broker server clock (measured)",
+    }
+
+
+def champion_engine_log(root: Path, worker: str, *, limit: int = 400,
+                        supervisor: Any = None) -> dict[str, Any]:
+    """Tail of one champion engine's ``trader.log`` (Studio- or boot-started).
+
+    The "Live Terminal Output" tabs used to read only the Studio supervisor's
+    in-memory pipe, so when the engines were started by ``boot_champions.sh``
+    (or by hand) the tab was empty while the engine was busy. This reads the
+    on-disk log the engine always writes, so the log is there either way.
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import champion_ledger as cl
+
+    info = CHAMPION_ENGINE_LOGS.get(worker)
+    if info is None:
+        return {"ok": False, "error": f"unknown champion worker: {worker}", "lines": []}
+    symbol, subdir = info
+    path = Path(root) / "champions-offline" / subdir / "trader.log"
+    lines: list[str] = []
+    if path.is_file():
+        try:
+            with path.open("rb") as fh:
+                fh.seek(0, 2)
+                size = fh.tell()
+                fh.seek(max(0, size - 512 * 1024))
+                raw = fh.read().decode("utf-8", errors="replace")
+            lines = [ln for ln in raw.splitlines() if ln.strip()][-max(1, int(limit)):]
+        except OSError as exc:
+            return {"ok": False, "error": str(exc), "worker": worker, "symbol": symbol, "lines": []}
+    prog = supervisor.get_logs(worker) if supervisor is not None else []
+    if not lines and prog:
+        lines = list(prog)
+    files_dir = bc.resolve_files_dir(Path(root))
+    ea = bc.probe_ea_cached(files_dir) if files_dir else {}
+    events = cl.parse_log_lines(lines, symbol) if lines else []
+    events = cl.collapse_loop_errors(events)
+    # Fill srv_offset/srv_label even when the EA cannot be probed right now.
+    cl._apply_server_clock(events, (ea or {}).get("server_offset_seconds"))
+    stamp = None
+    if path.is_file():
+        try:
+            stamp = path.stat().st_mtime
+        except OSError:
+            stamp = None
+    return {
+        "ok": True,
+        "worker": worker,
+        "symbol": symbol,
+        "path": str(path),
+        "exists": path.is_file(),
+        "mtime": stamp,
+        "age_seconds": round(max(0.0, time.time() - stamp), 1) if stamp else None,
+        "lines": lines,
+        "events": events,
+        "loop_error_windows": sum(1 for e in events if e["kind"] == "loop_error"),
+        "ea": {"connected": bool(ea.get("ea_connected")),
+               "server_offset_label": ea.get("server_offset_label") or "UTC?",
+               "reason": ea.get("reason") or ""},
+    }
+
+
 def autostart_champion(supervisor: "ProcessSupervisor", root: Path, *,
                        dry_run: bool = False, wait_seconds: float = 1800.0,
                        poll_seconds: float = 5.0, max_attempts: int = 3,
@@ -3465,6 +3555,15 @@ def create_studio_server(
             if path == "/api/logs":
                 worker = (qs.get("worker") or ["gold_demo"])[0]
                 self._send_json({"worker": worker, "lines": supervisor.get_logs(worker)})
+                return
+            if path == "/api/engine-log":
+                worker = (qs.get("worker") or ["btc_demo"])[0]
+                lim = int(_safe_float((qs.get("limit") or ["400"])[0], 400))
+                self._send_json(champion_engine_log(root, worker, limit=lim,
+                                                    supervisor=supervisor))
+                return
+            if path == "/api/broker-clock":
+                self._send_json(champion_broker_clock(root))
                 return
             if path == "/api/report":
                 txt = reader.build_text_report(supervisor)

@@ -1,0 +1,293 @@
+"""Broker clock and EA connection state for the champion Studio views.
+
+Two separate problems this module solves, both visible on 2026-12-11:
+
+1. **Three clocks, one table.** The engine log is UTC, the trader's own
+   display was Tehran (UTC+3:30) and MT5 deals carry *broker server* time
+   (usually UTC+2/+3, and it moves with DST). Showing a "srv" stamp next to
+   a Tehran stamp without stating the offset made trades look hours off.
+   :func:`time_row` returns all of them, with the server offset that was
+   actually measured, so every view can print ``srv (UTC+3)`` explicitly.
+
+2. **A silent EA is not a stopped engine.** When the TradeMCPFile bridge
+   stops answering, the trader logs ``WARN loop error: ... no answer for
+   'tick'`` every poll (thousands of lines between 00:31 and 08:17 UTC on
+   2026-12-11) while the actual trade history stays in MT5. The Studio can
+   say which of the two is broken if it probes ``status.json`` and ``ping``
+   independently of the engine processes: :func:`probe_ea`.
+
+Both functions are pure/read-only and never raise: they are called from an
+HTTP handler that must keep serving the page.
+"""
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+TEHRAN = timezone(timedelta(hours=3, minutes=30), "Asia/Tehran")
+DAY = "%Y-%m-%d %H:%M:%S"
+
+# Server clocks in this range are plausible for MT5 brokers (UTC-11..UTC+14).
+MAX_OFFSET = 14 * 3600
+# The measured offsets move in quarter hours (and DST shifts by one hour).
+ROUND_TO = 900
+
+
+def _stamp(value: Any) -> datetime | None:
+    """Parse the stamps the EA and the Studio write (epoch or ISO-ish text)."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+        if number > 100_000_000_000:  # milliseconds
+            number /= 1000.0
+        if number <= 0:
+            return None
+        return datetime.fromtimestamp(number, tz=timezone.utc)
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return _stamp(float(text))
+    except ValueError:
+        pass
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def plausible_offset(seconds: Any, tolerance: int = 2) -> int | None:
+    """Clip a raw server-minus-UTC delta to a believable broker offset.
+
+    Only (|offset| <= 14 h) and quarter-hour-aligned values are accepted;
+    anything else means one of the two clocks was misread and must not be
+    presented as a verified server time.
+    """
+    try:
+        delta = int(round(float(seconds)))
+    except (TypeError, ValueError):
+        return None
+    if abs(delta) > MAX_OFFSET:
+        return None
+    rounded = int(round(delta / ROUND_TO)) * ROUND_TO
+    return rounded if abs(delta - rounded) <= tolerance else None
+
+
+def measure_offset(server_epoch: Any, utc_epoch: Any) -> int | None:
+    """Broker clock minus UTC, from two epochs (None when unmeasurable)."""
+    server, utc = _stamp(server_epoch), _stamp(utc_epoch)
+    if server is None or utc is None:
+        return None
+    return plausible_offset((server - utc).total_seconds())
+
+
+def offset_label(offset: int | None) -> str:
+    """``UTC``, ``UTC+3``, ``UTC+3:30`` or ``UTC?`` for a measured offset."""
+    if offset is None:
+        return "UTC?"
+    minutes = int(offset) // 60
+    sign = "+" if minutes >= 0 else "-"
+    minutes = abs(minutes)
+    hours, rest = divmod(minutes, 60)
+    if rest:
+        return f"UTC{sign}{hours}:{rest:02d}"
+    return f"UTC{sign}{hours}" if hours else "UTC"
+
+
+def time_row(ts_utc: Any, *, server_offset: int | None = None) -> dict[str, Any]:
+    """One instant in the three clocks the user compares.
+
+    ``srv`` is the broker wall clock; it is only filled when the offset was
+    measured, and ``srv_offset`` says which offset that was (None otherwise)
+    so the UI never shows an unlabelled server time again.
+    """
+    utc = _stamp(ts_utc)
+    if utc is None:
+        return {"epoch": None, "utc": "", "tehran": "", "srv": None,
+                "srv_offset": None, "srv_label": offset_label(server_offset)}
+    srv = utc + timedelta(seconds=int(server_offset)) if server_offset is not None else None
+    return {
+        "epoch": utc.timestamp(),
+        "utc": utc.strftime(DAY),
+        "tehran": utc.astimezone(TEHRAN).strftime(DAY),
+        "srv": srv.strftime(DAY) if srv is not None else None,
+        "srv_offset": server_offset,
+        "srv_label": offset_label(server_offset),
+    }
+
+
+def _bridge_root(files_dir: str | Path) -> Path:
+    return Path(files_dir).expanduser() / "trade-mcp"
+
+
+def read_status(files_dir: str | Path) -> dict[str, Any]:
+    """The EA heartbeat exactly as written, or ``{}``."""
+    path = _bridge_root(files_dir) / "status.json"
+    for _ in range(2):  # the EA may be mid-write
+        try:
+            raw = path.read_text(encoding="utf-8-sig", errors="replace").strip()
+        except OSError:
+            return {}
+        if not raw:
+            time.sleep(0.02)
+            continue
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            time.sleep(0.02)
+            continue
+        return data if isinstance(data, dict) else {}
+    return {}
+
+
+def heartbeat_age(files_dir: str | Path, data: dict[str, Any] | None = None) -> float | None:
+    """Seconds since the EA last wrote status.json (its own clock first)."""
+    data = read_status(files_dir) if data is None else data
+    if not data:
+        return None
+    updated = _stamp(data.get("updated_at"))
+    if updated is not None:
+        age = time.time() - updated.timestamp()
+        if -5.0 <= age <= 86_400.0:
+            return max(0.0, age)
+    try:
+        return max(0.0, time.time() - (_bridge_root(files_dir) / "status.json").stat().st_mtime)
+    except OSError:
+        return None
+
+
+def probe_ea(files_dir: str | Path, *, stale_after: float = 8.0,
+             ping_timeout: float = 3.0) -> dict[str, Any]:
+    """Is the EA answering right now, and what is the broker clock?
+
+    ``ea_connected`` is True only when the heartbeat is fresh AND a ``ping``
+    round-trip came back inside ``ping_timeout`` seconds. ``server_time`` /
+    ``server_epoch`` / ``server_offset_seconds`` come from that ping, so this
+    is a measurement, not an assumption.
+    """
+    out: dict[str, Any] = {
+        "ok": False,
+        "ea_connected": False,
+        "ea_version": None,
+        "heartbeat_age_seconds": None,
+        "server_time": None,
+        "server_epoch": None,
+        "server_offset_seconds": None,
+        "server_offset_label": "UTC?",
+        "reason": "",
+    }
+    if not str(files_dir or "").strip():
+        out["reason"] = "no MT5 MQL5/Files directory (set TRADE_MCP_FILES_DIR)"
+        return out
+    data = read_status(files_dir)
+    age = heartbeat_age(files_dir, data)
+    out["heartbeat_age_seconds"] = None if age is None else round(age, 2)
+    if not data:
+        out["reason"] = "no status.json - is TradeMCPFile.mq5 attached to a chart?"
+        return out
+    out["ea_version"] = data.get("version")
+    out["server_epoch"] = data.get("server_epoch")
+    alive = bool(data.get("alive", True))
+    fresh = alive and age is not None and age <= stale_after
+    if not fresh:
+        out["reason"] = (
+            f"EA heartbeat is stale ({age:.0f}s old) - terminal closed, EA removed "
+            "or algorithmic trading off"
+            if age is not None else "EA heartbeat unavailable"
+        )
+        return out
+    # Fresh heartbeat: confirm with a real round-trip (the EA could be alive
+    # but not draining the inbox).
+    try:
+        from trade_mcp.bridge.file import FileBridge
+
+        pong = FileBridge(files_dir, timeout=ping_timeout).request("ping") or {}
+        out["ea_connected"] = bool(pong.get("pong"))
+        out["ea_version"] = pong.get("ea_version") or out["ea_version"]
+        out["server_time"] = pong.get("server_time")
+        out["server_epoch"] = pong.get("epoch") if pong.get("epoch") is not None else out["server_epoch"]
+        # Prefer the EA's own GMT/UTC pair (v1.02): same tick, no file latency.
+        raw = pong.get("server_offset_seconds")
+        offset = plausible_offset(raw) if raw is not None \
+            else measure_offset(out["server_epoch"], pong.get("utc_epoch") or time.time())
+        out["server_offset_seconds"] = offset
+        out["server_offset_label"] = offset_label(offset)
+        if not out["ea_connected"]:
+            out["reason"] = "the EA answered status.json but not 'ping'"
+    except Exception as exc:  # noqa: BLE001 - any bridge failure is "not connected"
+        out["reason"] = f"ping failed: {type(exc).__name__}: {exc}"
+        # No ping, but status.json still carries the EA's own server clock
+        # (v1.02 measures the offset on the same tick). A status.json written
+        # a minute ago is still good to 15 minutes because real broker offsets
+        # are whole quarter hours.
+        offset = plausible_offset(data.get("server_offset_seconds"))
+        if offset is None and out["server_epoch"] is not None:
+            server = _stamp(out["server_epoch"])
+            if server is not None:
+                offset = plausible_offset(server.timestamp() - time.time(), tolerance=90)
+        out["server_offset_seconds"] = offset
+        out["server_offset_label"] = offset_label(offset)
+    out["ok"] = True
+    return out
+
+
+_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_CACHE_LOCK = None  # created lazily so importing this module stays cheap
+
+
+def probe_ea_cached(files_dir: str | Path, *, ttl: float = 15.0,
+                    stale_after: float = 8.0, ping_timeout: float = 3.0) -> dict[str, Any]:
+    """``probe_ea`` memoised for ``ttl`` seconds (a ping is a file round-trip)."""
+    global _CACHE_LOCK
+    key = str(files_dir or "")
+    now = time.monotonic()
+    hit = _CACHE.get(key)
+    if hit and now - hit[0] < ttl:
+        return hit[1]
+    if _CACHE_LOCK is None:
+        import threading
+
+        _CACHE_LOCK = threading.Lock()
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+        if hit and time.monotonic() - hit[0] < ttl:
+            return hit[1]
+        try:
+            result = probe_ea(files_dir, stale_after=stale_after, ping_timeout=ping_timeout)
+        except Exception as exc:  # noqa: BLE001 - never break a page render
+            result = {"ok": False, "ea_connected": False, "reason": f"{type(exc).__name__}: {exc}",
+                      "server_offset_seconds": None, "server_offset_label": "UTC?",
+                      "ea_version": None, "heartbeat_age_seconds": None}
+        _CACHE[key] = (time.monotonic(), result)
+        return result
+
+
+def resolve_files_dir(root: Path) -> str:
+    """MT5 ``MQL5/Files`` for this checkout: env, .env, then discovery."""
+    import os
+
+    for name in ("TRADE_MCP_FILES_DIR", "FILES_DIR"):
+        value = (os.environ.get(name) or "").strip()
+        if value:
+            return value
+    try:
+        from trade_mcp.config import Config, load_dotenv
+
+        load_dotenv(Path(root) / ".env")
+        value = (Config.from_env().files_dir or "").strip()
+        if value:
+            return value
+    except Exception:  # noqa: BLE001 - config is optional here
+        pass
+    try:
+        from trade_mcp.bridge.file import discover_files_dirs
+
+        found = discover_files_dirs()
+        return str(found[0]) if found else ""
+    except Exception:  # noqa: BLE001
+        return ""

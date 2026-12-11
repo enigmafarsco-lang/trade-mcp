@@ -547,6 +547,7 @@
       <div>
         <h1>All-Weather V5 Trading Studio</h1>
         <div id="clockTxt" class="sub-clock">Connecting...</div>
+        <div id="triClock" class="sub-clock" title="UTC = engine log · تهران = UTC+3:30 · بروکر = ساعت سرور MT5">UTC — · تهران — · بروکر —</div>
       </div>
       <span id="buildBadge" class="pill pill-paper" style="align-self:center;margin-left:10px" title="Build of the checkout serving this Studio (git short SHA)">build …</span>
     </div>
@@ -649,6 +650,7 @@
       <button id="tabBtnPnl" class="view-btn" onclick="switchView('pnl')">Profit / Loss Curves (Gold Demo + Gold Paper + All 21 Paper)</button>
       <button id="tabBtnOffline" class="view-btn" onclick="switchView('offline')">Offline Archive (Saved 1s Ticks)</button>
       <button id="tabBtnReport" class="view-btn" onclick="switchView('report')">Trade Report (1s Ticks, Entry → Exit)</button>
+      <button id="tabBtnLogs" class="view-btn" onclick="switchView('logs')">Logs &amp; Clocks (موتور، بروکر، تهران)</button>
     </nav>
 
     <!-- ================= TAB 1: LIVE CHARTS & BOARD ================= -->
@@ -1017,6 +1019,52 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       </div>
     </section>
 
+
+    <!-- ================= TAB 5: LOGS & CLOCKS ================= -->
+    <section id="viewLogs" class="view-pane">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <span class="card-title">Clocks — log (UTC) · تهران (UTC+3:30) · بروکر (srv)</span>
+            <div id="clockNote" class="sub-clock">در حال خواندن وضعیت اکسپرت…</div>
+          </div>
+          <button class="zoom-btn" onclick="fetchBrokerClock(); fetchEngineLog();">Refresh</button>
+        </div>
+        <div class="meta-row" style="gap:22px">
+          <span>UTC: <b id="clockUtc" class="num">—</b></span>
+          <span>تهران: <b id="clockTehran" class="num">—</b></span>
+          <span>بروکر: <b id="clockSrv" class="num">—</b> <b id="clockSrvOffset" class="num">UTC?</b></span>
+          <span>EA: <b id="clockEa">—</b></span>
+          <span>MT5 Files: <b id="clockFiles" class="sub-clock">—</b></span>
+        </div>
+        <div id="clockEaReason" class="sub-clock" style="padding-top:8px;"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <span class="card-title">Engine Log — <span id="engLogTitle" class="num" style="color:var(--text)">BITCOIN_i</span></span>
+            <div id="engLogMeta" class="sub-clock">trader.log</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span id="engLogEa" class="pill pill-idle">EA ?</span>
+            <button class="zoom-btn" onclick="fetchEngineLog()">Refresh</button>
+          </div>
+        </div>
+        <div class="log-tabs">
+          <button class="sym-tab active" data-englog="gold_demo" onclick="selectEngineLog('gold_demo', this)">Gold MT5 Demo</button>
+          <button class="sym-tab" data-englog="brent_demo" onclick="selectEngineLog('brent_demo', this)">Brent MT5 Demo</button>
+          <button class="sym-tab" data-englog="btc_demo" onclick="selectEngineLog('btc_demo', this)">Bitcoin MT5 Demo</button>
+          <button class="sym-tab" data-englog="eth_demo" onclick="selectEngineLog('eth_demo', this)">Ethereum MT5 Demo</button>
+        </div>
+        <div class="sub-clock" style="padding-bottom:6px;">
+          رویدادهای مهم امروز (خطاها و معاملات). errorهای اتصال در یک پنجره جمع می‌شوند؛ متن خام پایین‌تر است.
+        </div>
+        <div class="cl-wrap" style="max-height:34vh"><table class="cl-table" id="engLogEvents"></table></div>
+        <div class="sub-clock" style="padding:10px 0 6px;">خروجی خام (آخرین خطوط) — قابل انتخاب و کپی</div>
+        <div id="engLogBox" class="log-box" style="height:300px">—</div>
+      </div>
+    </section>
   </main>
 
   <div id="toast" class="toast"></div>
@@ -1242,10 +1290,12 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       document.getElementById("viewPnl").classList.toggle("active", view === "pnl");
       document.getElementById("viewOffline").classList.toggle("active", view === "offline");
       document.getElementById("viewReport").classList.toggle("active", view === "report");
+      document.getElementById("viewLogs").classList.toggle("active", view === "logs");
       document.getElementById("tabBtnLive").classList.toggle("active", view === "live");
       document.getElementById("tabBtnPnl").classList.toggle("active", view === "pnl");
       document.getElementById("tabBtnOffline").classList.toggle("active", view === "offline");
       document.getElementById("tabBtnReport").classList.toggle("active", view === "report");
+      document.getElementById("tabBtnLogs").classList.toggle("active", view === "logs");
       if (view === "live") {
         setTimeout(() => {
           if (latestCandles) drawCandleChart(latestCandles);
@@ -1255,6 +1305,9 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         fetchPnlCurve();
       } else if (view === "offline" && !offlineData) {
         fetchOffline();
+      } else if (view === "logs") {
+        fetchBrokerClock();
+        fetchEngineLog();
       }
     }
 
@@ -2360,6 +2413,74 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     }
 
 
+    let selectedEngineLog = "btc_demo";
+
+    async function fetchBrokerClock() {
+      try {
+        const resp = await fetch("/api/broker-clock", { cache: "no-store" });
+        const d = await resp.json();
+        if (!d.ok) return;
+        const now = d.now || {};
+        document.getElementById("clockUtc").textContent = now.utc || "—";
+        document.getElementById("clockTehran").textContent = now.tehran || "—";
+        document.getElementById("clockSrv").textContent = now.srv || "—";
+        document.getElementById("clockSrvOffset").textContent = now.srv_label || "UTC?";
+        const ea = d.ea || {};
+        document.getElementById("clockEa").textContent = ea.ea_connected
+          ? `متصل (v${ea.ea_version || "?"})`
+          : "قطع";
+        document.getElementById("clockEa").className = ea.ea_connected ? "pos" : "neg";
+        document.getElementById("clockFiles").textContent = d.files_dir || "—";
+        const tri = document.getElementById("triClock");
+        if (tri) {
+          tri.textContent = `UTC ${(now.utc || "—").slice(11, 19)} · تهران ${(now.tehran || "—").slice(11, 19)}`
+            + ` · بروکر ${now.srv ? now.srv.slice(11, 19) + " " + now.srv_label : "نامعلوم"}`;
+        }
+        document.getElementById("clockEaReason").textContent = ea.ea_connected
+          ? (d.note || "")
+          : (ea.reason || "اکسپرت پاسخ نمی‌دهد — قیمت و دیل‌ها تازه نیستند");
+      } catch (e) {}
+    }
+
+    function selectEngineLog(worker, btn) {
+      selectedEngineLog = worker;
+      document.querySelectorAll("[data-englog]").forEach(b => b.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+      fetchEngineLog();
+    }
+
+    async function fetchEngineLog() {
+      const box = document.getElementById("engLogBox");
+      try {
+        const resp = await fetch(`/api/engine-log?worker=${encodeURIComponent(selectedEngineLog)}&limit=500`, { cache: "no-store" });
+        const d = await resp.json();
+        document.getElementById("engLogTitle").textContent = d.symbol || selectedEngineLog;
+        const age = d.age_seconds == null ? "?" : `${Math.round(d.age_seconds)}s ago`;
+        document.getElementById("engLogMeta").textContent =
+          `${d.path || ""} · ${age} · ${(d.lines || []).length} lines`;
+        const eaPill = document.getElementById("engLogEa");
+        eaPill.textContent = d.ea && d.ea.connected ? `EA connected · ${d.ea.server_offset_label || ""}` : "EA disconnected";
+        eaPill.className = "pill " + (d.ea && d.ea.connected ? "pill-ok" : "pill-warn");
+        const evs = (d.events || []).filter(e => e.kind !== "start" && e.kind !== "stop");
+        const rows = evs.slice(-60).reverse().map(e => {
+          const bad = ["safety", "close_error", "loop_error", "error"].includes(e.kind);
+          const span = e.errors > 1
+            ? `${esc((e.ts_utc_last || "").slice(11))} … ${esc((e.ts_utc || "").slice(11))}`
+            : esc((e.ts_utc || "").slice(11));
+          return `<tr class="${bad ? "cl-bad" : ""}"><td>${span}</td><td>${esc(e.label)}</td>`
+            + `<td>${esc(e.ticket || "")}</td><td>${esc(e.status || "")}</td>`
+            + `<td class="cl-detail">${esc((e.detail || "").slice(0, 220))}</td></tr>`;
+        }).join("");
+        document.getElementById("engLogEvents").innerHTML =
+          `<tr><th>UTC</th><th>رویداد</th><th>تیکت</th><th>وضعیت</th><th>شرح</th></tr>`
+          + (rows || `<tr><td colspan="5">رویداد مهمی در این بخش از log نیست.</td></tr>`);
+        box.textContent = (d.lines || []).join("\n") || `فایل log این موتور خالی است: ${d.path || ""}`;
+        box.scrollTop = box.scrollHeight;
+      } catch (e) {
+        box.textContent = "خطا در خواندن log: " + e;
+      }
+    }
+
     async function loadChampionLedger() {
       const dayEl = document.getElementById("clDay");
       const symEl = document.getElementById("clSym");
@@ -2380,15 +2501,17 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         if (current) dayEl.value = current;
         const sm = d.summary || {};
         document.getElementById("clSummary").textContent =
-          `روز ${d.day || "—"}: مادر باز ${sm.mothers_opened || 0} | رد (ساعت بد) ${sm.mothers_skipped || 0} | فرزند وارد ${sm.children_opened || 0} | اقدام ایمنی ${sm.safety_actions || 0} | خطای بستن ${sm.close_errors || 0} | deal MT5 ${sm.mt5_deals || 0} (خالص ${sm.mt5_net_usd ?? 0} $) — ${d.note || ""}`;
+          `روز ${d.day || "—"}: مادر باز ${sm.mothers_opened || 0} | رد (ساعت بد) ${sm.mothers_skipped || 0} | فرزند وارد ${sm.children_opened || 0} | اقدام ایمنی ${sm.safety_actions || 0} | خطای بستن ${sm.close_errors || 0} (تأییدشده با MT5: ${sm.close_errors_confirmed_by_mt5 || 0}) | قطعی اتصال ${sm.bridge_outages || 0} پنجره / ${sm.bridge_errors || 0} خطا | deal MT5 ${sm.mt5_deals || 0} (خالص ${sm.mt5_net_usd ?? 0} $) — ${d.note || ""}`;
         const rows = (d.events || []).map(e => {
           const cls = (e.kind === "safety" || e.kind === "close_error" || e.kind === "loop_error" || e.kind === "error") ? "cl-bad" : "";
           const net = (e.net_usd === null || e.net_usd === undefined) ? "" : (e.net_usd >= 0 ? "+" : "") + e.net_usd.toFixed(2);
-          return `<tr class="${cls}"><td>${esc(e.tehran.slice(11))}</td><td>${esc(e.ts_utc.slice(11))}</td><td>${esc(e.symbol)}</td><td>${esc(e.label)}</td><td>${esc(e.ticket || "")}</td><td>${esc(e.side || "")}</td><td>${esc(e.entry || "")}</td><td>${esc(e.risk_usd || "")}</td><td class="${net && net[0] === "-" ? "cl-bad" : "cl-good"}">${esc(net)}</td><td>${esc(e.status || "")}</td><td class="cl-detail">${esc(e.detail)}</td></tr>`;
+          const srv = e.srv ? e.srv.slice(11) : "—";
+          const span = e.errors > 1 ? `${(e.ts_utc_last || "").slice(11)} → ${e.ts_utc.slice(11)}` : e.ts_utc.slice(11);
+          return `<tr class="${cls}"><td>${esc(e.tehran.slice(11))}</td><td>${esc(span)}</td><td>${esc(srv)}</td><td>${esc(e.symbol)}</td><td>${esc(e.label)}</td><td>${esc(e.ticket || "")}</td><td>${esc(e.side || "")}</td><td>${esc(e.entry || "")}</td><td>${esc(e.risk_usd || "")}</td><td class="${net && net[0] === "-" ? "cl-bad" : "cl-good"}">${esc(net)}</td><td>${esc(e.status || "")}</td><td class="cl-detail">${esc(e.detail)}</td></tr>`;
         }).join("");
         document.getElementById("clEvents").innerHTML =
-          `<tr><th>تهران</th><th>UTC</th><th>نماد</th><th>رویداد</th><th>تیکت</th><th>سمت</th><th>ورود</th><th>ریسک $</th><th>خالص $</th><th>وضعیت</th><th>شرح</th></tr>` +
-          (rows || `<tr><td colspan="11">برای این روز رویدادی در log نیست.</td></tr>`);
+          `<tr><th>تهران</th><th>UTC (log)</th><th>srv (بروکر)</th><th>نماد</th><th>رویداد</th><th>تیکت</th><th>سمت</th><th>ورود</th><th>ریسک $</th><th>خالص $</th><th>وضعیت</th><th>شرح</th></tr>` +
+          (rows || `<tr><td colspan="12">برای این روز رویدادی در log نیست.</td></tr>`);
         const m = d.mt5 || {};
         document.getElementById("clMt5Status").textContent = m.ok
           ? `MT5: ${(m.deals || []).length} deal برای این روز`
@@ -2398,7 +2521,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           return `<tr><td>${esc(x.srv_time)}</td><td>${esc(x.symbol)}</td><td>${esc(x.entry)}</td><td>${esc(x.side)}</td><td>${esc(x.volume)}</td><td>${esc(x.price)}</td><td>${esc(x.position_id)}</td><td>${esc(x.profit)}</td><td class="${net < 0 ? "cl-bad" : "cl-good"}">${(net >= 0 ? "+" : "") + net.toFixed(2)}</td><td>${esc(x.magic)}</td><td class="cl-detail">${esc(x.comment || "")}</td></tr>`;
         }).join("");
         document.getElementById("clDeals").innerHTML =
-          `<tr><th>زمان srv</th><th>نماد</th><th>ورود/خروج</th><th>سمت</th><th>حجم</th><th>قیمت</th><th>موقعیت</th><th>سود</th><th>خالص $</th><th>magic</th><th>کامنت</th></tr>` +
+          `<tr><th>زمان srv ${esc((d.mt5 || {}).server_offset_label || (d.ea || {}).server_offset_label || "")}</th><th>نماد</th><th>ورود/خروج</th><th>سمت</th><th>حجم</th><th>قیمت</th><th>موقعیت</th><th>سود</th><th>خالص $</th><th>magic</th><th>کامنت</th></tr>` +
           (dr || `<tr><td colspan="11">deal ای نیست.</td></tr>`);
         st.textContent = "به‌روز: " + new Date().toLocaleTimeString();
       } catch (err) {
@@ -3552,6 +3675,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       setInterval(() => { if (!studioShuttingDown && activeView === "live") fetchSlope(); }, 4000),
       setInterval(() => { if (!studioShuttingDown && activeView === "pnl" && pnlMode === "live") fetchPnlCurve(); }, 3000),
       setInterval(() => { if (!studioShuttingDown) fetchLogs(); }, 2500),
+      setInterval(() => { if (!studioShuttingDown) fetchBrokerClock(); }, 15000),
+      setInterval(() => { if (!studioShuttingDown && activeView === "logs") fetchEngineLog(); }, 5000),
     );
   </script>
 </body>

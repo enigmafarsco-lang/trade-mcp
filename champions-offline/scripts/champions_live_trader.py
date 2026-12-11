@@ -227,6 +227,8 @@ class LiveTrader:
         self._loops = 0
         self.stop_requested = False
         self._log_lines = collections.deque(maxlen=400)
+        self._ea_down_since = None      # first EA timeout of the current outage
+        self._ea_notice_at = 0.0        # last "EA still down" reminder
         self.last_account = None
 
     # ------------------------------------------------------------ logging
@@ -742,6 +744,19 @@ class LiveTrader:
                  f"{self.state_dir / 'STOP'}")
         while not self.stop_requested:
             self._loops += 1
+            if self._ea_down_since is not None and time.time() - self._ea_down_since > 30.0:
+                # A silent EA is not fixed by hammering it: wait for the
+                # heartbeat instead of logging one traceback per poll (2026-12-11
+                # filler: 00:31-08:17 UTC was ~1 000 identical loop errors).
+                st = self.mt5.status() if hasattr(self.mt5, "status") else {}
+                if not st.get("ea_connected"):
+                    if time.time() - self._ea_notice_at > 60.0:
+                        self._ea_notice_at = time.time()
+                        self.log(f"WARN EA still not answering "
+                                 f"(down {int(time.time() - self._ea_down_since)}s, "
+                                 f"age={st.get('age_seconds')}s) -> waiting, no orders")
+                    time.sleep(min(5.0, float(self.a.poll) * 5))
+                    continue
             if (self.state_dir / "STOP").exists():
                 self.log("STOP file found -> flatten & exit")
                 self.flatten_own("STOP file")
@@ -750,6 +765,10 @@ class LiveTrader:
                 tick = self.mt5.tick(self.symbol)
                 self.last_bid, self.last_ask = float(tick["bid"]), float(tick["ask"])
                 self.last_tick_ts = float(tick.get("time") or time.time())
+                if self._ea_down_since is not None:
+                    self.log(f"EA answered again after "
+                             f"{int(time.time() - self._ea_down_since)}s down")
+                    self._ea_down_since = None
                 evs = self.eng.on_tick(bid=self.last_bid, ask=self.last_ask,
                                        ts=self.last_tick_ts)
                 self.handle_events(evs)
@@ -764,7 +783,21 @@ class LiveTrader:
             except SystemExit:
                 raise
             except Exception as e:
-                self.log(f"WARN loop error: {type(e).__name__}: {e}")
+                if getattr(e, "code", "") == "ea_timeout" or "no answer for" in str(e):
+                    # Connectivity, not a trade event: first line + a reminder
+                    # every minute, then quiet until the heartbeat returns.
+                    if self._ea_down_since is None:
+                        self._ea_down_since = time.time()
+                        self._ea_notice_at = time.time()
+                        self.log(f"WARN loop error: {type(e).__name__}: {e} "
+                                 f"-> EA down, waiting for its heartbeat "
+                                 f"(further identical errors are not logged)")
+                    elif time.time() - self._ea_notice_at > 60.0:
+                        self._ea_notice_at = time.time()
+                        self.log(f"WARN EA still down "
+                                 f"({int(time.time() - self._ea_down_since)}s)")
+                else:
+                    self.log(f"WARN loop error: {type(e).__name__}: {e}")
             if max_loops and self._loops >= max_loops:
                 return 0
             time.sleep(float(self.a.poll))

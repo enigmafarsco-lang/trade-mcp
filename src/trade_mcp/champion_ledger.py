@@ -11,16 +11,23 @@ Two sources, merged per day:
    stopped before it closed.
 
 Times: the engine logs are UTC (``Z``). MT5 deal times are broker server
-time, returned as the raw server epoch; they are shown labelled "srv".
-Tehran = UTC+03:30.
+time, returned as the raw server epoch, so they are shown labelled "srv"
+with the measured offset (``srv_label`` = ``UTC+3`` etc.) instead of being
+mixed into the Tehran column. Tehran = UTC+03:30.
+
+Connection noise: a bridge timeout repeats once per poll, so ``loop_error``
+lines are collapsed into one row per outage window (``errors`` + first/last
+time) instead of burying the real trades in thousands of identical rows.
 """
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
+
+from trade_mcp.broker_clock import offset_label, probe_ea
 
 TEHRAN = ZoneInfo("Asia/Tehran")
 
@@ -107,6 +114,9 @@ def parse_log_lines(lines, symbol: str) -> list[dict[str, Any]]:
         ev = {
             "ts_utc": ts.strftime("%Y-%m-%d %H:%M:%S"),
             "tehran": ts.astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S"),
+            # The engine clock is UTC; the broker-server column is filled in
+            # build_ledger once the offset has been measured from the EA.
+            "srv": None,
             "day": ts.strftime("%Y-%m-%d"),
             "epoch": ts.timestamp(),
             "symbol": symbol,
@@ -144,6 +154,13 @@ def _link_mothers(events: list[dict[str, Any]]) -> None:
             open_mother = None
         elif ev["kind"] == "close" and open_mother is not None and ev["ticket"] == open_mother["ticket"]:
             open_mother["status"] = "درخواست بستن ثبت شد"
+        elif ev["kind"] == "close_error" and open_mother is not None:
+            # A refused close request is not proof that the position is still
+            # open: MT5 may have executed the first request (2026-12-11:
+            # 413942829/830 were closed, the second request was refused).
+            # build_ledger() upgrades this to "closed (MT5)" when the exit
+            # deal exists.
+            open_mother["status"] = "درخواست بستن رد شد (بررسی MT5 لازم است)"
         elif ev["kind"] == "flatten" and open_mother is not None and ev["ticket"] == open_mother["ticket"]:
             # resp is the EA's answer dict as text; retcode 10009 = executed.
             ok = "'retcode': 10009" in str(ev.get("detail", ""))
@@ -232,7 +249,12 @@ def fetch_mt5_deals(files_dir: str, day_start: float, day_end: float, timeout: f
         magic = int(d.get("magic") or 0)
         if magic not in CHAMPION_MAGICS:
             continue
-        srv = datetime.fromtimestamp(int(d.get("time") or 0), tz=timezone.utc)  # server clock, labelled srv
+        # DEAL_TIME is the *broker server* epoch. Reading it as UTC (what
+        # this did until now) shifted every deal by the server offset (+2/+3 h
+        # on Alpari), which is exactly the "wrong hour" that showed up next to
+        # the Tehran rows. Keep the raw epoch here; build_ledger() fills
+        # srv_time with the measured offset.
+        srv = datetime.fromtimestamp(int(d.get("time") or 0), tz=timezone.utc)
         net = float(d.get("profit") or 0) + float(d.get("swap") or 0) + float(d.get("commission") or 0)
         deals.append({
             "ticket": d.get("ticket"), "position_id": d.get("position_id"),
@@ -242,9 +264,63 @@ def fetch_mt5_deals(files_dir: str, day_start: float, day_end: float, timeout: f
             "profit": d.get("profit"), "swap": d.get("swap"),
             "commission": d.get("commission"), "net_usd": round(net, 2),
             "srv_time": srv.strftime("%Y-%m-%d %H:%M:%S"), "srv_day": srv.strftime("%Y-%m-%d"),
+            "epoch": int(d.get("time") or 0),
             "comment": d.get("comment"),
         })
     return {"ok": True, "error": None, "deals": deals}
+
+
+def collapse_loop_errors(events: list[dict[str, Any]], gap_seconds: float = 120.0) -> list[dict[str, Any]]:
+    """Merge consecutive bridge timeouts into one row per outage window.
+
+    2026-12-11: a dropped EA produced ~1 000 identical ``WARN loop error``
+    lines (one per poll). They are connectivity noise, not trades, and they
+    pushed the real rows out of every table and log view. A window ends when
+    the gap to the next error is larger than ``gap_seconds`` or the symbol
+    changes; the merged row keeps the first/last time and the count.
+    """
+    out: list[dict[str, Any]] = []
+    for ev in events:
+        if ev.get("kind") != "loop_error":
+            out.append(ev)
+            continue
+        prev = out[-1] if out else None
+        same_window = (
+            prev is not None
+            and prev.get("kind") == "loop_error"
+            and prev.get("symbol") == ev.get("symbol")
+            and float(ev.get("epoch") or 0) - float(prev.get("epoch_last") or prev.get("epoch") or 0)
+            <= gap_seconds
+        )
+        if same_window:
+            prev["errors"] = int(prev.get("errors") or 1) + 1
+            prev["epoch_last"] = ev.get("epoch")
+            prev["ts_utc_last"] = ev.get("ts_utc")
+            prev["tehran_last"] = ev.get("tehran")
+            prev["detail"] = f"{prev.get('errors')} bridge timeouts (EA not answering)"
+            continue
+        merged = dict(ev)
+        merged["errors"] = 1
+        merged["epoch_last"] = ev.get("epoch")
+        merged["ts_utc_last"] = ev.get("ts_utc")
+        merged["tehran_last"] = ev.get("tehran")
+        out.append(merged)
+    return out
+
+
+def _apply_server_clock(rows: list[dict[str, Any]], offset: int | None) -> None:
+    """Fill the ``srv`` column of events and deals with the measured offset."""
+    label = offset_label(offset)
+    for row in rows:
+        epoch = row.get("epoch")
+        row["srv_offset"] = offset
+        row["srv_label"] = label
+        if offset is None or epoch is None:
+            if "srv" not in row:
+                row["srv"] = None
+            continue
+        srv = datetime.fromtimestamp(float(epoch) + int(offset), tz=timezone.utc)
+        row["srv"] = srv.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def build_ledger(root: Path, day: str = "", symbol: str = "ALL",
@@ -253,6 +329,19 @@ def build_ledger(root: Path, day: str = "", symbol: str = "ALL",
     if symbol and symbol != "ALL":
         events = [e for e in events if e["symbol"] == symbol]
     days = sorted({e["day"] for e in events})
+
+    # The EA is the only trustworthy source for the broker clock: measure it
+    # once per build (cheap, 3 s cap) so no view has to assume an offset.
+    ea: dict[str, Any] = {}
+    offset: int | None = None
+    if files_dir:
+        try:
+            ea = probe_ea(files_dir, ping_timeout=3.0)
+            offset = ea.get("server_offset_seconds")
+        except Exception:  # noqa: BLE001 - the ledger must render without the EA
+            ea, offset = {}, None
+    events = collapse_loop_errors(events)
+    _apply_server_clock(events, offset)
 
     mt5: dict[str, Any] = {"ok": False, "error": "MT5 not requested", "deals": []}
     if use_mt5 and files_dir:
@@ -274,16 +363,37 @@ def build_ledger(root: Path, day: str = "", symbol: str = "ALL",
     # (otherwise every engine's view shows the BTC deals, as seen 2026-12-11).
     day_mt5 = [d for d in mt5["deals"] if d["srv_day"] == day
                and (not symbol or symbol == "ALL" or d.get("symbol") == symbol)]
+    # Deals carry the server epoch already; give them the same labelled clock.
+    _apply_server_clock(day_mt5, offset)
 
     # A "close error" in the log is not a real failure when MT5 has an exit
     # deal for that position (2026-12-11: the 829/830 closes were executed,
-    # the second request was refused as a duplicate). Mark those as confirmed.
-    exits_by_pos = {str(d.get("position_id")) for d in day_mt5 if d.get("entry") == "out"}
+    # the second request was refused as a duplicate). Mark those as confirmed
+    # AND fix the mother row: it used to keep saying "open" while the trade
+    # was closed with a real P/L.
+    # MT5 day = broker-server day, the engine day = UTC day. After 21:00 UTC
+    # the two disagree on a +3 h server, so the exit deal may sit one srv day
+    # later. Match exits across every fetched deal, not only this day's.
+    exits_by_pos = {str(d.get("position_id")) for d in mt5["deals"] if d.get("entry") == "out"}
+    net_by_pos: dict[str, float] = {}
+    for d in mt5["deals"]:
+        if d.get("entry") == "out":
+            pos = str(d.get("position_id"))
+            net_by_pos[pos] = round(net_by_pos.get(pos, 0.0) + float(d.get("net_usd") or 0.0), 2)
     for e in day_events:
-        if e["kind"] == "close_error":
-            e["mt5_confirmed"] = str(e.get("ticket")) in exits_by_pos
-            if e["mt5_confirmed"]:
-                e["label"] = "خطای ظاهری: MT5 بستن را تأیید کرد"
+        if e["kind"] != "close_error":
+            continue
+        e["mt5_confirmed"] = str(e.get("ticket")) in exits_by_pos
+        if e["mt5_confirmed"]:
+            e["label"] = "خطای ظاهری: MT5 بستن را تأیید کرد"
+    for e in day_events:
+        if e["kind"] != "mother_open":
+            continue
+        ticket = str(e.get("ticket"))
+        if ticket in exits_by_pos and e.get("status") not in ("بسته شد", "بسته شد (flatten)"):
+            e["status"] = "بسته شد (تأیید MT5)"
+            e["net_usd"] = net_by_pos.get(ticket)
+            e["closed_by"] = "MT5 deal history"
     summary = {
         "mothers_opened": sum(1 for e in day_events if e["kind"] == "mother_open"),
         "mothers_skipped": sum(1 for e in day_events if e["kind"] == "skipped"),
@@ -291,6 +401,8 @@ def build_ledger(root: Path, day: str = "", symbol: str = "ALL",
         "safety_actions": sum(1 for e in day_events if e["kind"] == "safety"),
         "close_errors": sum(1 for e in day_events if e["kind"] == "close_error" and not e.get("mt5_confirmed")),
         "close_errors_confirmed_by_mt5": sum(1 for e in day_events if e["kind"] == "close_error" and e.get("mt5_confirmed")),
+        "bridge_outages": sum(1 for e in day_events if e["kind"] == "loop_error"),
+        "bridge_errors": sum(int(e.get("errors") or 1) for e in day_events if e["kind"] == "loop_error"),
         "mt5_deals": len(day_mt5),
         "mt5_net_usd": round(sum(d["net_usd"] for d in day_mt5), 2),
     }
@@ -301,6 +413,16 @@ def build_ledger(root: Path, day: str = "", symbol: str = "ALL",
         "symbol": symbol,
         "summary": summary,
         "events": day_events,
-        "mt5": {"ok": mt5["ok"], "error": mt5.get("error"), "deals": day_mt5},
-        "note": "ساعت‌های log به UTC هستند؛ ساعت‌های MT5 (srv) ساعت سرور بروکر هستند.",
+        "mt5": {"ok": mt5["ok"], "error": mt5.get("error"), "deals": day_mt5,
+                "server_offset_label": offset_label(offset)},
+        "ea": {
+            "connected": bool(ea.get("ea_connected")),
+            "version": ea.get("ea_version"),
+            "heartbeat_age_seconds": ea.get("heartbeat_age_seconds"),
+            "server_offset_seconds": offset,
+            "server_offset_label": offset_label(offset),
+            "reason": ea.get("reason") or "",
+        },
+        "note": ("ساعت‌ها: log = UTC، tehran = UTC+3:30، srv = ساعت سرور بروکر با آفست "
+                 "اندازه‌گیری‌شده از ping. خطاهای اتصال در یک پنجره ادغام شده‌اند."),
     }

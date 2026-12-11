@@ -66,6 +66,12 @@ MetaEditor وسط کامپایل با `fatal compiler error: unknown error` کر
   پوشه‌های `trade-mcp/in` و `trade-mcp/out` را خود اکسپرت می‌سازد.
 - `status.json` هر ثانیه بازنویسی می‌شود؛ `updated_at` همان لحظه به وقت UTC است و
   `alive` در `OnDeinit` روی `false` می‌رود.
+- از نسخه‌ی **۱.۰۲**: `ping` علاوه بر `server_time` (ساعت سرور بروکر) مقادیر
+  `utc_epoch`، `server_offset_seconds` و `utc_time` را هم برمی‌گرداند و
+  `status.json` هم `server_epoch` و `server_offset_seconds` دارد. پایتون از همین
+  برای برچسب‌زدن ساعت دیل‌ها استفاده می‌کند (`srv = UTC+3` و…)، نه از حدس.
+  نسخه‌ی اکسپرت در `status.json` (فیلد `version`) و در پاسخ `ping`
+  (`ea_version`) دیده می‌شود — بعد از آپدیت باید `1.02` باشد.
 - حداکثر `InpMaxPerTick` درخواست در هر تیک برداشته می‌شود تا چارت قفل نشود.
 - سفارش‌ها با `OrderSend` خام (بدون `CTrade`) ارسال می‌شوند؛ `type_filling` از
   `SYMBOL_FILLING_MODE` نماد انتخاب می‌شود (IOC → FOK → RETURN).
