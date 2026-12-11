@@ -374,8 +374,30 @@ class LiveTrader:
             self.log(f"[dry-run] OPEN {side} {vol} {self.symbol} sl={sl} tp={tp} "
                      f"magic={magic} comment={comment}")
             return -1
-        r = self.mt5.open_order(self.symbol, side, vol, sl=sl, tp=tp,
-                                comment=comment, magic=int(magic))
+        # v1.02: one order per (bar, magic, side, comment). When an exception
+        # interrupts a bar the engine re-runs that bar; the old code then sent
+        # the same open again (2026-12-11 11:01: 828, 829 and 830 were three
+        # sells from one signal). A key that was already sent is never re-sent.
+        sent = self.__dict__.setdefault("_open_keys", set())
+        key = (getattr(self, "last_fed_ts", None), int(magic), side, comment)
+        if key in sent:
+            self.log(f"OPEN skipped: already sent for this bar ({comment}, {side})")
+            return None
+        sent.add(key)
+        try:
+            r = self.mt5.open_order(self.symbol, side, vol, sl=sl, tp=tp,
+                                    comment=comment, magic=int(magic))
+        except Exception as e:
+            # Unknown outcome: the EA may still execute the request. Look at the
+            # broker before doing anything else; never send a second order here.
+            self.log(f"OPEN UNKNOWN ({e}) -> checking broker, NOT re-sending")
+            found = [q for q in self.our_positions()
+                     if int(q.get("magic") or 0) == int(magic) and str(q.get("type")) == side]
+            if found:
+                t = int(max(found, key=lambda q: int(q.get("time") or 0))["ticket"])
+                self.log(f"OPEN UNKNOWN resolved: broker has position ticket={t}")
+                return t
+            return None
         ticket = None
         if isinstance(r, dict):
             ticket = r.get("position") or r.get("ticket") or r.get("order")
