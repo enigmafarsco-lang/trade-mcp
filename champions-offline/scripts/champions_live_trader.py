@@ -95,6 +95,29 @@ def rel_bucket(ts, tz_name, open_time):
     return int(math.floor((float(ts) - open_dt.timestamp()) / 3600.0))
 
 
+def session_buckets(ts: float) -> list[str]:
+    """The bucket that decided a mother's fate, written so it can be audited.
+
+    "SKIPPED (bad-hour London)" is useless on its own: the user cannot tell
+    whether the session clock, the broker clock or the log clock was wrong
+    (2026-12-11). Print the bucket with the UTC, Tehran and local hour it was
+    computed from, plus the bad buckets of the layout, so the arithmetic can be
+    checked by reading one line.
+    """
+    out = []
+    utc = datetime.fromtimestamp(float(ts), tz=timezone.utc)
+    tehran = utc.astimezone(ZoneInfo("Asia/Tehran"))
+    for sname, tz_name, open_time in SESSIONS:
+        tz = ZoneInfo(tz_name)
+        local = utc.astimezone(tz)
+        hours_since_open = rel_bucket(ts, tz_name, open_time)
+        out.append(f"{sname} bucket={hours_since_open:+d} "
+                   f"[session opened {open_time.hour:02d}:{open_time.minute:02d} "
+                   f"{tz_name}] UTC {utc:%H:%M} | Tehran {tehran:%H:%M} | "
+                   f"local {local:%H:%M}")
+    return out
+
+
 def floor_step(v: float, step: float) -> float:
     if step <= 0:
         return float(v)
@@ -549,7 +572,11 @@ class LiveTrader:
         if skip:
             self.bump("mothers_skipped")
             self.log(f"MOTHER {eng_name} {pos['side']} entry={pos['entry']} "
-                     f"SKIPPED ({skip}) — shadow only")
+                     f"SKIPPED ({skip}) — shadow only, no order sent")
+            self.log(f"  session math for {eng_name}: " + " | ".join(session_buckets(pos["opened_at"])))
+            bad = self.layout.get("bad_buckets") or {}
+            self.log(f"  layout bad buckets: {bad} (bucket numbers above; a "
+                     f"'bad-hour' skip means one of these matched)")
             return
         ticket = self.open_broker(
             side=pos["side"], volume=float(pos["volume"]), sl=pos["stop"],

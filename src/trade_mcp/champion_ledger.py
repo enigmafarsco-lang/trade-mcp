@@ -21,6 +21,7 @@ time) instead of burying the real trades in thousands of identical rows.
 """
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -306,6 +307,68 @@ def collapse_loop_errors(events: list[dict[str, Any]], gap_seconds: float = 120.
         merged["tehran_last"] = ev.get("tehran")
         out.append(merged)
     return out
+
+
+TEHRAN_TZ = ZoneInfo("Asia/Tehran")
+REFERENCE_SESSIONS = (("London", "Europe/London", 8), ("NewYork", "America/New_York", 8))
+
+
+def session_bucket(ts_utc, tz_name: str, open_hour: int = 8) -> int:
+    """Hours since the reference session opened (same rule as the live trader)."""
+    if ts_utc is None:
+        return 0
+    ts = ts_utc.timestamp() if hasattr(ts_utc, "timestamp") else float(ts_utc)
+    tz = ZoneInfo(tz_name)
+    local = datetime.fromtimestamp(ts, tz=timezone.utc).astimezone(tz)
+    open_dt = datetime(local.year, local.month, local.day, open_hour, 0, tzinfo=tz)
+    return int(math.floor((ts - open_dt.timestamp()) / 3600.0))
+
+
+def audit_log_lines(lines: list[str], symbol: str, *, day: str = "",
+                    shifts_hours=(0,)) -> dict[str, Any]:
+    """Answer "why was that trade only a shadow?" from a raw trader.log tail.
+
+    For every mother in the window: did it become a real order, and if not,
+    which filter refused it — with the session bucket in UTC, Tehran and local
+    time so a wrong clock is visible instead of guessed. ``shifts_hours``
+    re-runs the bad-hour test on artificially shifted log times (a shifted
+    result means the decision depends on the clock, not on the strategy).
+    """
+    events = parse_log_lines(lines, symbol)
+    shadow = []
+    for i, ev in enumerate(events):
+        if ev.get("kind") == "skipped":
+            nxt = events[i + 1] if i + 1 < len(events) else {}
+            detail = ev.get("detail") or ""
+            why = "bad hour"
+            for sname, tz_name, h in REFERENCE_SESSIONS:
+                if f"bad-hour {sname}" in detail:
+                    why = f"bad-hour {sname}"
+            if "chain cooldown" in detail:
+                why = "chain cooldown (3 losses)"
+            if "spread" in detail:
+                why = "spread too wide"
+            shadow.append({**ev, "why": why, "bucket": {
+                sname: session_bucket(ev.get("epoch"), tz_name, h)
+                for sname, tz_name, h in REFERENCE_SESSIONS}})
+        elif ev.get("kind") == "mother_open" and not ev.get("ticket"):
+            shadow.append({**ev, "why": "order not placed (empty ticket)",
+                           "bucket": {sname: session_bucket(ev.get("epoch"), tz, h)
+                                      for sname, tz, h in REFERENCE_SESSIONS}})
+    moved = []
+    if shifts_hours:
+        for shift in shifts_hours:
+            for row in shadow:
+                ts = (row.get("epoch") or 0) + shift * 3600
+                if row.get("why", "").startswith("bad-hour"):
+                    session_name = row["why"].split()[-1]
+                    tz_name, open_h = next(((tz, h) for n, tz, h in REFERENCE_SESSIONS
+                                            if n == session_name), ("UTC", 8))
+                    moved.append({"ts_utc": row.get("ts_utc"), "why": row["why"],
+                                  "shift_h": shift,
+                                  "bucket_after_shift": session_bucket(ts, tz_name, open_h)})
+    return {"symbol": symbol, "day": day, "events": len(events),
+            "shadows": shadow, "shift_test": moved, "lines": len(lines)}
 
 
 def condense_loop_errors(lines: list[str], gap_seconds: float = 120.0) -> list[str]:

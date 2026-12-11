@@ -1083,6 +1083,23 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           <button class="sym-tab" data-englog="btc_demo" onclick="selectEngineLog('btc_demo', this)">Bitcoin MT5 Demo</button>
           <button class="sym-tab" data-englog="eth_demo" onclick="selectEngineLog('eth_demo', this)">Ethereum MT5 Demo</button>
         </div>
+        <div class="card" style="margin:8px 0 10px;padding:10px 12px;border:1px solid var(--border);border-radius:9px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="card-title" style="font-size:13px">۶ ساعت/۲۴ ساعت گذشته: چرا بعضی معامله‌ها فقط shadow بودند؟</span>
+            <span style="display:flex;gap:6px;align-items:center">
+              <select id="auditHours" class="zoom-btn" onchange="loadShadowAudit()">
+                <option value="6">۶ ساعت</option>
+                <option value="24" selected>۲۴ ساعت</option>
+                <option value="72">۳ روز</option>
+              </select>
+              <button class="zoom-btn" onclick="loadShadowAudit()">بررسی</button>
+              <button class="zoom-btn" onclick="copyShadowAudit()">📋 کپی</button>
+            </span>
+          </div>
+          <div class="sub-clock" id="auditClock" style="padding:6px 0">برای دیدن پاسخ، «بررسی» را بزن.</div>
+          <div class="cl-wrap" style="max-height:30vh"><table class="cl-table" id="auditTable"></table></div>
+          <div class="sub-clock" id="auditDeals" style="padding-top:6px"></div>
+        </div>
         <div id="engAutoNote" class="sub-clock" style="padding-bottom:4px;"></div>
         <div class="sub-clock" style="padding-bottom:6px;">
           رویدادهای مهم امروز (خطاها و معاملات). errorهای اتصال در یک پنجره جمع می‌شوند؛ متن خام پایین‌تر است.
@@ -1349,6 +1366,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       } else if (view === "offline" && !offlineData) {
         fetchOffline();
       } else if (view === "logs") {
+        if (typeof loadShadowAudit === "function") loadShadowAudit();
         fetchBrokerClock();
         fetchEngineLog();
       }
@@ -2597,6 +2615,106 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
 
     // The Studio starts the engines by itself on boot; show what it managed to
     // do instead of leaving the user to wonder whether they must click.
+    let lastAudit = null;
+
+    function fmtSigned(v, unit) {
+      const n = Number(v || 0);
+      return (n > 0 ? "+" : "") + n.toFixed(unit === "m" ? 1 : 1) + (unit || "");
+    }
+
+    async function loadShadowAudit() {
+      const table = document.getElementById("auditTable");
+      const clockEl = document.getElementById("auditClock");
+      const dealsEl = document.getElementById("auditDeals");
+      const hours = (document.getElementById("auditHours") || {}).value || "24";
+      table.innerHTML = `<tr><td>در حال خواندن لاگ و تاریخچهٔ MT5…</td></tr>`;
+      try {
+        const r = await fetch(`/api/shadow-audit?hours=${encodeURIComponent(hours)}`, { cache: "no-store" });
+        const d = await r.json();
+        if (!d.ok) { clockEl.textContent = "خطا: " + (d.error || "?"); table.innerHTML = ""; return; }
+        lastAudit = d;
+        const rows = [];
+        for (const [sym, eng] of Object.entries(d.engines || {})) {
+          if (!eng.log_lines) {
+            rows.push(`<tr><td>${esc(sym)}</td><td colspan="5" class="cl-detail">در این بازه لاگی ندارد (موتور خاموش بود)</td></tr>`);
+            continue;
+          }
+          if (!eng.shadows || !eng.shadows.length) {
+            rows.push(`<tr><td>${esc(sym)}</td><td colspan="5" class="cl-detail">هیچ مادر shadow-only نبود — `
+              + `${eng.orders_seen_in_log} سفارش واقعی در لاگ</td></tr>`);
+            continue;
+          }
+          for (const s of eng.shadows) {
+            const bad = (eng.bad_buckets || {});
+            const londonBad = (bad.London || []).includes(s.bucket.London);
+            const nyBad = (bad.NewYork || []).includes(s.bucket.NewYork);
+            const near = [1, 2, -1, -2].map(h => {
+              const m = (eng.shift_test || []).find(x => x.ts_utc === s.ts_utc && x.shift_h === h);
+              return m ? `${h > 0 ? "+" : ""}${h}h→${m.bucket_after_shift > 0 ? "+" : ""}${m.bucket_after_shift}` : "";
+            }).filter(Boolean).join("  ");
+            rows.push(`<tr class="cl-bad"><td>${esc((s.ts_utc || "").slice(5, 19))}</td><td>${esc(sym)}</td>`
+              + `<td>${esc(s.why)}</td>`
+              + `<td>London ${fmtSigned(s.bucket.London)}${londonBad ? " ⛔" : ""} · NY ${fmtSigned(s.bucket.NewYork)}${nyBad ? " ⛔" : ""}</td>`
+              + `<td class="cl-detail">${esc(near)}</td>`
+              + `<td class="cl-detail">با شیفت ساعت هم ${near ? "همان بازه می‌ماند" : "—"}</td></tr>`);
+          }
+        }
+        table.innerHTML = `<tr><th>UTC</th><th>نماد</th><th>چرا shadow شد</th><th>باکت سشن (⛔ = ساعت بد)</th>`
+          + `<th>اگر ساعت جابه‌جا می‌شد</th><th>نتیجه</th></tr>` + rows.join("");
+
+        const now = d.now || {};
+        const clkBits = [];
+        for (const [sym, eng] of Object.entries(d.engines || {})) {
+          const c = eng.clock || {};
+          if (c.host_minus_ea_seconds != null) {
+            clkBits.push(`${sym}: ساعت سیستم vs EA ${fmtSigned(c.host_minus_ea_seconds)}s ${c.agrees ? "✔" : "✘ MISMATCH"}`);
+          }
+          if (c.last_m1_bar_utc) {
+            clkBits.push(`آخرین کندل M1 ${c.last_m1_bar_utc.slice(11, 16)} UTC (${fmtSigned(c.last_bar_age_minutes, "m")}) ${c.bar_clock_ok ? "✔" : "✘"}`);
+          }
+        }
+        clockEl.innerHTML = `بازه: ${esc(d.since_utc)} تا الان · UTC ${esc(now.utc || "")} | تهران ${esc(now.tehran || "")} | بروکر ${esc(now.srv || "نامعلوم")} ${esc(now.srv_label || "")}`
+          + (clkBits.length ? `<br>${clkBits.map(esc).join(" · ")}` : "");
+
+        const dl = d.deals || {};
+        if (dl.status === "verified") {
+          const per = dl.per_symbol || {};
+          const total = Object.values(per).reduce((a, v) => a + (v.deals || 0), 0);
+          dealsEl.textContent = total
+            ? `معاملات بسته‌شده در بروکر (${dl.offset_label || ""}): ` +
+              Object.entries(per).map(([k, v]) => `${k} ${v.deals} معامله ${v.net_usd > 0 ? "+" : ""}${v.net_usd}$`).join(" · ")
+            : "در این بازه هیچ معامله‌ای در بروکر بسته نشد (فقط شادو بود).";
+        } else {
+          dealsEl.textContent = "تاریخچهٔ معاملات MT5 در دسترس نبود: " + (dl.reason || "");
+        }
+      } catch (e) {
+        clockEl.textContent = "خطا در بررسی: " + e;
+        table.innerHTML = "";
+      }
+    }
+
+    function copyShadowAudit() {
+      if (!lastAudit) { showToast("اول «بررسی» را بزن"); return; }
+      const d = lastAudit;
+      const out = [`# shadow audit ${d.hours}h — since ${d.since_utc}`];
+      out.push(`# UTC ${d.now?.utc} | Tehran ${d.now?.tehran} | broker ${d.now?.srv || "?"} ${d.now?.srv_label || ""}`);
+      for (const [sym, eng] of Object.entries(d.engines || {})) {
+        out.push(`-- ${sym}: ${eng.log_lines} lines, orders=${eng.orders_seen_in_log}`);
+        for (const s of eng.shadows || []) {
+          out.push(`   shadow ${s.ts_utc} ${s.why} | London ${s.bucket.London} NY ${s.bucket.NewYork}`);
+        }
+        const c = eng.clock || {};
+        if (c.host_minus_ea_seconds != null) out.push(`   clock vs EA ${c.host_minus_ea_seconds}s (${c.agrees ? "ok" : "MISMATCH"})`);
+      }
+      const dl = d.deals || {};
+      if (dl.status === "verified") {
+        out.push(`-- deals: ${JSON.stringify(dl.per_symbol || {})}`);
+      } else {
+        out.push(`-- deals: unavailable (${dl.reason})`);
+      }
+      copyText(out.join("\n"), "گزارش بررسی کپی شد");
+    }
+
     async function refreshAutostartPill() {
       const pill = document.getElementById("engAutoPill");
       if (!pill) return;

@@ -3624,6 +3624,41 @@ class StudioDataReader:
                 f"net={_usd(_sm.get('mt5_net_usd', 0.0))} | log-day={_r.get('day') or '-'}"
                 + ("" if _ea_r.get("connected") else f" | EA: {_ea_r.get('reason') or 'not answering'}")
             )
+        # The shadow question, answered in the same report: which mothers were
+        # shadow-only in the last 24 h, why, and whether a clock shift would
+        # have changed it. Best-effort: a failure never breaks the report.
+        try:
+            from trade_mcp.shadow_audit import shadow_audit
+
+            _audit = shadow_audit(self.root, hours=24.0, files_dir=_files_dir)
+            lines.append("  shadow-only mothers, last 24 h (why + session bucket):")
+            _any = False
+            for _sym, _e in (_audit.get("engines") or {}).items():
+                for _sh in _e.get("shadows") or []:
+                    _any = True
+                    _b = _sh.get("bucket") or {}
+                    _row = f"    {_sym:11s} {str(_sh.get('ts_utc'))[:16]} {_sh.get('why')}"
+                    if isinstance(_b.get("London"), int) and isinstance(_b.get("NewYork"), int):
+                        _row += f" | London {_b['London']:+d} NY {_b['NewYork']:+d}"
+                    lines.append(_row)
+            if not _any:
+                lines.append("    none (no mother was refused in this window)")
+            _c = next(iter((_audit.get("engines") or {}).values()), {}).get("clock") or {}
+            if _c.get("host_minus_ea_seconds") is not None:
+                lines.append(
+                    f"  clock check: host vs EA {_c['host_minus_ea_seconds']:+.1f}s "
+                    f"({'ok' if _c.get('agrees') else 'MISMATCH'})"
+                    + (f" | last M1 bar {_c.get('last_m1_bar_utc')} "
+                       f"({_c.get('last_bar_age_minutes'):+.1f} min)"
+                       if _c.get("last_m1_bar_utc") else ""))
+            _dl = _audit.get("deals") or {}
+            if _dl.get("status") == "verified":
+                _total = sum(v.get("deals", 0) for v in (_dl.get("per_symbol") or {}).values())
+                lines.append(f"  broker deals last 24 h: {_total} "
+                             + ", ".join(f"{k} {v['deals']} ({v['net_usd']:+.2f})"
+                                         for k, v in (_dl.get("per_symbol") or {}).items()))
+        except Exception as _exc:  # noqa: BLE001 - report must always print
+            lines.append(f"  shadow-only audit: unavailable ({_exc})")
         lines += [
             "",
             "[1] GOLD (XAUUSD_i — MT5 DEMO)",
@@ -4018,6 +4053,20 @@ def create_studio_server(
                     self._send_bytes(b"studio.html missing", "text/plain", status=500)
                     return
                 self._send_bytes(html_path.read_bytes(), "text/html; charset=utf-8")
+                return
+            if path == "/api/shadow-audit":
+                # Why were some mothers shadow-only in the last N hours: the
+                # session bucket, the refusing filter, a clock cross-check and
+                # the broker deals. Read-only (no order is ever sent).
+                hrs = _safe_float((qs.get("hours") or ["24"])[0], 24.0)
+                sym = (qs.get("symbol") or ["ALL"])[0]
+                try:
+                    from trade_mcp import broker_clock as _bc
+                    from trade_mcp.shadow_audit import shadow_audit
+                    self._send_json(shadow_audit(root, hours=hrs, symbol=sym,
+                                                 files_dir=(_bc.resolve_files_dir(root) or "")))
+                except Exception as exc:  # noqa: BLE001 - the tab must not 500
+                    self._send_json({"ok": False, "error": str(exc)})
                 return
             if path == "/api/autostart":
                 # Cheap poll: what the boot autostart did + which engines run.
