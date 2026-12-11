@@ -33,4 +33,4 @@ fi
 sleep "${BOOT_DELAY:-20}"
 
 cd "$REPO" || exit 1
-exec python3 scripts/run_trading_studio.py --open --start-champion
+exec python3 scripts/run_trading_studio.py --open
