@@ -1,0 +1,281 @@
+"""Persistent trade ledger for the champion engines (Gold, Brent, Bitcoin, Ethereum).
+
+Two sources, merged per day:
+
+1. The engines' own logs: ``champions-offline/live_state*/trader.log``.
+   Every mother/child decision, skip, close and safety action is a line in
+   these files, so the history survives restarts and works offline.
+2. MT5 deal history (optional): the ``history_deals`` command of the
+   TradeMCPFile EA, filtered to the champion magic numbers. This is the only
+   source for the closing price and profit of a trade whose engine has been
+   stopped before it closed.
+
+Times: the engine logs are UTC (``Z``). MT5 deal times are broker server
+time, returned as the raw server epoch; they are shown labelled "srv".
+Tehran = UTC+03:30.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+TEHRAN = ZoneInfo("Asia/Tehran")
+
+# live_state directory -> symbol (same mapping as studio _CHAMPION_ENGINES)
+ENGINE_DIRS = {
+    "live_state": "XAUUSD_i",
+    "live_state_brent": "BRN_i",
+    "live_state_btc": "BITCOIN_i",
+    "live_state_eth": "ETHEREUM_i",
+}
+CHAMPION_MAGICS = {770101, 770102, 770201, 770202, 770301, 770302, 770401, 770402}
+
+LINE_RE = re.compile(r"^\[(?P<ts>[^\]]+)\]\s?(?P<msg>.*)$")
+RULES: list[tuple[str, re.Pattern[str]]] = [
+    ("open", re.compile(r"^OPEN (?P<side>buy|sell) (?P<vol>[\d.]+) (?P<sym>\S+) .*?magic=(?P<magic>\d+) comment=(?P<comment>\S+) -> ticket=(?P<ticket>\S+)")),
+    ("mother_open", re.compile(r"^MOTHER (?P<eng>\S+) (?P<side>buy|sell) vol=(?P<vol>[\d.]+) entry=(?P<entry>[\d.]+) stop=(?P<stop>[\d.]+) risk=\$(?P<risk>[\d.]+) ticket=(?P<ticket>\S+)")),
+    ("skipped", re.compile(r"^MOTHER (?P<eng>\S+) (?P<side>buy|sell) entry=(?P<entry>[\d.]+) SKIPPED \((?P<why>[^)]*)\)")),
+    ("mother_closed", re.compile(r"^MOTHER CLOSED (?P<eng>\S+) net_after_cost=(?P<net>[-+\d.]+)")),
+    ("shadow_closed", re.compile(r"^SHADOW MOTHER CLOSED (?P<eng>\S+) net_after_cost=(?P<net>[-+\d.]+)")),
+    ("child_stop", re.compile(r"^CHILD \S+ candle \d+: R=.*sequential stop")),
+    ("child_open", re.compile(r"^CHILD (?P<eng>\S+) candle (?P<candle>\d+) (?P<mult>[\d.]+)x vol=")),
+    ("child_skip", re.compile(r"^CHILD ")),
+    ("close", re.compile(r"^CLOSE ticket=(?P<ticket>\S+) \((?P<why>[^)]*)\)")),
+    ("close_error", re.compile(r"^WARN close ticket=(?P<ticket>\S+)")),
+    ("safety", re.compile(r"^SAFETY")),
+    ("note", re.compile(r"^NOTE:")),
+    ("trail", re.compile(r"^TRAIL ")),
+    ("start", re.compile(r"^LIVE on ")),
+    ("stop", re.compile(r"^STOP")),
+    ("loop_error", re.compile(r"^WARN loop error")),
+    ("error", re.compile(r"ERROR")),
+]
+KIND_LABEL = {
+    "open": "ورود (سفارش)",
+    "mother_open": "مادر باز شد",
+    "skipped": "مادر رد شد (ساعت بد)",
+    "mother_closed": "مادر بسته شد",
+    "shadow_closed": "مادر shadow بسته شد",
+    "child_open": "فرزند وارد شد",
+    "child_stop": "توقف توالی فرزندها",
+    "child_skip": "فرزند",
+    "close": "درخواست بستن",
+    "close_error": "خطای بستن",
+    "safety": "اقدام ایمنی (orphan)",
+    "note": "یادداشت",
+    "trail": "تریل",
+    "start": "شروع موتور",
+    "stop": "توقف",
+    "loop_error": "خطای حلقه (اتصال)",
+    "error": "خطا",
+}
+
+
+def _parse_ts(raw: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def parse_log_lines(lines, symbol: str) -> list[dict[str, Any]]:
+    """Turn raw trader.log lines of one engine into classified events."""
+    events: list[dict[str, Any]] = []
+    for raw in lines:
+        m = LINE_RE.match(raw.rstrip("\n"))
+        if not m:
+            continue
+        ts = _parse_ts(m.group("ts"))
+        if ts is None:
+            continue
+        msg = m.group("msg")
+        kind, groups = None, {}
+        for k, rx in RULES:
+            mm = rx.search(msg)
+            if mm:
+                kind, groups = k, mm.groupdict()
+                break
+        if kind is None:
+            continue
+        ev = {
+            "ts_utc": ts.strftime("%Y-%m-%d %H:%M:%S"),
+            "tehran": ts.astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S"),
+            "day": ts.strftime("%Y-%m-%d"),
+            "epoch": ts.timestamp(),
+            "symbol": symbol,
+            "kind": kind,
+            "label": KIND_LABEL.get(kind, kind),
+            "ticket": None,
+            "side": groups.get("side"),
+            "volume": groups.get("vol"),
+            "entry": groups.get("entry"),
+            "risk_usd": groups.get("risk"),
+            "net_usd": None,
+            "detail": msg,
+        }
+        if groups.get("ticket") not in (None, "None", "-1"):
+            ev["ticket"] = groups.get("ticket")
+        if groups.get("net") is not None:
+            ev["net_usd"] = float(groups["net"])
+        if kind == "open":
+            continue  # the MOTHER line carries the same ticket; avoid duplicate rows
+        events.append(ev)
+    return events
+
+
+def _link_mothers(events: list[dict[str, Any]]) -> None:
+    """Attach a MOTHER CLOSED result to the mother opened before it (per symbol)."""
+    open_mother = None
+    for ev in events:
+        if ev["kind"] in ("mother_open", "skipped"):
+            open_mother = ev if ev["kind"] == "mother_open" else None
+            ev["status"] = "SKIPPED (ساعت بد)" if ev["kind"] == "skipped" else "باز"
+        elif ev["kind"] in ("mother_closed", "shadow_closed") and open_mother is not None:
+            open_mother["status"] = "بسته شد" if ev["kind"] == "mother_closed" else "shadow بسته شد"
+            open_mother["net_usd"] = ev["net_usd"]
+            ev["ticket"] = open_mother["ticket"]
+            open_mother = None
+        elif ev["kind"] == "close" and open_mother is not None and ev["ticket"] == open_mother["ticket"]:
+            open_mother["status"] = "درخواست بستن ثبت شد"
+
+
+def read_log_events(root: Path) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    base = root / "champions-offline"
+    for dirname, symbol in ENGINE_DIRS.items():
+        path = base / dirname / "trader.log"
+        if not path.exists():
+            continue
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            evs = parse_log_lines(fh, symbol)
+        _link_mothers(evs)
+        events.extend(evs)
+    events.sort(key=lambda e: e["epoch"])
+    return events
+
+
+def _bridge_request(files_dir: str, cmd: str, timeout: float, **params: Any) -> Any:
+    """Minimal client for the TradeMCPFile EA file bridge (same protocol as
+    champions_live_trader.FileMT5). Kept local on purpose: importing the live
+    trader module would change sys.path of the Studio process."""
+    import json
+    import os
+    import time
+    import uuid
+
+    root = Path(files_dir).expanduser() / "trade-mcp"
+    inbox, outbox = root / "in", root / "out"
+    if not outbox.is_dir():
+        raise RuntimeError(f"bridge folder not found: {outbox}")
+    inbox.mkdir(parents=True, exist_ok=True)
+    req_id = uuid.uuid4().hex[:12]
+    req_path = inbox / f"{req_id}.json"
+    res_path = outbox / f"{req_id}.json"
+    tmp = req_path.with_name(req_path.name + ".tmp")
+    tmp.write_text(json.dumps({"id": req_id, "cmd": cmd, "params": params}, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, req_path)
+    deadline = time.monotonic() + timeout
+    data = None
+    while time.monotonic() < deadline:
+        try:
+            text = res_path.read_text(encoding="utf-8-sig", errors="replace").strip()
+        except OSError:
+            text = ""
+        if text:
+            try:
+                data = json.loads(text)
+                break
+            except json.JSONDecodeError:
+                pass  # EA may still be writing
+        time.sleep(0.05)
+    for pth in (req_path, res_path):
+        try:
+            pth.unlink()
+        except OSError:
+            pass
+    if data is None:
+        raise RuntimeError(f"no answer from the EA for '{cmd}' within {timeout:.0f}s (is TradeMCPFile attached with algo trading on?)")
+    if not data.get("ok", False):
+        err = data.get("error") or {}
+        raise RuntimeError(f"EA error on '{cmd}': {err.get('message') if isinstance(err, dict) else err}")
+    return data.get("data")
+
+
+def fetch_mt5_deals(files_dir: str, day_start: float, day_end: float, timeout: float = 8.0) -> dict[str, Any]:
+    """Champion-magic deals from MT5 history for a window (epoch seconds, UTC).
+
+    The window is widened by 6 h on both sides because MT5 deal times are in
+    broker server time (UTC+2/+3) and the day boundary must not cut a deal.
+    """
+    try:
+        raw = _bridge_request(files_dir, "history_deals", timeout,
+                              date_from=int(day_start - 6 * 3600),
+                              date_to=int(day_end + 6 * 3600))
+    except Exception as e:  # noqa: BLE001 - surface any bridge failure to the UI
+        return {"ok": False, "error": f"{type(e).__name__}: {e}", "deals": []}
+    deals = []
+    for d in raw if isinstance(raw, list) else []:
+        magic = int(d.get("magic") or 0)
+        if magic not in CHAMPION_MAGICS:
+            continue
+        srv = datetime.fromtimestamp(int(d.get("time") or 0), tz=timezone.utc)  # server clock, labelled srv
+        net = float(d.get("profit") or 0) + float(d.get("swap") or 0) + float(d.get("commission") or 0)
+        deals.append({
+            "ticket": d.get("ticket"), "position_id": d.get("position_id"),
+            "order_id": d.get("order_id"), "symbol": d.get("symbol"),
+            "magic": magic, "side": d.get("type"), "entry": d.get("entry"),
+            "volume": d.get("volume"), "price": d.get("price"),
+            "profit": d.get("profit"), "swap": d.get("swap"),
+            "commission": d.get("commission"), "net_usd": round(net, 2),
+            "srv_time": srv.strftime("%Y-%m-%d %H:%M:%S"), "srv_day": srv.strftime("%Y-%m-%d"),
+            "comment": d.get("comment"),
+        })
+    return {"ok": True, "error": None, "deals": deals}
+
+
+def build_ledger(root: Path, day: str = "", symbol: str = "ALL",
+                 use_mt5: bool = True, files_dir: str = "") -> dict[str, Any]:
+    events = read_log_events(root)
+    if symbol and symbol != "ALL":
+        events = [e for e in events if e["symbol"] == symbol]
+    days = sorted({e["day"] for e in events})
+
+    mt5: dict[str, Any] = {"ok": False, "error": "MT5 not requested", "deals": []}
+    if use_mt5 and files_dir:
+        # Pull a wider window so every day listed in the logs can be shown.
+        first = min((e["epoch"] for e in events), default=None)
+        if first is not None:
+            end = datetime.now(timezone.utc).timestamp()
+            mt5 = fetch_mt5_deals(files_dir, first, end)
+            if mt5["ok"]:
+                days = sorted(set(days) | {d["srv_day"] for d in mt5["deals"]})
+    elif use_mt5:
+        mt5 = {"ok": False, "error": "no MT5 MQL5/Files directory found (set TRADE_MCP_FILES_DIR)", "deals": []}
+
+    if not day or day == "latest":
+        day = days[-1] if days else ""
+    day_events = [e for e in events if e["day"] == day]
+    day_mt5 = [d for d in mt5["deals"] if d["srv_day"] == day]
+
+    summary = {
+        "mothers_opened": sum(1 for e in day_events if e["kind"] == "mother_open"),
+        "mothers_skipped": sum(1 for e in day_events if e["kind"] == "skipped"),
+        "children_opened": sum(1 for e in day_events if e["kind"] == "child_open"),
+        "safety_actions": sum(1 for e in day_events if e["kind"] == "safety"),
+        "close_errors": sum(1 for e in day_events if e["kind"] == "close_error"),
+        "mt5_deals": len(day_mt5),
+        "mt5_net_usd": round(sum(d["net_usd"] for d in day_mt5), 2),
+    }
+    return {
+        "ok": True,
+        "day": day,
+        "days": days,
+        "symbol": symbol,
+        "summary": summary,
+        "events": day_events,
+        "mt5": {"ok": mt5["ok"], "error": mt5.get("error"), "deals": day_mt5},
+        "note": "ساعت‌های log به UTC هستند؛ ساعت‌های MT5 (srv) ساعت سرور بروکر هستند.",
+    }

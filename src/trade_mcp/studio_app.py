@@ -3434,6 +3434,26 @@ def create_studio_server(
                 wm = normalize_wave_model((qs.get("model") or [DEFAULT_WAVE_MODEL])[0])
                 self._send_json(reader.build_pnl_curve(sym, mode=mode, risk_mult=rm, wave_model=wm, supervisor=supervisor))
                 return
+            if path == "/api/champion-ledger":
+                from trade_mcp import champion_ledger as _cl
+
+                fd = (os.environ.get("TRADE_MCP_FILES_DIR") or os.environ.get("FILES_DIR") or "").strip()
+                if not fd:
+                    try:
+                        from trade_mcp.bridge.file import discover_files_dirs
+
+                        found = discover_files_dirs()
+                        fd = str(found[0]) if found else ""
+                    except Exception:
+                        fd = ""
+                self._send_json(_cl.build_ledger(
+                    root,
+                    day=(qs.get("date") or [""])[0].strip(),
+                    symbol=(qs.get("symbol") or ["ALL"])[0].strip(),
+                    use_mt5=(qs.get("mt5") or ["1"])[0] != "0",
+                    files_dir=fd,
+                ))
+                return
             if path == "/api/logs":
                 worker = (qs.get("worker") or ["gold_demo"])[0]
                 self._send_json({"worker": worker, "lines": supervisor.get_logs(worker)})

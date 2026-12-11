@@ -838,6 +838,39 @@
         </div>
         <div id="logBox" class="log-box">Studio ready. Click "Check MT5 Demo" or start a runner above (or run from terminal — live reports sync automatically).</div>
       </div>
+      <!-- Champion trade ledger: every mother/child/skip/close from the engine logs + MT5 deal history, by day -->
+      <style>
+        .cl-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .cl-table th, .cl-table td { padding: 4px 8px; border-bottom: 1px solid rgba(148,163,184,0.18); text-align: left; white-space: nowrap; }
+        .cl-table td.cl-detail { white-space: normal; min-width: 260px; font-family: var(--mono); font-size: 11px; }
+        .cl-wrap { overflow: auto; max-height: 52vh; }
+        .cl-bad { color: #f87171; } .cl-good { color: #4ade80; }
+      </style>
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">Champion trade ledger (تمام معاملات قهرمان)</span>
+          <span id="clStatus" class="sub-clock">loading…</span>
+        </div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:8px 0;">
+          <label>روز <select id="clDay" onchange="loadChampionLedger()"></select></label>
+          <label>نماد <select id="clSym" onchange="loadChampionLedger()">
+            <option value="ALL">همه</option>
+            <option value="XAUUSD_i">Gold</option>
+            <option value="BRN_i">Brent</option>
+            <option value="BITCOIN_i">Bitcoin</option>
+            <option value="ETHEREUM_i">Ethereum</option>
+          </select></label>
+          <label><input type="checkbox" id="clMt5" checked onchange="loadChampionLedger()"> MT5 deal history</label>
+          <button class="sym-tab" onclick="loadChampionLedger()">Refresh</button>
+        </div>
+        <div id="clSummary" class="sub-clock" style="padding-bottom:6px;"></div>
+        <div class="sub-clock" style="padding:6px 0;">رویدادهای موتور (از فایل log، ساعت UTC و تهران)</div>
+        <div class="cl-wrap"><table class="cl-table" id="clEvents"></table></div>
+        <div class="sub-clock" style="padding:10px 0 6px;">معاملات MT5 با magic قهرمان (ساعت سرور بروکر = srv)</div>
+        <div id="clMt5Status" class="sub-clock"></div>
+        <div class="cl-wrap"><table class="cl-table" id="clDeals"></table></div>
+      </div>
+
     </section>
 
     <!-- ================= TAB 2: PROFIT / LOSS CURVES (DEMO + PAPER + REPLAY) ================= -->
@@ -2326,6 +2359,53 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       ).join("");
     }
 
+
+    async function loadChampionLedger() {
+      const dayEl = document.getElementById("clDay");
+      const symEl = document.getElementById("clSym");
+      const mt5El = document.getElementById("clMt5");
+      const st = document.getElementById("clStatus");
+      const q = new URLSearchParams({
+        date: dayEl.value || "latest",
+        symbol: symEl.value || "ALL",
+        mt5: mt5El.checked ? "1" : "0",
+      });
+      try {
+        const resp = await fetch(`/api/champion-ledger?${q.toString()}`, { cache: "no-store" });
+        const d = await resp.json();
+        if (!d.ok) { st.textContent = "خطا: " + (d.error || "unknown"); return; }
+        const current = d.day;
+        const days = (d.days || []).slice().reverse();
+        dayEl.innerHTML = days.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
+        if (current) dayEl.value = current;
+        const sm = d.summary || {};
+        document.getElementById("clSummary").textContent =
+          `روز ${d.day || "—"}: مادر باز ${sm.mothers_opened || 0} | رد (ساعت بد) ${sm.mothers_skipped || 0} | فرزند وارد ${sm.children_opened || 0} | اقدام ایمنی ${sm.safety_actions || 0} | خطای بستن ${sm.close_errors || 0} | deal MT5 ${sm.mt5_deals || 0} (خالص ${sm.mt5_net_usd ?? 0} $) — ${d.note || ""}`;
+        const rows = (d.events || []).map(e => {
+          const cls = (e.kind === "safety" || e.kind === "close_error" || e.kind === "loop_error" || e.kind === "error") ? "cl-bad" : "";
+          const net = (e.net_usd === null || e.net_usd === undefined) ? "" : (e.net_usd >= 0 ? "+" : "") + e.net_usd.toFixed(2);
+          return `<tr class="${cls}"><td>${esc(e.tehran.slice(11))}</td><td>${esc(e.ts_utc.slice(11))}</td><td>${esc(e.symbol)}</td><td>${esc(e.label)}</td><td>${esc(e.ticket || "")}</td><td>${esc(e.side || "")}</td><td>${esc(e.entry || "")}</td><td>${esc(e.risk_usd || "")}</td><td class="${net && net[0] === "-" ? "cl-bad" : "cl-good"}">${esc(net)}</td><td>${esc(e.status || "")}</td><td class="cl-detail">${esc(e.detail)}</td></tr>`;
+        }).join("");
+        document.getElementById("clEvents").innerHTML =
+          `<tr><th>تهران</th><th>UTC</th><th>نماد</th><th>رویداد</th><th>تیکت</th><th>سمت</th><th>ورود</th><th>ریسک $</th><th>خالص $</th><th>وضعیت</th><th>شرح</th></tr>` +
+          (rows || `<tr><td colspan="11">برای این روز رویدادی در log نیست.</td></tr>`);
+        const m = d.mt5 || {};
+        document.getElementById("clMt5Status").textContent = m.ok
+          ? `MT5: ${(m.deals || []).length} deal برای این روز`
+          : `MT5: ${m.error || "بدون پاسخ"}`;
+        const dr = (m.deals || []).map(x => {
+          const net = Number(x.net_usd || 0);
+          return `<tr><td>${esc(x.srv_time)}</td><td>${esc(x.symbol)}</td><td>${esc(x.entry)}</td><td>${esc(x.side)}</td><td>${esc(x.volume)}</td><td>${esc(x.price)}</td><td>${esc(x.position_id)}</td><td>${esc(x.profit)}</td><td class="${net < 0 ? "cl-bad" : "cl-good"}">${(net >= 0 ? "+" : "") + net.toFixed(2)}</td><td>${esc(x.magic)}</td><td class="cl-detail">${esc(x.comment || "")}</td></tr>`;
+        }).join("");
+        document.getElementById("clDeals").innerHTML =
+          `<tr><th>زمان srv</th><th>نماد</th><th>ورود/خروج</th><th>سمت</th><th>حجم</th><th>قیمت</th><th>موقعیت</th><th>سود</th><th>خالص $</th><th>magic</th><th>کامنت</th></tr>` +
+          (dr || `<tr><td colspan="11">deal ای نیست.</td></tr>`);
+        st.textContent = "به‌روز: " + new Date().toLocaleTimeString();
+      } catch (err) {
+        st.textContent = "خطا: " + err;
+      }
+    }
+
     function selectLogTab(worker, btn) {
       selectedLogWorker = worker;
       document.querySelectorAll(".log-tabs .sym-tab").forEach(b => b.classList.remove("active"));
@@ -3463,7 +3543,9 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     fetchTicks();
     fetchSlope();
     fetchLogs();
+    loadChampionLedger();
     studioPollers.push(
+      setInterval(() => { if (!studioShuttingDown) loadChampionLedger(); }, 20000),
       setInterval(() => { if (!studioShuttingDown) fetchState(); }, 2000),
       setInterval(() => { if (!studioShuttingDown && activeView === "live") fetchTicks(); }, 2000),
       setInterval(() => { if (!studioShuttingDown && activeView === "live") fetchCandles(); }, 4000),

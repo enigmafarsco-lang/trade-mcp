@@ -649,11 +649,17 @@ class LiveTrader:
                     known.add(int(tk))
         for tk in sorted(known - live):
             self.log(f"NOTE: broker ticket {tk} no longer open (SL/TP or closed)")
+        # SAFETY (2026-12-11): an unknown own position is ONLY reported here,
+        # never closed automatically. The ticket bookkeeping after an open is
+        # not yet verified against the broker (a logged open of 828 was seen
+        # together with 829/830 as "orphans" and close requests were sent),
+        # and after a restart the in-memory map is empty, so auto-closing
+        # would close live positions. Close such positions manually in MT5.
         for p in self.our_positions():
             if int(p["ticket"]) not in known:
-                self.log(f"SAFETY: orphan own position ticket={p['ticket']} "
-                         f"magic={p.get('magic')} -> closing")
-                self.close_ticket(int(p["ticket"]), "orphan")
+                self.log(f"SAFETY ALERT: own position ticket={p['ticket']} "
+                         f"magic={p.get('magic')} is not in the engine's map "
+                         f"-> NOT closed automatically (check MT5)")
 
     def wait_for_ea(self):
         """Original bridge behaviour (FileBridge.wait_for_ea): wait until
