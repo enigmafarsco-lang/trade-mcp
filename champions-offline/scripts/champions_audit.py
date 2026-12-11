@@ -110,6 +110,11 @@ def main(argv=None) -> int:
             print(f"   bars: {clock['bars_reason']}")
         if not eng.get("log_lines"):
             print("   no log lines in this window (engine was not running?)")
+        ls = eng.get("logged_session_math")
+        if ls:
+            print(f"   engine's own session line: logged bucket {ls['logged_bucket']:+d} "
+                  f"at {ls['utc_in_line']} UTC -> honest bucket "
+                  f"{ls['bucket_from_log_utc']:+d} ({ls['note']})")
         for s in eng.get("shadows") or []:
             b = s.get("bucket") or {}
             print(f"   SHADOW {s.get('ts_utc')}  {s.get('label')}  why={s.get('why')}")

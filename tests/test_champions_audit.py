@@ -185,3 +185,34 @@ def test_a_server_clock_refusal_is_named_as_such(tmp_path, monkeypatch):
     assert sh["server_clock_bug"] is True
     assert "SERVER-CLOCK BUG" in sh["clock_verdict"]
     assert "+2h" in sh["clock_verdict"]
+
+
+def test_the_engines_own_session_line_proves_the_shift(tmp_path, monkeypatch):
+    """Their real logs carry the bucket AND the UTC hour — that is proof.
+
+    A skip writes "session math …: London bucket=+0 … UTC 06:20 …". At 06:20 UTC
+    the honest bucket is -2, so a logged +0 can only come from the broker offset
+    being applied to a UTC rule. No re-run needed, no guessing.
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+
+    base = tmp_path / "champions-offline" / "live_state_brent"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T06:20:00Z] MOTHER H1_DONCHIAN50_LONDON sell entry=85.43 "
+        "SKIPPED (bad-hour London) — shadow only, no order sent\n"
+        "[2026-12-11T06:20:01Z]   session math for H1_DONCHIAN50_LONDON: London bucket=+0 "
+        "[session opened 08:00 Europe/London] UTC 06:20 | Tehran 09:50 | local 06:20\n")
+    (base / "layout.json").write_text('{"candles": {"2": 7.0}, "bad_buckets": '
+                                      '{"London": [0, 2, 4], "NewYork": []}}')
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {})
+
+    out = sa.shadow_audit(tmp_path, hours=24, files_dir="")
+    eng = out["engines"]["BRN_i"]
+    assert eng["logged_session_math"]["logged_bucket"] == 0
+    assert eng["logged_session_math"]["bucket_from_log_utc"] == -2
+    assert eng["logged_session_math"]["shift_hours"] == 2
+    sh = eng["shadows"][0]
+    assert sh["server_clock_bug"] is True
+    assert "proven by the log" in sh["clock_verdict"]

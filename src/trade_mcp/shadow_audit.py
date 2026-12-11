@@ -20,6 +20,7 @@ Read-only: nothing here sends an order.
 from __future__ import annotations
 
 import math
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -88,6 +89,56 @@ def _all_lines_since(base: Path, since: datetime) -> tuple[list[str], list[str]]
                 seen.add(ln)
                 lines.append(ln)
     return lines, names
+
+
+# "[...] session math for H1:x: London bucket=+0 [session opened 08:00
+#  Europe/London] UTC 06:20 | Tehran 09:50 | local 06:20"
+_SESSION_MATH_RE = (
+    r"session math for (?P<eng>[^:]+):\s*"
+    r"(?P<session>[A-Za-z]+) bucket=(?P<bucket>[+-]?\d+)\s*"
+    r"\[session opened (?P<oh>\d{2}):(?P<om>\d{2}) (?P<tz>[A-Za-z_/]+)\]\s*"
+    r"UTC (?P<uh>\d{2}):(?P<um>\d{2})"
+)
+
+
+def _logged_bucket_shift(lines: list[str]) -> dict[str, Any] | None:
+    """Did the engine's own session line disagree with the log's UTC stamp?
+
+    The trader writes, right after a skip, the bucket it used together with the
+    UTC hour it computed it from. On the correct clock the bucket is exactly the
+    difference between those two hours; when the engine read broker server time
+    as UTC, the logged bucket is larger by the offset. This is proof straight
+    from a log that already exists — no re-run and no assumptions needed.
+    """
+    for ln in lines:
+        m = re.search(_SESSION_MATH_RE, ln)
+        if not m:
+            continue
+        stamp = cl._parse_ts(ln[1:21].split("]")[0]) if ln.startswith("[") else None
+        if stamp is None:
+            continue
+        try:
+            tz = ZoneInfo(m.group("tz"))
+            open_h, open_m = int(m.group("oh")), int(m.group("om"))
+            logged = int(m.group("bucket"))
+        except Exception:                                 # noqa: BLE001
+            continue
+        expected = cl.session_bucket(stamp.timestamp(), tz.key, open_h)
+        utc_line = int(m.group("uh")) + int(m.group("um")) / 60.0
+        shift = logged - expected
+        return {
+            "session": m.group("session"), "logged_bucket": logged,
+            "bucket_from_log_utc": expected, "shift_hours": shift,
+            "utc_in_line": f"{int(m.group('uh')):02d}:{m.group('um')}",
+            "utc_of_log": stamp.strftime("%H:%M"),
+            "agrees": shift == 0,
+            "note": ("the engine's own session line puts the bucket "
+                     f"{shift:+d}h away from the log's UTC stamp — it used the "
+                     "broker server clock for a UTC rule")
+                    if shift else "the logged bucket matches the log's UTC stamp",
+            "_utc_line_decimal": utc_line,
+        }
+    return None
 
 
 def _clock_cross_check(files_dir: str, symbol: str) -> dict[str, Any]:
@@ -220,6 +271,8 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
             state = {}
         # real orders that the broker still/again holds are visible in the log
         orders = [ln for ln in lines if "OPEN " in ln and "ticket=" in ln]
+        # proof from the engine's own session line, before any inference
+        logged_shift = _logged_bucket_shift(lines)
         # For every shadow: does a clock shift change the verdict? The bucket
         # must leave the layout's bad list for that session at some shift.
         bad = (layout.get("bad_buckets") or {})
@@ -245,7 +298,18 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
                 shifted = cl.session_bucket((sh.get("epoch") or 0) + float(offset),
                                             "Europe/London" if sess == "London"
                                             else "America/New_York", 8)
-            if shifted is not None and shifted in bad_list and now_bucket not in bad_list:
+            if (logged_shift and not logged_shift["agrees"]
+                    and logged_shift["logged_bucket"] in bad_list
+                    and now_bucket not in bad_list):
+                sh["clock_verdict"] = (
+                    f"SERVER-CLOCK BUG (proven by the log): at {logged_shift['utc_of_log']} "
+                    f"UTC the honest {sess} bucket is {now_bucket:+d}, but the engine "
+                    f"logged bucket {logged_shift['logged_bucket']:+d} — "
+                    f"{logged_shift['shift_hours']:+d}h of broker offset applied to a "
+                    f"UTC rule. That bucket is in the bad hours, so the mother was "
+                    f"refused by a clock, not by the strategy.")
+                sh["server_clock_bug"] = True
+            elif shifted is not None and shifted in bad_list and now_bucket not in bad_list:
                 sh["clock_verdict"] = (
                     f"SERVER-CLOCK BUG: at the logged UTC hour the bucket is "
                     f"{now_bucket:+d} (not bad); adding the broker offset "
@@ -270,6 +334,7 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
             "mothers_skipped": sum(1 for e in audit.get("all_events", [])
                                    if e.get("kind") == "skipped"),
             "bad_buckets": layout.get("bad_buckets") or {},
+            "logged_session_math": logged_shift,
             "loss_streak": state.get("loss_streak"),
             "triggers": (state.get("triggers") or [])[-5:],
             **audit,
