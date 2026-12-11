@@ -7,7 +7,8 @@
 #
 #   1. download   git pull --ff-only origin <branch>   (latest code on disk first)
 #   2. stop       the old Studio, then the four engines (STOP file: each engine
-#                 flattens ONLY its own positions, logs it, exits)
+#                 keeps its positions (SL/TP stay on the
+#                 broker), logs them, exits)
 #   3. start      the Studio from the new code, which starts all four engines
 #                 by itself as soon as the TradeMCPFile EA answers
 #

@@ -562,6 +562,10 @@ class LiveTrader:
                 and p.get("symbol") == self.symbol]
 
     def flatten_own(self, why):
+        """Close our own positions — only when a HUMAN asks for it.
+
+        Never called from a stop path: see the STOP-file and signal branches.
+        """
         if self.a.dry_run:
             self.log(f"[dry-run] flatten_own skipped ({why})")
             return
@@ -1039,8 +1043,18 @@ class LiveTrader:
                     time.sleep(min(5.0, float(self.a.poll) * 5))
                     continue
             if (self.state_dir / "STOP").exists():
-                self.log("STOP file found -> flatten & exit")
-                self.flatten_own("STOP file")
+                # A stop is not a market event. Closing on the way out turned
+                # every restart into a forced close of whatever was open
+                # (ETHEREUM_i 414139519 at 15:28, "flatten (stop requested)"),
+                # and the SL/TP on the broker keep protecting the position while
+                # the engine is down. Leave it, say so, exit.
+                own = self.our_positions()
+                self.log(f"STOP file found -> exit WITHOUT closing "
+                         f"({len(own)} own position(s) left open, SL/TP stay on "
+                         f"the broker" + (": " + ", ".join(
+                             f"ticket={p.get('ticket')}" for p in own) if own else "")
+                         + ")")
+                self.persist()
                 return 0
             try:
                 tick = self.mt5.tick(self.symbol)
@@ -1087,13 +1101,14 @@ class LiveTrader:
                 return 0
             time.sleep(float(self.a.poll))
         if self.stop_requested:
-            # Reached only through a signal (a STOP file returns further up),
-            # so close what is ours before the process disappears.
-            self.log("stop requested -> flatten & exit")
-            try:
-                self.flatten_own("stop requested")
-            except Exception as exc:  # noqa: BLE001 - exit as cleanly as possible
-                self.log(f"WARN flatten on stop failed: {exc}")
+            # A signal is an operator action, not an exit signal for the trade.
+            # Closing here is what killed ETHEREUM_i 414139519 on 2026-12-11.
+            own = self.our_positions()
+            self.log(f"stop requested -> exit WITHOUT closing "
+                     f"({len(own)} own position(s) left open, the broker SL/TP "
+                     f"stay in place; adopt them again on the next start)"
+                     + (": " + ", ".join(f"ticket={p.get('ticket')}" for p in own)
+                        if own else ""))
             self.persist()
         self.log("stopped by request.")
         return 0

@@ -515,6 +515,45 @@ def _compute_time_buckets(trades: list[dict[str, Any]], *, ref_ts: float | None 
     return buckets
 
 
+CHAMPION_WORKER_DIRS = {"gold_demo": "live_state", "brent_demo": "live_state_brent",
+                        "btc_demo": "live_state_btc", "eth_demo": "live_state_eth"}
+
+
+def autostart_rows(supervisor) -> dict[str, Any]:
+    """Per symbol: live on MetaTrader, paper, or not started — and why.
+
+    The engine's own ``LIVE on ... dry_run=...`` line is the ground truth; the
+    start metadata only says what was asked for and what is missing. A blank
+    reason is never returned: after a Studio reboot the metadata is empty and the
+    autostart thread is the thing that will start the engine.
+    """
+    if supervisor is None:
+        return {}
+    st = supervisor.status().get("workers") or {}
+    root = Path(getattr(supervisor, "root", "."))
+    rows = {w: v for w, v in st.items() if w in CHAMPION_WORKER_DIRS}
+    for w, row in rows.items():
+        log_file = root / "champions-offline" / CHAMPION_WORKER_DIRS[w] / "trader.log"
+        live_line = ""
+        try:
+            tail = log_file.read_text(encoding="utf-8", errors="replace").splitlines()[-400:]
+            live_line = next((ln for ln in reversed(tail) if "LIVE on " in ln), "")
+        except OSError:
+            live_line = ""
+        row["mode"] = ("live" if "dry_run=False" in live_line else
+                       "paper" if "dry_run=True" in live_line else "not started")
+        row["live_line"] = live_line.strip()
+        why = list(row.get("needs") or [])
+        if row["mode"] == "not started" and not why:
+            why.append("the process is not running — the autostart thread starts it "
+                       "once the EA answers (boot: [STUDIO][autostart])"
+                       if not row.get("running") else
+                       "the process is running but has not printed its LIVE line "
+                       "yet (warm-up)")
+        row["needs"] = why
+    return rows
+
+
 class ProcessSupervisor:
     """Optional local worker manager allowing 1-click Preflight / Start / Stop from the Studio UI."""
 
@@ -4127,27 +4166,7 @@ def create_studio_server(
                 # Cheap poll: what the boot autostart did + which engines run.
                 st = supervisor.status() if supervisor is not None else {"workers": {}}
                 mine = {"gold_demo", "brent_demo", "btc_demo", "eth_demo"}
-                rows = {w: v for w, v in (st.get("workers") or {}).items()
-                        if w in mine}
-                # Per symbol: MetaTrader-live, paper, or blocked and why. The
-                # engine's own LIVE line is the ground truth; the start metadata
-                # says what was asked for (dry_run) and what is missing.
-                for w, row in rows.items():
-                    sub = {"gold_demo": "live_state", "brent_demo": "live_state_brent",
-                           "btc_demo": "live_state_btc", "eth_demo": "live_state_eth"}[w]
-                    live_line = ""
-                    log_file = self.root / "champions-offline" / sub / "trader.log"
-                    try:
-                        tail = log_file.read_text(encoding="utf-8",
-                                                  errors="replace").splitlines()[-400:]
-                        live_line = next((ln for ln in reversed(tail)
-                                          if "LIVE on " in ln), "")
-                    except OSError:
-                        live_line = ""
-                    row["mode"] = ("live" if "dry_run=False" in live_line else
-                                   "paper" if "dry_run=True" in live_line else
-                                   "not started")
-                    row["live_line"] = live_line.strip()
+                rows = autostart_rows(supervisor)
                 self._send_json({
                     "ok": True,
                     "autostart": (getattr(supervisor, "autostart", {}) if supervisor else {}),

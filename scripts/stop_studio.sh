@@ -3,7 +3,7 @@
 #
 # Order matters and it is fixed (see scripts/restart_all.sh):
 #   1. stop the Studio        <- this file
-#   2. stop the engines       <- scripts/stop_engines.sh (STOP file, flatten, exit)
+#   2. stop the engines       <- scripts/stop_engines.sh (STOP file, keeps positions, exit)
 #   3. download the new code  <- git pull --ff-only
 #   4. start the Studio again <- scripts/restart_studio.sh
 #

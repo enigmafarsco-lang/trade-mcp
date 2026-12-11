@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Stage 2 of the update ritual: stop the four champion engines the safe way.
 #
-# A STOP file makes the engine flatten ONLY its own positions, log it, and
-# exit on its own. Nothing is killed, nothing of yours is touched, and no new
-# order is sent. Only if the engine is still alive after STOP_WAIT seconds
-# does this script offer (never performs by default) a hard kill.
+# A STOP file makes the engine log what it still holds and exit on its own.
+# It does NOT close anything: closing an open trade is a human decision, and
+# the broker-side SL/TP keep protecting the position while the engine is down.
+# (Until 2026-12-11 a stop closed the open position — ETHEREUM_i 414139519 was
+# flattened by the stop itself, and then the stop could not be undone.)
 #
 #   bash scripts/stop_engines.sh
 #
@@ -13,7 +14,7 @@
 #
 # Run it BEFORE git pull / before starting anything again. The STOP files are
 # removed after a confirmed exit, otherwise the next engine start would exit
-# immediately ("STOP file found -> flatten & exit").
+# immediately ("STOP file found -> exit WITHOUT closing").
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO" || exit 1
@@ -28,7 +29,7 @@ for d in live_state live_state_brent live_state_btc live_state_eth; do
   [ -d "champions-offline/$d" ] && DIRS+=("champions-offline/$d")
 done
 
-say "stopping the champion engines (STOP file -> flatten own positions -> exit)"
+say "stopping the champion engines (STOP file -> keep positions, exit)"
 if [ ${#DIRS[@]} -eq 0 ]; then
   say "      no engine state directories under champions-offline/ -> nothing to stop"
   exit 0

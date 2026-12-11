@@ -157,3 +157,25 @@ def test_the_logs_tab_lists_the_four_symbols_with_their_mode():
     assert "کاغذی (dry_run=True)" in html
     assert "چه چیزی کم است" in html
     assert "counts" in html
+
+
+def test_an_empty_row_says_why_instead_of_nothing(tmp_path):
+    """Their screen said "0/4, not started" with an empty "what is missing".
+
+    After a Studio reboot the start metadata is gone; the engines are started by
+    the autostart thread. An empty cell is not an answer.
+    """
+    from trade_mcp import studio_app as sa
+
+    sup = sa.ProcessSupervisor(tmp_path)
+    sup._meta["eth_demo"] = {"started_utc": "x", "exit_code": None,
+                             "cmd_label": "ETH", "dry_run": False,
+                             "symbol": "ETHEREUM_i", "needs": []}
+    # the engine is not running in this test
+    for proc_name in list(sup._procs):
+        sup._procs.pop(proc_name)
+
+    rows = sa.autostart_rows(sup)
+    assert rows["eth_demo"]["mode"] == "not started"
+    assert rows["eth_demo"]["needs"]
+    assert "autostart" in rows["eth_demo"]["needs"][0]

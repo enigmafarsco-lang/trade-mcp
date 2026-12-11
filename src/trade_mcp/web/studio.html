@@ -2883,7 +2883,9 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           tbl.innerHTML = `<tr><th>نماد</th><th>حالت</th><th>پروسه</th><th>چه چیزی کم است</th></tr>`
             + rows.join("")
             + `<tr><td colspan="4" class="cl-detail">جمع: زنده ${c.live || 0}/۴ · کاغذی ${c.paper || 0}`
-            + ` · استارت‌نشده ${c.not_started || 0}</td></tr>`;
+            + ` · استارت‌نشده ${c.not_started || 0}`
+            + (rows.length ? "" : " — هنوز چیزی استارت نشده؛ وضعیت هر ۵ ثانیه تازه می‌شود")
+            + `</td></tr>`;
         }
       } catch (e) { /* status poll is best-effort */ }
     }

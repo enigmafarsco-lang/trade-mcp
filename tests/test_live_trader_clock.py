@@ -246,3 +246,61 @@ def test_the_engine_says_whether_it_is_live_or_paper(tmp_path):
     assert st["live"] is True and st["dry_run"] is False
     assert st["layout_exists"] is False
     assert st["stop_file"] is False
+
+
+def test_stopping_the_app_never_closes_an_open_trade(tmp_path):
+    """ETHEREUM_i 414139519 was closed at 15:28 by the stop itself.
+
+    "stop requested -> flatten & exit" turned every restart into a forced market
+    close. A stop must leave the position (the broker SL/TP still protect it) and
+    the next start adopts it — closing is a human decision, not an operator one.
+    """
+    import json
+
+    class _Live(_FakeMT5):
+        def __init__(self):
+            super().__init__()
+            self.closed = []
+
+        def positions(self):
+            return [{"ticket": 414139519, "symbol": "ETHEREUM_i", "type": "buy",
+                     "volume": 0.11, "magic": 1, "price_open": 4260.0, "sl": 4220.0,
+                     "tp": 0.0, "time": datetime.now(timezone.utc).timestamp() + OFFSET}]
+
+        def close_position(self, ticket):
+            self.closed.append(ticket)
+            return {"retcode": 10009}
+
+        def account_info(self):
+            return {"login": 1, "trade_mode": "demo", "balance": 2413.0,
+                    "equity": 2413.0, "currency": "USD"}
+
+        def symbol_info(self, _symbol):
+            return {"digits": 0, "volume_min": 0.01, "volume_max": 1.0,
+                    "volume_step": 0.01, "bid": 4260.0, "ask": 4261.0,
+                    "trade_contract_size": 1.0, "trade_tick_size": 0.01,
+                    "trade_tick_value": 0.01, "trade_tick_value_loss": 0.01,
+                    "trade_tick_value_profit": 0.01, "point": 0.01}
+
+        def candles(self, *a, **k):
+            return []
+
+    mt5 = _Live()
+    a = argparse.Namespace(symbol="ETHEREUM_i", state_dir=str(tmp_path),
+                           magic_mother=1, magic_child=2, max_spread=0.0,
+                           no_chain=False, history_csv="", layout_file="",
+                           refresh_layout=False, capital=0, risk=1.5,
+                           min_h1_atr=0.0, dry_run=False, commission=0.0,
+                           max_loops=0, poll=1.0, layout_only=False,
+                           warmup_bars=200)
+    (tmp_path / "STOP").write_text("stop")
+    (tmp_path / "layout.json").write_text(json.dumps(
+        {"candles": {"2": 7.0}, "bad_buckets": {"London": [0], "NewYork": []},
+         "engine_capital_usd": 2413.0, "clock_fix": "x"}))
+    t = clt.LiveTrader(mt5, a)
+    t.run(max_loops=1)
+    log = (tmp_path / "trader.log").read_text()
+    assert "STOP file found -> exit WITHOUT closing" in log
+    assert "ticket=414139519" in log
+    assert mt5.closed == []                     # nothing was closed
+    assert t.our_positions()[0]["ticket"] == 414139519
