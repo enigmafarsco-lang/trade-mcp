@@ -26,13 +26,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from trade_mcp.bridge.native import DEFAULT_URL, NativeBridge  # noqa: E402
+from trade_mcp.bridge.native import NativeBridge  # noqa: E402
+from _bridge_env import resolve_token, resolve_url  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--url", default=os.environ.get("MCP_URL") or DEFAULT_URL)
-    p.add_argument("--token", default=os.environ.get("MCP_TOKEN") or "")
+    p.add_argument("--url", default="", help="default: $MCP_URL, .env, then the local bridge")
+    p.add_argument("--token", default="",
+                   help="default: $MCP_TOKEN, then ~/.config/trade-mcp/mcp_token")
     p.add_argument("--pattern", action="append", default=[],
                    help="substring to look for in the symbol name or its description")
     p.add_argument("--limit", type=int, default=5000)
@@ -40,7 +42,13 @@ def main(argv: list[str] | None = None) -> int:
                    help="add this exact symbol to Market Watch (needed before it can be exported)")
     args = p.parse_args(argv)
 
-    bridge = NativeBridge(url=args.url, token=args.token, timeout=60.0)
+    url = resolve_url(args.url)
+    token = resolve_token(args.token)
+    if not token:
+        print("no API key found. Put it in ~/.config/trade-mcp/mcp_token, or export MCP_TOKEN, "
+              "or pass --token (Tools > Options > MCP in the terminal).")
+        return 2
+    bridge = NativeBridge(url=url, token=token, timeout=60.0)
     try:
         if args.add:
             for name in args.add:
