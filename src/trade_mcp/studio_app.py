@@ -3651,12 +3651,33 @@ class StudioDataReader:
                     + (f" | last M1 bar {_c.get('last_m1_bar_utc')} "
                        f"({_c.get('last_bar_age_minutes'):+.1f} min)"
                        if _c.get("last_m1_bar_utc") else ""))
+            # Trades that never closed are not in the deal history at all, so
+            # they get their own line above the deals (2026-12-11).
+            _op = _audit.get("open_positions") or {}
+            if _op.get("status") == "verified":
+                _orows = _op.get("rows") or []
+                if not _orows:
+                    lines.append("  still open (never closed): none")
+                else:
+                    lines.append(f"  still open (never closed): {len(_orows)} "
+                                 f"(champion {_op.get('champion_open', 0)}, "
+                                 f"other {_op.get('other_open', 0)})")
+                    for _r in _orows:
+                        lines.append(
+                            f"    OPEN {_r.get('opened_utc')} {_r.get('symbol')} "
+                            f"{_r.get('side')} vol={_r.get('volume')} magic={_r.get('magic')} "
+                            f"ticket={_r.get('ticket')} profit={_r.get('profit')} "
+                            f"({_r.get('age_hours')}h)"
+                            + ("  CHAMPION" if _r.get("champion") else ""))
             _dl = _audit.get("deals") or {}
             if _dl.get("status") == "verified":
                 _total = sum(v.get("deals", 0) for v in (_dl.get("per_symbol") or {}).values())
                 lines.append(f"  broker deals last 24 h: {_total} "
                              + ", ".join(f"{k} {v['deals']} ({v['net_usd']:+.2f})"
                                          for k, v in (_dl.get("per_symbol") or {}).items()))
+                if (_dl.get("other") or {}).get("deals"):
+                    lines.append(f"  deals outside the champions (manual/other EA): "
+                                 f"{_dl['other']['deals']} net {_dl['other']['net_usd']:+.2f}")
         except Exception as _exc:  # noqa: BLE001 - report must always print
             lines.append(f"  shadow-only audit: unavailable ({_exc})")
         lines += [

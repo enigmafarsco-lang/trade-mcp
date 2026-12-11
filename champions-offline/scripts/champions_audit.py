@@ -129,9 +129,33 @@ def main(argv=None) -> int:
         if eng.get("loss_streak"):
             print(f"   loss_streak={eng['loss_streak']} triggers={eng.get('triggers')}")
 
+    # Trades that never closed come FIRST: they are invisible in the deal
+    # history, and they are what "positions that did not close" means.
+    op = report.get("open_positions") or {}
+    print()
+    if op.get("status") != "verified":
+        print(f"OPEN  : unavailable ({op.get('reason')})")
+    else:
+        rows = op.get("rows") or []
+        if not rows:
+            print("OPEN  : no open position right now (nothing left unclosed)")
+        else:
+            print(f"OPEN  : {len(rows)} position(s) still open — champion "
+                  f"{op.get('champion_open', 0)}, other {op.get('other_open', 0)}")
+            for r in rows:
+                age = r.get("age_hours")
+                print(f"   {r['opened_utc']}  {r['symbol']:<12} {str(r['side']):<4} "
+                      f"vol={r['volume']} magic={r['magic']} ticket={r['ticket']} "
+                      f"open={r['price_open']} sl={r['sl']} "
+                      f"profit={r['profit']}  "
+                      f"({age:.1f}h open{'  ⚠ CHAMPION' if r['champion'] else ''})"
+                      if age is not None else f"   {r['ticket']} {r['symbol']}")
+
     deals = report.get("deals") or {}
     print()
     print(f"DEALS : {deals_report(report)}")
+    if deals.get("note"):
+        print(f"   note: {deals['note']}")
     per = deals.get("per_symbol") or {}
     for sym, v in sorted(per.items()):
         print(f"   {sym:<12} deals={v['deals']:>3}  net={v['net_usd']:+.2f} USD "

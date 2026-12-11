@@ -141,7 +141,8 @@ def _logged_bucket_shift(lines: list[str]) -> dict[str, Any] | None:
     return None
 
 
-def _clock_cross_check(files_dir: str, symbol: str) -> dict[str, Any]:
+def _clock_cross_check(files_dir: str, symbol: str,
+                       *, offset: int | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {"host_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     try:
         hello = bc.read_status(files_dir) if files_dir else {}
@@ -161,7 +162,8 @@ def _clock_cross_check(files_dir: str, symbol: str) -> dict[str, Any]:
             rows = cl._bridge_request(files_dir, "rates", timeout=3.0, symbol=symbol,
                                       timeframe="M1", count=3) or []
             bars = (rows.get("rates") if isinstance(rows, dict) else rows) or []
-            offset = hello.get("server_offset_seconds")
+            if offset is None:
+                offset = hello.get("server_offset_seconds")
             if bars:
                 bar = max(bars, key=lambda r: float(r.get("time") or 0))
                 raw_bar_ts = float(bar.get("time") or 0)          # broker SERVER time
@@ -178,6 +180,7 @@ def _clock_cross_check(files_dir: str, symbol: str) -> dict[str, Any]:
                 out["last_bar_age_minutes"] = round((now_ts - bar_ts) / 60.0, 1)
                 out["bar_clock_ok"] = abs(now_ts - bar_ts) <= 900
                 if offset is not None:
+                    out["server_offset_seconds"] = offset
                     out["bar_clock_note"] = (f"bar time is server time; "
                                              f"{int(offset) // 3600:+d}h removed -> UTC")
         except Exception as exc:                          # noqa: BLE001
@@ -185,16 +188,13 @@ def _clock_cross_check(files_dir: str, symbol: str) -> dict[str, Any]:
     return out
 
 
-def _deals(files_dir: str, since: datetime) -> dict[str, Any]:
+def _deals(files_dir: str, since: datetime,
+           offset: int | None = None) -> dict[str, Any]:
+    """Closed deals of every magic, filed in UTC with the report's offset."""
     if not files_dir:
         return {"status": "unavailable", "reason": "no MQL5/Files directory"}
-    offset = None
-    try:
-        hello = bc.read_status(files_dir) or {}
-        if hello.get("updated_at"):
-            offset = (bc.probe_ea(files_dir, ping_timeout=2.5) or {}).get("server_offset_seconds")
-    except Exception:                                     # noqa: BLE001
-        offset = None
+    if offset is None:
+        offset, _src = bc.read_server_offset(files_dir)
     start = int(since.timestamp()) - 86400
     try:
         raw = cl._bridge_request(files_dir, "history_deals", timeout=8.0,
@@ -202,6 +202,7 @@ def _deals(files_dir: str, since: datetime) -> dict[str, Any]:
     except Exception as exc:                              # noqa: BLE001
         return {"status": "unavailable", "reason": str(exc), "rows": []}
     rows: list[dict[str, Any]] = []
+    rows_note = ""
     for d in raw:
         magic = d.get("magic")
         # "Was there any OTHER trade?" means every deal, not only the champion
@@ -214,8 +215,17 @@ def _deals(files_dir: str, since: datetime) -> dict[str, Any]:
         entry = str(d.get("entry") if d.get("entry") is not None else "").strip().lower()
         if entry in ("0", "in", "deal_entry_in"):
             continue                                      # only round-trips
-        server_epoch = float(d.get("time") or 0) + (int(offset) if offset else 0)
-        ts = datetime.fromtimestamp(server_epoch, tz=timezone.utc)
+        # DEAL_TIME is broker SERVER time: UTC = server - offset. Adding the
+        # offset printed a deal at 18:23 UTC on a machine whose clock said
+        # 14:47 UTC — a closed trade booked in the future (2026-12-11).
+        server_epoch = float(d.get("time") or 0)
+        utc_epoch = server_epoch - (int(offset) if offset else 0)
+        ts = datetime.fromtimestamp(utc_epoch, tz=timezone.utc)
+        if offset and server_epoch and (utc_epoch - datetime.now(timezone.utc).timestamp()) > 300:
+            # The row would land in the future: the offset has the wrong sign
+            # for this broker. Report UTC instead of a time that cannot exist.
+            ts = datetime.fromtimestamp(server_epoch, tz=timezone.utc)
+            rows_note = "deal times look like UTC already (server clock inside ±5min of UTC?)"
         if ts < since:
             continue
         rows.append({
@@ -236,10 +246,55 @@ def _deals(files_dir: str, since: datetime) -> dict[str, Any]:
         s["net_usd"] = round(s["net_usd"] + r["profit"], 2)
     other = [r for r in rows if not r.get("champion")]
     return {"status": "verified", "offset_label": cl.offset_label(offset),
-            "rows": rows, "per_symbol": per_symbol,
+            "note": rows_note, "rows": rows, "per_symbol": per_symbol,
             "other": {"deals": len(other),
                       "net_usd": round(sum(r["profit"] for r in other), 2),
                       "rows": other}}
+
+
+def _open_positions(files_dir: str, offset: int | None) -> dict[str, Any]:
+    """Positions that are STILL OPEN right now — the trades that never closed.
+
+    The deal history only shows the round-trips that finished, so a mother that
+    was never closed (or never managed) is invisible there. This asks the EA for
+    the live position list and says, per ticket, whether it belongs to a
+    champion magic, how long it has been open, and whether the log ever mentions
+    opening it. Read-only.
+    """
+    if not files_dir:
+        return {"status": "unavailable", "reason": "no MQL5/Files directory",
+                "rows": []}
+    try:
+        raw = cl._bridge_request(files_dir, "positions", timeout=8.0) or []
+    except Exception as exc:                              # noqa: BLE001
+        return {"status": "unavailable", "reason": str(exc), "rows": []}
+    now = datetime.now(timezone.utc)
+    rows: list[dict[str, Any]] = []
+    for p in raw if isinstance(raw, list) else []:
+        magic = p.get("magic")
+        try:
+            champion = magic is not None and int(magic) in cl.CHAMPION_MAGICS
+        except (TypeError, ValueError):
+            champion = False
+        server_epoch = float(p.get("time") or 0)
+        opened = (datetime.fromtimestamp(server_epoch - (offset or 0), tz=timezone.utc)
+                  if server_epoch else None)
+        rows.append({
+            "ticket": p.get("ticket"), "symbol": p.get("symbol"),
+            "side": p.get("type"), "volume": p.get("volume"),
+            "magic": magic, "champion": champion,
+            "price_open": p.get("price_open"), "sl": p.get("sl"), "tp": p.get("tp"),
+            "profit": p.get("profit"), "comment": p.get("comment"),
+            "opened_utc": opened.isoformat(timespec="seconds") if opened else None,
+            "opened_tehran": (opened.astimezone(TEHRAN).isoformat(timespec="seconds")
+                              if opened else None),
+            "age_hours": (round((now - opened).total_seconds() / 3600.0, 2)
+                          if opened else None),
+        })
+    rows.sort(key=lambda r: (r["opened_utc"] or ""))
+    return {"status": "verified", "rows": rows,
+            "champion_open": sum(1 for r in rows if r["champion"]),
+            "other_open": sum(1 for r in rows if not r["champion"])}
 
 
 def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
@@ -252,14 +307,11 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
     if symbol and symbol.upper() != "ALL":
         wanted = [s for s in wanted if s.upper() == symbol.upper()]
 
-    # The broker offset is needed twice: to turn bar times into UTC, and to
-    # check whether a shadow was refused only because the engine read server
-    # time as if it were UTC (the 2026-12-11 defect).
-    try:
-        hello = bc.read_status(files_dir) if files_dir else {}
-    except Exception:                                     # noqa: BLE001
-        hello = {}
-    offset = hello.get("server_offset_seconds")
+    # One offset for the whole report: bars, deals and the server-clock verdict
+    # must all use the same number, or the same deal is filed in two hours
+    # (2026-12-11: bars were corrected by +2h while the EA hint said +1h).
+    offset, offset_source = (bc.read_server_offset(files_dir) if files_dir
+                             else (None, "no MQL5/Files directory"))
 
     engines: dict[str, Any] = {}
     for sym in wanted:
@@ -349,7 +401,8 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
             "triggers": (state.get("triggers") or [])[-5:],
             **audit,
         }
-        engines[sym]["clock"] = _clock_cross_check(files_dir, sym)
+        engines[sym]["clock"] = _clock_cross_check(files_dir, sym,
+                                                   offset=offset)
 
     return {
         "ok": True,
@@ -357,9 +410,11 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
         "since_utc": since_dt.isoformat(timespec="seconds"),
         "symbol": symbol,
         "engines": engines,
-        "deals": _deals(files_dir, since_dt) if files_dir else
+        "server_offset_seconds": offset,
+        "open_positions": _open_positions(files_dir, offset),
+        "server_offset_source": offset_source,
+        "deals": _deals(files_dir, since_dt, offset=offset) if files_dir else
                  {"status": "unavailable", "reason": "no MQL5/Files directory", "rows": []},
         "now": bc.time_row(datetime.now(timezone.utc).timestamp(),
-                           server_offset=(bc.probe_ea(files_dir).get("server_offset_seconds")
-                                          if files_dir else None)),
+                           server_offset=offset if files_dir else None),
     }

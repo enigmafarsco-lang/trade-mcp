@@ -4,7 +4,7 @@ The user's question (2026-12-11): why were some trades only shadow, was the
 session/broker clock wrong, and was there any other trade (only Bitcoin moved,
 and it had problems).
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from trade_mcp import champion_ledger as cl
 
@@ -242,6 +242,8 @@ def test_deals_answer_any_other_trade_not_only_champion_magics(tmp_path, monkeyp
     Filtering the deal history down to the champion magics answered a narrower
     question than the one asked: a manual click (magic 0) was invisible.
     """
+    import json
+
     from trade_mcp import broker_clock as bc
     from trade_mcp import champion_ledger as cl
     from trade_mcp import shadow_audit as sa
@@ -273,3 +275,114 @@ def test_deals_answer_any_other_trade_not_only_champion_magics(tmp_path, monkeyp
     assert d["other"]["deals"] == 1
     assert d["other"]["rows"][0]["magic"] == 0
     assert d["other"]["net_usd"] == -3.5
+
+
+def test_every_clock_in_the_report_uses_one_offset(tmp_path, monkeypatch):
+    """The bar line and the deal rows must agree on the offset (2026-12-11).
+
+    The audit subtracted the full measured offset from bars (+2h) but filed the
+    deals with the EA's own ``server_offset_seconds`` hint (+1h), so the same
+    24 h was reported on two clocks. One report -> one offset.
+    """
+    import json
+
+    from trade_mcp import champion_ledger as cl
+    from trade_mcp import shadow_audit as sa
+
+    fd = tmp_path / "MQL5" / "Files"
+    (fd / "trade-mcp").mkdir(parents=True)
+    for sub in ("live_state", "live_state_brent", "live_state_btc", "live_state_eth"):
+        (tmp_path / "champions-offline" / sub).mkdir(parents=True)
+    now = datetime.now(timezone.utc)
+    (fd / "trade-mcp" / "status.json").write_text(json.dumps({
+        "updated_at": now.timestamp(),
+        "server_epoch": now.timestamp() + 7200,      # broker = UTC+2 (the truth)
+        "utc_epoch": now.timestamp(),
+        "server_offset_seconds": 3600,               # the EA's wrong TimeGMT hint
+    }))
+    raw = [{"ticket": 1, "symbol": "BITCOIN_i", "magic": 770301, "entry": 1,
+            "time": (now.timestamp() + 7200) - 3600, "profit": -1.0,
+            "commission": 0, "swap": 0}]
+    monkeypatch.setattr(cl, "_bridge_request", lambda *a, **k: raw)
+
+    out = sa.shadow_audit(tmp_path, hours=24, files_dir=str(fd))
+    assert out["server_offset_seconds"] == 7200               # server_epoch wins
+    assert "server_epoch" in out["server_offset_source"]
+    assert out["now"]["srv_offset"] == 7200
+    # DEAL_TIME is server time: UTC = server - offset (never a future stamp)
+    closed = datetime.fromisoformat(out["deals"]["rows"][0]["closed_utc"])
+    assert closed <= now + timedelta(seconds=5)
+    assert abs((now - closed).total_seconds() - 3600) < 300
+
+
+def test_open_positions_answer_the_trades_that_never_closed(tmp_path, monkeypatch):
+    """The deal history only shows finished round-trips.
+
+    "There were trades that did not close" cannot be answered from history at
+    all: an open position has no closing deal. The audit must list what the EA
+    still holds, with its age and whether it is a champion ticket.
+    """
+    import json
+
+    from trade_mcp import champion_ledger as cl
+    from trade_mcp import shadow_audit as sa
+
+    now = datetime.now(timezone.utc).timestamp()
+    positions = [
+        {"ticket": 9001, "symbol": "BRN_i", "type": "sell", "volume": 0.01,
+         "magic": 770201, "price_open": 85.4, "sl": 86.1, "tp": 0.0,
+         "profit": -2.1, "comment": "CHM-H1", "time": now - 3 * 3600 + 7200},
+        {"ticket": 9002, "symbol": "XAUUSD_i", "type": "buy", "volume": 0.02,
+         "magic": 0, "price_open": 3700.0, "sl": 0.0, "tp": 0.0,
+         "profit": 1.0, "comment": "", "time": now - 3600 + 7200},
+    ]
+    monkeypatch.setattr(cl, "_bridge_request",
+                        lambda fd, cmd, **k: positions if cmd == "positions" else [])
+
+    fd = tmp_path / "MQL5" / "Files"
+    (fd / "trade-mcp").mkdir(parents=True)
+    (fd / "trade-mcp" / "status.json").write_text(json.dumps(
+        {"updated_at": now, "server_epoch": now + 7200}))
+    out = sa.shadow_audit(tmp_path, hours=24, files_dir=str(fd))
+    op = out["open_positions"]
+    assert op["status"] == "verified"
+    assert op["champion_open"] == 1 and op["other_open"] == 1
+    first = op["rows"][0]
+    assert first["ticket"] == 9001 and first["champion"] is True
+    # DEAL/POSITION time is server time: 3 h ago, not 5 h or in the future
+    assert abs(first["age_hours"] - 3.0) < 0.2
+    assert op["rows"][1]["champion"] is False
+
+
+def test_a_deal_can_never_be_stamped_in_the_future(tmp_path, monkeypatch):
+    """Their run printed a closed deal at 18:23 UTC while the clock said 14:47.
+
+    DEAL_TIME is broker server time; adding the offset instead of subtracting it
+    put a closed trade two hours ahead of now.
+    """
+    import json
+
+    from trade_mcp import champion_ledger as cl
+    from trade_mcp import shadow_audit as sa
+
+    fd = tmp_path / "MQL5" / "Files"
+    (fd / "trade-mcp").mkdir(parents=True)
+    now = datetime.now(timezone.utc)
+    (fd / "trade-mcp" / "status.json").write_text(json.dumps({
+        "updated_at": now.timestamp(), "server_epoch": now.timestamp() + 7200}))
+    raw = [{"ticket": 7, "symbol": "XAUUSD_i", "magic": 0, "entry": 1,
+            "time": now.timestamp(), "profit": 13.05, "commission": 0, "swap": 0}]
+    monkeypatch.setattr(cl, "_bridge_request", lambda *a, **k: raw)
+
+    out = sa.shadow_audit(tmp_path, hours=24, files_dir=str(fd))
+    closed = datetime.fromisoformat(out["deals"]["rows"][0]["closed_utc"])
+    assert closed <= now + timedelta(seconds=5)
+
+
+def test_the_card_shows_trades_that_never_closed():
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1] / "src" / "trade_mcp" / "web"
+            / "studio.html").read_text()
+    assert 'id="auditOpen"' in html
+    assert "open_positions" in html
+    assert "هنوز باز است" in html

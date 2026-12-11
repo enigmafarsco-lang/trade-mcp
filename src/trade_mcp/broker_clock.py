@@ -61,6 +61,34 @@ def _stamp(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
+def read_server_offset(files_dir: str | Path) -> tuple[int | None, str]:
+    """(server offset in seconds, where it came from) — one measurement, one way.
+
+    ``server_epoch``/``server_offset_seconds`` are *broker server wall clock*
+    epochs, so the offset is simply ``server_epoch - now``; no ``TimeGMT``
+    inside the terminal is trusted for this (under Wine that clock is often
+    wrong). Every consumer — the audit's deals, the bar clock, the live trader —
+    must use this function, otherwise the same deal is filed in two hours.
+
+    2026-12-11: the audit turned bar times into UTC with the full measured
+    offset (+2h) but the deal history with ``plausible_offset`` of the EA's own
+    ``server_offset_seconds``, which the EA computed as ``TimeCurrent() -
+    TimeGMT()`` and which came back as +1h. The bar line then said "+1h removed"
+    while the deals were filed at +2h — the same day, two clocks.
+    """
+    data = read_status(files_dir) or {}
+    server = _stamp(data.get("server_epoch"))
+    if server is not None:
+        offset = plausible_offset((server - datetime.now(timezone.utc)).total_seconds())
+        if offset is not None:
+            return offset, "status.json server_epoch vs host-utc"
+    raw = data.get("server_offset_seconds")
+    hint = plausible_offset(raw)
+    if hint is not None:
+        return hint, "ea-gmt hint (server_epoch unavailable)"
+    return None, "unmeasured"
+
+
 def plausible_offset(seconds: Any, tolerance: int = 2) -> int | None:
     """Clip a raw server-minus-UTC delta to a believable broker offset.
 

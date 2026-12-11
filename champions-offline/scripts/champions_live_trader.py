@@ -449,8 +449,17 @@ class LiveTrader:
         off, src = None, ""
         try:
             hello = (self.mt5.status() or {}).get("ea_hello") or {}
-            off = hello.get("server_offset_seconds")
-            src = "EA status.json"
+            # server_epoch is broker wall-clock time, so the offset is
+            # server_epoch - now. Never TimeCurrent()-TimeGMT(): inside the
+            # terminal (under Wine) TimeGMT() was an hour off, and that hint
+            # put the same instant on two different clocks (2026-12-11).
+            server = hello.get("server_epoch")
+            if server:
+                off = round((float(server) - time.time()) / 900.0) * 900
+                src = "EA status.json server_epoch vs host clock (rounded to 15 min)"
+            else:
+                off = hello.get("server_offset_seconds")
+                src = "EA status.json server_offset_seconds (hint, no server_epoch)"
         except Exception:                                  # noqa: BLE001
             off = None
         if off is None:

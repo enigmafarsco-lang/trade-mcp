@@ -98,3 +98,23 @@ def test_unmeasurable_offset_warns_instead_of_guessing_silently(tmp_path):
     assert t2.measure_server_offset() == 0.0
     assert "UNKNOWN" in t2.server_offset_source
     assert "could not be measured" in (tmp_path / "b" / "trader.log").read_text()
+
+
+def test_the_offset_comes_from_server_epoch_not_the_ea_gmt_hint(tmp_path):
+    """The EA's own server_offset_seconds hint said +1h while the broker was +2h.
+
+    Inside the terminal TimeGMT() is derived from the terminal's local clock, and
+    under Wine it was an hour off. server_epoch is a broker wall-clock instant,
+    so the offset is server_epoch - now — the hint is only a fallback.
+    """
+    class _HintedMT5(_FakeMT5):
+        def status(self):
+            return {"ea_connected": True, "ea_hello": {
+                "updated_at": 1,
+                "server_epoch": datetime.now(timezone.utc).timestamp() + 7200,
+                "server_offset_seconds": 3600,        # the wrong hint
+            }}
+
+    t = _trader(tmp_path, _HintedMT5())
+    assert t.measure_server_offset() == 7200
+    assert "server_epoch" in t.server_offset_source

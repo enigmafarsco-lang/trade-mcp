@@ -1100,6 +1100,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           </div>
           <div class="sub-clock" id="auditClock" style="padding:6px 0">برای دیدن پاسخ، «بررسی» را بزن.</div>
           <div id="shadowVerdict" class="sub-clock" style="padding:4px 0;font-weight:600"></div>
+          <div id="auditOpen" class="cl-detail" style="padding:4px 0;white-space:normal"></div>
           <div class="cl-wrap" style="max-height:30vh"><table class="cl-table" id="auditTable"></table></div>
           <div class="sub-clock" id="auditDeals" style="padding-top:6px"></div>
         </div>
@@ -2633,6 +2634,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       table.innerHTML = `<tr><td>در حال خواندن لاگ و تاریخچهٔ MT5…</td></tr>`;
       const vEl = document.getElementById("shadowVerdict");
       if (vEl) { vEl.textContent = ""; vEl.className = "sub-clock"; }
+      const oEl = document.getElementById("auditOpen");
+      if (oEl) { oEl.textContent = ""; oEl.className = "cl-detail"; }
       try {
         const r = await fetch(`/api/shadow-audit?hours=${encodeURIComponent(hours)}`, { cache: "no-store" });
         const d = await r.json();
@@ -2697,6 +2700,27 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         }
         clockEl.innerHTML = `بازه: ${esc(d.since_utc)} تا الان · UTC ${esc(now.utc || "")} | تهران ${esc(now.tehran || "")} | بروکر ${esc(now.srv || "نامعلوم")} ${esc(now.srv_label || "")}`
           + (clkBits.length ? `<br>${clkBits.map(esc).join(" · ")}` : "");
+
+        const opEl = document.getElementById("auditOpen");
+        const op = d.open_positions || {};
+        if (opEl) {
+          if (op.status !== "verified") {
+            opEl.className = "cl-detail";
+            opEl.textContent = "پوزیشن‌های باز: در دسترس نبود (" + (op.reason || "") + ")";
+          } else if (!(op.rows || []).length) {
+            opEl.className = "cl-good";
+            opEl.textContent = "✔ هیچ پوزیشن بازِ رهاشده‌ای نیست — هر معامله‌ای که باز شد، بسته هم شد.";
+          } else {
+            opEl.className = "cl-bad";
+            opEl.innerHTML = `⛔ ${op.rows.length} پوزیشن هنوز باز است `
+              + `(قهرمان ${op.champion_open || 0} / سایر ${op.other_open || 0}): `
+              + op.rows.map(r => `<span class="cl-detail">${esc((r.opened_utc || "").slice(5, 16))} `
+                + `${esc(r.symbol)} ${esc(r.side)} ${esc(String(r.volume))} `
+                + `magic=${esc(String(r.magic))} #${esc(String(r.ticket))} `
+                + `${r.age_hours != null ? esc(String(r.age_hours)) + "h" : ""} `
+                + `سود ${esc(String(r.profit))}${r.champion ? " ⚠ قهرمان" : ""}</span>`).join(" · ");
+          }
+        }
 
         const dl = d.deals || {};
         if (dl.status === "verified") {
@@ -2765,9 +2789,22 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const c = eng.clock || {};
         if (c.host_minus_ea_seconds != null) out.push(`   clock vs EA ${c.host_minus_ea_seconds}s (${c.agrees ? "ok" : "MISMATCH"})`);
       }
+      const op = d.open_positions || {};
+      if (op.status === "verified") {
+        out.push(`-- open positions: ${(op.rows || []).length} still open`);
+        for (const r of op.rows || []) {
+          out.push(`   OPEN ${r.opened_utc} ${r.symbol} ${r.side} vol=${r.volume}`
+            + ` magic=${r.magic} ticket=${r.ticket} profit=${r.profit}`
+            + ` age=${r.age_hours}h${r.champion ? " CHAMPION" : ""}`);
+        }
+      } else {
+        out.push(`-- open positions: unavailable (${op.reason})`);
+      }
       const dl = d.deals || {};
+      if (dl.note) out.push(`-- deals note: ${dl.note}`);
       if (dl.status === "verified") {
         out.push(`-- deals: ${JSON.stringify(dl.per_symbol || {})}`);
+        if ((dl.other || {}).deals) out.push(`-- NOT ours: ${JSON.stringify(dl.other.rows)}`);
       } else {
         out.push(`-- deals: unavailable (${dl.reason})`);
       }
