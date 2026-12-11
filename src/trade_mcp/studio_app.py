@@ -1370,6 +1370,13 @@ class StudioDataReader:
             if (self.enable_mt5_history and not gold_stopped and gold_raw.get("dry_run") is False
                     and gold_session and gold_login and gold_server):
                 broker_day = self.broker_history.get(gold_session, str(gold_login), gold_server, now_utc)
+            elif self.enable_mt5_history and gold_stopped:
+                # The champion workers are what run on this machine, and they
+                # start no V5 "gold_demo" report, so this branch used to stay
+                # "unavailable" forever while the EA answered every ping
+                # (2026-12-11 report). Ask the file bridge for today's deals.
+                broker_day = self.broker_history.get("champion", str(gold_login or "?"),
+                                                     gold_server or "?", now_utc)
             gold_daily_halted = bool(gold_raw.get("daily_loss_halted", False))
             gold_risk_mult = _safe_float(gold_raw.get("risk_multiplier"), 1.0)
             gold_updated = gold_raw.get("updated_utc")
@@ -1439,6 +1446,14 @@ class StudioDataReader:
                         "pnl_usd": round(_safe_float(p.get("pnl_usd"), 0.0), 2),
                         "open_ts": _parse_iso_ts(p.get("opened_utc")),
                     })
+
+        # Champion-only machine: no V5 gold_demo report exists, but the
+        # champion engines trade through the same EA. Ask it for today's
+        # Gold deals instead of printing "unavailable" forever.
+        if (self.enable_mt5_history and gold_source != "demo"
+                and broker_day.get("status") == "unavailable"):
+            broker_day = self.broker_history.get("champion", str(gold_login or "?"),
+                                                gold_server or "?", now_utc)
 
         # Live quote/account via the EA file bridge when no worker
         # snapshot provides them (native MCP unavailable).
@@ -3082,6 +3097,24 @@ class StudioDataReader:
         sm = st["summary"]
         workers = (st.get("supervisor") or {}).get("workers") or {}
 
+        # The four RUN workers are the CHAMPION traders, not the V5 gold /
+        # 21-symbol engines: their trades live in their own logs + MT5 deals,
+        # and the board below only covers the V5 paper world. Show the real
+        # champion numbers instead of a report that reads all zeros
+        # (2026-12-11 looked exactly like that while four engines were live).
+        from trade_mcp import broker_clock as _bc
+        from trade_mcp import champion_ledger as _cl
+
+        _files_dir = _bc.resolve_files_dir(self.root)
+        champ = {}
+        for _worker, (_symbol, _subdir) in CHAMPION_ENGINE_LOGS.items():
+            try:
+                _r = _cl.build_ledger(self.root, "latest", _symbol,
+                                      bool(_files_dir), _files_dir)
+            except Exception as _exc:  # noqa: BLE001 - the report must still print
+                _r = {"ok": False, "error": f"{type(_exc).__name__}: {_exc}"}
+            champ[_worker] = (_symbol, _r)
+
         lines: list[str] = [
             f"=== ALL-WEATHER V5 STUDIO REPORT ({st['updated_utc']}) ===",
             f"Studio build: {self.studio_build}",
@@ -3093,6 +3126,29 @@ class StudioDataReader:
                 f"All-{len(ALL_STUDIO_SYMBOLS) - 1}={'RUN' if (workers.get('multi_paper') or {}).get('running') else 'OFF'} | "
                 f"Recording Logs: {sm['recording_active_symbols']}/{sm['total_symbols']}"
             ),
+            "",
+            "[0] CHAMPION ENGINES (the four RUN workers above; live MT5 deals + engine log)",
+        ]
+        _off = None
+        if _files_dir:
+            try:
+                _off = _bc.probe_ea_cached(_files_dir).get("server_offset_seconds")
+            except Exception:  # noqa: BLE001
+                _off = None
+        lines.append(f"  clocks: log=UTC | تهران (UTC+3:30) | srv={_cl.offset_label(_off)} (broker server, measured)")
+        for _worker, (_symbol, _r) in champ.items():
+            _sm = (_r.get("summary") or {}) if isinstance(_r, dict) else {}
+            _ea_r = (_r.get("ea") or {}) if isinstance(_r, dict) else {}
+            lines.append(
+                f"  {_symbol:11s} mothers={_sm.get('mothers_opened', 0)} "
+                f"skipped={_sm.get('mothers_skipped', 0)} children={_sm.get('children_opened', 0)} "
+                f"safety={_sm.get('safety_actions', 0)} close_err={_sm.get('close_errors', 0)} "
+                f"(mt5-confirmed {_sm.get('close_errors_confirmed_by_mt5', 0)}) "
+                f"outages={_sm.get('bridge_outages', 0)} deals={_sm.get('mt5_deals', 0)} "
+                f"net={_usd(_sm.get('mt5_net_usd', 0.0))} | log-day={_r.get('day') or '-'}"
+                + ("" if _ea_r.get("connected") else f" | EA: {_ea_r.get('reason') or 'not answering'}")
+            )
+        lines += [
             "",
             "[1] GOLD (XAUUSD_i — MT5 DEMO)",
             (
@@ -3107,8 +3163,28 @@ class StudioDataReader:
         ]
         sh, deals = g["strategy_today"], g["broker_today"]
         net = _usd(deals["net_usd"]) if deals["net_usd"] is not None else "unverified"
-        lines.append(f"  XAUUSD_i account Deals today UTC (incl. manual): {deals['status']} | "
-                     f"deals={deals['deals'] if deals['deals'] is not None else '?'} | net={net} | as of {deals.get('as_of_utc') or '-'}")
+        src = f" via {deals['source']}" if deals.get("source") else ""
+        reason = ""
+        if deals.get("reason") or deals.get("file_fallback"):
+            reason = f" | reason: {deals.get('file_fallback') or deals.get('native_reason') or deals.get('reason')}"
+        lines.append(f"  XAUUSD_i account Deals today UTC (incl. manual): {deals['status']}{src} | "
+                     f"deals={deals['deals'] if deals['deals'] is not None else '?'} | net={net} | "
+                     f"as of {deals.get('as_of_utc') or '-'}{reason}")
+        # Every deal in all three clocks, so a broker-server stamp is never
+        # compared against a Tehran stamp by eye (2026-12-11 confusion).
+        _rows = st.get("_broker_rows") or deals.get("rows") or []
+        if _rows:
+            _row_off = deals.get("server_offset_seconds", _off)
+            _lbl = deals.get("server_offset_label") or _cl.offset_label(_off)
+            lines.append(f"  today's deals (log=UTC | tehran | srv {_lbl}):")
+            for _d in _rows[:12]:
+                _t = _bc.time_row(_d.get("ts"), server_offset=_off)
+                lines.append(
+                    f"    {_d.get('closed_utc', '')[:19].replace('T', ' ')} UTC | "
+                    f"{(_t.get('tehran') or '')[11:]} تهران | {(_t.get('srv') or '')[11:]} srv | "
+                    f"{_d.get('side')} {(_d.get('volume') if _d.get('volume') is not None else '?')} "
+                    f"@ {_d.get('exit')} | {_usd(_d.get('pnl_usd'))}"
+                )
         lines.append(f"  Gold strategy journal today UTC: {sh['trades']} closed / {_usd(sh['realized_usd'])} (not broker fills)")
         if g.get("daily_loss_halted"):
             lines.append(f"  WARNING: New entries blocked by UTC equity guard: {g['daily_guard']}")

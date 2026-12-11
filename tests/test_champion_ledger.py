@@ -278,3 +278,44 @@ def test_wine_tz_is_not_trusted_for_the_broker_offset(tmp_path, monkeypatch):
     assert out["server_offset_source"] == "host-utc"
     assert out["server_offset_ea_hint"] == "UTC+5"
     assert out["host_clock_matches_ea"] is False
+
+
+def test_broker_day_reads_deals_through_the_file_bridge(tmp_path, monkeypatch):
+    """Champion-only machines have no native MCP adapter: the file EA must do.
+
+    Before this the report said "Deals today UTC: unavailable" while the EA was
+    answering every ping (2026-12-11), so the day's real P/L was invisible.
+    """
+    from datetime import datetime, timezone
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import champion_ledger as cl
+    from trade_mcp.gold_broker_day import read_broker_day_from_file
+
+    now = datetime(2026, 12, 11, 12, 44, 0, tzinfo=timezone.utc)
+    offset = 7200
+    day_ts = int(datetime(2026, 12, 11, 10, 0, 0, tzinfo=timezone.utc).timestamp())
+    raw = [
+        {"ticket": 111, "position_id": 999, "order_id": 998, "symbol": "XAUUSD_i",
+         "type": "buy", "entry": "out", "volume": 0.01, "price": 3724.4,
+         "profit": -1.5, "swap": 0.0, "commission": -0.4, "magic": 770101,
+         "time": day_ts + offset, "comment": "trade-mcp"},
+        {"ticket": 112, "position_id": 997, "order_id": 996, "symbol": "BITCOIN_i",
+         "type": "sell", "entry": "out", "volume": 0.02, "price": 46000.0,
+         "profit": 50.0, "swap": 0.0, "commission": 0.0, "magic": 770301,
+         "time": day_ts + offset, "comment": "trade-mcp"},
+        {"ticket": 113, "position_id": 995, "order_id": 994, "symbol": "XAUUSD_i",
+         "type": "buy", "entry": "out", "volume": 0.01, "price": 3700.0,
+         "profit": 9.0, "swap": 0.0, "commission": 0.0, "magic": 770101,
+         "time": day_ts - 86400 + offset, "comment": "trade-mcp"},   # yesterday
+    ]
+    monkeypatch.setattr(cl, "_bridge_request", lambda *a, **k: raw)
+    monkeypatch.setattr(bc, "probe_ea", lambda *a, **k: {"server_offset_seconds": offset})
+    # gold_broker_day imports these names inside the function; patch the modules
+    monkeypatch.setattr(cl, "_bridge_request", lambda *a, **k: raw)
+    out = read_broker_day_from_file(str(tmp_path), "XAUUSD_i", now, timeout=0.2)
+    assert out["status"] == "verified"
+    assert out["deals"] == 1                      # only today's Gold deal
+    assert out["net_usd"] == -1.9                 # profit + commission
+    assert out["rows"][0]["closed_utc"] == "2026-12-11T10:00:00+00:00"
+    assert out["server_offset_label"] == "UTC+2"
+    assert out["source"] == "file-bridge"
