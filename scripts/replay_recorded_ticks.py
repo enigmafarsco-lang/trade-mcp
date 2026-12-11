@@ -277,6 +277,11 @@ def _drop_engines(engine: Any, raw: str) -> None:
             kept.append(name)
     if dropped:
         suite.engine_order = kept
+        # `engines` matters as much as the order: the v4/v5 coordination block
+        # re-appends SHOCK10_DYN_RUN to the tick order while it is still in the dict,
+        # so a dropped news engine would keep trading exactly one trade.
+        for name in dropped:
+            suite.engines.pop(name, None)
         print(f"[INFO] dropped engines: {', '.join(dropped)} "
               f"(kept: {', '.join(kept) or 'none'})", file=sys.stderr, flush=True)
 

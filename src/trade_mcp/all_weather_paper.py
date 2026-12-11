@@ -772,6 +772,9 @@ class AllWeatherPaperSuite:
             if coord_v4
             else self.engine_order
         )
+        # A dropped engine must stay dropped even if some block above re-appended its
+        # name: the tick loop indexes `engines`, so only names present there may run.
+        tick_order = [n for n in tick_order if n in self.engines]
         # Prevent base V5 engines from opening a duplicate position while M5CandleTrendEngine holds a trade
         if self.m5_trend_engine is not None and self.m5_trend_engine.basket is not None:
             for other_name, other_eng in self.engines.items():
