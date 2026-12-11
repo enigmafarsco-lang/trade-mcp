@@ -243,6 +243,15 @@ def to_epoch(value: Any) -> int:
     return int(parsed.timestamp())
 
 
+def chart_clock_from_info(clock: Any) -> "ChartClock":
+    from ..market_time import ChartClock
+
+    return ChartClock.from_wire(
+        find(clock, "trade_server_time") or find(clock, "trade_server_last_known_time"),
+        find(clock, "utc_time"),
+    )
+
+
 def iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 

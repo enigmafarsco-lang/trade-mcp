@@ -1,0 +1,507 @@
+{
+ "source": "/tmp/xau-data/xauusd-m1-data-main/data/XAUUSDm_M1_2025.csv.gz",
+ "tz_offset_hours": 0.0,
+ "variants": {
+  "baseline": {
+   "trades": 181,
+   "won": 71,
+   "lost": 110,
+   "hours": [
+    {
+     "bucket": 0,
+     "bar_n": 15480,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 0,
+     "won_pct_of_won": 0.0,
+     "lost_n": 0,
+     "lost_pct_of_lost": 0.0,
+     "total_n": 0,
+     "total_pct_of_all": 0.0,
+     "won_share_in_bucket_pct": 0.0
+    },
+    {
+     "bucket": 1,
+     "bar_n": 15480,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 0,
+     "won_pct_of_won": 0.0,
+     "lost_n": 0,
+     "lost_pct_of_lost": 0.0,
+     "total_n": 0,
+     "total_pct_of_all": 0.0,
+     "won_share_in_bucket_pct": 0.0
+    },
+    {
+     "bucket": 2,
+     "bar_n": 15480,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 0,
+     "won_pct_of_won": 0.0,
+     "lost_n": 0,
+     "lost_pct_of_lost": 0.0,
+     "total_n": 0,
+     "total_pct_of_all": 0.0,
+     "won_share_in_bucket_pct": 0.0
+    },
+    {
+     "bucket": 3,
+     "bar_n": 15480,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 0,
+     "won_pct_of_won": 0.0,
+     "lost_n": 0,
+     "lost_pct_of_lost": 0.0,
+     "total_n": 0,
+     "total_pct_of_all": 0.0,
+     "won_share_in_bucket_pct": 0.0
+    },
+    {
+     "bucket": 4,
+     "bar_n": 15480,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 0,
+     "won_pct_of_won": 0.0,
+     "lost_n": 0,
+     "lost_pct_of_lost": 0.0,
+     "total_n": 0,
+     "total_pct_of_all": 0.0,
+     "won_share_in_bucket_pct": 0.0
+    },
+    {
+     "bucket": 5,
+     "bar_n": 15480,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 0,
+     "won_pct_of_won": 0.0,
+     "lost_n": 0,
+     "lost_pct_of_lost": 0.0,
+     "total_n": 0,
+     "total_pct_of_all": 0.0,
+     "won_share_in_bucket_pct": 0.0
+    },
+    {
+     "bucket": 6,
+     "bar_n": 15480,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 0,
+     "won_pct_of_won": 0.0,
+     "lost_n": 0,
+     "lost_pct_of_lost": 0.0,
+     "total_n": 0,
+     "total_pct_of_all": 0.0,
+     "won_share_in_bucket_pct": 0.0
+    },
+    {
+     "bucket": 7,
+     "bar_n": 15480,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 1,
+     "won_pct_of_won": 1.4,
+     "lost_n": 9,
+     "lost_pct_of_lost": 8.2,
+     "total_n": 10,
+     "total_pct_of_all": 5.5,
+     "won_share_in_bucket_pct": 10.0
+    },
+    {
+     "bucket": 8,
+     "bar_n": 15435,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 8,
+     "won_pct_of_won": 11.3,
+     "lost_n": 14,
+     "lost_pct_of_lost": 12.7,
+     "total_n": 22,
+     "total_pct_of_all": 12.2,
+     "won_share_in_bucket_pct": 36.4
+    },
+    {
+     "bucket": 9,
+     "bar_n": 15480,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 8,
+     "won_pct_of_won": 11.3,
+     "lost_n": 5,
+     "lost_pct_of_lost": 4.5,
+     "total_n": 13,
+     "total_pct_of_all": 7.2,
+     "won_share_in_bucket_pct": 61.5
+    },
+    {
+     "bucket": 10,
+     "bar_n": 15480,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 4,
+     "won_pct_of_won": 5.6,
+     "lost_n": 11,
+     "lost_pct_of_lost": 10.0,
+     "total_n": 15,
+     "total_pct_of_all": 8.3,
+     "won_share_in_bucket_pct": 26.7
+    },
+    {
+     "bucket": 11,
+     "bar_n": 15466,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 6,
+     "won_pct_of_won": 8.5,
+     "lost_n": 9,
+     "lost_pct_of_lost": 8.2,
+     "total_n": 15,
+     "total_pct_of_all": 8.3,
+     "won_share_in_bucket_pct": 40.0
+    },
+    {
+     "bucket": 12,
+     "bar_n": 15432,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 5,
+     "won_pct_of_won": 7.0,
+     "lost_n": 17,
+     "lost_pct_of_lost": 15.5,
+     "total_n": 22,
+     "total_pct_of_all": 12.2,
+     "won_share_in_bucket_pct": 22.7
+    },
+    {
+     "bucket": 13,
+     "bar_n": 15477,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 8,
+     "won_pct_of_won": 11.3,
+     "lost_n": 11,
+     "lost_pct_of_lost": 10.0,
+     "total_n": 19,
+     "total_pct_of_all": 10.5,
+     "won_share_in_bucket_pct": 42.1
+    },
+    {
+     "bucket": 14,
+     "bar_n": 15459,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 12,
+     "won_pct_of_won": 16.9,
+     "lost_n": 13,
+     "lost_pct_of_lost": 11.8,
+     "total_n": 25,
+     "total_pct_of_all": 13.8,
+     "won_share_in_bucket_pct": 48.0
+    },
+    {
+     "bucket": 15,
+     "bar_n": 15480,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 10,
+     "won_pct_of_won": 14.1,
+     "lost_n": 8,
+     "lost_pct_of_lost": 7.3,
+     "total_n": 18,
+     "total_pct_of_all": 9.9,
+     "won_share_in_bucket_pct": 55.6
+    },
+    {
+     "bucket": 16,
+     "bar_n": 15465,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 2,
+     "won_pct_of_won": 2.8,
+     "lost_n": 1,
+     "lost_pct_of_lost": 0.9,
+     "total_n": 3,
+     "total_pct_of_all": 1.7,
+     "won_share_in_bucket_pct": 66.7
+    },
+    {
+     "bucket": 17,
+     "bar_n": 15375,
+     "bar_pct_of_bars": 4.4,
+     "won_n": 0,
+     "won_pct_of_won": 0.0,
+     "lost_n": 4,
+     "lost_pct_of_lost": 3.6,
+     "total_n": 4,
+     "total_pct_of_all": 2.2,
+     "won_share_in_bucket_pct": 0.0
+    },
+    {
+     "bucket": 18,
+     "bar_n": 15235,
+     "bar_pct_of_bars": 4.3,
+     "won_n": 2,
+     "won_pct_of_won": 2.8,
+     "lost_n": 4,
+     "lost_pct_of_lost": 3.6,
+     "total_n": 6,
+     "total_pct_of_all": 3.3,
+     "won_share_in_bucket_pct": 33.3
+    },
+    {
+     "bucket": 19,
+     "bar_n": 15040,
+     "bar_pct_of_bars": 4.3,
+     "won_n": 3,
+     "won_pct_of_won": 4.2,
+     "lost_n": 3,
+     "lost_pct_of_lost": 2.7,
+     "total_n": 6,
+     "total_pct_of_all": 3.3,
+     "won_share_in_bucket_pct": 50.0
+    },
+    {
+     "bucket": 20,
+     "bar_n": 14610,
+     "bar_pct_of_bars": 4.1,
+     "won_n": 2,
+     "won_pct_of_won": 2.8,
+     "lost_n": 1,
+     "lost_pct_of_lost": 0.9,
+     "total_n": 3,
+     "total_pct_of_all": 1.7,
+     "won_share_in_bucket_pct": 66.7
+    },
+    {
+     "bucket": 21,
+     "bar_n": 4872,
+     "bar_pct_of_bars": 1.4,
+     "won_n": 0,
+     "won_pct_of_won": 0.0,
+     "lost_n": 0,
+     "lost_pct_of_lost": 0.0,
+     "total_n": 0,
+     "total_pct_of_all": 0.0,
+     "won_share_in_bucket_pct": 0.0
+    },
+    {
+     "bucket": 22,
+     "bar_n": 9707,
+     "bar_pct_of_bars": 2.7,
+     "won_n": 0,
+     "won_pct_of_won": 0.0,
+     "lost_n": 0,
+     "lost_pct_of_lost": 0.0,
+     "total_n": 0,
+     "total_pct_of_all": 0.0,
+     "won_share_in_bucket_pct": 0.0
+    },
+    {
+     "bucket": 23,
+     "bar_n": 15228,
+     "bar_pct_of_bars": 4.3,
+     "won_n": 0,
+     "won_pct_of_won": 0.0,
+     "lost_n": 0,
+     "lost_pct_of_lost": 0.0,
+     "total_n": 0,
+     "total_pct_of_all": 0.0,
+     "won_share_in_bucket_pct": 0.0
+    }
+   ],
+   "weekdays": [
+    {
+     "bucket": "Mon",
+     "bar_n": 70894,
+     "bar_pct_of_bars": 20.1,
+     "won_n": 27,
+     "won_pct_of_won": 38.0,
+     "lost_n": 25,
+     "lost_pct_of_lost": 22.7,
+     "total_n": 52,
+     "total_pct_of_all": 28.7,
+     "won_share_in_bucket_pct": 51.9
+    },
+    {
+     "bucket": "Tue",
+     "bar_n": 71580,
+     "bar_pct_of_bars": 20.3,
+     "won_n": 11,
+     "won_pct_of_won": 15.5,
+     "lost_n": 15,
+     "lost_pct_of_lost": 13.6,
+     "total_n": 26,
+     "total_pct_of_all": 14.4,
+     "won_share_in_bucket_pct": 42.3
+    },
+    {
+     "bucket": "Wed",
+     "bar_n": 71292,
+     "bar_pct_of_bars": 20.2,
+     "won_n": 3,
+     "won_pct_of_won": 4.2,
+     "lost_n": 16,
+     "lost_pct_of_lost": 14.5,
+     "total_n": 19,
+     "total_pct_of_all": 10.5,
+     "won_share_in_bucket_pct": 15.8
+    },
+    {
+     "bucket": "Thu",
+     "bar_n": 69739,
+     "bar_pct_of_bars": 19.8,
+     "won_n": 16,
+     "won_pct_of_won": 22.5,
+     "lost_n": 31,
+     "lost_pct_of_lost": 28.2,
+     "total_n": 47,
+     "total_pct_of_all": 26.0,
+     "won_share_in_bucket_pct": 34.0
+    },
+    {
+     "bucket": "Fri",
+     "bar_n": 64746,
+     "bar_pct_of_bars": 18.3,
+     "won_n": 14,
+     "won_pct_of_won": 19.7,
+     "lost_n": 23,
+     "lost_pct_of_lost": 20.9,
+     "total_n": 37,
+     "total_pct_of_all": 20.4,
+     "won_share_in_bucket_pct": 37.8
+    },
+    {
+     "bucket": "Sat",
+     "bar_n": 0,
+     "bar_pct_of_bars": 0.0,
+     "won_n": 0,
+     "won_pct_of_won": 0.0,
+     "lost_n": 0,
+     "lost_pct_of_lost": 0.0,
+     "total_n": 0,
+     "total_pct_of_all": 0.0,
+     "won_share_in_bucket_pct": 0.0
+    },
+    {
+     "bucket": "Sun",
+     "bar_n": 4830,
+     "bar_pct_of_bars": 1.4,
+     "won_n": 0,
+     "won_pct_of_won": 0.0,
+     "lost_n": 0,
+     "lost_pct_of_lost": 0.0,
+     "total_n": 0,
+     "total_pct_of_all": 0.0,
+     "won_share_in_bucket_pct": 0.0
+    }
+   ],
+   "concentration_80": {
+    "won_hours_to_80": [
+     {
+      "bucket": 14,
+      "n": 12,
+      "cum_pct": 16.9
+     },
+     {
+      "bucket": 15,
+      "n": 10,
+      "cum_pct": 31.0
+     },
+     {
+      "bucket": 8,
+      "n": 8,
+      "cum_pct": 42.3
+     },
+     {
+      "bucket": 9,
+      "n": 8,
+      "cum_pct": 53.5
+     },
+     {
+      "bucket": 13,
+      "n": 8,
+      "cum_pct": 64.8
+     },
+     {
+      "bucket": 11,
+      "n": 6,
+      "cum_pct": 73.2
+     },
+     {
+      "bucket": 12,
+      "n": 5,
+      "cum_pct": 80.3
+     }
+    ],
+    "lost_hours_to_80": [
+     {
+      "bucket": 12,
+      "n": 17,
+      "cum_pct": 15.5
+     },
+     {
+      "bucket": 8,
+      "n": 14,
+      "cum_pct": 28.2
+     },
+     {
+      "bucket": 14,
+      "n": 13,
+      "cum_pct": 40.0
+     },
+     {
+      "bucket": 10,
+      "n": 11,
+      "cum_pct": 50.0
+     },
+     {
+      "bucket": 13,
+      "n": 11,
+      "cum_pct": 60.0
+     },
+     {
+      "bucket": 7,
+      "n": 9,
+      "cum_pct": 68.2
+     },
+     {
+      "bucket": 11,
+      "n": 9,
+      "cum_pct": 76.4
+     },
+     {
+      "bucket": 15,
+      "n": 8,
+      "cum_pct": 83.6
+     }
+    ],
+    "won_weekdays_to_80": [
+     {
+      "bucket": "Mon",
+      "n": 27,
+      "cum_pct": 38.0
+     },
+     {
+      "bucket": "Thu",
+      "n": 16,
+      "cum_pct": 60.6
+     },
+     {
+      "bucket": "Fri",
+      "n": 14,
+      "cum_pct": 80.3
+     }
+    ],
+    "lost_weekdays_to_80": [
+     {
+      "bucket": "Thu",
+      "n": 31,
+      "cum_pct": 28.2
+     },
+     {
+      "bucket": "Mon",
+      "n": 25,
+      "cum_pct": 50.9
+     },
+     {
+      "bucket": "Fri",
+      "n": 23,
+      "cum_pct": 71.8
+     },
+     {
+      "bucket": "Wed",
+      "n": 16,
+      "cum_pct": 86.4
+     }
+    ]
+   }
+  }
+ }
+}

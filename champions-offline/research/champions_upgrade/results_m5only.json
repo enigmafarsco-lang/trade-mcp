@@ -1,0 +1,16 @@
+{
+  "source": "Exness reference XAUUSDm_M1_2025, capital 1000, risk 1.5%, commission 7/lot, min_h1_atr 5.0. Spread-isolation test runs pyramid_1r on the SAME OOS price path at two spreads. m5only = pyramid_1r with lab_disable_h1. Research only.",
+  "spread_test_oos": {
+    "native": {"spread_usd": 0.16, "total_net": 1542.02, "pf": 2.666, "dd": 199.35, "H1": {"n": 36, "net": 518.42, "per_trade": 14.40}, "M5": {"n": 43, "net": 1023.61, "per_trade": 23.80}},
+    "wide":   {"spread_usd": 0.40, "total_net": 1477.49, "pf": 2.534, "dd": 202.95, "H1": {"n": 36, "net": 511.68, "per_trade": 14.21}, "M5": {"n": 43, "net": 965.81, "per_trade": 22.46}}
+  },
+  "m5only": {
+    "train": {"trades": 55, "net_after_cost_usd": 221.90, "pf": 1.636, "max_dd_usd_after": 176.88},
+    "oos":   {"trades": 43, "net_after_cost_usd": 797.02, "pf": 2.977, "max_dd_usd_after": 104.88}
+  },
+  "pyramid_1r": {
+    "train": {"trades": 96, "net_after_cost_usd": 232.08, "pf": 1.293, "max_dd_usd_after": 232.04},
+    "oos":   {"trades": 79, "net_after_cost_usd": 1542.02, "pf": 2.666, "max_dd_usd_after": 199.35}
+  },
+  "h1_contribution_by_period": {"train": 10.18, "oos": 745.00, "user_alpari_year": 95.12}
+}

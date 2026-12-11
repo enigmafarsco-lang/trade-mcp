@@ -802,3 +802,14 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def engine_clock(source: Any, info: Any) -> tuple[float, datetime]:
+    """Pair the legacy engine epoch with the broker's displayed history-window label."""
+    from trade_mcp.bridge.native import chart_clock_from_info
+
+    clock = chart_clock_from_info(info)
+    if clock.server is None:
+        raise Blocked("timestamp_unverified")
+    source.chart_clock = clock
+    return float(to_epoch(clock.server)), clock.server.replace(tzinfo=None)

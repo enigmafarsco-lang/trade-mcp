@@ -1,0 +1,370 @@
+{
+ "source": "/tmp/xau-data/xauusd-m1-data-main/data/XAUUSDm_M1_2025.csv.gz",
+ "variants": {
+  "baseline": {
+   "trades": 181,
+   "mothers_net": 433.9,
+   "bad_buckets": {
+    "London": [
+     0,
+     3,
+     6,
+     10
+    ],
+    "NewYork": [
+     -5,
+     -4,
+     -2,
+     0,
+     5
+    ]
+   },
+   "bucket_stats": {
+    "London": [
+     {
+      "bucket": -1,
+      "won_n": 0,
+      "won_usd": 0.0,
+      "lost_n": 3,
+      "lost_usd": -26.21,
+      "total_n": 3,
+      "net_usd": -26.21,
+      "loss_profit_ratio": null
+     },
+     {
+      "bucket": 0,
+      "won_n": 6,
+      "won_usd": 96.01,
+      "lost_n": 10,
+      "lost_usd": -117.39,
+      "total_n": 16,
+      "net_usd": -21.39,
+      "loss_profit_ratio": 1.22
+     },
+     {
+      "bucket": 1,
+      "won_n": 8,
+      "won_usd": 249.33,
+      "lost_n": 13,
+      "lost_usd": -224.38,
+      "total_n": 21,
+      "net_usd": 24.95,
+      "loss_profit_ratio": 0.9
+     },
+     {
+      "bucket": 2,
+      "won_n": 6,
+      "won_usd": 311.23,
+      "lost_n": 6,
+      "lost_usd": -86.11,
+      "total_n": 12,
+      "net_usd": 225.12,
+      "loss_profit_ratio": 0.28
+     },
+     {
+      "bucket": 3,
+      "won_n": 2,
+      "won_usd": 15.72,
+      "lost_n": 10,
+      "lost_usd": -117.25,
+      "total_n": 12,
+      "net_usd": -101.53,
+      "loss_profit_ratio": 7.46
+     },
+     {
+      "bucket": 4,
+      "won_n": 6,
+      "won_usd": 180.11,
+      "lost_n": 10,
+      "lost_usd": -147.58,
+      "total_n": 16,
+      "net_usd": 32.53,
+      "loss_profit_ratio": 0.82
+     },
+     {
+      "bucket": 5,
+      "won_n": 6,
+      "won_usd": 205.35,
+      "lost_n": 16,
+      "lost_usd": -194.3,
+      "total_n": 22,
+      "net_usd": 11.05,
+      "loss_profit_ratio": 0.95
+     },
+     {
+      "bucket": 6,
+      "won_n": 12,
+      "won_usd": 278.98,
+      "lost_n": 17,
+      "lost_usd": -282.28,
+      "total_n": 29,
+      "net_usd": -3.3,
+      "loss_profit_ratio": 1.01
+     },
+     {
+      "bucket": 7,
+      "won_n": 11,
+      "won_usd": 240.16,
+      "lost_n": 9,
+      "lost_usd": -193.98,
+      "total_n": 20,
+      "net_usd": 46.18,
+      "loss_profit_ratio": 0.81
+     },
+     {
+      "bucket": 8,
+      "won_n": 6,
+      "won_usd": 230.47,
+      "lost_n": 3,
+      "lost_usd": -26.33,
+      "total_n": 9,
+      "net_usd": 204.14,
+      "loss_profit_ratio": 0.11
+     },
+     {
+      "bucket": 9,
+      "won_n": 1,
+      "won_usd": 0.31,
+      "lost_n": 1,
+      "lost_usd": -0.75,
+      "total_n": 2,
+      "net_usd": -0.44,
+      "loss_profit_ratio": 2.42
+     },
+     {
+      "bucket": 10,
+      "won_n": 0,
+      "won_usd": 0.0,
+      "lost_n": 6,
+      "lost_usd": -33.29,
+      "total_n": 6,
+      "net_usd": -33.29,
+      "loss_profit_ratio": null
+     },
+     {
+      "bucket": 11,
+      "won_n": 3,
+      "won_usd": 58.05,
+      "lost_n": 4,
+      "lost_usd": -25.56,
+      "total_n": 7,
+      "net_usd": 32.49,
+      "loss_profit_ratio": 0.44
+     },
+     {
+      "bucket": 12,
+      "won_n": 2,
+      "won_usd": 26.33,
+      "lost_n": 2,
+      "lost_usd": -31.44,
+      "total_n": 4,
+      "net_usd": -5.11,
+      "loss_profit_ratio": 1.19
+     },
+     {
+      "bucket": 13,
+      "won_n": 2,
+      "won_usd": 48.69,
+      "lost_n": 0,
+      "lost_usd": 0.0,
+      "total_n": 2,
+      "net_usd": 48.69,
+      "loss_profit_ratio": 0.0
+     }
+    ],
+    "NewYork": [
+     {
+      "bucket": -6,
+      "won_n": 0,
+      "won_usd": 0.0,
+      "lost_n": 2,
+      "lost_usd": -11.75,
+      "total_n": 2,
+      "net_usd": -11.75,
+      "loss_profit_ratio": null
+     },
+     {
+      "bucket": -5,
+      "won_n": 6,
+      "won_usd": 96.01,
+      "lost_n": 11,
+      "lost_usd": -131.86,
+      "total_n": 17,
+      "net_usd": -35.85,
+      "loss_profit_ratio": 1.37
+     },
+     {
+      "bucket": -4,
+      "won_n": 6,
+      "won_usd": 136.19,
+      "lost_n": 13,
+      "lost_usd": -224.38,
+      "total_n": 19,
+      "net_usd": -88.19,
+      "loss_profit_ratio": 1.65
+     },
+     {
+      "bucket": -3,
+      "won_n": 6,
+      "won_usd": 363.59,
+      "lost_n": 6,
+      "lost_usd": -86.11,
+      "total_n": 12,
+      "net_usd": 277.48,
+      "loss_profit_ratio": 0.24
+     },
+     {
+      "bucket": -2,
+      "won_n": 4,
+      "won_usd": 76.51,
+      "lost_n": 9,
+      "lost_usd": -105.06,
+      "total_n": 13,
+      "net_usd": -28.55,
+      "loss_profit_ratio": 1.37
+     },
+     {
+      "bucket": -1,
+      "won_n": 6,
+      "won_usd": 180.11,
+      "lost_n": 10,
+      "lost_usd": -139.74,
+      "total_n": 16,
+      "net_usd": 40.37,
+      "loss_profit_ratio": 0.78
+     },
+     {
+      "bucket": 0,
+      "won_n": 4,
+      "won_usd": 97.18,
+      "lost_n": 17,
+      "lost_usd": -214.33,
+      "total_n": 21,
+      "net_usd": -117.15,
+      "loss_profit_ratio": 2.21
+     },
+     {
+      "bucket": 1,
+      "won_n": 13,
+      "won_usd": 378.59,
+      "lost_n": 15,
+      "lost_usd": -245.17,
+      "total_n": 28,
+      "net_usd": 133.42,
+      "loss_profit_ratio": 0.65
+     },
+     {
+      "bucket": 2,
+      "won_n": 12,
+      "won_usd": 248.71,
+      "lost_n": 11,
+      "lost_usd": -231.08,
+      "total_n": 23,
+      "net_usd": 17.64,
+      "loss_profit_ratio": 0.93
+     },
+     {
+      "bucket": 3,
+      "won_n": 6,
+      "won_usd": 230.47,
+      "lost_n": 3,
+      "lost_usd": -26.33,
+      "total_n": 9,
+      "net_usd": 204.14,
+      "loss_profit_ratio": 0.11
+     },
+     {
+      "bucket": 4,
+      "won_n": 1,
+      "won_usd": 0.31,
+      "lost_n": 1,
+      "lost_usd": -0.75,
+      "total_n": 2,
+      "net_usd": -0.44,
+      "loss_profit_ratio": 2.42
+     },
+     {
+      "bucket": 5,
+      "won_n": 0,
+      "won_usd": 0.0,
+      "lost_n": 5,
+      "lost_usd": -30.67,
+      "total_n": 5,
+      "net_usd": -30.67,
+      "loss_profit_ratio": null
+     },
+     {
+      "bucket": 6,
+      "won_n": 2,
+      "won_usd": 38.59,
+      "lost_n": 4,
+      "lost_usd": -25.77,
+      "total_n": 6,
+      "net_usd": 12.82,
+      "loss_profit_ratio": 0.67
+     },
+     {
+      "bucket": 7,
+      "won_n": 3,
+      "won_usd": 45.78,
+      "lost_n": 2,
+      "lost_usd": -4.43,
+      "total_n": 5,
+      "net_usd": 41.35,
+      "loss_profit_ratio": 0.1
+     },
+     {
+      "bucket": 8,
+      "won_n": 2,
+      "won_usd": 48.69,
+      "lost_n": 1,
+      "lost_usd": -29.41,
+      "total_n": 3,
+      "net_usd": 19.28,
+      "loss_profit_ratio": 0.6
+     }
+    ]
+   },
+   "trigger_n": 3,
+   "cooldown": 3000,
+   "rows": [
+    {
+     "row": "no_filter",
+     "kept_trades": 181,
+     "won_n": 71,
+     "gross_profit_usd": 1940.73,
+     "lost_n": 110,
+     "gross_loss_usd": -1506.83,
+     "net_usd": 433.9
+    },
+    {
+     "row": "bad_hour_only",
+     "kept_trades": 75,
+     "won_n": 39,
+     "gross_profit_usd": 1255.87,
+     "lost_n": 36,
+     "gross_loss_usd": -503.46,
+     "net_usd": 752.41
+    },
+    {
+     "row": "chain_only",
+     "kept_trades": 165,
+     "won_n": 62,
+     "gross_profit_usd": 1751.67,
+     "lost_n": 103,
+     "gross_loss_usd": -1408.04,
+     "net_usd": 343.63
+    },
+    {
+     "row": "both",
+     "kept_trades": 69,
+     "won_n": 34,
+     "gross_profit_usd": 1139.72,
+     "lost_n": 35,
+     "gross_loss_usd": -501.58,
+     "net_usd": 638.14
+    }
+   ]
+  }
+ }
+}

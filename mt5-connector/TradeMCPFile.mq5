@@ -32,10 +32,30 @@ input int    InpMaxPerTick    = 16;           // requests handled per timer tick
 
 //--- globals --------------------------------------------------------
 #define EA_NAME    "TradeMCPFile"
-#define EA_VERSION "1.00"
+#define EA_VERSION "1.01"
 
 long   g_requests  = 0;
 long   g_errors    = 0;
+// Request de-duplication (v1.01). A request file that is still present after
+// it was answered (delete failed / file locked) used to be executed again on
+// the next timer tick, so one trade_open became several market orders.
+// Names of handled requests are remembered; a repeated name is only deleted.
+#define DONE_CAP 500
+string g_done[DONE_CAP];
+int    g_doneCount = 0;
+
+bool AlreadyHandled(const string name)
+{
+   for(int i = 0; i < g_doneCount && i < DONE_CAP; i++)
+      if(g_done[i] == name) return true;
+   return false;
+}
+
+void MarkHandled(const string name)
+{
+   g_done[g_doneCount % DONE_CAP] = name;
+   g_doneCount++;
+}
 uint   g_lastStatus = 0;
 string g_errCode   = "";
 string g_errMsg    = "";
@@ -1081,6 +1101,13 @@ void ProcessInbox()
          DeleteQuiet(reqName);
          continue;
       }
+      if(AlreadyHandled(names[i]))
+      {
+         PrintFormat("[trade-mcp] duplicate request %s ignored (already executed)", names[i]);
+         DeleteQuiet(reqName);
+         continue;
+      }
+      MarkHandled(names[i]);   // before executing: a failure below must not re-run it
       if(InpVerbose) PrintFormat("[trade-mcp] request %s", names[i]);
       string resp = HandleRequest(body);
       if(!WriteTextFile(OutFolder() + "\\" + names[i], resp))
@@ -1098,6 +1125,23 @@ void ProcessInbox()
 int OnInit()
 {
    EnsureFolders();
+   // Stale requests from before this EA start belong to a trader that already
+   // timed out. Executing them now would open or close positions unexpectedly.
+   {
+      string sname = "";
+      long sh = FileFindFirst(InFolder() + "\\*.json", sname);
+      int stale = 0;
+      if(sh != INVALID_HANDLE)
+      {
+         while(true)
+         {
+            if(StringLen(sname) > 0) { DeleteQuiet(InFolder() + "\\" + sname); stale++; }
+            if(!FileFindNext(sh, sname)) break;
+         }
+         FileFindClose(sh);
+      }
+      if(stale > 0) PrintFormat("[trade-mcp] removed %d stale request(s) from inbox (not executed)", stale);
+   }
    g_requests   = 0;
    g_errors     = 0;
    g_lastStatus = GetTickCount();
