@@ -703,3 +703,20 @@ def test_the_unknown_verdict_says_what_is_still_decidable(tmp_path, monkeypatch)
     assert "NOT DECIDABLE" in sh["clock_verdict"]
     assert "WOULD have avoided this skip" in sh["clock_verdict"]
     assert "restart logged 2026-12-11 13:50:09 UTC" in sh["clock_verdict"]
+    assert "predates" in sh["clock_verdict"]
+
+
+def test_a_silent_engine_is_flagged_not_just_timed(tmp_path):
+    """Their audit said LIVE for four engines whose last line was 36 min old.
+
+    "LIVE" is read from a line that may be hours old; a log silent for over
+    15 minutes while the market moves is a warning, not a state.
+    """
+    from trade_mcp import shadow_audit as sa
+    from datetime import datetime, timedelta, timezone
+    base = tmp_path / "live_state_btc"
+    base.mkdir()
+    old = (datetime.now(timezone.utc) - timedelta(minutes=36)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    st = sa._engine_status(base, [f"[{old}] LIVE on BITCOIN_i dry_run=False"], {},
+                           datetime.now(timezone.utc))
+    assert st["last_line_age_minutes"] > 15

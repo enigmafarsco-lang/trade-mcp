@@ -270,7 +270,13 @@ class LiveTrader:
         The Studio stops a worker with SIGINT. Without this handler the loop is
         killed wherever it is: an open request never logs its answer, and the
         state file is not written. Turning the signal into "finish this step,
-        flatten only my own positions, exit" makes a restart safe.
+        write state, exit WITHOUT closing anything" makes a restart safe — the
+        broker keeps the SL/TP, and the next start adopts the position.
+
+        This docstring used to say "flatten only my own positions", and the log
+        line said "flattening my own positions, then exit" long after the code
+        stopped doing it. A message like that is what makes an operator believe
+        the trade was closed when it is still open (2026-12-11).
         """
         def _handle(signum, _frame):
             if self.stop_requested:
@@ -280,8 +286,9 @@ class LiveTrader:
                 name = signal.Signals(signum).name
             except ValueError:
                 name = str(signum)
-            self.log(f"signal {name} received -> finishing the current step, "
-                     "flattening my own positions, then exit")
+            self.log(f"signal {name} received -> finishing the current step and "
+                     "exiting WITHOUT closing: positions stay open with their "
+                     "SL/TP on the broker")
 
         for sig in (signal.SIGTERM, signal.SIGINT):
             try:

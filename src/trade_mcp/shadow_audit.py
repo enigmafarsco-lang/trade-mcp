@@ -422,6 +422,20 @@ def _deals(files_dir: str, since: datetime,
                       "rows": other}}
 
 
+def _first_session_line_utc(lines: list[str]) -> str | None:
+    """The first 'session math' line in the window — the build's own birthday."""
+    for ln in lines:
+        if "session math for" not in ln or not ln.startswith("["):
+            continue
+        try:
+            at = cl._parse_ts(ln[1:ln.index("]")])
+        except ValueError:
+            continue
+        if at is not None:
+            return at.strftime("%Y-%m-%d %H:%M:%S")
+    return None
+
+
 def _log_was_reset(lines: list[str], ts_utc: str) -> str | None:
     """The restart that explains a gap: the last "new process" line near it.
 
@@ -790,6 +804,11 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
                 # the engine that wiped its own evidence restarted at X, and a
                 # clock shift WOULD have avoided the skip. Both are facts.
                 wiped = _log_was_reset(lines, sh.get("ts_utc") or "")
+                # The engine writes this line for EVERY skip
+                # (champions_live_trader.on_mother_open). If it is missing, the
+                # run that refused the skip is older than the line itself — so
+                # the honest answer carries a date after which it cannot recur.
+                first_session = _first_session_line_utc(lines)
                 would_have = (" but a clock shift WOULD have avoided this skip "
                               f"({', '.join(freed)}), so the missing line matters"
                               if freed else ", and no clock shift (±1 h / ±2 h) "
@@ -798,9 +817,15 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
                 sh["clock_verdict"] = (
                     "NOT DECIDABLE from this log: the run that refused this mother "
                     "wrote no 'session math' line, so the bucket it actually used "
-                    "is not recorded." + would_have + "."
-                    + (f" The gap starts at the restart logged {wiped} UTC; every "
-                       "skip from now on records the line." if wiped else ""))
+                    "is not recorded." + would_have
+                    + (f" The engine writes this line for every skip, so the build "
+                       f"that refused it predates {first_session} UTC (first line in "
+                       "this window); a skip after that time cannot be undocumented."
+                       if first_session else
+                       " The engine writes this line for every skip, so the build "
+                       "that refused it predates this window.")
+                    + (f" Evidence was cut by the restart logged {wiped} UTC."
+                       if wiped else ""))
                 sh["clock_unknown"] = True
                 continue
             if (logged_shift and not logged_shift["agrees"]

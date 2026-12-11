@@ -108,7 +108,13 @@ def main(argv=None) -> int:
             if not st.get("layout_exists"):
                 bits.append("no layout.json — it cannot trade until one exists")
             if st.get("last_line_age_minutes") is not None:
-                bits.append(f"last log line {st['last_line_age_minutes']:.1f} min ago")
+                age = st["last_line_age_minutes"]
+                bits.append(f"last log line {age:.1f} min ago")
+                # "LIVE" comes from a line that may be hours old. A log that has
+                # said nothing for half an hour is a WARNING, not a state.
+                if age > 15:
+                    bits.append("SILENT — no line for over 15 min: check whether it "
+                                "is still running and connected")
             print("   engine: " + " | ".join(bits))
         csvc = eng.get("csv_clock")
         if csvc:
