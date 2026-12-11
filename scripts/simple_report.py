@@ -395,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--arm", action="append", required=True, metavar="LABEL=JSON")
     parser.add_argument("--short", action="store_true",
-                        help="only the five lines that matter: trades, W/L, win%, net $, days")
+                        help="only the five lines that matter: trades, W/L, win%%, net $, days")
     parser.add_argument("--by-month", action="store_true",
                         help="one row per month, per engine -- does the edge repeat every month")
     parser.add_argument("--cell-months", action="store_true",

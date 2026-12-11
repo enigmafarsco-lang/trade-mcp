@@ -81,6 +81,12 @@ class Config:
     backend: str = "bridge"  # "bridge" | "mock"
     timeout: float = 20.0
 
+    # MetaTrader 5's built-in MCP server: tick history, chart history, account.
+    # Kept on Config so tools that only need the terminal (the tick exporter, the
+    # symbol diagnostics) do not depend on an operator remembering two flags.
+    mcp_url: str = "http://127.0.0.1:22346/mcp"
+    mcp_token: str = ""
+
     # instrument defaults
     default_symbol: str = DEFAULT_SYMBOL
     timeframes: tuple[str, ...] = DEFAULT_TIMEFRAMES
@@ -109,6 +115,9 @@ class Config:
             port=_env_int("PORT", 8787),
             backend=(_env("BACKEND", "bridge") or "bridge").strip().lower(),
             timeout=_env_float("TIMEOUT", 20.0),
+            mcp_url=(_env("MCP_URL", "http://127.0.0.1:22346/mcp")
+                     or "http://127.0.0.1:22346/mcp").strip(),
+            mcp_token=(_env("MCP_TOKEN", "") or "").strip(),
             default_symbol=(_env("SYMBOL", DEFAULT_SYMBOL) or DEFAULT_SYMBOL).strip(),
             timeframes=tuple(
                 tf.upper() for tf in _env_list("TIMEFRAMES", DEFAULT_TIMEFRAMES)

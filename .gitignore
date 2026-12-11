@@ -27,3 +27,7 @@ logs/
 .idea/
 .vscode/
 .DS_Store
+
+# Recorded tick history + replay outputs (gigabytes, per machine)
+data_ticks/
+out/
