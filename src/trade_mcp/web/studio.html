@@ -2170,7 +2170,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         }
       } catch (e) { /* fall back to static list */ }
       if (!sel.options.length) {
-        ["XAUUSD_i","NAS100_i","US500_i","US30_i","GER40_i","DJCJPC_i","XAGUSD_i","WTI_i","BRENTF7_i","CRUDEF7_i","GBPUSD_i","GBPJPY_i","USDJPY_i","EURJPY_i","AUDJPY_i","BITCOIN_i","ETHEREUM_i","PALANTIR_TECH_CFD_i","MICRON_TECH_CFD_i","SOXX_ETF_CFD_i","TQQQUS_ETF_CFD_i","UPRO_ETF_CFD_i"].forEach(s => {
+        ["XAUUSD_i","BRN_i","BITCOIN_i","ETHEREUM_i"].forEach(s => {
           const op = document.createElement("option");
           op.value = op.textContent = s;
           sel.appendChild(op);

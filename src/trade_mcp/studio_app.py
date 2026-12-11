@@ -108,6 +108,9 @@ ALL_STUDIO_SYMBOLS: tuple[tuple[str, str, str], ...] = (
     ("PALANTIR TECH CFD_i", "Palantir Tech", "WATCH"),
 )
 
+# Studio scope (decided 2026-12-11): gold, Brent, Bitcoin, Ethereum.
+STUDIO_BRIDGE_SYMBOLS = frozenset({"XAUUSD_i", "BRN_i", "BITCOIN_i", "ETHEREUM_i"})
+
 CANDLE_TIMEFRAMES: dict[str, int] = {
     "M1": 60,
     "M5": 300,
@@ -988,6 +991,11 @@ class StudioDataReader:
                 return None
 
     def _bridge_tick(self, symbol: str) -> dict[str, float]:
+        # Only the four symbols in Studio scope are asked from the EA. Every
+        # other watch-list symbol used to send a tick request each cycle; the
+        # EA answered them late and the answers piled up in MQL5/Files.
+        if symbol not in STUDIO_BRIDGE_SYMBOLS:
+            return {}
         now_m = time.monotonic()
         hit = self._tick_cache.get(symbol)
         if hit is not None and (now_m - hit[0]) < 5.0:

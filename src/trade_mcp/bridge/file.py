@@ -213,6 +213,7 @@ class FileBridge:
         req_path = self.inbox / f"{req_id}.json"
         res_path = self.outbox / f"{req_id}.json"
 
+        self._sweep_outbox()
         _atomic_write(req_path, json.dumps(payload, ensure_ascii=False))
         self._requests += 1
 
@@ -273,6 +274,25 @@ class FileBridge:
                 code, message = "ea_error", str(err)
             raise BridgeError(message, code=code)
         return data.get("data")
+
+    def _sweep_outbox(self, max_age: float = 300.0) -> None:
+        """Delete answers nobody read any more.
+
+        A request that timed out leaves its answer in ``out`` when the EA
+        finally replies; nothing reads it afterwards, so the folder grew
+        without bound (693 files on 2026-12-11). Answers older than
+        ``max_age`` seconds are removed; the timeout is 20 s, so any answer
+        that old belongs to a request that is long gone.
+        """
+        cutoff = time.time() - max_age
+        try:
+            entries = list(self.outbox.glob("*.json"))
+        except OSError:
+            return
+        for path in entries:
+            with contextlib.suppress(OSError):
+                if path.stat().st_mtime < cutoff:
+                    path.unlink()
 
     def _cleanup(self, req_path: Path, res_path: Path) -> None:
         for path in (req_path, res_path):
