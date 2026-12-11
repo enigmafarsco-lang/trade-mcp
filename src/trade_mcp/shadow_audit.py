@@ -101,6 +101,60 @@ _SESSION_MATH_RE = (
 )
 
 
+def _session_line_after(lines: list[str], ts_utc: str) -> list[str]:
+    """The engine's own session-math line(s) written right after a decision.
+
+    Whether a refusal came from the clock can only be decided from THIS line —
+    the bucket the engine actually used. If the engine build did not write it,
+    the audit must say "not decidable from this log" instead of guessing from
+    the absence of evidence (2026-12-11).
+    """
+    if not ts_utc:
+        return []
+    stamp = cl._parse_ts(ts_utc.replace(" ", "T") + "+00:00") if ts_utc else None
+    if stamp is None:
+        return []
+    out = []
+    seen = False
+    for ln in lines:
+        if not ln.startswith("[") or "]" not in ln[:27]:
+            if seen and "session math for" in ln:
+                out.append(ln)
+            continue
+        try:
+            at = cl._parse_ts(ln[1:ln.index("]")])
+        except ValueError:
+            continue
+        if at is None:
+            continue
+        if not seen:
+            seen = at >= stamp
+            if seen and "session math for" in ln:
+                out.append(ln)
+            continue
+        # the line belongs to this decision while it is within a minute of it
+        if (at - stamp).total_seconds() > 90:
+            break
+        if "session math for" in ln:
+            out.append(ln)
+    return out
+
+
+def _logged_spread(lines: list[str]) -> dict[str, Any] | None:
+    """"spread check for X: spread=0.14 max_spread=0.0 (does not block)"."""
+    for ln in lines:
+        m = re.search(r"spread check for (?P<eng>[^:]+): spread=(?P<sp>[-\d.]+) "
+                      r"max_spread=(?P<mx>[-\d.]+) \((?P<v>[^)]*)\)", ln)
+        if m:
+            try:
+                return {"engine": m.group("eng"), "spread": float(m.group("sp")),
+                        "max_spread": float(m.group("mx")),
+                        "blocks": m.group("v").strip() == "blocks"}
+            except ValueError:
+                continue
+    return None
+
+
 def _logged_bucket_shift(lines: list[str]) -> dict[str, Any] | None:
     """Did the engine's own session line disagree with the log's UTC stamp?
 
@@ -335,6 +389,9 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
         orders = [ln for ln in lines if "OPEN " in ln and "ticket=" in ln]
         # proof from the engine's own session line, before any inference
         logged_shift = _logged_bucket_shift(lines)
+        logged_by_ts = {sh.get("ts_utc"): _session_line_after(lines, sh.get("ts_utc") or "")
+                        for sh in audit.get("shadows") or []}
+        logged_spread = _logged_spread(lines)
         # For every shadow: does a clock shift change the verdict? The bucket
         # must leave the layout's bad list for that session at some shift.
         bad = (layout.get("bad_buckets") or {})
@@ -360,6 +417,16 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
                 shifted = cl.session_bucket((sh.get("epoch") or 0) + float(offset),
                                             "Europe/London" if sess == "London"
                                             else "America/New_York", 8)
+            own_lines = logged_by_ts.get(sh.get("ts_utc")) or []
+            if not own_lines:
+                # No evidence either way: the run that refused this mother did
+                # not print its bucket. Silence is not a verdict.
+                sh["clock_verdict"] = (
+                    "unknown — the engine run that refused this mother wrote no "
+                    "'session math' line, so the bucket it really used is not in "
+                    "the log. Re-run from now on records it for every skip.")
+                sh["clock_unknown"] = True
+                continue
             if (logged_shift and not logged_shift["agrees"]
                     and logged_shift["logged_bucket"] in bad_list
                     and now_bucket not in bad_list):
@@ -397,6 +464,7 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
                                    if e.get("kind") == "skipped"),
             "bad_buckets": layout.get("bad_buckets") or {},
             "logged_session_math": logged_shift,
+            "logged_spread": logged_spread,
             "loss_streak": state.get("loss_streak"),
             "triggers": (state.get("triggers") or [])[-5:],
             **audit,

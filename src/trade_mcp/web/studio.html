@@ -2693,6 +2693,11 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           if (c.last_m1_bar_utc) {
             clkBits.push(`آخرین کندل M1 ${c.last_m1_bar_utc.slice(11, 16)} UTC (${fmtSigned(c.last_bar_age_minutes, "m")}) ${c.bar_clock_ok ? "✔" : "✘"}`);
           }
+          if (eng.logged_spread) {
+            const sp = eng.logged_spread;
+            clkBits.push(`${sym}: اسپرد ${sp.spread} / سقف ${sp.max_spread} → `
+              + (sp.blocks ? "همین باعث رد شدن می‌شود" : "سدی نیست"));
+          }
           const ls = eng.logged_session_math;
           if (ls && !ls.agrees) {
             clkBits.push(`${sym}: باکت لاگ‌شده ${fmtSigned(ls.logged_bucket)} در ${esc(ls.utc_in_line)} UTC ولی باکت واقعی ${fmtSigned(ls.bucket_from_log_utc)} → اختلاف ${fmtSigned(ls.shift_hours, "h")}`);
@@ -2759,6 +2764,11 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           + `ولی موتور با ساعت سرور بروکر (${shift > 0 ? "+" : ""}${shift} ساعت) باکت را `
           + `${ls.logged_bucket != null ? fmtSigned(ls.logged_bucket) : "دیگر"} حساب کرد که `
           + `در لیست ساعت بد بود. پس این مادر با «ساعت» رد شد، نه با استراتژی.`;
+      }
+      if (s.clock_unknown) {
+        return "از این لاگ نمی‌شود گفت — اجرایی که این مادر را رد کرد باکت و اسپردش را "
+          + "ننوشته بود. از این نسخه برای هر رد شدن هر دو نوشته می‌شود؛ بعد از ری‌استارت "
+          + "دوباره بررسی کن تا جواب قطعی بیاید.";
       }
       const cv = String(s.clock_verdict || "");
       if (cv.includes("not a clock filter")) return "این فیلتر به ساعت ربطی ندارد؛ شیفت ساعت چیزی را عوض نمی‌کند.";

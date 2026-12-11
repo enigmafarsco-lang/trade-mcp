@@ -645,6 +645,9 @@ class LiveTrader:
             bad = self.layout.get("bad_buckets") or {}
             self.log(f"  layout bad buckets: {bad} (bucket numbers above; a "
                      f"'bad-hour' skip means one of these matched)")
+            self.log(f"  spread check for {eng_name}: spread={self.last_ask - self.last_bid:.5f} "
+                     f"max_spread={self.a.max_spread} "
+                     f"({'blocks' if self.a.max_spread > 0 and self.last_ask - self.last_bid > self.a.max_spread else 'does not block'})")
             return
         ticket = self.open_broker(
             side=pos["side"], volume=float(pos["volume"]), sl=pos["stop"],

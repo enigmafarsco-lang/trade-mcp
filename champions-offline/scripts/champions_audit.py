@@ -115,13 +115,22 @@ def main(argv=None) -> int:
             print(f"   engine's own session line: logged bucket {ls['logged_bucket']:+d} "
                   f"at {ls['utc_in_line']} UTC -> honest bucket "
                   f"{ls['bucket_from_log_utc']:+d} ({ls['note']})")
+        ls_spread = eng.get("logged_spread")
+        if ls_spread:
+            print(f"   engine's spread check: spread={ls_spread['spread']:.5f} "
+                  f"max={ls_spread['max_spread']} -> "
+                  f"{'BLOCKS entries' if ls_spread['blocks'] else 'does not block'}")
         for s in eng.get("shadows") or []:
             b = s.get("bucket") or {}
             print(f"   SHADOW {s.get('ts_utc')}  {s.get('label')}  why={s.get('why')}")
             print(f"          buckets: London {b.get('London', 0):+d} | "
                   f"NewYork {b.get('NewYork', 0):+d}   (Tehran {s.get('tehran')})")
             print(f"          layout bad hours: {eng.get('bad_buckets')}")
-            if s.get("clock_verdict"):
+            if s.get("clock_unknown"):
+                print("          verdict: NOT DECIDABLE from this log — the run that "
+                      "refused it logged no bucket and no spread; from now on both "
+                      "are written for every skip, so re-run after the restart")
+            elif s.get("clock_verdict"):
                 print(f"          verdict: {s['clock_verdict']}")
         for m in eng.get("shift_test") or []:
             print(f"   shift {m['shift_h']:+d}h -> {m['why']} bucket becomes "

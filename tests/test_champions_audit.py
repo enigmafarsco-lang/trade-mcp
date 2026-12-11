@@ -173,10 +173,13 @@ def test_a_server_clock_refusal_is_named_as_such(tmp_path, monkeypatch):
     base.mkdir(parents=True)
     (base / "trader.log").write_text(
         "[2026-12-11T06:20:00Z] MOTHER H1_DONCHIAN50_LONDON sell entry=46000.0 "
-        "SKIPPED (bad-hour London) — shadow only, no order sent\n")
+        "SKIPPED (bad-hour London) — shadow only, no order sent\n"
+        "[2026-12-11T06:20:00Z]   session math for H1_DONCHIAN50_LONDON: London bucket=+0 "
+        "[session opened 08:00 Europe/London] UTC 06:20 | Tehran 09:50 | local 08:20\n")
     # bucket 0 is bad in this layout, -2 is not
     (base / "layout.json").write_text('{"candles": {"2": 7.0}, '
                                       '"bad_buckets": {"London": [0, 3], "NewYork": []}}')
+    (tmp_path / "MQL5" / "Files").mkdir(parents=True)
     monkeypatch.setattr(bc, "read_status", lambda *a, **k: {"server_offset_seconds": 7200})
 
     out = sa.shadow_audit(tmp_path, hours=24, files_dir=str(tmp_path / "MQL5" / "Files"))
@@ -185,6 +188,32 @@ def test_a_server_clock_refusal_is_named_as_such(tmp_path, monkeypatch):
     assert sh["server_clock_bug"] is True
     assert "SERVER-CLOCK BUG" in sh["clock_verdict"]
     assert "+2h" in sh["clock_verdict"]
+
+
+def test_without_the_session_line_the_audit_says_unknown(tmp_path, monkeypatch):
+    """Silence is not a verdict.
+
+    The engine run that refused a mother may predate the build that logs its
+    bucket. The honest answer is then "not decidable from this log", not a
+    guess about the strategy or about the clock.
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T06:20:00Z] MOTHER H1_DONCHIAN50_LONDON sell entry=46000.0 "
+        "SKIPPED (bad-hour London) — shadow only, no order sent\n")
+    (base / "layout.json").write_text('{"bad_buckets": {"London": [0, 3], "NewYork": []}}')
+    (tmp_path / "MQL5" / "Files").mkdir(parents=True)
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {"server_offset_seconds": 7200})
+
+    sh = sa.shadow_audit(tmp_path, hours=24,
+                         files_dir=str(tmp_path / "MQL5" / "Files"))["engines"]["BITCOIN_i"]["shadows"][0]
+    assert sh.get("clock_unknown") is True
+    assert "no 'session math' line" in sh["clock_verdict"]
+    assert not sh.get("server_clock_bug")
 
 
 def test_the_engines_own_session_line_proves_the_shift(tmp_path, monkeypatch):
@@ -386,3 +415,38 @@ def test_the_card_shows_trades_that_never_closed():
     assert 'id="auditOpen"' in html
     assert "open_positions" in html
     assert "هنوز باز است" in html
+
+
+def test_the_spread_evidence_is_read_from_the_skip_line(tmp_path, monkeypatch):
+    """Brent (BRN_i) is not gold: the spread cap is per symbol.
+
+    A "bad-hour" label on one symbol while another takes the same signal is only
+    explainable with the evidence the engine wrote at that moment — the bucket it
+    used and the spread it measured.
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+
+    base = tmp_path / "champions-offline" / "live_state_brent"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell entry=85.43 "
+        "SKIPPED (bad-hour London) — shadow only, no order sent\n"
+        "[2026-12-11T09:01:01Z]   session math for H1_DONCHIAN50_LONDON: London bucket=+1 "
+        "[session opened 08:00 Europe/London] UTC 09:01 | Tehran 12:31 | local 09:01\n"
+        "[2026-12-11T09:01:01Z]   spread check for H1_DONCHIAN50_LONDON: spread=0.14000 "
+        "max_spread=0.0 (does not block)\n")
+    # +1 and +3 are bad hours, and so are its ±1/±2 neighbours, so no shift helps
+    (base / "layout.json").write_text(
+        '{"bad_buckets": {"London": [-1, 0, 1, 2, 3], "NewYork": []}}')
+    (tmp_path / "MQL5" / "Files").mkdir(parents=True)
+    monkeypatch.setattr(bc, "read_status", lambda *a, **k: {})
+
+    eng = sa.shadow_audit(tmp_path, hours=24,
+                          files_dir=str(tmp_path / "MQL5" / "Files"))["engines"]["BRN_i"]
+    assert eng["logged_spread"]["spread"] == 0.14
+    assert eng["logged_spread"]["blocks"] is False
+    sh = eng["shadows"][0]
+    # the logged bucket is the honest one -> the refusal is a real session rule
+    assert sh.get("server_clock_bug") is None
+    assert "no clock shift" in sh["clock_verdict"]
