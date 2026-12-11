@@ -48,11 +48,24 @@ for d in "${DIRS[@]}"; do
 done
 
 if [ "$running" = "0" ]; then
+  # An engine started by an older checkout, or killed mid-flight, leaves its
+  # STOP file behind. The next start then refuses to run and the screen shows
+  # "0/4" with no reason — the Studio is gated on a file nobody remembers
+  # writing (2026-12-11). Nothing is running, so a STOP file protects nothing.
+  stale=0
+  for d in "${DIRS[@]}"; do
+    if [ -f "$d/STOP" ]; then
+      rm -f "$d/STOP"
+      say "      $d/STOP was left over from an earlier stop and would have blocked the next start -> removed"
+      stale=$((stale + 1))
+    fi
+  done
+  [ "$stale" = "0" ] || say "      (nothing was running, so no trade was touched)"
   say "      no champions_live_trader process is running"
   exit 0
 fi
 
-say "      waiting up to ${WAIT}s for the engines to close their own positions..."
+say "      waiting up to ${WAIT}s for the engines to log what they hold and exit..."
 n=0
 while any_matching_python champions_live_trader; do
   n=$((n + 1))
@@ -65,7 +78,7 @@ if any_matching_python champions_live_trader; then
   for p in $(pids_matching_python champions_live_trader); do
     tr '\0' ' ' < "/proc/$p/cmdline" | cut -c1-150 | sed 's/^/        /'; echo
   done
-  say "      It may be waiting on the broker to fill a close. Nothing was killed."
+  say "      It is probably still finishing a broker round-trip. Nothing was killed."
   if [ "${FORCE:-0}" = "1" ]; then
     say "      FORCE=1 -> SIGKILL (positions are NOT flattened by this!)"
     stop_matching_python champions_live_trader 2 1

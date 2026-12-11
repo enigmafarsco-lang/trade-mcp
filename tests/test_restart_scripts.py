@@ -123,3 +123,15 @@ def test_gitignore_still_covers_the_whole_repo():
     assert "champions-offline/live_state*/" in text
     assert "champions-offline/logs/" in text
     assert len(text.splitlines()) > 35
+
+
+def test_a_stale_stop_file_is_removed_when_nothing_is_running():
+    """"0/4 engines, no reason" traced to a STOP file left by an older run.
+
+    stop_engines must clear a leftover STOP when no engine is running: a file
+    nobody remembers writing must not gate the whole Studio.
+    """
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "scripts" / "stop_engines.sh").read_text()
+    assert "was left over from an earlier stop" in text
+    assert 'rm -f "$d/STOP"' in text
