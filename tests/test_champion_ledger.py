@@ -96,3 +96,22 @@ def test_own_position_at_startup_is_reported_not_closed():
         "BITCOIN_i",
     )
     assert evs[0]["kind"] == "own_found"
+
+
+def test_close_error_confirmed_by_mt5_exit_deal(tmp_path, monkeypatch):
+    """Real 2026-12-11 case: close_error for 413942829 but MT5 has its exit deal."""
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T09:01:11Z] WARN close ticket=413942829 (orphan): EA error on 'trade_close': "
+        "Order to close this position already exists\n", encoding="utf-8")
+    fake = {"ok": True, "error": None, "deals": [{
+        "ticket": 368165451, "position_id": 413942829, "order_id": 413942865, "symbol": "BITCOIN_i",
+        "magic": 770301, "side": "buy", "entry": "out", "volume": 0.02, "price": 46442.31,
+        "profit": -1.26, "swap": 0.0, "commission": 0.0, "net_usd": -1.26,
+        "srv_time": "2026-12-11 11:01:10", "srv_day": "2026-12-11", "comment": "trade-mcp"}]}
+    monkeypatch.setattr(cl, "fetch_mt5_deals", lambda *a, **k: fake)
+    r = cl.build_ledger(tmp_path, "2026-12-11", "BITCOIN_i", True, str(tmp_path))
+    assert r["summary"]["close_errors"] == 0
+    assert r["summary"]["close_errors_confirmed_by_mt5"] == 1
+    assert r["events"][0]["label"].startswith("خطای ظاهری")

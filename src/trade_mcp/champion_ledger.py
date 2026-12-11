@@ -271,12 +271,22 @@ def build_ledger(root: Path, day: str = "", symbol: str = "ALL",
     day_events = [e for e in events if e["day"] == day]
     day_mt5 = [d for d in mt5["deals"] if d["srv_day"] == day]
 
+    # A "close error" in the log is not a real failure when MT5 has an exit
+    # deal for that position (2026-12-11: the 829/830 closes were executed,
+    # the second request was refused as a duplicate). Mark those as confirmed.
+    exits_by_pos = {str(d.get("position_id")) for d in day_mt5 if d.get("entry") == "out"}
+    for e in day_events:
+        if e["kind"] == "close_error":
+            e["mt5_confirmed"] = str(e.get("ticket")) in exits_by_pos
+            if e["mt5_confirmed"]:
+                e["label"] = "خطای ظاهری: MT5 بستن را تأیید کرد"
     summary = {
         "mothers_opened": sum(1 for e in day_events if e["kind"] == "mother_open"),
         "mothers_skipped": sum(1 for e in day_events if e["kind"] == "skipped"),
         "children_opened": sum(1 for e in day_events if e["kind"] == "child_open"),
         "safety_actions": sum(1 for e in day_events if e["kind"] == "safety"),
-        "close_errors": sum(1 for e in day_events if e["kind"] == "close_error"),
+        "close_errors": sum(1 for e in day_events if e["kind"] == "close_error" and not e.get("mt5_confirmed")),
+        "close_errors_confirmed_by_mt5": sum(1 for e in day_events if e["kind"] == "close_error" and e.get("mt5_confirmed")),
         "mt5_deals": len(day_mt5),
         "mt5_net_usd": round(sum(d["net_usd"] for d in day_mt5), 2),
     }
