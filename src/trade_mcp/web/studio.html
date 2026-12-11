@@ -868,6 +868,8 @@
         .cl-table td.cl-detail { white-space: normal; min-width: 260px; font-family: var(--mono); font-size: 11px; }
         .cl-wrap { overflow: auto; max-height: 52vh; }
         .cl-bad { color: #f87171; } .cl-good { color: #4ade80; }
+        .cl-table td.cl-verdict { white-space: normal; min-width: 300px; max-width: 460px; font-size: 11px; }
+        .cl-table tr.cl-bug td.cl-verdict { color: #f87171; font-weight: 600; }
       </style>
       <div class="card">
         <div class="card-head">
@@ -1097,6 +1099,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
             </span>
           </div>
           <div class="sub-clock" id="auditClock" style="padding:6px 0">برای دیدن پاسخ، «بررسی» را بزن.</div>
+          <div id="shadowVerdict" class="sub-clock" style="padding:4px 0;font-weight:600"></div>
           <div class="cl-wrap" style="max-height:30vh"><table class="cl-table" id="auditTable"></table></div>
           <div class="sub-clock" id="auditDeals" style="padding-top:6px"></div>
         </div>
@@ -2628,6 +2631,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const dealsEl = document.getElementById("auditDeals");
       const hours = (document.getElementById("auditHours") || {}).value || "24";
       table.innerHTML = `<tr><td>در حال خواندن لاگ و تاریخچهٔ MT5…</td></tr>`;
+      const vEl = document.getElementById("shadowVerdict");
+      if (vEl) { vEl.textContent = ""; vEl.className = "sub-clock"; }
       try {
         const r = await fetch(`/api/shadow-audit?hours=${encodeURIComponent(hours)}`, { cache: "no-store" });
         const d = await r.json();
@@ -2652,15 +2657,28 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
               const m = (eng.shift_test || []).find(x => x.ts_utc === s.ts_utc && x.shift_h === h);
               return m ? `${h > 0 ? "+" : ""}${h}h→${m.bucket_after_shift > 0 ? "+" : ""}${m.bucket_after_shift}` : "";
             }).filter(Boolean).join("  ");
-            rows.push(`<tr class="cl-bad"><td>${esc((s.ts_utc || "").slice(5, 19))}</td><td>${esc(sym)}</td>`
+            rows.push(`<tr class="${s.server_clock_bug ? "cl-bug" : "cl-bad"}"><td>${esc((s.ts_utc || "").slice(5, 19))}</td><td>${esc(sym)}</td>`
               + `<td>${esc(s.why)}</td>`
               + `<td>London ${fmtSigned(s.bucket.London)}${londonBad ? " ⛔" : ""} · NY ${fmtSigned(s.bucket.NewYork)}${nyBad ? " ⛔" : ""}</td>`
               + `<td class="cl-detail">${esc(near)}</td>`
-              + `<td class="cl-detail">با شیفت ساعت هم ${near ? "همان بازه می‌ماند" : "—"}</td></tr>`);
+              + `<td class="${s.server_clock_bug ? "cl-bad" : "cl-detail"}">${esc(verdictFa(s, eng))}</td></tr>`);
           }
         }
         table.innerHTML = `<tr><th>UTC</th><th>نماد</th><th>چرا shadow شد</th><th>باکت سشن (⛔ = ساعت بد)</th>`
-          + `<th>اگر ساعت جابه‌جا می‌شد</th><th>نتیجه</th></tr>` + rows.join("");
+          + `<th>اگر ساعت جابه‌جا می‌شد</th><th>نتیجه (علت واقعی)</th></tr>` + rows.join("");
+
+        // One line at the top of the card: is a clock to blame, yes or no?
+        const bugs = [];
+        for (const [sym, eng] of Object.entries(d.engines || {})) {
+          for (const s of eng.shadows || []) if (s.server_clock_bug) bugs.push(sym);
+        }
+        const verdictEl = document.getElementById("shadowVerdict");
+        if (verdictEl) {
+          verdictEl.className = bugs.length ? "cl-bad" : "cl-good";
+          verdictEl.textContent = bugs.length
+            ? `⛔ علت پیدا شد: ${[...new Set(bugs)].join(", ")} با ساعت سرور بروکر رد شده بود، نه با استراتژی — در نسخهٔ جدید تریدر اصلاح شده؛ برای اعمال، یک بار «بروزرسانی و ری‌استارت» را بزن.`
+            : "✔ هیچ مادری به‌خاطر خطای ساعت رد نشده بود.";
+        }
 
         const now = d.now || {};
         const clkBits = [];
@@ -2671,6 +2689,10 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           }
           if (c.last_m1_bar_utc) {
             clkBits.push(`آخرین کندل M1 ${c.last_m1_bar_utc.slice(11, 16)} UTC (${fmtSigned(c.last_bar_age_minutes, "m")}) ${c.bar_clock_ok ? "✔" : "✘"}`);
+          }
+          const ls = eng.logged_session_math;
+          if (ls && !ls.agrees) {
+            clkBits.push(`${sym}: باکت لاگ‌شده ${fmtSigned(ls.logged_bucket)} در ${esc(ls.utc_in_line)} UTC ولی باکت واقعی ${fmtSigned(ls.bucket_from_log_utc)} → اختلاف ${fmtSigned(ls.shift_hours, "h")}`);
           }
         }
         clockEl.innerHTML = `بازه: ${esc(d.since_utc)} تا الان · UTC ${esc(now.utc || "")} | تهران ${esc(now.tehran || "")} | بروکر ${esc(now.srv || "نامعلوم")} ${esc(now.srv_label || "")}`
@@ -2693,15 +2715,42 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       }
     }
 
+    // A verdict has to read like an answer, in Persian, and name the clock and
+    // the amount when a clock is the cause (2026-12-11: broker offset +2h).
+    function verdictFa(s, eng) {
+      if (s.server_clock_bug) {
+        const ls = eng.logged_session_math || {};
+        const shift = ls.shift_hours ?? 2;
+        return `BUG ساعت سرور: باکت واقعی ${fmtSigned(s.bucket.London)} بود (ساعت بد نیست)، `
+          + `ولی موتور با ساعت سرور بروکر (${shift > 0 ? "+" : ""}${shift} ساعت) باکت را `
+          + `${ls.logged_bucket != null ? fmtSigned(ls.logged_bucket) : "دیگر"} حساب کرد که `
+          + `در لیست ساعت بد بود. پس این مادر با «ساعت» رد شد، نه با استراتژی.`;
+      }
+      const cv = String(s.clock_verdict || "");
+      if (cv.includes("not a clock filter")) return "این فیلتر به ساعت ربطی ندارد؛ شیفت ساعت چیزی را عوض نمی‌کند.";
+      if (cv.includes("COULD have refused")) return "ممکن است خطای ساعت باعث رد شدن شده باشد — ببین با کدام شیفت از ساعت بد خارج می‌شود.";
+      if (cv.includes("not in the bad list")) return "زمان لاگ در لیست ساعت بد نیست؛ تصمیم با اجرای دوباره نمی‌خواند — نسخهٔ کد موتور را بررسی کن.";
+      if (cv.includes("no clock shift")) return "با هیچ شیفت ±۱/±۲ ساعتی از ساعت بد خارج نمی‌شود؛ رد شدن واقعی است، نه خطای ساعت.";
+      return "—";
+    }
+
     function copyShadowAudit() {
       if (!lastAudit) { showToast("اول «بررسی» را بزن"); return; }
       const d = lastAudit;
       const out = [`# shadow audit ${d.hours}h — since ${d.since_utc}`];
       out.push(`# UTC ${d.now?.utc} | Tehran ${d.now?.tehran} | broker ${d.now?.srv || "?"} ${d.now?.srv_label || ""}`);
       for (const [sym, eng] of Object.entries(d.engines || {})) {
-        out.push(`-- ${sym}: ${eng.log_lines} lines, orders=${eng.orders_seen_in_log}`);
+        out.push(`-- ${sym}: ${eng.log_lines} lines from ${(eng.log_files || []).join(", ") || "-"},`
+          + ` mothers opened=${eng.mothers_opened ?? 0} skipped=${eng.mothers_skipped ?? 0},`
+          + ` orders=${eng.orders_seen_in_log}`);
+        if (eng.logged_session_math) {
+          const ls = eng.logged_session_math;
+          out.push(`   engine's own session line: bucket ${ls.logged_bucket} at ${ls.utc_in_line} UTC`
+            + ` -> honest ${ls.bucket_from_log_utc} (shift ${ls.shift_hours}h)`);
+        }
         for (const s of eng.shadows || []) {
           out.push(`   shadow ${s.ts_utc} ${s.why} | London ${s.bucket.London} NY ${s.bucket.NewYork}`);
+          if (s.clock_verdict) out.push(`      verdict: ${s.clock_verdict}`);
         }
         const c = eng.clock || {};
         if (c.host_minus_ea_seconds != null) out.push(`   clock vs EA ${c.host_minus_ea_seconds}s (${c.agrees ? "ok" : "MISMATCH"})`);

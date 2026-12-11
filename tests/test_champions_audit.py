@@ -216,3 +216,21 @@ def test_the_engines_own_session_line_proves_the_shift(tmp_path, monkeypatch):
     sh = eng["shadows"][0]
     assert sh["server_clock_bug"] is True
     assert "proven by the log" in sh["clock_verdict"]
+
+
+def test_the_logs_card_shows_the_verdict_and_the_offset():
+    """A verdict the user can act on: Persian, with the shift named.
+
+    Showing only "±1h -> -1, ±2h -> 0" made the reader do the arithmetic. The
+    card now states the cause and the amount, and copies the same words.
+    """
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1] / "src" / "trade_mcp" / "web"
+            / "studio.html").read_text()
+    assert "function verdictFa(" in html
+    assert "BUG ساعت سرور" in html
+    assert 'id="shadowVerdict"' in html
+    assert "server_clock_bug" in html
+    # the copy button carries the verdict, not just the buckets
+    assert "verdict: ${s.clock_verdict}" in html
+    assert "engine's own session line" in html
