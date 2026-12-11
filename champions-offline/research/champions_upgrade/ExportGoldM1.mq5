@@ -16,6 +16,13 @@
 //| again so the terminal downloads the deep history first.          |
 //+------------------------------------------------------------------+
 #property script_show_inputs
+
+// Broker server clock minus UTC in hours (this Alpari account: +2 in winter).
+// Used unless InpServerOffsetAuto=true. Set it from MT5's own Market Watch
+// clock, not from the terminal: with the wrong offset the replay learns the
+// wrong hours as "bad" and the live trader refuses valid signals.
+input double InpServerOffsetHours = 2.0;
+input bool   InpServerOffsetAuto  = false;
 #property strict
 
 input int    InpDays     = 365;                  // days of history to export
@@ -37,8 +44,21 @@ void OnStart()
       return;
    }
 
-   // server-time -> UTC offset (approx; DST may shift older bars by 1h)
-   long off = (long)(TimeCurrent() - TimeGMT());
+   // server-time -> UTC offset.
+   //
+   // NEVER (TimeCurrent() - TimeGMT()): TimeGMT() inside the terminal is derived
+   // from the terminal's own clock, and under Wine that clock is misconfigured.
+   // With such a clock the "UTC" export is not UTC at all; the offline replay
+   // then learns bad hours for shifted session buckets, and the live trader
+   // faithfully refuses mothers at the correct hour. That is exactly how the
+   // layout of 2026-12-11 (bad London includes +7, the hour of a valid signal)
+   // came to be. InpServerOffsetHours defaults to the broker's real +2.
+   long off = 0;
+   if(InpServerOffsetAuto) off = (long)(TimeCurrent() - TimeGMT());
+   else                    off = (long)((double)InpServerOffsetHours * 3600.0);
+   Print("server_time -> UTC offset: ", (int)off, "s (",
+         (InpServerOffsetAuto ? "AUTO from TimeGMT - can be wrong" : "FIXED input"),
+         "). Broker server minus UTC.");
    double point = SymbolInfoDouble(sym, SYMBOL_POINT);
    if(point <= 0) point = 0.01;
    int digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);

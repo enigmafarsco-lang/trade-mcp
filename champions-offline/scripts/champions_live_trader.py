@@ -423,7 +423,13 @@ class LiveTrader:
             self.layout = json.loads(lp.read_text(encoding="utf-8"))
             self.log(f"layout loaded from {lp}: candles={self.layout['candles']} "
                      f"bad={self.layout['bad_buckets']}")
-            return
+            if self._layout_is_stale():
+                self.log("layout STALE: it was learnt on a different capital or an "
+                         "older build -> recomputing it (a stale layout refuses "
+                         "hours the live account never proved bad)")
+                self.layout = None
+            else:
+                return
         if not self.a.history_csv:
             raise SystemExit(
                 "STOP: no layout file and no --history-csv to compute it from. "
@@ -438,6 +444,10 @@ class LiveTrader:
             bars, spreads, idx, spec, symbol=self.symbol,
             risk_pct=self.a.risk, capital=self.a.capital or 1000.0,
             commission=self.a.commission)
+        # Provenance, so the next start can tell a fresh layout from a stale one.
+        self.layout["engine_capital_usd"] = float(self.a.capital or 1000.0)
+        self.layout["clock_fix"] = "server-offset measured from server_epoch"
+        self.layout["built_utc"] = now_iso()
         lp.parent.mkdir(parents=True, exist_ok=True)
         lp.write_text(json.dumps(self.layout, ensure_ascii=False, indent=1),
                       encoding="utf-8")
@@ -507,6 +517,30 @@ class LiveTrader:
     def tick_utc(self, tick) -> float:
         raw = (tick or {}).get("time")
         return self.to_utc(raw) if raw else time.time()
+
+    # -------------------------------------------------------- layout sanity
+    def _layout_is_stale(self) -> bool:
+        """Was this layout learnt for another balance, or by an older build?
+
+        The layout is a file on disk, so it survives restarts and updates. A
+        layout computed for 1916 USD made the engine size the lot from 1916 while
+        the account holds 2413 (2026-12-11: 28.74 risk instead of 36.16), and a
+        layout computed before the clock fix keeps refusing the shifted hours.
+        Recomputing is 30 s; obeying a stale file is a wrong trade.
+        """
+        lay = self.layout or {}
+        reasons = []
+        cap = lay.get("engine_capital_usd")
+        live = float((self.last_account or {}).get("balance") or 0.0)
+        if cap and live and abs(float(cap) - live) / live > 0.02:
+            reasons.append(f"learnt for {float(cap):.2f}, balance is {live:.2f}")
+        cal = lay.get("clock_fix")
+        if not cal:
+            reasons.append("no clock marker (learnt before the server-clock fix)")
+        self._stale_reasons = reasons
+        if reasons:
+            self.log("layout check: " + "; ".join(reasons))
+        return bool(reasons)
 
     # ------------------------------------------------------------- orders
     def broker_positions(self):

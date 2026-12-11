@@ -180,3 +180,69 @@ def test_the_sizing_capital_is_printed_next_to_the_live_balance(tmp_path):
     assert "capital for sizing: engine=1916.00" in log
     assert "live balance=2410.43" in log
     assert "set --capital 0" in log
+
+
+def test_a_layout_learnt_for_another_balance_is_rebuilt(tmp_path):
+    """A layout is a file: it survives restarts and updates.
+
+    The 2026-12-11 layout was learnt for 1916 USD; with a 2413 balance the lot is
+    sized from the old number (28.74 risk instead of 36.16). A layout with no
+    clock marker is older than the server-clock fix and keeps refusing the
+    shifted hours. Both must make the trader recompute instead of obey.
+    """
+    import json
+
+    from trade_mcp import shadow_audit as sa
+
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+
+    def _trader_with_layout(layout):
+        (base / "layout.json").write_text(json.dumps(layout))
+        a = argparse.Namespace(symbol="BITCOIN_i", state_dir=str(base),
+                               magic_mother=1, magic_child=2, max_spread=0.0,
+                               no_chain=False, history_csv="", layout_file="",
+                               refresh_layout=False, capital=0, risk=1.5,
+                               min_h1_atr=0.0, dry_run=False, commission=0.0)
+        t = clt.LiveTrader(_FakeMT5(), a)
+        t.last_account = {"balance": 2413.48}
+        return t
+
+    old = {"candles": {"2": 7.0}, "bad_buckets": {"London": [0, 7], "NewYork": []},
+           "engine_capital_usd": 1916.0}
+    t = _trader_with_layout(old)
+    t.layout = json.loads((base / "layout.json").read_text())
+    assert t._layout_is_stale() is True
+    assert "balance is 2413.48" in "; ".join(t._stale_reasons)
+
+    fresh = dict(old, engine_capital_usd=2413.48, clock_fix="server-offset measured")
+    t2 = _trader_with_layout(fresh)
+    t2.layout = json.loads((base / "layout.json").read_text())
+    assert t2._layout_is_stale() is False
+
+    # a layout learnt before the clock fix is rebuilt even if the capital matches
+    no_marker = {"candles": {"2": 7.0}, "bad_buckets": {"London": [0, 7], "NewYork": []},
+                 "engine_capital_usd": 2413.48}
+    t3 = _trader_with_layout(no_marker)
+    t3.layout = json.loads((base / "layout.json").read_text())
+    assert t3._layout_is_stale() is True
+    assert "clock marker" in "; ".join(t3._stale_reasons)
+
+
+def test_the_engine_says_whether_it_is_live_or_paper(tmp_path):
+    """"The app must trade in MetaTrader, not on paper" needs a fact per symbol."""
+    from trade_mcp import shadow_audit as sa
+
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    (base / "trader.log").write_text(
+        "[2026-12-11T14:59:03Z] ===== new process pid=1 code=abc =====\n"
+        "[2026-12-11T14:59:14Z] LIVE on BITCOIN_i (demo). poll=1.0s dry_run=False "
+        "chain=OFF. STOP file: /x/STOP\n")
+    (tmp_path / "MQL5" / "Files").mkdir(parents=True)
+    eng = sa.shadow_audit(tmp_path, hours=24,
+                          files_dir=str(tmp_path / "MQL5" / "Files"))["engines"]["BITCOIN_i"]
+    st = eng["status"]
+    assert st["live"] is True and st["dry_run"] is False
+    assert st["layout_exists"] is False
+    assert st["stop_file"] is False

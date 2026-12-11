@@ -29,13 +29,18 @@
 //| Tools>Options>Charts>Max bars to a large value, scroll back to   |
 //| load deep history, then run again.                               |
 //|                                                                  |
-//| Time note: MqlRates.time is broker server time. This script      |
-//| converts it with the CURRENT TimeCurrent()-TimeGMT() offset, so  |
-//| older bars can be off by one hour across server DST changes.     |
+//| Time note: MqlRates.time is broker server time. The offset is    |
+//| FIXED by InpServerOffsetHours (+2 for this Alpari account), not  |
+//| read from TimeGMT(): inside the terminal that clock comes from   |
+//| the terminal's own local clock, and when it is wrong the "UTC"   |
+//| export is shifted -- the replay then learns bad session hours    |
+//| that do not exist and the live trader refuses valid signals.     |
 //+------------------------------------------------------------------+
 #property script_show_inputs
 #property strict
 
+input double   InpServerOffsetHours = 2.0;        // broker server minus UTC (hours); this account: +2
+input bool     InpServerOffsetAuto  = false;      // true = use TimeGMT (can be wrong under Wine)
 input datetime InpFrom    = D'2024.01.01 00:00'; // range start (server time); 0 = use InpDays
 input datetime InpTo      = 0;                   // range end (server time); 0 = now
 input int      InpDays    = 1096;                // fallback days when InpFrom=0
@@ -185,7 +190,11 @@ void OnStart()
    datetime from = InpFrom;
    if(from <= 0) from = (datetime)((long)to - (long)InpDays * 86400);
    if(from >= to) { Print("Bad range: InpFrom must be before InpTo/now."); return; }
-   long server_offset_seconds = (long)(TimeCurrent() - TimeGMT());
+   long server_offset_seconds = InpServerOffsetAuto
+      ? (long)(TimeCurrent() - TimeGMT())
+      : (long)((double)InpServerOffsetHours * 3600.0);
+   Print("server_time -> UTC offset: ", (int)server_offset_seconds, "s (",
+         (InpServerOffsetAuto ? "AUTO from TimeGMT - can be wrong" : "FIXED input"), ")");
 
    string syms[];
    int n = 0;

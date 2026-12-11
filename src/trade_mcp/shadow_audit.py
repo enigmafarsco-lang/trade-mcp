@@ -341,6 +341,104 @@ def _trade_lifecycle(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 
+def _csv_clock_check(files_dir: str, symbol: str) -> dict[str, Any] | None:
+    """Is the exported M1 CSV really UTC, or is it broker server time?
+
+    The layout's bad hours are learnt offline from ``<symbol>_m1_*.csv``. That
+    export converts bar times with ``TimeCurrent() - TimeGMT()``; inside the
+    terminal TimeGMT() follows the terminal's own clock, which under Wine is
+    wrong. When it is wrong the CSV is stamped ahead of UTC by the broker
+    offset, every learnt hour moves with it — and the live trader then refuses
+    the honest hour.
+
+    The measurement needs no market calendar: the newest bar in a file cannot be
+    newer than the file itself. ``newest bar: 14:58`` next to ``file mtime:
+    12:58`` means the file is stamped two hours ahead, whatever the header says.
+    """
+    if not files_dir:
+        return None
+    d = Path(files_dir).expanduser()
+    cands: list[Path] = []
+    for pat in (f"{symbol}_m1_*.csv", f"{symbol}_M1*.csv", f"{symbol}_m1*.csv"):
+        try:
+            cands += list(d.glob(pat))
+        except OSError:
+            continue
+    if not cands:
+        return None
+    path = max(cands, key=lambda p: p.stat().st_mtime)
+    best = None
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            fh.seek(max(0, size - 8192))
+            tail = fh.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+    for raw in reversed(tail.splitlines()):
+        line = raw.strip()
+        if not line or not line[0].isdigit():
+            continue
+        head = line.split(";")[0].split("\t")[0].split(",")[0].strip()
+        stamp = cl._parse_ts(head.replace(" ", "T") + "+00:00") if " " in head else None
+        if stamp is None:
+            continue
+        best = stamp
+        break
+    if best is None:
+        return None
+    mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
+    ahead_min = round((best - mtime).total_seconds() / 60.0, 1)
+    offset = cl_round = int(round(ahead_min / 15.0)) * 15 * 60
+    return {
+        "file": path.name,
+        "last_bar_as_stamped": best.strftime("%Y-%m-%d %H:%M:%S"),
+        "file_mtime": mtime.strftime("%Y-%m-%d %H:%M:%S"),
+        "ahead_minutes": ahead_min,
+        "likely_offset_seconds": (cl_round if abs(cl_round) >= 900 else 0),
+        "verdict": ("stamped ahead by %.0f min -> this file is broker SERVER time, "
+                    "not UTC; every hour learnt from it is shifted by that amount"
+                    % ahead_min) if ahead_min > 5 else
+                   ("consistent with UTC (within 5 min of the file's own timestamp)"),
+    }
+
+
+def _engine_status(base: Path, lines: list[str], layout: dict[str, Any],
+                   now: datetime) -> dict[str, Any]:
+    """One honest line per symbol: is it running, live, laid out, trading?
+
+    "The app must trade all four symbols in MetaTrader, not on paper" needs a
+    fact per symbol, not a promise: the engine's own LIVE line (dry_run flag),
+    how old its log is, whether a STOP file is holding it, and whether the
+    layout it will obey exists.
+    """
+    live_line = ""
+    started = ""
+    last_ts = None
+    for ln in lines:
+        if "LIVE on " in ln:
+            live_line = ln
+        if "new process" in ln:
+            started = ln[1:ln.index("]")] if ln.startswith("[") else ""
+        if ln.startswith("["):
+            stamp = cl._parse_ts(ln[1:ln.index("]")]) if "]" in ln else None
+            if stamp and (last_ts is None or stamp > last_ts):
+                last_ts = stamp
+    return {
+        "last_line_utc": last_ts.strftime("%Y-%m-%d %H:%M:%S") if last_ts else None,
+        "last_line_age_minutes": (round((now - last_ts).total_seconds() / 60.0, 1)
+                                  if last_ts else None),
+        "started_utc": started,
+        "live_line": live_line.strip(),
+        "live": "dry_run=False" in live_line,
+        "dry_run": ("dry_run=True" in live_line) if live_line else None,
+        "stop_file": (base / "STOP").exists(),
+        "layout_exists": bool(layout),
+        "layout_mothers": layout.get("mothers"),
+    }
+
+
 def _open_positions(files_dir: str, offset: int | None) -> dict[str, Any]:
     """Positions that are STILL OPEN right now — the trades that never closed.
 
@@ -500,6 +598,8 @@ def shadow_audit(root: Path, *, hours: float = 24.0, symbol: str = "ALL",
             "bad_buckets": layout.get("bad_buckets") or {},
             "logged_session_math": logged_shift,
             "logged_spread": logged_spread,
+            "status": _engine_status(base, lines, layout, datetime.now(timezone.utc)),
+            "csv_clock": _csv_clock_check(files_dir, sym),
             "trade_lifecycle": _trade_lifecycle(audit.get("all_events") or []),
             "loss_streak": state.get("loss_streak"),
             "triggers": (state.get("triggers") or [])[-5:],

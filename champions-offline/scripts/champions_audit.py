@@ -93,6 +93,28 @@ def main(argv=None) -> int:
         print()
         print(f"== {symbol}  ({eng['state_dir']}, {eng['log_lines']} log lines from "
               f"{len(files)} file(s): {', '.join(files) or '-'})")
+        st = eng.get("status") or {}
+        if st:
+            bits = []
+            if st.get("dry_run") is True:
+                bits.append("PAPER — the engine is running with dry_run=True: "
+                            "it never sends an order to MetaTrader")
+            elif st.get("live") is True:
+                bits.append("LIVE — dry_run=False: orders go to MetaTrader")
+            else:
+                bits.append("not started (no LIVE line)")
+            if st.get("stop_file"):
+                bits.append("a STOP file is holding it down")
+            if not st.get("layout_exists"):
+                bits.append("no layout.json — it cannot trade until one exists")
+            if st.get("last_line_age_minutes") is not None:
+                bits.append(f"last log line {st['last_line_age_minutes']:.1f} min ago")
+            print("   engine: " + " | ".join(bits))
+        csvc = eng.get("csv_clock")
+        if csvc:
+            print(f"   csv clock: {csvc['file']} — last bar {csvc['last_bar_as_stamped']}, "
+                  f"file {csvc['file_mtime']} ({csvc['ahead_minutes']:+.1f} min)")
+            print(f"      {csvc['verdict']}")
         print(f"   mothers opened={eng.get('mothers_opened', 0)} "
               f"skipped={eng.get('mothers_skipped', 0)} "
               f"shadow={len(eng.get('shadows') or [])} "
