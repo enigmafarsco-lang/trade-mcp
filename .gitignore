@@ -41,3 +41,6 @@ logs/
 # overwritten by merge").
 champions-offline/live_state*/
 champions-offline/logs/
+
+# Replay scratch (the read-only tape replay writes its state here).
+champions-offline/replay_state/

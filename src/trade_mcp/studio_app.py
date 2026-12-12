@@ -4174,6 +4174,16 @@ def create_studio_server(
                     files_dir=fd,
                 ))
                 return
+            if path == "/api/replay":
+                from trade_mcp import tape_replay as tr
+
+                worker = (qs.get("worker") or ["btc_demo"])[0]
+                hours = _safe_float((qs.get("hours") or ["12"])[0], 12.0) or 12.0
+                fd = (os.environ.get("TRADE_MCP_FILES_DIR")
+                      or os.environ.get("FILES_DIR") or "").strip()
+                self._send_json(tr.replay_for_worker(
+                    root, worker, hours=hours, files_dir=fd or None))
+                return
             if path == "/api/logs":
                 worker = (qs.get("worker") or ["gold_demo"])[0]
                 self._send_json({"worker": worker, "lines": supervisor.get_logs(worker)})

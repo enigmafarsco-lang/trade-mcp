@@ -1,0 +1,566 @@
+"""Replay the LIVE engine over a window of saved M1 bars — read-only.
+
+The question this answers, in the operator's words (2026-12-11): *if the engine
+had been running for the last N hours, on the data that is already on disk,
+would it have traded — and where?*
+
+It is the same `ChampionsPaperEngine` the live trader runs, with the same layout
+(candles + bad-hour buckets) and the same bad-hour veto, fed the saved M1 bars one
+by one exactly like `LiveTrader.feed_m1_bar` does. Nothing is written to MT5:
+the engine opens/closes virtual positions only, and this module never imports the
+bridge to trade.
+
+Where the bars come from, in order:
+  1. the saved M1 CSV export  (``<SYMBOL>_m1_*.csv`` in MQL5/Files)  — written by
+     the EA's own ``rates`` answer, so it can fill a gap in the export;
+  2. if there is no CSV, the EA's own M1 history (``rates`` over the bridge);
+  3. if there are saved tick files (``<SYMBOL>*tick*.csv/jsonl``), they are
+     aggregated into M1 bid bars exactly like ``load_ticks_any`` does.
+
+Saying "I could not" is allowed; saying "no trades" when there was no data is not.
+"""
+
+from __future__ import annotations
+
+import csv
+import glob
+import gzip
+import json
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+ROOT = Path(__file__).resolve().parents[2]
+CHAMPIONS = ROOT / "champions-offline"
+_SCRIPTS = CHAMPIONS / "scripts"
+_UPGRADE = CHAMPIONS / "research" / "champions_upgrade"
+
+import sys  # noqa: E402
+
+for _p in (str(_SCRIPTS), str(_UPGRADE), str(ROOT / "src")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+_CLT = None            # champions_live_trader, imported on first use
+_ROT = None            # run_offline_test (the project's CSV/tick parsers)
+_TRADER_CLS = None     # the read-only subclass of the live trader
+
+
+def _champions():
+    """Import the live trader's modules WITHOUT losing this package.
+
+    ``champions_offline_report`` (pulled in by ``champions_live_trader``)
+    deletes every ``trade_mcp.*`` entry from ``sys.modules`` on purpose, to
+    escape a research snapshot that shadows the real package. Run from inside
+    ``trade_mcp.tape_replay`` that deletion aborts this very import with
+    ``KeyError: 'trade_mcp.tape_replay'`` — so it happens lazily, and the real
+    modules are put back afterwards, keeping every already-imported
+    ``trade_mcp`` module the same object it was.
+    """
+    global _CLT, _ROT
+    if _CLT is None:
+        saved = {k: v for k, v in list(sys.modules.items())
+                 if k == "trade_mcp" or k.startswith("trade_mcp.")}
+        import champions_live_trader as clt
+        import run_offline_test as rot
+        sys.modules.update(saved)
+        _CLT, _ROT = clt, rot
+    return _CLT, _ROT
+
+
+# ------------------------------------------------------------------ data in --
+def _parse_ts(value: str) -> float | None:
+    try:
+        return _champions()[1]._parse_ts(value)     # noqa: SLF001 - shared parser
+    except Exception:                              # noqa: BLE001
+        return None
+
+
+def _open_text(path: Path):
+    return gzip.open(path, "rt") if str(path).endswith(".gz") else open(
+        path, "r", encoding="utf-8-sig")
+
+
+def read_m1_csv(path: Path) -> list[list[float]]:
+    """M1 bars ``[ts,o,h,l,c,vol]`` from a MetaTrader / ExportSymbolsM1 CSV.
+
+    Separators, headers and MetaTrader's angle-bracket headers are all accepted
+    by the project's one loader, so a file written by the EA and a file written
+    by the exporter cannot disagree here.
+    """
+    with _open_text(path) as fh:
+        sample = fh.read(4096)
+    delim = _champions()[1]._sniff_delim(sample)   # noqa: SLF001
+    with _open_text(path) as fh:
+        rows = list(csv.reader(fh, delimiter=delim))
+    rows = [r for r in rows if r and any(str(c).strip() for c in r)]
+    if not rows:
+        return []
+    head = [str(c).strip().strip("<>").strip('"').lower() for c in rows[0]]
+    has_header = "open" in head and "close" in head
+    data = rows[1:] if has_header else rows
+    names = head if has_header else ["date", "time", "open", "high", "low",
+                                     "close", "tick_volume", "vol", "spread"][:len(rows[0])]
+    idx = {n: i for i, n in enumerate(names)}
+
+    def pick(*opts: str) -> int | None:
+        for name in opts:
+            if name in idx:
+                return idx[name]
+        return None
+
+    t_one = pick("time_utc", "datetime", "timestamp")
+    d_col, t_col = pick("date"), pick("time")
+    o, h, l, c = pick("open"), pick("high"), pick("low"), pick("close")
+    v = pick("tick_volume", "volume", "vol")
+    if None in (o, h, l, c):
+        raise ValueError(f"no OHLC columns in {path.name}")
+    if t_one is None and (d_col is None or t_col is None):
+        raise ValueError(f"no time column in {path.name}")
+    bars: list[list[float]] = []
+    for row in data:
+        try:
+            if t_one is not None:
+                ts = _parse_ts(str(row[t_one]))
+            else:
+                ts = _parse_ts(f"{row[d_col]} {row[t_col]}")
+            if ts is None:
+                continue
+            bars.append([float(int(ts)), float(row[o]), float(row[h]),
+                         float(row[l]), float(row[c]),
+                         float(row[v]) if v is not None and str(row[v]).strip() else 0.0])
+        except (ValueError, IndexError):
+            continue
+    return _dedupe(bars)
+
+
+def _dedupe(bars: Iterable[list[float]]) -> list[list[float]]:
+    """Sorted by time, one bar per minute (a file can hold a re-exported tail)."""
+    by_ts: dict[int, list[float]] = {}
+    for b in bars:
+        by_ts[int(b[0])] = b
+    return [by_ts[k] for k in sorted(by_ts)]
+
+
+def csv_candidates(files_dir: Path, symbol: str) -> list[Path]:
+    """The exporter's files for this symbol, newest first (plus ``.gz``)."""
+    out: list[Path] = []
+    for pat in (f"{symbol}_m1_*.csv", f"{symbol}_M1*.csv", f"{symbol}*M1*.csv",
+                f"{symbol}_m1_*.csv.gz"):
+        out.extend(Path(p) for p in glob.glob(str(Path(files_dir) / pat)))
+    seen, uniq = set(), []
+    for p in sorted(out, key=lambda q: q.stat().st_mtime, reverse=True):
+        if p not in seen:
+            seen.add(p)
+            uniq.append(p)
+    return uniq
+
+
+def tick_candidates(files_dir: Path, symbol: str) -> list[Path]:
+    out: list[Path] = []
+    for pat in (f"{symbol}*tick*.csv", f"{symbol}*tick*.jsonl",
+                f"{symbol}*tick*.csv.gz", f"{symbol}*TICK*"):
+        out.extend(Path(p) for p in glob.glob(str(Path(files_dir) / pat)))
+    return sorted({p for p in out if p.is_file()},
+                  key=lambda q: q.stat().st_mtime, reverse=True)
+
+
+# --------------------------------------------------------------- the replay --
+class Tape:
+    """Bars for one symbol, plus where each piece came from."""
+
+    def __init__(self, symbol: str) -> None:
+        self.symbol = symbol
+        self.bars: list[list[float]] = []
+        self.source = ""
+        self.files: list[str] = []
+        self.notes: list[str] = []
+
+    @property
+    def first_utc(self) -> str | None:
+        return _utc(self.bars[0][0]) if self.bars else None
+
+    @property
+    def last_utc(self) -> str | None:
+        return _utc(self.bars[-1][0]) if self.bars else None
+
+
+def _utc(ts: float) -> str:
+    return datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+
+
+def _now_ts() -> float:
+    return time.time()
+
+
+def load_tape(files_dir: str | Path, symbol: str, *,
+              hours: float = 12.0, warmup_days: float = 21.0,
+              rates_fn: Callable[[int], list] | None = None,
+              now_fn: Callable[[], float] = _now_ts) -> Tape:
+    """Bars covering [now-hours-warmup, now] for ``symbol``.
+
+    ``rates_fn(count)`` is the bridge's M1 history (the EA answers it), used only
+    when no saved file has this symbol. It is a callable, not a client, so a test
+    can hand over a list and nothing can trade by accident.
+    """
+    files_dir = Path(files_dir)
+    tape = Tape(symbol=symbol)
+    need_from = now_fn() - (hours + warmup_days * 24.0) * 3600.0
+
+    for path in csv_candidates(files_dir, symbol):
+        try:
+            bars = read_m1_csv(path)
+        except (OSError, ValueError) as exc:
+            tape.notes.append(f"{path.name}: {exc}")
+            continue
+        if not bars:
+            tape.notes.append(f"{path.name}: no parsable M1 rows")
+            continue
+        tape.files.append(str(path))
+        tape.bars = _dedupe(list(tape.bars) + bars)
+        if not tape.source:
+            tape.source = "saved M1 CSV"
+        if tape.bars and tape.bars[-1][0] >= now_fn() - 2 * 3600:
+            break           # one file already reaches "now": later ones add nothing
+    if tape.bars:
+        late = [b for b in tape.bars if b[0] >= need_from]
+        tape.notes.append(
+            f"CSV: {len(tape.bars):,} bars, last {_utc(tape.bars[-1][0])}Z "
+            f"({int(max(0.0, now_fn() - tape.bars[-1][0])) // 60} min old)")
+        if late and tape.bars[0][0] > need_from + 86400:
+            tape.notes.append(
+                f"the CSV starts at {_utc(tape.bars[0][0])}Z: shorter than the "
+                f"{hours:g}h window + {warmup_days:g}d warm-up")
+
+    # Ask the EA for the tail whenever the saved file stops before "now": the
+    # exporter runs when a human runs it, so the last hours are usually missing.
+    stale = not tape.bars or tape.bars[-1][0] < now_fn() - 10 * 60
+    if stale:
+        if not tape.bars and rates_fn is None:
+            tape.notes.append(
+                "no saved M1 CSV for this symbol and no EA to ask "
+                "(run ExportSymbolsM1, or start the Studio)")
+        else:
+            count = int(max(600, min(20000, (hours + 8) * 60 + 600)))
+            try:
+                rows = rates_fn(count)
+            except Exception as exc:                # noqa: BLE001
+                tape.notes.append(f"EA rates() failed: {type(exc).__name__}: {exc}")
+                rows = []
+            bars = _rates_to_bars(rows)
+            if bars:
+                have_last = tape.bars[-1][0] if tape.bars else 0
+                filled = [b for b in bars if b[0] > have_last]
+                if filled:
+                    tape.bars = _dedupe(list(tape.bars) + filled)
+                    tape.notes.append(
+                        f"EA filled {len(filled)} M1 bars after the file's last "
+                        f"bar ({_utc(have_last)}Z -> {_utc(tape.bars[-1][0])}Z)")
+                tape.source = (f"{tape.source} + EA M1 history" if tape.source
+                               else "EA M1 history (rates)")
+
+    if not tape.bars:
+        for path in tick_candidates(files_dir, symbol):
+            try:
+                bars, _spreads, meta = _champions()[1].load_ticks_any(path)
+            except Exception as exc:                # noqa: BLE001
+                tape.notes.append(f"{path.name}: {exc}")
+                continue
+            if bars:
+                tape.files.append(str(path))
+                tape.bars = _dedupe(list(tape.bars) + [[float(int(b[0])), *b[1:]]
+                                                       for b in bars])
+                tape.source = f"saved ticks ({meta.get('source', '')})".strip()
+                break
+    else:
+        extra = tick_candidates(files_dir, symbol)
+        if extra:
+            tape.notes.append(
+                f"{len(extra)} saved tick file(s) found but not needed: the M1 "
+                f"bars already cover the window ({tape.source})")
+
+    while tape.notes and not tape.notes[-1]:
+        tape.notes.pop()
+    return tape
+
+
+def _rates_to_bars(rows: Iterable[dict]) -> list[list[float]]:
+    """EA ``rates`` rows -> bars; the server clock is removed with the offset."""
+    bars: list[list[float]] = []
+    for r in rows or []:
+        try:
+            bars.append([int(round(float(r["time"]))), float(r["open"]),
+                         float(r["high"]), float(r["low"]), float(r["close"]),
+                         float(r.get("tick_volume") or r.get("volume") or 0.0)])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return _dedupe(bars)
+
+
+def _trader_class():
+    """The live trader's own class, subclassed once (import is lazy)."""
+    global _TRADER_CLS
+    if _TRADER_CLS is None:
+        base = _champions()[0].LiveTrader
+
+        class _ReplayTrader(base):                   # noqa: D101
+            """The live trader's bar folding with no broker behind it.
+
+            Only the bookkeeping the engine needs is supplied: it opens virtual
+            positions, and the stop/close calls are recorded instead of sent.
+            """
+
+            def __init__(self, mt5, a):              # noqa: D107 - see LiveTrader
+                self.a = a
+                self.symbol = a.symbol
+                self.state_dir = Path(a.state_dir).expanduser()
+                self.state_dir.mkdir(parents=True, exist_ok=True)
+                self.log_file = self.state_dir / "replay.log"
+                self.state = {"loss_streak": 0, "triggers": [], "stats": {}}
+                self.layout = None
+                self.eng = None
+                self.spec = None
+                self.sym = None
+                self.multiplier = 1.0
+                self.digits = 2
+                self.vol_min = 0.01
+                self.vol_max = 1.0
+                self.vol_step = 0.01
+                self.mothers = {}
+                self.b5 = self.b15 = self.b60 = None
+                self.m5, self.m15, self.h1 = [], [], []
+                self.last_fed_ts = 0
+                self.last_bid = 0.0
+                self.last_ask = 0.0
+                self.last_tick_ts = 0.0
+                self.server_offset = 0.0
+                self.server_offset_source = "not needed (bars are already UTC)"
+                self.warmup = True
+                self._last_reconcile = 0.0
+                self._loops = 0
+                self.stop_requested = False
+                self._log_lines = []
+                self._ea_down_since = None
+                self._ea_notice_at = 0.0
+                self.last_account = None
+                self.orders = []                     # what it WOULD have sent
+
+            # ---- no broker -------------------------------------------------
+            def our_positions(self):                 # noqa: D102
+                return []
+
+            def broker_positions(self):              # noqa: D102
+                return []
+
+            def log(self, msg):                      # noqa: D102 - memory only
+                self._log_lines.append(msg)
+
+            def open_broker(self, *, side, volume, sl, tp, magic, comment):  # noqa: D102
+                ticket = 900000 + len(self.orders) + 1
+                self.orders.append({"opened_at": float(self.last_fed_ts),
+                                    "side": side, "volume": float(volume),
+                                    "sl": float(sl), "magic": int(magic),
+                                    "comment": comment, "ticket": ticket})
+                return ticket
+
+            def close_ticket(self, ticket, why):     # noqa: D102
+                for o in self.orders:
+                    if o["ticket"] == int(ticket) and "closed_at" not in o:
+                        o["closed_at"] = float(self.last_fed_ts)
+                        o["why_closed"] = why
+                        break
+
+            def stop_and_exit(self, how):            # noqa: D102
+                self.stop_requested = True
+                return 0
+
+        _TRADER_CLS = _ReplayTrader
+    return _TRADER_CLS
+
+
+def replay_window(files_dir: str | Path, symbol: str, *,
+                  hours: float = 12.0, warmup_days: float = 21.0,
+                  layout: dict | None = None, risk: float = 1.5,
+                  capital: float = 1000.0, commission: float = 7.0,
+                  min_h1_atr: float | None = None,
+                  rates_fn: Callable[[int], list] | None = None,
+                  symbol_spec: dict[str, Any] | None = None,
+                  now_fn: Callable[[], float] = _now_ts,
+                  log_fn: Callable[[str], None] | None = None) -> dict[str, Any]:
+    """Replay the live engine over the last ``hours`` and report what it did."""
+    log = log_fn or (lambda _m: None)
+    tape = load_tape(files_dir, symbol, hours=hours, warmup_days=warmup_days,
+                     rates_fn=rates_fn, now_fn=now_fn)
+    out: dict[str, Any] = {
+        "ok": False, "symbol": symbol, "hours": hours,
+        "source": tape.source, "files": tape.files, "notes": list(tape.notes),
+        "authoritative": False,
+        "disclaimer": ("read-only replay on saved bars: not one order is sent to "
+                       "MetaTrader; it only reports what the engine would have done"),
+    }
+    if not tape.bars:
+        out["error"] = (f"no saved M1 data for {symbol} "
+                        f"(run ExportSymbolsM1, or start the Studio so the EA can "
+                        f"serve its own M1 history)")
+        out["data"] = {"bars": 0, "first_utc": None, "last_utc": None}
+        return out
+    bars = tape.bars
+    now = float(now_fn())
+    lo = now - float(hours) * 3600.0
+    if layout is None:
+        out["error"] = (f"no layout for {symbol} yet (champions-offline/live_state*/"
+                        f"layout.json): start the engine once so the children "
+                        f"candles and bad hours exist")
+        return out
+    if layout.get("symbol") and str(layout["symbol"]) != symbol:
+        out["notes"].append(f"WARNING: layout symbol {layout['symbol']} != {symbol}")
+
+    clt = _champions()[0]
+    cor = clt.cor
+
+    ad = clt.argparse.Namespace(                # the live trader's own switches
+        symbol=symbol, dry_run=True, state_dir=str(tape_dir(symbol)),
+        magic_mother=0, magic_child=0, capital=capital, risk=risk,
+        min_h1_atr=float(min_h1_atr or 0.0), no_chain=True, max_spread=0.0,
+        layout_file="", history_csv="", poll=0.0, ea_wait=0.0,
+        warmup_bars=0, refresh_layout=False, layout_only=False, files_dir="",
+    )
+    trader = _trader_class()(None, ad)
+    trader.layout = layout
+    # The sizing numbers must be the broker's own: the live trader reads them
+    # from symbol_info, and a replay on invented contract_size / tick_value
+    # would size every lot wrong while still looking "successful".
+    spec = dict(symbol_spec or {})
+    from trade_mcp.daytrade_paper import audit_symbol_spec
+
+    try:
+        audit = audit_symbol_spec(spec)
+    except (ValueError, TypeError) as exc:
+        out["error"] = (f"symbol spec unavailable ({exc}) — lot sizes cannot be "
+                        f"verified, so this replay would be a guess")
+        out["needs"] = ["symbol_info from the EA (start MT5 + the Studio once)"]
+        return out
+    if audit.get("warning"):
+        out["notes"].append(audit["warning"][:300])
+    spec.setdefault("user_modified", True)
+    trader.spec = spec
+    closes = [b[4] for b in bars]
+    median_close = sorted(closes)[len(closes) // 2] if closes else 0.0
+    atr = float(min_h1_atr) if min_h1_atr else (
+        5.0 if "XAU" in symbol.upper() else median_close * 0.0015)
+    trader.eng = cor.ChampionsPaperEngine(
+        spec=spec, symbol=symbol, enable_accel_engines=False, risk_pct=risk,
+        min_h1_atr=atr, initial_capital_usd=capital)
+    trader.multiplier = float(getattr(trader.eng, "multiplier", 1.0) or 1.0)
+    if not spec.get("digits"):
+        spec["digits"] = 2
+    trader.digits = int(spec.get("digits") or 2)
+    trader.vol_min = float(spec.get("volume_min") or 0.01)
+    trader.vol_step = float(spec.get("volume_step") or 0.01)
+    trader.vol_max = float(spec.get("volume_max") or 1.0)
+
+    # Warm-up exactly like a live start, then trade ONLY inside the window: an
+    # engine that "traded 12 h ago" must not be judged on its first bars.
+    warm = [b for b in bars if b[0] + 60 <= lo]
+    live = [b for b in bars if b[0] + 60 > lo]
+    for b in warm:
+        trader.feed_m1_bar(b)
+    trader.eng.positions.clear()
+    if hasattr(trader.eng, "pending_m5_pullback"):
+        trader.eng.pending_m5_pullback = None
+    trader.warmup = False
+    log(f"warm-up: {len(warm)} bars -> {len(trader.m5)} m5 / {len(trader.h1)} h1")
+    for b in live:
+        trader.last_bid = float(b[4])
+        trader.last_ask = float(b[4])
+        trader.feed_m1_bar(b)
+
+    mothers = [o for o in trader.orders if o["magic"] == 0 or
+               o["comment"].startswith("MTH")]
+    children = [o for o in trader.orders if o not in mothers]
+    out.update({
+        "ok": True,
+        "data": {"bars": len(bars), "in_window": len(live),
+                 "first_utc": tape.first_utc, "last_utc": tape.last_utc,
+                 "window_from_utc": _utc(lo)},
+        "mothers": len(mothers),
+        "children": len(children),
+        "orders": len(trader.orders),
+        "trades": [_trade_row(o) for o in trader.orders],
+        "layout": {"candles": layout.get("candles"),
+                   "bad_buckets": layout.get("bad_buckets"),
+                   "mothers_in_layout": layout.get("mothers")},
+        "engine_log": trader._log_lines[-80:],
+        "authoritative": not (tape.source.startswith("EA raw")),
+    })
+    if not live:
+        out["ok"] = False
+        out["error"] = (f"the saved data ends at {tape.last_utc}Z but the "
+                        f"{hours:g}h window ends at {_utc(now)}Z: no bar for this "
+                        f"window (the CSV is older than the window)")
+    return out
+
+
+def _trade_row(o: dict[str, Any]) -> dict[str, Any]:
+    return {"opened_utc": _utc(o["opened_at"]), "side": o["side"],
+            "volume": o["volume"], "sl": o["sl"], "comment": o["comment"],
+            "closed_utc": (_utc(o["closed_at"]) if "closed_at" in o else None),
+            "why_closed": o.get("why_closed")}
+
+
+def tape_dir(symbol: str) -> Path:
+    """Replay state lives apart from the live engine's, so nothing is mixed."""
+    return CHAMPIONS / "replay_state" / symbol.replace("/", "_")
+
+
+def replay_for_worker(root: Path, worker: str, *, hours: float = 12.0,
+                      files_dir: str | None = None,
+                      rates_fn: Callable[[int], list] | None = None,
+                      symbol_spec: dict[str, Any] | None = None,
+                      now_fn: Callable[[], float] = _now_ts) -> dict[str, Any]:
+    """Replay one champion worker (gold/brent/btc/eth) from the Studio."""
+    info = {
+        "gold_demo": ("XAUUSD_i", "live_state"),
+        "brent_demo": ("BRN_i", "live_state_brent"),
+        "btc_demo": ("BITCOIN_i", "live_state_btc"),
+        "eth_demo": ("ETHEREUM_i", "live_state_eth"),
+    }.get(worker)
+    if not info:
+        return {"ok": False, "error": f"unknown champion worker: {worker}"}
+    symbol, subdir = info
+    layout_path = Path(root) / "champions-offline" / subdir / "layout.json"
+    layout = None
+    if layout_path.is_file():
+        try:
+            layout = json.loads(layout_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            layout = None
+    fd = files_dir or ""
+    if not fd:
+        import os
+        fd = (os.environ.get("TRADE_MCP_FILES_DIR") or os.environ.get("FILES_DIR") or "")
+    if not fd:
+        return {"ok": False, "worker": worker, "symbol": symbol,
+                "error": "MQL5/Files is unknown (set TRADE_MCP_FILES_DIR)"}
+    spec: dict[str, Any] = {}
+    if symbol_spec:
+        spec = dict(symbol_spec)
+    else:
+        try:                                 # read-only: one symbol_info question
+            from trade_mcp.bridge.file import FileBridge
+
+            spec = dict(FileBridge(fd, timeout=8.0).request("symbol_info",
+                                                            symbol=symbol) or {})
+        except Exception as exc:              # noqa: BLE001
+            res = replay_window(fd, symbol, hours=hours, layout=layout,
+                                rates_fn=rates_fn, now_fn=now_fn)
+            res.setdefault("notes", []).append(
+                f"symbol_info from the EA failed: {type(exc).__name__}: {exc}")
+            res.update({"worker": worker, "symbol": symbol})
+            return res
+    res = replay_window(fd, symbol, hours=hours, layout=layout,
+                        rates_fn=rates_fn, symbol_spec=spec, now_fn=now_fn)
+    res["worker"] = worker
+    res["layout_file"] = str(layout_path) if layout_path.is_file() else None
+    return res

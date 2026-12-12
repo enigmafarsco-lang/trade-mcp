@@ -1082,10 +1082,19 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
             <span id="engAutoPill" class="pill pill-idle" title="وضعیت روشن‌شدن خودکار موتورها">Engines: —</span>
             <button class="zoom-btn" id="btnCopyEngLog" onclick="copyEngineLog()" title="همه‌ی خطوط همین موتور در حافظه کپی می‌شود">📋 کپی کل لاگ</button>
             <button class="zoom-btn" id="btnCopyEngEvents" onclick="copyEngineEvents()" title="فقط جدول رویدادهای مهم (بدون خطاهای تکراری)">📋 کپی رویدادها</button>
+            <select id="replayHours" class="zoom-btn" title="بازهٔ بازپخش روی دادهٔ ذخیره‌شده">
+              <option value="6">۶ ساعت</option>
+              <option value="12" selected>۱۲ ساعت</option>
+              <option value="24">۲۴ ساعت</option>
+              <option value="72">۳ روز</option>
+            </select>
+            <button class="zoom-btn" onclick="runTapeReplay()"
+                    title="همین موتور روی M1/تیک‌های ذخیره‌شده: چه معامله‌ای می‌کرد؟ هیچ سفارشی به متاتریدر نمی‌رود">▶ بازپخش روی دادهٔ ذخیره‌شده</button>
             <button class="zoom-btn" id="btnDownloadEngLog" onclick="downloadEngineLog()" title="ذخیره‌ی فایل log کامل">⤓ فایل</button>
             <button class="zoom-btn" onclick="fetchEngineLog()">Refresh</button>
           </div>
         </div>
+        <div class="sub-clock" id="replayBox" style="padding:6px 0;display:none;white-space:pre-wrap"></div>
         <div class="log-tabs">
           <button class="sym-tab active" data-englog="gold_demo" onclick="selectEngineLog('gold_demo', this)">Gold MT5 Demo</button>
           <button class="sym-tab" data-englog="brent_demo" onclick="selectEngineLog('brent_demo', this)">Brent MT5 Demo</button>
@@ -3140,6 +3149,35 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     // MetaTrader is the thing that runs the EA. If it is closed the EA cannot
     // answer, and the engines just wait — so the panel carries the button that
     // opens it (2026-12-11: MT5 was closed and nothing reopened it).
+    // The question behind this button: "on the M1 and ticks that are already
+    // saved, could this engine have traded the last N hours?"  Read-only.
+    async function runTapeReplay() {
+      const box = document.getElementById("replayBox");
+      const worker = selectedEngineLog;
+      const hours = document.getElementById("replayHours").value;
+      box.style.display = "block";
+      box.textContent = `بازپخش ${worker} روی ${hours} ساعت گذشته… (هیچ سفارشی ارسال نمی‌شود)`;
+      try {
+        const resp = await fetch(`/api/replay?worker=${encodeURIComponent(worker)}&hours=${hours}`, { cache: "no-store" });
+        const d = await resp.json();
+        const lines = [];
+        lines.push(`منبع داده: ${d.source || "—"}`);
+        if (d.data) lines.push(`داده: ${d.data.bars} بار، ${d.data.first_utc}Z .. ${d.data.last_utc}Z  ·  داخل پنجره: ${d.data.in_window}`);
+        (d.notes || []).forEach(n => lines.push(`• ${n}`));
+        if (!d.ok) {
+          lines.push(`نمی‌شود بازپخش کرد: ${d.error || "دلیل نامعلوم"}`);
+        } else {
+          lines.push(`مادرها ${d.mothers} · فرزندها ${d.children} · سفارش‌ها ${d.orders}`);
+          (d.trades || []).slice(0, 15).forEach(t => lines.push(
+            `  ${t.opened_utc}Z ${t.side} ${t.volume} sl=${t.sl} ${t.comment} → ${t.closed_utc || "باز"} ${t.why_closed || ""}`));
+          if (!(d.trades || []).length) lines.push("  صفر سفارش: با این داده هنوز معامله‌ای نمی‌کرد (داده و layout بالا مدرکش است)");
+        }
+        box.textContent = lines.join("\n");
+      } catch (e) {
+        box.textContent = "ارتباط با Studio قطع شد";
+      }
+    }
+
     async function openMt5() {
       const btn = document.getElementById("engLogMt5");
       if (btn) btn.disabled = true;

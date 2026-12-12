@@ -1,0 +1,210 @@
+"""Replaying the live engine on SAVED data — and never claiming more than that.
+
+The operator's question (2026-12-11): "the engine could have traded the last 12
+hours on the saved M1 and tick data" — i.e. judge the 12 hours on the bars that
+are actually on disk, read-only, without waiting for the terminal.
+
+The rules these tests lock:
+  * nothing is sent to MetaTrader (the replay's "broker" only records);
+  * the window is warm-started exactly like a live start, then only bars inside
+    the window may produce orders;
+  * "no data" and "old data" are reported as such — never as "0 trades today";
+  * lots are sized from the broker's own symbol spec, or the replay refuses.
+"""
+from __future__ import annotations
+
+import json
+import random
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from trade_mcp import tape_replay as tr  # noqa: E402
+
+NOW = 1765468800.0          # 2025-12-11 16:00Z, a fixed clock for the fixtures
+SPEC = {"trade_contract_size": 1.0, "trade_tick_size": 0.01,
+        "trade_tick_value": 1.0, "point": 0.01, "digits": 2,
+        "volume_min": 0.01, "volume_step": 0.01, "volume_max": 10.0,
+        "currency_profit": "USD"}
+LAYOUT = {"version": 1, "symbol": "BITCOIN_i", "mothers": 10,
+          "candles": {"1": 1.0, "2": 1.0, "3": 1.0},
+          "bad_buckets": {"asia": [], "london": [], "ny": []}, "min_r": 0.0}
+
+
+def _write_csv(path: Path, *, days: float = 20.0, seed: int = 3,
+               now: float = NOW) -> int:
+    rnd = random.Random(seed)
+    px = 40000.0
+    rows = ["<DATE>,<TIME>,<OPEN>,<HIGH>,<LOW>,<CLOSE>,<TICKVOL>,<VOL>,<SPREAD>"]
+    t = now - days * 86400
+    while t < now - 60:
+        drift = 6.0 if (t // 3600) % 3 else -5.0
+        o = px
+        c = o + drift + rnd.gauss(0, 3)
+        hi = max(o, c) + abs(rnd.gauss(0, 2))
+        lo = min(o, c) - abs(rnd.gauss(0, 2))
+        px = c
+        rows.append(f"{time.strftime('%Y.%m.%d', time.gmtime(t))},"
+                    f"{time.strftime('%H:%M:%S', time.gmtime(t))},"
+                    f"{o:.2f},{hi:.2f},{lo:.2f},{c:.2f},{rnd.randint(5, 80)},0,20")
+        t += 60
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return len(rows) - 1
+
+
+def test_the_replay_reads_the_exporter_csv(tmp_path):
+    files = tmp_path / "MQL5" / "Files"
+    files.mkdir(parents=True)
+    n = _write_csv(files / "BITCOIN_i_m1_2024_2026.csv", days=2)
+    tape = tr.load_tape(files, "BITCOIN_i", hours=12, warmup_days=1,
+                        now_fn=lambda: NOW)
+    assert tape.source == "saved M1 CSV"
+    assert len(tape.bars) == n                    # every row parsed
+    assert tape.bars[0][0] < tape.bars[-1][0]     # sorted
+    assert tape.last_utc.endswith("15:58")        # last closed M1 bar
+
+
+def test_the_csv_loader_accepts_the_ea_style_and_the_exness_style(tmp_path):
+    """Two writers, one loader: a comma header and a semicolon time_utc file."""
+    a = tmp_path / "BITCOIN_i_m1_a.csv"
+    a.write_text("Date,Time,Open,High,Low,Close,TickVolume\n"
+                 "2025.12.10,10:00,40000,40010,39990,40005,12\n")
+    b = tmp_path / "BITCOIN_i_m1_b.csv"
+    b.write_text("time_utc,open,high,low,close,spread_points\n"
+                 "2025-12-10 10:01:00,40005,40015,39995,40010,20\n")
+    bars_a = tr.read_m1_csv(a)
+    bars_b = tr.read_m1_csv(b)
+    assert bars_a and bars_a[0][4] == 40005.0
+    assert bars_b and bars_b[0][1] == 40005.0
+
+
+def test_a_gap_in_the_export_is_filled_from_the_ea(tmp_path):
+    """Saved data that stops early is completed by the EA's own M1 history."""
+    files = tmp_path / "MQL5" / "Files"
+    files.mkdir(parents=True)
+    _write_csv(files / "BITCOIN_i_m1_2024_2026.csv", days=3, now=NOW - 6 * 3600)
+    asked: list[int] = []
+
+    def rates(count):
+        asked.append(count)
+        out = []
+        t = NOW - 6 * 3600
+        px = 40200.0
+        while t < NOW - 60:
+            out.append({"time": t, "open": px, "high": px + 5, "low": px - 5,
+                        "close": px + 1, "tick_volume": 10})
+            px += 1
+            t += 60
+        return out
+
+    tape = tr.load_tape(files, "BITCOIN_i", hours=12, warmup_days=1,
+                        rates_fn=rates, now_fn=lambda: NOW)
+    assert asked, "the EA must be asked to fill the hole"
+    assert tape.bars[-1][0] >= NOW - 120, "the missing hours must be filled"
+
+
+def test_saved_ticks_are_aggregated_when_there_is_no_csv(tmp_path):
+    files = tmp_path / "MQL5" / "Files"
+    files.mkdir(parents=True)
+    path = files / "BITCOIN_i_ticks.csv"
+    rows = ["time,bid,ask"]
+    t = NOW - 3600
+    while t < NOW - 60:
+        for k in range(3):
+            rows.append(f"{time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(t + k))},"
+                        f"{40000 + k}, {40001 + k}")
+        t += 60
+    path.write_text("\n".join(rows) + "\n")
+    tape = tr.load_tape(files, "BITCOIN_i", hours=12, warmup_days=1,
+                        now_fn=lambda: NOW)
+    assert tape.source.startswith("saved ticks")
+    assert tape.bars and len(tape.bars) >= 55
+
+
+def test_the_replay_trades_inside_the_window_only(tmp_path):
+    files = tmp_path / "MQL5" / "Files"
+    files.mkdir(parents=True)
+    _write_csv(files / "BITCOIN_i_m1_2024_2026.csv")
+    res = tr.replay_window(files, "BITCOIN_i", hours=12, layout=LAYOUT,
+                           symbol_spec=SPEC, now_fn=lambda: NOW)
+    assert res["ok"] is True, res
+    assert res["source"] == "saved M1 CSV"
+    window_from = res["data"]["window_from_utc"]
+    for trade in res["trades"]:
+        assert trade["opened_utc"] >= window_from
+    assert res["orders"] == len(res["trades"])
+    # a warm-up ran first: the engine is not judged on its opening bars
+    assert res["data"]["bars"] > res["data"]["in_window"]
+
+
+def test_the_replay_never_touches_the_broker(tmp_path, monkeypatch):
+    """No bridge client may be constructed while replaying."""
+    files = tmp_path / "MQL5" / "Files"
+    files.mkdir(parents=True)
+    _write_csv(files / "BITCOIN_i_m1_2024_2026.csv")
+    import trade_mcp.bridge.file as bridge_file
+
+    def _boom(*a, **k):  # pragma: no cover - must not be reached
+        raise AssertionError("the replay opened a bridge connection")
+
+    monkeypatch.setattr(bridge_file, "FileBridge", _boom)
+    res = tr.replay_window(files, "BITCOIN_i", hours=12, layout=LAYOUT,
+                           symbol_spec=SPEC, now_fn=lambda: NOW)
+    assert res["ok"] is True
+
+
+def test_no_saved_data_is_reported_as_no_data_not_as_no_trades(tmp_path):
+    files = tmp_path / "MQL5" / "Files"
+    files.mkdir(parents=True)
+    res = tr.replay_window(files, "ETHEREUM_i", hours=12, layout=LAYOUT,
+                           symbol_spec=SPEC, now_fn=lambda: NOW)
+    assert res["ok"] is False
+    assert "no saved M1 data" in res["error"]
+    assert res["data"]["bars"] == 0
+
+
+def test_an_old_csv_is_reported_as_old(tmp_path):
+    files = tmp_path / "MQL5" / "Files"
+    files.mkdir(parents=True)
+    _write_csv(files / "BITCOIN_i_m1_2024_2026.csv", days=2, now=NOW - 40 * 3600)
+    res = tr.replay_window(files, "BITCOIN_i", hours=12, layout=LAYOUT,
+                           symbol_spec=SPEC, now_fn=lambda: NOW)
+    assert res["ok"] is False
+    assert "no bar for this window" in res["error"]
+    assert res["data"]["last_utc"]
+
+
+def test_a_missing_layout_is_named(tmp_path):
+    files = tmp_path / "MQL5" / "Files"
+    files.mkdir(parents=True)
+    _write_csv(files / "BITCOIN_i_m1_2024_2026.csv")
+    res = tr.replay_window(files, "BITCOIN_i", hours=12, layout=None,
+                           symbol_spec=SPEC, now_fn=lambda: NOW)
+    assert res["ok"] is False and "no layout" in res["error"]
+
+
+def test_without_the_broker_spec_the_replay_refuses_instead_of_guessing(tmp_path):
+    """Invented contract_size/tick_value would size every lot wrong."""
+    files = tmp_path / "MQL5" / "Files"
+    files.mkdir(parents=True)
+    _write_csv(files / "BITCOIN_i_m1_2024_2026.csv")
+    res = tr.replay_window(files, "BITCOIN_i", hours=12, layout=LAYOUT,
+                           symbol_spec={}, now_fn=lambda: NOW)
+    assert res["ok"] is False
+    assert "spec unavailable" in res["error"]
+    assert res["needs"]
+
+
+def test_the_studio_worker_path_reports_what_it_could_not_do(tmp_path, monkeypatch):
+    fd = tmp_path / "MQL5" / "Files"
+    fd.mkdir(parents=True)
+    res = tr.replay_for_worker(tmp_path, "eth_demo", hours=12, files_dir=str(fd),
+                               now_fn=lambda: NOW)
+    assert res["worker"] == "eth_demo"
+    assert res["symbol"] == "ETHEREUM_i"
+    assert res["ok"] is False and res["error"]
+    assert tr.replay_for_worker(tmp_path, "nope")["ok"] is False

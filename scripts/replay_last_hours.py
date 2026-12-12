@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""اگر موتور در ۱۲ ساعت گذشته روشن بود، روی دادهٔ ذخیره‌شده چه می‌کرد؟
+
+Replay the LIVE champion engine over a window of SAVED data — the M1 export in
+MQL5/Files (or the EA's own M1 history, or saved tick files, in that order) — and
+print what it would have opened. Nothing is sent to MetaTrader: no order, no
+modification, no close.
+
+    python3 scripts/replay_last_hours.py --worker btc_demo --hours 12
+    python3 scripts/replay_last_hours.py --symbol XAUUSD_i --hours 12 --json out.json
+
+Exit codes: 0 = replayed, 2 = no data / no layout (the reason is printed; an
+empty result is never reported as "no trades today").
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+WORKERS = {"gold_demo": "XAUUSD_i", "brent_demo": "BRN_i",
+           "btc_demo": "BITCOIN_i", "eth_demo": "ETHEREUM_i"}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Replay the live engine on saved bars")
+    ap.add_argument("--worker", default="", help="gold_demo|brent_demo|btc_demo|eth_demo")
+    ap.add_argument("--symbol", default="", help="e.g. XAUUSD_i (instead of --worker)")
+    ap.add_argument("--hours", type=float, default=12.0)
+    ap.add_argument("--files-dir", default="")
+    ap.add_argument("--json", default="", help="write the full result here")
+    a = ap.parse_args(argv)
+
+    from trade_mcp import tape_replay as tr
+
+    if a.worker:
+        res = tr.replay_for_worker(ROOT, a.worker, hours=a.hours,
+                                   files_dir=a.files_dir or None)
+    elif a.symbol:
+        fd = (a.files_dir or os.environ.get("TRADE_MCP_FILES_DIR")
+              or os.environ.get("FILES_DIR") or "")
+        if not fd:
+            print("STOP: no MQL5/Files (pass --files-dir or set TRADE_MCP_FILES_DIR)")
+            return 2
+        layout_path = next((p for p in (ROOT / "champions-offline").glob(
+            f"live_state*/layout.json") if json.loads(p.read_text()).get("symbol") == a.symbol),
+            None)
+        layout = json.loads(layout_path.read_text()) if layout_path else None
+        res = tr.replay_window(fd, a.symbol, hours=a.hours, layout=layout)
+    else:
+        print("STOP: pass --worker or --symbol")
+        return 2
+
+    print(f"=== replay {res.get('symbol')} · {a.hours:g}h · source={res.get('source') or '—'}")
+    for note in res.get("notes") or []:
+        print(f"    note: {note}")
+    data = res.get("data") or {}
+    if data:
+        print(f"    data: {data.get('bars')} bars, {data.get('first_utc')} .. "
+              f"{data.get('last_utc')} (window from {data.get('window_from_utc')})")
+    if not res.get("ok"):
+        print(f"CANNOT REPLAY: {res.get('error')}")
+        if a.json:
+            Path(a.json).write_text(json.dumps(res, ensure_ascii=False, indent=1))
+        return 2
+    print(f"    mothers={res.get('mothers')} children={res.get('children')} "
+          f"orders={res.get('orders')}")
+    for t in res.get("trades") or []:
+        print(f"    {t['opened_utc']}  {t['side']:<4} {t['volume']}  sl={t['sl']}  "
+              f"{t['comment']}  -> {t['closed_utc'] or 'still open'} "
+              f"{t.get('why_closed') or ''}")
+    if not res.get("trades"):
+        print("    0 orders in this window — the data and layout above are the proof "
+              "it had a chance to trade")
+    if a.json:
+        Path(a.json).write_text(json.dumps(res, ensure_ascii=False, indent=1))
+        print(f"wrote {a.json}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
