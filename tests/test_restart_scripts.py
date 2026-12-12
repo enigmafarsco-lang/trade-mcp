@@ -287,13 +287,16 @@ def test_the_restart_copies_the_mql5_files_and_says_whether_the_ex5_is_stale(tmp
     assert "NEWER than the compiled" in second
     assert "recompiling it below" in second
 
-    # a copy that differs is never overwritten silently
+    # a copy that differs is never overwritten silently. A file with no inputs
+    # at all is the OLDEST case (the marks test now catches it, 2026-12-12), so
+    # a hand-edited copy is simulated with the same inputs plus a marker line.
     src = scripts / "ExportSymbolsM1.mq5"
-    src.write_text("// someone's older copy\n")
+    src.write_text("// my tuned copy\n"
+                   + "\n".join(f"input int a{i};" for i in range(9)) + "\n")
     third = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, check=True).stdout
     assert "DIFFERS from the repo" in third
     assert "to take the repo version" in third
-    assert "someone's older copy" in src.read_text()
+    assert "my tuned copy" in src.read_text()
 
 
 def test_restart_all_deploys_before_starting():
@@ -393,7 +396,11 @@ def test_an_older_copy_in_mt5_is_replaced_and_kept_as_a_backup(tmp_path):
         capture_output=True, text=True, check=True, env=env).stdout
     assert "OLD copy" in out or "was OLDER" in out
     text = old.read_text()
-    assert text.count("input ") == 7                      # repo version installed
+    # the repo exporter's inputs (8 since 2026-12-12, when the printed-inputs
+    # switch joined InpServerOffsetHours/Auto) — not a literal 7
+    repo_src = (root / "champions-offline" / "research" / "champions_upgrade" /
+                "ExportSymbolsM1.mq5").read_text()
+    assert text.count("\ninput ") == repo_src.count("\ninput ")
     backups = list(scripts.glob("ExportSymbolsM1.mq5.bak-*"))
     assert backups and backups[0].read_text().count("input ") == 5
     assert "compiled -> ExportSymbolsM1.ex5" in out       # and then compiled
@@ -481,3 +488,33 @@ def test_a_replaced_older_copy_is_compiled_immediately(tmp_path):
     i_compile = out.index("compiling it now (no F7 needed)")
     assert i_replace < i_compile
     assert "compiled -> ExportSymbolsM1.ex5" in out
+
+
+def test_a_build_without_the_offset_inputs_is_treated_as_old(tmp_path):
+    """2026-12-12: their dialog had 5 rows and no InpServerOffsetHours.
+
+    Counting only `input` lines made a copy with the two inputs MISSING look
+    "edited by hand" instead of older, so the fixed +2h offset stayed out of
+    their terminal and the export clock went back to being guessed.
+    """
+    import subprocess
+    from pathlib import Path
+    repo = Path(__file__).resolve().parents[1]
+    src = repo / "champions-offline" / "research" / "champions_upgrade" / "ExportSymbolsM1.mq5"
+    dst_dir = tmp_path / "MQL5" / "Scripts"
+    dst_dir.mkdir(parents=True)
+    (dst_dir / "ExportSymbolsM1.mq5").write_text(
+        "input datetime InpFrom = 0;\n"
+        "input datetime InpTo = 0;\n"
+        "input int InpDays = 2;\n"
+        "input string InpSymbols = \"\";\n"
+        "input string InpSuffix = \"_fresh.csv\";\n", encoding="utf-8")
+    helpers = (repo / "scripts" / "lib_mt5_deploy.sh").read_text()
+    assert "InpServerOffsetHours" in helpers          # the mark exists in the helper
+    cmd = (f'. "{repo}/scripts/lib_mt5_deploy.sh"; '
+           f'mql5_deploy_all "{tmp_path / "MQL5" / "Files"}"')
+    (tmp_path / "MQL5" / "Files").mkdir(parents=True, exist_ok=True)
+    out = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True).stdout
+    assert "OLDER" in out and "repo version installed" in out
+    assert "InpPrintInputs" in (dst_dir / "ExportSymbolsM1.mq5").read_text()
+    assert src.read_text().count("\ninput ") == 8      # the exporter's real inputs

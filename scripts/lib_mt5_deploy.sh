@@ -154,6 +154,26 @@ mql5_compile_retry() {
   mql5_compile_one "$mq5" "$terminal_dir" "$label"
 }
 
+# How many marks of "this file knows something newer builds added" it has.
+#
+# Input count alone was too weak (2026-12-12): the operator's dialog showed five
+# rows and no time-offset inputs, because their terminal still ran a build from
+# before the fixed +2h offset existed — so the exported "UTC" was shifted and the
+# replay believed session hours that do not exist. Any distinguishing mark counts
+# now, and the source's count is compared with the copy's, not a literal.
+mql5_marks() {
+  local f="$1" inputs extra
+  [ -f "$f" ] || { echo "0 0"; return; }
+  inputs="$(grep -c '^input' "$f" 2>/dev/null || true)"
+  inputs="${inputs:-0}"
+  extra=0
+  for mark in InpServerOffsetHours InpPrintInputs 'BUILD '; do
+    if grep -q "$mark" "$f" 2>/dev/null; then extra=$((extra + 1)); fi
+  done
+  # two numbers: the input count decides "older"; the marks only break ties
+  echo "$inputs $((inputs + extra))"
+}
+
 # Symbol: path
 mql5_deploy_one() {
   local src="$1" dst_dir="$2" label="$3"
@@ -178,10 +198,14 @@ mql5_deploy_one() {
     #     version, keep the old one as .bak-<stamp>, and say so.
     #   * they declare the same (or more) -> somebody may have edited it. Do not
     #     touch; print both paths.
-    local n_src n_dst
-    n_src="$(grep -c '^input' "$src" 2>/dev/null || echo 0)"
-    n_dst="$(grep -c '^input' "$dst" 2>/dev/null || echo 0)"
-    if [ "$n_dst" -lt "$n_src" ]; then
+    local n_src n_dst m_src m_dst
+    n_src="$(mql5_marks "$src")"
+    n_dst="$(mql5_marks "$dst")"
+    m_src="${n_src#* }"; n_src="${n_src%% *}"
+    m_dst="${n_dst#* }"; n_dst="${n_dst%% *}"
+    # older = fewer inputs, or the same inputs without the newer marks
+    if [ "$n_dst" -lt "$n_src" ] || \
+       { [ "$n_dst" -eq "$n_src" ] && [ "$m_dst" -lt "$m_src" ]; }; then
       local bak="$dst.bak-$(date +%Y%m%d-%H%M%S)"
       if cp "$dst" "$bak" 2>/dev/null && cp "$src" "$dst" 2>/dev/null; then
         printf '  %s: the MT5 copy was OLDER (%s vs %s inputs) -> repo version installed\n' \

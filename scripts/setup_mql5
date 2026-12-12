@@ -28,10 +28,15 @@ cat <<'TXT'
 
 next (one time, in MetaTrader):
   Navigator -> Scripts -> ExportSymbolsM1   (drag on any chart)
-  inputs: InpSymbols=XAUUSD_i,BRN_i,BITCOIN_i,ETHEREUM_i
-          InpFrom=D2024.01.01 00:00, InpTo=0, InpDays=1096
+  the dialog must show EIGHT rows (InpPrintInputs is the last one).
+  For the last ~40 days only (what the paper check needs):
+          InpFrom=D2026.11.10 00:00   (InpDays is then ignored)
+          InpTo=0                      (0 = now)
+          InpSymbols=XAUUSD_i,BRN_i,BITCOIN_i,ETHEREUM_i
+          InpSuffix=_fresh.csv
           InpServerOffsetHours=2, InpServerOffsetAuto=false
-          InpSuffix=_m1_2024_2026.csv
+  A dialog with FIVE rows is an old .ex5: run this script again, it replaces and
+  recompiles it (InpPrintInputs then prints the inputs of the running build).
   it prints "DONE: N/N symbols exported" in the Experts tab.
 then:
   bash scripts/restart_all          # engines start on the fresh layout

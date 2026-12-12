@@ -38,20 +38,26 @@
 //+------------------------------------------------------------------+
 #property script_show_inputs
 #property strict
-#property version   "2026.12.11"
-#property description "M1 export, read-only (no orders). 7 inputs: InpServerOffsetHours, InpServerOffsetAuto, InpFrom, InpTo, InpDays, InpSymbols, InpSuffix"
-// If you see FEWER than 7 inputs in the dialog, MetaTrader is running an older
-// copy from ITS OWN MQL5/Scripts folder — not this file. bash scripts/restart_all
-// copies this source into that folder and prints whether the .ex5 is stale;
-// then MetaEditor (F4) -> F7. A script that is only copied is not runnable.
+#property version   "2026.12.12"
+#property description "M1 export, read-only (no orders). 8 inputs: InpFrom, InpTo, InpDays, InpSymbols, InpSuffix, InpServerOffsetHours, InpServerOffsetAuto, InpPrintInputs"
+// THE INPUTS ARE ORDERED BY WHAT THE OPERATOR ACTUALLY SETS. 2026-12-12: the
+// dialog on their machine showed FIVE rows (start, end, days, symbols, suffix)
+// while the source here had seven, because MT5 keeps the .ex5 that was
+// compiled from an older source: InpServerOffsetHours/Auto were introduced in
+// 66741ba, so a five-row dialog IS the old build, and the fixed +2h offset that
+// keeps the export's clock honest was silently missing. The two offset inputs
+// are now the last user inputs, and InpPrintInputs=true prints every input the
+// running .ex5 has, so "which build am I running?" is answered in Experts
+// instead of guessed from the number of rows.
 
-input double   InpServerOffsetHours = 2.0;        // broker server minus UTC (hours); this account: +2
-input bool     InpServerOffsetAuto  = false;      // true = use TimeGMT (can be wrong under Wine)
 input datetime InpFrom    = D'2024.01.01 00:00'; // range start (server time); 0 = use InpDays
 input datetime InpTo      = 0;                   // range end (server time); 0 = now
 input int      InpDays    = 1096;                // fallback days when InpFrom=0
 input string   InpSymbols = "";                  // comma-separated; EMPTY = all Market Watch symbols
 input string   InpSuffix  = "_m1_2024_2026.csv"; // output suffix in MQL5/Files
+input double   InpServerOffsetHours = 2.0;        // broker server minus UTC (hours); this account: +2
+input bool     InpServerOffsetAuto  = false;      // true = use TimeGMT (can be wrong under Wine)
+input bool     InpPrintInputs       = true;       // print every input of THIS compiled build
 
 string Sanitize(string s)
 {
@@ -201,6 +207,22 @@ void OnStart()
       : (long)((double)InpServerOffsetHours * 3600.0);
    Print("server_time -> UTC offset: ", (int)server_offset_seconds, "s (",
          (InpServerOffsetAuto ? "AUTO from TimeGMT - can be wrong" : "FIXED input"), ")");
+   if(InpPrintInputs)
+   {
+      // One line per input, printed by the build that is actually running: if
+      // this line is missing from Experts, the .ex5 is older than the source.
+      Print("BUILD ", __FILE__, " v", "2026.12.12", " — inputs of THIS .ex5:");
+      Print("  InpFrom=", TimeToString(InpFrom), " InpTo=", TimeToString(InpTo),
+            " InpDays=", InpDays);
+      Print("  InpSymbols=", InpSymbols, " InpSuffix=", InpSuffix);
+      Print("  InpServerOffsetHours=", DoubleToString(InpServerOffsetHours, 2),
+            " InpServerOffsetAuto=", (InpServerOffsetAuto ? "true" : "false"));
+      Print("  (a dialog with fewer than 8 rows runs an OLDER .ex5: ",
+            "cp + compile with bash scripts/setup_mql5)");
+   }
+   if(InpFrom > 0 && InpDays != 1096)
+      Print("note: InpDays is ignored because InpFrom is set (InpFrom=",
+            TimeToString(InpFrom), ") — one of the two decides the range");
 
    string syms[];
    int n = 0;
