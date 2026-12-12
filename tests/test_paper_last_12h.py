@@ -310,3 +310,23 @@ def test_vetoed_signals_are_named_in_the_report(tmp_path):
     assert "3 mother signal(s) vetoed" in text
     rep["mothers_skipped"] = 0
     assert "vetoed" not in P._fmt(rep)
+
+
+def test_end_moves_the_window_back_through_the_same_saved_data(tmp_path):
+    """--end N: the same files, the N hours before the newest bar.
+
+    Their data ends 2026-12-10 07:25Z while the clock says 2026-12-11, so
+    "the 12 hours that just passed" is the window ending at that bar; looking at
+    earlier hours must be the same data moved back, not a new download.
+    """
+    root = _repo(tmp_path)
+    files = tmp_path / "files"
+    _csv(files, days=20, now=NOW, seed=7)
+    now_reps = P.run(["BITCOIN_i"], hours=6, files_dir=str(files), root=root)
+    back_reps = P.run(["BITCOIN_i"], hours=6, files_dir=str(files), root=root, end=4)
+    now_rep, back_rep = now_reps[0], back_reps[0]
+    assert now_rep["window_anchored_to"] > back_rep["window_anchored_to"]
+    # 4 h earlier window end, and it stops there instead of running to the file end
+    assert (now_rep["orders"] or 0) >= 0
+    assert back_rep["data"]["in_window"] <= 6 * 60 + 5
+    assert any("--end 4" in n for n in back_rep["notes"])

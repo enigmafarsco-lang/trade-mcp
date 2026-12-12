@@ -783,12 +783,24 @@ def replay_window(files_dir: str | Path, symbol: str, *,
                   min_h1_atr: float | None = None,
                   rates_fn: Callable[[int], list] | None = None,
                   symbol_spec: dict[str, Any] | None = None,
+                  end_ts: float | None = None,
                   now_fn: Callable[[], float] = _now_ts,
                   log_fn: Callable[[str], None] | None = None) -> dict[str, Any]:
-    """Replay the live engine over the last ``hours`` and report what it did."""
+    """Replay the live engine over the last ``hours`` and report what it did.
+
+    The window ends at ``now_fn()`` by default. ``end_ts`` asks the callers of
+    the API for a window that ends somewhere else (the same saved data, older
+    hours), and then the tape is cut for that end instead of the wall clock.
+    """
     log = log_fn or (lambda _m: None)
-    tape = load_tape(files_dir, symbol, hours=hours, warmup_days=warmup_days,
-                     rates_fn=rates_fn, now_fn=now_fn)
+    if end_ts:
+        # read what lies after this window too (warm-up is behind it, but the
+        # file's tail is what tells us the file is the right one)
+        tape = load_tape(files_dir, symbol, hours=hours, warmup_days=warmup_days,
+                         rates_fn=rates_fn, now_fn=lambda: float(end_ts))
+    else:
+        tape = load_tape(files_dir, symbol, hours=hours, warmup_days=warmup_days,
+                         rates_fn=rates_fn, now_fn=now_fn)
     out: dict[str, Any] = {
         "ok": False, "symbol": symbol, "hours": hours,
         "source": tape.source, "files": tape.files, "notes": list(tape.notes),
@@ -802,7 +814,7 @@ def replay_window(files_dir: str | Path, symbol: str, *,
         out["data"] = {"bars": 0, "first_utc": None, "last_utc": None}
         return out
     bars = tape.bars
-    now = float(now_fn())
+    now = float(end_ts or now_fn())
     lo = now - float(hours) * 3600.0
     if layout is None:
         out["error"] = (f"no layout for {symbol} yet (champions-offline/live_state*/"
@@ -859,7 +871,10 @@ def replay_window(files_dir: str | Path, symbol: str, *,
     # Warm-up exactly like a live start, then trade ONLY inside the window: an
     # engine that "traded 12 h ago" must not be judged on its first bars.
     warm = [b for b in bars if b[0] + 60 <= lo]
-    live = [b for b in bars if b[0] + 60 > lo]
+    # A window that ends BEFORE the data (--end 3) stops there: the bars after
+    # the window are not traded on, they only exist to prove the file is the one
+    # holding the newest data.
+    live = [b for b in bars if b[0] + 60 > lo and b[0] <= now]
     for b in warm:
         trader.feed_m1_bar(b)
     trader.eng.positions.clear()
@@ -884,7 +899,8 @@ def replay_window(files_dir: str | Path, symbol: str, *,
                  # the window is the last `hours` of DATA: its last bar is the
                  # newest saved one, so partial trailing minutes are not a hole
                  "coverage": coverage_note((b[0] for b in live), lo,
-                                           float(bars[-1][0]), float(hours))},
+                                           min(float(bars[-1][0]), now),
+                                           float(hours))},
         "mothers": len(mothers),
         "children": len(children),
         "orders": len(trader.orders),

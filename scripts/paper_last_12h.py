@@ -55,6 +55,8 @@ def parse_args(argv=None):
     ap.add_argument("--root", default="", help="checkout to read layouts/logs from")
     ap.add_argument("--now", type=float, default=0.0,
                     help="pretend it is this epoch (tests; default: the real clock)")
+    ap.add_argument("--end", type=float, default=0.0,
+                    help="end the window this many hours before the newest saved bar")
     ap.add_argument("--json", default="")
     return ap.parse_args(argv)
 
@@ -212,7 +214,9 @@ def data_anchor(files_dir: str, symbol: str) -> float:
 
 
 def run(symbols: list[str], *, hours: float, files_dir: str, root: Path = ROOT,
-        source: str = "files", now: float | None = None) -> list[dict]:
+        source: str = "files", now: float | None = None,
+        end: float | None = None) -> list[dict]:
+    """--end: the same saved data, a window that ends N hours earlier."""
     from trade_mcp import tape_replay as tr
 
     fd = resolve_files_dir(files_dir)
@@ -229,7 +233,7 @@ def run(symbols: list[str], *, hours: float, files_dir: str, root: Path = ROOT,
         if fixed_now is None:
             newest = data_anchor(fd, symbol) if fd else 0.0
             if newest:
-                anchored = newest + 60.0
+                anchored = newest + 60.0 - float(end or 0.0) * 3600.0
                 now = anchored
         else:
             now = fixed_now
@@ -241,12 +245,18 @@ def run(symbols: list[str], *, hours: float, files_dir: str, root: Path = ROOT,
         spec, spec_source = symbol_spec(root, symbol)
         res = tr.replay_window(
             fd, symbol, hours=hours, layout=layout, symbol_spec=spec or None,
+            end_ts=(float(now) if anchored else None),
             **({"now_fn": (lambda: float(now))} if now else {}))
         if anchored:
             res["window_anchored_to"] = _iso(anchored)
-            res.setdefault("notes", []).append(
-                f"window ends at the newest saved bar ({_iso(anchored)}), not the "
-                f"wall clock: the saved data stops there")
+            if end:
+                res.setdefault("notes", []).append(
+                    f"window ends {end:g}h before the newest saved bar"
+                    f" ({_iso(anchored)}), not at it: --end {end:g}")
+            else:
+                res.setdefault("notes", []).append(
+                    f"window ends at the newest saved bar ({_iso(anchored)}), "
+                    f"not the wall clock: the saved data stops there")
         res["spec_source"] = spec_source
         res["layout_file"] = layout_path
         out.append(report(res, hours=hours))
@@ -332,7 +342,7 @@ def main(argv=None) -> int:
     print(f"saved-data paper check · {' '.join(symbols)} · last {a.hours:g}h · "
           f"nothing is sent to MetaTrader", flush=True)
     reps = run(symbols, hours=a.hours, files_dir=a.files_dir, source=a.source,
-               root=Path(a.root).resolve() if a.root else ROOT,
+               root=Path(a.root).resolve() if a.root else ROOT, end=a.end,
                now=a.now or (float(os.environ["PAPER_NOW"])
                              if os.environ.get("PAPER_NOW") else None))
     for rep in reps:
