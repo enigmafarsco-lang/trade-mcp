@@ -23,7 +23,15 @@ if [ ! -d "$FD" ]; then
 fi
 . "$REPO/scripts/lib_mt5_deploy.sh"
 MQL5="$(dirname "$FD")"
-mql5_deploy_all "$FD"
+# Wine needs a window for MetaEditor. A shell without DISPLAY (cron, ssh, a
+# systemd unit) can copy the .mq5 but never compile it, so default to the
+# desktop display when the variable is missing entirely (2026-12-12).
+if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+  export DISPLAY="${MT5_DISPLAY:-:0}"
+  printf '[env] DISPLAY was empty -> trying %s (set MT5_DISPLAY if your X is elsewhere)\n' "$DISPLAY"
+fi
+deploy_status=0
+mql5_deploy_all "$FD" || deploy_status=$?
 cat <<'TXT'
 
 next (one time, in MetaTrader):
@@ -41,3 +49,22 @@ next (one time, in MetaTrader):
 then:
   bash scripts/restart_all          # engines start on the fresh layout
 TXT
+
+# The "next" text above tells the operator to drag ExportSymbolsM1 onto a chart.
+# It must NOT be printed when that .ex5 is still the old one: an instruction that
+# assumes a file reached MetaTrader is exactly the complaint of 2026-12-12.
+if [ "$deploy_status" -ne 0 ]; then
+  cat <<'TXT'
+
+!! DO NOT drag ExportSymbolsM1 yet: its .ex5 was NOT recompiled, so the dialog
+   would still show the old 5 rows and the export would still be shifted.
+   The reason is printed above (usually "no display", or MetaEditor could not
+   start). Two ways that work, in order of preference:
+     1) in MetaTrader press Ctrl+F4 (MetaEditor), open Scripts\ExportSymbolsM1.mq5,
+        press F7 once, close MetaEditor, then drag the script on a chart
+     2) from the SAME desktop session MetaTrader runs on:
+          DISPLAY=:0 bash scripts/setup_mql5
+   Nothing else needs to be done: copying already happened.
+TXT
+  exit 1
+fi

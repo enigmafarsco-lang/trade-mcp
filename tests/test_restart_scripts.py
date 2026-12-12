@@ -524,3 +524,92 @@ def test_a_build_without_the_offset_inputs_is_treated_as_old(tmp_path):
     assert "OLDER" in out and "repo version installed" in out
     assert "InpPrintInputs" in (dst_dir / "ExportSymbolsM1.mq5").read_text()
     assert src.read_text().count("\ninput ") == 8      # the exporter's real inputs
+
+
+def test_wine_output_is_kept_and_a_display_failure_is_named(tmp_path):
+    """`exit 0, no .log written` hid the one sentence that explains it.
+
+    On 2026-12-12 the script blamed "MetaTrader is running" while the EA on that
+    same terminal had just compiled. The cause was MetaEditor unable to open a
+    window; wine said so and the script threw the line away. Now the attempt's
+    output is kept, quoted, and a display failure points at DISPLAY/F7 — not at
+    closing a terminal that is idle.
+    """
+    import os, subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    term = tmp_path / "prefix" / "drive_c" / "Program Files" / "MetaTrader 5"
+    (term / "MQL5" / "Files").mkdir(parents=True)
+    (term / "metaeditor64.exe").write_bytes(b"")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    wine = bindir / "wine"
+    wine.write_text('#!/usr/bin/env bash\necho "wine: cannot open display: " >&2\nexit 0\n')
+    wine.chmod(0o755)
+    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}")
+    res = subprocess.run(
+        ["bash", "-c",
+         f'. "{root}/scripts/lib_mt5_deploy.sh" && mql5_deploy_all "{term}/MQL5/Files"'],
+        capture_output=True, text=True, env=env)
+    out = res.stdout
+    assert res.returncode == 1, "a failed compile must not exit 0"
+    assert "wine said:" in out and "cannot open display" in out
+    assert "could not open a WINDOW" in out
+    assert "DISPLAY=" in out
+    # the old blanket claim is gone: a terminal that is running is a candidate,
+    # never the proven cause (the EA compiled under it in the same run)
+    assert "THE CAUSE IS VISIBLE" not in out
+    assert "MetaTrader is running" not in out or "CANDIDATE cause" in out
+
+
+def test_wine_output_mentioning_a_display_without_failing_is_not_the_cause(tmp_path):
+    """A progress line that says "display" must not send the operator to DISPLAY."""
+    import os, subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    term = tmp_path / "prefix" / "drive_c" / "Program Files" / "MetaTrader 5"
+    (term / "MQL5" / "Files").mkdir(parents=True)
+    (term / "metaeditor64.exe").write_bytes(b"")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    wine = bindir / "wine"
+    wine.write_text('#!/usr/bin/env bash\necho "attach to display server: ok" >&2\nexit 0\n')
+    wine.chmod(0o755)
+    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}")
+    out = subprocess.run(
+        ["bash", "-c",
+         f'. "{root}/scripts/lib_mt5_deploy.sh" && mql5_deploy_all "{term}/MQL5/Files"'],
+        capture_output=True, text=True, env=env).stdout
+    assert "could not open a WINDOW" not in out
+
+
+def test_setup_mql5_does_not_tell_you_to_drag_an_uncompiled_script(tmp_path):
+    """The instruction is only true when the .ex5 was actually rebuilt.
+
+    "Navigator -> Scripts -> ExportSymbolsM1, the dialog must show EIGHT rows"
+    is a lie if compilation failed: the operator drags the OLD .ex5, sees five
+    rows, and the export stays shifted (2026-12-12). A failed compile must exit
+    non-zero and print what to do instead.
+    """
+    import os, subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    term = tmp_path / "prefix" / "drive_c" / "Program Files" / "MetaTrader 5"
+    (term / "MQL5" / "Files").mkdir(parents=True)
+    (term / "metaeditor64.exe").write_bytes(b"")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    wine = bindir / "wine"
+    wine.write_text('#!/usr/bin/env bash\necho "wine: cannot open display: " >&2\nexit 0\n')
+    wine.chmod(0o755)
+    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}",
+               TRADE_MCP_FILES_DIR=str(term / "MQL5" / "Files"))
+    res = subprocess.run(["bash", str(root / "scripts" / "setup_mql5")],
+                         capture_output=True, text=True, env=env)
+    assert res.returncode == 1, "a failed compile must not exit 0"
+    assert "DO NOT drag ExportSymbolsM1 yet" in res.stdout
+    assert "Ctrl+F4" in res.stdout
+    assert "DISPLAY=:0 bash scripts/setup_mql5" in res.stdout

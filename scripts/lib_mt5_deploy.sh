@@ -116,11 +116,15 @@ mql5_compile_one() {
     printf '     %s: path is not inside a wine drive_c and no WINEPREFIX given -> F7\n' "$label"
     return 1
   fi
+  # The output is KEPT. "exit 0, no .log written" hid the only sentence that
+  # explains it (wine: no display / cannot start MetaEditor), and the operator
+  # was then told to close a terminal that was running fine (2026-12-12).
+  local attempt_log="${mq5%.mq5}.wine.log"
   if [ -n "$wnprefix" ]; then
     WINEPREFIX="$wnprefix" "$MT5_WINE" "$exe" "/compile:$win_mq5" "/log:$win_log" \
-      >/dev/null 2>&1
+      >"$attempt_log" 2>&1
   else
-    "$MT5_WINE" "$exe" "/compile:$win_mq5" "/log:$win_log" >/dev/null 2>&1
+    "$MT5_WINE" "$exe" "/compile:$win_mq5" "/log:$win_log" >"$attempt_log" 2>&1
   fi
   local rc=$?
   local logfile="${mq5%.mq5}.metaeditor.log"   # NOT *.compile.log: see below
@@ -139,7 +143,7 @@ mql5_compile_one() {
   # from a terminal-less shell has none. Try it before reporting a failure.
   if [ -z "${MQ5_NO_START_WAIT:-}" ] && [ -n "$prefix_root" ]; then
     WINEPREFIX="$wnprefix" "$MT5_WINE" start /wait /unix "$exe" \
-      "/compile:$win_mq5" "/log:$win_log" >/dev/null 2>&1
+      "/compile:$win_mq5" "/log:$win_log" >"${attempt_log%.log}-start.log" 2>&1
     if [ -f "${mq5%.mq5}.ex5" ] && [ "${mq5%.mq5}.ex5" -nt "$mq5" ]; then
       printf '     %s: compiled via wine start /wait -> %s.ex5\n' \
         "$label" "$(basename "${mq5%.mq5}")"
@@ -150,9 +154,32 @@ mql5_compile_one() {
     printf '     %s: the wine call and "wine start /wait" both left no .ex5\n' "$label"
     printf '       tried: %s %s /compile:%s /log:%s\n' "$MT5_WINE" "$exe" "$win_mq5" "$win_log"
   fi
+  local said=""
+  for f in "${attempt_log%.log}-start.log" "$attempt_log"; do
+    [ -s "$f" ] || continue
+    said="$(grep -v '^$' "$f" | tail -n 3)"
+    [ -n "$said" ] && { printf '       wine said: %s\n' "$said"; break; }
+  done
   local running=""
   running="$(pgrep -f 'terminal64\.exe|terminal\.exe' 2>/dev/null | tr '\n' ' ')"
   [ -f "$logfile" ] || logfile="$game_log"
+  local no_display=""
+  # Only a *failure* about the display counts. Wine also prints progress lines
+  # that mention a display on a machine where the window DID open, and treating
+  # that as the cause would send the operator to the wrong fix (2026-12-12).
+  case "$said" in
+    *"cannot open display"*|*"cannot open DISPLAY"*|*"no display"*|*no\ display*) no_display="1" ;;
+    *"DISPLAY is not set"*|*"DISPLAY not set"*) no_display="1" ;;
+  esac
+  if [ -n "$no_display" ]; then
+    printf '     %s: MetaEditor could not open a WINDOW: wine reports no display.\n' "$label"
+    printf '       This is not "close MetaTrader". It is the shell you ran this from:\n'
+    printf '       a cron/systemd/ssh shell has no DISPLAY, so the GUI editor cannot start.\n'
+    printf '       Fix: run it from your desktop session (the same one MetaTrader is on):\n'
+    printf '         DISPLAY=%s bash scripts/setup_mql5\n' "${DISPLAY:-:0}"
+    printf '       or press F7 in MetaEditor once (Ctrl+F4) — that always works.\n'
+    return 1
+  fi
   if [ -f "$logfile" ]; then
     printf '     %s: compile FAILED (exit %s) — last lines of %s:\n' \
       "$label" "$rc" "$logfile"
@@ -169,11 +196,10 @@ mql5_compile_one() {
       # The measured cause on this machine (2026-12-12): MetaTrader is open and
       # holds the .ex5/.log of the file being compiled. "Wait a moment and
       # retry" was a guess that made the operator re-run the same command twice.
-      printf '       THE CAUSE IS VISIBLE: MetaTrader is running (pid %s), so MetaEditor\n' "$running"
-      printf '       cannot rewrite the .ex5/.log under it. Close MT5, then:\n'
-      printf '         bash scripts/setup_mql5\n'
-      printf '       (restart_studio cannot close your terminal for you: it also compiles\n'
-      printf '        the EA you are using. That is the one manual step left.)\n'
+      printf '       MetaTrader is running (pid %s). That is a CANDIDATE cause, not a\n' "$running"
+      printf '       proven one: the EA in this run compiled under the same terminal.\n'
+      printf '       If the message above does not name a display/permission problem,\n'
+      printf '       retry with it closed: close MT5, then bash scripts/setup_mql5\n'
     else
       printf '       no terminal process was found, so this is MetaEditor itself:\n'
       printf '       first run in a prefix, or a missing winbind/displays. See the log path\n'
@@ -304,10 +330,17 @@ mql5_deploy_all() {
   mql5_terminal_of_scripts="$terminal"
   mql5_deploy_one "$repo/champions-offline/research/champions_upgrade/ExportSymbolsM1.mq5" \
     "$mql5/Scripts" "M1 exporter"
+  # Both files are attempted even if the first one cannot compile: one failed
+  # compile must not hide the state of the other, and the exit status is the
+  # head's verdict, so `setup_mql5 && next-step` does not lie (2026-12-12).
+  local st_exp=0 st_ea=0
   mql5_compile_one "$mql5/Scripts/ExportSymbolsM1.mq5" "$terminal" "M1 exporter" \
-    || mql5_compile_retry "$mql5/Scripts/ExportSymbolsM1.mq5" "$terminal" "M1 exporter"
+    || mql5_compile_retry "$mql5/Scripts/ExportSymbolsM1.mq5" "$terminal" "M1 exporter" \
+    || st_exp=1
   mql5_deploy_one "$repo/mt5-connector/TradeMCPFile.mq5" \
     "$mql5/Experts" "EA"
   mql5_compile_one "$mql5/Experts/TradeMCPFile.mq5" "$terminal" "EA" \
-    || mql5_compile_retry "$mql5/Experts/TradeMCPFile.mq5" "$terminal" "EA"
+    || mql5_compile_retry "$mql5/Experts/TradeMCPFile.mq5" "$terminal" "EA" \
+    || st_ea=1
+  return $(( st_exp || st_ea ))
 }
