@@ -415,6 +415,22 @@ class LiveTrader:
                     f" (differs from the engine capital by {capital - _live:+.2f} — "
                     f"set --capital 0 to size from the live balance)")
                  if _live and abs(capital - _live) > 0.01 else "")
+        # The exact fields the sizing math reads, printed once: a tape replay
+        # must use THESE numbers, not invented ones (contract_size/tick_value
+        # of the broker's own symbol_info).
+        self.log("spec: " + json.dumps({
+            "symbol": self.symbol,
+            "trade_contract_size": info.get("trade_contract_size"),
+            "trade_tick_size": info.get("trade_tick_size"),
+            "trade_tick_value": info.get("trade_tick_value"),
+            "point": info.get("point"), "digits": self.digits,
+            "volume_min": self.vol_min, "volume_step": self.vol_step,
+            "volume_max": self.vol_max,
+            "currency_profit": info.get("currency_profit"),
+            "trade_calc_mode": info.get("trade_calc_mode"),
+            "pricing_basis": self.eng.pricing_basis,
+            "multiplier": self.multiplier,
+        }, ensure_ascii=False))
         self.log(f"symbol {self.symbol}: digits={self.digits} "
                  f"vol {self.vol_min}..{self.vol_max} step {self.vol_step} "
                  f"contract={info.get('trade_contract_size')} "

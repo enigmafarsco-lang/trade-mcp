@@ -159,8 +159,12 @@ def csv_candidates(files_dir: Path, symbol: str) -> list[Path]:
 
 def tick_candidates(files_dir: Path, symbol: str) -> list[Path]:
     out: list[Path] = []
+    # files: an explicit tick export; logs: the recorder's own names
+    # (logs/s1_ticks_<SYMBOL>_<stamp>.jsonl).
     for pat in (f"{symbol}*tick*.csv", f"{symbol}*tick*.jsonl",
-                f"{symbol}*tick*.csv.gz", f"{symbol}*TICK*"):
+                f"{symbol}*tick*.csv.gz", f"{symbol}*TICK*",
+                f"*ticks*{symbol}*.jsonl", f"*ticks*{symbol.lower()}*.jsonl",
+                f"s1_ticks_{symbol}*.jsonl"):
         out.extend(Path(p) for p in glob.glob(str(Path(files_dir) / pat)))
     return sorted({p for p in out if p.is_file()},
                   key=lambda q: q.stat().st_mtime, reverse=True)
@@ -197,7 +201,8 @@ def _now_ts() -> float:
 def load_tape(files_dir: str | Path, symbol: str, *,
               hours: float = 12.0, warmup_days: float = 21.0,
               rates_fn: Callable[[int], list] | None = None,
-              now_fn: Callable[[], float] = _now_ts) -> Tape:
+              now_fn: Callable[[], float] = _now_ts,
+              source: str = "") -> Tape:
     """Bars covering [now-hours-warmup, now] for ``symbol``.
 
     ``rates_fn(count)`` is the bridge's M1 history (the EA answers it), used only
@@ -239,8 +244,9 @@ def load_tape(files_dir: str | Path, symbol: str, *,
     if stale:
         if not tape.bars and rates_fn is None:
             tape.notes.append(
-                "no saved M1 CSV for this symbol and no EA to ask "
-                "(run ExportSymbolsM1, or start the Studio)")
+                f"no saved M1 file for {symbol} in {files_dir} — expected "
+                f"{symbol}_m1_*.csv (or {symbol}_M1*.csv, gz allowed), or a saved "
+                f"tick file ({symbol}*tick*.csv / s1_ticks_{symbol}*.jsonl)")
         else:
             count = int(max(600, min(20000, (hours + 8) * 60 + 600)))
             try:
@@ -260,7 +266,7 @@ def load_tape(files_dir: str | Path, symbol: str, *,
                 tape.source = (f"{tape.source} + EA M1 history" if tape.source
                                else "EA M1 history (rates)")
 
-    if not tape.bars:
+    if not tape.bars and not source:
         for path in tick_candidates(files_dir, symbol):
             try:
                 bars, _spreads, meta = _champions()[1].load_ticks_any(path)
@@ -400,9 +406,8 @@ def replay_window(files_dir: str | Path, symbol: str, *,
                        "MetaTrader; it only reports what the engine would have done"),
     }
     if not tape.bars:
-        out["error"] = (f"no saved M1 data for {symbol} "
-                        f"(run ExportSymbolsM1, or start the Studio so the EA can "
-                        f"serve its own M1 history)")
+        out["error"] = (f"no saved M1 or tick data for {symbol} in {files_dir} "
+                        f"(expected {symbol}_m1_*.csv, or a tick file)")
         out["data"] = {"bars": 0, "first_utc": None, "last_utc": None}
         return out
     bars = tape.bars

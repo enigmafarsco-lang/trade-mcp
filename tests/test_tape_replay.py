@@ -163,7 +163,7 @@ def test_no_saved_data_is_reported_as_no_data_not_as_no_trades(tmp_path):
     res = tr.replay_window(files, "ETHEREUM_i", hours=12, layout=LAYOUT,
                            symbol_spec=SPEC, now_fn=lambda: NOW)
     assert res["ok"] is False
-    assert "no saved M1 data" in res["error"]
+    assert "no saved M1 or tick data" in res["error"]
     assert res["data"]["bars"] == 0
 
 

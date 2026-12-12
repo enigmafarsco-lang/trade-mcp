@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Dotless wrapper (a chat client turns "name.py" into a markdown link):
+#   bash scripts/paper_last_12h                 # 12 h, all four symbols
+#   bash scripts/paper_last_12h --hours 6 BITCOIN_i
+set -u
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PY="$REPO/.venv/bin/python"
+[ -x "$PY" ] || PY="$(command -v python3)"
+exec "$PY" "$REPO/scripts/paper_last_12h.py" "$@"

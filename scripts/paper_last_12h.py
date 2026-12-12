@@ -1,0 +1,254 @@
+"""Run the live engine on the saved Alpari data and say whether it traded — or not.
+
+One command, one report, no app:
+
+    python3 scripts/paper_last_12h.py                     # 12 h, all four symbols
+    python3 scripts/paper_last_12h.py --hours 6 BITCOIN_i
+    python3 scripts/paper_last_12h.py --hours 12 --json /tmp/rep.json
+
+It reads what is already on disk (the M1 export in the MT5 Files folder, or saved
+tick files), feeds the same engine the live trader runs, bar by bar, and prints:
+
+    per symbol:  PAPER TRADED / NO TRADE / CANNOT RUN (and why, with evidence)
+
+No MetaTrader process, no EA, no Studio, no order. The replay's broker only
+records what the engine *would* have sent.
+
+The lot sizing uses the broker's own symbol numbers that the live engine printed
+at its last start ("spec: {...}" line in trader.log) or a saved live-specs JSON.
+If neither exists it refuses — invented contract_size would size every lot wrong
+while still looking successful.
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+WORKERS = {"gold_demo": "XAUUSD_i", "brent_demo": "BRN_i",
+           "btc_demo": "BITCOIN_i", "eth_demo": "ETHEREUM_i"}
+STATE = {"XAUUSD_i": "live_state", "BRN_i": "live_state_brent",
+         "BITCOIN_i": "live_state_btc", "ETHEREUM_i": "live_state_eth"}
+DEFAULT_FILES = ("/media/joshua/Linux/Trade/MT5/prefix/drive_c/Program Files/"
+                 "MetaTrader 5/MQL5/Files")
+SPEC_KEYS = ("trade_contract_size", "trade_tick_size", "trade_tick_value",
+             "point", "digits", "volume_min", "volume_step", "volume_max",
+             "currency_profit", "trade_calc_mode")
+
+
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(description="Paper-check the live engine on saved data")
+    ap.add_argument("symbols", nargs="*", help="XAUUSD_i BRN_i BITCOIN_i ETHEREUM_i")
+    ap.add_argument("--hours", type=float, default=12.0)
+    ap.add_argument("--files-dir", default="")
+    ap.add_argument("--workers", default="", help="api: 'gold_demo,btc_demo' (the panel uses this)")
+    ap.add_argument("--source", default="files",
+                    help="files = MQL5/Files (export/ticks); logs = the tick recorder's logs/")
+    ap.add_argument("--root", default="", help="checkout to read layouts/logs from")
+    ap.add_argument("--now", type=float, default=0.0,
+                    help="pretend it is this epoch (tests; default: the real clock)")
+    ap.add_argument("--json", default="")
+    return ap.parse_args(argv)
+
+
+def resolve_files_dir(explicit: str = "") -> str:
+    if explicit:
+        return explicit
+    for name in ("TRADE_MCP_FILES_DIR", "FILES_DIR"):
+        if os.environ.get(name):
+            return os.environ[name]
+    if Path(DEFAULT_FILES).is_dir():
+        return DEFAULT_FILES
+    for hit in glob.glob(str(Path.home() / "*" / "MetaTrader 5" / "MQL5" / "Files")):
+        return hit
+    return ""
+
+
+def symbol_spec(root: Path, symbol: str) -> tuple[dict, str]:
+    """The broker's own numbers for this symbol, and where they came from."""
+    # 1. the live engine's own log line (it prints what it sizes with)
+    log = root / "champions-offline" / STATE.get(symbol, "live_state") / "trader.log"
+    if log.is_file():
+        try:
+            text = log.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        for line in reversed(text.splitlines()[-4000:]):
+            i = line.find("spec: {")
+            if i < 0:
+                continue
+            try:
+                row = json.loads(line[i + len("spec: "):])
+            except json.JSONDecodeError:
+                continue
+            if row.get("symbol") == symbol:
+                spec = {k: row.get(k) for k in SPEC_KEYS if row.get(k) is not None}
+                if all(spec.get(k) for k in ("trade_contract_size", "trade_tick_size",
+                                             "trade_tick_value", "point")):
+                    return spec, f"the engine's own log ({log.name})"
+    # 2. a live specs dump written by the multi-symbol audit
+    for path in (root / "champions-offline").glob("*live_specs*.json"):
+        try:
+            row = (json.loads(path.read_text()).get("symbols") or {}).get(symbol) or {}
+        except (OSError, json.JSONDecodeError):
+            continue
+        if row.get("contract_size") and row.get("tick_value") and row.get("tick_size"):
+            return {"trade_contract_size": row["contract_size"],
+                    "trade_tick_size": row["tick_size"],
+                    "trade_tick_value": row["tick_value"],
+                    "point": row.get("tick_size"), "digits": row.get("digits"),
+                    "volume_min": row.get("volume_min"),
+                    "volume_step": row.get("volume_step"),
+                    "currency_profit": row.get("currency_profit")}, str(path)
+    return {}, ""
+
+
+def layout_for(root: Path, symbol: str) -> tuple[dict | None, str]:
+    path = root / "champions-offline" / STATE.get(symbol, "live_state") / "layout.json"
+    if not path.is_file():
+        return None, ""
+    try:
+        layout = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None, str(path)
+    if layout.get("symbol") and str(layout["symbol"]) != symbol:
+        return None, f"{path} (belongs to {layout['symbol']})"
+    return layout, str(path)
+
+
+def report(res: dict, *, hours: float) -> dict:
+    """Turn a replay result into the sentence the operator asked for."""
+    out = {"symbol": res.get("symbol"), "hours": hours,
+           "source": res.get("source") or "", "files": res.get("files") or [],
+           "data": res.get("data"), "notes": res.get("notes") or [],
+           "layout_file": res.get("layout_file"), "spec_source": res.get("spec_source")}
+    if not res.get("ok"):
+        out.update({"verdict": "CANNOT RUN", "reason": res.get("error") or "unknown",
+                    "needs": res.get("needs") or []})
+        return out
+    trades = res.get("trades") or []
+    out["trades"] = trades
+    out["orders"] = res.get("orders")
+    out["mothers"], out["children"] = res.get("mothers"), res.get("children")
+    if trades:
+        out.update({"verdict": "PAPER TRADED",
+                    "reason": (f"{len(trades)} order(s): {res.get('mothers')} mother(s) + "
+                               f"{res.get('children')} child entries — virtual, no broker")})
+    else:
+        out.update({"verdict": "NO TRADE",
+                    "reason": ("the engine ran over these bars and opened nothing "
+                               "(the bars, the layout and the bad-hour veto above are "
+                               "the evidence — not a claim)")})
+    return out
+
+
+def run(symbols: list[str], *, hours: float, files_dir: str, root: Path = ROOT,
+        source: str = "files", now: float | None = None) -> list[dict]:
+    from trade_mcp import tape_replay as tr
+
+    fd = resolve_files_dir(files_dir)
+    if source == "logs":
+        fd = str(root / "logs")
+    out = []
+    for symbol in symbols:
+        if not fd:
+            out.append({"symbol": symbol, "hours": hours, "verdict": "CANNOT RUN",
+                        "reason": "no MQL5/Files folder (pass --files-dir)", "needs": []})
+            continue
+        layout, layout_path = layout_for(root, symbol)
+        spec, spec_source = symbol_spec(root, symbol)
+        res = tr.replay_window(
+            fd, symbol, hours=hours, layout=layout, symbol_spec=spec or None,
+            **({"now_fn": (lambda: float(now))} if now else {}))
+        res["spec_source"] = spec_source
+        res["layout_file"] = layout_path
+        out.append(report(res, hours=hours))
+    return out
+
+
+FA_VERDICT = {
+    "PAPER TRADED": "پیپر: بله — {n} سفارش مجازی روی همین داده‌ها",
+    "NO TRADE": "پیپر: خیر — موتور روی این بارها سفارشی نگرفت",
+    "CANNOT RUN": "پیپر: قابل اجرا نیست (دلیل بالا)",
+}
+
+
+def _fa(rep: dict) -> str:
+    tmpl = FA_VERDICT.get(rep["verdict"], rep["verdict"])
+    return tmpl.format(n=len(rep.get("trades") or []),
+                       why=rep.get("reason") or "")
+
+
+def _fmt(rep: dict) -> str:
+    lines = [f"=== {rep['symbol']} · {rep['hours']:g}h · {rep['verdict']}"]
+    data = rep.get("data") or {}
+    if data:
+        lines.append(f"    data: {data.get('bars')} M1 bars, {data.get('first_utc')}Z .. "
+                     f"{data.get('last_utc')}Z  ·  in window: {data.get('in_window')}")
+    if rep.get("source"):
+        lines.append(f"    source: {rep['source']}")
+    for f in rep.get("files") or []:
+        lines.append(f"    file: {f}")
+    lines.append(f"    layout: {rep.get('layout_file') or '—'}")
+    lines.append(f"    spec: {rep.get('spec_source') or 'not found -> refusing to guess lots'}")
+    for n in rep.get("notes") or []:
+        if rep["verdict"] == "CANNOT RUN" and n and n in (rep.get("reason") or ""):
+            continue
+        lines.append(f"    note: {n}")
+    if rep["verdict"] == "CANNOT RUN":
+        lines.append(f"    reason: {rep.get('reason')}")
+        lines.append(f"    {_fa(rep)}")
+        return "\n".join(lines)
+    lines.append(f"    mothers={rep.get('mothers')} children={rep.get('children')} "
+                 f"orders={rep.get('orders')}")
+    for t in (rep.get("trades") or [])[:25]:
+        lines.append(f"    {t['opened_utc']}Z  {t['side']:<4} {t['volume']}  sl={t['sl']}  "
+                     f"{t['comment']}  -> {t['closed_utc'] or 'still open'} "
+                     f"{t.get('why_closed') or ''}")
+    lines.append(f"    verdict: {rep['verdict']} — {rep.get('reason')}")
+    lines.append(f"    {_fa(rep)}")
+    return "\n".join(lines)
+
+
+def main(argv=None) -> int:
+    a = parse_args(argv)
+    symbols = [s.strip() for s in a.symbols if s.strip()]
+    if a.workers:
+        symbols = [WORKERS[w] for w in a.workers.split(",") if w.strip() in WORKERS] or symbols
+    if not symbols:
+        symbols = list(WORKERS.values())
+    print(f"saved-data paper check · {' '.join(symbols)} · last {a.hours:g}h · "
+          f"nothing is sent to MetaTrader", flush=True)
+    reps = run(symbols, hours=a.hours, files_dir=a.files_dir, source=a.source,
+               root=Path(a.root).resolve() if a.root else ROOT,
+               now=a.now or (float(os.environ["PAPER_NOW"])
+                             if os.environ.get("PAPER_NOW") else None))
+    for rep in reps:
+        print("", flush=True)
+        print(_fmt(rep), flush=True)
+    traded = [r["symbol"] for r in reps if r["verdict"] == "PAPER TRADED"]
+    none = [r["symbol"] for r in reps if r["verdict"] == "NO TRADE"]
+    cant = [r["symbol"] for r in reps if r["verdict"] == "CANNOT RUN"]
+    print("\n=== SUMMARY", flush=True)
+    print(f"    PAPER TRADED : {', '.join(traded) or '—'}", flush=True)
+    print(f"    NO TRADE     : {', '.join(none) or '—'}", flush=True)
+    print(f"    CANNOT RUN   : {', '.join(cant) or '—'}", flush=True)
+    if a.json:
+        Path(a.json).write_text(json.dumps(
+            {"hours": a.hours, "symbols": reps,
+             "summary": {"traded": traded, "no_trade": none, "cannot_run": cant}},
+            ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"    wrote {a.json}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
