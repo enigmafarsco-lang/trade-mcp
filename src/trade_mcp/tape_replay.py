@@ -70,7 +70,26 @@ def _champions():
 
 
 # ------------------------------------------------------------------ data in --
+_FAST_TS = ("%Y.%m.%d %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y.%m.%d %H:%M",
+            "%Y-%m-%d %H:%M")
+
+
 def _parse_ts(value: str) -> float | None:
+    """UTC epoch for a bar/tick stamp; the project's parser for the odd ones.
+
+    A fast path for the formats MetaTrader and the exporter actually write:
+    a 2 M-row export spends ~3 s inside ``strptime`` otherwise.
+    """
+    s = str(value).strip()
+    if len(s) >= 16 and s[4] in ".-/":
+        cand = s.replace("T", " ").rstrip("Z")
+        cand = cand.split("+")[0].strip()
+        for fmt in _FAST_TS:
+            try:
+                d = datetime.strptime(cand, fmt)
+            except ValueError:
+                continue
+            return d.replace(tzinfo=timezone.utc).timestamp()
     try:
         return _champions()[1]._parse_ts(value)     # noqa: SLF001 - shared parser
     except Exception:                              # noqa: BLE001
@@ -82,26 +101,75 @@ def _open_text(path: Path):
         path, "r", encoding="utf-8-sig")
 
 
-def read_m1_csv(path: Path) -> list[list[float]]:
+def read_m1_csv(path: Path, *, tail_minutes: float = 0,
+                tail_bytes: int = 0) -> list[list[float]]:
     """M1 bars ``[ts,o,h,l,c,vol]`` from a MetaTrader / ExportSymbolsM1 CSV.
 
     Separators, headers and MetaTrader's angle-bracket headers are all accepted
     by the project's one loader, so a file written by the EA and a file written
     by the exporter cannot disagree here.
+
+    ``tail_minutes``/``tail_bytes``: read only the end of a long export. Their
+    XAU file is 2 M rows / 120 MB and a full parse takes ~a minute — twice, if
+    the window and the anchor each read it. The window only ever needs the tail,
+    and the tail is read *backwards* from the file end, so nothing is guessed:
+    start/end are still the real first/last bar of what was read.
     """
-    with _open_text(path) as fh:
-        sample = fh.read(4096)
-    delim = _champions()[1]._sniff_delim(sample)   # noqa: SLF001
-    with _open_text(path) as fh:
-        rows = list(csv.reader(fh, delimiter=delim))
-    rows = [r for r in rows if r and any(str(c).strip() for c in r)]
-    if not rows:
-        return []
-    head = [str(c).strip().strip("<>").strip('"').lower() for c in rows[0]]
-    has_header = "open" in head and "close" in head
-    data = rows[1:] if has_header else rows
-    names = head if has_header else ["date", "time", "open", "high", "low",
-                                     "close", "tick_volume", "vol", "spread"][:len(rows[0])]
+    stats: dict[str, Any] = {}
+    body = None
+    if tail_minutes:
+        # Grow the read from the file's end until the slice reaches back past
+        # the window; a printed cap keeps 120 MB files at a few seconds.
+        size = 0
+        try:
+            size = path.stat().st_size
+        except OSError:
+            pass
+        # Start small (usually the whole window + warm-up is inside) and double.
+        chunk = max(4, int(tail_bytes / (1024 * 1024))) * 1024 * 1024
+        ceiling = max(4 * 1024 * 1024, min(size or chunk, 256 * 1024 * 1024))
+        while chunk <= ceiling:
+            body = _tail_slice(_tail_lines(path, chunk), tail_minutes)
+            if body is not None and not body.get("too_short"):
+                break
+            if body is not None and chunk >= size > 0:
+                break                     # the whole file is short: keep it
+            body = None
+            if chunk >= size > 0:
+                break                     # the whole file was read: use it as is
+            chunk *= 2
+
+    def _columns(rows: list[list[str]]) -> tuple[list[str], list[list[str]]]:
+        h = [str(c).strip().strip("<>").strip('"').lower() for c in rows[0]]
+        is_head = "open" in h and "close" in h
+        hdr = h if is_head else ["date", "time", "open", "high", "low", "close",
+                                 "tick_volume", "vol", "spread"][:len(rows[0])]
+        return hdr, (rows[1:] if is_head else rows)
+
+    names, data = ([], [])
+    if body is None:
+        with _open_text(path) as fh:
+            delim = _champions()[1]._sniff_delim(fh.read(4096))   # noqa: SLF001
+        with _open_text(path) as fh:
+            rows = list(csv.reader(fh, delimiter=delim))
+        rows = [r for r in rows if r and any(str(c).strip() for c in r)]
+        if not rows:
+            return []
+        names, data = _columns(rows)
+    else:
+        # The sliced read keeps whichever line came first in the chunk; the
+        # column layout must come from the file's own header, or the volume
+        # column would be read off by one.
+        with _open_text(path) as fh:
+            first = list(csv.reader([fh.readline()], delimiter=body["delim"]))
+        layout, _ = _columns(first or body["rows"][:1])
+        raw = list(body["rows"])
+        if raw and "open" in [str(c).strip().strip("<>").strip('"').lower()
+                              for c in raw[0]]:
+            raw = raw[1:]                 # the chunk carried the header too
+        names, data, stats = layout, raw, body["stats"]
+        if not data:
+            return []
     idx = {n: i for i, n in enumerate(names)}
 
     def pick(*opts: str) -> int | None:
@@ -132,7 +200,148 @@ def read_m1_csv(path: Path) -> list[list[float]]:
                          float(row[v]) if v is not None and str(row[v]).strip() else 0.0])
         except (ValueError, IndexError):
             continue
-    return _dedupe(bars)
+    out = _dedupe(bars)
+    if stats:
+        stats["lines_in_file"] = _count_lines(path)
+        _TAIL_STATS[id(out)] = stats
+    return out
+
+
+def _count_lines(path: Path) -> int:
+    """Rows in the file (a byte count of newlines: 120 MB in ~0.1 s)."""
+    try:
+        with open(path, "rb") as fh:
+            return sum(chunk.count(b"\n") for chunk in iter(
+                lambda: fh.read(4 << 20), b""))
+    except OSError:
+        return 0
+
+
+def tail_stats(bars: list[list[float]]) -> dict[str, Any]:
+    """How much of the file the last ``read_m1_csv`` actually read, if it sliced."""
+    return _TAIL_STATS.pop(id(bars), {})
+
+
+_TAIL_STATS: dict[int, dict[str, Any]] = {}
+
+
+def _tail_lines(path: Path, tail_bytes: int) -> list[str]:
+    """The last ``tail_bytes`` of a text file, whole lines, forward order."""
+    opener = gzip.open if str(path).endswith(".gz") else open
+    with opener(path, "rb") as fh:                          # type: ignore[arg-type]
+        if str(path).endswith(".gz"):                       # a gz tail is not seekable
+            text = fh.read().decode("utf-8-sig", "replace")
+            return text.splitlines()[-max(1, tail_bytes // 80):]
+        fh.seek(0, 2)
+        size = fh.tell()
+        start = max(0, size - int(tail_bytes))
+        fh.seek(start)
+        text = fh.read().decode("utf-8-sig", "replace")
+    lines = text.splitlines()
+    if start > 0 and lines:
+        lines = lines[1:]              # the first line was cut mid-row
+    return lines
+
+
+def _tail_slice(lines: list[str], tail_minutes: float) -> dict[str, Any] | None:
+    """Rows from before the window to the end of the file, and nothing earlier.
+
+    Walks backwards and stops once a row is comfortably older than the window
+    (90 min of slack, so a hole in the data cannot cut the window short), so the
+    parse covers the window instead of the decade. None = the file is small
+    enough that the full read is the honest answer.
+    """
+    if len(lines) < 4:
+        return None
+    head_sample = "\n".join(lines[:2])
+    delim = _champions()[1]._sniff_delim(head_sample)     # noqa: SLF001
+    rows = [r for r in csv.reader(lines, delimiter=delim) if r]
+    if not rows:
+        return None
+    # A column count that changes mid-file means the chunk began inside a line
+    # (or the file mixes layouts): only the full read can be trusted there.
+    if len({len(r) for r in rows}) != 1:
+        return None
+    head = [str(c).strip().strip("<>").strip('"').lower() for c in rows[0]]
+    has_header = "open" in head and "close" in head
+    if not has_header:
+        # no header line: MetaTrader's own column order, decided by the loader
+        head = ["date", "time", "open", "high", "low", "close",
+                "tick_volume", "vol", "spread"][:len(rows[0])]
+    data = rows[1:] if has_header else rows
+    if not data:
+        return None
+    t_one = next((i for i, n in enumerate(head)
+                  if n in ("time_utc", "datetime", "timestamp")), None)
+    if t_one is not None:
+        def stamp(r: list[str]) -> str:
+            return str(r[t_one])
+    elif "date" in head and "time" in head:
+        d_col, t_col = head.index("date"), head.index("time")
+
+        def stamp(r: list[str]) -> str:
+            return f"{r[d_col]} {r[t_col]}"
+    else:
+        return None                       # unknown layout: the full read decides
+
+    limit = int(float(tail_minutes)) + 60 + 90        # window + one bar + slack
+    try:
+        last = _parse_ts(stamp(data[-1]))
+    except (ValueError, IndexError):
+        return None
+    if last is None:
+        return None
+    edge = last - limit * 60
+
+    def ts_at(i: int) -> float | None:
+        try:
+            return _parse_ts(stamp(data[i]))
+        except (ValueError, IndexError):
+            return None
+
+    # Walk back a day at a time (an M1 file holds 1440 rows a day) until a row
+    # is older than the window, then bisect for the exact edge: ~40 stamp
+    # parses instead of one per row.
+    hi = len(data) - 1
+    found = False
+    lo = 0
+    while hi > 0:
+        lo = max(0, hi - 1440)
+        ts = ts_at(lo)
+        if ts is not None and ts < edge:
+            found = True
+            break
+        if ts is None:
+            return None                   # unparsable rows: let the full read decide
+        hi = lo
+    if not found:
+        if len(data) > 200_000:
+            return None                   # walked to the top: the full read decides
+        keep_from = 0                     # small chunk: keep it all, the caller grows
+    else:
+        # data[lo] is too old, data[hi] (and everything after) is inside:
+        # first row that is not too old
+        while lo < hi:
+            mid = (lo + hi) // 2
+            ts = ts_at(mid)
+            if ts is not None and ts < edge:
+                lo = mid + 1
+            else:
+                hi = mid
+        keep_from = lo
+    if keep_from <= 0 and len(data) > 200_000:
+        return None
+    kept = data[keep_from:]
+    # If the slice needed almost the whole chunk, the chunk itself was too
+    # small: the caller must grow it, or the window would be silently cut.
+    if len(kept) > len(data) // 2:
+        return {"delim": delim, "rows": rows, "too_short": True,
+                "stats": {"rows_in_file": len(data), "rows_read": len(kept),
+                          "skipped": 0}}
+    out_rows = ([rows[0]] if has_header else []) + kept
+    return {"delim": delim, "rows": out_rows,
+            "stats": {"rows_in_file": len(data), "rows_read": len(kept),
+                      "skipped": len(data) - len(kept)}}
 
 
 def _dedupe(bars: Iterable[list[float]]) -> list[list[float]]:
@@ -213,44 +422,75 @@ def load_tape(files_dir: str | Path, symbol: str, *,
     tape = Tape(symbol=symbol)
     need_from = now_fn() - (hours + warmup_days * 24.0) * 3600.0
 
+    # The window + warm-up, in minutes: a 2 M-row export is read from its end,
+    # not from 2024 (their XAU file: ~a minute per full parse).
+    slab = int((hours + warmup_days * 24.0) * 60) + 60 * 24
+    # where the tail read starts (it doubles until the window is covered)
+    tail_bytes = 8 << 20
     for path in csv_candidates(files_dir, symbol):
         try:
-            bars = read_m1_csv(path)
+            bars = read_m1_csv(path, tail_minutes=slab, tail_bytes=tail_bytes)
         except (OSError, ValueError) as exc:
             tape.notes.append(f"{path.name}: {exc}")
             continue
+        stats = tail_stats(bars)
         if not bars:
-            tape.notes.append(f"{path.name}: no parsable M1 rows")
+            head = ""
+            try:
+                with _open_text(path) as fh:
+                    head = fh.readline().strip()[:120]
+            except OSError:
+                pass
+            tape.notes.append(f"{path.name}: no parsable M1 rows "
+                              f"(first line: {head or 'empty file'})")
             continue
         tape.files.append(str(path))
         tape.bars = _dedupe(list(tape.bars) + bars)
         if not tape.source:
             tape.source = "saved M1 CSV"
+        if stats.get("skipped"):
+            total = stats.get("lines_in_file") or 0
+            tape.notes.append(
+                f"{path.name}: {total:,} rows in the file, read the last "
+                f"{stats['rows_read']:,} — everything older is before the "
+                f"window + warm-up, so it cannot change the replay")
         if tape.bars and tape.bars[-1][0] >= now_fn() - 2 * 3600:
             break           # one file already reaches "now": later ones add nothing
     if tape.bars:
-        late = [b for b in tape.bars if b[0] >= need_from]
         tape.notes.append(
-            f"CSV: {len(tape.bars):,} bars, last {_utc(tape.bars[-1][0])}Z "
-            f"({int(max(0.0, now_fn() - tape.bars[-1][0])) // 60} min old)")
-        if late and tape.bars[0][0] > need_from + 86400:
+            f"{len(tape.bars):,} M1 bars on the tape, {_utc(tape.bars[0][0])}Z .. "
+            f"{_utc(tape.bars[-1][0])}Z, last bar "
+            f"{int(max(0.0, now_fn() - tape.bars[-1][0])) // 60} min old")
+        if tape.bars[0][0] > need_from + 86400:
             tape.notes.append(
-                f"the CSV starts at {_utc(tape.bars[0][0])}Z: shorter than the "
+                f"the tape starts at {_utc(tape.bars[0][0])}Z: shorter than the "
                 f"{hours:g}h window + {warmup_days:g}d warm-up")
 
     # Ask the EA for the tail whenever the saved file stops before "now": the
     # exporter runs when a human runs it, so the last hours are usually missing.
     stale = not tape.bars or tape.bars[-1][0] < now_fn() - 10 * 60
     if stale:
-        if not tape.bars and rates_fn is None:
+        note_before = len(tape.notes)
+        # ``rates_fn`` is optional and is None on an offline run (the CLI on
+        # saved data). None is not an EA that failed: calling it produced
+        # "EA rates() failed: TypeError: 'NoneType' object is not callable" on
+        # the operator's machine, which said the opposite of the truth.
+        ea = rates_fn if callable(rates_fn) else None
+        if not tape.bars and ea is None:
             tape.notes.append(
                 f"no saved M1 file for {symbol} in {files_dir} — expected "
                 f"{symbol}_m1_*.csv (or {symbol}_M1*.csv, gz allowed), or a saved "
                 f"tick file ({symbol}*tick*.csv / s1_ticks_{symbol}*.jsonl)")
+        elif ea is None:
+            gap = int(max(0.0, now_fn() - tape.bars[-1][0])) // 60
+            tape.notes.append(
+                f"the saved bars stop {gap} min before the window end and this "
+                f"offline run has no EA to ask for the tail: the window is "
+                f"replayed on the saved bars alone, nothing is downloaded")
         else:
             count = int(max(600, min(20000, (hours + 8) * 60 + 600)))
             try:
-                rows = rates_fn(count)
+                rows = ea(count)
             except Exception as exc:                # noqa: BLE001
                 tape.notes.append(f"EA rates() failed: {type(exc).__name__}: {exc}")
                 rows = []
@@ -267,18 +507,29 @@ def load_tape(files_dir: str | Path, symbol: str, *,
                                else "EA M1 history (rates)")
 
     if not tape.bars and not source:
+        dropped: list[str] = []
         for path in tick_candidates(files_dir, symbol):
             try:
                 bars, _spreads, meta = _champions()[1].load_ticks_any(path)
             except Exception as exc:                # noqa: BLE001
-                tape.notes.append(f"{path.name}: {exc}")
+                dropped.append(f"{path.name}: {exc}")
                 continue
             if bars:
                 tape.files.append(str(path))
                 tape.bars = _dedupe(list(tape.bars) + [[float(int(b[0])), *b[1:]]
                                                        for b in bars])
                 tape.source = f"saved ticks ({meta.get('source', '')})".strip()
+                # the "no saved M1 file" note is wrong now that ticks are here
+                del tape.notes[note_before:]
+                tape.notes.append(f"no M1 export for {symbol}; bars built from "
+                                  f"{path.name}")
                 break
+        if not tape.bars and dropped:
+            # One line for the whole pile: a folder with 40 old tick files must
+            # not push the real reason off the screen.
+            tape.notes.append(f"{len(dropped)} saved tick file(s) could not be "
+                              f"read either ({dropped[0]}); the reason below is "
+                              f"missing data, not the engine")
     else:
         extra = tick_candidates(files_dir, symbol)
         if extra:

@@ -72,6 +72,33 @@ def resolve_files_dir(explicit: str = "") -> str:
     return ""
 
 
+_SYMBOL_LINE = re.compile(
+    r"symbol (?P<sym>\S+): digits=(?P<digits>\d+)\s+"
+    r"vol (?P<vmin>[0-9.eE+-]+)\.\.(?P<vmax>[0-9.eE+-]+) step (?P<vstep>[0-9.eE+-]+)\s+"
+    r"contract=(?P<contract>[0-9.eE+-]+)\s+"
+    r"tick_value=(?P<tvalue>[0-9.eE+-]+)\s+"
+    r"tick_size=(?P<tsize>[0-9.eE+-]+)")
+_POINT_RE = re.compile(r"point=([0-9.eE+-]+)")
+
+
+def _spec_from_symbol_line(line: str, symbol: str) -> dict:
+    """The older log format: one "symbol X: digits=… contract=… " line."""
+    m = _SYMBOL_LINE.search(line)
+    if not m or m.group("sym") != symbol:
+        return {}
+    g = m.groupdict()
+    point = _POINT_RE.search(line)
+    tsize = float(g["tsize"])
+    return {"trade_contract_size": float(g["contract"]),
+            "trade_tick_size": tsize,
+            "trade_tick_value": float(g["tvalue"]),
+            "point": float(point.group(1)) if point else tsize,
+            "digits": int(g["digits"]),
+            "volume_min": float(g["vmin"]), "volume_max": float(g["vmax"]),
+            "volume_step": float(g["vstep"]),
+            "currency_profit": "USD"}
+
+
 def symbol_spec(root: Path, symbol: str) -> tuple[dict, str]:
     """The broker's own numbers for this symbol, and where they came from."""
     # 1. the live engine's own log line (it prints what it sizes with)
@@ -94,6 +121,12 @@ def symbol_spec(root: Path, symbol: str) -> tuple[dict, str]:
                 if all(spec.get(k) for k in ("trade_contract_size", "trade_tick_size",
                                              "trade_tick_value", "point")):
                     return spec, f"the engine's own log ({log.name})"
+        # the older single-line format, still in the log of an engine that has
+        # been running since before the JSON line existed
+        for line in reversed(text.splitlines()[-4000:]):
+            spec = _spec_from_symbol_line(line, symbol)
+            if spec:
+                return spec, f"the engine's own log, older line format ({log.name})"
     # 2. a live specs dump written by the multi-symbol audit
     for path in (root / "champions-offline").glob("*live_specs*.json"):
         try:
@@ -124,9 +157,14 @@ def layout_for(root: Path, symbol: str) -> tuple[dict | None, str]:
     return layout, str(path)
 
 
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+
+
 def report(res: dict, *, hours: float) -> dict:
     """Turn a replay result into the sentence the operator asked for."""
     out = {"symbol": res.get("symbol"), "hours": hours,
+           "window_anchored_to": res.get("window_anchored_to"),
            "source": res.get("source") or "", "files": res.get("files") or [],
            "data": res.get("data"), "notes": res.get("notes") or [],
            "layout_file": res.get("layout_file"), "spec_source": res.get("spec_source")}
@@ -150,6 +188,26 @@ def report(res: dict, *, hours: float) -> dict:
     return out
 
 
+def data_anchor(files_dir: str, symbol: str) -> float:
+    """The newest M1 bar time saved for this symbol (0 = nothing to anchor on).
+
+    Per symbol, not one clock for all four: their XAU/BRN exports stop at 07:25Z
+    and BTC/ETH at 09:33Z, and a single shared end would leave XAU and BRN with
+    a two-hour hole at the end of their window.
+    """
+    from trade_mcp import tape_replay as tr
+
+    newest = 0.0
+    for path in tr.csv_candidates(Path(files_dir), symbol)[:2]:
+        try:
+            bars = tr.read_m1_csv(path, tail_minutes=720, tail_bytes=8 << 20)
+        except (OSError, ValueError):
+            continue
+        if bars:
+            newest = max(newest, float(bars[-1][0]))
+    return newest
+
+
 def run(symbols: list[str], *, hours: float, files_dir: str, root: Path = ROOT,
         source: str = "files", now: float | None = None) -> list[dict]:
     from trade_mcp import tape_replay as tr
@@ -157,8 +215,21 @@ def run(symbols: list[str], *, hours: float, files_dir: str, root: Path = ROOT,
     fd = resolve_files_dir(files_dir)
     if source == "logs":
         fd = str(root / "logs")
+    fixed_now = now          # --now (or an API call): one clock, as asked
+    # The saved data is the clock we can trust: their CSVs end 2026-12-10, so a
+    # window ending "now" (2026-12-11) can never contain a bar. Ending each
+    # symbol's window at its own newest saved bar is the same N hours of DATA,
+    # and the report says which bar it ended on.
     out = []
     for symbol in symbols:
+        anchored = None
+        if fixed_now is None:
+            newest = data_anchor(fd, symbol) if fd else 0.0
+            if newest:
+                anchored = newest + 60.0
+                now = anchored
+        else:
+            now = fixed_now
         if not fd:
             out.append({"symbol": symbol, "hours": hours, "verdict": "CANNOT RUN",
                         "reason": "no MQL5/Files folder (pass --files-dir)", "needs": []})
@@ -168,6 +239,11 @@ def run(symbols: list[str], *, hours: float, files_dir: str, root: Path = ROOT,
         res = tr.replay_window(
             fd, symbol, hours=hours, layout=layout, symbol_spec=spec or None,
             **({"now_fn": (lambda: float(now))} if now else {}))
+        if anchored:
+            res["window_anchored_to"] = _iso(anchored)
+            res.setdefault("notes", []).append(
+                f"window ends at the newest saved bar ({_iso(anchored)}), not the "
+                f"wall clock: the saved data stops there")
         res["spec_source"] = spec_source
         res["layout_file"] = layout_path
         out.append(report(res, hours=hours))
@@ -193,6 +269,9 @@ def _fmt(rep: dict) -> str:
     if data:
         lines.append(f"    data: {data.get('bars')} M1 bars, {data.get('first_utc')}Z .. "
                      f"{data.get('last_utc')}Z  ·  in window: {data.get('in_window')}")
+    if rep.get("window_anchored_to"):
+        lines.append(f"    window: {rep['hours']:g}h ending {rep['window_anchored_to']}Z "
+                     f"(newest saved bar, not the wall clock)")
     if rep.get("source"):
         lines.append(f"    source: {rep['source']}")
     for f in rep.get("files") or []:
@@ -241,6 +320,9 @@ def main(argv=None) -> int:
     print(f"    PAPER TRADED : {', '.join(traded) or '—'}", flush=True)
     print(f"    NO TRADE     : {', '.join(none) or '—'}", flush=True)
     print(f"    CANNOT RUN   : {', '.join(cant) or '—'}", flush=True)
+    if cant:
+        print(f"    note: {', '.join(cant)} could not be run — the reason is printed "
+              f"above each one; no data was invented to fill the gap", flush=True)
     if a.json:
         Path(a.json).write_text(json.dumps(
             {"hours": a.hours, "symbols": reps,

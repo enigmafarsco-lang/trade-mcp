@@ -431,13 +431,36 @@ class LiveTrader:
             "pricing_basis": self.eng.pricing_basis,
             "multiplier": self.multiplier,
         }, ensure_ascii=False))
+        # Include the full numbers in the very same line: the tape replay reads
+        # this line from a log written by an EARLIER build, so a separate
+        # "spec: {...}" line is not enough (2026-12-11: "spec: not found" on a
+        # machine whose engine has been running since before that line existed).
+        self.log(f"spec: {self._spec_line(info, capital)}")
         self.log(f"symbol {self.symbol}: digits={self.digits} "
                  f"vol {self.vol_min}..{self.vol_max} step {self.vol_step} "
                  f"contract={info.get('trade_contract_size')} "
                  f"tick_value={info.get('trade_tick_value')} "
                  f"tick_size={info.get('trade_tick_size')} "
+                 f"point={info.get('point')} "
                  f"pricing_basis={self.eng.pricing_basis} multiplier={self.multiplier} "
                  f"engine_capital={capital} min_h1_atr={min_h1_atr}")
+
+    def _spec_line(self, info, capital) -> str:
+        """One JSON line with every number the sizing math reads."""
+        return json.dumps({
+            "symbol": self.symbol,
+            "trade_contract_size": info.get("trade_contract_size"),
+            "trade_tick_size": info.get("trade_tick_size"),
+            "trade_tick_value": info.get("trade_tick_value"),
+            "point": info.get("point"), "digits": self.digits,
+            "volume_min": self.vol_min, "volume_step": self.vol_step,
+            "volume_max": self.vol_max,
+            "currency_profit": info.get("currency_profit"),
+            "trade_calc_mode": info.get("trade_calc_mode"),
+            "pricing_basis": getattr(self.eng, "pricing_basis", ""),
+            "multiplier": self.multiplier,
+            "engine_capital_usd": float(capital or 0.0),
+        }, ensure_ascii=False)
 
     def load_or_compute_layout(self):
         lp = Path(self.a.layout_file).expanduser() if self.a.layout_file \

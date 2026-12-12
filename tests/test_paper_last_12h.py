@@ -77,6 +77,123 @@ def test_an_old_engine_log_supplies_the_broker_numbers(tmp_path):
     assert "trader.log" in source
 
 
+def test_the_older_single_line_log_still_gives_the_numbers(tmp_path):
+    """Their engine's log predates the JSON line: the old line must be enough.
+
+    2026-12-11: "spec: not found -> refusing to guess lots" on a machine whose
+    trader.log is one long-lived run, written by an earlier build.
+    """
+    root = tmp_path / "repo"
+    btc = root / "champions-offline" / "live_state_btc"
+    btc.mkdir(parents=True)
+    (btc / "trader.log").write_text(
+        "[2026-12-10T09:00:01+00:00] symbol BITCOIN_i: digits=2 vol 0.01..10.0 "
+        "step 0.01 contract=1.0 tick_value=1.0 tick_size=0.01 "
+        "pricing_basis=tick_value multiplier=1.0 engine_capital=2413.0 "
+        "min_h1_atr=60.0\n", encoding="utf-8")
+    spec, source = P.symbol_spec(root, "BITCOIN_i")
+    assert spec["trade_contract_size"] == 1.0
+    assert spec["trade_tick_value"] == 1.0 and spec["trade_tick_size"] == 0.01
+    assert spec["volume_min"] == 0.01 and spec["volume_max"] == 10.0
+    assert "older line format" in source
+
+
+def test_the_old_line_of_another_symbol_is_not_used(tmp_path):
+    root = tmp_path / "repo"
+    btc = root / "champions-offline" / "live_state_btc"
+    btc.mkdir(parents=True)
+    (btc / "trader.log").write_text(
+        "[2026-12-10T09:00:01+00:00] symbol XAUUSD_i: digits=2 vol 0.01..50.0 "
+        "step 0.01 contract=100.0 tick_value=1.0 tick_size=0.01\n", encoding="utf-8")
+    spec, source = P.symbol_spec(root, "BITCOIN_i")
+    assert spec == {} and source == ""
+
+
+def test_a_pile_of_unreadable_tick_files_is_one_note_not_twenty(tmp_path):
+    from trade_mcp import tape_replay as tr
+
+    files = tmp_path / "files"
+    files.mkdir(parents=True, exist_ok=True)
+    for i in range(6):
+        (files / f"BITCOIN_itick_{i}.csv").write_text("junk\n1,2,3\n", encoding="utf-8")
+    tape = tr.load_tape(files, "BITCOIN_i", hours=6, now_fn=lambda: NOW)
+    assert not tape.bars
+    joined = "a\n".join(tape.notes)
+    assert sum(n.startswith("BITCOIN_i") for n in tape.notes) == 0
+    assert "6 saved tick file(s) could not be read" in joined
+
+
+def test_each_symbol_gets_its_own_window_end(tmp_path):
+    """XAU stops 07:25Z, BTC 09:33Z: one shared end leaves XAU two hours short."""
+    root = _repo(tmp_path)
+    gold = root / "champions-offline" / "live_state"
+    gold.mkdir(parents=True)
+    (gold / "trader.log").write_text(
+        "[2026-12-10T09:00:01+00:00] symbol XAUUSD_i: digits=2 vol 0.01..50.0 "
+        "step 0.01 contract=100.0 tick_value=1.0 tick_size=0.01\n", encoding="utf-8")
+    (gold / "layout.json").write_text(json.dumps(
+        {"version": 1, "symbol": "XAUUSD_i", "mothers": 10,
+         "candles": {"1": 1.0, "2": 1.0, "3": 1.0},
+         "bad_buckets": {"asia": [], "london": [], "ny": []}, "min_r": 0.0}))
+    files = tmp_path / "files"
+    _csv(files, symbol="BITCOIN_i", days=20, now=NOW, seed=3)
+    _csv(files, symbol="XAUUSD_i", days=20, now=NOW - 2 * 3600, seed=4)
+    reps = P.run(["BITCOIN_i", "XAUUSD_i"], hours=6, files_dir=str(files), root=root)
+    by = {r["symbol"]: r for r in reps}
+    assert by["BITCOIN_i"]["window_anchored_to"] != by["XAUUSD_i"]["window_anchored_to"]
+    assert by["XAUUSD_i"]["window_anchored_to"] < by["BITCOIN_i"]["window_anchored_to"]
+    for rep in reps:
+        # the hole at the end of XAU's data must not be reported as an EA failure
+        assert "EA rates() failed" not in " ".join(rep["notes"])
+
+
+def test_a_saved_file_that_stops_short_is_not_reported_as_an_ea_failure(tmp_path):
+    """The offline run has no EA. Saying "EA rates() failed" is the opposite."""
+    root = _repo(tmp_path)
+    files = tmp_path / "files"
+    _csv(files, days=20, now=NOW - 63 * 60)        # 63 min behind the window end
+    reps = P.run(["BITCOIN_i"], hours=6, files_dir=str(files), root=root,
+                 now=NOW)
+    rep = reps[0]
+    assert rep["verdict"] in ("PAPER TRADED", "NO TRADE"), rep
+    joined = " ".join(rep["notes"])
+    assert "EA rates() failed" not in joined
+    assert "no EA to ask for the tail" in joined
+
+
+def test_a_tick_file_is_named_instead_of_no_m1_export(tmp_path):
+    """Their machine: saved ticks are real data, "no saved M1 file" would lie."""
+    from trade_mcp import tape_replay as tr
+
+    files = tmp_path / "files"
+    files.mkdir(parents=True, exist_ok=True)
+    t = NOW - 4 * 3600
+    rows = ["Time,Bid,Ask"]
+    while t < NOW - 60:
+        rows.append(f"{time.strftime('%Y.%m.%d %H:%M:%S', time.gmtime(t))},40000.0,40001.5")
+        t += 60
+    (files / "BITCOIN_itick.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    tape = tr.load_tape(files, "BITCOIN_i", hours=6, now_fn=lambda: NOW)
+    assert tape.bars, tape.notes
+    joined = " ".join(tape.notes)
+    assert "no saved M1 file" not in joined
+    assert "no M1 export for BITCOIN_i" in joined
+    assert "BITCOIN_itick.csv" in joined
+    assert tape.source.startswith("saved ticks")
+
+
+def test_the_window_ends_at_the_newest_saved_bar(tmp_path):
+    """Their CSVs stop at 2026-12-10 07:25Z; a wall-clock window holds no bar."""
+    root = _repo(tmp_path)
+    files = tmp_path / "files"
+    _csv(files, days=20, now=NOW - 40 * 3600)      # data is 40 h old
+    reps = P.run(["BITCOIN_i"], hours=12, files_dir=str(files), root=root)
+    rep = reps[0]
+    assert rep["verdict"] in ("PAPER TRADED", "NO TRADE"), rep
+    assert rep["window_anchored_to"].startswith("2025-12")
+    assert any("newest saved bar" in n for n in rep["notes"])
+
+
 def test_without_broker_numbers_it_says_so_instead_of_guessing(tmp_path):
     root = _repo(tmp_path, with_log=False)
     spec, source = P.symbol_spec(root, "BITCOIN_i")

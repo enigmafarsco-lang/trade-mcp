@@ -208,3 +208,48 @@ def test_the_studio_worker_path_reports_what_it_could_not_do(tmp_path, monkeypat
     assert res["symbol"] == "ETHEREUM_i"
     assert res["ok"] is False and res["error"]
     assert tr.replay_for_worker(tmp_path, "nope")["ok"] is False
+
+
+def test_a_huge_export_is_read_from_its_end_and_agrees_with_a_full_read(tmp_path):
+    """Their XAU export is 2 M rows: the window needs the tail, not the decade.
+
+    A sliced read must produce exactly the bars the full read produces for the
+    same span — a faster answer that quietly differs would be a wrong answer.
+    """
+    path = tmp_path / "XAUUSD_i_m1_2024_2026.csv"
+    rows = ["<DATE>,<TIME>,<OPEN>,<HIGH>,<LOW>,<CLOSE>,<TICKVOL>,<VOL>,<SPREAD>"]
+    t = NOW - 70 * 86400
+    i = 0
+    while t < NOW - 60:
+        stamp = time.strftime("%Y.%m.%d,%H:%M:%S", time.gmtime(t))
+        rows.append(f"{stamp},2000.10,2000.60,2000.00,2000.30,{10 + i % 7},0,20")
+        t += 60
+        i += 1
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    full = tr.read_m1_csv(path)
+    tail = tr.read_m1_csv(path, tail_minutes=12 * 60 + 21 * 24 * 60 + 60,
+                          tail_bytes=4 << 20)      # a first chunk smaller than the file
+    assert len(full) == len(rows) - 1
+    assert len(tail) < len(full)                       # it really did slice
+    # ...and every field agrees, bar for bar (volume included: a slice that
+    # reads the columns off by one still returns "bars", just wrong ones).
+    assert tail == full[-len(tail):]
+    assert tr.tail_stats(tail).get("rows_read") == len(tail)
+
+
+def test_a_short_window_is_not_cut_short_by_a_small_first_chunk(tmp_path):
+    """The first chunk may be too small; growing it must never truncate."""
+    path = tmp_path / "BITCOIN_i_m1_2024_2026.csv"
+    rows = ["Date,Time,Open,High,Low,Close,Volume"]
+    t = NOW - 30 * 86400
+    while t < NOW - 60:
+        stamp = time.strftime("%Y.%m.%d,%H:%M:%S", time.gmtime(t))
+        rows.append(f"{stamp},40000.0,40010.0,39990.0,40005.0,{1 + (t // 60) % 5}")
+        t += 60
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    tape = tr.load_tape(tmp_path, "BITCOIN_i", hours=12,
+                        now_fn=lambda: NOW, rates_fn=None)
+    assert tape.bars
+    # 12 h + 21 d of warm-up must all be there, not whatever one chunk held
+    assert tape.bars[0][0] <= NOW - (12 + 21 * 24) * 3600 + 3600
