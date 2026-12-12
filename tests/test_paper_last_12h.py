@@ -257,3 +257,25 @@ def test_the_json_report_keeps_the_same_verdicts(tmp_path):
     data = json.loads(out.read_text())
     assert data["symbols"][0]["symbol"] == "BITCOIN_i"
     assert data["summary"]["traded"] or data["summary"]["no_trade"]
+
+
+def test_a_trade_line_carries_the_price_and_the_stop_distance(tmp_path):
+    """The report must let a human sanity-check the lot, not just the verdict.
+
+    2026-12-11: an early slice read the volume column off by one, so a report
+    showed a buy "at 18,786,133" on an instrument priced 3,300 while the lot
+    size looked perfectly normal.
+    """
+    root = _repo(tmp_path)
+    files = tmp_path / "files"
+    _csv(files, days=20, now=NOW, seed=5)
+    reps = P.run(["BITCOIN_i"], hours=12, files_dir=str(files), root=root)
+    text = P._fmt(reps[0])
+    if reps[0]["verdict"] != "PAPER TRADED":
+        pytest.skip("this fixture opened no order")
+    trade = reps[0]["trades"][0]
+    assert trade["price"] > 0 and trade["sl_dist"] > 0
+    assert "at " in text and "away" in text
+    # and a stop that is wildly off the price is flagged, not printed quietly
+    trade["price"], trade["sl_dist"] = 3300.0, 18_786_108.0
+    assert "check the symbol spec" in P._fmt(reps[0])

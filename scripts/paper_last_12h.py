@@ -197,14 +197,7 @@ def data_anchor(files_dir: str, symbol: str) -> float:
     """
     from trade_mcp import tape_replay as tr
 
-    newest = 0.0
-    for path in tr.csv_candidates(Path(files_dir), symbol)[:2]:
-        try:
-            bars = tr.read_m1_csv(path, tail_minutes=720, tail_bytes=8 << 20)
-        except (OSError, ValueError):
-            continue
-        if bars:
-            newest = max(newest, float(bars[-1][0]))
+    _path, newest = tr.newest_saved_bar(files_dir, symbol)
     return newest
 
 
@@ -282,6 +275,15 @@ def _fmt(rep: dict) -> str:
         if rep["verdict"] == "CANNOT RUN" and n and n in (rep.get("reason") or ""):
             continue
         lines.append(f"    note: {n}")
+    for t in rep.get("trades") or []:
+        d = t.get("sl_dist")
+        if d is None or d <= 0:
+            continue
+        px = float(t.get("price") or 0.0)
+        if px and (d > px * 0.2 or d < px * 0.0002):
+            lines.append(f"    ! the stop of {t['comment']} is {d:,.2f} away from "
+                         f"a {px:,.2f} price: check the symbol spec above "
+                         f"(contract/tick) before believing the lot size")
     if rep["verdict"] == "CANNOT RUN":
         lines.append(f"    reason: {rep.get('reason')}")
         lines.append(f"    {_fa(rep)}")
@@ -289,7 +291,9 @@ def _fmt(rep: dict) -> str:
     lines.append(f"    mothers={rep.get('mothers')} children={rep.get('children')} "
                  f"orders={rep.get('orders')}")
     for t in (rep.get("trades") or [])[:25]:
-        lines.append(f"    {t['opened_utc']}Z  {t['side']:<4} {t['volume']}  sl={t['sl']}  "
+        at = (f"at {float(t['price']):,.2f}, sl {float(t['sl_dist']):,.2f} away"
+              if t.get("price") and t.get("sl_dist") is not None else f"sl={t['sl']}")
+        lines.append(f"    {t['opened_utc']}Z  {t['side']:<4} {t['volume']}  {at}  "
                      f"{t['comment']}  -> {t['closed_utc'] or 'still open'} "
                      f"{t.get('why_closed') or ''}")
     lines.append(f"    verdict: {rep['verdict']} — {rep.get('reason')}")

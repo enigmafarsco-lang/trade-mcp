@@ -14,6 +14,7 @@ The rules these tests lock:
 from __future__ import annotations
 
 import json
+import os
 import random
 import sys
 import time
@@ -253,3 +254,32 @@ def test_a_short_window_is_not_cut_short_by_a_small_first_chunk(tmp_path):
     assert tape.bars
     # 12 h + 21 d of warm-up must all be there, not whatever one chunk held
     assert tape.bars[0][0] <= NOW - (12 + 21 * 24) * 3600 + 3600
+
+
+def test_a_stale_export_beside_the_new_one_is_named_not_mixed_in(tmp_path):
+    """Their folder: BITCOIN_i_m1_2024_2026.csv (2024, junk) + _fresh.csv.
+
+    Reading both would put a 2024 row into a report about the last 12 hours and
+    then claim "the tape starts at 2024".
+    """
+    fresh = tmp_path / "BITCOIN_i_m1_2024_2026_fresh.csv"
+    rows = ["<DATE>,<TIME>,<OPEN>,<HIGH>,<LOW>,<CLOSE>,<TICKVOL>,<VOL>,<SPREAD>"]
+    t = NOW - 30 * 86400
+    while t < NOW - 60:
+        rows.append(f"{time.strftime('%Y.%m.%d,%H:%M:%S', time.gmtime(t))},"
+                    f"40000,40010,39990,40005,5,0,20")
+        t += 60
+    fresh.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    old = tmp_path / "BITCOIN_i_m1_2024_2026.csv"
+    old.write_text("<DATE>,<TIME>,<OPEN>,<HIGH>,<LOW>,<CLOSE>\n"
+                   "2024.01.01,00:00,1,2,0.5,1\n", encoding="utf-8")
+    # the fresh one is the newest mtime, as on their disk after the export
+    os.utime(old, (NOW - 90 * 86400, NOW - 90 * 86400))
+
+    tape = tr.load_tape(tmp_path, "BITCOIN_i", hours=12,
+                        now_fn=lambda: NOW, rates_fn=None)
+    assert tape.bars
+    assert tape.bars[0][0] > NOW - 40 * 86400           # no 2024 row on the tape
+    assert tape.files == [str(fresh)]
+    joined = " ".join(tape.notes)
+    assert "not read" in joined and old.name in joined

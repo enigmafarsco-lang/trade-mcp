@@ -366,6 +366,80 @@ def csv_candidates(files_dir: Path, symbol: str) -> list[Path]:
     return uniq
 
 
+def _layout_of(first_line: str, delim: str) -> tuple[list[str], Any] | None:
+    """Column names and a row->stamp function for one layout line."""
+    try:
+        cells = next(csv.reader([first_line], delimiter=delim))
+    except (csv.Error, StopIteration):
+        return None
+    head = [str(c).strip().strip("<>").strip('"').lower() for c in cells]
+    if "open" in head and "close" in head:
+        names = head
+    else:
+        names = ["date", "time", "open", "high", "low", "close",
+                 "tick_volume", "vol", "spread"][:len(cells)]
+    if "time_utc" in names or "datetime" in names or "timestamp" in names:
+        i = next(names.index(n) for n in ("time_utc", "datetime", "timestamp")
+                 if n in names)
+        return names, (lambda r, i=i: str(r[i]))
+    if "date" in names and "time" in names:
+        d, t = names.index("date"), names.index("time")
+        return names, (lambda r, d=d, t=t: f"{r[d]} {r[t]}")
+    return None
+
+
+def last_bar_ts(path: Path) -> float:
+    """The last usable bar time in a saved M1 export (0 = none to be found).
+
+    Reads the file's tail only: this is what decides which export is *the* one,
+    so it must not cost a full parse of a 120 MB file.
+    """
+    try:
+        lines = _tail_lines(path, 256 << 10)
+    except OSError:
+        return 0.0
+    if not lines:
+        return 0.0
+    try:
+        with _open_text(path) as fh:
+            first = fh.readline()
+    except OSError:
+        return 0.0
+    delim = _champions()[1]._sniff_delim(lines[0] + "\n" +
+                                         (lines[1] if len(lines) > 1 else ""))
+    layout = _layout_of(first.strip() or lines[0], delim)
+    if layout is None:
+        return 0.0
+    _names, stamp = layout
+    for line in reversed(lines):
+        if not line.strip():
+            continue
+        try:
+            row = next(csv.reader([line], delimiter=delim))
+            ts = _parse_ts(stamp(row))
+        except (csv.Error, StopIteration, ValueError, IndexError):
+            continue
+        if ts:
+            return float(ts)
+    return 0.0
+
+
+def newest_saved_bar(files_dir: str | Path, symbol: str) -> tuple[Path | None, float]:
+    """The saved export that reaches furthest into the present, and its last bar.
+
+    By content, not by mtime: on the operator's disk a stale
+    ``SYM_m1_2024_2026.csv`` can be written *after* ``..._fresh.csv`` and then
+    sorts first, and the whole report would be about 2024.
+    """
+    best: Path | None = None
+    best_ts = 0.0
+    for path in csv_candidates(Path(files_dir), symbol):
+        ts = last_bar_ts(path)
+        if ts > best_ts:
+            best, best_ts = path, ts
+    return best, best_ts
+
+
 def tick_candidates(files_dir: Path, symbol: str) -> list[Path]:
     out: list[Path] = []
     # files: an explicit tick export; logs: the recorder's own names
@@ -375,8 +449,42 @@ def tick_candidates(files_dir: Path, symbol: str) -> list[Path]:
                 f"*ticks*{symbol}*.jsonl", f"*ticks*{symbol.lower()}*.jsonl",
                 f"s1_ticks_{symbol}*.jsonl"):
         out.extend(Path(p) for p in glob.glob(str(Path(files_dir) / pat)))
-    return sorted({p for p in out if p.is_file()},
-                  key=lambda q: q.stat().st_mtime, reverse=True)
+    # Newest by content, not by mtime: an old file copied around keeps a fresh
+    # timestamp and would be replayed as if it were today's ticks.
+    uniq = {p for p in out if p.is_file()}
+    return sorted(uniq, key=lambda q: (_file_last_ts(q), q.stat().st_mtime),
+                  reverse=True)
+
+
+def _file_last_ts(path: Path) -> float:
+    """Last stamp in a saved tick file, cheaply (the tail, never the whole file)."""
+    try:
+        with _open_text(path) as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            fh.seek(max(0, size - 64 * 1024))
+            tail = fh.read()
+    except (OSError, ValueError):
+        return 0.0
+    best = 0.0
+    for line in reversed(tail.splitlines()):
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("{"):
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            t = row.get("time", row.get("ts", row.get("timestamp",
+                                                      row.get("time_utc"))))
+        else:
+            t = line.split(",")[0]
+        ts = _parse_ts(t) if t is not None else None
+        if ts:
+            best = float(ts)
+            break
+    return best
 
 
 # --------------------------------------------------------------- the replay --
@@ -427,7 +535,16 @@ def load_tape(files_dir: str | Path, symbol: str, *,
     slab = int((hours + warmup_days * 24.0) * 60) + 60 * 24
     # where the tail read starts (it doubles until the window is covered)
     tail_bytes = 8 << 20
+    stale: list[str] = []
+    chosen, _chosen_last = newest_saved_bar(files_dir, symbol)
     for path in csv_candidates(files_dir, symbol):
+        # Only the export that reaches closest to now is the tape. A file beside
+        # it (a stale half-finished export, an old year) is not read into it: a
+        # single 2024 row would drag "the data starts in 2024" into a report
+        # about yesterday. Its name is printed instead.
+        if chosen is None or path != chosen:
+            stale.append(path.name)
+            continue
         try:
             bars = read_m1_csv(path, tail_minutes=slab, tail_bytes=tail_bytes)
         except (OSError, ValueError) as exc:
@@ -455,7 +572,11 @@ def load_tape(files_dir: str | Path, symbol: str, *,
                 f"{stats['rows_read']:,} — everything older is before the "
                 f"window + warm-up, so it cannot change the replay")
         if tape.bars and tape.bars[-1][0] >= now_fn() - 2 * 3600:
-            break           # one file already reaches "now": later ones add nothing
+            continue        # this file already reaches "now": the rest are stale
+    if stale:
+        tape.notes.append(
+            f"older export(s) beside the newest file were not read: "
+            f"{', '.join(stale)}")
     if tape.bars:
         tape.notes.append(
             f"{len(tape.bars):,} M1 bars on the tape, {_utc(tape.bars[0][0])}Z .. "
@@ -615,10 +736,17 @@ def _trader_class():
 
             def open_broker(self, *, side, volume, sl, tp, magic, comment):  # noqa: D102
                 ticket = 900000 + len(self.orders) + 1
+                # The fill and the stop as DISTANCES from the price: an absolute
+                # stop from another symbol's price scale (a 18,786,108 stop on a
+                # 3,300 instrument) is how a wrong spec shows up in a report.
+                px = (float(self.last_bid) + float(self.last_ask)) / 2.0
                 self.orders.append({"opened_at": float(self.last_fed_ts),
                                     "side": side, "volume": float(volume),
                                     "sl": float(sl), "magic": int(magic),
-                                    "comment": comment, "ticket": ticket})
+                                    "comment": comment, "ticket": ticket,
+                                    "price": px,
+                                    "sl_dist": (px - float(sl)) if side == "buy"
+                                               else (float(sl) - px)})
                 return ticket
 
             def close_ticket(self, ticket, why):     # noqa: D102
@@ -761,6 +889,7 @@ def replay_window(files_dir: str | Path, symbol: str, *,
 def _trade_row(o: dict[str, Any]) -> dict[str, Any]:
     return {"opened_utc": _utc(o["opened_at"]), "side": o["side"],
             "volume": o["volume"], "sl": o["sl"], "comment": o["comment"],
+            "price": o.get("price"), "sl_dist": o.get("sl_dist"),
             "closed_utc": (_utc(o["closed_at"]) if "closed_at" in o else None),
             "why_closed": o.get("why_closed")}
 
