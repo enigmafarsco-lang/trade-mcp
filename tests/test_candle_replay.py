@@ -12,6 +12,7 @@ from trade_mcp.candle_replay import (
     load_local_tick_files,
     parse_ticks,
     replay_one_candle,
+    selection_payload,
 )
 
 
@@ -29,6 +30,39 @@ def test_auto_discovery_and_loading_only_real_bid_ask_quotes(tmp_path) -> None:
     loaded = load_local_tick_files(found)
     assert len(loaded) == 2
     assert loaded[0].ask - loaded[0].bid == pytest.approx(0.2)
+
+
+def test_local_loader_recovers_bad_jsonl_line_and_removes_overlap(tmp_path) -> None:
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    row1 = '{"ts":1700000000,"bid":2000,"ask":2000.2}'
+    row2 = '{"ts":1700000001,"bid":2000.1,"ask":2000.3}'
+    first = logs / "s1_ticks_XAUUSD_i_20261212.jsonl"
+    second = logs / "s1_ticks_XAUUSD_i_20261213.jsonl"
+    row3 = '{"ts":1700000002,"bid":2000.2,"ask":2000.4}'
+    first.write_text(chr(10).join([row1, "{broken", row2]) + chr(10), encoding="utf-8")
+    second.write_text(chr(10).join([row2, row3]) + chr(10), encoding="utf-8")
+    stats = []
+    ticks = load_local_tick_files([first, second], file_stats=stats)
+    assert [tick.ts for tick in ticks] == [1700000000, 1700000001, 1700000002]
+    assert sum(item["bad_lines"] for item in stats) == 1
+    assert sum(item["duplicates"] for item in stats) == 1
+
+
+def test_selection_payload_returns_candles_variant_trades_and_real_quotes() -> None:
+    ticks = [Tick(60, 100, 100.2), Tick(61, 100.1, 100.3), Tick(120, 100.2, 100.4)]
+    replay = {
+        "candles": [[60, 100, 101, 99, 100.5, 0.2], [120, 100.5, 101, 100, 100.8, 0.2]],
+        "variants": [{
+            "key": "absolute__prior_atr", "body_model": "absolute", "stop_model": "prior_atr",
+            "trades": [{"candle_ts": 60, "entry": 100.3}, {"candle_ts": 120, "entry": 100.4}],
+        }],
+    }
+    data = selection_payload(ticks, replay, start_ts=60, end_ts=120, timeframe_seconds=60)
+    assert len(data["candles"]) == 1
+    assert len(data["variants"][0]["trades"]) == 1
+    assert data["quote_count"] == 2
+    assert data["quotes"][0]["spread"] == pytest.approx(0.2)
 
 
 def test_parse_csv_epoch_milliseconds_and_ordering() -> None:

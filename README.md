@@ -50,7 +50,7 @@ trade-mcp/
 │   └── TradeMCPConnector.mq5   # اکسپرت متاتریدر
 ├── docs/                # نصب، OpenCode، معماری، پروتکل
 ├── examples/opencode.jsonc
-└── tests/               # ۴۹ تست، کامل آفلاین
+└── tests/               # ۵۱ تست، کامل آفلاین
 ```
 
 ## نصب سریع (۵ دقیقه)
@@ -170,7 +170,7 @@ opencode mcp list          # باید trade را connected ببینی
 
 ```bash
 .venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest        # ۴۹ تست، بدون نیاز به MT5 و اینترنت
+.venv/bin/python -m pytest        # ۵۱ تست، بدون نیاز به MT5 و اینترنت
 ```
 
 ## مستندات
@@ -209,7 +209,7 @@ Windows Python, no `MetaTrader5` pip package and no DLL mess under Wine.
 * Hard guard rails: trading off by default, max lot / max risk / max positions /
   max spread / symbol allow-list, 1R price-drift check, proposal expiry,
   stop-widening refused.
-* `--mock` backend and 49 offline tests so you can develop without MetaTrader.
+* `--mock` backend and 51 offline tests so you can develop without MetaTrader.
 * A read-only, one-candle replay studio for historical bid/ask ticks; no orders are sent.
 * Works with OpenCode, Claude Desktop or any MCP client over stdio.
 

@@ -16,6 +16,7 @@ from trade_mcp.candle_replay import (  # noqa: E402
     Tick,
     discover_local_tick_files,
     load_local_tick_files,
+    selection_payload,
     timeframe_matrix,
 )
 
@@ -26,6 +27,9 @@ class State:
     ticks: list[Tick] | None = None
     filename = ""
     source_files: list[str] = []
+    load_stats: list[dict] = []
+    last_replay: dict | None = None
+    last_seconds = 0
     loaded_at = 0.0
 
 
@@ -60,8 +64,8 @@ class Handler(BaseHTTPRequestHandler):
             ticks = State.ticks or []
             self._json(200, {
                 "loaded": bool(ticks), "filename": State.filename,
-                "source_files": State.source_files, "ticks": len(ticks),
-                "first_ts": ticks[0].ts if ticks else None,
+                "source_files": State.source_files, "load_stats": State.load_stats,
+                "ticks": len(ticks), "first_ts": ticks[0].ts if ticks else None,
                 "last_ts": ticks[-1].ts if ticks else None,
                 "timeframes": list(TIMEFRAMES), "orders": 0,
             })
@@ -94,8 +98,23 @@ class Handler(BaseHTTPRequestHandler):
                     "commission_round_turn_per_lot": float(payload.get("commission_round_turn_per_lot", 0.0)),
                 }
                 result = timeframe_matrix(State.ticks, seconds=TIMEFRAMES[timeframe], **settings)
+                State.last_replay = result
+                State.last_seconds = TIMEFRAMES[timeframe]
                 result.update({"timeframe": timeframe, "filename": State.filename, "source_files": State.source_files, "orders": 0})
                 self._json(200, result)
+            elif path.path == "/api/selection":
+                if not State.ticks or State.last_replay is None:
+                    self._json(409, {"error": "run a replay before selecting a chart range"})
+                    return
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                data = selection_payload(
+                    State.ticks,
+                    State.last_replay,
+                    start_ts=float(payload.get("start_ts")),
+                    end_ts=float(payload.get("end_ts")),
+                    timeframe_seconds=State.last_seconds,
+                )
+                self._json(200, data)
             else:
                 self._json(404, {"error": "not found"})
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError) as exc:
@@ -115,10 +134,16 @@ def main() -> int:
     paths = discover_local_tick_files(args.home)
     if paths:
         try:
-            State.ticks = load_local_tick_files(paths)
+            State.ticks = load_local_tick_files(paths, file_stats=State.load_stats)
             State.source_files = [str(path) for path in paths]
             State.filename = f"{len(paths)} local Alpari file(s)"
-            print(f"Detected {len(paths)} local file(s), loaded {len(State.ticks):,} real bid/ask quotes.", flush=True)
+            duplicates = sum(item["duplicates"] for item in State.load_stats)
+            bad_lines = sum(item["bad_lines"] for item in State.load_stats)
+            print(
+                f"Detected {len(paths)} local file(s), loaded {len(State.ticks):,} unique real quotes; "
+                f"removed {duplicates:,} exact overlaps and skipped {bad_lines:,} damaged lines.",
+                flush=True,
+            )
         except ValueError as exc:
             print(f"Local files were found but none could be loaded: {exc}", flush=True)
     else:

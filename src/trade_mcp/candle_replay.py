@@ -40,20 +40,61 @@ def discover_local_tick_files(home: Path | None = None) -> list[Path]:
     return sorted(found, key=lambda p: (p.stat().st_mtime, str(p)))
 
 
-def load_local_tick_files(paths: Iterable[Path], *, max_ticks: int = MAX_LOCAL_TICKS) -> list[Tick]:
-    """Read observed bid/ask quotes from discovered files; never synthesize quotes."""
+def load_local_tick_files(
+    paths: Iterable[Path],
+    *,
+    max_ticks: int = MAX_LOCAL_TICKS,
+    file_stats: list[dict[str, Any]] | None = None,
+) -> list[Tick]:
+    """Load observed quotes, skip isolated damaged JSONL lines, and deduplicate overlap."""
     ticks: list[Tick] = []
+    seen: set[tuple[float, float, float]] = set()
     failures: list[str] = []
     for path in paths:
+        stat: dict[str, Any] = {"path": str(path), "quotes": 0, "bad_lines": 0, "duplicates": 0}
         try:
             opener = gzip.open if path.suffix.lower() == ".gz" else open
             with opener(path, "rt", encoding="utf-8-sig") as stream:
-                parsed = parse_ticks(stream.read(), path.name.removesuffix(".gz"), max_ticks=max_ticks)
-            if len(ticks) + len(parsed) > max_ticks:
-                raise ValueError(f"combined files exceed {max_ticks:,}-tick safety limit")
-            ticks.extend(parsed)
+                if path.name.lower().removesuffix(".gz").endswith((".jsonl", ".ndjson")):
+                    parsed: list[Tick] = []
+                    for line in stream:
+                        if not line.strip():
+                            continue
+                        if len(parsed) >= max_ticks:
+                            raise ValueError(f"file exceeds the {max_ticks:,}-tick safety limit")
+                        try:
+                            row = json.loads(line)
+                            if not isinstance(row, dict):
+                                raise ValueError("row is not an object")
+                            parsed.append(_tick_from_row(row, 0.0))
+                        except (json.JSONDecodeError, TypeError, ValueError, OverflowError):
+                            stat["bad_lines"] += 1
+                    if len(parsed) > max_ticks:
+                        raise ValueError(f"file exceeds the {max_ticks:,}-tick safety limit")
+                else:
+                    parsed = parse_ticks(stream.read(), path.name.removesuffix(".gz"), max_ticks=max_ticks)
+            new_ticks: list[Tick] = []
+            file_seen: set[tuple[float, float, float]] = set()
+            for tick in parsed:
+                key = (tick.ts, tick.bid, tick.ask)
+                if key in seen or key in file_seen:
+                    stat["duplicates"] += 1
+                    continue
+                file_seen.add(key)
+                new_ticks.append(tick)
+            if len(ticks) + len(new_ticks) > max_ticks:
+                raise ValueError(f"combined files exceed {max_ticks:,} unique-quote safety limit")
+            seen.update(file_seen)
+            ticks.extend(new_ticks)
+            stat["quotes"] = len(parsed)
+            if not parsed:
+                stat["error"] = "empty or no valid bid/ask rows"
+                failures.append(f"{path.name}: {stat['error']}")
         except (OSError, UnicodeError, ValueError) as exc:
+            stat["error"] = str(exc)
             failures.append(f"{path.name}: {exc}")
+        if file_stats is not None:
+            file_stats.append(stat)
     if not ticks:
         detail = "; ".join(failures[:3])
         raise ValueError("no usable local bid/ask tick files found" + (f" ({detail})" if detail else ""))
@@ -362,6 +403,59 @@ def replay_one_candle(
         })
 
     return {"candles": chart_bars, "trades": trades, "summary": _summary(trades)}
+
+
+def selection_payload(
+    ticks: list[Tick],
+    replay_result: dict[str, Any],
+    *,
+    start_ts: float,
+    end_ts: float,
+    timeframe_seconds: int,
+    max_quotes: int = 25_000,
+) -> dict[str, Any]:
+    """Return selected chart bars, all variant trades, and observed quotes in that range."""
+    if not (math.isfinite(start_ts) and math.isfinite(end_ts) and start_ts < end_ts):
+        raise ValueError("selection start/end timestamps are invalid")
+    if timeframe_seconds not in TIMEFRAMES.values():
+        raise ValueError("unsupported timeframe")
+    bars = [
+        {
+            "ts": bar[0], "open_bid": bar[1], "high_bid": bar[2],
+            "low_bid": bar[3], "close_bid": bar[4], "last_observed_spread": bar[5],
+        }
+        for bar in replay_result["candles"]
+        if start_ts <= float(bar[0]) < end_ts
+    ]
+    variants = []
+    for variant in replay_result["variants"]:
+        trades = [trade for trade in variant["trades"] if start_ts <= float(trade["candle_ts"]) < end_ts]
+        variants.append({
+            "key": variant["key"],
+            "body_model": variant["body_model"],
+            "stop_model": variant["stop_model"],
+            "trades": trades,
+        })
+    quotes: list[dict[str, float]] = []
+    quote_count = 0
+    for tick in ticks:
+        if start_ts <= tick.ts < end_ts:
+            quote_count += 1
+            if len(quotes) < max_quotes:
+                quotes.append({"ts": tick.ts, "bid": tick.bid, "ask": tick.ask, "spread": tick.ask - tick.bid})
+    return {
+        "selection": {
+            "start_ts": start_ts,
+            "end_ts_exclusive": end_ts,
+            "timeframe_seconds": timeframe_seconds,
+            "timestamp_note": "source timestamp as stored; UTC conversion unverified for MT5 chart-clock logs",
+        },
+        "candles": bars,
+        "variants": variants,
+        "quotes": quotes,
+        "quote_count": quote_count,
+        "quotes_truncated": quote_count > len(quotes),
+    }
 
 
 def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dict[str, Any]:

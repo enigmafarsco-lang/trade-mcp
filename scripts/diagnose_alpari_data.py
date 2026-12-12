@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import argparse
-import gzip
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from trade_mcp.candle_replay import discover_local_tick_files, parse_ticks  # noqa: E402
+from trade_mcp.candle_replay import (  # noqa: E402
+    discover_local_tick_files,
+    load_local_tick_files,
+)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Inspect discovered Alpari bid/ask tick files; ORDERS=0")
+    parser = argparse.ArgumentParser(description="Inspect discovered Alpari bid/ask ticks; ORDERS=0")
     parser.add_argument("--home", type=Path, default=Path.home(), help="home directory to scan")
     args = parser.parse_args()
     paths = discover_local_tick_files(args.home)
@@ -22,37 +24,35 @@ def main() -> int:
         args.home / "xauusd_m1_year.csv",
     ]
     m1_files = [path for path in m1_candidates if path.is_file()]
-    print("Alpari XAUUSD_i local-data diagnostic | read-only | ORDERS=0")
-    for path in m1_files:
-        print(f"OHLC_ONLY {path} | candle data; cannot validate intrabar trigger/stop order")
+    stats: list[dict] = []
+    print("Alpari XAUUSD_i diagnostic | read-only | ORDERS=0")
+    if m1_files:
+        print(f"M1_CSV: {len(m1_files)} found (OHLC only; not intrabar eligible)")
     if not paths:
-        print("DISCOVERED: 0 bid/ask tick files")
-        print("RESULT: no intrabar-eligible tick path matched; no synthetic data used")
+        print("TICKS: 0 files found; no synthetic data used")
+        return 1
+    try:
+        ticks = load_local_tick_files(paths, file_stats=stats)
+    except ValueError as exc:
+        print(f"TICKS: {len(paths)} files found, none usable ({exc})")
         return 1
 
-    good = 0
-    total_ticks = 0
-    spreads: list[float] = []
-    for path in paths:
-        try:
-            opener = gzip.open if path.suffix.lower() == ".gz" else open
-            with opener(path, "rt", encoding="utf-8-sig") as stream:
-                ticks = parse_ticks(stream.read(), path.name.removesuffix(".gz"))
-            good += 1
-            total_ticks += len(ticks)
-            spreads.extend(t.ask - t.bid for t in ticks[::max(1, len(ticks) // 1000)])
-            print(f"OK  {path} | quotes={len(ticks):,} | first={ticks[0].ts:.3f} last={ticks[-1].ts:.3f}")
-        except (OSError, UnicodeError, ValueError) as exc:
-            print(f"BAD {path} | {str(exc).splitlines()[0][:180]}")
-    if good:
-        avg_spread = sum(spreads) / len(spreads)
-        print(f"SUMMARY: files_ok={good}/{len(paths)} quotes={total_ticks:,} sampled_spread_mean={avg_spread:.5f} price-units")
-        print("CLOCK: raw timestamps preserved; s1_ticks_* mt5_chart labels are NOT verified UTC. Export DST offset caveat applies.")
-        print("LIMIT: recorded/throttled quotes are not continuous raw ticks; M1 OHLC cannot verify intrabar order.")
-        print("ORDERS=0 | no trading connection | no synthetic quotes")
-        return 0
-    print("RESULT: no usable bid/ask tick file; no synthetic data used")
-    return 1
+    raw_rows = sum(item["quotes"] for item in stats)
+    duplicates = sum(item["duplicates"] for item in stats)
+    bad_lines = sum(item["bad_lines"] for item in stats)
+    usable = sum(bool(item["quotes"]) for item in stats)
+    failed = [Path(item["path"]).name for item in stats if item.get("error")]
+    sample = ticks[::max(1, len(ticks) // 1000)]
+    mean_spread = sum(tick.ask - tick.bid for tick in sample) / len(sample)
+    print(f"FILES: {usable}/{len(paths)} usable; exact_overlaps_removed={duplicates:,}; malformed_lines_skipped={bad_lines:,}")
+    print(f"QUOTES: raw_valid={raw_rows:,}; unique_loaded={len(ticks):,}; spread_sample_mean={mean_spread:.5f} price-units")
+    print(f"RANGE: raw_timestamp={ticks[0].ts:.3f} .. {ticks[-1].ts:.3f} (not asserted UTC)")
+    if failed:
+        print("SKIPPED: " + ", ".join(failed[:8]) + (" …" if len(failed) > 8 else ""))
+    print("CLOCK: s1_ticks mt5_chart timestamps are not verified UTC; export DST-offset caveat applies.")
+    print("LIMIT: recorder quotes may be throttled; no quotes are invented; M1 OHLC cannot resolve intrabar order.")
+    print("ORDERS=0 | no trading connection | no synthetic quotes")
+    return 0
 
 
 if __name__ == "__main__":
