@@ -96,6 +96,10 @@ class Handler(BaseHTTPRequestHandler):
                     "lot": float(payload.get("lot", 0.01)),
                     "usd_per_price_unit_per_lot": float(payload.get("usd_per_price_unit_per_lot", 100.0)),
                     "commission_round_turn_per_lot": float(payload.get("commission_round_turn_per_lot", 0.0)),
+                    "speed_filter_enabled": bool(payload.get("speed_filter_enabled", False)),
+                    "speed_lookback_ticks": int(payload.get("speed_lookback_ticks", 3)),
+                    "minimum_speed": float(payload.get("minimum_speed", 0.8)),
+                    "speed_window_seconds": float(payload.get("speed_window_seconds", 15.0)),
                 }
                 result = timeframe_matrix(State.ticks, seconds=TIMEFRAMES[timeframe], **settings)
                 State.last_replay = result

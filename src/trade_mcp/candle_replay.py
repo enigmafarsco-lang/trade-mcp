@@ -312,6 +312,8 @@ def replay_one_candle(
     min_body: float = 0.5, stop_buffer: float = 0.05,
     atr_multiple: float = 1.0, lot: float = 0.01,
     usd_per_price_unit_per_lot: float = 100.0, commission_round_turn_per_lot: float = 0.0,
+    speed_filter_enabled: bool = False, speed_lookback_ticks: int = 3,
+    minimum_speed: float = 0.8, speed_window_seconds: float = 15.0,
 ) -> dict[str, Any]:
     """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks."""
     if body_model not in {"absolute", "range_ratio"} or stop_model not in {"bar_extreme", "prior_atr"}:
@@ -320,6 +322,8 @@ def replay_one_candle(
         raise ValueError("thresholds must be positive and ratio must be in (0, 1]")
     if lot <= 0 or usd_per_price_unit_per_lot <= 0 or commission_round_turn_per_lot < 0:
         raise ValueError("lot and contract value must be positive; commission cannot be negative")
+    if not 2 <= speed_lookback_ticks <= 100 or minimum_speed <= 0 or speed_window_seconds <= 0:
+        raise ValueError("speed lookback must be 2..100 quotes; speed and early window must be positive")
 
     trades: list[dict[str, Any]] = []
     chart_bars: list[list[float | int]] = []
@@ -337,6 +341,17 @@ def replay_one_candle(
         entry_body = 0.0
         entry_span = 0.0
         prev_atr = _atr(candles, index)
+        speed: float | None = None
+        speed_passes = not speed_filter_enabled
+        early_ticks = candle.ticks[:speed_lookback_ticks]
+        if speed_filter_enabled and len(early_ticks) >= 2:
+            first, last = early_ticks[0], early_ticks[-1]
+            elapsed = last.ts - first.ts
+            initial_mid = (first.bid + first.ask) / 2
+            final_mid = (last.bid + last.ask) / 2
+            if elapsed > 0 and elapsed <= speed_window_seconds:
+                speed = (final_mid - initial_mid) / elapsed
+                speed_passes = abs(speed) >= minimum_speed
 
         for position, tick in enumerate(candle.ticks):
             high = max(high, tick.bid)
@@ -344,6 +359,8 @@ def replay_one_candle(
             body = tick.bid - candle.open
             span = max(high - low, 1e-12)
             if entry_tick is None:
+                if speed_filter_enabled and (position < speed_lookback_ticks - 1 or not speed_passes):
+                    continue
                 if body_model == "absolute":
                     triggered = abs(body) >= body_threshold
                 else:
@@ -397,7 +414,8 @@ def replay_one_candle(
             "gross_usd": round(gross_usd, 4), "commission_usd": round(commission, 4),
             "net_usd": round(net_usd, 4), "initial_risk_usd": round(initial_risk, 4),
             "r_multiple": round(net_usd / initial_risk, 4) if initial_risk > 0 else None,
-            "entry_tick_index": entry_pos,
+            "entry_tick_index": entry_pos, "early_speed": round(speed, 6) if speed is not None else None,
+            "speed_lookback_ticks": speed_lookback_ticks if speed_filter_enabled else None,
             "body_at_entry": round(entry_body, 5),
             "body_ratio_at_entry": round(entry_body / entry_span, 4) if entry_span > 0 else None,
         })
@@ -455,6 +473,7 @@ def selection_payload(
         "quotes": quotes,
         "quote_count": quote_count,
         "quotes_truncated": quote_count > len(quotes),
+        "replay_settings": replay_result.get("replay_settings", {}),
     }
 
 
@@ -470,4 +489,9 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
                 "key": f"{body_model}__{stop_model}", "body_model": body_model,
                 "stop_model": stop_model, "summary": result["summary"], "trades": result["trades"],
             })
-    return {"timeframe_seconds": seconds, "candles": [c.payload() for c in candles], "variants": variants}
+    return {
+        "timeframe_seconds": seconds,
+        "candles": [c.payload() for c in candles],
+        "variants": variants,
+        "replay_settings": settings,
+    }

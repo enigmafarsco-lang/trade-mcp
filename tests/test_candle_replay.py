@@ -57,12 +57,14 @@ def test_selection_payload_returns_candles_variant_trades_and_real_quotes() -> N
             "key": "absolute__prior_atr", "body_model": "absolute", "stop_model": "prior_atr",
             "trades": [{"candle_ts": 60, "entry": 100.3}, {"candle_ts": 120, "entry": 100.4}],
         }],
+        "replay_settings": {"speed_filter_enabled": True, "speed_lookback_ticks": 3},
     }
     data = selection_payload(ticks, replay, start_ts=60, end_ts=120, timeframe_seconds=60)
     assert len(data["candles"]) == 1
     assert len(data["variants"][0]["trades"]) == 1
     assert data["quote_count"] == 2
     assert data["quotes"][0]["spread"] == pytest.approx(0.2)
+    assert data["replay_settings"]["speed_lookback_ticks"] == 3
 
 
 def test_parse_csv_epoch_milliseconds_and_ordering() -> None:
@@ -122,6 +124,49 @@ def test_body_entry_then_one_candle_close_with_bid_ask_pnl() -> None:
     assert trade["reason"] == "bar_close"
     assert trade["net_usd"] == pytest.approx(0.3)
     assert result["summary"]["at_least_2r_count"] == 0
+
+
+def test_early_speed_filter_waits_for_configured_quotes_and_uses_elapsed_time() -> None:
+    candles = [Candle(i * 60, 100, 100.4, 99.9, 100.1, 0.2, []) for i in range(14)]
+    start = 14 * 60
+    candles.append(Candle(start, 100, 101.2, 99.9, 101.0, 0.2, [
+        Tick(start + 1, 100.0, 100.2),
+        Tick(start + 2, 100.5, 100.7),  # threshold would trigger, but N=3 not yet observed
+        Tick(start + 5, 101.0, 101.2),
+    ]))
+
+    filtered = replay_one_candle(
+        candles, body_model="absolute", stop_model="prior_atr", body_threshold=0.4,
+        speed_filter_enabled=True, speed_lookback_ticks=3, minimum_speed=0.19,
+        speed_window_seconds=10,
+    )
+    trade = filtered["trades"][0]
+    assert trade["entry_ts"] == start + 5  # no use of the later quote before it exists
+    assert trade["early_speed"] == pytest.approx(0.25)  # mid changed 1.0 over 4s between first/last quote
+    assert trade["speed_lookback_ticks"] == 3
+
+    too_slow = replay_one_candle(
+        candles, body_model="absolute", stop_model="prior_atr", body_threshold=0.4,
+        speed_filter_enabled=True, speed_lookback_ticks=3, minimum_speed=0.26,
+        speed_window_seconds=10,
+    )
+    assert too_slow["trades"] == []
+
+
+def test_speed_filter_rejects_quote_window_that_takes_too_long() -> None:
+    candles = [Candle(i * 60, 100, 100.4, 99.9, 100.1, 0.2, []) for i in range(14)]
+    start = 14 * 60
+    candles.append(Candle(start, 100, 101.2, 99.9, 101.0, 0.2, [
+        Tick(start + 1, 100.0, 100.2),
+        Tick(start + 10, 100.5, 100.7),
+        Tick(start + 20, 101.0, 101.2),
+    ]))
+    result = replay_one_candle(
+        candles, body_model="absolute", stop_model="prior_atr", body_threshold=0.4,
+        speed_filter_enabled=True, speed_lookback_ticks=3, minimum_speed=0.01,
+        speed_window_seconds=15,
+    )
+    assert result["trades"] == []
 
 
 def test_intrabar_stop_exits_at_observed_quote() -> None:
