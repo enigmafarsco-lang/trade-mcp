@@ -618,7 +618,7 @@ def load_tape(files_dir: str | Path, symbol: str, *,
         if not tape.bars and ea is None:
             tape.notes.append(
                 f"no saved M1 file for {symbol} in {files_dir} — expected "
-                f"{symbol}_m1_*.csv (or {symbol}_M1*.csv, gz allowed), or a saved "
+                f"{symbol}_m1_*.csv / {symbol}_*fresh.csv (gz too), or a saved "
                 f"tick file ({symbol}*tick*.csv / s1_ticks_{symbol}*.jsonl)")
         elif ea is None:
             gap = int(max(0.0, now_fn() - tape.bars[-1][0])) // 60
@@ -828,7 +828,8 @@ def replay_window(files_dir: str | Path, symbol: str, *,
     }
     if not tape.bars:
         out["error"] = (f"no saved M1 or tick data for {symbol} in {files_dir} "
-                        f"(expected {symbol}_m1_*.csv, or a tick file)")
+                        f"(expected {symbol}_m1_*.csv or {symbol}_*fresh.csv, "
+                        f"or a tick file)")
         out["data"] = {"bars": 0, "first_utc": None, "last_utc": None}
         return out
     bars = tape.bars
@@ -854,6 +855,9 @@ def replay_window(files_dir: str | Path, symbol: str, *,
     )
     trader = _trader_class()(None, ad)
     trader.layout = layout
+    # The engine's own signal names, so a "found no mother signal" verdict can
+    # say how many engines were actually looking instead of implying one.
+    trader.engines = _engine_names(layout)
     # The sizing numbers must be the broker's own: the live trader reads them
     # from symbol_info, and a replay on invented contract_size / tick_value
     # would size every lot wrong while still looking "successful".
@@ -934,6 +938,7 @@ def replay_window(files_dir: str | Path, symbol: str, *,
         "orders": len(trader.orders),
         "mothers_skipped": skipped,
         "vetoes": vetoes[:6],
+        "engines": list(getattr(trader, "engines", []) or []),
         "stats": {k: v for k, v in stats.items() if k != "mothers_skipped"},
         "trades": [_trade_row(o) for o in trader.orders],
         "layout": {"candles": layout.get("candles"),
@@ -997,6 +1002,25 @@ def coverage_note(times: Iterable[float], lo: float, hi: float, hours: float) ->
     more = f" (+{len(gaps) - 3} more gap(s))" if len(gaps) > 3 else ""
     return (f"{len(mins)} of {total} minutes of the {hours:g}h window have a bar; "
             f"missing {missing} min: {named}{more}")
+
+
+def _engine_names(layout: dict | None) -> list[str]:
+    """The engine names the live trader runs (its own constants, not a guess).
+
+    A "found no mother signal" verdict has to say how many engines were looking:
+    two engines over 720 minutes is a different statement from one.
+    """
+    names: list[str] = []
+    try:
+        cls = _champions()[0].cor.ChampionsPaperEngine
+        names = [getattr(cls, attr) for attr in
+                 ("ENGINE_M5", "ENGINE_H1") if isinstance(getattr(cls, attr, None), str)]
+        accel = layout.get("engine_accel") if isinstance(layout, dict) else None
+        if accel:
+            names.append(str(accel))
+    except Exception:                                    # noqa: BLE001
+        names = []
+    return names
 
 
 def _trade_row(o: dict[str, Any]) -> dict[str, Any]:

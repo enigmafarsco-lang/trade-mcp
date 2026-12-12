@@ -207,6 +207,7 @@ def report(res: dict, *, hours: float) -> dict:
     out["mothers"], out["children"] = res.get("mothers"), res.get("children")
     out["mothers_skipped"] = res.get("mothers_skipped") or 0
     out["vetoes"] = res.get("vetoes") or []
+    out["engines"] = res.get("engines") or []
     out["stats"] = res.get("stats") or {}
     open_now = [t for t in trades if not t.get("closed_utc")]
     out["open_now"] = len(open_now)
@@ -220,7 +221,9 @@ def report(res: dict, *, hours: float) -> dict:
         why = (f"{out['mothers_skipped']} mother signal(s) were vetoed before any "
                f"order" + (f": {'; '.join(out['vetoes'])}" if out["vetoes"] else "")
                if out["mothers_skipped"] else
-               "the engine found no mother signal in these bars")
+               ("the engine found no mother signal in these bars"
+                + (f" (looking: {', '.join(out['engines'])})"
+                   if out["engines"] else "")))
         out.update({"verdict": "NO TRADE",
                     "reason": (f"the engine ran over these bars and opened nothing; "
                                f"{why}. The bars and the layout above are the "
@@ -389,6 +392,8 @@ def _fmt(rep: dict) -> str:
                     if skipped else ""))
     for v in rep.get("vetoes") or []:
         lines.append(f"      vetoed: {v}")
+    if rep.get("engines"):
+        lines.append(f"    engines: {', '.join(rep['engines'])}")
     for t in (rep.get("trades") or [])[:25]:
         at = (f"at {float(t['price']):,.2f}, sl {float(t['sl_dist']):,.2f} away"
               if t.get("price") and t.get("sl_dist") is not None else f"sl={t['sl']}")
