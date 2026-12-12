@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Read-only graphical replay for one-candle Alpari gold research (ORDERS=0)."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from trade_mcp.candle_replay import (  # noqa: E402
+    TIMEFRAMES,
+    Tick,
+    discover_local_tick_files,
+    load_local_tick_files,
+    timeframe_matrix,
+)
+
+PAGE = ROOT / "src" / "trade_mcp" / "web" / "candle_replay.html"
+
+
+class State:
+    ticks: list[Tick] | None = None
+    filename = ""
+    source_files: list[str] = []
+    loaded_at = 0.0
+
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "CandleReplayStudio/1.0"
+
+    def log_message(self, _fmt: str, *_args: object) -> None:
+        pass
+
+    def _send(self, status: int, body: str | bytes, content_type: str = "application/json") -> None:
+        payload = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _json(self, status: int, data: object) -> None:
+        self._send(status, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+
+    def do_GET(self) -> None:
+        path = urlparse(self.path).path
+        if path == "/":
+            try:
+                self._send(200, PAGE.read_text(encoding="utf-8"), "text/html; charset=utf-8")
+            except OSError as exc:
+                self._json(500, {"error": str(exc)})
+        elif path == "/api/status":
+            ticks = State.ticks or []
+            self._json(200, {
+                "loaded": bool(ticks), "filename": State.filename,
+                "source_files": State.source_files, "ticks": len(ticks),
+                "first_ts": ticks[0].ts if ticks else None,
+                "last_ts": ticks[-1].ts if ticks else None,
+                "timeframes": list(TIMEFRAMES), "orders": 0,
+            })
+        else:
+            self._json(404, {"error": "not found"})
+
+    def do_POST(self) -> None:
+        path = urlparse(self.path)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length < 0 or length > 64 * 1024:
+                self._json(413, {"error": "request too large"})
+                return
+            if path.path == "/api/replay":
+                if not State.ticks:
+                    self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
+                    return
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                timeframe = str(payload.get("timeframe", "M1"))
+                if timeframe not in TIMEFRAMES:
+                    raise ValueError("unsupported timeframe")
+                settings = {
+                    "body_threshold": float(payload.get("body_threshold", 1.0)),
+                    "body_ratio": float(payload.get("body_ratio", 0.75)),
+                    "min_body": float(payload.get("min_body", 0.5)),
+                    "stop_buffer": float(payload.get("stop_buffer", 0.05)),
+                    "atr_multiple": float(payload.get("atr_multiple", 1.0)),
+                    "lot": float(payload.get("lot", 0.01)),
+                    "usd_per_price_unit_per_lot": float(payload.get("usd_per_price_unit_per_lot", 100.0)),
+                    "commission_round_turn_per_lot": float(payload.get("commission_round_turn_per_lot", 0.0)),
+                }
+                result = timeframe_matrix(State.ticks, seconds=TIMEFRAMES[timeframe], **settings)
+                result.update({"timeframe": timeframe, "filename": State.filename, "source_files": State.source_files, "orders": 0})
+                self._json(200, result)
+            else:
+                self._json(404, {"error": "not found"})
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError) as exc:
+            self._json(400, {"error": str(exc)})
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as exc:  # keep failures visible, never pretend a blank result is valid
+            self._json(500, {"error": f"replay failed: {exc}"})
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Offline one-candle replay viewer (read-only; ORDERS=0)")
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--home", type=Path, default=Path.home(), help="home directory to scan (normally auto-detected)")
+    args = parser.parse_args()
+    paths = discover_local_tick_files(args.home)
+    if paths:
+        try:
+            State.ticks = load_local_tick_files(paths)
+            State.source_files = [str(path) for path in paths]
+            State.filename = f"{len(paths)} local Alpari file(s)"
+            print(f"Detected {len(paths)} local file(s), loaded {len(State.ticks):,} real bid/ask quotes.", flush=True)
+        except ValueError as exc:
+            print(f"Local files were found but none could be loaded: {exc}", flush=True)
+    else:
+        print("No documented local XAUUSD_i tick files found; waiting without fabricated data.", flush=True)
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"Candle Replay Studio · read-only · ORDERS=0 · http://0.0.0.0:{args.port}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

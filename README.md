@@ -43,12 +43,14 @@ trade-mcp/
 │   ├── risk.py          # حجم بر اساس ریسک، اعتبارسنجی سفارش، گاردها
 │   ├── execution.py     # جریان دو مرحله‌ای: propose → تأیید انسان → اجرا
 │   ├── store.py         # ژورنال SQLite (پیشنهادها، معاملات، یادداشت‌ها)
+│   ├── candle_replay.py # بازپخش پژوهشی تک‌کندلی روی تیک‌های تاریخی
 │   └── bridge/          # سرور سوکت + کلاینت + بک‌اند mock
+├── scripts/candle_replay_studio.py # اپ وب آفلاین؛ سفارش ارسال نمی‌کند
 ├── mt5-connector/
 │   └── TradeMCPConnector.mq5   # اکسپرت متاتریدر
 ├── docs/                # نصب، OpenCode، معماری، پروتکل
 ├── examples/opencode.jsonc
-└── tests/               # ۴۱ تست، کامل آفلاین
+└── tests/               # ۴۹ تست، کامل آفلاین
 ```
 
 ## نصب سریع (۵ دقیقه)
@@ -168,7 +170,7 @@ opencode mcp list          # باید trade را connected ببینی
 
 ```bash
 .venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest        # ۴۱ تست، بدون نیاز به MT5 و اینترنت
+.venv/bin/python -m pytest        # ۴۹ تست، بدون نیاز به MT5 و اینترنت
 ```
 
 ## مستندات
@@ -179,6 +181,7 @@ opencode mcp list          # باید trade را connected ببینی
 | [docs/OPENCODE.md](docs/OPENCODE.md) | کانفیگ OpenCode، اجازه‌ها، نمونه گفتگو |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | تصمیم‌های طراحی و لایه‌بندی |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | پروتکل سوکت: دستورها و شکل پیام‌ها |
+| [docs/CANDLE-REPLAY-STUDIO-FA.md](docs/CANDLE-REPLAY-STUDIO-FA.md) | اپ بازپخش آفلاین یک‌کندلی روی تیک‌های تاریخی؛ فقط پژوهش و بدون سفارش |
 
 ## وضعیت پروژه
 
@@ -186,7 +189,8 @@ opencode mcp list          # باید trade را connected ببینی
 - [x] تحلیل مولتی‌تایم‌فریم، سناریوساز، محاسبه‌ی ریسک و حجم
 - [x] جریان دو مرحله‌ای سفارش با ژورنال SQLite
 - [x] بک‌اند ساختگی (mock) برای توسعه بدون متاتریدر
-- [ ] بک‌تست روی کندل‌های تاریخی (مرحله‌ی بعد)
+- [x] اپ گرافیکی بازپخش آفلاین تک‌کندلی روی تیک‌های bid/ask (پژوهشی؛ بدون ارسال سفارش)
+- [ ] آزمون نهایی استراتژی کندلی با قواعد تأییدشده و walk-forward
 - [ ] پشتیبانی از چند حساب/چند ترمینال همزمان
 
 ---
@@ -205,7 +209,8 @@ Windows Python, no `MetaTrader5` pip package and no DLL mess under Wine.
 * Hard guard rails: trading off by default, max lot / max risk / max positions /
   max spread / symbol allow-list, 1R price-drift check, proposal expiry,
   stop-widening refused.
-* `--mock` backend and 41 offline tests so you can develop without MetaTrader.
+* `--mock` backend and 49 offline tests so you can develop without MetaTrader.
+* A read-only, one-candle replay studio for historical bid/ask ticks; no orders are sent.
 * Works with OpenCode, Claude Desktop or any MCP client over stdio.
 
 Quick start: `python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/trade-mcp --mock doctor`

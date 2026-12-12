@@ -1,0 +1,379 @@
+"""Read-only Alpari tick replay for one-candle body-entry experiments.
+
+Ticks are required for a causal intrabar entry/stop replay. OHLC-only files are
+intentionally rejected for backtesting because they do not reveal intrabar order.
+"""
+from __future__ import annotations
+
+import csv
+import gzip
+import io
+import json
+import math
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+TIMEFRAMES = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800}
+MAX_LOCAL_TICKS = 2_000_000
+
+
+def discover_local_tick_files(home: Path | None = None) -> list[Path]:
+    """Find the documented Alpari XAU tick locations without a browser upload."""
+    home = (home or Path.home()).expanduser()
+    roots = [
+        home / "trade-mcp-live" / "logs",
+        home / "trade-mcp" / "logs",
+        home / "trade-mcp-live" / "data_ticks" / "XAUUSD_i",
+        home / "trade-mcp" / "data_ticks" / "XAUUSD_i",
+        Path("/media/joshua/SATA500/Trade/trade-mcp/logs"),
+        Path("/media/joshua/Linux/Trade/trade-mcp/data_ticks/XAUUSD_i"),
+    ]
+    found: set[Path] = set()
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for pattern in ("s1_ticks_XAUUSD_i_*.jsonl", "XAUUSD_i_*.jsonl.gz", "XAUUSD_i_*.jsonl"):
+            found.update(path.resolve() for path in root.glob(pattern) if path.is_file())
+    return sorted(found, key=lambda p: (p.stat().st_mtime, str(p)))
+
+
+def load_local_tick_files(paths: Iterable[Path], *, max_ticks: int = MAX_LOCAL_TICKS) -> list[Tick]:
+    """Read observed bid/ask quotes from discovered files; never synthesize quotes."""
+    ticks: list[Tick] = []
+    failures: list[str] = []
+    for path in paths:
+        try:
+            opener = gzip.open if path.suffix.lower() == ".gz" else open
+            with opener(path, "rt", encoding="utf-8-sig") as stream:
+                parsed = parse_ticks(stream.read(), path.name.removesuffix(".gz"), max_ticks=max_ticks)
+            if len(ticks) + len(parsed) > max_ticks:
+                raise ValueError(f"combined files exceed {max_ticks:,}-tick safety limit")
+            ticks.extend(parsed)
+        except (OSError, UnicodeError, ValueError) as exc:
+            failures.append(f"{path.name}: {exc}")
+    if not ticks:
+        detail = "; ".join(failures[:3])
+        raise ValueError("no usable local bid/ask tick files found" + (f" ({detail})" if detail else ""))
+    ticks.sort(key=lambda tick: tick.ts)
+    return ticks
+
+
+@dataclass(frozen=True, slots=True)
+class Tick:
+    ts: float
+    bid: float
+    ask: float
+
+
+@dataclass(slots=True)
+class Candle:
+    ts: int
+    open: float
+    high: float
+    low: float
+    close: float
+    spread: float
+    ticks: list[Tick]
+
+    def payload(self) -> list[float | int]:
+        return [self.ts, round(self.open, 5), round(self.high, 5), round(self.low, 5), round(self.close, 5), round(self.spread, 5)]
+
+
+def _normal_key(value: Any) -> str:
+    return "".join(ch for ch in str(value or "").strip().lower() if ch.isalnum())
+
+
+def _pick(row: dict[str, Any], *names: str) -> Any:
+    normalized = {_normal_key(k): v for k, v in row.items()}
+    for name in names:
+        if _normal_key(name) in normalized and normalized[_normal_key(name)] not in (None, ""):
+            return normalized[_normal_key(name)]
+    return None
+
+
+def _timestamp(row: dict[str, Any], naive_utc_offset_hours: float) -> float:
+    raw = _pick(row, "ts", "timestamp", "time_msc", "datetime", "timestamp_utc")
+    if raw is None:
+        date = _pick(row, "date", "day")
+        clock = _pick(row, "clock", "time_of_day", "time")
+        if date is not None and clock is not None:
+            raw = f"{date} {clock}"
+        else:
+            raw = _pick(row, "time")
+    if raw is None:
+        raise ValueError("tick row has no timestamp (expected ts/time/timestamp or date+time)")
+    text = str(raw).strip()
+    try:
+        value = float(text)
+        if value > 100_000_000_000:
+            value /= 1000.0
+        if value > 1_000_000_000:
+            return value
+    except ValueError:
+        pass
+    candidate = text.replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(candidate)
+    except ValueError:
+        parsed = None
+        for fmt in ("%Y.%m.%d %H:%M:%S.%f", "%Y.%m.%d %H:%M:%S", "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+            try:
+                parsed = datetime.strptime(candidate, fmt)
+                break
+            except ValueError:
+                continue
+        if parsed is None:
+            raise ValueError(f"unrecognized tick timestamp: {text!r}") from None
+    if parsed.tzinfo is None:
+        if not -14 <= naive_utc_offset_hours <= 14:
+            raise ValueError("naive timestamp UTC offset must be between -14 and +14 hours")
+        parsed = parsed.replace(tzinfo=timezone(timedelta(hours=naive_utc_offset_hours)))
+    return parsed.timestamp()
+
+
+def _tick_from_row(row: dict[str, Any], naive_utc_offset_hours: float) -> Tick:
+    bid = _pick(row, "bid", "bid_price")
+    ask = _pick(row, "ask", "ask_price")
+    if bid is None or ask is None:
+        raise ValueError("file must contain tick bid and ask columns; OHLC candle data cannot verify intrabar entries")
+    tick = Tick(_timestamp(row, naive_utc_offset_hours), float(bid), float(ask))
+    if not (math.isfinite(tick.ts) and math.isfinite(tick.bid) and math.isfinite(tick.ask)):
+        raise ValueError("tick row contains a non-finite value")
+    if tick.bid <= 0 or tick.ask < tick.bid:
+        raise ValueError("tick prices must be positive and ask must be greater than or equal to bid")
+    return tick
+
+
+def parse_ticks(
+    text: str,
+    filename: str = "ticks.csv",
+    *,
+    max_ticks: int = 2_000_000,
+    naive_utc_offset_hours: float = 0.0,
+) -> list[Tick]:
+    """Parse a CSV or JSONL of bid/ask ticks and return strictly ordered ticks.
+
+    Numeric epochs and timezone-aware timestamps are unambiguous. For naive wall-clock
+    timestamps the caller supplies the source UTC offset (for example Alpari UTC+2).
+    """
+    stripped = text.lstrip("\ufeff\n\r\t ")
+    if not stripped:
+        raise ValueError("the selected file is empty")
+    ticks: list[Tick] = []
+
+    def append_row(row: dict[str, Any], row_no: int) -> None:
+        if len(ticks) >= max_ticks:
+            raise ValueError(f"file exceeds the {max_ticks:,}-tick safety limit")
+        try:
+            ticks.append(_tick_from_row(row, naive_utc_offset_hours))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"invalid tick row {row_no}: {exc}") from exc
+
+    if filename.lower().endswith((".jsonl", ".ndjson")) or stripped.startswith("{"):
+        for line_no, line in enumerate(stripped.splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid JSON on line {line_no}: {exc.msg}") from exc
+            if not isinstance(row, dict):
+                raise ValueError(f"JSON line {line_no} must be an object")
+            append_row(row, line_no)
+    else:
+        sample = stripped[:8192]
+        try:
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\\t")
+        except csv.Error:
+            dialect = csv.excel
+        reader = csv.DictReader(io.StringIO(stripped), dialect=dialect)
+        if not reader.fieldnames:
+            raise ValueError("CSV needs a header row")
+        for row_no, row in enumerate(reader, 2):
+            if any(row.values()):
+                append_row(dict(row), row_no)
+    if len(ticks) < 2:
+        raise ValueError("at least two valid bid/ask ticks are required")
+    ticks.sort(key=lambda tick: tick.ts)
+    # Repeated timestamps can be legitimate quote updates in MT5 tick feeds.
+    return ticks
+
+
+def aggregate_ticks(ticks: list[Tick], seconds: int) -> list[Candle]:
+    """Aggregate bid-price candles while retaining the exact ticks in each bar."""
+    if seconds not in TIMEFRAMES.values():
+        raise ValueError("unsupported timeframe")
+    buckets: list[Candle] = []
+    current_key: int | None = None
+    for tick in ticks:
+        key = int(tick.ts // seconds * seconds)
+        if key != current_key:
+            buckets.append(Candle(key, tick.bid, tick.bid, tick.bid, tick.bid, tick.ask - tick.bid, [tick]))
+            current_key = key
+        else:
+            candle = buckets[-1]
+            candle.high = max(candle.high, tick.bid)
+            candle.low = min(candle.low, tick.bid)
+            candle.close = tick.bid
+            candle.spread = tick.ask - tick.bid
+            candle.ticks.append(tick)
+    # The final bucket may be a partial candle. Drop it rather than pretend it closed.
+    if buckets and ticks[-1].ts < buckets[-1].ts + seconds:
+        buckets.pop()
+    return buckets
+
+
+def _atr(candles: list[Candle], end_index: int, period: int = 14) -> float | None:
+    """ATR using only fully completed candles strictly before end_index."""
+    start = max(0, end_index - period)
+    ranges: list[float] = []
+    for i in range(start, end_index):
+        candle = candles[i]
+        previous_close = candles[i - 1].close if i > 0 else candle.open
+        ranges.append(max(candle.high - candle.low, abs(candle.high - previous_close), abs(candle.low - previous_close)))
+    return sum(ranges) / len(ranges) if len(ranges) == period else None
+
+
+def _summary(trades: list[dict[str, Any]]) -> dict[str, Any]:
+    pnls = [float(trade["net_usd"]) for trade in trades]
+    winners = [pnl for pnl in pnls if pnl > 0]
+    losers = [pnl for pnl in pnls if pnl < 0]
+    gross_win = sum(winners)
+    gross_loss = abs(sum(losers))
+    net = sum(pnls)
+    equity = peak = max_dd = 0.0
+    for pnl in pnls:
+        equity += pnl
+        peak = max(peak, equity)
+        max_dd = max(max_dd, peak - equity)
+    avg_win = sum(winners) / len(winners) if winners else None
+    avg_loss = abs(sum(losers) / len(losers)) if losers else None
+    return {
+        "trades": len(trades), "wins": len(winners), "losses": len(losers),
+        "win_rate_pct": round(100 * len(winners) / len(trades), 2) if trades else None,
+        "net_usd": round(net, 2), "gross_profit_usd": round(gross_win, 2),
+        "gross_loss_usd": round(gross_loss, 2),
+        "profit_factor": round(gross_win / gross_loss, 3) if gross_loss else (None if not gross_win else "infinite"),
+        "avg_win_usd": round(avg_win, 2) if avg_win is not None else None,
+        "avg_loss_usd": round(avg_loss, 2) if avg_loss is not None else None,
+        "avg_win_loss_ratio": round(avg_win / avg_loss, 3) if avg_win is not None and avg_loss else None,
+        "at_least_2r_count": sum((trade.get("r_multiple") or 0) >= 2.0 for trade in trades),
+        "max_drawdown_usd": round(max_dd, 2),
+    }
+
+
+def replay_one_candle(
+    candles: list[Candle], *, body_model: str, stop_model: str,
+    body_threshold: float = 1.0, body_ratio: float = 0.75,
+    min_body: float = 0.5, stop_buffer: float = 0.05,
+    atr_multiple: float = 1.0, lot: float = 0.01,
+    usd_per_price_unit_per_lot: float = 100.0, commission_round_turn_per_lot: float = 0.0,
+) -> dict[str, Any]:
+    """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks."""
+    if body_model not in {"absolute", "range_ratio"} or stop_model not in {"bar_extreme", "prior_atr"}:
+        raise ValueError("invalid body or stop model")
+    if body_threshold <= 0 or not 0 < body_ratio <= 1 or min_body <= 0 or stop_buffer < 0 or atr_multiple <= 0:
+        raise ValueError("thresholds must be positive and ratio must be in (0, 1]")
+    if lot <= 0 or usd_per_price_unit_per_lot <= 0 or commission_round_turn_per_lot < 0:
+        raise ValueError("lot and contract value must be positive; commission cannot be negative")
+
+    trades: list[dict[str, Any]] = []
+    chart_bars: list[list[float | int]] = []
+    for index, candle in enumerate(candles):
+        chart_bars.append(candle.payload())
+        if index < 1 or not candle.ticks:
+            continue
+        high = candle.open
+        low = candle.open
+        entry_tick: Tick | None = None
+        side: str | None = None
+        stop: float | None = None
+        entry_price: float | None = None
+        entry_pos = -1
+        entry_body = 0.0
+        entry_span = 0.0
+        prev_atr = _atr(candles, index)
+
+        for position, tick in enumerate(candle.ticks):
+            high = max(high, tick.bid)
+            low = min(low, tick.bid)
+            body = tick.bid - candle.open
+            span = max(high - low, 1e-12)
+            if entry_tick is None:
+                if body_model == "absolute":
+                    triggered = abs(body) >= body_threshold
+                else:
+                    triggered = abs(body) >= min_body and abs(body) / span >= body_ratio
+                if not triggered:
+                    continue
+                side = "buy" if body > 0 else "sell"
+                entry_tick = tick
+                entry_pos = position
+                entry_body = abs(body)
+                entry_span = span
+                entry_price = tick.ask if side == "buy" else tick.bid
+                if stop_model == "bar_extreme":
+                    stop = (low - stop_buffer) if side == "buy" else (high + stop_buffer)
+                else:
+                    if prev_atr is None:
+                        entry_tick = None
+                        continue
+                    distance = prev_atr * atr_multiple
+                    stop = entry_price - distance if side == "buy" else entry_price + distance
+                continue
+            if side == "buy" and tick.bid <= float(stop):
+                exit_tick = tick
+                exit_price = tick.bid
+                reason = "stop"
+                break
+            if side == "sell" and tick.ask >= float(stop):
+                exit_tick = tick
+                exit_price = tick.ask
+                reason = "stop"
+                break
+        else:
+            if entry_tick is None:
+                continue
+            exit_tick = candle.ticks[-1]
+            exit_price = exit_tick.bid if side == "buy" else exit_tick.ask
+            reason = "bar_close"
+
+        if entry_tick is None or entry_price is None or side is None or stop is None:
+            continue
+        move = (float(exit_price) - entry_price) * (1 if side == "buy" else -1)
+        gross_usd = move * usd_per_price_unit_per_lot * lot
+        commission = commission_round_turn_per_lot * lot
+        net_usd = gross_usd - commission
+        initial_risk = abs(entry_price - stop) * usd_per_price_unit_per_lot * lot
+        trades.append({
+            "id": len(trades) + 1, "candle_ts": candle.ts, "entry_ts": entry_tick.ts,
+            "exit_ts": exit_tick.ts, "side": side, "entry": round(entry_price, 5),
+            "stop": round(stop, 5), "exit": round(float(exit_price), 5),
+            "reason": reason, "body_model": body_model, "stop_model": stop_model,
+            "gross_usd": round(gross_usd, 4), "commission_usd": round(commission, 4),
+            "net_usd": round(net_usd, 4), "initial_risk_usd": round(initial_risk, 4),
+            "r_multiple": round(net_usd / initial_risk, 4) if initial_risk > 0 else None,
+            "entry_tick_index": entry_pos,
+            "body_at_entry": round(entry_body, 5),
+            "body_ratio_at_entry": round(entry_body / entry_span, 4) if entry_span > 0 else None,
+        })
+
+    return {"candles": chart_bars, "trades": trades, "summary": _summary(trades)}
+
+
+def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dict[str, Any]:
+    candles = aggregate_ticks(ticks, seconds)
+    if len(candles) < 16:
+        raise ValueError("not enough complete candles: need at least 16 (14 prior bars plus a test candle)")
+    variants: list[dict[str, Any]] = []
+    for body_model in ("absolute", "range_ratio"):
+        for stop_model in ("bar_extreme", "prior_atr"):
+            result = replay_one_candle(candles, body_model=body_model, stop_model=stop_model, **settings)
+            variants.append({
+                "key": f"{body_model}__{stop_model}", "body_model": body_model,
+                "stop_model": stop_model, "summary": result["summary"], "trades": result["trades"],
+            })
+    return {"timeframe_seconds": seconds, "candles": [c.payload() for c in candles], "variants": variants}
