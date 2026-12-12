@@ -27,7 +27,8 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -169,7 +170,8 @@ def report(res: dict, *, hours: float) -> dict:
            "window_anchored_to": res.get("window_anchored_to"),
            "source": res.get("source") or "", "files": res.get("files") or [],
            "data": res.get("data"), "notes": res.get("notes") or [],
-           "layout_file": res.get("layout_file"), "spec_source": res.get("spec_source")}
+           "layout_file": res.get("layout_file"), "spec_source": res.get("spec_source"),
+           "data_age": res.get("data_age")}
     if not res.get("ok"):
         out.update({"verdict": "CANNOT RUN", "reason": res.get("error") or "unknown",
                     "needs": res.get("needs") or []})
@@ -198,6 +200,32 @@ def report(res: dict, *, hours: float) -> dict:
                                f"{why}. The bars and the layout above are the "
                                f"evidence, not a claim")})
     return out
+
+
+TEHRAN = timezone(timedelta(hours=3, minutes=30))
+
+
+def _tehran_from_utc(stamp: str | None) -> str | None:
+    """"2026-12-10 07:20" (UTC) -> "2026-12-10 10:50" Tehran, or None."""
+    if not stamp:
+        return None
+    try:
+        d = datetime.strptime(stamp, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return d.astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M")
+
+
+def _tehran(ts: float) -> str:
+    return datetime.fromtimestamp(float(ts), tz=TEHRAN).strftime("%Y-%m-%d %H:%M")
+
+
+def _age_line(newest: float) -> str:
+    behind = time.time() - float(newest)
+    h = behind / 3600.0
+    return (f"the newest saved bar is {_tehran(newest)} Tehran — {h:.1f} h before "
+            f"now: no bar after it exists on disk, so this window ends there, "
+            f"not at the wall clock")
 
 
 def data_anchor(files_dir: str, symbol: str) -> float:
@@ -249,6 +277,11 @@ def run(symbols: list[str], *, hours: float, files_dir: str, root: Path = ROOT,
             **({"now_fn": (lambda: float(now))} if now else {}))
         if anchored:
             res["window_anchored_to"] = _iso(anchored)
+            if not end and newest and newest < time.time() - 2 * 3600:
+                # --end 0 must not be mistaken for "up to now": the file stops
+                # long before the clock, and that is the first thing to say.
+                res["data_age"] = _age_line(newest)
+                res.setdefault("notes", []).insert(0, res["data_age"])
             if end:
                 res.setdefault("notes", []).append(
                     f"window ends {end:g}h before the newest saved bar"
@@ -259,7 +292,13 @@ def run(symbols: list[str], *, hours: float, files_dir: str, root: Path = ROOT,
                     f"not the wall clock: the saved data stops there")
         res["spec_source"] = spec_source
         res["layout_file"] = layout_path
-        out.append(report(res, hours=hours))
+        rep = report(res, hours=hours)
+        last = (rep.get("data") or {}).get("last_utc")
+        if last:
+            rep["data"]["last_utc_tehran"] = _tehran_from_utc(last)
+        for tr_ in rep.get("trades") or []:
+            tr_["opened_tehran"] = _tehran_from_utc(tr_.get("opened_utc"))
+        out.append(rep)
     return out
 
 
@@ -282,6 +321,8 @@ def _fmt(rep: dict) -> str:
     if data:
         lines.append(f"    data: {data.get('bars')} M1 bars, {data.get('first_utc')}Z .. "
                      f"{data.get('last_utc')}Z  ·  in window: {data.get('in_window')}")
+        if data.get("last_utc_tehran"):
+            lines.append(f"    Tehran: data ends {data['last_utc_tehran']}")
         if data.get("coverage"):
             lines.append(f"    coverage: {data['coverage']}")
     if rep.get("window_anchored_to"):
@@ -293,7 +334,11 @@ def _fmt(rep: dict) -> str:
         lines.append(f"    file: {f}")
     lines.append(f"    layout: {rep.get('layout_file') or '—'}")
     lines.append(f"    spec: {rep.get('spec_source') or 'not found -> refusing to guess lots'}")
+    if rep.get("data_age"):
+        lines.append(f"    ! {rep['data_age']}")
     for n in rep.get("notes") or []:
+        if n and n == rep.get("data_age"):
+            continue                      # printed above, with the "!"
         if rep["verdict"] == "CANNOT RUN" and n and n in (rep.get("reason") or ""):
             continue
         lines.append(f"    note: {n}")
@@ -319,10 +364,11 @@ def _fmt(rep: dict) -> str:
     for t in (rep.get("trades") or [])[:25]:
         at = (f"at {float(t['price']):,.2f}, sl {float(t['sl_dist']):,.2f} away"
               if t.get("price") and t.get("sl_dist") is not None else f"sl={t['sl']}")
+        th = f"  ({t['opened_tehran']} Tehran)" if t.get("opened_tehran") else ""
         lines.append(f"    {t['opened_utc']}Z  {t['side']:<4} {t['volume']}  {at}  "
                      f"{t['comment']}  -> "
                      f"{'closed ' + t['closed_utc'] + 'Z' if t['closed_utc'] else 'still open'} "
-                     f"{t.get('why_closed') or ''}")
+                     f"{t.get('why_closed') or ''}{th}")
     everything = rep.get("orders") or 0
     if everything > 25:
         lines.append(f"    ... {everything - 25} more order(s) not printed "

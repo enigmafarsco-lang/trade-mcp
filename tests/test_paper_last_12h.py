@@ -330,3 +330,19 @@ def test_end_moves_the_window_back_through_the_same_saved_data(tmp_path):
     assert (now_rep["orders"] or 0) >= 0
     assert back_rep["data"]["in_window"] <= 6 * 60 + 5
     assert any("--end 4" in n for n in back_rep["notes"])
+
+
+def test_the_report_says_how_old_the_data_is_in_tehran_time(tmp_path, monkeypatch):
+    """--end 0 must not read as "up to now" when the file is two days old."""
+    root = _repo(tmp_path)
+    files = tmp_path / "files"
+    _csv(files, days=20, now=NOW, seed=8)
+    later = NOW + 45 * 3600                     # the wall clock is 45 h ahead
+    monkeypatch.setattr(P.time, "time", lambda: later)
+    rep = P.run(["BITCOIN_i"], hours=12, files_dir=str(files), root=root)[0]
+    assert rep["data_age"].startswith("the newest saved bar is ")
+    assert "45.0 h before now" in rep["data_age"]
+    assert "Tehran" in rep["data_age"]
+    # 16:00Z on 2025-12-11 is 19:30 Tehran
+    assert P._tehran_from_utc("2025-12-11 16:00") == "2025-12-11 19:30"
+    assert rep["data"]["last_utc_tehran"].endswith("Tehran") is False

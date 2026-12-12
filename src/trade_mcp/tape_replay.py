@@ -581,7 +581,7 @@ def load_tape(files_dir: str | Path, symbol: str, *,
         tape.notes.append(
             f"{len(tape.bars):,} M1 bars on the tape, {_utc(tape.bars[0][0])}Z .. "
             f"{_utc(tape.bars[-1][0])}Z, last bar "
-            f"{int(max(0.0, now_fn() - tape.bars[-1][0])) // 60} min old")
+            f"{_age(max(0.0, time.time() - tape.bars[-1][0]))} old")
         if tape.bars[0][0] > need_from + 86400:
             tape.notes.append(
                 f"the tape starts at {_utc(tape.bars[0][0])}Z: shorter than the "
@@ -919,6 +919,17 @@ def replay_window(files_dir: str | Path, symbol: str, *,
                         f"{hours:g}h window ends at {_utc(now)}Z: no bar for this "
                         f"window (the CSV is older than the window)")
     return out
+
+
+def _age(seconds: float) -> str:
+    """'43 min' or '21 h' — a minute count of 1300 is not a number anyone reads."""
+    minutes = int(max(0.0, seconds)) // 60
+    if minutes < 180:
+        return f"{minutes} min"
+    hours = minutes / 60.0
+    if hours < 48:
+        return f"{hours:.0f} h"
+    return f"{hours / 24:.0f} days"
 
 
 def coverage_note(times: Iterable[float], lo: float, hi: float, hours: float) -> str:
