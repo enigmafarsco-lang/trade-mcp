@@ -283,3 +283,14 @@ def test_a_stale_export_beside_the_new_one_is_named_not_mixed_in(tmp_path):
     assert tape.files == [str(fresh)]
     joined = " ".join(tape.notes)
     assert "not read" in joined and old.name in joined
+
+
+def test_the_report_says_which_minutes_of_the_window_have_no_bar():
+    """650 bars in a 12 h window is a hole, not a judgement on a full window."""
+    full = [1750000000.0 + 60 * i for i in range(720)]
+    assert "all 720 minutes" in tr.coverage_note(full, full[0], full[-1], 12)
+    holed = [t for i, t in enumerate(full) if not (200 <= i < 270)]
+    note = tr.coverage_note(holed, full[0], full[-1], 12)
+    assert "650 of 720 minutes" in note and "missing 70 min" in note
+    assert "2025-" in note            # the hole is named, not just counted
+    assert "empty" in tr.coverage_note([], full[0], full[-1], 12)

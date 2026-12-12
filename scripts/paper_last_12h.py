@@ -272,6 +272,8 @@ def _fmt(rep: dict) -> str:
     if data:
         lines.append(f"    data: {data.get('bars')} M1 bars, {data.get('first_utc')}Z .. "
                      f"{data.get('last_utc')}Z  ·  in window: {data.get('in_window')}")
+        if data.get("coverage"):
+            lines.append(f"    coverage: {data['coverage']}")
     if rep.get("window_anchored_to"):
         lines.append(f"    window: {rep['hours']:g}h ending {rep['window_anchored_to']}Z "
                      f"(newest saved bar, not the wall clock)")

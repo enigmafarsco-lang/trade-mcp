@@ -880,7 +880,11 @@ def replay_window(files_dir: str | Path, symbol: str, *,
         "ok": True,
         "data": {"bars": len(bars), "in_window": len(live),
                  "first_utc": tape.first_utc, "last_utc": tape.last_utc,
-                 "window_from_utc": _utc(lo)},
+                 "window_from_utc": _utc(lo), "window_to_utc": _utc(now),
+                 # the window is the last `hours` of DATA: its last bar is the
+                 # newest saved one, so partial trailing minutes are not a hole
+                 "coverage": coverage_note((b[0] for b in live), lo,
+                                           float(bars[-1][0]), float(hours))},
         "mothers": len(mothers),
         "children": len(children),
         "orders": len(trader.orders),
@@ -899,6 +903,44 @@ def replay_window(files_dir: str | Path, symbol: str, *,
                         f"{hours:g}h window ends at {_utc(now)}Z: no bar for this "
                         f"window (the CSV is older than the window)")
     return out
+
+
+def coverage_note(times: Iterable[float], lo: float, hi: float, hours: float) -> str:
+    """What part of the window the bars actually cover.
+
+    A saved export that is missing hours (a weekend gap, a stopped exporter, a
+    market holiday) still yields "720 bars" only if the minutes are all there.
+    Saying the window held 650 bars and not saying which 70 minutes were missing
+    would let a refusal read like a judgement on a full window.
+    """
+    mins = {int(t // 60) for t in times if lo <= t <= hi}
+    total = max(0, int((hi - lo) // 60) + 1)
+    if not mins:
+        return f"the window is empty: 0 of {total} minutes have a bar"
+    missing = total - len(mins)
+    if missing <= 0:
+        return f"all {total} minutes of the window have a bar"
+    # find the holes, so the note names them instead of only counting them
+    gaps: list[tuple[int, int]] = []
+    ordered = sorted(mins)
+    run_start = prev = None
+    for m in ordered:
+        if prev is not None and m - prev > 1:
+            if run_start is not None:
+                gaps.append((prev + 1, m - 1))
+            run_start = m
+        elif run_start is None:
+            run_start = m
+        prev = m
+    if ordered and ordered[0] > int(lo // 60):
+        gaps.insert(0, (int(lo // 60), ordered[0] - 1))
+    if ordered and ordered[-1] < int(hi // 60):
+        gaps.append((ordered[-1] + 1, int(hi // 60)))
+    named = ", ".join(f"{_utc(a * 60)}Z..{_utc(b * 60)}Z ({b - a + 1} min)"
+                      for a, b in gaps[:3])
+    more = f" (+{len(gaps) - 3} more gap(s))" if len(gaps) > 3 else ""
+    return (f"{len(mins)} of {total} minutes of the {hours:g}h window have a bar; "
+            f"missing {missing} min: {named}{more}")
 
 
 def _trade_row(o: dict[str, Any]) -> dict[str, Any]:
