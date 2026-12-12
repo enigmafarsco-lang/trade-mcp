@@ -17,6 +17,7 @@ from trade_mcp.candle_replay import (  # noqa: E402
     discover_local_tick_files,
     hour_range_rows,
     load_local_tick_files,
+    optimize_settings,
     report_matrix,
     selection_payload,
     timeframe_matrix,
@@ -53,6 +54,8 @@ def _parse_settings(payload: dict) -> dict:
         "minimum_speed": float(payload.get("minimum_speed", 0.8)),
         "speed_window_seconds": float(payload.get("speed_window_seconds", 15.0)),
         "allowed_hours": allowed,
+        "max_entry_pct": float(payload.get("max_entry_pct", 100.0)),
+        "confirm_ticks": int(payload.get("confirm_ticks", 0)),
     }
 
 
@@ -155,6 +158,33 @@ class Handler(BaseHTTPRequestHandler):
                     "settings": {k: (sorted(v) if isinstance(v, set) else v) for k, v in settings.items()},
                     "orders": 0,
                 })
+            elif path.path == "/api/optimize":
+                if not State.ticks:
+                    self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
+                    return
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                settings = _parse_settings(payload)
+                grid_raw = payload.get("grid")
+                if not isinstance(grid_raw, dict) or not grid_raw:
+                    raise ValueError("grid must be a non-empty object of parameter -> list of values")
+                grid: dict[str, list] = {}
+                for name, values in grid_raw.items():
+                    if not isinstance(name, str) or not isinstance(values, list) or not values:
+                        raise ValueError(f"grid[{name!r}] must be a non-empty list of values")
+                    grid[name] = values
+                tf = str(payload.get("timeframe", "M1"))
+                if tf not in TIMEFRAMES:
+                    raise ValueError("unsupported timeframe")
+                result = optimize_settings(
+                    State.ticks,
+                    timeframes=[tf],
+                    grid=grid,
+                    base=settings,
+                    objective=str(payload.get("objective", "net")),
+                    min_trades=int(payload.get("min_trades", 10)),
+                )
+                result["orders"] = 0
+                self._json(200, result)
             elif path.path == "/api/selection":
                 if not State.ticks or State.last_replay is None:
                     self._json(409, {"error": "run a replay before selecting a chart range"})

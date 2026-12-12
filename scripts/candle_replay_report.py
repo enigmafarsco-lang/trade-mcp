@@ -14,10 +14,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from trade_mcp.candle_replay import (  # noqa: E402
+    OPTIMIZABLE_PARAMS,
     TIMEFRAMES,
     discover_local_tick_files,
     hour_range_rows,
     load_local_tick_files,
+    optimize_settings,
     report_matrix,
 )
 
@@ -47,6 +49,18 @@ def main() -> int:
     parser.add_argument("--speed-seconds", type=float, default=15.0)
     parser.add_argument("--hours", default=None,
                         help="comma-separated chart-clock hours to allow entries, e.g. 3,4,15,16,17")
+    parser.add_argument("--max-entry-pct", type=float, default=100.0,
+                        help="refuse new entries after this %% of the candle (100 = off; needs full settings)")
+    parser.add_argument("--confirm-ticks", type=int, default=0,
+                        help="require the body to stay beyond the threshold for N consecutive quotes (0 = off)")
+    parser.add_argument("--opt", action="append", default=[], metavar="KEY=V1,V2",
+                        help="optimizable grid parameter (repeatable), e.g. --opt body_threshold=0.5,0.75,1.0")
+    parser.add_argument("--objective", choices=["net", "pf", "two_r"], default="net",
+                        help="optimizer ranking objective (default net)")
+    parser.add_argument("--min-trades", type=int, default=10,
+                        help="optimizer: ignore rows with fewer trades (default 10)")
+    parser.add_argument("--top", type=int, default=20,
+                        help="optimizer: how many ranked rows to print (default 20)")
     args = parser.parse_args()
     allowed_hours: set[int] | None = None
     if args.hours:
@@ -91,9 +105,91 @@ def main() -> int:
         minimum_speed=args.speed_threshold,
         speed_window_seconds=args.speed_seconds,
         allowed_hours=allowed_hours,
+        max_entry_pct=args.max_entry_pct,
+        confirm_ticks=args.confirm_ticks,
     )
     if allowed_hours is not None:
         print(f"HOURS: entries allowed only in chart-clock hours {sorted(allowed_hours)}")
+
+    if args.opt:
+        grid: dict[str, list] = {}
+        for item in args.opt:
+            if "=" not in item:
+                parser.error(f"--opt expects KEY=V1,V2 (got {item!r})")
+            key, _, raw_values = item.partition("=")
+            key = key.strip()
+            if key not in OPTIMIZABLE_PARAMS:
+                parser.error(
+                    f"--opt key {key!r} is not optimizable; choose one of: "
+                    f"{', '.join(sorted(OPTIMIZABLE_PARAMS))}"
+                )
+            values = []
+            for part in raw_values.split(","):
+                part = part.strip()
+                if not part:
+                    continue
+                if key == "speed_filter_enabled":
+                    low = part.lower()
+                    if low in {"true", "1", "on"}:
+                        values.append(True)
+                    elif low in {"false", "0", "off"}:
+                        values.append(False)
+                    else:
+                        parser.error(f"--opt {key} accepts true/false (got {part!r})")
+                else:
+                    try:
+                        values.append(int(part))
+                    except ValueError:
+                        try:
+                            values.append(float(part))
+                        except ValueError:
+                            parser.error(f"--opt {key} has non-numeric value {part!r}")
+            if not values:
+                parser.error(f"--opt {key} has no values")
+            grid[key] = values
+        print(
+            f"OPTIMIZE: {len(grid)} parameter(s) ticked "
+            f"({', '.join(sorted(grid))}) | objective={args.objective} | min_trades={args.min_trades} "
+            f"| timeframes={','.join(args.timeframes)}"
+        )
+        result = optimize_settings(
+            ticks,
+            timeframes=args.timeframes,
+            grid=grid,
+            base=settings,
+            objective=args.objective,
+            min_trades=args.min_trades,
+            top=args.top,
+        )
+        print(
+            f"OPTIMIZE: {result['combos']} combo(s) x {len(result['timeframes'])} timeframe(s) -> "
+            f"{result['unique_replays']} unique replay(s) in {result['elapsed_seconds']}s "
+            f"| matched rows: {result['matched']}"
+        )
+        for err in result["errors"]:
+            print(f"OPTIMIZE: skipped {err['tf']}: {err['error']}")
+        print()
+        header = (
+            f"{'#':>3} {'TF':<5} {'params':<52} {'variant':<26} {'trades':>7} "
+            f"{'win%':>7} {'net$':>11} {'PF':>7} {'2R+':>6} {'maxDD':>9}"
+        )
+        print(header)
+        print("-" * len(header))
+        for rank, row in enumerate(result["rows"], start=1):
+            params = " ".join(f"{k}={v}" for k, v in row["params"].items())
+            label = row["body_model"] + " x " + row["stop_model"]
+            print(
+                f"{rank:>3} {row['tf']:<5} {params[:52]:<52} {label:<26} {row['trades']:>7} "
+                f"{_fmt(row['win_rate_pct'], 7)} {_fmt(row['net_usd'], 11)} "
+                f"{_fmt(row['profit_factor'], 7)} {row['at_least_2r_count']:>6} "
+                f"{_fmt(row['max_drawdown_usd'], 9)}"
+            )
+        if not result["rows"]:
+            print("(no combo reached --min-trades; lower it or widen the grid)")
+        print()
+        print("Paste this ranked table back for the optimum to be chosen and explained.")
+        print("ORDERS=0 | no trading connection | no synthetic quotes")
+        return 0
 
     rows = report_matrix(ticks, timeframes=args.timeframes, settings=settings)
 

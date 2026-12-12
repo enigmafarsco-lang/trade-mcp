@@ -7,9 +7,11 @@ import pytest
 from trade_mcp.candle_replay import (
     Candle,
     Tick,
+    _optimize_objective,
     aggregate_ticks,
     discover_local_tick_files,
     load_local_tick_files,
+    optimize_settings,
     parse_ticks,
     replay_one_candle,
     selection_payload,
@@ -266,3 +268,125 @@ def test_allowed_hours_gate_entries_only() -> None:
         replay_one_candle(candles, allowed_hours=set(), **base)
     with pytest.raises(ValueError, match="allowed_hours"):
         replay_one_candle(candles, allowed_hours={24}, **base)
+
+
+def test_max_entry_pct_closes_entry_window() -> None:
+    # 14 prior candles fix ATR14 around 0.5 -> body_threshold=1 fires at body >= ~0.5.
+    candles = [Candle(i * 60, 100, 100.4, 99.9, 100.1, 0.2, []) for i in range(14)]
+    start = 14 * 60
+    late = [
+        Tick(start + 1, 100.0, 100.2),
+        Tick(start + 50, 101.1, 101.3),  # body trigger at 83% of the 60s candle
+        Tick(start + 55, 101.2, 101.4),
+    ]
+    candles.append(Candle(start, 100, 101.2, 99.9, 101.2, 0.2, late))
+    base = dict(body_model="absolute", stop_model="prior_atr", body_threshold=1, timeframe_seconds=60)
+    # Default 100% keeps the late entry; a 50% deadline refuses it.
+    assert len(replay_one_candle(candles, **base)["trades"]) == 1
+    assert replay_one_candle(candles, max_entry_pct=50, **base)["trades"] == []
+    # The same 50% deadline still allows an early trigger (t+20s = 33%).
+    early = candles[:-1] + [Candle(start, 100, 101.2, 99.9, 101.2, 0.2, [
+        Tick(start + 1, 100.0, 100.2),
+        Tick(start + 20, 101.1, 101.3),
+        Tick(start + 25, 101.2, 101.4),
+    ])]
+    assert len(replay_one_candle(early, max_entry_pct=50, **base)["trades"]) == 1
+    with pytest.raises(ValueError, match="timeframe_seconds"):
+        replay_one_candle(candles, max_entry_pct=50, body_model="absolute",
+                          stop_model="prior_atr", body_threshold=1)
+    with pytest.raises(ValueError, match="max_entry_pct"):
+        replay_one_candle(candles, max_entry_pct=0, **base)
+    with pytest.raises(ValueError, match="max_entry_pct"):
+        replay_one_candle(candles, max_entry_pct=150, **base)
+
+
+def test_confirm_ticks_rejects_flicker_and_requires_persistence() -> None:
+    candles = [Candle(i * 60, 100, 100.4, 99.9, 100.1, 0.2, []) for i in range(14)]
+    start = 14 * 60
+    base = dict(body_model="absolute", stop_model="prior_atr", body_threshold=1)
+    # Flicker: one beyond-threshold spike, then the body collapses back.
+    flicker = candles + [Candle(start, 100, 101.3, 99.9, 100.1, 0.2, [
+        Tick(start + 1, 100.0, 100.2),
+        Tick(start + 2, 101.1, 101.3),  # body +1.1 >= ~0.5 ATR threshold
+        Tick(start + 3, 100.1, 100.3),  # back below threshold
+        Tick(start + 30, 100.05, 100.25),
+    ])]
+    assert len(replay_one_candle(flicker, **base)["trades"]) == 1  # confirm off takes it
+    assert replay_one_candle(flicker, confirm_ticks=2, **base)["trades"] == []
+    # Persistence: three consecutive beyond-threshold quotes -> confirm=2 enters on the third.
+    steady = candles + [Candle(start, 100, 101.6, 99.9, 101.5, 0.2, [
+        Tick(start + 1, 100.0, 100.2),
+        Tick(start + 2, 101.1, 101.3),
+        Tick(start + 5, 101.2, 101.4),
+        Tick(start + 8, 101.4, 101.6),
+        Tick(start + 12, 101.5, 101.7),
+    ])]
+    off = replay_one_candle(steady, **base)
+    on = replay_one_candle(steady, confirm_ticks=2, **base)
+    assert len(off["trades"]) == 1 and len(on["trades"]) == 1
+    assert on["trades"][0]["entry_tick_index"] > off["trades"][0]["entry_tick_index"]
+    with pytest.raises(ValueError, match="confirm_ticks"):
+        replay_one_candle(steady, confirm_ticks=-1, **base)
+    with pytest.raises(ValueError, match="confirm_ticks"):
+        replay_one_candle(steady, confirm_ticks=2.5, **base)
+
+
+def _synthetic_m1_ticks(n_candles: int = 20) -> list[Tick]:
+    """Four rising quotes per minute -> a steady small uptrend, enough for ATR14."""
+    ticks: list[Tick] = []
+    for i in range(n_candles):
+        bucket = i * 60
+        price = 100.0
+        for quote in range(4):
+            if quote:
+                price += 0.15
+            ticks.append(Tick(bucket + 1 + quote * 10, price, price + 0.2))
+    return ticks
+
+
+def test_optimize_settings_grids_dedupes_and_ranks() -> None:
+    ticks = _synthetic_m1_ticks()
+    base = dict(min_body=0.5, body_ratio=0.75, stop_buffer=0.05, atr_multiple=1.0)
+    # Speed off: varying minimum_speed must not multiply replays.
+    r = optimize_settings(
+        ticks, timeframes=["M1"],
+        grid={"speed_filter_enabled": [False], "minimum_speed": [0.4, 1.7]},
+        base=base, objective="net", min_trades=0,
+    )
+    assert r["combos"] == 2
+    assert r["unique_replays"] == 4  # 2 body x stop variants x 2 stops; speed key dropped
+    # body_threshold is visible to the absolute model only.
+    r2 = optimize_settings(
+        ticks, timeframes=["M1"],
+        grid={"body_threshold": [0.5, 3.0], "speed_filter_enabled": [False]},
+        base=base, objective="net", min_trades=0,
+    )
+    assert r2["combos"] == 2
+    assert r2["unique_replays"] == 6  # abs: 2 thresholds x 2 stops + rr: 2 stops
+    nets = [row["net_usd"] for row in r2["rows"]]
+    assert nets == sorted(nets, reverse=True)
+    assert all("params" in row and row["tf"] == "M1" for row in r2["rows"])
+    # min_trades filters rows out of the ranking.
+    r3 = optimize_settings(
+        ticks, timeframes=["M1"], grid={"body_threshold": [0.5, 3.0]},
+        base=base, objective="net", min_trades=10**6,
+    )
+    assert r3["rows"] == [] and r3["matched"] == 0
+    # Validation and objective handling.
+    with pytest.raises(ValueError, match="objective"):
+        optimize_settings(ticks, timeframes=["M1"], grid={"body_threshold": [1.0]},
+                          base=base, objective="sharpe")
+    with pytest.raises(ValueError, match="unknown"):
+        optimize_settings(ticks, timeframes=["M1"], grid={"lot": [0.01]}, base=base)
+    with pytest.raises(ValueError, match="too large"):
+        optimize_settings(
+            ticks, timeframes=["M1"],
+            grid={key: [1, 2, 3, 4, 5] for key in
+                  ["body_threshold", "min_body", "body_ratio", "stop_buffer", "atr_multiple"]},
+            base=base,
+        )
+    with pytest.raises(ValueError, match="integers"):
+        optimize_settings(ticks, timeframes=["M1"], grid={"confirm_ticks": [1.5]}, base=base)
+    assert _optimize_objective({"profit_factor": "infinite", "net_usd": 5}, "pf") == float("inf")
+    assert _optimize_objective({"profit_factor": None, "net_usd": -2}, "pf") == -1.0
+    assert _optimize_objective({"profit_factor": None, "net_usd": 4}, "pf") == float("inf")

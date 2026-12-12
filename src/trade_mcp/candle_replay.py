@@ -8,8 +8,10 @@ from __future__ import annotations
 import csv
 import gzip
 import io
+import itertools
 import json
 import math
+import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -315,6 +317,8 @@ def replay_one_candle(
     speed_filter_enabled: bool = False, speed_lookback_ticks: int = 3,
     minimum_speed: float = 0.8, speed_window_seconds: float = 15.0,
     allowed_hours: set[int] | None = None,
+    max_entry_pct: float = 100.0, confirm_ticks: int = 0,
+    timeframe_seconds: int | None = None,
 ) -> dict[str, Any]:
     """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks.
 
@@ -323,6 +327,11 @@ def replay_one_candle(
     The optional speed filter measures trailing N-quote momentum AT the entry
     moment (not the candle's opening quotes), so a slow-starting big candle is
     not blocked while a fast flick on a small candle still fails the body bar.
+    max_entry_pct (100 = off) refuses NEW entries after that share of the
+    candle's lifetime has elapsed (needs timeframe_seconds); confirm_ticks
+    (0 = off) requires the body to stay beyond the threshold on that side for
+    that many consecutive quotes before entering, which rejects flicker
+    reversals (entering on the first thrust of a candle that then flips).
     allowed_hours gates ENTRIES only (chart-clock hour of the candle, 0..23);
     candles outside the set are skipped entirely, ATR context is untouched.
     """
@@ -339,6 +348,12 @@ def replay_one_candle(
         raise ValueError("lot and contract value must be positive; commission cannot be negative")
     if not 2 <= speed_lookback_ticks <= 100 or minimum_speed <= 0 or speed_window_seconds <= 0:
         raise ValueError("speed lookback must be 2..100 quotes; speed and early window must be positive")
+    if not 0 < max_entry_pct <= 100:
+        raise ValueError("max_entry_pct must be in (0, 100]")
+    if isinstance(confirm_ticks, bool) or not isinstance(confirm_ticks, int) or not 0 <= confirm_ticks <= 50:
+        raise ValueError("confirm_ticks must be an integer 0..50")
+    if max_entry_pct < 100 and not timeframe_seconds:
+        raise ValueError("timeframe_seconds is required when max_entry_pct < 100")
 
     trades: list[dict[str, Any]] = []
     chart_bars: list[list[float | int]] = []
@@ -363,6 +378,8 @@ def replay_one_candle(
         entry_body = 0.0
         entry_span = 0.0
         entry_speed: float | None = None
+        confirm_streak = 0
+        confirm_side = 0
 
         for position, tick in enumerate(candle.ticks):
             high = max(high, tick.bid)
@@ -370,12 +387,21 @@ def replay_one_candle(
             body = tick.bid - candle.open
             span = max(high - low, 1e-12)
             if entry_tick is None:
+                if max_entry_pct < 100 and (tick.ts - candle.ts) * 100.0 / float(timeframe_seconds) > max_entry_pct:
+                    continue  # entry window for this candle has closed
                 if body_model == "absolute":
                     triggered = abs(body) >= body_threshold * prev_atr
                 else:
                     triggered = abs(body) >= min_body * prev_atr and abs(body) / span >= body_ratio
                 if not triggered:
+                    confirm_streak = 0
+                    confirm_side = 0
                     continue
+                this_side = 1 if body > 0 else -1
+                confirm_streak = confirm_streak + 1 if this_side == confirm_side else 1
+                confirm_side = this_side
+                if confirm_streak <= confirm_ticks:
+                    continue  # body must persist beyond the threshold for more quotes
                 if speed_filter_enabled:
                     if position < speed_lookback_ticks - 1:
                         continue  # not enough quotes yet to measure the move
@@ -502,7 +528,10 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
     variants: list[dict[str, Any]] = []
     for body_model in ("absolute", "range_ratio"):
         for stop_model in ("bar_extreme", "prior_atr"):
-            result = replay_one_candle(candles, body_model=body_model, stop_model=stop_model, **settings)
+            result = replay_one_candle(
+                candles, body_model=body_model, stop_model=stop_model,
+                timeframe_seconds=seconds, **settings,
+            )
             variants.append({
                 "key": f"{body_model}__{stop_model}", "body_model": body_model,
                 "stop_model": stop_model, "summary": result["summary"], "trades": result["trades"],
@@ -560,7 +589,10 @@ def report_matrix(
             rows.append({"tf": tf, "error": f"not enough complete candles ({len(candles)}); need >= 16"})
             continue
         for body_model, stop_model in REPORT_VARIANTS:
-            result = replay_one_candle(candles, body_model=body_model, stop_model=stop_model, **base)
+            result = replay_one_candle(
+                candles, body_model=body_model, stop_model=stop_model,
+                timeframe_seconds=TIMEFRAMES[tf], **base,
+            )
             rows.append({
                 "tf": tf,
                 "body_model": body_model,
@@ -593,3 +625,168 @@ def hour_range_rows(ticks: Sequence[Tick], *, top: int = 12) -> list[dict[str, A
             "p90_range": ranges[int(len(ranges) * 0.9)],
         })
     return rows
+
+
+OPTIMIZABLE_PARAMS: frozenset[str] = frozenset({
+    "body_threshold", "min_body", "body_ratio", "stop_buffer", "atr_multiple",
+    "speed_filter_enabled", "minimum_speed", "speed_lookback_ticks", "speed_window_seconds",
+    "max_entry_pct", "confirm_ticks",
+})
+
+
+def _optimize_objective(row: dict[str, Any], objective: str) -> float:
+    if objective == "net":
+        return float(row.get("net_usd") or 0.0)
+    if objective == "two_r":
+        return float(row.get("at_least_2r_count") or 0)
+    pf = row.get("profit_factor")
+    if pf == "infinite":
+        return math.inf
+    if isinstance(pf, (int, float)):
+        return float(pf)
+    return math.inf if float(row.get("net_usd") or 0.0) > 0 else -1.0
+
+
+def _optimize_key(variant: tuple[str, str], s: dict[str, Any]) -> tuple[Any, ...]:
+    """Effective-settings key: drop parameters a variant cannot observe, so
+    equivalent combos are replayed only once."""
+    body_model, stop_model = variant
+    if body_model == "absolute":
+        trigger: tuple[Any, ...] = ("abs", s.get("body_threshold"))
+    else:
+        trigger = ("rr", s.get("min_body"), s.get("body_ratio"))
+    if s.get("speed_filter_enabled"):
+        speed: tuple[Any, ...] = (
+            "on", s.get("speed_lookback_ticks"), s.get("minimum_speed"), s.get("speed_window_seconds"),
+        )
+    else:
+        speed = ("off",)
+    if stop_model == "bar_extreme":
+        stop: tuple[Any, ...] = ("be", s.get("stop_buffer"))
+    else:
+        stop = ("pa", s.get("atr_multiple"))
+    allowed = s.get("allowed_hours")
+    allowed_key = tuple(sorted(allowed)) if isinstance(allowed, (set, frozenset)) else allowed
+    return (
+        variant, trigger, speed, stop, allowed_key,
+        s.get("max_entry_pct", 100.0), s.get("confirm_ticks", 0),
+        s.get("lot"), s.get("usd_per_price_unit_per_lot"), s.get("commission_round_turn_per_lot"),
+    )
+
+
+def optimize_settings(
+    ticks: Sequence[Tick],
+    *,
+    timeframes: Sequence[str] = ("M1",),
+    grid: dict[str, list[Any]],
+    base: dict[str, Any] | None = None,
+    objective: str = "net",
+    min_trades: int = 0,
+    top: int = 50,
+    max_replays: int = 400,
+) -> dict[str, Any]:
+    """Grid-search the ticked parameters; returns rows ranked by objective.
+
+    ``grid`` maps parameter name -> list of candidate values (cartesian
+    product). Equivalent combos (parameters a variant cannot observe, e.g.
+    body_ratio for the absolute model, or speed values while the speed filter
+    is off) are replayed once and reused. ``base`` holds the fixed settings
+    (lot, contract, allowed_hours, ...). One row per (timeframe, variant).
+    """
+    if objective not in {"net", "pf", "two_r"}:
+        raise ValueError("objective must be one of: net, pf, two_r")
+    if not grid:
+        raise ValueError("grid must contain at least one parameter")
+    unknown = [name for name in grid if name not in OPTIMIZABLE_PARAMS]
+    if unknown:
+        raise ValueError(f"unknown optimizable parameters: {', '.join(sorted(unknown))}")
+    for name, values in grid.items():
+        if not isinstance(values, list) or not values:
+            raise ValueError(f"grid[{name}] must be a non-empty list of values")
+        if name == "speed_filter_enabled":
+            if any(not isinstance(value, bool) for value in values):
+                raise ValueError("grid[speed_filter_enabled] values must be true/false")
+        elif name in {"speed_lookback_ticks", "confirm_ticks"}:
+            if any(
+                isinstance(value, bool) or not isinstance(value, (int, float))
+                or not float(value).is_integer()
+                for value in values
+            ):
+                raise ValueError(f"grid[{name}] values must be integers")
+            grid[name] = [int(value) for value in values]
+        elif any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
+            raise ValueError(f"grid[{name}] values must be numbers")
+        else:
+            grid[name] = [float(value) for value in values]
+    if min_trades < 0 or top < 1:
+        raise ValueError("min_trades must be >= 0 and top >= 1")
+
+    names = list(grid)
+    combos: list[dict[str, Any]] = []
+    for values in itertools.product(*(grid[name] for name in names)):
+        combos.append(dict(zip(names, values)))
+    if len(combos) * len(timeframes) > 125:
+        raise ValueError(
+            f"grid too large: {len(combos)} combos x {len(timeframes)} timeframe(s) > 125; "
+            "reduce the number of ticked parameters or values"
+        )
+
+    settings_base = dict(base or {})
+    objective_name = objective
+    started = time.monotonic()
+    rows: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    seen: set[tuple[Any, ...]] = set()
+    executed = 0
+    for tf in timeframes:
+        if tf not in TIMEFRAMES:
+            errors.append({"tf": tf, "error": f"unsupported timeframe {tf!r}"})
+            continue
+        try:
+            candles = aggregate_ticks(ticks, TIMEFRAMES[tf])
+        except ValueError as exc:
+            errors.append({"tf": tf, "error": str(exc)})
+            continue
+        if len(candles) < 16:
+            errors.append({"tf": tf, "error": f"not enough complete candles ({len(candles)}); need >= 16"})
+            continue
+        for combo in combos:
+            settings = {**settings_base, **combo}
+            for variant in REPORT_VARIANTS:
+                key = _optimize_key(variant, settings)
+                if key in seen:
+                    continue
+                if executed >= max_replays:
+                    raise ValueError(
+                        f"replay budget exhausted ({max_replays}); reduce the grid size"
+                    )
+                seen.add(key)
+                executed += 1
+                result = replay_one_candle(
+                    candles, body_model=variant[0], stop_model=variant[1],
+                    timeframe_seconds=TIMEFRAMES[tf], **settings,
+                )
+                summary = result["summary"]
+                rows.append({
+                    "tf": tf,
+                    "body_model": variant[0],
+                    "stop_model": variant[1],
+                    "params": {name: combo[name] for name in names},
+                    **summary,
+                })
+    ranked = sorted(
+        (row for row in rows if int(row.get("trades") or 0) >= min_trades),
+        key=lambda row: (_optimize_objective(row, objective_name), int(row.get("trades") or 0)),
+        reverse=True,
+    )
+    return {
+        "objective": objective,
+        "min_trades": min_trades,
+        "combos": len(combos),
+        "unique_replays": executed,
+        "elapsed_seconds": round(time.monotonic() - started, 2),
+        "timeframes": list(timeframes),
+        "errors": errors,
+        "rows": ranked[:top],
+        "matched": len(ranked),
+    }
