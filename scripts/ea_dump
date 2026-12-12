@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Same as scripts/ea_dump.py, dotless so a chat message cannot turn the name
+# into a link:  bash scripts/ea_dump
+#
+#   shows status.json field by field, sends one real ping, and names why the
+#   broker clock is "نامعلوم" when the header still says "EA: connected".
+set -u
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PY="$REPO/.venv/bin/python"
+[ -x "$PY" ] || PY="$(command -v python3)"
+exec "$PY" "$REPO/scripts/ea_dump.py" "$@"

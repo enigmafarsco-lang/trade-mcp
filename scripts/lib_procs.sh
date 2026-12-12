@@ -13,6 +13,12 @@ pids_matching_python() {
   for p in $(pgrep -f "$pattern" 2>/dev/null); do
     [ "$p" = "$$" ] && continue
     [ "$p" = "$PPID" ] && continue
+    # The process can exit between pgrep and this read (a restart reaps old
+    # workers), and `tr: /proc/NNNN/cmdline: No such file or directory` in the
+    # operator's output looks like a failure of the script rather than a
+    # process that simply went away. 2>/dev/null is not enough: bash reports a
+    # missing redirection target itself, so test the file first.
+    [ -r "/proc/$p/cmdline" ] || continue
     first="$(tr '\0' '\n' < "/proc/$p/cmdline" 2>/dev/null | head -n 1)"
     case "$first" in
       *python*|python*) printf '%s\n' "$p" ;;

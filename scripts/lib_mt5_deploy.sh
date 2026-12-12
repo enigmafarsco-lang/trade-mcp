@@ -128,17 +128,38 @@ mql5_compile_one() {
     printf '     %s: compiled -> %s.ex5\n' "$label" "$(basename "${mq5%.mq5}")"
     return 0
   fi
+  local running=""
+  running="$(pgrep -f 'terminal64\.exe|terminal\.exe' 2>/dev/null | tr '\n' ' ')"
   if [ -f "$logfile" ]; then
     printf '     %s: compile FAILED (exit %s) — last lines of %s:\n' \
       "$label" "$rc" "$logfile"
     tail -n 6 "$logfile" | sed 's/^/       /'
+    if [ -n "$running" ]; then
+      printf '       MetaTrader is RUNNING (pid %s) and holds the file it is asked to rewrite.\n' "$running"
+      printf '       That, not "wine is slow", is the cause here: close MT5 and run\n'
+      printf '       bash scripts/setup_mql5 — compilation needs the terminal closed.\n'
+    fi
   else
     printf '     %s: compile FAILED (exit %s), no .log written\n' "$label" "$rc"
     printf '       note: wine returns MetaEditor\047s own exit code, so %s is not the reason.\n' "$rc"
-    printf '       what it usually is: MetaEditor needs a moment to start (first run in this\n'
-    printf '       prefix), or the terminal is open and holds the .ex5/.log. Close MT5 and\n'
-    printf '       re-run: bash scripts/setup_mql5\n'
-    printf '       (the next run of restart_all compiles it by itself.)\n'
+    if [ -n "$running" ]; then
+      # The measured cause on this machine (2026-12-12): MetaTrader is open and
+      # holds the .ex5/.log of the file being compiled. "Wait a moment and
+      # retry" was a guess that made the operator re-run the same command twice.
+      printf '       THE CAUSE IS VISIBLE: MetaTrader is running (pid %s), so MetaEditor\n' "$running"
+      printf '       cannot rewrite the .ex5/.log under it. Close MT5, then:\n'
+      printf '         bash scripts/setup_mql5\n'
+      printf '       (restart_studio cannot close your terminal for you: it also compiles\n'
+      printf '        the EA you are using. That is the one manual step left.)\n'
+    else
+      printf '       no terminal process was found, so this is MetaEditor itself:\n'
+      printf '       first run in a prefix, or a missing winbind/displays. See the log path\n'
+      printf '       above; if it stays empty: %s /compile:%s /log:%s\n' "$MT5_WINE" "$win_mq5" "$win_log"
+    fi
+  fi
+  if [ -n "$running" ]; then
+    printf '       an ALREADY-COMPILED .ex5 is still usable: only a newer source is\n'
+    printf '       waiting; the engine keeps running the previous build until you close MT5.\n'
   fi
   return 1
 }
