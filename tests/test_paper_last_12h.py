@@ -279,3 +279,34 @@ def test_a_trade_line_carries_the_price_and_the_stop_distance(tmp_path):
     # and a stop that is wildly off the price is flagged, not printed quietly
     trade["price"], trade["sl_dist"] = 3300.0, 18_786_108.0
     assert "check the symbol spec" in P._fmt(reps[0])
+
+
+def test_children_are_not_counted_as_mothers(tmp_path):
+    """Their run printed "11 order(s): 11 mother(s)" — ten of them were adds.
+
+    The replay's broker uses magic 0 for everything, so the comment prefix
+    (CHM- mother / CHC- child) is what tells them apart.
+    """
+    root = _repo(tmp_path)
+    files = tmp_path / "files"
+    _csv(files, days=20, now=NOW, seed=6)
+    res = P.run(["BITCOIN_i"], hours=12, files_dir=str(files), root=root)[0]
+    trades = res.get("trades") or []
+    mothers = [t for t in trades if t["mother"]]
+    assert res["mothers"] == len(mothers)
+    assert res["children"] == len(trades) - len(mothers)
+    for t in trades:
+        assert t["mother"] == t["comment"].startswith("CHM-")
+
+
+def test_vetoed_signals_are_named_in_the_report(tmp_path):
+    """"NO TRADE" must not hide a veto that happened; it says how many."""
+    rep = {"symbol": "XAUUSD_i", "hours": 12, "verdict": "NO TRADE",
+           "data": {"bars": 900, "first_utc": "a", "last_utc": "b", "in_window": 700},
+           "source": "saved M1 CSV", "files": ["f"], "layout_file": "l",
+           "spec_source": "s", "notes": [], "mothers": 0, "children": 0,
+           "orders": 0, "mothers_skipped": 3, "trades": [], "reason": "none"}
+    text = P._fmt(rep)
+    assert "3 mother signal(s) vetoed" in text
+    rep["mothers_skipped"] = 0
+    assert "vetoed" not in P._fmt(rep)

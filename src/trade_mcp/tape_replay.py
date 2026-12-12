@@ -734,19 +734,31 @@ def _trader_class():
             def log(self, msg):                      # noqa: D102 - memory only
                 self._log_lines.append(msg)
 
+            def bump(self, key, n=1):                # noqa: D102 - memory only
+                st = self.state.setdefault("stats", {})
+                st[key] = int(st.get(key, 0)) + n
+
             def open_broker(self, *, side, volume, sl, tp, magic, comment):  # noqa: D102
+                # "CHM-" is the mother (magic_mother), "CHC-" a child add: the
+                # prefix is what tells them apart, the replay s magic numbers are 0.
+                mother = str(comment).startswith("CHM-")
                 ticket = 900000 + len(self.orders) + 1
                 # The fill and the stop as DISTANCES from the price: an absolute
                 # stop from another symbol's price scale (a 18,786,108 stop on a
                 # 3,300 instrument) is how a wrong spec shows up in a report.
                 px = (float(self.last_bid) + float(self.last_ask)) / 2.0
-                self.orders.append({"opened_at": float(self.last_fed_ts),
-                                    "side": side, "volume": float(volume),
-                                    "sl": float(sl), "magic": int(magic),
-                                    "comment": comment, "ticket": ticket,
-                                    "price": px,
-                                    "sl_dist": (px - float(sl)) if side == "buy"
-                                               else (float(sl) - px)})
+                row = {"opened_at": float(self.last_fed_ts),
+                       "side": side, "volume": float(volume),
+                       "sl": float(sl), "magic": int(magic),
+                       "comment": comment, "ticket": ticket,
+                       "price": px, "mother": mother,
+                       "sl_dist": (px - float(sl)) if side == "buy"
+                                  else (float(sl) - px)}
+                ctx = self.mothers.get(str(comment)[4:]) if mother else None
+                if ctx and ctx.get("entry"):
+                    # an M5 pullback entry is not at the level the stop was set from
+                    row["sl_dist_from_entry"] = abs(px - float(ctx["entry"]))
+                self.orders.append(row)
                 return ticket
 
             def close_ticket(self, ticket, why):     # noqa: D102
@@ -860,9 +872,10 @@ def replay_window(files_dir: str | Path, symbol: str, *,
         trader.last_ask = float(b[4])
         trader.feed_m1_bar(b)
 
-    mothers = [o for o in trader.orders if o["magic"] == 0 or
-               o["comment"].startswith("MTH")]
-    children = [o for o in trader.orders if o not in mothers]
+    mothers = [o for o in trader.orders if o.get("mother")]
+    children = [o for o in trader.orders if not o.get("mother")]
+    stats = (getattr(trader, "state", {}) or {}).get("stats", {}) or {}
+    skipped = int(stats.get("mothers_skipped", 0) or 0)
     out.update({
         "ok": True,
         "data": {"bars": len(bars), "in_window": len(live),
@@ -871,6 +884,8 @@ def replay_window(files_dir: str | Path, symbol: str, *,
         "mothers": len(mothers),
         "children": len(children),
         "orders": len(trader.orders),
+        "mothers_skipped": skipped,
+        "stats": {k: v for k, v in stats.items() if k != "mothers_skipped"},
         "trades": [_trade_row(o) for o in trader.orders],
         "layout": {"candles": layout.get("candles"),
                    "bad_buckets": layout.get("bad_buckets"),
@@ -889,7 +904,9 @@ def replay_window(files_dir: str | Path, symbol: str, *,
 def _trade_row(o: dict[str, Any]) -> dict[str, Any]:
     return {"opened_utc": _utc(o["opened_at"]), "side": o["side"],
             "volume": o["volume"], "sl": o["sl"], "comment": o["comment"],
+            "mother": bool(o.get("mother")),
             "price": o.get("price"), "sl_dist": o.get("sl_dist"),
+            "sl_dist_from_entry": o.get("sl_dist_from_entry"),
             "closed_utc": (_utc(o["closed_at"]) if "closed_at" in o else None),
             "why_closed": o.get("why_closed")}
 

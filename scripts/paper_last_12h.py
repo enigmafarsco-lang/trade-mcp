@@ -176,15 +176,25 @@ def report(res: dict, *, hours: float) -> dict:
     out["trades"] = trades
     out["orders"] = res.get("orders")
     out["mothers"], out["children"] = res.get("mothers"), res.get("children")
+    out["mothers_skipped"] = res.get("mothers_skipped") or 0
+    out["stats"] = res.get("stats") or {}
+    open_now = [t for t in trades if not t.get("closed_utc")]
+    out["open_now"] = len(open_now)
     if trades:
         out.update({"verdict": "PAPER TRADED",
                     "reason": (f"{len(trades)} order(s): {res.get('mothers')} mother(s) + "
-                               f"{res.get('children')} child entries — virtual, no broker")})
+                               f"{res.get('children')} child entries, {len(open_now)} "
+                               f"still open at the end of the window — all virtual, "
+                               f"no broker was touched")})
     else:
+        why = (f"{out['mothers_skipped']} mother signal(s) were vetoed before any "
+               f"order (bad hour / chain / spread, in trader.log)"
+               if out["mothers_skipped"] else
+               "the engine found no mother signal in these bars")
         out.update({"verdict": "NO TRADE",
-                    "reason": ("the engine ran over these bars and opened nothing "
-                               "(the bars, the layout and the bad-hour veto above are "
-                               "the evidence — not a claim)")})
+                    "reason": (f"the engine ran over these bars and opened nothing; "
+                               f"{why}. The bars and the layout above are the "
+                               f"evidence, not a claim")})
     return out
 
 
@@ -276,7 +286,8 @@ def _fmt(rep: dict) -> str:
             continue
         lines.append(f"    note: {n}")
     for t in rep.get("trades") or []:
-        d = t.get("sl_dist")
+        # the stop the engine set was measured from the level, not from the fill
+        d = t.get("sl_dist_from_entry") or t.get("sl_dist")
         if d is None or d <= 0:
             continue
         px = float(t.get("price") or 0.0)
@@ -288,14 +299,22 @@ def _fmt(rep: dict) -> str:
         lines.append(f"    reason: {rep.get('reason')}")
         lines.append(f"    {_fa(rep)}")
         return "\n".join(lines)
+    skipped = rep.get("mothers_skipped") or 0
     lines.append(f"    mothers={rep.get('mothers')} children={rep.get('children')} "
-                 f"orders={rep.get('orders')}")
+                 f"orders={rep.get('orders')}"
+                 + (f"  ·  {skipped} mother signal(s) vetoed before any order "
+                    f"(bad hour / chain / spread — see the live log)" if skipped else ""))
     for t in (rep.get("trades") or [])[:25]:
         at = (f"at {float(t['price']):,.2f}, sl {float(t['sl_dist']):,.2f} away"
               if t.get("price") and t.get("sl_dist") is not None else f"sl={t['sl']}")
         lines.append(f"    {t['opened_utc']}Z  {t['side']:<4} {t['volume']}  {at}  "
-                     f"{t['comment']}  -> {t['closed_utc'] or 'still open'} "
+                     f"{t['comment']}  -> "
+                     f"{'closed ' + t['closed_utc'] + 'Z' if t['closed_utc'] else 'still open'} "
                      f"{t.get('why_closed') or ''}")
+    everything = rep.get("orders") or 0
+    if everything > 25:
+        lines.append(f"    ... {everything - 25} more order(s) not printed "
+                     f"(the full list is in --json)")
     lines.append(f"    verdict: {rep['verdict']} — {rep.get('reason')}")
     lines.append(f"    {_fa(rep)}")
     return "\n".join(lines)
