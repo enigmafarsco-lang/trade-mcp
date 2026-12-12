@@ -296,6 +296,7 @@ def _summary(trades: list[dict[str, Any]]) -> dict[str, Any]:
     avg_loss = abs(sum(losers) / len(losers)) if losers else None
     return {
         "trades": len(trades), "wins": len(winners), "losses": len(losers),
+        "days_with_trades": len({int(trade["candle_ts"]) // 86_400 for trade in trades}),
         "win_rate_pct": round(100 * len(winners) / len(trades), 2) if trades else None,
         "net_usd": round(net, 2), "gross_profit_usd": round(gross_win, 2),
         "gross_loss_usd": round(gross_loss, 2),
@@ -682,6 +683,7 @@ def optimize_settings(
     base: dict[str, Any] | None = None,
     objective: str = "net",
     min_trades: int = 0,
+    min_days: int = 0,
     top: int = 50,
     max_replays: int = 400,
 ) -> dict[str, Any]:
@@ -718,8 +720,8 @@ def optimize_settings(
             raise ValueError(f"grid[{name}] values must be numbers")
         else:
             grid[name] = [float(value) for value in values]
-    if min_trades < 0 or top < 1:
-        raise ValueError("min_trades must be >= 0 and top >= 1")
+    if min_trades < 0 or min_days < 0 or top < 1:
+        raise ValueError("min_trades and min_days must be >= 0; top must be >= 1")
 
     names = list(grid)
     combos: list[dict[str, Any]] = []
@@ -775,13 +777,18 @@ def optimize_settings(
                     **summary,
                 })
     ranked = sorted(
-        (row for row in rows if int(row.get("trades") or 0) >= min_trades),
+        (
+            row for row in rows
+            if int(row.get("trades") or 0) >= min_trades
+            and int(row.get("days_with_trades") or 0) >= min_days
+        ),
         key=lambda row: (_optimize_objective(row, objective_name), int(row.get("trades") or 0)),
         reverse=True,
     )
     return {
         "objective": objective,
         "min_trades": min_trades,
+        "min_days": min_days,
         "combos": len(combos),
         "unique_replays": executed,
         "elapsed_seconds": round(time.monotonic() - started, 2),

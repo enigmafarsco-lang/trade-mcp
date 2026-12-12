@@ -126,6 +126,7 @@ def test_body_entry_then_one_candle_close_with_bid_ask_pnl() -> None:
     assert trade["reason"] == "bar_close"
     assert trade["net_usd"] == pytest.approx(0.3)
     assert result["summary"]["at_least_2r_count"] == 0
+    assert result["summary"]["days_with_trades"] == 1  # all trades sit on one chart-clock day
 
 
 def test_speed_filter_waits_for_configured_quotes_and_uses_elapsed_time() -> None:
@@ -372,6 +373,20 @@ def test_optimize_settings_grids_dedupes_and_ranks() -> None:
         base=base, objective="net", min_trades=10**6,
     )
     assert r3["rows"] == [] and r3["matched"] == 0
+    # min_days: synthetic ticks span minutes -> one day only; require two days to fail.
+    one_day = [row for row in r2["rows"] if row["trades"]]
+    assert one_day and all(row["days_with_trades"] == 1 for row in one_day)
+    r4 = optimize_settings(
+        ticks, timeframes=["M1"], grid={"body_threshold": [0.5, 3.0]},
+        base=base, objective="net", min_trades=0, min_days=2,
+    )
+    assert r4["rows"] == [] and r4["matched"] == 0 and r4["min_days"] == 2
+    r5 = optimize_settings(
+        ticks, timeframes=["M1"], grid={"body_threshold": [0.5, 3.0]},
+        base=base, objective="net", min_trades=0, min_days=1,
+    )
+    # min_days=1 keeps exactly the rows that traded (0-trade rows have days=0).
+    assert r5["matched"] == len(one_day)
     # Validation and objective handling.
     with pytest.raises(ValueError, match="objective"):
         optimize_settings(ticks, timeframes=["M1"], grid={"body_threshold": [1.0]},

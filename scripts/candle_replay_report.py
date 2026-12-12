@@ -59,6 +59,8 @@ def main() -> int:
                         help="optimizer ranking objective (default net)")
     parser.add_argument("--min-trades", type=int, default=10,
                         help="optimizer: ignore rows with fewer trades (default 10)")
+    parser.add_argument("--min-days", type=int, default=0,
+                        help="optimizer: ignore rows whose trades all sit on fewer days (anti one-day overfit; 0 = off)")
     parser.add_argument("--top", type=int, default=20,
                         help="optimizer: how many ranked rows to print (default 20)")
     args = parser.parse_args()
@@ -150,7 +152,7 @@ def main() -> int:
         print(
             f"OPTIMIZE: {len(grid)} parameter(s) ticked "
             f"({', '.join(sorted(grid))}) | objective={args.objective} | min_trades={args.min_trades} "
-            f"| timeframes={','.join(args.timeframes)}"
+            f"| min_days={args.min_days} | timeframes={','.join(args.timeframes)}"
         )
         result = optimize_settings(
             ticks,
@@ -159,6 +161,7 @@ def main() -> int:
             base=settings,
             objective=args.objective,
             min_trades=args.min_trades,
+            min_days=args.min_days,
             top=args.top,
         )
         print(
@@ -170,7 +173,7 @@ def main() -> int:
             print(f"OPTIMIZE: skipped {err['tf']}: {err['error']}")
         print()
         header = (
-            f"{'#':>3} {'TF':<5} {'params':<52} {'variant':<26} {'trades':>7} "
+            f"{'#':>3} {'TF':<5} {'params':<52} {'variant':<26} {'trades':>7} {'days':>5} "
             f"{'win%':>7} {'net$':>11} {'PF':>7} {'2R+':>6} {'maxDD':>9}"
         )
         print(header)
@@ -180,12 +183,13 @@ def main() -> int:
             label = row["body_model"] + " x " + row["stop_model"]
             print(
                 f"{rank:>3} {row['tf']:<5} {params[:52]:<52} {label:<26} {row['trades']:>7} "
+                f"{_fmt(row.get('days_with_trades'), 5)} "
                 f"{_fmt(row['win_rate_pct'], 7)} {_fmt(row['net_usd'], 11)} "
                 f"{_fmt(row['profit_factor'], 7)} {row['at_least_2r_count']:>6} "
                 f"{_fmt(row['max_drawdown_usd'], 9)}"
             )
         if not result["rows"]:
-            print("(no combo reached --min-trades; lower it or widen the grid)")
+            print("(no combo reached --min-trades/--min-days; lower them or widen the grid)")
         print()
         print("Paste this ranked table back for the optimum to be chosen and explained.")
         print("ORDERS=0 | no trading connection | no synthetic quotes")
@@ -194,7 +198,7 @@ def main() -> int:
     rows = report_matrix(ticks, timeframes=args.timeframes, settings=settings)
 
     header = (
-        f"{'TF':<5} {'variant':<28} {'trades':>7} {'win%':>7} {'net$':>11} "
+        f"{'TF':<5} {'variant':<28} {'trades':>7} {'days':>5} {'win%':>7} {'net$':>11} "
         f"{'PF':>7} {'avgW':>8} {'avgL':>8} {'W/L':>6} {'2R+':>6} {'maxDD':>9}"
     )
     print()
@@ -207,11 +211,12 @@ def main() -> int:
         label = row["body_model"] + " x " + row["stop_model"]
         if row["trades"] == 0:
             empty = f"{row['tf']:<5} {label:<28} {0:>7}"
-            print(empty + " " + " ".join("-".rjust(w) for w in (7, 11, 7, 8, 8, 6, 6, 9)))
+            print(empty + " " + " ".join("-".rjust(w) for w in (5, 7, 11, 7, 8, 8, 6, 6, 9)))
             continue
         print(
             f"{row['tf']:<5} {label:<28} "
-            f"{row['trades']:>7} {_fmt(row['win_rate_pct'], 7)} {_fmt(row['net_usd'], 11)} "
+            f"{row['trades']:>7} {_fmt(row.get('days_with_trades'), 5)} "
+            f"{_fmt(row['win_rate_pct'], 7)} {_fmt(row['net_usd'], 11)} "
             f"{_fmt(row['profit_factor'], 7)} {_fmt(row['avg_win_usd'], 8)} {_fmt(row['avg_loss_usd'], 8)} "
             f"{_fmt(row['avg_win_loss_ratio'], 6)} {row['at_least_2r_count']:>6} {_fmt(row['max_drawdown_usd'], 9)}"
         )
