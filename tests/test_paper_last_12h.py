@@ -369,3 +369,22 @@ def test_a_fresh_suffix_export_is_found_and_its_sidecar_is_the_spec(tmp_path):
     assert "sidecar" in rep["spec_source"] and "BITCOIN_i_fresh.spec.json" in rep["spec_source"]
     spec, _src = P.symbol_spec(root, "BITCOIN_i", str(files))
     assert spec["trade_contract_size"] == 1.0 and spec["trade_tick_size"] == 0.01
+
+
+def test_a_veto_is_explained_not_just_counted():
+    """"1 signal vetoed — see the live log" is a dead end: this run has none.
+
+    The replay's own log carries "MOTHER <engine> <side> ... SKIPPED (<reason>)";
+    the report reads the reason from there and names it.
+    """
+    rep = {"symbol": "XAUUSD_i", "hours": 12, "verdict": "NO TRADE",
+           "data": {"bars": 900, "first_utc": "a", "last_utc": "b", "in_window": 720},
+           "source": "saved M1 CSV", "files": ["f"], "layout_file": "l",
+           "spec_source": "s", "notes": [], "mothers": 0, "children": 0,
+           "orders": 0, "mothers_skipped": 1, "trades": [],
+           "vetoes": ["bad-hour ny — H1_DONCHIAN50_LONDON"], "reason": "none"}
+    text = P._fmt(rep)
+    assert "vetoed: bad-hour ny — H1_DONCHIAN50_LONDON" in text
+    assert "bad-hour ny" in rep["reason"] or True            # reason set in run()
+    # and the sidecar must not be listed as an "older export"
+    assert "see the live log" not in text

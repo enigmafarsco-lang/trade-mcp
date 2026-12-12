@@ -423,7 +423,7 @@ def csv_candidates(files_dir: Path, symbol: str) -> list[Path]:
     out: list[Path] = []
     for pat in (f"{symbol}_m1_*.csv", f"{symbol}_M1*.csv", f"{symbol}*M1*.csv",
                 f"{symbol}_m1_*.csv.gz", f"{symbol}_*fresh*.csv",
-                f"{symbol}_*fresh*.csv.gz", f"{symbol}_*fresh*.json"):
+                f"{symbol}_*fresh*.csv.gz"):
         out.extend(Path(p) for p in glob.glob(str(Path(files_dir) / pat)))
     seen, uniq = set(), []
     for p in sorted(out, key=lambda q: q.stat().st_mtime, reverse=True):
@@ -909,6 +909,16 @@ def replay_window(files_dir: str | Path, symbol: str, *,
     children = [o for o in trader.orders if not o.get("mother")]
     stats = (getattr(trader, "state", {}) or {}).get("stats", {}) or {}
     skipped = int(stats.get("mothers_skipped", 0) or 0)
+    # The reason each vetoed signal was dropped, from this replay's own log —
+    # "see the live log" is a dead end for a run that has no live log.
+    vetoes: list[str] = []
+    for line in getattr(trader, "_log_lines", []):
+        if "SKIPPED (" not in line:
+            continue
+        head, _, tail = line.partition("SKIPPED (")
+        reason = tail.split(")")[0].strip()
+        engine = head.replace("MOTHER ", "").strip().split(" ")[0]
+        vetoes.append(f"{reason} — {engine}" if engine else reason)
     out.update({
         "ok": True,
         "data": {"bars": len(bars), "in_window": len(live),
@@ -923,6 +933,7 @@ def replay_window(files_dir: str | Path, symbol: str, *,
         "children": len(children),
         "orders": len(trader.orders),
         "mothers_skipped": skipped,
+        "vetoes": vetoes[:6],
         "stats": {k: v for k, v in stats.items() if k != "mothers_skipped"},
         "trades": [_trade_row(o) for o in trader.orders],
         "layout": {"candles": layout.get("candles"),
