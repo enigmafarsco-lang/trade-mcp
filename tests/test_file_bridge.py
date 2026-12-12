@@ -180,3 +180,44 @@ def test_partial_json_response_is_retried(tmp_path):
         assert bridge.request("ping") == {"late": True}
     finally:
         ea.stop()
+
+
+def test_discovery_uses_the_env_and_remembers_what_it_found(tmp_path, monkeypatch):
+    """A walk of /media was interrupted by Ctrl+C (2026-12-12).
+
+    Order is now env -> remembered path -> bounded walk; a found path is
+    written to ~/.cache/trade-mcp/files_dir.txt so the next command does not
+    search the disks again.
+    """
+    from trade_mcp.bridge.file import discover_files_dirs, remember_files_dir
+
+    files = tmp_path / "MT5" / "MQL5" / "Files"
+    (files.parent / "Experts").mkdir(parents=True)
+    files.mkdir(parents=True)                  # MQL5/Files itself, not only Experts
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("TRADE_MCP_FILES_DIR", str(files))
+    assert discover_files_dirs() == [files]
+
+    monkeypatch.delenv("TRADE_MCP_FILES_DIR")
+    assert discover_files_dirs() == []          # nothing remembered yet
+    remember_files_dir(files)
+    assert discover_files_dirs() == [files]     # from the cache, no walk
+    assert (tmp_path / "cache" / "trade-mcp" / "files_dir.txt").read_text().strip() == str(files)
+
+
+def test_discovery_never_walks_a_symlink_loop(tmp_path, monkeypatch):
+    base = tmp_path / "mnt" / "disk"
+    files = base / "prefix" / "drive_c" / "MT5" / "MQL5" / "Files"
+    (files.parent / "Experts").mkdir(parents=True)
+    files.mkdir(parents=True)
+    loop = base / "loop"
+    try:
+        loop.symlink_to(base)
+    except OSError:
+        return                                   # filesystem without symlinks
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("DISCOVER_BUDGET", "3")
+    monkeypatch.delenv("TRADE_MCP_FILES_DIR", raising=False)
+    from trade_mcp.bridge.file import discover_files_dirs
+    found = discover_files_dirs([str(tmp_path / "mnt")])
+    assert files in found

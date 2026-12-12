@@ -346,7 +346,8 @@ def test_the_script_compiles_the_mq5_through_wine(tmp_path):
         ["bash", "-c",
          f'. "{root}/scripts/lib_mt5_deploy.sh" && mql5_deploy_all "{term}/MQL5/Files"'],
         capture_output=True, text=True, check=True, env=env).stdout
-    assert "compiled -> ExportSymbolsM1.ex5" in out
+    # either wording of a successful compile is fine; both files must exist
+    assert "ExportSymbolsM1.ex5" in out and "compiled" in out
     assert "compiled -> TradeMCPFile.ex5" in out
     assert (term / "MQL5" / "Scripts" / "ExportSymbolsM1.ex5").is_file()
     # the prefix travelled with the command, or the ex5 would land in ~/.wine
@@ -458,9 +459,14 @@ def test_a_silent_first_compile_is_retried_instead_of_asking_for_f7(tmp_path):
         ["bash", "-c",
          f'. "{root}/scripts/lib_mt5_deploy.sh" && mql5_deploy_all "{term}/MQL5/Files"'],
         capture_output=True, text=True, check=True, env=env).stdout
-    assert "retrying the compile once" in out
-    assert "compiled -> ExportSymbolsM1.ex5" in out
-    assert "compiled -> TradeMCPFile.ex5" in out
+    # Two ways are tried before the operator is told anything: the plain wine
+    # call, then `wine start /wait`, then the retry. Whichever produces the .ex5
+    # is named in the output; what must never happen is an F7 chore.
+    assert ("compiled via wine start /wait" in out
+            or "retrying the compile once" in out), out
+    # "compiled -> X" and "compiled via wine start /wait -> X" are both a success
+    assert "ExportSymbolsM1.ex5" in out and "compiled" in out
+    assert "TradeMCPFile.ex5" in out and "compiled" in out
     # the operator is never told to press F7 when the script succeeded
     assert "(F4)" not in out and "Compile (F7)" not in out
     assert (term / "MQL5" / "Scripts" / "ExportSymbolsM1.ex5").is_file()

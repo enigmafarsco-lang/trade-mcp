@@ -46,12 +46,54 @@ def _atomic_write(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+# A discovered prefix can be remembered, so the next command does not search the
+# disks again: a walk of /media with a sleeping USB disk was interrupted by the
+# operator with Ctrl+C (2026-12-12), and a command that "hangs" reads as a bug.
+def _cache_file() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "trade-mcp" / "files_dir.txt"
+
+
+def _cached_files_dir() -> Path | None:
+    try:
+        raw = _cache_file().read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return Path(raw) if raw and Path(raw).is_dir() else None
+
+
+def remember_files_dir(files_dir: str | os.PathLike[str]) -> None:
+    """Store a discovered/wanted Files dir (best effort, never an error)."""
+    try:
+        p = _cache_file()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(str(files_dir), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def discover_files_dirs(extra_roots: list[str] | None = None) -> list[Path]:
     """Best-effort search for ``MQL5/Files`` directories of Wine/Windows MT5 installs.
 
     Returns the writable-looking candidates, newest first.  This is only used to
     fill in ``TRADE_MCP_FILES_DIR`` when the user has not set it.
+
+    Order: the remembered path, then env, then a bounded walk.  The walk does not
+    descend into ``.wine``'s dosdevices or a mount that is asleep, and never
+    takes longer than ``DISCOVER_BUDGET`` seconds: the operator's Ctrl+C inside a
+    recursive ``glob`` (broker's own terminal kept running) was the third time
+    this helper made a five-second command look stuck.
     """
+    if not extra_roots:
+        # A remembered path is cheaper and safer than a walk, so it wins over
+        # the env var (which can be a stale export from an old shell).
+        cached = _cached_files_dir()
+        if cached is not None:
+            return [cached]
+        env_val = (os.environ.get("TRADE_MCP_FILES_DIR")
+                   or os.environ.get("FILES_DIR") or "").strip()
+        if env_val and Path(env_val).is_dir():
+            return [Path(env_val)]
     roots: list[Path] = []
     for raw in extra_roots or []:
         roots.append(Path(raw).expanduser())
@@ -65,19 +107,42 @@ def discover_files_dirs(extra_roots: list[str] | None = None) -> list[Path]:
 
     found: list[tuple[float, Path]] = []
     seen: set[str] = set()
+    deadline = time.monotonic() + float(os.environ.get("DISCOVER_BUDGET", "8") or 8)
+    # The shallow place first: every Wine/MT5 install keeps MQL5 exactly three
+    # levels below the prefix root, so this is a few stats, not a walk.
+    shallow = (Path("MQL5/Files"),
+               Path("drive_c/Program Files/MetaTrader 5/MQL5/Files"),
+               Path("drive_c/Program Files/MetaTrader 5 Beta/MQL5/Files"))
     for root in roots:
-        if not root.exists():
+        for rel in shallow:
+            cand = root / rel
+            if cand.is_dir() and (cand.parent / "Experts").is_dir():
+                try:
+                    found.append((cand.stat().st_mtime, cand))
+                except OSError:
+                    pass
+
+    def _walk(root: Path):
+        """os.walk with pruning: dosdevices/ and symlink loops are not searched."""
+        skip = {".wine", "dosdevices", "node_modules", "proc", "sys"}
+        for dirpath, dirnames, _files in os.walk(root, onerror=lambda e: None):
+            if time.monotonic() > deadline:
+                return
+            dirnames[:] = [d for d in dirnames if d not in skip
+                           and not os.path.islink(os.path.join(dirpath, d))]
+            if os.path.basename(dirpath) == "Files" and \
+                    os.path.basename(os.path.dirname(dirpath)) == "MQL5":
+                yield Path(dirpath)
+
+    for root in roots:
+        if not root.exists() or time.monotonic() > deadline:
             continue
         try:
-            walker = root.glob("**/MQL5/Files")
-            for candidate in walker:
-                if not candidate.is_dir():
-                    continue
+            for candidate in _walk(root):
                 key = str(candidate)
                 if key in seen:
                     continue
                 seen.add(key)
-                # An MT5 sandbox always has a sibling Experts folder.
                 if not (candidate.parent / "Experts").is_dir():
                     continue
                 try:
@@ -88,7 +153,10 @@ def discover_files_dirs(extra_roots: list[str] | None = None) -> list[Path]:
         except (OSError, RuntimeError):
             continue
     found.sort(key=lambda item: item[0], reverse=True)
-    return [path for _, path in found]
+    out = [path for _, path in found]
+    if out:
+        remember_files_dir(out[0])
+    return out
 
 
 class FileBridge:

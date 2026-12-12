@@ -123,13 +123,36 @@ mql5_compile_one() {
     "$MT5_WINE" "$exe" "/compile:$win_mq5" "/log:$win_log" >/dev/null 2>&1
   fi
   local rc=$?
-  local logfile="${mq5%.mq5}.compile.log"
+  local logfile="${mq5%.mq5}.metaeditor.log"   # NOT *.compile.log: see below
+  # ``/log:file.log`` is what the operator reads, but the suffix matters: the
+  # *game* writes X.compile.log too, and the first version of this block
+  # pointed at the same name, so a stale game log made a successful compile
+  # print "FAILED" (2026-12-12).
+  local game_log="${mq5%.mq5}.compile.log"
   if [ -f "${mq5%.mq5}.ex5" ] && [ "${mq5%.mq5}.ex5" -nt "$mq5" ]; then
     printf '     %s: compiled -> %s.ex5\n' "$label" "$(basename "${mq5%.mq5}")"
     return 0
   fi
+  # wine's `start /wait` runs MetaEditor inside the terminal's wine server and
+  # WAITS for it, which is the only way that worked on this machine while MT5
+  # was open (2026-12-12): MetaEditor needs an X display, and a bare wine call
+  # from a terminal-less shell has none. Try it before reporting a failure.
+  if [ -z "${MQ5_NO_START_WAIT:-}" ] && [ -n "$prefix_root" ]; then
+    WINEPREFIX="$wnprefix" "$MT5_WINE" start /wait /unix "$exe" \
+      "/compile:$win_mq5" "/log:$win_log" >/dev/null 2>&1
+    if [ -f "${mq5%.mq5}.ex5" ] && [ "${mq5%.mq5}.ex5" -nt "$mq5" ]; then
+      printf '     %s: compiled via wine start /wait -> %s.ex5\n' \
+        "$label" "$(basename "${mq5%.mq5}")"
+      return 0
+    fi
+    # No .ex5 and no log: say which of the two attempts happened, and whether
+    # the editor ever existed, instead of only "FAILED".
+    printf '     %s: the wine call and "wine start /wait" both left no .ex5\n' "$label"
+    printf '       tried: %s %s /compile:%s /log:%s\n' "$MT5_WINE" "$exe" "$win_mq5" "$win_log"
+  fi
   local running=""
   running="$(pgrep -f 'terminal64\.exe|terminal\.exe' 2>/dev/null | tr '\n' ' ')"
+  [ -f "$logfile" ] || logfile="$game_log"
   if [ -f "$logfile" ]; then
     printf '     %s: compile FAILED (exit %s) — last lines of %s:\n' \
       "$label" "$rc" "$logfile"

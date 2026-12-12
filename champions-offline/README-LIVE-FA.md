@@ -54,6 +54,25 @@ python3 champions-offline/scripts/champions_live_trader.py \
   --history-csv "$FILES/XAUUSD_i_M1.csv"
 ```
 
+## آدرس نصب متاتریدر و پیدا کردنش
+
+مجوز نصب از خودِ پروسه خوانده می‌شود، نه از جست‌وجوی دیسک:
+
+```bash
+readlink -f /proc/$(pgrep -f terminal64.exe | head -1)/exe
+# /media/joshua/Linux/Trade/MT5/prefix/drive_c/Program Files/MetaTrader 5/terminal64.exe
+```
+
+پوشه‌ی داده همان `MQL5/Files` کنارِ همین مسیر است. از ۲۰۲۶-۱۲-۱۲:
+
+- `scripts/ea_dump` همین مسیر را از `/proc/<pid>/exe` می‌خواند و `MQL5/Files`
+  را از آن می‌گیرد (بدون جست‌وجو).
+- `discover_files_dirs` اول مسیر **به‌خاطر‌سپرده‌شده** را می‌خواند
+  (`~/.cache/trade-mcp/files_dir.txt`)، بعد `TRADE_MCP_FILES_DIR`، و فقط اگر
+  هیچ‌کدام نبود یک گشتِ محدود (حداکثر ۸ ثانیه، بدون symlink و `dosdevices`)
+  می‌زند و نتیجه را ذخیره می‌کند. `Ctrl+C` وسط یک `glob` بازگشتی دقیقاً همین
+  را لازم کرد.
+
 ## اگر «EA: connected» بود ولی ساعت بروکر «نامعلوم» ماند
 
 این دو جمله یک چیز را نمی‌گویند: `EA: connected` یعنی `status.json` تازه است؛

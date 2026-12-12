@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -32,6 +34,47 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from trade_mcp.bridge.file import discover_files_dirs  # noqa: E402
+
+
+def terminal_install() -> dict:
+    """The running terminal's own install dir, read from its process.
+
+    ``/proc/<pid>/exe`` (or ``cwd``) is the ground truth: the running
+    ``terminal64.exe`` lives in .../MetaTrader 5/, so that directory's
+    ``MQL5/Files`` and ``terminal64.exe`` are the ones in use — no search
+    needed (2026-12-12: the operator pasted exactly this listing and asked
+    whether it can be understood from the process).
+    """
+    out: dict = {"pid": None, "install": None, "exe": None, "data_dir": None}
+    try:
+        pids = subprocess.run(["pgrep", "-f", "terminal64.exe|terminal.exe"],
+                              capture_output=True, text=True).stdout.split()
+    except OSError:
+        return out
+    for raw in pids:
+        if not raw.isdigit():
+            continue
+        pid = int(raw)
+        if pid in (os.getpid(), os.getppid()):
+            continue
+        link = Path(f"/proc/{pid}/exe")
+        try:
+            exe = Path(os.readlink(link))
+        except OSError:
+            exe = None
+        install = exe.parent if exe and exe.name.lower().startswith("terminal") else None
+        if install is None:
+            try:
+                cwd = Path(os.readlink(f"/proc/{pid}/cwd"))
+                install = cwd if (cwd / "terminal64.exe").is_file() else None
+            except OSError:
+                install = None
+        if install is not None:
+            out.update({"pid": pid, "install": str(install),
+                        "exe": str(exe) if exe else None,
+                        "data_dir": str(install / "MQL5" / "Files")})
+            break
+    return out
 
 KEYS = ("ea", "version", "alive", "updated_at", "updated_local", "server_epoch",
         "server_offset_seconds", "symbol", "timeframe", "terminal_connected",
@@ -91,36 +134,42 @@ def dump(files_dir: Path) -> dict:
 
 
 def ping(files_dir: Path) -> dict:
-    """One real ping, and the EA's answer exactly as written."""
+    """One real ping, and the EA's answer exactly as written.
+
+    The answer file is judged by whether the EA *wrote* it, not by whether it
+    is still there: ``FileBridge.request`` sweeps ``out/`` when it starts, so a
+    healthy round-trip can delete the very file we wanted to show. The first
+    version of this dump therefore printed "NO answer file" next to a real
+    ``{'pong': True, …}`` answer (2026-12-12) — a contradiction in one screen.
+    """
     from trade_mcp.bridge.file import FileBridge
 
     br = FileBridge(files_dir, timeout=8.0)
-    req_id = None
-    res: dict = {}
+    res: dict = {"ok": False}
     try:
         br.ensure_dirs()
     except Exception as exc:                                # noqa: BLE001
         return {"ok": False, "error": f"cannot prepare folders: {exc}"}
+    answer = None
     try:
-        res["answer"] = br.request("ping") or {}
+        answer = br.request("ping") or {}
+        res["ok"] = True
+        res["answer"] = answer
     except Exception as exc:                                # noqa: BLE001
-        res["ok"] = False
         res["error"] = f"{type(exc).__name__}: {exc}"
     req_id = br._last_id
     res["request_id"] = req_id
+    res["answered"] = bool(answer)
     if req_id:
-        ans = files_dir / "trade-mcp" / "out" / f"{req_id}.json"
-        res["answer_path"] = str(ans)
-        if ans.is_file():
-            data, raw = read_json(ans)
-            res["answer_raw_tail"] = raw[-200:]
-            if isinstance(data, dict):
-                res["answer_ok_flag"] = data.get("ok")
-                res["answer_error"] = data.get("error")
-        else:
-            res["answer_missing"] = ("the EA never answered this id: it is not "
-                                     "draining in/ (not on a chart, or the "
-                                     "timer is not running)")
+        res["answer_path"] = str(files_dir / "trade-mcp" / "out" / f"{req_id}.json")
+    if answer:
+        res["answer_ok_flag"] = True
+        if "server_epoch" not in answer and "epoch" not in answer:
+            res["answer_no_epoch"] = True
+    else:
+        res["answer_missing"] = ("the EA never answered this id: it is not "
+                                 "draining in/ (not on a chart, or the "
+                                 "timer is not running)")
     return res
 
 
@@ -143,6 +192,14 @@ def verdict(d: dict, p: dict | None) -> list[str]:
                      "v1.02, so the broker clock cannot be measured: the Studio "
                      "must print 'نامعلوم', and that is honest")
     if p is not None:
+        if p.get("answered") and p.get("answer"):
+            a = p["answer"]
+            off = a.get("server_offset_seconds")
+            if off is not None:
+                lines.append(f"the ping itself carries the broker offset: "
+                             f"{float(off) / 3600.0:+.2f}h (server_time "
+                             f"{a.get('server_time')!r} vs utc_time {a.get('utc_time')!r}) "
+                             f"-> the Studio header should show this, not 'نامعلوم'")
         if p.get("answer_missing"):
             lines.append("ping has NO answer file -> the EA is not reading in/ "
                          "(attach TradeMCPFile to a chart, Algo Trading ON)")
@@ -166,13 +223,24 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
 
     fd = Path(a.files_dir).expanduser() if a.files_dir else None
+    inst = terminal_install()
+    if inst.get("install"):
+        print(f"terminal    : pid {inst['pid']}  {inst['exe']}")
+        print(f"install dir : {inst['install']}")
     if fd is None or not fd.is_dir():
-        found = discover_files_dirs()
-        if not found:
-            print("no MQL5/Files found — set TRADE_MCP_FILES_DIR or --files-dir")
-            return 2
-        fd = found[0]
-        print(f"files dir (discovered): {fd}")
+        if inst.get("data_dir") and Path(inst["data_dir"]).is_dir():
+            fd = Path(inst["data_dir"])
+            print(f"files dir   : {fd}  (from the running terminal, not a search)")
+        else:
+            found = discover_files_dirs()
+            if not found:
+                print("no MQL5/Files found — set TRADE_MCP_FILES_DIR or --files-dir")
+                if inst.get("install"):
+                    print(f"the running terminal's install has no MQL5/Files: "
+                          f"{inst['install']}")
+                return 2
+            fd = found[0]
+            print(f"files dir   : {fd}  (discovered)")
     d = dump(fd)
     print(f"status.json: {d.get('status_path')}")
     print(f"  age      : {d.get('status_age_seconds')}s")

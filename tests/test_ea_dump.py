@@ -104,3 +104,47 @@ def test_a_half_written_status_file_is_reported_not_hidden(tmp_path):
 def test_dotless_wrapper_exists_for_the_same_reason_as_the_others():
     assert (ROOT / "scripts" / "ea_dump").is_file()
     assert "ea_dump.py" in (ROOT / "scripts" / "ea_dump").read_text(encoding="utf-8")
+
+
+def test_a_ping_that_answered_is_never_called_unanswered():
+    """The contradiction in one screen: {'pong': True} next to "NO answer file".
+
+    FileBridge.request sweeps out/ when it starts, so the file it just read can
+    be gone by the time the dump looks for it. The flag must come from the
+    round-trip, not from a later stat (2026-12-12).
+    """
+    p = {"ok": True, "answered": True, "answer": {"pong": True, "epoch": 1},
+         "answer_path": "/x/out/gone.json"}
+    lines = E.verdict({"status": {"alive": True}, "status_age_seconds": 1.0}, p)
+    text = " ".join(lines)
+    assert "not reading in/" not in text
+    assert "healthy" in text
+
+
+def test_the_ping_offset_is_printed_in_the_verdict():
+    p = {"answered": True, "answer": {"pong": True, "epoch": 1,
+                                      "server_offset_seconds": 7200,
+                                      "server_time": "2026.12.12 14:53:21",
+                                      "utc_time": "2026.12.12 12:53:22"}}
+    text = " ".join(E.verdict({"status": {"alive": True}, "status_age_seconds": 1}, p))
+    assert "+2.00h" in text
+
+
+def test_the_install_dir_is_read_from_the_running_terminal(monkeypatch, tmp_path):
+    """The operator pasted `ls` of .../MetaTrader 5 and asked if that is enough.
+
+    It is: /proc/<pid>/exe names the running terminal's directory, so its
+    MQL5/Files is the one in use — no search, no guess.
+    """
+    exe = tmp_path / "MetaTrader 5" / "terminal64.exe"
+    exe.parent.mkdir(parents=True)
+    (exe.parent / "MQL5" / "Files").mkdir(parents=True)
+    exe.write_bytes(b"")
+    monkeypatch.setattr(E.subprocess, "run",
+                        lambda *a, **k: type("R", (), {"stdout": "4242\n"})())
+    monkeypatch.setattr(E.os, "readlink",
+                        lambda p: str(exe) if str(p).endswith("/exe") else str(exe.parent))
+    inst = E.terminal_install()
+    assert inst["pid"] == 4242
+    assert inst["install"] == str(exe.parent)
+    assert inst["data_dir"] == str(exe.parent / "MQL5" / "Files")
