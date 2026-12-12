@@ -219,16 +219,14 @@ def test_a_layout_learnt_for_another_balance_is_rebuilt(tmp_path):
     assert "clock marker" in "; ".join(t._stale_reasons)
     assert "layout note: it was learnt for 1916.00" in (base / "trader.log").read_text()
 
-    fresh = dict(old, engine_capital_usd=2413.48, clock_fix="server-offset measured",
-                 bad_hours_rule=clt.BAD_HOUR_RULE)
+    fresh = dict(old, engine_capital_usd=2413.48, clock_fix="server-offset measured")
     t2 = _trader_with_layout(fresh)
     t2.layout = json.loads((base / "layout.json").read_text())
     assert t2._layout_is_stale() is False
 
     # a layout learnt before the clock fix is rebuilt even if the capital matches
     no_marker = {"candles": {"2": 7.0}, "bad_buckets": {"London": [0, 7], "NewYork": []},
-                 "engine_capital_usd": 2413.48,
-                 "bad_hours_rule": clt.BAD_HOUR_RULE}
+                 "engine_capital_usd": 2413.48}
     t3 = _trader_with_layout(no_marker)
     t3.layout = json.loads((base / "layout.json").read_text())
     assert t3._layout_is_stale() is True
@@ -302,8 +300,7 @@ def test_stopping_the_app_never_closes_an_open_trade(tmp_path):
     (tmp_path / "STOP").write_text("stop")
     (tmp_path / "layout.json").write_text(json.dumps(
         {"candles": {"2": 7.0}, "bad_buckets": {"London": [0], "NewYork": []},
-         "engine_capital_usd": 2413.0, "clock_fix": "x",
-         "bad_hours_rule": clt.BAD_HOUR_RULE}))
+         "engine_capital_usd": 2413.0, "clock_fix": "x"}))
     t = clt.LiveTrader(mt5, a)
     t.run(max_loops=1)
     log = (tmp_path / "trader.log").read_text()
@@ -386,8 +383,7 @@ def test_a_real_sigterm_leaves_the_position_open_and_the_next_start_adopts_it(tm
 
     (tmp_path / "layout.json").write_text(json.dumps(
         {"candles": {"2": 7.0}, "bad_buckets": {"London": [], "NewYork": []},
-         "engine_capital_usd": 2413.0, "clock_fix": "x",
-         "bad_hours_rule": clt.BAD_HOUR_RULE}))
+         "engine_capital_usd": 2413.0, "clock_fix": "x"}))
 
     mt5 = _Bridge()
     t = clt.LiveTrader(mt5, ns())
@@ -460,8 +456,7 @@ def test_a_stop_file_present_at_startup_stops_before_the_first_tick(tmp_path):
 
     (tmp_path / "layout.json").write_text(json.dumps(
         {"candles": {"2": 7.0}, "bad_buckets": {"London": [], "NewYork": []},
-         "engine_capital_usd": 2413.0, "clock_fix": "x",
-         "bad_hours_rule": clt.BAD_HOUR_RULE}))
+         "engine_capital_usd": 2413.0, "clock_fix": "x"}))
     (tmp_path / "STOP").write_text("stop")
     a = argparse.Namespace(symbol="ETHEREUM_i", state_dir=str(tmp_path),
                            magic_mother=1, magic_child=2, max_spread=0.0,
@@ -521,8 +516,7 @@ def test_an_engine_waits_for_the_ea_instead_of_dying(tmp_path, monkeypatch):
 
     (tmp_path / "layout.json").write_text(json.dumps(
         {"candles": {"2": 7.0}, "bad_buckets": {"London": [], "NewYork": []},
-         "engine_capital_usd": 2413.0, "clock_fix": "x",
-         "bad_hours_rule": clt.BAD_HOUR_RULE}))
+         "engine_capital_usd": 2413.0, "clock_fix": "x"}))
     a = argparse.Namespace(symbol="ETHEREUM_i", state_dir=str(tmp_path),
                            magic_mother=1, magic_child=2, max_spread=0.0,
                            no_chain=False, history_csv="", layout_file="",
@@ -535,33 +529,3 @@ def test_an_engine_waits_for_the_ea_instead_of_dying(tmp_path, monkeypatch):
     log = (tmp_path / "trader.log").read_text()
     assert "WAITING for it" in log
     assert "EA connected again" in log
-
-
-def test_a_layout_learnt_with_the_old_dollar_rule_is_rebuilt(tmp_path):
-    """A "bad hour" list from the dollar rule must not survive the rule change.
-
-    The old list vetoed London bucket 6 (12 wins / 17 losses, L/W 1.42 — better
-    than the 1.55 average) because one big winner did not lift its dollar net,
-    and tonight it vetoed London bucket 0 (L/W 1.67). Keeping that file would
-    keep the old verdicts forever, so the rule name is part of the provenance
-    (2026-12-12).
-    """
-    import json
-
-    base = tmp_path / "champions-offline" / "live_state"
-    base.mkdir(parents=True)
-    a = argparse.Namespace(symbol="XAUUSD_i", state_dir=str(base),
-                           magic_mother=1, magic_child=2, max_spread=0.0,
-                           no_chain=False, history_csv="", layout_file="",
-                           refresh_layout=False, capital=0, risk=1.5,
-                           min_h1_atr=0.0, dry_run=False, commission=0.0)
-    (base / "layout.json").write_text(json.dumps(
-        {"candles": {"2": 7.0},
-         "bad_buckets": {"London": [0, 3, 6, 10], "NewYork": [-5, -4, -2, 0, 5]},
-         "engine_capital_usd": 2413.0, "clock_fix": "x",
-         "bad_hours_rule": "dollar"}))          # written by the old build
-    t = clt.LiveTrader(_FakeMT5(), a)
-    t.layout = json.loads((base / "layout.json").read_text())
-    assert t._layout_is_stale() is True
-    assert "bad-hour rule 'dollar' != 'count'" in "; ".join(t._stale_reasons)
-    assert "count" in (base / "trader.log").read_text()

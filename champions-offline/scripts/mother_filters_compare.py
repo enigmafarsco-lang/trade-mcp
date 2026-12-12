@@ -28,7 +28,6 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-import bad_hours as bh  # noqa: E402
 import champions_offline_report as cor  # noqa: E402
 import child_no_return_analysis as cna  # noqa: E402
 
@@ -93,12 +92,7 @@ def main():
     ap.add_argument("--no-cache", action="store_true")
     ap.add_argument("--trigger-n", type=int, default=3)
     ap.add_argument("--cooldown", type=int, default=3000)
-    ap.add_argument("--min-bucket-n", type=int, default=30,
-                    help="کمینه‌ی تعداد مادر در یک پنجره تا بتواند حکم بدهد")
-    ap.add_argument("--bad-hour-rule", choices=["count", "dollar"], default="count",
-                    help="count: نسبت ضرر/برد + آزمون؛ dollar: قاعده‌ی قدیمی خالص دلاری")
-    ap.add_argument("--min-ratio", type=float, default=2.0)
-    ap.add_argument("--family-alpha", type=float, default=0.05)
+    ap.add_argument("--min-bucket-n", type=int, default=5)
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -153,28 +147,8 @@ def main():
                 d["loss_profit_ratio"] = (round(abs(d["lost_usd"]) / d["won_usd"], 2)
                                           if d["won_usd"] > 0 else None)
             bucket_stats[sname] = [stats[b] for b in sorted(stats)]
-
-        # ساعت بد: قاعده‌ی پیش‌فرض شمارشی است (نسبت تعداد ضرر/برد + آزمون
-        # دوجمله‌ای + بونفرونی) و روی پنجره‌های واقعی نشست، نه سطل دلبخواه.
-        # --bad-hour-rule dollar قاعده‌ی قدیمی را برای مقایسه نگه می‌دارد.
-        if a.bad_hour_rule == "count" and trs:
-            win_total = sum(1 for t in trs if t["_won"])
-            counts = {sname: {d["bucket"]: {"won_n": d["won_n"],
-                                            "total_n": d["total_n"]}
-                              for d in bucket_stats[sname]}
-                      for sname, _tz, _ot in SESSIONS}
-            window_rows = bh.window_stats(
-                counts, baseline_win_rate=win_total / len(trs),
-                min_n=a.min_bucket_n, min_ratio=a.min_ratio,
-                family_alpha=a.family_alpha)
-            bad = {k: set(v) for k, v in bh.bad_buckets_from_windows(window_rows).items()}
-            for sname, _tz, _ot in SESSIONS:
-                bad.setdefault(sname, set())
-        else:
-            window_rows = []
-            for sname, _tz, _ot in SESSIONS:
-                bad[sname] = {d["bucket"] for d in bucket_stats[sname]
-                              if d["net_usd"] < 0 and d["total_n"] >= a.min_bucket_n}
+            bad[sname] = {d["bucket"] for d in stats.values()
+                          if d["net_usd"] < 0 and d["total_n"] >= a.min_bucket_n}
 
         def is_bad_hour(t):
             return any(t[f"_rel_{sname}"] in bad[sname] for sname, _tz, _ot in SESSIONS)
@@ -213,34 +187,18 @@ def main():
             "trades": len(trs), "mothers_net": mothers_net,
             "bad_buckets": {k: sorted(v) for k, v in bad.items()},
             "bucket_stats": bucket_stats,
-            "bad_hour_rule": a.bad_hour_rule,
-            "bad_hour_windows": [vars(w) for w in window_rows],
             "trigger_n": a.trigger_n, "cooldown": a.cooldown,
             "rows": [{"row": k, **v} for k, v in rows],
         }
 
         print(f"\n===== {name}: {len(trs)} mother trades (baseline only) | mothers net {mothers_net:+.2f} =====")
-        if a.bad_hour_rule == "count":
-            print(f"-- bad-hour windows (loss/win >= {a.min_ratio}, n >= {a.min_bucket_n}, "
-                  f"p < {a.family_alpha}/{len(window_rows)} tests) --")
-            print(f"  {'session':<8}{'window':<12}{'local':<16}{'n':>4}{'W':>4}{'L':>4}"
-                  f"{'L/W':>7}{'p':>8}  verdict")
-            for w in window_rows:
-                lw = "inf" if w.loss_win_ratio is None else f"{w.loss_win_ratio:.2f}"
-                print(f"  {w.session:<8}{w.window:<12}"
-                      f"{w.local_from + '-' + w.local_to:<16}"
-                      f"{w.n:>4}{w.wins:>4}{w.losses:>4}{lw:>7}{w.p_value:>8.4f}  "
-                      f"{'BAD' if w.bad else 'ok'}"
-                      + (f"  ({w.why})" if w.bad else ""))
-            print(f"  -> bad buckets: { {k: sorted(v) for k, v in bad.items()} }")
-        else:
-            for sname, _tz, _ot in SESSIONS:
-                bl = [d for d in bucket_stats[sname] if d["bucket"] in bad[sname]]
-                print(f"-- bad {sname}-relative buckets (net<0, n>={a.min_bucket_n}) --")
-                print(f"  {'hFromOpen':>9} {'wonN':>5} {'won $':>10} {'lostN':>5} {'lost $':>10} {'net $':>10} {'loss/profit':>11}")
-                for d in bl:
-                    print(f"  {d['bucket']:>9} {d['won_n']:>5} {d['won_usd']:>+10.2f} {d['lost_n']:>5} "
-                          f"{d['lost_usd']:>+10.2f} {d['net_usd']:>+10.2f} {str(d['loss_profit_ratio']):>11}")
+        for sname, _tz, _ot in SESSIONS:
+            bl = [d for d in bucket_stats[sname] if d["bucket"] in bad[sname]]
+            print(f"-- bad {sname}-relative buckets (net<0, n>={a.min_bucket_n}) --")
+            print(f"  {'hFromOpen':>9} {'wonN':>5} {'won $':>10} {'lostN':>5} {'lost $':>10} {'net $':>10} {'loss/profit':>11}")
+            for d in bl:
+                print(f"  {d['bucket']:>9} {d['won_n']:>5} {d['won_usd']:>+10.2f} {d['lost_n']:>5} "
+                      f"{d['lost_usd']:>+10.2f} {d['net_usd']:>+10.2f} {str(d['loss_profit_ratio']):>11}")
         print("-- four rows --")
         print(f"  {'row':<14} {'kept':>5} {'wonN':>5} {'profit $':>11} {'lostN':>5} {'loss $':>11} {'net $':>11}")
         for k, v in rows:
