@@ -1070,6 +1070,17 @@ def champion_broker_clock(root: Path) -> dict[str, Any]:
         opened = bc.ensure_terminal_if_closed()
         if opened is not None:
             ea["terminal"] = opened
+    elif not ea.get("ea_connected") and "terminal" not in ea:
+        # A Files dir exists but the EA is silent: until 2026-12-12 this branch
+        # returned "EA down" and never asked whether the *terminal* was closed,
+        # so a closed MT5 was reported forever and nothing reopened it. The two
+        # facts are different: terminal gone -> open it (that is this app's
+        # job); terminal running + EA silent -> the EA is not on a chart, and
+        # starting a second terminal would not help (ensure_terminal_if_closed
+        # already makes that distinction and has the 60 s cooldown).
+        opened = bc.ensure_terminal_if_closed()
+        if opened is not None:
+            ea["terminal"] = opened
     now = time.time()
     row = bc.time_row(now, server_offset=ea.get("server_offset_seconds"))
     return {
