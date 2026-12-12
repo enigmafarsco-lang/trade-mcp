@@ -2,6 +2,26 @@
 
 این ابزار محلی و آفلاین است؛ فایل‌های موجود را خودش پیدا می‌کند، تیک‌های واقعی `bid/ask` را می‌خواند و چهار ترکیب آزمایشی ورود/استاپ را برای بازبینی روی نمودار نشان می‌دهد. **هیچ سفارش یا اتصال معاملاتی ندارد (ORDERS=0).** دادهٔ ساختگی و مسیر بارگذاری دستی حذف شده‌اند.
 
+## دانلود برنامه روی رایانه‌ای که داده‌ها آن هستند
+
+آخرین نسخهٔ همین شاخه (بدون نیاز به دانستن SHA):
+
+```bash
+curl -L -o ~/lat-audit/arena-a31ac4c5/app.tar.gz https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/refs/heads/arena/a31ac4c5-trade-mcp
+tar -xzf ~/lat-audit/arena-a31ac4c5/app.tar.gz -C ~/lat-audit/arena-a31ac4c5
+cd ~/lat-audit/arena-a31ac4c5/trade-mcp-arena-a31ac4c5-trade-mcp
+```
+
+برای نسخهٔ **دقیقِ یک commit** (همان SHAای که در پاسخ دستیار آمده)، به‌جای نام شاخه همان SHA را در آخر آدرس بگذار و پوشهٔ استخراج‌شده هم `trade-mcp-<SHA>` نام می‌گیرد:
+
+```bash
+curl -L -o ~/lat-audit/arena-a31ac4c5/app-<SHA>.tar.gz https://codeload.github.com/enigmafarsco-lang/trade-mcp/tar.gz/<SHA>
+tar -xzf ~/lat-audit/arena-a31ac4c5/app-<SHA>.tar.gz -C ~/lat-audit/arena-a31ac4c5
+cd ~/lat-audit/arena-a31ac4c5/trade-mcp-<SHA>
+```
+
+اسکریپت تشخیص داده (`scripts/diagnose_alpari_data.py`) داخل همین بسته است؛ دانلود جداگانه لازم نیست.
+
 ## اجرا روی رایانه‌ای که فایل‌های داده روی آن هستند
 
 ```bash
