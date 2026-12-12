@@ -314,10 +314,20 @@ def replay_one_candle(
     usd_per_price_unit_per_lot: float = 100.0, commission_round_turn_per_lot: float = 0.0,
     speed_filter_enabled: bool = False, speed_lookback_ticks: int = 3,
     minimum_speed: float = 0.8, speed_window_seconds: float = 15.0,
+    allowed_hours: set[int] | None = None,
 ) -> dict[str, Any]:
-    """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks."""
+    """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks.
+
+    allowed_hours gates ENTRIES only (chart-clock hour of the candle, 0..23);
+    candles outside the set are skipped entirely, ATR context is untouched.
+    """
     if body_model not in {"absolute", "range_ratio"} or stop_model not in {"bar_extreme", "prior_atr"}:
         raise ValueError("invalid body or stop model")
+    if allowed_hours is not None and (
+        not allowed_hours
+        or any(isinstance(hour, bool) or not isinstance(hour, int) or not 0 <= hour <= 23 for hour in allowed_hours)
+    ):
+        raise ValueError("allowed_hours must be a non-empty set of integer hours in 0..23")
     if body_threshold <= 0 or not 0 < body_ratio <= 1 or min_body <= 0 or stop_buffer < 0 or atr_multiple <= 0:
         raise ValueError("thresholds must be positive and ratio must be in (0, 1]")
     if lot <= 0 or usd_per_price_unit_per_lot <= 0 or commission_round_turn_per_lot < 0:
@@ -331,6 +341,10 @@ def replay_one_candle(
         chart_bars.append(candle.payload())
         if index < 1 or not candle.ticks:
             continue
+        if allowed_hours is not None:
+            hour = int((candle.ts % 86_400) // 3600)
+            if hour not in allowed_hours:
+                continue
         high = candle.open
         low = candle.open
         entry_tick: Tick | None = None

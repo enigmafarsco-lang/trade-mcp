@@ -185,3 +185,28 @@ def test_intrabar_stop_exits_at_observed_quote() -> None:
     assert trade["reason"] == "stop"
     assert trade["exit"] == pytest.approx(98.9)
     assert trade["net_usd"] < 0
+
+
+def test_allowed_hours_gate_entries_only() -> None:
+    # 15 candles: hour-of-day driven by raw ts. Candle 14 starts at ts=14*60 (00:14).
+    candles = [Candle(i * 60, 100, 100.4, 99.9, 100.1, 0.2, []) for i in range(14)]
+    start = 14 * 60
+    candles.append(Candle(start, 100, 101.2, 99.9, 101.0, 0.2, [
+        Tick(start + 1, 100.0, 100.2),
+        Tick(start + 2, 101.1, 101.3),  # body trigger
+        Tick(start + 5, 101.0, 101.2),
+    ]))
+    base = dict(body_model="absolute", stop_model="prior_atr", body_threshold=1)
+    free = replay_one_candle(candles, **base)
+    assert len(free["trades"]) == 1
+    # ts 14*60 is 00:14 chart-clock -> hour 0. Allow only hour 0: trade kept.
+    hour0 = replay_one_candle(candles, allowed_hours={0}, **base)
+    assert len(hour0["trades"]) == 1
+    # Allow only hour 13: candle skipped, ATR context untouched.
+    hour13 = replay_one_candle(candles, allowed_hours={13}, **base)
+    assert hour13["trades"] == []
+    assert len(hour13["candles"]) == len(free["candles"])  # chart unchanged
+    with pytest.raises(ValueError, match="allowed_hours"):
+        replay_one_candle(candles, allowed_hours=set(), **base)
+    with pytest.raises(ValueError, match="allowed_hours"):
+        replay_one_candle(candles, allowed_hours={24}, **base)
