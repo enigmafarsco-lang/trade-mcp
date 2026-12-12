@@ -102,7 +102,15 @@ def _spec_from_symbol_line(line: str, symbol: str) -> dict:
             "currency_profit": "USD"}
 
 
-def symbol_spec(root: Path, symbol: str) -> tuple[dict, str]:
+def _files_dir_glob(pattern: str) -> list[Path]:
+    """Sidecar files live next to the CSVs, wherever --files-dir points."""
+    d = globals().get("_SPEC_DIR")
+    if not d:
+        return []
+    return sorted(Path(d).glob(pattern))
+
+
+def symbol_spec(root: Path, symbol: str, files_dir: str = "") -> tuple[dict, str]:
     """The broker's own numbers for this symbol, and where they came from."""
     # 1. the live engine's own log line (it prints what it sizes with)
     log = root / "champions-offline" / STATE.get(symbol, "live_state") / "trader.log"
@@ -130,6 +138,23 @@ def symbol_spec(root: Path, symbol: str) -> tuple[dict, str]:
             spec = _spec_from_symbol_line(line, symbol)
             if spec:
                 return spec, f"the engine's own log, older line format ({log.name})"
+    # 1b. the .spec.json the exporter writes beside each CSV: the broker's own
+    # numbers (contract, tick size/value, point, digits, volumes) straight from
+    # symbol_info, so a fresh export needs no running engine to size lots.
+    globals()["_SPEC_DIR"] = files_dir
+    for pat in (f"{symbol}_*fresh*.spec.json", f"{symbol}_m1_*.spec.json",
+                f"{symbol}_M1*.spec.json"):
+        for path in sorted(_files_dir_glob(pat)):
+            try:
+                row = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if row.get("symbol") and str(row["symbol"]) != symbol:
+                continue
+            spec = {k: row.get(k) for k in SPEC_KEYS if row.get(k) is not None}
+            if all(spec.get(k) for k in ("trade_contract_size", "trade_tick_size",
+                                         "trade_tick_value", "point")):
+                return spec, f"the exporter's sidecar ({path.name})"
     # 2. a live specs dump written by the multi-symbol audit
     for path in (root / "champions-offline").glob("*live_specs*.json"):
         try:
@@ -270,7 +295,7 @@ def run(symbols: list[str], *, hours: float, files_dir: str, root: Path = ROOT,
                         "reason": "no MQL5/Files folder (pass --files-dir)", "needs": []})
             continue
         layout, layout_path = layout_for(root, symbol)
-        spec, spec_source = symbol_spec(root, symbol)
+        spec, spec_source = symbol_spec(root, symbol, fd)
         res = tr.replay_window(
             fd, symbol, hours=hours, layout=layout, symbol_spec=spec or None,
             end_ts=(float(now) if anchored else None),

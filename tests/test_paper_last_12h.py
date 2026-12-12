@@ -346,3 +346,26 @@ def test_the_report_says_how_old_the_data_is_in_tehran_time(tmp_path, monkeypatc
     # 16:00Z on 2025-12-11 is 19:30 Tehran
     assert P._tehran_from_utc("2025-12-11 16:00") == "2025-12-11 19:30"
     assert rep["data"]["last_utc_tehran"].endswith("Tehran") is False
+
+
+def test_a_fresh_suffix_export_is_found_and_its_sidecar_is_the_spec(tmp_path):
+    """2026-12-12: the operator set InpSuffix=_fresh.csv.
+
+    The export then lands as SYM_fresh.csv (plus SYM_fresh.spec.json); the
+    pattern only matched SYM_m1_*, so the report said "no saved M1 file" while
+    the fresh export sat in the folder, and lot sizing fell back to a log line
+    from a day-old engine run.
+    """
+    root = _repo(tmp_path, with_log=False)
+    files = tmp_path / "files"
+    _csv(files, days=20, now=NOW, seed=9)
+    # only the fresh name, as the export writes it
+    (files / "BITCOIN_i_m1_2024_2026.csv").rename(files / "BITCOIN_i_fresh.csv")
+    (files / "BITCOIN_i_fresh.spec.json").write_text(json.dumps(SPEC_ROW))
+    reps = P.run(["BITCOIN_i"], hours=12, files_dir=str(files), root=root)
+    rep = reps[0]
+    assert rep["verdict"] in ("NO TRADE", "PAPER TRADED"), rep
+    assert rep["files"] == [str(files / "BITCOIN_i_fresh.csv")]
+    assert "sidecar" in rep["spec_source"] and "BITCOIN_i_fresh.spec.json" in rep["spec_source"]
+    spec, _src = P.symbol_spec(root, "BITCOIN_i", str(files))
+    assert spec["trade_contract_size"] == 1.0 and spec["trade_tick_size"] == 0.01

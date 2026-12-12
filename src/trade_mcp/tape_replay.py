@@ -26,6 +26,7 @@ import csv
 import glob
 import gzip
 import json
+import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -352,20 +353,6 @@ def _dedupe(bars: Iterable[list[float]]) -> list[list[float]]:
     return [by_ts[k] for k in sorted(by_ts)]
 
 
-def csv_candidates(files_dir: Path, symbol: str) -> list[Path]:
-    """The exporter's files for this symbol, newest first (plus ``.gz``)."""
-    out: list[Path] = []
-    for pat in (f"{symbol}_m1_*.csv", f"{symbol}_M1*.csv", f"{symbol}*M1*.csv",
-                f"{symbol}_m1_*.csv.gz"):
-        out.extend(Path(p) for p in glob.glob(str(Path(files_dir) / pat)))
-    seen, uniq = set(), []
-    for p in sorted(out, key=lambda q: q.stat().st_mtime, reverse=True):
-        if p not in seen:
-            seen.add(p)
-            uniq.append(p)
-    return uniq
-
-
 def _layout_of(first_line: str, delim: str) -> tuple[list[str], Any] | None:
     """Column names and a row->stamp function for one layout line."""
     try:
@@ -424,6 +411,28 @@ def last_bar_ts(path: Path) -> float:
     return 0.0
 
 
+def csv_candidates(files_dir: Path, symbol: str) -> list[Path]:
+    """The exporter's files for this symbol, newest first (plus ``.gz``).
+
+    The operator's two suffixes are both matched (``SYM_m1_*.csv`` and
+    ``SYM_*fresh.csv``): on 2026-12-12 the dialog's suffix was set to
+    ``_fresh.csv`` and the export landed as ``SYM_fresh.csv``, which the old
+    pattern (``SYM_m1_*``) could never see — the report then printed "no saved
+    M1 file" while the fresh file sat in the folder.
+    """
+    out: list[Path] = []
+    for pat in (f"{symbol}_m1_*.csv", f"{symbol}_M1*.csv", f"{symbol}*M1*.csv",
+                f"{symbol}_m1_*.csv.gz", f"{symbol}_*fresh*.csv",
+                f"{symbol}_*fresh*.csv.gz", f"{symbol}_*fresh*.json"):
+        out.extend(Path(p) for p in glob.glob(str(Path(files_dir) / pat)))
+    seen, uniq = set(), []
+    for p in sorted(out, key=lambda q: q.stat().st_mtime, reverse=True):
+        if p not in seen:
+            seen.add(p)
+            uniq.append(p)
+    return uniq
+
+
 def newest_saved_bar(files_dir: str | Path, symbol: str) -> tuple[Path | None, float]:
     """The saved export that reaches furthest into the present, and its last bar.
 
@@ -437,6 +446,15 @@ def newest_saved_bar(files_dir: str | Path, symbol: str) -> tuple[Path | None, f
         ts = last_bar_ts(path)
         if ts > best_ts:
             best, best_ts = path, ts
+    # Prefer a human-readable export over the exporter's numeric one when both
+    # hold the same newest bar: SYM_fresh.csv over SYM_fresh1112.csv.
+    if best is not None:
+        for path in csv_candidates(Path(files_dir), symbol):
+            if (path != best and path.suffix == ".csv"
+                    and not re.search(r"\d{4}\.csv$", path.name)
+                    and abs(last_bar_ts(path) - best_ts) < 60):
+                best = path
+                break
     return best, best_ts
 
 
