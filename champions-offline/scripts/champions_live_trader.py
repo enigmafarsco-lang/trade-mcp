@@ -57,6 +57,7 @@ import signal
 import sys
 import time
 import uuid
+from dataclasses import asdict
 from datetime import datetime, time as dtime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -71,6 +72,9 @@ sys.path.insert(0, str(REPO / "src"))
 
 import champions_offline_report as cor  # noqa: E402  (KIT/snapshot paths)
 import child_no_return_analysis as cna  # noqa: E402
+from bad_hours import SESSIONS as BAD_HOUR_SESSIONS  # noqa: E402
+from bad_hours import WINDOWS as BAD_HOUR_WINDOWS  # noqa: E402
+from bad_hours import bad_buckets_from_windows, window_stats  # noqa: E402
 
 MAX_CANDLE = 220
 CHILD_COUNT = 10
@@ -79,7 +83,10 @@ SESSIONS = [("London", "Europe/London", dtime(8, 0)),
             ("NewYork", "America/New_York", dtime(8, 0))]
 CHAIN_TRIGGER_N = 3
 CHAIN_COOLDOWN_CANDLES = 3000
-MIN_BUCKET_N = 5
+MIN_BUCKET_N = 5          # فقط برای قاعده‌ی قدیمی (--bad-hour-rule dollar)
+BAD_HOUR_RULE = "count"   # count = نسبت ضرر/برد + آزمون؛ dollar = قاعده‌ی قدیمی
+MIN_RATIO = 2.0
+FAMILY_ALPHA = 0.05
 
 
 def now_iso() -> str:
@@ -125,8 +132,67 @@ def floor_step(v: float, step: float) -> float:
 
 
 # ---------------------------------------------------------------- layout ---
+def compute_bad_hours(moms, *, rule=BAD_HOUR_RULE, min_bucket_n=MIN_BUCKET_N,
+                      min_ratio=MIN_RATIO, family_alpha=FAMILY_ALPHA):
+    """ساعت بد — با دلیلِ نوشته‌شده، نه فقط فهرست سطل.
+
+    rule="dollar"  قاعده‌ی قدیمی: خالص دلاری سطل منفی و n≥min_bucket_n.
+                   با این قاعده یک برنده‌ی بزرگ بیست ضرر را می‌پوشاند (۲۰۲۶-۱۲-۱۲).
+    rule="count"   قاعده‌ی جدید: پنجره‌های واقعی نشست (قبل از باز شدن، دو ساعت
+                   اول، وسط، آخر، بعد از پایان) + نسبت تعداد ضرر به برد +
+                   آزمون دوجمله‌ای یک‌طرفه با تصحیح بونفرونی.
+    """
+    if rule == "dollar":
+        bad = {}
+        for sname, _tz, _ot in SESSIONS:
+            stats = {}
+            for t in moms:
+                d = stats.setdefault(t[f"_rel_{sname}"], [0, 0.0])
+                d[0] += 1
+                d[1] += float(t["net_after_cost_usd"])
+            bad[sname] = sorted(b for b, (n, net) in stats.items()
+                                if net < 0 and n >= min_bucket_n)
+        return bad, {"rule": "dollar", "min_bucket_n": min_bucket_n}
+
+    if not moms:
+        return {}, {"rule": "count", "note": "no mothers — empty filter"}
+    wins_total = sum(1 for t in moms if t.get("_won"))
+    base = wins_total / len(moms)
+    counts = {}
+    for sname, _tz, _ot in BAD_HOUR_SESSIONS:
+        c = counts.setdefault(sname, {})
+        for t in moms:
+            b = int(t[f"_rel_{sname}"])
+            d = c.setdefault(b, {"won_n": 0, "total_n": 0})
+            d["total_n"] += 1
+            d["won_n"] += 1 if t.get("_won") else 0
+    stats = window_stats(counts, baseline_win_rate=base,
+                         min_n=min_bucket_n, min_ratio=min_ratio,
+                         family_alpha=family_alpha,
+                         sessions=BAD_HOUR_SESSIONS, windows=BAD_HOUR_WINDOWS)
+    bad = bad_buckets_from_windows(stats)
+    why = {
+        "rule": "count",
+        "min_n": min_bucket_n,
+        "min_ratio": min_ratio,
+        "family_alpha": family_alpha,
+        "tests": len(BAD_HOUR_SESSIONS) * len(BAD_HOUR_WINDOWS),
+        "baseline_win_rate": round(base, 4),
+        "windows": [
+            {k: v for k, v in asdict(w).items()
+             if k in ("session", "window", "local_from", "local_to", "n",
+                      "wins", "losses", "loss_win_ratio", "p_value", "bad",
+                      "why")}
+            for w in stats
+        ],
+    }
+    return bad, why
+
+
 def compute_layout(bars, spreads, idx, spec, *, symbol, risk_pct, capital,
-                   commission):
+                   commission, bad_hour_rule=BAD_HOUR_RULE,
+                   min_bucket_n=MIN_BUCKET_N, min_ratio=MIN_RATIO,
+                   family_alpha=FAMILY_ALPHA):
     """چیدمان فرزندها + ساعت‌های بد، با همان فرمول‌های مرجع
     (child_ten_filter_stats) روی ریپلی baseline."""
     import bisect
@@ -181,15 +247,10 @@ def compute_layout(bars, spreads, idx, spec, *, symbol, risk_pct, capital,
     assignment = {int(x): float(mm)
                   for (x, _s, _n), mm in zip(chosen, MULTIPLIERS_BY_STRENGTH)}
 
-    bad = {}
-    for sname, _tz, _ot in SESSIONS:
-        stats = {}
-        for t in moms:
-            d = stats.setdefault(t[f"_rel_{sname}"], [0, 0.0])
-            d[0] += 1
-            d[1] += float(t["net_after_cost_usd"])
-        bad[sname] = sorted(b for b, (n, net) in stats.items()
-                            if net < 0 and n >= MIN_BUCKET_N)
+    bad, bad_hours_why = compute_bad_hours(
+        moms,
+        rule=bad_hour_rule, min_bucket_n=min_bucket_n,
+        min_ratio=min_ratio, family_alpha=family_alpha)
 
     return {
         "version": 1,
@@ -197,6 +258,8 @@ def compute_layout(bars, spreads, idx, spec, *, symbol, risk_pct, capital,
         "mothers": len(moms),
         "candles": {str(k): v for k, v in sorted(assignment.items())},
         "bad_buckets": bad,
+        "bad_hours_rule": bad_hour_rule,
+        "bad_hours_why": bad_hours_why,
         "min_r": 0.0,
     }
 
@@ -297,6 +360,27 @@ class LiveTrader:
                 pass          # not the main thread: nothing to install
 
     # ------------------------------------------------------------ logging
+    def log_bad_hours_why(self, why):
+        """چرا این سطل‌ها بد شدند — یک خط قابل حسابرسی، نه فقط فهرست.
+
+        قاعده‌ی قدیمی فقط `bad=[...]` را می‌نوشت؛ کاربر نمی‌توانست ببیند
+        «بد» یعنی دلار منفی بوده یا تعداد ضرر. اینجا هر پنجره با ساعت محلی،
+        تعداد برد/ضرر، نسبت، و p-value چاپ می‌شود (۲۰۲۶-۱۲-۱۲).
+        """
+        if not why:
+            return
+        self.log(f"bad-hour rule={why.get('rule')} min_n={why.get('min_n')} "
+                 f"min_ratio={why.get('min_ratio')} "
+                 f"alpha={why.get('family_alpha')}/{why.get('tests')} tests "
+                 f"baseline_win={why.get('baseline_win_rate')}")
+        for w in why.get("windows") or []:
+            self.log(f"  {w['session']:7} {w['window']:11} "
+                     f"{w['local_from']}-{w['local_to']}  "
+                     f"n={w['n']:>3} W={w['wins']:>3} L={w['losses']:>3} "
+                     f"L/W={w['loss_win_ratio'] if w['loss_win_ratio'] is not None else 'inf':>5} "
+                     f"p={w['p_value']:.4f} -> "
+                     f"{'BAD' if w['bad'] else 'ok'} ({w.get('why', '')})")
+
     def log(self, msg):
         line = f"[{now_iso()}] {msg}"
         print(line, flush=True)
@@ -496,7 +580,11 @@ class LiveTrader:
         self.layout = compute_layout(
             bars, spreads, idx, spec, symbol=self.symbol,
             risk_pct=self.a.risk, capital=capital,
-            commission=self.a.commission)
+            commission=self.a.commission,
+            bad_hour_rule=self.a.bad_hour_rule,
+            min_bucket_n=self.a.min_bucket_n,
+            min_ratio=self.a.min_ratio,
+            family_alpha=self.a.family_alpha)
         # Provenance, so the next start can tell a fresh layout from a stale one.
         self.layout["engine_capital_usd"] = float(capital)
         self.layout["clock_fix"] = "server-offset measured from server_epoch"
@@ -507,6 +595,7 @@ class LiveTrader:
         self.log(f"layout computed on {len(bars)} bars / "
                  f"{self.layout['mothers']} mothers -> {lp}: "
                  f"candles={self.layout['candles']} bad={self.layout['bad_buckets']}")
+        self.log_bad_hours_why(self.layout.get("bad_hours_why") or {})
 
     # -------------------------------------------------------------- clocks
     def measure_server_offset(self):
@@ -596,6 +685,13 @@ class LiveTrader:
                      f"--refresh-layout")
         if not lay.get("clock_fix"):
             reasons.append("no clock marker (learnt before the server-clock fix)")
+        # A layout learnt by the old dollar rule is not kept: its "bad" list was
+        # negative dollar net, which vetoed hours whose loss/win ratio was fine
+        # and freed hours whose ratio was bad (2026-12-12). Re-learning is 30 s
+        # and is the only way the new rule takes effect on an existing state dir.
+        rule = lay.get("bad_hours_rule")
+        if rule != BAD_HOUR_RULE:
+            reasons.append(f"bad-hour rule {rule!r} != {BAD_HOUR_RULE!r}")
         self._stale_reasons = reasons
         if reasons:
             self.log("layout check: " + "; ".join(reasons))
@@ -1389,6 +1485,16 @@ def main(argv=None):
                     help="H1 ATR gate in price units; 0 = auto (gold 5.0, "
                          "other symbols 0.15%% of price, same rule as the "
                          "offline audits)")
+    ap.add_argument("--bad-hour-rule", choices=["count", "dollar"],
+                    default=BAD_HOUR_RULE,
+                    help="count (پیش‌فرض): نسبت ضرر/برد + آزمون دوجمله‌ای؛ "
+                         "dollar: قاعده‌ی قدیمی خالص دلاری")
+    ap.add_argument("--min-bucket-n", type=int, default=MIN_BUCKET_N,
+                    help="کمینه‌ی تعداد مادر در یک پنجره تا بتواند حکم بدهد")
+    ap.add_argument("--min-ratio", type=float, default=MIN_RATIO,
+                    help="کمینه‌ی نسبت تعداد ضرر به برد در قاعده‌ی count")
+    ap.add_argument("--family-alpha", type=float, default=FAMILY_ALPHA,
+                    help="سطح خطای خانواده؛ روی تعداد آزمون‌ها تقسیم می‌شود")
     ap.add_argument("--no-chain", action="store_true",
                     help="disable the 3-loss chain cooldown filter "
                          "(bad-hour filter stays on)")
