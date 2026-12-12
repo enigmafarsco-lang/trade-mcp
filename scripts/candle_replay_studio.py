@@ -15,12 +15,45 @@ from trade_mcp.candle_replay import (  # noqa: E402
     TIMEFRAMES,
     Tick,
     discover_local_tick_files,
+    hour_range_rows,
     load_local_tick_files,
+    report_matrix,
     selection_payload,
     timeframe_matrix,
 )
 
 PAGE = ROOT / "src" / "trade_mcp" / "web" / "candle_replay.html"
+
+
+def _parse_settings(payload: dict) -> dict:
+    """Shared settings parser for /api/replay and /api/report."""
+    allowed: set[int] | None = None
+    raw_hours = payload.get("allowed_hours")
+    if raw_hours not in (None, "", []):
+        try:
+            if isinstance(raw_hours, str):
+                allowed = {int(part) for part in raw_hours.split(",") if part.strip()}
+            else:
+                allowed = {int(hour) for hour in raw_hours}
+        except (TypeError, ValueError) as exc:
+            raise ValueError("allowed_hours must be integers 0..23") from exc
+        if not allowed or any(not 0 <= hour <= 23 for hour in allowed):
+            raise ValueError("allowed_hours must be integers 0..23")
+    return {
+        "body_threshold": float(payload.get("body_threshold", 1.0)),
+        "body_ratio": float(payload.get("body_ratio", 0.75)),
+        "min_body": float(payload.get("min_body", 0.5)),
+        "stop_buffer": float(payload.get("stop_buffer", 0.05)),
+        "atr_multiple": float(payload.get("atr_multiple", 1.0)),
+        "lot": float(payload.get("lot", 0.01)),
+        "usd_per_price_unit_per_lot": float(payload.get("usd_per_price_unit_per_lot", 100.0)),
+        "commission_round_turn_per_lot": float(payload.get("commission_round_turn_per_lot", 0.0)),
+        "speed_filter_enabled": bool(payload.get("speed_filter_enabled", False)),
+        "speed_lookback_ticks": int(payload.get("speed_lookback_ticks", 3)),
+        "minimum_speed": float(payload.get("minimum_speed", 0.8)),
+        "speed_window_seconds": float(payload.get("speed_window_seconds", 15.0)),
+        "allowed_hours": allowed,
+    }
 
 
 class State:
@@ -87,25 +120,41 @@ class Handler(BaseHTTPRequestHandler):
                 timeframe = str(payload.get("timeframe", "M1"))
                 if timeframe not in TIMEFRAMES:
                     raise ValueError("unsupported timeframe")
-                settings = {
-                    "body_threshold": float(payload.get("body_threshold", 1.0)),
-                    "body_ratio": float(payload.get("body_ratio", 0.75)),
-                    "min_body": float(payload.get("min_body", 0.5)),
-                    "stop_buffer": float(payload.get("stop_buffer", 0.05)),
-                    "atr_multiple": float(payload.get("atr_multiple", 1.0)),
-                    "lot": float(payload.get("lot", 0.01)),
-                    "usd_per_price_unit_per_lot": float(payload.get("usd_per_price_unit_per_lot", 100.0)),
-                    "commission_round_turn_per_lot": float(payload.get("commission_round_turn_per_lot", 0.0)),
-                    "speed_filter_enabled": bool(payload.get("speed_filter_enabled", False)),
-                    "speed_lookback_ticks": int(payload.get("speed_lookback_ticks", 3)),
-                    "minimum_speed": float(payload.get("minimum_speed", 0.8)),
-                    "speed_window_seconds": float(payload.get("speed_window_seconds", 15.0)),
-                }
+                settings = _parse_settings(payload)
                 result = timeframe_matrix(State.ticks, seconds=TIMEFRAMES[timeframe], **settings)
                 State.last_replay = result
                 State.last_seconds = TIMEFRAMES[timeframe]
                 result.update({"timeframe": timeframe, "filename": State.filename, "source_files": State.source_files, "orders": 0})
                 self._json(200, result)
+            elif path.path == "/api/report":
+                if not State.ticks:
+                    self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
+                    return
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                settings = _parse_settings(payload)
+                requested = payload.get("timeframes") or ["M1", "M5", "M15", "M30"]
+                timeframes = [str(tf) for tf in requested]
+                rows = report_matrix(State.ticks, timeframes=timeframes, settings=settings)
+                hours = hour_range_rows(State.ticks)
+                ticks = State.ticks
+                sample = ticks[::max(1, len(ticks) // 1000)]
+                spreads = sorted(tick.ask - tick.bid for tick in sample)
+                stats = {
+                    "files": len(State.source_files),
+                    "unique_quotes": len(ticks),
+                    "first_ts": ticks[0].ts,
+                    "last_ts": ticks[-1].ts,
+                    "spread_mean": sum(spreads) / len(spreads),
+                    "spread_p50": spreads[len(spreads) // 2],
+                    "spread_p90": spreads[int(len(spreads) * 0.9)],
+                    "duplicates": sum(item["duplicates"] for item in State.load_stats),
+                    "bad_lines": sum(item["bad_lines"] for item in State.load_stats),
+                }
+                self._json(200, {
+                    "rows": rows, "hours": hours, "stats": stats,
+                    "settings": {k: (sorted(v) if isinstance(v, set) else v) for k, v in settings.items()},
+                    "orders": 0,
+                })
             elif path.path == "/api/selection":
                 if not State.ticks or State.last_replay is None:
                     self._json(409, {"error": "run a replay before selecting a chart range"})

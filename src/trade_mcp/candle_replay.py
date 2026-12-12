@@ -10,7 +10,7 @@ import gzip
 import io
 import json
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -318,6 +318,11 @@ def replay_one_candle(
 ) -> dict[str, Any]:
     """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks.
 
+    Body thresholds are multiples of the prior ATR14 (not fixed dollar values):
+    a candle only triggers once its body is big relative to recent candles.
+    The optional speed filter measures trailing N-quote momentum AT the entry
+    moment (not the candle's opening quotes), so a slow-starting big candle is
+    not blocked while a fast flick on a small candle still fails the body bar.
     allowed_hours gates ENTRIES only (chart-clock hour of the candle, 0..23);
     candles outside the set are skipped entirely, ATR context is untouched.
     """
@@ -345,6 +350,9 @@ def replay_one_candle(
             hour = int((candle.ts % 86_400) // 3600)
             if hour not in allowed_hours:
                 continue
+        prev_atr = _atr(candles, index)
+        if prev_atr is None:
+            continue  # body size cannot be judged without 14 prior closed candles
         high = candle.open
         low = candle.open
         entry_tick: Tick | None = None
@@ -354,18 +362,7 @@ def replay_one_candle(
         entry_pos = -1
         entry_body = 0.0
         entry_span = 0.0
-        prev_atr = _atr(candles, index)
-        speed: float | None = None
-        speed_passes = not speed_filter_enabled
-        early_ticks = candle.ticks[:speed_lookback_ticks]
-        if speed_filter_enabled and len(early_ticks) >= 2:
-            first, last = early_ticks[0], early_ticks[-1]
-            elapsed = last.ts - first.ts
-            initial_mid = (first.bid + first.ask) / 2
-            final_mid = (last.bid + last.ask) / 2
-            if elapsed > 0 and elapsed <= speed_window_seconds:
-                speed = (final_mid - initial_mid) / elapsed
-                speed_passes = abs(speed) >= minimum_speed
+        entry_speed: float | None = None
 
         for position, tick in enumerate(candle.ticks):
             high = max(high, tick.bid)
@@ -373,14 +370,24 @@ def replay_one_candle(
             body = tick.bid - candle.open
             span = max(high - low, 1e-12)
             if entry_tick is None:
-                if speed_filter_enabled and (position < speed_lookback_ticks - 1 or not speed_passes):
-                    continue
                 if body_model == "absolute":
-                    triggered = abs(body) >= body_threshold
+                    triggered = abs(body) >= body_threshold * prev_atr
                 else:
-                    triggered = abs(body) >= min_body and abs(body) / span >= body_ratio
+                    triggered = abs(body) >= min_body * prev_atr and abs(body) / span >= body_ratio
                 if not triggered:
                     continue
+                if speed_filter_enabled:
+                    if position < speed_lookback_ticks - 1:
+                        continue  # not enough quotes yet to measure the move
+                    window = candle.ticks[position - speed_lookback_ticks + 1: position + 1]
+                    elapsed = window[-1].ts - window[0].ts
+                    if elapsed <= 0 or elapsed > speed_window_seconds:
+                        continue  # quotes too sparse to measure; retry on later ticks
+                    first_mid = (window[0].bid + window[0].ask) / 2
+                    last_mid = (window[-1].bid + window[-1].ask) / 2
+                    entry_speed = (last_mid - first_mid) / elapsed
+                    if abs(entry_speed) < minimum_speed:
+                        continue  # this push is not fast enough; a later tick may qualify
                 side = "buy" if body > 0 else "sell"
                 entry_tick = tick
                 entry_pos = position
@@ -390,9 +397,6 @@ def replay_one_candle(
                 if stop_model == "bar_extreme":
                     stop = (low - stop_buffer) if side == "buy" else (high + stop_buffer)
                 else:
-                    if prev_atr is None:
-                        entry_tick = None
-                        continue
                     distance = prev_atr * atr_multiple
                     stop = entry_price - distance if side == "buy" else entry_price + distance
                 continue
@@ -428,7 +432,7 @@ def replay_one_candle(
             "gross_usd": round(gross_usd, 4), "commission_usd": round(commission, 4),
             "net_usd": round(net_usd, 4), "initial_risk_usd": round(initial_risk, 4),
             "r_multiple": round(net_usd / initial_risk, 4) if initial_risk > 0 else None,
-            "entry_tick_index": entry_pos, "early_speed": round(speed, 6) if speed is not None else None,
+            "entry_tick_index": entry_pos, "entry_speed": round(entry_speed, 6) if entry_speed is not None else None,
             "speed_lookback_ticks": speed_lookback_ticks if speed_filter_enabled else None,
             "body_at_entry": round(entry_body, 5),
             "body_ratio_at_entry": round(entry_body / entry_span, 4) if entry_span > 0 else None,
@@ -507,5 +511,85 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
         "timeframe_seconds": seconds,
         "candles": [c.payload() for c in candles],
         "variants": variants,
-        "replay_settings": settings,
+        "replay_settings": _jsonable_settings(settings),
     }
+
+
+REPORT_VARIANTS: list[tuple[str, str]] = [
+    ("absolute", "bar_extreme"),
+    ("absolute", "prior_atr"),
+    ("range_ratio", "bar_extreme"),
+    ("range_ratio", "prior_atr"),
+]
+
+
+def _jsonable_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    """Copy settings for JSON echoes: allowed_hours set -> sorted list."""
+    out = dict(settings)
+    allowed = out.get("allowed_hours")
+    if isinstance(allowed, (set, frozenset)):
+        out["allowed_hours"] = sorted(allowed)
+    return out
+
+
+def report_matrix(
+    ticks: Sequence[Tick],
+    *,
+    timeframes: Sequence[str] = ("M1", "M5", "M15", "M30"),
+    settings: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Run the four body x stop variants per timeframe; one shared settings dict.
+
+    Rows carry the replay summary (or an ``error`` string when a timeframe
+    cannot be replayed). Used by both the CLI report and the in-app report so
+    they print identical numbers. Body thresholds inside ``settings`` are
+    ATR multiples, matching :func:`replay_one_candle`.
+    """
+    base = dict(settings or {})
+    rows: list[dict[str, Any]] = []
+    for tf in timeframes:
+        if tf not in TIMEFRAMES:
+            rows.append({"tf": tf, "error": f"unsupported timeframe {tf!r}"})
+            continue
+        try:
+            candles = aggregate_ticks(ticks, TIMEFRAMES[tf])
+        except ValueError as exc:
+            rows.append({"tf": tf, "error": str(exc)})
+            continue
+        if len(candles) < 16:
+            rows.append({"tf": tf, "error": f"not enough complete candles ({len(candles)}); need >= 16"})
+            continue
+        for body_model, stop_model in REPORT_VARIANTS:
+            result = replay_one_candle(candles, body_model=body_model, stop_model=stop_model, **base)
+            rows.append({
+                "tf": tf,
+                "body_model": body_model,
+                "stop_model": stop_model,
+                **result["summary"],
+            })
+    return rows
+
+
+def hour_range_rows(ticks: Sequence[Tick], *, top: int = 12) -> list[dict[str, Any]]:
+    """M1 range by chart-clock hour: when do big candles actually happen."""
+    if not ticks:
+        return []
+    m1 = aggregate_ticks(ticks, 60)
+    buckets: dict[int, list[float]] = {}
+    for candle in m1:
+        ts = candle.ts
+        if ts > 10_000_000_000:  # raw ts may be epoch ms; hour-of-day only
+            ts /= 1000.0
+        hour = int((ts % 86_400) // 3600)
+        buckets.setdefault(hour, []).append(candle.high - candle.low)
+    rows: list[dict[str, Any]] = []
+    ranked = sorted(buckets.items(), key=lambda kv: -sum(kv[1]) / len(kv[1]))
+    for hour, ranges in ranked[:top]:
+        ranges.sort()
+        rows.append({
+            "hour": hour,
+            "n": len(ranges),
+            "avg_range": sum(ranges) / len(ranges),
+            "p90_range": ranges[int(len(ranges) * 0.9)],
+        })
+    return rows

@@ -126,12 +126,13 @@ def test_body_entry_then_one_candle_close_with_bid_ask_pnl() -> None:
     assert result["summary"]["at_least_2r_count"] == 0
 
 
-def test_early_speed_filter_waits_for_configured_quotes_and_uses_elapsed_time() -> None:
+def test_speed_filter_waits_for_configured_quotes_and_uses_elapsed_time() -> None:
+    # Prior candles have range 0.5 -> ATR14 = 0.5; body_threshold 0.4 means 0.4*ATR = 0.2 price units.
     candles = [Candle(i * 60, 100, 100.4, 99.9, 100.1, 0.2, []) for i in range(14)]
     start = 14 * 60
     candles.append(Candle(start, 100, 101.2, 99.9, 101.0, 0.2, [
         Tick(start + 1, 100.0, 100.2),
-        Tick(start + 2, 100.5, 100.7),  # threshold would trigger, but N=3 not yet observed
+        Tick(start + 2, 100.5, 100.7),  # body 0.5 >= 0.2 threshold, but N=3 not yet observed
         Tick(start + 5, 101.0, 101.2),
     ]))
 
@@ -142,7 +143,9 @@ def test_early_speed_filter_waits_for_configured_quotes_and_uses_elapsed_time() 
     )
     trade = filtered["trades"][0]
     assert trade["entry_ts"] == start + 5  # no use of the later quote before it exists
-    assert trade["early_speed"] == pytest.approx(0.25)  # mid changed 1.0 over 4s between first/last quote
+    # speed is measured at the entry moment over the trailing window:
+    # mid 100.1 -> 101.1 over 4s = 0.25 price/s
+    assert trade["entry_speed"] == pytest.approx(0.25)
     assert trade["speed_lookback_ticks"] == 3
 
     too_slow = replay_one_candle(
@@ -167,6 +170,59 @@ def test_speed_filter_rejects_quote_window_that_takes_too_long() -> None:
         speed_window_seconds=15,
     )
     assert result["trades"] == []
+
+
+def test_slow_opening_big_candle_still_enters_when_body_later_formed_fast() -> None:
+    """Regression: a candle that opens quietly but forms its body fast later must
+    trade with the speed filter ON (the old opening-quote gate blocked it)."""
+    # ATR14 = 0.5 -> body_threshold 1.0 means body >= 0.5 price units.
+    candles = [Candle(i * 60, 100, 100.4, 99.9, 100.1, 0.2, []) for i in range(14)]
+    start = 14 * 60
+    candles.append(Candle(start, 100, 102.5, 99.9, 102.0, 0.2, [
+        Tick(start + 1, 100.0, 100.2),    # slow open: body 0
+        Tick(start + 10, 100.2, 100.4),   # still quiet: body 0.2 < 0.5, no trigger
+        Tick(start + 11, 100.6, 100.8),   # body 0.6 >= 0.5, but trailing speed 0.06 < 0.8
+        Tick(start + 12, 102.0, 102.2),   # fast push: trailing mid 100.3->102.1 over 2s = 0.9 >= 0.8
+    ]))
+    result = replay_one_candle(
+        candles, body_model="absolute", stop_model="prior_atr", body_threshold=1.0,
+        speed_filter_enabled=True, speed_lookback_ticks=3, minimum_speed=0.8,
+        speed_window_seconds=15,
+    )
+    trade = result["trades"][0]
+    assert trade["entry_ts"] == start + 12  # enters on the fast tick, not blocked forever
+    assert trade["entry_speed"] == pytest.approx(0.9)
+    # with the same candle and the filter OFF it enters as soon as body crosses 0.5
+    off = replay_one_candle(
+        candles, body_model="absolute", stop_model="prior_atr", body_threshold=1.0,
+        speed_filter_enabled=False,
+    )
+    assert off["trades"][0]["entry_ts"] == start + 11
+
+
+def test_atr_scaled_body_threshold_ignores_small_candles() -> None:
+    """The body trigger is a multiple of prior ATR14: a candle that never grows
+    to that size produces no trade even with the speed filter OFF (this was the
+    'fires on every candle, losses x100' failure mode)."""
+    candles = [Candle(i * 60, 100, 100.4, 99.9, 100.1, 0.2, []) for i in range(14)]
+    start = 14 * 60
+    # small candle: max body 0.4 < 0.5 (=1.0 x ATR14)
+    candles.append(Candle(start, 100, 100.4, 99.9, 100.3, 0.2, [
+        Tick(start + 1, 100.0, 100.2),
+        Tick(start + 2, 100.4, 100.6),
+        Tick(start + 3, 100.3, 100.5),
+    ]))
+    result = replay_one_candle(
+        candles, body_model="absolute", stop_model="prior_atr", body_threshold=1.0,
+        speed_filter_enabled=False,
+    )
+    assert result["trades"] == []
+    # the same small candle DOES trade when the threshold is lowered below its body
+    lowered = replay_one_candle(
+        candles, body_model="absolute", stop_model="prior_atr", body_threshold=0.5,
+        speed_filter_enabled=False,
+    )
+    assert len(lowered["trades"]) == 1
 
 
 def test_intrabar_stop_exits_at_observed_quote() -> None:
