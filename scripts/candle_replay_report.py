@@ -63,6 +63,8 @@ def main() -> int:
                         help="optimizer: ignore rows whose trades all sit on fewer days (anti one-day overfit; 0 = off)")
     parser.add_argument("--time-budget", type=float, default=0.0,
                         help="optimizer: stop after N seconds and rank the tested subset (0 = off)")
+    parser.add_argument("--max-replays", type=int, default=800,
+                        help="optimizer: hard cap on unique replays (default 800)")
     parser.add_argument("--top", type=int, default=20,
                         help="optimizer: how many ranked rows to print (default 20)")
     args = parser.parse_args()
@@ -165,6 +167,7 @@ def main() -> int:
             min_trades=args.min_trades,
             min_days=args.min_days,
             top=args.top,
+            max_replays=args.max_replays,
             time_budget_seconds=(args.time_budget or None),
         )
         print(
