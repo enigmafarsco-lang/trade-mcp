@@ -52,6 +52,7 @@ def _parse_settings(payload: dict) -> dict:
         "allowed_windows": parse_allowed_times(payload.get("allowed_hours")),
         "max_entry_pct": float(payload.get("max_entry_pct", 100.0)),
         "confirm_ticks": int(payload.get("confirm_ticks", 0)),
+        "min_entry_delay_seconds": float(payload.get("min_entry_delay_seconds", 0.0)),
     }
 
 

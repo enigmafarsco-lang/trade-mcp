@@ -369,6 +369,7 @@ def replay_one_candle(
     minimum_speed: float = 0.8, speed_window_seconds: float = 15.0,
     allowed_windows: list[tuple[int, int]] | None = None,
     max_entry_pct: float = 100.0, confirm_ticks: int = 0,
+    min_entry_delay_seconds: float = 0.0,
     timeframe_seconds: int | None = None,
 ) -> dict[str, Any]:
     """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks.
@@ -383,6 +384,10 @@ def replay_one_candle(
     (0 = off) requires the body to stay beyond the threshold on that side for
     that many consecutive quotes before entering, which rejects flicker
     reversals (entering on the first thrust of a candle that then flips).
+    min_entry_delay_seconds (>0) blocks NEW entries until that many seconds have
+    passed since the candle opened (measured on tick timestamps), so the opening
+    flurry cannot trigger; it gates entries only — extremes, ATR context and
+    open-position stop handling are untouched.
     allowed_windows gates ENTRIES only (chart-clock minute-of-day windows as
     (start, end) pairs; end <= start wraps past midnight, start == end means
     the whole day); candles outside every window are skipped entirely, ATR
@@ -418,6 +423,8 @@ def replay_one_candle(
         raise ValueError("max_entry_pct must be in (0, 100]")
     if isinstance(confirm_ticks, bool) or not isinstance(confirm_ticks, int) or not 0 <= confirm_ticks <= 50:
         raise ValueError("confirm_ticks must be an integer 0..50")
+    if min_entry_delay_seconds < 0:
+        raise ValueError("min_entry_delay_seconds must be >= 0")
     if max_entry_pct < 100 and not timeframe_seconds:
         raise ValueError("timeframe_seconds is required when max_entry_pct < 100")
 
@@ -458,6 +465,8 @@ def replay_one_candle(
             body = tick.bid - candle.open
             span = max(high - low, 1e-12)
             if entry_tick is None:
+                if min_entry_delay_seconds > 0 and (tick.ts - candle.ts) < min_entry_delay_seconds:
+                    continue  # opening phase suppressed; entries only after the delay
                 if max_entry_pct < 100 and (tick.ts - candle.ts) * 100.0 / float(timeframe_seconds) > max_entry_pct:
                     continue  # entry window for this candle has closed
                 if body_model == "absolute":
@@ -701,7 +710,7 @@ def hour_range_rows(ticks: Sequence[Tick], *, top: int = 12) -> list[dict[str, A
 OPTIMIZABLE_PARAMS: frozenset[str] = frozenset({
     "body_threshold", "min_body", "body_ratio", "stop_buffer", "atr_multiple",
     "speed_filter_enabled", "minimum_speed", "speed_lookback_ticks", "speed_window_seconds",
-    "max_entry_pct", "confirm_ticks",
+    "max_entry_pct", "confirm_ticks", "min_entry_delay_seconds",
 })
 
 
@@ -744,6 +753,7 @@ def _optimize_key(variant: tuple[str, str], s: dict[str, Any]) -> tuple[Any, ...
     return (
         variant, trigger, speed, stop, allowed_key,
         s.get("max_entry_pct", 100.0), s.get("confirm_ticks", 0),
+        s.get("min_entry_delay_seconds", 0.0),
         s.get("lot"), s.get("usd_per_price_unit_per_lot"), s.get("commission_round_turn_per_lot"),
     )
 

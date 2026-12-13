@@ -451,3 +451,32 @@ def test_optimize_time_budget_partial_and_reproducible_order() -> None:
     assert first["partial"] is False and first["tested_combos"] == first["combos"]
     assert _optimize_objective({"profit_factor": None, "net_usd": -2}, "pf") == -1.0
     assert _optimize_objective({"profit_factor": None, "net_usd": 4}, "pf") == float("inf")
+
+
+def test_entry_delay_blocks_opening_phase_until_elapsed() -> None:
+    candles = [Candle(i * 60, 100, 100.4, 99.9, 100.1, 0.2, []) for i in range(14)]
+    start = 14 * 60
+    candles.append(Candle(start, 100, 101.7, 99.9, 101.5, 0.2, [
+        Tick(start + 1, 100, 100.2),
+        Tick(start + 2, 101.1, 101.3),   # body triggers at +2s without a delay
+        Tick(start + 120, 101.4, 101.6),  # still beyond the threshold after the delay
+    ]))
+    delayed = replay_one_candle(
+        candles, body_model="absolute", stop_model="prior_atr", body_threshold=1,
+        lot=0.01, usd_per_price_unit_per_lot=100, min_entry_delay_seconds=60,
+    )
+    assert delayed["trades"][0]["entry_ts"] == start + 120  # +2s opening trigger suppressed
+    off = replay_one_candle(
+        candles, body_model="absolute", stop_model="prior_atr", body_threshold=1,
+        lot=0.01, usd_per_price_unit_per_lot=100,
+    )
+    assert off["trades"][0]["entry_ts"] == start + 2  # default 0 keeps baseline behaviour
+
+
+def test_entry_delay_rejects_negative() -> None:
+    candles = [Candle(i * 60, 100, 100.4, 99.9, 100.1, 0.2, []) for i in range(15)]
+    with pytest.raises(ValueError, match="delay"):
+        replay_one_candle(
+            candles, body_model="absolute", stop_model="prior_atr",
+            min_entry_delay_seconds=-1,
+        )

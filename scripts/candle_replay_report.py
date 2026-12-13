@@ -54,6 +54,8 @@ def main() -> int:
                         help="refuse new entries after this %% of the candle (100 = off; needs full settings)")
     parser.add_argument("--confirm-ticks", type=int, default=0,
                         help="require the body to stay beyond the threshold for N consecutive quotes (0 = off)")
+    parser.add_argument("--entry-delay", type=float, default=0.0,
+                        help="seconds after candle open before new entries are allowed (0 = off)")
     parser.add_argument("--opt", action="append", default=[], metavar="KEY=V1,V2",
                         help="optimizable grid parameter (repeatable), e.g. --opt body_threshold=0.5,0.75,1.0")
     parser.add_argument("--objective", choices=["net", "pf", "two_r"], default="net",
@@ -112,6 +114,7 @@ def main() -> int:
         allowed_windows=allowed_windows,
         max_entry_pct=args.max_entry_pct,
         confirm_ticks=args.confirm_ticks,
+        min_entry_delay_seconds=args.entry_delay,
     )
     if allowed_windows is not None:
         window_text = ", ".join(
