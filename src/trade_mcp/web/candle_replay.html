@@ -18,8 +18,7 @@
       <h2>داده و تنظیم آزمون</h2>
       <button id="run" class="primary" style="width:100%;margin-bottom:8px" disabled>اجرای چهار ترکیب</button>
       <div style="display:flex;gap:8px"><button id="saveSettings" style="flex:1">ذخیرهٔ ستینگ</button><button id="restoreSettings" style="flex:1">بازیابی ستینگ</button></div>
-      <label class="field" style="margin-top:8px"><span>اسم فایل ذخیره</span><input id="saveName" type="text" placeholder="مثلا: m15-baseline" maxlength="80"></label>
-      <select id="restorePick" style="margin-top:2px"><option value="">— فایل ذخیره‌شده از پوشه —</option></select>
+      <input type="file" id="restoreFile" accept=".json,application/json" style="display:none">
       <div id="saveNote" class="subtle" style="margin-top:6px;margin-bottom:8px;min-height:16px"></div>
       <div class="group"><div class="group-title">۱ · دادهٔ Alpari پیدا‌شده روی رایانه</div><div id="status" class="status">در حال جست‌وجوی خودکار فایل‌های محلی XAUUSD_i…</div><div class="subtle">سرور محلی فایل‌های مستند JSONL/JSONL.GZ را خودکار می‌خواند. بارگذاری دستی و دادهٔ نمایشی وجود ندارد.</div></div>
       <div class="group"><div class="group-title">۲ · تعریف‌های اولیهٔ بدنه (قابل اصلاح)</div>
@@ -106,10 +105,32 @@ async function loadStatus(){try{const r=await fetch('/api/status'),s=await r.jso
 function settings(){const raw=($('allowedHours').value||'').trim();let allowed=null;if(raw){const parts=raw.split(',').map(s=>s.trim()).filter(Boolean);const hours=[];for(const p of parts){const n=Number(p);if(!Number.isInteger(n)||n<0||n>23)throw new Error('ساعت‌ها باید اعداد صحیح ۰ تا ۲۳ باشند، مثال: 3,4,15,16,17');hours.push(n)}allowed=[...new Set(hours)]}return {timeframe:$('timeframe').value,body_threshold:Number($('bodyThreshold').value),body_ratio:Number($('bodyRatio').value),min_body:Number($('minBody').value),stop_buffer:Number($('stopBuffer').value),atr_multiple:Number($('atrMultiple').value),lot:Number($('lot').value),usd_per_price_unit_per_lot:Number($('contractValue').value),commission_round_turn_per_lot:Number($('commission').value),speed_filter_enabled:$('speedEnabled').checked,speed_lookback_ticks:Number($('speedTicks').value),minimum_speed:Number($('minSpeed').value),speed_window_seconds:Number($('speedWindow').value),max_entry_pct:Number($('maxEntryPct').value),confirm_ticks:Number($('confirmTicks').value),hours_enabled:$('hoursEnabled').checked,allowed_hours:($('hoursEnabled').checked?allowed:null)}}
 function applySettings(s){if(!s||typeof s!=='object')return;const set=(id,v)=>{const el=$(id);if(!el||v===undefined||v===null)return;if(el.type==='checkbox')el.checked=Boolean(v);else el.value=String(v)};
 set('timeframe',s.timeframe);set('bodyThreshold',s.body_threshold);set('bodyRatio',s.body_ratio);set('minBody',s.min_body);set('stopBuffer',s.stop_buffer);set('atrMultiple',s.atr_multiple);set('lot',s.lot);set('contractValue',s.usd_per_price_unit_per_lot);set('commission',s.commission_round_turn_per_lot);set('speedEnabled',s.speed_filter_enabled);set('speedTicks',s.speed_lookback_ticks);set('minSpeed',s.minimum_speed);set('speedWindow',s.speed_window_seconds);set('maxEntryPct',s.max_entry_pct);set('confirmTicks',s.confirm_ticks);set('hoursEnabled',s.hours_enabled!==undefined?s.hours_enabled:Array.isArray(s.allowed_hours));set('allowedHours',Array.isArray(s.allowed_hours)?s.allowed_hours.join(','):(s.allowed_hours||''))}
-async function refreshSettingsList(){try{const r=await fetch('/api/settings/list');const j=await r.json();if(!r.ok)throw Error(j.error||'list failed');const sel=$('restorePick');const keep=sel.value;sel.innerHTML='<option value="">— فایل ذخیره‌شده از پوشه —</option>'+(j.files||[]).map(f=>`<option value="${esc(f.name)}">${esc(f.name)}</option>`).join('');if([...sel.options].some(o=>o.value===keep))sel.value=keep}catch(e){}}
-$('saveSettings').onclick=async()=>{try{const name=($('saveName').value||'').trim();if(!name){$('saveNote').textContent='اول اسم فایل را بنویس (مثلا m15-baseline)';return}const r=await fetch('/api/settings/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,settings:settings()})});const j=await r.json();if(!r.ok)throw Error(j.error);$('saveNote').textContent=`✓ ذخیره شد: ${j.name}.json`;$('saveName').value=j.name;refreshSettingsList()}catch(e){$('saveNote').textContent='خطا: '+e.message}};
-$('restoreSettings').onclick=async()=>{try{const name=$('restorePick').value;if(!name){$('saveNote').textContent='اول فایل را از فهرست پوشه انتخاب کن';return}const r=await fetch('/api/settings/load',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});const j=await r.json();if(!r.ok)throw Error(j.error);applySettings(j.settings);$('saveNote').textContent=`✓ بازیابی شد: ${name}.json`}catch(e){$('saveNote').textContent='خطا: '+e.message}};
-refreshSettingsList();
+async function saveSettingsFile(){
+  const note=t=>{$('saveNote').textContent=t};
+  let blob;try{blob=new Blob([JSON.stringify({saved_at:Date.now()/1000,settings:settings()},null,2)],{type:'application/json'})}catch(e){note('خطا: '+e.message);return}
+  if(window.showSaveFilePicker){
+    try{
+      const handle=await showSaveFilePicker({suggestedName:'candle-replay-settings.json',types:[{description:'JSON',accept:{'application/json':['.json']}}]});
+      const w=await handle.createWritable();await w.write(blob);await w.close();
+      note(`✓ ذخیره شد: ${handle.name} (مسیر را در پنجره انتخاب کردی)`);
+    }catch(e){if(e.name!=='AbortError')note('خطا: '+e.message)}
+  }else{
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='candle-replay-settings.json';a.click();URL.revokeObjectURL(a.href);
+    note('✓ ذخیره شد در پوشهٔ دانلود مرورگر (این مرورگر پنجرهٔ ذخیره ندارد)');
+  }
+}
+$('saveSettings').onclick=saveSettingsFile;
+$('restoreSettings').onclick=()=>$('restoreFile').click();
+$('restoreFile').onchange=async e=>{
+  const f=e.target.files&&e.target.files[0];if(!f)return;
+  try{
+    const data=JSON.parse(await f.text());
+    const s=(data&&typeof data.settings==='object')?data.settings:data;
+    applySettings(s);
+    $('saveNote').textContent=`✓ بازیابی شد: ${f.name}`;
+  }catch(err){$('saveNote').textContent='خطا در خواندن فایل: '+err.message}
+  finally{e.target.value=''}
+};
 $('run').onclick=async()=>{if(!statusData)return;const btn=$('run');btn.disabled=true;btn.textContent='در حال بازپخش…';setStatus(`بازپخش ${$('timeframe').value} روی تیک‌های مرتب‌شده…`);try{const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings())}),j=await r.json();if(!r.ok)throw Error(j.error);resultData=j;$('selectRange').disabled=false;setSelectionMode(false);activeVariant=j.variants[0]?.key||null;selectedTrade=null;view.start=0;view.count=Math.min(350,j.candles.length);render();setStatus(`${j.filename} · ${j.candles.length.toLocaleString('en')} کندل کامل · ${j.variants.reduce((a,v)=>a+v.summary.trades,0).toLocaleString('en')} ثبت معامله در چهار ترکیب · سفارش=۰`,'state-ok');}catch(e){setStatus(e.message,'state-error')}finally{btn.disabled=false;btn.textContent='اجرای چهار ترکیب'}};
 $('timeframe').onchange=()=>{if(resultData)$('run').click()};$('resetZoom').onclick=()=>{if(!chartBars.length)return;view.count=Math.min(350,chartBars.length);view.start=Math.max(0,chartBars.length-view.count);draw()};
 let reportData=null,reportText='';
