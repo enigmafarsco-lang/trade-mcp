@@ -12,6 +12,7 @@ from trade_mcp.candle_replay import (
     discover_local_tick_files,
     load_local_tick_files,
     optimize_settings,
+    parse_allowed_times,
     parse_ticks,
     replay_one_candle,
     selection_payload,
@@ -246,8 +247,8 @@ def test_intrabar_stop_exits_at_observed_quote() -> None:
     assert trade["net_usd"] < 0
 
 
-def test_allowed_hours_gate_entries_only() -> None:
-    # 15 candles: hour-of-day driven by raw ts. Candle 14 starts at ts=14*60 (00:14).
+def test_allowed_windows_gate_entries_only() -> None:
+    # 15 candles: minute-of-day driven by raw ts. Candle 14 starts at ts=14*60 (00:14).
     candles = [Candle(i * 60, 100, 100.4, 99.9, 100.1, 0.2, []) for i in range(14)]
     start = 14 * 60
     candles.append(Candle(start, 100, 101.2, 99.9, 101.0, 0.2, [
@@ -258,17 +259,36 @@ def test_allowed_hours_gate_entries_only() -> None:
     base = dict(body_model="absolute", stop_model="prior_atr", body_threshold=1)
     free = replay_one_candle(candles, **base)
     assert len(free["trades"]) == 1
-    # ts 14*60 is 00:14 chart-clock -> hour 0. Allow only hour 0: trade kept.
-    hour0 = replay_one_candle(candles, allowed_hours={0}, **base)
-    assert len(hour0["trades"]) == 1
-    # Allow only hour 13: candle skipped, ATR context untouched.
-    hour13 = replay_one_candle(candles, allowed_hours={13}, **base)
+    # 00:14 = minute 14: inside hour0, inside 00:00-00:15, outside 00:00-00:14.
+    assert len(replay_one_candle(candles, allowed_windows=[(0, 60)], **base)["trades"]) == 1
+    assert len(replay_one_candle(candles, allowed_windows=[(0, 15)], **base)["trades"]) == 1
+    assert replay_one_candle(candles, allowed_windows=[(0, 14)], **base)["trades"] == []
+    # Wrap window 23:30-1:15 includes minute 14; start==end means the whole day.
+    assert len(replay_one_candle(candles, allowed_windows=[(1410, 75)], **base)["trades"]) == 1
+    assert len(replay_one_candle(candles, allowed_windows=[(0, 0)], **base)["trades"]) == 1
+    # Allow only hour 13 (780..840): candle skipped, ATR context untouched.
+    hour13 = replay_one_candle(candles, allowed_windows=[(13 * 60, 14 * 60)], **base)
     assert hour13["trades"] == []
     assert len(hour13["candles"]) == len(free["candles"])  # chart unchanged
-    with pytest.raises(ValueError, match="allowed_hours"):
-        replay_one_candle(candles, allowed_hours=set(), **base)
-    with pytest.raises(ValueError, match="allowed_hours"):
-        replay_one_candle(candles, allowed_hours={24}, **base)
+    with pytest.raises(ValueError, match="allowed_windows"):
+        replay_one_candle(candles, allowed_windows=[], **base)
+    with pytest.raises(ValueError, match="allowed_windows"):
+        replay_one_candle(candles, allowed_windows=[(24 * 60, 25 * 60)], **base)
+
+
+def test_parse_allowed_times_minutes_and_ranges() -> None:
+    assert parse_allowed_times(None) is None
+    assert parse_allowed_times("") is None
+    assert parse_allowed_times("3,4,15,16,17") == [
+        (180, 240), (240, 300), (900, 960), (960, 1020), (1020, 1080),
+    ]
+    assert parse_allowed_times("15:30") == [(930, 960)]          # to end of hour
+    assert parse_allowed_times("3:15-4:45") == [(195, 285)]      # explicit range
+    assert parse_allowed_times("23:30-1:15") == [(1410, 75)]     # wraps midnight
+    assert parse_allowed_times([3, "15:00-17:00"]) == [(180, 240), (900, 1020)]
+    for bad in ("25:00", "3:75", "abc", "3:15-4:99"):
+        with pytest.raises(ValueError, match="H:MM"):
+            parse_allowed_times(bad)
 
 
 def test_max_entry_pct_closes_entry_window() -> None:

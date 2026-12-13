@@ -310,6 +310,52 @@ def _summary(trades: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _parse_hhmm(text: str) -> int:
+    """Parse 'H' or 'H:MM' into minutes since chart-clock midnight."""
+    text = text.strip()
+    hour_txt, sep, minute_txt = text.partition(":")
+    hour = int(hour_txt)  # raises ValueError on junk
+    minute = int(minute_txt) if sep else 0
+    if not 0 <= hour <= 23 or not 0 <= minute <= 59:
+        raise ValueError
+    return hour * 60 + minute
+
+
+def parse_allowed_times(raw: Any) -> list[tuple[int, int]] | None:
+    """Parse a time filter into [start_minute, end_minute) chart-clock windows.
+
+    Accepts a comma-separated string (or a list of items); each item is ``H``
+    (whole hour), ``H:MM`` (from that minute to the end of the hour), or
+    ``H:MM-H:MM`` (explicit range; end <= start wraps past midnight and
+    start == end means the whole day). Empty input -> None (no gate).
+    """
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        items = [part.strip() for part in raw.split(",")]
+    else:
+        items = [str(item).strip() for item in raw]
+    items = [item for item in items if item]
+    if not items:
+        return None
+    windows: list[tuple[int, int]] = []
+    for item in items:
+        try:
+            start_txt, sep, end_txt = item.partition("-")
+            if sep:
+                start, end = _parse_hhmm(start_txt), _parse_hhmm(end_txt)
+            else:
+                start = _parse_hhmm(item)
+                end = (start // 60 + 1) * 60
+        except ValueError:
+            raise ValueError(
+                f"invalid time item {item!r}; use H, H:MM, or H:MM-H:MM "
+                "(example: 3,4,15:30-17:00)"
+            ) from None
+        windows.append((start, end))
+    return windows
+
+
 def replay_one_candle(
     candles: list[Candle], *, body_model: str, stop_model: str,
     body_threshold: float = 1.0, body_ratio: float = 0.75,
@@ -318,7 +364,7 @@ def replay_one_candle(
     usd_per_price_unit_per_lot: float = 100.0, commission_round_turn_per_lot: float = 0.0,
     speed_filter_enabled: bool = False, speed_lookback_ticks: int = 3,
     minimum_speed: float = 0.8, speed_window_seconds: float = 15.0,
-    allowed_hours: set[int] | None = None,
+    allowed_windows: list[tuple[int, int]] | None = None,
     max_entry_pct: float = 100.0, confirm_ticks: int = 0,
     timeframe_seconds: int | None = None,
 ) -> dict[str, Any]:
@@ -334,16 +380,31 @@ def replay_one_candle(
     (0 = off) requires the body to stay beyond the threshold on that side for
     that many consecutive quotes before entering, which rejects flicker
     reversals (entering on the first thrust of a candle that then flips).
-    allowed_hours gates ENTRIES only (chart-clock hour of the candle, 0..23);
-    candles outside the set are skipped entirely, ATR context is untouched.
+    allowed_windows gates ENTRIES only (chart-clock minute-of-day windows as
+    (start, end) pairs; end <= start wraps past midnight, start == end means
+    the whole day); candles outside every window are skipped entirely, ATR
+    context is untouched. See parse_allowed_times for the text syntax.
     """
     if body_model not in {"absolute", "range_ratio"} or stop_model not in {"bar_extreme", "prior_atr"}:
         raise ValueError("invalid body or stop model")
-    if allowed_hours is not None and (
-        not allowed_hours
-        or any(isinstance(hour, bool) or not isinstance(hour, int) or not 0 <= hour <= 23 for hour in allowed_hours)
-    ):
-        raise ValueError("allowed_hours must be a non-empty set of integer hours in 0..23")
+    if allowed_windows is not None:
+        if not allowed_windows:
+            raise ValueError("allowed_windows must be a non-empty list of [start, end) minute windows")
+        for window in allowed_windows:
+            if (
+                not isinstance(window, (list, tuple))
+                or len(window) != 2
+                or isinstance(window[0], bool)
+                or isinstance(window[1], bool)
+                or not isinstance(window[0], int)
+                or not isinstance(window[1], int)
+                or not 0 <= window[0] < 1440
+                or not 0 <= window[1] <= 1440
+            ):
+                raise ValueError(
+                    "allowed_windows entries must be [start_minute, end_minute] "
+                    "with start in 0..1439 and end in 0..1440"
+                )
     if body_threshold <= 0 or not 0 < body_ratio <= 1 or min_body <= 0 or stop_buffer < 0 or atr_multiple <= 0:
         raise ValueError("thresholds must be positive and ratio must be in (0, 1]")
     if lot <= 0 or usd_per_price_unit_per_lot <= 0 or commission_round_turn_per_lot < 0:
@@ -363,9 +424,14 @@ def replay_one_candle(
         chart_bars.append(candle.payload())
         if index < 1 or not candle.ticks:
             continue
-        if allowed_hours is not None:
-            hour = int((candle.ts % 86_400) // 3600)
-            if hour not in allowed_hours:
+        if allowed_windows is not None:
+            minute = int((candle.ts % 86_400) // 60)
+            if not any(
+                (start < end and start <= minute < end)
+                or (start > end and (minute >= start or minute < end))
+                or start == end
+                for start, end in allowed_windows
+            ):
                 continue
         prev_atr = _atr(candles, index)
         if prev_atr is None:
@@ -555,11 +621,11 @@ REPORT_VARIANTS: list[tuple[str, str]] = [
 
 
 def _jsonable_settings(settings: dict[str, Any]) -> dict[str, Any]:
-    """Copy settings for JSON echoes: allowed_hours set -> sorted list."""
+    """Copy settings for JSON echoes: window tuples -> plain lists."""
     out = dict(settings)
-    allowed = out.get("allowed_hours")
-    if isinstance(allowed, (set, frozenset)):
-        out["allowed_hours"] = sorted(allowed)
+    windows = out.get("allowed_windows")
+    if isinstance(windows, (list, tuple)):
+        out["allowed_windows"] = [list(window) for window in windows]
     return out
 
 
@@ -667,8 +733,11 @@ def _optimize_key(variant: tuple[str, str], s: dict[str, Any]) -> tuple[Any, ...
         stop: tuple[Any, ...] = ("be", s.get("stop_buffer"))
     else:
         stop = ("pa", s.get("atr_multiple"))
-    allowed = s.get("allowed_hours")
-    allowed_key = tuple(sorted(allowed)) if isinstance(allowed, (set, frozenset)) else allowed
+    allowed = s.get("allowed_windows")
+    if isinstance(allowed, (list, tuple)) and allowed:
+        allowed_key = tuple(sorted(tuple(window) for window in allowed))
+    else:
+        allowed_key = None
     return (
         variant, trigger, speed, stop, allowed_key,
         s.get("max_entry_pct", 100.0), s.get("confirm_ticks", 0),

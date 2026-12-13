@@ -20,6 +20,7 @@ from trade_mcp.candle_replay import (  # noqa: E402
     hour_range_rows,
     load_local_tick_files,
     optimize_settings,
+    parse_allowed_times,
     report_matrix,
 )
 
@@ -48,7 +49,7 @@ def main() -> int:
     parser.add_argument("--speed-threshold", type=float, default=0.8)
     parser.add_argument("--speed-seconds", type=float, default=15.0)
     parser.add_argument("--hours", default=None,
-                        help="comma-separated chart-clock hours to allow entries, e.g. 3,4,15,16,17")
+                        help="chart-clock time filter: H, H:MM or H:MM-H:MM items, e.g. 3,4,15:30-17:00")
     parser.add_argument("--max-entry-pct", type=float, default=100.0,
                         help="refuse new entries after this %% of the candle (100 = off; needs full settings)")
     parser.add_argument("--confirm-ticks", type=int, default=0,
@@ -68,14 +69,12 @@ def main() -> int:
     parser.add_argument("--top", type=int, default=20,
                         help="optimizer: how many ranked rows to print (default 20)")
     args = parser.parse_args()
-    allowed_hours: set[int] | None = None
+    allowed_windows: list[tuple[int, int]] | None = None
     if args.hours:
         try:
-            allowed_hours = {int(part) for part in args.hours.split(",") if part.strip()}
-        except ValueError:
-            parser.error("--hours must be comma-separated integers 0..23")
-        if not allowed_hours or any(not 0 <= hour <= 23 for hour in allowed_hours):
-            parser.error("--hours must be integers 0..23")
+            allowed_windows = parse_allowed_times(args.hours)
+        except ValueError as exc:
+            parser.error(str(exc))
 
     print("Candle replay report | read-only | ORDERS=0 | real Alpari quotes only")
     paths = discover_local_tick_files(args.home)
@@ -110,12 +109,16 @@ def main() -> int:
         speed_filter_enabled=args.speed_filter,
         minimum_speed=args.speed_threshold,
         speed_window_seconds=args.speed_seconds,
-        allowed_hours=allowed_hours,
+        allowed_windows=allowed_windows,
         max_entry_pct=args.max_entry_pct,
         confirm_ticks=args.confirm_ticks,
     )
-    if allowed_hours is not None:
-        print(f"HOURS: entries allowed only in chart-clock hours {sorted(allowed_hours)}")
+    if allowed_windows is not None:
+        window_text = ", ".join(
+            f"{start // 60:02d}:{start % 60:02d}-{end // 60:02d}:{end % 60:02d}"
+            for start, end in allowed_windows
+        )
+        print(f"HOURS: entries allowed only in chart-clock windows [{window_text}]")
 
     if args.opt:
         grid: dict[str, list] = {}

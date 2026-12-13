@@ -7,17 +7,19 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from trade_mcp.candle_replay import (  # noqa: E402
     TIMEFRAMES,
     Tick,
+    aggregate_ticks,
     discover_local_tick_files,
     hour_range_rows,
     load_local_tick_files,
     optimize_settings,
+    parse_allowed_times,
     report_matrix,
     selection_payload,
     timeframe_matrix,
@@ -28,18 +30,6 @@ PAGE = ROOT / "src" / "trade_mcp" / "web" / "candle_replay.html"
 
 def _parse_settings(payload: dict) -> dict:
     """Shared settings parser for /api/replay and /api/report."""
-    allowed: set[int] | None = None
-    raw_hours = payload.get("allowed_hours")
-    if raw_hours not in (None, "", []):
-        try:
-            if isinstance(raw_hours, str):
-                allowed = {int(part) for part in raw_hours.split(",") if part.strip()}
-            else:
-                allowed = {int(hour) for hour in raw_hours}
-        except (TypeError, ValueError) as exc:
-            raise ValueError("allowed_hours must be integers 0..23") from exc
-        if not allowed or any(not 0 <= hour <= 23 for hour in allowed):
-            raise ValueError("allowed_hours must be integers 0..23")
     return {
         "body_threshold": float(payload.get("body_threshold", 1.0)),
         "body_ratio": float(payload.get("body_ratio", 0.75)),
@@ -53,7 +43,7 @@ def _parse_settings(payload: dict) -> dict:
         "speed_lookback_ticks": int(payload.get("speed_lookback_ticks", 3)),
         "minimum_speed": float(payload.get("minimum_speed", 0.8)),
         "speed_window_seconds": float(payload.get("speed_window_seconds", 15.0)),
-        "allowed_hours": allowed,
+        "allowed_windows": parse_allowed_times(payload.get("allowed_hours")),
         "max_entry_pct": float(payload.get("max_entry_pct", 100.0)),
         "confirm_ticks": int(payload.get("confirm_ticks", 0)),
     }
@@ -103,7 +93,22 @@ class Handler(BaseHTTPRequestHandler):
                 "source_files": State.source_files, "load_stats": State.load_stats,
                 "ticks": len(ticks), "first_ts": ticks[0].ts if ticks else None,
                 "last_ts": ticks[-1].ts if ticks else None,
-                "timeframes": list(TIMEFRAMES), "orders": 0,
+            "timeframes": list(TIMEFRAMES), "orders": 0,
+        })
+        elif path.startswith("/api/candles"):
+            query = parse_qs(urlparse(self.path).query)
+            timeframe = (query.get("tf") or ["M1"])[0]
+            if timeframe not in TIMEFRAMES:
+                self._json(400, {"error": "unsupported timeframe"})
+                return
+            if not State.ticks:
+                self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
+                return
+            bars = aggregate_ticks(State.ticks, TIMEFRAMES[timeframe])
+            self._json(200, {
+                "timeframe": timeframe,
+                "timeframe_seconds": TIMEFRAMES[timeframe],
+                "candles": [bar.payload() for bar in bars],
             })
         else:
             self._json(404, {"error": "not found"})
