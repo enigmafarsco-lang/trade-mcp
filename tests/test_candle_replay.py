@@ -403,5 +403,31 @@ def test_optimize_settings_grids_dedupes_and_ranks() -> None:
     with pytest.raises(ValueError, match="integers"):
         optimize_settings(ticks, timeframes=["M1"], grid={"confirm_ticks": [1.5]}, base=base)
     assert _optimize_objective({"profit_factor": "infinite", "net_usd": 5}, "pf") == float("inf")
+
+
+def test_optimize_time_budget_partial_and_reproducible_order() -> None:
+    ticks = _synthetic_m1_ticks()
+    base = dict(min_body=0.5, body_ratio=0.75, stop_buffer=0.05, atr_multiple=1.0)
+    # A 150-combo grid is accepted now (old cap was 125) and dedupes to far fewer replays.
+    big_grid = {
+        "body_threshold": [0.25, 0.5, 0.75, 1.0, 1.5],
+        "min_body": [0.1, 0.2, 0.3, 0.4, 0.5],
+        "body_ratio": [0.3, 0.5, 0.7, 0.8, 0.9, 1.0],
+    }
+    r = optimize_settings(ticks, timeframes=["M1"], grid=big_grid, base=base, min_trades=0, top=5)
+    assert r["combos"] == 150 and r["partial"] is False and r["unique_replays"] < 150 * 4
+    # Zero budget stops before the first combo and reports a partial subset.
+    r2 = optimize_settings(
+        ticks, timeframes=["M1"], grid={"body_threshold": [0.5, 3.0]},
+        base=base, time_budget_seconds=0,
+    )
+    assert r2["partial"] is True and r2["tested_combos"] == 0 and r2["rows"] == []
+    # Combo order is deterministic across runs (stable crc32, not salted hash).
+    grid = {"body_threshold": [0.3, 0.6, 1.0], "minimum_speed": [0.5, 1.0],
+            "speed_filter_enabled": [False, True]}
+    first = optimize_settings(ticks, timeframes=["M1"], grid=grid, base=base, min_trades=0)
+    second = optimize_settings(ticks, timeframes=["M1"], grid=grid, base=base, min_trades=0)
+    assert [row["params"] for row in first["rows"]] == [row["params"] for row in second["rows"]]
+    assert first["partial"] is False and first["tested_combos"] == first["combos"]
     assert _optimize_objective({"profit_factor": None, "net_usd": -2}, "pf") == -1.0
     assert _optimize_objective({"profit_factor": None, "net_usd": 4}, "pf") == float("inf")

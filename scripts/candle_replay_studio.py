@@ -183,6 +183,7 @@ class Handler(BaseHTTPRequestHandler):
                     objective=str(payload.get("objective", "net")),
                     min_trades=int(payload.get("min_trades", 10)),
                     min_days=int(payload.get("min_days", 0)),
+                    time_budget_seconds=float(payload.get("time_budget_seconds", 300)),
                 )
                 result["orders"] = 0
                 self._json(200, result)

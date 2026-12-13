@@ -12,6 +12,7 @@ import itertools
 import json
 import math
 import time
+import zlib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -685,7 +686,8 @@ def optimize_settings(
     min_trades: int = 0,
     min_days: int = 0,
     top: int = 50,
-    max_replays: int = 400,
+    max_replays: int = 800,
+    time_budget_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Grid-search the ticked parameters; returns rows ranked by objective.
 
@@ -727,11 +729,15 @@ def optimize_settings(
     combos: list[dict[str, Any]] = []
     for values in itertools.product(*(grid[name] for name in names)):
         combos.append(dict(zip(names, values)))
-    if len(combos) * len(timeframes) > 125:
+    if len(combos) * len(timeframes) > 1000:
         raise ValueError(
-            f"grid too large: {len(combos)} combos x {len(timeframes)} timeframe(s) > 125; "
+            f"grid too large: {len(combos)} combos x {len(timeframes)} timeframe(s) > 1000; "
             "reduce the number of ticked parameters or values"
         )
+    # Deterministic pseudo-random order (stable crc32, not Python's salted hash):
+    # when a time budget cuts the run short, the tested subset is a reproducible
+    # sample of the whole grid instead of its systematic first slice.
+    combos.sort(key=lambda combo: zlib.crc32(json.dumps(combo, sort_keys=True).encode("utf-8")))
 
     settings_base = dict(base or {})
     objective_name = objective
@@ -740,6 +746,8 @@ def optimize_settings(
     errors: list[dict[str, str]] = []
     seen: set[tuple[Any, ...]] = set()
     executed = 0
+    tested_combos = 0
+    partial = False
     for tf in timeframes:
         if tf not in TIMEFRAMES:
             errors.append({"tf": tf, "error": f"unsupported timeframe {tf!r}"})
@@ -753,6 +761,10 @@ def optimize_settings(
             errors.append({"tf": tf, "error": f"not enough complete candles ({len(candles)}); need >= 16"})
             continue
         for combo in combos:
+            if time_budget_seconds is not None and time.monotonic() - started >= time_budget_seconds:
+                partial = True
+                break
+            tested_combos += 1
             settings = {**settings_base, **combo}
             for variant in REPORT_VARIANTS:
                 key = _optimize_key(variant, settings)
@@ -776,6 +788,8 @@ def optimize_settings(
                     "params": {name: combo[name] for name in names},
                     **summary,
                 })
+        if partial:
+            break
     ranked = sorted(
         (
             row for row in rows
@@ -790,6 +804,8 @@ def optimize_settings(
         "min_trades": min_trades,
         "min_days": min_days,
         "combos": len(combos),
+        "tested_combos": tested_combos,
+        "partial": partial,
         "unique_replays": executed,
         "elapsed_seconds": round(time.monotonic() - started, 2),
         "timeframes": list(timeframes),

@@ -61,6 +61,8 @@ def main() -> int:
                         help="optimizer: ignore rows with fewer trades (default 10)")
     parser.add_argument("--min-days", type=int, default=0,
                         help="optimizer: ignore rows whose trades all sit on fewer days (anti one-day overfit; 0 = off)")
+    parser.add_argument("--time-budget", type=float, default=0.0,
+                        help="optimizer: stop after N seconds and rank the tested subset (0 = off)")
     parser.add_argument("--top", type=int, default=20,
                         help="optimizer: how many ranked rows to print (default 20)")
     args = parser.parse_args()
@@ -163,12 +165,18 @@ def main() -> int:
             min_trades=args.min_trades,
             min_days=args.min_days,
             top=args.top,
+            time_budget_seconds=(args.time_budget or None),
         )
         print(
             f"OPTIMIZE: {result['combos']} combo(s) x {len(result['timeframes'])} timeframe(s) -> "
             f"{result['unique_replays']} unique replay(s) in {result['elapsed_seconds']}s "
             f"| matched rows: {result['matched']}"
         )
+        if result.get("partial"):
+            print(
+                f"OPTIMIZE: TIME BUDGET hit - {result['tested_combos']}/{result['combos']} combos tested; "
+                "the ranking covers that subset only (stable random order)."
+            )
         for err in result["errors"]:
             print(f"OPTIMIZE: skipped {err['tf']}: {err['error']}")
         print()
