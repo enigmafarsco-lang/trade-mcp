@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from trade_mcp.candle_replay import (  # noqa: E402
+    MAX_LOCAL_TICKS,
     TIMEFRAMES,
     Tick,
     aggregate_ticks,
@@ -323,12 +324,16 @@ def main() -> int:
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--home", type=Path, default=Path.home(), help="home directory to scan (normally auto-detected)")
+    parser.add_argument("--max-ticks", type=int, default=MAX_LOCAL_TICKS,
+                        help=f"unique-quote safety cap when loading local files (default {MAX_LOCAL_TICKS:,})")
     args = parser.parse_args()
+    if args.max_ticks <= 0:
+        parser.error("--max-ticks must be positive")
     State.days_dir = args.home / "candle-replay-days"
     paths = discover_local_tick_files(args.home)
     if paths:
         try:
-            State.ticks = load_local_tick_files(paths, file_stats=State.load_stats)
+            State.ticks = load_local_tick_files(paths, max_ticks=args.max_ticks, file_stats=State.load_stats)
             State.source_files = [str(path) for path in paths]
             State.filename = f"{len(paths)} local Alpari file(s)"
             duplicates = sum(item["duplicates"] for item in State.load_stats)
