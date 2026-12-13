@@ -8,9 +8,14 @@ One file per calendar day (named by that date), written under <out-dir>/<SYMBOL>
   <SYM>_<YYYY-MM-DD>.candles.json   M1/M5/M15/M30 OHLC aggregated from that day's ticks
 
 Tick sources, first match wins per day:
-  1. an existing per-day archive (--seed-dir; auto-detected mirrors of the old
-     bridge export, e.g. ~/arena-*-trade-mcp/data_ticks/<SYM>/)
-  2. local recorder logs s1_ticks_<SYM>_YYYYMMDD.jsonl (--logs-dir; auto-detected)
+  1. local recorder logs s1_ticks_<SYM>_YYYYMMDD.jsonl (--logs-dir; auto-detected).
+     Recorder stamps ARE the chart clock — the same source the studio auto-loads
+     and the data the +112.27 baseline was replayed on.
+  2. an existing per-day archive (--seed-dir; auto-detected mirrors of the old
+     bridge export, e.g. ~/arena-*-trade-mcp/data_ticks/<SYM>/). Archive stamps
+     are UTC: they are shifted by --seed-shift-seconds (default +7200 = UTC →
+     GMT+2 chart clock, measured against recorder data) before writing, so every
+     day file speaks chart clock.
   3. an out-dir file from a previous run (resume)
   4. otherwise an empty day file (no synthetic quotes; missing days stay empty)
 
@@ -27,6 +32,7 @@ import gzip
 import json
 import re
 import sys
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -144,6 +150,10 @@ def main() -> int:
                         help="output root; files land in <out-dir>/<SYM>/ (default ~/trade-mcp/data_ticks)")
     parser.add_argument("--seed-dir", action="append", type=Path, default=[],
                         help="existing per-day archive to copy from (repeatable; auto-detected if omitted)")
+    parser.add_argument("--seed-shift-seconds", type=float, default=7200.0,
+                        help="seconds added to archive (seed) timestamps to reach chart clock "
+                             "(default 7200 = UTC→GMT+2, measured against recorder data; "
+                             "pass 0 if the archive already stores chart clock)")
     parser.add_argument("--logs-dir", action="append", type=Path, default=[],
                         help="recorder logs directory with s1_ticks_<SYM>_YYYYMMDD.jsonl (repeatable)")
     parser.add_argument("--no-candles", action="store_true", help="only the tick .jsonl.gz files, no M1..M30")
@@ -203,16 +213,20 @@ def main() -> int:
             if rewrite:
                 seed_path = seeds.get(day)
                 recorder_path = recorders.get(day)
-                if seed_path is not None:
+                if recorder_path is not None:
                     out_root.mkdir(parents=True, exist_ok=True)
-                    if args.force or not out_gz.is_file():
-                        out_gz.write_bytes(seed_path.read_bytes())
-                    ticks = _read_gz_ticks(out_gz, symbol) if candles_needed else []
-                    origin = "seed"
-                elif recorder_path is not None:
                     ticks = _read_recorder_ticks(recorder_path, day)
                     _write_gz(out_gz, [(t.ts, t.bid, t.ask) for t in ticks])
                     origin = "recorder"
+                elif seed_path is not None:
+                    out_root.mkdir(parents=True, exist_ok=True)
+                    ticks = _read_gz_ticks(seed_path, symbol)
+                    if args.seed_shift_seconds:
+                        ticks = [replace(t, ts=t.ts + args.seed_shift_seconds) for t in ticks]
+                        origin = f"seed{args.seed_shift_seconds:+.0f}s"
+                    else:
+                        origin = "seed"
+                    _write_gz(out_gz, [(t.ts, t.bid, t.ask) for t in ticks])
                 elif out_gz.is_file():
                     ticks = _read_gz_ticks(out_gz, symbol) if candles_needed else []
                     origin = "existing"
