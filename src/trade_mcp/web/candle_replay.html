@@ -11,7 +11,7 @@
 </head>
 <body>
 <div class="wrap">
-  <header class="header"><div class="brand"><h1>استودیوی بازپخش کندلی · طلا Alpari</h1><p>دیدن ورود، حد ضرر و خروج تک‌کندلی روی دادهٔ تاریخی</p></div><span class="badge">فقط پژوهش آفلاین · سفارش = صفر</span></header>
+  <header class="header"><div class="brand"><h1>استودیوی بازپخش کندلی · طلا Alpari</h1><p>دیدن ورود، حد ضرر و خروج تک‌کندلی روی دادهٔ تاریخی</p></div><button id="run" class="primary" disabled>اجرای چهار ترکیب</button><span class="badge">فقط پژوهش آفلاین · سفارش = صفر</span></header>
   <div class="notice"><b>مهم:</b> برای بازسازی ورود حین تشکیل کندل و برخورد حد ضرر، فایل تیکِ bid/ask لازم است. فایل OHLC کندلی به‌تنهایی ترتیب حرکت‌های داخل کندل را نشان نمی‌دهد. ساعت‌های نمایش‌داده‌شده مختصات خام منبع‌اند؛ تبدیل آن‌ها به UTC برای لاگ‌های MT5 و اکسپورت‌های دارای ابهام تغییر ساعت تابستانی تأیید نشده است. فایل فقط در حافظهٔ همین اپ خوانده می‌شود؛ هیچ سفارشی ارسال نمی‌شود.</div>
   <div class="grid">
     <aside class="panel controls">
@@ -42,7 +42,7 @@
         <label class="field"><span>ارزش هر ۱ دلار حرکت / لات<small>از Specification نماد Alpari وارد شود</small></span><input id="contractValue" type="number" min="0.01" step="1" value="100"></label>
         <label class="field"><span>کمیسیون round-turn / لات<small>اگر نامعلوم است، نتیجه را سود واقعی تلقی نکن</small></span><input id="commission" type="number" min="0" step="0.1" value="0"></label>
       </div>
-      <div class="group"><button id="run" class="primary" style="width:100%" disabled>اجرای چهار ترکیب</button><a href="#optimizerPanel" style="display:block;margin-top:9px;text-align:center;color:#7aa2ff;font-size:12px;border:1px dashed #31425f;border-radius:8px;padding:7px;text-decoration:none">⬇ پنل بهینه‌ساز (گرید پارامترها — ردیف‌های سرعت هم آنجاست)</a><div class="subtle" style="margin-top:8px">یک معامله حداکثر در هر کندل؛ ورود با quote واقعی؛ استاپ همان لحظه ثابت؛ در صورت زنده‌ماندن خروج روی آخرین تیک کندل. تعریف‌های بالا پیش‌فرض پژوهشی‌اند، نه نسخهٔ تأییدشدهٔ روش تو.</div></div>
+      <div class="group"><a href="#optimizerPanel" style="display:block;text-align:center;color:#7aa2ff;font-size:12px;border:1px dashed #31425f;border-radius:8px;padding:7px;text-decoration:none">⬇ پنل بهینه‌ساز (گرید پارامترها — ردیف‌های سرعت هم آنجاست)</a><div class="subtle" style="margin-top:8px">یک معامله حداکثر در هر کندل؛ ورود با quote واقعی؛ استاپ همان لحظه ثابت؛ در صورت زنده‌ماندن خروج روی آخرین تیک کندل. تعریف‌های بالا پیش‌فرض پژوهشی‌اند، نه نسخهٔ تأییدشدهٔ روش تو.</div></div>
     </aside>
     <main class="workspace">
       <section class="panel">
