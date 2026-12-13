@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import gzip
 import json
 import math
 import sys
@@ -50,6 +52,60 @@ def _parse_settings(payload: dict) -> dict:
         "max_entry_pct": float(payload.get("max_entry_pct", 100.0)),
         "confirm_ticks": int(payload.get("confirm_ticks", 0)),
     }
+
+
+def _import_row(row: object) -> Tick | None:
+    try:
+        if isinstance(row, dict):
+            ts, bid, ask = float(row["ts"]), float(row["bid"]), float(row["ask"])
+        elif isinstance(row, (list, tuple)) and len(row) == 3:
+            ts, bid, ask = float(row[0]), float(row[1]), float(row[2])
+        else:
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (math.isfinite(ts) and math.isfinite(bid) and math.isfinite(ask)):
+        return None
+    if ts <= 0 or bid <= 0 or ask < bid:
+        return None
+    return Tick(ts, bid, ask)
+
+
+def _parse_history_text(text: str, name: str) -> tuple[list[Tick], int]:
+    """Parse an imported history file: export-days JSON wrapper or downloaded JSONL.
+
+    Returns (ticks, bad_lines); raises ValueError when the file has no tick rows.
+    """
+    fresh: list[Tick] = []
+    bad_lines = 0
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        data = None
+    if isinstance(data, dict) and isinstance(data.get("ticks"), list):
+        for row in data["ticks"]:
+            tick = _import_row(row)
+            if tick is None:
+                raise ValueError(f"malformed tick row in {name}")
+            fresh.append(tick)
+    else:
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                bad_lines += 1
+                continue
+            tick = _import_row(row)
+            if tick is None:
+                bad_lines += 1
+                continue
+            fresh.append(tick)
+    if not fresh:
+        raise ValueError(f"no tick rows found in {name}")
+    return fresh, bad_lines
 
 
 class State:
@@ -274,19 +330,28 @@ class Handler(BaseHTTPRequestHandler):
             elif path.path == "/api/import-history":
                 payload = json.loads(self.rfile.read(length) or b"{}")
                 name = str(payload.get("name") or "history.json")
-                triples = payload.get("ticks")
-                if not isinstance(triples, list) or not triples:
-                    raise ValueError("ticks array is required")
-                fresh: list[Tick] = []
-                for row in triples:
-                    if not isinstance(row, (list, tuple)) or len(row) != 3:
-                        raise ValueError("tick rows must be [ts, bid, ask]")
-                    ts, bid, ask = float(row[0]), float(row[1]), float(row[2])
-                    if not (math.isfinite(ts) and math.isfinite(bid) and math.isfinite(ask)):
-                        raise ValueError("tick row contains a non-finite value")
-                    if ts <= 0 or bid <= 0 or ask < bid:
-                        raise ValueError("tick prices must be positive and ask >= bid")
-                    fresh.append(Tick(ts, bid, ask))
+                bad_lines = 0
+                if "payload_b64" in payload:
+                    try:
+                        raw = base64.b64decode(str(payload["payload_b64"]), validate=True)
+                    except (ValueError, TypeError):
+                        raise ValueError(f"payload_b64 is not valid base64 for {name}")
+                    if raw[:2] == b"\x1f\x8b":
+                        try:
+                            raw = gzip.decompress(raw)
+                        except Exception as exc:
+                            raise ValueError(f"could not decompress {name}: {exc}") from None
+                    fresh, bad_lines = _parse_history_text(raw.decode("utf-8-sig", errors="replace"), name)
+                else:
+                    triples = payload.get("ticks")
+                    if not isinstance(triples, list) or not triples:
+                        raise ValueError("payload_b64 or ticks array is required")
+                    fresh = []
+                    for row in triples:
+                        tick = _import_row(row)
+                        if tick is None:
+                            raise ValueError("tick rows must be [ts, bid, ask]")
+                        fresh.append(tick)
                 reset = bool(payload.get("reset")) or not State.ticks
                 merged = fresh if reset else list(State.ticks) + fresh
                 merged.sort(key=lambda tick: tick.ts)
@@ -308,6 +373,7 @@ class Handler(BaseHTTPRequestHandler):
                     "first_ts": State.ticks[0].ts if State.ticks else None,
                     "last_ts": State.ticks[-1].ts if State.ticks else None,
                     "files": State.source_files,
+                    "bad_lines": bad_lines,
                 })
             else:
                 self._json(404, {"error": "not found"})

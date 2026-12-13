@@ -20,7 +20,7 @@
       <div style="display:flex;gap:8px"><button id="saveSettings" style="flex:1">ذخیرهٔ ستینگ</button><button id="restoreSettings" style="flex:1">بازیابی ستینگ</button></div>
       <input type="file" id="restoreFile" accept=".json,application/json" style="display:none">
       <div style="display:flex;gap:8px;margin-top:6px"><button id="exportDays" style="flex:1">ذخیرهٔ روزانهٔ داده</button><button id="importHistory" style="flex:1">باز کردن تاریخچه</button></div>
-      <input type="file" id="historyFiles" accept=".json,application/json" multiple style="display:none">
+      <input type="file" id="historyFiles" accept=".json,.gz,.jsonl,application/json,gzip" multiple style="display:none">
       <div id="saveNote" class="subtle" style="margin-top:6px;margin-bottom:8px;min-height:16px"></div>
       <div class="group"><div class="group-title">۱ · دادهٔ Alpari پیدا‌شده روی رایانه</div><div id="status" class="status">در حال جست‌وجوی خودکار فایل‌های محلی XAUUSD_i…</div><div class="subtle">سرور محلی فایل‌های مستند JSONL/JSONL.GZ را خودکار می‌خواند. بارگذاری دستی و دادهٔ نمایشی وجود ندارد.</div></div>
       <div class="group"><div class="group-title">۲ · تعریف‌های اولیهٔ بدنه (قابل اصلاح)</div>
@@ -145,19 +145,23 @@ $('historyFiles').onchange=async e=>{
     $('matrix').innerHTML='';$('tradeTable').innerHTML='';$('cards').innerHTML='';
     $('inspector').textContent='تاریخچهٔ جدید بارگذاری شد — در حال اجرای موتور…';
     $('readout').textContent='در انتظار داده…';
-    let total=0;
+    let total=0,loaded=0,failed=0,first=true,firstErr='';
     for(let i=0;i<files.length;i++){
       const f=files[i];
       $('saveNote').textContent=`بارگذاری ${f.name} (${i+1} از ${files.length})…`;
-      const data=JSON.parse(await f.text());
-      const ticks=data&&Array.isArray(data.ticks)?data.ticks:null;
-      if(!ticks||!ticks.length)throw Error(`ساختار فایل نامعتبر است: ${f.name}`);
-      const r=await fetch('/api/import-history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.name,ticks,reset:i===0})});
-      const j=await r.json();if(!r.ok)throw Error(j.error);
-      total=j.ticks;
+      try{
+        const buf=new Uint8Array(await f.arrayBuffer());
+        let bin='';const CH=0x8000;
+        for(let o=0;o<buf.length;o+=CH)bin+=String.fromCharCode.apply(null,buf.subarray(o,o+CH));
+        const r=await fetch('/api/import-history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.name,payload_b64:btoa(bin),reset:first})});
+        const j=await r.json();
+        if(!r.ok)throw Error(j.error||('HTTP '+r.status));
+        first=false;loaded++;total=j.ticks;
+      }catch(err){failed++;if(!firstErr)firstErr=`${f.name}: ${err.message}`;console.warn('import skipped:',firstErr)}
     }
+    if(!loaded)throw Error(`هیچ فایل تیکی بارگذاری نشد — ${firstErr||'دلیل نامشخص'}`);
     await loadStatus();
-    $('saveNote').textContent=`✓ ${files.length} فایل به ترتیب تاریخ چسبانده شد · ${total.toLocaleString('en')} تیک — موتور در حال اجرا…`;
+    $('saveNote').textContent=`✓ ${loaded} فایل به ترتیب تاریخ چسبانده شد${failed?` · ${failed} فایل خوانده نشد`:''} · ${total.toLocaleString('en')} تیک — موتور در حال اجرا…`;
     if(!$('run').disabled)$('run').click();
   }catch(err){$('saveNote').textContent='خطا: '+err.message}
   finally{btn.disabled=false}
