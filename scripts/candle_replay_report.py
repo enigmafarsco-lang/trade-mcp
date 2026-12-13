@@ -193,7 +193,7 @@ def main() -> int:
             params = " ".join(f"{k}={v}" for k, v in row["params"].items())
             label = row["body_model"] + " x " + row["stop_model"]
             print(
-                f"{rank:>3} {row['tf']:<5} {params[:52]:<52} {label:<26} {row['trades']:>7} "
+                f"{rank:>3} {row['tf']:<5} {params:<52} {label:<26} {row['trades']:>7} "
                 f"{_fmt(row.get('days_with_trades'), 5)} "
                 f"{_fmt(row['win_rate_pct'], 7)} {_fmt(row['net_usd'], 11)} "
                 f"{_fmt(row['profit_factor'], 7)} {row['at_least_2r_count']:>6} "
