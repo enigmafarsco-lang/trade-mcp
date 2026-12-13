@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -67,6 +68,24 @@ class State:
     last_replay: dict | None = None
     last_seconds = 0
     loaded_at = 0.0
+    settings_dir: Path | None = None
+
+
+def _settings_root() -> Path:
+    root = (State.settings_dir or (Path.home() / "candle-replay-settings")).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _settings_path(name: str) -> Path:
+    clean = "".join(ch for ch in str(name).strip() if ch.isalnum() or ch in "-_ ").strip()
+    if not clean or len(clean) > 80:
+        raise ValueError("name must be 1-80 letters/digits/spaces/-/_ (no path separators)")
+    root = _settings_root()
+    target = (root / f"{clean}.json").resolve()
+    if target.parent != root:
+        raise ValueError("invalid settings file name")
+    return target
 
 
 
@@ -103,8 +122,18 @@ class Handler(BaseHTTPRequestHandler):
                 "source_files": State.source_files, "load_stats": State.load_stats,
                 "ticks": len(ticks), "first_ts": ticks[0].ts if ticks else None,
                 "last_ts": ticks[-1].ts if ticks else None,
-                "timeframes": list(TIMEFRAMES), "orders": 0,
-            })
+            "timeframes": list(TIMEFRAMES), "orders": 0,
+        })
+        elif path == "/api/settings/list":
+            root = _settings_root()
+            files = []
+            for entry in sorted(root.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+                try:
+                    stat = entry.stat()
+                except OSError:
+                    continue
+                files.append({"name": entry.stem, "mtime": int(stat.st_mtime), "size": stat.st_size})
+            self._json(200, {"dir": str(root), "files": files})
         else:
             self._json(404, {"error": "not found"})
 
@@ -200,6 +229,30 @@ class Handler(BaseHTTPRequestHandler):
                     timeframe_seconds=State.last_seconds,
                 )
                 self._json(200, data)
+            elif path.path == "/api/settings/save":
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                settings = payload.get("settings")
+                if not isinstance(settings, dict):
+                    raise ValueError("settings object is required")
+                target = _settings_path(str(payload.get("name", "")))
+                blob = json.dumps(
+                    {"saved_at": time.time(), "settings": settings},
+                    ensure_ascii=False, indent=2,
+                )
+                target.write_text(blob, encoding="utf-8")
+                self._json(200, {"ok": True, "name": target.stem, "path": str(target)})
+            elif path.path == "/api/settings/load":
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                target = _settings_path(str(payload.get("name", "")))
+                if not target.is_file():
+                    self._json(404, {"error": f"no saved settings file: {target.name}"})
+                    return
+                data = json.loads(target.read_text(encoding="utf-8"))
+                self._json(200, {
+                    "name": target.stem,
+                    "saved_at": data.get("saved_at"),
+                    "settings": data.get("settings") or {},
+                })
             else:
                 self._json(404, {"error": "not found"})
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError) as exc:
@@ -216,6 +269,7 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--home", type=Path, default=Path.home(), help="home directory to scan (normally auto-detected)")
     args = parser.parse_args()
+    State.settings_dir = args.home / "candle-replay-settings"
     paths = discover_local_tick_files(args.home)
     if paths:
         try:
