@@ -17,7 +17,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 TIMEFRAMES = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800}
 MAX_LOCAL_TICKS = 2_000_000
@@ -48,12 +48,15 @@ def load_local_tick_files(
     *,
     max_ticks: int = MAX_LOCAL_TICKS,
     file_stats: list[dict[str, Any]] | None = None,
+    progress: Callable[[Path], None] | None = None,
 ) -> list[Tick]:
     """Load observed quotes, skip isolated damaged JSONL lines, and deduplicate overlap."""
     ticks: list[Tick] = []
     seen: set[tuple[float, float, float]] = set()
     failures: list[str] = []
     for path in paths:
+        if progress is not None:
+            progress(path)
         stat: dict[str, Any] = {"path": str(path), "quotes": 0, "bad_lines": 0, "duplicates": 0}
         try:
             opener = gzip.open if path.suffix.lower() == ".gz" else open

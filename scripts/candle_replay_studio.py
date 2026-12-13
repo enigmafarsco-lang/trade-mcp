@@ -8,6 +8,7 @@ import gzip
 import json
 import math
 import sys
+import threading
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -117,6 +118,8 @@ class State:
     last_seconds = 0
     loaded_at = 0.0
     days_dir: Path | None = None
+    loading = True
+    load_progress = ""
 
 
 
@@ -147,6 +150,12 @@ class Handler(BaseHTTPRequestHandler):
             except OSError as exc:
                 self._json(500, {"error": str(exc)})
         elif path == "/api/status":
+            if State.loading:
+                self._json(200, {
+                    "loaded": False, "loading": True, "progress": State.load_progress,
+                    "ticks": 0, "orders": 0, "timeframes": list(TIMEFRAMES),
+                })
+                return
             ticks = State.ticks or []
             self._json(200, {
                 "loaded": bool(ticks), "filename": State.filename,
@@ -328,6 +337,9 @@ class Handler(BaseHTTPRequestHandler):
                     written.append({"date": day, "ticks": len(day_ticks), "file": target.name})
                 self._json(200, {"dir": str(root), "days": written, "total_ticks": len(State.ticks)})
             elif path.path == "/api/import-history":
+                if State.loading:
+                    self._json(409, {"error": "local files are still loading"})
+                    return
                 payload = json.loads(self.rfile.read(length) or b"{}")
                 name = str(payload.get("name") or "history.json")
                 bad_lines = 0
@@ -396,10 +408,26 @@ def main() -> int:
     if args.max_ticks <= 0:
         parser.error("--max-ticks must be positive")
     State.days_dir = args.home / "candle-replay-days"
-    paths = discover_local_tick_files(args.home)
-    if paths:
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"Candle Replay Studio · read-only · ORDERS=0 · http://0.0.0.0:{args.port}", flush=True)
+
+    def _load_in_background() -> None:
+        paths = discover_local_tick_files(args.home)
+        if not paths:
+            State.loading = False
+            print("No documented local XAUUSD_i tick files found; waiting without fabricated data.", flush=True)
+            return
+        counter = {"n": 0}
+
+        def _progress(path: Path) -> None:
+            counter["n"] += 1
+            State.load_progress = f"[{counter['n']}/{len(paths)}] {path.name}"
+            print(State.load_progress, flush=True)
+
         try:
-            State.ticks = load_local_tick_files(paths, max_ticks=args.max_ticks, file_stats=State.load_stats)
+            State.ticks = load_local_tick_files(
+                paths, max_ticks=args.max_ticks, file_stats=State.load_stats, progress=_progress
+            )
             State.source_files = [str(path) for path in paths]
             State.filename = f"{len(paths)} local Alpari file(s)"
             duplicates = sum(item["duplicates"] for item in State.load_stats)
@@ -411,10 +439,11 @@ def main() -> int:
             )
         except ValueError as exc:
             print(f"Local files were found but none could be loaded: {exc}", flush=True)
-    else:
-        print("No documented local XAUUSD_i tick files found; waiting without fabricated data.", flush=True)
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"Candle Replay Studio · read-only · ORDERS=0 · http://0.0.0.0:{args.port}", flush=True)
+        finally:
+            State.loading = False
+            State.load_progress = ""
+
+    threading.Thread(target=_load_in_background, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
