@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -57,6 +59,7 @@ class State:
     last_replay: dict | None = None
     last_seconds = 0
     loaded_at = 0.0
+    days_dir: Path | None = None
 
 
 
@@ -117,7 +120,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path)
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if length < 0 or length > 64 * 1024:
+            limit = 64 * 1024 * 1024 if path.path == "/api/import-history" else 64 * 1024
+            if length < 0 or length > limit:
                 self._json(413, {"error": "request too large"})
                 return
             if path.path == "/api/replay":
@@ -205,6 +209,73 @@ class Handler(BaseHTTPRequestHandler):
                     timeframe_seconds=State.last_seconds,
                 )
                 self._json(200, data)
+            elif path.path == "/api/export-days":
+                if not State.ticks:
+                    self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
+                    return
+                root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
+                root.mkdir(parents=True, exist_ok=True)
+                days: dict[str, list[Tick]] = {}
+                for tick in State.ticks:
+                    day = datetime.fromtimestamp(tick.ts, tz=timezone.utc).date().isoformat()
+                    days.setdefault(day, []).append(tick)
+                written = []
+                for day in sorted(days):
+                    day_ticks = days[day]
+                    target = root / f"{day}.json"
+                    blob = {
+                        "date": day,
+                        "source": "CandleReplayStudio",
+                        "ticks": [[tick.ts, tick.bid, tick.ask] for tick in day_ticks],
+                        "candles": {
+                            tf: [bar.payload() for bar in aggregate_ticks(day_ticks, seconds)]
+                            for tf, seconds in TIMEFRAMES.items()
+                        },
+                    }
+                    target.write_text(
+                        json.dumps(blob, ensure_ascii=False, separators=(",", ":")),
+                        encoding="utf-8",
+                    )
+                    written.append({"date": day, "ticks": len(day_ticks), "file": target.name})
+                self._json(200, {"dir": str(root), "days": written, "total_ticks": len(State.ticks)})
+            elif path.path == "/api/import-history":
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                name = str(payload.get("name") or "history.json")
+                triples = payload.get("ticks")
+                if not isinstance(triples, list) or not triples:
+                    raise ValueError("ticks array is required")
+                fresh: list[Tick] = []
+                for row in triples:
+                    if not isinstance(row, (list, tuple)) or len(row) != 3:
+                        raise ValueError("tick rows must be [ts, bid, ask]")
+                    ts, bid, ask = float(row[0]), float(row[1]), float(row[2])
+                    if not (math.isfinite(ts) and math.isfinite(bid) and math.isfinite(ask)):
+                        raise ValueError("tick row contains a non-finite value")
+                    if ts <= 0 or bid <= 0 or ask < bid:
+                        raise ValueError("tick prices must be positive and ask >= bid")
+                    fresh.append(Tick(ts, bid, ask))
+                reset = bool(payload.get("reset")) or not State.ticks
+                merged = fresh if reset else list(State.ticks) + fresh
+                merged.sort(key=lambda tick: tick.ts)
+                deduped: list[Tick] = []
+                seen: set[tuple[float, float, float]] = set()
+                for tick in merged:
+                    key = (tick.ts, tick.bid, tick.ask)
+                    if key not in seen:
+                        seen.add(key)
+                        deduped.append(tick)
+                State.ticks = deduped
+                State.source_files = [name] if reset else [*State.source_files, name]
+                State.filename = f"history: {len(State.source_files)} file(s)"
+                State.load_stats = []
+                State.last_replay = None
+                State.last_seconds = 0
+                self._json(200, {
+                    "ticks": len(State.ticks),
+                    "first_ts": State.ticks[0].ts if State.ticks else None,
+                    "last_ts": State.ticks[-1].ts if State.ticks else None,
+                    "files": State.source_files,
+                })
             else:
                 self._json(404, {"error": "not found"})
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError) as exc:
@@ -221,6 +292,7 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--home", type=Path, default=Path.home(), help="home directory to scan (normally auto-detected)")
     args = parser.parse_args()
+    State.days_dir = args.home / "candle-replay-days"
     paths = discover_local_tick_files(args.home)
     if paths:
         try:

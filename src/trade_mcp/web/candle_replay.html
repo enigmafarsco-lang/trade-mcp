@@ -19,6 +19,8 @@
       <button id="run" class="primary" style="width:100%;margin-bottom:8px" disabled>اجرای چهار ترکیب</button>
       <div style="display:flex;gap:8px"><button id="saveSettings" style="flex:1">ذخیرهٔ ستینگ</button><button id="restoreSettings" style="flex:1">بازیابی ستینگ</button></div>
       <input type="file" id="restoreFile" accept=".json,application/json" style="display:none">
+      <div style="display:flex;gap:8px;margin-top:6px"><button id="exportDays" style="flex:1">ذخیرهٔ روزانهٔ داده</button><button id="importHistory" style="flex:1">باز کردن تاریخچه</button></div>
+      <input type="file" id="historyFiles" accept=".json,application/json" multiple style="display:none">
       <div id="saveNote" class="subtle" style="margin-top:6px;margin-bottom:8px;min-height:16px"></div>
       <div class="group"><div class="group-title">۱ · دادهٔ Alpari پیدا‌شده روی رایانه</div><div id="status" class="status">در حال جست‌وجوی خودکار فایل‌های محلی XAUUSD_i…</div><div class="subtle">سرور محلی فایل‌های مستند JSONL/JSONL.GZ را خودکار می‌خواند. بارگذاری دستی و دادهٔ نمایشی وجود ندارد.</div></div>
       <div class="group"><div class="group-title">۲ · تعریف‌های اولیهٔ بدنه (قابل اصلاح)</div>
@@ -130,6 +132,35 @@ $('restoreFile').onchange=async e=>{
     $('saveNote').textContent=`✓ بازیابی شد: ${f.name}`;
   }catch(err){$('saveNote').textContent='خطا در خواندن فایل: '+err.message}
   finally{e.target.value=''}
+};
+$('exportDays').onclick=async()=>{const btn=$('exportDays');btn.disabled=true;$('saveNote').textContent='در حال ذخیرهٔ روزها…';try{const r=await fetch('/api/export-days',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const j=await r.json();if(!r.ok)throw Error(j.error);$('saveNote').textContent=`✓ ${j.days.length} روز (${j.total_ticks.toLocaleString('en')} تیک) ذخیره شد در ${j.dir}`}catch(e){$('saveNote').textContent='خطا: '+e.message}finally{btn.disabled=false}};
+$('importHistory').onclick=()=>$('historyFiles').click();
+$('historyFiles').onchange=async e=>{
+  const files=[...(e.target.files||[])];e.target.value='';
+  if(!files.length)return;
+  const btn=$('importHistory');btn.disabled=true;
+  try{
+    resultData=null;activeVariant=null;selectedTrade=null;chartBars=[];chartTrades=[];barIndexByTs=new Map();displayCache={};
+    const c=$('chart'),x=c.getContext('2d');x.clearRect(0,0,c.width,c.height);
+    $('matrix').innerHTML='';$('tradeTable').innerHTML='';$('cards').innerHTML='';
+    $('inspector').textContent='تاریخچهٔ جدید بارگذاری شد — در حال اجرای موتور…';
+    $('readout').textContent='در انتظار داده…';
+    let total=0;
+    for(let i=0;i<files.length;i++){
+      const f=files[i];
+      $('saveNote').textContent=`بارگذاری ${f.name} (${i+1} از ${files.length})…`;
+      const data=JSON.parse(await f.text());
+      const ticks=data&&Array.isArray(data.ticks)?data.ticks:null;
+      if(!ticks||!ticks.length)throw Error(`ساختار فایل نامعتبر است: ${f.name}`);
+      const r=await fetch('/api/import-history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.name,ticks,reset:i===0})});
+      const j=await r.json();if(!r.ok)throw Error(j.error);
+      total=j.ticks;
+    }
+    await loadStatus();
+    $('saveNote').textContent=`✓ ${files.length} فایل به ترتیب تاریخ چسبانده شد · ${total.toLocaleString('en')} تیک — موتور در حال اجرا…`;
+    if(!$('run').disabled)$('run').click();
+  }catch(err){$('saveNote').textContent='خطا: '+err.message}
+  finally{btn.disabled=false}
 };
 $('run').onclick=async()=>{if(!statusData)return;const btn=$('run');btn.disabled=true;btn.textContent='در حال بازپخش…';setStatus(`بازپخش ${$('timeframe').value} روی تیک‌های مرتب‌شده…`);try{const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings())}),j=await r.json();if(!r.ok)throw Error(j.error);resultData=j;$('selectRange').disabled=false;setSelectionMode(false);activeVariant=j.variants[0]?.key||null;selectedTrade=null;view.start=0;view.count=Math.min(350,j.candles.length);try{await ensureDisplayBars()}catch(e){}render();if($('chartTf').value!==j.timeframe&&chartBars.length){view.start=Math.max(0,chartBars.length-view.count);render()}setStatus(`${j.filename} · ${j.candles.length.toLocaleString('en')} کندل کامل · ${j.variants.reduce((a,v)=>a+v.summary.trades,0).toLocaleString('en')} ثبت معامله در چهار ترکیب · سفارش=۰`,'state-ok');}catch(e){setStatus(e.message,'state-error')}finally{btn.disabled=false;btn.textContent='اجرای چهار ترکیب'}};
 $('timeframe').onchange=()=>{if(resultData)$('run').click()}
