@@ -133,7 +133,7 @@ $('restoreFile').onchange=async e=>{
   }catch(err){$('saveNote').textContent='خطا در خواندن فایل: '+err.message}
   finally{e.target.value=''}
 };
-$('exportDays').onclick=async()=>{const btn=$('exportDays');btn.disabled=true;$('saveNote').textContent='در حال ذخیرهٔ روزها…';try{const r=await fetch('/api/export-days',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const j=await r.json();if(!r.ok)throw Error(j.error);$('saveNote').textContent=`✓ ${j.days.length} روز (${j.total_ticks.toLocaleString('en')} تیک) ذخیره شد در ${j.dir}`}catch(e){$('saveNote').textContent='خطا: '+e.message}finally{btn.disabled=false}};
+$('exportDays').onclick=async()=>{const btn=$('exportDays');btn.disabled=true;$('saveNote').textContent='در حال ذخیرهٔ روزها…';try{const r=await fetch('/api/export-days',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const j=await r.json();if(!r.ok)throw Error(j.error);const names=(j.days||[]).map(d=>d.file);$('saveNote').textContent=`✓ ${j.days.length} روز در ${j.dir} ذخیره شد — دانلود ${names.length} فایل…`;for(const n of names){const a=document.createElement('a');a.href='/api/export-days/'+n;a.download=n;document.body.appendChild(a);a.click();a.remove()}setTimeout(()=>{$('saveNote').textContent=`✓ ${j.days.length} روز (${j.total_ticks.toLocaleString('en')} تیک) ذخیره و دانلود شد · ${j.dir}`},2500)}catch(e){$('saveNote').textContent='خطا: '+e.message}finally{btn.disabled=false}};
 $('importHistory').onclick=()=>$('historyFiles').click();
 $('historyFiles').onchange=async e=>{
   const files=[...(e.target.files||[])];e.target.value='';

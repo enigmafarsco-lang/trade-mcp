@@ -113,6 +113,38 @@ class Handler(BaseHTTPRequestHandler):
                 "timeframe_seconds": TIMEFRAMES[timeframe],
                 "candles": [bar.payload() for bar in bars],
             })
+        elif path == "/api/export-days":
+            root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
+            files = sorted(root.glob("*.json")) if root.is_dir() else []
+            self._json(200, {
+                "dir": str(root),
+                "files": [
+                    {"name": f.name, "bytes": f.stat().st_size, "url": f"/api/export-days/{f.name}"}
+                    for f in files
+                ],
+            })
+        elif path.startswith("/api/export-days/"):
+            root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
+            name = path.rsplit("/", 1)[-1]
+            if not name or "/" in name or ".." in name or not name.endswith(".json"):
+                self._json(400, {"error": "invalid file name"})
+                return
+            target = (root / name).resolve()
+            if target.parent != root or not target.is_file():
+                self._json(404, {"error": "day file not found"})
+                return
+            try:
+                blob = target.read_bytes()
+            except OSError as exc:
+                self._json(500, {"error": str(exc)})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.send_header("Content-Length", str(len(blob)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(blob)
         else:
             self._json(404, {"error": "not found"})
 
