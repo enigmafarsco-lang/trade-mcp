@@ -8,7 +8,9 @@ One file per calendar day (named by that date), written under <out-dir>/<SYMBOL>
   <SYM>_<YYYY-MM-DD>.candles.json   M1/M5/M15/M30 OHLC aggregated from that day's ticks
 
 Tick sources, first match wins per day:
-  1. local recorder logs s1_ticks_<SYM>_YYYYMMDD.jsonl (--logs-dir; auto-detected).
+  1. local recorder logs s1_ticks_<SYM>_*.jsonl (--logs-dir; auto-detected; both
+     YYYYMMDD and YYYYMMDDTHHMMSSZ session names — EVERY session file of the day
+     is merged, damaged lines skipped exactly like the studio loader).
      Recorder stamps ARE the chart clock — the same source the studio auto-loads
      and the data the +112.27 baseline was replayed on.
   2. an existing per-day archive (--seed-dir; auto-detected mirrors of the old
@@ -39,7 +41,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from trade_mcp.candle_replay import TIMEFRAMES, aggregate_ticks, parse_ticks  # noqa: E402
+from trade_mcp.candle_replay import TIMEFRAMES, aggregate_ticks, load_local_tick_files  # noqa: E402
 
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -82,36 +84,47 @@ def _seed_days(seed_dirs: list[Path], symbol: str) -> dict[date, Path]:
     return found
 
 
-def _recorder_days(log_dirs: list[Path], symbol: str) -> dict[date, Path]:
-    found: dict[date, Path] = {}
+def _recorder_days(log_dirs: list[Path], symbol: str) -> dict[date, list[Path]]:
+    found: dict[date, list[Path]] = {}
     for log_dir in log_dirs:
         for path in sorted(log_dir.glob(f"s1_ticks_{symbol}_*.jsonl")):
             raw = path.name[len(f"s1_ticks_{symbol}_"): -len(".jsonl")]
-            if len(raw) == 8 and raw.isdigit():
-                try:
-                    found.setdefault(date.fromisoformat(f"{raw[:4]}-{raw[4:6]}-{raw[6:]}"), path)
-                except ValueError:
-                    continue
+            match = re.match(r"(\d{8})", raw)  # 20261125 or 20261125T151317Z
+            if match is None:
+                continue
+            stamp = match.group(1)
+            try:
+                day = date.fromisoformat(f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:]}")
+            except ValueError:
+                continue
+            if path not in found.setdefault(day, []):
+                found[day].append(path)
     return found
 
 
-def _read_gz_ticks(path: Path, symbol: str) -> list:
-    with gzip.open(path, "rt", encoding="utf-8") as stream:
-        text = stream.read()
-    if not text.strip():
+def _read_gz_ticks(path: Path) -> list:
+    if not path.is_file():
         return []
-    return parse_ticks(text, path.name.removesuffix(".gz"))
+    try:
+        # the same tolerant reader the studio uses: damaged lines skipped, order fixed
+        return load_local_tick_files([path])
+    except ValueError:
+        return []  # empty or unusable archive day
 
 
-def _read_recorder_ticks(path: Path, day: date) -> list:
-    with open(path, encoding="utf-8") as stream:
-        text = stream.read()
-    if not text.strip():
-        return []
-    ticks = parse_ticks(text, path.name)
+def _read_recorder_ticks(paths: list[Path], day: date) -> tuple[list, int]:
+    usable = sorted({path for path in paths if path.is_file()})
+    if not usable:
+        return [], 0
+    file_stats: list[dict] = []
+    try:
+        ticks = load_local_tick_files(usable, file_stats=file_stats)
+    except ValueError:
+        ticks = []
+    bad_lines = sum(int(stat.get("bad_lines", 0)) for stat in file_stats)
     start = datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp()
     end = start + 86400.0
-    return [tick for tick in ticks if start <= tick.ts < end]
+    return [tick for tick in ticks if start <= tick.ts < end], bad_lines
 
 
 def _write_gz(path: Path, rows: list[tuple[float, float, float]]) -> None:
@@ -210,17 +223,18 @@ def main() -> int:
 
             ticks: list = []
             origin = "existing"
+            bad_lines = 0
             if rewrite:
                 seed_path = seeds.get(day)
-                recorder_path = recorders.get(day)
-                if recorder_path is not None:
+                recorder_paths = recorders.get(day)
+                if recorder_paths:
                     out_root.mkdir(parents=True, exist_ok=True)
-                    ticks = _read_recorder_ticks(recorder_path, day)
+                    ticks, bad_lines = _read_recorder_ticks(recorder_paths, day)
                     _write_gz(out_gz, [(t.ts, t.bid, t.ask) for t in ticks])
                     origin = "recorder"
                 elif seed_path is not None:
                     out_root.mkdir(parents=True, exist_ok=True)
-                    ticks = _read_gz_ticks(seed_path, symbol)
+                    ticks = _read_gz_ticks(seed_path)
                     if args.seed_shift_seconds:
                         ticks = [replace(t, ts=t.ts + args.seed_shift_seconds) for t in ticks]
                         origin = f"seed{args.seed_shift_seconds:+.0f}s"
@@ -228,13 +242,13 @@ def main() -> int:
                         origin = "seed"
                     _write_gz(out_gz, [(t.ts, t.bid, t.ask) for t in ticks])
                 elif out_gz.is_file():
-                    ticks = _read_gz_ticks(out_gz, symbol) if candles_needed else []
+                    ticks = _read_gz_ticks(out_gz) if candles_needed else []
                     origin = "existing"
                 else:
                     _write_gz(out_gz, [])
                     origin = "empty"
             elif candles_needed and out_gz.is_file():
-                ticks = _read_gz_ticks(out_gz, symbol)
+                ticks = _read_gz_ticks(out_gz)
 
             if rewrite:
                 if ticks:
@@ -247,6 +261,8 @@ def main() -> int:
                 if ticks and candles_needed:
                     bar_count = _write_candles(out_candles, symbol, day, ticks)
                 detail = f"{origin}: {len(ticks)} ticks"
+                if bad_lines:
+                    detail += f", {bad_lines} bad line(s) skipped"
                 if bar_count:
                     detail += f", candles {bar_count} bars"
                 elif args.no_candles:
@@ -255,7 +271,7 @@ def main() -> int:
             else:
                 skipped += 1
                 if candles_needed and out_gz.is_file():
-                    ticks = _read_gz_ticks(out_gz, symbol)
+                    ticks = _read_gz_ticks(out_gz)
                     if ticks:
                         _write_candles(out_candles, symbol, day, ticks)
             day += timedelta(days=1)
