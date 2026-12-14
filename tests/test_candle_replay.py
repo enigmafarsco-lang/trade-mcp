@@ -995,3 +995,34 @@ def test_tick_stream_slope_modes_ma_and_none():
     with pytest.raises(ValueError):
         replay_tick_stream(ticks, cfar_diff_threshold=0.5, cfar_thresholds=flat_line,
                            slope_mode="ma", ma_period=0)
+
+
+def test_tick_stream_ma_slope_min_entry_gate():
+    """Entry needs CFAR confirmation AND |MA slope| > ma_slope_min (None = no gate)."""
+    mids = [100.0, 100.0, 100.0, 100.2, 100.6, 101.2, 102.0, 103.0, 102.0, 100.6]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    flat_line = [100.0] * len(ticks)
+
+    def run(gate):
+        return replay_tick_stream(
+            ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+            cfar_thresholds=flat_line, slope_mode="none", ma_period=3,
+            ma_slope_min=gate,
+        )
+
+    # no gate: first confirm at tick 4 enters immediately
+    assert run(None)["trades"][0]["entry_tick_index"] == 4
+
+    # gate 0.5: MA slopes at ticks 4..5 are 0.2/0.4 (blocked); tick 6 slope 0.6 -> entry there
+    r = run(0.5)
+    assert len(r["trades"]) == 1
+    t = r["trades"][0]
+    assert t["entry_tick_index"] == 6
+    assert t["ma_slope_min"] == 0.5
+    assert t["reason"] == "data_end"
+
+    # gate 1.0: no |MA slope| ever exceeds it -> no trades
+    assert run(1.0)["trades"] == []
+
+    with pytest.raises(ValueError):
+        run(-1)
