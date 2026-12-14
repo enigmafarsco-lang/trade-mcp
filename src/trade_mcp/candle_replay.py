@@ -535,7 +535,7 @@ def replay_tick_stream(
 
     def close_trade(entry_tick: Tick, entry_price: float, entry_pos: int, side: str,
                     stop: float, exit_tick: Tick, exit_price: float, reason: str,
-                    momentum: float = 0.0) -> None:
+                    momentum: float = 0.0, exit_grad: float | None = None) -> None:
         move = (float(exit_price) - entry_price) * (1 if side == "buy" else -1)
         gross_usd = move * usd_per_price_unit_per_lot * lot
         commission = commission_round_turn_per_lot * lot
@@ -555,6 +555,7 @@ def replay_tick_stream(
             "cfar_confirm_ticks": cfar_confirm_ticks,
             "entry_momentum": round(momentum, 5),
             "entry_gradient": round(momentum, 5),
+            "exit_gradient": round(exit_grad, 5) if exit_grad is not None else None,
             "entry_instant_speed": None, "entry_avg_speed": None,
             "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
         })
@@ -601,12 +602,12 @@ def replay_tick_stream(
             # price crossed the CFAR line to the opposite side of the entry
             # difference: the situation reversed -> close immediately
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
-                        tick.bid if side == "buy" else tick.ask, "line_cross", entry_momentum)
+                        tick.bid if side == "buy" else tick.ask, "line_cross", entry_momentum, grad)
             open_tick = None
             continue
         if abs(diff) < exit_thr:
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
-                        tick.bid if side == "buy" else tick.ask, "stop", entry_momentum)
+                        tick.bid if side == "buy" else tick.ask, "stop", entry_momentum, grad)
             open_tick = None
             continue
         grad_flip = (grad is not None and grad != 0 and
@@ -614,12 +615,16 @@ def replay_tick_stream(
         if grad_flip:
             # the G-tick gradient reversed sign: the trend flipped -> close fast
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
-                        tick.bid if side == "buy" else tick.ask, "gradient_flip", entry_momentum)
+                        tick.bid if side == "buy" else tick.ask, "gradient_flip", entry_momentum, grad)
             open_tick = None
     if open_tick is not None and side is not None:
         last = ticks[-1]
+        last_grad = None
+        if len(ticks) > direction_lookback_ticks:
+            last_grad = (last.bid + last.ask) / 2.0 - (
+                ticks[-1 - direction_lookback_ticks].bid + ticks[-1 - direction_lookback_ticks].ask) / 2.0
         close_trade(open_tick, open_price, open_pos, side, stop, last,
-                    last.bid if side == "buy" else last.ask, "data_end", entry_momentum)
+                    last.bid if side == "buy" else last.ask, "data_end", entry_momentum, last_grad)
     return {"trades": trades, "summary": _summary(trades)}
 
 

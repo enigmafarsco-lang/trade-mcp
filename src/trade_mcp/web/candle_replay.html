@@ -209,6 +209,12 @@ function drawTickChart(){
   const q=pickQuotes;if(!q.length){x.fillStyle='#8394ae';x.font='13px Tahoma';x.textAlign='center';x.fillText('quote در این بازه نیست',w/2,h/2);return}
   const L=8,R=64,T=10,B=22,pw=Math.max(1,w-L-R),ph=Math.max(1,h-T-B);
   const mids=q.map(t=>(t.bid+t.ask)/2);
+  const runS=(resultData&&resultData.replay_settings)||null;
+  const RW=runS&&runS.cfar_window!=null?Math.max(2,Number(runS.cfar_window)):Math.max(2,Number($('cfarWindow').value||50));
+  const RG=runS&&runS.cfar_guard!=null?Math.max(0,Number(runS.cfar_guard)):Math.max(0,Number($('cfarGuard').value||0));
+  const RA=runS&&runS.cfar_alpha!=null?Math.max(0.1,Number(runS.cfar_alpha)):Math.max(0.1,Number($('cfarAlpha').value||3));
+  const gN=runS&&runS.direction_lookback_ticks!=null?Math.max(1,Number(runS.direction_lookback_ticks)):Math.max(1,Number($('ctDirN').value||4));
+  const stale=runS&&((runS.direction_lookback_ticks!=null&&Number($('ctDirN').value||4)!==Number(runS.direction_lookback_ticks))||(runS.cfar_window!=null&&Number($('cfarWindow').value||50)!==Number(runS.cfar_window))||(runS.cfar_guard!=null&&Number($('cfarGuard').value||5)!==Number(runS.cfar_guard))||(runS.cfar_alpha!=null&&Number($('cfarAlpha').value||3)!==Number(runS.cfar_alpha))||(runS.cfar_diff_threshold!=null&&Number($('ctDiffEntry').value||0)!==Number(runS.cfar_diff_threshold))||(runS.cfar_confirm_ticks!=null&&Number($('ctConfirm').value||1)!==Number(runS.cfar_confirm_ticks)));
   const dMin=Math.min.apply(null,mids),dMax=Math.max.apply(null,mids);
   const t0=q[0].ts,t1=q[q.length-1].ts||t0+1;
   const pad=(dMax-dMin)*.08||.5;
@@ -224,14 +230,13 @@ function drawTickChart(){
   q.forEach(t=>{if(t.ts<a-1||t.ts>b+1)return;const xx=X(t.ts),yy=y((t.bid+t.ask)/2);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});
   x.stroke();
   if($('cfarOn').checked){
-    const W=Math.max(2,Number($('cfarWindow').value||50)),G=Math.max(0,Number($('cfarGuard').value||0)),A=Math.max(0.1,Number($('cfarAlpha').value||3));
     const thr=[],cts=[];
     for(let i=0;i<mids.length;i++){
-      const end=i-G-1,start=end-W+1;
+      const end=i-RG-1,start=end-RW+1;
       if(start<0)continue;
       let s=0;for(let k=start;k<=end;k++)s+=mids[k];
-      const mean=s/W;let noise=0;for(let k=start;k<=end;k++)noise+=Math.abs(mids[k]-mean);
-      noise/=W;cts.push(q[i].ts);thr.push(mean+A*noise);
+      const mean=s/RW;let noise=0;for(let k=start;k<=end;k++)noise+=Math.abs(mids[k]-mean);
+      noise/=RW;cts.push(q[i].ts);thr.push(mean+RA*noise);
     }
     if(cts.length>1){
       x.strokeStyle='#ff4d6a';x.lineWidth=1.7;x.beginPath();st=false;
@@ -241,9 +246,9 @@ function drawTickChart(){
   }
   x.restore();
   x.fillStyle='#f5c451';x.textAlign='left';x.fillText('نمودار تیک (mid) · سیگنال+نویز',L+6,T+12);
-  if($('cfarOn').checked){x.fillStyle='#ff8a9b';x.fillText(`CFAR (آستانه قرمز) · W=${Number($('cfarWindow').value||50)} · G=${Number($('cfarGuard').value||0)} · α=${Number($('cfarAlpha').value||3)}`,L+6,T+26)}
+  if($('cfarOn').checked){x.fillStyle='#ff8a9b';x.fillText(`CFAR (آستانه قرمز) · W=${RW} · G=${RG} · α=${RA}${runS?' (تنظیمات اجرا)':''}`,L+6,T+26)}
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
-  $('tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
+  $('tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`)+(stale?' · ⚠ تنظیمات با اجرای فعلی فرق دارد — هاور/خط با تنظیمات اجرا محاسبه میشود':'');
   if(chartTrades&&chartTrades.length){
     x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
     for(const t of chartTrades){
@@ -270,7 +275,8 @@ function drawTickChart(){
   if(tickDrag){const x1=Math.max(L,Math.min(w-R,tickDrag.x0)),x2=Math.max(L,Math.min(w-R,tickDrag.x1)),y1=Math.max(T,Math.min(T+ph,tickDrag.y0)),y2=Math.max(T,Math.min(T+ph,tickDrag.y1));x.fillStyle='#6b9cff33';x.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.strokeStyle='#8db3ff';x.setLineDash([5,3]);x.strokeRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.setLineDash([])}
   if(tickHover){
     const hx=Math.max(L,Math.min(w-R,tickHover.x));
-    const tsAt=a+(hx-L)/Math.max(1e-9,pw)*(b-a);
+    let tsAt=a+(hx-L)/Math.max(1e-9,pw)*(b-a),snapNote='';
+    if(chartTrades&&chartTrades.length){outer:for(const t of chartTrades){for(const ets of[t.entry_ts,t.exit_ts]){if(ets>=a-1&&ets<=b+1&&Math.abs(X(ets)-hx)<=7){tsAt=ets;snapNote=ets===t.entry_ts?' · لحظهٔ ورود معامله':' · لحظهٔ خروج معامله';break outer}}}}
     let lo=0,hi2=q.length-1,bi=0;
     while(lo<=hi2){const mm=(lo+hi2)>>1;if(q[mm].ts<=tsAt){bi=mm;lo=mm+1}else hi2=mm-1}
     let idx=bi;
@@ -278,17 +284,15 @@ function drawTickChart(){
     const hq=q[idx],hmid=(hq.bid+hq.ask)/2;
     let ref=null;
     if($('cfarOn').checked){
-      const W=Math.max(2,Number($('cfarWindow').value||50)),G=Math.max(0,Number($('cfarGuard').value||0)),A=Math.max(0.1,Number($('cfarAlpha').value||3));
-      const end=idx-G-1,start=end-W+1;
-      if(start>=0){let s=0;for(let k=start;k<=end;k++)s+=mids[k];const mean=s/W;let nz=0;for(let k=start;k<=end;k++)nz+=Math.abs(mids[k]-mean);nz/=W;ref=mean+A*nz}
+      const end=idx-RG-1,start=end-RW+1;
+      if(start>=0){let s=0;for(let k=start;k<=end;k++)s+=mids[k];const mean=s/RW;let nz=0;for(let k=start;k<=end;k++)nz+=Math.abs(mids[k]-mean);nz/=RW;ref=mean+RA*nz}
     }
     x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
     x.strokeStyle='#8db3ff';x.lineWidth=1;x.setLineDash([4,3]);x.beginPath();x.moveTo(hx,T);x.lineTo(hx,T+ph);x.stroke();x.setLineDash([]);
     x.restore();
-    const gN=Math.max(1,Number($('ctDirN').value||4));
     const hg=idx>=gN?hmid-(q[idx-gN].bid+q[idx-gN].ask)/2:null;
     const gTxt=hg==null?'':` · گرادیان ${((hg>=0?'+':'')+fmtAvg(hg))}`;
-    const txt=ref==null?`تیک ${fmt(hmid,2)}${gTxt}`:`تیک ${fmt(hmid,2)} · CFAR ${fmt(ref,2)} · اختلاف ${((hmid-ref)>=0?'+':'')+fmtAvg(hmid-ref)} $${gTxt}`;
+    const txt=(ref==null?`تیک ${fmt(hmid,2)}${gTxt}`:`تیک ${fmt(hmid,2)} · CFAR ${fmt(ref,2)} · اختلاف ${((hmid-ref)>=0?'+':'')+fmtAvg(hmid-ref)} $${gTxt}`)+snapNote;
     x.font='10px ui-monospace,monospace';x.textAlign='left';
     const tw=x.measureText(txt).width;
     let lx=hx+8;if(lx+tw+10>w-R)lx=hx-8-tw-8;
@@ -577,6 +581,7 @@ function renderHourly(trades){const counts=Array(24).fill(0);for(const t of trad
 function chooseVariant(key,jump=true){const v=resultData?.variants.find(x=>x.key===key);if(!v)return;activeVariant=key;chartTrades=v.trades;applyChartBars();selectedTrade=null;renderMatrix();renderCards(v);renderHourly(v.trades);renderTradeTable(v.trades);$('inspector').textContent='یک معامله را از جدول انتخاب کن تا ورود، خروج، استاپ، زمان و سود/زیان آن نمایش داده شود.';if(jump&&chartBars.length){view.count=Math.min(view.count,chartBars.length);view.start=Math.max(0,chartBars.length-view.count)}draw()}
 function renderTradeTable(trades){if(!trades.length){$('tradeTable').innerHTML=`<div class="empty">${(resultData&&resultData.cfar_tick_mode)?'روی جریان تیک ثانیه هیچ معامله‌ای ثبت نشده است.':'این ترکیب هیچ معامله‌ای تولید نکرده است.'}</div>`;return}let h=`<table><thead><tr><th>#</th><th>زمان ورود (خام)</th><th>جهت</th><th>ورود</th><th>${(resultData&&resultData.cfar_tick_mode)?'خط CFAR (استاپ)':'استاپ'}</th><th>خروج</th><th>دلیل</th><th>خالص</th><th>R</th></tr></thead><tbody>`;for(let i=0;i<trades.length;i++){const t=trades[i];h+=`<tr data-i="${i}"><td>${i+1}</td><td dir="ltr">${utc(t.entry_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${fmt(t.stop,2)}</td><td>${fmt(t.exit,2)}</td><td>${t.reason==='stop'?'SL':t.reason==='data_end'?'پایان داده':t.reason==='line_cross'?'عبور از خط':t.reason==='gradient_flip'?'برگشت گرادیان':'پایان کندل'}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td></tr>`}h+='</tbody></table>';$('tradeTable').innerHTML=h;$('tradeTable').querySelectorAll('tbody tr').forEach(row=>row.onclick=()=>selectTrade(Number(row.dataset.i)))}
 function selectTrade(i){selectedTrade=i;const t=chartTrades[i];if(!t)return;let idx=barIndexFor(t.candle_ts);if(idx<0)idx=0;view.count=Math.min(view.count,chartBars.length);view.start=Math.max(0,Math.min(chartBars.length-view.count,idx-Math.floor(view.count/2)));$('tradeTable').querySelectorAll('tbody tr').forEach((r,n)=>r.classList.toggle('selected',n===i));$('inspector').textContent=`Trade #${i+1} · ${t.side.toUpperCase()} · ${t.reason==='stop'?'بسته‌شده با حد ضرر':t.reason==='data_end'?'بسته‌شده در پایان داده':t.reason==='line_cross'?'بسته‌شده با عبور از خط CFAR (تغییر علامت اختلاف)':t.reason==='gradient_flip'?'بسته‌شده با برگشت گرادیان (شیب G تیک علامتش عوض شده)':'بسته‌شده در انتهای کندل'}
+گرادیان: ورود ${t.entry_gradient!=null?fmt(t.entry_gradient,3):(t.entry_momentum!=null?fmt(t.entry_momentum,3):'—')} · خروج ${t.exit_gradient!=null?fmt(t.exit_gradient,3):'—'}
 ورود: ${fmt(t.entry,3)} @ ${utc(t.entry_ts,true)} (زمان خام)
 استاپِ ثابت‌شده در لحظهٔ ورود: ${fmt(t.stop,3)}
 خروج: ${fmt(t.exit,3)} @ ${utc(t.exit_ts,true)} (زمان خام)

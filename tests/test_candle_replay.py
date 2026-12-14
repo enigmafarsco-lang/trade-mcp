@@ -885,6 +885,7 @@ def test_tick_stream_gradient_flip_closes_trade():
     )
     t = r["trades"][0]
     assert t["side"] == "buy" and t["entry_gradient"] > 0
+    assert t["exit_gradient"] is not None and t["exit_gradient"] < 0  # the flip the engine saw
     assert t["reason"] == "gradient_flip"
     assert t["exit_ts"] == ticks[9].ts and abs(t["exit"] - 100.7) < 1e-9
     # B: mirror — sell on a falling gradient, rally turns the gradient positive
@@ -895,6 +896,7 @@ def test_tick_stream_gradient_flip_closes_trade():
     )
     t2 = r2["trades"][0]
     assert t2["side"] == "sell" and t2["entry_gradient"] < 0
+    assert t2["exit_gradient"] is not None and t2["exit_gradient"] > 0
     assert t2["reason"] == "gradient_flip"
     assert t2["exit_ts"] == ticks2[9].ts
     # C: gradient falling to exactly zero is not a flip -> trade stays open
@@ -904,6 +906,7 @@ def test_tick_stream_gradient_flip_closes_trade():
         cfar_thresholds=[100.05] * len(ticks3), direction_lookback_ticks=4,
     )
     assert r3["trades"][0]["reason"] == "data_end"
+    assert r3["trades"][0]["exit_gradient"] == 0.0  # flat plateau at the last tick
 
 
 def test_tick_stream_confirm_ticks_requires_n_consecutive():
