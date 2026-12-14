@@ -53,6 +53,12 @@ def _parse_settings(payload: dict) -> dict:
         "max_entry_pct": float(payload.get("max_entry_pct", 100.0)),
         "confirm_ticks": int(payload.get("confirm_ticks", 0)),
         "min_entry_delay_seconds": float(payload.get("min_entry_delay_seconds", 0.0)),
+        "min_entry_tick": int(payload.get("min_entry_tick") or 0),
+        "min_instant_speed": float(payload.get("min_instant_speed") or 0) or None,
+        "min_instant_speed_from_tick": int(payload.get("min_instant_speed_from_tick") or 1),
+        "avg_speed_from_tick": int(payload.get("avg_speed_from_tick") or 0),
+        "avg_speed_to_tick": int(payload.get("avg_speed_to_tick") or 0),
+        "min_avg_speed": float(payload.get("min_avg_speed") or 0) or None,
     }
 
 

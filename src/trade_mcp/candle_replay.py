@@ -370,6 +370,12 @@ def replay_one_candle(
     allowed_windows: list[tuple[int, int]] | None = None,
     max_entry_pct: float = 100.0, confirm_ticks: int = 0,
     min_entry_delay_seconds: float = 0.0,
+    min_entry_tick: int = 0,
+    min_instant_speed: float | None = None,
+    min_instant_speed_from_tick: int = 1,
+    avg_speed_from_tick: int = 0,
+    avg_speed_to_tick: int = 0,
+    min_avg_speed: float | None = None,
     timeframe_seconds: int | None = None,
 ) -> dict[str, Any]:
     """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks.
@@ -388,6 +394,14 @@ def replay_one_candle(
     passed since the candle opened (measured on tick timestamps), so the opening
     flurry cannot trigger; it gates entries only — extremes, ATR context and
     open-position stop handling are untouched.
+    Candle-trade module (all off by default): min_entry_tick delays entries
+    until the Nth tick of the candle (1-based); min_instant_speed requires the
+    signed per-tick mid speed (price/s, positive = up) scaled by the trade
+    direction to clear the bar from min_instant_speed_from_tick onward;
+    min_avg_speed requires the mean of those directional per-tick speeds over
+    ticks avg_speed_from_tick..avg_speed_to_tick (0 end = up to the current
+    tick) to clear the bar. Entry direction follows the candle body; the exit
+    stays candle-end (bar_close) and one trade per candle is kept.
     allowed_windows gates ENTRIES only (chart-clock minute-of-day windows as
     (start, end) pairs; end <= start wraps past midnight, start == end means
     the whole day); candles outside every window are skipped entirely, ATR
@@ -425,6 +439,16 @@ def replay_one_candle(
         raise ValueError("confirm_ticks must be an integer 0..50")
     if min_entry_delay_seconds < 0:
         raise ValueError("min_entry_delay_seconds must be >= 0")
+    if isinstance(min_entry_tick, bool) or not isinstance(min_entry_tick, int) or min_entry_tick < 0:
+        raise ValueError("min_entry_tick must be an integer >= 0")
+    if min_instant_speed_from_tick < 1:
+        raise ValueError("min_instant_speed_from_tick must be >= 1")
+    if avg_speed_from_tick < 0 or avg_speed_to_tick < 0:
+        raise ValueError("avg speed tick window must be >= 0")
+    if min_instant_speed is not None and min_instant_speed < 0:
+        raise ValueError("min_instant_speed must be >= 0")
+    if min_avg_speed is not None and min_avg_speed < 0:
+        raise ValueError("min_avg_speed must be >= 0")
     if max_entry_pct < 100 and not timeframe_seconds:
         raise ValueError("timeframe_seconds is required when max_entry_pct < 100")
 
@@ -456,6 +480,8 @@ def replay_one_candle(
         entry_body = 0.0
         entry_span = 0.0
         entry_speed: float | None = None
+        inst: float | None = None
+        avg: float | None = None
         confirm_streak = 0
         confirm_side = 0
 
@@ -467,6 +493,8 @@ def replay_one_candle(
             if entry_tick is None:
                 if min_entry_delay_seconds > 0 and (tick.ts - candle.ts) < min_entry_delay_seconds:
                     continue  # opening phase suppressed; entries only after the delay
+                if min_entry_tick and (position + 1) < min_entry_tick:
+                    continue  # entries only from the Nth tick of the candle onward
                 if max_entry_pct < 100 and (tick.ts - candle.ts) * 100.0 / float(timeframe_seconds) > max_entry_pct:
                     continue  # entry window for this candle has closed
                 if body_model == "absolute":
@@ -494,6 +522,36 @@ def replay_one_candle(
                     entry_speed = (last_mid - first_mid) / elapsed
                     if abs(entry_speed) < minimum_speed:
                         continue  # this push is not fast enough; a later tick may qualify
+                tick_no = position + 1  # 1-based tick number inside the candle
+                inst = None
+                avg = None
+                if min_instant_speed:
+                    if position < 1:
+                        continue  # no prior tick to measure the first quote
+                    prev_tick = candle.ticks[position - 1]
+                    dt = tick.ts - prev_tick.ts
+                    if dt <= 0:
+                        continue
+                    inst = ((tick.bid + tick.ask) - (prev_tick.bid + prev_tick.ask)) / 2.0 / dt
+                    if inst * this_side < min_instant_speed:
+                        continue  # per-tick speed is short of the bar in trade direction
+                if min_avg_speed:
+                    if avg_speed_to_tick and tick_no < avg_speed_to_tick:
+                        continue  # chosen average window has not ended yet
+                    from_no = max(2, avg_speed_from_tick)
+                    to_no = min(avg_speed_to_tick or tick_no, tick_no)
+                    window_vals: list[float] = []
+                    for k in range(from_no, to_no + 1):
+                        tk = candle.ticks[k - 1]
+                        pk = candle.ticks[k - 2]
+                        dt = tk.ts - pk.ts
+                        if dt > 0:
+                            window_vals.append(((tk.bid + tk.ask) - (pk.bid + pk.ask)) / 2.0 / dt)
+                    if not window_vals:
+                        continue
+                    avg = sum(window_vals) / len(window_vals)
+                    if avg * this_side < min_avg_speed:
+                        continue  # average directional speed is short of the bar
                 side = "buy" if body > 0 else "sell"
                 entry_tick = tick
                 entry_pos = position
@@ -539,6 +597,8 @@ def replay_one_candle(
             "net_usd": round(net_usd, 4), "initial_risk_usd": round(initial_risk, 4),
             "r_multiple": round(net_usd / initial_risk, 4) if initial_risk > 0 else None,
             "entry_tick_index": entry_pos, "entry_speed": round(entry_speed, 6) if entry_speed is not None else None,
+            "entry_instant_speed": round(inst, 6) if inst is not None else None,
+            "entry_avg_speed": round(avg, 6) if avg is not None else None,
             "speed_lookback_ticks": speed_lookback_ticks if speed_filter_enabled else None,
             "body_at_entry": round(entry_body, 5),
             "body_ratio_at_entry": round(entry_body / entry_span, 4) if entry_span > 0 else None,

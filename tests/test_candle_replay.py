@@ -480,3 +480,47 @@ def test_entry_delay_rejects_negative() -> None:
             candles, body_model="absolute", stop_model="prior_atr",
             min_entry_delay_seconds=-1,
         )
+
+
+def test_candle_trade_module_delays_entry_to_requested_tick() -> None:
+    candles = [Candle(i * 60, 100, 100.4, 99.9, 100.1, 0.2, []) for i in range(14)]
+    start = 14 * 60
+    candles.append(Candle(start, 100, 101.7, 99.9, 101.5, 0.2, [
+        Tick(start + 1, 100.0, 100.2),
+        Tick(start + 2, 100.5, 100.7),   # body 0.5 clears 0.4*ATR(0.5)=0.2 at tick 2
+        Tick(start + 3, 101.0, 101.2),
+    ]))
+    base = dict(body_model="absolute", stop_model="prior_atr", body_threshold=0.4,
+                lot=0.01, usd_per_price_unit_per_lot=100)
+    early = replay_one_candle(candles, **base)
+    assert early["trades"][0]["entry_tick_index"] == 1  # 0-based position of tick 2
+    delayed = replay_one_candle(candles, min_entry_tick=3, **base)
+    assert delayed["trades"][0]["entry_tick_index"] == 2  # waits for the 3rd tick
+
+
+def test_candle_trade_module_speed_gates() -> None:
+    candles = [Candle(i * 60, 100, 100.4, 99.9, 100.1, 0.2, []) for i in range(14)]
+    start = 14 * 60
+    candles.append(Candle(start, 100, 101.7, 99.9, 101.5, 0.2, [
+        Tick(start + 1, 100.0, 100.2),
+        Tick(start + 2, 100.5, 100.7),   # instant speed = 0.5/1s = 0.5 $/s (up)
+        Tick(start + 3, 101.0, 101.2),
+    ]))
+    base = dict(body_model="absolute", stop_model="prior_atr", body_threshold=0.4,
+                lot=0.01, usd_per_price_unit_per_lot=100)
+    # bar too high for the measured 0.5 $/s push -> no entry at all
+    blocked = replay_one_candle(candles, min_instant_speed=0.6, **base)
+    assert blocked["trades"] == []
+    # bar clears at tick 2 (speed 0.5) -> entry recorded with the measured speed
+    ok = replay_one_candle(candles, min_instant_speed=0.5, **base)
+    assert ok["trades"][0]["entry_instant_speed"] == pytest.approx(0.5)
+    # average window ticks 2..3 = mean(0.5, 0.5) = 0.5 -> clears 0.4
+    avg_ok = replay_one_candle(
+        candles, avg_speed_from_tick=2, avg_speed_to_tick=3, min_avg_speed=0.4, **base)
+    assert avg_ok["trades"][0]["entry_avg_speed"] == pytest.approx(0.5)
+    # window not finished until tick 3 -> entry moves to tick 3
+    avg_late = replay_one_candle(
+        candles, avg_speed_from_tick=2, avg_speed_to_tick=3, min_avg_speed=0.1, **base)
+    assert avg_late["trades"][0]["entry_tick_index"] == 2
+    with pytest.raises(ValueError, match="min_entry_tick"):
+        replay_one_candle(candles, min_entry_tick=-1, **base)
