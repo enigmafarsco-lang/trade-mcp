@@ -475,6 +475,7 @@ def replay_tick_stream(
     cfar_guard: int = 5,
     cfar_alpha: float = 3.0,
     cfar_thresholds: Sequence[float | None] | None = None,
+    direction_lookback_ticks: int = 4,
     lot: float = 0.01,
     usd_per_price_unit_per_lot: float = 100.0,
     commission_round_turn_per_lot: float = 0.0,
@@ -483,7 +484,10 @@ def replay_tick_stream(
     """Pure tick-second strategy: trade the raw quote stream, never candles.
 
     Entry: the first tick whose |mid - CFAR line| >= cfar_diff_threshold opens a
-    trade (mid above the line -> buy at ask, below -> sell at bid). Exit: the
+    trade; the SIDE comes from the mid-price change over the last
+    direction_lookback_ticks ticks (net change up -> buy at ask, net change down
+    -> sell at bid, flat -> wait), NOT from which side of the CFAR line the
+    price sits on. Exit: the
     first later tick whose absolute difference drops under
     cfar_exit_diff_threshold (default: the entry threshold; set it smaller for a
     hysteresis band) closes at the opposite side of the spread; a position still
@@ -505,6 +509,8 @@ def replay_tick_stream(
         raise ValueError("cfar_guard must be an integer >= 0")
     if cfar_alpha < 0.1:
         raise ValueError("cfar_alpha must be >= 0.1")
+    if isinstance(direction_lookback_ticks, bool) or not isinstance(direction_lookback_ticks, int) or direction_lookback_ticks < 1:
+        raise ValueError("direction_lookback_ticks must be an integer >= 1")
     if lot <= 0 or usd_per_price_unit_per_lot <= 0 or commission_round_turn_per_lot < 0:
         raise ValueError("lot and contract value must be positive; commission cannot be negative")
     if not ticks:
@@ -517,7 +523,8 @@ def replay_tick_stream(
     trades: list[dict[str, Any]] = []
 
     def close_trade(entry_tick: Tick, entry_price: float, entry_pos: int, side: str,
-                    stop: float, exit_tick: Tick, exit_price: float, reason: str) -> None:
+                    stop: float, exit_tick: Tick, exit_price: float, reason: str,
+                    momentum: float = 0.0) -> None:
         move = (float(exit_price) - entry_price) * (1 if side == "buy" else -1)
         gross_usd = move * usd_per_price_unit_per_lot * lot
         commission = commission_round_turn_per_lot * lot
@@ -533,6 +540,8 @@ def replay_tick_stream(
             "net_usd": round(net_usd, 4), "initial_risk_usd": round(initial_risk, 4),
             "r_multiple": round(net_usd / initial_risk, 4) if initial_risk > 0 else None,
             "entry_tick_index": entry_pos, "entry_speed": None,
+            "direction_lookback_ticks": direction_lookback_ticks,
+            "entry_momentum": round(momentum, 5),
             "entry_instant_speed": None, "entry_avg_speed": None,
             "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
         })
@@ -542,26 +551,38 @@ def replay_tick_stream(
     open_pos = 0
     side: str | None = None
     stop = 0.0
+    entry_momentum = 0.0
     for i, tick in enumerate(ticks):
         ref = thr[i]
         if ref is None:
             continue  # warm-up: the CFAR line is not defined yet
-        diff = (tick.bid + tick.ask) / 2.0 - ref
+        mid = (tick.bid + tick.ask) / 2.0
+        diff = mid - ref
         if open_tick is None:
             if abs(diff) < cfar_diff_threshold:
                 continue
-            side = "buy" if diff > 0 else "sell"
+            if i < direction_lookback_ticks:
+                continue  # not enough history for the direction yet
+            prev_mid = (ticks[i - direction_lookback_ticks].bid + ticks[i - direction_lookback_ticks].ask) / 2.0
+            momentum = mid - prev_mid
+            if momentum > 0:
+                side = "buy"
+            elif momentum < 0:
+                side = "sell"
+            else:
+                continue  # flat: no direction
             open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
+            entry_momentum = momentum
             stop = ref  # the CFAR line itself is the stop reference
             continue
         if abs(diff) < exit_thr:
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
-                        tick.bid if side == "buy" else tick.ask, "stop")
+                        tick.bid if side == "buy" else tick.ask, "stop", entry_momentum)
             open_tick = None
     if open_tick is not None and side is not None:
         last = ticks[-1]
         close_trade(open_tick, open_price, open_pos, side, stop, last,
-                    last.bid if side == "buy" else last.ask, "data_end")
+                    last.bid if side == "buy" else last.ask, "data_end", entry_momentum)
     return {"trades": trades, "summary": _summary(trades)}
 
 
@@ -589,6 +610,7 @@ def replay_one_candle(
     cfar_guard: int = 5,
     cfar_alpha: float = 3.0,
     cfar_thresholds: list[float | None] | None = None,
+    direction_lookback_ticks: int = 4,
     timeframe_seconds: int | None = None,
 ) -> dict[str, Any]:
     """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks.
@@ -636,6 +658,7 @@ def replay_one_candle(
             cfar_guard=cfar_guard,
             cfar_alpha=cfar_alpha,
             cfar_thresholds=cfar_thresholds,
+            direction_lookback_ticks=direction_lookback_ticks,
             lot=lot,
             usd_per_price_unit_per_lot=usd_per_price_unit_per_lot,
             commission_round_turn_per_lot=commission_round_turn_per_lot,
@@ -916,6 +939,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             cfar_guard=5 if settings.get("cfar_guard") is None else int(settings.get("cfar_guard")),
             cfar_alpha=float(settings.get("cfar_alpha") or 3),
             cfar_thresholds=settings.get("cfar_thresholds"),
+            direction_lookback_ticks=int(settings.get("direction_lookback_ticks") or 4),
             lot=float(settings.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(settings.get("usd_per_price_unit_per_lot", 100.0)),
             commission_round_turn_per_lot=float(settings.get("commission_round_turn_per_lot", 0.0)),
@@ -1010,6 +1034,7 @@ def report_matrix(
             cfar_guard=5 if base.get("cfar_guard") is None else int(base.get("cfar_guard")),
             cfar_alpha=float(base.get("cfar_alpha") or 3),
             cfar_thresholds=base.get("cfar_thresholds"),
+            direction_lookback_ticks=int(base.get("direction_lookback_ticks") or 4),
             lot=float(base.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(base.get("usd_per_price_unit_per_lot", 100.0)),
             commission_round_turn_per_lot=float(base.get("commission_round_turn_per_lot", 0.0)),

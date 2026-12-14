@@ -69,6 +69,11 @@ def _parse_settings(payload: dict) -> dict:
         "cfar_window": int(payload.get("cfar_window") or 50),
         "cfar_guard": 5 if payload.get("cfar_guard") is None else int(payload.get("cfar_guard")),
         "cfar_alpha": float(payload.get("cfar_alpha") or 3),
+        "direction_lookback_ticks": (
+            int(payload["direction_lookback_ticks"])
+            if payload.get("direction_lookback_ticks") is not None
+            else 4
+        ),
     }
 
 

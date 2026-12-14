@@ -593,17 +593,17 @@ def test_cfar_trade_mode_entry_exit_direction_and_passthrough():
     )
     result = replay_one_candle([candle], **kwargs)
     trades = result["trades"]
-    # tick-stream mode: the swing below the shifted line opens a second trade
-    # right after the stop — no one-trade-per-candle limit applies
-    assert len(trades) == 2
-    t, t2 = trades
-    assert t["side"] == "buy"          # mid 102.05 > threshold 100 -> خرید
+    # side now comes from the 4-tick mid change: tick 10 is a clear up-move -> buy;
+    # tick 12 is flat vs 4 ticks earlier -> no second entry (direction = momentum)
+    assert len(trades) == 1
+    t = trades[0]
+    assert t["side"] == "buy"          # up-move over N ticks -> خرید
     assert t["reason"] == "stop"       # came back within 1.0 of the line
     assert abs(t["stop"] - 100.05) < 1e-9  # the CFAR line (flat mid incl. spread) is the stop level
     assert t["entry"] > 102.0          # buy fills at ask
     assert t["exit"] < t["entry"]
-    assert t2["side"] == "sell"        # tick 12 dips below the shifted line -> فروش
-    assert t2["reason"] == "data_end"
+    assert t["direction_lookback_ticks"] == 4
+    assert t["entry_momentum"] > 0
     # a precomputed threshold array must produce the identical trade
     pre = compute_cfar_thresholds(ticks, window=5, guard=1, alpha=3.0)
     result2 = replay_one_candle([candle], cfar_thresholds=pre, **kwargs)
@@ -769,3 +769,60 @@ def test_tick_stream_multi_trade_and_cross_candle_hold():
     assert t2["entry_tick_index"] == 260 and t2["entry_ts"] == ticks[260].ts
     assert t2["reason"] == "data_end" and t2["exit_ts"] == ticks[-1].ts
     assert t2["side"] == "buy"
+
+def test_tick_stream_direction_from_n_tick_momentum():
+    from trade_mcp.candle_replay import replay_tick_stream
+    # flat CFAR line at mid 100.05 -> diff == bid - 100
+    # A: price ABOVE the line but FALLING over 4 ticks -> sell (not buy)
+    ticks = _cfar_ticks([100.6, 100.5, 100.4, 100.3, 100.25])
+    r = replay_tick_stream(
+        ticks, cfar_diff_threshold=0.2, cfar_exit_diff_threshold=0.1,
+        cfar_thresholds=[100.05] * len(ticks), direction_lookback_ticks=4,
+    )
+    t = r["trades"][0]
+    assert t["side"] == "sell"          # نزولی -> فروش even though mid is above the line
+    assert t["entry_momentum"] < 0
+    # B: price BELOW the line but RISING over 4 ticks -> buy (not sell)
+    ticks2 = _cfar_ticks([99.4, 99.5, 99.6, 99.7, 99.75])
+    r2 = replay_tick_stream(
+        ticks2, cfar_diff_threshold=0.2, cfar_exit_diff_threshold=0.1,
+        cfar_thresholds=[100.05] * len(ticks2), direction_lookback_ticks=4,
+    )
+    t2 = r2["trades"][0]
+    assert t2["side"] == "buy"          # صعودی -> خرید even though mid is below the line
+    assert t2["entry_momentum"] > 0
+    # C: flat mid over the lookback -> no direction, no trade
+    ticks3 = _cfar_ticks([100.6, 100.6, 100.6, 100.6, 100.6])
+    r3 = replay_tick_stream(
+        ticks3, cfar_diff_threshold=0.2, cfar_exit_diff_threshold=0.1,
+        cfar_thresholds=[100.05] * len(ticks3), direction_lookback_ticks=4,
+    )
+    assert r3["trades"] == []
+    # D: N=1 uses the single last tick change
+    ticks4 = _cfar_ticks([100.6, 100.55, 100.5, 100.45, 100.4])
+    r4 = replay_tick_stream(
+        ticks4, cfar_diff_threshold=0.2, cfar_exit_diff_threshold=0.1,
+        cfar_thresholds=[100.05] * len(ticks4), direction_lookback_ticks=1,
+    )
+    assert r4["trades"][0]["side"] == "sell"
+
+
+def test_tick_stream_direction_lookback_validation():
+    import pytest
+    from trade_mcp.candle_replay import replay_tick_stream
+    ticks = _cfar_ticks([100.0] * 10)
+    with pytest.raises(ValueError, match="direction_lookback_ticks"):
+        replay_tick_stream(ticks, cfar_diff_threshold=0.5, direction_lookback_ticks=0)
+    with pytest.raises(ValueError, match="direction_lookback_ticks"):
+        replay_tick_stream(ticks, cfar_diff_threshold=0.5, direction_lookback_ticks=True)
+
+
+def test_studio_parse_settings_maps_direction_lookback():
+    import importlib.util
+    import pathlib
+    script = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "candle_replay_studio.py"
+    spec = importlib.util.spec_from_file_location("crs_dir_settings_test", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod._parse_settings({"direction_lookback_ticks": 7})["direction_lookback_ticks"] == 7
+    assert mod._parse_settings({})["direction_lookback_ticks"] == 4
