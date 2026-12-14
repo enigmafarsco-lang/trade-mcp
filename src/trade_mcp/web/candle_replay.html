@@ -111,7 +111,7 @@
         <div id="pickSection" style="display:none">
           <div class="pick-head"><span id="pickMeta">—</span><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label><input type="checkbox" id="showAvg"> نمایش نمودار سرعت متوسط</label><label><input type="checkbox" id="showBars" checked> میلههای سرعت لحظهای</label><label><input type="checkbox" id="gridTicks"> grid عمودی تیکها</label><button id="resetSubZoom" style="padding:4px 10px;font-size:12px">بازنشانی زوم نمودارها</button></div></div>
           <div class="sub-charts">
-            <div class="sub-chart"><h3>نمودار تیک (mid قیمت) · بازهٔ انتخاب‌شده</h3><div class="cbox"><canvas id="tickChart"></canvas></div><div class="sub-foot" id="tickFoot">—</div></div>
+            <div class="sub-chart"><h3>نمودار تیک (mid قیمت) · بازهٔ انتخاب‌شده</h3><div class="cbox"><canvas id="tickChart"></canvas></div><div class="sub-foot" id="tickFoot">—</div><div id="staleNote" style="display:none;margin-top:4px;padding:6px 8px;border:1px solid #b45309;border-radius:6px;background:rgba(180,83,9,.12);color:#f8b04c;font-size:12px"></div></div>
             <div class="sub-chart"><h3>نمودار سرعت لحظهای تیک ($/تیک · میلهای · بالای صفر=مثبت)</h3><div class="cbox"><canvas id="speedChart"></canvas></div><div class="sub-foot" id="speedFoot">—</div></div>
           </div>
           <div id="pickTrades" style="margin-top:10px"></div>
@@ -188,7 +188,7 @@ async function refreshPickPanel(){
   try{
     const r=await fetch('/api/selection',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({start_ts:pickRange.start,end_ts:pickRange.end})}),j=await r.json();
     if(!r.ok)return;
-    pickedData=j;drawSubCharts(j.quotes||[]);renderPickTrades(j);
+    pickedData=j;drawSubCharts(j.quotes||[],true);renderPickTrades(j);
   }catch(e){}
 }
 async function refreshSelectionDialog(){
@@ -202,19 +202,17 @@ async function refreshSelectionDialog(){
   }catch(e){}
 }
 function subChartSetup(cv){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=Math.max(1,Math.round(r.width*d));cv.height=Math.max(1,Math.round(r.height*d));const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);return {x,w:r.width,h:r.height}}
-function drawSubCharts(quotes){pickQuotes=quotes;tickView=null;speedView=null;tickDrag=null;speedDrag=null;hiLight=null;tickHover=null;if(chartBars.length)draw();drawTickChart();drawSpeedChart()}
+function drawSubCharts(quotes,keepViews){pickQuotes=quotes;if(!keepViews){tickView=null;speedView=null}tickDrag=null;speedDrag=null;hiLight=null;tickHover=null;if(chartBars.length)draw();drawTickChart();drawSpeedChart()}
 let tickView=null,speedView=null,tickDrag=null,speedDrag=null,tickMap=null,speedMap=null,hiLight=null,tickHover=null;
 function drawTickChart(){
   const cv=$('tickChart');const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
   const q=pickQuotes;if(!q.length){x.fillStyle='#8394ae';x.font='13px Tahoma';x.textAlign='center';x.fillText('quote در این بازه نیست',w/2,h/2);return}
   const L=8,R=64,T=10,B=22,pw=Math.max(1,w-L-R),ph=Math.max(1,h-T-B);
   const mids=q.map(t=>(t.bid+t.ask)/2);
-  const runS=(resultData&&resultData.replay_settings)||null;
-  const RW=runS&&runS.cfar_window!=null?Math.max(2,Number(runS.cfar_window)):Math.max(2,Number($('cfarWindow').value||50));
-  const RG=runS&&runS.cfar_guard!=null?Math.max(0,Number(runS.cfar_guard)):Math.max(0,Number($('cfarGuard').value||0));
-  const RA=runS&&runS.cfar_alpha!=null?Math.max(0.1,Number(runS.cfar_alpha)):Math.max(0.1,Number($('cfarAlpha').value||3));
-  const gN=runS&&runS.direction_lookback_ticks!=null?Math.max(1,Number(runS.direction_lookback_ticks)):Math.max(1,Number($('ctDirN').value||4));
-  const stale=runS&&((runS.direction_lookback_ticks!=null&&Number($('ctDirN').value||4)!==Number(runS.direction_lookback_ticks))||(runS.cfar_window!=null&&Number($('cfarWindow').value||50)!==Number(runS.cfar_window))||(runS.cfar_guard!=null&&Number($('cfarGuard').value||5)!==Number(runS.cfar_guard))||(runS.cfar_alpha!=null&&Number($('cfarAlpha').value||3)!==Number(runS.cfar_alpha))||(runS.cfar_diff_threshold!=null&&Number($('ctDiffEntry').value||0)!==Number(runS.cfar_diff_threshold))||(runS.cfar_confirm_ticks!=null&&Number($('ctConfirm').value||1)!==Number(runS.cfar_confirm_ticks)));
+  const RW=Math.max(2,Number($('cfarWindow').value||50));
+  const RG=Math.max(0,Number($('cfarGuard').value||0));
+  const RA=Math.max(0.1,Number($('cfarAlpha').value||3));
+  const gN=Math.max(1,Number($('ctDirN').value||4));
   const dMin=Math.min.apply(null,mids),dMax=Math.max.apply(null,mids);
   const t0=q[0].ts,t1=q[q.length-1].ts||t0+1;
   const pad=(dMax-dMin)*.08||.5;
@@ -246,9 +244,9 @@ function drawTickChart(){
   }
   x.restore();
   x.fillStyle='#f5c451';x.textAlign='left';x.fillText('نمودار تیک (mid) · سیگنال+نویز',L+6,T+12);
-  if($('cfarOn').checked){x.fillStyle='#ff8a9b';x.fillText(`CFAR (آستانه قرمز) · W=${RW} · G=${RG} · α=${RA}${runS?' (تنظیمات اجرا)':''}`,L+6,T+26)}
+  if($('cfarOn').checked){x.fillStyle='#ff8a9b';x.fillText(`CFAR (آستانه قرمز) · W=${RW} · G=${RG} · α=${RA}`,L+6,T+26)}
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
-  $('tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`)+(stale?' · ⚠ تنظیمات با اجرای فعلی فرق دارد — هاور/خط با تنظیمات اجرا محاسبه میشود':'');
+  $('tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
   if(chartTrades&&chartTrades.length){
     x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
     for(const t of chartTrades){
@@ -276,7 +274,7 @@ function drawTickChart(){
   if(tickHover){
     const hx=Math.max(L,Math.min(w-R,tickHover.x));
     let tsAt=a+(hx-L)/Math.max(1e-9,pw)*(b-a),snapNote='';
-    if(chartTrades&&chartTrades.length){outer:for(const t of chartTrades){for(const ets of[t.entry_ts,t.exit_ts]){if(ets>=a-1&&ets<=b+1&&Math.abs(X(ets)-hx)<=7){tsAt=ets;snapNote=ets===t.entry_ts?' · لحظهٔ ورود معامله':' · لحظهٔ خروج معامله';break outer}}}}
+    if(chartTrades&&chartTrades.length){outer:for(let ti=0;ti<chartTrades.length;ti++){const t=chartTrades[ti];for(const ets of[t.entry_ts,t.exit_ts]){if(ets>=a-1&&ets<=b+1&&Math.abs(X(ets)-hx)<=7){tsAt=ets;const isEnt=ets===t.entry_ts,eg=isEnt?t.entry_gradient:t.exit_gradient;snapNote=` · لحظهٔ ${isEnt?'ورود':'خروج'} معامله #${ti+1}${eg!=null?' · گرادیان اجرا '+fmt(eg,3):''}`;break outer}}}}
     let lo=0,hi2=q.length-1,bi=0;
     while(lo<=hi2){const mm=(lo+hi2)>>1;if(q[mm].ts<=tsAt){bi=mm;lo=mm+1}else hi2=mm-1}
     let idx=bi;
@@ -379,6 +377,8 @@ function highlightCandleAt(ts){
   setStatus(`هایلایت روی چارت: کندلِ شروع ${utc(bar[0],true)} (زمان خام) — ناحیهٔ طلایی همان کندلی است که روی نمودار فرعی دابل-کلیک کردی.`,'state-ok');
 }
 $('resetSubZoom').onclick=()=>{if(pickedData)drawSubCharts(pickQuotes)};
+function refreshStaleNote(){const el2=$('staleNote');if(!el2)return;const rs=(resultData&&resultData.replay_settings)||null;const bad=rs&&((rs.direction_lookback_ticks!=null&&Number($('ctDirN').value||4)!==Number(rs.direction_lookback_ticks))||(rs.cfar_window!=null&&Number($('cfarWindow').value||50)!==Number(rs.cfar_window))||(rs.cfar_guard!=null&&Number($('cfarGuard').value||5)!==Number(rs.cfar_guard))||(rs.cfar_alpha!=null&&Number($('cfarAlpha').value||3)!==Number(rs.cfar_alpha))||(rs.cfar_diff_threshold!=null&&Number($('ctDiffEntry').value||0)!==Number(rs.cfar_diff_threshold))||(rs.cfar_confirm_ticks!=null&&Number($('ctConfirm').value||1)!==Number(rs.cfar_confirm_ticks)));if(bad){el2.style.display='block';el2.textContent='\u26a0 خط و هاور با تنظیمات فعلی رسم میشوند؛ معاملات جدول با تنظیمات آخرین اجرا ساخته شده‌اند \u2014 برای هماهنگی دوباره اجرا کن.'}else{el2.style.display='none'}}
+['cfarWindow','cfarGuard','cfarAlpha','ctDirN','ctDiffEntry','ctDiffExit','ctConfirm'].forEach(id=>{const el2=$(id);if(el2)el2.addEventListener('input',()=>{refreshStaleNote();if(pickedData&&pickQuotes.length)drawTickChart()})});
 function renderPickTrades(j){
   const tickMode=!!(resultData&&resultData.cfar_tick_mode);
   const v=(j.variants||[]).find(x=>x.key===activeVariant)||(j.variants||[])[0];
@@ -516,7 +516,7 @@ function cfarDiagShow(j){
   const el=$('cfarDiag');el.innerHTML=L.join('<br>');el.style.display='block';
   $('cfarDiagApply').onclick=()=>{$('ctDiffEntry').value=sugE;$('ctDiffExit').value=sugX;cfarDiagClear();$('run').click()};
 }
-$('run').onclick=async()=>{if(!statusData)return;const btn=$('run');btn.disabled=true;btn.textContent='در حال بازپخش…';cfarDiagClear();setStatus($('ctEnabled').checked&&$('ctMode').value==='cfar'?'در حال اجرای معامله روی جریان تیک ثانیه — همهٔ تیک‌ها، بدون محدودیت کندل/ساعت…':`بازپخش ${$('timeframe').value} روی تیک‌های مرتب‌شده…`);try{const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings())}),j=await r.json();if(!r.ok)throw Error(j.error);resultData=j;$('selectRange').disabled=false;$('pickCandle').disabled=false;setSelectionMode(false);activeVariant=j.variants[0]?.key||null;selectedTrade=null;view.start=0;view.count=Math.min(350,j.candles.length);try{await ensureDisplayBars()}catch(e){}render();if($('chartTf').value!==j.timeframe&&chartBars.length){view.start=Math.max(0,chartBars.length-view.count);render()}if($('ctEnabled').checked&&$('ctMode').value==='cfar'&&!j.cfar_tick_mode){setStatus('⚠ نسخهٔ سرور قدیمی است و حالت معامله روی تیک را نمی‌شناسد — سرور را با دستور جدید متوقف و دوباره اجرا کن، صفحه را تازه (Ctrl+F5) کن و دوباره «معامله روی تیک» را بزن.','state-error');return}setStatus(`${j.filename} · ${j.candles.length.toLocaleString('en')} کندل کامل · ${j.cfar_tick_mode?j.variants[0].summary.trades.toLocaleString('en')+' معامله روی جریان تیک ثانیه (کندل/ساعت شرط نیست)':j.variants.reduce((a,v)=>a+v.summary.trades,0).toLocaleString('en')+' ثبت معامله در چهار ترکیب'} · سفارش=۰`,'state-ok');if(j.cfar_diag&&$('ctEnabled').checked&&$('ctMode').value==='cfar'&&!j.variants.reduce((a,v)=>a+v.summary.trades,0)){cfarDiagShow(j)}refreshPickPanel();refreshSelectionDialog()}catch(e){setStatus(e.message,'state-error')}finally{btn.disabled=false;btn.textContent='اجرای چهار ترکیب'}};
+$('run').onclick=async()=>{if(!statusData)return;const btn=$('run');btn.disabled=true;btn.textContent='در حال بازپخش…';cfarDiagClear();setStatus($('ctEnabled').checked&&$('ctMode').value==='cfar'?'در حال اجرای معامله روی جریان تیک ثانیه — همهٔ تیک‌ها، بدون محدودیت کندل/ساعت…':`بازپخش ${$('timeframe').value} روی تیک‌های مرتب‌شده…`);try{const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings())}),j=await r.json();if(!r.ok)throw Error(j.error);resultData=j;refreshStaleNote();$('selectRange').disabled=false;$('pickCandle').disabled=false;setSelectionMode(false);activeVariant=j.variants[0]?.key||null;selectedTrade=null;if(!chartBars.length){view.start=0;view.count=Math.min(350,j.candles.length)}else{view.count=Math.max(20,Math.min(view.count,Math.max(20,j.candles.length)));view.start=Math.max(0,Math.min(view.start,Math.max(0,j.candles.length-view.count)))}try{await ensureDisplayBars()}catch(e){}render();if($('chartTf').value!==j.timeframe&&chartBars.length){view.start=Math.max(0,chartBars.length-view.count);render()}if($('ctEnabled').checked&&$('ctMode').value==='cfar'&&!j.cfar_tick_mode){setStatus('⚠ نسخهٔ سرور قدیمی است و حالت معامله روی تیک را نمی‌شناسد — سرور را با دستور جدید متوقف و دوباره اجرا کن، صفحه را تازه (Ctrl+F5) کن و دوباره «معامله روی تیک» را بزن.','state-error');return}setStatus(`${j.filename} · ${j.candles.length.toLocaleString('en')} کندل کامل · ${j.cfar_tick_mode?j.variants[0].summary.trades.toLocaleString('en')+' معامله روی جریان تیک ثانیه (کندل/ساعت شرط نیست)':j.variants.reduce((a,v)=>a+v.summary.trades,0).toLocaleString('en')+' ثبت معامله در چهار ترکیب'} · سفارش=۰`,'state-ok');if(j.cfar_diag&&$('ctEnabled').checked&&$('ctMode').value==='cfar'&&!j.variants.reduce((a,v)=>a+v.summary.trades,0)){cfarDiagShow(j)}refreshPickPanel();refreshSelectionDialog()}catch(e){setStatus(e.message,'state-error')}finally{btn.disabled=false;btn.textContent='اجرای چهار ترکیب'}};
 $('timeframe').onchange=()=>{if(resultData)$('run').click()}
 $('chartTf').onchange=async()=>{if(!resultData)return;try{await ensureDisplayBars();view.start=Math.max(0,Math.min(view.start,Math.max(0,chartBars.length-1)));render()}catch(e){setStatus(e.message,'state-error')}};$('resetZoom').onclick=()=>{if(!chartBars.length)return;view.count=Math.min(350,chartBars.length);view.start=Math.max(0,chartBars.length-view.count);draw()};
 let reportData=null,reportText='';
