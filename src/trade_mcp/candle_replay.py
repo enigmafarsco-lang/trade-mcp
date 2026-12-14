@@ -466,6 +466,105 @@ def _with_cfar_thresholds(ticks: Sequence[Tick], settings: dict[str, Any]) -> di
     return out
 
 
+def replay_tick_stream(
+    ticks: Sequence[Tick],
+    *,
+    cfar_diff_threshold: float,
+    cfar_exit_diff_threshold: float | None = None,
+    cfar_window: int = 50,
+    cfar_guard: int = 5,
+    cfar_alpha: float = 3.0,
+    cfar_thresholds: Sequence[float | None] | None = None,
+    lot: float = 0.01,
+    usd_per_price_unit_per_lot: float = 100.0,
+    commission_round_turn_per_lot: float = 0.0,
+    timeframe_seconds: int = 60,
+) -> dict[str, Any]:
+    """Pure tick-second strategy: trade the raw quote stream, never candles.
+
+    Entry: the first tick whose |mid - CFAR line| >= cfar_diff_threshold opens a
+    trade (mid above the line -> buy at ask, below -> sell at bid). Exit: the
+    first later tick whose absolute difference drops under
+    cfar_exit_diff_threshold (default: the entry threshold; set it smaller for a
+    hysteresis band) closes at the opposite side of the spread; a position still
+    open when the data ends is closed on the last tick (reason "data_end").
+    Candles, hour windows and the one-trade-per-candle limit do NOT apply:
+    trades may open back-to-back anywhere in the stream and may hold across any
+    candle boundary. entry_tick_index is the index into the raw tick stream.
+    """
+    if cfar_diff_threshold <= 0:
+        raise ValueError("cfar_diff_threshold must be > 0")
+    if cfar_exit_diff_threshold is not None:
+        if cfar_exit_diff_threshold <= 0:
+            raise ValueError("cfar_exit_diff_threshold must be > 0")
+        if cfar_exit_diff_threshold >= cfar_diff_threshold:
+            raise ValueError("cfar_exit_diff_threshold must be smaller than cfar_diff_threshold")
+    if isinstance(cfar_window, bool) or not isinstance(cfar_window, int) or cfar_window < 2:
+        raise ValueError("cfar_window must be an integer >= 2")
+    if isinstance(cfar_guard, bool) or not isinstance(cfar_guard, int) or cfar_guard < 0:
+        raise ValueError("cfar_guard must be an integer >= 0")
+    if cfar_alpha < 0.1:
+        raise ValueError("cfar_alpha must be >= 0.1")
+    if lot <= 0 or usd_per_price_unit_per_lot <= 0 or commission_round_turn_per_lot < 0:
+        raise ValueError("lot and contract value must be positive; commission cannot be negative")
+    if not ticks:
+        raise ValueError("at least one tick is required")
+    if cfar_thresholds is not None and len(cfar_thresholds) >= len(ticks):
+        thr: Sequence[float | None] = cfar_thresholds
+    else:
+        thr = compute_cfar_thresholds(ticks, window=cfar_window, guard=cfar_guard, alpha=cfar_alpha)
+    exit_thr = cfar_exit_diff_threshold if cfar_exit_diff_threshold is not None else cfar_diff_threshold
+    trades: list[dict[str, Any]] = []
+
+    def close_trade(entry_tick: Tick, entry_price: float, entry_pos: int, side: str,
+                    stop: float, exit_tick: Tick, exit_price: float, reason: str) -> None:
+        move = (float(exit_price) - entry_price) * (1 if side == "buy" else -1)
+        gross_usd = move * usd_per_price_unit_per_lot * lot
+        commission = commission_round_turn_per_lot * lot
+        net_usd = gross_usd - commission
+        initial_risk = abs(entry_price - stop) * usd_per_price_unit_per_lot * lot
+        trades.append({
+            "id": len(trades) + 1,
+            "candle_ts": (int(entry_tick.ts) // timeframe_seconds) * timeframe_seconds,
+            "entry_ts": entry_tick.ts, "exit_ts": exit_tick.ts, "side": side,
+            "entry": round(entry_price, 5), "stop": round(stop, 5), "exit": round(float(exit_price), 5),
+            "reason": reason, "body_model": "tick_cfar", "stop_model": "tick_cfar",
+            "gross_usd": round(gross_usd, 4), "commission_usd": round(commission, 4),
+            "net_usd": round(net_usd, 4), "initial_risk_usd": round(initial_risk, 4),
+            "r_multiple": round(net_usd / initial_risk, 4) if initial_risk > 0 else None,
+            "entry_tick_index": entry_pos, "entry_speed": None,
+            "entry_instant_speed": None, "entry_avg_speed": None,
+            "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
+        })
+
+    open_tick: Tick | None = None
+    open_price = 0.0
+    open_pos = 0
+    side: str | None = None
+    stop = 0.0
+    for i, tick in enumerate(ticks):
+        ref = thr[i]
+        if ref is None:
+            continue  # warm-up: the CFAR line is not defined yet
+        diff = (tick.bid + tick.ask) / 2.0 - ref
+        if open_tick is None:
+            if abs(diff) < cfar_diff_threshold:
+                continue
+            side = "buy" if diff > 0 else "sell"
+            open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
+            stop = ref  # the CFAR line itself is the stop reference
+            continue
+        if abs(diff) < exit_thr:
+            close_trade(open_tick, open_price, open_pos, side, stop, tick,
+                        tick.bid if side == "buy" else tick.ask, "stop")
+            open_tick = None
+    if open_tick is not None and side is not None:
+        last = ticks[-1]
+        close_trade(open_tick, open_price, open_pos, side, stop, last,
+                    last.bid if side == "buy" else last.ask, "data_end")
+    return {"trades": trades, "summary": _summary(trades)}
+
+
 def replay_one_candle(
     candles: list[Candle], *, body_model: str, stop_model: str,
     body_threshold: float = 1.0, body_ratio: float = 0.75,
@@ -516,23 +615,33 @@ def replay_one_candle(
     ticks avg_speed_from_tick..avg_speed_to_tick (0 end = up to the current
     tick) to clear the bar. Entry direction follows the candle body; the exit
     stays candle-end (bar_close) and one trade per candle is kept.
-    CFAR trade mode (cfar_trade_enabled, the studio pane's default) reads the
-    per-tick mid against the CFAR threshold array (same red line as the tick
-    chart; computed via compute_cfar_thresholds when not passed in): a trade
-    opens at the first tick where |mid - threshold| >= cfar_diff_threshold —
-    buy when mid is above the line, sell when below — and closes when the
-    absolute difference drops back under cfar_exit_diff_threshold (default:
-    cfar_diff_threshold; set it smaller than the entry threshold to trade a
-    hysteresis band — enter at >= entry, leave only below the exit value;
-    reason "stop", the threshold line itself recorded as the stop level) or
-    at candle end (bar_close). Body/ATR, confirm, delay and the speed criteria are ignored
-    in this mode; allowed_windows still gates entries and one trade per
-    candle is kept.
+    CFAR trade mode (cfar_trade_enabled, the studio pane's default) does NOT
+    trade on candles: it delegates to replay_tick_stream and scans the quote
+    stream tick by tick against the CFAR line (the same red line as the tick
+    chart). Entry and exit thresholds are the only rules — candles, hour
+    windows and the one-trade-per-candle limit do not apply — and the candles
+    argument only supplies display rows in that mode.
     allowed_windows gates ENTRIES only (chart-clock minute-of-day windows as
     (start, end) pairs; end <= start wraps past midnight, start == end means
     the whole day); candles outside every window are skipped entirely, ATR
     context is untouched. See parse_allowed_times for the text syntax.
     """
+    if cfar_trade_enabled:
+        stream = [t for c in candles for t in c.ticks]
+        result = replay_tick_stream(
+            stream,
+            cfar_diff_threshold=cfar_diff_threshold,
+            cfar_exit_diff_threshold=cfar_exit_diff_threshold,
+            cfar_window=cfar_window,
+            cfar_guard=cfar_guard,
+            cfar_alpha=cfar_alpha,
+            cfar_thresholds=cfar_thresholds,
+            lot=lot,
+            usd_per_price_unit_per_lot=usd_per_price_unit_per_lot,
+            commission_round_turn_per_lot=commission_round_turn_per_lot,
+            timeframe_seconds=timeframe_seconds or 60,
+        )
+        return {"candles": [c.payload() for c in candles], **result}
     if body_model not in {"absolute", "range_ratio"} or stop_model not in {"bar_extreme", "prior_atr"}:
         raise ValueError("invalid body or stop model")
     if allowed_windows is not None:
@@ -575,40 +684,8 @@ def replay_one_candle(
         raise ValueError("min_instant_speed must be >= 0")
     if min_avg_speed is not None and min_avg_speed < 0:
         raise ValueError("min_avg_speed must be >= 0")
-    if cfar_trade_enabled:
-        if cfar_diff_threshold <= 0:
-            raise ValueError("cfar_diff_threshold must be > 0")
-        if cfar_exit_diff_threshold is not None:
-            if cfar_exit_diff_threshold <= 0:
-                raise ValueError("cfar_exit_diff_threshold must be > 0")
-            if cfar_exit_diff_threshold >= cfar_diff_threshold:
-                raise ValueError("cfar_exit_diff_threshold must be smaller than cfar_diff_threshold")
-        if isinstance(cfar_window, bool) or not isinstance(cfar_window, int) or cfar_window < 2:
-            raise ValueError("cfar_window must be an integer >= 2")
-        if isinstance(cfar_guard, bool) or not isinstance(cfar_guard, int) or cfar_guard < 0:
-            raise ValueError("cfar_guard must be an integer >= 0")
-        if cfar_alpha < 0.1:
-            raise ValueError("cfar_alpha must be >= 0.1")
     if max_entry_pct < 100 and not timeframe_seconds:
         raise ValueError("timeframe_seconds is required when max_entry_pct < 100")
-
-    cfar_mode = bool(cfar_trade_enabled)
-    cfar_exit_thr = cfar_exit_diff_threshold if cfar_exit_diff_threshold is not None else cfar_diff_threshold
-    cfar_thr: list[float | None] | None = None
-    cfar_offsets: list[int] = []
-    if cfar_mode:
-        total_ticks = sum(len(c.ticks) for c in candles)
-        if cfar_thresholds is not None and len(cfar_thresholds) >= total_ticks:
-            cfar_thr = cfar_thresholds
-        else:
-            cfar_thr = compute_cfar_thresholds(
-                [t for c in candles for t in c.ticks],
-                window=cfar_window, guard=cfar_guard, alpha=cfar_alpha,
-            )
-        acc = 0
-        for c in candles:
-            cfar_offsets.append(acc)
-            acc += len(c.ticks)
 
     trades: list[dict[str, Any]] = []
     chart_bars: list[list[float | int]] = []
@@ -625,14 +702,11 @@ def replay_one_candle(
                 for start, end in allowed_windows
             ):
                 continue
-        if cfar_mode:
-            cfar_base = cfar_offsets[index]
-        else:
-            if index < 1:
-                continue
-            prev_atr = _atr(candles, index)
-            if prev_atr is None:
-                continue  # body size cannot be judged without 14 prior closed candles
+        if index < 1:
+            continue
+        prev_atr = _atr(candles, index)
+        if prev_atr is None:
+            continue  # body size cannot be judged without 14 prior closed candles
         high = candle.open
         low = candle.open
         entry_tick: Tick | None = None
@@ -654,21 +728,6 @@ def replay_one_candle(
             body = tick.bid - candle.open
             span = max(high - low, 1e-12)
             if entry_tick is None:
-                if cfar_mode:
-                    ref = cfar_thr[cfar_base + position]
-                    if ref is None:
-                        continue  # not enough history yet for a CFAR threshold
-                    diff = (tick.bid + tick.ask) / 2.0 - ref
-                    if abs(diff) < cfar_diff_threshold:
-                        continue  # too close to the CFAR line to open
-                    side = "buy" if diff > 0 else "sell"
-                    entry_tick = tick
-                    entry_pos = position
-                    entry_body = abs(body)
-                    entry_span = span
-                    entry_price = tick.ask if side == "buy" else tick.bid
-                    stop = ref  # the CFAR line itself is the stop reference
-                    continue
                 if min_entry_delay_seconds > 0 and (tick.ts - candle.ts) < min_entry_delay_seconds:
                     continue  # opening phase suppressed; entries only after the delay
                 if min_entry_tick and (position + 1) < min_entry_tick:
@@ -742,14 +801,7 @@ def replay_one_candle(
                     distance = prev_atr * atr_multiple
                     stop = entry_price - distance if side == "buy" else entry_price + distance
                 continue
-            if cfar_mode:
-                ref = cfar_thr[cfar_base + position]
-                if ref is not None and abs((tick.bid + tick.ask) / 2.0 - ref) < cfar_exit_thr:
-                    exit_tick = tick
-                    exit_price = tick.bid if side == "buy" else tick.ask
-                    reason = "stop"
-                    break
-            elif side == "buy" and tick.bid <= float(stop):
+            if side == "buy" and tick.bid <= float(stop):
                 exit_tick = tick
                 exit_price = tick.bid
                 reason = "stop"
@@ -784,7 +836,7 @@ def replay_one_candle(
             "entry_tick_index": entry_pos, "entry_speed": round(entry_speed, 6) if entry_speed is not None else None,
             "entry_instant_speed": round(inst, 6) if inst is not None else None,
             "entry_avg_speed": round(avg, 6) if avg is not None else None,
-            "speed_lookback_ticks": None if cfar_mode else (speed_lookback_ticks if speed_filter_enabled else None),
+            "speed_lookback_ticks": (speed_lookback_ticks if speed_filter_enabled else None),
             "body_at_entry": round(entry_body, 5),
             "body_ratio_at_entry": round(entry_body / entry_span, 4) if entry_span > 0 else None,
         })
@@ -852,20 +904,45 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
     if len(candles) < 16:
         raise ValueError("not enough complete candles: need at least 16 (14 prior bars plus a test candle)")
     variants: list[dict[str, Any]] = []
-    for body_model in ("absolute", "range_ratio"):
-        for stop_model in ("bar_extreme", "prior_atr"):
-            result = replay_one_candle(
-                candles, body_model=body_model, stop_model=stop_model,
-                timeframe_seconds=seconds, **settings,
-            )
-            variants.append({
-                "key": f"{body_model}__{stop_model}", "body_model": body_model,
-                "stop_model": stop_model, "summary": result["summary"], "trades": result["trades"],
-            })
+    cfar_tick_mode = bool(settings.get("cfar_trade_enabled"))
+    if cfar_tick_mode:
+        # Pure tick-second strategy: trade the raw quote stream once; the
+        # candles below are display-only and no candle/window rule applies.
+        tick_result = replay_tick_stream(
+            ticks,
+            cfar_diff_threshold=float(settings.get("cfar_diff_threshold") or 0),
+            cfar_exit_diff_threshold=settings.get("cfar_exit_diff_threshold"),
+            cfar_window=int(settings.get("cfar_window") or 50),
+            cfar_guard=5 if settings.get("cfar_guard") is None else int(settings.get("cfar_guard")),
+            cfar_alpha=float(settings.get("cfar_alpha") or 3),
+            cfar_thresholds=settings.get("cfar_thresholds"),
+            lot=float(settings.get("lot", 0.01)),
+            usd_per_price_unit_per_lot=float(settings.get("usd_per_price_unit_per_lot", 100.0)),
+            commission_round_turn_per_lot=float(settings.get("commission_round_turn_per_lot", 0.0)),
+            timeframe_seconds=seconds,
+        )
+        for body_model in ("absolute", "range_ratio"):
+            for stop_model in ("bar_extreme", "prior_atr"):
+                variants.append({
+                    "key": f"{body_model}__{stop_model}", "body_model": body_model,
+                    "stop_model": stop_model, "summary": tick_result["summary"], "trades": tick_result["trades"],
+                })
+    else:
+        for body_model in ("absolute", "range_ratio"):
+            for stop_model in ("bar_extreme", "prior_atr"):
+                result = replay_one_candle(
+                    candles, body_model=body_model, stop_model=stop_model,
+                    timeframe_seconds=seconds, **settings,
+                )
+                variants.append({
+                    "key": f"{body_model}__{stop_model}", "body_model": body_model,
+                    "stop_model": stop_model, "summary": result["summary"], "trades": result["trades"],
+                })
     out: dict[str, Any] = {
         "timeframe_seconds": seconds,
         "candles": [c.payload() for c in candles],
         "variants": variants,
+        "cfar_tick_mode": cfar_tick_mode,
         "replay_settings": _jsonable_settings(settings),
     }
     if settings.get("cfar_trade_enabled") and settings.get("cfar_thresholds") is not None:
@@ -923,6 +1000,25 @@ def report_matrix(
     """
     base = _with_cfar_thresholds(ticks, dict(settings or {}))
     rows: list[dict[str, Any]] = []
+    if base.get("cfar_trade_enabled"):
+        # tick-second strategy: identical trades on every timeframe row
+        tick_result = replay_tick_stream(
+            ticks,
+            cfar_diff_threshold=float(base.get("cfar_diff_threshold") or 0),
+            cfar_exit_diff_threshold=base.get("cfar_exit_diff_threshold"),
+            cfar_window=int(base.get("cfar_window") or 50),
+            cfar_guard=5 if base.get("cfar_guard") is None else int(base.get("cfar_guard")),
+            cfar_alpha=float(base.get("cfar_alpha") or 3),
+            cfar_thresholds=base.get("cfar_thresholds"),
+            lot=float(base.get("lot", 0.01)),
+            usd_per_price_unit_per_lot=float(base.get("usd_per_price_unit_per_lot", 100.0)),
+            commission_round_turn_per_lot=float(base.get("commission_round_turn_per_lot", 0.0)),
+        )
+        return [
+            {"tf": tf, "body_model": body_model, "stop_model": stop_model, **tick_result["summary"]}
+            for tf in timeframes
+            for body_model, stop_model in REPORT_VARIANTS
+        ]
     for tf in timeframes:
         if tf not in TIMEFRAMES:
             rows.append({"tf": tf, "error": f"unsupported timeframe {tf!r}"})

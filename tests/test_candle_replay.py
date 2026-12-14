@@ -593,20 +593,24 @@ def test_cfar_trade_mode_entry_exit_direction_and_passthrough():
     )
     result = replay_one_candle([candle], **kwargs)
     trades = result["trades"]
-    assert len(trades) == 1
-    t = trades[0]
+    # tick-stream mode: the swing below the shifted line opens a second trade
+    # right after the stop — no one-trade-per-candle limit applies
+    assert len(trades) == 2
+    t, t2 = trades
     assert t["side"] == "buy"          # mid 102.05 > threshold 100 -> خرید
     assert t["reason"] == "stop"       # came back within 1.0 of the line
     assert abs(t["stop"] - 100.05) < 1e-9  # the CFAR line (flat mid incl. spread) is the stop level
     assert t["entry"] > 102.0          # buy fills at ask
     assert t["exit"] < t["entry"]
+    assert t2["side"] == "sell"        # tick 12 dips below the shifted line -> فروش
+    assert t2["reason"] == "data_end"
     # a precomputed threshold array must produce the identical trade
     pre = compute_cfar_thresholds(ticks, window=5, guard=1, alpha=3.0)
     result2 = replay_one_candle([candle], cfar_thresholds=pre, **kwargs)
     assert result2["trades"] == trades
 
 
-def test_cfar_trade_sell_direction_and_bar_close():
+def test_cfar_trade_sell_direction_and_data_end():
     from trade_mcp.candle_replay import Candle, replay_one_candle
     kwargs = dict(
         body_model="absolute", stop_model="bar_extreme", cfar_trade_enabled=True,
@@ -618,12 +622,12 @@ def test_cfar_trade_sell_direction_and_bar_close():
     t = replay_one_candle([candle], **kwargs)["trades"][0]
     assert t["side"] == "sell"         # mid below the CFAR line -> فروش
     assert t["reason"] == "stop"
-    # entry on the final tick: no chance to come back -> candle-end exit
+    # entry on the final tick: no chance to come back -> end-of-data exit
     ticks2 = _cfar_ticks([100.0] * 10 + [102.0])
     candle2 = Candle(ts=ticks2[0].ts, open=100.0, high=102.0, low=100.0, close=102.0, spread=0.1, ticks=ticks2)
     t2 = replay_one_candle([candle2], **kwargs)["trades"][0]
     assert t2["side"] == "buy"
-    assert t2["reason"] == "bar_close"
+    assert t2["reason"] == "data_end"
 
 
 def test_cfar_trade_mode_validation():
@@ -728,6 +732,40 @@ def test_cfar_diag_reports_diff_scale_and_hours():
     assert 0 <= d["p50_abs_diff"] <= d["p95_abs_diff"] <= d["max_abs_diff"]
     assert d["hours"] == [(ticks[0].ts // 3600) % 24]
     assert d["first_ts"] == ticks[0].ts and d["last_ts"] == ticks[-1].ts
-    # body mode: no diag block
+    # tick-stream mode: one shared trade list, no candle gating
+    assert out["cfar_tick_mode"] is True
+    trades = out["variants"][0]["trades"]
+    assert len(trades) == 1
+    assert trades[0]["entry_tick_index"] == 1199
+    assert trades[0]["reason"] == "data_end"
+    assert out["variants"][1]["trades"] == trades
+    # body mode: no diag block, no tick mode
     out2 = timeframe_matrix(ticks, seconds=60)
     assert "cfar_diag" not in out2
+    assert out2["cfar_tick_mode"] is False
+
+def test_tick_stream_multi_trade_and_cross_candle_hold():
+    from trade_mcp.candle_replay import replay_tick_stream
+    # diff == bid - 100.0 (flat CFAR line at mid 100.05, spread 0.1)
+    bids = [100.0] * 300
+    bids[10] = 100.8            # entry 1: diff 0.8 >= 0.5
+    for i in range(11, 250):
+        bids[i] = 100.3         # diff 0.3: inside the hysteresis band -> HOLD
+    bids[250] = 100.1           # diff 0.1 < 0.2 -> exit 1 (tick 250, minutes later!)
+    bids[260] = 100.7           # entry 2: diff 0.7
+    for i in range(261, 300):
+        bids[i] = 100.3         # still holding at the end of the data
+    ticks = _cfar_ticks(bids)
+    result = replay_tick_stream(
+        ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+        cfar_thresholds=[100.05] * len(ticks),
+    )
+    trades = result["trades"]
+    assert len(trades) == 2          # no one-per-candle limit
+    t1, t2 = trades
+    assert t1["entry_tick_index"] == 10 and t1["entry_ts"] == ticks[10].ts
+    assert t1["reason"] == "stop" and t1["exit_ts"] == ticks[250].ts  # held across minutes
+    assert abs(t1["exit"] - 100.1) < 1e-9
+    assert t2["entry_tick_index"] == 260 and t2["entry_ts"] == ticks[260].ts
+    assert t2["reason"] == "data_end" and t2["exit_ts"] == ticks[-1].ts
+    assert t2["side"] == "buy"

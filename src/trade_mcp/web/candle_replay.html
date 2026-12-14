@@ -37,17 +37,17 @@
       <div id="saveNote" class="subtle" style="margin-top:6px;margin-bottom:8px;min-height:16px"></div>
       <div class="group"><div class="group-title">۱ · دادهٔ Alpari پیدا‌شده روی رایانه</div><div id="status" class="status">در حال جست‌وجوی خودکار فایل‌های محلی XAUUSD_i…</div><div id="cfarDiag" style="display:none;margin-top:8px;padding:10px;border:1px solid #b45309;border-radius:8px;background:rgba(180,83,9,.12);font-size:12px;line-height:2"></div><div class="subtle">سرور محلی فایل‌های مستند JSONL/JSONL.GZ را خودکار می‌خواند. بارگذاری دستی و دادهٔ نمایشی وجود ندارد.</div></div>
       <div class="tabs">
-        <button class="tab-btn active" data-tab="paneTrades">معامله روی کندل</button>
+        <button class="tab-btn active" data-tab="paneTrades">معامله روی تیک</button>
         <button class="tab-btn" data-tab="paneSettings">تنظیمات</button>
       </div>
       <div id="paneTrades" class="tab-pane active big">
-        <label class="field"><span>فعال‌سازی معامله روی کندل<small>تیک بزن تا معیارهای زیر فعال شوند · پیشفرض: خاموش</small></span><input id="ctEnabled" type="checkbox" style="width:auto"></label>
+        <label class="field"><span>فعال‌سازی معامله روی تیک ثانیه‌ای<small>تیک بزن تا معیارهای زیر فعال شوند · پیشفرض: خاموش</small></span><input id="ctEnabled" type="checkbox" style="width:auto"></label>
         <div id="ctFields" style="opacity:.45;pointer-events:none">
-          <label class="field"><span>حالت ورود/خروج<small>CFAR = اختلاف قیمت تیک از آستانهٔ قرمز · بدنه = معیارهای سنتی کندل</small></span><select id="ctMode" style="width:100%"><option value="cfar">اختلاف تیک و CFAR (پیشفرض)</option><option value="body">معیارهای فعلی (بدنه + سرعت)</option></select></label>
+          <label class="field"><span>حالت ورود/خروج<small>CFAR = معامله روی جریان تیک با اختلاف از خط قرمز · بدنه = معیارهای سنتی کندل</small></span><select id="ctMode" style="width:100%"><option value="cfar">اختلاف تیک و CFAR (پیشفرض)</option><option value="body">معیارهای فعلی (بدنه + سرعت)</option></select></label>
           <div id="ctCfarFields">
             <label class="field"><span>آستانهٔ شروع معامله |تیک − CFAR| ($)<small>ورود: قدرمطلق اختلاف قیمت تیک از خط CFAR ≥ این مقدار</small></span><input id="ctDiffEntry" type="number" min="0.001" step="0.01" value="0.5"></label>
             <label class="field"><span>آستانهٔ پایان معامله |تیک − CFAR| ($)<small>خروج (استاپ): قدرمطلق اختلاف &lt; این مقدار · کوچکتر از آستانهٔ شروع</small></span><input id="ctDiffExit" type="number" min="0.001" step="0.01" value="0.25"></label>
-            <div class="ct-note">جهت: تیک <b>بالای</b> خط CFAR = <b>خرید</b> · <b>پایین</b> آن = <b>فروش</b> · شروع: |اختلاف| ≥ <b>آستانهٔ شروع</b> · پایان: |اختلاف| &lt; <b>آستانهٔ پایان</b> (<b>استاپ</b>) یا <b>انتهای کندل</b> · فاصلهٔ دو آستانه = ماندگاری بیشتر در معامله · W/G/α از بخش CFAR همین صفحه خوانده میشود · هر کندل یک معامله.</div>
+            <div class="ct-note">جهت: تیک <b>بالای</b> خط CFAR = <b>خرید</b> · <b>پایین</b> آن = <b>فروش</b> · شروع: |اختلاف| ≥ <b>آستانهٔ شروع</b> · پایان: |اختلاف| &lt; <b>آستانهٔ پایان</b> یا <b>پایان داده</b> · معامله‌ها تماماً روی <b>جریان تیک ثانیه</b>‌اند: به کندل یا ساعت محدود نیستند و می‌توانند از مرز کندل‌ها عبور کنند · W/G/α از بخش CFAR همین صفحه خوانده می‌شود.</div>
           </div>
           <div id="ctBodyFields" style="display:none">
           <label class="field"><span>تأخیر ورود (تیک از شروع کندل)<small>۰ = خاموش · ورود فقط از تیکِ Nام به بعد</small></span><input id="ctDelayTicks" type="number" min="0" step="1" value="0"></label>
@@ -157,7 +157,7 @@ const fmtAvg=v=>String(Number(Number(v).toPrecision(3)));
 function money(n){const value=Number(n);return '\u200E'+(value<0?'-$':'+$')+fmt(Math.abs(value))}
 function setStatus(text,kind=''){ $('status').className='status '+kind;$('status').textContent=text; }
 function setSelectionMode(on){selectionMode=on;if(on&&pickMode)setPickMode(false);$('selectRange').textContent=on?'لغو انتخاب':'انتخاب بازه برای بررسی';$('selectRange').classList.toggle('primary',on);canvas.style.cursor=on?'crosshair':'grab'}
-function renderSelectedTrades(data){const rows=data.variants.flatMap(v=>v.trades.map(t=>({variant:v.key,trade:t})));if(!rows.length){$('selectionTrades').innerHTML='<div class="empty">در این بازه معامله‌ای در هیچ‌یک از چهار ترکیب ثبت نشده است.</div>';return}let html='<table><thead><tr><th>ترکیب</th><th>ورود خام</th><th>قیمت ورود</th><th>خروج خام</th><th>قیمت خروج</th><th>سود/زیان خالص</th><th>R</th></tr></thead><tbody>';for(const row of rows){const t=row.trade;html+=`<tr><td dir="ltr">${esc(row.variant)}</td><td dir="ltr">${utc(t.entry_ts,true)}</td><td>${fmt(t.entry,2)}</td><td dir="ltr">${utc(t.exit_ts,true)}</td><td>${fmt(t.exit,2)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td></tr>`}$('selectionTrades').innerHTML=html+'</tbody></table>'}
+function renderSelectedTrades(data){const vs=(resultData&&resultData.cfar_tick_mode)?data.variants.slice(0,1):data.variants;const rows=vs.flatMap(v=>v.trades.map(t=>({variant:v.key,trade:t})));if(!rows.length){$('selectionTrades').innerHTML='<div class="empty">در این بازه معامله‌ای ثبت نشده است.</div>';return}let html='<table><thead><tr><th>ترکیب</th><th>ورود خام</th><th>قیمت ورود</th><th>خروج خام</th><th>قیمت خروج</th><th>سود/زیان خالص</th><th>R</th></tr></thead><tbody>';for(const row of rows){const t=row.trade;html+=`<tr><td dir="ltr">${esc(row.variant)}</td><td dir="ltr">${utc(t.entry_ts,true)}</td><td>${fmt(t.entry,2)}</td><td dir="ltr">${utc(t.exit_ts,true)}</td><td>${fmt(t.exit,2)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td></tr>`}$('selectionTrades').innerHTML=html+'</tbody></table>'}
 $('selectRange').onclick=()=>{if(!chartBars.length)return;setSelectionMode(!selectionMode);setStatus(selectionMode?'حالا روی چارت بکش و بازهٔ موردنظر را انتخاب کن.':'انتخاب بازه لغو شد.',selectionMode?'state-ok':'')};
 let pickMode=false,pickDrag=null,pickedData=null,pickQuotes=[];
 function setPickMode(on){pickMode=on;$('pickCandle').textContent=on?'لغو انتخاب کندل':'انتخاب کندل';$('pickCandle').classList.toggle('primary',on);canvas.style.cursor=on?'crosshair':'grab';if(on&&selectionMode)setSelectionMode(false)}
@@ -222,6 +222,29 @@ function drawTickChart(){
   if($('cfarOn').checked){x.fillStyle='#ff8a9b';x.fillText(`CFAR (آستانه قرمز) · W=${Number($('cfarWindow').value||50)} · G=${Number($('cfarGuard').value||0)} · α=${Number($('cfarAlpha').value||3)}`,L+6,T+26)}
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
   $('tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
+  if(chartTrades&&chartTrades.length){
+    x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
+    for(const t of chartTrades){
+      const inE=t.entry_ts>=a&&t.entry_ts<=b,inX=t.exit_ts>=a&&t.exit_ts<=b;
+      if(!inE&&!inX)continue;
+      if(inE){
+        const ex=X(t.entry_ts),ey=y(t.entry);
+        x.fillStyle=t.side==='buy'?'#22c55e':'#ef4444';
+        x.beginPath();
+        if(t.side==='buy'){x.moveTo(ex,ey+4);x.lineTo(ex-5,ey+15);x.lineTo(ex+5,ey+15)}
+        else{x.moveTo(ex,ey-4);x.lineTo(ex-5,ey-15);x.lineTo(ex+5,ey-15)}
+        x.closePath();x.fill();
+      }
+      if(inX){
+        const xx=X(t.exit_ts),xy=y(t.exit);
+        x.fillStyle=t.net_usd>=0?'#22c55e':'#ef4444';
+        x.beginPath();x.arc(xx,xy,3,0,Math.PI*2);x.fill();
+        x.font='10px ui-monospace,monospace';x.textAlign='center';
+        x.fillText((t.net_usd>=0?'+':'')+fmt(t.net_usd,2),xx,xy-9);
+      }
+    }
+    x.restore();
+  }
   if(tickDrag){const x1=Math.max(L,Math.min(w-R,tickDrag.x0)),x2=Math.max(L,Math.min(w-R,tickDrag.x1)),y1=Math.max(T,Math.min(T+ph,tickDrag.y0)),y2=Math.max(T,Math.min(T+ph,tickDrag.y1));x.fillStyle='#6b9cff33';x.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.strokeStyle='#8db3ff';x.setLineDash([5,3]);x.strokeRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.setLineDash([])}
   if(tickHover){
     const hx=Math.max(L,Math.min(w-R,tickHover.x));
@@ -331,8 +354,8 @@ function renderPickTrades(j){
   const v=(j.variants||[]).find(x=>x.key===activeVariant)||(j.variants||[])[0];
   const el=$('pickTrades');
   if(!v||!v.trades||!v.trades.length){el.innerHTML='<div class="subtle">در این بازه برای ترکیب فعال معامله‌ای ثبت نشده است.</div>';return}
-  const rows=v.trades.map(t=>`<tr><td>${utc(t.candle_ts,true)}</td><td>${t.side==='buy'?'خرید':'فروش'}</td><td>${fmt(t.entry,3)}</td><td>${fmt(t.exit,3)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${t.reason==='stop'?'استاپ':'بستهٔ کندل'}</td><td>${t.entry_tick_index!=null?'تیک '+(t.entry_tick_index+1):'—'}${t.entry_instant_speed!=null?' · سرعت '+fmt(t.entry_instant_speed,3):''}${t.entry_avg_speed!=null?' · متوسط '+fmt(t.entry_avg_speed,3):''}</td></tr>`).join('');
-  el.innerHTML=`<div class="subtle" style="margin-bottom:6px">معاملات ترکیب فعال (${esc(v.key)}) در این بازه: ${v.trades.length} — روی هر کندل حداکثر یک معامله:</div><div class="table-wrap"><table><thead><tr><th>شروع کندل</th><th>جهت</th><th>ورود</th><th>خروج</th><th>خالص</th><th>نحوهٔ خروج</th><th>تیک ورود</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const rows=v.trades.map(t=>`<tr><td>${utc(t.candle_ts,true)}</td><td>${t.side==='buy'?'خرید':'فروش'}</td><td>${fmt(t.entry,3)}</td><td>${fmt(t.exit,3)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${t.reason==='stop'?'استاپ':t.reason==='data_end'?'پایان داده':'بستهٔ کندل'}</td><td>${t.entry_tick_index!=null?'تیک '+(t.entry_tick_index+1):'—'}${t.entry_instant_speed!=null?' · سرعت '+fmt(t.entry_instant_speed,3):''}${t.entry_avg_speed!=null?' · متوسط '+fmt(t.entry_avg_speed,3):''}</td></tr>`).join('');
+  el.innerHTML=`<div class="subtle" style="margin-bottom:6px">معاملات ترکیب فعال (${esc(v.key)}) در این بازه: ${v.trades.length} — ${resultData&&resultData.cfar_tick_mode?'بر اساس جریان تیک ثانیه:':'روی هر کندل حداکثر یک معامله:'}</div><div class="table-wrap"><table><thead><tr><th>شروع کندل</th><th>جهت</th><th>ورود</th><th>خروج</th><th>خالص</th><th>نحوهٔ خروج</th><th>تیک ورود</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 $('showAvg').onchange=drawSpeedChart;
 $('showBars').onchange=()=>{if(pickedData)drawSpeedChart()};
@@ -443,30 +466,18 @@ function cfarDiagClear(){const el=$('cfarDiag');if(el){el.style.display='none';e
 function cfarDiagShow(j){
   const d=j.cfar_diag;if(!d)return;
   const entry=Number($('ctDiffEntry').value)||0;
-  const hoursRaw=$('hoursEnabled').checked?($('allowedHours').value||'').trim():'';
-  let noOverlap=false,allowed=new Set(),parsedAny=false;
-  if(hoursRaw){
-    for(const part of hoursRaw.split(',').map(s=>s.trim()).filter(Boolean)){
-      const m=part.match(/^(\d{1,2})(?::(\d{1,2}))?(?:-(\d{1,2})(?::(\d{1,2}))?)?$/);
-      if(!m)continue;parsedAny=true;
-      const sh=+m[1],sm=m[2]?+m[2]:0,eh=m[3]!==undefined?+m[3]:sh,em=m[3]!==undefined?(m[4]?+m[4]:0):59;
-      const s=sh*60+sm,e=eh*60+em;
-      for(let h=0;h<24;h++)if(h*60<=e&&(h+1)*60-1>=s)allowed.add(h);
-    }
-    if(parsedAny&&Array.isArray(d.hours)&&d.hours.length)noOverlap=d.hours.every(h=>!allowed.has(h));
-  }
   const tooBig=entry>0&&d.max_abs_diff<entry;
   const sugE=Math.max(0.01,Math.ceil((d.p95_abs_diff||0)*100)/100);
   const sugX=Math.max(0.005,Math.min(Math.ceil((d.p50_abs_diff||0)*100)/100,sugE-0.01));
   const L=['<b>هیچ معامله‌ای ثبت نشد</b> — بررسی خودکار:'];
-  if(noOverlap)L.push(`فیلتر ساعت (<span dir="ltr">${esc(hoursRaw)}</span>) هیچ همپوشانی با ساعت‌های داده (<span dir="ltr">${d.hours.join(', ')}</span>) ندارد ← هیچ کندلی برای ورود مجاز نیست.`);
-  if(tooBig)L.push(`بیشترین |تیک − CFAR| در این داده ${fmt(d.max_abs_diff,2)}$ (p95: ${fmt(d.p95_abs_diff,2)}$) کمتر از آستانهٔ ورود ${fmt(entry,2)}$ است ← هیچ تیکی به آستانه نمی‌رسد.`);
-  if(!noOverlap&&!tooBig)L.push('ساعت‌ها و آستانه‌ها مشکلی ندارند؛ «تأخیر ورود»، «حداقل تیک برای ورود» یا فعال بودن حالت CFAR را بررسی کن.');
-  L.push(`<button class="secondary" id="cfarDiagApply" type="button">اعمال پیشنهاد (شروع ${fmt(sugE,2)}$ / پایان ${fmt(sugX,2)}$${noOverlap?' + برداشتن فیلتر ساعت':''}) و اجرای دوباره</button>`);
+  if(tooBig)L.push(`بیشترین |تیک − CFAR| در این داده ${fmt(d.max_abs_diff,2)}$ (p95: ${fmt(d.p95_abs_diff,2)}$) کمتر از آستانهٔ شروع ${fmt(entry,2)}$ است ← هیچ تیکی به آستانه نمی‌رسد. پیشنهاد: شروع ${fmt(sugE,2)}$ / پایان ${fmt(sugX,2)}$.`);
+  else L.push('آستانه‌ها به داده می‌رسند؛ مطمئن شو «اختلاف تیک و CFAR» انتخاب و «فعال‌سازی» تیک خورده است.');
+  L.push(`ساعت و کندل در این حالت شرط نیست؛ معامله روی کل جریان تیک (ساعت‌های چارت داده: ${d.hours.join(', ')}) ارزیابی می‌شود.`);
+  L.push(`<button class="secondary" id="cfarDiagApply" type="button">اعمال پیشنهاد (شروع ${fmt(sugE,2)}$ / پایان ${fmt(sugX,2)}$) و اجرای دوباره</button>`);
   const el=$('cfarDiag');el.innerHTML=L.join('<br>');el.style.display='block';
-  $('cfarDiagApply').onclick=()=>{$('ctDiffEntry').value=sugE;$('ctDiffExit').value=sugX;if(noOverlap)$('hoursEnabled').checked=false;cfarDiagClear();$('run').click()};
+  $('cfarDiagApply').onclick=()=>{$('ctDiffEntry').value=sugE;$('ctDiffExit').value=sugX;cfarDiagClear();$('run').click()};
 }
-$('run').onclick=async()=>{if(!statusData)return;const btn=$('run');btn.disabled=true;btn.textContent='در حال بازپخش…';cfarDiagClear();setStatus(`بازپخش ${$('timeframe').value} روی تیک‌های مرتب‌شده…`);try{const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings())}),j=await r.json();if(!r.ok)throw Error(j.error);resultData=j;$('selectRange').disabled=false;$('pickCandle').disabled=false;setSelectionMode(false);activeVariant=j.variants[0]?.key||null;selectedTrade=null;view.start=0;view.count=Math.min(350,j.candles.length);try{await ensureDisplayBars()}catch(e){}render();if($('chartTf').value!==j.timeframe&&chartBars.length){view.start=Math.max(0,chartBars.length-view.count);render()}setStatus(`${j.filename} · ${j.candles.length.toLocaleString('en')} کندل کامل · ${j.variants.reduce((a,v)=>a+v.summary.trades,0).toLocaleString('en')} ثبت معامله در چهار ترکیب · سفارش=۰`,'state-ok');if(j.cfar_diag&&$('ctEnabled').checked&&$('ctMode').value==='cfar'&&!j.variants.reduce((a,v)=>a+v.summary.trades,0)){cfarDiagShow(j)}}catch(e){setStatus(e.message,'state-error')}finally{btn.disabled=false;btn.textContent='اجرای چهار ترکیب'}};
+$('run').onclick=async()=>{if(!statusData)return;const btn=$('run');btn.disabled=true;btn.textContent='در حال بازپخش…';cfarDiagClear();setStatus(`بازپخش ${$('timeframe').value} روی تیک‌های مرتب‌شده…`);try{const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings())}),j=await r.json();if(!r.ok)throw Error(j.error);resultData=j;$('selectRange').disabled=false;$('pickCandle').disabled=false;setSelectionMode(false);activeVariant=j.variants[0]?.key||null;selectedTrade=null;view.start=0;view.count=Math.min(350,j.candles.length);try{await ensureDisplayBars()}catch(e){}render();if($('chartTf').value!==j.timeframe&&chartBars.length){view.start=Math.max(0,chartBars.length-view.count);render()}setStatus(`${j.filename} · ${j.candles.length.toLocaleString('en')} کندل کامل · ${j.cfar_tick_mode?j.variants[0].summary.trades.toLocaleString('en')+' معامله روی جریان تیک ثانیه (کندل/ساعت شرط نیست)':j.variants.reduce((a,v)=>a+v.summary.trades,0).toLocaleString('en')+' ثبت معامله در چهار ترکیب'} · سفارش=۰`,'state-ok');if(j.cfar_diag&&$('ctEnabled').checked&&$('ctMode').value==='cfar'&&!j.variants.reduce((a,v)=>a+v.summary.trades,0)){cfarDiagShow(j)}}catch(e){setStatus(e.message,'state-error')}finally{btn.disabled=false;btn.textContent='اجرای چهار ترکیب'}};
 $('timeframe').onchange=()=>{if(resultData)$('run').click()}
 $('chartTf').onchange=async()=>{if(!resultData)return;try{await ensureDisplayBars();view.start=Math.max(0,Math.min(view.start,Math.max(0,chartBars.length-1)));render()}catch(e){setStatus(e.message,'state-error')}};$('resetZoom').onclick=()=>{if(!chartBars.length)return;view.count=Math.min(350,chartBars.length);view.start=Math.max(0,chartBars.length-view.count);draw()};
 let reportData=null,reportText='';
@@ -500,12 +511,14 @@ function applyChartBars(){const tf=$('chartTf').value;let bars,secs;if(tf===resu
 async function ensureDisplayBars(){const tf=$('chartTf').value;if(!resultData||tf===resultData.timeframe||displayCache[tf])return;const r=await fetch('/api/candles?tf='+encodeURIComponent(tf));const j=await r.json();if(!r.ok)throw Error(j.error||'candles failed');displayCache[tf]={bars:j.candles,secs:j.timeframe_seconds||60}}
 function xForTime(ts,fallbackIdx,L,s,n,pw){const bi=barIndexFor(ts);if(bi<0)return L+(fallbackIdx-s+.5)*pw/n;const b0=chartBars[bi][0],frac=Math.max(0,Math.min(1,(ts-b0)/(displaySeconds||60)));return L+(bi-s+frac)*pw/n}
 function render(){if(!resultData)return;renderMatrix();chooseVariant(activeVariant,false)}
-function renderMatrix(){const variants=resultData.variants;let html='<table><thead><tr><th>بدنه</th><th>حد ضرر</th><th>تعداد</th><th>برد٪</th><th>خالص</th><th>PF</th><th>میانگین برد/باخت</th><th>تعداد ≥۲R</th><th>DD</th></tr></thead><tbody>';for(const v of variants){const s=v.summary;const cl=s.net_usd>=0?'positive':'negative';html+=`<tr data-key="${esc(v.key)}" class="${v.key===activeVariant?'selected':''}"><td>${v.body_model==='absolute'?'بدنهٔ مطلق':'بدنه/رنج'}</td><td>${v.stop_model==='bar_extreme'?'اکستریم کندل':'ATR قبلی'}</td><td>${s.trades}</td><td>${s.win_rate_pct==null?'—':s.win_rate_pct+'%'}</td><td class="${cl}">${money(s.net_usd)}</td><td>${typeof s.profit_factor==='number'?s.profit_factor.toFixed(2):s.profit_factor||'—'}</td><td>${s.avg_win_loss_ratio??'—'}</td><td>${s.at_least_2r_count}</td><td>${money(-s.max_drawdown_usd)}</td></tr>`}html+='</tbody></table>';$('matrix').innerHTML=html;$('matrix').querySelectorAll('tbody tr').forEach(tr=>tr.onclick=()=>chooseVariant(tr.dataset.key));}
+function renderMatrix(){const variants=resultData.variants;
+  if(resultData.cfar_tick_mode){const v=variants[0],s=v.summary;const cl=s.net_usd>=0?'positive':'negative';$('matrix').innerHTML=`<table><thead><tr><th>ترکیب</th><th>تعداد</th><th>برد٪</th><th>خالص</th><th>PF</th><th>میانگین برد/باخت</th><th>تعداد ≥۲R</th><th>DD</th></tr></thead><tbody><tr data-key="${esc(v.key)}" class="selected"><td>تیک ثانیه‌ای (CFAR)</td><td>${s.trades}</td><td>${s.win_rate_pct==null?'—':s.win_rate_pct+'%'}</td><td class="${cl}">${money(s.net_usd)}</td><td>${typeof s.profit_factor==='number'?s.profit_factor.toFixed(2):s.profit_factor||'—'}</td><td>${s.avg_win_loss_ratio??'—'}</td><td>${s.at_least_2r_count}</td><td>${money(-s.max_drawdown_usd)}</td></tr></tbody></table>`;$('matrix').querySelectorAll('tbody tr').forEach(tr=>tr.onclick=()=>chooseVariant(tr.dataset.key));return}
+  let html='<table><thead><tr><th>بدنه</th><th>حد ضرر</th><th>تعداد</th><th>برد٪</th><th>خالص</th><th>PF</th><th>میانگین برد/باخت</th><th>تعداد ≥۲R</th><th>DD</th></tr></thead><tbody>';for(const v of variants){const s=v.summary;const cl=s.net_usd>=0?'positive':'negative';html+=`<tr data-key="${esc(v.key)}" class="${v.key===activeVariant?'selected':''}"><td>${v.body_model==='absolute'?'بدنهٔ مطلق':'بدنه/رنج'}</td><td>${v.stop_model==='bar_extreme'?'اکستریم کندل':'ATR قبلی'}</td><td>${s.trades}</td><td>${s.win_rate_pct==null?'—':s.win_rate_pct+'%'}</td><td class="${cl}">${money(s.net_usd)}</td><td>${typeof s.profit_factor==='number'?s.profit_factor.toFixed(2):s.profit_factor||'—'}</td><td>${s.avg_win_loss_ratio??'—'}</td><td>${s.at_least_2r_count}</td><td>${money(-s.max_drawdown_usd)}</td></tr>`}html+='</tbody></table>';$('matrix').innerHTML=html;$('matrix').querySelectorAll('tbody tr').forEach(tr=>tr.onclick=()=>chooseVariant(tr.dataset.key));}
 function renderCards(v){const s=v.summary;const cells=[['خالص',money(s.net_usd)],['Profit Factor',typeof s.profit_factor==='number'?s.profit_factor.toFixed(2):s.profit_factor||'—'],['برد',s.win_rate_pct==null?'—':s.win_rate_pct+'%'],['میانگین برد/باخت',s.avg_win_loss_ratio??'—'],['معامله با بازده ≥۲R',s.at_least_2r_count],['بیشترین افت',money(-s.max_drawdown_usd)]];$('cards').innerHTML=cells.map(([k,val])=>`<div class="card"><span>${k}</span><b>${esc(val)}</b></div>`).join('')}
 function renderHourly(trades){const counts=Array(24).fill(0);for(const t of trades)counts[new Date(t.candle_ts*1000).getUTCHours()]++;const max=Math.max(1,...counts);$('hourly').innerHTML=counts.map((n,h)=>`<div class="hour-cell" title="${String(h).padStart(2,'0')}:00 (زمان خام) · ${n} ورود"><b>${n||''}</b><div class="hour-bar" style="height:${Math.max(n?3:1,92*n/max)}px;opacity:${n?1:.22}"></div><small>${String(h).padStart(2,'0')}</small></div>`).join('')}
 function chooseVariant(key,jump=true){const v=resultData?.variants.find(x=>x.key===key);if(!v)return;activeVariant=key;chartTrades=v.trades;applyChartBars();selectedTrade=null;renderMatrix();renderCards(v);renderHourly(v.trades);renderTradeTable(v.trades);$('inspector').textContent='یک معامله را از جدول انتخاب کن تا ورود، خروج، استاپ، زمان و سود/زیان آن نمایش داده شود.';if(jump&&chartBars.length){view.count=Math.min(view.count,chartBars.length);view.start=Math.max(0,chartBars.length-view.count)}draw()}
-function renderTradeTable(trades){if(!trades.length){$('tradeTable').innerHTML='<div class="empty">این ترکیب هیچ معامله‌ای تولید نکرده است.</div>';return}let h='<table><thead><tr><th>#</th><th>زمان ورود (خام)</th><th>جهت</th><th>ورود</th><th>استاپ</th><th>خروج</th><th>دلیل</th><th>خالص</th><th>R</th></tr></thead><tbody>';for(let i=0;i<trades.length;i++){const t=trades[i];h+=`<tr data-i="${i}"><td>${i+1}</td><td dir="ltr">${utc(t.entry_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${fmt(t.stop,2)}</td><td>${fmt(t.exit,2)}</td><td>${t.reason==='stop'?'SL':'پایان کندل'}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td></tr>`}h+='</tbody></table>';$('tradeTable').innerHTML=h;$('tradeTable').querySelectorAll('tbody tr').forEach(row=>row.onclick=()=>selectTrade(Number(row.dataset.i)))}
-function selectTrade(i){selectedTrade=i;const t=chartTrades[i];if(!t)return;let idx=barIndexFor(t.candle_ts);if(idx<0)idx=0;view.count=Math.min(view.count,chartBars.length);view.start=Math.max(0,Math.min(chartBars.length-view.count,idx-Math.floor(view.count/2)));$('tradeTable').querySelectorAll('tbody tr').forEach((r,n)=>r.classList.toggle('selected',n===i));$('inspector').textContent=`Trade #${i+1} · ${t.side.toUpperCase()} · ${t.reason==='stop'?'بسته‌شده با حد ضرر':'بسته‌شده در انتهای کندل'}
+function renderTradeTable(trades){if(!trades.length){$('tradeTable').innerHTML='<div class="empty">این ترکیب هیچ معامله‌ای تولید نکرده است.</div>';return}let h='<table><thead><tr><th>#</th><th>زمان ورود (خام)</th><th>جهت</th><th>ورود</th><th>استاپ</th><th>خروج</th><th>دلیل</th><th>خالص</th><th>R</th></tr></thead><tbody>';for(let i=0;i<trades.length;i++){const t=trades[i];h+=`<tr data-i="${i}"><td>${i+1}</td><td dir="ltr">${utc(t.entry_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${fmt(t.stop,2)}</td><td>${fmt(t.exit,2)}</td><td>${t.reason==='stop'?'SL':t.reason==='data_end'?'پایان داده':'پایان کندل'}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td></tr>`}h+='</tbody></table>';$('tradeTable').innerHTML=h;$('tradeTable').querySelectorAll('tbody tr').forEach(row=>row.onclick=()=>selectTrade(Number(row.dataset.i)))}
+function selectTrade(i){selectedTrade=i;const t=chartTrades[i];if(!t)return;let idx=barIndexFor(t.candle_ts);if(idx<0)idx=0;view.count=Math.min(view.count,chartBars.length);view.start=Math.max(0,Math.min(chartBars.length-view.count,idx-Math.floor(view.count/2)));$('tradeTable').querySelectorAll('tbody tr').forEach((r,n)=>r.classList.toggle('selected',n===i));$('inspector').textContent=`Trade #${i+1} · ${t.side.toUpperCase()} · ${t.reason==='stop'?'بسته‌شده با حد ضرر':t.reason==='data_end'?'بسته‌شده در پایان داده':'بسته‌شده در انتهای کندل'}
 ورود: ${fmt(t.entry,3)} @ ${utc(t.entry_ts,true)} (زمان خام)
 استاپِ ثابت‌شده در لحظهٔ ورود: ${fmt(t.stop,3)}
 خروج: ${fmt(t.exit,3)} @ ${utc(t.exit_ts,true)} (زمان خام)
