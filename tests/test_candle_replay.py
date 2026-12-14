@@ -546,3 +546,25 @@ def test_load_local_tick_files_binary_cache(tmp_path) -> None:
     source.write_text('{"ts":1700000000,"bid":2000.0,"ask":2000.2}\n', encoding="utf-8")
     third = load_local_tick_files([source], cache_dir=cache)
     assert len(third) == 1
+
+def test_parse_history_text_candles_file_persian_error():
+    """A .candles.json OHLC export must be rejected with a Persian, actionable message."""
+    import importlib.util
+    import json
+    import pathlib
+
+    script = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "candle_replay_studio.py"
+    spec = importlib.util.spec_from_file_location("crs_under_test", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    candles = json.dumps({"symbol": "XAUUSD_i", "timeframes": {"M1": [{"ts": 1}]}})
+    try:
+        mod._parse_history_text(candles, "XAUUSD_i_2026-12-02.candles.json")
+    except ValueError as exc:
+        msg = str(exc)
+        assert "OHLC" in msg and "jsonl.gz" in msg and "تیک" in msg
+    else:
+        raise AssertionError("candles file must not parse as ticks")
+    # a real tick row still parses
+    ticks, _ = mod._parse_history_text('{"ts":1760000000,"bid":4100.1,"ask":4100.3}\n', "day.jsonl")
+    assert len(ticks) == 1

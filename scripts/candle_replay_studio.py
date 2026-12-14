@@ -112,6 +112,12 @@ def _parse_history_text(text: str, name: str) -> tuple[list[Tick], int]:
                 continue
             fresh.append(tick)
     if not fresh:
+        if name.lower().endswith(".candles.json"):
+            sibling = name[: -len(".candles.json")] + ".jsonl.gz"
+            raise ValueError(
+                f"{name} فایل OHLC کندل است و تیک ندارد — فایل تیک همان روز "
+                f"({sibling}) یا پوشهٔ تاریخچه را انتخاب کن"
+            )
         raise ValueError(f"no tick rows found in {name}")
     return fresh, bad_lines
 

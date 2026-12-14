@@ -346,17 +346,18 @@ async function idbGet(key){try{const db=await idbOpen();return await new Promise
 async function idbSet(key,val){try{const db=await idbOpen();db.transaction('picker','readwrite').objectStore('picker').put(val,key)}catch(e){}}
 async function importTickFiles(files){
   if(!files.length)return;
+  const isCandlesFile=f=>/\.candles\.json$/i.test(f.name);
+  const candleFiles=files.filter(isCandlesFile),tickFiles=files.filter(f=>!isCandlesFile(f));
+  if(!tickFiles.length){
+    $('saveNote').textContent=`این‌ها فایل OHLC کندل هستند و تیک ندارند: ${candleFiles.map(f=>f.name).join('، ')} — فایل تیک همان روز (پسوند .jsonl.gz کنار همین فایل) یا «باز کردن پوشهٔ تاریخچه» را انتخاب کن.`;
+    return;
+  }
   const btn=$('importHistory');btn.disabled=true;
   try{
-    resultData=null;activeVariant=null;selectedTrade=null;chartBars=[];chartTrades=[];barIndexByTs=new Map();displayCache={};
-    const c=$('chart'),x=c.getContext('2d');x.clearRect(0,0,c.width,c.height);
-    $('matrix').innerHTML='';$('tradeTable').innerHTML='';$('cards').innerHTML='';
-    $('inspector').textContent='تاریخچهٔ جدید بارگذاری شد — در حال اجرای موتور…';
-    $('readout').textContent='در انتظار داده…';
     let total=0,loaded=0,failed=0,first=true,firstErr='';
-    for(let i=0;i<files.length;i++){
-      const f=files[i];
-      $('saveNote').textContent=`بارگذاری ${f.name} (${i+1} از ${files.length})…`;
+    for(let i=0;i<tickFiles.length;i++){
+      const f=tickFiles[i];
+      $('saveNote').textContent=`بارگذاری ${f.name} (${i+1} از ${tickFiles.length})…`;
       try{
         const buf=new Uint8Array(await f.arrayBuffer());
         let bin='';const CH=0x8000;
@@ -364,12 +365,19 @@ async function importTickFiles(files){
         const r=await fetch('/api/import-history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.name,payload_b64:btoa(bin),reset:first})});
         const j=await r.json();
         if(!r.ok)throw Error(j.error||('HTTP '+r.status));
+        if(first){
+          resultData=null;activeVariant=null;selectedTrade=null;chartBars=[];chartTrades=[];barIndexByTs=new Map();displayCache={};
+          const c=$('chart'),x=c.getContext('2d');x.clearRect(0,0,c.width,c.height);
+          $('matrix').innerHTML='';$('tradeTable').innerHTML='';$('cards').innerHTML='';
+          $('inspector').textContent='تاریخچهٔ جدید بارگذاری شد — در حال اجرای موتور…';
+          $('readout').textContent='در انتظار داده…';
+        }
         first=false;loaded++;total=j.ticks;
       }catch(err){failed++;if(!firstErr)firstErr=`${f.name}: ${err.message}`;console.warn('import skipped:',firstErr)}
     }
     if(!loaded)throw Error(`هیچ فایل تیکی بارگذاری نشد — ${firstErr||'دلیل نامشخص'}`);
     await loadStatus();
-    $('saveNote').textContent=`✓ ${loaded} فایل به ترتیب تاریخ چسبانده شد${failed?` · ${failed} فایل خوانده نشد`:''} · ${total.toLocaleString('en')} تیک — موتور در حال اجرا…`;
+    $('saveNote').textContent=`✓ ${loaded} فایل به ترتیب تاریخ چسبانده شد${failed?` · ${failed} فایل خوانده نشد`:''}${candleFiles.length?` · ${candleFiles.length} فایل OHLC کنارگذاشته شد`:''} · ${total.toLocaleString('en')} تیک — موتور در حال اجرا…`;
     if(!$('run').disabled)$('run').click();
   }catch(err){$('saveNote').textContent='خطا: '+err.message}
   finally{btn.disabled=false}
