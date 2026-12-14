@@ -179,8 +179,8 @@ async function finishPick(ia,ib){
   }catch(e){$('pickMeta').textContent='خطا: '+e.message}
 }
 function subChartSetup(cv){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=Math.max(1,Math.round(r.width*d));cv.height=Math.max(1,Math.round(r.height*d));const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);return {x,w:r.width,h:r.height}}
-function drawSubCharts(quotes){pickQuotes=quotes;tickView=null;speedView=null;tickDrag=null;speedDrag=null;hiLight=null;if(chartBars.length)draw();drawTickChart();drawSpeedChart()}
-let tickView=null,speedView=null,tickDrag=null,speedDrag=null,tickMap=null,speedMap=null,hiLight=null;
+function drawSubCharts(quotes){pickQuotes=quotes;tickView=null;speedView=null;tickDrag=null;speedDrag=null;hiLight=null;tickHover=null;if(chartBars.length)draw();drawTickChart();drawSpeedChart()}
+let tickView=null,speedView=null,tickDrag=null,speedDrag=null,tickMap=null,speedMap=null,hiLight=null,tickHover=null;
 function drawTickChart(){
   const cv=$('tickChart');const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
   const q=pickQuotes;if(!q.length){x.fillStyle='#8394ae';x.font='13px Tahoma';x.textAlign='center';x.fillText('quote در این بازه نیست',w/2,h/2);return}
@@ -222,6 +222,33 @@ function drawTickChart(){
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
   $('tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
   if(tickDrag){const x1=Math.max(L,Math.min(w-R,tickDrag.x0)),x2=Math.max(L,Math.min(w-R,tickDrag.x1)),y1=Math.max(T,Math.min(T+ph,tickDrag.y0)),y2=Math.max(T,Math.min(T+ph,tickDrag.y1));x.fillStyle='#6b9cff33';x.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.strokeStyle='#8db3ff';x.setLineDash([5,3]);x.strokeRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.setLineDash([])}
+  if(tickHover){
+    const hx=Math.max(L,Math.min(w-R,tickHover.x));
+    const tsAt=a+(hx-L)/Math.max(1e-9,pw)*(b-a);
+    let lo=0,hi2=q.length-1,bi=0;
+    while(lo<=hi2){const mm=(lo+hi2)>>1;if(q[mm].ts<=tsAt){bi=mm;lo=mm+1}else hi2=mm-1}
+    let idx=bi;
+    if(bi<q.length-1&&Math.abs(q[bi+1].ts-tsAt)<Math.abs(q[bi].ts-tsAt))idx=bi+1;
+    const hq=q[idx],hmid=(hq.bid+hq.ask)/2;
+    let ref=null;
+    if($('cfarOn').checked){
+      const W=Math.max(2,Number($('cfarWindow').value||50)),G=Math.max(0,Number($('cfarGuard').value||0)),A=Math.max(0.1,Number($('cfarAlpha').value||3));
+      const end=idx-G-1,start=end-W+1;
+      if(start>=0){let s=0;for(let k=start;k<=end;k++)s+=mids[k];const mean=s/W;let nz=0;for(let k=start;k<=end;k++)nz+=Math.abs(mids[k]-mean);nz/=W;ref=mean+A*nz}
+    }
+    x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
+    x.strokeStyle='#8db3ff';x.lineWidth=1;x.setLineDash([4,3]);x.beginPath();x.moveTo(hx,T);x.lineTo(hx,T+ph);x.stroke();x.setLineDash([]);
+    x.restore();
+    const txt=ref==null?`تیک ${fmt(hmid,2)}`:`تیک ${fmt(hmid,2)} · CFAR ${fmt(ref,2)} · اختلاف ${((hmid-ref)>=0?'+':'')+fmtAvg(hmid-ref)} $`;
+    x.font='10px ui-monospace,monospace';x.textAlign='left';
+    const tw=x.measureText(txt).width;
+    let lx=hx+8;if(lx+tw+10>w-R)lx=hx-8-tw-8;
+    lx=Math.max(L+2,Math.min(w-R-tw-10,lx));
+    let ly=Math.max(T+2,Math.min(T+ph-18,(tickHover.y||T+10)-20));
+    x.fillStyle='rgba(13,19,32,.92)';x.fillRect(lx,ly,tw+8,16);
+    x.strokeStyle='#8db3ff';x.lineWidth=1;x.strokeRect(lx,ly,tw+8,16);
+    x.fillStyle='#cfe0ff';x.fillText(txt,lx+4,ly+11);
+  }
 }
 function drawSpeedChart(){
   const cv=$('speedChart');const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
@@ -278,7 +305,8 @@ function subInteract(cv,which){
   const getM=()=>which==='tick'?tickMap:speedMap;
   const redraw=()=>which==='tick'?drawTickChart():drawSpeedChart();
   cv.addEventListener('mousedown',e=>{const m=getM();if(!m)return;const r=cv.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;if(px<m.L||px>m.w-m.R||py<m.T||py>m.pb)return;setD({x0:px,y0:py,x1:px,y1:py});redraw()});
-  cv.addEventListener('mousemove',e=>{const d=getD();if(!d)return;const r=cv.getBoundingClientRect();d.x1=e.clientX-r.left;d.y1=e.clientY-r.top;redraw()});
+  cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;const d=getD();if(d){d.x1=px;d.y1=py;redraw();return}if(which==='tick'){const m=getM();const inside=!!m&&px>=m.L&&px<=m.w-m.R&&py>=m.T&&py<=m.pb;const was=!!tickHover;if(inside)tickHover={x:px,y:py};else tickHover=null;if(inside||was)drawTickChart()}});
+  cv.addEventListener('mouseleave',()=>{if(which==='tick'&&tickHover){tickHover=null;redraw()}});
   window.addEventListener('mouseup',()=>{const d=getD();if(!d)return;setD(null);const m=getM();if(!m||Math.abs(d.x1-d.x0)<8||Math.abs(d.y1-d.y0)<8){redraw();return}
     const px2=px=>m.a+(Math.max(m.L,Math.min(m.w-m.R,px))-m.L)/Math.max(1,m.w-m.R-m.L)*(m.b-m.a);
     const py2=py=>m.hi-(Math.max(m.T,Math.min(m.pb,py))-m.T)/Math.max(1,m.pb-m.T)*(m.hi-m.lo);
