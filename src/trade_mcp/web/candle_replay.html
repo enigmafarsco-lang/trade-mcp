@@ -274,6 +274,7 @@ async function importTickFiles(files){
   finally{btn.disabled=false}
 }
 $('historyFiles').onchange=async e=>{const files=[...(e.target.files||[])];e.target.value='';if(files.length)await importTickFiles(files)};
+$('pickFiles').onclick=()=>$('historyFiles').click();
 $('importHistory').onclick=async()=>{
   if(!window.showDirectoryPicker){$('historyFiles').click();return}
   try{
