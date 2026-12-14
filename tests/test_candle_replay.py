@@ -955,3 +955,43 @@ def test_tick_stream_confirm_ticks_requires_n_consecutive():
     with pytest.raises(ValueError):
         replay_tick_stream(ticks, cfar_diff_threshold=0.9, cfar_thresholds=flat_line,
                            cfar_confirm_ticks=True)
+
+
+def test_tick_stream_slope_modes_ma_and_none():
+    """MA mode: direction/flip from the MA slope; none: side from the CFAR side, no flip exit."""
+    mids = [100.0, 100.0, 100.0, 101.0, 101.0, 101.0, 102.0, 102.0, 101.0, 100.6]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    flat_line = [100.0] * len(ticks)
+
+    # MA mode (N=3): entry at the first hit with a positive MA slope (buy),
+    # closed by ma_flip when the slope turns negative while |diff| >= exit
+    r = replay_tick_stream(
+        ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+        cfar_thresholds=flat_line, slope_mode="ma", ma_period=3,
+    )
+    assert len(r["trades"]) == 1
+    t = r["trades"][0]
+    assert t["slope_mode"] == "ma" and t["ma_period"] == 3
+    assert t["side"] == "buy" and t["entry_tick_index"] == 3
+    assert t["entry_ma_slope"] is not None and t["entry_ma_slope"] > 0
+    assert t["exit_ma_slope"] is not None and t["exit_ma_slope"] < 0
+    assert t["reason"] == "ma_flip"
+
+    # none mode: side from the CFAR side (diff > 0 -> buy); a slope/gradient
+    # flip does NOT close the trade -> it runs to the end of the data
+    r2 = replay_tick_stream(
+        ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+        cfar_thresholds=flat_line, slope_mode="none", ma_period=3,
+        direction_lookback_ticks=3,
+    )
+    assert len(r2["trades"]) == 1
+    t2 = r2["trades"][0]
+    assert t2["side"] == "buy" and t2["entry_tick_index"] == 3
+    assert t2["reason"] == "data_end"
+
+    with pytest.raises(ValueError):
+        replay_tick_stream(ticks, cfar_diff_threshold=0.5, cfar_thresholds=flat_line,
+                           slope_mode="bogus")
+    with pytest.raises(ValueError):
+        replay_tick_stream(ticks, cfar_diff_threshold=0.5, cfar_thresholds=flat_line,
+                           slope_mode="ma", ma_period=0)

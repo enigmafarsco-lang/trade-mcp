@@ -79,6 +79,12 @@ def _parse_settings(payload: dict) -> dict:
             if payload.get("cfar_confirm_ticks") is not None
             else 1
         ),
+        "slope_mode": str(payload.get("slope_mode") or "gradient"),
+        "ma_period": (
+            int(payload["ma_period"])
+            if payload.get("ma_period") is not None
+            else 20
+        ),
     }
 
 
