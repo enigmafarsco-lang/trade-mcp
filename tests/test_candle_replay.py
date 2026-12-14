@@ -568,3 +568,91 @@ def test_parse_history_text_candles_file_persian_error():
     # a real tick row still parses
     ticks, _ = mod._parse_history_text('{"ts":1760000000,"bid":4100.1,"ask":4100.3}\n', "day.jsonl")
     assert len(ticks) == 1
+
+def _cfar_ticks(prices, start=1_700_000_000):
+    from trade_mcp.candle_replay import Tick
+    return [Tick(ts=start + i, bid=p, ask=p + 0.1) for i, p in enumerate(prices)]
+
+
+def test_compute_cfar_thresholds_flat_and_prefix():
+    from trade_mcp.candle_replay import compute_cfar_thresholds
+    thr = compute_cfar_thresholds(_cfar_ticks([100.0] * 20), window=5, guard=1, alpha=3.0)
+    assert len(thr) == 20
+    assert all(v is None for v in thr[:6])  # first window+guard ticks: no threshold
+    assert all(v is not None and abs(v - 100.05) < 1e-9 for v in thr[6:])  # flat mids incl. 0.05 spread
+
+
+def test_cfar_trade_mode_entry_exit_direction_and_passthrough():
+    from trade_mcp.candle_replay import Candle, compute_cfar_thresholds, replay_one_candle
+    prices = [100.0] * 10 + [102.0, 100.5, 100.0]
+    ticks = _cfar_ticks(prices)
+    candle = Candle(ts=ticks[0].ts, open=100.0, high=102.0, low=100.0, close=100.5, spread=0.1, ticks=ticks)
+    kwargs = dict(
+        body_model="absolute", stop_model="bar_extreme", cfar_trade_enabled=True,
+        cfar_diff_threshold=1.0, cfar_window=5, cfar_guard=1, cfar_alpha=3.0,
+    )
+    result = replay_one_candle([candle], **kwargs)
+    trades = result["trades"]
+    assert len(trades) == 1
+    t = trades[0]
+    assert t["side"] == "buy"          # mid 102.05 > threshold 100 -> خرید
+    assert t["reason"] == "stop"       # came back within 1.0 of the line
+    assert abs(t["stop"] - 100.05) < 1e-9  # the CFAR line (flat mid incl. spread) is the stop level
+    assert t["entry"] > 102.0          # buy fills at ask
+    assert t["exit"] < t["entry"]
+    # a precomputed threshold array must produce the identical trade
+    pre = compute_cfar_thresholds(ticks, window=5, guard=1, alpha=3.0)
+    result2 = replay_one_candle([candle], cfar_thresholds=pre, **kwargs)
+    assert result2["trades"] == trades
+
+
+def test_cfar_trade_sell_direction_and_bar_close():
+    from trade_mcp.candle_replay import Candle, replay_one_candle
+    kwargs = dict(
+        body_model="absolute", stop_model="bar_extreme", cfar_trade_enabled=True,
+        cfar_diff_threshold=1.0, cfar_window=5, cfar_guard=1, cfar_alpha=3.0,
+    )
+    # dip below the line -> sell, recovery within the band -> stop exit
+    ticks = _cfar_ticks([100.0] * 8 + [98.0, 100.0, 100.0])
+    candle = Candle(ts=ticks[0].ts, open=100.0, high=100.0, low=98.0, close=100.0, spread=0.1, ticks=ticks)
+    t = replay_one_candle([candle], **kwargs)["trades"][0]
+    assert t["side"] == "sell"         # mid below the CFAR line -> فروش
+    assert t["reason"] == "stop"
+    # entry on the final tick: no chance to come back -> candle-end exit
+    ticks2 = _cfar_ticks([100.0] * 10 + [102.0])
+    candle2 = Candle(ts=ticks2[0].ts, open=100.0, high=102.0, low=100.0, close=102.0, spread=0.1, ticks=ticks2)
+    t2 = replay_one_candle([candle2], **kwargs)["trades"][0]
+    assert t2["side"] == "buy"
+    assert t2["reason"] == "bar_close"
+
+
+def test_cfar_trade_mode_validation():
+    import pytest
+    from trade_mcp.candle_replay import Candle, replay_one_candle
+    ticks = _cfar_ticks([100.0] * 10)
+    candle = Candle(ts=ticks[0].ts, open=100.0, high=100.0, low=100.0, close=100.0, spread=0.1, ticks=ticks)
+    with pytest.raises(ValueError, match="cfar_diff_threshold"):
+        replay_one_candle(
+            [candle], body_model="absolute", stop_model="bar_extreme",
+            cfar_trade_enabled=True, cfar_diff_threshold=0,
+        )
+
+
+def test_studio_parse_settings_maps_cfar_keys():
+    import importlib.util
+    import pathlib
+    script = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "candle_replay_studio.py"
+    spec = importlib.util.spec_from_file_location("crs_cfar_settings_test", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    s = mod._parse_settings({
+        "cfar_trade_enabled": True, "cfar_diff_threshold": 1.5,
+        "cfar_window": 10, "cfar_guard": 0, "cfar_alpha": 2.5,
+    })
+    assert s["cfar_trade_enabled"] is True
+    assert s["cfar_diff_threshold"] == 1.5
+    assert (s["cfar_window"], s["cfar_guard"], s["cfar_alpha"]) == (10, 0, 2.5)
+    # defaults when the payload omits the keys
+    s2 = mod._parse_settings({})
+    assert s2["cfar_trade_enabled"] is False and s2["cfar_diff_threshold"] == 0
+    assert (s2["cfar_window"], s2["cfar_guard"], s2["cfar_alpha"]) == (50, 5, 3.0)

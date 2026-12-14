@@ -423,6 +423,49 @@ def parse_allowed_times(raw: Any) -> list[tuple[int, int]] | None:
     return windows
 
 
+def compute_cfar_thresholds(
+    ticks: Sequence[Tick], *, window: int = 50, guard: int = 5, alpha: float = 3.0,
+) -> list[float | None]:
+    """Per-tick CFAR threshold: window mean + alpha * mean absolute deviation.
+
+    Mirrors the red line on the tick chart exactly: for tick i the reference
+    cells are the ``window`` samples ending ``guard`` ticks before i
+    (start = i - guard - window + 1 .. end = i - guard - 1, so exactly
+    ``window`` samples); the first ``window + guard`` ticks have no threshold
+    (None). Costs O(len * window) — precompute once per run and share via
+    ``cfar_thresholds`` when replaying several variants or timeframes.
+    """
+    if window < 2 or guard < 0 or alpha < 0.1:
+        raise ValueError("cfar window >= 2, guard >= 0 and alpha >= 0.1 required")
+    mids = [(tick.bid + tick.ask) / 2.0 for tick in ticks]
+    n = len(mids)
+    thr: list[float | None] = [None] * n
+    for i in range(window + guard, n):
+        end = i - guard - 1
+        start = end - window + 1
+        ref = mids[start:end + 1]
+        mean = sum(ref) / window
+        thr[i] = mean + alpha * (sum(abs(v - mean) for v in ref) / window)
+    return thr
+
+
+def _with_cfar_thresholds(ticks: Sequence[Tick], settings: dict[str, Any]) -> dict[str, Any]:
+    """Inject a freshly computed cfar_thresholds array once per matrix/report run."""
+    if not settings.get("cfar_trade_enabled") or settings.get("cfar_thresholds") is not None:
+        return settings
+    window_raw = settings.get("cfar_window")
+    guard_raw = settings.get("cfar_guard")
+    alpha_raw = settings.get("cfar_alpha")
+    out = dict(settings)
+    out["cfar_thresholds"] = compute_cfar_thresholds(
+        ticks,
+        window=50 if window_raw is None else int(window_raw),
+        guard=5 if guard_raw is None else int(guard_raw),
+        alpha=3.0 if alpha_raw is None else float(alpha_raw),
+    )
+    return out
+
+
 def replay_one_candle(
     candles: list[Candle], *, body_model: str, stop_model: str,
     body_threshold: float = 1.0, body_ratio: float = 0.75,
@@ -440,6 +483,12 @@ def replay_one_candle(
     avg_speed_from_tick: int = 0,
     avg_speed_to_tick: int = 0,
     min_avg_speed: float | None = None,
+    cfar_trade_enabled: bool = False,
+    cfar_diff_threshold: float = 0.0,
+    cfar_window: int = 50,
+    cfar_guard: int = 5,
+    cfar_alpha: float = 3.0,
+    cfar_thresholds: list[float | None] | None = None,
     timeframe_seconds: int | None = None,
 ) -> dict[str, Any]:
     """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks.
@@ -466,6 +515,16 @@ def replay_one_candle(
     ticks avg_speed_from_tick..avg_speed_to_tick (0 end = up to the current
     tick) to clear the bar. Entry direction follows the candle body; the exit
     stays candle-end (bar_close) and one trade per candle is kept.
+    CFAR trade mode (cfar_trade_enabled, the studio pane's default) reads the
+    per-tick mid against the CFAR threshold array (same red line as the tick
+    chart; computed via compute_cfar_thresholds when not passed in): a trade
+    opens at the first tick where |mid - threshold| >= cfar_diff_threshold —
+    buy when mid is above the line, sell when below — and closes when the
+    absolute difference drops back under cfar_diff_threshold (reason "stop",
+    the threshold itself recorded as the stop level) or at candle end
+    (bar_close). Body/ATR, confirm, delay and the speed criteria are ignored
+    in this mode; allowed_windows still gates entries and one trade per
+    candle is kept.
     allowed_windows gates ENTRIES only (chart-clock minute-of-day windows as
     (start, end) pairs; end <= start wraps past midnight, start == end means
     the whole day); candles outside every window are skipped entirely, ATR
@@ -513,14 +572,40 @@ def replay_one_candle(
         raise ValueError("min_instant_speed must be >= 0")
     if min_avg_speed is not None and min_avg_speed < 0:
         raise ValueError("min_avg_speed must be >= 0")
+    if cfar_trade_enabled:
+        if cfar_diff_threshold <= 0:
+            raise ValueError("cfar_diff_threshold must be > 0")
+        if isinstance(cfar_window, bool) or not isinstance(cfar_window, int) or cfar_window < 2:
+            raise ValueError("cfar_window must be an integer >= 2")
+        if isinstance(cfar_guard, bool) or not isinstance(cfar_guard, int) or cfar_guard < 0:
+            raise ValueError("cfar_guard must be an integer >= 0")
+        if cfar_alpha < 0.1:
+            raise ValueError("cfar_alpha must be >= 0.1")
     if max_entry_pct < 100 and not timeframe_seconds:
         raise ValueError("timeframe_seconds is required when max_entry_pct < 100")
+
+    cfar_mode = bool(cfar_trade_enabled)
+    cfar_thr: list[float | None] | None = None
+    cfar_offsets: list[int] = []
+    if cfar_mode:
+        total_ticks = sum(len(c.ticks) for c in candles)
+        if cfar_thresholds is not None and len(cfar_thresholds) >= total_ticks:
+            cfar_thr = cfar_thresholds
+        else:
+            cfar_thr = compute_cfar_thresholds(
+                [t for c in candles for t in c.ticks],
+                window=cfar_window, guard=cfar_guard, alpha=cfar_alpha,
+            )
+        acc = 0
+        for c in candles:
+            cfar_offsets.append(acc)
+            acc += len(c.ticks)
 
     trades: list[dict[str, Any]] = []
     chart_bars: list[list[float | int]] = []
     for index, candle in enumerate(candles):
         chart_bars.append(candle.payload())
-        if index < 1 or not candle.ticks:
+        if not candle.ticks:
             continue
         if allowed_windows is not None:
             minute = int((candle.ts % 86_400) // 60)
@@ -531,9 +616,14 @@ def replay_one_candle(
                 for start, end in allowed_windows
             ):
                 continue
-        prev_atr = _atr(candles, index)
-        if prev_atr is None:
-            continue  # body size cannot be judged without 14 prior closed candles
+        if cfar_mode:
+            cfar_base = cfar_offsets[index]
+        else:
+            if index < 1:
+                continue
+            prev_atr = _atr(candles, index)
+            if prev_atr is None:
+                continue  # body size cannot be judged without 14 prior closed candles
         high = candle.open
         low = candle.open
         entry_tick: Tick | None = None
@@ -555,6 +645,21 @@ def replay_one_candle(
             body = tick.bid - candle.open
             span = max(high - low, 1e-12)
             if entry_tick is None:
+                if cfar_mode:
+                    ref = cfar_thr[cfar_base + position]
+                    if ref is None:
+                        continue  # not enough history yet for a CFAR threshold
+                    diff = (tick.bid + tick.ask) / 2.0 - ref
+                    if abs(diff) < cfar_diff_threshold:
+                        continue  # too close to the CFAR line to open
+                    side = "buy" if diff > 0 else "sell"
+                    entry_tick = tick
+                    entry_pos = position
+                    entry_body = abs(body)
+                    entry_span = span
+                    entry_price = tick.ask if side == "buy" else tick.bid
+                    stop = ref  # the CFAR line itself is the stop reference
+                    continue
                 if min_entry_delay_seconds > 0 and (tick.ts - candle.ts) < min_entry_delay_seconds:
                     continue  # opening phase suppressed; entries only after the delay
                 if min_entry_tick and (position + 1) < min_entry_tick:
@@ -628,12 +733,19 @@ def replay_one_candle(
                     distance = prev_atr * atr_multiple
                     stop = entry_price - distance if side == "buy" else entry_price + distance
                 continue
-            if side == "buy" and tick.bid <= float(stop):
+            if cfar_mode:
+                ref = cfar_thr[cfar_base + position]
+                if ref is not None and abs((tick.bid + tick.ask) / 2.0 - ref) < cfar_diff_threshold:
+                    exit_tick = tick
+                    exit_price = tick.bid if side == "buy" else tick.ask
+                    reason = "stop"
+                    break
+            elif side == "buy" and tick.bid <= float(stop):
                 exit_tick = tick
                 exit_price = tick.bid
                 reason = "stop"
                 break
-            if side == "sell" and tick.ask >= float(stop):
+            elif side == "sell" and tick.ask >= float(stop):
                 exit_tick = tick
                 exit_price = tick.ask
                 reason = "stop"
@@ -663,7 +775,7 @@ def replay_one_candle(
             "entry_tick_index": entry_pos, "entry_speed": round(entry_speed, 6) if entry_speed is not None else None,
             "entry_instant_speed": round(inst, 6) if inst is not None else None,
             "entry_avg_speed": round(avg, 6) if avg is not None else None,
-            "speed_lookback_ticks": speed_lookback_ticks if speed_filter_enabled else None,
+            "speed_lookback_ticks": None if cfar_mode else (speed_lookback_ticks if speed_filter_enabled else None),
             "body_at_entry": round(entry_body, 5),
             "body_ratio_at_entry": round(entry_body / entry_span, 4) if entry_span > 0 else None,
         })
@@ -726,6 +838,7 @@ def selection_payload(
 
 
 def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dict[str, Any]:
+    settings = _with_cfar_thresholds(ticks, settings)
     candles = aggregate_ticks(ticks, seconds)
     if len(candles) < 16:
         raise ValueError("not enough complete candles: need at least 16 (14 prior bars plus a test candle)")
@@ -759,6 +872,7 @@ REPORT_VARIANTS: list[tuple[str, str]] = [
 def _jsonable_settings(settings: dict[str, Any]) -> dict[str, Any]:
     """Copy settings for JSON echoes: window tuples -> plain lists."""
     out = dict(settings)
+    out.pop("cfar_thresholds", None)
     windows = out.get("allowed_windows")
     if isinstance(windows, (list, tuple)):
         out["allowed_windows"] = [list(window) for window in windows]
@@ -778,7 +892,7 @@ def report_matrix(
     they print identical numbers. Body thresholds inside ``settings`` are
     ATR multiples, matching :func:`replay_one_candle`.
     """
-    base = dict(settings or {})
+    base = _with_cfar_thresholds(ticks, dict(settings or {}))
     rows: list[dict[str, Any]] = []
     for tf in timeframes:
         if tf not in TIMEFRAMES:
@@ -945,7 +1059,7 @@ def optimize_settings(
     # sample of the whole grid instead of its systematic first slice.
     combos.sort(key=lambda combo: zlib.crc32(json.dumps(combo, sort_keys=True).encode("utf-8")))
 
-    settings_base = dict(base or {})
+    settings_base = _with_cfar_thresholds(ticks, dict(base or {}))
     objective_name = objective
     started = time.monotonic()
     rows: list[dict[str, Any]] = []
