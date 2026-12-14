@@ -52,7 +52,7 @@
         </div>
         <div class="group" style="border-top:1px solid var(--line);padding-top:10px;margin-top:12px">
           <div class="group-title">CFAR — آستانهٔ سیگنال از نویز (روی نمودار تیک)</div>
-          <label class="field"><span>فعال‌سازی CFAR<small>نوار تشخیص سیگنال/آستانه زیر نمودار تیک</small></span><input id="cfarOn" type="checkbox" style="width:auto"></label>
+          <label class="field"><span>فعال‌سازی CFAR<small>خط قرمز آستانه روی خود نمودار تیک (سیگنال = سری قیمت)</small></span><input id="cfarOn" type="checkbox" style="width:auto"></label>
           <div id="cfarFields" style="opacity:.45;pointer-events:none">
             <label class="field"><span>پنجرهٔ مرجع (نمونه از قبل)<small>چند نمونهٔ قبل از لحظهٔ برش برای تخمین نویز</small></span><input id="cfarWindow" type="number" min="2" step="1" value="50"></label>
             <label class="field"><span>سلول نگهبان (نمونه)<small>نمونه‌های نزدیکِ برش که در میانگین نمی‌آیند</small></span><input id="cfarGuard" type="number" min="0" step="1" value="5"></label>
@@ -144,6 +144,7 @@ const $=id=>document.getElementById(id);let statusData=null,resultData=null,acti
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function utc(ts,seconds=false){if(!Number.isFinite(Number(ts)))return '—';return new Date(Number(ts)*1000).toISOString().replace('T',' ').slice(0,seconds?19:16)}
 function fmt(n,d=2){return Number.isFinite(Number(n))?Number(n).toFixed(d):'—'}
+const fmtAvg=v=>String(Number(Number(v).toPrecision(3)));
 function money(n){const value=Number(n);return '\u200E'+(value<0?'-$':'+$')+fmt(Math.abs(value))}
 function setStatus(text,kind=''){ $('status').className='status '+kind;$('status').textContent=text; }
 function setSelectionMode(on){selectionMode=on;if(on&&pickMode)setPickMode(false);$('selectRange').textContent=on?'لغو انتخاب':'انتخاب بازه برای بررسی';$('selectRange').classList.toggle('primary',on);canvas.style.cursor=on?'crosshair':'grab'}
@@ -161,7 +162,9 @@ async function finishPick(ia,ib){
     const r=await fetch('/api/selection',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({start_ts:start,end_ts:end})}),j=await r.json();
     if(!r.ok)throw Error(j.error||'خواندن بازه ناموفق بود');
     pickedData=j;
-    $('pickMeta').textContent=`${b-a+1} کندل · ${utc(start,true)} تا ${utc(end,true)} (زمان خام) · ${Number(j.quote_count||0).toLocaleString('en')} quote`;
+    let pickMetaTxt=`${b-a+1} کندل · ${utc(start,true)} تا ${utc(end,true)} (زمان خام) · ${Number(j.quote_count||0).toLocaleString('en')} quote`;
+    if(j.quotes_truncated)pickMetaTxt+=` · ⚠ فقط ${Number((j.quotes||[]).length).toLocaleString('en')} تیک اول ارسال شد`;
+    $('pickMeta').textContent=pickMetaTxt;
     drawSubCharts(j.quotes||[]);
     renderPickTrades(j);
     $('pickSection').scrollIntoView({behavior:'smooth',block:'nearest'});
@@ -173,10 +176,7 @@ let tickView=null,speedView=null,tickDrag=null,speedDrag=null,tickMap=null,speed
 function drawTickChart(){
   const cv=$('tickChart');const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
   const q=pickQuotes;if(!q.length){x.fillStyle='#8394ae';x.font='13px Tahoma';x.textAlign='center';x.fillText('quote در این بازه نیست',w/2,h/2);return}
-  const L=8,R=64,T=10,B=22,pw=Math.max(1,w-L-R),phAll=Math.max(1,h-T-B);
-  const cfarOn=$('cfarOn').checked;
-  const stripH=cfarOn?66:0;
-  const ph=Math.max(40,phAll-stripH-(cfarOn?8:0));
+  const L=8,R=64,T=10,B=22,pw=Math.max(1,w-L-R),ph=Math.max(1,h-T-B);
   const mids=q.map(t=>(t.bid+t.ask)/2);
   const dMin=Math.min.apply(null,mids),dMax=Math.max.apply(null,mids);
   const t0=q[0].ts,t1=q[q.length-1].ts||t0+1;
@@ -191,46 +191,26 @@ function drawTickChart(){
   x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
   x.strokeStyle='#f5c451';x.lineWidth=1.3;x.beginPath();let st=false;
   q.forEach(t=>{if(t.ts<a-1||t.ts>b+1)return;const xx=X(t.ts),yy=y((t.bid+t.ask)/2);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});
-  x.stroke();x.restore();x.lineWidth=1;
-  if(cfarOn){
+  x.stroke();
+  if($('cfarOn').checked){
     const W=Math.max(2,Number($('cfarWindow').value||50)),G=Math.max(0,Number($('cfarGuard').value||0)),A=Math.max(0.1,Number($('cfarAlpha').value||3));
-    const sig=[],thr=[],cts=[];
+    const thr=[],cts=[];
     for(let i=0;i<mids.length;i++){
       const end=i-G-1,start=end-W;
       if(start<0)continue;
       let s=0;for(let k=start;k<=end;k++)s+=mids[k];
       const mean=s/W;let noise=0;for(let k=start;k<=end;k++)noise+=Math.abs(mids[k]-mean);
-      noise/=W;cts.push(q[i].ts);sig.push(Math.abs(mids[i]-mean));thr.push(A*noise);
+      noise/=W;cts.push(q[i].ts);thr.push(mean+A*noise);
     }
     if(cts.length>1){
-      const sTop=T+ph+8,sH=Math.max(30,stripH-8);
-      let sMax=0;for(let i=0;i<cts.length;i++){if(cts[i]<a-1||cts[i]>b+1)continue;sMax=Math.max(sMax,sig[i],thr[i])}
-      sMax=sMax||1;
-      const yS=val=>sTop+sH-Math.max(0,val)/sMax*sH;
-      x.strokeStyle='#25344e';x.strokeRect(L,sTop,pw,sH);
-      x.save();x.beginPath();x.rect(L,sTop,pw,sH);x.clip();
-      x.strokeStyle='#f5c451';x.setLineDash([4,3]);x.lineWidth=1.2;x.beginPath();st=false;
-      cts.forEach((ts,i)=>{if(ts<a-1||ts>b+1)return;const xx=X(ts),yy=yS(thr[i]);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});
-      x.stroke();x.setLineDash([]);
-      [['#5b7fd4',false],['#ff667f',true]].forEach(pair=>{
-        x.strokeStyle=pair[0];x.lineWidth=1.3;x.beginPath();let started=false;
-        for(let i=1;i<cts.length;i++){
-          const ts=cts[i];if(ts<a-1||ts>b+1)continue;
-          const ts0=cts[i-1];if(ts0<a-1)continue;
-          const above=sig[i]>thr[i]||sig[i-1]>thr[i-1];
-          if(above!==pair[1]){started=false;continue}
-          if(!started){x.moveTo(X(ts0),yS(sig[i-1]));started=true}
-          x.lineTo(X(ts),yS(sig[i]));
-        }
-        x.stroke();
-      });
-      x.restore();x.lineWidth=1;
-      x.font='9px Tahoma';x.textAlign='left';
-      x.fillStyle='#b7c7e0';x.fillText('CFAR: قرمز = سیگنال بالاتر از نویز · خطچین طلایی = آستانه (α × نویز) · آبی = زیر آستانه',L+6,sTop+13);
-      x.font='10px ui-monospace,monospace';
+      x.strokeStyle='#ff4d6a';x.lineWidth=1.7;x.beginPath();st=false;
+      cts.forEach((ts,i)=>{if(ts<a-1||ts>b+1)return;const xx=X(ts),yy=y(thr[i]);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});
+      x.stroke();x.lineWidth=1;
     }
   }
-  x.fillStyle='#f5c451';x.textAlign='left';x.fillText('نمودار تیک (mid)',L+6,T+12);
+  x.restore();
+  x.fillStyle='#f5c451';x.textAlign='left';x.fillText('نمودار تیک (mid) · سیگنال+نویز',L+6,T+12);
+  if($('cfarOn').checked){x.fillStyle='#ff8a9b';x.fillText(`CFAR (آستانه قرمز) · W=${Number($('cfarWindow').value||50)} · G=${Number($('cfarGuard').value||0)} · α=${Number($('cfarAlpha').value||3)}`,L+6,T+26)}
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
   $('tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
   if(tickDrag){const x1=Math.max(L,Math.min(w-R,tickDrag.x0)),x2=Math.max(L,Math.min(w-R,tickDrag.x1)),y1=Math.max(T,Math.min(T+ph,tickDrag.y0)),y2=Math.max(T,Math.min(T+ph,tickDrag.y1));x.fillStyle='#6b9cff33';x.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.strokeStyle='#8db3ff';x.setLineDash([5,3]);x.strokeRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.setLineDash([])}
@@ -261,7 +241,7 @@ function drawSpeedChart(){
   x.strokeStyle='#25344e';x.fillStyle='#94a6c2';
   for(let g=0;g<=4;g++){const p=lo+(hi-lo)*g/4,yy=yi(p);x.beginPath();x.moveTo(L,yy);x.lineTo(w-R,yy);x.stroke();x.fillText(p.toFixed(3),w-R+5,yy+3)}
   if(showMa){x.fillStyle='#7aa2ff';x.textAlign='right';
-    for(let g=0;g<=4;g++){const p=aLo+(aHi-aLo)*g/4;x.fillText(p.toFixed(3),L-6,ya(p)+3)}
+    for(let g=0;g<=4;g++){const p=aLo+(aHi-aLo)*g/4;x.fillText(fmtAvg(p),L-6,ya(p)+3)}
     x.textAlign='left'}
   if(lo<0&&hi>0){const zy=yi(0);x.strokeStyle='#3a4d70';x.beginPath();x.moveTo(L,zy);x.lineTo(w-R,zy);x.stroke()}
   const n=speeds.length;
@@ -279,7 +259,7 @@ function drawSpeedChart(){
   if(showMa){x.fillStyle='#7aa2ff';x.fillText('میانگین (چپ): (مقدار خرید/فروش از شروع) ÷ تعداد تیکها',L+6,T+(showBars?26:12))}
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
   let foot=`min ${dMin.toFixed(3)} · max ${dMax.toFixed(3)}`;
-  if(showMa)foot+=` · میانگین پایان بازه: ${ma[ma.length-1].toFixed(3)} $/تیک (${Math.round(ma[ma.length-1]*100)} سنت)`;
+  if(showMa)foot+=` · میانگین پایان بازه: ${fmtAvg(ma[ma.length-1])} $/تیک (${fmtAvg(ma[ma.length-1]*100)} سنت)`;
   foot+=(speedView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
   $('speedFoot').textContent=foot;
   if(speedDrag){const x1=Math.max(L,Math.min(w-R,speedDrag.x0)),x2=Math.max(L,Math.min(w-R,speedDrag.x1)),y1=Math.max(T,Math.min(h-B,speedDrag.y0)),y2=Math.max(T,Math.min(h-B,speedDrag.y1));x.fillStyle='#6b9cff33';x.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.strokeStyle='#8db3ff';x.setLineDash([5,3]);x.strokeRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.setLineDash([])}

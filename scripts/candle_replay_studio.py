@@ -312,6 +312,7 @@ class Handler(BaseHTTPRequestHandler):
                     start_ts=float(payload.get("start_ts")),
                     end_ts=float(payload.get("end_ts")),
                     timeframe_seconds=State.last_seconds,
+                    max_quotes=500_000,
                 )
                 self._json(200, data)
             elif path.path == "/api/export-days":
