@@ -826,3 +826,37 @@ def test_studio_parse_settings_maps_direction_lookback():
     spec.loader.exec_module(mod)
     assert mod._parse_settings({"direction_lookback_ticks": 7})["direction_lookback_ticks"] == 7
     assert mod._parse_settings({})["direction_lookback_ticks"] == 4
+
+def test_tick_stream_sign_flip_closes_immediately():
+    from trade_mcp.candle_replay import replay_tick_stream
+    # flat CFAR line at mid 100.05 -> diff == bid - 100
+    # A: buy entered with diff +0.8, then the price crashes through the line to
+    #    diff -0.3. |0.3| >= exit 0.1 so the magnitude rule would NOT close it —
+    #    the sign flip must close immediately (reason "line_cross")
+    ticks = _cfar_ticks([100.0, 100.2, 100.4, 100.6, 100.8, 99.7])
+    r = replay_tick_stream(
+        ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.1,
+        cfar_thresholds=[100.05] * len(ticks), direction_lookback_ticks=4,
+    )
+    t = r["trades"][0]
+    assert t["side"] == "buy"
+    assert t["reason"] == "line_cross"
+    assert t["exit_ts"] == ticks[5].ts and abs(t["exit"] - 99.7) < 1e-9
+    # B: sell entered below the line (diff -0.8), rally through it to +0.25
+    ticks2 = _cfar_ticks([100.0, 99.8, 99.6, 99.4, 99.2, 100.3])
+    r2 = replay_tick_stream(
+        ticks2, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.1,
+        cfar_thresholds=[100.05] * len(ticks2), direction_lookback_ticks=4,
+    )
+    t2 = r2["trades"][0]
+    assert t2["side"] == "sell"
+    assert t2["reason"] == "line_cross"
+    assert t2["exit_ts"] == ticks2[5].ts
+    # C: same-sign pullback keeps the trade open (no flip, |diff| >= exit)
+    ticks3 = _cfar_ticks([100.0, 100.2, 100.4, 100.6, 100.8, 100.3])
+    r3 = replay_tick_stream(
+        ticks3, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.1,
+        cfar_thresholds=[100.05] * len(ticks3), direction_lookback_ticks=4,
+    )
+    t3 = r3["trades"][0]
+    assert t3["reason"] == "data_end"   # still open at the end -> closed by data end

@@ -487,11 +487,15 @@ def replay_tick_stream(
     trade; the SIDE comes from the mid-price change over the last
     direction_lookback_ticks ticks (net change up -> buy at ask, net change down
     -> sell at bid, flat -> wait), NOT from which side of the CFAR line the
-    price sits on. Exit: the
+    price sits on. Exit: a sign flip of (mid - CFAR) against the entry
+    difference — the price crossing the CFAR line — closes immediately
+    (reason "line_cross"), checked before the magnitude rule; otherwise the
     first later tick whose absolute difference drops under
     cfar_exit_diff_threshold (default: the entry threshold; set it smaller for a
-    hysteresis band) closes at the opposite side of the spread; a position still
-    open when the data ends is closed on the last tick (reason "data_end").
+    hysteresis band) closes at the opposite side of the spread (reason "stop");
+    a position still open when the data ends is closed on the last tick
+    (reason "data_end"). A trade therefore lives entirely on one side of the
+    CFAR line.
     Candles, hour windows and the one-trade-per-candle limit do NOT apply:
     trades may open back-to-back anywhere in the stream and may hold across any
     candle boundary. entry_tick_index is the index into the raw tick stream.
@@ -552,6 +556,7 @@ def replay_tick_stream(
     side: str | None = None
     stop = 0.0
     entry_momentum = 0.0
+    entry_sign = 0
     for i, tick in enumerate(ticks):
         ref = thr[i]
         if ref is None:
@@ -573,7 +578,16 @@ def replay_tick_stream(
                 continue  # flat: no direction
             open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
             entry_momentum = momentum
+            entry_sign = 1 if diff > 0 else -1
             stop = ref  # the CFAR line itself is the stop reference
+            continue
+        flipped = (diff > 0 and entry_sign < 0) or (diff < 0 and entry_sign > 0)
+        if flipped:
+            # price crossed the CFAR line to the opposite side of the entry
+            # difference: the situation reversed -> close immediately
+            close_trade(open_tick, open_price, open_pos, side, stop, tick,
+                        tick.bid if side == "buy" else tick.ask, "line_cross", entry_momentum)
+            open_tick = None
             continue
         if abs(diff) < exit_thr:
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
