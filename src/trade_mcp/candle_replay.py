@@ -476,6 +476,7 @@ def replay_tick_stream(
     cfar_alpha: float = 3.0,
     cfar_thresholds: Sequence[float | None] | None = None,
     direction_lookback_ticks: int = 4,
+    cfar_confirm_ticks: int = 1,
     lot: float = 0.01,
     usd_per_price_unit_per_lot: float = 100.0,
     commission_round_turn_per_lot: float = 0.0,
@@ -485,9 +486,11 @@ def replay_tick_stream(
 
     The GRADIENT at tick i is mid_i - mid_{i-direction_lookback_ticks} (the
     G-tick slope of the mid price). Entry: the first tick whose
-    |mid - CFAR line| >= cfar_diff_threshold opens a trade; the SIDE is the
-    sign of the gradient (positive -> buy at ask, negative -> sell at bid,
-    flat/undefined -> wait), NOT which side of the CFAR line the price sits on.
+    |mid - CFAR line| >= cfar_diff_threshold opens a trade — after the
+    condition has held for `cfar_confirm_ticks` consecutive same-side ticks
+    (1 = the plain single-tick rule); the SIDE is the sign of the gradient
+    (positive -> buy at ask, negative -> sell at bid, flat/undefined -> wait),
+    NOT which side of the CFAR line the price sits on.
     Exit — whichever happens first:
       1. a sign flip of (mid - CFAR) against the entry difference (the price
          crossing the CFAR line) closes immediately ("line_cross");
@@ -517,6 +520,8 @@ def replay_tick_stream(
         raise ValueError("cfar_alpha must be >= 0.1")
     if isinstance(direction_lookback_ticks, bool) or not isinstance(direction_lookback_ticks, int) or direction_lookback_ticks < 1:
         raise ValueError("direction_lookback_ticks must be an integer >= 1")
+    if isinstance(cfar_confirm_ticks, bool) or not isinstance(cfar_confirm_ticks, int) or cfar_confirm_ticks < 1:
+        raise ValueError("cfar_confirm_ticks must be an integer >= 1")
     if lot <= 0 or usd_per_price_unit_per_lot <= 0 or commission_round_turn_per_lot < 0:
         raise ValueError("lot and contract value must be positive; commission cannot be negative")
     if not ticks:
@@ -547,6 +552,7 @@ def replay_tick_stream(
             "r_multiple": round(net_usd / initial_risk, 4) if initial_risk > 0 else None,
             "entry_tick_index": entry_pos, "entry_speed": None,
             "direction_lookback_ticks": direction_lookback_ticks,
+            "cfar_confirm_ticks": cfar_confirm_ticks,
             "entry_momentum": round(momentum, 5),
             "entry_gradient": round(momentum, 5),
             "entry_instant_speed": None, "entry_avg_speed": None,
@@ -560,6 +566,8 @@ def replay_tick_stream(
     stop = 0.0
     entry_momentum = 0.0
     entry_sign = 0
+    confirm_count = 0
+    confirm_sign = 0
     for i, tick in enumerate(ticks):
         ref = thr[i]
         if ref is None:
@@ -570,8 +578,16 @@ def replay_tick_stream(
         if i >= direction_lookback_ticks:
             grad = mid - (ticks[i - direction_lookback_ticks].bid + ticks[i - direction_lookback_ticks].ask) / 2.0
         if open_tick is None:
-            if abs(diff) < cfar_diff_threshold:
-                continue
+            if abs(diff) >= cfar_diff_threshold and diff != 0:
+                run_sign = 1 if diff > 0 else -1
+                if run_sign == confirm_sign:
+                    confirm_count += 1
+                else:
+                    confirm_count, confirm_sign = 1, run_sign
+            else:
+                confirm_count, confirm_sign = 0, 0
+            if confirm_count < cfar_confirm_ticks:
+                continue  # entry condition not confirmed for N ticks in a row
             if grad is None or grad == 0:
                 continue  # no gradient yet (or flat): no direction
             side = "buy" if grad > 0 else "sell"
@@ -632,6 +648,7 @@ def replay_one_candle(
     cfar_alpha: float = 3.0,
     cfar_thresholds: list[float | None] | None = None,
     direction_lookback_ticks: int = 4,
+    cfar_confirm_ticks: int = 1,
     timeframe_seconds: int | None = None,
 ) -> dict[str, Any]:
     """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks.
@@ -680,6 +697,7 @@ def replay_one_candle(
             cfar_alpha=cfar_alpha,
             cfar_thresholds=cfar_thresholds,
             direction_lookback_ticks=direction_lookback_ticks,
+            cfar_confirm_ticks=cfar_confirm_ticks,
             lot=lot,
             usd_per_price_unit_per_lot=usd_per_price_unit_per_lot,
             commission_round_turn_per_lot=commission_round_turn_per_lot,
@@ -961,6 +979,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             cfar_alpha=float(settings.get("cfar_alpha") or 3),
             cfar_thresholds=settings.get("cfar_thresholds"),
             direction_lookback_ticks=int(settings.get("direction_lookback_ticks") or 4),
+            cfar_confirm_ticks=int(settings.get("cfar_confirm_ticks") or 1),
             lot=float(settings.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(settings.get("usd_per_price_unit_per_lot", 100.0)),
             commission_round_turn_per_lot=float(settings.get("commission_round_turn_per_lot", 0.0)),
@@ -1056,6 +1075,7 @@ def report_matrix(
             cfar_alpha=float(base.get("cfar_alpha") or 3),
             cfar_thresholds=base.get("cfar_thresholds"),
             direction_lookback_ticks=int(base.get("direction_lookback_ticks") or 4),
+            cfar_confirm_ticks=int(base.get("cfar_confirm_ticks") or 1),
             lot=float(base.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(base.get("usd_per_price_unit_per_lot", 100.0)),
             commission_round_turn_per_lot=float(base.get("commission_round_turn_per_lot", 0.0)),

@@ -16,6 +16,7 @@ from trade_mcp.candle_replay import (
     parse_allowed_times,
     parse_ticks,
     replay_one_candle,
+    replay_tick_stream,
     selection_payload,
 )
 
@@ -903,3 +904,51 @@ def test_tick_stream_gradient_flip_closes_trade():
         cfar_thresholds=[100.05] * len(ticks3), direction_lookback_ticks=4,
     )
     assert r3["trades"][0]["reason"] == "data_end"
+
+
+def test_tick_stream_confirm_ticks_requires_n_consecutive():
+    """The entry condition must hold for N consecutive same-side ticks."""
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05)
+             for i, m in enumerate([100.0, 100.0, 101.0, 101.0, 101.0, 101.0, 101.0, 100.0])]
+    flat_line = [100.0] * len(ticks)   # |diff| = 1.0 on ticks 2..6, 0 elsewhere
+
+    # N=3: hits at ticks 2,3,4 confirm; entry on tick 4 (first tick with a gradient)
+    r = replay_tick_stream(ticks, cfar_diff_threshold=0.9, cfar_exit_diff_threshold=0.5,
+                           cfar_thresholds=flat_line, cfar_confirm_ticks=3)
+    assert len(r["trades"]) == 1
+    t = r["trades"][0]
+    assert t["entry_tick_index"] == 4
+    assert t["side"] == "buy"
+    assert t["cfar_confirm_ticks"] == 3
+    assert t["reason"] == "stop"  # diff falls back below the exit threshold at tick 7
+
+    # N=4: entry is delayed by one tick; N=6: the 5-tick run never completes
+    r4 = replay_tick_stream(ticks, cfar_diff_threshold=0.9, cfar_exit_diff_threshold=0.5,
+                            cfar_thresholds=flat_line, cfar_confirm_ticks=4)
+    assert r4["trades"][0]["entry_tick_index"] == 5
+    r6 = replay_tick_stream(ticks, cfar_diff_threshold=0.9, cfar_exit_diff_threshold=0.5,
+                            cfar_thresholds=flat_line, cfar_confirm_ticks=6)
+    assert r6["summary"]["trades"] == 0
+
+    # N=1 with a 1-tick gradient keeps the plain single-tick rule: first hit enters
+    r1 = replay_tick_stream(ticks, cfar_diff_threshold=0.9, cfar_exit_diff_threshold=0.5,
+                            cfar_thresholds=flat_line, cfar_confirm_ticks=1,
+                            direction_lookback_ticks=1)
+    assert r1["trades"][0]["entry_tick_index"] == 2
+
+    # a sign change restarts the confirmation run on the new side
+    ticks2 = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05)
+              for i, m in enumerate([101.0, 101.0, 99.0, 99.0, 99.0])]
+    r2 = replay_tick_stream(ticks2, cfar_diff_threshold=0.9, cfar_exit_diff_threshold=0.5,
+                            cfar_thresholds=[100.0] * len(ticks2), cfar_confirm_ticks=3)
+    assert len(r2["trades"]) == 1
+    t2 = r2["trades"][0]
+    assert t2["side"] == "sell"      # gradient at entry: 99 - 101 < 0
+    assert t2["entry_tick_index"] == 4
+
+    with pytest.raises(ValueError):
+        replay_tick_stream(ticks, cfar_diff_threshold=0.9, cfar_thresholds=flat_line,
+                           cfar_confirm_ticks=0)
+    with pytest.raises(ValueError):
+        replay_tick_stream(ticks, cfar_diff_threshold=0.9, cfar_thresholds=flat_line,
+                           cfar_confirm_ticks=True)

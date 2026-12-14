@@ -74,6 +74,11 @@ def _parse_settings(payload: dict) -> dict:
             if payload.get("direction_lookback_ticks") is not None
             else 4
         ),
+        "cfar_confirm_ticks": (
+            int(payload["cfar_confirm_ticks"])
+            if payload.get("cfar_confirm_ticks") is not None
+            else 1
+        ),
     }
 
 
