@@ -483,19 +483,21 @@ def replay_tick_stream(
 ) -> dict[str, Any]:
     """Pure tick-second strategy: trade the raw quote stream, never candles.
 
-    Entry: the first tick whose |mid - CFAR line| >= cfar_diff_threshold opens a
-    trade; the SIDE comes from the mid-price change over the last
-    direction_lookback_ticks ticks (net change up -> buy at ask, net change down
-    -> sell at bid, flat -> wait), NOT from which side of the CFAR line the
-    price sits on. Exit: a sign flip of (mid - CFAR) against the entry
-    difference — the price crossing the CFAR line — closes immediately
-    (reason "line_cross"), checked before the magnitude rule; otherwise the
-    first later tick whose absolute difference drops under
-    cfar_exit_diff_threshold (default: the entry threshold; set it smaller for a
-    hysteresis band) closes at the opposite side of the spread (reason "stop");
-    a position still open when the data ends is closed on the last tick
-    (reason "data_end"). A trade therefore lives entirely on one side of the
-    CFAR line.
+    The GRADIENT at tick i is mid_i - mid_{i-direction_lookback_ticks} (the
+    G-tick slope of the mid price). Entry: the first tick whose
+    |mid - CFAR line| >= cfar_diff_threshold opens a trade; the SIDE is the
+    sign of the gradient (positive -> buy at ask, negative -> sell at bid,
+    flat/undefined -> wait), NOT which side of the CFAR line the price sits on.
+    Exit — whichever happens first:
+      1. a sign flip of (mid - CFAR) against the entry difference (the price
+         crossing the CFAR line) closes immediately ("line_cross");
+      2. |mid - CFAR| < cfar_exit_diff_threshold closes ("stop");
+      3. a sign flip of the gradient against the entry gradient (the G-tick
+         trend reversed) closes ("gradient_flip") — this catches fast
+         direction changes the magnitude rule cannot see;
+      4. end of data closes ("data_end").
+    A trade therefore lives on one side of the CFAR line and keeps its
+    gradient direction.
     Candles, hour windows and the one-trade-per-candle limit do NOT apply:
     trades may open back-to-back anywhere in the stream and may hold across any
     candle boundary. entry_tick_index is the index into the raw tick stream.
@@ -546,6 +548,7 @@ def replay_tick_stream(
             "entry_tick_index": entry_pos, "entry_speed": None,
             "direction_lookback_ticks": direction_lookback_ticks,
             "entry_momentum": round(momentum, 5),
+            "entry_gradient": round(momentum, 5),
             "entry_instant_speed": None, "entry_avg_speed": None,
             "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
         })
@@ -563,21 +566,17 @@ def replay_tick_stream(
             continue  # warm-up: the CFAR line is not defined yet
         mid = (tick.bid + tick.ask) / 2.0
         diff = mid - ref
+        grad: float | None = None
+        if i >= direction_lookback_ticks:
+            grad = mid - (ticks[i - direction_lookback_ticks].bid + ticks[i - direction_lookback_ticks].ask) / 2.0
         if open_tick is None:
             if abs(diff) < cfar_diff_threshold:
                 continue
-            if i < direction_lookback_ticks:
-                continue  # not enough history for the direction yet
-            prev_mid = (ticks[i - direction_lookback_ticks].bid + ticks[i - direction_lookback_ticks].ask) / 2.0
-            momentum = mid - prev_mid
-            if momentum > 0:
-                side = "buy"
-            elif momentum < 0:
-                side = "sell"
-            else:
-                continue  # flat: no direction
+            if grad is None or grad == 0:
+                continue  # no gradient yet (or flat): no direction
+            side = "buy" if grad > 0 else "sell"
             open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
-            entry_momentum = momentum
+            entry_momentum = grad
             entry_sign = 1 if diff > 0 else -1
             stop = ref  # the CFAR line itself is the stop reference
             continue
@@ -592,6 +591,14 @@ def replay_tick_stream(
         if abs(diff) < exit_thr:
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
                         tick.bid if side == "buy" else tick.ask, "stop", entry_momentum)
+            open_tick = None
+            continue
+        grad_flip = (grad is not None and grad != 0 and
+                     ((grad > 0 and entry_momentum < 0) or (grad < 0 and entry_momentum > 0)))
+        if grad_flip:
+            # the G-tick gradient reversed sign: the trend flipped -> close fast
+            close_trade(open_tick, open_price, open_pos, side, stop, tick,
+                        tick.bid if side == "buy" else tick.ask, "gradient_flip", entry_momentum)
             open_tick = None
     if open_tick is not None and side is not None:
         last = ticks[-1]

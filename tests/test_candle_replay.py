@@ -746,29 +746,40 @@ def test_cfar_diag_reports_diff_scale_and_hours():
 
 def test_tick_stream_multi_trade_and_cross_candle_hold():
     from trade_mcp.candle_replay import replay_tick_stream
-    # diff == bid - 100.0 (flat CFAR line at mid 100.05, spread 0.1)
-    bids = [100.0] * 300
-    bids[10] = 100.8            # entry 1: diff 0.8 >= 0.5
-    for i in range(11, 250):
-        bids[i] = 100.3         # diff 0.3: inside the hysteresis band -> HOLD
-    bids[250] = 100.1           # diff 0.1 < 0.2 -> exit 1 (tick 250, minutes later!)
-    bids[260] = 100.7           # entry 2: diff 0.7
-    for i in range(261, 300):
-        bids[i] = 100.3         # still holding at the end of the data
+    # flat CFAR line at mid 100.05 -> diff == bid - 100; gradient = 4-tick mid change.
+    # steady rise keeps the gradient positive (no flip) while the diff stays above
+    # the exit threshold -> the buy holds across many minutes; a fast drop to
+    # diff 0.1 then closes via the magnitude rule ("stop"); the second up-move
+    # opens a new trade that rides to the end of the data ("data_end").
+    bids = []
+    for i in range(300):
+        if i <= 5:
+            bids.append(100.0 + 0.1 * i)          # entry at tick 5 (diff 0.5, grad > 0)
+        elif i <= 249:
+            bids.append(100.5 + 0.002 * (i - 5))  # slow rise: grad stays +0.008
+        elif i == 250:
+            bids.append(100.1)                    # diff 0.1 < 0.2 -> stop
+        elif i <= 259:
+            bids.append(100.2 + 0.03 * (i - 251)) # quiet zone (diff < 0.5, no entry)
+        elif i == 260:
+            bids.append(100.75)                   # second entry (diff 0.75, grad > 0)
+        else:
+            bids.append(100.75 + 0.005 * (i - 260))  # still rising at data end
     ticks = _cfar_ticks(bids)
     result = replay_tick_stream(
         ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
-        cfar_thresholds=[100.05] * len(ticks),
+        cfar_thresholds=[100.05] * len(ticks), direction_lookback_ticks=4,
     )
     trades = result["trades"]
     assert len(trades) == 2          # no one-per-candle limit
     t1, t2 = trades
-    assert t1["entry_tick_index"] == 10 and t1["entry_ts"] == ticks[10].ts
+    assert t1["entry_tick_index"] == 5 and t1["entry_ts"] == ticks[5].ts
     assert t1["reason"] == "stop" and t1["exit_ts"] == ticks[250].ts  # held across minutes
     assert abs(t1["exit"] - 100.1) < 1e-9
     assert t2["entry_tick_index"] == 260 and t2["entry_ts"] == ticks[260].ts
     assert t2["reason"] == "data_end" and t2["exit_ts"] == ticks[-1].ts
     assert t2["side"] == "buy"
+
 
 def test_tick_stream_direction_from_n_tick_momentum():
     from trade_mcp.candle_replay import replay_tick_stream
@@ -860,3 +871,35 @@ def test_tick_stream_sign_flip_closes_immediately():
     )
     t3 = r3["trades"][0]
     assert t3["reason"] == "data_end"   # still open at the end -> closed by data end
+
+def test_tick_stream_gradient_flip_closes_trade():
+    from trade_mcp.candle_replay import replay_tick_stream
+    # A: buy entered on a rising gradient (diff +0.8 above the line); 5 ticks later
+    #    the price turns down while STILL above the line and |diff| >= exit —
+    #    only the gradient flip can close it
+    ticks = _cfar_ticks([100.0, 100.2, 100.4, 100.6, 100.8, 100.9, 101.0, 101.1, 101.2, 100.7])
+    r = replay_tick_stream(
+        ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.1,
+        cfar_thresholds=[100.05] * len(ticks), direction_lookback_ticks=4,
+    )
+    t = r["trades"][0]
+    assert t["side"] == "buy" and t["entry_gradient"] > 0
+    assert t["reason"] == "gradient_flip"
+    assert t["exit_ts"] == ticks[9].ts and abs(t["exit"] - 100.7) < 1e-9
+    # B: mirror — sell on a falling gradient, rally turns the gradient positive
+    ticks2 = _cfar_ticks([100.0, 99.8, 99.6, 99.4, 99.2, 99.1, 99.0, 98.9, 98.8, 99.3])
+    r2 = replay_tick_stream(
+        ticks2, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.1,
+        cfar_thresholds=[100.05] * len(ticks2), direction_lookback_ticks=4,
+    )
+    t2 = r2["trades"][0]
+    assert t2["side"] == "sell" and t2["entry_gradient"] < 0
+    assert t2["reason"] == "gradient_flip"
+    assert t2["exit_ts"] == ticks2[9].ts
+    # C: gradient falling to exactly zero is not a flip -> trade stays open
+    ticks3 = _cfar_ticks([100.0, 100.2, 100.4, 100.6, 100.8, 100.8, 100.8, 100.8, 100.8, 100.8])
+    r3 = replay_tick_stream(
+        ticks3, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.1,
+        cfar_thresholds=[100.05] * len(ticks3), direction_lookback_ticks=4,
+    )
+    assert r3["trades"][0]["reason"] == "data_end"
