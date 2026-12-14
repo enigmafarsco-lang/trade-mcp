@@ -16,6 +16,7 @@
 .sub-chart{border:1px solid #23314a;border-radius:10px;background:#0b1221;padding:9px;height:270px;display:flex;flex-direction:column}
 .sub-chart h3{margin:0 0 6px;font-size:13px;color:#b7c7e0;font-weight:700}
 .sub-chart .cbox{flex:1;min-height:0;position:relative}
+.sub-foot{font:10px ui-monospace,monospace;color:#94a6c2;margin-top:5px;direction:ltr;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sub-chart canvas{position:absolute;inset:0;width:100%;height:100%}
 @media(max-width:1000px){.sub-charts{grid-template-columns:1fr}}@media(max-width:1000px){.grid{grid-template-columns:1fr}.controls{position:static}.cards{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}.chart-wrap{height:380px}}@media(max-width:550px){.wrap{padding:10px}.header{align-items:flex-start;flex-direction:column}.field{grid-template-columns:1fr 105px}.chart-wrap{height:310px}}
 .selection-dialog{width:min(1000px,94vw);max-width:94vw;max-height:90vh;background:#101a2d;color:var(--text);border:1px solid #53698d;border-radius:14px;padding:18px;box-shadow:0 24px 90px #000b}.selection-dialog::backdrop{background:#050913d9;backdrop-filter:blur(3px)}.dialog-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.dialog-head h2{margin:0;font-size:17px}.selection-meta{color:#b9c8df;font-size:12px;line-height:1.8}.selection-json{max-height:62vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left;background:#080e19;border:1px solid #273651;border-radius:9px;padding:12px;font:11px/1.6 ui-monospace,monospace}.dialog-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}@media(max-width:600px){.selection-dialog{padding:12px}.selection-json{font-size:10px;max-height:58vh}}.selection-dialog .table-wrap{max-height:180px;margin:8px 0}
@@ -88,8 +89,8 @@
         <div id="pickSection" style="display:none">
           <div class="pick-head"><span id="pickMeta">—</span><label><input type="checkbox" id="showAvg"> نمایش نمودار سرعت متوسط</label></div>
           <div class="sub-charts">
-            <div class="sub-chart"><h3>نمودار تیک (mid قیمت) · بازهٔ انتخاب‌شده</h3><div class="cbox"><canvas id="tickChart"></canvas></div></div>
-            <div class="sub-chart"><h3>نمودار سرعت لحظهای تیک ($/ثانیه · خطی · بالای صفر=مثبت)</h3><div class="cbox"><canvas id="speedChart"></canvas></div></div>
+            <div class="sub-chart"><h3>نمودار تیک (mid قیمت) · بازهٔ انتخاب‌شده</h3><div class="cbox"><canvas id="tickChart"></canvas></div><div class="sub-foot" id="tickFoot">—</div></div>
+            <div class="sub-chart"><h3>نمودار سرعت لحظهای تیک ($/ثانیه · خطی · بالای صفر=مثبت)</h3><div class="cbox"><canvas id="speedChart"></canvas></div><div class="sub-foot" id="speedFoot">—</div></div>
           </div>
           <div id="pickTrades" style="margin-top:10px"></div>
         </div>
@@ -157,18 +158,30 @@ async function finishPick(ia,ib){
   }catch(e){$('pickMeta').textContent='خطا: '+e.message}
 }
 function subChartSetup(cv){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=Math.max(1,Math.round(r.width*d));cv.height=Math.max(1,Math.round(r.height*d));const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);return {x,w:r.width,h:r.height}}
-function drawSubCharts(quotes){pickQuotes=quotes;drawTickChart();drawSpeedChart()}
+function drawSubCharts(quotes){pickQuotes=quotes;tickView=null;speedView=null;tickDrag=null;speedDrag=null;drawTickChart();drawSpeedChart()}
+let tickView=null,speedView=null,tickDrag=null,speedDrag=null,tickMap=null,speedMap=null;
 function drawTickChart(){
   const cv=$('tickChart');const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
   const q=pickQuotes;if(!q.length){x.fillStyle='#8394ae';x.font='13px Tahoma';x.textAlign='center';x.fillText('quote در این بازه نیست',w/2,h/2);return}
   const L=8,R=64,T=10,B=22,pw=Math.max(1,w-L-R),ph=Math.max(1,h-T-B);
-  const mids=q.map(t=>(t.bid+t.ask)/2);let lo=Math.min.apply(null,mids),hi=Math.max.apply(null,mids);const pad=(hi-lo)*.08||.5;lo-=pad;hi+=pad;
+  const mids=q.map(t=>(t.bid+t.ask)/2);
+  const dMin=Math.min.apply(null,mids),dMax=Math.max.apply(null,mids);
   const t0=q[0].ts,t1=q[q.length-1].ts||t0+1;
-  const X=ts=>L+(ts-t0)/Math.max(1e-9,t1-t0)*pw,y=p=>T+(hi-p)*ph/(hi-lo);
+  const pad=(dMax-dMin)*.08||.5;
+  const v=tickView||{a:t0,b:t1,lo:dMin-pad,hi:dMax+pad};
+  const a=Math.min(v.a,v.b),b=Math.max(v.a,v.b),lo=Math.min(v.lo,v.hi),hi=Math.max(v.lo,v.hi);
+  const X=ts=>L+(ts-a)/Math.max(1e-9,b-a)*pw,y=p=>T+(hi-p)/Math.max(1e-12,hi-lo)*ph;
+  tickMap={L,R,T,B,w,h,a,b,lo,hi,dMin,dMax};
   x.strokeStyle='#25344e';x.fillStyle='#94a6c2';x.font='10px ui-monospace,monospace';x.textAlign='left';
   for(let g=0;g<=4;g++){const p=lo+(hi-lo)*g/4,yy=y(p);x.beginPath();x.moveTo(L,yy);x.lineTo(w-R,yy);x.stroke();x.fillText(p.toFixed(2),w-R+5,yy+3)}
-  x.strokeStyle='#f5c451';x.lineWidth=1.3;x.beginPath();q.forEach((t,i)=>{const xx=X(t.ts),yy=y((t.bid+t.ask)/2);i?x.lineTo(xx,yy):x.moveTo(xx,yy)});x.stroke();x.lineWidth=1;
-  x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(t0,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(t1,true).slice(5),w-R,h-6);x.textAlign='left';
+  x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
+  x.strokeStyle='#f5c451';x.lineWidth=1.3;x.beginPath();let st=false;
+  q.forEach(t=>{if(t.ts<a-1||t.ts>b+1)return;const xx=X(t.ts),yy=y((t.bid+t.ask)/2);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});
+  x.stroke();x.restore();x.lineWidth=1;
+  x.fillStyle='#f5c451';x.textAlign='left';x.fillText('نمودار تیک (mid)',L+6,T+12);
+  x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
+  $('tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دوکلیک=بازنشانی`:` · درگ=زوم ناحیه · چرخ=مقیاس عمودی`);
+  if(tickDrag){const x1=Math.max(L,Math.min(w-R,tickDrag.x0)),x2=Math.max(L,Math.min(w-R,tickDrag.x1)),y1=Math.max(T,Math.min(h-B,tickDrag.y0)),y2=Math.max(T,Math.min(h-B,tickDrag.y1));x.fillStyle='#6b9cff33';x.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.strokeStyle='#8db3ff';x.setLineDash([5,3]);x.strokeRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.setLineDash([])}
 }
 function drawSpeedChart(){
   const cv=$('speedChart');const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
@@ -178,18 +191,45 @@ function drawSpeedChart(){
   const ma=[];let run=0;for(let i=0;i<speeds.length;i++){run+=speeds[i];ma.push(run/(i+1))}
   const showMa=$('showAvg').checked;
   const L=8,R=64,T=10,B=22,pw=Math.max(1,w-L-R),ph=Math.max(1,h-T-B);
-  let peak=Math.max.apply(null,speeds.map(Math.abs));if(showMa)peak=Math.max(peak,Math.max.apply(null,ma.map(Math.abs)));peak=peak||1;
-  const y=v=>T+(peak-v)/(2*peak)*ph,zero=y(0);
-  x.strokeStyle='#25344e';x.beginPath();x.moveTo(L,zero);x.lineTo(w-R,zero);x.stroke();
-  x.fillStyle='#94a6c2';x.font='10px ui-monospace,monospace';x.textAlign='left';
-  x.fillText(peak.toFixed(2),w-R+5,T+8);x.fillText((-peak).toFixed(2),w-R+5,h-B);x.fillText('0',w-R+5,zero+3);
-  const n=speeds.length,X=i=>L+(n>1?i/(n-1):.5)*pw;
-  x.strokeStyle='#f5c451';x.lineWidth=1.3;x.beginPath();speeds.forEach((v,i)=>{const xx=X(i),yy=y(v);i?x.lineTo(xx,yy):x.moveTo(xx,yy)});x.stroke();
+  const t0=q[0].ts,t1=q[q.length-1].ts||t0+1;
+  const dMin=Math.min.apply(null,speeds),dMax=Math.max.apply(null,speeds);
+  let peak0=Math.max(Math.abs(dMin),Math.abs(dMax));if(showMa)peak0=Math.max(peak0,Math.max.apply(null,ma.map(Math.abs)));
+  const p0=(peak0||1)*1.1;
+  const v=speedView||{a:t0,b:t1,lo:-p0,hi:p0};
+  const a=Math.min(v.a,v.b),b=Math.max(v.a,v.b),lo=Math.min(v.lo,v.hi),hi=Math.max(v.lo,v.hi);
+  const sTS=i=>q[i+1].ts;
+  const X=ts=>L+(ts-a)/Math.max(1e-9,b-a)*pw,y=p=>T+(hi-p)/Math.max(1e-12,hi-lo)*ph;
+  speedMap={L,R,T,B,w,h,a,b,lo,hi,dMin,dMax};
+  x.strokeStyle='#25344e';x.fillStyle='#94a6c2';x.font='10px ui-monospace,monospace';x.textAlign='left';
+  for(let g=0;g<=4;g++){const p=lo+(hi-lo)*g/4,yy=y(p);x.beginPath();x.moveTo(L,yy);x.lineTo(w-R,yy);x.stroke();x.fillText(p.toFixed(3),w-R+5,yy+3)}
+  if(lo<0&&hi>0){const zy=y(0);x.strokeStyle='#3a4d70';x.beginPath();x.moveTo(L,zy);x.lineTo(w-R,zy);x.stroke()}
+  x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
+  x.strokeStyle='#f5c451';x.lineWidth=1.3;x.beginPath();let st=false;
+  speeds.forEach((vv,i)=>{const ts=sTS(i);if(ts<a-1||ts>b+1)return;const xx=X(ts),yy=y(vv);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});
+  x.stroke();
+  if(showMa){x.strokeStyle='#7aa2ff';x.lineWidth=1.7;x.beginPath();st=false;ma.forEach((m,i)=>{const ts=sTS(i);if(ts<a-1||ts>b+1)return;const xx=X(ts),yy=y(m);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});x.stroke();x.lineWidth=1}
+  x.restore();
   x.fillStyle='#f5c451';x.textAlign='left';x.fillText('سرعت لحظهای (خطی)',L+6,T+12);
-  if(showMa){x.strokeStyle='#7aa2ff';x.lineWidth=1.7;x.beginPath();ma.forEach((m,i)=>{const xx=X(i),yy=y(m);i?x.lineTo(xx,yy):x.moveTo(xx,yy)});x.stroke();x.lineWidth=1;
-    x.fillStyle='#7aa2ff';x.fillText('متوسط تجمعی: مجموع سرعتها ÷ تیکها تا این لحظه',L+6,T+26)}
-  x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(q[0].ts,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(q[q.length-1].ts,true).slice(5),w-R,h-6);x.textAlign='left';
+  if(showMa){x.fillStyle='#7aa2ff';x.fillText('متوسط تجمعی: مجموع ÷ تیکها تا این لحظه',L+6,T+26)}
+  x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
+  $('speedFoot').textContent=`min ${dMin.toFixed(3)} · max ${dMax.toFixed(3)}`+(speedView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دوکلیک=بازنشانی`:` · درگ=زوم ناحیه · چرخ=مقیاس عمودی`);
+  if(speedDrag){const x1=Math.max(L,Math.min(w-R,speedDrag.x0)),x2=Math.max(L,Math.min(w-R,speedDrag.x1)),y1=Math.max(T,Math.min(h-B,speedDrag.y0)),y2=Math.max(T,Math.min(h-B,speedDrag.y1));x.fillStyle='#6b9cff33';x.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.strokeStyle='#8db3ff';x.setLineDash([5,3]);x.strokeRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.setLineDash([])}
 }
+function subInteract(cv,which){
+  const getD=()=>which==='tick'?tickDrag:speedDrag,setD=d=>{if(which==='tick')tickDrag=d;else speedDrag=d};
+  const getV=()=>which==='tick'?tickView:speedView,setV=v=>{if(which==='tick')tickView=v;else speedView=v};
+  const getM=()=>which==='tick'?tickMap:speedMap;
+  const redraw=()=>which==='tick'?drawTickChart():drawSpeedChart();
+  cv.addEventListener('mousedown',e=>{const m=getM();if(!m)return;const r=cv.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;if(px<m.L||px>m.w-m.R||py<m.T||py>m.h-m.B)return;setD({x0:px,y0:py,x1:px,y1:py});redraw()});
+  cv.addEventListener('mousemove',e=>{const d=getD();if(!d)return;const r=cv.getBoundingClientRect();d.x1=e.clientX-r.left;d.y1=e.clientY-r.top;redraw()});
+  window.addEventListener('mouseup',()=>{const d=getD();if(!d)return;setD(null);const m=getM();if(!m||Math.abs(d.x1-d.x0)<8||Math.abs(d.y1-d.y0)<8){redraw();return}
+    const px2=px=>m.a+(Math.max(m.L,Math.min(m.w-m.R,px))-m.L)/Math.max(1,m.w-m.R-m.L)*(m.b-m.a);
+    const py2=py=>m.hi-(Math.max(m.T,Math.min(m.h-m.B,py))-m.T)/Math.max(1,m.h-m.B-m.T)*(m.hi-m.lo);
+    setV({a:px2(Math.min(d.x0,d.x1)),b:px2(Math.max(d.x0,d.x1)),lo:py2(Math.max(d.y0,d.y1)),hi:py2(Math.min(d.y0,d.y1))});redraw()});
+  cv.addEventListener('dblclick',()=>{setV(null);redraw()});
+  cv.addEventListener('wheel',e=>{e.preventDefault();const m=getM();if(!m)return;let v=getV()||{a:m.a,b:m.b,lo:m.lo,hi:m.hi};const f=e.deltaY>0?1.25:.8,cy=(v.lo+v.hi)/2;setV({a:v.a,b:v.b,lo:cy+(v.lo-cy)*f,hi:cy+(v.hi-cy)*f});redraw()},{passive:false});
+}
+subInteract($('tickChart'),'tick');subInteract($('speedChart'),'speed');
 function renderPickTrades(j){
   const v=(j.variants||[]).find(x=>x.key===activeVariant)||(j.variants||[])[0];
   const el=$('pickTrades');
