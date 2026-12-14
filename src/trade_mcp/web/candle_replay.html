@@ -31,7 +31,7 @@
       <button id="run" class="primary" style="width:100%;margin-bottom:8px" disabled>اجرای چهار ترکیب</button>
       <div style="display:flex;gap:8px"><button id="saveSettings" style="flex:1">ذخیرهٔ ستینگ</button><button id="restoreSettings" style="flex:1">بازیابی ستینگ</button></div>
       <input type="file" id="restoreFile" accept=".json,application/json" style="display:none">
-      <div style="display:flex;gap:8px;margin-top:6px"><button id="exportDays" style="flex:1">ذخیرهٔ روزانهٔ داده</button><button id="importHistory" style="flex:1">باز کردن پوشهٔ تاریخچه</button></div>
+      <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button id="exportDays" style="flex:1 1 100%">ذخیرهٔ روزانهٔ داده</button><button id="importHistory" style="flex:1">باز کردن پوشهٔ تاریخچه</button><button id="pickFiles" style="flex:1">انتخاب فایل (چند روز)</button></div>
       <input type="file" id="historyFiles" accept=".json,.gz,.jsonl,application/json,gzip" multiple style="display:none">
       <div id="saveNote" class="subtle" style="margin-top:6px;margin-bottom:8px;min-height:16px"></div>
       <div class="group"><div class="group-title">۱ · دادهٔ Alpari پیدا‌شده روی رایانه</div><div id="status" class="status">در حال جست‌وجوی خودکار فایل‌های محلی XAUUSD_i…</div><div class="subtle">سرور محلی فایل‌های مستند JSONL/JSONL.GZ را خودکار می‌خواند. بارگذاری دستی و دادهٔ نمایشی وجود ندارد.</div></div>
