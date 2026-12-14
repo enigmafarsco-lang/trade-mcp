@@ -50,6 +50,16 @@
           <label class="field"><span>حداقل سرعت متوسط ($/ثانیه)<small>در جهت کندل · خالی = خاموش</small></span><input id="ctMinAvg" type="number" step="0.01" placeholder="خاموش"></label>
           <div class="ct-note">خروج: <b>انتهای همان کندل</b> · هر کندل حداکثر <b>یک معامله</b> · جهت معامله = جهت بدنهٔ کندل · خروج از این ماژول فقط با تیک فعال‌سازی.</div>
         </div>
+        <div class="group" style="border-top:1px solid var(--line);padding-top:10px;margin-top:12px">
+          <div class="group-title">CFAR — آستانهٔ سیگنال از نویز (روی نمودار تیک)</div>
+          <label class="field"><span>فعال‌سازی CFAR<small>دو خط آستانهٔ بالا/پایین روی نمودار تیک میکشد</small></span><input id="cfarOn" type="checkbox" style="width:auto"></label>
+          <div id="cfarFields" style="opacity:.45;pointer-events:none">
+            <label class="field"><span>پنجرهٔ مرجع (نمونه از قبل)<small>چند نمونهٔ قبل از لحظهٔ برش برای تخمین نویز</small></span><input id="cfarWindow" type="number" min="2" step="1" value="50"></label>
+            <label class="field"><span>سلول نگهبان (نمونه)<small>نمونه‌های نزدیکِ برش که در میانگین نمی‌آیند</small></span><input id="cfarGuard" type="number" min="0" step="1" value="5"></label>
+            <label class="field"><span>ضریب آستانهٔ α<small>آستانه = میانگین مرجع + α × میانگین انحراف مرجع</small></span><input id="cfarAlpha" type="number" min="0.1" step="0.1" value="3"></label>
+            <div class="subtle">نویز = میانگین |قیمت − میانگین مرجع| در پنجره؛ قیمتِ بیرون از دو خط = سیگنالِ جدا از نویز.</div>
+          </div>
+        </div>
       </div>
       <div id="paneSettings" class="tab-pane big">
       <div class="group"><div class="group-title">۲ · تعریف‌های اولیهٔ بدنه (قابل اصلاح)</div>
@@ -87,7 +97,7 @@
         <div class="toolbar"><div><b>چارت قیمت و معاملات</b><div class="subtle">کندل‌های bid · ورود/خروج به قیمت اجرایی bid/ask</div></div><div class="row" style="max-width:350px;flex:0 1 auto"><label class="subtle">موتور</label><select id="timeframe"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><label class="subtle">نمایش</label><select id="chartTf"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><button id="selectRange" disabled>انتخاب بازه برای بررسی</button><button id="pickCandle" disabled>انتخاب کندل</button><button id="resetZoom">آخر داده</button></div></div>
         <div class="chart-wrap"><canvas id="chart"></canvas></div><div id="readout" class="readout">در انتظار داده…</div><div class="chart-help">چرخ ماوس = بزرگ‌نمایی · کشیدن = حرکت در زمان · «انتخاب بازه» برای پنجرهٔ جداگانه · «انتخاب کندل» را بزن و روی چارت بکش تا نمودار تیک و سرعت همان کندل‌ها زیر چارت باز شود.</div>
         <div id="pickSection" style="display:none">
-          <div class="pick-head"><span id="pickMeta">—</span><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label><input type="checkbox" id="showAvg"> نمایش نمودار سرعت متوسط</label><button id="resetSubZoom" style="padding:4px 10px;font-size:12px">بازنشانی زوم نمودارها</button></div></div>
+          <div class="pick-head"><span id="pickMeta">—</span><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label><input type="checkbox" id="showAvg"> نمایش نمودار سرعت متوسط</label><label><input type="checkbox" id="gridTicks"> grid عمودی تیکها</label><button id="resetSubZoom" style="padding:4px 10px;font-size:12px">بازنشانی زوم نمودارها</button></div></div>
           <div class="sub-charts">
             <div class="sub-chart"><h3>نمودار تیک (mid قیمت) · بازهٔ انتخاب‌شده</h3><div class="cbox"><canvas id="tickChart"></canvas></div><div class="sub-foot" id="tickFoot">—</div></div>
             <div class="sub-chart"><h3>نمودار سرعت لحظهای تیک ($/ثانیه · خطی · بالای صفر=مثبت)</h3><div class="cbox"><canvas id="speedChart"></canvas></div><div class="sub-foot" id="speedFoot">—</div></div>
@@ -174,10 +184,29 @@ function drawTickChart(){
   tickMap={L,R,T,B,w,h,a,b,lo,hi,dMin,dMax};
   x.strokeStyle='#25344e';x.fillStyle='#94a6c2';x.font='10px ui-monospace,monospace';x.textAlign='left';
   for(let g=0;g<=4;g++){const p=lo+(hi-lo)*g/4,yy=y(p);x.beginPath();x.moveTo(L,yy);x.lineTo(w-R,yy);x.stroke();x.fillText(p.toFixed(2),w-R+5,yy+3)}
+  if($('gridTicks').checked){x.strokeStyle='#2a3a55';x.lineWidth=1;x.beginPath();let lastX=-99;q.forEach(t=>{if(t.ts<a-1||t.ts>b+1)return;const xx=X(t.ts);if(xx-lastX<1.5)return;lastX=xx;x.moveTo(xx,T);x.lineTo(xx,h-B)});x.stroke()}
   x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
   x.strokeStyle='#f5c451';x.lineWidth=1.3;x.beginPath();let st=false;
   q.forEach(t=>{if(t.ts<a-1||t.ts>b+1)return;const xx=X(t.ts),yy=y((t.bid+t.ask)/2);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});
   x.stroke();x.restore();x.lineWidth=1;
+  if($('cfarOn').checked){
+    const W=Math.max(2,Number($('cfarWindow').value||50)),G=Math.max(0,Number($('cfarGuard').value||0)),A=Math.max(0.1,Number($('cfarAlpha').value||3));
+    const ups=[],dns=[],cts=[];
+    for(let i=0;i<mids.length;i++){
+      const end=i-G-1,start=end-W;
+      if(start<0)continue;
+      let s=0;for(let k=start;k<=end;k++)s+=mids[k];
+      const mean=s/W;let noise=0;for(let k=start;k<=end;k++)noise+=Math.abs(mids[k]-mean);
+      noise/=W;cts.push(q[i].ts);ups.push(mean+A*noise);dns.push(mean-A*noise);
+    }
+    if(cts.length>1){
+      x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
+      x.strokeStyle='#7aa2ff';x.setLineDash([4,3]);x.lineWidth=1.2;
+      [ups,dns].forEach(arr=>{x.beginPath();let s2=false;cts.forEach((ts,i)=>{if(ts<a-1||ts>b+1)return;const xx=X(ts),yy=y(arr[i]);if(!s2){x.moveTo(xx,yy);s2=true}else x.lineTo(xx,yy)});x.stroke()});
+      x.setLineDash([]);x.restore();x.lineWidth=1;
+      x.fillStyle='#7aa2ff';x.textAlign='left';x.fillText(`CFAR α=${A} · W=${W} · G=${G}`,L+6,T+26);
+    }
+  }
   x.fillStyle='#f5c451';x.textAlign='left';x.fillText('نمودار تیک (mid)',L+6,T+12);
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
   $('tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
@@ -203,14 +232,16 @@ function drawSpeedChart(){
   x.strokeStyle='#25344e';x.fillStyle='#94a6c2';x.font='10px ui-monospace,monospace';x.textAlign='left';
   for(let g=0;g<=4;g++){const p=lo+(hi-lo)*g/4,yy=y(p);x.beginPath();x.moveTo(L,yy);x.lineTo(w-R,yy);x.stroke();x.fillText(p.toFixed(3),w-R+5,yy+3)}
   if(lo<0&&hi>0){const zy=y(0);x.strokeStyle='#3a4d70';x.beginPath();x.moveTo(L,zy);x.lineTo(w-R,zy);x.stroke()}
+  const n=speeds.length;
+  const vis=[];for(let i=0;i<n;i++){const ts=sTS(i);if(ts>=a-1&&ts<=b+1)vis.push(i)}
+  if($('gridTicks').checked){x.strokeStyle='#2a3a55';x.lineWidth=1;x.beginPath();let lastX=-99;vis.forEach(i=>{const xx=X(sTS(i));if(xx-lastX<1.5)return;lastX=xx;x.moveTo(xx,T);x.lineTo(xx,h-B)});x.stroke()}
   x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
-  x.strokeStyle='#f5c451';x.lineWidth=1.3;x.beginPath();let st=false;
-  speeds.forEach((vv,i)=>{const ts=sTS(i);if(ts<a-1||ts>b+1)return;const xx=X(ts),yy=y(vv);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});
-  x.stroke();
-  if(showMa){x.strokeStyle='#7aa2ff';x.lineWidth=1.7;x.beginPath();st=false;ma.forEach((m,i)=>{const ts=sTS(i);if(ts<a-1||ts>b+1)return;const xx=X(ts),yy=y(m);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});x.stroke();x.lineWidth=1}
+  const bw=Math.max(1,pw/Math.max(1,vis.length));
+  vis.forEach(i=>{const xx=X(sTS(i)),vv=speeds[i];x.fillStyle=vv>=0?'#27d5a0':'#ff667f';const yy=y(vv);x.fillRect(xx-bw/2,Math.min(yy,y(0)),Math.max(1,bw-.4),Math.max(1,Math.abs(y(0)-yy)))});
+  if(showMa){x.strokeStyle='#7aa2ff';x.lineWidth=1.7;x.beginPath();let st=false;vis.forEach(i=>{const xx=X(sTS(i)),yy=y(ma[i]);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});x.stroke();x.lineWidth=1}
   x.restore();
-  x.fillStyle='#f5c451';x.textAlign='left';x.fillText('سرعت لحظهای (خطی)',L+6,T+12);
-  if(showMa){x.fillStyle='#7aa2ff';x.fillText('متوسط تجمعی: مجموع ÷ تیکها تا این لحظه',L+6,T+26)}
+  x.fillStyle='#f5c451';x.textAlign='left';x.fillText('سرعت لحظهای (میلهای · سبز+/قرمز−)',L+6,T+12);
+  if(showMa){x.fillStyle='#7aa2ff';x.fillText('متوسط تجمعی: (v1+…+vn) ÷ n تا این لحظه',L+6,T+26)}
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
   $('speedFoot').textContent=`min ${dMin.toFixed(3)} · max ${dMax.toFixed(3)}`+(speedView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
   if(speedDrag){const x1=Math.max(L,Math.min(w-R,speedDrag.x0)),x2=Math.max(L,Math.min(w-R,speedDrag.x1)),y1=Math.max(T,Math.min(h-B,speedDrag.y0)),y2=Math.max(T,Math.min(h-B,speedDrag.y1));x.fillStyle='#6b9cff33';x.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.strokeStyle='#8db3ff';x.setLineDash([5,3]);x.strokeRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.setLineDash([])}
@@ -249,6 +280,8 @@ function renderPickTrades(j){
   el.innerHTML=`<div class="subtle" style="margin-bottom:6px">معاملات ترکیب فعال (${esc(v.key)}) در این بازه: ${v.trades.length} — روی هر کندل حداکثر یک معامله:</div><div class="table-wrap"><table><thead><tr><th>شروع کندل</th><th>جهت</th><th>ورود</th><th>خروج</th><th>خالص</th><th>نحوهٔ خروج</th><th>تیک ورود</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 $('showAvg').onchange=drawSpeedChart;
+$('gridTicks').onchange=()=>{if(pickedData){drawTickChart();drawSpeedChart()}};
+$('cfarOn').onchange=()=>{const on=$('cfarOn').checked;$('cfarFields').style.opacity=on?'1':'.45';$('cfarFields').style.pointerEvents=on?'auto':'none';if(pickedData)drawTickChart()};
 window.addEventListener('resize',()=>{if(pickedData&&pickQuotes.length){drawTickChart();drawSpeedChart()}});
 document.querySelectorAll('.tab-btn').forEach(b=>{b.onclick=()=>{document.querySelectorAll('.tab-btn').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.tab-pane').forEach(p=>p.classList.toggle('active',p.id===b.dataset.tab))}});
 function toggleCtFields(){const on=$('ctEnabled').checked;$('ctFields').style.opacity=on?'1':'.45';$('ctFields').style.pointerEvents=on?'auto':'none'}
