@@ -61,6 +61,11 @@ def _parse_settings(payload: dict) -> dict:
         "min_avg_speed": float(payload.get("min_avg_speed") or 0) or None,
         "cfar_trade_enabled": bool(payload.get("cfar_trade_enabled", False)),
         "cfar_diff_threshold": float(payload.get("cfar_diff_threshold") or 0),
+        "cfar_exit_diff_threshold": (
+            float(payload["cfar_exit_diff_threshold"])
+            if payload.get("cfar_exit_diff_threshold") is not None
+            else None
+        ),
         "cfar_window": int(payload.get("cfar_window") or 50),
         "cfar_guard": 5 if payload.get("cfar_guard") is None else int(payload.get("cfar_guard")),
         "cfar_alpha": float(payload.get("cfar_alpha") or 3),

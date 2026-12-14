@@ -485,6 +485,7 @@ def replay_one_candle(
     min_avg_speed: float | None = None,
     cfar_trade_enabled: bool = False,
     cfar_diff_threshold: float = 0.0,
+    cfar_exit_diff_threshold: float | None = None,
     cfar_window: int = 50,
     cfar_guard: int = 5,
     cfar_alpha: float = 3.0,
@@ -520,9 +521,11 @@ def replay_one_candle(
     chart; computed via compute_cfar_thresholds when not passed in): a trade
     opens at the first tick where |mid - threshold| >= cfar_diff_threshold —
     buy when mid is above the line, sell when below — and closes when the
-    absolute difference drops back under cfar_diff_threshold (reason "stop",
-    the threshold itself recorded as the stop level) or at candle end
-    (bar_close). Body/ATR, confirm, delay and the speed criteria are ignored
+    absolute difference drops back under cfar_exit_diff_threshold (default:
+    cfar_diff_threshold; set it smaller than the entry threshold to trade a
+    hysteresis band — enter at >= entry, leave only below the exit value;
+    reason "stop", the threshold line itself recorded as the stop level) or
+    at candle end (bar_close). Body/ATR, confirm, delay and the speed criteria are ignored
     in this mode; allowed_windows still gates entries and one trade per
     candle is kept.
     allowed_windows gates ENTRIES only (chart-clock minute-of-day windows as
@@ -575,6 +578,11 @@ def replay_one_candle(
     if cfar_trade_enabled:
         if cfar_diff_threshold <= 0:
             raise ValueError("cfar_diff_threshold must be > 0")
+        if cfar_exit_diff_threshold is not None:
+            if cfar_exit_diff_threshold <= 0:
+                raise ValueError("cfar_exit_diff_threshold must be > 0")
+            if cfar_exit_diff_threshold >= cfar_diff_threshold:
+                raise ValueError("cfar_exit_diff_threshold must be smaller than cfar_diff_threshold")
         if isinstance(cfar_window, bool) or not isinstance(cfar_window, int) or cfar_window < 2:
             raise ValueError("cfar_window must be an integer >= 2")
         if isinstance(cfar_guard, bool) or not isinstance(cfar_guard, int) or cfar_guard < 0:
@@ -585,6 +593,7 @@ def replay_one_candle(
         raise ValueError("timeframe_seconds is required when max_entry_pct < 100")
 
     cfar_mode = bool(cfar_trade_enabled)
+    cfar_exit_thr = cfar_exit_diff_threshold if cfar_exit_diff_threshold is not None else cfar_diff_threshold
     cfar_thr: list[float | None] | None = None
     cfar_offsets: list[int] = []
     if cfar_mode:
@@ -735,7 +744,7 @@ def replay_one_candle(
                 continue
             if cfar_mode:
                 ref = cfar_thr[cfar_base + position]
-                if ref is not None and abs((tick.bid + tick.ask) / 2.0 - ref) < cfar_diff_threshold:
+                if ref is not None and abs((tick.bid + tick.ask) / 2.0 - ref) < cfar_exit_thr:
                     exit_tick = tick
                     exit_price = tick.bid if side == "buy" else tick.ask
                     reason = "stop"
@@ -853,12 +862,32 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
                 "key": f"{body_model}__{stop_model}", "body_model": body_model,
                 "stop_model": stop_model, "summary": result["summary"], "trades": result["trades"],
             })
-    return {
+    out: dict[str, Any] = {
         "timeframe_seconds": seconds,
         "candles": [c.payload() for c in candles],
         "variants": variants,
         "replay_settings": _jsonable_settings(settings),
     }
+    if settings.get("cfar_trade_enabled") and settings.get("cfar_thresholds") is not None:
+        thr = settings["cfar_thresholds"]
+        diffs: list[float] = []
+        hours: set[int] = set()
+        for tick, rv in zip(ticks, thr):
+            hours.add((int(tick.ts) // 3600) % 24)
+            if rv is not None:
+                diffs.append(abs((tick.bid + tick.ask) / 2.0 - rv))
+        if diffs:
+            diffs.sort()
+            n = len(diffs)
+            out["cfar_diag"] = {
+                "max_abs_diff": diffs[-1],
+                "p50_abs_diff": diffs[n // 2],
+                "p95_abs_diff": diffs[min(n - 1, int(n * 0.95))],
+                "hours": sorted(hours),
+                "first_ts": ticks[0].ts,
+                "last_ts": ticks[-1].ts,
+            }
+    return out
 
 
 REPORT_VARIANTS: list[tuple[str, str]] = [

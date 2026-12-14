@@ -656,3 +656,78 @@ def test_studio_parse_settings_maps_cfar_keys():
     s2 = mod._parse_settings({})
     assert s2["cfar_trade_enabled"] is False and s2["cfar_diff_threshold"] == 0
     assert (s2["cfar_window"], s2["cfar_guard"], s2["cfar_alpha"]) == (50, 5, 3.0)
+
+def test_cfar_exit_threshold_hysteresis_band():
+    from trade_mcp.candle_replay import Candle, replay_one_candle
+    # flat CFAR line at mid 100.05 (spread 0.1) -> diff equals bid - 100.0
+    prices = [100.0] * 6 + [100.6, 100.3, 100.1, 100.0]
+    ticks = _cfar_ticks(prices)
+    candle = Candle(ts=ticks[0].ts, open=100.0, high=100.6, low=100.0, close=100.0, spread=0.1, ticks=ticks)
+    thr = [100.05] * len(ticks)
+    base = dict(
+        body_model="absolute", stop_model="bar_extreme", cfar_trade_enabled=True,
+        cfar_diff_threshold=0.5, cfar_window=5, cfar_guard=1, cfar_alpha=3.0,
+        cfar_thresholds=thr,
+    )
+    # entry threshold 0.5 (tick 6, diff 0.6), exit threshold 0.2: diff 0.3 holds,
+    # diff 0.1 closes -> exit at the tick-8 quote (bid 100.1)
+    t = replay_one_candle([candle], cfar_exit_diff_threshold=0.2, **base)["trades"][0]
+    assert t["side"] == "buy"
+    assert t["reason"] == "stop"
+    assert abs(t["exit"] - 100.1) < 1e-9
+    # without an exit threshold it falls back to the entry threshold (0.5):
+    # diff 0.3 already closes -> exit one tick earlier (bid 100.3)
+    t2 = replay_one_candle([candle], **base)["trades"][0]
+    assert abs(t2["exit"] - 100.3) < 1e-9
+
+
+def test_cfar_exit_threshold_validation():
+    import pytest
+    from trade_mcp.candle_replay import Candle, replay_one_candle
+    ticks = _cfar_ticks([100.0] * 10)
+    candle = Candle(ts=ticks[0].ts, open=100.0, high=100.0, low=100.0, close=100.0, spread=0.1, ticks=ticks)
+    base = dict(
+        body_model="absolute", stop_model="bar_extreme", cfar_trade_enabled=True,
+        cfar_diff_threshold=1.0, cfar_window=5, cfar_guard=1, cfar_alpha=3.0,
+    )
+    with pytest.raises(ValueError, match="cfar_exit_diff_threshold must be > 0"):
+        replay_one_candle([candle], cfar_exit_diff_threshold=0, **base)
+    with pytest.raises(ValueError, match="must be smaller than cfar_diff_threshold"):
+        replay_one_candle([candle], cfar_exit_diff_threshold=1.0, **base)
+    with pytest.raises(ValueError, match="must be smaller than cfar_diff_threshold"):
+        replay_one_candle([candle], cfar_exit_diff_threshold=2.0, **base)
+
+
+def test_studio_parse_settings_maps_cfar_exit_threshold():
+    import importlib.util
+    import pathlib
+    script = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "candle_replay_studio.py"
+    spec = importlib.util.spec_from_file_location("crs_cfar_exit_settings_test", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    s = mod._parse_settings({"cfar_trade_enabled": True, "cfar_diff_threshold": 1.5, "cfar_exit_diff_threshold": 0.4})
+    assert s["cfar_exit_diff_threshold"] == 0.4
+    # omitted -> None -> engine falls back to the entry threshold
+    s2 = mod._parse_settings({"cfar_trade_enabled": True, "cfar_diff_threshold": 1.5})
+    assert s2["cfar_exit_diff_threshold"] is None
+    s3 = mod._parse_settings({})
+    assert s3["cfar_exit_diff_threshold"] is None
+
+
+def test_cfar_diag_reports_diff_scale_and_hours():
+    from trade_mcp.candle_replay import timeframe_matrix
+    prices = [100.0] * 1199 + [100.6]  # 20 complete M1 candles of 60 ticks
+    ticks = _cfar_ticks(prices)
+    out = timeframe_matrix(
+        ticks, seconds=60,
+        cfar_trade_enabled=True, cfar_diff_threshold=0.5,
+        cfar_window=5, cfar_guard=1, cfar_alpha=3.0,
+    )
+    d = out["cfar_diag"]
+    assert d["max_abs_diff"] >= 0.5
+    assert 0 <= d["p50_abs_diff"] <= d["p95_abs_diff"] <= d["max_abs_diff"]
+    assert d["hours"] == [(ticks[0].ts // 3600) % 24]
+    assert d["first_ts"] == ticks[0].ts and d["last_ts"] == ticks[-1].ts
+    # body mode: no diag block
+    out2 = timeframe_matrix(ticks, seconds=60)
+    assert "cfar_diag" not in out2
