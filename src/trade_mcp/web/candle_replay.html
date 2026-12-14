@@ -57,6 +57,7 @@
             <label class="field"><span>پنجرهٔ مرجع (نمونه از قبل)<small>چند نمونهٔ قبل از لحظهٔ برش برای تخمین نویز</small></span><input id="cfarWindow" type="number" min="2" step="1" value="50"></label>
             <label class="field"><span>سلول نگهبان (نمونه)<small>نمونه‌های نزدیکِ برش که در میانگین نمی‌آیند</small></span><input id="cfarGuard" type="number" min="0" step="1" value="5"></label>
             <label class="field"><span>ضریب آستانهٔ α<small>آستانه = میانگین مرجع + α × میانگین انحراف مرجع</small></span><input id="cfarAlpha" type="number" min="0.1" step="0.1" value="3"></label>
+            <div class="group-actions"><button class="secondary" id="cfarUpdate" type="button">به‌روزرسانی CFAR روی نمودار تیک</button></div>
             <div class="subtle">نویز = میانگین |قیمت − میانگین مرجع| در پنجره؛ قیمتِ بیرون از دو خط = سیگنالِ جدا از نویز.</div>
           </div>
         </div>
@@ -196,7 +197,7 @@ function drawTickChart(){
     const W=Math.max(2,Number($('cfarWindow').value||50)),G=Math.max(0,Number($('cfarGuard').value||0)),A=Math.max(0.1,Number($('cfarAlpha').value||3));
     const thr=[],cts=[];
     for(let i=0;i<mids.length;i++){
-      const end=i-G-1,start=end-W;
+      const end=i-G-1,start=end-W+1;
       if(start<0)continue;
       let s=0;for(let k=start;k<=end;k++)s+=mids[k];
       const mean=s/W;let noise=0;for(let k=start;k<=end;k++)noise+=Math.abs(mids[k]-mean);
@@ -301,6 +302,7 @@ $('showAvg').onchange=drawSpeedChart;
 $('showBars').onchange=()=>{if(pickedData)drawSpeedChart()};
 $('gridTicks').onchange=()=>{if(pickedData){drawTickChart();drawSpeedChart()}};
 $('cfarOn').onchange=()=>{const on=$('cfarOn').checked;$('cfarFields').style.opacity=on?'1':'.45';$('cfarFields').style.pointerEvents=on?'auto':'none';if(pickedData)drawTickChart()};
+$('cfarUpdate').onclick=()=>{if(!pickedData){setStatus('اول روی چارت کندل انتخاب کن تا نمودار تیک داشته باشی.','state-error');return}drawTickChart();setStatus('نمودار تیک با پارامترهای جدید CFAR به‌روزرسانی شد.','state-ok')};
 window.addEventListener('resize',()=>{if(pickedData&&pickQuotes.length){drawTickChart();drawSpeedChart()}});
 document.querySelectorAll('.tab-btn').forEach(b=>{b.onclick=()=>{document.querySelectorAll('.tab-btn').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.tab-pane').forEach(p=>p.classList.toggle('active',p.id===b.dataset.tab))}});
 function toggleCtFields(){const on=$('ctEnabled').checked;$('ctFields').style.opacity=on?'1':'.45';$('ctFields').style.pointerEvents=on?'auto':'none'}
