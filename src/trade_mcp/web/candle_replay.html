@@ -47,7 +47,6 @@
           <label class="field"><span>از تیکِ شروعِ معیار سرعت<small>تیک چندم از شروع کندل (مثلاً ۵)</small></span><input id="ctSpeedFromTick" type="number" min="1" step="1" value="1"></label>
           <label class="field"><span>سرعت متوسط: از تیک … تا تیک …<small>مثلاً ۲ تا ۵ · «تا»=۰ یعنی تا تیک فعلی</small></span><span style="display:flex;gap:5px"><input id="ctAvgFrom" type="number" min="1" step="1" value="2" style="flex:1"><input id="ctAvgTo" type="number" min="0" step="1" value="5" style="flex:1"></span></label>
           <label class="field"><span>حداقل سرعت متوسط ($/ثانیه)<small>در جهت کندل · خالی = خاموش</small></span><input id="ctMinAvg" type="number" step="0.01" placeholder="خاموش"></label>
-          <label class="field"><span>سمتِ نمودارِ سرعتِ متوسط<small>فقط روی نمودار سرعت: خرید = مقادیر مثبت · فروش = مقادیر منفی</small></span><select id="ctSide"><option value="buy">خرید (مثبت)</option><option value="sell">فروش (منفی)</option></select></label>
           <div class="ct-note">خروج: <b>انتهای همان کندل</b> · هر کندل حداکثر <b>یک معامله</b> · جهت معامله = جهت بدنهٔ کندل · خروج از این ماژول فقط با تیک فعال‌سازی.</div>
         </div>
       </div>
@@ -90,7 +89,7 @@
           <div class="pick-head"><span id="pickMeta">—</span><label><input type="checkbox" id="showAvg"> نمایش نمودار سرعت متوسط</label></div>
           <div class="sub-charts">
             <div class="sub-chart"><h3>نمودار تیک (mid قیمت) · بازهٔ انتخاب‌شده</h3><div class="cbox"><canvas id="tickChart"></canvas></div></div>
-            <div class="sub-chart"><h3>نمودار سرعت لحظهای تیک ($/ثانیه · سبز=مثبت / قرمز=منفی)</h3><div class="cbox"><canvas id="speedChart"></canvas></div></div>
+            <div class="sub-chart"><h3>نمودار سرعت لحظهای تیک ($/ثانیه · خطی · بالای صفر=مثبت)</h3><div class="cbox"><canvas id="speedChart"></canvas></div></div>
           </div>
           <div id="pickTrades" style="margin-top:10px"></div>
         </div>
@@ -176,22 +175,19 @@ function drawSpeedChart(){
   const q=pickQuotes;const speeds=[];
   for(let i=1;i<q.length;i++){const dt=q[i].ts-q[i-1].ts;speeds.push(dt>0?((q[i].bid+q[i].ask)-(q[i-1].bid+q[i-1].ask))/2/dt:0)}
   if(!speeds.length){x.fillStyle='#8394ae';x.font='13px Tahoma';x.textAlign='center';x.fillText('داده کافی نیست',w/2,h/2);return}
-  const side=($('ctSide')&&$('ctSide').value)||'buy';
-  const to=Number(($('ctAvgTo')&&$('ctAvgTo').value)||0),from=Number(($('ctAvgFrom')&&$('ctAvgFrom').value)||1);
-  const wLen=Math.max(1,to>0?to-from+1:30);
-  const shaped=speeds.map(v=>side==='sell'?Math.max(-v,0):Math.max(v,0));
-  const ma=[];for(let i=0;i<shaped.length;i++){let s=0,n=0;for(let k=Math.max(0,i-wLen+1);k<=i;k++){s+=shaped[k];n++}ma.push(s/n)}
+  const ma=[];let run=0;for(let i=0;i<speeds.length;i++){run+=speeds[i];ma.push(run/(i+1))}
   const showMa=$('showAvg').checked;
   const L=8,R=64,T=10,B=22,pw=Math.max(1,w-L-R),ph=Math.max(1,h-T-B);
-  let peak=Math.max.apply(null,speeds.map(Math.abs));if(showMa)peak=Math.max(peak,Math.max.apply(null,ma));peak=peak||1;
+  let peak=Math.max.apply(null,speeds.map(Math.abs));if(showMa)peak=Math.max(peak,Math.max.apply(null,ma.map(Math.abs)));peak=peak||1;
   const y=v=>T+(peak-v)/(2*peak)*ph,zero=y(0);
   x.strokeStyle='#25344e';x.beginPath();x.moveTo(L,zero);x.lineTo(w-R,zero);x.stroke();
   x.fillStyle='#94a6c2';x.font='10px ui-monospace,monospace';x.textAlign='left';
   x.fillText(peak.toFixed(2),w-R+5,T+8);x.fillText((-peak).toFixed(2),w-R+5,h-B);x.fillText('0',w-R+5,zero+3);
-  const n=speeds.length,bw=Math.max(.5,pw/n);
-  speeds.forEach((v,i)=>{const xx=L+i*bw;x.fillStyle=v>=0?'#27d5a0':'#ff667f';const yy=y(v);x.fillRect(xx,Math.min(yy,zero),Math.max(1,bw-.4),Math.max(1,Math.abs(zero-yy)))});
-  if(showMa){x.strokeStyle='#7aa2ff';x.lineWidth=1.6;x.beginPath();ma.forEach((m,i)=>{const xx=L+i*bw+bw/2,yy=y(m);i?x.lineTo(xx,yy):x.moveTo(xx,yy)});x.stroke();x.lineWidth=1;
-    x.fillStyle='#7aa2ff';x.fillText(`متوسط ${wLen} تیک · ${side==='sell'?'فروش':'خرید'}`,L+6,T+12)}
+  const n=speeds.length,X=i=>L+(n>1?i/(n-1):.5)*pw;
+  x.strokeStyle='#f5c451';x.lineWidth=1.3;x.beginPath();speeds.forEach((v,i)=>{const xx=X(i),yy=y(v);i?x.lineTo(xx,yy):x.moveTo(xx,yy)});x.stroke();
+  x.fillStyle='#f5c451';x.textAlign='left';x.fillText('سرعت لحظهای (خطی)',L+6,T+12);
+  if(showMa){x.strokeStyle='#7aa2ff';x.lineWidth=1.7;x.beginPath();ma.forEach((m,i)=>{const xx=X(i),yy=y(m);i?x.lineTo(xx,yy):x.moveTo(xx,yy)});x.stroke();x.lineWidth=1;
+    x.fillStyle='#7aa2ff';x.fillText('متوسط تجمعی: مجموع سرعتها ÷ تیکها تا این لحظه',L+6,T+26)}
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(q[0].ts,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(q[q.length-1].ts,true).slice(5),w-R,h-6);x.textAlign='left';
 }
 function renderPickTrades(j){
@@ -201,7 +197,7 @@ function renderPickTrades(j){
   const rows=v.trades.map(t=>`<tr><td>${utc(t.candle_ts,true)}</td><td>${t.side==='buy'?'خرید':'فروش'}</td><td>${fmt(t.entry,3)}</td><td>${fmt(t.exit,3)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${t.reason==='stop'?'استاپ':'بستهٔ کندل'}</td><td>${t.entry_tick_index!=null?'تیک '+(t.entry_tick_index+1):'—'}${t.entry_instant_speed!=null?' · سرعت '+fmt(t.entry_instant_speed,3):''}${t.entry_avg_speed!=null?' · متوسط '+fmt(t.entry_avg_speed,3):''}</td></tr>`).join('');
   el.innerHTML=`<div class="subtle" style="margin-bottom:6px">معاملات ترکیب فعال (${esc(v.key)}) در این بازه: ${v.trades.length} — روی هر کندل حداکثر یک معامله:</div><div class="table-wrap"><table><thead><tr><th>شروع کندل</th><th>جهت</th><th>ورود</th><th>خروج</th><th>خالص</th><th>نحوهٔ خروج</th><th>تیک ورود</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
-$('showAvg').onchange=drawSpeedChart;$('ctSide').onchange=()=>{if(pickedData)drawSpeedChart()};
+$('showAvg').onchange=drawSpeedChart;
 window.addEventListener('resize',()=>{if(pickedData&&pickQuotes.length){drawTickChart();drawSpeedChart()}});
 document.querySelectorAll('.tab-btn').forEach(b=>{b.onclick=()=>{document.querySelectorAll('.tab-btn').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.tab-pane').forEach(p=>p.classList.toggle('active',p.id===b.dataset.tab))}});
 function toggleCtFields(){const on=$('ctEnabled').checked;$('ctFields').style.opacity=on?'1':'.45';$('ctFields').style.pointerEvents=on?'auto':'none'}
