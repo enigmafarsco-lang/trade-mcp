@@ -996,9 +996,8 @@ def test_tick_stream_slope_modes_ma_and_none():
         replay_tick_stream(ticks, cfar_diff_threshold=0.5, cfar_thresholds=flat_line,
                            slope_mode="ma", ma_period=0)
 
-
-def test_tick_stream_ma_slope_min_entry_gate():
-    """Entry needs CFAR confirmation AND |MA slope| > ma_slope_min (None = no gate)."""
+def test_tick_stream_ma_grad_min_entry_gate():
+    """Entry needs CFAR confirmation AND |MA-chart gradient| > ma_grad_min (None = no gate)."""
     mids = [100.0, 100.0, 100.0, 100.2, 100.6, 101.2, 102.0, 103.0, 102.0, 100.6]
     ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
     flat_line = [100.0] * len(ticks)
@@ -1007,22 +1006,45 @@ def test_tick_stream_ma_slope_min_entry_gate():
         return replay_tick_stream(
             ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
             cfar_thresholds=flat_line, slope_mode="none", ma_period=3,
-            ma_slope_min=gate,
+            direction_lookback_ticks=2, ma_grad_min=gate,
         )
 
     # no gate: first confirm at tick 4 enters immediately
     assert run(None)["trades"][0]["entry_tick_index"] == 4
 
-    # gate 0.5: MA slopes at ticks 4..5 are 0.2/0.4 (blocked); tick 6 slope 0.6 -> entry there
+    # MA(3) gradient over G=2 ticks at ticks 4..7: 0.267 / 0.6 / 1.0 / 1.4;
+    # gate 0.5 blocks tick 4 (0.267) -> first allowed entry at tick 5 (|0.6| > 0.5)
     r = run(0.5)
     assert len(r["trades"]) == 1
     t = r["trades"][0]
-    assert t["entry_tick_index"] == 6
-    assert t["ma_slope_min"] == 0.5
+    assert t["entry_tick_index"] == 5
+    assert t["ma_grad_min"] == 0.5
+    assert t["entry_ma_grad"] is not None and abs(t["entry_ma_grad"]) > 0.5
     assert t["reason"] == "data_end"
 
-    # gate 1.0: no |MA slope| ever exceeds it -> no trades
-    assert run(1.0)["trades"] == []
+    # gate 1.5: no |MA gradient| ever exceeds it -> no trades
+    assert run(1.5)["trades"] == []
 
     with pytest.raises(ValueError):
         run(-1)
+
+
+def test_tick_stream_no_lookahead():
+    """Appending future ticks must not change trades that already closed (no lookahead)."""
+    base = [100.0, 100.05, 100.4, 100.45, 100.4, 100.05, 100.45, 100.5,
+            100.45, 100.05, 100.4, 100.45, 100.4, 100.05, 100.45, 100.5]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(base)]
+    future = [Tick(ts=1700000000 + len(base) + i, bid=90.0 - i * 3, ask=90.1 + i * 3)
+              for i in range(3)]  # wild spike in the "future"
+    kw = dict(cfar_diff_threshold=0.3, cfar_exit_diff_threshold=0.1,
+              cfar_window=3, cfar_guard=0, cfar_alpha=1.5,
+              slope_mode="none", ma_period=3, direction_lookback_ticks=2,
+              ma_grad_min=0.0)
+
+    r1 = replay_tick_stream(ticks, **kw)                       # thresholds computed causally
+    r2 = replay_tick_stream(ticks + future, **kw)
+
+    closed1 = [t for t in r1["trades"] if t["reason"] != "data_end"]
+    assert closed1, "test data must produce at least one fully closed trade"
+    # every trade that closed before the future must be bit-identical in both runs
+    assert r2["trades"][:len(closed1)] == closed1

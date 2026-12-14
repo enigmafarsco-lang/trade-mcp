@@ -479,7 +479,7 @@ def replay_tick_stream(
     cfar_confirm_ticks: int = 1,
     slope_mode: str = "gradient",
     ma_period: int = 20,
-    ma_slope_min: float | None = None,
+    ma_grad_min: float | None = None,
     lot: float = 0.01,
     usd_per_price_unit_per_lot: float = 100.0,
     commission_round_turn_per_lot: float = 0.0,
@@ -533,13 +533,13 @@ def replay_tick_stream(
         raise ValueError("slope_mode must be 'gradient', 'ma' or 'none'")
     if isinstance(ma_period, bool) or not isinstance(ma_period, int) or ma_period < 1:
         raise ValueError("ma_period must be an integer >= 1")
-    if ma_slope_min is not None:
+    if ma_grad_min is not None:
         try:
-            ma_slope_min = float(ma_slope_min)
+            ma_grad_min = float(ma_grad_min)
         except (TypeError, ValueError) as exc:
-            raise ValueError("ma_slope_min must be a number >= 0 or None") from exc
-        if ma_slope_min != ma_slope_min or ma_slope_min < 0:
-            raise ValueError("ma_slope_min must be a number >= 0 or None")
+            raise ValueError("ma_grad_min must be a number >= 0 or None") from exc
+        if ma_grad_min != ma_grad_min or ma_grad_min < 0:
+            raise ValueError("ma_grad_min must be a number >= 0 or None")
     if lot <= 0 or usd_per_price_unit_per_lot <= 0 or commission_round_turn_per_lot < 0:
         raise ValueError("lot and contract value must be positive; commission cannot be negative")
     if not ticks:
@@ -555,7 +555,9 @@ def replay_tick_stream(
                     stop: float, exit_tick: Tick, exit_price: float, reason: str,
                     momentum: float = 0.0, exit_grad: float | None = None,
                     entry_grad: float | None = None, entry_ma: float | None = None,
-                    exit_ma: float | None = None) -> None:
+                    exit_ma: float | None = None,
+                    entry_ma_grad: float | None = None,
+                    exit_ma_grad: float | None = None) -> None:
         move = (float(exit_price) - entry_price) * (1 if side == "buy" else -1)
         gross_usd = move * usd_per_price_unit_per_lot * lot
         commission = commission_round_turn_per_lot * lot
@@ -578,9 +580,11 @@ def replay_tick_stream(
             "exit_gradient": round(exit_grad, 5) if exit_grad is not None else None,
             "entry_ma_slope": round(entry_ma, 5) if entry_ma is not None else None,
             "exit_ma_slope": round(exit_ma, 5) if exit_ma is not None else None,
+            "entry_ma_grad": round(entry_ma_grad, 5) if entry_ma_grad is not None else None,
+            "exit_ma_grad": round(exit_ma_grad, 5) if exit_ma_grad is not None else None,
             "slope_mode": slope_mode,
             "ma_period": ma_period,
-            "ma_slope_min": ma_slope_min,
+            "ma_grad_min": ma_grad_min,
             "entry_instant_speed": None, "entry_avg_speed": None,
             "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
         })
@@ -597,6 +601,16 @@ def replay_tick_stream(
     confirm_count = 0
     confirm_sign = 0
     mids_all = [(t.bid + t.ask) / 2.0 for t in ticks]
+    _pre = [0.0]
+    for _m in mids_all:
+        _pre.append(_pre[-1] + _m)
+
+    def _ma_at(j: int) -> float | None:
+        # causal simple average of the last ma_period mids up to (and including) j
+        if j < ma_period - 1:
+            return None
+        return (_pre[j + 1] - _pre[j + 1 - ma_period]) / ma_period
+
     for i, tick in enumerate(ticks):
         ref = thr[i]
         if ref is None:
@@ -609,6 +623,11 @@ def replay_tick_stream(
         ma_slope: float | None = None
         if i >= ma_period:
             ma_slope = (mid - mids_all[i - ma_period]) / ma_period
+        ma_grad: float | None = None
+        if i >= ma_period - 1 + direction_lookback_ticks:
+            _mi, _mg = _ma_at(i), _ma_at(i - direction_lookback_ticks)
+            if _mi is not None and _mg is not None:
+                ma_grad = _mi - _mg
         if open_tick is None:
             if abs(diff) >= cfar_diff_threshold and diff != 0:
                 run_sign = 1 if diff > 0 else -1
@@ -633,12 +652,13 @@ def replay_tick_stream(
             else:  # "none": direction from the side of the CFAR line
                 entry_slope = diff
                 side = "buy" if diff > 0 else "sell"
-            if ma_slope_min is not None and (ma_slope is None or abs(ma_slope) <= ma_slope_min):
-                continue  # MA slope gate: |MA slope| must exceed ma_slope_min to enter
+            if ma_grad_min is not None and (ma_grad is None or abs(ma_grad) <= ma_grad_min):
+                continue  # MA-gradient gate: |gradient of the MA chart| must exceed ma_grad_min
             open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
             entry_momentum = entry_slope
             entry_grad_val = grad
             entry_ma_val = ma_slope
+            entry_ma_grad_val = ma_grad
             entry_sign = 1 if diff > 0 else -1
             stop = ref  # the CFAR line itself is the stop reference
             continue
@@ -648,13 +668,13 @@ def replay_tick_stream(
             # difference: the situation reversed -> close immediately
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
                         tick.bid if side == "buy" else tick.ask, "line_cross", entry_momentum,
-                        grad, entry_grad_val, entry_ma_val, ma_slope)
+                        grad, entry_grad_val, entry_ma_val, ma_slope, entry_ma_grad_val, ma_grad)
             open_tick = None
             continue
         if abs(diff) < exit_thr:
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
                         tick.bid if side == "buy" else tick.ask, "stop", entry_momentum,
-                        grad, entry_grad_val, entry_ma_val, ma_slope)
+                        grad, entry_grad_val, entry_ma_val, ma_slope, entry_ma_grad_val, ma_grad)
             open_tick = None
             continue
         if slope_mode == "gradient":
@@ -672,7 +692,7 @@ def replay_tick_stream(
             # the active slope reversed sign: the trend flipped -> close fast
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
                         tick.bid if side == "buy" else tick.ask, flip_reason, entry_momentum,
-                        grad, entry_grad_val, entry_ma_val, ma_slope)
+                        grad, entry_grad_val, entry_ma_val, ma_slope, entry_ma_grad_val, ma_grad)
             open_tick = None
     if open_tick is not None and side is not None:
         last = ticks[-1]
@@ -681,11 +701,16 @@ def replay_tick_stream(
             last_grad = (last.bid + last.ask) / 2.0 - (
                 ticks[-1 - direction_lookback_ticks].bid + ticks[-1 - direction_lookback_ticks].ask) / 2.0
         last_ma = None
+        last_ma_grad = None
+        if len(ticks) >= ma_period - 1 + direction_lookback_ticks:
+            _lmi, _lmg = _ma_at(len(ticks) - 1), _ma_at(len(ticks) - 1 - direction_lookback_ticks)
+            if _lmi is not None and _lmg is not None:
+                last_ma_grad = _lmi - _lmg
         if len(ticks) > ma_period:
             last_ma = ((last.bid + last.ask) / 2.0 - mids_all[-1 - ma_period]) / ma_period
         close_trade(open_tick, open_price, open_pos, side, stop, last,
                     last.bid if side == "buy" else last.ask, "data_end", entry_momentum,
-                    last_grad, entry_grad_val, entry_ma_val, last_ma)
+                    last_grad, entry_grad_val, entry_ma_val, last_ma, entry_ma_grad_val, last_ma_grad)
     return {"trades": trades, "summary": _summary(trades)}
 
 
@@ -717,7 +742,7 @@ def replay_one_candle(
     cfar_confirm_ticks: int = 1,
     slope_mode: str = "gradient",
     ma_period: int = 20,
-    ma_slope_min: float | None = None,
+    ma_grad_min: float | None = None,
     timeframe_seconds: int | None = None,
 ) -> dict[str, Any]:
     """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks.
@@ -769,7 +794,7 @@ def replay_one_candle(
             cfar_confirm_ticks=cfar_confirm_ticks,
             slope_mode=slope_mode,
             ma_period=ma_period,
-            ma_slope_min=ma_slope_min,
+            ma_grad_min=ma_grad_min,
             lot=lot,
             usd_per_price_unit_per_lot=usd_per_price_unit_per_lot,
             commission_round_turn_per_lot=commission_round_turn_per_lot,
@@ -1054,7 +1079,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             cfar_confirm_ticks=int(settings.get("cfar_confirm_ticks") or 1),
             slope_mode=str(settings.get("slope_mode") or "gradient"),
             ma_period=int(settings.get("ma_period") or 20),
-            ma_slope_min=(float(settings["ma_slope_min"]) if settings.get("ma_slope_min") is not None else None),
+            ma_grad_min=(float(settings["ma_grad_min"]) if settings.get("ma_grad_min") is not None else None),
             lot=float(settings.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(settings.get("usd_per_price_unit_per_lot", 100.0)),
             commission_round_turn_per_lot=float(settings.get("commission_round_turn_per_lot", 0.0)),
@@ -1153,7 +1178,7 @@ def report_matrix(
             cfar_confirm_ticks=int(base.get("cfar_confirm_ticks") or 1),
             slope_mode=str(base.get("slope_mode") or "gradient"),
             ma_period=int(base.get("ma_period") or 20),
-            ma_slope_min=(float(base["ma_slope_min"]) if base.get("ma_slope_min") is not None else None),
+            ma_grad_min=(float(base["ma_grad_min"]) if base.get("ma_grad_min") is not None else None),
             lot=float(base.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(base.get("usd_per_price_unit_per_lot", 100.0)),
             commission_round_turn_per_lot=float(base.get("commission_round_turn_per_lot", 0.0)),
