@@ -482,7 +482,7 @@ async function importTickFiles(files){
         if(first){
           resultData=null;activeVariant=null;selectedTrade=null;chartBars=[];chartTrades=[];barIndexByTs=new Map();displayCache={};
           const c=$('chart'),x=c.getContext('2d');x.clearRect(0,0,c.width,c.height);
-          $('matrix').innerHTML='';$('tradeTable').innerHTML='';$('cards').innerHTML='';
+          $('tradeTable').innerHTML='';$('summaryStrip').innerHTML='<b>جدول نتیجهٔ معامله روی جریان تیک ثانیه (CFAR) — بدون محدودیت کندل/ساعت</b> · در انتظار اجرا';
           $('inspector').textContent='تاریخچهٔ جدید بارگذاری شد — در حال اجرای موتور…';
           $('readout').textContent='در انتظار داده…';
         }
