@@ -100,7 +100,7 @@
           <div class="pick-head"><span id="pickMeta">—</span><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label><input type="checkbox" id="showAvg"> نمایش نمودار سرعت متوسط</label><label><input type="checkbox" id="gridTicks"> grid عمودی تیکها</label><button id="resetSubZoom" style="padding:4px 10px;font-size:12px">بازنشانی زوم نمودارها</button></div></div>
           <div class="sub-charts">
             <div class="sub-chart"><h3>نمودار تیک (mid قیمت) · بازهٔ انتخاب‌شده</h3><div class="cbox"><canvas id="tickChart"></canvas></div><div class="sub-foot" id="tickFoot">—</div></div>
-            <div class="sub-chart"><h3>نمودار سرعت لحظهای تیک ($/ثانیه · خطی · بالای صفر=مثبت)</h3><div class="cbox"><canvas id="speedChart"></canvas></div><div class="sub-foot" id="speedFoot">—</div></div>
+            <div class="sub-chart"><h3>نمودار سرعت لحظهای تیک ($/تیک · میلهای · بالای صفر=مثبت)</h3><div class="cbox"><canvas id="speedChart"></canvas></div><div class="sub-foot" id="speedFoot">—</div></div>
           </div>
           <div id="pickTrades" style="margin-top:10px"></div>
         </div>
@@ -215,7 +215,7 @@ function drawTickChart(){
 function drawSpeedChart(){
   const cv=$('speedChart');const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
   const q=pickQuotes;const speeds=[];
-  for(let i=1;i<q.length;i++){const dt=q[i].ts-q[i-1].ts;speeds.push(dt>0?((q[i].bid+q[i].ask)-(q[i-1].bid+q[i-1].ask))/2/dt:0)}
+  for(let i=1;i<q.length;i++){speeds.push(((q[i].bid+q[i].ask)-(q[i-1].bid+q[i-1].ask))/2)}
   if(!speeds.length){x.fillStyle='#8394ae';x.font='13px Tahoma';x.textAlign='center';x.fillText('داده کافی نیست',w/2,h/2);return}
   const ma=[];let run=0;for(let i=0;i<speeds.length;i++){run+=speeds[i];ma.push(run/(i+1))}
   const showMa=$('showAvg').checked;
@@ -240,8 +240,8 @@ function drawSpeedChart(){
   vis.forEach(i=>{const xx=X(sTS(i)),vv=speeds[i];x.fillStyle=vv>=0?'#27d5a0':'#ff667f';const yy=y(vv);x.fillRect(xx-bw/2,Math.min(yy,y(0)),Math.max(1,bw-.4),Math.max(1,Math.abs(y(0)-yy)))});
   if(showMa){x.strokeStyle='#7aa2ff';x.lineWidth=1.7;x.beginPath();let st=false;vis.forEach(i=>{const xx=X(sTS(i)),yy=y(ma[i]);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});x.stroke();x.lineWidth=1}
   x.restore();
-  x.fillStyle='#f5c451';x.textAlign='left';x.fillText('سرعت لحظهای (میلهای · سبز+/قرمز−)',L+6,T+12);
-  if(showMa){x.fillStyle='#7aa2ff';x.fillText('متوسط تجمعی: (v1+…+vn) ÷ n تا این لحظه',L+6,T+26)}
+  x.fillStyle='#f5c451';x.textAlign='left';x.fillText('سرعت لحظهای ($/تیک · سبز+/قرمز−)',L+6,T+12);
+  if(showMa){x.fillStyle='#7aa2ff';x.fillText('متوسط: (مقدار خرید/فروش از شروع انتخاب) ÷ تعداد تیکها',L+6,T+26)}
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
   $('speedFoot').textContent=`min ${dMin.toFixed(3)} · max ${dMax.toFixed(3)}`+(speedView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
   if(speedDrag){const x1=Math.max(L,Math.min(w-R,speedDrag.x0)),x2=Math.max(L,Math.min(w-R,speedDrag.x1)),y1=Math.max(T,Math.min(h-B,speedDrag.y0)),y2=Math.max(T,Math.min(h-B,speedDrag.y1));x.fillStyle='#6b9cff33';x.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.strokeStyle='#8db3ff';x.setLineDash([5,3]);x.strokeRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.setLineDash([])}

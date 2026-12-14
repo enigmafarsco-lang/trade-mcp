@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import csv
 import gzip
+import hashlib
 import io
 import itertools
 import json
 import math
 import time
 import zlib
+from array import array
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -43,12 +45,68 @@ def discover_local_tick_files(home: Path | None = None) -> list[Path]:
     return sorted(found, key=lambda p: (p.stat().st_mtime, str(p)))
 
 
+def _tick_cache_paths(cache_dir: Path, path: Path) -> tuple[Path, Path]:
+    key = hashlib.sha1(str(path).encode("utf-8")).hexdigest()[:16]
+    return cache_dir / f"{key}.bin", cache_dir / f"{key}.meta.json"
+
+
+def _read_tick_cache(cache_dir: Path, path: Path, max_ticks: int) -> tuple[list[Tick], int] | None:
+    """Return (parsed ticks, bad_lines) when the binary cache matches the source file."""
+    try:
+        bin_path, meta_path = _tick_cache_paths(cache_dir, path)
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        source = path.stat()
+        if meta.get("size") != source.st_size or meta.get("mtime") != source.st_mtime:
+            return None
+        raw = bin_path.read_bytes()
+        if len(raw) % 24 != 0:
+            return None
+        values = array("d")
+        values.frombytes(raw)
+        count = len(values) // 3
+        if count != meta.get("quotes") or count > max_ticks:
+            return None
+        bad_lines = int(meta.get("bad_lines", 0))
+        return [Tick(values[i * 3], values[i * 3 + 1], values[i * 3 + 2]) for i in range(count)], bad_lines
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _write_tick_cache(cache_dir: Path, path: Path, parsed: list[Tick], bad_lines: int) -> None:
+    """Best-effort binary cache so the next start skips JSON parsing entirely."""
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        bin_path, meta_path = _tick_cache_paths(cache_dir, path)
+        values = array("d")
+        for tick in parsed:
+            values.extend((tick.ts, tick.bid, tick.ask))
+        tmp = bin_path.with_suffix(".tmp")
+        tmp.write_bytes(values.tobytes())
+        tmp.replace(bin_path)
+        source = path.stat()
+        meta_path.write_text(
+            json.dumps(
+                {
+                    "path": str(path),
+                    "size": source.st_size,
+                    "mtime": source.st_mtime,
+                    "quotes": len(parsed),
+                    "bad_lines": bad_lines,
+                }
+            ),
+            encoding="utf-8",
+        )
+    except (OSError, ValueError, TypeError):
+        return
+
+
 def load_local_tick_files(
     paths: Iterable[Path],
     *,
     max_ticks: int = MAX_LOCAL_TICKS,
     file_stats: list[dict[str, Any]] | None = None,
     progress: Callable[[Path], None] | None = None,
+    cache_dir: Path | None = None,
 ) -> list[Tick]:
     """Load observed quotes, skip isolated damaged JSONL lines, and deduplicate overlap."""
     ticks: list[Tick] = []
@@ -59,26 +117,32 @@ def load_local_tick_files(
             progress(path)
         stat: dict[str, Any] = {"path": str(path), "quotes": 0, "bad_lines": 0, "duplicates": 0}
         try:
-            opener = gzip.open if path.suffix.lower() == ".gz" else open
-            with opener(path, "rt", encoding="utf-8-sig") as stream:
-                if path.name.lower().removesuffix(".gz").endswith((".jsonl", ".ndjson")):
-                    parsed: list[Tick] = []
-                    for line in stream:
-                        if not line.strip():
-                            continue
-                        if len(parsed) >= max_ticks:
+            cached = _read_tick_cache(cache_dir, path, max_ticks) if cache_dir is not None else None
+            if cached is not None:
+                parsed, stat["bad_lines"] = cached
+            else:
+                opener = gzip.open if path.suffix.lower() == ".gz" else open
+                with opener(path, "rt", encoding="utf-8-sig") as stream:
+                    if path.name.lower().removesuffix(".gz").endswith((".jsonl", ".ndjson")):
+                        parsed: list[Tick] = []
+                        for line in stream:
+                            if not line.strip():
+                                continue
+                            if len(parsed) >= max_ticks:
+                                raise ValueError(f"file exceeds the {max_ticks:,}-tick safety limit")
+                            try:
+                                row = json.loads(line)
+                                if not isinstance(row, dict):
+                                    raise ValueError("row is not an object")
+                                parsed.append(_tick_from_row(row, 0.0))
+                            except (json.JSONDecodeError, TypeError, ValueError, OverflowError):
+                                stat["bad_lines"] += 1
+                        if len(parsed) > max_ticks:
                             raise ValueError(f"file exceeds the {max_ticks:,}-tick safety limit")
-                        try:
-                            row = json.loads(line)
-                            if not isinstance(row, dict):
-                                raise ValueError("row is not an object")
-                            parsed.append(_tick_from_row(row, 0.0))
-                        except (json.JSONDecodeError, TypeError, ValueError, OverflowError):
-                            stat["bad_lines"] += 1
-                    if len(parsed) > max_ticks:
-                        raise ValueError(f"file exceeds the {max_ticks:,}-tick safety limit")
-                else:
-                    parsed = parse_ticks(stream.read(), path.name.removesuffix(".gz"), max_ticks=max_ticks)
+                    else:
+                        parsed = parse_ticks(stream.read(), path.name.removesuffix(".gz"), max_ticks=max_ticks)
+                if cache_dir is not None:
+                    _write_tick_cache(cache_dir, path, parsed, stat["bad_lines"])
             new_ticks: list[Tick] = []
             file_seen: set[tuple[float, float, float]] = set()
             for tick in parsed:

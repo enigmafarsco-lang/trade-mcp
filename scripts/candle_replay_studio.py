@@ -433,7 +433,8 @@ def main() -> int:
 
         try:
             State.ticks = load_local_tick_files(
-                paths, max_ticks=args.max_ticks, file_stats=State.load_stats, progress=_progress
+                paths, max_ticks=args.max_ticks, file_stats=State.load_stats, progress=_progress,
+                cache_dir=args.home / ".tick_cache",
             )
             State.source_files = [str(path) for path in paths]
             State.filename = f"{len(paths)} local Alpari file(s)"

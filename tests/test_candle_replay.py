@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 
@@ -524,3 +525,24 @@ def test_candle_trade_module_speed_gates() -> None:
     assert avg_late["trades"][0]["entry_tick_index"] == 2
     with pytest.raises(ValueError, match="min_entry_tick"):
         replay_one_candle(candles, min_entry_tick=-1, **base)
+
+
+def test_load_local_tick_files_binary_cache(tmp_path) -> None:
+    source = tmp_path / "s1_ticks_XAUUSD_i_20261212.jsonl"
+    source.write_text(
+        '{"ts":1700000000,"bid":2000.0,"ask":2000.2}\n'
+        '{"ts":1700000001,"bid":2000.1,"ask":2000.3}\n',
+        encoding="utf-8",
+    )
+    cache = tmp_path / "cache"
+    first_stats: list = []
+    first = load_local_tick_files([source], file_stats=first_stats, cache_dir=cache)
+    assert len(first) == 2 and list(cache.glob("*.bin"))
+    second_stats: list = []
+    second = load_local_tick_files([source], file_stats=second_stats, cache_dir=cache)
+    assert second == first
+    assert second_stats == first_stats
+    time.sleep(0.05)
+    source.write_text('{"ts":1700000000,"bid":2000.0,"ask":2000.2}\n', encoding="utf-8")
+    third = load_local_tick_files([source], cache_dir=cache)
+    assert len(third) == 1
