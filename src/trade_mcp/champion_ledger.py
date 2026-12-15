@@ -317,6 +317,30 @@ def fetch_mt5_deals(files_dir: str, day_start: float, day_end: float, timeout: f
     return {"ok": True, "error": None, "deals": deals}
 
 
+def loop_error_kind(msg: str) -> str:
+    """``WARN loop error: KeyError: 'entry_bar'`` -> ``KeyError: 'entry_bar'``.
+
+    The collapse used to stamp every merged window "bridge timeouts (EA not
+    answering)". On 2026-12-15 that relabelled 1 100 ``KeyError: 'entry_bar'``
+    lines as bridge timeouts for 18 h, so the real cause (an adopted position
+    missing two keys) stayed invisible while the operator was told the EA was
+    not answering. Keep the actual error text.
+    """
+    text = str(msg or "").strip()
+    for prefix in ("WARN loop error", "WARN positions() failed"):
+        if text.startswith(prefix):
+            text = text[len(prefix):].lstrip(": ").strip()
+            break
+    return text or "loop error"
+
+
+def is_bridge_timeout(msg: str) -> bool:
+    """True only when the text really is a bridge/answer problem."""
+    k = str(msg or "").lower()
+    return ("no answer for" in k or "bridgeerror" in k or "timeout" in k
+            or "ea not answering" in k or "ea still" in k)
+
+
 def collapse_loop_errors(events: list[dict[str, Any]], gap_seconds: float = 120.0) -> list[dict[str, Any]]:
     """Merge consecutive bridge timeouts into one row per outage window.
 
@@ -344,7 +368,10 @@ def collapse_loop_errors(events: list[dict[str, Any]], gap_seconds: float = 120.
             prev["epoch_last"] = ev.get("epoch")
             prev["ts_utc_last"] = ev.get("ts_utc")
             prev["tehran_last"] = ev.get("tehran")
-            prev["detail"] = f"{prev.get('errors')} bridge timeouts (EA not answering)"
+            _kind = loop_error_kind(prev.get("detail") or "")
+            _what = ("bridge timeouts (EA not answering)" if is_bridge_timeout(_kind)
+                     else f"loop errors (first: {_kind})")
+            prev["detail"] = f"{prev.get('errors')} {_what}"
             continue
         merged = dict(ev)
         merged["errors"] = 1
@@ -439,8 +466,10 @@ def condense_loop_errors(lines: list[str], gap_seconds: float = 120.0) -> list[s
             first, last = window[0][1], window[-1][1]
             fmt = "%Y-%m-%dT%H:%M:%SZ"
             span = first.strftime(fmt) if first == last else f"{first.strftime(fmt)} .. {last.strftime(fmt)}"
-            out.append(f"[{span}] NOTE: {len(window)} bridge timeouts / positions() "
-                       "failures in this window (EA not answering) — collapsed")
+            kind = loop_error_kind(window[0][0])
+            what = ("bridge timeouts / positions() failures (EA not answering)"
+                    if is_bridge_timeout(kind) else f"loop errors (first: {kind})")
+            out.append(f"[{span}] NOTE: {len(window)} {what} in this window — collapsed")
         window.clear()
 
     for raw in lines:

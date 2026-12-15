@@ -984,13 +984,36 @@ class LiveTrader:
                 # as soon as it manages the position.
                 dist = entry * 0.01 if entry else 0.0
                 stop = entry - dist if side == "buy" else entry + dist
+            # Which champion engine opened it? The broker comment is the only
+            # record that survives a restart: the trader writes
+            # ``CHM-<engine>`` on a mother and ``CHC-<engine>-<candle>`` on a
+            # child. Without it the ticket is adopted under a synthetic name and
+            # no champion rule can ever manage it.
+            comment = str(p.get("comment") or "")
+            eng_name = None
+            if comment.startswith("CHM-"):
+                eng_name = comment[4:].strip() or None
+            elif comment.startswith("CHC-"):
+                eng_name = comment[4:].split("-")[0].strip() or None
+            opened_at = self.to_utc(p.get("time") or 0)
+            stop_dist = abs(entry - stop)
             ctx = {
-                "engine": f"adopted-{ticket}",
+                # The engine name is the key on_mother_close() looks up, so an
+                # adopted mother MUST carry the champion engine's name.
+                "engine": eng_name or f"adopted-{ticket}",
+                "champion_engine": eng_name,
                 "side": side,
                 "volume": float(p.get("volume") or self.vol_min),
                 "entry": entry,
                 "stop0": stop,
-                "risk_usd": abs(entry - stop) * float(p.get("volume") or 0.0) * (self.multiplier or 1.0),
+                # children_eval() reads these two on EVERY M1 bar. They were
+                # only ever set in on_mother_open(), so an adopted context
+                # raised KeyError('entry_bar') once per bar — 1 100 lines in 18 h
+                # that condense_loop_errors then mislabelled "bridge timeouts"
+                # (BTC 414621883, 2026-12-15).
+                "stop_dist": stop_dist,
+                "entry_bar": int(opened_at // 60),
+                "risk_usd": stop_dist * float(p.get("volume") or 0.0) * (self.multiplier or 1.0),
                 "tp": float(p.get("tp") or 0.0),
                 "ticket": None if child_ticket else ticket,
                 "children": ({0: ticket} if child_ticket else {}),
@@ -998,17 +1021,91 @@ class LiveTrader:
                 "blocked": False,
                 "traded": True,
                 "adopted": True,
-                "opened_at": self.to_utc(p.get("time") or 0),
+                "opened_at": opened_at,
             }
             self.mothers[ctx["engine"]] = ctx
             adopted += 1
             self.log(f"ADOPTED own position ticket={ticket} magic={magic} {side} "
-                     f"vol={p.get('volume')} entry={entry} sl={stop} (opened "
-                     f"{datetime.fromtimestamp(ctx['opened_at'], timezone.utc):%Y-%m-%d %H:%M}Z) "
+                     f"vol={p.get('volume')} entry={entry} sl={stop} "
+                     f"stop_dist={stop_dist:.4f} engine={ctx['engine']} "
+                     f"comment={comment or '-'} (opened "
+                     f"{datetime.fromtimestamp(opened_at, timezone.utc):%Y-%m-%d %H:%M}Z) "
                      f"-> managed from now on, not closed")
         if adopted:
             self.persist()
         return adopted
+
+    def seed_adopted_strategy(self):
+        """Hand adopted mothers to the champion engine so ITS rule manages them.
+
+        Adoption fills ``self.mothers`` so the ticket is known, but the only
+        close path is a ``CLOSE`` event from ``self.eng``, and the engine's own
+        state is rebuilt from the warmup bars. An adopted ticket was therefore
+        never trailed and never closed: BTC 414621883 (sell 0.03, opened
+        2026-12-14 09:01Z) was still open 20 h later, +$66, with no manager.
+
+        Seeding a virtual position under the same engine name makes the
+        champion's existing stop / trail / exit rule apply, and
+        ``on_mother_close`` then closes the real broker ticket. The rule itself
+        is not changed — this only wires a position the engine already owns
+        (the broker comment names its engine) into the engine.
+        """
+        if self.eng is None:
+            return 0
+        seeded = 0
+        for ctx in list(self.mothers.values()):
+            ticket = ctx.get("ticket")
+            eng_name = ctx.get("champion_engine")
+            if not ctx.get("adopted") or not ticket or not eng_name:
+                # A child without its mother, or a ticket with no CHM- comment:
+                # there is no champion rule to hand it to, so say so once
+                # instead of quietly leaving it unmanaged forever.
+                if ctx.get("adopted") and ticket:
+                    self.log(f"ADOPTED but UNMANAGED ticket={ticket} "
+                             f"engine={ctx.get('engine')} (no CHM- comment) "
+                             f"-> no champion rule applies; close it in MT5")
+                continue
+            if eng_name in self.eng.positions:
+                continue
+            opened_at = float(ctx.get("opened_at") or 0.0)
+            is_m5 = "M5" in eng_name
+            bars = getattr(self, "m5" if is_m5 else "h1", []) or []
+            best = float(ctx["entry"])
+            held = 0
+            for b in bars:
+                if float(b[0]) < opened_at:
+                    continue
+                held += 1
+                best = (min(best, float(b[3])) if ctx["side"] == "sell"
+                        else max(best, float(b[2])))
+            pos = {
+                "trade_id": int(ticket),
+                "engine": eng_name,
+                "symbol": self.symbol,
+                "side": ctx["side"],
+                "volume": float(ctx["volume"]),
+                "entry": round(float(ctx["entry"]), 4),
+                "stop": round(float(ctx["stop0"]), 4),
+                "initial_stop_dist_price": round(float(ctx["stop_dist"]), 4),
+                "initial_risk_usd": round(float(ctx["risk_usd"]), 4),
+                "entry_spread_price": 0.0,
+                "opened_at": opened_at,
+                "opened_utc": datetime.fromtimestamp(
+                    opened_at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "bars_held": held,
+                "trailed": False,
+                "best_px": round(best, 4),
+                "legs_count": 1,
+                "tp": float(ctx.get("tp") or 0.0) or None,
+                "adopted_ticket": int(ticket),
+            }
+            self.eng.positions[eng_name] = pos
+            seeded += 1
+            self.log(f"ADOPTED->ENGINE {eng_name} ticket={ticket} "
+                     f"entry={pos['entry']} stop={pos['stop']} best_px={pos['best_px']} "
+                     f"bars_held={held} -> the champion's own stop/trail/exit rule "
+                     f"manages it now; its CLOSE event closes the broker ticket")
+        return seeded
 
     def reconcile(self):
         live = {int(p["ticket"]) for p in self.our_positions()}
@@ -1135,6 +1232,9 @@ class LiveTrader:
         self.adopt_unknown_own_positions()
         self.log("startup: warming up the engine…")
         self.do_warmup()
+        # AFTER the warmup: do_warmup() clears eng.positions, so an adopted
+        # ticket seeded earlier would be dropped and never managed.
+        self.seed_adopted_strategy()
         self.log(f"LIVE on {self.symbol} (demo). poll={self.a.poll}s "
                  f"dry_run={self.a.dry_run} chain={'OFF' if getattr(self.a, 'no_chain', False) else 'ON'}. STOP file: "
                  f"{self.state_dir / 'STOP'}")

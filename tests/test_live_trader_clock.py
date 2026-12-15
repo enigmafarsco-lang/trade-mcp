@@ -7,6 +7,7 @@ refused as "bad-hour London" at a UTC hour the layout had never marked bad.
 """
 import argparse
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -239,9 +240,14 @@ def test_the_engine_says_whether_it_is_live_or_paper(tmp_path):
 
     base = tmp_path / "champions-offline" / "live_state_btc"
     base.mkdir(parents=True)
+    # The window is "last 24 h", so the log line must be NOW, not a fixed date:
+    # written with 2026-12-11 it silently failed four days later.
+    _now = datetime.now(timezone.utc)
+    _t0 = _now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    _t1 = (_now.replace(second=0, microsecond=0)).strftime("%Y-%m-%dT%H:%M:%SZ")
     (base / "trader.log").write_text(
-        "[2026-12-11T14:59:03Z] ===== new process pid=1 code=abc =====\n"
-        "[2026-12-11T14:59:14Z] LIVE on BITCOIN_i (demo). poll=1.0s dry_run=False "
+        f"[{_t0}] ===== new process pid=1 code=abc =====\n"
+        f"[{_t1}] LIVE on BITCOIN_i (demo). poll=1.0s dry_run=False "
         "chain=OFF. STOP file: /x/STOP\n")
     (tmp_path / "MQL5" / "Files").mkdir(parents=True)
     eng = sa.shadow_audit(tmp_path, hours=24,
@@ -529,3 +535,70 @@ def test_an_engine_waits_for_the_ea_instead_of_dying(tmp_path, monkeypatch):
     log = (tmp_path / "trader.log").read_text()
     assert "WAITING for it" in log
     assert "EA connected again" in log
+
+
+def _adopt_trader(tmp_path, comment="CHM-H1_DONCHIAN50_LONDON", magic=1):
+    """A trader with one broker position that the current process did not open."""
+
+    class _WithComment(_FakeMT5):
+        def symbol_info(self, _symbol):
+            return {"digits": 2, "volume_min": 0.01, "volume_max": 300.0, "volume_step": 0.01,
+                    "trade_contract_size": 1.0, "trade_tick_size": 0.01,
+                    "trade_tick_value": 0.01, "point": 0.01, "trade_calc_mode": None,
+                    "bid": 44573.2, "ask": 44573.4, "currency_profit": "USD"}
+
+        def positions(self):
+            return [{"ticket": 414621883, "symbol": "BITCOIN_i", "type": "sell",
+                     "volume": 0.03, "magic": magic, "price_open": 46921.93,
+                     "sl": 47878.08, "tp": 0.0, "profit": 65.9,
+                     "comment": comment,
+                     "time": datetime(2026, 12, 14, 9, 1, tzinfo=timezone.utc).timestamp() + OFFSET}]
+
+    a = argparse.Namespace(symbol="BITCOIN_i", state_dir=str(tmp_path),
+                           magic_mother=1, magic_child=2, max_spread=0.0,
+                           no_chain=False, history_csv="", layout_file="",
+                           refresh_layout=False, risk=1.5, capital=0, min_h1_atr=0.0,
+                           poll=1.0, ea_wait=180.0, commission=0.0, dry_run=False)
+    t = clt.LiveTrader(_WithComment(), a)
+    t.measure_server_offset()
+    t.setup_symbol_and_engine(2398.85)
+    return t
+
+
+def test_an_adopted_mother_is_handed_to_the_champion_engine_and_can_close(tmp_path):
+    """BTC 414621883 stayed open 20 h: adoption filled self.mothers but nothing closed it.
+
+    The only close path is a CLOSE event from self.eng, and the engine's state is
+    rebuilt from the warmup bars — so an adopted ticket was never trailed and
+    never closed. The broker comment names the engine that opened it, so the
+    ticket is seeded into that engine and the champion's own rule manages it.
+    """
+    t = _adopt_trader(tmp_path)
+    assert t.adopt_unknown_own_positions() == 1
+    ctx = t.mothers["H1_DONCHIAN50_LONDON"]
+    # the two keys children_eval reads on every M1 bar (it raised KeyError before)
+    assert ctx["entry_bar"] > 0 and ctx["stop_dist"] > 0
+    t.layout = {"candles": {"15": 3.0}, "bad_buckets": {}, "min_r": 0.0}
+    t.children_eval([ctx["entry_bar"] * 60 + 98 * 60, 1, 1, 1, 1, 1])  # must not raise
+    # after the warmup (which clears eng.positions) the ticket is seeded
+    t.h1 = [[ctx["opened_at"] + i * 3600, 46000, 47000, 44000, 44573, 1] for i in range(5)]
+    assert t.seed_adopted_strategy() == 1
+    assert t.eng.positions["H1_DONCHIAN50_LONDON"]["entry"] == 46921.93
+    # and the champion's CLOSE event reaches the broker
+    closed = []
+    t.mt5.close_position = lambda ticket, **kw: closed.append(ticket) or {"ok": True}
+    t.handle_events([{"type": "CLOSE", "trade": {
+        "engine": "H1_DONCHIAN50_LONDON", "net_pnl_usd": 70.0, "volume": 0.03,
+        "closed_at": time.time(), "exit_reason": "donchian20_exit"}}])
+    assert closed == [414621883]
+    assert "H1_DONCHIAN50_LONDON" not in t.mothers
+
+
+def test_an_adopted_ticket_with_no_champion_comment_says_it_is_unmanaged(tmp_path):
+    """No CHM- comment -> no champion rule to hand it to; say so instead of orphaning it."""
+    t = _adopt_trader(tmp_path, comment="")
+    assert t.adopt_unknown_own_positions() == 1
+    assert "adopted-414621883" in t.mothers
+    assert t.seed_adopted_strategy() == 0
+    log = (tmp_path / "trader.log").read_text()
+    assert "UNMANAGED" in log

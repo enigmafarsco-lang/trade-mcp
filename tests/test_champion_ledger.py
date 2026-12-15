@@ -1,5 +1,6 @@
 """Champion trade ledger: parses the engines' trader.log files (real line formats)."""
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from trade_mcp import champion_ledger as cl
@@ -420,3 +421,31 @@ def test_positions_timeout_is_condensed_like_a_loop_error():
     out = cl.condense_loop_errors(lines)
     assert len(out) == 1
     assert out[0].startswith("[2026-12-10T09:00:07Z .. 2026-12-10T09:03:07Z] NOTE: 4 bridge timeouts")
+
+
+def test_a_keyerror_window_is_not_labelled_a_bridge_timeout():
+    """1 100 `KeyError: 'entry_bar'` lines were reported as "bridge timeouts".
+
+    BTC 414621883 (2026-12-15): an adopted position had no `entry_bar`, so every
+    M1 bar raised inside children_eval and the collapse stamped the window
+    "bridge timeouts (EA not answering)" — the operator was told the EA was down
+    for 18 h while the EA was answering fine. The real error text must survive.
+    """
+    from trade_mcp.champion_ledger import condense_loop_errors, loop_error_kind
+
+    assert loop_error_kind("WARN loop error: KeyError: 'entry_bar'") == "KeyError: 'entry_bar'"
+    assert loop_error_kind("WARN loop error: BridgeError: no answer for 'rates' within 20s") \
+        == "BridgeError: no answer for 'rates' within 20s"
+    base = datetime(2026, 12, 14, 10, 39, 2, tzinfo=timezone.utc)
+    lines = [f"[{(base + timedelta(minutes=i)).strftime('%Y-%m-%dT%H:%M:%SZ')}] "
+             "WARN loop error: KeyError: 'entry_bar'" for i in range(262)]
+    out = condense_loop_errors(lines)
+    assert len(out) == 1
+    assert "262" in out[0]
+    assert "KeyError: 'entry_bar'" in out[0]
+    assert "bridge timeout" not in out[0].lower()
+    # a real bridge timeout keeps its wording
+    bridge = [f"[{(base + timedelta(minutes=i)).strftime('%Y-%m-%dT%H:%M:%SZ')}] "
+              "WARN loop error: BridgeError: no answer for 'rates' within 20s"
+              for i in range(5)]
+    assert "bridge timeouts" in condense_loop_errors(bridge)[0]
