@@ -11,6 +11,7 @@ from trade_mcp.candle_replay import (
     Tick,
     _optimize_objective,
     aggregate_ticks,
+    compute_cfar_thresholds,
     discover_local_tick_files,
     load_local_tick_files,
     optimize_settings,
@@ -1195,3 +1196,20 @@ def test_selection_payload_lookback_and_replayless():
     assert p2["quote_count"] == 10
     assert len(p2["quotes"]) == 5 + 4
     assert p2["quotes_truncated"] is True
+
+
+def test_cfar_thresholds_fast_matches_naive_formula():
+    """The Fenwick-based CFAR must equal the naive window scan on random data."""
+    import random as _random
+
+    rng = _random.Random(1234)
+    mids = [3600.0 + 3.0 * ((k * 37) % 11) + (rng.random() - 0.5) * 2.0 for k in range(400)]
+    ticks = [Tick(1000.0 + k, m - 0.05, m + 0.05) for k, m in enumerate(mids)]
+    for window, guard, alpha in [(7, 2, 2.5), (50, 5, 3.0), (3, 0, 1.5), (2, 1, 0.1)]:
+        fast = compute_cfar_thresholds(ticks, window=window, guard=guard, alpha=alpha)
+        for i in range(window + guard, len(mids)):
+            ref = mids[i - guard - window:i - guard]
+            mean = sum(ref) / window
+            expected = mean + alpha * (sum(abs(v - mean) for v in ref) / window)
+            assert fast[i] == pytest.approx(expected, abs=1e-9)
+        assert all(v is None for v in fast[:window + guard])

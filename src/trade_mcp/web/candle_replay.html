@@ -156,6 +156,33 @@ $('selectRange').onclick=()=>{if(!chartBars.length)return;setSelectionMode(!sele
 let pickMode=false,pickDrag=null,pickedData=null,pickQuotes=[],pickRange=null,lastSelectionRange=null;
 function lookbackTicks(){return Math.max(2,Number($('cfarWindow').value||50)+Number($('cfarGuard').value||0)+2,Number($('maN').value||20)+2,Number($('ctDirN').value||4)+2)}
 async function autoLoadTicks(){try{const r=await fetch('/api/selection',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({start_ts:0,end_ts:4102444800,lookback_ticks:lookbackTicks()})}),j=await r.json();if(!r.ok)return;pickedData=j;const qs=j.quotes||[];pickRange=qs.length?{start:qs[0].ts,end:qs[qs.length-1].ts}:null;$('pickSection').style.display='block';$('pickMeta').textContent='کل دادهٔ بارگذاری‌شده · '+Number(j.quote_count||0).toLocaleString('en')+' quote واقعی (بدون اجرای معامله)';drawSubCharts(qs);renderPickTrades(j)}catch(e){}}
+let _cfarCache={q:null,key:'',ser:null};
+function cfarSeriesFor(mids,q,RW,RG,RA){
+  const key=RW+'|'+RG+'|'+RA+'|'+mids.length;
+  if(_cfarCache.q===q&&_cfarCache.key===key)return _cfarCache.ser;
+  const n=mids.length,order=[...new Set(mids)].sort((p2,r2)=>p2-r2);
+  const rmap=new Map();for(let i=0;i<order.length;i++)rmap.set(order[i],i);
+  const size=order.length,bitC=new Float64Array(size+1),bitS=new Float64Array(size+1);
+  const addB=(bit,i,d)=>{for(let z=i+1;z<=size;z+=z&-z)bit[z]+=d};
+  const qryB=(bit,i)=>{let s2=0;for(let z=i+1;z>0;z-=z&-z)s2+=bit[z];return s2};
+  const bisR=v=>{let lo=0,hi=size,r2=0;while(lo<=hi){const m=(lo+hi)>>1;if(order[m]<=v){r2=m+1;lo=m+1}else hi=m-1}return r2};
+  const thr=new Array(n).fill(null),cts=[],tv=[];
+  if(n>=RW+RG){
+    let run=0;
+    for(let j=0;j<RW;j++){const r2=rmap.get(mids[j]);addB(bitC,r2,1);addB(bitS,r2,mids[j]);run+=mids[j]}
+    const pushT=i=>{const mean=run/RW;const sp=bisR(mean);const cLe=sp>0?qryB(bitC,sp-1):0;const sLe=sp>0?qryB(bitS,sp-1):0;const cGt=RW-cLe,sGt=run-sLe;const mad=((sGt-cGt*mean)+(cLe*mean-sLe))/RW;const t=mean+RA*mad;thr[i]=t;cts.push(q[i].ts);tv.push(t)};
+    pushT(RW+RG);
+    for(let i=RW+RG+1;i<n;i++){
+      const outJ=i-RG-RW-1,inJ=i-RG-1;
+      const ro=rmap.get(mids[outJ]);addB(bitC,ro,-1);addB(bitS,ro,-mids[outJ]);run-=mids[outJ];
+      const ri=rmap.get(mids[inJ]);addB(bitC,ri,1);addB(bitS,ri,mids[inJ]);run+=mids[inJ];
+      pushT(i);
+    }
+  }
+  const ser={cts,thr:tv,map:thr};
+  _cfarCache={q,key,ser};
+  return ser;
+}
 function setPickMode(on){pickMode=on;$('pickCandle').textContent=on?'لغو انتخاب کندل':'انتخاب کندل';$('pickCandle').classList.toggle('primary',on);canvas.style.cursor=on?'crosshair':'grab';if(on&&selectionMode)setSelectionMode(false)}
 $('pickCandle').onclick=()=>{if(!chartBars.length)return;setPickMode(!pickMode);setStatus(pickMode?'حالا روی چارت بکش و کندل(ها) را انتخاب کن — نمودار تیک و سرعت زیر چارت باز می‌شود.':'انتخاب کندل لغو شد.',pickMode?'state-ok':'')};
 async function finishPick(ia,ib){
@@ -221,17 +248,10 @@ function drawTickChart(){
   q.forEach(t=>{if(t.ts<a-1||t.ts>b+1)return;const xx=X(t.ts),yy=y((t.bid+t.ask)/2);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});
   x.stroke();
   if($('cfarOn').checked){
-    const thr=[],cts=[];
-    for(let i=0;i<mids.length;i++){
-      const end=i-RG-1,start=end-RW+1;
-      if(start<0)continue;
-      let s=0;for(let k=start;k<=end;k++)s+=mids[k];
-      const mean=s/RW;let noise=0;for(let k=start;k<=end;k++)noise+=Math.abs(mids[k]-mean);
-      noise/=RW;cts.push(q[i].ts);thr.push(mean+RA*noise);
-    }
-    if(cts.length>1){
+    const ser=cfarSeriesFor(mids,q,RW,RG,RA);
+    if(ser.cts.length>1){
       x.strokeStyle='#ff4d6a';x.lineWidth=1.7;x.beginPath();st=false;
-      cts.forEach((ts,i)=>{if(ts<a-1||ts>b+1)return;const xx=X(ts),yy=y(thr[i]);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});
+      ser.cts.forEach((ts,i)=>{if(ts<a-1||ts>b+1)return;const xx=X(ts),yy=y(ser.thr[i]);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});
       x.stroke();x.lineWidth=1;
     }
   }
@@ -282,8 +302,7 @@ function drawTickChart(){
     const hq=q[idx],hmid=(hq.bid+hq.ask)/2;
     let ref=null;
     if($('cfarOn').checked){
-      const end=idx-RG-1,start=end-RW+1;
-      if(start>=0){let s=0;for(let k=start;k<=end;k++)s+=mids[k];const mean=s/RW;let nz=0;for(let k=start;k<=end;k++)nz+=Math.abs(mids[k]-mean);nz/=RW;ref=mean+RA*nz}
+      ref=cfarSeriesFor(mids,q,RW,RG,RA).map[idx]??null;
     }
     x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
     x.strokeStyle='#8db3ff';x.lineWidth=1;x.setLineDash([4,3]);x.beginPath();x.moveTo(hx,T);x.lineTo(hx,T+ph);x.stroke();x.setLineDash([]);

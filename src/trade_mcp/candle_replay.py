@@ -13,6 +13,7 @@ import io
 import itertools
 import json
 import math
+from bisect import bisect_right
 import time
 import zlib
 from array import array
@@ -539,9 +540,13 @@ def compute_cfar_thresholds(
 
     Mirrors the red line on the tick chart exactly: for tick i the reference
     cells are the ``window`` samples ending ``guard`` ticks before i
-    (start = i - guard - window + 1 .. end = i - guard - 1, so exactly
-    ``window`` samples); the first ``window + guard`` ticks have no threshold
-    (None). Costs O(len * window) — precompute once per run and share via
+    (indices i - guard - window .. i - guard - 1, so exactly ``window``
+    samples); the first ``window + guard`` ticks have no threshold (None).
+    Same formula as the old O(len * window) scan, but the sliding window is
+    served by count/sum Fenwick trees over the compressed mid values, so a
+    large averaging window (thousands of samples) costs O(len * log len)
+    instead of minutes. Thresholds may differ from the naive scan by float
+    rounding (~1e-11 relative). Precompute once per run and share via
     ``cfar_thresholds`` when replaying several variants or timeframes.
     """
     if window < 2 or guard < 0 or alpha < 0.1:
@@ -549,12 +554,56 @@ def compute_cfar_thresholds(
     mids = [(tick.bid + tick.ask) / 2.0 for tick in ticks]
     n = len(mids)
     thr: list[float | None] = [None] * n
+    if n < window + guard:
+        return thr
+    order = sorted(set(mids))
+    size = len(order)
+    rank = {value: i for i, value in enumerate(order)}
+    bit_c = [0.0] * (size + 1)
+    bit_s = [0.0] * (size + 1)
+
+    def _add(bit: list[float], idx: int, delta: float) -> None:
+        i = idx + 1
+        while i <= size:
+            bit[i] += delta
+            i += i & (-i)
+
+    def _query(bit: list[float], idx: int) -> float:
+        total = 0.0
+        i = idx + 1
+        while i > 0:
+            total += bit[i]
+            i -= i & (-i)
+        return total
+
+    run = 0.0
+    for j in range(window):
+        r = rank[mids[j]]
+        _add(bit_c, r, 1.0)
+        _add(bit_s, r, mids[j])
+        run += mids[j]
     for i in range(window + guard, n):
-        end = i - guard - 1
-        start = end - window + 1
-        ref = mids[start:end + 1]
-        mean = sum(ref) / window
-        thr[i] = mean + alpha * (sum(abs(v - mean) for v in ref) / window)
+        if i > window + guard:
+            out_j = i - guard - window - 1
+            in_j = i - guard - 1
+            r_out = rank[mids[out_j]]
+            _add(bit_c, r_out, -1.0)
+            _add(bit_s, r_out, -mids[out_j])
+            run -= mids[out_j]
+            r_in = rank[mids[in_j]]
+            _add(bit_c, r_in, 1.0)
+            _add(bit_s, r_in, mids[in_j])
+            run += mids[in_j]
+        if i % 65536 == 0:
+            run = math.fsum(mids[i - guard - window:i - guard])
+        mean = run / window
+        split = bisect_right(order, mean)
+        c_le = _query(bit_c, split - 1) if split else 0.0
+        s_le = _query(bit_s, split - 1) if split else 0.0
+        c_gt = window - c_le
+        s_gt = run - s_le
+        mad = ((s_gt - c_gt * mean) + (c_le * mean - s_le)) / window
+        thr[i] = mean + alpha * mad
     return thr
 
 
