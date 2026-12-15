@@ -27,7 +27,6 @@
 <body>
 <div class="wrap">
   <header class="header"><div class="brand"><h1>استودیوی بازپخش کندلی · طلا Alpari</h1><p>دیدن ورود، حد ضرر و خروج تک‌کندلی روی دادهٔ تاریخی</p></div><span class="badge">فقط پژوهش آفلاین · سفارش = صفر</span></header>
-  <div id="summaryStrip" style="margin:8px 0 0;padding:8px 10px;border:1px solid #23314a;border-radius:8px;background:#0b1221;font-size:12.5px;color:#b7c7e0;white-space:nowrap;overflow-x:auto"><b>جدول نتیجهٔ معامله روی جریان تیک ثانیه (CFAR) — بدون محدودیت کندل/ساعت</b> · در انتظار اجرا</div>
   <div class="grid">
     <aside class="panel controls">
       <h2>داده و معامله روی جریان تیک ثانیه (CFAR)</h2>
@@ -110,7 +109,7 @@
     </aside>
     <main class="workspace">
       <section class="panel">
-        <div class="toolbar"><div><b>چارت قیمت و معاملات</b><div class="subtle">کندل‌های bid · ورود/خروج به قیمت اجرایی bid/ask</div></div><div class="row" style="max-width:350px;flex:0 1 auto"><label class="subtle">موتور</label><select id="timeframe"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><label class="subtle">نمایش</label><select id="chartTf"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><button id="selectRange" disabled>انتخاب بازه برای بررسی</button><button id="pickCandle" disabled>انتخاب کندل</button><button id="resetZoom">آخر داده</button></div></div>
+        <div class="toolbar"><div><div id="summaryStrip" style="margin:0 0 6px;padding:6px 10px;border:1px solid #23314a;border-radius:8px;background:#0b1221;font-size:15px;font-weight:600;color:#c9d8f0;white-space:nowrap;overflow-x:auto">در انتظار اجرا…</div><b>چارت قیمت و معاملات</b><div class="subtle">کندل‌های bid · ورود/خروج به قیمت اجرایی bid/ask</div></div><div class="row" style="max-width:350px;flex:0 1 auto"><label class="subtle">موتور</label><select id="timeframe"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><label class="subtle">نمایش</label><select id="chartTf"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><button id="selectRange" disabled>انتخاب بازه برای بررسی</button><button id="pickCandle" disabled>انتخاب کندل</button><button id="resetZoom">آخر داده</button></div></div>
         <div class="chart-wrap"><canvas id="chart"></canvas></div><div id="readout" class="readout">در انتظار داده…</div>
         <div id="pickSection" style="display:none">
           <div class="pick-head"><span id="pickMeta">—</span><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label><input type="checkbox" id="showAvg"> نمایش نمودار سرعت متوسط</label><label><input type="checkbox" id="showBars" checked> میلههای سرعت لحظهای</label><label><input type="checkbox" id="gridTicks"> grid عمودی تیکها</label><label><input type="checkbox" id="maOn" checked> نمایش میانگین متحرک</label><button id="resetSubZoom" style="padding:4px 10px;font-size:12px">بازنشانی زوم نمودارها</button></div></div><div id="staleNote" style="display:none;margin:6px 0 0;padding:6px 8px;border:1px solid #b45309;border-radius:6px;background:rgba(180,83,9,.12);color:#f8b04c;font-size:12px"></div>
@@ -466,7 +465,7 @@ async function importTickFiles(files){
         if(first){
           resultData=null;activeVariant=null;selectedTrade=null;chartBars=[];chartTrades=[];barIndexByTs=new Map();displayCache={};
           const c=$('chart'),x=c.getContext('2d');x.clearRect(0,0,c.width,c.height);
-          $('tradeTable').innerHTML='';$('summaryStrip').innerHTML='<b>جدول نتیجهٔ معامله روی جریان تیک ثانیه (CFAR) — بدون محدودیت کندل/ساعت</b> · در انتظار اجرا';
+          $('tradeTable').innerHTML='';$('summaryStrip').innerHTML='در انتظار اجرا…';
           $('inspector').textContent='تاریخچهٔ جدید بارگذاری شد — در حال اجرای موتور…';
           $('readout').textContent='در انتظار داده…';
         }
@@ -554,10 +553,9 @@ function render(){if(!resultData)return;renderMatrix();chooseVariant(activeVaria
 function renderMatrix(){const variants=resultData.variants,isCf=!!resultData.cfar_tick_mode;
   const v=isCf?variants[0]:(variants.find(x=>x.key===activeVariant)||variants[0]),s=v.summary;
   const pf=typeof s.profit_factor==='number'?s.profit_factor.toFixed(2):(s.profit_factor||'—');
-  const head=isCf?'جدول نتیجهٔ معامله روی جریان تیک ثانیه (CFAR) — بدون محدودیت کندل/ساعت':'نتیجهٔ ۲ مدل بدنه × ۲ مدل استاپ';
   let combos='';
   if(!isCf)combos=' · '+variants.map(x=>`<button data-key="${esc(x.key)}" style="padding:2px 8px;font-size:11px;cursor:pointer;${x.key===v.key?'background:#27d5a0;color:#08130f':'background:#1a2740;color:#9fb2cf'};border:0;border-radius:6px">${x.body_model==='absolute'?'مطلق':'نسبت'}×${x.stop_model==='bar_extreme'?'اکستریم':'ATR'}</button>`).join(' ');
-  $('summaryStrip').innerHTML=`<b>${head}</b> · تعداد ${s.trades} · برد ${s.win_rate_pct==null?'—':s.win_rate_pct+'٪'} · خالص <span class="${s.net_usd>=0?'positive':'negative'}">${money(s.net_usd)}</span> · PF ${pf} · میانگین برد/باخت ${s.avg_win_loss_ratio??'—'} · ≥۲R: ${s.at_least_2r_count} · DD ${money(-s.max_drawdown_usd)}${combos}`;
+  $('summaryStrip').innerHTML=`تعداد ${s.trades} · برد ${s.win_rate_pct==null?'—':s.win_rate_pct+'٪'} · خالص <span class="${s.net_usd>=0?'positive':'negative'}">${money(s.net_usd)}</span> · PF ${pf} · میانگین برد/باخت ${s.avg_win_loss_ratio??'—'} · ≥۲R: ${s.at_least_2r_count} · DD ${money(-s.max_drawdown_usd)}${combos}`;
   if(!isCf)$('summaryStrip').querySelectorAll('button[data-key]').forEach(b=>b.onclick=()=>chooseVariant(b.dataset.key));
 }
 function renderHourly(trades){const box=$('hourly');if(!box)return;const hours=new Array(24).fill(0);for(const t of trades||[]){const h=new Date(Number(t.entry_ts)*1000).getUTCHours();hours[h]++}const mx=Math.max(1,...hours);box.innerHTML=hours.map((n,i)=>`<div class="hour-cell"><b>${n||''}</b><div class="hour-bar" style="height:${Math.max(2,Math.round(n/mx*100))}%"></div><small>${String(i).padStart(2,'0')}</small></div>`).join('')}
