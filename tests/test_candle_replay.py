@@ -1171,3 +1171,27 @@ def test_studio_parse_settings_passes_ma_grad_exit():
     assert parsed["ma_grad_min"] == 0.15
     assert parsed["ma_grad_exit"] == 0.08
     assert mod._parse_settings({})["ma_grad_exit"] is None
+
+
+def test_selection_payload_lookback_and_replayless():
+    """Lookback warmup must reach the window's start and the replay-less mode must work (tick-chart fixes)."""
+    ticks = [Tick(100.0 + i, 1.0 + 0.01 * i, 1.02 + 0.01 * i) for i in range(20)]
+    p = selection_payload(
+        ticks, None, start_ts=105.0, end_ts=115.0,
+        timeframe_seconds=60, lookback_ticks=5,
+    )
+    assert p["quote_count"] == 10
+    assert len(p["quotes"]) == 15
+    assert p["quotes"][0]["ts"] == 100.0
+    assert p["quotes"][5]["ts"] == 105.0
+    assert p["quotes_truncated"] is False
+    assert p["variants"] == []
+    assert len(p["candles"]) == 1
+    assert p["replay_settings"] == {}
+    p2 = selection_payload(
+        ticks, None, start_ts=105.0, end_ts=115.0,
+        timeframe_seconds=60, lookback_ticks=5, max_quotes=4,
+    )
+    assert p2["quote_count"] == 10
+    assert len(p2["quotes"]) == 5 + 4
+    assert p2["quotes_truncated"] is True

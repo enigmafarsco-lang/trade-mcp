@@ -343,8 +343,8 @@ class Handler(BaseHTTPRequestHandler):
                 result["orders"] = 0
                 self._json(200, result)
             elif path.path == "/api/selection":
-                if not State.ticks or State.last_replay is None:
-                    self._json(409, {"error": "run a replay before selecting a chart range"})
+                if not State.ticks:
+                    self._json(409, {"error": "load a data file first"})
                     return
                 payload = json.loads(self.rfile.read(length) or b"{}")
                 data = selection_payload(
@@ -352,8 +352,9 @@ class Handler(BaseHTTPRequestHandler):
                     State.last_replay,
                     start_ts=float(payload.get("start_ts")),
                     end_ts=float(payload.get("end_ts")),
-                    timeframe_seconds=State.last_seconds,
+                    timeframe_seconds=int(payload.get("timeframe_seconds") or State.last_seconds or 60),
                     max_quotes=500_000,
+                    lookback_ticks=int(payload.get("lookback_ticks") or 0),
                 )
                 self._json(200, data)
             elif path.path == "/api/export-days":

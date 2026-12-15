@@ -1144,42 +1144,76 @@ def replay_one_candle(
 
 def selection_payload(
     ticks: list[Tick],
-    replay_result: dict[str, Any],
+    replay_result: dict[str, Any] | None,
     *,
     start_ts: float,
     end_ts: float,
     timeframe_seconds: int,
     max_quotes: int = 25_000,
+    lookback_ticks: int = 0,
 ) -> dict[str, Any]:
     """Return selected chart bars, all variant trades, and observed quotes in that range."""
     if not (math.isfinite(start_ts) and math.isfinite(end_ts) and start_ts < end_ts):
         raise ValueError("selection start/end timestamps are invalid")
     if timeframe_seconds not in TIMEFRAMES.values():
         raise ValueError("unsupported timeframe")
-    bars = [
-        {
-            "ts": bar[0], "open_bid": bar[1], "high_bid": bar[2],
-            "low_bid": bar[3], "close_bid": bar[4], "last_observed_spread": bar[5],
-        }
-        for bar in replay_result["candles"]
-        if start_ts <= float(bar[0]) < end_ts
-    ]
-    variants = []
-    for variant in replay_result["variants"]:
-        trades = [trade for trade in variant["trades"] if start_ts <= float(trade["candle_ts"]) < end_ts]
-        variants.append({
-            "key": variant["key"],
-            "body_model": variant["body_model"],
-            "stop_model": variant["stop_model"],
-            "trades": trades,
-        })
-    quotes: list[dict[str, float]] = []
+    lookback = max(0, min(int(lookback_ticks or 0), 50_000))
+    if replay_result is not None:
+        bars = [
+            {
+                "ts": bar[0], "open_bid": bar[1], "high_bid": bar[2],
+                "low_bid": bar[3], "close_bid": bar[4], "last_observed_spread": bar[5],
+            }
+            for bar in replay_result["candles"]
+            if start_ts <= float(bar[0]) < end_ts
+        ]
+        variants = []
+        for variant in replay_result["variants"]:
+            trades = [trade for trade in variant["trades"] if start_ts <= float(trade["candle_ts"]) < end_ts]
+            variants.append({
+                "key": variant["key"],
+                "body_model": variant["body_model"],
+                "stop_model": variant["stop_model"],
+                "trades": trades,
+            })
+    else:
+        range_ticks = [tick for tick in ticks if start_ts <= tick.ts < end_ts]
+        buckets: dict[int, dict[str, Any]] = {}
+        for tick in range_ticks:
+            key = int(tick.ts // timeframe_seconds)
+            bar = buckets.get(key)
+            if bar is None:
+                buckets[key] = {
+                    "ts": float(key * timeframe_seconds), "open_bid": tick.bid,
+                    "high_bid": tick.bid, "low_bid": tick.bid, "close_bid": tick.bid,
+                    "last_observed_spread": tick.ask - tick.bid,
+                }
+            else:
+                bar["high_bid"] = max(bar["high_bid"], tick.bid)
+                bar["low_bid"] = min(bar["low_bid"], tick.bid)
+                bar["close_bid"] = tick.bid
+                bar["last_observed_spread"] = tick.ask - tick.bid
+        bars = [buckets[key] for key in sorted(buckets)]
+        variants = []
+    warmup: list[Tick] = []
+    rows: list[dict[str, float]] = []
     quote_count = 0
     for tick in ticks:
-        if start_ts <= tick.ts < end_ts:
-            quote_count += 1
-            if len(quotes) < max_quotes:
-                quotes.append({"ts": tick.ts, "bid": tick.bid, "ask": tick.ask, "spread": tick.ask - tick.bid})
+        if tick.ts < start_ts:
+            if lookback:
+                warmup.append(tick)
+                if len(warmup) > lookback:
+                    warmup.pop(0)
+            continue
+        if tick.ts >= end_ts:
+            break
+        quote_count += 1
+        if len(rows) < max_quotes:
+            rows.append({"ts": tick.ts, "bid": tick.bid, "ask": tick.ask, "spread": tick.ask - tick.bid})
+    quotes = [
+        {"ts": t.ts, "bid": t.bid, "ask": t.ask, "spread": t.ask - t.bid}
+        for t in warmup
+    ] + rows
     return {
         "selection": {
             "start_ts": start_ts,
@@ -1191,8 +1225,8 @@ def selection_payload(
         "variants": variants,
         "quotes": quotes,
         "quote_count": quote_count,
-        "quotes_truncated": quote_count > len(quotes),
-        "replay_settings": replay_result.get("replay_settings", {}),
+        "quotes_truncated": quote_count > len(rows),
+        "replay_settings": (replay_result or {}).get("replay_settings", {}),
     }
 
 
