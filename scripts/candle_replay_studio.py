@@ -84,6 +84,7 @@ def _parse_settings(payload: dict) -> dict:
         "slope_mode": str(payload.get("slope_mode") or "gradient"),
         "signal_source": str(payload.get("signal_source") or "price"),
         "ma_grad_min": (float(payload["ma_grad_min"]) if payload.get("ma_grad_min") is not None else None),
+        "ma_grad_exit": (float(payload["ma_grad_exit"]) if payload.get("ma_grad_exit") is not None else None),
         "ma_period": (
             int(payload["ma_period"])
             if payload.get("ma_period") is not None

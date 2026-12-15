@@ -1158,3 +1158,16 @@ def test_tick_stream_ma_grad_exit_absent_no_decay_exit():
 def test_ma_grad_exit_must_be_non_negative():
     with pytest.raises(ValueError):
         replay_tick_stream(_ma_grad_exit_ticks(), ma_grad_exit=-0.01, **_MA_GRAD_EXIT_KW)
+
+
+def test_studio_parse_settings_passes_ma_grad_exit():
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[1] / "scripts" / "candle_replay_studio.py"
+    spec = importlib.util.spec_from_file_location("candle_replay_studio_under_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    parsed = mod._parse_settings({"ma_grad_min": 0.15, "ma_grad_exit": 0.08})
+    assert parsed["ma_grad_min"] == 0.15
+    assert parsed["ma_grad_exit"] == 0.08
+    assert mod._parse_settings({})["ma_grad_exit"] is None
