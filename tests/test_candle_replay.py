@@ -1115,3 +1115,46 @@ def test_tick_stream_no_lookahead():
     assert closed1, "test data must produce at least one fully closed trade"
     # every trade that closed before the future must be bit-identical in both runs
     assert r2["trades"][:len(closed1)] == closed1
+
+
+def _ma_grad_exit_ticks(fall=False):
+    ticks = []
+    ts = 1757573000.0
+    mid = 4310.0 if fall else 4300.0
+    for i in range(400):
+        if 100 <= i < 115:
+            mid += -0.25 if fall else 0.25
+        ticks.append(Tick(ts=ts + i, bid=mid - 0.05, ask=mid + 0.05))
+    return ticks
+
+
+_MA_GRAD_EXIT_KW = dict(
+    cfar_window=30, cfar_guard=2, cfar_alpha=1.0, cfar_diff_threshold=1.0,
+    cfar_exit_diff_threshold=0.5, direction_lookback_ticks=2, cfar_confirm_ticks=1,
+    slope_mode="none", ma_period=8,
+)
+
+
+def test_tick_stream_ma_grad_exit_decay_both_signs():
+    for fall in (False, True):
+        run = replay_tick_stream(
+            _ma_grad_exit_ticks(fall), ma_grad_min=0.15, ma_grad_exit=0.01, **_MA_GRAD_EXIT_KW)
+        faded = [t for t in run["trades"] if t["reason"] == "ma_grad_exit"]
+        assert len(faded) == 1, (fall, run["trades"])
+        t = faded[0]
+        assert t["side"] == ("sell" if fall else "buy")
+        assert abs(t["exit_ma_grad"]) < 0.01
+        assert 100 <= t["entry_tick_index"] <= 116
+        assert abs(t["entry_ma_grad"]) > 0.15
+
+
+def test_tick_stream_ma_grad_exit_absent_no_decay_exit():
+    run = replay_tick_stream(
+        _ma_grad_exit_ticks(False), ma_grad_min=0.15, ma_grad_exit=None, **_MA_GRAD_EXIT_KW)
+    assert run["trades"], run["trades"]
+    assert all(t["reason"] != "ma_grad_exit" for t in run["trades"])
+
+
+def test_ma_grad_exit_must_be_non_negative():
+    with pytest.raises(ValueError):
+        replay_tick_stream(_ma_grad_exit_ticks(), ma_grad_exit=-0.01, **_MA_GRAD_EXIT_KW)

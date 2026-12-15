@@ -589,6 +589,7 @@ def replay_tick_stream(
     slope_mode: str = "gradient",
     ma_period: int = 20,
     ma_grad_min: float | None = None,
+    ma_grad_exit: float | None = None,
     signal_source: str = "price",
     lot: float = 0.01,
     usd_per_price_unit_per_lot: float = 100.0,
@@ -615,7 +616,9 @@ def replay_tick_stream(
          ("gradient_flip" in gradient mode, "ma_flip" in MA mode; no slope
          exit in "none" mode) — this catches fast direction changes the
          magnitude rule cannot see;
-      4. end of data closes ("data_end").
+      4. |MA gradient| < ma_grad_exit closes ("ma_grad_exit"; the "MA
+         gradient for exit" box, empty = no decay exit);
+      5. end of data closes ("data_end").
     A trade therefore lives on one side of the CFAR line and keeps its
     gradient direction.
     Candles, hour windows and the one-trade-per-candle limit do NOT apply:
@@ -652,6 +655,13 @@ def replay_tick_stream(
             raise ValueError("ma_grad_min must be a number >= 0 or None") from exc
         if ma_grad_min != ma_grad_min or ma_grad_min < 0:
             raise ValueError("ma_grad_min must be a number >= 0 or None")
+    if ma_grad_exit is not None:
+        try:
+            ma_grad_exit = float(ma_grad_exit)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("ma_grad_exit must be a number >= 0 or None") from exc
+        if ma_grad_exit != ma_grad_exit or ma_grad_exit < 0:
+            raise ValueError("ma_grad_exit must be a number >= 0 or None")
     if lot <= 0 or usd_per_price_unit_per_lot <= 0 or commission_round_turn_per_lot < 0:
         raise ValueError("lot and contract value must be positive; commission cannot be negative")
     if not ticks:
@@ -697,6 +707,7 @@ def replay_tick_stream(
             "slope_mode": slope_mode,
             "ma_period": ma_period,
             "ma_grad_min": ma_grad_min,
+            "ma_grad_exit": ma_grad_exit,
             "signal_source": signal_source,
             "entry_instant_speed": None, "entry_avg_speed": None,
             "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
@@ -796,6 +807,13 @@ def replay_tick_stream(
                         grad, entry_grad_val, entry_ma_val, ma_slope, entry_ma_grad_val, ma_grad)
             open_tick = None
             continue
+        if ma_grad_exit is not None and ma_grad is not None and abs(ma_grad) < ma_grad_exit:
+            # the MA gradient decayed below the exit box -> close ("ma_grad_exit")
+            close_trade(open_tick, open_price, open_pos, side, stop, tick,
+                        tick.bid if side == "buy" else tick.ask, "ma_grad_exit", entry_momentum,
+                        grad, entry_grad_val, entry_ma_val, ma_slope, entry_ma_grad_val, ma_grad)
+            open_tick = None
+            continue
         if slope_mode == "gradient":
             flip = (grad is not None and grad != 0 and
                     ((grad > 0 and entry_momentum < 0) or (grad < 0 and entry_momentum > 0)))
@@ -862,6 +880,7 @@ def replay_one_candle(
     slope_mode: str = "gradient",
     ma_period: int = 20,
     ma_grad_min: float | None = None,
+    ma_grad_exit: float | None = None,
     timeframe_seconds: int | None = None,
 ) -> dict[str, Any]:
     """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks.
@@ -914,6 +933,7 @@ def replay_one_candle(
             slope_mode=slope_mode,
             ma_period=ma_period,
             ma_grad_min=ma_grad_min,
+            ma_grad_exit=ma_grad_exit,
             lot=lot,
             usd_per_price_unit_per_lot=usd_per_price_unit_per_lot,
             commission_round_turn_per_lot=commission_round_turn_per_lot,
@@ -1200,6 +1220,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             ma_period=int(settings.get("ma_period") or 20),
             signal_source=str(settings.get("signal_source") or "price"),
             ma_grad_min=(float(settings["ma_grad_min"]) if settings.get("ma_grad_min") is not None else None),
+            ma_grad_exit=(float(settings["ma_grad_exit"]) if settings.get("ma_grad_exit") is not None else None),
             lot=float(settings.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(settings.get("usd_per_price_unit_per_lot", 100.0)),
             commission_round_turn_per_lot=float(settings.get("commission_round_turn_per_lot", 0.0)),
@@ -1300,6 +1321,7 @@ def report_matrix(
             ma_period=int(base.get("ma_period") or 20),
             signal_source=str(base.get("signal_source") or "price"),
             ma_grad_min=(float(base["ma_grad_min"]) if base.get("ma_grad_min") is not None else None),
+            ma_grad_exit=(float(base["ma_grad_exit"]) if base.get("ma_grad_exit") is not None else None),
             lot=float(base.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(base.get("usd_per_price_unit_per_lot", 100.0)),
             commission_round_turn_per_lot=float(base.get("commission_round_turn_per_lot", 0.0)),
