@@ -156,11 +156,10 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path, monke
         assert len(state["open_positions"]) == 1
         assert len(state["activity_feed"]) >= 3
         assert state["time_buckets"][0]["label"] == "Last 5 Hours"
-        # The fixture trades are from 2026-11-30; on the current clock they
-        # belong to Earlier Days, not a trade-anchored "last" five hours.
-        assert state["time_buckets"][0]["pnl_usd"] == 0.0
-        assert state["time_buckets"][0]["trades"] == 0
-        assert any(b["label"] == "Earlier Days" and b["pnl_usd"] == 55.2 for b in state["time_buckets"])
+        # The strip is champion-only now: the champion XAU mother closed 10s
+        # before "now" with net +3.10, so it lands in the last five hours.
+        assert state["time_buckets"][0]["pnl_usd"] == 3.10
+        assert state["time_buckets"][0]["trades"] == 1
 
         st_chart, raw_chart = _http_get(f"{base}/api/chart?symbol=XAUUSD_i")
         assert st_chart == 200

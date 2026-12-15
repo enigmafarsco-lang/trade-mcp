@@ -2365,6 +2365,21 @@ class StudioDataReader:
                 "slope_pct_min": round(tstat.get("slope_pct_min", 0.0), 5),
             })
 
+        # Time buckets for the champion's own closed mothers. The strip used to
+        # show the paper journals (Gold shadow + 21 paper), a different
+        # strategy than the four demo engines.
+        try:
+            from trade_mcp import champion_ledger as _cl
+            _ct = _cl.champion_trades(self.root, "ALL", use_mt5=False).get("trades") or []
+        except Exception:                                        # noqa: BLE001
+            _ct = []
+        _ct_buckets = [{
+            "net_pnl_usd": float(t.get("pnl_usd") or 0.0),
+            # _compute_time_buckets reads the receipt time from recorded_utc
+            "recorded_utc": (datetime.fromtimestamp(float(t["close_ts"]), tz=timezone.utc).isoformat()
+                             if t.get("close_ts") else ""),
+        } for t in _ct]
+
         # 3) Unified Activity Feed (Demo orders + Closed trades across all symbols)
         feed: list[dict[str, Any]] = []
         for row in gold_orders[-40:]:
@@ -2496,7 +2511,7 @@ class StudioDataReader:
             "symbols_board": board,
             # "Last 5 Hours" must mean the last five hours from now, not the
             # last five hours ending at a stale trade in an old journal.
-            "time_buckets": _compute_time_buckets(all_closed_trades, ref_ts=now_ts),
+            "time_buckets": _compute_time_buckets(_ct_buckets, ref_ts=now_ts),
             "activity_feed": feed[:50],
             "supervisor": supervisor.status() if supervisor is not None else {"read_only": True, "workers": {}},
             "autostart": (getattr(supervisor, "autostart", {}) if supervisor is not None else {}),

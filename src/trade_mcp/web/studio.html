@@ -608,51 +608,35 @@
   </div>
 
   <main>
-    <!-- 3 Hero Profit / Loss Cards -->
+    <!-- Champion hero: the four live demo engines are the account. The old
+         Gold-demo / 21-paper cards showed a different (paper) strategy. -->
     <section class="hero-grid">
       <div class="card">
         <div class="card-head">
-          <span class="card-title">Gold (XAUUSD_i)</span>
-          <span id="goldPill" class="pill pill-demo">V5 READY</span>
-        </div>
-        <div id="goldPnlScope" class="item-sub">Demo account · session equity change</div>
-        <div id="goldPnl" class="big-pnl flat">$0.00</div>
-        <div class="meta-row">
-          <span>Price: <b id="goldPrice" class="num">-</b></span>
-          <span>Balance: <b id="goldBal" class="num">-</b></span>
-          <span>Open: <b id="goldOpenCnt" class="num">0</b></span>
-          <span>Session fills: <b id="goldTrades" class="num">0</b></span>
-          <span>Deals طلا امروز UTC (شامل دستی): <b id="goldDeals">—</b></span>
-          <span>ژورنال استراتژی طلا امروز UTC: <b id="goldShadow">—</b></span>
-          <span>Model: <b id="goldModelLbl" class="num">V5 + M5 Pullback Pro (Default · Best)</b></span>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <span class="card-title">CHAMPION — Brent · Bitcoin · Ethereum</span>
+          <span class="card-title">CHAMPION — XAUUSD_i · BRN_i · BITCOIN_i · ETHEREUM_i</span>
           <span id="champPill" class="pill pill-demo">MT5 DEMO</span>
         </div>
+        <div id="champPnlScope" class="item-sub">حساب دمو · سود/زیان بسته‌شده + شناور تأییدشده با MT5</div>
         <div id="champPnl" class="big-pnl flat">$0.00</div>
         <div class="meta-row">
-          <span>BRN_i: <b id="champBrn" class="num">—</b></span>
-          <span>BITCOIN_i: <b id="champBtc" class="num">—</b></span>
-          <span>ETHEREUM_i: <b id="champEth" class="num">—</b></span>
           <span>Open (MT5): <b id="champOpen" class="num">0</b></span>
+          <span>Closed trades: <b id="champTrades" class="num">0</b></span>
           <span>Model: <b id="champModelLbl" class="num">Baseline + 10 Children</b></span>
         </div>
       </div>
 
       <div class="card">
         <div class="card-head">
-          <span class="card-title">Demo session + PAPER board (not account P/L)</span>
-          <span id="recPill" class="pill pill-ok">LOG 0/22</span>
+          <span class="card-title">CHAMPION engines (چهار موتور روی دمو)</span>
+          <span id="champEngPill" class="pill pill-idle">—</span>
         </div>
-        <div id="totalPnl" class="big-pnl flat">$0.00</div>
         <div class="meta-row">
-          <span>Open Positions: <b id="totalOpen" class="num">0</b></span>
-          <span>Recording Logs: <b id="recCount" class="num">0 / 22</b></span>
+          <span>XAUUSD_i: <b id="champXau" class="num">—</b></span>
+          <span>BRN_i: <b id="champBrn" class="num">—</b></span>
+          <span>BITCOIN_i: <b id="champBtc" class="num">—</b></span>
+          <span>ETHEREUM_i: <b id="champEth" class="num">—</b></span>
         </div>
+        <div class="item-sub" style="padding-top:6px">وضعیت از <span style="font-family:var(--mono)">layout.json</span> و <span style="font-family:var(--mono)">trader.log</span> خود موتورها خوانده می‌شود.</div>
       </div>
     </section>
 
@@ -668,7 +652,7 @@
 
     <!-- Time Period Profit/Loss Strip -->
     <section>
-      <div class="item-sub">Strategy journals · Gold shadow + PAPER · UTC receipt windows (not MT5 Deals)</div>
+      <div class="item-sub">CHAMPION · معاملات بسته‌شده موتورها (trader.log) · پنجره‌های UTC</div>
       <div id="bucketsGrid" class="buckets-grid"></div>
     </section>
 
@@ -3028,6 +3012,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
             <td class="sub-clock">${esc(L.built_utc || "—")}</td>
           </tr>`;
         }).join("");
+        const modelLbl = document.getElementById("champModelLbl");
+        if (modelLbl) modelLbl.textContent = d.model || "Baseline + 10 Children";
         box.innerHTML = `<div class="item-sub">${esc(d.model)} · ${esc(d.note || "")}</div>
           <div class="cl-wrap"><table class="cl-table">
           <thead><tr><th>نماد</th><th>حالت</th><th>magic (mother/child)</th><th>کندل‌های فرزند</th><th>ساعت‌های بد</th><th>سرمایهٔ موتور</th><th>ساخته</th></tr></thead>
@@ -3309,27 +3295,11 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const buildBadge = document.getElementById("buildBadge");
       if (buildBadge && s.studio_build) buildBadge.textContent = "build " + s.studio_build;
 
-      const g = s.gold || {};
-      const gPnl = document.getElementById("goldPnl");
-      gPnl.textContent = fmtUsd(g.pnl_usd);
-      document.getElementById("goldPnlScope").textContent = g.source === "demo" ? "تغییر اکویتی حساب دمو نسبت به موجودی شروع این اجرا" : "گزارش استراتژی طلا";
-      const deals = g.broker_today || {}, shadow = g.strategy_today || {};
-      document.getElementById("goldDeals").textContent = deals.status === "verified"
-        ? `${deals.deals} deal · ${fmtUsd(deals.net_usd)} · ${(deals.as_of_utc || "").slice(11,19)} UTC`
-        : (deals.status === "incomplete" ? `${deals.deals} deal · خالص تأیید نشده` : (deals.status === "loading" ? "در حال خواندن" : "تأیید نشده"));
-      document.getElementById("goldShadow").textContent = `${shadow.trades ?? "—"} بسته · ${fmtUsd(shadow.realized_usd)} (شبیه‌سازی)`;
-      gPnl.className = `big-pnl ${pnlCls(g.pnl_usd)}`;
-      document.getElementById("goldPill").textContent = g.mode || "V5 READY";
-      document.getElementById("goldPrice").textContent = fmtPrice(g.price);
-      document.getElementById("goldBal").textContent = g.source !== "none" && g.balance_usd != null ? `$${Number(g.balance_usd).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2})}` : "-";
-      document.getElementById("goldOpenCnt").textContent = g.open_count || 0;
-      document.getElementById("goldTrades").textContent = g.trades || 0;
-      document.getElementById("goldModelLbl").textContent = g.wave_model_label || "V5 + M5 Pullback Pro (Default · Best)";
-
-      // CHAMPION hero card: the broker is the authority on what is open, so the
-      // card shows the four champion symbols and the positions MT5 confirms.
+      // CHAMPION hero: the four demo engines are the account. Closed P/L from
+      // their own trader.log, floating from the broker's open positions.
       const cOpen = s.champion_open_positions || [];
-      const cPnl = cOpen.reduce((a, p) => a + (Number(p.pnl_usd) || 0), 0);
+      const sum = s.summary || {};
+      const cPnl = Number(sum.champion_pnl_usd ?? 0);
       const cPnlEl = document.getElementById("champPnl");
       if (cPnlEl) {
         cPnlEl.textContent = fmtUsd(cPnl);
@@ -3338,6 +3308,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       const cPill = document.getElementById("champPill");
       if (cPill) cPill.textContent = cOpen.length ? `MT5 DEMO · ${cOpen.length} OPEN` : "MT5 DEMO";
       document.getElementById("champOpen").textContent = cOpen.length;
+      document.getElementById("champTrades").textContent = sum.champion_trades ?? 0;
       const boardRow = (sym) => (s.symbols_board || []).find(r => r.symbol === sym);
       const champLbl = (sym) => {
         const r = boardRow(sym);
@@ -3345,32 +3316,17 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         const op = cOpen.find(p => p.symbol === sym);
         return op ? `IN TRADE ${op.side || ""}`.trim() : "—";
       };
+      document.getElementById("champXau").textContent = champLbl("XAUUSD_i");
       document.getElementById("champBrn").textContent = champLbl("BRN_i");
       document.getElementById("champBtc").textContent = champLbl("BITCOIN_i");
       document.getElementById("champEth").textContent = champLbl("ETHEREUM_i");
-
-      const m = s.multi || {};
-      const mPnl = document.getElementById("multiPnl");
-      mPnl.textContent = fmtUsd(m.all_pnl_usd);
-      mPnl.className = `big-pnl ${pnlCls(m.all_pnl_usd)}`;
-      document.getElementById("multiPill").textContent = m.active ? "PAPER LIVE" : (m.snapshot_only ? "PAPER STOPPED · SAVED SNAPSHOT" : "PAPER IDLE");
-      document.getElementById("provenPnl").textContent = fmtUsd(m.proven_pnl_usd);
-      document.getElementById("all12Pnl").textContent = fmtUsd(m.all_pnl_usd);
-      document.getElementById("multiTrades").textContent = m.trades || 0;
-      document.getElementById("multiModelLbl").textContent = m.wave_model_label || "V5 + M5 Pullback Pro (Default · Best)";
-
-      const sum = s.summary || {};
-      const champPnl = Number(sum.champion_pnl_usd ?? sum.combined_pnl_usd ?? 0);
-      const tPnl = document.getElementById("totalPnl");
-      tPnl.textContent = fmtUsd(champPnl);
-      tPnl.className = `big-pnl ${pnlCls(champPnl)}`;
-      // Champion-only header: the four demo engines are the account. The
-      // recording count is the champion tape, not the 21 paper symbols.
       const champSyms = sum.champion_symbols || ["XAUUSD_i", "BRN_i", "BITCOIN_i", "ETHEREUM_i"];
       const champRun = (s.symbols_board || []).filter(r => champSyms.includes(r.symbol) && r.running).length;
-      document.getElementById("recPill").textContent = `CHAMPION ${champRun}/${champSyms.length}`;
-      document.getElementById("totalOpen").textContent = sum.champion_open_positions ?? sum.total_open_positions ?? 0;
-      document.getElementById("recCount").textContent = `${champRun} / ${champSyms.length}`;
+      const engPill = document.getElementById("champEngPill");
+      if (engPill) {
+        engPill.textContent = `${champRun}/${champSyms.length} روشن`;
+        engPill.className = `pill ${champRun ? "pill-ok" : "pill-idle"}`;
+      }
 
       document.getElementById("bucketsGrid").innerHTML = (s.time_buckets || []).map(b => `
         <div class="bucket-card">
