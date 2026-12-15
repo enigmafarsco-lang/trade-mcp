@@ -90,6 +90,12 @@ def _parse_settings(payload: dict) -> dict:
             if payload.get("ma_period") is not None
             else 20
         ),
+        "ma_exit_period": (
+            int(payload["ma_exit_period"])
+            if payload.get("ma_exit_period") is not None
+            else None
+        ),
+        "ma_exit_on": bool(payload.get("ma_exit_on", True)),
     }
 
 

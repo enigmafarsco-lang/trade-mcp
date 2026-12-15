@@ -1213,3 +1213,55 @@ def test_cfar_thresholds_fast_matches_naive_formula():
             expected = mean + alpha * (sum(abs(v - mean) for v in ref) / window)
             assert fast[i] == pytest.approx(expected, abs=1e-9)
         assert all(v is None for v in fast[:window + guard])
+
+
+def test_two_mas_exit_period_independent_of_entry_period():
+    """The decay close must follow the exit MA's own period (ma_exit_period)."""
+    fast = replay_tick_stream(
+        _ma_grad_exit_ticks(False), ma_grad_min=0.15, ma_grad_exit=0.01,
+        ma_exit_period=2, **_MA_GRAD_EXIT_KW)
+    slow = replay_tick_stream(
+        _ma_grad_exit_ticks(False), ma_grad_min=0.15, ma_grad_exit=0.01,
+        ma_exit_period=8, **_MA_GRAD_EXIT_KW)
+    f_faded = [t for t in fast["trades"] if t["reason"] == "ma_grad_exit"]
+    s_faded = [t for t in slow["trades"] if t["reason"] == "ma_grad_exit"]
+    assert len(f_faded) >= 1 and len(s_faded) == 1
+    assert f_faded[0]["exit_ts"] < s_faded[0]["exit_ts"]
+    assert abs(f_faded[0]["exit_ma_grad"]) < 0.01
+    assert abs(s_faded[0]["exit_ma_grad"]) < 0.01
+    assert all(abs(t["exit_ma_grad"]) < 0.01 for t in f_faded)
+    assert f_faded[0]["ma_exit_period"] == 2
+    assert s_faded[0]["ma_exit_period"] == 8
+    # the entry gate still uses the entry MA (ma_period=8 here)
+    assert f_faded[0]["ma_period"] == 8
+    assert abs(f_faded[0]["entry_ma_grad"]) > 0.15
+
+
+def test_two_mas_exit_checkbox_disables_decay_close():
+    run = replay_tick_stream(
+        _ma_grad_exit_ticks(False), ma_grad_min=0.15, ma_grad_exit=0.01,
+        ma_exit_on=False, **_MA_GRAD_EXIT_KW)
+    assert run["trades"], run["trades"]
+    assert all(t["reason"] != "ma_grad_exit" for t in run["trades"])
+    assert all(t["ma_exit_on"] is False for t in run["trades"])
+
+
+def test_ma_exit_period_validation():
+    with pytest.raises(ValueError):
+        replay_tick_stream(_ma_grad_exit_ticks(), ma_exit_period=0, **_MA_GRAD_EXIT_KW)
+    with pytest.raises(ValueError):
+        replay_tick_stream(_ma_grad_exit_ticks(), ma_exit_on="yes", **_MA_GRAD_EXIT_KW)
+
+
+def test_studio_parse_settings_passes_ma_exit_keys():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "candle_replay_studio", "scripts/candle_replay_studio.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    out = mod._parse_settings({"ma_exit_period": 5, "ma_exit_on": False})
+    assert out["ma_exit_period"] == 5
+    assert out["ma_exit_on"] is False
+    out2 = mod._parse_settings({})
+    assert out2["ma_exit_period"] is None
+    assert out2["ma_exit_on"] is True
