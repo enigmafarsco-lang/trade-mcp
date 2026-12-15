@@ -589,6 +589,7 @@ def replay_tick_stream(
     slope_mode: str = "gradient",
     ma_period: int = 20,
     ma_grad_min: float | None = None,
+    signal_source: str = "price",
     lot: float = 0.01,
     usd_per_price_unit_per_lot: float = 100.0,
     commission_round_turn_per_lot: float = 0.0,
@@ -598,7 +599,7 @@ def replay_tick_stream(
 
     The GRADIENT at tick i is mid_i - mid_{i-direction_lookback_ticks} (the
     G-tick slope of the mid price). Entry: the first tick whose
-    |mid - CFAR line| >= cfar_diff_threshold opens a trade — after the
+    |signal - CFAR line| >= cfar_diff_threshold opens a trade — after the
     condition has held for `cfar_confirm_ticks` consecutive same-side ticks
     (1 = the plain single-tick rule). The SIDE comes from `slope_mode`:
     "gradient" = the sign of the G-tick gradient (positive -> buy at ask,
@@ -640,6 +641,8 @@ def replay_tick_stream(
         raise ValueError("cfar_confirm_ticks must be an integer >= 1")
     if slope_mode not in ("gradient", "ma", "none"):
         raise ValueError("slope_mode must be 'gradient', 'ma' or 'none'")
+    if signal_source not in ("price", "ma"):
+        raise ValueError("signal_source must be 'price' or 'ma'")
     if isinstance(ma_period, bool) or not isinstance(ma_period, int) or ma_period < 1:
         raise ValueError("ma_period must be an integer >= 1")
     if ma_grad_min is not None:
@@ -694,6 +697,7 @@ def replay_tick_stream(
             "slope_mode": slope_mode,
             "ma_period": ma_period,
             "ma_grad_min": ma_grad_min,
+            "signal_source": signal_source,
             "entry_instant_speed": None, "entry_avg_speed": None,
             "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
         })
@@ -725,7 +729,13 @@ def replay_tick_stream(
         if ref is None:
             continue  # warm-up: the CFAR line is not defined yet
         mid = (tick.bid + tick.ask) / 2.0
-        diff = mid - ref
+        ma_now = _ma_at(i)
+        if signal_source == "ma":
+            if ma_now is None:
+                continue  # MA warm-up: no signal yet
+            diff = ma_now - ref  # |MA - CFAR line| drives the entry/exit conditions
+        else:
+            diff = mid - ref
         grad: float | None = None
         if i >= direction_lookback_ticks:
             grad = mid - (ticks[i - direction_lookback_ticks].bid + ticks[i - direction_lookback_ticks].ask) / 2.0
@@ -734,9 +744,9 @@ def replay_tick_stream(
             ma_slope = (mid - mids_all[i - ma_period]) / ma_period
         ma_grad: float | None = None
         if i >= ma_period - 1 + direction_lookback_ticks:
-            _mi, _mg = _ma_at(i), _ma_at(i - direction_lookback_ticks)
-            if _mi is not None and _mg is not None:
-                ma_grad = _mi - _mg
+            _mg = _ma_at(i - direction_lookback_ticks)
+            if ma_now is not None and _mg is not None:
+                ma_grad = ma_now - _mg
         if open_tick is None:
             if abs(diff) >= cfar_diff_threshold and diff != 0:
                 run_sign = 1 if diff > 0 else -1
@@ -1188,6 +1198,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             cfar_confirm_ticks=int(settings.get("cfar_confirm_ticks") or 1),
             slope_mode=str(settings.get("slope_mode") or "gradient"),
             ma_period=int(settings.get("ma_period") or 20),
+            signal_source=str(settings.get("signal_source") or "price"),
             ma_grad_min=(float(settings["ma_grad_min"]) if settings.get("ma_grad_min") is not None else None),
             lot=float(settings.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(settings.get("usd_per_price_unit_per_lot", 100.0)),
@@ -1287,6 +1298,7 @@ def report_matrix(
             cfar_confirm_ticks=int(base.get("cfar_confirm_ticks") or 1),
             slope_mode=str(base.get("slope_mode") or "gradient"),
             ma_period=int(base.get("ma_period") or 20),
+            signal_source=str(base.get("signal_source") or "price"),
             ma_grad_min=(float(base["ma_grad_min"]) if base.get("ma_grad_min") is not None else None),
             lot=float(base.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(base.get("usd_per_price_unit_per_lot", 100.0)),

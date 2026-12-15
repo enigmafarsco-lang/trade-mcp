@@ -93,6 +93,34 @@ def test_parse_headerless_rows_time_bid_ask_and_date_time_bid_ask() -> None:
     assert ticks2[0].ask == pytest.approx(2650.30)
 
 
+def test_tick_stream_signal_source_price_vs_ma() -> None:
+    def mk(mids):
+        return [Tick(1700000000 + k, m - 0.05, m + 0.05) for k, m in enumerate(mids)]
+
+    flat = [100.0] * 8 + [102.0] + [100.0] * 7
+    thr = [100.0] * len(flat)
+    base = dict(cfar_diff_threshold=1.0, cfar_exit_diff_threshold=0.5,
+                cfar_thresholds=thr, slope_mode="none", ma_period=5)
+    price_run = replay_tick_stream(mk(flat), signal_source="price", **base)
+    ma_run = replay_tick_stream(mk(flat), signal_source="ma", **base)
+    # the 1-tick spike crosses the price threshold but never lifts MA(5) to it
+    assert price_run["summary"]["trades"] == 1
+    assert ma_run["summary"]["trades"] == 0
+
+    fall = [104.0, 103.0, 102.0, 101.0, 100.9, 100.8]
+    base2 = dict(base, cfar_thresholds=[100.0] * len(fall))
+    price_run2 = replay_tick_stream(mk(fall), signal_source="price", **base2)
+    ma_run2 = replay_tick_stream(mk(fall), signal_source="ma", **base2)
+    # price fires on the first tick; the MA signal waits for the causal MA warm-up
+    assert price_run2["trades"][0]["entry_tick_index"] == 0
+    assert ma_run2["trades"][0]["entry_tick_index"] >= 4
+    assert ma_run2["trades"][0]["signal_source"] == "ma"
+    assert price_run2["trades"][0]["signal_source"] == "price"
+
+    with pytest.raises(ValueError, match="signal_source"):
+        replay_tick_stream(mk(flat), signal_source="nope", **base)
+
+
 def test_selection_payload_returns_candles_variant_trades_and_real_quotes() -> None:
     ticks = [Tick(60, 100, 100.2), Tick(61, 100.1, 100.3), Tick(120, 100.2, 100.4)]
     replay = {
