@@ -641,6 +641,7 @@ def replay_tick_stream(
     ma_grad_exit: float | None = None,
     ma_exit_period: int | None = None,
     ma_exit_on: bool = True,
+    ma_dir_align_entry: bool = False,
     signal_source: str = "price",
     lot: float = 0.01,
     usd_per_price_unit_per_lot: float = 100.0,
@@ -719,6 +720,8 @@ def replay_tick_stream(
         raise ValueError("ma_exit_period must be an integer >= 1 or None")
     if not isinstance(ma_exit_on, bool):
         raise ValueError("ma_exit_on must be a boolean")
+    if not isinstance(ma_dir_align_entry, bool):
+        raise ValueError("ma_dir_align_entry must be a boolean")
     exit_period = ma_period if ma_exit_period is None else ma_exit_period
     if lot <= 0 or usd_per_price_unit_per_lot <= 0 or commission_round_turn_per_lot < 0:
         raise ValueError("lot and contract value must be positive; commission cannot be negative")
@@ -768,6 +771,7 @@ def replay_tick_stream(
             "ma_grad_exit": ma_grad_exit,
             "ma_exit_period": exit_period,
             "ma_exit_on": ma_exit_on,
+            "ma_dir_align_entry": ma_dir_align_entry,
             "signal_source": signal_source,
             "entry_instant_speed": None, "entry_avg_speed": None,
             "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
@@ -854,6 +858,12 @@ def replay_tick_stream(
                 side = "buy" if diff > 0 else "sell"
             if ma_grad_min is not None and (ma_grad is None or abs(ma_grad) <= ma_grad_min):
                 continue  # MA-gradient gate: |gradient of the MA chart| must exceed ma_grad_min
+            if ma_dir_align_entry and (
+                ma_grad is None or ma_grad_x is None
+                or ma_grad == 0 or ma_grad_x == 0
+                or (ma_grad > 0) != (ma_grad_x > 0)
+            ):
+                continue  # entry condition: both MA gradients must point the same way
             open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
             entry_momentum = entry_slope
             entry_grad_val = grad
@@ -953,6 +963,7 @@ def replay_one_candle(
     ma_grad_exit: float | None = None,
     ma_exit_period: int | None = None,
     ma_exit_on: bool = True,
+    ma_dir_align_entry: bool = False,
     timeframe_seconds: int | None = None,
 ) -> dict[str, Any]:
     """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks.
@@ -1008,6 +1019,7 @@ def replay_one_candle(
             ma_grad_exit=ma_grad_exit,
             ma_exit_period=ma_exit_period,
             ma_exit_on=ma_exit_on,
+            ma_dir_align_entry=ma_dir_align_entry,
             lot=lot,
             usd_per_price_unit_per_lot=usd_per_price_unit_per_lot,
             commission_round_turn_per_lot=commission_round_turn_per_lot,
@@ -1331,6 +1343,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             ma_grad_exit=(float(settings["ma_grad_exit"]) if settings.get("ma_grad_exit") is not None else None),
             ma_exit_period=(int(settings["ma_exit_period"]) if settings.get("ma_exit_period") is not None else None),
             ma_exit_on=bool(settings.get("ma_exit_on", True)),
+            ma_dir_align_entry=bool(settings.get("ma_dir_align_entry", False)),
             lot=float(settings.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(settings.get("usd_per_price_unit_per_lot", 100.0)),
             commission_round_turn_per_lot=float(settings.get("commission_round_turn_per_lot", 0.0)),
@@ -1434,6 +1447,7 @@ def report_matrix(
             ma_grad_exit=(float(base["ma_grad_exit"]) if base.get("ma_grad_exit") is not None else None),
             ma_exit_period=(int(base["ma_exit_period"]) if base.get("ma_exit_period") is not None else None),
             ma_exit_on=bool(base.get("ma_exit_on", True)),
+            ma_dir_align_entry=bool(base.get("ma_dir_align_entry", False)),
             lot=float(base.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(base.get("usd_per_price_unit_per_lot", 100.0)),
             commission_round_turn_per_lot=float(base.get("commission_round_turn_per_lot", 0.0)),

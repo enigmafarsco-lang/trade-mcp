@@ -1292,3 +1292,45 @@ def test_two_mas_direction_close_follows_exit_ma():
         ma_exit_period=4, ma_exit_on=False)
     assert len(run2["trades"]) == 1
     assert run2["trades"][0]["reason"] == "data_end"
+
+
+def test_two_ma_alignment_entry_gate():
+    """The alignment checkbox: entry only forms when both MA gradients point the same way."""
+    mids = [100.0, 101.0, 102.0, 103.0, 102.5, 102.4, 102.6, 103.5, 102.0]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    flat_line = [100.0] * len(ticks)
+    kw = dict(cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+              cfar_thresholds=flat_line, slope_mode="ma", ma_period=1,
+              ma_exit_period=4, direction_lookback_ticks=1)
+    # checkbox off (default): the old behaviour - entry at tick 1
+    off = replay_tick_stream(ticks, **kw)
+    assert len(off["trades"]) == 1 and off["trades"][0]["entry_tick_index"] == 1
+    # checkbox on: ticks 1-3 have no exit-MA gradient yet and ticks 4-5 have
+    # opposite gradients (ma1 falling, ma2 rising) -> the first entry must wait
+    # until tick 6 where both gradients point up together
+    on = replay_tick_stream(ticks, ma_dir_align_entry=True, **kw)
+    assert len(on["trades"]) == 1
+    t = on["trades"][0]
+    assert t["entry_tick_index"] == 6 and t["side"] == "buy"
+    assert t["ma_dir_align_entry"] is True
+    assert t["entry_ma_grad"] is not None and t["entry_ma_grad"] > 0
+    assert t["reason"] == "ma_flip" and t["exit_ts"] == 1700000000 + 8
+    # agreeing gradients on a monotonic rise with a short warm-up also form a trade
+    mids2 = [100.0, 101.0, 102.0, 103.0, 104.0]
+    ticks2 = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids2)]
+    on2 = replay_tick_stream(
+        ticks2, ma_dir_align_entry=True, cfar_diff_threshold=0.5,
+        cfar_exit_diff_threshold=0.2, cfar_thresholds=[100.0] * len(ticks2),
+        slope_mode="ma", ma_period=2, ma_exit_period=3, direction_lookback_ticks=1)
+    assert len(on2["trades"]) == 1
+    assert on2["trades"][0]["entry_tick_index"] == 3
+
+
+def test_studio_parse_settings_passes_ma_dir_align_entry():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "candle_replay_studio", "scripts/candle_replay_studio.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod._parse_settings({"ma_dir_align_entry": True})["ma_dir_align_entry"] is True
+    assert mod._parse_settings({})["ma_dir_align_entry"] is False
