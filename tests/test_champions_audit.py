@@ -6,7 +6,36 @@ and it had problems).
 """
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from trade_mcp import champion_ledger as cl
+
+
+class _PinnedDateTime(datetime):
+    """``datetime.now()`` -> the day the fixtures were written for."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 12, 11, 20, 0, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _pin_the_audit_clock(monkeypatch):
+    """The fixtures are stamped 2026-12-11 and every window is "last 24 h".
+
+    Run four days later the audit saw an empty window and 13 tests failed on
+    nothing. Pin the clock the code reads — the audit's, the broker-clock
+    reader's (it measures ``server_epoch - host-utc``) and this module's — so
+    the suite tests the audit, not the calendar.
+    """
+    import sys
+
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+
+    monkeypatch.setattr(sa, "datetime", _PinnedDateTime)
+    monkeypatch.setattr(bc, "datetime", _PinnedDateTime)
+    monkeypatch.setattr(sys.modules[__name__], "datetime", _PinnedDateTime)
 
 
 def _line(stamp: str, msg: str) -> str:
