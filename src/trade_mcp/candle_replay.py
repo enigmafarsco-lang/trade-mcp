@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import gzip
+import os
 import hashlib
 import io
 import itertools
@@ -25,23 +26,85 @@ TIMEFRAMES = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800}
 MAX_LOCAL_TICKS = 2_000_000
 
 
-def discover_local_tick_files(home: Path | None = None) -> list[Path]:
-    """Find the documented Alpari XAU tick locations without a browser upload."""
+_TICK_FILE_PATTERNS = ("*.jsonl", "*.jsonl.gz", "*.ndjson", "*.ndjson.gz", "*.csv", "*.csv.gz", "*.tsv", "*.tsv.gz")
+
+
+def _symbol_dir(name: str) -> bool:
+    low = name.lower()
+    return "xau" in low or "gold" in low
+
+
+def discovery_search_paths(home: Path | None = None) -> list[Path]:
+    """Every root scanned for local tick files (also shown in /api/status for diagnosis)."""
     home = (home or Path.home()).expanduser()
-    roots = [
+    roots: list[Path] = [
         home / "trade-mcp-live" / "logs",
         home / "trade-mcp" / "logs",
-        home / "trade-mcp-live" / "data_ticks" / "XAUUSD_i",
-        home / "trade-mcp" / "data_ticks" / "XAUUSD_i",
+        home / "trade-mcp-live" / "data_ticks",
+        home / "trade-mcp" / "data_ticks",
         Path("/media/joshua/SATA500/Trade/trade-mcp/logs"),
         Path("/media/joshua/Linux/Trade/trade-mcp/data_ticks/XAUUSD_i"),
     ]
-    found: set[Path] = set()
+    env = os.environ.get("TRADE_MCP_TICK_DIR") or os.environ.get("TICK_DATA_DIR")
+    if env:
+        roots.append(Path(env).expanduser())
+    bases = list(dict.fromkeys((home, Path.cwd(), Path(__file__).resolve().parents[1])))
+    for base in bases:
+        roots.append(base)
+        roots.append(base / "data_ticks")
+    for base in dict.fromkeys((home, Path.cwd())):
+        for pattern in ("arena-*/data_ticks", "trade-mcp*/data_ticks", "*/data_ticks", "*/*/data_ticks", "*/trade-mcp*/data_ticks"):
+            for found in sorted(base.glob(pattern)):
+                if found.is_dir():
+                    roots.append(found)
+    for users in (Path("C:/Users"), Path("/mnt/c/Users")):
+        try:
+            if users.is_dir():
+                for pattern in ("*/trade-mcp/data_ticks", "*/trade-mcp-live/data_ticks", "*/trade-mcp/logs", "*/trade-mcp-live/logs"):
+                    for found in sorted(users.glob(pattern)):
+                        if found.is_dir():
+                            roots.append(found)
+        except OSError:
+            pass
+    unique: list[Path] = []
+    seen: set[str] = set()
     for root in roots:
+        key = str(root)
+        if key not in seen:
+            seen.add(key)
+            unique.append(root)
+    return unique
+
+
+def discover_local_tick_files(home: Path | None = None) -> list[Path]:
+    """Find local Alpari XAU tick files (jsonl/ndjson/csv/tsv, optionally gzipped) anywhere reasonable."""
+    found: set[Path] = set()
+    for root in discovery_search_paths(home):
         if not root.is_dir():
             continue
-        for pattern in ("s1_ticks_XAUUSD_i_*.jsonl", "XAUUSD_i_*.jsonl.gz", "XAUUSD_i_*.jsonl"):
-            found.update(path.resolve() for path in root.glob(pattern) if path.is_file())
+        targets = [root]
+        try:
+            targets.extend(p for p in sorted(root.iterdir()) if p.is_dir() and _symbol_dir(p.name))
+        except OSError:
+            continue
+        for target in targets:
+            symbol_scope = _symbol_dir(target.name)
+            for pattern in _TICK_FILE_PATTERNS:
+                try:
+                    matches = target.glob(pattern)
+                except OSError:
+                    continue
+                for path in matches:
+                    try:
+                        if not path.is_file():
+                            continue
+                        if not symbol_scope:
+                            low = path.name.lower()
+                            if not ("xau" in low or "gold" in low or "tick" in low):
+                                continue
+                        found.add(path.resolve())
+                    except OSError:
+                        continue
     return sorted(found, key=lambda p: (p.stat().st_mtime, str(p)))
 
 
@@ -258,6 +321,32 @@ def _tick_from_row(row: dict[str, Any], naive_utc_offset_hours: float) -> Tick:
     return tick
 
 
+def _parse_positional_csv(rows: list[list[str]], naive_utc_offset_hours: float, max_ticks: int) -> list[Tick]:
+    """Best-effort headerless rows: (time,bid,ask) or (date,time,bid,ask) — MT5 exports with/without a header line."""
+    layouts = ("time_bid_ask", "date_time_bid_ask")
+    best: list[Tick] = []
+    for layout in layouts:
+        parsed: list[Tick] = []
+        for row in rows:
+            if len(parsed) >= max_ticks:
+                raise ValueError(f"file exceeds the {max_ticks:,}-tick safety limit")
+            try:
+                if layout == "time_bid_ask":
+                    if len(row) < 3:
+                        continue
+                    record = {"time": row[0], "bid": row[1], "ask": row[2]}
+                else:
+                    if len(row) < 4:
+                        continue
+                    record = {"date": row[0], "time": row[1], "bid": row[2], "ask": row[3]}
+                parsed.append(_tick_from_row(record, naive_utc_offset_hours))
+            except (TypeError, ValueError, OverflowError):
+                continue
+        if len(parsed) > len(best):
+            best = parsed
+    return best
+
+
 def parse_ticks(
     text: str,
     filename: str = "ticks.csv",
@@ -297,15 +386,35 @@ def parse_ticks(
     else:
         sample = stripped[:8192]
         try:
-            dialect = csv.Sniffer().sniff(sample, delimiters=",;\\t")
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
         except csv.Error:
             dialect = csv.excel
-        reader = csv.DictReader(io.StringIO(stripped), dialect=dialect)
-        if not reader.fieldnames:
-            raise ValueError("CSV needs a header row")
-        for row_no, row in enumerate(reader, 2):
-            if any(row.values()):
-                append_row(dict(row), row_no)
+        rows = [row for row in csv.reader(io.StringIO(stripped), dialect=dialect) if any(cell.strip() for cell in row)]
+        if not rows:
+            raise ValueError("the selected file has no rows")
+        header_keys = {_normal_key(cell) for cell in rows[0]}
+        has_bid_ask = bool(header_keys & {"bid", "bidprice", "ask", "askprice"}) and (
+            "bid" in header_keys or "bidprice" in header_keys
+        ) and ("ask" in header_keys or "askprice" in header_keys)
+        if has_bid_ask:
+            header = rows[0]
+            for row_no, row in enumerate(rows[1:], 2):
+                if len(ticks) >= max_ticks:
+                    raise ValueError(f"file exceeds the {max_ticks:,}-tick safety limit")
+                record = {name: (row[i] if i < len(row) else "") for i, name in enumerate(header)}
+                try:
+                    ticks.append(_tick_from_row(record, naive_utc_offset_hours))
+                except (TypeError, ValueError):
+                    continue
+        elif header_keys & {"open", "high", "low", "close", "openprice", "highprice", "lowprice", "closeprice"}:
+            raise ValueError("file must contain tick bid and ask columns; OHLC candle data cannot verify intrabar entries")
+        else:
+            ticks = _parse_positional_csv(rows, naive_utc_offset_hours, max_ticks)
+            if len(ticks) < 2:
+                raise ValueError(
+                    "file must contain tick bid and ask columns (a header with bid/ask, "
+                    "or rows like time,bid,ask / date,time,bid,ask); OHLC candle data cannot verify intrabar entries"
+                )
     if len(ticks) < 2:
         raise ValueError("at least two valid bid/ask ticks are required")
     ticks.sort(key=lambda tick: tick.ts)

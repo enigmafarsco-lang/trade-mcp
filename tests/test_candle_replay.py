@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import json
 import time
 
@@ -52,6 +53,44 @@ def test_local_loader_recovers_bad_jsonl_line_and_removes_overlap(tmp_path) -> N
     assert [tick.ts for tick in ticks] == [1700000000, 1700000001, 1700000002]
     assert sum(item["bad_lines"] for item in stats) == 1
     assert sum(item["duplicates"] for item in stats) == 1
+
+
+def test_discovery_finds_renamed_project_dirs_and_mixed_formats(tmp_path) -> None:
+    renamed = tmp_path / "arena-965dc88e-trade-mcp" / "data_ticks" / "xauusd_i"
+    renamed.mkdir(parents=True)
+    gz = renamed / "XAUUSD_i_2026-12-02.jsonl.gz"
+    with gzip.open(gz, "wt", encoding="utf-8") as stream:
+        stream.write('{"ts":1700000000,"bid":2000,"ask":2000.2}\n{"ts":1700000001,"bid":2000.1,"ask":2000.3}\n')
+    csv_dir = tmp_path / "trade-mcp" / "data_ticks" / "XAUUSD_i"
+    csv_dir.mkdir(parents=True)
+    plain = csv_dir / "2026-12-03.csv"
+    plain.write_text("ts,bid,ask\n1700000002,2000.2,2000.4\n1700000003,2000.3,2000.5\n", encoding="utf-8")
+    found = discover_local_tick_files(tmp_path)
+    assert {path.name for path in found} == {gz.name, plain.name}
+    ticks = load_local_tick_files(found)
+    assert [tick.ts for tick in ticks] == [1700000000, 1700000001, 1700000002, 1700000003]
+
+
+def test_parse_mt5_tab_separated_export_with_header() -> None:
+    text = (
+        '"<DATE>"\t"<TIME>"\t"<BID>"\t"<ASK>"\t"<VOLUME>"\n'
+        "2026.12.02\t00:00:00.100\t2650.10\t2650.30\t1\n"
+        "2026.12.02\t00:00:00.200\t2650.20\t2650.40\t1\n"
+    )
+    ticks = parse_ticks(text, "XAUUSD_i_2026.12.02.csv")
+    assert len(ticks) == 2
+    assert ticks[0].bid == pytest.approx(2650.10)
+    assert ticks[1].ts - ticks[0].ts == pytest.approx(0.1, abs=1e-3)
+
+
+def test_parse_headerless_rows_time_bid_ask_and_date_time_bid_ask() -> None:
+    headerless = "1700000000,2000,2000.2\n1700000001,2000.1,2000.3\n"
+    ticks = parse_ticks(headerless, "ticks.csv")
+    assert [tick.ts for tick in ticks] == [1700000000, 1700000001]
+    mt5_rows = "2026.12.02\t00:00:00.100\t2650.10\t2650.30\n2026.12.02\t00:00:00.200\t2650.20\t2650.40\n"
+    ticks2 = parse_ticks(mt5_rows, "ticks.csv")
+    assert len(ticks2) == 2
+    assert ticks2[0].ask == pytest.approx(2650.30)
 
 
 def test_selection_payload_returns_candles_variant_trades_and_real_quotes() -> None:

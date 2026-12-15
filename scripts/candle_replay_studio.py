@@ -9,6 +9,7 @@ import json
 import math
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,6 +23,7 @@ from trade_mcp.candle_replay import (  # noqa: E402
     Tick,
     aggregate_ticks,
     discover_local_tick_files,
+    discovery_search_paths,
     hour_range_rows,
     load_local_tick_files,
     optimize_settings,
@@ -160,6 +162,8 @@ class State:
     days_dir: Path | None = None
     loading = True
     load_progress = ""
+    load_error = ""
+    searched: list[str] = []
 
 
 
@@ -194,12 +198,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {
                     "loaded": False, "loading": True, "progress": State.load_progress,
                     "ticks": 0, "orders": 0, "timeframes": list(TIMEFRAMES),
+                    "searched": State.searched, "load_error": State.load_error,
                 })
                 return
             ticks = State.ticks or []
             self._json(200, {
-                "loaded": bool(ticks), "filename": State.filename,
+                "loaded": bool(ticks), "loading": False, "filename": State.filename,
                 "source_files": State.source_files, "load_stats": State.load_stats,
+                "searched": State.searched, "load_error": State.load_error,
                 "ticks": len(ticks), "first_ts": ticks[0].ts if ticks else None,
                 "last_ts": ticks[-1].ts if ticks else None,
             "timeframes": list(TIMEFRAMES), "orders": 0,
@@ -453,11 +459,20 @@ def main() -> int:
     print(f"Candle Replay Studio · read-only · ORDERS=0 · http://0.0.0.0:{args.port}", flush=True)
 
     def _load_in_background() -> None:
-        paths = discover_local_tick_files(args.home)
-        if not paths:
-            State.loading = False
-            print("No documented local XAUUSD_i tick files found; waiting without fabricated data.", flush=True)
-            return
+        State.searched = [str(path) for path in discovery_search_paths(args.home)]
+        while True:
+            paths = discover_local_tick_files(args.home)
+            if paths:
+                break
+            State.load_error = ""
+            State.load_progress = (
+                "دادهٔ Alpari هنوز پیدا نشده — جست‌وجوی خودکار هر ۵ ثانیه ادامه دارد و نیازی به ری‌استارت نیست. "
+                "فایل‌های تیک (XAUUSD_i_*.jsonl.gz، *.jsonl، *.csv) را در data_ticks/XAUUSD_i داخل پوشهٔ کاربر "
+                "(یا مسیر دلخواه با متغیر محیطی TRADE_MCP_TICK_DIR) بگذار. مسیرهای جست‌وجو: "
+                + "، ".join(State.searched[:5])
+            )
+            print("No local XAUUSD_i tick files found yet; re-scanning every 5s (no fabricated data).", flush=True)
+            time.sleep(5)
         counter = {"n": 0}
 
         def _progress(path: Path) -> None:
@@ -465,25 +480,35 @@ def main() -> int:
             State.load_progress = f"[{counter['n']}/{len(paths)}] {path.name}"
             print(State.load_progress, flush=True)
 
-        try:
-            State.ticks = load_local_tick_files(
-                paths, max_ticks=args.max_ticks, file_stats=State.load_stats, progress=_progress,
-                cache_dir=args.home / ".tick_cache",
-            )
-            State.source_files = [str(path) for path in paths]
-            State.filename = f"{len(paths)} local Alpari file(s)"
-            duplicates = sum(item["duplicates"] for item in State.load_stats)
-            bad_lines = sum(item["bad_lines"] for item in State.load_stats)
-            print(
-                f"Detected {len(paths)} local file(s), loaded {len(State.ticks):,} unique real quotes; "
-                f"removed {duplicates:,} exact overlaps and skipped {bad_lines:,} damaged lines.",
-                flush=True,
-            )
-        except ValueError as exc:
-            print(f"Local files were found but none could be loaded: {exc}", flush=True)
-        finally:
-            State.loading = False
-            State.load_progress = ""
+        while True:
+            try:
+                State.ticks = load_local_tick_files(
+                    paths, max_ticks=args.max_ticks, file_stats=State.load_stats, progress=_progress,
+                    cache_dir=args.home / ".tick_cache",
+                )
+                State.source_files = [str(path) for path in paths]
+                State.filename = f"{len(paths)} local Alpari file(s) · {paths[0].parent.name}"
+                duplicates = sum(item["duplicates"] for item in State.load_stats)
+                bad_lines = sum(item["bad_lines"] for item in State.load_stats)
+                print(
+                    f"Detected {len(paths)} local file(s), loaded {len(State.ticks):,} unique real quotes; "
+                    f"removed {duplicates:,} exact overlaps and skipped {bad_lines:,} damaged lines.",
+                    flush=True,
+                )
+                break
+            except ValueError as exc:
+                State.load_stats = []
+                State.load_error = (
+                    f"فایل‌ها پیدا شدند ولی هیچ‌کدام بارگذاری نشد: {exc} — "
+                    "فایل‌ها را اصلاح کن؛ هر ۵ ثانیه دوباره تلاش می‌شود (نیازی به ری‌استارت نیست)."
+                )
+                State.load_progress = State.load_error
+                print(f"Local files found but none could be loaded: {exc}; retrying in 5s.", flush=True)
+                time.sleep(5)
+                paths = discover_local_tick_files(args.home) or paths
+        State.loading = False
+        State.load_progress = ""
+        State.load_error = ""
 
     threading.Thread(target=_load_in_background, daemon=True).start()
     try:
