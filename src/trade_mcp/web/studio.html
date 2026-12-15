@@ -3423,7 +3423,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       renderCloseHistory(s);
       const savedBox = document.getElementById("savedPaperPositions");
       const saved = s.saved_paper_positions || [];
-      const savedTickets = g.saved_open_tickets || [];
+      const savedTickets = (s.gold && s.gold.saved_open_tickets) || [];
       savedBox.style.display = (saved.length || savedTickets.length) ? "block" : "none";
       stableMarkup(savedBox, (saved.length ?
         `<div class="empty-note">${saved.length} پوزیشن در گزارش ذخیره شده؛ نه فعال تأییدشده و نه بسته‌شده. این فهرست فقط آرشیو است.</div>` +

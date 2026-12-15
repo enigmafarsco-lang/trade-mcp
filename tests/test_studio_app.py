@@ -2074,3 +2074,41 @@ def test_champion_trade_report_reads_the_engine_trade(tmp_path: Path) -> None:
     assert "413942828" in out["report"]
     # a paper journal row must not be used for a champion symbol
     assert "multi_symbol_aw_v5_trades" not in out["report"]
+
+
+def test_champion_board_rows_are_not_stamped_with_the_paper_snapshot(tmp_path: Path) -> None:
+    """A stopped paper worker must not label the champion rows as its snapshot.
+
+    2026-12-15: the board showed BTC Mode=LIVE and P/L +$91.18 while the radar
+    column said "STOPPED · SAVED SNAPSHOT", because the paper-worker shutdown
+    path stamped every non-Gold row.
+    """
+    from trade_mcp.studio_app import StudioDataReader
+
+    reports = tmp_path / "reports" / "paper_live"
+    reports.mkdir(parents=True)
+    (reports / "multi_symbol_aw_v5_live.json").write_text(json.dumps({
+        "schema": "multi_symbol_aw_v5_live_v1", "preset": "all",
+        "updated_utc": "2026-12-15T08:00:00+00:00",
+        "symbols": {"NAS100_i": {"role": "proven", "quote": {"bid": 1.0, "ask": 1.0},
+                                "account": {"net_profit_usd": 0.0}, "open_positions": []}},
+    }), encoding="utf-8")
+    btc = tmp_path / "champions-offline" / "live_state_btc"
+    btc.mkdir(parents=True)
+    (btc / "trader.log").write_text(
+        "[2026-12-15T08:04:07Z] LIVE on BITCOIN_i (demo). poll=1.0s dry_run=False chain=OFF\n",
+        encoding="utf-8")
+
+    class _Sup:
+        def status(self) -> dict:
+            return {"workers": {"btc_demo": {"running": True}}}
+
+        autostart: dict = {}
+
+    st = StudioDataReader(tmp_path, enable_mt5_history=False).build_state(_Sup())
+    btc_row = next(r for r in st["symbols_board"] if r["symbol"] == "BITCOIN_i")
+    assert btc_row["mode"] == "LIVE"
+    assert "SAVED SNAPSHOT" not in str(btc_row["radar"].get("status"))
+    # a real paper row keeps the snapshot label
+    nas = next(r for r in st["symbols_board"] if r["symbol"] == "NAS100_i")
+    assert "SAVED SNAPSHOT" in str(nas["radar"].get("status"))

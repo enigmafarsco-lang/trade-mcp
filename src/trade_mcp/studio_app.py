@@ -2401,6 +2401,12 @@ class StudioDataReader:
             saved_paper_positions.extend(dict(p, snapshot_only=True, updated_utc=multi_raw.get("updated_utc")) for p in multi_open)
             multi_open = []
             for row in board[1:]:
+                # The four champion symbols are the live demo account, not the
+                # stopped paper worker: never stamp their row with the paper
+                # snapshot state (that made BTC show "STOPPED · SAVED SNAPSHOT"
+                # next to Mode=LIVE and +$91.18).
+                if str(row.get("symbol")) in CHAMPION_SYMBOLS:
+                    continue
                 row["open_count"] = 0
                 row["radar"] = {"status": "STOPPED · SAVED SNAPSHOT", "pct_to_trigger": 0}
 
