@@ -814,6 +814,9 @@ def replay_tick_stream(
         ma_slope: float | None = None
         if i >= ma_period:
             ma_slope = (mid - mids_all[i - ma_period]) / ma_period
+        ma_slope_x: float | None = None
+        if i >= exit_period:
+            ma_slope_x = (mid - mids_all[i - exit_period]) / exit_period
         ma_grad: float | None = None
         if i >= ma_period - 1 + direction_lookback_ticks:
             _mg = _ma_at(i - direction_lookback_ticks)
@@ -865,20 +868,20 @@ def replay_tick_stream(
             # difference: the situation reversed -> close immediately
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
                         tick.bid if side == "buy" else tick.ask, "line_cross", entry_momentum,
-                        grad, entry_grad_val, entry_ma_val, ma_slope, entry_ma_grad_val, ma_grad_x)
+                        grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
             open_tick = None
             continue
         if abs(diff) < exit_thr:
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
                         tick.bid if side == "buy" else tick.ask, "stop", entry_momentum,
-                        grad, entry_grad_val, entry_ma_val, ma_slope, entry_ma_grad_val, ma_grad_x)
+                        grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
             open_tick = None
             continue
         if ma_exit_on and ma_grad_exit is not None and ma_grad_x is not None and abs(ma_grad_x) < ma_grad_exit:
             # the MA gradient decayed below the exit box -> close ("ma_grad_exit")
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
                         tick.bid if side == "buy" else tick.ask, "ma_grad_exit", entry_momentum,
-                        grad, entry_grad_val, entry_ma_val, ma_slope, entry_ma_grad_val, ma_grad_x)
+                        grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
             open_tick = None
             continue
         if slope_mode == "gradient":
@@ -886,8 +889,8 @@ def replay_tick_stream(
                     ((grad > 0 and entry_momentum < 0) or (grad < 0 and entry_momentum > 0)))
             flip_reason = "gradient_flip"
         elif slope_mode == "ma":
-            flip = (ma_slope is not None and ma_slope != 0 and
-                    ((ma_slope > 0 and entry_momentum < 0) or (ma_slope < 0 and entry_momentum > 0)))
+            flip = (ma_exit_on and ma_slope_x is not None and ma_slope_x != 0 and
+                    ((ma_slope_x > 0 and entry_momentum < 0) or (ma_slope_x < 0 and entry_momentum > 0)))
             flip_reason = "ma_flip"
         else:
             flip = False
@@ -896,7 +899,7 @@ def replay_tick_stream(
             # the active slope reversed sign: the trend flipped -> close fast
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
                         tick.bid if side == "buy" else tick.ask, flip_reason, entry_momentum,
-                        grad, entry_grad_val, entry_ma_val, ma_slope, entry_ma_grad_val, ma_grad_x)
+                        grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
             open_tick = None
     if open_tick is not None and side is not None:
         last = ticks[-1]

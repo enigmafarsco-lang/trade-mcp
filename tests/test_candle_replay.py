@@ -1265,3 +1265,30 @@ def test_studio_parse_settings_passes_ma_exit_keys():
     out2 = mod._parse_settings({})
     assert out2["ma_exit_period"] is None
     assert out2["ma_exit_on"] is True
+
+
+def test_two_mas_direction_close_follows_exit_ma():
+    """The MA direction close follows ma2: it must survive ma1's own flips while ma2 agrees."""
+    mids = [100.0, 101.0, 102.0, 103.0, 102.5, 102.4, 102.6, 103.5, 102.0]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    flat_line = [100.0] * len(ticks)
+    run = replay_tick_stream(
+        ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+        cfar_thresholds=flat_line, slope_mode="ma", ma_period=1,
+        ma_exit_period=4)
+    assert len(run["trades"]) == 1
+    t = run["trades"][0]
+    assert t["side"] == "buy" and t["entry_tick_index"] == 1
+    # ma1's slope turns negative at tick 4 but ma2 (N=4) is still positive there:
+    # the trade must survive that and close only when ma2's slope turns negative (tick 8)
+    assert t["reason"] == "ma_flip"
+    assert t["exit_ts"] == 1700000000 + 8
+    assert t["exit_ma_slope"] is not None and t["exit_ma_slope"] < 0
+    assert t["ma_exit_period"] == 4
+    # with the close checkbox off there is no MA direction close at all
+    run2 = replay_tick_stream(
+        ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+        cfar_thresholds=flat_line, slope_mode="ma", ma_period=1,
+        ma_exit_period=4, ma_exit_on=False)
+    assert len(run2["trades"]) == 1
+    assert run2["trades"][0]["reason"] == "data_end"
