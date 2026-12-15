@@ -1912,3 +1912,49 @@ def test_a_stale_build_warning_can_be_fixed_from_the_panel(tmp_path):
     handler = app.split('action == "restart_engine"')[1].split('if action == "stop_gold"')[0]
     assert "stop_worker" in handler and "_start_champion" in handler
     assert "flatten" not in handler
+
+
+def test_the_champion_parameters_panel_reads_the_engines_own_files(tmp_path):
+    """The header said "V5 + M5 Pullback Pro" while CHAMPION engines were running.
+
+    Two different strategies. The panel must show the champion's real numbers —
+    its layout (child candles, bad buckets, capital) and its own live/dry_run
+    flag — read from layout.json and trader.log, never invented.
+    """
+    from trade_mcp.studio_app import champion_params
+
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True)
+    (base / "layout.json").write_text(json.dumps({
+        "candles": {"15": 3.0, "18": 4.0},
+        "bad_buckets": {"London": [0, 4, 5], "NewYork": [-5, -1]},
+        "engine_capital_usd": 2398.85,
+        "built_utc": "2026-12-10T10:00:00Z",
+        "clock_fix": "server-offset measured from server_epoch",
+    }), encoding="utf-8")
+    (base / "state.json").write_text(json.dumps(
+        {"updated": "2026-12-15T05:00:00Z", "stats": {"mothers_opened": 1}}), encoding="utf-8")
+    (base / "trader.log").write_text(
+        "[2026-12-14T10:38:52Z] ===== new process pid=15082 code=806e617 =====\n"
+        "[2026-12-14T10:38:52Z] symbol BITCOIN_i: digits=2 vol 0.01..300.0 multiplier=1.0 "
+        "engine_capital=2398.85 min_h1_atr=70.21\n"
+        "[2026-12-14T10:39:01Z] LIVE on BITCOIN_i (demo). poll=1.0s dry_run=False "
+        "chain=OFF. STOP file: /x/STOP\n", encoding="utf-8")
+
+    data = champion_params(tmp_path)
+    assert data["ok"] is True
+    assert data["symbols"] == ["XAUUSD_i", "BRN_i", "BITCOIN_i", "ETHEREUM_i"]
+    btc = next(e for e in data["engines"] if e["symbol"] == "BITCOIN_i")
+    assert btc["model"] == "CHAMPION — Baseline + 10 Children"
+    assert btc["magic_mother"] == 770301 and btc["magic_child"] == 770302
+    assert btc["dry_run"] is False and btc["poll"] == 1.0
+    assert btc["layout"]["candles"] == {"15": 3.0, "18": 4.0}
+    assert btc["layout"]["bad_buckets"]["London"] == [0, 4, 5]
+    assert btc["layout"]["engine_capital_usd"] == 2398.85
+    assert btc["stats"] == {"mothers_opened": 1}
+    # the Studio must actually render it, and the board must be champion-only
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "src" / "trade_mcp" / "web" / "studio.html").read_text()
+    assert "loadChampionParams" in html and "/api/champion" in html
+    assert "Champion Live Board" in html
+    assert 'CHAMPION_SYMS = ["XAUUSD_i", "BRN_i", "BITCOIN_i", "ETHEREUM_i"]' in html

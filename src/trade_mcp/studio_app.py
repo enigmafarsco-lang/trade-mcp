@@ -111,6 +111,41 @@ ALL_STUDIO_SYMBOLS: tuple[tuple[str, str, str], ...] = (
 # Studio scope (decided 2026-12-11): gold, Brent, Bitcoin, Ethereum.
 STUDIO_BRIDGE_SYMBOLS = frozenset({"XAUUSD_i", "BRN_i", "BITCOIN_i", "ETHEREUM_i"})
 
+
+CHAMPION_ENGINE_SPECS = (
+    {"symbol": "XAUUSD_i", "worker": "gold_demo",
+     "magic_mother": 770101, "magic_child": 770102,
+     "state_subdir": "live_state", "label": "Gold"},
+    {"symbol": "BRN_i", "worker": "brent_demo",
+     "magic_mother": 770201, "magic_child": 770202,
+     "state_subdir": "live_state_brent", "label": "Brent"},
+    {"symbol": "BITCOIN_i", "worker": "btc_demo",
+     "magic_mother": 770301, "magic_child": 770302,
+     "state_subdir": "live_state_btc", "label": "Bitcoin"},
+    {"symbol": "ETHEREUM_i", "worker": "eth_demo",
+     "magic_mother": 770401, "magic_child": 770402,
+     "state_subdir": "live_state_eth", "label": "Ethereum"},
+)
+
+CHAMPION_ENGINE_LOGS = {
+    "gold_demo": ("XAUUSD_i", "live_state"),
+    "brent_demo": ("BRN_i", "live_state_brent"),
+    "btc_demo": ("BITCOIN_i", "live_state_btc"),
+    "eth_demo": ("ETHEREUM_i", "live_state_eth"),
+}
+
+
+CHAMPION_MODEL_LABEL = "CHAMPION — Baseline + 10 Children"
+CHAMPION_SYMBOLS = tuple(spec["symbol"] for spec in CHAMPION_ENGINE_SPECS)
+CHAMPION_MAGIC_LABELS = {
+    770101: "XAU mother", 770102: "XAU child",
+    770201: "BRN mother", 770202: "BRN child",
+    770301: "BTC mother", 770302: "BTC child",
+    770401: "ETH mother", 770402: "ETH child",
+}
+
+
+
 CANDLE_TIMEFRAMES: dict[str, int] = {
     "M1": 60,
     "M5": 300,
@@ -895,20 +930,7 @@ class ProcessSupervisor:
     # children + bad-hour removal; the 3-loss chain is disabled for now
     # (--no-chain), per the 2026 Alpari audit choice (bad-hour only was
     # the strongest row for both symbols).
-    _CHAMPION_ENGINES = (
-        {"symbol": "XAUUSD_i", "worker": "gold_demo",
-         "magic_mother": 770101, "magic_child": 770102,
-         "state_subdir": "live_state", "label": "Gold"},
-        {"symbol": "BRN_i", "worker": "brent_demo",
-         "magic_mother": 770201, "magic_child": 770202,
-         "state_subdir": "live_state_brent", "label": "Brent"},
-        {"symbol": "BITCOIN_i", "worker": "btc_demo",
-         "magic_mother": 770301, "magic_child": 770302,
-         "state_subdir": "live_state_btc", "label": "Bitcoin"},
-        {"symbol": "ETHEREUM_i", "worker": "eth_demo",
-         "magic_mother": 770401, "magic_child": 770402,
-         "state_subdir": "live_state_eth", "label": "Ethereum"},
-    )
+    _CHAMPION_ENGINES = CHAMPION_ENGINE_SPECS
 
     def _start_champion(self, *, dry_run: bool,
                         only: list[str] | None = None) -> dict[str, Any]:
@@ -1043,12 +1065,124 @@ def _champion_ea_status() -> dict[str, Any]:
         return {}
 
 
-CHAMPION_ENGINE_LOGS = {
-    "gold_demo": ("XAUUSD_i", "live_state"),
-    "brent_demo": ("BRN_i", "live_state_brent"),
-    "btc_demo": ("BITCOIN_i", "live_state_btc"),
-    "eth_demo": ("ETHEREUM_i", "live_state_eth"),
-}
+# The champion's four symbols: baseline mothers + ten sequential children +
+# bad-hour removal (the 3-loss chain is off, --no-chain). One source of truth —
+# the Studio class attribute and champion_params() both read it.
+def _read_text_lines(path: Path, *, tail_bytes: int = 262144) -> list[str]:
+    """Last ``tail_bytes`` of a text file as lines ("" when unreadable)."""
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            fh.seek(max(0, size - tail_bytes))
+            raw = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    return [ln for ln in raw.splitlines() if ln.strip()]
+
+
+def _read_json_file(path: Path) -> dict[str, Any]:
+    try:
+        with path.open(encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def champion_params(root: Path) -> dict[str, Any]:
+    """The champion's own parameters, read from what the engines wrote.
+
+    The Studio header said "Model: V5 + M5 Pullback Pro (Default · Best)" while
+    the engines running were the CHAMPION (baseline mothers + 10 sequential
+    children) — two different strategies. This returns the real numbers:
+    ``layout.json`` (candles, bad buckets, capital, build time) and the engine's
+    own ``trader.log`` (symbol, spec, live/dry_run). Nothing is invented.
+    """
+    base = root / "champions-offline"
+    rows: list[dict[str, Any]] = []
+    for spec in CHAMPION_ENGINE_SPECS:
+        symbol = spec["symbol"]
+        worker = spec["worker"]
+        dirname = spec["state_subdir"]
+        state_dir = base / dirname
+        layout = _read_json_file(state_dir / "layout.json")
+        state = _read_json_file(state_dir / "state.json")
+        lines = _log_day_lines(_read_text_lines(state_dir / "trader.log"))
+        live_line = next((ln for ln in reversed(lines) if "LIVE on " in ln), "")
+        spec_line = next((ln for ln in reversed(lines) if ln.split("] ", 1)[-1].startswith("symbol ")), "")
+        m = re.search(r"dry_run=(\w+)", live_line)
+        dry_run = (m.group(1) == "True") if m else None
+        m = re.search(r"poll=([\d.]+)s", live_line)
+        poll = float(m.group(1)) if m else None
+        rows.append({
+            "worker": worker,
+            "symbol": symbol,
+            "label": spec["label"],
+            "magic_mother": spec["magic_mother"],
+            "magic_child": spec["magic_child"],
+            "state_dir": dirname,
+            "model": CHAMPION_MODEL_LABEL,
+            "live": (live_line.split("] ", 1)[-1] if live_line else None),
+            "dry_run": dry_run,
+            "poll": poll,
+            "log_found": bool(lines),
+            "log_updated_utc": (lines[-1][:20].lstrip("[") if lines else None),
+            "layout": {
+                "candles": layout.get("candles") or {},
+                "bad_buckets": layout.get("bad_buckets") or {},
+                "engine_capital_usd": layout.get("engine_capital_usd"),
+                "built_utc": layout.get("built_utc"),
+                "clock_fix": layout.get("clock_fix"),
+                "exists": bool(layout),
+            },
+            "stats": (state.get("stats") or {}) if state else {},
+            "state_updated": state.get("updated") if state else None,
+            "spec_line": (spec_line.split("] ", 1)[-1] if spec_line else None),
+        })
+    return {
+        "ok": True,
+        "model": CHAMPION_MODEL_LABEL,
+        "symbols": list(CHAMPION_SYMBOLS),
+        "magic_labels": CHAMPION_MAGIC_LABELS,
+        "engines": rows,
+        "note": ("پارامترها از layout.json و trader.log خود موتورها خوانده می‌شوند؛ "
+                 "هیچ عددی دستی نوشته نشده است."),
+    }
+
+
+_CHAMPION_OPEN_CACHE: dict[str, Any] = {"key": "", "ts": 0.0, "rows": []}
+
+
+def champion_open_positions(root: Path, *, max_age: float = 20.0) -> list[dict[str, Any]]:
+    """Champion positions that are STILL OPEN, asked from the broker (cached).
+
+    The "معاملات باز" panel used to read only the engines' own reports, so it
+    said "no confirmed open trade" while BTC 414621883 was open for 20 h. The
+    broker is the authority; the answer is cached so a 5 s poll cannot hammer
+    the EA.
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import shadow_audit as sa
+
+    try:
+        files_dir = bc.resolve_files_dir(root) or ""
+    except Exception:                                            # noqa: BLE001
+        files_dir = ""
+    key = f"{root}|{files_dir}"
+    now = time.time()
+    if key == _CHAMPION_OPEN_CACHE["key"] and now - _CHAMPION_OPEN_CACHE["ts"] <= max_age:
+        return list(_CHAMPION_OPEN_CACHE["rows"])
+    rows: list[dict[str, Any]] = []
+    if files_dir:
+        try:
+            offset, _src = bc.read_server_offset(files_dir)
+            data = sa._open_positions(files_dir, offset)
+            rows = [r for r in (data.get("rows") or []) if r.get("champion")]
+        except Exception:                                        # noqa: BLE001
+            rows = []
+    _CHAMPION_OPEN_CACHE.update(key=key, ts=now, rows=rows)
+    return list(rows)
 
 
 def champion_broker_clock(root: Path) -> dict[str, Any]:
@@ -1924,6 +2058,25 @@ class StudioDataReader:
                     except Exception:
                         pass
 
+        # 1b) Champion positions the BROKER says are still open (any of the four
+        # champion symbols). Cached: a 5 s poll must not hammer the EA.
+        champion_open_rows: list[dict[str, Any]] = []
+        for _cp in champion_open_positions(self.root):
+            champion_open_rows.append({
+                "symbol": _cp.get("symbol"),
+                "venue": "MT5 DEMO",
+                "ticket": _cp.get("ticket"),
+                "side": str(_cp.get("side") or "").upper(),
+                "volume": _safe_float(_cp.get("volume"), 0.0),
+                "entry": _safe_float(_cp.get("price_open"), 0.0),
+                "sl": _safe_float(_cp.get("sl"), 0.0),
+                "engine": str(_cp.get("comment") or ""),
+                "pnl_usd": _safe_float(_cp.get("profit"), 0.0),
+                "open_ts": _parse_iso_ts(_cp.get("opened_utc")),
+                "age_hours": _cp.get("age_hours"),
+                "champion": True,
+            })
+
         # 2) All non-Gold PAPER symbols (proven + watchlist).
         multi_symbols_map = (multi_raw or {}).get("symbols") or {}
         multi_open: list[dict[str, Any]] = []
@@ -2186,9 +2339,15 @@ class StudioDataReader:
                 "proven_combined_pnl_usd": round(gold_pnl + proven_pnl, 2),
                 "recording_active_symbols": recording_symbols_count,
                 "total_symbols": len(ALL_STUDIO_SYMBOLS),
-                "total_open_positions": len(gold_open) + len(multi_open),
+                "total_open_positions": len(gold_open) + len(multi_open) + len(champion_open_rows),
+                "champion_open_positions": len(champion_open_rows),
             },
-            "open_positions": gold_open + multi_open,
+            # The broker is the authority on what is still open: the engines'
+            # own reports are empty for a ticket they adopted after a restart,
+            # so the panel said "no confirmed open trade" while BTC 414621883
+            # was open for 20 h (2026-12-15).
+            "open_positions": gold_open + multi_open + champion_open_rows,
+            "champion_open_positions": champion_open_rows,
             "saved_paper_positions": saved_paper_positions,
             "paper_close_requests": self.paper_closes.read(),
             **({"_strategy_rows": all_closed_trades, "_broker_rows": broker_day.get("rows", []),
@@ -4164,6 +4323,17 @@ def create_studio_server(
                 rm = _safe_float((qs.get("risk_mult") or ["1.0"])[0], 1.0)
                 wm = normalize_wave_model((qs.get("model") or [DEFAULT_WAVE_MODEL])[0])
                 self._send_json(reader.build_pnl_curve(sym, mode=mode, risk_mult=rm, wave_model=wm, supervisor=supervisor))
+                return
+            if path == "/api/champion":
+                # The champion's own parameters + the positions the broker says
+                # are still open. Read-only; nothing here sends an order.
+                self._send_json(champion_params(root))
+                return
+            if path == "/api/champion-open":
+                rows = champion_open_positions(root)
+                self._send_json({"ok": True, "rows": rows,
+                                 "count": len(rows),
+                                 "note": "positions asked from MT5 (champion magics only)"})
                 return
             if path == "/api/champion-ledger":
                 from trade_mcp import champion_ledger as _cl

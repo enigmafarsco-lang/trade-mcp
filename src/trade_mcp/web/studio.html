@@ -630,15 +630,16 @@
 
       <div class="card">
         <div class="card-head">
-          <span class="card-title">Other 21 Symbols (Paper)</span>
-          <span id="multiPill" class="pill pill-paper">PAPER</span>
+          <span class="card-title">CHAMPION — Brent · Bitcoin · Ethereum</span>
+          <span id="champPill" class="pill pill-demo">MT5 DEMO</span>
         </div>
-        <div id="multiPnl" class="big-pnl flat">$0.00</div>
+        <div id="champPnl" class="big-pnl flat">$0.00</div>
         <div class="meta-row">
-          <span>NAS100 + XAGUSD: <b id="provenPnl" class="num">$0.00</b></span>
-          <span>All 21 Total: <b id="all12Pnl" class="num">$0.00</b></span>
-          <span>Trades: <b id="multiTrades" class="num">0</b></span>
-          <span>Model: <b id="multiModelLbl" class="num">V5 + M5 Pullback Pro (Default · Best)</b></span>
+          <span>BRN_i: <b id="champBrn" class="num">—</b></span>
+          <span>BITCOIN_i: <b id="champBtc" class="num">—</b></span>
+          <span>ETHEREUM_i: <b id="champEth" class="num">—</b></span>
+          <span>Open (MT5): <b id="champOpen" class="num">0</b></span>
+          <span>Model: <b id="champModelLbl" class="num">Baseline + 10 Children</b></span>
         </div>
       </div>
 
@@ -655,6 +656,16 @@
       </div>
     </section>
 
+    <!-- Champion parameters: the real numbers, read from the engines' own files -->
+    <section class="card" id="champParamsCard">
+      <div class="card-head">
+        <span class="card-title">CHAMPION parameters (پارامترهای قهرمان)</span>
+        <span id="champParamsPill" class="pill pill-demo">MT5 DEMO · 4 symbols</span>
+        <button class="zoom-btn" onclick="loadChampionParams()" title="بازخوانی پارامترها از layout.json و trader.log">Refresh</button>
+      </div>
+      <div id="champParams" class="item-sub">در حال خواندن پارامترها…</div>
+    </section>
+
     <!-- Time Period Profit/Loss Strip -->
     <section>
       <div class="item-sub">Strategy journals · Gold shadow + PAPER · UTC receipt windows (not MT5 Deals)</div>
@@ -664,9 +675,9 @@
     <!-- Main Studio View Tabs -->
     <nav class="view-nav">
       <button id="tabBtnLive" class="view-btn active" onclick="switchView('live')">Live Charts (Candles + 1s Ticks) &amp; Board</button>
-      <button id="tabBtnPnl" class="view-btn" onclick="switchView('pnl')">Profit / Loss Curves (Gold Demo + Gold Paper + All 21 Paper)</button>
-      <button id="tabBtnOffline" class="view-btn" onclick="switchView('offline')">Offline Archive (Saved 1s Ticks)</button>
-      <button id="tabBtnReport" class="view-btn" onclick="switchView('report')">Trade Report (1s Ticks, Entry → Exit)</button>
+      <button id="tabBtnPnl" class="view-btn" onclick="switchView('pnl')">Profit / Loss Curves (Champion — 4 symbols, MT5 Demo)</button>
+      <button id="tabBtnOffline" class="view-btn" onclick="switchView('offline')">Offline Archive (Champion saved 1s ticks)</button>
+      <button id="tabBtnReport" class="view-btn" onclick="switchView('report')">Trade Report (Champion entry → exit, 1s ticks)</button>
       <button id="tabBtnLogs" class="view-btn" onclick="switchView('logs')">Logs &amp; Clocks (موتور، بروکر، تهران)</button>
     </nav>
 
@@ -802,8 +813,8 @@
           <!-- All 22 Symbols Board -->
           <div class="card">
             <div class="card-head">
-              <span class="card-title">All 22 Symbols Live Board</span>
-              <span class="sub-clock">Click any row to open its Candles + 1s Ticks</span>
+              <span class="card-title">Champion Live Board — XAU · BRN · BTC · ETH</span>
+              <span class="sub-clock">فقط قهرمان · Click any row to open its Candles + 1s Ticks</span>
             </div>
             <div class="table-scroll">
               <table>
@@ -2989,6 +3000,43 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       }
     }
 
+    async function loadChampionParams() {
+      const box = document.getElementById("champParams");
+      if (!box) return;
+      try {
+        const r = await fetch("/api/champion");
+        const d = await r.json();
+        if (!d.ok) {
+          box.innerHTML = `<div class="empty-note">پارامترهای قهرمان در دسترس نیست: ${esc(d.error || "")}</div>`;
+          return;
+        }
+        const rows = (d.engines || []).map(e => {
+          const L = e.layout || {};
+          const candles = Object.entries(L.candles || {})
+            .map(([k, v]) => `${esc(k)}→${esc(String(v))}`).join(", ");
+          const bad = Object.entries(L.bad_buckets || {})
+            .map(([k, v]) => `${esc(k)}: [${esc((v || []).join(","))}]`).join(" ");
+          const state = (e.dry_run === false) ? "زنده در MT5 (dry_run=false)"
+            : (e.dry_run === true ? "paper (dry_run=true)" : "نامعلوم");
+          return `<tr>
+            <td><b>${esc(e.symbol)}</b><div class="sub-clock">${esc(e.label || "")}</div></td>
+            <td>${state}<div class="sub-clock">${esc(e.live || "لاگ یافت نشد")}</div></td>
+            <td class="num">${e.magic_mother} / ${e.magic_child}</td>
+            <td class="cl-detail">${esc(candles || "—")}</td>
+            <td class="cl-detail">${esc(bad || "—")}</td>
+            <td class="num">${L.engine_capital_usd != null ? "$" + Number(L.engine_capital_usd).toFixed(2) : "—"}</td>
+            <td class="sub-clock">${esc(L.built_utc || "—")}</td>
+          </tr>`;
+        }).join("");
+        box.innerHTML = `<div class="item-sub">${esc(d.model)} · ${esc(d.note || "")}</div>
+          <div class="cl-wrap"><table class="cl-table">
+          <thead><tr><th>نماد</th><th>حالت</th><th>magic (mother/child)</th><th>کندل‌های فرزند</th><th>ساعت‌های بد</th><th>سرمایهٔ موتور</th><th>ساخته</th></tr></thead>
+          <tbody>${rows}</tbody></table></div>`;
+      } catch (err) {
+        box.innerHTML = `<div class="empty-note">خواندن پارامترهای قهرمان ناموفق بود: ${esc(String(err))}</div>`;
+      }
+    }
+
     async function loadChampionLedger() {
       const dayEl = document.getElementById("clDay");
       const symEl = document.getElementById("clSym");
@@ -3278,6 +3326,29 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       document.getElementById("goldTrades").textContent = g.trades || 0;
       document.getElementById("goldModelLbl").textContent = g.wave_model_label || "V5 + M5 Pullback Pro (Default · Best)";
 
+      // CHAMPION hero card: the broker is the authority on what is open, so the
+      // card shows the four champion symbols and the positions MT5 confirms.
+      const cOpen = s.champion_open_positions || [];
+      const cPnl = cOpen.reduce((a, p) => a + (Number(p.pnl_usd) || 0), 0);
+      const cPnlEl = document.getElementById("champPnl");
+      if (cPnlEl) {
+        cPnlEl.textContent = fmtUsd(cPnl);
+        cPnlEl.className = `big-pnl ${pnlCls(cPnl)}`;
+      }
+      const cPill = document.getElementById("champPill");
+      if (cPill) cPill.textContent = cOpen.length ? `MT5 DEMO · ${cOpen.length} OPEN` : "MT5 DEMO";
+      document.getElementById("champOpen").textContent = cOpen.length;
+      const boardRow = (sym) => (s.symbols_board || []).find(r => r.symbol === sym);
+      const champLbl = (sym) => {
+        const r = boardRow(sym);
+        if (r && r.mode) return String(r.mode);
+        const op = cOpen.find(p => p.symbol === sym);
+        return op ? `IN TRADE ${op.side || ""}`.trim() : "—";
+      };
+      document.getElementById("champBrn").textContent = champLbl("BRN_i");
+      document.getElementById("champBtc").textContent = champLbl("BITCOIN_i");
+      document.getElementById("champEth").textContent = champLbl("ETHEREUM_i");
+
       const m = s.multi || {};
       const mPnl = document.getElementById("multiPnl");
       mPnl.textContent = fmtUsd(m.all_pnl_usd);
@@ -3306,7 +3377,10 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         </div>
       `).join("");
 
-      const board = s.symbols_board || [];
+      // Only the champion's four symbols: XAU, BRN, BTC, ETH. The other rows
+      // are the paper watchlist, which is a different strategy.
+      const CHAMPION_SYMS = ["XAUUSD_i", "BRN_i", "BITCOIN_i", "ETHEREUM_i"];
+      const board = (s.symbols_board || []).filter(r => CHAMPION_SYMS.includes(r.symbol));
       lastBoardSymbols = board.map(r => r.symbol);
       renderSymTabs();
       document.getElementById("boardBody").innerHTML = board.map(r => {
@@ -4220,8 +4294,10 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
     fetchSlope();
     fetchLogs();
     loadChampionLedger();
+    loadChampionParams();
     studioPollers.push(
       setInterval(() => { if (!studioShuttingDown) loadChampionLedger(); }, 20000),
+      setInterval(() => { if (!studioShuttingDown) loadChampionParams(); }, 30000),
       setInterval(() => { if (!studioShuttingDown) fetchState(); }, 2000),
       setInterval(() => { if (!studioShuttingDown && activeView === "live") fetchTicks(); }, 2000),
       setInterval(() => { if (!studioShuttingDown && activeView === "live") fetchCandles(); }, 4000),
