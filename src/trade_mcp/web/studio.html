@@ -915,8 +915,8 @@
       <div class="card">
         <div class="pnl-mode-bar">
           <div class="mode-switch">
-            <button id="pnlModeLive" class="mode-btn active" onclick="setPnlMode('live')">Live Session (Demo + Paper)</button>
-            <button id="pnlModeReplay" class="mode-btn" onclick="setPnlMode('replay')">V5 Paper Replay (Recorded Ticks)</button>
+            <button id="pnlModeLive" class="mode-btn active" onclick="setPnlMode('live')">Champion Live (MT5 Demo)</button>
+            <button id="pnlModeReplay" class="mode-btn" onclick="setPnlMode('replay')">Champion Tape Replay (V5 what-if)</button>
             <select id="replayRiskSelect" style="display:none" onchange="fetchPnlCurve()">
               <option value="1.0">Replay 1x</option>
               <option value="2.0" selected>Replay 2x</option>
@@ -931,7 +931,7 @@
               <option value="v5_med_wave_all">V5 + Med Wave (All Non-Gold)</option>
             </select>
           </div>
-          <span id="pnlModeHint" class="sub-clock">Includes Gold MT5 Demo, Gold Paper, and all 12 Paper symbols</span>
+          <span id="pnlModeHint" class="sub-clock">CHAMPION — چهار نماد قهرمان روی حساب دمو (MT5 DEMO)</span>
         </div>
         <div id="pnlSymGrid" class="pnl-sym-grid"></div>
       </div>
@@ -968,7 +968,7 @@
           <div id="pnlHover" class="chart-hover"></div>
           <div id="pnlEmpty" class="chart-empty">
             <span id="pnlEmptyMsg">No closed trades recorded yet in Live Session.</span>
-            <button id="pnlQuickReplayBtn" class="btn-report" onclick="openGoldPaperReplay()">View V5 Paper Replay on Recorded Ticks (Gold &amp; Others)</button>
+            <button id="pnlQuickReplayBtn" class="btn-report" onclick="openGoldPaperReplay()">View Champion Tape Replay (V5 what-if)</button>
           </div>
         </div>
       </div>
@@ -1407,17 +1407,17 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       document.getElementById("replayRiskSelect").style.display = (mode === "replay") ? "inline-block" : "none";
       document.getElementById("replayModelSelect").style.display = (mode === "replay") ? "inline-block" : "none";
       document.getElementById("pnlModeHint").textContent = mode === "replay"
-        ? "Replaying exact V5 Paper strategy on recorded real tick logs (switch model anytime above)"
-        : "Includes Gold MT5 Demo, Gold Paper, and all 21 Paper symbols";
-      if (mode === "replay" && (selectedPnlSymbol === "ALL" || selectedPnlSymbol === "XAUUSD_i")) {
-        selectedPnlSymbol = "XAUUSD_i_PAPER";
+        ? "Replaying the V5 strategy on the champion's recorded 1s tape (XAU · BRN · BTC · ETH) — a what-if, not the live champion engine"
+        : "CHAMPION — چهار نماد قهرمان روی حساب دمو (MT5 DEMO)";
+      if (mode === "replay" && (selectedPnlSymbol === "ALL" || selectedPnlSymbol === "XAUUSD_i_PAPER")) {
+        selectedPnlSymbol = "XAUUSD_i";
       }
       resetZoom("pnl");
       fetchPnlCurve();
     }
 
     function openGoldPaperReplay() {
-      selectedPnlSymbol = "XAUUSD_i_PAPER";
+      selectedPnlSymbol = "XAUUSD_i";
       setPnlMode("replay");
     }
 
@@ -3360,12 +3360,17 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       document.getElementById("multiModelLbl").textContent = m.wave_model_label || "V5 + M5 Pullback Pro (Default · Best)";
 
       const sum = s.summary || {};
+      const champPnl = Number(sum.champion_pnl_usd ?? sum.combined_pnl_usd ?? 0);
       const tPnl = document.getElementById("totalPnl");
-      tPnl.textContent = fmtUsd(sum.combined_pnl_usd);
-      tPnl.className = `big-pnl ${pnlCls(sum.combined_pnl_usd)}`;
-      document.getElementById("recPill").textContent = `LOG ${sum.recording_active_symbols || 0}/${sum.total_symbols || 22}`;
-      document.getElementById("totalOpen").textContent = sum.total_open_positions || 0;
-      document.getElementById("recCount").textContent = `${sum.recording_active_symbols || 0} / ${sum.total_symbols || 22}`;
+      tPnl.textContent = fmtUsd(champPnl);
+      tPnl.className = `big-pnl ${pnlCls(champPnl)}`;
+      // Champion-only header: the four demo engines are the account. The
+      // recording count is the champion tape, not the 21 paper symbols.
+      const champSyms = sum.champion_symbols || ["XAUUSD_i", "BRN_i", "BITCOIN_i", "ETHEREUM_i"];
+      const champRun = (s.symbols_board || []).filter(r => champSyms.includes(r.symbol) && r.running).length;
+      document.getElementById("recPill").textContent = `CHAMPION ${champRun}/${champSyms.length}`;
+      document.getElementById("totalOpen").textContent = sum.champion_open_positions ?? sum.total_open_positions ?? 0;
+      document.getElementById("recCount").textContent = `${champRun} / ${champSyms.length}`;
 
       document.getElementById("bucketsGrid").innerHTML = (s.time_buckets || []).map(b => `
         <div class="bucket-card">
@@ -3443,7 +3448,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       oBadge.className = `pill ${opens.length ? "pill-ok" : "pill-idle"}`;
       const openEmpty = document.getElementById("openEmpty");
       openEmpty.hidden = opens.length !== 0;
-      if (!opens.length) setText(openEmpty, "در آخرین گزارش موتورهای استودیو، معاملهٔ بازِ تأییدشده‌ای نیست.");
+      if (!opens.length) setText(openEmpty, "در آخرین پاسخ MT5، هیچ معاملهٔ بازِ تأییدشده‌ای از چهار موتور قهرمان نیست.");
       renderEntryState(s);
       stableMarkup(document.getElementById("openList"), opens.map(p => `
         <div class="item-row open-row" data-sym="${esc(p.symbol)}" title="چارت‌های این نماد را باز کن (کندل / تیک ۱ثانیه‌ای / شیب و ...)" style="cursor:pointer">
@@ -3513,7 +3518,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
 
       document.getElementById("supStatusTxt").textContent = ro
         ? "Preview / Monitor Mode (controls run on your local PC)"
-        : `Gold: ${workers.gold_demo?.external ? "External" : gRun ? "RUNNING" : "Stopped"} | Brent: ${bRun ? "RUNNING" : "Stopped"} | BTC: ${btcRun ? "RUNNING" : "Stopped"} | ETH: ${ethRun ? "RUNNING" : "Stopped"} | 21 Symbols: ${workers.multi_paper?.external ? "External" : mRun ? "RUNNING" : "Stopped"}`;
+        : `XAU: ${workers.gold_demo?.external ? "External" : gRun ? "RUNNING" : "Stopped"} | BRN: ${bRun ? "RUNNING" : "Stopped"} | BTC: ${btcRun ? "RUNNING" : "Stopped"} | ETH: ${ethRun ? "RUNNING" : "Stopped"}`;
     }
 
     async function paperCloseSymbol(sym) {

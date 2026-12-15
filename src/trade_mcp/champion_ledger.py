@@ -153,6 +153,9 @@ def _link_mothers(events: list[dict[str, Any]]) -> None:
         elif ev["kind"] in ("mother_closed", "shadow_closed") and open_mother is not None:
             open_mother["status"] = "بسته شد" if ev["kind"] == "mother_closed" else "shadow بسته شد"
             open_mother["net_usd"] = ev["net_usd"]
+            # The close timestamp is what a P/L curve and an Entry->Exit report
+            # need; without it the mother row only said "closed" with no time.
+            open_mother["closed_epoch"] = ev.get("epoch")
             ev["ticket"] = open_mother["ticket"]
             open_mother = None
         elif ev["kind"] == "close" and open_mother is not None and ev["ticket"] == open_mother["ticket"]:
@@ -610,3 +613,86 @@ def build_ledger(root: Path, day: str = "", symbol: str = "ALL",
         "note": ("ساعت‌ها: log = UTC، tehran = UTC+3:30، srv = ساعت سرور بروکر با آفست "
                  "اندازه‌گیری‌شده از ping. خطاهای اتصال در یک پنجره ادغام شده‌اند."),
     }
+
+
+def champion_trades(root: Path, symbol: str = "ALL", *,
+                    use_mt5: bool = True, files_dir: str = "") -> dict[str, Any]:
+    """Closed champion round-trips (Entry -> Exit) from the engines' own records.
+
+    Two sources, both read from disk (never invented):
+
+    * ``trader.log`` — the engine's own ``MOTHER ...`` open and
+      ``MOTHER CLOSED``/``SHADOW MOTHER CLOSED`` lines, linked per engine. This
+      is the strategy's net after costs.
+    * MT5 deal history — the broker's cash for the same champion magics. Used
+      to confirm the exit and to give the row the broker's own time/price.
+
+    The P/L curve and the Entry->Exit trade report read this instead of the
+    V5 paper journals, so the Studio shows the account that is actually
+    trading (the four champion symbols on the demo account).
+    """
+    want = (symbol or "ALL").strip().upper()
+    rows: list[dict[str, Any]] = []
+    try:
+        events = read_log_events(root)
+    except Exception:                                            # noqa: BLE001
+        events = []
+    for ev in events:
+        if want != "ALL" and str(ev.get("symbol") or "").upper() != want:
+            continue
+        if ev.get("kind") != "mother_open":
+            continue
+        if ev.get("net_usd") is None:
+            continue
+        if str(ev.get("status") or "").startswith("باز"):
+            continue
+        open_ts = float(ev.get("epoch") or 0.0)
+        close_ts = float(ev.get("closed_epoch") or 0.0)
+        rows.append({
+            "symbol": ev.get("symbol"),
+            "ticket": ev.get("ticket"),
+            "side": str(ev.get("side") or "").upper(),
+            "volume": _safe_float_local(ev.get("volume")),
+            "entry": _safe_float_local(ev.get("entry")),
+            "exit": None,
+            "open_ts": open_ts,
+            "close_ts": close_ts,
+            "pnl_usd": float(ev.get("net_usd") or 0.0),
+            "venue": "MT5 DEMO",
+            "source": "engine_log",
+            "engine": "champion",
+            "status": ev.get("status"),
+        })
+    # MT5 confirms the exit and carries the broker's own price/time. Match by
+    # position_id (the ticket) so a log row gets the real exit price; the log
+    # alone does not record it.
+    if use_mt5 and files_dir:
+        end = datetime.now(timezone.utc).timestamp()
+        first = min((r["open_ts"] for r in rows), default=end - 7 * 86400)
+        mt5 = fetch_mt5_deals(files_dir, first, end)
+        exits: dict[str, dict[str, Any]] = {}
+        for d in mt5.get("deals") or []:
+            if d.get("entry") != "out":
+                continue
+            pos = str(d.get("position_id"))
+            if pos and pos not in exits:
+                exits[pos] = d
+        for r in rows:
+            d = exits.get(str(r.get("ticket")))
+            if not d:
+                continue
+            r["exit"] = _safe_float_local(d.get("price"))
+            if not r["close_ts"]:
+                r["close_ts"] = float(d.get("epoch") or 0.0)
+            r["source"] = "engine_log+mt5"
+    rows.sort(key=lambda r: (r["open_ts"], r["ticket"] or ""))
+    return {"ok": True, "symbol": symbol, "trades": rows,
+            "count": len(rows), "use_mt5": bool(use_mt5 and files_dir)}
+
+
+def _safe_float_local(val: Any) -> float:
+    try:
+        x = float(val)
+        return x if (x == x and abs(x) != float("inf")) else 0.0
+    except (TypeError, ValueError):
+        return 0.0

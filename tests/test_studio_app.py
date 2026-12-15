@@ -5,6 +5,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -113,6 +114,17 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path, monke
             "open_price": 4150.20,
             "ticket": 50011,
         }) + "\n")
+    # XAUUSD_i is a champion symbol: its chart markers come from the engine's
+    # own trader.log, not from the gold-demo paper orders above.
+    champ_dir = tmp_path / "champions-offline" / "live_state"
+    champ_dir.mkdir(parents=True)
+    _o = datetime.fromtimestamp(now - 20, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _c = datetime.fromtimestamp(now - 10, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    (champ_dir / "trader.log").write_text(
+        f"[{_o}] MOTHER H1_DONCHIAN50_LONDON buy vol=0.01 entry=4150.20 stop=4149.60 "
+        f"risk=$5.0 ticket=50011\n"
+        f"[{_c}] MOTHER CLOSED H1_DONCHIAN50_LONDON net_after_cost=3.10\n",
+        encoding="utf-8")
 
     server, _, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
     port = server.server_address[1]
@@ -136,7 +148,11 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path, monke
         assert state["summary"]["combined_pnl_usd"] == 72.05
         assert state["summary"]["proven_combined_pnl_usd"] == 84.55
         assert state["summary"]["recording_active_symbols"] == 1
-        assert len(state["symbols_board"]) == 22
+        # 22 paper rows + BRN_i, which is a champion symbol outside the paper
+        # watchlist and must still appear on the Champion Live Board.
+        assert len(state["symbols_board"]) == 23
+        assert {"XAUUSD_i", "BRN_i", "BITCOIN_i", "ETHEREUM_i"} <= {
+            r["symbol"] for r in state["symbols_board"]}
         assert len(state["open_positions"]) == 1
         assert len(state["activity_feed"]) >= 3
         assert state["time_buckets"][0]["label"] == "Last 5 Hours"
@@ -151,7 +167,10 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path, monke
         chart = json.loads(raw_chart)
         assert chart["symbol"] == "XAUUSD_i"
         assert chart["count"] == 60
+        # entry marker from the champion engine's own log (the log records the
+        # net but not the exit price, so without an MT5 deal there is no exit dot)
         assert len(chart["markers"]) == 1
+        assert chart["markers"][0]["price"] == 4150.2
 
         st_logs, raw_logs = _http_get(f"{base}/api/logs?worker=gold_demo")
         assert st_logs == 200
@@ -163,7 +182,7 @@ def test_studio_server_state_chart_logs_and_readonly_guard(tmp_path: Path, monke
         assert rep_obj["ok"] is True
         assert "ALL-WEATHER V5 STUDIO REPORT" in rep_obj["report"]
         assert "PROFIT / LOSS: Gold +$55.20 | NAS100+XAGUSD +$29.35 | All-21 +$16.85 | Total +$72.05" in rep_obj["report"]
-        assert "Workers: Gold=OFF | All-21=OFF" in rep_obj["report"]
+        assert "Workers: Gold=OFF | Brent=OFF | BTC=OFF | ETH=OFF" in rep_obj["report"]
         assert "R/DD" not in rep_obj["report"]
 
         # Controls MUST be blocked cleanly (403) in read_only mode
@@ -231,6 +250,15 @@ def test_studio_candles_ticks_and_per_symbol_pnl_curves(tmp_path: Path) -> None:
             "closed_utc": "2026-11-30T09:20:00+00:00",
             "avg_entry": 26700.0, "exit_price": 26745.0, "total_volume": 0.40,
         }) + "\n")
+    # The champion's own closed mother — the live curve reads this, not the
+    # paper journals above.
+    champ_dir = tmp_path / "champions-offline" / "live_state_btc"
+    champ_dir.mkdir(parents=True)
+    (champ_dir / "trader.log").write_text("\n".join([
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 entry=46379.88 "
+        "stop=47816.7703 risk=$28.7378 ticket=413942828",
+        "[2026-12-11T10:00:00Z] MOTHER CLOSED H1_DONCHIAN50_LONDON net_after_cost=-3.36",
+    ]) + "\n", encoding="utf-8")
 
     server, _, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
     port = server.server_address[1]
@@ -272,43 +300,31 @@ def test_studio_candles_ticks_and_per_symbol_pnl_curves(tmp_path: Path) -> None:
         assert tk["last_bid"] == 4170.0
         assert abs(tk["spread"] - 0.38) < 1e-4
 
-        # 3) Profit/Loss Curve for ALL, Gold MT5 Demo, Gold Paper, and NAS100 Paper (Live mode)
+        # 3) Profit/Loss Curve (live) is champion-only: the four demo engines,
+        #    from their own trader.log. The 21 paper symbols are not in it.
         st_all, raw_all = _http_get(f"{base}/api/pnl_curve?symbol=ALL&mode=live")
         assert st_all == 200
         p_all = json.loads(raw_all)
-        assert p_all["symbol"] == "ALL"
-        assert p_all["summary"]["total_pnl_usd"] == 48.90
-        assert len(p_all["per_symbol"]) == 24  # ALL + Gold Demo + Gold Paper + 21 symbols
-        assert any(x["symbol"] == "XAUUSD_i_PAPER" and x["venue"] == "PAPER" for x in p_all["per_symbol"])
-        assert p_all["points"][-1]["cum_pnl_usd"] == 48.90
+        assert p_all["symbol"] == "ALL" and p_all["venue"] == "MT5 DEMO"
+        assert [x["symbol"] for x in p_all["per_symbol"]] == [
+            "ALL", "XAUUSD_i", "BRN_i", "BITCOIN_i", "ETHEREUM_i"]
+        btc = next(x for x in p_all["per_symbol"] if x["symbol"] == "BITCOIN_i")
+        assert btc["pnl_usd"] == -3.36 and btc["trades"] == 1
+        assert p_all["summary"]["total_pnl_usd"] == -3.36
+        assert all(x["venue"] == "MT5 DEMO" for x in p_all["per_symbol"])
 
         st_au, raw_au = _http_get(f"{base}/api/pnl_curve?symbol=XAUUSD_i&mode=live")
         assert st_au == 200
         p_au = json.loads(raw_au)
         assert p_au["venue"] == "MT5 DEMO"
-        assert p_au["history_status"] == "unavailable"
-        assert p_au["summary"]["total_pnl_usd"] is None and p_au["points"] == []
+        assert p_au["summary"]["total_pnl_usd"] == 0.0 and p_au["points"] == []
 
-        st_aup, raw_aup = _http_get(f"{base}/api/pnl_curve?symbol=XAUUSD_i_PAPER&mode=live")
-        assert st_aup == 200
-        p_aup = json.loads(raw_aup)
-        assert p_aup["venue"] == "PAPER"
-        assert p_aup["symbol"] == "XAUUSD_i_PAPER"
-        assert p_aup["summary"]["total_pnl_usd"] == 30.50
-        assert p_aup["summary"]["wins"] == p_aup["summary"]["losses"] == 1
-
-        st_nq, raw_nq = _http_get(f"{base}/api/pnl_curve?symbol=NAS100_i&mode=live")
-        assert st_nq == 200
-        p_nq = json.loads(raw_nq)
-        assert p_nq["venue"] == "PAPER"
-        assert p_nq["summary"]["total_pnl_usd"] == 18.40
-
-        # 4) V5 Paper Replay mode on recorded Gold ticks
-        st_rep, raw_rep = _http_get(f"{base}/api/pnl_curve?symbol=XAUUSD_i_PAPER&mode=replay&risk_mult=1.0")
+        # 4) Replay mode on the champion's recorded Gold ticks
+        st_rep, raw_rep = _http_get(f"{base}/api/pnl_curve?symbol=XAUUSD_i&mode=replay&risk_mult=1.0")
         assert st_rep == 200
         p_rep = json.loads(raw_rep)
         assert p_rep["mode"] == "replay"
-        assert p_rep["symbol"] == "XAUUSD_i_PAPER"
+        assert p_rep["symbol"] == "XAUUSD_i"
         assert "V5 PAPER REPLAY" in p_rep["venue"]
     finally:
         server.shutdown()
@@ -327,9 +343,9 @@ def test_studio_gold_paper_replay_generates_v5_trades_and_curve(tmp_path: Path) 
 
     server, reader, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
     try:
-        res = reader.build_pnl_curve("XAUUSD_i_PAPER", mode="replay", risk_mult=1.0)
+        res = reader.build_pnl_curve("XAUUSD_i", mode="replay", risk_mult=1.0)
         assert res["mode"] == "replay"
-        assert res["symbol"] == "XAUUSD_i_PAPER"
+        assert res["symbol"] == "XAUUSD_i"
         assert res["summary"]["trades"] > 0
         assert len(res["points"]) >= 2
         assert res["points"][0]["cum_pnl_usd"] == 0.0
@@ -392,7 +408,7 @@ def test_studio_gold_replay_exact_parity_with_ab_test_audit(tmp_path: Path) -> N
     # 2) Studio Gold V5 Paper Replay path (2x)
     server, reader, _ = create_studio_server(root=tmp_path, host="127.0.0.1", port=0, read_only=True)
     try:
-        studio_res = reader.build_pnl_curve("XAUUSD_i_PAPER", mode="replay", risk_mult=2.0)
+        studio_res = reader.build_pnl_curve("XAUUSD_i", mode="replay", risk_mult=2.0)
         assert studio_res["summary"]["trades"] == len(audit_waves)
         assert studio_res["summary"]["trades"] > 0
         assert studio_res["summary"]["total_pnl_usd"] == audit_res["stats"]["net"]
@@ -412,7 +428,7 @@ def test_studio_gold_replay_exact_parity_with_ab_test_audit(tmp_path: Path) -> N
 
 
 def test_studio_non_gold_symbols_replay_nas100_eth_and_all(tmp_path: Path) -> None:
-    """Non-Gold symbols (NAS100_i, ETHEREUM_i, frozen US500_i) and ALL must succeed cleanly in V5 Paper Replay."""
+    """Champion non-Gold symbols (BRN_i, ETHEREUM_i, frozen BITCOIN_i) and ALL replay cleanly."""
     from trade_mcp.s1_dual_radar import make_synthetic_dual_session
 
     logs_dir = tmp_path / "logs"
@@ -424,10 +440,10 @@ def test_studio_non_gold_symbols_replay_nas100_eth_and_all(tmp_path: Path) -> No
         for ts, bid, ask, *_ in gold_ticks:
             fh.write(json.dumps({"ts": ts, "bid": bid, "ask": ask}) + "\n")
 
-    # 2) NAS100_i ticks linearly scaled from Gold (spread ~3.90 => scale ~9.75)
+    # 2) BRN_i ticks linearly scaled from Gold (spread ~3.90 => scale ~9.75)
     nas_scale = 9.75
     base_gold = gold_ticks[0][1]
-    with (logs_dir / "s1_ticks_NAS100_i_20261128.jsonl").open("w", encoding="utf-8") as fh:
+    with (logs_dir / "s1_ticks_BRN_i_20261128.jsonl").open("w", encoding="utf-8") as fh:
         for ts, bid, ask, *_ in gold_ticks:
             sp = max(0.20, ask - bid) * nas_scale
             nb = 26000.0 + (bid - base_gold) * nas_scale
@@ -441,8 +457,8 @@ def test_studio_non_gold_symbols_replay_nas100_eth_and_all(tmp_path: Path) -> No
             eb = 1600.0 + (bid - base_gold) * eth_scale
             fh.write(json.dumps({"ts": ts, "bid": round(eb, 2), "ask": round(eb + sp, 2)}) + "\n")
 
-    # 4) US500_i weekend frozen-only file (all identical quotes for 400s -> stripped cleanly to 1 tick)
-    with (logs_dir / "s1_ticks_US500_i_20261129.jsonl").open("w", encoding="utf-8") as fh:
+    # 4) BITCOIN_i weekend frozen-only file (all identical quotes for 400s -> stripped cleanly to 1 tick)
+    with (logs_dir / "s1_ticks_BITCOIN_i_20261129.jsonl").open("w", encoding="utf-8") as fh:
         for i in range(400):
             fh.write(json.dumps({"ts": 1795950000.0 + i, "bid": 7301.8, "ask": 7303.1}) + "\n")
 
@@ -453,11 +469,11 @@ def test_studio_non_gold_symbols_replay_nas100_eth_and_all(tmp_path: Path) -> No
     try:
         base = f"http://127.0.0.1:{port}"
 
-        # NAS100_i 2x replay
-        st_nq, raw_nq = _http_get(f"{base}/api/pnl_curve?symbol=NAS100_i&mode=replay&risk_mult=2.0")
+        # BRN_i 2x replay
+        st_nq, raw_nq = _http_get(f"{base}/api/pnl_curve?symbol=BRN_i&mode=replay&risk_mult=2.0")
         assert st_nq == 200
         nq = json.loads(raw_nq)
-        assert nq["symbol"] == "NAS100_i"
+        assert nq["symbol"] == "BRN_i"
         assert nq["summary"]["trades"] > 0
         assert nq["replayed_ticks"] > 100
         assert nq["points"][-1]["cum_pnl_usd"] == nq["summary"]["total_pnl_usd"]
@@ -471,11 +487,11 @@ def test_studio_non_gold_symbols_replay_nas100_eth_and_all(tmp_path: Path) -> No
         assert eth["summary"]["trades"] > 0
         assert eth["points"][-1]["cum_pnl_usd"] == eth["summary"]["total_pnl_usd"]
 
-        # Frozen weekend US500_i replay -> clean HTTP 200 with 0 trades and <60 active ticks
-        st_us, raw_us = _http_get(f"{base}/api/pnl_curve?symbol=US500_i&mode=replay&risk_mult=1.0")
+        # Frozen weekend BITCOIN_i replay -> clean HTTP 200 with 0 trades and <60 active ticks
+        st_us, raw_us = _http_get(f"{base}/api/pnl_curve?symbol=BITCOIN_i&mode=replay&risk_mult=1.0")
         assert st_us == 200
         us = json.loads(raw_us)
-        assert us["symbol"] == "US500_i"
+        assert us["symbol"] == "BITCOIN_i"
         assert us["summary"]["trades"] == 0
         assert us["replayed_files"] == 1
         assert us["replayed_ticks"] < 60
@@ -841,7 +857,7 @@ def test_corrupted_snapshot_after_power_loss_never_crashes_state(tmp_path: Path)
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=5) as resp:
             assert resp.status == 200
             st = json.loads(resp.read().decode("utf-8"))
-        assert len(st["symbols_board"]) == 22
+        assert len(st["symbols_board"]) == 23  # 22 paper rows + champion BRN_i
         assert st["gold"]["source"] == "none"
         assert st["multi"]["active"] is False
     finally:
@@ -1365,11 +1381,13 @@ def test_candles_endpoint_exposes_trade_pairs(tmp_path: Path) -> None:
     rep_dir.mkdir(parents=True)
     logs_dir.mkdir(parents=True)
     now = time.time()
-    with (logs_dir / "gold_demo_v5_trades.jsonl").open("w", encoding="utf-8") as fh:
+    # NAS100_i is a paper symbol: the champion symbols (XAU/BRN/BTC/ETH) now
+    # read their Entry->Exit from the engines' own trader.log instead.
+    with (logs_dir / "multi_symbol_aw_v5_trades.jsonl").open("w", encoding="utf-8") as fh:
         fh.write(json.dumps({
             "recorded_utc": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(now - 5)),
-            "symbol": "XAUUSD_i",
-            "venue": "MT5 DEMO",
+            "symbol": "NAS100_i",
+            "venue": "PAPER",
             "wave_id": 7,
             "engine": "M5_EMA_PULLBACK_PRO",
             "side": "sell",
@@ -1384,7 +1402,7 @@ def test_candles_endpoint_exposes_trade_pairs(tmp_path: Path) -> None:
             "hold_seconds": 45,
             "total_volume": 0.02,
         }) + "\n")
-    with (logs_dir / "s1_ticks_XAUUSD_i_20261130.jsonl").open("w", encoding="utf-8") as fh:
+    with (logs_dir / "s1_ticks_NAS100_i_20261130.jsonl").open("w", encoding="utf-8") as fh:
         for i in range(90):
             px = 4148.0 + i * 0.08
             fh.write(json.dumps({"ts": now - 90 + i, "bid": round(px, 2), "ask": round(px + 0.36, 2)}) + "\n")
@@ -1394,7 +1412,7 @@ def test_candles_endpoint_exposes_trade_pairs(tmp_path: Path) -> None:
     thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
     thread.start()
     try:
-        st_c, raw_c = _http_get(f"http://127.0.0.1:{port}/api/candles?symbol=XAUUSD_i&tf=M1&limit=120")
+        st_c, raw_c = _http_get(f"http://127.0.0.1:{port}/api/candles?symbol=NAS100_i&tf=M1&limit=120")
         assert st_c == 200
         candle = json.loads(raw_c)
         assert len(candle.get("pairs") or []) == 1
@@ -1420,11 +1438,12 @@ def test_trade_report_endpoint_prints_entry_to_exit_ticks(tmp_path: Path) -> Non
     now = time.time()
     opened = now - 120.0
     closed = now - 15.0
-    with (logs_dir / "gold_demo_v5_trades.jsonl").open("w", encoding="utf-8") as fh:
+    # NAS100_i is a paper symbol; champion symbols read trader.log instead.
+    with (logs_dir / "multi_symbol_aw_v5_trades.jsonl").open("w", encoding="utf-8") as fh:
         fh.write(json.dumps({
             "recorded_utc": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(closed + 1)),
-            "symbol": "XAUUSD_i",
-            "venue": "MT5 DEMO",
+            "symbol": "NAS100_i",
+            "venue": "PAPER",
             "wave_id": 9,
             "engine": "M5_EMA_PULLBACK_PRO",
             "side": "sell",
@@ -1440,7 +1459,7 @@ def test_trade_report_endpoint_prints_entry_to_exit_ticks(tmp_path: Path) -> Non
             "total_volume": 0.01,
             "exit_reason": "hard_sl",
         }) + "\n")
-    with (logs_dir / "s1_ticks_XAUUSD_i_20261130.jsonl").open("w", encoding="utf-8") as fh:
+    with (logs_dir / "s1_ticks_NAS100_i_20261130.jsonl").open("w", encoding="utf-8") as fh:
         ts = opened - 70.0
         i = 0
         while ts < closed + 20.0:
@@ -1456,14 +1475,14 @@ def test_trade_report_endpoint_prints_entry_to_exit_ticks(tmp_path: Path) -> Non
     thread.start()
     try:
         st_c, raw_c = _http_get(
-            f"http://127.0.0.1:{port}/api/trade-report?symbol=XAUUSD_i&open_ts={opened}&close_ts={closed}"
+            f"http://127.0.0.1:{port}/api/trade-report?symbol=NAS100_i&open_ts={opened}&close_ts={closed}"
         )
         assert st_c == 200
         data = json.loads(raw_c)
         assert data.get("ok"), data
         report = data["report"]
         for needle in (
-            "TRADE REPORT — XAUUSD_i",
+            "TRADE REPORT — NAS100_i",
             ">>> ENTRY SELL",
             ">>> EXIT",
             "MFE (best unrealized)",
@@ -1476,12 +1495,12 @@ def test_trade_report_endpoint_prints_entry_to_exit_ticks(tmp_path: Path) -> Non
             assert needle in report, f"missing {needle!r}"
         assert data["ticks_in_window"] > 100
         # unknown trade time -> ok False (not a 500)
-        st_e, raw_e = _http_get(f"http://127.0.0.1:{port}/api/trade-report?symbol=XAUUSD_i&open_ts=1")
+        st_e, raw_e = _http_get(f"http://127.0.0.1:{port}/api/trade-report?symbol=NAS100_i&open_ts=1")
         assert st_e == 200
         assert json.loads(raw_e).get("ok") is False
         # missing open_ts -> 400
         try:
-            _http_get(f"http://127.0.0.1:{port}/api/trade-report?symbol=XAUUSD_i")
+            _http_get(f"http://127.0.0.1:{port}/api/trade-report?symbol=NAS100_i")
             raise AssertionError("expected HTTP 400 for missing open_ts")
         except urllib.error.HTTPError as err:
             assert err.code == 400
@@ -1849,12 +1868,17 @@ def test_engine_log_endpoint_reads_trader_log_without_the_supervisor(tmp_path: P
 
     d = tmp_path / "champions-offline" / "live_state_btc"
     d.mkdir(parents=True)
+    # The endpoint scopes to the current run's UTC day, so the fixture must use
+    # today's date — a hard-coded 2026-12-11 silently returned only the 20-line
+    # tail four days later.
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     lines = [
-        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 entry=46379.88 "
+        f"[{day}] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 entry=46379.88 "
         "stop=47816.7703 risk=$28.7378 ticket=413942828",
-        "[2026-12-11T09:01:11Z] WARN close ticket=413942829 (orphan): EA error on 'trade_close'",
+        f"[{day}] WARN close ticket=413942829 (orphan): EA error on 'trade_close'",
     ]
-    lines += [f"[2026-12-11T00:31:{i % 60:02d}Z] WARN loop error: BridgeError: no answer for 'tick'"
+    lines += [f"[{datetime.now(timezone.utc).strftime('%Y-%m-%d')}T00:31:{i % 60:02d}Z] "
+              "WARN loop error: BridgeError: no answer for 'tick'"
               for i in range(50)]
     (d / "trader.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
     out = champion_engine_log(tmp_path, "btc_demo", limit=500)
@@ -1958,3 +1982,96 @@ def test_the_champion_parameters_panel_reads_the_engines_own_files(tmp_path):
     assert "loadChampionParams" in html and "/api/champion" in html
     assert "Champion Live Board" in html
     assert 'CHAMPION_SYMS = ["XAUUSD_i", "BRN_i", "BITCOIN_i", "ETHEREUM_i"]' in html
+
+
+def _seed_champion_btc(tmp_path: Path) -> None:
+    base = tmp_path / "champions-offline" / "live_state_btc"
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "layout.json").write_text(json.dumps({
+        "candles": {"15": 3.0}, "engine_capital_usd": 2398.85,
+    }), encoding="utf-8")
+    (base / "state.json").write_text(json.dumps(
+        {"updated": "2026-12-15T05:00:00Z", "stats": {"mothers_opened": 2, "mothers_closed": 1}},
+    ), encoding="utf-8")
+    (base / "trader.log").write_text(
+        "[2026-12-14T10:38:52Z] ===== new process pid=15082 code=806e617 =====\n"
+        "[2026-12-14T10:39:01Z] LIVE on BITCOIN_i (demo). poll=1.0s dry_run=False chain=OFF\n"
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 entry=46379.88 "
+        "stop=47816.7703 risk=$28.7378 ticket=413942828\n"
+        "[2026-12-11T10:00:00Z] MOTHER CLOSED H1_DONCHIAN50_LONDON net_after_cost=-3.36\n",
+        encoding="utf-8")
+
+
+class _Sup:
+    def __init__(self, running: bool) -> None:
+        self._running = running
+
+    def status(self) -> dict:
+        return {"workers": {"btc_demo": {"running": self._running}}}
+
+
+def test_champion_board_rows_come_from_the_engines_own_state(tmp_path: Path) -> None:
+    """XAU/BRN/BTC/ETH rows must describe the champion engine, not the paper world.
+
+    The board used to read the stopped gold-demo worker for XAU and say
+    "موتور خاموش است" while the champion XAU engine was running.
+    """
+    from trade_mcp.studio_app import champion_board_rows
+
+    _seed_champion_btc(tmp_path)
+    rows = champion_board_rows(tmp_path, _Sup(True))
+    btc = rows["BITCOIN_i"]
+    assert btc["running"] is True and btc["mode"] == "LIVE" and btc["role"] == "DEMO"
+    assert btc["dry_run"] is False and btc["poll"] == 1.0
+    assert btc["trades"] == 1 and btc["closed_pnl_usd"] == -3.36
+    assert btc["entry_state"]["status"] == "SCANNING"
+    # a stopped engine must say so, and a missing engine is not "monitored"
+    stopped = champion_board_rows(tmp_path, _Sup(False))
+    assert stopped["BITCOIN_i"]["mode"] == "STOPPED"
+    assert stopped["XAUUSD_i"]["entry_state"]["status"] == "NOT_MONITORED"
+
+
+def test_champion_live_pnl_curve_uses_engine_trades(tmp_path: Path) -> None:
+    """The live P/L curve is the champion's own closed mothers, not paper journals."""
+    from trade_mcp.studio_app import StudioDataReader
+
+    _seed_champion_btc(tmp_path)
+    rd = StudioDataReader.__new__(StudioDataReader)
+    rd.root = tmp_path
+    rd.logs_dir = tmp_path / "logs"
+    rd.logs_dir.mkdir(exist_ok=True)
+    rd.reports_dir = tmp_path / "reports"
+    rd.reports_dir.mkdir(exist_ok=True)
+    rd._replay_cache = {}
+    rd._replay_lock = threading.Lock()
+    out = rd.build_pnl_curve("ALL", mode="live")
+    assert out["mode"] == "live" and out["venue"] == "MT5 DEMO"
+    assert [p["symbol"] for p in out["per_symbol"]] == [
+        "ALL", "XAUUSD_i", "BRN_i", "BITCOIN_i", "ETHEREUM_i"]
+    assert out["summary"]["trades"] == 1
+    assert out["summary"]["realized_pnl_usd"] == -3.36
+    btc = next(p for p in out["per_symbol"] if p["symbol"] == "BITCOIN_i")
+    assert btc["trades"] == 1 and btc["pnl_usd"] == -3.36
+    # no paper symbol leaks into the champion curve
+    assert all("PAPER" not in (p["venue"] or "") for p in out["per_symbol"])
+
+
+def test_champion_trade_report_reads_the_engine_trade(tmp_path: Path) -> None:
+    """The Entry -> Exit report for a champion symbol reads trader.log, not paper."""
+    from trade_mcp.studio_app import StudioDataReader
+
+    _seed_champion_btc(tmp_path)
+    rd = StudioDataReader.__new__(StudioDataReader)
+    rd.root = tmp_path
+    rd.logs_dir = tmp_path / "logs"
+    rd.logs_dir.mkdir(exist_ok=True)
+    rd.reports_dir = tmp_path / "reports"
+    rd.reports_dir.mkdir(exist_ok=True)
+    open_ts = datetime(2026, 12, 11, 9, 1, 1, tzinfo=timezone.utc).timestamp()
+    out = rd.build_trade_report("BITCOIN_i", open_ts)
+    assert out["ok"] is True
+    assert "RAW CHAMPION ROW" in out["report"]
+    assert "VENUE MT5 DEMO" in out["report"]
+    assert "413942828" in out["report"]
+    # a paper journal row must not be used for a champion symbol
+    assert "multi_symbol_aw_v5_trades" not in out["report"]

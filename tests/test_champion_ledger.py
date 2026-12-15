@@ -449,3 +449,31 @@ def test_a_keyerror_window_is_not_labelled_a_bridge_timeout():
               "WARN loop error: BridgeError: no answer for 'rates' within 20s"
               for i in range(5)]
     assert "bridge timeouts" in condense_loop_errors(bridge)[0]
+
+
+def test_champion_trades_reads_the_engines_own_log(tmp_path: Path):
+    """Entry -> Exit rows come from trader.log, never from the paper journals.
+
+    The Studio P/L curve and the trade report must show the account that is
+    actually trading. A mother that is still open (no CLOSED line) is not a
+    closed trade and must not appear.
+    """
+    d = tmp_path / "champions-offline" / "live_state_btc"
+    d.mkdir(parents=True)
+    (d / "trader.log").write_text("\n".join([
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 entry=46379.88 "
+        "stop=47816.7703 risk=$28.7378 ticket=413942828",
+        "[2026-12-11T10:00:00Z] MOTHER CLOSED H1_DONCHIAN50_LONDON net_after_cost=-3.36",
+        "[2026-12-11T11:00:00Z] MOTHER H1_DONCHIAN50_LONDON buy vol=0.02 entry=46400.00 "
+        "stop=45000.00 risk=$28.0 ticket=413942829",
+    ]) + "\n", encoding="utf-8")
+    out = cl.champion_trades(tmp_path, "ALL", use_mt5=False)
+    assert out["ok"] is True and out["count"] == 1
+    tr = out["trades"][0]
+    assert tr["symbol"] == "BITCOIN_i" and tr["ticket"] == "413942828"
+    assert tr["side"] == "SELL" and tr["entry"] == 46379.88 and tr["pnl_usd"] == -3.36
+    assert tr["open_ts"] > 0 and tr["close_ts"] > tr["open_ts"]
+    # the still-open mother is not a closed trade
+    assert all(t["ticket"] != "413942829" for t in out["trades"])
+    # symbol filter
+    assert cl.champion_trades(tmp_path, "XAUUSD_i", use_mt5=False)["count"] == 0

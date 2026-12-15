@@ -1185,6 +1185,87 @@ def champion_open_positions(root: Path, *, max_age: float = 20.0) -> list[dict[s
     return list(rows)
 
 
+def champion_board_rows(root: Path, supervisor: Any = None) -> dict[str, dict[str, Any]]:
+    """Per champion symbol: engine state + broker-confirmed positions.
+
+    The board used to describe the four champion symbols with the V5 paper
+    world: XAU read the (stopped) gold-demo worker and said "موتور خاموش است"
+    while the champion XAU engine was running, and BRN/BTC/ETH read a paper
+    snapshot. The champion engines are the ones actually trading the demo
+    account, so their row must come from ``layout.json``/``trader.log`` (via
+    champion_params), the broker's open positions (champion_open_positions)
+    and the engine's own closed-mother results in ``trader.log``.
+    """
+    from trade_mcp import champion_ledger as cl
+
+    params = champion_params(root)
+    opens = champion_open_positions(root)
+    workers: dict[str, Any] = {}
+    if supervisor is not None:
+        try:
+            workers = (supervisor.status() or {}).get("workers") or {}
+        except Exception:                                        # noqa: BLE001
+            workers = {}
+    closed: dict[str, list[dict[str, Any]]] = {}
+    try:
+        for ev in cl.read_log_events(root):
+            if ev.get("kind") != "mother_open" or ev.get("net_usd") is None:
+                continue
+            if str(ev.get("status") or "").startswith("باز"):
+                continue
+            closed.setdefault(str(ev.get("symbol")), []).append(ev)
+    except Exception:                                            # noqa: BLE001
+        closed = {}
+    out: dict[str, dict[str, Any]] = {}
+    for eng in params["engines"]:
+        sym = str(eng["symbol"])
+        w = workers.get(str(eng["worker"])) or {}
+        running = bool(w.get("running"))
+        sym_opens = [p for p in opens if p.get("symbol") == sym]
+        trs = closed.get(sym, [])
+        closed_pnl = round(sum(float(t.get("net_usd") or 0.0) for t in trs), 2)
+        open_pnl = round(sum(_safe_float(p.get("profit")) for p in sym_opens), 2)
+        stats = eng.get("stats") or {}
+        if sym_opens:
+            status = "IN_TRADE"
+        elif running:
+            status = "SCANNING"
+        elif eng.get("log_found"):
+            status = "STOPPED"
+        else:
+            status = "NOT_MONITORED"
+        out[sym] = {
+            "symbol": sym,
+            "worker": eng["worker"],
+            "label": eng["label"],
+            "running": running,
+            "dry_run": eng.get("dry_run"),
+            "poll": eng.get("poll"),
+            "log_found": eng.get("log_found"),
+            "log_updated_utc": eng.get("log_updated_utc"),
+            "live": eng.get("live"),
+            "open_count": len(sym_opens),
+            "open_pnl_usd": open_pnl,
+            "trades": len(trs),
+            "closed_pnl_usd": closed_pnl,
+            "pnl_usd": round(closed_pnl + open_pnl, 2),
+            "mode": (("DRY RUN" if eng.get("dry_run") else "LIVE") if running else "STOPPED"),
+            "role": "DEMO",
+            "radar": {"status": status, "pct_to_trigger": 0},
+            "entry_state": {
+                "status": status,
+                "engine_detail": eng.get("live"),
+                "ticks_processed": stats.get("mothers_opened"),
+                "ticks_recorded": stats.get("mothers_closed"),
+                # the text report reads these keys for every board row
+                "seeded_m1_bars": stats.get("seeded_m1_bars"),
+                "updated_utc": eng.get("state_updated"),
+                "last_quote_received_ts": None,
+            },
+        }
+    return out
+
+
 def champion_broker_clock(root: Path) -> dict[str, Any]:
     """EA state + broker-server clock for the Studio header and ledger.
 
@@ -2233,6 +2314,57 @@ class StudioDataReader:
                 "slope_pct_min": round(tstat.get("slope_pct_min", 0.0), 5),
             })
 
+        # 2b) The four champion symbols are the live demo account. Override the
+        # paper-derived row with the champion engine's own state so the board
+        # never says "موتور خاموش است" for an engine that is running.
+        try:
+            _champ_board = champion_board_rows(self.root, supervisor)
+        except Exception:                                        # noqa: BLE001
+            _champ_board = {}
+        for row in board:
+            _cb = _champ_board.get(str(row.get("symbol")))
+            if not _cb:
+                continue
+            row["mode"] = _cb["mode"]
+            row["running"] = _cb["running"]
+            row["role"] = "DEMO"
+            row["open_count"] = _cb["open_count"]
+            row["trades"] = _cb["trades"]
+            row["pnl_usd"] = _cb["pnl_usd"]
+            row["radar"] = _cb["radar"]
+            row["entry_state"] = _cb["entry_state"]
+        # BRN_i is a champion symbol but not part of the V5 paper watchlist, so
+        # the loop above never created a row for it and the "Champion Live
+        # Board" showed only three of the four champion symbols. Add any
+        # champion symbol that is missing.
+        _have = {str(r.get("symbol")) for r in board}
+        for spec in CHAMPION_ENGINE_SPECS:
+            sym = str(spec["symbol"])
+            if sym in _have:
+                continue
+            tstat = _symbol_tick_stats(self.logs_dir, sym, now_ts=now_ts)
+            _cb = _champ_board.get(sym) or {}
+            board.append({
+                "symbol": sym,
+                "name": spec["label"],
+                "role": "DEMO",
+                "mode": _cb.get("mode", "STOPPED"),
+                "running": _cb.get("running", False),
+                "price": tstat["last_bid"] or None,
+                "trades": _cb.get("trades", 0),
+                "open_count": _cb.get("open_count", 0),
+                "pnl_usd": _cb.get("pnl_usd", 0.0),
+                "recording_active": tstat["recording_active"],
+                "log_file": tstat["file"],
+                "log_size_kb": tstat["size_kb"],
+                "sparkline": tstat["sparkline"],
+                "radar": _cb.get("radar", {"status": "IDLE", "pct_to_trigger": 0}),
+                "entry_state": _cb.get("entry_state", {"status": "NOT_MONITORED"}),
+                "vel": round(tstat.get("vel", 0.0), 6),
+                "accel": round(tstat.get("accel", 0.0), 6),
+                "slope_pct_min": round(tstat.get("slope_pct_min", 0.0), 5),
+            })
+
         # 3) Unified Activity Feed (Demo orders + Closed trades across all symbols)
         feed: list[dict[str, Any]] = []
         for row in gold_orders[-40:]:
@@ -2341,6 +2473,15 @@ class StudioDataReader:
                 "total_symbols": len(ALL_STUDIO_SYMBOLS),
                 "total_open_positions": len(gold_open) + len(multi_open) + len(champion_open_rows),
                 "champion_open_positions": len(champion_open_rows),
+                # Champion-only figures: the four live demo engines are the
+                # account, the 21 paper symbols are a different strategy.
+                "champion_symbols": list(CHAMPION_SYMBOLS),
+                "champion_pnl_usd": round(sum(
+                    float((_champ_board.get(s) or {}).get("pnl_usd") or 0.0)
+                    for s in CHAMPION_SYMBOLS), 2),
+                "champion_trades": sum(
+                    int((_champ_board.get(s) or {}).get("trades") or 0)
+                    for s in CHAMPION_SYMBOLS),
             },
             # The broker is the authority on what is still open: the engines'
             # own reports are empty for a ticket they adopted after a restart,
@@ -2369,6 +2510,38 @@ class StudioDataReader:
         chart needs to draw a line for every trade from start to close.
         """
         pairs: list[dict[str, Any]] = []
+        if sym in CHAMPION_SYMBOLS:
+            # Champion round-trips come from the engines' own log + MT5, not
+            # from the V5 paper journals (the account that is trading is the
+            # demo account).
+            from trade_mcp import broker_clock as _bc
+            from trade_mcp import champion_ledger as _cl
+            try:
+                _files_dir = _bc.resolve_files_dir(self.root) or ""
+                champ = _cl.champion_trades(self.root, sym, use_mt5=True, files_dir=_files_dir)
+            except Exception:                                    # noqa: BLE001
+                champ = {"trades": []}
+            for tr in champ.get("trades") or []:
+                o = _safe_float(tr.get("open_ts"), 0.0)
+                c = _safe_float(tr.get("close_ts"), 0.0)
+                if o <= 0.0 or c <= 0.0 or c < t_min or o > t_max:
+                    continue
+                pairs.append({
+                    "open_ts": o,
+                    "close_ts": c,
+                    "open_price": round(_safe_float(tr.get("entry")), 5),
+                    "close_price": round(_safe_float(tr.get("exit")), 5),
+                    "side": str(tr.get("side") or "").upper(),
+                    "pnl_usd": round(_safe_float(tr.get("pnl_usd"), 0.0), 2),
+                    "engine": "champion",
+                    "wave_id": tr.get("ticket"),
+                    "reason": str(tr.get("status") or ""),
+                    "volume": _safe_float(tr.get("volume"), 0.0),
+                    "hold_sec": round(max(0.0, c - o), 1),
+                    "ticket": tr.get("ticket"),
+                })
+            pairs.sort(key=lambda p: p["open_ts"])
+            return pairs
         sources: list[tuple[Path, str | None]] = []
         if sym.upper() == "XAUUSD_I":
             sources.append((self.logs_dir / "gold_demo_v5_trades.jsonl", None))
@@ -2407,6 +2580,28 @@ class StudioDataReader:
 
     def _collect_markers(self, sym: str, t_min: float, t_max: float) -> list[dict[str, Any]]:
         markers: list[dict[str, Any]] = []
+        if sym in CHAMPION_SYMBOLS:
+            # Champion entry/exit dots from the engines' own log + MT5, never
+            # from the paper journals.
+            from trade_mcp import broker_clock as _bc
+            from trade_mcp import champion_ledger as _cl
+            try:
+                champ = _cl.champion_trades(self.root, sym, use_mt5=True,
+                                            files_dir=_bc.resolve_files_dir(self.root) or "")
+            except Exception:                                    # noqa: BLE001
+                champ = {"trades": []}
+            for tr in champ.get("trades") or []:
+                o = _safe_float(tr.get("open_ts"), 0.0)
+                c = _safe_float(tr.get("close_ts"), 0.0)
+                px_o = _safe_float(tr.get("entry"), 0.0)
+                px_c = _safe_float(tr.get("exit"), 0.0)
+                side = str(tr.get("side") or "").upper()
+                if o > 0.0 and px_o > 0.0 and t_min <= o <= t_max:
+                    markers.append({"ts": o, "price": px_o, "side": side, "pnl_usd": 1.0})
+                if c > 0.0 and px_c > 0.0 and t_min <= c <= t_max:
+                    markers.append({"ts": c, "price": px_c, "side": side,
+                                    "pnl_usd": round(_safe_float(tr.get("pnl_usd"), 0.0), 2)})
+            return markers
         if sym.upper() == "XAUUSD_I":
             demo_orders = _tail_jsonl(self.logs_dir / "gold_demo_v5_orders.jsonl", max_lines=200)
             for row in demo_orders:
@@ -2900,35 +3095,71 @@ class StudioDataReader:
             except Exception:
                 t_close = None
 
-        # ---- locate the journal row for this trade ----------------------------
-        sources: list[tuple[Path, str | None]] = []
-        if sym.upper() == "XAUUSD_I":
-            sources.append((self.logs_dir / "gold_demo_v5_trades.jsonl", None))
-        sources.append((self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", sym.upper()))
-        best_row: dict[str, Any] | None = None
-        best_dist = float("inf")
-        for path, want_symbol in sources:
-            for tr in _tail_jsonl(path, max_lines=4000, max_bytes=8 * 1024 * 1024):
-                if not isinstance(tr, dict):
+        # ---- locate the trade row ---------------------------------------------
+        # Champion symbols have no paper journal: their Entry -> Exit lives in
+        # the engine's own trader.log (net after costs) + MT5 deal history.
+        row: dict[str, Any] | None = None
+        if sym in CHAMPION_SYMBOLS:
+            from trade_mcp import broker_clock as _bc
+            from trade_mcp import champion_ledger as _cl
+            try:
+                champ = _cl.champion_trades(self.root, sym, use_mt5=True,
+                                            files_dir=_bc.resolve_files_dir(self.root) or "")
+            except Exception:                                    # noqa: BLE001
+                champ = {"trades": []}
+            best_row = None
+            best_dist = float("inf")
+            for tr in champ.get("trades") or []:
+                o = _safe_float(tr.get("open_ts"), 0.0)
+                if o <= 0.0:
                     continue
-                if want_symbol is not None and str(tr.get("symbol") or "").upper() != want_symbol:
-                    continue
-                o_ts = _parse_iso_ts(tr.get("opened_utc"))
-                if o_ts is None:
-                    o_ts = _safe_float(tr.get("opened_at"), 0.0) or None
-                if o_ts is None:
-                    continue
-                d = abs(o_ts - t_open)
+                d = abs(o - t_open)
                 if d < best_dist:
-                    best_dist = d
-                    best_row = tr
-        if best_row is None or best_dist > 5.0:
-            return {
-                "ok": False,
-                "error": f"no journal row found for symbol {sym} with opened_utc within 5s of {t_open}",
-                "nearest_open_ts": (_parse_iso_ts(best_row.get("opened_utc")) if best_row else None),
+                    best_dist, best_row = d, tr
+            if best_row is None or best_dist > 5.0:
+                return {"ok": False,
+                        "error": f"no champion trade found for {sym} with open_ts within 5s of {t_open}"}
+            _o = _safe_float(best_row.get("open_ts"), t_open)
+            _c = _safe_float(best_row.get("close_ts"), 0.0) or (t_close or t_open)
+            row = {
+                "symbol": sym, "ticket": best_row.get("ticket"), "side": best_row.get("side"),
+                "volume": best_row.get("volume"), "avg_entry": best_row.get("entry"),
+                "exit_price": best_row.get("exit"), "net_pnl_usd": best_row.get("pnl_usd"),
+                "opened_utc": datetime.fromtimestamp(_o, tz=timezone.utc).isoformat(),
+                "closed_utc": datetime.fromtimestamp(_c, tz=timezone.utc).isoformat(),
+                "engine": "champion", "regime": "champion", "wave_id": best_row.get("ticket"),
+                "exit_reason": best_row.get("status"), "total_volume": best_row.get("volume"),
+                "hold_seconds": round(max(0.0, _c - _o), 1),
             }
-        row = best_row
+        else:
+            sources: list[tuple[Path, str | None]] = []
+            if sym.upper() == "XAUUSD_I":
+                sources.append((self.logs_dir / "gold_demo_v5_trades.jsonl", None))
+            sources.append((self.logs_dir / "multi_symbol_aw_v5_trades.jsonl", sym.upper()))
+            best_row: dict[str, Any] | None = None
+            best_dist = float("inf")
+            for path, want_symbol in sources:
+                for tr in _tail_jsonl(path, max_lines=4000, max_bytes=8 * 1024 * 1024):
+                    if not isinstance(tr, dict):
+                        continue
+                    if want_symbol is not None and str(tr.get("symbol") or "").upper() != want_symbol:
+                        continue
+                    o_ts = _parse_iso_ts(tr.get("opened_utc"))
+                    if o_ts is None:
+                        o_ts = _safe_float(tr.get("opened_at"), 0.0) or None
+                    if o_ts is None:
+                        continue
+                    d = abs(o_ts - t_open)
+                    if d < best_dist:
+                        best_dist = d
+                        best_row = tr
+            if best_row is None or best_dist > 5.0:
+                return {
+                    "ok": False,
+                    "error": f"no journal row found for symbol {sym} with opened_utc within 5s of {t_open}",
+                    "nearest_open_ts": (_parse_iso_ts(best_row.get("opened_utc")) if best_row else None),
+                }
+            row = best_row
         row_open = _parse_iso_ts(row.get("opened_utc")) or _safe_float(row.get("opened_at"), t_open) or t_open
         row_close = _parse_iso_ts(row.get("closed_utc")) or _safe_float(row.get("closed_at"), 0.0) or t_close
         if t_close is None:
@@ -3065,12 +3296,19 @@ class StudioDataReader:
         add(f"TRADE REPORT — {sym}   generated {_utc(time.time())} UTC")
         add("=" * 74)
         add(f"ENGINE  {eng or '?'}   REGIME {row.get('regime') or '?'}   wave_id={wave}")
-        add(f"SIDE    {side}   VOLUME {vol}   VENUE {'STRATEGY SHADOW' if sym == 'XAUUSD_i' else 'PAPER'}")
+        _venue = "MT5 DEMO" if sym in CHAMPION_SYMBOLS else ('STRATEGY SHADOW' if sym == 'XAUUSD_i' else 'PAPER')
+        add(f"SIDE    {side}   VOLUME {vol}   VENUE {_venue}")
         add(f"MT5 CHART CLOCK · OPENED  {_utc(row_open)}   CLOSED  {_utc(t_close)}   HOLD {hold:.0f}s")
-        add(f"ENTRY   {_fmt(entry)}   EXIT {_fmt(exit_px)}   DELTA {exit_px - entry:+.3f} ({'adverse' if (_signed(exit_px) < 0) else 'favorable'} for your side)")
+        if exit_px > 0.0:
+            add(f"ENTRY   {_fmt(entry)}   EXIT {_fmt(exit_px)}   DELTA {exit_px - entry:+.3f} ({'adverse' if (_signed(exit_px) < 0) else 'favorable'} for your side)")
+        else:
+            # The engine log records the net but not the exit price; without an
+            # MT5 exit deal there is no honest number to print here.
+            add(f"ENTRY   {_fmt(entry)}   EXIT — (not in engine log; MT5 exit deal not found)")
         add(f"NET P&L {pnl:+.2f} USD   REASON {reason or '?'}")
         add("")
-        add("RAW JOURNAL ROW (verbatim):")
+        add("RAW CHAMPION ROW (engine log + MT5):" if sym in CHAMPION_SYMBOLS
+            else "RAW JOURNAL ROW (verbatim):")
         add(json.dumps(row, ensure_ascii=False, sort_keys=True))
         add("-" * 74)
         add(f"WINDOW  {_hms(t0)} -> {_hms(t1)}  (60s before entry + hold + 20s after exit)")
@@ -3119,7 +3357,12 @@ class StudioDataReader:
         }
 
     def build_offline_symbols(self) -> dict[str, Any]:
-        """List symbols that have recorded tick archives + their file day range (cheap file-name scan)."""
+        """List champion symbols that have recorded tick archives + their day range.
+
+        The archive is the champion's 1-second tape (the tab says so); listing
+        the 21 paper symbols here only invited comparing a paper replay with
+        the live demo account. Only the four champion symbols are offered.
+        """
         rows: dict[str, dict[str, Any]] = {}
         try:
             for p in sorted(self.logs_dir.glob("s1_ticks_*.jsonl")):
@@ -3127,6 +3370,8 @@ class StudioDataReader:
                 if not m:
                     continue
                 sym, day = m.group(1), m.group(2)
+                if sym not in CHAMPION_SYMBOLS:
+                    continue
                 info = rows.setdefault(sym, {"symbol": sym, "files": 0, "bytes": 0, "days": []})
                 info["files"] += 1
                 try:
@@ -3441,11 +3686,15 @@ class StudioDataReader:
         wave_model: str = DEFAULT_WAVE_MODEL,
         supervisor: ProcessSupervisor | None = None,
     ) -> dict[str, Any]:
-        """Build cumulative Profit/Loss curve for ALL, Gold MT5 Demo, Gold Paper, or any Paper symbol.
+        """Build cumulative Profit/Loss curve for the champion or one champion symbol.
 
         Supports:
-          - mode="live": live MT5 Demo + live Paper sessions (Gold Demo, Gold Paper, and all 21 Paper symbols)
-          - mode="replay": exact V5 Paper Replay (`COMBO_AW_V5_24H`) on recorded real tick logs (`logs/s1_ticks_*.jsonl`)
+          - mode="live": the four champion engines on the demo account — closed
+            round-trips from their own ``trader.log`` plus the broker's open
+            positions. The 21 paper symbols are a different strategy and are
+            not part of this curve.
+          - mode="replay": exact V5 Paper Replay (`COMBO_AW_V5_24H`) on recorded
+            real tick logs (`logs/s1_ticks_*.jsonl`)
         """
         sel = (symbol or "ALL").strip() or "ALL"
         sel_upper = sel.upper()
@@ -3454,14 +3703,17 @@ class StudioDataReader:
         wm = normalize_wave_model(wave_model)
 
         if mode_key == "replay":
-            # Build symbol selector list using cached replays (replaying the requested symbol on demand)
-            req_sym = "XAUUSD_i_PAPER" if sel_upper in ("XAUUSD_I", "XAUUSD_I_PAPER") else sel
+            # Build symbol selector list using cached replays (replaying the
+            # requested symbol on demand). Only the champion tape: the 21 paper
+            # symbols are a different strategy and are no longer offered here.
+            req_sym = sel
             req_upper = req_sym.upper()
             rm_key = f"{rm:.2g}"
 
             replay_symbols: list[tuple[str, str, str, str]] = [
-                ("XAUUSD_i_PAPER", "XAUUSD_i", "Gold (Paper)", "PAPER"),
-            ] + [(s, s, nm, role) for s, nm, role in ALL_STUDIO_SYMBOLS[1:]]
+                (spec["symbol"], spec["symbol"], f"{spec['label']} (champion tape)", "DEMO")
+                for spec in CHAMPION_ENGINE_SPECS
+            ]
 
             # Ensure requested symbol (or all recorded symbols if ALL) is replayed & cached
             if req_upper == "ALL":
@@ -3469,8 +3721,7 @@ class StudioDataReader:
                     if _all_tick_files(self.logs_dir, base_s, max_files=0):
                         self._replay_symbol_v5(base_s, risk_mult=rm, wave_model=wm)
             else:
-                target_base = "XAUUSD_i" if req_upper == "XAUUSD_I_PAPER" else req_sym
-                self._replay_symbol_v5(target_base, risk_mult=rm, wave_model=wm)
+                self._replay_symbol_v5(req_sym, risk_mult=rm, wave_model=wm)
 
             per_symbol: list[dict[str, Any]] = []
             sym_entries: list[dict[str, Any]] = []
@@ -3534,7 +3785,11 @@ class StudioDataReader:
                 chosen = all_replayed
                 sel_meta = per_symbol[0]
             else:
-                chosen = [t for t in all_replayed if t["symbol"].upper() == req_upper]
+                # Match on the base symbol: XAU's replay trades are stamped
+                # "XAUUSD_i_PAPER" internally, so comparing the card symbol
+                # dropped every Gold trade.
+                chosen = [t for t in all_replayed
+                          if str(t.get("display_symbol") or t.get("symbol")).upper() == req_upper]
                 sel_meta = next((x for x in sym_entries if x["symbol"].upper() == req_upper), per_symbol[0])
 
             realized_sum = round(sum(t["pnl_usd"] for t in chosen), 2)
@@ -3566,49 +3821,54 @@ class StudioDataReader:
                 "per_symbol": per_symbol,
             }
 
-        # Strategy curves have one ledger horizon: all recorded waves + the
-        # explicit marks on currently managed PAPER baskets. Broker deal cash
-        # flow is a separate (UTC day, account + symbol) series, never added.
-        st = self.build_state(supervisor, _for_curve=True)
+        # Champion-only live curve. The four demo engines are the account; the
+        # 21 paper symbols are a different strategy and are no longer mixed in.
+        # Closed round-trips come from the engines' own trader.log (Entry ->
+        # Exit, net after costs); the floating mark is the broker's still-open
+        # positions. Nothing is read from the paper journals.
+        from trade_mcp import champion_ledger as _cl
+        champ = _cl.champion_trades(self.root, "ALL", use_mt5=False)
         by_sym: dict[str, list[dict]] = {}
-        for tr in st["_strategy_rows"]:
-            sym = tr["symbol"]
-            utc = _ledger_utc(tr)
-            key = "XAUUSD_i_PAPER" if sym == "XAUUSD_i" else sym
-            by_sym.setdefault(key.upper(), []).append({
-                "symbol": key, "display_symbol": sym, "venue": "PAPER", "side": str(tr.get("side", "")).upper(),
-                "closed_utc": utc, "chart_time": tr.get("closed_utc"), "ts": _parse_iso_ts(utc) or 0.0,
-                "pnl_usd": _strategy_pnl(tr), "entry": _safe_float(tr.get("avg_entry")),
-                "exit": _safe_float(tr.get("exit_price")), "volume": _safe_float(tr.get("total_volume", tr.get("lot"))),
+        for tr in champ["trades"]:
+            sym = str(tr["symbol"])
+            close_ts = float(tr.get("close_ts") or 0.0)
+            open_ts = float(tr.get("open_ts") or 0.0)
+            utc = (datetime.fromtimestamp(close_ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+                   if close_ts > 0 else "")
+            by_sym.setdefault(sym.upper(), []).append({
+                "symbol": sym, "display_symbol": sym, "venue": "MT5 DEMO",
+                "side": str(tr.get("side") or "").upper(), "closed_utc": utc, "chart_time": utc,
+                "ts": close_ts or open_ts or 0.0, "pnl_usd": float(tr.get("pnl_usd") or 0.0),
+                "entry": _safe_float(tr.get("entry")), "exit": _safe_float(tr.get("exit")),
+                "volume": _safe_float(tr.get("volume")), "ticket": tr.get("ticket"),
             })
-        marks = {"XAUUSD_I_PAPER": sum(_safe_float(p.get("pnl_usd")) for p in st["_shadow_positions"])}
-        for pos in st["open_positions"]:
-            if pos["venue"] == "PAPER":
-                key = "XAUUSD_I_PAPER" if pos["symbol"] == "XAUUSD_i" else pos["symbol"].upper()
-                marks[key] = marks.get(key, 0) + _safe_float(pos["pnl_usd"])
+        marks: dict[str, float] = {}
+        for pos in champion_open_positions(self.root):
+            _k = str(pos.get("symbol")).upper()
+            marks[_k] = marks.get(_k, 0.0) + _safe_float(pos.get("profit"))
         by_sym["ALL"] = [row for rows in by_sym.values() for row in rows]
-        marks["ALL"] = sum(marks.values())
-        broker = st["gold"]["broker_today"]
-        by_sym["XAUUSD_I"] = st["_broker_rows"]
-        per_symbol = []
-        for key, label, role in [
-            ("ALL", "All strategy journals (Gold shadow + 21 PAPER)", "ALL"),
-            ("XAUUSD_i", "Gold broker deals today UTC (incl. manual)", "DEMO"),
-            ("XAUUSD_i_PAPER", "Gold strategy journal (not broker deals)", "PAPER"), *ALL_STUDIO_SYMBOLS[1:],
-        ]:
-            is_broker = role == "DEMO"
-            rows = by_sym.get(key.upper(), [])
+        marks["ALL"] = round(sum(marks.values()), 2)
+        per_symbol: list[dict[str, Any]] = [{
+            "symbol": "ALL", "display_symbol": "ALL", "name": "CHAMPION — هر چهار نماد", "role": "ALL",
+            "venue": "MT5 DEMO", "trades": len(by_sym["ALL"]),
+            "wins": sum(1 for t in by_sym["ALL"] if t["pnl_usd"] > 0),
+            "losses": sum(1 for t in by_sym["ALL"] if t["pnl_usd"] <= 0),
+            "realized_pnl_usd": round(sum(t["pnl_usd"] for t in by_sym["ALL"]), 2),
+            "floating_pnl_usd": marks["ALL"],
+            "pnl_usd": round(sum(t["pnl_usd"] for t in by_sym["ALL"]) + marks["ALL"], 2),
+        }]
+        for spec in CHAMPION_ENGINE_SPECS:
+            sym = str(spec["symbol"])
+            rows = by_sym.get(sym.upper(), [])
             realized = round(sum(t["pnl_usd"] for t in rows), 2)
-            floating = round(marks.get(key.upper(), 0.0), 2)
+            floating = round(marks.get(sym.upper(), 0.0), 2)
             per_symbol.append({
-                "symbol": key, "display_symbol": key.removesuffix("_PAPER"), "name": label, "role": role,
-                "venue": "MT5 DEMO" if is_broker else "PAPER",
-                "trades": broker["deals"] if is_broker else len(rows),
-                "wins": None if is_broker else sum(t["pnl_usd"] > 0 for t in rows),
-                "losses": None if is_broker else sum(t["pnl_usd"] <= 0 for t in rows),
-                "realized_pnl_usd": broker["net_usd"] if is_broker else realized,
-                "floating_pnl_usd": None if is_broker else floating,
-                "pnl_usd": broker["net_usd"] if is_broker else round(realized + floating, 2),
+                "symbol": sym, "display_symbol": sym, "name": f"CHAMPION — {spec['label']}",
+                "role": "DEMO", "venue": "MT5 DEMO", "trades": len(rows),
+                "wins": sum(1 for t in rows if t["pnl_usd"] > 0),
+                "losses": sum(1 for t in rows if t["pnl_usd"] <= 0),
+                "realized_pnl_usd": realized, "floating_pnl_usd": floating,
+                "pnl_usd": round(realized + floating, 2),
             })
         meta = next((m for m in per_symbol if m["symbol"].upper() == sel_upper), per_symbol[0])
         key = meta["symbol"].upper()
@@ -3616,7 +3876,7 @@ class StudioDataReader:
         return {
             "mode": "live", "risk_mult": rm, "symbol": meta["symbol"], "name": meta["name"],
             "venue": meta["venue"], "role": meta["role"],
-            "history_status": broker["status"] if key == "XAUUSD_I" else "strategy_journal",
+            "history_status": "engine_log",
             "summary": {"total_pnl_usd": meta["pnl_usd"], **{k: meta[k] for k in
                         ("realized_pnl_usd", "floating_pnl_usd", "trades", "wins", "losses")}},
             "by_day": self._build_by_day_breakdown(chosen),
