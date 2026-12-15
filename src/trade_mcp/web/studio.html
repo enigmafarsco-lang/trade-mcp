@@ -3579,7 +3579,7 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
                 <span class="pill ${t.side === "BUY" ? "pill-ok" : "pill-warn"}">${esc(t.side)}</span>
                 <span class="pill ${t.venue === "MT5 DEMO" ? "pill-demo" : "pill-paper"}">${esc(t.venue)}</span>
               </div>
-              <div class="item-sub">${t.deal ? `Deal #${esc(t.deal)} @` : fmtPrice(t.entry) + " →"} ${fmtPrice(t.exit)} (${Number(t.volume || 0).toFixed(2)} lot)</div>
+              <div class="item-sub">${t.deal ? `Deal #${esc(t.deal)} @` : fmtPrice(t.entry) + " →"} ${t.exit ? fmtPrice(t.exit) : "—"} (${Number(t.volume || 0).toFixed(2)} lot)</div>
             </div>
             <b class="num ${pnlCls(t.pnl_usd)}">${fmtUsd(t.pnl_usd)}</b>
           </div>
