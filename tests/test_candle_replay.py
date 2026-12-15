@@ -1334,3 +1334,48 @@ def test_studio_parse_settings_passes_ma_dir_align_entry():
     spec.loader.exec_module(mod)
     assert mod._parse_settings({"ma_dir_align_entry": True})["ma_dir_align_entry"] is True
     assert mod._parse_settings({})["ma_dir_align_entry"] is False
+
+
+def test_two_ma_exit_gradient_entry_gate():
+    """The ma2 gradient entry gate: checkbox + value must both be set to take effect."""
+    mids = [100.0, 101.0, 102.0, 103.0, 102.5, 102.4, 102.6, 103.5, 102.0, 105.0, 110.0]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    flat_line = [100.0] * len(ticks)
+    kw = dict(cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+              cfar_thresholds=flat_line, slope_mode="ma", ma_period=1,
+              ma_exit_period=4, direction_lookback_ticks=1)
+    # no gate: entry at tick 1 (old behaviour)
+    base = replay_tick_stream(ticks, **kw)
+    assert base["trades"][0]["entry_tick_index"] == 1
+    # checkbox + value 1.0: |ma2 gradient| must exceed 1.0 -> waits for the
+    # strong rise at tick 10 (|gradient| 1.85); ticks 1-3 have no ma2 gradient
+    # yet and ticks 4-9 stay at or below 0.625
+    gated = replay_tick_stream(
+        ticks, ma_exit_gate_on=True, ma_exit_grad_min=1.0, **kw)
+    assert len(gated["trades"]) == 1
+    t = gated["trades"][0]
+    assert t["entry_tick_index"] == 10 and t["ma_exit_gate_on"] is True
+    assert t["ma_exit_grad_min"] == 1.0
+    # value without the checkbox is inert
+    off = replay_tick_stream(ticks, ma_exit_grad_min=1.0, **kw)
+    assert off["trades"][0]["entry_tick_index"] == 1
+    # checkbox without a value is inert
+    empty = replay_tick_stream(ticks, ma_exit_gate_on=True, **kw)
+    assert empty["trades"][0]["entry_tick_index"] == 1
+
+
+def test_ma_exit_grad_min_validation():
+    with pytest.raises(ValueError):
+        replay_tick_stream(_ma_grad_exit_ticks(), ma_exit_grad_min=-0.5, **_MA_GRAD_EXIT_KW)
+
+
+def test_studio_parse_settings_passes_ma_exit_gate_keys():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "candle_replay_studio", "scripts/candle_replay_studio.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    out = mod._parse_settings({"ma_exit_grad_min": 1.25, "ma_exit_gate_on": True})
+    assert out["ma_exit_grad_min"] == 1.25 and out["ma_exit_gate_on"] is True
+    out2 = mod._parse_settings({})
+    assert out2["ma_exit_grad_min"] is None and out2["ma_exit_gate_on"] is False

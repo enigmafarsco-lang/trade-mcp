@@ -97,6 +97,8 @@ def _parse_settings(payload: dict) -> dict:
         ),
         "ma_exit_on": bool(payload.get("ma_exit_on", True)),
         "ma_dir_align_entry": bool(payload.get("ma_dir_align_entry", False)),
+        "ma_exit_grad_min": (float(payload["ma_exit_grad_min"]) if payload.get("ma_exit_grad_min") is not None else None),
+        "ma_exit_gate_on": bool(payload.get("ma_exit_gate_on", False)),
     }
 
 
