@@ -845,7 +845,9 @@ def replay_window(files_dir: str | Path, symbol: str, *,
                   symbol_spec: dict[str, Any] | None = None,
                   end_ts: float | None = None,
                   now_fn: Callable[[], float] = _now_ts,
-                  log_fn: Callable[[str], None] | None = None) -> dict[str, Any]:
+                  log_fn: Callable[[str], None] | None = None,
+                  chain_cooldown: bool = False,
+                  live_triggers: list | None = None) -> dict[str, Any]:
     """Replay the live engine over the last ``hours`` and report what it did.
 
     The window ends at ``now_fn()`` by default. ``end_ts`` asks the callers of
@@ -891,12 +893,20 @@ def replay_window(files_dir: str | Path, symbol: str, *,
     ad = clt.argparse.Namespace(                # the live trader's own switches
         symbol=symbol, dry_run=True, state_dir=str(tape_dir(symbol)),
         magic_mother=0, magic_child=0, capital=capital, risk=risk,
-        min_h1_atr=float(min_h1_atr or 0.0), no_chain=True, max_spread=0.0,
+        min_h1_atr=float(min_h1_atr or 0.0), no_chain=not chain_cooldown,
+        max_spread=0.0,
         layout_file="", history_csv="", poll=0.0, ea_wait=0.0,
         warmup_bars=0, refresh_layout=False, layout_only=False, files_dir="",
     )
     trader = _trader_class()(None, ad)
     trader.layout = layout
+    # The live engine carries its 3-loss chain cooldown in state.json and blocks
+    # EVERY mother for 3000 candles after it. A replay that ignored it would
+    # report "the engine missed a signal" for a signal the live engine was
+    # forbidden to take — the exact false accusation this tool exists to prevent.
+    triggers = [int(t) for t in (live_triggers or [])]
+    if triggers:
+        trader.state["triggers"] = triggers
     # The engine's own signal names, so a "found no mother signal" verdict can
     # say how many engines were actually looking instead of implying one.
     trader.engines = _engine_names(layout)
@@ -979,6 +989,20 @@ def replay_window(files_dir: str | Path, symbol: str, *,
         "children": len(children),
         "orders": len(trader.orders),
         "mothers_skipped": skipped,
+        "min_h1_atr": atr,
+        "chain": {
+            "cooldown_applied": bool(chain_cooldown),
+            "triggers": triggers,
+            "cooldown_candles": int(getattr(clt, "CHAIN_COOLDOWN_CANDLES", 0) or 0),
+            "blocks_until_bar": (max(triggers) + int(
+                getattr(clt, "CHAIN_COOLDOWN_CANDLES", 0) or 0)) if triggers else None,
+            # "blocked at the window's end" is trig < now <= trig+cooldown; a
+            # trigger in the future, or one older than the cooldown, is not it.
+            "active_at_window_end": bool(
+                triggers and (max(triggers) < int(now // 60)
+                             <= max(triggers) + int(
+                                 getattr(clt, "CHAIN_COOLDOWN_CANDLES", 0) or 0))),
+        },
         "vetoes": vetoes[:6],
         "engines": list(getattr(trader, "engines", []) or []),
         "stats": {k: v for k, v in stats.items() if k != "mothers_skipped"},
@@ -1144,8 +1168,20 @@ def replay_for_worker(root: Path, worker: str, *, hours: float = 12.0,
 
         rates_fn = _ea_rates
 
+    # The live engine's own chain state: without it a replay cannot say whether
+    # a signal was dropped by the strategy or forbidden by the 3-loss cooldown.
+    state_path = Path(root) / "champions-offline" / subdir / "state.json"
+    triggers = None
+    if state_path.is_file():
+        try:
+            triggers = (json.loads(state_path.read_text(encoding="utf-8-sig"))
+                        .get("triggers"))
+        except (OSError, json.JSONDecodeError):
+            triggers = None
     res = replay_window(fd, symbol, hours=hours, layout=layout,
-                        rates_fn=rates_fn, symbol_spec=spec, now_fn=now_fn)
+                        rates_fn=rates_fn, symbol_spec=spec, now_fn=now_fn,
+                        chain_cooldown=True, live_triggers=triggers)
     res["worker"] = worker
     res["layout_file"] = str(layout_path) if layout_path.is_file() else None
+    res["live_state_file"] = str(state_path) if state_path.is_file() else None
     return res

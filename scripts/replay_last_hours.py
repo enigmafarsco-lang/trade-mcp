@@ -18,6 +18,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,6 +94,17 @@ def main(argv=None) -> int:
     engs = res.get("engines") or []
     if engs:
         print(f"    engines looking: {len(engs)} ({', '.join(map(str, engs))})")
+    # The 3-loss chain cooldown forbids EVERY mother for 3000 candles; a replay
+    # that does not carry it would call a forbidden signal a missed one.
+    ch = res.get("chain") or {}
+    if ch.get("cooldown_applied"):
+        state = "expired before this window"
+        if ch.get("active_at_window_end"):
+            left = max(0, int(ch.get("blocks_until_bar") or 0) - int(time.time() // 60))
+            state = f"ACTIVE: no mother may open for {left} more minutes"
+        print(f"    chain: triggers={ch.get('triggers')} "
+              f"cooldown={ch.get('cooldown_candles')} bars -> {state}")
+    print(f"    min_h1_atr={res.get('min_h1_atr')}")
     # Why signals were dropped: "0 mothers" is only meaningful next to the
     # reason. A veto list that says "bad-hour London" is a strategy decision;
     # an empty one with mothers_skipped > 0 is a bug.

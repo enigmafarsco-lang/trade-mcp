@@ -370,3 +370,70 @@ def test_ea_tail_without_a_known_offset_says_so(tmp_path, monkeypatch):
                                now_fn=lambda: NOW, ea_tail=True)
     assert res["ok"] is True, res.get("error")
     assert any("no broker offset was found" in n for n in res["notes"])
+
+
+def test_the_replay_carries_the_live_chain_cooldown(tmp_path):
+    """A 3-loss chain forbids EVERY mother for 3000 candles.
+
+    The live engine keeps that trigger in state.json. A replay that ignored it
+    would report "the engine missed a signal" for a signal the live engine was
+    forbidden to take — so the trigger must travel into the replay, and a
+    blocked mother must be named as blocked rather than as traded.
+    """
+    files = tmp_path / "MQL5" / "Files"
+    files.mkdir(parents=True)
+    _write_csv(files / "BITCOIN_i_m1_2024_2026.csv")
+    kw = dict(hours=12, layout=LAYOUT, symbol_spec=SPEC, now_fn=lambda: NOW)
+    free = tr.replay_window(files, "BITCOIN_i", **kw)
+    assert free["ok"] is True and free["mothers"] >= 1
+    assert free["chain"]["cooldown_applied"] is False
+
+    window_start_bar = int((NOW - 12 * 3600) // 60)
+    blocked = tr.replay_window(files, "BITCOIN_i", chain_cooldown=True,
+                               live_triggers=[window_start_bar], **kw)
+    assert blocked["mothers"] == 0
+    assert blocked["mothers_skipped"] == free["mothers"]
+    assert any("3-loss chain cooldown" in v for v in blocked["vetoes"])
+    assert blocked["chain"]["active_at_window_end"] is True
+    assert blocked["chain"]["blocks_until_bar"] == window_start_bar + \
+        blocked["chain"]["cooldown_candles"]
+
+    # a trigger older than the cooldown no longer forbids anything
+    expired = tr.replay_window(files, "BITCOIN_i", chain_cooldown=True,
+                               live_triggers=[window_start_bar - 99999], **kw)
+    assert expired["mothers"] == free["mothers"]
+    assert expired["chain"]["active_at_window_end"] is False
+
+
+def test_the_worker_replay_reads_the_live_chain_state(tmp_path, monkeypatch):
+    """``--worker`` must load the live state.json, not just the layout."""
+    import trade_mcp.bridge.file as bfile
+
+    stale = tmp_path / "stale"
+    stale.mkdir()
+    _write_csv(stale / "BITCOIN_i_m1_old.csv", days=0.1, now=NOW - 5 * 3600)
+
+    class _EA:
+        def __init__(self, *a, **k):
+            pass
+
+        def request(self, cmd, **params):
+            if cmd == "symbol_info":
+                return dict(SPEC)
+            if cmd == "rates":
+                return {"rates": [{"time": NOW - 3600, "open": 40000, "high": 40010,
+                                   "low": 39990, "close": 40005, "tick_volume": 12}]}
+            return {}
+
+    monkeypatch.setattr(bfile, "FileBridge", _EA)
+    lay = tmp_path / "champions-offline" / "live_state_btc"
+    lay.mkdir(parents=True)
+    (lay / "layout.json").write_text(json.dumps(LAYOUT), encoding="utf-8")
+    (lay / "state.json").write_text(
+        json.dumps({"triggers": [12345, 67890]}), encoding="utf-8")
+    res = tr.replay_for_worker(tmp_path, "btc_demo", hours=2, files_dir=str(stale),
+                               now_fn=lambda: NOW, ea_tail=True)
+    assert res["ok"] is True, res.get("error")
+    assert res["chain"]["cooldown_applied"] is True
+    assert res["chain"]["triggers"] == [12345, 67890]
+    assert res["live_state_file"].endswith("live_state_btc/state.json")
