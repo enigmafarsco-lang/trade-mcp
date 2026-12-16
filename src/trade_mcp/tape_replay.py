@@ -537,7 +537,8 @@ def load_tape(files_dir: str | Path, symbol: str, *,
               hours: float = 12.0, warmup_days: float = 21.0,
               rates_fn: Callable[[int], list] | None = None,
               now_fn: Callable[[], float] = _now_ts,
-              source: str = "") -> Tape:
+              source: str = "",
+              server_offset: float | None = None) -> Tape:
     """Bars covering [now-hours-warmup, now] for ``symbol``.
 
     ``rates_fn(count)`` is the bridge's M1 history (the EA answers it), used only
@@ -547,6 +548,13 @@ def load_tape(files_dir: str | Path, symbol: str, *,
     files_dir = Path(files_dir)
     tape = Tape(symbol=symbol)
     need_from = now_fn() - (hours + warmup_days * 24.0) * 3600.0
+    if server_offset is None:
+        server_offset = _server_offset_of(files_dir)
+        if server_offset:
+            tape.notes.append(
+                f"the EA's M1 tail is broker server time: shifted by "
+                f"-{int(server_offset)}s so it sits on the same UTC clock as "
+                f"the saved export")
 
     # The window + warm-up, in minutes: a 2 M-row export is read from its end,
     # not from 2024 (their XAU file: ~a minute per full parse).
@@ -633,7 +641,7 @@ def load_tape(files_dir: str | Path, symbol: str, *,
             except Exception as exc:                # noqa: BLE001
                 tape.notes.append(f"EA rates() failed: {type(exc).__name__}: {exc}")
                 rows = []
-            bars = _rates_to_bars(rows)
+            bars = _rates_to_bars(rows, server_offset)
             if bars:
                 have_last = tape.bars[-1][0] if tape.bars else 0
                 filled = [b for b in bars if b[0] > have_last]
@@ -642,6 +650,12 @@ def load_tape(files_dir: str | Path, symbol: str, *,
                     tape.notes.append(
                         f"EA filled {len(filled)} M1 bars after the file's last "
                         f"bar ({_utc(have_last)}Z -> {_utc(tape.bars[-1][0])}Z)")
+                    if not server_offset:
+                        tape.notes.append(
+                            "no broker offset was found (status.json missing or "
+                            "has no server_offset_seconds): the EA tail is kept "
+                            "in broker server time, so it may sit hours away "
+                            "from the saved export's UTC bars")
                 tape.source = (f"{tape.source} + EA M1 history" if tape.source
                                else "EA M1 history (rates)")
 
@@ -681,17 +695,45 @@ def load_tape(files_dir: str | Path, symbol: str, *,
     return tape
 
 
-def _rates_to_bars(rows: Iterable[dict]) -> list[list[float]]:
-    """EA ``rates`` rows -> bars; the server clock is removed with the offset."""
+def _rates_to_bars(rows: Iterable[dict], server_offset: float = 0.0) -> list[list[float]]:
+    """EA ``rates`` rows -> bars, on the SAME clock as the saved CSV.
+
+    ``MqlRates.time`` is broker *server* time, while the exporter writes
+    ``time - server_offset_seconds`` (see ``ExportSymbolsM1.mq5``). Feeding the
+    raw server epoch made the EA tail sit +2 h ahead of the CSV (this account),
+    which both truncated the window (``b[0] <= now``) and shifted every session
+    bucket — so a replay could veto an hour the live engine never vetoed.
+    """
     bars: list[list[float]] = []
     for r in rows or []:
         try:
-            bars.append([int(round(float(r["time"]))), float(r["open"]),
-                         float(r["high"]), float(r["low"]), float(r["close"]),
+            bars.append([int(round(float(r["time"]) - float(server_offset))),
+                         float(r["open"]), float(r["high"]), float(r["low"]),
+                         float(r["close"]),
                          float(r.get("tick_volume") or r.get("volume") or 0.0)])
         except (KeyError, TypeError, ValueError):
             continue
     return _dedupe(bars)
+
+
+def _server_offset_of(files_dir: Path) -> float:
+    """The broker offset the EA last wrote, or 0.0 (and say so downstream)."""
+    for path in (Path(files_dir) / "trade-mcp" / "status.json",
+                 Path(files_dir) / "status.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        try:
+            return float(data.get("server_offset_seconds"))
+        except (TypeError, ValueError):
+            return 0.0
+    return 0.0
+    val = data.get("server_offset_seconds")
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _trader_class():
