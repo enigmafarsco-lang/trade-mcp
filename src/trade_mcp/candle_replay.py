@@ -897,10 +897,10 @@ def replay_tick_stream(
                 entry_slope = grad
                 side = "buy" if grad > 0 else "sell"
             elif slope_mode == "ma":
-                if ma_slope is None or ma_slope == 0:
-                    continue  # no MA slope yet (or flat): no direction
-                entry_slope = ma_slope
-                side = "buy" if ma_slope > 0 else "sell"
+                if ma_grad is None or ma_grad == 0:
+                    continue  # no MA-chart gradient yet (or flat): no direction
+                entry_slope = ma_grad
+                side = "buy" if ma_grad > 0 else "sell"
             else:  # "none": direction from the side of the CFAR line
                 entry_slope = diff
                 side = "buy" if diff > 0 else "sell"

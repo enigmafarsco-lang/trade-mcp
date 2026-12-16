@@ -1027,15 +1027,16 @@ def test_tick_stream_confirm_ticks_requires_n_consecutive():
 
 
 def test_tick_stream_slope_modes_ma_and_none():
-    """MA mode: direction from the MA slope, close on the MA-chart gradient flip;
-    none: side from the CFAR side, no flip exit."""
+    """MA mode: direction from the displayed MA-chart gradient (the hover's
+    «گرادیان MA»), close on the MA-chart gradient flip; none: side from the CFAR
+    side, no flip exit."""
     mids = [100.0, 100.0, 100.0, 101.0, 101.0, 101.0, 102.0, 102.0, 101.0, 100.6,
             100.3, 100.26, 100.25]
     ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
     flat_line = [100.0] * len(ticks)
 
-    # MA mode (N=3): entry at the first hit with a positive MA slope (buy),
-    # closed by ma_flip when the ma2 gradient reverses against the buy
+    # MA mode (N=3): entry at the first hit with a positive MA-chart gradient
+    # (buy), closed by ma_flip when the ma2 gradient reverses against the buy
     # while |diff| >= exit
     r = replay_tick_stream(
         ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
@@ -1044,7 +1045,7 @@ def test_tick_stream_slope_modes_ma_and_none():
     assert len(r["trades"]) == 1
     t = r["trades"][0]
     assert t["slope_mode"] == "ma" and t["ma_period"] == 3
-    assert t["side"] == "buy" and t["entry_tick_index"] == 3
+    assert t["side"] == "buy" and t["entry_tick_index"] == 6
     assert t["entry_ma_slope"] is not None and t["entry_ma_slope"] > 0
     assert t["exit_ma_slope"] is not None and t["exit_ma_slope"] < 0
     assert t["reason"] == "ma_flip"
@@ -1526,3 +1527,34 @@ def test_ma_cfar_max_diff_caps_entry():
     assert [t["entry_tick_index"] for t in roomy["trades"]] == [2]
     with pytest.raises(ValueError):
         replay_tick_stream(ticks, ma_cfar_max_diff=-1, **kw)
+
+
+def test_ma_mode_direction_follows_displayed_gradient():
+    """slope_mode='ma' takes the side from the displayed «گرادیان MA» (the G-tick
+    MA-chart gradient shown in the hover), never from the hidden one-tick slope:
+    when the two disagree in sign the trade must follow the gradient."""
+    mids = [100.0, 101.0, 102.0, 102.0, 102.0, 101.5]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    hug = list(mids[:5]) + [100.0]  # no entry before tick 5
+    run = replay_tick_stream(
+        ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+        cfar_thresholds=hug, slope_mode="ma", ma_period=3,
+        direction_lookback_ticks=2)
+    assert len(run["trades"]) == 1
+    t = run["trades"][0]
+    assert t["entry_tick_index"] == 5
+    assert t["entry_ma_grad"] is not None and t["entry_ma_grad"] > 0
+    assert t["entry_ma_slope"] is not None and t["entry_ma_slope"] < 0
+    assert t["side"] == "buy"
+    mids2 = [102.0, 101.0, 100.0, 100.0, 100.0, 100.5]
+    ticks2 = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids2)]
+    hug2 = list(mids2[:5]) + [103.0]
+    run2 = replay_tick_stream(
+        ticks2, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+        cfar_thresholds=hug2, slope_mode="ma", ma_period=3,
+        direction_lookback_ticks=2)
+    assert len(run2["trades"]) == 1
+    t2 = run2["trades"][0]
+    assert t2["entry_ma_grad"] is not None and t2["entry_ma_grad"] < 0
+    assert t2["entry_ma_slope"] is not None and t2["entry_ma_slope"] > 0
+    assert t2["side"] == "sell"
