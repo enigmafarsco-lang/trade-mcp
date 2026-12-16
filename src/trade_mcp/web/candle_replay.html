@@ -138,7 +138,7 @@
           <div class="tabbar"><button type="button" class="tabbtn active" data-target="paneCharts">نمودارها</button><button type="button" class="tabbtn" data-target="paneInds">شاخص‌های تحلیل</button></div>
           <div id="paneCharts" class="tabpane active">
           <div class="sub-charts">
-            <div class="sub-chart tall"><h3>نمودار تیک (mid قیمت) · بازهٔ انتخاب‌شده</h3><div class="cbox"><canvas id="tickChart"></canvas></div><div class="sub-foot" id="tickFoot">—</div></div>
+            <div class="sub-chart tall"><h3>نمودار تیک (mid قیمت) · بازهٔ انتخاب‌شده <button id="tickZoomBtn" type="button" class="tabbtn" style="padding:2px 10px;font-size:11px;margin-right:6px" title="انتخاب شده: درگ=زوم · بدون انتخاب: درگ=جابجایی چپ/راست">زوم</button></h3><div class="cbox"><canvas id="tickChart"></canvas></div><div class="sub-foot" id="tickFoot">—</div></div>
             <div class="sub-chart short"><h3>نمودار سرعت لحظهای تیک ($/تیک · میلهای · بالای صفر=مثبت)</h3><div class="cbox"><canvas id="speedChart"></canvas></div><div class="sub-foot" id="speedFoot">—</div></div>
           </div>
           </div>
@@ -262,7 +262,7 @@ async function refreshSelectionDialog(){
 }
 function subChartSetup(cv){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=Math.max(1,Math.round(r.width*d));cv.height=Math.max(1,Math.round(r.height*d));const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);return {x,w:r.width,h:r.height}}
 function drawSubCharts(quotes,keepViews){pickQuotes=quotes;if(!keepViews){tickView=null;speedView=null}tickDrag=null;speedDrag=null;hiLight=null;tickHover=null;if(chartBars.length)draw();drawTickChart();drawSpeedChart();drawIndicators()}
-let tickView=null,speedView=null,tickDrag=null,speedDrag=null,tickMap=null,speedMap=null,hiLight=null,tickHover=null;
+let tickView=null,speedView=null,tickDrag=null,speedDrag=null,tickMap=null,speedMap=null,hiLight=null,tickHover=null;let zoomDragMode=false;
 function drawTickChart(ind){
   const cv=ind?$('indChart'):$('tickChart');
   const showCf=ind?Boolean($('indShowCFAR')&&$('indShowCFAR').checked):$('cfarOn').checked;
@@ -355,7 +355,7 @@ function drawTickChart(ind){
   if(showCf){x.fillStyle='#ff8a9b';x.fillText(`CFAR (آستانه قرمز) · W=${RW} · G=${RG} · α=${RA}`,L+6,T+26)}
   if(showMa){x.fillStyle='#6b9cff';x.fillText('MA ('+maN+' نقطه)',L+6,T+40);if(maXN!==maN){x.fillStyle='#c792ea';x.fillText('MA اتمام ('+maXN+' نقطه)',L+6,T+54)}}
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
-  $(ind?'indFoot':'tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
+  $(ind?'indFoot':'tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · ${zoomDragMode?'درگ=زوم':'درگ=جابجایی چپ/راست'} · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
   if(indInfo)$(ind?'indFoot':'tickFoot').textContent+=' · '+indInfo;
   if(chartTrades&&chartTrades.length){
     x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
@@ -460,7 +460,7 @@ function drawSpeedChart(){
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
   let foot=`min ${dMin.toFixed(3)} · max ${dMax.toFixed(3)}`;
   if(showMa)foot+=` · میانگین پایان بازه: ${fmtAvg(ma[ma.length-1])} $/تیک (${fmtAvg(ma[ma.length-1]*100)} سنت)`;
-  foot+=(speedView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
+  foot+=(speedView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · ${zoomDragMode?'درگ=زوم':'درگ=جابجایی چپ/راست'} · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
   $('speedFoot').textContent=foot;
   if(speedDrag){const x1=Math.max(L,Math.min(w-R,speedDrag.x0)),x2=Math.max(L,Math.min(w-R,speedDrag.x1)),y1=Math.max(T,Math.min(h-B,speedDrag.y0)),y2=Math.max(T,Math.min(h-B,speedDrag.y1));x.fillStyle='#6b9cff33';x.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.strokeStyle='#8db3ff';x.setLineDash([5,3]);x.strokeRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.setLineDash([])}
 }
@@ -469,10 +469,10 @@ function subInteract(cv,which){
   const getV=()=>which==='tick'?tickView:speedView,setV=v=>{if(which==='tick')tickView=v;else speedView=v};
   const getM=()=>which==='tick'?tickMap:speedMap;
   const redraw=()=>which==='tick'?drawTickChart():drawSpeedChart();
-  cv.addEventListener('mousedown',e=>{const m=getM();if(!m)return;const r=cv.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;if(px<m.L||px>m.w-m.R||py<m.T||py>m.pb)return;setD({x0:px,y0:py,x1:px,y1:py});redraw()});
-  cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;const d=getD();if(d){d.x1=px;d.y1=py;redraw();return}if(which==='tick'){const m=getM();const inside=!!m&&px>=m.L&&px<=m.w-m.R&&py>=m.T&&py<=m.pb;const was=!!tickHover;if(inside)tickHover={x:px,y:py};else tickHover=null;if(inside||was)drawTickChart()}});
+  cv.addEventListener('mousedown',e=>{const m=getM();if(!m)return;const r=cv.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;if(px<m.L||px>m.w-m.R||py<m.T||py>m.pb)return;if(zoomDragMode){setD({x0:px,y0:py,x1:px,y1:py})}else{const v=getV()||{a:m.a,b:m.b,lo:m.lo,hi:m.hi};setD({pan:true,x0:px,a0:v.a,b0:v.b,lo:v.lo,hi:v.hi})}redraw()});
+  cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;const d=getD();if(d){if(d.pan){const m=getM();if(m){const span=d.b0-d.a0;let na=d.a0-(px-d.x0)/Math.max(1,m.w-m.R-m.L)*span,nb=na+span;if(pickQuotes.length){const t0=pickQuotes[0].ts,t1=pickQuotes[pickQuotes.length-1].ts;if(span<=t1-t0){if(na<t0){nb+=t0-na;na=t0}if(nb>t1){na-=nb-t1;nb=t1}}}setV({a:na,b:nb,lo:d.lo,hi:d.hi})}redraw();return}d.x1=px;d.y1=py;redraw();return}if(which==='tick'){const m=getM();const inside=!!m&&px>=m.L&&px<=m.w-m.R&&py>=m.T&&py<=m.pb;const was=!!tickHover;if(inside)tickHover={x:px,y:py};else tickHover=null;if(inside||was)drawTickChart()}});
   cv.addEventListener('mouseleave',()=>{if(which==='tick'&&tickHover){tickHover=null;redraw()}});
-  window.addEventListener('mouseup',()=>{const d=getD();if(!d)return;setD(null);const m=getM();if(!m||Math.abs(d.x1-d.x0)<8||Math.abs(d.y1-d.y0)<8){redraw();return}
+  window.addEventListener('mouseup',()=>{const d=getD();if(!d)return;setD(null);if(d.pan){redraw();return}const m=getM();if(!m||Math.abs(d.x1-d.x0)<8||Math.abs(d.y1-d.y0)<8){redraw();return}
     const px2=px=>m.a+(Math.max(m.L,Math.min(m.w-m.R,px))-m.L)/Math.max(1,m.w-m.R-m.L)*(m.b-m.a);
     const py2=py=>m.hi-(Math.max(m.T,Math.min(m.pb,py))-m.T)/Math.max(1,m.pb-m.T)*(m.hi-m.lo);
     setV({a:px2(Math.min(d.x0,d.x1)),b:px2(Math.max(d.x0,d.x1)),lo:py2(Math.max(d.y0,d.y1)),hi:py2(Math.min(d.y0,d.y1))});redraw()});
@@ -579,6 +579,7 @@ function highlightCandleAt(ts){
   setStatus(`هایلایت روی چارت: کندلِ شروع ${utc(bar[0],true)} (زمان خام) — ناحیهٔ طلایی همان کندلی است که روی نمودار فرعی دابل-کلیک کردی.`,'state-ok');
 }
 $('resetSubZoom').onclick=()=>{if(pickedData)drawSubCharts(pickQuotes)};
+$('tickZoomBtn').onclick=()=>{zoomDragMode=!zoomDragMode;$('tickZoomBtn').classList.toggle('active',zoomDragMode);if(pickedData&&pickQuotes.length){drawTickChart();drawSpeedChart()}};
 function refreshStaleNote(){const el2=$('staleNote');if(!el2)return;const rs=(resultData&&resultData.replay_settings)||null;const bad=rs&&((rs.direction_lookback_ticks!=null&&Number($('ctDirN').value||4)!==Number(rs.direction_lookback_ticks))||(rs.cfar_window!=null&&Number($('cfarWindow').value||50)!==Number(rs.cfar_window))||(rs.cfar_guard!=null&&Number($('cfarGuard').value||5)!==Number(rs.cfar_guard))||(rs.cfar_alpha!=null&&Number($('cfarAlpha').value||3)!==Number(rs.cfar_alpha))||(rs.cfar_diff_threshold!=null&&Number($('ctDiffEntry').value||0)!==Number(rs.cfar_diff_threshold))||(rs.cfar_confirm_ticks!=null&&Number($('ctConfirm').value||1)!==Number(rs.cfar_confirm_ticks))||(rs.slope_mode!=null&&($('gradTradeOn').checked?'gradient':($('maTradeOn').checked?'ma':'none'))!==rs.slope_mode)||(rs.ma_period!=null&&Number($('maN').value||20)!==Number(rs.ma_period))||(rs.ma_grad_exit!=null?Number($('maGradExit').value||0)!==Number(rs.ma_grad_exit):String($('maGradExit').value||'').trim()!=='')||(rs.ma_grad_exit_on!=null&&Boolean($('maGradExitOn').checked)!==Boolean(rs.ma_grad_exit_on))||(rs.ma_grad_min!=null?Number($('maGradMin').value||0)!==Number(rs.ma_grad_min):$('maOn').checked)||(rs.ma_exit_period!=null&&Number($('maExitN').value||20)!==Number(rs.ma_exit_period))||(rs.ma_exit_on!=null&&Boolean($('maExitOn').checked)!==Boolean(rs.ma_exit_on))||(rs.ma_dir_align_entry!=null&&Boolean($('maDirAlign').checked)!==Boolean(rs.ma_dir_align_entry))||(rs.ma_exit_grad_min!=null?Number($('maExitGradMin').value||0)!==Number(rs.ma_exit_grad_min):String($('maExitGradMin').value||'').trim()!=='')||(rs.ma_exit_gate_on!=null&&Boolean($('maExitGateOn').checked)!==Boolean(rs.ma_exit_gate_on))||(rs.ma_exit_grad_lookback!=null?Number($('maExitGradN').value||0)!==Number(rs.ma_exit_grad_lookback):String($('maExitGradN').value||'').trim()!=='')||(rs.signal_source!=null&&($('maSignalOn').checked?'ma':'price')!==rs.signal_source));if(bad){el2.style.display='block';el2.textContent='\u26a0 خط و هاور با تنظیمات فعلی رسم میشوند؛ معاملات جدول با تنظیمات آخرین اجرا ساخته شده‌اند \u2014 برای هماهنگی دوباره اجرا کن.'}else{el2.style.display='none'}}
 ['cfarWindow','cfarGuard','cfarAlpha','ctDirN','ctDiffEntry','ctDiffExit','ctConfirm','maN','maGradMin','maGradExit','maGradExitOn','maSignalOn','maExitN','maExitOn','maDirAlign','maExitGateOn','maExitGradMin','maExitGradN'].forEach(id=>{const el2=$(id);if(el2)el2.addEventListener('input',()=>{refreshStaleNote();if(pickedData&&pickQuotes.length)drawTickChart()})});
 function renderPickTrades(j){
