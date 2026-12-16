@@ -647,3 +647,47 @@ def test_a_frozen_tick_is_measured_logged_and_written_to_state(tmp_path):
     assert state["feed"]["terminal_connected"] is False
     # and the engine's own last-bar decision travels with it
     assert "m5" in state["engine_snapshot"] and "h1" in state["engine_snapshot"]
+
+
+def test_the_live_loop_persists_the_feed_state_the_studio_reads(tmp_path):
+    """End to end: the running loop must write feed + engine_snapshot to state.json.
+
+    The Studio's champion_feed is only as good as this file, and it is written
+    from inside the loop — a method that is never called is the failure mode that
+    let 2026-12-15 pass with "4/4 RUNNING, 0 trades" and nothing in the log.
+    """
+    fixed = datetime(2026, 12, 15, 10, 13, tzinfo=timezone.utc).timestamp() + OFFSET
+
+    class _Frozen(_FakeMT5):
+        def tick(self, _symbol):
+            return {"time": fixed, "bid": 45000.0, "ask": 45001.0}
+
+        def account_info(self):
+            return {"login": 1, "trade_mode": "demo", "balance": 2455.02,
+                    "equity": 2455.02, "currency": "USD"}
+
+        def symbol_info(self, _s):
+            return {"digits": 2, "volume_min": 0.01, "volume_max": 300.0,
+                    "volume_step": 0.01, "trade_contract_size": 1.0,
+                    "trade_tick_size": 0.01, "trade_tick_value": 0.01,
+                    "point": 0.01, "bid": 45000.0, "ask": 45010.0,
+                    "currency_profit": "USD"}
+
+        def positions(self):
+            return []
+
+    (tmp_path / "layout.json").write_text(json.dumps(
+        {"candles": {"2": 7.0}, "bad_buckets": {"London": [], "NewYork": []},
+         "engine_capital_usd": 2455.02, "clock_fix": "x"}), encoding="utf-8")
+    a = argparse.Namespace(symbol="BITCOIN_i", state_dir=str(tmp_path),
+                           magic_mother=1, magic_child=2, max_spread=0.0,
+                           no_chain=False, history_csv="", layout_file="",
+                           refresh_layout=False, capital=0, risk=1.5,
+                           min_h1_atr=0.0, dry_run=True, commission=0.0,
+                           max_loops=2, poll=0.02, layout_only=False,
+                           warmup_bars=5, ea_wait=0.3)
+    clt.LiveTrader(_Frozen(), a).run(max_loops=2)
+    state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
+    assert state["feed"]["last_tick_utc"] == "2026-12-15T10:13:00Z"
+    assert state["feed"]["terminal_connected"] is None       # EA said nothing
+    assert "engine_snapshot" in state
