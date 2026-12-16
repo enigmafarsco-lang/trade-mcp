@@ -638,6 +638,7 @@ def replay_tick_stream(
     slope_mode: str = "gradient",
     ma_period: int = 20,
     ma_grad_min: float | None = None,
+    ma_grad_max: float | None = None,
     ma_grad_exit: float | None = None,
     ma_grad_exit_on: bool = False,
     ma_exit_period: int | None = None,
@@ -711,6 +712,13 @@ def replay_tick_stream(
             raise ValueError("ma_grad_min must be a number >= 0 or None") from exc
         if ma_grad_min != ma_grad_min or ma_grad_min < 0:
             raise ValueError("ma_grad_min must be a number >= 0 or None")
+    if ma_grad_max is not None:
+        try:
+            ma_grad_max = float(ma_grad_max)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("ma_grad_max must be a number >= 0 or None") from exc
+        if ma_grad_max != ma_grad_max or ma_grad_max < 0:
+            raise ValueError("ma_grad_max must be a number >= 0 or None")
     if ma_grad_exit is not None:
         try:
             ma_grad_exit = float(ma_grad_exit)
@@ -789,6 +797,7 @@ def replay_tick_stream(
             "slope_mode": slope_mode,
             "ma_period": ma_period,
             "ma_grad_min": ma_grad_min,
+            "ma_grad_max": ma_grad_max,
             "ma_grad_exit": ma_grad_exit,
             "ma_grad_exit_on": ma_grad_exit_on,
             "ma_exit_period": exit_period,
@@ -888,6 +897,8 @@ def replay_tick_stream(
                 side = "buy" if diff > 0 else "sell"
             if ma_grad_min is not None and (ma_grad is None or abs(ma_grad) <= ma_grad_min):
                 continue  # MA-gradient gate: |gradient of the MA chart| must exceed ma_grad_min
+            if ma_grad_max is not None and (ma_grad is None or abs(ma_grad) > ma_grad_max):
+                continue  # MA-gradient ceiling: |gradient of the MA chart| must stay within ma_grad_max
             if ma_exit_gate_on and ma_exit_grad_min is not None and (
                 ma_grad_x is None or abs(ma_grad_x) <= ma_exit_grad_min
             ):
@@ -1003,6 +1014,7 @@ def replay_one_candle(
     slope_mode: str = "gradient",
     ma_period: int = 20,
     ma_grad_min: float | None = None,
+    ma_grad_max: float | None = None,
     ma_grad_exit: float | None = None,
     ma_grad_exit_on: bool = False,
     ma_exit_period: int | None = None,
@@ -1063,6 +1075,7 @@ def replay_one_candle(
             slope_mode=slope_mode,
             ma_period=ma_period,
             ma_grad_min=ma_grad_min,
+            ma_grad_max=ma_grad_max,
             ma_grad_exit=ma_grad_exit,
             ma_exit_period=ma_exit_period,
             ma_exit_on=ma_exit_on,
@@ -1367,8 +1380,44 @@ def selection_payload(
     }
 
 
+def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
+    """Map a parsed settings dict onto replay_tick_stream kwargs (tick-second mode).
+
+    One shared mapping so the tick trades stream and the "speed" trades stream
+    (speed_settings) both read their own numbers from their own settings dict.
+    """
+    return {
+        "cfar_diff_threshold": float(settings.get("cfar_diff_threshold") or 0),
+        "cfar_exit_diff_threshold": settings.get("cfar_exit_diff_threshold"),
+        "cfar_window": int(settings.get("cfar_window") or 50),
+        "cfar_guard": 5 if settings.get("cfar_guard") is None else int(settings.get("cfar_guard")),
+        "cfar_alpha": float(settings.get("cfar_alpha") or 3),
+        "cfar_thresholds": settings.get("cfar_thresholds"),
+        "direction_lookback_ticks": int(settings.get("direction_lookback_ticks") or 4),
+        "cfar_confirm_ticks": int(settings.get("cfar_confirm_ticks") or 1),
+        "slope_mode": str(settings.get("slope_mode") or "gradient"),
+        "ma_period": int(settings.get("ma_period") or 20),
+        "signal_source": str(settings.get("signal_source") or "price"),
+        "ma_grad_min": (float(settings["ma_grad_min"]) if settings.get("ma_grad_min") is not None else None),
+        "ma_grad_max": (float(settings["ma_grad_max"]) if settings.get("ma_grad_max") is not None else None),
+        "ma_grad_exit": (float(settings["ma_grad_exit"]) if settings.get("ma_grad_exit") is not None else None),
+        "ma_exit_period": (int(settings["ma_exit_period"]) if settings.get("ma_exit_period") is not None else None),
+        "ma_exit_on": bool(settings.get("ma_exit_on", True)),
+        "ma_dir_align_entry": bool(settings.get("ma_dir_align_entry", False)),
+        "ma_exit_grad_min": (float(settings["ma_exit_grad_min"]) if settings.get("ma_exit_grad_min") is not None else None),
+        "ma_exit_gate_on": bool(settings.get("ma_exit_gate_on", False)),
+        "ma_exit_grad_lookback": (int(settings["ma_exit_grad_lookback"]) if settings.get("ma_exit_grad_lookback") is not None else None),
+        "ma_grad_exit_on": bool(settings.get("ma_grad_exit_on", False)),
+        "lot": float(settings.get("lot", 0.01)),
+        "usd_per_price_unit_per_lot": float(settings.get("usd_per_price_unit_per_lot", 100.0)),
+        "commission_round_turn_per_lot": float(settings.get("commission_round_turn_per_lot", 0.0)),
+    }
+
+
 def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dict[str, Any]:
     settings = _with_cfar_thresholds(ticks, settings)
+    tick_enabled = bool(settings.pop("tick_enabled", True))
+    speed_settings = settings.pop("speed_settings", None)
     candles = aggregate_ticks(ticks, seconds)
     if len(candles) < 16:
         raise ValueError("not enough complete candles: need at least 16 (14 prior bars plus a test candle)")
@@ -1377,38 +1426,25 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
     if cfar_tick_mode:
         # Pure tick-second strategy: trade the raw quote stream once; the
         # candles below are display-only and no candle/window rule applies.
-        tick_result = replay_tick_stream(
-            ticks,
-            cfar_diff_threshold=float(settings.get("cfar_diff_threshold") or 0),
-            cfar_exit_diff_threshold=settings.get("cfar_exit_diff_threshold"),
-            cfar_window=int(settings.get("cfar_window") or 50),
-            cfar_guard=5 if settings.get("cfar_guard") is None else int(settings.get("cfar_guard")),
-            cfar_alpha=float(settings.get("cfar_alpha") or 3),
-            cfar_thresholds=settings.get("cfar_thresholds"),
-            direction_lookback_ticks=int(settings.get("direction_lookback_ticks") or 4),
-            cfar_confirm_ticks=int(settings.get("cfar_confirm_ticks") or 1),
-            slope_mode=str(settings.get("slope_mode") or "gradient"),
-            ma_period=int(settings.get("ma_period") or 20),
-            signal_source=str(settings.get("signal_source") or "price"),
-            ma_grad_min=(float(settings["ma_grad_min"]) if settings.get("ma_grad_min") is not None else None),
-            ma_grad_exit=(float(settings["ma_grad_exit"]) if settings.get("ma_grad_exit") is not None else None),
-            ma_exit_period=(int(settings["ma_exit_period"]) if settings.get("ma_exit_period") is not None else None),
-            ma_exit_on=bool(settings.get("ma_exit_on", True)),
-            ma_dir_align_entry=bool(settings.get("ma_dir_align_entry", False)),
-            ma_exit_grad_min=(float(settings["ma_exit_grad_min"]) if settings.get("ma_exit_grad_min") is not None else None),
-            ma_exit_gate_on=bool(settings.get("ma_exit_gate_on", False)),
-            ma_exit_grad_lookback=(int(settings["ma_exit_grad_lookback"]) if settings.get("ma_exit_grad_lookback") is not None else None),
-            ma_grad_exit_on=bool(settings.get("ma_grad_exit_on", False)),
-            lot=float(settings.get("lot", 0.01)),
-            usd_per_price_unit_per_lot=float(settings.get("usd_per_price_unit_per_lot", 100.0)),
-            commission_round_turn_per_lot=float(settings.get("commission_round_turn_per_lot", 0.0)),
-            timeframe_seconds=seconds,
-        )
+        streams: dict[str, Any] = {"tick": None, "speed": None}
+        merged_trades: list[dict[str, Any]] = []
+        if tick_enabled:
+            tick_result = replay_tick_stream(ticks, **_tick_stream_kwargs(settings), timeframe_seconds=seconds)
+            streams["tick"] = tick_result["summary"]
+            merged_trades.extend({**trade, "stream": "tick"} for trade in tick_result["trades"])
+        if speed_settings:
+            speed_cfg = _with_cfar_thresholds(ticks, dict(speed_settings))
+            speed_result = replay_tick_stream(ticks, **_tick_stream_kwargs(speed_cfg), timeframe_seconds=seconds)
+            streams["speed"] = speed_result["summary"]
+            merged_trades.extend({**trade, "stream": "speed"} for trade in speed_result["trades"])
+        merged_trades.sort(key=lambda trade: float(trade.get("entry_ts") or 0.0))
         for body_model in ("absolute", "range_ratio"):
             for stop_model in ("bar_extreme", "prior_atr"):
                 variants.append({
                     "key": f"{body_model}__{stop_model}", "body_model": body_model,
-                    "stop_model": stop_model, "summary": tick_result["summary"], "trades": tick_result["trades"],
+                    "stop_model": stop_model,
+                    "summary": streams["tick"] if streams["tick"] is not None else (streams["speed"] or {}),
+                    "trades": merged_trades,
                 })
     else:
         for body_model in ("absolute", "range_ratio"):
@@ -1428,6 +1464,10 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
         "cfar_tick_mode": cfar_tick_mode,
         "replay_settings": _jsonable_settings(settings),
     }
+    if cfar_tick_mode:
+        out["streams"] = streams
+        out["replay_settings"]["tick_enabled"] = tick_enabled
+        out["replay_settings"]["speed_settings"] = _jsonable_settings(speed_settings) if speed_settings else None
     if settings.get("cfar_trade_enabled") and settings.get("cfar_thresholds") is not None:
         thr = settings["cfar_thresholds"]
         diffs: list[float] = []
@@ -1499,6 +1539,7 @@ def report_matrix(
             ma_period=int(base.get("ma_period") or 20),
             signal_source=str(base.get("signal_source") or "price"),
             ma_grad_min=(float(base["ma_grad_min"]) if base.get("ma_grad_min") is not None else None),
+            ma_grad_max=(float(base["ma_grad_max"]) if base.get("ma_grad_max") is not None else None),
             ma_grad_exit=(float(base["ma_grad_exit"]) if base.get("ma_grad_exit") is not None else None),
             ma_exit_period=(int(base["ma_exit_period"]) if base.get("ma_exit_period") is not None else None),
             ma_exit_on=bool(base.get("ma_exit_on", True)),

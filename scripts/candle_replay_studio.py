@@ -84,6 +84,7 @@ def _parse_settings(payload: dict) -> dict:
         "slope_mode": str(payload.get("slope_mode") or "gradient"),
         "signal_source": str(payload.get("signal_source") or "price"),
         "ma_grad_min": (float(payload["ma_grad_min"]) if payload.get("ma_grad_min") is not None else None),
+        "ma_grad_max": (float(payload["ma_grad_max"]) if payload.get("ma_grad_max") is not None else None),
         "ma_grad_exit": (float(payload["ma_grad_exit"]) if payload.get("ma_grad_exit") is not None else None),
         "ma_period": (
             int(payload["ma_period"])
@@ -290,7 +291,13 @@ class Handler(BaseHTTPRequestHandler):
                 if timeframe not in TIMEFRAMES:
                     raise ValueError("unsupported timeframe")
                 settings = _parse_settings(payload)
-                result = timeframe_matrix(State.ticks, seconds=TIMEFRAMES[timeframe], **settings)
+                stream_extra = {}
+                if "tick_enabled" in payload:
+                    stream_extra["tick_enabled"] = bool(payload.get("tick_enabled"))
+                speed_payload = payload.get("speed_settings")
+                if isinstance(speed_payload, dict) and speed_payload:
+                    stream_extra["speed_settings"] = _parse_settings(speed_payload)
+                result = timeframe_matrix(State.ticks, seconds=TIMEFRAMES[timeframe], **settings, **stream_extra)
                 State.last_replay = result
                 State.last_seconds = TIMEFRAMES[timeframe]
                 result.update({"timeframe": timeframe, "filename": State.filename, "source_files": State.source_files, "orders": 0})

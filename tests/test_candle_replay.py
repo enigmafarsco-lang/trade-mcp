@@ -20,6 +20,7 @@ from trade_mcp.candle_replay import (
     replay_one_candle,
     replay_tick_stream,
     selection_payload,
+    timeframe_matrix,
 )
 
 
@@ -1463,3 +1464,47 @@ def test_ma_grad_exit_checkbox_gates_decay():
     assert any(t["reason"] == "ma_grad_exit" for t in on["trades"])
     with pytest.raises(ValueError):
         replay_tick_stream(_ma_grad_exit_ticks(), ma_grad_exit_on="yes", **_MA_GRAD_EXIT_KW)
+
+
+def test_ma_grad_max_caps_entry_gradient():
+    """ma_grad_max is the entry ceiling: an entry needs its |gradient| inside
+    the band (above ma_grad_min, at most ma_grad_max); a gradient-less tick is
+    outside the band too, so any cap also blocks pre-warmup entries."""
+    mids = [100, 101, 102, 103, 102.9, 102.7, 102.6, 102.4, 102.1, 101.8]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    kw = dict(cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.25,
+              cfar_window=3, cfar_guard=0, cfar_alpha=1.5,
+              direction_lookback_ticks=2, cfar_confirm_ticks=1,
+              slope_mode="gradient", ma_period=3, signal_source="price")
+    open_run = replay_tick_stream(ticks, **kw)
+    assert len(open_run["trades"]) == 2
+    assert replay_tick_stream(ticks, ma_grad_max=0.05, **kw)["trades"] == []
+    roomy = replay_tick_stream(ticks, ma_grad_max=5.0, **kw)
+    assert len(roomy["trades"]) == 1
+    assert roomy["trades"][0]["entry_ma_grad"] is not None
+    assert abs(roomy["trades"][0]["entry_ma_grad"]) <= 5.0
+    with pytest.raises(ValueError):
+        replay_tick_stream(ticks, ma_grad_max=-1, **kw)
+
+
+def test_timeframe_matrix_runs_tick_and_speed_streams():
+    """The speed trades section is a second independent run with its own MA/CFAR
+    numbers; its trades are tagged stream='speed' and merged time-ordered with
+    the tick trades, and tick_enabled=False leaves only the speed stream."""
+    mids = [100, 101, 102, 103, 102.9, 102.7, 102.6, 102.4, 102.1, 101.8,
+            101.6, 101.5, 101.6, 101.9, 102.3, 102.8, 103.2, 103.4, 103.3, 103.0]
+    ticks = [Tick(ts=1700000000 + i * 61, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    base = dict(cfar_trade_enabled=True, cfar_diff_threshold=0.5,
+                cfar_exit_diff_threshold=0.25, cfar_window=3, cfar_guard=0,
+                cfar_alpha=1.5, direction_lookback_ticks=2, cfar_confirm_ticks=1,
+                slope_mode="gradient", ma_period=3, signal_source="price")
+    speed = dict(base, ma_period=2)
+    out = timeframe_matrix(ticks, seconds=60, tick_enabled=True, speed_settings=speed, **base)
+    trades = out["variants"][0]["trades"]
+    assert out["streams"]["tick"] is not None and out["streams"]["speed"] is not None
+    assert {t["stream"] for t in trades} == {"tick", "speed"}
+    assert [float(t["entry_ts"]) for t in trades] == sorted(float(t["entry_ts"]) for t in trades)
+    assert out["replay_settings"]["speed_settings"] is not None
+    only_speed = timeframe_matrix(ticks, seconds=60, tick_enabled=False, speed_settings=speed, **base)
+    assert only_speed["streams"]["tick"] is None
+    assert {t["stream"] for t in only_speed["variants"][0]["trades"]} == {"speed"}
