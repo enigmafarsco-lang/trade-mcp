@@ -1379,3 +1379,46 @@ def test_studio_parse_settings_passes_ma_exit_gate_keys():
     assert out["ma_exit_grad_min"] == 1.25 and out["ma_exit_gate_on"] is True
     out2 = mod._parse_settings({})
     assert out2["ma_exit_grad_min"] is None and out2["ma_exit_gate_on"] is False
+
+
+def test_ma_exit_grad_lookback_smooths_flip():
+    """The exit-flip gradient can be taken over more points so brief sign
+    flickers of the ma2 direction no longer close the trade."""
+    mids = [100.0, 99.0, 98.0, 97.0, 96.0, 96.8, 97.4, 95.0, 94.0, 93.0, 92.0]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    flat_line = [100.0] * len(ticks)
+    kw = dict(cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+              cfar_thresholds=flat_line, slope_mode="ma", ma_period=2,
+              ma_exit_period=2, ma_exit_on=True, direction_lookback_ticks=1)
+    # default (empty box): the 2-point price slope turns positive at the
+    # brief blip (ticks 5-6) and the sell trade closes there
+    base = replay_tick_stream(ticks, **kw)
+    assert len(base["trades"]) == 2
+    t = base["trades"][0]
+    assert t["reason"] == "ma_flip" and t["exit_ts"] == 1700000006
+    assert t["ma_exit_grad_lookback"] is None
+    # N=1: the 1-point ma2-chart gradient still flips at the blip
+    one = replay_tick_stream(ticks, ma_exit_grad_lookback=1, **kw)
+    assert one["trades"][0]["reason"] == "ma_flip" and one["trades"][0]["exit_ts"] == 1700000006
+    # N=4: the 4-point ma2-chart gradient stays negative through the blip
+    smooth = replay_tick_stream(ticks, ma_exit_grad_lookback=4, **kw)
+    assert len(smooth["trades"]) == 1
+    t2 = smooth["trades"][0]
+    assert t2["reason"] == "data_end" and t2["exit_ts"] == 1700000010
+    assert t2["ma_exit_grad_lookback"] == 4
+
+
+def test_ma_exit_grad_lookback_validation():
+    with pytest.raises(ValueError):
+        replay_tick_stream(_ma_grad_exit_ticks(), ma_exit_grad_lookback=0, **_MA_GRAD_EXIT_KW)
+
+
+def test_studio_parse_settings_passes_ma_exit_grad_lookback():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "candle_replay_studio", "scripts/candle_replay_studio.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    out = mod._parse_settings({"ma_exit_grad_lookback": 5})
+    assert out["ma_exit_grad_lookback"] == 5
+    assert mod._parse_settings({})["ma_exit_grad_lookback"] is None

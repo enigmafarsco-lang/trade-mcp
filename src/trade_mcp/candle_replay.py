@@ -644,6 +644,7 @@ def replay_tick_stream(
     ma_dir_align_entry: bool = False,
     ma_exit_grad_min: float | None = None,
     ma_exit_gate_on: bool = False,
+    ma_exit_grad_lookback: int | None = None,
     signal_source: str = "price",
     lot: float = 0.01,
     usd_per_price_unit_per_lot: float = 100.0,
@@ -733,6 +734,12 @@ def replay_tick_stream(
             raise ValueError("ma_exit_grad_min must be a number >= 0 or None")
     if not isinstance(ma_exit_gate_on, bool):
         raise ValueError("ma_exit_gate_on must be a boolean")
+    if ma_exit_grad_lookback is not None and (
+        isinstance(ma_exit_grad_lookback, bool)
+        or not isinstance(ma_exit_grad_lookback, int)
+        or ma_exit_grad_lookback < 1
+    ):
+        raise ValueError("ma_exit_grad_lookback must be an integer >= 1 or None")
     exit_period = ma_period if ma_exit_period is None else ma_exit_period
     if lot <= 0 or usd_per_price_unit_per_lot <= 0 or commission_round_turn_per_lot < 0:
         raise ValueError("lot and contract value must be positive; commission cannot be negative")
@@ -785,6 +792,7 @@ def replay_tick_stream(
             "ma_dir_align_entry": ma_dir_align_entry,
             "ma_exit_grad_min": ma_exit_grad_min,
             "ma_exit_gate_on": ma_exit_gate_on,
+            "ma_exit_grad_lookback": ma_exit_grad_lookback,
             "signal_source": signal_source,
             "entry_instant_speed": None, "entry_avg_speed": None,
             "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
@@ -845,6 +853,18 @@ def replay_tick_stream(
             _mxg = _ma_at(i - direction_lookback_ticks, exit_period)
             if _mx is not None and _mxg is not None:
                 ma_grad_x = _mx - _mxg
+        # direction quantity of the exit MA used by the flip ("ma_flip") and
+        # recorded as exit_ma_slope: the ma2-chart gradient taken over
+        # ma_exit_grad_lookback points when set (smooths brief sign flickers),
+        # otherwise the old per-exit-period price slope (ma_slope_x).
+        ma_dir_x: float | None = ma_slope_x
+        if ma_exit_grad_lookback is not None:
+            ma_dir_x = None
+            if i >= exit_period - 1 + ma_exit_grad_lookback:
+                _mxn = _ma_at(i, exit_period)
+                _mxn0 = _ma_at(i - ma_exit_grad_lookback, exit_period)
+                if _mxn is not None and _mxn0 is not None:
+                    ma_dir_x = _mxn - _mxn0
         if open_tick is None:
             if abs(diff) >= cfar_diff_threshold and diff != 0:
                 run_sign = 1 if diff > 0 else -1
@@ -895,20 +915,20 @@ def replay_tick_stream(
             # difference: the situation reversed -> close immediately
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
                         tick.bid if side == "buy" else tick.ask, "line_cross", entry_momentum,
-                        grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
+                        grad, entry_grad_val, entry_ma_val, ma_dir_x, entry_ma_grad_val, ma_grad_x)
             open_tick = None
             continue
         if abs(diff) < exit_thr:
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
                         tick.bid if side == "buy" else tick.ask, "stop", entry_momentum,
-                        grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
+                        grad, entry_grad_val, entry_ma_val, ma_dir_x, entry_ma_grad_val, ma_grad_x)
             open_tick = None
             continue
         if ma_exit_on and ma_grad_exit is not None and ma_grad_x is not None and abs(ma_grad_x) < ma_grad_exit:
             # the MA gradient decayed below the exit box -> close ("ma_grad_exit")
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
                         tick.bid if side == "buy" else tick.ask, "ma_grad_exit", entry_momentum,
-                        grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
+                        grad, entry_grad_val, entry_ma_val, ma_dir_x, entry_ma_grad_val, ma_grad_x)
             open_tick = None
             continue
         if slope_mode == "gradient":
@@ -916,8 +936,8 @@ def replay_tick_stream(
                     ((grad > 0 and entry_momentum < 0) or (grad < 0 and entry_momentum > 0)))
             flip_reason = "gradient_flip"
         elif slope_mode == "ma":
-            flip = (ma_exit_on and ma_slope_x is not None and ma_slope_x != 0 and
-                    ((ma_slope_x > 0 and entry_momentum < 0) or (ma_slope_x < 0 and entry_momentum > 0)))
+            flip = (ma_exit_on and ma_dir_x is not None and ma_dir_x != 0 and
+                    ((ma_dir_x > 0 and entry_momentum < 0) or (ma_dir_x < 0 and entry_momentum > 0)))
             flip_reason = "ma_flip"
         else:
             flip = False
@@ -926,7 +946,7 @@ def replay_tick_stream(
             # the active slope reversed sign: the trend flipped -> close fast
             close_trade(open_tick, open_price, open_pos, side, stop, tick,
                         tick.bid if side == "buy" else tick.ask, flip_reason, entry_momentum,
-                        grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
+                        grad, entry_grad_val, entry_ma_val, ma_dir_x, entry_ma_grad_val, ma_grad_x)
             open_tick = None
     if open_tick is not None and side is not None:
         last = ticks[-1]
@@ -942,9 +962,17 @@ def replay_tick_stream(
                 last_ma_grad = _lmi - _lmg
         if len(ticks) > ma_period:
             last_ma = ((last.bid + last.ask) / 2.0 - mids_all[-1 - ma_period]) / ma_period
+        last_dir_x = last_ma
+        if ma_exit_grad_lookback is not None:
+            last_dir_x = None
+            if len(ticks) >= exit_period - 1 + ma_exit_grad_lookback:
+                _lmx = _ma_at(len(ticks) - 1, exit_period)
+                _lmx0 = _ma_at(len(ticks) - 1 - ma_exit_grad_lookback, exit_period)
+                if _lmx is not None and _lmx0 is not None:
+                    last_dir_x = _lmx - _lmx0
         close_trade(open_tick, open_price, open_pos, side, stop, last,
                     last.bid if side == "buy" else last.ask, "data_end", entry_momentum,
-                    last_grad, entry_grad_val, entry_ma_val, last_ma, entry_ma_grad_val, last_ma_grad)
+                    last_grad, entry_grad_val, entry_ma_val, last_dir_x, entry_ma_grad_val, last_ma_grad)
     return {"trades": trades, "summary": _summary(trades)}
 
 
@@ -983,6 +1011,7 @@ def replay_one_candle(
     ma_dir_align_entry: bool = False,
     ma_exit_grad_min: float | None = None,
     ma_exit_gate_on: bool = False,
+    ma_exit_grad_lookback: int | None = None,
     timeframe_seconds: int | None = None,
 ) -> dict[str, Any]:
     """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks.
@@ -1041,6 +1070,7 @@ def replay_one_candle(
             ma_dir_align_entry=ma_dir_align_entry,
             ma_exit_grad_min=ma_exit_grad_min,
             ma_exit_gate_on=ma_exit_gate_on,
+            ma_exit_grad_lookback=ma_exit_grad_lookback,
             lot=lot,
             usd_per_price_unit_per_lot=usd_per_price_unit_per_lot,
             commission_round_turn_per_lot=commission_round_turn_per_lot,
@@ -1367,6 +1397,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             ma_dir_align_entry=bool(settings.get("ma_dir_align_entry", False)),
             ma_exit_grad_min=(float(settings["ma_exit_grad_min"]) if settings.get("ma_exit_grad_min") is not None else None),
             ma_exit_gate_on=bool(settings.get("ma_exit_gate_on", False)),
+            ma_exit_grad_lookback=(int(settings["ma_exit_grad_lookback"]) if settings.get("ma_exit_grad_lookback") is not None else None),
             lot=float(settings.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(settings.get("usd_per_price_unit_per_lot", 100.0)),
             commission_round_turn_per_lot=float(settings.get("commission_round_turn_per_lot", 0.0)),
@@ -1473,6 +1504,7 @@ def report_matrix(
             ma_dir_align_entry=bool(base.get("ma_dir_align_entry", False)),
             ma_exit_grad_min=(float(base["ma_exit_grad_min"]) if base.get("ma_exit_grad_min") is not None else None),
             ma_exit_gate_on=bool(base.get("ma_exit_gate_on", False)),
+            ma_exit_grad_lookback=(int(base["ma_exit_grad_lookback"]) if base.get("ma_exit_grad_lookback") is not None else None),
             lot=float(base.get("lot", 0.01)),
             usd_per_price_unit_per_lot=float(base.get("usd_per_price_unit_per_lot", 100.0)),
             commission_round_turn_per_lot=float(base.get("commission_round_turn_per_lot", 0.0)),
