@@ -2147,3 +2147,77 @@ def test_champion_feed_summary_reads_the_engine_state_and_flags_a_frozen_feed(tm
     assert row["m5_status"] == "flat_no_signal"
     assert row["h1_status"] == "outside_london_4utc"
     assert "BITCOIN_i" in out["dead_symbols"]
+
+
+def _seed_frozen_feed(tmp_path: Path, frozen: float) -> None:
+    """Give every champion state.json a ``feed`` block with the frozen seconds."""
+    from trade_mcp.studio_app import CHAMPION_ENGINE_SPECS
+
+    for spec in CHAMPION_ENGINE_SPECS:
+        d = tmp_path / "champions-offline" / spec["state_subdir"]
+        d.mkdir(parents=True, exist_ok=True)
+        state = {}
+        if (d / "state.json").exists():
+            try:
+                state = json.loads((d / "state.json").read_text(encoding="utf-8"))
+            except Exception:                                    # noqa: BLE001
+                state = {}
+        state.setdefault("feed", {})["frozen_seconds"] = frozen
+        (d / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+
+def test_auto_restart_fires_once_when_the_feed_is_frozen(tmp_path: Path, monkeypatch, capsys) -> None:
+    """A dead feed is only restated, never silently tolerated.
+
+    ``terminal_connected: False`` alone is a snapshot, not proof, so the Studio
+    also requires the engines' own frozen_seconds. Then it restarts the terminal
+    once per cooldown and prints the verdict (2026-12-15: 4/4 RUNNING, 0 trades
+    for hours while the last tick was 10:13Z).
+    """
+    import trade_mcp.studio_app as app
+
+    _seed_frozen_feed(tmp_path, 1500.0)
+    app._RESTART_TERMINAL_AT = 0.0
+    calls: list[dict] = []
+    monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
+                        lambda **kw: calls.append(kw) or {"ok": True, "killed": [{"pid": 1}]})
+    first = app._maybe_restart_terminal(tmp_path)
+    assert first and first.get("ok") is True
+    assert calls and "pid" in (first["killed"][0])
+    assert "auto restart_mt5" in capsys.readouterr().out
+    # The cooldown keeps it from killing the terminal every second.
+    assert app._maybe_restart_terminal(tmp_path) is None
+    assert len(calls) == 1
+
+
+def test_auto_restart_is_not_triggered_by_a_live_feed(tmp_path: Path, monkeypatch) -> None:
+    """A quiet market is not a reason to kill the terminal."""
+    import trade_mcp.studio_app as app
+
+    _seed_frozen_feed(tmp_path, 0.0)
+    app._RESTART_TERMINAL_AT = 0.0
+    monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
+                        lambda **kw: pytest.fail("the terminal was restarted with a live feed"))
+    assert app._maybe_restart_terminal(tmp_path) is None
+
+
+def test_broker_clock_restarts_the_terminal_when_the_ea_is_disconnected(tmp_path: Path, monkeypatch) -> None:
+    """The EA answering is not the same as the terminal being connected to the broker.
+
+    The frozen-feed check lives behind this branch, so the wiring is asserted:
+    EA connected + ``terminal_connected: False`` + a frozen engine -> the
+    terminal restart verdict comes back on ``ea["terminal_restart"]``.
+    """
+    import trade_mcp.broker_clock as bc
+    import trade_mcp.studio_app as app
+
+    _seed_frozen_feed(tmp_path, 1500.0)
+    app._RESTART_TERMINAL_AT = 0.0
+    monkeypatch.setattr(bc, "resolve_files_dir", lambda root: tmp_path)
+    monkeypatch.setattr(bc, "probe_ea_cached", lambda files_dir: {"ea_connected": True})
+    monkeypatch.setattr(bc, "read_status", lambda files_dir: {"terminal_connected": False})
+    monkeypatch.setattr(bc, "time_row", lambda now, server_offset=0.0: {"srv": 0})
+    monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
+                        lambda **kw: {"ok": True, "killed": [{"pid": 7}]})
+    out = app.champion_broker_clock(tmp_path)
+    assert out["ea"].get("terminal_restart", {}).get("ok") is True

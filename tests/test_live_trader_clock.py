@@ -11,6 +11,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -628,7 +629,19 @@ def test_a_frozen_tick_is_measured_logged_and_written_to_state(tmp_path):
     t._track_feed({"time": fixed})
     assert t.feed["frozen_seconds"] >= 119.0
     assert "market data frozen" in (tmp_path / "trader.log").read_text()
+    # the EA's own flag (file bridge: ea_hello IS status.json) reaches the state
+    mt5.status = lambda: {"ea_hello": {"terminal_connected": False,
+                                        "server_epoch": time.time() + OFFSET}}
+    t._last_status_check = 0.0
+    t._track_feed({"time": fixed})
+    assert t.feed["terminal_connected"] is False
+    t.eng = SimpleNamespace(last_snapshot={
+        "m5": {"status": "flat_no_signal", "bar_utc": "2026-12-15T10:10:00Z"},
+        "h1": {"status": "outside_london_4utc", "bar_utc": "2026-12-15T10:00:00Z"}})
     t._persist_status()
     state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
     assert state["feed"]["frozen_seconds"] >= 119.0
     assert state["feed"]["last_tick_utc"] == "2026-12-15T10:13:00Z"
+    assert state["feed"]["terminal_connected"] is False
+    # and the engine's own last-bar decision travels with it
+    assert "m5" in state["engine_snapshot"] and "h1" in state["engine_snapshot"]

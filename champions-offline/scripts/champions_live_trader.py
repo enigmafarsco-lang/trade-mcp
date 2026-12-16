@@ -417,7 +417,13 @@ class LiveTrader:
                 st = self.mt5.status() or {}
             except Exception:                               # noqa: BLE001
                 st = {}
-            conn = (st.get("ea_hello") or {}).get("terminal_connected")
+            # FileBridge puts the EA's status.json at ``ea_hello``; the native
+            # bridge puts the same flag there. Read both, so neither transport
+            # silently reports "unknown" while the terminal is disconnected.
+            hello = st.get("ea_hello") if isinstance(st.get("ea_hello"), dict) else {}
+            conn = hello.get("terminal_connected")
+            if conn is None:
+                conn = st.get("terminal_connected")
             self.feed["terminal_connected"] = conn
             if conn is False and time.time() - self._feed_status_warn_at >= 300.0:
                 self._feed_status_warn_at = time.time()
