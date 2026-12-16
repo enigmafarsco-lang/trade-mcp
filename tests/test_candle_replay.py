@@ -1558,3 +1558,32 @@ def test_ma_mode_direction_follows_displayed_gradient():
     assert t2["entry_ma_grad"] is not None and t2["entry_ma_grad"] < 0
     assert t2["entry_ma_slope"] is not None and t2["entry_ma_slope"] > 0
     assert t2["side"] == "sell"
+
+
+def test_invert_direction_trades_the_opposite_side():
+    """«معامله عکس روند»: whatever direction the engine detects, the trade takes
+    the opposite side; the record flags it and the exit-flip still closes at the
+    detected trend's reversal (where the counter-trend bet takes its profit)."""
+    mids = [100.0, 101.0, 102.0, 102.0, 102.0, 101.5]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    hug = list(mids[:5]) + [100.0]
+    kw = dict(cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+              cfar_thresholds=hug, slope_mode="ma", ma_period=3,
+              direction_lookback_ticks=2)
+    base = replay_tick_stream(ticks, **kw)
+    assert base["trades"][0]["side"] == "buy" and base["trades"][0]["invert_direction"] is False
+    inv = replay_tick_stream(ticks, invert_direction=True, **kw)
+    assert len(inv["trades"]) == 1
+    t = inv["trades"][0]
+    assert t["side"] == "sell" and t["invert_direction"] is True
+    assert t["entry_ma_grad"] is not None and t["entry_ma_grad"] > 0
+    mids2 = [100.0, 100.0, 100.0, 101.0, 101.0, 101.0, 102.0, 102.0, 101.0, 100.6,
+             100.3, 100.26, 100.25]
+    ticks2 = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids2)]
+    flat = [100.0] * len(ticks2)
+    r2 = replay_tick_stream(
+        ticks2, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+        cfar_thresholds=flat, slope_mode="ma", ma_period=3, invert_direction=True)
+    assert len(r2["trades"]) == 1
+    t2 = r2["trades"][0]
+    assert t2["side"] == "sell" and t2["reason"] == "ma_flip"

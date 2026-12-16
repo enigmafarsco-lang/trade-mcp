@@ -649,6 +649,7 @@ def replay_tick_stream(
     ma_exit_gate_on: bool = False,
     ma_exit_grad_lookback: int | None = None,
     signal_source: str = "price",
+    invert_direction: bool = False,
     lot: float = 0.01,
     usd_per_price_unit_per_lot: float = 100.0,
     commission_round_turn_per_lot: float = 0.0,
@@ -787,6 +788,7 @@ def replay_tick_stream(
             "id": len(trades) + 1,
             "candle_ts": (int(entry_tick.ts) // timeframe_seconds) * timeframe_seconds,
             "entry_ts": entry_tick.ts, "exit_ts": exit_tick.ts, "side": side,
+            "invert_direction": invert_direction,
             "entry": round(entry_price, 5), "stop": round(stop, 5), "exit": round(float(exit_price), 5),
             "reason": reason, "body_model": "tick_cfar", "stop_model": "tick_cfar",
             "gross_usd": round(gross_usd, 4), "commission_usd": round(commission, 4),
@@ -920,6 +922,8 @@ def replay_tick_stream(
                 or (ma_grad > 0) != (ma_grad_x > 0)
             ):
                 continue  # entry condition: both MA gradients must point the same way
+            if invert_direction:
+                side = "sell" if side == "buy" else "buy"
             open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
             entry_momentum = entry_slope
             entry_grad_val = grad
