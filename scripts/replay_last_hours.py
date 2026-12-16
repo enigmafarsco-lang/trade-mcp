@@ -88,6 +88,11 @@ def main(argv=None) -> int:
         return 2
     print(f"    mothers={res.get('mothers')} children={res.get('children')} "
           f"orders={res.get('orders')}")
+    # Which engines were actually looking: "0 mothers" across one engine and
+    # across ten are very different statements.
+    engs = res.get("engines") or []
+    if engs:
+        print(f"    engines looking: {len(engs)} ({', '.join(map(str, engs))})")
     # Why signals were dropped: "0 mothers" is only meaningful next to the
     # reason. A veto list that says "bad-hour London" is a strategy decision;
     # an empty one with mothers_skipped > 0 is a bug.
