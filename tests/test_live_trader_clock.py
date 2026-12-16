@@ -691,3 +691,80 @@ def test_the_live_loop_persists_the_feed_state_the_studio_reads(tmp_path):
     assert state["feed"]["last_tick_utc"] == "2026-12-15T10:13:00Z"
     assert state["feed"]["terminal_connected"] is None       # EA said nothing
     assert "engine_snapshot" in state
+
+
+def test_a_mother_and_its_children_are_one_context_not_three(tmp_path):
+    """ETH 2026-12-16: a restart collapsed a mother and its two children.
+
+    All three carry the same engine name and self.mothers is keyed by it, so
+    adopting them as separate entries made each child overwrite the mother and
+    the last child overwrite the others. The mother was lost and reconcile()
+    reported the two lost tickets as orphans every 15 s — 210 SAFETY ALERT lines
+    by 16:49. A child belongs inside its mother's context.
+    """
+    class _Family(_FakeMT5):
+        def symbol_info(self, _symbol):
+            return {"digits": 2, "volume_min": 0.01, "volume_max": 300.0,
+                    "volume_step": 0.01, "trade_contract_size": 1.0,
+                    "trade_tick_size": 0.01, "trade_tick_value": 0.01,
+                    "point": 0.01, "trade_calc_mode": None, "bid": 1310.0,
+                    "ask": 1310.2, "currency_profit": "USD"}
+
+        def positions(self):
+            now = datetime.now(timezone.utc).timestamp() + OFFSET - 3600
+            return [
+                {"ticket": 415993298, "symbol": "BITCOIN_i", "type": "sell",
+                 "volume": 0.1, "magic": 1, "price_open": 1330.11, "sl": 1373.48,
+                 "tp": 0.0, "comment": "CHM-H1_DONCHIAN50_LONDON", "time": now},
+                {"ticket": 416058543, "symbol": "BITCOIN_i", "type": "sell",
+                 "volume": 0.21, "magic": 2, "price_open": 1312.19, "sl": 1373.48,
+                 "tp": 0.0, "comment": "CHC-H1_DONCHIAN50_LONDON-69", "time": now},
+                {"ticket": 416060538, "symbol": "BITCOIN_i", "type": "sell",
+                 "volume": 0.14, "magic": 2, "price_open": 1314.51, "sl": 1373.48,
+                 "tp": 0.0, "comment": "CHC-H1_DONCHIAN50_LONDON-72", "time": now},
+            ]
+
+    a = argparse.Namespace(symbol="BITCOIN_i", state_dir=str(tmp_path),
+                           magic_mother=1, magic_child=2, max_spread=0.0,
+                           no_chain=False, history_csv="", layout_file="",
+                           refresh_layout=False, risk=1.5, capital=0,
+                           min_h1_atr=0.0, poll=1.0, ea_wait=180.0,
+                           commission=0.0, dry_run=False)
+    t = clt.LiveTrader(_Family(), a)
+    t.measure_server_offset()
+    assert t.adopt_unknown_own_positions() == 3
+    ctxs = list(t.mothers.values())
+    assert len(ctxs) == 1, [c.get("engine") for c in ctxs]
+    ctx = ctxs[0]
+    assert ctx["ticket"] == 415993298
+    assert ctx["champion_engine"] == "H1_DONCHIAN50_LONDON"
+    assert set(ctx["children"].values()) == {416058543, 416060538}
+    assert ctx["child_ptr"] == 73                     # past candle 72
+    # reconcile() must not call a known ticket an orphan
+    t.reconcile()
+    log = (tmp_path / "trader.log").read_text()
+    assert "SAFETY ALERT" not in log
+    assert "ADOPTED child ticket=416058543" in log
+    # and the mother is handed to the champion engine, so its rule manages it
+    t.setup_symbol_and_engine(2455.0)
+    t.h1 = [[ctx["opened_at"] + i * 3600, 1300, 1350, 1290, 1310, 1] for i in range(5)]
+    assert t.seed_adopted_strategy() == 1
+    assert t.eng.positions["H1_DONCHIAN50_LONDON"]["entry"] == 1330.11
+
+
+def test_a_genuine_orphan_is_reported_once_not_every_reconcile(tmp_path):
+    """reconcile() runs every 15 s; an unknown ticket must not flood the log."""
+    class _Orphan(_FakeMT5):
+        def positions(self):
+            return [{"ticket": 777, "symbol": "BITCOIN_i", "type": "sell",
+                     "volume": 0.01, "magic": 1, "price_open": 44000.0,
+                     "sl": 44100.0, "tp": 0.0, "comment": "manual",
+                     "time": datetime.now(timezone.utc).timestamp() + OFFSET}]
+
+    t = _trader(tmp_path, _Orphan())
+    t.measure_server_offset()
+    t.reconcile()
+    t.reconcile()
+    t.reconcile()
+    log = (tmp_path / "trader.log").read_text()
+    assert log.count("SAFETY ALERT: own position ticket=777") == 1

@@ -1059,7 +1059,16 @@ class LiveTrader:
         known = {int(ctx.get("ticket") or 0) for ctx in self.mothers.values()}
         known |= {int(tk) for ctx in self.mothers.values()
                   for tk in (ctx.get("children") or {}).values() if tk}
-        for p in self.our_positions():
+        # A mother and its children carry the SAME engine name, and self.mothers
+        # is keyed by that name. Adopting each position as its own entry made every
+        # child overwrite the mother, and the last child overwrite the others:
+        # ETH 415993298 + 416058543/416060538 collapsed into one child-only
+        # context, the mother was lost, and reconcile() then reported the two
+        # lost tickets as orphans every 15 s (210 SAFETY ALERT lines by 16:49).
+        # Children belong INSIDE their mother's context, so mothers go first.
+        positions = list(self.our_positions())
+        positions.sort(key=lambda p: 0 if str(p.get("comment") or "").startswith("CHM-") else 1)
+        for p in positions:
             ticket = int(p.get("ticket") or 0)
             if not ticket or ticket in known:
                 continue
@@ -1081,17 +1090,18 @@ class LiveTrader:
             # no champion rule can ever manage it.
             comment = str(p.get("comment") or "")
             eng_name = None
+            candle = None
             if comment.startswith("CHM-"):
                 eng_name = comment[4:].strip() or None
             elif comment.startswith("CHC-"):
-                eng_name = comment[4:].split("-")[0].strip() or None
+                rest = comment[4:].strip()
+                eng_name = rest.split("-")[0].strip() or None
+                tail = [c for c in rest.split("-")[1:] if c.strip().isdigit()]
+                if tail:
+                    candle = int(tail[-1])
             opened_at = self.to_utc(p.get("time") or 0)
             stop_dist = abs(entry - stop)
-            ctx = {
-                # The engine name is the key on_mother_close() looks up, so an
-                # adopted mother MUST carry the champion engine's name.
-                "engine": eng_name or f"adopted-{ticket}",
-                "champion_engine": eng_name,
+            base = {
                 "side": side,
                 "volume": float(p.get("volume") or self.vol_min),
                 "entry": entry,
@@ -1105,15 +1115,48 @@ class LiveTrader:
                 "entry_bar": int(opened_at // 60),
                 "risk_usd": stop_dist * float(p.get("volume") or 0.0) * (self.multiplier or 1.0),
                 "tp": float(p.get("tp") or 0.0),
-                "ticket": None if child_ticket else ticket,
-                "children": ({0: ticket} if child_ticket else {}),
-                "child_ptr": 1 if child_ticket else 0,
                 "blocked": False,
                 "traded": True,
                 "adopted": True,
                 "opened_at": opened_at,
             }
+            if child_ticket or comment.startswith("CHC-"):
+                key = eng_name or f"adopted-{ticket}"
+                ctx = self.mothers.get(key)
+                if ctx is None:
+                    ctx = dict(base)
+                    ctx.update({"engine": key, "champion_engine": eng_name,
+                                "ticket": None, "children": {}, "child_ptr": 0})
+                    self.mothers[key] = ctx
+                ctx["children"][int(candle or 0)] = ticket
+                # don't let children_eval re-open a candle that is already open
+                ctx["child_ptr"] = max(int(ctx.get("child_ptr") or 0),
+                                       int(candle or 0) + 1)
+                known.add(ticket)
+                adopted += 1
+                self.log(f"ADOPTED child ticket={ticket} magic={magic} {side} "
+                         f"vol={p.get('volume')} entry={entry} sl={stop} "
+                         f"candle={candle} engine={key} comment={comment or '-'} "
+                         f"(opened {datetime.fromtimestamp(opened_at, timezone.utc):%Y-%m-%d %H:%M}Z) "
+                         f"-> attached to its mother, not closed")
+                continue
+            ctx = dict(base)
+            ctx.update({
+                # The engine name is the key on_mother_close() looks up, so an
+                # adopted mother MUST carry the champion engine's name.
+                "engine": eng_name or f"adopted-{ticket}",
+                "champion_engine": eng_name,
+                "ticket": ticket,
+                "children": {},
+                "child_ptr": 0,
+            })
+            # a child-only context from an earlier position of the same engine
+            prev = self.mothers.get(ctx["engine"])
+            if prev and not prev.get("ticket") and prev.get("adopted"):
+                ctx["children"] = dict(prev.get("children") or {})
+                ctx["child_ptr"] = max(0, int(prev.get("child_ptr") or 0))
             self.mothers[ctx["engine"]] = ctx
+            known.add(ticket)
             adopted += 1
             self.log(f"ADOPTED own position ticket={ticket} magic={magic} {side} "
                      f"vol={p.get('volume')} entry={entry} sl={stop} "
@@ -1214,9 +1257,12 @@ class LiveTrader:
         # together with 829/830 as "orphans" and close requests were sent),
         # and after a restart the in-memory map is empty, so auto-closing
         # would close live positions. Close such positions manually in MT5.
+        reported = self.__dict__.setdefault("_orphans_reported", set())
         for p in self.our_positions():
-            if int(p["ticket"]) not in known:
-                self.log(f"SAFETY ALERT: own position ticket={p['ticket']} "
+            ticket = int(p["ticket"])
+            if ticket not in known and ticket not in reported:
+                reported.add(ticket)
+                self.log(f"SAFETY ALERT: own position ticket={ticket} "
                          f"magic={p.get('magic')} is not in the engine's map "
                          f"-> NOT closed automatically (check MT5)")
 
