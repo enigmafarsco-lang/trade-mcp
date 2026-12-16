@@ -849,7 +849,18 @@ class ProcessSupervisor:
             res = mt5_terminal.restart_terminal()
             print(f"[STUDIO] restart_mt5: {json.dumps(res, ensure_ascii=False)}",
                   flush=True)
-            return {"ok": bool(res.get("ok")), **res}
+            out = {"ok": bool(res.get("ok")), **res}
+            # The browser's runControl() shows ``error`` when ok is false; without
+            # it a failed restart would only say "Action blocked" and the reason
+            # (no exe, wine missing, still alive) would be invisible.
+            if not out["ok"]:
+                start = res.get("start") if isinstance(res.get("start"), dict) else {}
+                out["error"] = (res.get("reason") or start.get("reason") or
+                                "the terminal did not come back — see the Studio log")
+            else:
+                out["status"] = (f"ترمینال دوباره باز شد: {len(res.get('killed') or [])} "
+                                 f"پروسه بسته شد")
+            return out
         if action == "restart_engine":
             worker = str(body.get("worker") or "").strip()
             known = {e["worker"] for e in self._CHAMPION_ENGINES} | {"gold_demo"}
@@ -1199,6 +1210,7 @@ def _champion_feed_summary(root: Path) -> dict[str, Any]:
             "feed_age_seconds": age,
             "frozen_seconds": frozen,
             "terminal_connected": conn,
+            "ea_login": fd.get("ea_login"),
             "m5_status": m5.get("status"),
             "m5_bar_utc": m5.get("bar_utc"),
             "m5_atr": m5.get("atr_m5"),
@@ -1207,6 +1219,7 @@ def _champion_feed_summary(root: Path) -> dict[str, Any]:
             "h1_atr": h1.get("atr_h1"),
         })
     dead = [r for r in rows if r["terminal_connected"] is False
+            or str(r["ea_login"]) == "0"
             or (r["frozen_seconds"] or 0.0) >= 90.0
             or (r["feed_age_seconds"] is not None and r["feed_age_seconds"] > 120.0)]
     return {"ok": True, "now_ts": now, "rows": rows,

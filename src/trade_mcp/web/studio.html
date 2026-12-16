@@ -629,7 +629,7 @@
         <div class="card-head">
           <span class="card-title">CHAMPION engines (چهار موتور روی دمو)</span>
           <span id="champEngPill" class="pill pill-idle">—</span>
-          <button class="zoom-btn" onclick="runControl({action:'restart_mt5'})" title="اگر ترمینال به بروکر وصل نیست، موتورها خوراک جمع‌شده می‌گیرند و معامله‌ای نمی‌زنند. این دکمهه ترمینال را با pid مشخص می‌بندد و دوباره باز می‌کند.">ری‌استارت ترمینال</button>
+          <button class="zoom-btn" onclick="runControl({action:'restart_mt5'})" title="اگر ترمینال به بروکر وصل نیست، موتورها خوراک جمع‌شده می‌گیرند و معامله‌ای نمی‌زنند. این دکمه ترمینال را با pid مشخص می‌بندد و دوباره باز می‌کند.">ری‌استارت ترمینال</button>
         </div>
         <div class="meta-row">
           <span>XAUUSD_i: <b id="champXau" class="num">—</b></span>
@@ -3348,7 +3348,8 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
             const fresh = (r.frozen_seconds || 0) >= 90
               ? `خوراک جمع‌شده ${Math.round(r.frozen_seconds)}s`
               : `تیک ${age}s پیش`;
-            return `${esc(r.symbol)}: ${conn} · ${fresh} · M5 ${esc(r.m5_status || "—")} · H1 ${esc(r.h1_status || "—")}`;
+            const login = String(r.ea_login) === "0" ? " · لاگین نیست" : "";
+            return `${esc(r.symbol)}: ${conn}${login} · ${fresh} · M5 ${esc(r.m5_status || "—")} · H1 ${esc(r.h1_status || "—")}`;
           });
           const deadNow = cf.dead_symbols || [];
           feedBox.innerHTML = parts.map(p => `<div>${p}</div>`).join("");

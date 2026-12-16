@@ -271,11 +271,13 @@ class LiveTrader:
         # written to state.json so the Studio can say it instead of being silent.
         self.feed: dict = {
             "last_tick_ts": 0.0, "last_tick_utc": "", "bid": 0.0, "ask": 0.0,
-            "frozen_seconds": 0.0, "terminal_connected": None, "updated": "",
+            "frozen_seconds": 0.0, "terminal_connected": None, "ea_login": None,
+            "updated": "",
         }
         self._feed_frozen_since: float | None = None
         self._feed_warn_at = 0.0
         self._feed_status_warn_at = 0.0
+        self._feed_login_warn_at = 0.0
         self._last_status_check = 0.0
         self._last_status_persist = 0.0
 
@@ -425,11 +427,21 @@ class LiveTrader:
             if conn is None:
                 conn = st.get("terminal_connected")
             self.feed["terminal_connected"] = conn
+            login = hello.get("login", st.get("login"))
+            self.feed["ea_login"] = login
             if conn is False and time.time() - self._feed_status_warn_at >= 300.0:
                 self._feed_status_warn_at = time.time()
                 self.log("WARN EA reports terminal_connected=False -> the terminal is "
                          "not connected to the broker: quotes are frozen and no order "
                          "can be filled. Reconnect MT5 (the app can restart it).")
+            # A terminal that is up but not logged in can never quote or fill; say
+            # it once, because "restart the terminal" will not log anyone in.
+            if (login is not None and str(login) == "0"
+                    and time.time() - self._feed_login_warn_at >= 300.0):
+                self._feed_login_warn_at = time.time()
+                self.log("WARN EA reports login=0 -> the terminal is not logged in to "
+                         "the broker: no quotes, no orders. Log in inside MetaTrader "
+                         "(the app cannot enter the account password).")
         self.feed["updated"] = now_iso()
 
     def _persist_status(self):

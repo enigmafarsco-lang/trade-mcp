@@ -2131,7 +2131,7 @@ def test_champion_feed_summary_reads_the_engine_state_and_flags_a_frozen_feed(tm
         "built_utc": now, "clock_fix": True}), encoding="utf-8")
     (btc / "state.json").write_text(json.dumps({
         "feed": {"last_tick_utc": "2026-12-15T10:13:00Z", "frozen_seconds": 1500.0,
-                 "terminal_connected": False, "updated": now},
+                 "terminal_connected": False, "ea_login": 0, "updated": now},
         "engine_snapshot": {
             "m5": {"status": "flat_no_signal", "bar_utc": "2026-12-15T10:10:00Z"},
             "h1": {"status": "outside_london_4utc", "bar_utc": "2026-12-15T10:00:00Z"},
@@ -2143,6 +2143,7 @@ def test_champion_feed_summary_reads_the_engine_state_and_flags_a_frozen_feed(tm
     out = _champion_feed_summary(tmp_path)
     row = next(r for r in out["rows"] if r["symbol"] == "BITCOIN_i")
     assert row["terminal_connected"] is False
+    assert row["ea_login"] == 0
     assert row["frozen_seconds"] == 1500.0
     assert row["m5_status"] == "flat_no_signal"
     assert row["h1_status"] == "outside_london_4utc"
@@ -2221,3 +2222,25 @@ def test_broker_clock_restarts_the_terminal_when_the_ea_is_disconnected(tmp_path
                         lambda **kw: {"ok": True, "killed": [{"pid": 7}]})
     out = app.champion_broker_clock(tmp_path)
     assert out["ea"].get("terminal_restart", {}).get("ok") is True
+
+
+def test_restart_mt5_action_reports_why_it_failed(tmp_path: Path, monkeypatch) -> None:
+    """A failed terminal restart must say why, not just "Action blocked".
+
+    The browser shows ``error`` when ``ok`` is false; a bare false would hide the
+    reason (no exe / wine missing / process survived), which is the difference
+    between "try again" and "fix the path".
+    """
+    import trade_mcp.studio_app as app
+
+    monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
+                        lambda **kw: {"ok": False, "killed": [],
+                                       "start": {"reason": "no MetaTrader terminal found"}})
+    server, _reader, sup = create_studio_server(root=tmp_path, host="127.0.0.1",
+                                                port=0, read_only=False)
+    try:
+        out = sup.handle_action({"action": "restart_mt5"})
+    finally:
+        server.server_close()
+    assert out["ok"] is False
+    assert "no MetaTrader terminal found" in out["error"]
