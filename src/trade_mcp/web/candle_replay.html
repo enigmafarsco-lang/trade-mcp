@@ -145,7 +145,10 @@
               <label><input type="checkbox" id="indShowRatio" checked><i style="background:#a78bfa"></i> نسبت σ کوتاه/بلند</label>
               <label><input type="checkbox" id="indShowAD" checked><i style="background:#fb923c"></i> میانگین |Δقیمت|</label>
               <label><input type="checkbox" id="indShowRS" checked><i style="background:#22d3ee"></i> دامنه÷شیب (پرنویز)</label>
+              <label><input type="checkbox" id="indShowMA" checked><i style="background:#6b9cff"></i> نمایش MA</label>
+              <label><input type="checkbox" id="indShowCFAR" checked><i style="background:#ff4d6a"></i> نمایش CFAR</label>
             </div>
+            <div class="subtle" style="font-size:11px;margin:2px 0 6px">برای زوم عمودی هر شاخص: روی خط آن کلیک کن و رولر موس را بچرخان — مقیاسش سمت چپ نوشته می‌شود؛ بدون انتخابِ شاخص، رولر مقیاس قیمت را زوم می‌کند.</div>
           </div>
           <div id="pickTrades" style="margin-top:10px"></div>
         </div>
@@ -254,9 +257,11 @@ function subChartSetup(cv){const r=cv.getBoundingClientRect(),d=window.devicePix
 function drawSubCharts(quotes,keepViews){pickQuotes=quotes;if(!keepViews){tickView=null;speedView=null}tickDrag=null;speedDrag=null;hiLight=null;tickHover=null;if(chartBars.length)draw();drawTickChart();drawSpeedChart();drawIndicators()}
 let tickView=null,speedView=null,tickDrag=null,speedDrag=null,tickMap=null,speedMap=null,hiLight=null,tickHover=null;
 function drawTickChart(ind){
-  const cv=ind?$('indChart'):$('tickChart');const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
+  const cv=ind?$('indChart'):$('tickChart');
+  const showCf=ind?Boolean($('indShowCFAR')&&$('indShowCFAR').checked):$('cfarOn').checked;
+  const showMa=ind?Boolean($('indShowMA')&&$('indShowMA').checked):$('maOn').checked;const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
   const q=pickQuotes;if(!q.length){x.fillStyle='#8394ae';x.font='13px Tahoma';x.textAlign='center';x.fillText('quote در این بازه نیست',w/2,h/2);return}
-  const L=8,R=64,T=10,B=22,pw=Math.max(1,w-L-R),ph=Math.max(1,h-T-B);
+  const L=ind?56:8,R=64,T=10,B=22,pw=Math.max(1,w-L-R),ph=Math.max(1,h-T-B);
   const mids=q.map(t=>(t.bid+t.ask)/2);
   const RW=Math.max(2,Number($('cfarWindow').value||50));
   const RG=Math.max(0,Number($('cfarGuard').value||0));
@@ -276,7 +281,7 @@ function drawTickChart(ind){
   x.strokeStyle='#f5c451';x.lineWidth=1.3;x.beginPath();let st=false;
   q.forEach(t=>{if(t.ts<a-1||t.ts>b+1)return;const xx=X(t.ts),yy=y((t.bid+t.ask)/2);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});
   x.stroke();
-  if($('cfarOn').checked){
+  if(showCf){
     const ser=cfarSeriesFor(mids,q,RW,RG,RA);
     if(ser.cts.length>1){
       x.strokeStyle='#ff4d6a';x.lineWidth=1.7;x.beginPath();st=false;
@@ -286,7 +291,7 @@ function drawTickChart(ind){
   }
   const maN=Math.max(1,Number($('maN').value||20));
   const maXN=Math.max(1,Number($('maExitN').value||20));
-  if($('maOn').checked){
+  if(showMa){
     x.strokeStyle='#6b9cff';x.lineWidth=1.4;x.beginPath();let mst=false;let mrun=0;
     for(let i=0;i<mids.length;i++){mrun+=mids[i];if(i>=maN)mrun-=mids[i-maN];if(i<maN-1)continue;const mts=q[i].ts;if(mts<a-1||mts>b+1)continue;const xx=X(mts),yy=y(mrun/maN);if(!mst){x.moveTo(xx,yy);mst=true}else x.lineTo(xx,yy)}
     x.stroke();
@@ -296,9 +301,10 @@ function drawTickChart(ind){
   x.restore();
   let indInfo='';
   if(ind){
+    for(const k of Object.keys(indGeom))delete indGeom[k];
     const iW=Math.max(5,Number($('indWindow').value||100)),iS=Math.max(2,Number($('indShort').value||20)),iAP=Math.max(2,Number($('indAdx').value||14));
     const iser=indicatorSeriesFor(q,iW,iS,iAP);
-    const defs=[['indShowR2','r2','#60a5fa',0],['indShowT','tst','#f472b6',0],['indShowAdx','adx','#fbbf24',0],['indShowSig','sig','#34d399',0],['indShowRatio','rat','#a78bfa',1],['indShowAD','ad','#fb923c',0],['indShowRS','rs','#22d3ee',1]];
+    const defs=[['indShowR2','r2','#60a5fa',0,''],['indShowT','tst','#f472b6',0,''],['indShowAdx','adx','#fbbf24',0,''],['indShowSig','sig','#34d399',0,' $'],['indShowRatio','rat','#a78bfa',1,''],['indShowAD','ad','#fb923c',0,' $'],['indShowRS','rs','#22d3ee',1,'']];
     const iNames={r2:'R²',tst:'t-آمار',adx:'ADX',sig:'σ باقیمانده',rat:'نسبت σ',ad:'میانگین |Δ|',rs:'دامنه÷شیب'};
     const bits=[];
     x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
@@ -310,8 +316,12 @@ function drawTickChart(ind){
       if(!isFinite(mn)){mn=0;mx=1}
       let clip=mx;
       if(d[3]){const vals=[];for(let i=0;i<q.length;i++){const qt=q[i];if(qt.ts<a-1||qt.ts>b+1)continue;const vv0=arr[i];if(vv0!=null)vals.push(vv0)}vals.sort((p1,p2)=>p1-p2);if(vals.length)clip=vals[Math.floor(vals.length*0.95)]}
-      const lo2=mn,hi2=Math.max(d[3]?Math.min(clip,mx):mx,mn+1e-9);
-      x.strokeStyle=d[2];x.lineWidth=1.1;x.beginPath();let ost=false;
+      const natHi=Math.max(d[3]?Math.min(clip,mx):mx,mn+1e-9);
+      const z=indZoom[d[1]]||1;
+      const c0=(mn+natHi)/2,half0=(natHi-mn)/2/z;
+      const lo2=c0-half0,hi2=c0+half0;
+      indGeom[d[1]]={key:d[1],id:d[0],lo:lo2,hi:hi2,color:d[2],unit:d[4]||''};
+      x.strokeStyle=d[2];x.lineWidth=(indSel===d[1])?2.4:1.1;x.beginPath();let ost=false;
       for(let i=0;i<q.length;i++){const qt=q[i];if(qt.ts<a-1||qt.ts>b+1)continue;const vv0=arr[i];if(vv0==null){ost=false;continue}
         const vv=Math.min(Math.max(vv0,lo2),hi2);
         const yy=T+ph*0.92-((vv-lo2)/((hi2-lo2)||1))*(ph*0.8);
@@ -321,11 +331,22 @@ function drawTickChart(ind){
       bits.push(iNames[d[1]]+' '+mn.toFixed(2)+'…'+mx.toFixed(2));
     });
     x.restore();x.lineWidth=1;
+    if(indSel&&indGeom[indSel]){
+      const g=indGeom[indSel];
+      x.font='9px ui-monospace,monospace';x.textAlign='right';
+      for(let k=0;k<=4;k++){
+        const vv=g.lo+(g.hi-g.lo)*k/4;
+        const yy=T+ph*0.92-(k/4)*(ph*0.8);
+        x.fillStyle=g.color;
+        x.fillText(vv.toFixed(2)+(g.unit||''),L-8,yy+3);
+      }
+      x.textAlign='left';
+    }
     indInfo=bits.join(' · ');
   }
   x.fillStyle='#f5c451';x.textAlign='left';x.fillText('نمودار تیک (mid) · سیگنال+نویز',L+6,T+12);
-  if($('cfarOn').checked){x.fillStyle='#ff8a9b';x.fillText(`CFAR (آستانه قرمز) · W=${RW} · G=${RG} · α=${RA}`,L+6,T+26)}
-  if($('maOn').checked){x.fillStyle='#6b9cff';x.fillText('MA ('+maN+' نقطه)',L+6,T+40);if(maXN!==maN){x.fillStyle='#c792ea';x.fillText('MA اتمام ('+maXN+' نقطه)',L+6,T+54)}}
+  if(showCf){x.fillStyle='#ff8a9b';x.fillText(`CFAR (آستانه قرمز) · W=${RW} · G=${RG} · α=${RA}`,L+6,T+26)}
+  if(showMa){x.fillStyle='#6b9cff';x.fillText('MA ('+maN+' نقطه)',L+6,T+40);if(maXN!==maN){x.fillStyle='#c792ea';x.fillText('MA اتمام ('+maXN+' نقطه)',L+6,T+54)}}
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
   $(ind?'indFoot':'tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
   if(indInfo)$(ind?'indFoot':'tickFoot').textContent+=' · '+indInfo;
@@ -356,14 +377,14 @@ function drawTickChart(ind){
   if(tickHover){
     const hx=Math.max(L,Math.min(w-R,tickHover.x));
     let tsAt=a+(hx-L)/Math.max(1e-9,pw)*(b-a),snapNote='';
-    if(chartTrades&&chartTrades.length){outer:for(let ti=0;ti<chartTrades.length;ti++){const t=chartTrades[ti];for(const ets of[t.entry_ts,t.exit_ts]){if(ets>=a-1&&ets<=b+1&&Math.abs(X(ets)-hx)<=7){tsAt=ets;const isEnt=ets===t.entry_ts,isMa=t.slope_mode==='ma',useMaG=!!$('maOn').checked;let eg,elab;if(useMaG){eg=isEnt?t.entry_ma_grad:t.exit_ma_grad;elab='گرادیان MA'}else if(isMa){eg=isEnt?t.entry_ma_slope:t.exit_ma_slope;elab='شیب MA'}else{eg=isEnt?t.entry_gradient:t.exit_gradient;elab='گرادیان'}snapNote=` · لحظهٔ ${isEnt?'ورود':'خروج'} معامله #${ti+1}${eg!=null?' · '+elab+' اجرا '+fmt(eg,3):''}`;break outer}}}}
+    if(chartTrades&&chartTrades.length){outer:for(let ti=0;ti<chartTrades.length;ti++){const t=chartTrades[ti];for(const ets of[t.entry_ts,t.exit_ts]){if(ets>=a-1&&ets<=b+1&&Math.abs(X(ets)-hx)<=7){tsAt=ets;const isEnt=ets===t.entry_ts,isMa=t.slope_mode==='ma',useMaG=!!showMa;let eg,elab;if(useMaG){eg=isEnt?t.entry_ma_grad:t.exit_ma_grad;elab='گرادیان MA'}else if(isMa){eg=isEnt?t.entry_ma_slope:t.exit_ma_slope;elab='شیب MA'}else{eg=isEnt?t.entry_gradient:t.exit_gradient;elab='گرادیان'}snapNote=` · لحظهٔ ${isEnt?'ورود':'خروج'} معامله #${ti+1}${eg!=null?' · '+elab+' اجرا '+fmt(eg,3):''}`;break outer}}}}
     let lo=0,hi2=q.length-1,bi=0;
     while(lo<=hi2){const mm=(lo+hi2)>>1;if(q[mm].ts<=tsAt){bi=mm;lo=mm+1}else hi2=mm-1}
     let idx=bi;
     if(bi<q.length-1&&Math.abs(q[bi+1].ts-tsAt)<Math.abs(q[bi].ts-tsAt))idx=bi+1;
     const hq=q[idx],hmid=(hq.bid+hq.ask)/2;
     let ref=null;
-    if($('cfarOn').checked){
+    if(showCf){
       ref=cfarSeriesFor(mids,q,RW,RG,RA).map[idx]??null;
     }
     x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
@@ -371,7 +392,7 @@ function drawTickChart(ind){
     x.restore();
     const hg=idx>=gN?hmid-(q[idx-gN].bid+q[idx-gN].ask)/2:null;
     let gTxt='';
-    if($('maOn').checked){let mg=null;if(idx>=maN-1+gN){let sa=0;for(let k=idx-maN+1;k<=idx;k++)sa+=mids[k];let sb=0;for(let k=idx-gN-maN+1;k<=idx-gN;k++)sb+=mids[k];mg=(sa-sb)/maN}let mx=null;if(idx>=maXN-1+gN){let sx=0;for(let k=idx-maXN+1;k<=idx;k++)sx+=mids[k];let sw=0;for(let k=idx-gN-maXN+1;k<=idx-gN;k++)sw+=mids[k];mx=(sx-sw)/maXN}gTxt=(mg==null?'':` · گرادیان MA ${((mg>=0?'+':'')+fmtAvg(mg))}`)+(mx==null?'':` · گرادیان MA اتمام ${((mx>=0?'+':'')+fmtAvg(mx))}`)}
+    if(showMa){let mg=null;if(idx>=maN-1+gN){let sa=0;for(let k=idx-maN+1;k<=idx;k++)sa+=mids[k];let sb=0;for(let k=idx-gN-maN+1;k<=idx-gN;k++)sb+=mids[k];mg=(sa-sb)/maN}let mx=null;if(idx>=maXN-1+gN){let sx=0;for(let k=idx-maXN+1;k<=idx;k++)sx+=mids[k];let sw=0;for(let k=idx-gN-maXN+1;k<=idx-gN;k++)sw+=mids[k];mx=(sx-sw)/maXN}gTxt=(mg==null?'':` · گرادیان MA ${((mg>=0?'+':'')+fmtAvg(mg))}`)+(mx==null?'':` · گرادیان MA اتمام ${((mx>=0?'+':'')+fmtAvg(mx))}`)}
     else{gTxt=hg==null?'':` · گرادیان ${((hg>=0?'+':'')+fmtAvg(hg))}`}
     let maNow=null;if(idx>=maN-1){let sa=0;for(let k=idx-maN+1;k<=idx;k++)sa+=mids[k];maNow=sa/maN}
     const maSig=$('maSignalOn').checked&&maNow!=null;
@@ -449,10 +470,33 @@ function subInteract(cv,which){
     const py2=py=>m.hi-(Math.max(m.T,Math.min(m.pb,py))-m.T)/Math.max(1,m.pb-m.T)*(m.hi-m.lo);
     setV({a:px2(Math.min(d.x0,d.x1)),b:px2(Math.max(d.x0,d.x1)),lo:py2(Math.max(d.y0,d.y1)),hi:py2(Math.min(d.y0,d.y1))});redraw()});
   cv.addEventListener('dblclick',e=>{const m=getM();if(!m)return;const r=cv.getBoundingClientRect(),px=e.clientX-r.left;const ts=m.a+(Math.max(m.L,Math.min(m.w-m.R,px))-m.L)/Math.max(1,m.w-m.R-m.L)*(m.b-m.a);highlightCandleAt(ts)});
-  cv.addEventListener('wheel',e=>{e.preventDefault();const m=getM();if(!m)return;let v=getV()||{a:m.a,b:m.b,lo:m.lo,hi:m.hi};const f=e.deltaY>0?1.25:.8,cy=(v.lo+v.hi)/2;setV({a:v.a,b:v.b,lo:cy+(v.lo-cy)*f,hi:cy+(v.hi-cy)*f});redraw()},{passive:false});
+  cv.addEventListener('wheel',e=>{e.preventDefault();if(which==='tick'&&cv===$('indChart')&&indSel&&indZoom[indSel]!=null){indZoom[indSel]*=(e.deltaY>0?0.8:1.25);indZoom[indSel]=Math.max(0.05,Math.min(60,indZoom[indSel]));drawTickChart(true);return}const m=getM();if(!m)return;let v=getV()||{a:m.a,b:m.b,lo:m.lo,hi:m.hi};const f=e.deltaY>0?1.25:.8,cy=(v.lo+v.hi)/2;setV({a:v.a,b:v.b,lo:cy+(v.lo-cy)*f,hi:cy+(v.hi-cy)*f});redraw()},{passive:false});
 }
 subInteract($('tickChart'),'tick');subInteract($('speedChart'),'speed');subInteract($('indChart'),'tick');
+$('indChart').addEventListener('click',e=>{
+  const m=tickMap;if(!m||!pickQuotes.length)return;
+  const r=$('indChart').getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+  if(px<m.L||px>m.w-m.R||py<m.T||py>m.pb){indSel=null;drawTickChart(true);return}
+  const ts=m.a+(px-m.L)/Math.max(1e-9,m.w-m.R-m.L)*(m.b-m.a);
+  let lo0=0,hi0=pickQuotes.length-1,bi=0;
+  while(lo0<=hi0){const mm=(lo0+hi0)>>1;if(pickQuotes[mm].ts<=ts){bi=mm;lo0=mm+1}else hi0=mm-1}
+  let idx=bi;if(bi<pickQuotes.length-1&&Math.abs(pickQuotes[bi+1].ts-ts)<Math.abs(pickQuotes[bi].ts-ts))idx=bi+1;
+  const ph=m.pb-m.T;
+  const iW2=Math.max(5,Number($('indWindow').value||100)),iS2=Math.max(2,Number($('indShort').value||20)),iAP2=Math.max(2,Number($('indAdx').value||14));
+  const ser=indicatorSeriesFor(pickQuotes,iW2,iS2,iAP2);
+  let best=null,bestD=26;
+  Object.keys(indGeom).forEach(k=>{
+    const g=indGeom[k];const el=$(g.id);if(!el||!el.checked)return;
+    const vv=ser[k][idx];if(vv==null)return;
+    const yy=m.T+ph*0.92-((Math.min(Math.max(vv,g.lo),g.hi)-g.lo)/((g.hi-g.lo)||1))*(ph*0.8);
+    const dd=Math.abs(yy-py);
+    if(dd<bestD){bestD=dd;best=k}
+  });
+  indSel=(indSel===best)?null:best;
+  drawTickChart(true);
+});
 let _indCache={q:null,key:'',ser:null},_indTimer=0;
+let indSel=null;const indZoom={},indGeom={};
 function indicatorSeriesFor(q,W,S,AP){
   const key=W+'|'+S+'|'+AP+'|'+q.length;
   if(_indCache.q===q&&_indCache.key===key)return _indCache.ser;
