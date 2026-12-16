@@ -3352,7 +3352,14 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
             return `${esc(r.symbol)}: ${conn}${login} · ${fresh} · M5 ${esc(r.m5_status || "—")} · H1 ${esc(r.h1_status || "—")}`;
           });
           const deadNow = cf.dead_symbols || [];
+          const lastRs = cf.last_restart;
           feedBox.innerHTML = parts.map(p => `<div>${p}</div>`).join("");
+          if (lastRs) {
+            const killed = (lastRs.killed || []).length;
+            feedBox.innerHTML += `<div>ری‌استارت خودکار ترمینال: `
+              + (lastRs.ok ? `انجام شد (${killed} پروسه بسته شد)` : `ناموفق — ${esc(lastRs.reason || "علت نامشخص")}`)
+              + `</div>`;
+          }
           if (deadNow.length) {
             feedBox.innerHTML = `<div><b>خوراک قیمت جمع‌شده:</b> ${esc(deadNow.join(", "))} `
               + `— موتور در این نماد کندل تازه نمی‌سازد و معامله‌ای نمی‌زند. `

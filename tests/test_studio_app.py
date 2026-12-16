@@ -2186,6 +2186,9 @@ def test_auto_restart_fires_once_when_the_feed_is_frozen(tmp_path: Path, monkeyp
     assert first and first.get("ok") is True
     assert calls and "pid" in (first["killed"][0])
     assert "auto restart_mt5" in capsys.readouterr().out
+    # the verdict is surfaced on champion_feed, so the page can say what happened
+    assert app._RESTART_TERMINAL_LAST and app._RESTART_TERMINAL_LAST.get("ok") is True
+    assert app._champion_feed_summary(tmp_path)["last_restart"]["ok"] is True
     # The cooldown keeps it from killing the terminal every second.
     assert app._maybe_restart_terminal(tmp_path) is None
     assert len(calls) == 1

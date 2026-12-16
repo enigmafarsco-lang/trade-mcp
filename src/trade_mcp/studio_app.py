@@ -808,6 +808,7 @@ class ProcessSupervisor:
                         proc.wait(timeout=2.0)
 
     def handle_action(self, body: dict[str, Any]) -> dict[str, Any]:
+        global _RESTART_TERMINAL_LAST
         if self.read_only:
             return {"ok": False, "error": "Controls disabled in read-only preview mode."}
         action = str(body.get("action") or "").strip()
@@ -849,6 +850,7 @@ class ProcessSupervisor:
             res = mt5_terminal.restart_terminal()
             print(f"[STUDIO] restart_mt5: {json.dumps(res, ensure_ascii=False)}",
                   flush=True)
+            _RESTART_TERMINAL_LAST = dict(res)
             out = {"ok": bool(res.get("ok")), **res}
             # The browser's runControl() shows ``error`` when ok is false; without
             # it a failed restart would only say "Action blocked" and the reason
@@ -1223,6 +1225,7 @@ def _champion_feed_summary(root: Path) -> dict[str, Any]:
             or (r["frozen_seconds"] or 0.0) >= 90.0
             or (r["feed_age_seconds"] is not None and r["feed_age_seconds"] > 120.0)]
     return {"ok": True, "now_ts": now, "rows": rows,
+            "last_restart": _RESTART_TERMINAL_LAST,
             "dead_symbols": [str(r["symbol"]) for r in dead],
             "note": ("آخرین تیک و آخرین تصمیم موتورها از state.json خودشان خوانده می‌شود؛ "
                      "خوراک جمع‌شده یعنی موتور نمی‌تواند کندل تازه بسازد و معامله‌ای نمی‌زند.")}
@@ -1344,6 +1347,7 @@ def champion_board_rows(root: Path, supervisor: Any = None) -> dict[str, dict[st
 
 
 _RESTART_TERMINAL_AT: float = 0.0
+_RESTART_TERMINAL_LAST: dict[str, Any] | None = None
 RESTART_TERMINAL_COOLDOWN = 300.0
 
 
@@ -1357,7 +1361,7 @@ def _maybe_restart_terminal(root: Path) -> dict[str, Any] | None:
     terminal restart. Once per cooldown, and the verdict is printed so the
     attempt is never silent.
     """
-    global _RESTART_TERMINAL_AT
+    global _RESTART_TERMINAL_AT, _RESTART_TERMINAL_LAST
     if time.monotonic() - _RESTART_TERMINAL_AT < RESTART_TERMINAL_COOLDOWN:
         return None
     frozen = False
@@ -1380,6 +1384,7 @@ def _maybe_restart_terminal(root: Path) -> dict[str, Any] | None:
         res = {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
     print(f"[STUDIO] auto restart_mt5 (terminal disconnected + feed frozen): "
           f"{json.dumps(res, ensure_ascii=False)}", flush=True)
+    _RESTART_TERMINAL_LAST = dict(res)
     return dict(res)
 
 
