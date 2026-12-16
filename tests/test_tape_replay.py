@@ -476,3 +476,37 @@ def test_the_worker_replay_matches_a_live_no_chain_engine(tmp_path, monkeypatch)
     assert res["ok"] is True, res.get("error")
     assert res["chain"]["cooldown_applied"] is False
     assert "chain=OFF" in res["chain_source"]
+
+
+def test_a_hole_in_the_tape_is_named_because_it_shortens_the_h1_lookback(tmp_path):
+    """A gap in the warm-up is invisible to the window coverage note.
+
+    The engine takes the last 51 H1 bars; a hole leaves it 24, and a 24-bar
+    Donchian channel is not the channel the live engine (continuous data) sees.
+    The 2026-12-16 BTC replay invented a breakout this way.
+    """
+    files = tmp_path / "MQL5" / "Files"
+    files.mkdir(parents=True)
+    _write_csv(files / "BITCOIN_i_m1_2024_2026.csv", days=2)
+    res = tr.replay_window(files, "BITCOIN_i", hours=12, layout=LAYOUT,
+                           symbol_spec=SPEC, now_fn=lambda: NOW)
+    assert res["ok"] is True, res
+    # no hole in this fixture
+    assert res["gaps"] == []
+    assert not any("hole" in n for n in res["notes"])
+
+    # now punch a 3-day hole in the middle of the warm-up
+    import gzip
+    rows = (files / "BITCOIN_i_m1_2024_2026.csv").read_text(encoding="utf-8")
+    lines = rows.splitlines()
+    # punch 04:00-08:00 out of every day the export holds
+    body = [ln for ln in lines[1:]
+            if not ("04:00:00" <= ln.split(",")[1] < "08:00:00")]
+    (files / "BITCOIN_i_m1_2024_2026.csv").write_text(
+        "\n".join([lines[0]] + body) + "\n", encoding="utf-8")
+    punched = tr.replay_window(files, "BITCOIN_i", hours=12, layout=LAYOUT,
+                               symbol_spec=SPEC, now_fn=lambda: NOW)
+    assert punched["ok"] is True, punched
+    assert punched["gaps"], punched["notes"]
+    assert sum(g["minutes"] for g in punched["gaps"]) >= 4 * 60
+    assert any("H1 look-back is short" in n for n in punched["notes"])

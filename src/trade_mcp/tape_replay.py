@@ -635,13 +635,27 @@ def load_tape(files_dir: str | Path, symbol: str, *,
                 f"offline run has no EA to ask for the tail: the window is "
                 f"replayed on the saved bars alone, nothing is downloaded")
         else:
-            count = int(max(600, min(20000, (hours + 8) * 60 + 600)))
+            # Ask for the whole distance back to the saved file, not just the
+            # window: a file that stops 4 days ago leaves a hole, and a hole
+            # shortens the H1 Donchian look-back (the engine takes the last 51
+            # H1 bars, so 24 bars give a different channel than 51). That made
+            # the 2026-12-16 replay invent a BTC breakout the live engine —
+            # which had the full look-back — never saw.
+            have_last = tape.bars[-1][0] if tape.bars else 0.0
+            want = int((now_fn() - have_last) / 60.0) + int((hours + 8) * 60) + 600
+            count = int(max(600, min(20000, want)))
             try:
                 rows = ea(count)
-            except Exception as exc:                # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 tape.notes.append(f"EA rates() failed: {type(exc).__name__}: {exc}")
                 rows = []
             bars = _rates_to_bars(rows, server_offset)
+            if bars and len(bars) < count:
+                tape.notes.append(
+                    f"the EA returned {len(bars)} of the {count} M1 bars asked "
+                    f"for (its InpMaxRatesCount cap is 5000 per request, and "
+                    f"rates cannot page backwards): the tape reaches back only "
+                    f"to {_utc(bars[0][0])}Z, so anything older is missing")
             if bars:
                 have_last = tape.bars[-1][0] if tape.bars else 0
                 filled = [b for b in bars if b[0] > have_last]
@@ -879,6 +893,16 @@ def replay_window(files_dir: str | Path, symbol: str, *,
     bars = tape.bars
     now = float(end_ts or now_fn())
     lo = now - float(hours) * 3600.0
+    gaps = tape_gaps(bars, lo - warmup_days * 24 * 3600.0, now)
+    if gaps:
+        # A hole shortens the H1 Donchian look-back, so a breakout found across
+        # it is not the breakout the live engine (continuous data) would see.
+        named = ", ".join(f"{a}..{b} ({m} min)" for a, b, m in gaps[:3])
+        out["notes"].append(
+            f"the tape has {len(gaps)} hole(s) of >15 min inside the warm-up or "
+            f"window: {named}{' …' if len(gaps) > 3 else ''} — the H1 look-back "
+            f"is short there, so treat any H1 breakout verdict across a hole as "
+            f"not comparable with the live engine")
     if layout is None:
         out["error"] = (f"no layout for {symbol} yet (champions-offline/live_state*/"
                         f"layout.json): start the engine once so the children "
@@ -1016,6 +1040,7 @@ def replay_window(files_dir: str | Path, symbol: str, *,
                    "bad_buckets": layout.get("bad_buckets"),
                    "mothers_in_layout": layout.get("mothers")},
         "engine_log": trader._log_lines[-80:],
+        "gaps": [{"from": a, "to": b, "minutes": m} for a, b, m in gaps],
         "authoritative": not (tape.source.startswith("EA raw")),
     })
     if not live:
@@ -1073,6 +1098,22 @@ def coverage_note(times: Iterable[float], lo: float, hi: float, hours: float) ->
     more = f" (+{len(gaps) - 3} more gap(s))" if len(gaps) > 3 else ""
     return (f"{len(mins)} of {total} minutes of the {hours:g}h window have a bar; "
             f"missing {missing} min: {named}{more}")
+
+
+def tape_gaps(bars: list[list[float]], lo: float, hi: float, *,
+              max_min: int = 15) -> list[tuple[str, str, int]]:
+    """Holes in the tape inside [lo, hi] longer than ``max_min`` minutes.
+
+    ``coverage_note`` only inspects the window; a hole in the *warm-up* is
+    invisible there and still changes the H1 look-back, so it gets its own
+    answer. Returns ``(from_utc, to_utc, minutes)`` in minutes.
+    """
+    mins = sorted({int(b[0] // 60) for b in bars if lo <= b[0] <= hi})
+    out: list[tuple[str, str, int]] = []
+    for a, b in zip(mins, mins[1:]):
+        if b - a - 1 >= max_min:
+            out.append((_utc((a + 1) * 60), _utc(b * 60), b - a - 1))
+    return out
 
 
 def _live_chain_setting(root: Path, subdir: str) -> tuple[bool | None, str]:

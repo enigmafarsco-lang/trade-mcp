@@ -111,6 +111,9 @@ def main(argv=None) -> int:
         print(f"    chain: OFF, matching the live engine ({res.get('chain_source')})"
               if res.get("chain_source") else "    chain: OFF (live setting unknown)")
     print(f"    min_h1_atr={res.get('min_h1_atr')}")
+    for g in res.get("gaps") or []:
+        print(f"    HOLE: {g['from']}Z..{g['to']}Z ({g['minutes']} min) — "
+              f"the H1 look-back is short across it")
     # Why signals were dropped: "0 mothers" is only meaningful next to the
     # reason. A veto list that says "bad-hour London" is a strategy decision;
     # an empty one with mothers_skipped > 0 is a bug.
