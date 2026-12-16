@@ -294,3 +294,46 @@ def test_the_report_says_which_minutes_of_the_window_have_no_bar():
     assert "650 of 720 minutes" in note and "missing 70 min" in note
     assert "2025-" in note            # the hole is named, not just counted
     assert "empty" in tr.coverage_note([], full[0], full[-1], 12)
+
+
+def test_ea_tail_fills_today_when_the_saved_csv_stops_early(tmp_path, monkeypatch):
+    """A saved export stops hours before now; the EA's own M1 history must fill it.
+
+    Without ``ea_tail`` the replay can only report the stale window ("the data
+    ends at ..."), which cannot answer "should the engine have traded today?".
+    """
+    import trade_mcp.bridge.file as bfile
+
+    fd = tmp_path / "MQL5" / "Files"
+    fd.mkdir(parents=True)
+    # a CSV that stops 5 h before NOW
+    stale = tmp_path / "stale"
+    stale.mkdir()
+    _write_csv(stale / "BITCOIN_i_m1_old.csv", days=0.1, now=NOW - 5 * 3600)
+
+    class _EA:
+        def __init__(self, *a, **k):
+            pass
+
+        def request(self, cmd, **params):
+            if cmd == "symbol_info":
+                return dict(SPEC)
+            if cmd == "rates":
+                rows = []
+                t = NOW - 2 * 3600
+                while t < NOW - 60:
+                    rows.append({"time": t, "open": 40000, "high": 40010,
+                                 "low": 39990, "close": 40005, "tick_volume": 12})
+                    t += 60
+                return {"rates": rows}
+            return {}
+
+    monkeypatch.setattr(bfile, "FileBridge", _EA)
+    lay = tmp_path / "champions-offline" / "live_state_btc"
+    lay.mkdir(parents=True)
+    (lay / "layout.json").write_text(json.dumps(LAYOUT), encoding="utf-8")
+    res = tr.replay_for_worker(tmp_path, "btc_demo", hours=2, files_dir=str(stale),
+                               now_fn=lambda: NOW, ea_tail=True)
+    assert res["ok"] is True, res.get("error")
+    assert "EA M1 history" in (res.get("source") or "")
+    assert res["data"]["last_utc"]                   # the tail reached "now"

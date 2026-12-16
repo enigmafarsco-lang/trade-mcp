@@ -33,6 +33,9 @@ def main(argv=None) -> int:
     ap.add_argument("--symbol", default="", help="e.g. XAUUSD_i (instead of --worker)")
     ap.add_argument("--hours", type=float, default=12.0)
     ap.add_argument("--files-dir", default="")
+    ap.add_argument("--ea-tail", action="store_true",
+                    help="ask the EA (read-only) for M1 bars after the newest "
+                         "saved CSV, so a replay of TODAY is possible")
     ap.add_argument("--json", default="", help="write the full result here")
     a = ap.parse_args(argv)
 
@@ -40,7 +43,8 @@ def main(argv=None) -> int:
 
     if a.worker:
         res = tr.replay_for_worker(ROOT, a.worker, hours=a.hours,
-                                   files_dir=a.files_dir or None)
+                                   files_dir=a.files_dir or None,
+                                   ea_tail=a.ea_tail)
     elif a.symbol:
         fd = (a.files_dir or os.environ.get("TRADE_MCP_FILES_DIR")
               or os.environ.get("FILES_DIR") or "")
@@ -51,7 +55,21 @@ def main(argv=None) -> int:
             f"live_state*/layout.json") if json.loads(p.read_text()).get("symbol") == a.symbol),
             None)
         layout = json.loads(layout_path.read_text()) if layout_path else None
-        res = tr.replay_window(fd, a.symbol, hours=a.hours, layout=layout)
+        rates_fn = None
+        if a.ea_tail:
+            from trade_mcp.bridge.file import FileBridge
+
+            bridge = FileBridge(fd, timeout=8.0)
+
+            def _ea_rates(count: int) -> list:
+                data = bridge.request("rates", symbol=a.symbol, timeframe="M1",
+                                      count=int(count))
+                rates = data.get("rates") if isinstance(data, dict) else data
+                return list(rates or [])
+
+            rates_fn = _ea_rates
+        res = tr.replay_window(fd, a.symbol, hours=a.hours, layout=layout,
+                               rates_fn=rates_fn)
     else:
         print("STOP: pass --worker or --symbol")
         return 2
@@ -70,6 +88,19 @@ def main(argv=None) -> int:
         return 2
     print(f"    mothers={res.get('mothers')} children={res.get('children')} "
           f"orders={res.get('orders')}")
+    # Why signals were dropped: "0 mothers" is only meaningful next to the
+    # reason. A veto list that says "bad-hour London" is a strategy decision;
+    # an empty one with mothers_skipped > 0 is a bug.
+    for v in res.get("vetoes") or []:
+        print(f"    veto: {v}")
+    snap = res.get("snapshot") or {}
+    for key in ("m5", "h1"):
+        s = snap.get(key) or {}
+        if s:
+            print(f"    {key}: {s.get('status')}  bar={s.get('bar_utc')}  "
+                  f"atr={s.get('atr_m5') or s.get('atr_h1')}")
+    for line in (res.get("engine_log") or [])[-6:]:
+        print(f"    log: {line}")
     for t in res.get("trades") or []:
         print(f"    {t['opened_utc']}  {t['side']:<4} {t['volume']}  sl={t['sl']}  "
               f"{t['comment']}  -> {t['closed_utc'] or 'still open'} "

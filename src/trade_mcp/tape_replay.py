@@ -940,6 +940,11 @@ def replay_window(files_dir: str | Path, symbol: str, *,
         "vetoes": vetoes[:6],
         "engines": list(getattr(trader, "engines", []) or []),
         "stats": {k: v for k, v in stats.items() if k != "mothers_skipped"},
+        # The engine's own last decision, so a replay that found no mother can
+        # still be compared with the live engine_snapshot (same bars -> same
+        # verdict). Without it "0 mothers" cannot be told apart from "the
+        # engine never looked".
+        "snapshot": dict(getattr(trader.eng, "last_snapshot", {}) or {}),
         "trades": [_trade_row(o) for o in trader.orders],
         "layout": {"candles": layout.get("candles"),
                    "bad_buckets": layout.get("bad_buckets"),
@@ -1042,7 +1047,8 @@ def replay_for_worker(root: Path, worker: str, *, hours: float = 12.0,
                       files_dir: str | None = None,
                       rates_fn: Callable[[int], list] | None = None,
                       symbol_spec: dict[str, Any] | None = None,
-                      now_fn: Callable[[], float] = _now_ts) -> dict[str, Any]:
+                      now_fn: Callable[[], float] = _now_ts,
+                      ea_tail: bool = False) -> dict[str, Any]:
     """Replay one champion worker (gold/brent/btc/eth) from the Studio."""
     info = {
         "gold_demo": ("XAUUSD_i", "live_state"),
@@ -1068,14 +1074,15 @@ def replay_for_worker(root: Path, worker: str, *, hours: float = 12.0,
         return {"ok": False, "worker": worker, "symbol": symbol,
                 "error": "MQL5/Files is unknown (set TRADE_MCP_FILES_DIR)"}
     spec: dict[str, Any] = {}
+    bridge = None
     if symbol_spec:
         spec = dict(symbol_spec)
     else:
         try:                                 # read-only: one symbol_info question
             from trade_mcp.bridge.file import FileBridge
 
-            spec = dict(FileBridge(fd, timeout=8.0).request("symbol_info",
-                                                            symbol=symbol) or {})
+            bridge = FileBridge(fd, timeout=8.0)
+            spec = dict(bridge.request("symbol_info", symbol=symbol) or {})
         except Exception as exc:              # noqa: BLE001
             res = replay_window(fd, symbol, hours=hours, layout=layout,
                                 rates_fn=rates_fn, now_fn=now_fn)
@@ -1083,6 +1090,18 @@ def replay_for_worker(root: Path, worker: str, *, hours: float = 12.0,
                 f"symbol_info from the EA failed: {type(exc).__name__}: {exc}")
             res.update({"worker": worker, "symbol": symbol})
             return res
+    if ea_tail and bridge is not None:
+        # The exporter runs when a human runs it, so a saved CSV usually stops
+        # hours before "now". Asking the EA for the tail (read-only) is what
+        # makes a replay of *today* possible at all.
+        def _ea_rates(count: int) -> list:
+            data = bridge.request("rates", symbol=symbol, timeframe="M1",
+                                  count=int(count))
+            rates = data.get("rates") if isinstance(data, dict) else data
+            return list(rates or [])
+
+        rates_fn = _ea_rates
+
     res = replay_window(fd, symbol, hours=hours, layout=layout,
                         rates_fn=rates_fn, symbol_spec=spec, now_fn=now_fn)
     res["worker"] = worker
