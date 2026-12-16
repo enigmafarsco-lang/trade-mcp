@@ -1026,13 +1026,16 @@ def test_tick_stream_confirm_ticks_requires_n_consecutive():
 
 
 def test_tick_stream_slope_modes_ma_and_none():
-    """MA mode: direction/flip from the MA slope; none: side from the CFAR side, no flip exit."""
-    mids = [100.0, 100.0, 100.0, 101.0, 101.0, 101.0, 102.0, 102.0, 101.0, 100.6]
+    """MA mode: direction from the MA slope, close on the MA-chart gradient flip;
+    none: side from the CFAR side, no flip exit."""
+    mids = [100.0, 100.0, 100.0, 101.0, 101.0, 101.0, 102.0, 102.0, 101.0, 100.6,
+            100.3, 100.26, 100.25]
     ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
     flat_line = [100.0] * len(ticks)
 
     # MA mode (N=3): entry at the first hit with a positive MA slope (buy),
-    # closed by ma_flip when the slope turns negative while |diff| >= exit
+    # closed by ma_flip when the ma2 gradient reverses against the buy
+    # while |diff| >= exit
     r = replay_tick_stream(
         ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
         cfar_thresholds=flat_line, slope_mode="ma", ma_period=3,
@@ -1139,7 +1142,8 @@ _MA_GRAD_EXIT_KW = dict(
 def test_tick_stream_ma_grad_exit_decay_both_signs():
     for fall in (False, True):
         run = replay_tick_stream(
-            _ma_grad_exit_ticks(fall), ma_grad_min=0.15, ma_grad_exit=0.01, **_MA_GRAD_EXIT_KW)
+            _ma_grad_exit_ticks(fall), ma_grad_min=0.15, ma_grad_exit=0.01,
+            ma_grad_exit_on=True, **_MA_GRAD_EXIT_KW)
         faded = [t for t in run["trades"] if t["reason"] == "ma_grad_exit"]
         assert len(faded) == 1, (fall, run["trades"])
         t = faded[0]
@@ -1168,9 +1172,11 @@ def test_studio_parse_settings_passes_ma_grad_exit():
     spec = importlib.util.spec_from_file_location("candle_replay_studio_under_test", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    parsed = mod._parse_settings({"ma_grad_min": 0.15, "ma_grad_exit": 0.08})
+    parsed = mod._parse_settings({"ma_grad_min": 0.15, "ma_grad_exit": 0.08, "ma_grad_exit_on": True})
     assert parsed["ma_grad_min"] == 0.15
     assert parsed["ma_grad_exit"] == 0.08
+    assert parsed["ma_grad_exit_on"] is True
+    assert mod._parse_settings({})["ma_grad_exit_on"] is False
     assert mod._parse_settings({})["ma_grad_exit"] is None
 
 
@@ -1219,10 +1225,10 @@ def test_two_mas_exit_period_independent_of_entry_period():
     """The decay close must follow the exit MA's own period (ma_exit_period)."""
     fast = replay_tick_stream(
         _ma_grad_exit_ticks(False), ma_grad_min=0.15, ma_grad_exit=0.01,
-        ma_exit_period=2, **_MA_GRAD_EXIT_KW)
+        ma_grad_exit_on=True, ma_exit_period=2, **_MA_GRAD_EXIT_KW)
     slow = replay_tick_stream(
         _ma_grad_exit_ticks(False), ma_grad_min=0.15, ma_grad_exit=0.01,
-        ma_exit_period=8, **_MA_GRAD_EXIT_KW)
+        ma_grad_exit_on=True, ma_exit_period=8, **_MA_GRAD_EXIT_KW)
     f_faded = [t for t in fast["trades"] if t["reason"] == "ma_grad_exit"]
     s_faded = [t for t in slow["trades"] if t["reason"] == "ma_grad_exit"]
     assert len(f_faded) >= 1 and len(s_faded) == 1
@@ -1268,28 +1274,32 @@ def test_studio_parse_settings_passes_ma_exit_keys():
 
 
 def test_two_mas_direction_close_follows_exit_ma():
-    """The MA direction close follows ma2: it must survive ma1's own flips while ma2 agrees."""
-    mids = [100.0, 101.0, 102.0, 103.0, 102.5, 102.4, 102.6, 103.5, 102.0]
+    """The MA direction close follows the exit-MA chart gradient: it survives
+    ma1's own slope flips while ma2's gradient keeps the entry sign, and closes
+    when that gradient reverses against the trade."""
+    mids = [100.0, 100.3, 100.2, 100.4, 101.5, 102.5, 103.2, 103.4, 103.5, 103.45,
+            103.35, 103.0, 102.2, 101.6, 101.2, 101.0]
     ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
     flat_line = [100.0] * len(ticks)
     run = replay_tick_stream(
         ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
-        cfar_thresholds=flat_line, slope_mode="ma", ma_period=1,
-        ma_exit_period=4)
-    assert len(run["trades"]) == 1
+        cfar_thresholds=flat_line, slope_mode="ma", ma_period=2,
+        ma_exit_period=3, direction_lookback_ticks=2)
+    assert len(run["trades"]) == 2
     t = run["trades"][0]
-    assert t["side"] == "buy" and t["entry_tick_index"] == 1
-    # ma1's slope turns negative at tick 4 but ma2 (N=4) is still positive there:
-    # the trade must survive that and close only when ma2's slope turns negative (tick 8)
+    assert t["side"] == "buy" and t["entry_tick_index"] == 4
+    # ma1's slope turns negative at tick 9 but ma2's gradient is still positive
+    # there: the trade survives that and closes only when the ma2 gradient
+    # reverses against the buy (tick 11)
     assert t["reason"] == "ma_flip"
-    assert t["exit_ts"] == 1700000000 + 8
-    assert t["exit_ma_slope"] is not None and t["exit_ma_slope"] < 0
-    assert t["ma_exit_period"] == 4
+    assert t["exit_ts"] == 1700000000 + 11
+    assert t["exit_ma_grad"] is not None and t["exit_ma_grad"] < 0
+    assert t["ma_exit_period"] == 3
     # with the close checkbox off there is no MA direction close at all
     run2 = replay_tick_stream(
         ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
-        cfar_thresholds=flat_line, slope_mode="ma", ma_period=1,
-        ma_exit_period=4, ma_exit_on=False)
+        cfar_thresholds=flat_line, slope_mode="ma", ma_period=2,
+        ma_exit_period=3, direction_lookback_ticks=2, ma_exit_on=False)
     assert len(run2["trades"]) == 1
     assert run2["trades"][0]["reason"] == "data_end"
 
@@ -1422,3 +1432,34 @@ def test_studio_parse_settings_passes_ma_exit_grad_lookback():
     out = mod._parse_settings({"ma_exit_grad_lookback": 5})
     assert out["ma_exit_grad_lookback"] == 5
     assert mod._parse_settings({})["ma_exit_grad_lookback"] is None
+
+
+def test_ma_flip_requires_gradient_reversal():
+    """ma_flip closes only when the exit-MA gradient reverses its sign against
+    the trade: a sell entered while that gradient is already positive must not
+    close on the first tick, and a reversal toward the trade is not a close."""
+    mids = [100.0, 101.0, 102.0, 103.0, 102.9, 102.7, 102.6, 102.4, 102.1, 101.8]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    # the reference line hugs the price until tick 6 so the sell forms there
+    flat_line = list(mids[:6]) + [100.0] * (len(mids) - 6)
+    run = replay_tick_stream(
+        ticks, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+        cfar_thresholds=flat_line, slope_mode="ma", ma_period=2,
+        ma_exit_period=3, direction_lookback_ticks=2)
+    assert len(run["trades"]) == 1
+    t = run["trades"][0]
+    assert t["side"] == "sell" and t["entry_tick_index"] == 6
+    assert t["reason"] == "data_end"
+
+
+def test_ma_grad_exit_checkbox_gates_decay():
+    off = replay_tick_stream(
+        _ma_grad_exit_ticks(False), ma_grad_min=0.15, ma_grad_exit=0.01, **_MA_GRAD_EXIT_KW)
+    assert off["trades"]
+    assert all(t["reason"] != "ma_grad_exit" for t in off["trades"])
+    on = replay_tick_stream(
+        _ma_grad_exit_ticks(False), ma_grad_min=0.15, ma_grad_exit=0.01,
+        ma_grad_exit_on=True, **_MA_GRAD_EXIT_KW)
+    assert any(t["reason"] == "ma_grad_exit" for t in on["trades"])
+    with pytest.raises(ValueError):
+        replay_tick_stream(_ma_grad_exit_ticks(), ma_grad_exit_on="yes", **_MA_GRAD_EXIT_KW)
