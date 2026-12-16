@@ -840,6 +840,16 @@ class ProcessSupervisor:
         if action in ("open_mt5", "open_terminal"):
             res = open_mt5_if_closed()
             return {"ok": bool(res.get("ok")), **res}
+        if action == "restart_mt5":
+            # A running-but-disconnected terminal is the one failure the engines
+            # cannot survive on their own: the EA keeps answering with the last
+            # quote, so nothing errors and nothing trades. Kill by pid + reopen.
+            from trade_mcp import mt5_terminal
+
+            res = mt5_terminal.restart_terminal()
+            print(f"[STUDIO] restart_mt5: {json.dumps(res, ensure_ascii=False)}",
+                  flush=True)
+            return {"ok": bool(res.get("ok")), **res}
         if action == "restart_engine":
             worker = str(body.get("worker") or "").strip()
             known = {e["worker"] for e in self._CHAMPION_ENGINES} | {"gold_demo"}
@@ -1139,6 +1149,13 @@ def champion_params(root: Path) -> dict[str, Any]:
             "stats": (state.get("stats") or {}) if state else {},
             "state_updated": state.get("updated") if state else None,
             "spec_line": (spec_line.split("] ", 1)[-1] if spec_line else None),
+            # The engine's own live view: the last tick it received (and how long
+            # ago), the EA's terminal_connected flag, and the m5/h1 decision that
+            # the last closed bar produced. Without these the Studio can only say
+            # "0 trades" and the operator cannot tell a quiet market from a dead
+            # feed (2026-12-15: the tick was 2h22m old and nothing said so).
+            "feed": (state.get("feed") or {}) if state else {},
+            "engine_snapshot": (state.get("engine_snapshot") or {}) if state else {},
         })
     return {
         "ok": True,
@@ -1149,6 +1166,53 @@ def champion_params(root: Path) -> dict[str, Any]:
         "note": ("پارامترها از layout.json و trader.log خود موتورها خوانده می‌شوند؛ "
                  "هیچ عددی دستی نوشته نشده است."),
     }
+
+
+def _champion_feed_summary(root: Path) -> dict[str, Any]:
+    """Per-symbol market-data state, read from the engines' own ``state.json``.
+
+    A quiet engine and a dead feed look identical on the P/L line. This is the
+    one place that separates them: the last tick the engine received and how old
+    it is, the EA's ``terminal_connected`` flag, and the engine's own reason for
+    the last closed bar (the m5/h1 status it already computes). Nothing here is
+    invented — every value is read from a file the engine wrote.
+    """
+    now = time.time()
+    rows: list[dict[str, Any]] = []
+    try:
+        params = champion_params(root)
+    except Exception:                                        # noqa: BLE001
+        params = {"engines": []}
+    for eng in params.get("engines") or []:
+        fd = eng.get("feed") or {}
+        snap = eng.get("engine_snapshot") or {}
+        updated = _parse_iso_ts(fd.get("updated"))
+        age = round(now - float(updated), 1) if updated else None
+        frozen = _safe_float(fd.get("frozen_seconds"), 0.0)
+        conn = fd.get("terminal_connected")
+        m5 = snap.get("m5") or {}
+        h1 = snap.get("h1") or {}
+        rows.append({
+            "symbol": eng.get("symbol"),
+            "worker": eng.get("worker"),
+            "last_tick_utc": fd.get("last_tick_utc"),
+            "feed_age_seconds": age,
+            "frozen_seconds": frozen,
+            "terminal_connected": conn,
+            "m5_status": m5.get("status"),
+            "m5_bar_utc": m5.get("bar_utc"),
+            "m5_atr": m5.get("atr_m5"),
+            "h1_status": h1.get("status"),
+            "h1_bar_utc": h1.get("bar_utc"),
+            "h1_atr": h1.get("atr_h1"),
+        })
+    dead = [r for r in rows if r["terminal_connected"] is False
+            or (r["frozen_seconds"] or 0.0) >= 90.0
+            or (r["feed_age_seconds"] is not None and r["feed_age_seconds"] > 120.0)]
+    return {"ok": True, "now_ts": now, "rows": rows,
+            "dead_symbols": [str(r["symbol"]) for r in dead],
+            "note": ("آخرین تیک و آخرین تصمیم موتورها از state.json خودشان خوانده می‌شود؛ "
+                     "خوراک جمع‌شده یعنی موتور نمی‌تواند کندل تازه بسازد و معامله‌ای نمی‌زند.")}
 
 
 _CHAMPION_OPEN_CACHE: dict[str, Any] = {"key": "", "ts": 0.0, "rows": []}
@@ -1266,6 +1330,46 @@ def champion_board_rows(root: Path, supervisor: Any = None) -> dict[str, dict[st
     return out
 
 
+_RESTART_TERMINAL_AT: float = 0.0
+RESTART_TERMINAL_COOLDOWN = 300.0
+
+
+def _maybe_restart_terminal(root: Path) -> dict[str, Any] | None:
+    """Restart the terminal when the broker link is down AND the feed is frozen.
+
+    ``terminal_connected: False`` alone is only a snapshot (it does not prove the
+    broker link is gone), so it is not enough to kill the terminal. The engines'
+    own ``state.json`` says whether the last tick stopped advancing; both
+    together mean every engine is frozen with no error and the only cure is a
+    terminal restart. Once per cooldown, and the verdict is printed so the
+    attempt is never silent.
+    """
+    global _RESTART_TERMINAL_AT
+    if time.monotonic() - _RESTART_TERMINAL_AT < RESTART_TERMINAL_COOLDOWN:
+        return None
+    frozen = False
+    for spec in CHAMPION_ENGINE_SPECS:
+        try:
+            st = _read_json_file(root / "champions-offline" / spec["state_subdir"] / "state.json")
+        except Exception:                                    # noqa: BLE001
+            st = {}
+        if _safe_float((st.get("feed") or {}).get("frozen_seconds"), 0.0) >= 120.0:
+            frozen = True
+            break
+    if not frozen:
+        return None
+    _RESTART_TERMINAL_AT = time.monotonic()
+    try:
+        from trade_mcp import mt5_terminal
+
+        res = mt5_terminal.restart_terminal()
+    except Exception as exc:                                 # noqa: BLE001
+        res = {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
+    print(f"[STUDIO] auto restart_mt5 (terminal disconnected + feed frozen): "
+          f"{json.dumps(res, ensure_ascii=False)}", flush=True)
+    return dict(res)
+
+
 def champion_broker_clock(root: Path) -> dict[str, Any]:
     """EA state + broker-server clock for the Studio header and ledger.
 
@@ -1296,6 +1400,18 @@ def champion_broker_clock(root: Path) -> dict[str, Any]:
         opened = bc.ensure_terminal_if_closed()
         if opened is not None:
             ea["terminal"] = opened
+    else:
+        # The EA answers, so the terminal is up — but it can still be disconnected
+        # from the broker, which freezes every engine with no error at all (the
+        # EA keeps returning the last quote). Detect it and bring it back.
+        try:
+            conn = (bc.read_status(files_dir) or {}).get("terminal_connected")
+        except Exception:                                    # noqa: BLE001
+            conn = None
+        if conn is False:
+            restarted = _maybe_restart_terminal(root)
+            if restarted is not None:
+                ea["terminal_restart"] = restarted
     now = time.time()
     row = bc.time_row(now, server_offset=ea.get("server_offset_seconds"))
     return {
@@ -2510,6 +2626,9 @@ class StudioDataReader:
             # was open for 20 h (2026-12-15).
             "open_positions": gold_open + multi_open + champion_open_rows,
             "champion_open_positions": champion_open_rows,
+            # Why the champion is quiet: the last tick each engine received, the
+            # EA's terminal_connected flag and the engine's own last-bar decision.
+            "champion_feed": _champion_feed_summary(self.root),
             "saved_paper_positions": saved_paper_positions,
             "paper_close_requests": self.paper_closes.read(),
             **({"_strategy_rows": all_closed_trades, "_broker_rows": broker_day.get("rows", []),

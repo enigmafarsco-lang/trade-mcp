@@ -6,6 +6,7 @@ broker offset (UTC+2 on this account). The visible symptom was a mother being
 refused as "bad-hour London" at a UTC hour the layout had never marked bad.
 """
 import argparse
+import json
 import sys
 import time
 from datetime import datetime, timezone
@@ -602,3 +603,32 @@ def test_an_adopted_ticket_with_no_champion_comment_says_it_is_unmanaged(tmp_pat
     assert t.seed_adopted_strategy() == 0
     log = (tmp_path / "trader.log").read_text()
     assert "UNMANAGED" in log
+
+
+def test_a_frozen_tick_is_measured_logged_and_written_to_state(tmp_path):
+    """A tick that stops advancing freezes the engine with no error at all.
+
+    The M1 bars are gated on the tick timestamp (``b[0] + 60 <= last_tick_ts``),
+    so one stale tick means no new bar, no signal and no log line — the app sits
+    "4/4 RUNNING, 0 trades" for hours (2026-12-15: last tick 10:13Z, engine
+    started 12:35Z, ``terminal_connected: False``). The freeze must be measured,
+    logged and persisted for the Studio.
+    """
+    fixed = datetime(2026, 12, 15, 10, 13, tzinfo=timezone.utc).timestamp() + OFFSET
+    mt5 = _FakeMT5()
+    mt5.tick = lambda _s: {"time": fixed, "bid": 45000.0, "ask": 45001.0}
+    t = _trader(tmp_path, mt5)
+    assert t.measure_server_offset() == OFFSET
+    t.last_bid, t.last_ask = 45000.0, 45001.0
+    t._track_feed({"time": fixed})
+    assert t.feed["last_tick_utc"] == "2026-12-15T10:13:00Z"
+    assert t.feed["frozen_seconds"] == 0.0
+    # the same tick again, 120 s later: the freeze is measured and said once
+    t._feed_frozen_since = time.time() - 120.0
+    t._track_feed({"time": fixed})
+    assert t.feed["frozen_seconds"] >= 119.0
+    assert "market data frozen" in (tmp_path / "trader.log").read_text()
+    t._persist_status()
+    state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
+    assert state["feed"]["frozen_seconds"] >= 119.0
+    assert state["feed"]["last_tick_utc"] == "2026-12-15T10:13:00Z"

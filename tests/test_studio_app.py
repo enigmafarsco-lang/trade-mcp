@@ -2112,3 +2112,38 @@ def test_champion_board_rows_are_not_stamped_with_the_paper_snapshot(tmp_path: P
     # a real paper row keeps the snapshot label
     nas = next(r for r in st["symbols_board"] if r["symbol"] == "NAS100_i")
     assert "SAVED SNAPSHOT" in str(nas["radar"].get("status"))
+
+
+def test_champion_feed_summary_reads_the_engine_state_and_flags_a_frozen_feed(tmp_path: Path) -> None:
+    """A quiet engine and a dead feed look identical on the P/L line.
+
+    The engine writes its own last tick + last bar decision to state.json; the
+    Studio must show it, otherwise "0 trades" cannot be explained (2026-12-15:
+    last tick 10:13Z, terminal_connected False, engine started 12:35Z).
+    """
+    from trade_mcp.studio_app import _champion_feed_summary
+
+    btc = tmp_path / "champions-offline" / "live_state_btc"
+    btc.mkdir(parents=True)
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    (btc / "layout.json").write_text(json.dumps({
+        "candles": {}, "bad_buckets": {}, "engine_capital_usd": 1000.0,
+        "built_utc": now, "clock_fix": True}), encoding="utf-8")
+    (btc / "state.json").write_text(json.dumps({
+        "feed": {"last_tick_utc": "2026-12-15T10:13:00Z", "frozen_seconds": 1500.0,
+                 "terminal_connected": False, "updated": now},
+        "engine_snapshot": {
+            "m5": {"status": "flat_no_signal", "bar_utc": "2026-12-15T10:10:00Z"},
+            "h1": {"status": "outside_london_4utc", "bar_utc": "2026-12-15T10:00:00Z"},
+        },
+    }), encoding="utf-8")
+    (btc / "trader.log").write_text(
+        f"[{now}] LIVE on BITCOIN_i (demo). poll=1.0s dry_run=False chain=OFF. STOP file: x\n",
+        encoding="utf-8")
+    out = _champion_feed_summary(tmp_path)
+    row = next(r for r in out["rows"] if r["symbol"] == "BITCOIN_i")
+    assert row["terminal_connected"] is False
+    assert row["frozen_seconds"] == 1500.0
+    assert row["m5_status"] == "flat_no_signal"
+    assert row["h1_status"] == "outside_london_4utc"
+    assert "BITCOIN_i" in out["dead_symbols"]

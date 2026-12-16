@@ -17,6 +17,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +70,89 @@ def running() -> bool:
         if res.returncode == 0 and res.stdout.strip():
             return True
     return False
+
+
+def processes() -> list[dict[str, Any]]:
+    """Every terminal process with its pid, read from ``pgrep -af``.
+
+    Killing is done by these explicit pids, never with a blind ``pkill -f``: a
+    pattern that matches a shell's own command line once took the user's editor
+    down (2026-12-12).
+    """
+    out: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    proc = shutil.which("pgrep")
+    if not proc:
+        return out
+    for pat in ("terminal64.exe", "terminal.exe"):
+        try:
+            res = subprocess.run([proc, "-af", pat], capture_output=True,
+                                 text=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for line in (res.stdout or "").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            pid_s, _, argv = line.partition(" ")
+            try:
+                pid = int(pid_s)
+            except ValueError:
+                continue
+            # Never match the caller or the shell that launched it: a command
+            # line that merely contains the pattern is not the terminal.
+            if pid in seen or pid == os.getpid() or pid == os.getppid():
+                continue
+            seen.add(pid)
+            out.append({"pid": pid, "cmdline": argv.strip(), "pattern": pat})
+    return out
+
+
+def restart_terminal(*, wait: float = 15.0) -> dict[str, Any]:
+    """Restart the terminal by pid, then open it and report what happened.
+
+    A terminal that is *running but not connected to the broker* makes every
+    engine freeze silently: the EA still answers ``tick`` with the last quote, so
+    no request fails, no bar is built, no order is sent, and the Studio shows
+    "4/4 RUNNING, 0 trades" for hours (2026-12-15: ``terminal_connected: False``,
+    last tick 10:13Z, engine started 12:35Z). Restarting the terminal is the
+    only thing that rebuilds the broker link; the EA re-attaches to its chart
+    and the engines pick it up by themselves.
+
+    The verdict names what was killed, what survived, and what the start attempt
+    said — "restart failed" with no reason is not an answer.
+    """
+    procs = processes()
+    killed: list[dict[str, Any]] = []
+    for p in procs:
+        try:
+            os.kill(int(p["pid"]), 15)              # SIGTERM: MT5 saves its state
+            killed.append({**p, "signal": "TERM"})
+        except OSError as exc:
+            killed.append({**p, "error": str(exc)})
+    deadline = time.monotonic() + max(1.0, wait)
+    while time.monotonic() < deadline and processes():
+        time.sleep(0.5)
+    left = processes()
+    for p in left:
+        try:
+            os.kill(int(p["pid"]), 9)
+            killed.append({**p, "signal": "KILL"})
+        except OSError:
+            pass
+    if left:
+        time.sleep(1.0)
+    started = open_terminal(wait=False)
+    ok = bool(started.get("started") or started.get("already_running"))
+    return {
+        "ok": ok,
+        "killed": killed,
+        "still_running_before_start": left,
+        "start": started,
+        "reason": (started.get("reason") or "") if ok else
+                  (started.get("reason") or "the terminal did not come back after "
+                   "the restart — check wine/WINEPREFIX and the exe path"),
+    }
 
 
 def open_terminal(*, wait: bool = False) -> dict[str, Any]:

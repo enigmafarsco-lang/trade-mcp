@@ -629,6 +629,7 @@
         <div class="card-head">
           <span class="card-title">CHAMPION engines (چهار موتور روی دمو)</span>
           <span id="champEngPill" class="pill pill-idle">—</span>
+          <button class="zoom-btn" onclick="runControl({action:'restart_mt5'})" title="اگر ترمینال به بروکر وصل نیست، موتورها خوراک جمع‌شده می‌گیرند و معامله‌ای نمی‌زنند. این دکمهه ترمینال را با pid مشخص می‌بندد و دوباره باز می‌کند.">ری‌استارت ترمینال</button>
         </div>
         <div class="meta-row">
           <span>XAUUSD_i: <b id="champXau" class="num">—</b></span>
@@ -637,6 +638,7 @@
           <span>ETHEREUM_i: <b id="champEth" class="num">—</b></span>
         </div>
         <div class="item-sub" style="padding-top:6px">وضعیت از <span style="font-family:var(--mono)">layout.json</span> و <span style="font-family:var(--mono)">trader.log</span> خود موتورها خوانده می‌شود.</div>
+        <div id="champFeed" class="item-sub" style="padding-top:6px">در حال خواندن خوراک قیمت…</div>
       </div>
     </section>
 
@@ -3326,6 +3328,39 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
       if (engPill) {
         engPill.textContent = `${champRun}/${champSyms.length} روشن`;
         engPill.className = `pill ${champRun ? "pill-ok" : "pill-idle"}`;
+      }
+      // Why the champion is quiet. A dead feed and a calm market look the same
+      // on the P/L line, so the engine's own last tick + last bar decision is
+      // printed here (read from state.json the engine wrote).
+      const feedBox = document.getElementById("champFeed");
+      if (feedBox) {
+        const cf = s.champion_feed || {};
+        const frows = cf.rows || [];
+        if (!frows.length) {
+          feedBox.textContent = "خوراک قیمت: state.json موتورها هنوز خوانده نشده است.";
+          feedBox.className = "item-sub";
+          feedBox.style.paddingTop = "6px";
+        } else {
+          const parts = frows.map(r => {
+            const age = r.feed_age_seconds == null ? "?" : Math.round(r.feed_age_seconds);
+            const conn = r.terminal_connected === false ? "ترمینال قطع"
+              : (r.terminal_connected === true ? "ترمینال وصل" : "ترمینال ؟");
+            const fresh = (r.frozen_seconds || 0) >= 90
+              ? `خوراک جمع‌شده ${Math.round(r.frozen_seconds)}s`
+              : `تیک ${age}s پیش`;
+            return `${esc(r.symbol)}: ${conn} · ${fresh} · M5 ${esc(r.m5_status || "—")} · H1 ${esc(r.h1_status || "—")}`;
+          });
+          const deadNow = cf.dead_symbols || [];
+          feedBox.innerHTML = parts.map(p => `<div>${p}</div>`).join("");
+          if (deadNow.length) {
+            feedBox.innerHTML = `<div><b>خوراک قیمت جمع‌شده:</b> ${esc(deadNow.join(", "))} `
+              + `— موتور در این نماد کندل تازه نمی‌سازد و معامله‌ای نمی‌زند. `
+              + `ترمینال را به بروکر وصل کنید یا «ری‌استارت ترمینال» را بزنید.</div>`
+              + feedBox.innerHTML;
+          }
+          feedBox.className = "item-sub" + (deadNow.length ? " neg" : "");
+          feedBox.style.paddingTop = "6px";
+        }
       }
 
       document.getElementById("bucketsGrid").innerHTML = (s.time_buckets || []).map(b => `

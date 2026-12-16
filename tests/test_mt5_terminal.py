@@ -336,3 +336,48 @@ def test_restart_of_a_missing_layout_names_the_reason(tmp_path, monkeypatch):
     assert res["ok"] is False
     assert res["needs"] == ["no ETHEREUM_i_m1_*.csv export"]
     assert res["error"] and "log" in res["error"]
+
+
+def test_restart_terminal_kills_by_pid_and_reopens(monkeypatch, tmp_path):
+    """A running-but-disconnected terminal is the one failure the engines cannot
+    survive: the EA keeps answering ``tick`` with the last quote, so nothing
+    errors and nothing trades. The restart must kill the exact pid and reopen."""
+    exe = tmp_path / "terminal64.exe"
+    exe.write_text("")
+    monkeypatch.setenv("MT5_EXE", str(exe))
+    procs = [{"pid": 4242, "cmdline": "wine terminal64.exe", "pattern": "terminal64.exe"}]
+    calls = {"procs": 0, "kill": [], "open": 0}
+
+    def _procs():
+        calls["procs"] += 1
+        return procs if calls["procs"] == 1 else []
+
+    def _kill(pid, sig):
+        calls["kill"].append((pid, sig))
+
+    def _open(**_kw):
+        calls["open"] += 1
+        return {"ok": True, "started": True, "pid": 9999, "reason": "started"}
+
+    monkeypatch.setattr(mt5_terminal, "processes", _procs)
+    monkeypatch.setattr(mt5_terminal.os, "kill", _kill)
+    monkeypatch.setattr(mt5_terminal, "open_terminal", _open)
+    res = mt5_terminal.restart_terminal()
+    assert res["ok"] is True
+    assert (4242, 15) in calls["kill"]          # SIGTERM to the exact pid, never pkill
+    assert calls["open"] == 1
+    assert res["start"]["started"] is True
+
+
+def test_restart_terminal_reports_a_failed_restart_with_a_reason(monkeypatch, tmp_path):
+    """A restart that does not come back must say why, not just "failed"."""
+    exe = tmp_path / "terminal64.exe"
+    exe.write_text("")
+    monkeypatch.setenv("MT5_EXE", str(exe))
+    monkeypatch.setattr(mt5_terminal, "processes", lambda: [])
+    monkeypatch.setattr(mt5_terminal, "open_terminal",
+                        lambda **_kw: {"ok": False, "started": False,
+                                       "reason": "no MetaTrader terminal found"})
+    res = mt5_terminal.restart_terminal()
+    assert res["ok"] is False
+    assert "no MetaTrader terminal found" in res["reason"]

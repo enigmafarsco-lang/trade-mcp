@@ -262,6 +262,22 @@ class LiveTrader:
         self._ea_down_since = None      # first EA timeout of the current outage
         self._ea_notice_at = 0.0        # last "EA still down" reminder
         self.last_account = None
+        # Market-data freshness. The M1 bars are gated on the tick timestamp
+        # (``b[0] + 60 <= last_tick_ts``), so a tick that stops advancing freezes
+        # the whole engine silently: no new bar, no signal, no log line, no error.
+        # 2026-12-15: the EA's last tick was 10:13Z while the engine had started at
+        # 12:35Z and the terminal reported ``terminal_connected: False`` — the app
+        # sat "4/4 RUNNING, 0 trades" for hours. The freeze is measured here and
+        # written to state.json so the Studio can say it instead of being silent.
+        self.feed: dict = {
+            "last_tick_ts": 0.0, "last_tick_utc": "", "bid": 0.0, "ask": 0.0,
+            "frozen_seconds": 0.0, "terminal_connected": None, "updated": "",
+        }
+        self._feed_frozen_since: float | None = None
+        self._feed_warn_at = 0.0
+        self._feed_status_warn_at = 0.0
+        self._last_status_check = 0.0
+        self._last_status_persist = 0.0
 
     # ------------------------------------------------------------- signals
     def _install_signal_handlers(self):
@@ -362,6 +378,62 @@ class LiveTrader:
     def bump(self, key, n=1):
         st = self.state.setdefault("stats", {})
         st[key] = int(st.get(key, 0)) + n
+
+    # ------------------------------------------------------------- feed state
+    def _track_feed(self, tick):
+        """Say when the market-data feed freezes, and read the terminal's own flag.
+
+        A frozen tick is not an exception: ``on_tick`` still runs, ``on_bars``
+        never does (no new M1 bar passes ``b[0] + 60 <= last_tick_ts``), and the
+        engine waits forever with nothing in the log. This measures the gap and
+        writes it to ``state.json`` (the Studio reads it), so "no trades" is
+        either explained by the engine's own last bar or by a dead feed.
+        """
+        raw = float((tick or {}).get("time") or 0.0)
+        if raw and raw > float(self.feed.get("last_tick_ts") or 0.0):
+            self.feed.update(
+                last_tick_ts=raw,
+                last_tick_utc=datetime.fromtimestamp(
+                    self.to_utc(raw), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                bid=self.last_bid, ask=self.last_ask, frozen_seconds=0.0)
+            self._feed_frozen_since = None
+        else:
+            if self._feed_frozen_since is None:
+                self._feed_frozen_since = time.time()
+            frozen = time.time() - self._feed_frozen_since
+            self.feed["frozen_seconds"] = round(frozen, 1)
+            if frozen >= 90.0 and time.time() - self._feed_warn_at >= 300.0:
+                self._feed_warn_at = time.time()
+                self.log(f"WARN market data frozen: the EA's last tick for "
+                         f"{self.symbol} is {self.feed['last_tick_utc'] or 'unknown'} "
+                         f"(bid={self.feed['bid']} ask={self.feed['ask']}) and has not "
+                         f"advanced for {int(frozen)}s -> no new M1 bars, no entries. "
+                         f"Check the MT5 broker connection and Algo Trading.")
+        # The EA's own connection flag, read at most every 30 s (it is a file read
+        # plus a dict lookup; the point is to not spam the log, not to save I/O).
+        if time.time() - self._last_status_check >= 30.0:
+            self._last_status_check = time.time()
+            try:
+                st = self.mt5.status() or {}
+            except Exception:                               # noqa: BLE001
+                st = {}
+            conn = (st.get("ea_hello") or {}).get("terminal_connected")
+            self.feed["terminal_connected"] = conn
+            if conn is False and time.time() - self._feed_status_warn_at >= 300.0:
+                self._feed_status_warn_at = time.time()
+                self.log("WARN EA reports terminal_connected=False -> the terminal is "
+                         "not connected to the broker: quotes are frozen and no order "
+                         "can be filled. Reconnect MT5 (the app can restart it).")
+        self.feed["updated"] = now_iso()
+
+    def _persist_status(self):
+        """Write the live feed/snapshot block so the Studio can show WHY it is quiet."""
+        self.state["feed"] = dict(self.feed)
+        try:
+            self.state["engine_snapshot"] = dict(self.eng.last_snapshot) if self.eng else {}
+        except Exception:                                   # noqa: BLE001
+            self.state["engine_snapshot"] = {}
+        self.persist()
 
     # ------------------------------------------------------------- guards
     def check_demo_account(self):
@@ -1262,6 +1334,7 @@ class LiveTrader:
                 tick = self.mt5.tick(self.symbol)
                 self.last_bid, self.last_ask = float(tick["bid"]), float(tick["ask"])
                 self.last_tick_ts = self.tick_utc(tick)
+                self._track_feed(tick)
                 if getattr(self, "_pos_fail", 0):
                     self.log(f"positions() answered again after "
                              f"{self._pos_fail} failed attempt(s)")
@@ -1281,6 +1354,11 @@ class LiveTrader:
                 if time.time() - self._last_reconcile > 15:
                     self._last_reconcile = time.time()
                     self.reconcile()
+                # The Studio reads feed/engine_snapshot from state.json; write it
+                # on a slow cadence so a quiet engine is still explainable.
+                if time.time() - self._last_status_persist > 10.0:
+                    self._last_status_persist = time.time()
+                    self._persist_status()
             except SystemExit:
                 raise
             except Exception as e:
