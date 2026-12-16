@@ -104,6 +104,12 @@ def main(argv=None) -> int:
             state = f"ACTIVE: no mother may open for {left} more minutes"
         print(f"    chain: triggers={ch.get('triggers')} "
               f"cooldown={ch.get('cooldown_candles')} bars -> {state}")
+    else:
+        # Saying "no chain" matters as much as saying "chain active": the
+        # champion algorithm runs with --no-chain, so a replay that applied it
+        # would invent skipped mothers.
+        print(f"    chain: OFF, matching the live engine ({res.get('chain_source')})"
+              if res.get("chain_source") else "    chain: OFF (live setting unknown)")
     print(f"    min_h1_atr={res.get('min_h1_atr')}")
     # Why signals were dropped: "0 mothers" is only meaningful next to the
     # reason. A veto list that says "bad-hour London" is a strategy decision;

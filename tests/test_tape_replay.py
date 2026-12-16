@@ -431,9 +431,48 @@ def test_the_worker_replay_reads_the_live_chain_state(tmp_path, monkeypatch):
     (lay / "layout.json").write_text(json.dumps(LAYOUT), encoding="utf-8")
     (lay / "state.json").write_text(
         json.dumps({"triggers": [12345, 67890]}), encoding="utf-8")
+    (lay / "trader.log").write_text(
+        "[2026-12-16T14:38:51Z] LIVE on BITCOIN_i (demo). poll=1.0s "
+        "dry_run=False chain=ON. STOP file: x\n", encoding="utf-8")
     res = tr.replay_for_worker(tmp_path, "btc_demo", hours=2, files_dir=str(stale),
                                now_fn=lambda: NOW, ea_tail=True)
     assert res["ok"] is True, res.get("error")
     assert res["chain"]["cooldown_applied"] is True
     assert res["chain"]["triggers"] == [12345, 67890]
     assert res["live_state_file"].endswith("live_state_btc/state.json")
+    assert "chain=ON" in res["chain_source"]
+
+
+def test_the_worker_replay_matches_a_live_no_chain_engine(tmp_path, monkeypatch):
+    """The champion algorithm runs with --no-chain; the replay must not add it."""
+    import trade_mcp.bridge.file as bfile
+
+    stale = tmp_path / "stale"
+    stale.mkdir()
+    _write_csv(stale / "BITCOIN_i_m1_old.csv", days=0.1, now=NOW - 5 * 3600)
+
+    class _EA:
+        def __init__(self, *a, **k):
+            pass
+
+        def request(self, cmd, **params):
+            if cmd == "symbol_info":
+                return dict(SPEC)
+            if cmd == "rates":
+                return {"rates": [{"time": NOW - 3600, "open": 40000, "high": 40010,
+                                   "low": 39990, "close": 40005, "tick_volume": 12}]}
+            return {}
+
+    monkeypatch.setattr(bfile, "FileBridge", _EA)
+    lay = tmp_path / "champions-offline" / "live_state_btc"
+    lay.mkdir(parents=True)
+    (lay / "layout.json").write_text(json.dumps(LAYOUT), encoding="utf-8")
+    (lay / "state.json").write_text(json.dumps({"triggers": []}), encoding="utf-8")
+    (lay / "trader.log").write_text(
+        "[2026-12-16T14:38:51Z] LIVE on BITCOIN_i (demo). poll=1.0s "
+        "dry_run=False chain=OFF. STOP file: x\n", encoding="utf-8")
+    res = tr.replay_for_worker(tmp_path, "btc_demo", hours=2, files_dir=str(stale),
+                               now_fn=lambda: NOW, ea_tail=True)
+    assert res["ok"] is True, res.get("error")
+    assert res["chain"]["cooldown_applied"] is False
+    assert "chain=OFF" in res["chain_source"]

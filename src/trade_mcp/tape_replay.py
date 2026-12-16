@@ -1075,6 +1075,31 @@ def coverage_note(times: Iterable[float], lo: float, hi: float, hours: float) ->
             f"missing {missing} min: {named}{more}")
 
 
+def _live_chain_setting(root: Path, subdir: str) -> tuple[bool | None, str]:
+    """Whether the live engine for this symbol runs with the chain filter.
+
+    The champion algorithm is documented to run with ``--no-chain`` (it lowered
+    net profit on every symbol), and the trader prints its own setting on the
+    ``LIVE on …`` line. A replay must match THAT, not a default: applying a
+    cooldown the live engine does not have would invent skipped mothers, and
+    dropping one it does have would invent traded ones. Returns ``(None, why)``
+    when no ``chain=ON/OFF`` line can be found.
+    """
+    d = root / "champions-offline" / subdir
+    paths = [d / "trader.log"] + sorted(d.glob("trader-*.log"),
+                                        key=lambda p: p.name, reverse=True)
+    for p in paths:
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        hits = re.findall(r"chain=(ON|OFF)", text)
+        if hits:
+            on = hits[-1] == "ON"
+            return on, f"{p.name}: chain={'ON' if on else 'OFF'}"
+    return False, "no chain=ON/OFF line found; the champion default is OFF"
+
+
 def _engine_names(layout: dict | None) -> list[str]:
     """The engine names the live trader runs (its own constants, not a guess).
 
@@ -1178,10 +1203,12 @@ def replay_for_worker(root: Path, worker: str, *, hours: float = 12.0,
                         .get("triggers"))
         except (OSError, json.JSONDecodeError):
             triggers = None
+    chain_on, chain_src = _live_chain_setting(Path(root), subdir)
     res = replay_window(fd, symbol, hours=hours, layout=layout,
                         rates_fn=rates_fn, symbol_spec=spec, now_fn=now_fn,
-                        chain_cooldown=True, live_triggers=triggers)
+                        chain_cooldown=bool(chain_on), live_triggers=triggers)
     res["worker"] = worker
     res["layout_file"] = str(layout_path) if layout_path.is_file() else None
     res["live_state_file"] = str(state_path) if state_path.is_file() else None
+    res["chain_source"] = chain_src
     return res
