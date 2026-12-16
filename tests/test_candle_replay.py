@@ -1587,3 +1587,23 @@ def test_invert_direction_trades_the_opposite_side():
     assert len(r2["trades"]) == 1
     t2 = r2["trades"][0]
     assert t2["side"] == "sell" and t2["reason"] == "ma_flip"
+
+
+def test_invert_direction_survives_the_settings_mapping():
+    """The studio path maps settings through _tick_stream_kwargs before the
+    streams run: the invert flag must survive that mapping (it was silently
+    dropped there, so the checkbox did nothing)."""
+    mids = ([100.0 + 0.3 * i for i in range(8)] +
+            [102.4 - 0.3 * i for i in range(12)])
+    ticks = [Tick(ts=1700000000 + i * 61.0, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    kw = dict(seconds=60, cfar_trade_enabled=True, cfar_diff_threshold=0.5,
+              cfar_exit_diff_threshold=0.2, cfar_window=3, cfar_guard=0,
+              cfar_alpha=1.5, slope_mode="gradient", ma_period=3,
+              direction_lookback_ticks=2, cfar_confirm_ticks=1)
+    base = timeframe_matrix(ticks, **kw)
+    inv = timeframe_matrix(ticks, invert_direction=True, **kw)
+    tb, ti = base["variants"][0]["trades"], inv["variants"][0]["trades"]
+    assert len(ti) == len(tb) >= 1
+    for a, b in zip(tb, ti):
+        assert a["side"] != b["side"] and b["invert_direction"] is True
+        assert a["invert_direction"] is False

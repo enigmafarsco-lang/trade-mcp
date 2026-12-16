@@ -1426,6 +1426,7 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma_exit_gate_on": bool(settings.get("ma_exit_gate_on", False)),
         "ma_exit_grad_lookback": (int(settings["ma_exit_grad_lookback"]) if settings.get("ma_exit_grad_lookback") is not None else None),
         "ma_grad_exit_on": bool(settings.get("ma_grad_exit_on", False)),
+        "invert_direction": bool(settings.get("invert_direction", False)),
         "lot": float(settings.get("lot", 0.01)),
         "usd_per_price_unit_per_lot": float(settings.get("usd_per_price_unit_per_lot", 100.0)),
         "commission_round_turn_per_lot": float(settings.get("commission_round_turn_per_lot", 0.0)),
@@ -1469,7 +1470,8 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             for stop_model in ("bar_extreme", "prior_atr"):
                 result = replay_one_candle(
                     candles, body_model=body_model, stop_model=stop_model,
-                    timeframe_seconds=seconds, **settings,
+                    timeframe_seconds=seconds,
+                    **{k: v for k, v in settings.items() if k != "invert_direction"},
                 )
                 variants.append({
                     "key": f"{body_model}__{stop_model}", "body_model": body_model,
