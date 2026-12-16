@@ -1508,3 +1508,21 @@ def test_timeframe_matrix_runs_tick_and_speed_streams():
     only_speed = timeframe_matrix(ticks, seconds=60, tick_enabled=False, speed_settings=speed, **base)
     assert only_speed["streams"]["tick"] is None
     assert {t["stream"] for t in only_speed["variants"][0]["trades"]} == {"speed"}
+
+
+def test_ma_cfar_max_diff_caps_entry():
+    """ma_cfar_max_diff is the entry ceiling on |MA - CFAR line|: a bigger
+    distance blocks the entry, and an undefined MA during warm-up counts as
+    outside the allowed range too."""
+    mids = [100, 101, 102, 103, 104]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    flat_line = [100.0] * len(mids)
+    kw = dict(cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.25,
+              cfar_thresholds=flat_line, slope_mode="none", ma_period=3)
+    open_run = replay_tick_stream(ticks, **kw)
+    assert [t["entry_tick_index"] for t in open_run["trades"]] == [1]
+    assert replay_tick_stream(ticks, ma_cfar_max_diff=0.5, **kw)["trades"] == []
+    roomy = replay_tick_stream(ticks, ma_cfar_max_diff=5.0, **kw)
+    assert [t["entry_tick_index"] for t in roomy["trades"]] == [2]
+    with pytest.raises(ValueError):
+        replay_tick_stream(ticks, ma_cfar_max_diff=-1, **kw)

@@ -639,6 +639,7 @@ def replay_tick_stream(
     ma_period: int = 20,
     ma_grad_min: float | None = None,
     ma_grad_max: float | None = None,
+    ma_cfar_max_diff: float | None = None,
     ma_grad_exit: float | None = None,
     ma_grad_exit_on: bool = False,
     ma_exit_period: int | None = None,
@@ -719,6 +720,13 @@ def replay_tick_stream(
             raise ValueError("ma_grad_max must be a number >= 0 or None") from exc
         if ma_grad_max != ma_grad_max or ma_grad_max < 0:
             raise ValueError("ma_grad_max must be a number >= 0 or None")
+    if ma_cfar_max_diff is not None:
+        try:
+            ma_cfar_max_diff = float(ma_cfar_max_diff)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("ma_cfar_max_diff must be a number >= 0 or None") from exc
+        if ma_cfar_max_diff != ma_cfar_max_diff or ma_cfar_max_diff < 0:
+            raise ValueError("ma_cfar_max_diff must be a number >= 0 or None")
     if ma_grad_exit is not None:
         try:
             ma_grad_exit = float(ma_grad_exit)
@@ -798,6 +806,7 @@ def replay_tick_stream(
             "ma_period": ma_period,
             "ma_grad_min": ma_grad_min,
             "ma_grad_max": ma_grad_max,
+            "ma_cfar_max_diff": ma_cfar_max_diff,
             "ma_grad_exit": ma_grad_exit,
             "ma_grad_exit_on": ma_grad_exit_on,
             "ma_exit_period": exit_period,
@@ -899,6 +908,8 @@ def replay_tick_stream(
                 continue  # MA-gradient gate: |gradient of the MA chart| must exceed ma_grad_min
             if ma_grad_max is not None and (ma_grad is None or abs(ma_grad) > ma_grad_max):
                 continue  # MA-gradient ceiling: |gradient of the MA chart| must stay within ma_grad_max
+            if ma_cfar_max_diff is not None and (ma_now is None or abs(ma_now - ref) > ma_cfar_max_diff):
+                continue  # entry ceiling: |MA - CFAR line| must stay within ma_cfar_max_diff
             if ma_exit_gate_on and ma_exit_grad_min is not None and (
                 ma_grad_x is None or abs(ma_grad_x) <= ma_exit_grad_min
             ):
@@ -1015,6 +1026,7 @@ def replay_one_candle(
     ma_period: int = 20,
     ma_grad_min: float | None = None,
     ma_grad_max: float | None = None,
+    ma_cfar_max_diff: float | None = None,
     ma_grad_exit: float | None = None,
     ma_grad_exit_on: bool = False,
     ma_exit_period: int | None = None,
@@ -1076,6 +1088,7 @@ def replay_one_candle(
             ma_period=ma_period,
             ma_grad_min=ma_grad_min,
             ma_grad_max=ma_grad_max,
+            ma_cfar_max_diff=ma_cfar_max_diff,
             ma_grad_exit=ma_grad_exit,
             ma_exit_period=ma_exit_period,
             ma_exit_on=ma_exit_on,
@@ -1400,6 +1413,7 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "signal_source": str(settings.get("signal_source") or "price"),
         "ma_grad_min": (float(settings["ma_grad_min"]) if settings.get("ma_grad_min") is not None else None),
         "ma_grad_max": (float(settings["ma_grad_max"]) if settings.get("ma_grad_max") is not None else None),
+        "ma_cfar_max_diff": (float(settings["ma_cfar_max_diff"]) if settings.get("ma_cfar_max_diff") is not None else None),
         "ma_grad_exit": (float(settings["ma_grad_exit"]) if settings.get("ma_grad_exit") is not None else None),
         "ma_exit_period": (int(settings["ma_exit_period"]) if settings.get("ma_exit_period") is not None else None),
         "ma_exit_on": bool(settings.get("ma_exit_on", True)),
@@ -1540,6 +1554,7 @@ def report_matrix(
             signal_source=str(base.get("signal_source") or "price"),
             ma_grad_min=(float(base["ma_grad_min"]) if base.get("ma_grad_min") is not None else None),
             ma_grad_max=(float(base["ma_grad_max"]) if base.get("ma_grad_max") is not None else None),
+            ma_cfar_max_diff=(float(base["ma_cfar_max_diff"]) if base.get("ma_cfar_max_diff") is not None else None),
             ma_grad_exit=(float(base["ma_grad_exit"]) if base.get("ma_grad_exit") is not None else None),
             ma_exit_period=(int(base["ma_exit_period"]) if base.get("ma_exit_period") is not None else None),
             ma_exit_on=bool(base.get("ma_exit_on", True)),
