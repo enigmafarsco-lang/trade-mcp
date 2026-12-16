@@ -24,7 +24,8 @@
 .tabbtn{padding:5px 14px;font-size:12px;border:1px solid #23314a;background:#0b1221;color:#9fb2cf;border-radius:8px;cursor:pointer}
 .tabbtn.active{background:#1b2b46;color:#e8f0fb;border-color:#3b82f6}
 .tabpane{display:none}.tabpane.active{display:block}
-.ind-opts{display:flex;flex-wrap:wrap;gap:4px 14px;margin:2px 0 8px;font-size:12px;color:#b7c7e0}
+.ind-opts{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0 2px;font-size:12px;color:#b7c7e0}
+.ind-opts i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-left:5px;vertical-align:middle}
 @media(max-width:1000px){.sub-charts{grid-template-columns:1fr}}@media(max-width:1000px){.grid{grid-template-columns:1fr}.controls{position:static}.cards{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}.chart-wrap{height:380px}}@media(max-width:550px){.wrap{padding:10px}.header{align-items:flex-start;flex-direction:column}.field{grid-template-columns:1fr 105px}.chart-wrap{height:310px}}
 .selection-dialog{width:min(1000px,94vw);max-width:94vw;max-height:90vh;background:#101a2d;color:var(--text);border:1px solid #53698d;border-radius:14px;padding:18px;box-shadow:0 24px 90px #000b}.selection-dialog::backdrop{background:#050913d9;backdrop-filter:blur(3px)}.dialog-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.dialog-head h2{margin:0;font-size:17px}.selection-meta{color:#b9c8df;font-size:12px;line-height:1.8}.selection-json{max-height:62vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left;background:#080e19;border:1px solid #273651;border-radius:9px;padding:12px;font:11px/1.6 ui-monospace,monospace}.dialog-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}@media(max-width:600px){.selection-dialog{padding:12px}.selection-json{font-size:10px;max-height:58vh}}.selection-dialog .table-wrap{max-height:180px;margin:8px 0}
 </style>
@@ -135,16 +136,16 @@
           </div>
           </div>
           <div id="paneInds" class="tabpane">
+            <div class="sub-chart tall"><h3>نمودار تیک (mid) + MA + CFAR · شاخص‌های انتخاب‌شده روی همان نمودار (بدون نگاه به آینده)</h3><div class="cbox"><canvas id="indChart"></canvas></div><div class="sub-foot" id="indFoot">—</div></div>
             <div class="ind-opts">
-              <label><input type="checkbox" id="indShowR2" checked> R² رگرسیون (۰ تا ۱ · کیفیت شیب)</label>
-              <label><input type="checkbox" id="indShowT" checked> t-آمار شیب (معناداری آماری)</label>
-              <label><input type="checkbox" id="indShowAdx" checked> ADX (قدرت روند · زیر ۲۰ = رنج)</label>
-              <label><input type="checkbox" id="indShowSig" checked> σ باقیمانده پس از حذف شیب ($)</label>
-              <label><input type="checkbox" id="indShowRatio" checked> نسبت σ کوتاه/بلند (تغییر رژیم نوسان)</label>
-              <label><input type="checkbox" id="indShowAD" checked> میانگین |Δقیمت| ($/تیک)</label>
-              <label><input type="checkbox" id="indShowRS" checked> دامنه÷شیب (بالا = نوسان پرنویز)</label>
+              <label><input type="checkbox" id="indShowR2" checked><i style="background:#60a5fa"></i> R² رگرسیون (کیفیت شیب)</label>
+              <label><input type="checkbox" id="indShowT" checked><i style="background:#f472b6"></i> t-آمار شیب</label>
+              <label><input type="checkbox" id="indShowAdx" checked><i style="background:#fbbf24"></i> ADX (زیر ۲۰ = رنج)</label>
+              <label><input type="checkbox" id="indShowSig" checked><i style="background:#34d399"></i> σ باقیمانده (نوسان پیرامون روند)</label>
+              <label><input type="checkbox" id="indShowRatio" checked><i style="background:#a78bfa"></i> نسبت σ کوتاه/بلند</label>
+              <label><input type="checkbox" id="indShowAD" checked><i style="background:#fb923c"></i> میانگین |Δقیمت|</label>
+              <label><input type="checkbox" id="indShowRS" checked><i style="background:#22d3ee"></i> دامنه÷شیب (پرنویز)</label>
             </div>
-            <div class="sub-chart" style="height:430px"><h3>شاخص‌های شیب و نوسان روی تیک‌های بازهٔ انتخاب‌شده (بدون نگاه به آینده)</h3><div class="cbox"><canvas id="indChart"></canvas></div><div class="sub-foot" id="indFoot">—</div></div>
           </div>
           <div id="pickTrades" style="margin-top:10px"></div>
         </div>
@@ -252,8 +253,8 @@ async function refreshSelectionDialog(){
 function subChartSetup(cv){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=Math.max(1,Math.round(r.width*d));cv.height=Math.max(1,Math.round(r.height*d));const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);return {x,w:r.width,h:r.height}}
 function drawSubCharts(quotes,keepViews){pickQuotes=quotes;if(!keepViews){tickView=null;speedView=null}tickDrag=null;speedDrag=null;hiLight=null;tickHover=null;if(chartBars.length)draw();drawTickChart();drawSpeedChart();drawIndicators()}
 let tickView=null,speedView=null,tickDrag=null,speedDrag=null,tickMap=null,speedMap=null,hiLight=null,tickHover=null;
-function drawTickChart(){
-  const cv=$('tickChart');const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
+function drawTickChart(ind){
+  const cv=ind?$('indChart'):$('tickChart');const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
   const q=pickQuotes;if(!q.length){x.fillStyle='#8394ae';x.font='13px Tahoma';x.textAlign='center';x.fillText('quote در این بازه نیست',w/2,h/2);return}
   const L=8,R=64,T=10,B=22,pw=Math.max(1,w-L-R),ph=Math.max(1,h-T-B);
   const mids=q.map(t=>(t.bid+t.ask)/2);
@@ -293,11 +294,41 @@ function drawTickChart(){
     x.lineWidth=1;
   }
   x.restore();
+  let indInfo='';
+  if(ind){
+    const iW=Math.max(5,Number($('indWindow').value||100)),iS=Math.max(2,Number($('indShort').value||20)),iAP=Math.max(2,Number($('indAdx').value||14));
+    const iser=indicatorSeriesFor(q,iW,iS,iAP);
+    const defs=[['indShowR2','r2','#60a5fa',0],['indShowT','tst','#f472b6',0],['indShowAdx','adx','#fbbf24',0],['indShowSig','sig','#34d399',0],['indShowRatio','rat','#a78bfa',1],['indShowAD','ad','#fb923c',0],['indShowRS','rs','#22d3ee',1]];
+    const iNames={r2:'R²',tst:'t-آمار',adx:'ADX',sig:'σ باقیمانده',rat:'نسبت σ',ad:'میانگین |Δ|',rs:'دامنه÷شیب'};
+    const bits=[];
+    x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
+    defs.forEach(d=>{
+      const el=$(d[0]);if(!el||!el.checked)return;
+      const arr=iser[d[1]];
+      let mn=Infinity,mx=-Infinity;
+      for(let i=0;i<q.length;i++){const qt=q[i];if(qt.ts<a-1||qt.ts>b+1)continue;const vv0=arr[i];if(vv0==null)continue;if(vv0<mn)mn=vv0;if(vv0>mx)mx=vv0}
+      if(!isFinite(mn)){mn=0;mx=1}
+      let clip=mx;
+      if(d[3]){const vals=[];for(let i=0;i<q.length;i++){const qt=q[i];if(qt.ts<a-1||qt.ts>b+1)continue;const vv0=arr[i];if(vv0!=null)vals.push(vv0)}vals.sort((p1,p2)=>p1-p2);if(vals.length)clip=vals[Math.floor(vals.length*0.95)]}
+      const lo2=mn,hi2=Math.max(d[3]?Math.min(clip,mx):mx,mn+1e-9);
+      x.strokeStyle=d[2];x.lineWidth=1.1;x.beginPath();let ost=false;
+      for(let i=0;i<q.length;i++){const qt=q[i];if(qt.ts<a-1||qt.ts>b+1)continue;const vv0=arr[i];if(vv0==null){ost=false;continue}
+        const vv=Math.min(Math.max(vv0,lo2),hi2);
+        const yy=T+ph*0.92-((vv-lo2)/((hi2-lo2)||1))*(ph*0.8);
+        const xx=X(qt.ts);
+        if(!ost){x.moveTo(xx,yy);ost=true}else x.lineTo(xx,yy)}
+      x.stroke();
+      bits.push(iNames[d[1]]+' '+mn.toFixed(2)+'…'+mx.toFixed(2));
+    });
+    x.restore();x.lineWidth=1;
+    indInfo=bits.join(' · ');
+  }
   x.fillStyle='#f5c451';x.textAlign='left';x.fillText('نمودار تیک (mid) · سیگنال+نویز',L+6,T+12);
   if($('cfarOn').checked){x.fillStyle='#ff8a9b';x.fillText(`CFAR (آستانه قرمز) · W=${RW} · G=${RG} · α=${RA}`,L+6,T+26)}
   if($('maOn').checked){x.fillStyle='#6b9cff';x.fillText('MA ('+maN+' نقطه)',L+6,T+40);if(maXN!==maN){x.fillStyle='#c792ea';x.fillText('MA اتمام ('+maXN+' نقطه)',L+6,T+54)}}
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
-  $('tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
+  $(ind?'indFoot':'tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · درگ=زوم · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
+  if(indInfo)$(ind?'indFoot':'tickFoot').textContent+=' · '+indInfo;
   if(chartTrades&&chartTrades.length){
     x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
     for(const t of chartTrades){
@@ -354,6 +385,7 @@ function drawTickChart(){
     x.strokeStyle='#8db3ff';x.lineWidth=1;x.strokeRect(lx,ly,tw+8,16);
     x.fillStyle='#cfe0ff';x.fillText(txt,lx+4,ly+11);
   }
+  if(!ind&&$('paneInds')&&$('paneInds').classList.contains('active'))drawTickChart(true);
 }
 function drawSpeedChart(){
   const cv=$('speedChart');const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
@@ -419,7 +451,7 @@ function subInteract(cv,which){
   cv.addEventListener('dblclick',e=>{const m=getM();if(!m)return;const r=cv.getBoundingClientRect(),px=e.clientX-r.left;const ts=m.a+(Math.max(m.L,Math.min(m.w-m.R,px))-m.L)/Math.max(1,m.w-m.R-m.L)*(m.b-m.a);highlightCandleAt(ts)});
   cv.addEventListener('wheel',e=>{e.preventDefault();const m=getM();if(!m)return;let v=getV()||{a:m.a,b:m.b,lo:m.lo,hi:m.hi};const f=e.deltaY>0?1.25:.8,cy=(v.lo+v.hi)/2;setV({a:v.a,b:v.b,lo:cy+(v.lo-cy)*f,hi:cy+(v.hi-cy)*f});redraw()},{passive:false});
 }
-subInteract($('tickChart'),'tick');subInteract($('speedChart'),'speed');
+subInteract($('tickChart'),'tick');subInteract($('speedChart'),'speed');subInteract($('indChart'),'tick');
 let _indCache={q:null,key:'',ser:null},_indTimer=0;
 function indicatorSeriesFor(q,W,S,AP){
   const key=W+'|'+S+'|'+AP+'|'+q.length;
@@ -472,52 +504,7 @@ function indicatorSeriesFor(q,W,S,AP){
   _indCache={q,key,ser};
   return ser;
 }
-function drawIndicators(){
-  const cv=$('indChart');if(!cv)return;
-  const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
-  const q=pickQuotes;
-  if(!q||!q.length){x.fillStyle='#8394ae';x.font='13px Tahoma';x.textAlign='center';x.fillText('ابتدا بازه‌ای از کندل‌ها را انتخاب کن تا تیک‌ها بارگذاری شوند',w/2,h/2);if($('indFoot'))$('indFoot').textContent='—';return}
-  const W=Math.max(5,Number($('indWindow').value||100)),S=Math.max(2,Number($('indShort').value||20)),AP=Math.max(2,Number($('indAdx').value||14));
-  const ser=indicatorSeriesFor(q,W,S,AP);
-  const defs=[
-    ['indShowR2','r2','R² رگرسیون','#60a5fa',false],
-    ['indShowT','tst','t-آمار شیب','#f472b6',false],
-    ['indShowAdx','adx','ADX','#fbbf24',false],
-    ['indShowSig','sig','σ باقیمانده ($)','#34d399',false],
-    ['indShowRatio','rat','نسبت σ کوتاه/بلند','#a78bfa',true],
-    ['indShowAD','ad','میانگین |Δ| ($/تیک)','#fb923c',false],
-    ['indShowRS','rs','دامنه÷شیب','#22d3ee',true]
-  ];
-  const rows=defs.filter(d=>{const el=$(d[0]);return el&&el.checked});
-  if(!rows.length){x.fillStyle='#8394ae';x.font='13px Tahoma';x.textAlign='center';x.fillText('هیچ شاخصی انتخاب نشده',w/2,h/2);if($('indFoot'))$('indFoot').textContent='—';return}
-  const padL=8,padR=8,rowH=h/rows.length;
-  rows.forEach((d,ri)=>{
-    const arr=ser[d[1]];
-    let mn=Infinity,mx=-Infinity;
-    for(let i=0;i<arr.length;i++){const v=arr[i];if(v==null)continue;if(v<mn)mn=v;if(v>mx)mx=v}
-    if(!isFinite(mn)){mn=0;mx=1}
-    let clip=mx;
-    if(d[4]){
-      const vals=[];for(let i=0;i<arr.length;i++){const v=arr[i];if(v!=null)vals.push(v)}
-      vals.sort((a,b)=>a-b);if(vals.length)clip=vals[Math.floor(vals.length*0.95)];
-    }
-    const top=ri*rowH,bot=top+rowH-6,labelH=15;
-    x.strokeStyle='rgba(255,255,255,.07)';x.beginPath();x.moveTo(0,bot);x.lineTo(w,bot);x.stroke();
-    x.fillStyle='#9fb2cf';x.font='11px Tahoma';x.textAlign='left';x.fillText(d[2],padL,top+12);
-    x.textAlign='right';x.fillStyle='#64748b';x.fillText(mn.toFixed(2)+' … '+mx.toFixed(2),w-padR,top+12);
-    const dLo=mn,dHi=(d[4]?Math.max(clip,mn+1e-9):mx);
-    const Y=v=>{const vv=Math.min(Math.max(v,dLo),dHi);return bot-2-((vv-dLo)/((dHi-dLo)||1))*(bot-top-labelH-2)};
-    x.strokeStyle=d[3];x.lineWidth=1.2;x.beginPath();
-    let started=false;
-    for(let i=0;i<arr.length;i++){
-      const v=arr[i];if(v==null){started=false;continue}
-      const px=padL+(i/(arr.length-1||1))*(w-padL-padR),py=Y(v);
-      if(!started){x.moveTo(px,py);started=true}else x.lineTo(px,py);
-    }
-    x.stroke();
-  });
-  if($('indFoot'))$('indFoot').textContent=q.length.toLocaleString('en')+' تیک · پنجره='+W+' · نسبت σ: '+S+'/'+W+' · ADX='+AP;
-}
+function drawIndicators(){drawTickChart(true)}
 document.querySelectorAll('.tabbtn').forEach(b=>b.addEventListener('click',()=>{
   const pane=document.getElementById(b.dataset.target);if(!pane)return;
   const wrap=b.closest('.group')||b.closest('#pickSection')||document.body;
