@@ -654,6 +654,7 @@ def replay_tick_stream(
     ma_exit_grad_lookback: int | None = None,
     signal_source: str = "price",
     invert_direction: bool = False,
+    cross_mode: bool = False,
     lot: float = 0.01,
     usd_per_price_unit_per_lot: float = 100.0,
     commission_round_turn_per_lot: float = 0.0,
@@ -688,9 +689,9 @@ def replay_tick_stream(
     trades may open back-to-back anywhere in the stream and may hold across any
     candle boundary. entry_tick_index is the index into the raw tick stream.
     """
-    if cfar_diff_threshold <= 0:
+    if not cross_mode and cfar_diff_threshold <= 0:
         raise ValueError("cfar_diff_threshold must be > 0")
-    if cfar_exit_diff_threshold is not None:
+    if not cross_mode and cfar_exit_diff_threshold is not None:
         if cfar_exit_diff_threshold <= 0:
             raise ValueError("cfar_exit_diff_threshold must be > 0")
         if cfar_exit_diff_threshold >= cfar_diff_threshold:
@@ -774,6 +775,8 @@ def replay_tick_stream(
             raise ValueError("stop_loss_usd must be a number >= 0 or None") from exc
         if stop_loss_usd != stop_loss_usd or stop_loss_usd < 0:
             raise ValueError("stop_loss_usd must be a number >= 0 or None")
+    if not isinstance(cross_mode, bool):
+        raise ValueError("cross_mode must be a boolean")
     if not ticks:
         raise ValueError("at least one tick is required")
     if cfar_thresholds is not None and len(cfar_thresholds) >= len(ticks):
@@ -832,6 +835,7 @@ def replay_tick_stream(
             "ma_exit_gate_on": ma_exit_gate_on,
             "ma_exit_grad_lookback": ma_exit_grad_lookback,
             "signal_source": signal_source,
+            "cross_mode": cross_mode,
             "entry_instant_speed": None, "entry_avg_speed": None,
             "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
         })
@@ -847,6 +851,7 @@ def replay_tick_stream(
     entry_sign = 0
     confirm_count = 0
     confirm_sign = 0
+    last_cross_sign = 0
     mids_all = [(t.bid + t.ask) / 2.0 for t in ticks]
     _pre = [0.0]
     for _m in mids_all:
@@ -861,16 +866,10 @@ def replay_tick_stream(
 
     for i, tick in enumerate(ticks):
         ref = thr[i]
-        if ref is None:
+        if not cross_mode and ref is None:
             continue  # warm-up: the CFAR line is not defined yet
         mid = (tick.bid + tick.ask) / 2.0
         ma_now = _ma_at(i)
-        if signal_source == "ma":
-            if ma_now is None:
-                continue  # MA warm-up: no signal yet
-            diff = ma_now - ref  # |MA - CFAR line| drives the entry/exit conditions
-        else:
-            diff = mid - ref
         grad: float | None = None
         if i >= direction_lookback_ticks:
             grad = mid - (ticks[i - direction_lookback_ticks].bid + ticks[i - direction_lookback_ticks].ask) / 2.0
@@ -896,6 +895,53 @@ def replay_tick_stream(
             _mxg = _ma_at(i - grad_x_lookback, exit_period)
             if _mx is not None and _mxg is not None:
                 ma_grad_x = _mx - _mxg
+        if cross_mode:
+            # «معاملات کراس»: entry and exit at MA1/MA2 crossovers; the trade
+            # direction comes from the MA1 gradient. CFAR is display-only here.
+            ma2_now = _ma_at(i, exit_period)
+            if ma_now is None or ma2_now is None:
+                continue  # warm-up: both MA lines are needed for the cross
+            _dn = ma_now - ma2_now
+            if _dn == 0:
+                continue  # the two lines touch: not a cross
+            _ds = 1 if _dn > 0 else -1
+            if last_cross_sign == 0:
+                last_cross_sign = _ds
+                continue  # the first reading only sets the initial side
+            if _ds == last_cross_sign:
+                continue  # no crossover on this tick
+            last_cross_sign = _ds
+            if open_tick is not None:
+                close_trade(open_tick, open_price, open_pos, side, stop, tick,
+                            tick.bid if side == "buy" else tick.ask, "ma_cross", entry_momentum,
+                            grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
+                open_tick = None
+            if ma_grad is None or ma_grad == 0:
+                continue  # no MA1 gradient: trade direction unknown
+            if ma_grad_min is not None and abs(ma_grad) <= ma_grad_min:
+                continue  # min |MA1 gradient| gate (checkbox on the cross tab)
+            if ma_grad_max is not None and abs(ma_grad) > ma_grad_max:
+                continue  # max |MA1 gradient| gate (checkbox on the cross tab)
+            if ma_exit_gate_on and ma_exit_grad_min is not None and (
+                ma_grad_x is None or abs(ma_grad_x) <= ma_exit_grad_min
+            ):
+                continue  # min |MA2 gradient| gate (checkbox on the cross tab)
+            side = "buy" if ma_grad > 0 else "sell"
+            open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
+            entry_momentum = ma_grad
+            entry_grad_val = grad
+            entry_ma_val = ma_slope
+            entry_ma_grad_val = ma_grad
+            entry_grad_x_val = ma_grad_x
+            entry_sign = 1 if ma_grad > 0 else -1
+            stop = ma2_now
+            continue
+        if signal_source == "ma":
+            if ma_now is None:
+                continue  # MA warm-up: no signal yet
+            diff = ma_now - ref  # |MA - CFAR line| drives the entry/exit conditions
+        else:
+            diff = mid - ref
         if open_tick is None:
             if abs(diff) >= cfar_diff_threshold and diff != 0:
                 run_sign = 1 if diff > 0 else -1
@@ -1477,6 +1523,7 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma2_cfar_diff_min": (float(settings["ma2_cfar_diff_min"]) if settings.get("ma2_cfar_diff_min") is not None else None),
         "ma2_cfar_diff_max": (float(settings["ma2_cfar_diff_max"]) if settings.get("ma2_cfar_diff_max") is not None else None),
         "stop_loss_usd": (float(settings["stop_loss_usd"]) if settings.get("stop_loss_usd") is not None else None),
+        "cross_mode": bool(settings.get("cross_mode", False)),
         "ma_grad_exit": (float(settings["ma_grad_exit"]) if settings.get("ma_grad_exit") is not None else None),
         "ma_exit_period": (int(settings["ma_exit_period"]) if settings.get("ma_exit_period") is not None else None),
         "ma_exit_on": bool(settings.get("ma_exit_on", True)),
@@ -1498,6 +1545,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
     tick_enabled = bool(settings.pop("tick_enabled", True))
     speed_settings = settings.pop("speed_settings", None)
     same_settings = settings.pop("same_settings", None)
+    cross_settings = settings.pop("cross_settings", None)
     candles = aggregate_ticks(ticks, seconds)
     if len(candles) < 16:
         raise ValueError("not enough complete candles: need at least 16 (14 prior bars plus a test candle)")
@@ -1506,7 +1554,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
     if cfar_tick_mode:
         # Pure tick-second strategy: trade the raw quote stream once; the
         # candles below are display-only and no candle/window rule applies.
-        streams: dict[str, Any] = {"tick": None, "speed": None, "same": None}
+        streams: dict[str, Any] = {"tick": None, "speed": None, "same": None, "cross": None}
         merged_trades: list[dict[str, Any]] = []
         if tick_enabled:
             tick_result = replay_tick_stream(ticks, **_tick_stream_kwargs(settings), timeframe_seconds=seconds)
@@ -1522,13 +1570,18 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             same_result = replay_tick_stream(ticks, **_tick_stream_kwargs(same_cfg), timeframe_seconds=seconds)
             streams["same"] = same_result["summary"]
             merged_trades.extend({**trade, "stream": "same"} for trade in same_result["trades"])
+        if cross_settings:
+            cross_cfg = _with_cfar_thresholds(ticks, dict(cross_settings))
+            cross_result = replay_tick_stream(ticks, **_tick_stream_kwargs(cross_cfg), timeframe_seconds=seconds)
+            streams["cross"] = cross_result["summary"]
+            merged_trades.extend({**trade, "stream": "cross"} for trade in cross_result["trades"])
         merged_trades.sort(key=lambda trade: float(trade.get("entry_ts") or 0.0))
         for body_model in ("absolute", "range_ratio"):
             for stop_model in ("bar_extreme", "prior_atr"):
                 variants.append({
                     "key": f"{body_model}__{stop_model}", "body_model": body_model,
                     "stop_model": stop_model,
-                    "summary": streams["tick"] if streams["tick"] is not None else (streams["speed"] if streams["speed"] is not None else (streams["same"] or {})),
+                    "summary": streams["tick"] if streams["tick"] is not None else (streams["speed"] if streams["speed"] is not None else (streams["same"] if streams["same"] is not None else (streams["cross"] or {}))),
                     "trades": merged_trades,
                 })
     else:
@@ -1555,6 +1608,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
         out["replay_settings"]["tick_enabled"] = tick_enabled
         out["replay_settings"]["speed_settings"] = _jsonable_settings(speed_settings) if speed_settings else None
         out["replay_settings"]["same_settings"] = _jsonable_settings(same_settings) if same_settings else None
+        out["replay_settings"]["cross_settings"] = _jsonable_settings(cross_settings) if cross_settings else None
     if settings.get("cfar_trade_enabled") and settings.get("cfar_thresholds") is not None:
         thr = settings["cfar_thresholds"]
         diffs: list[float] = []

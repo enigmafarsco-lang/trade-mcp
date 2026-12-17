@@ -84,6 +84,7 @@ def _parse_settings(payload: dict) -> dict:
         "slope_mode": str(payload.get("slope_mode") or "gradient"),
         "signal_source": str(payload.get("signal_source") or "price"),
         "invert_direction": bool(payload.get("invert_direction", False)),
+        "cross_mode": bool(payload.get("cross_mode", False)),
         "ma_grad_min": (float(payload["ma_grad_min"]) if payload.get("ma_grad_min") is not None else None),
         "ma_grad_max": (float(payload["ma_grad_max"]) if payload.get("ma_grad_max") is not None else None),
         "ma_cfar_max_diff": (float(payload["ma_cfar_max_diff"]) if payload.get("ma_cfar_max_diff") is not None else None),
@@ -306,6 +307,9 @@ class Handler(BaseHTTPRequestHandler):
                 same_payload = payload.get("same_settings")
                 if isinstance(same_payload, dict) and same_payload:
                     stream_extra["same_settings"] = _parse_settings(same_payload)
+                cross_payload = payload.get("cross_settings")
+                if cross_payload is not None:
+                    stream_extra["cross_settings"] = _parse_settings(cross_payload)
                 result = timeframe_matrix(State.ticks, seconds=TIMEFRAMES[timeframe], **settings, **stream_extra)
                 State.last_replay = result
                 State.last_seconds = TIMEFRAMES[timeframe]

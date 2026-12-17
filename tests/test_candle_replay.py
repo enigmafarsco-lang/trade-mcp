@@ -1695,6 +1695,47 @@ def test_usd_stop_loss_is_per_stream():
         assert by[(stream, 9)]["reason"] == "data_end"
 
 
+def test_cross_mode_trades_on_ma_crossovers():
+    """(89): «معاملات کراس» — entry and exit happen exactly at MA1/MA2
+    crossovers (reason "ma_cross", close-and-reverse), the direction comes from
+    the MA1 gradient, and CFAR thresholds are ignored (display-only)."""
+    mids = [100, 100.5, 101, 101.5, 102, 101.4, 100.8, 100.2, 99.8,
+            100.4, 101.0, 101.6, 102.2, 101.6, 101.0]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    kw = dict(cfar_diff_threshold=0.0, cfar_window=3, cfar_guard=0, cfar_alpha=1.5,
+              slope_mode="ma", ma_period=2, ma_exit_period=3,
+              direction_lookback_ticks=2, cross_mode=True)
+    trades = replay_tick_stream(ticks, **kw)["trades"]
+    assert [(t["entry_tick_index"], t["side"], t["exit_ts"] - 1700000000, t["reason"]) for t in trades] == [
+        (6, "sell", 10, "ma_cross"), (10, "buy", 14, "ma_cross"), (14, "sell", 14, "data_end")]
+    # the gradient gates (the checkbox filters on the cross tab) are live
+    assert replay_tick_stream(ticks, ma_grad_min=0.1, **kw)["trades"]
+    assert replay_tick_stream(ticks, ma_grad_min=0.8, **kw)["trades"] == []
+    assert replay_tick_stream(ticks, ma_grad_max=0.2, **kw)["trades"] == []
+    assert replay_tick_stream(ticks, ma_exit_gate_on=True, ma_exit_grad_min=0.8, **kw)["trades"] == []
+    # cross_mode off keeps the cfar model (and its threshold requirement)
+    with pytest.raises(ValueError):
+        replay_tick_stream(ticks, **{k: v for k, v in kw.items() if k != "cross_mode"})
+
+
+def test_cross_settings_stream_runs_in_the_matrix():
+    """(89): cross_settings is its own stream ('cross') with its own numbers."""
+    mids = [100, 100.5, 101, 101.5, 102, 101.4, 100.8, 100.2, 99.8,
+            100.4, 101.0, 101.6, 102.2, 101.6, 101.0] + [101.0] * 5
+    ticks = [Tick(ts=1700000000 + i * 61, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_trade_enabled=True, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.25,
+                cfar_window=3, cfar_guard=0, cfar_alpha=1.5, direction_lookback_ticks=2,
+                cfar_confirm_ticks=1, slope_mode="gradient", ma_period=3, signal_source="price")
+    cross = dict(base, cross_mode=True, ma_period=2, ma_exit_period=3, cfar_diff_threshold=0.0)
+    out = timeframe_matrix(ticks, seconds=60, tick_enabled=True, cross_settings=cross, **base)
+    trades = out["variants"][0]["trades"]
+    assert out["streams"]["cross"] is not None
+    assert {t["stream"] for t in trades} == {"tick", "cross"}
+    cross_trades = [t for t in trades if t["stream"] == "cross"]
+    assert [t["reason"] for t in cross_trades[:2]] == ["ma_cross", "ma_cross"]
+    assert out["replay_settings"]["cross_settings"]["cross_mode"] is True
+
+
 def test_same_direction_stream_runs_with_its_own_settings():
     """«معاملات هم‌جهت»: a third independent stream (same_settings) — its trades are
     labelled stream 'same' and follow their own MA/CFAR numbers."""
