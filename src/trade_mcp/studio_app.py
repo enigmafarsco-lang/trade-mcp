@@ -1220,8 +1220,13 @@ def _champion_feed_summary(root: Path) -> dict[str, Any]:
             "h1_bar_utc": h1.get("bar_utc"),
             "h1_atr": h1.get("atr_h1"),
         })
-    dead = [r for r in rows if r["terminal_connected"] is False
-            or str(r["ea_login"]) == "0"
+    # "Dead" means the engine cannot make a new bar, so it cannot trade. The
+    # EA's ``terminal_connected`` flag alone is not that: on 2026-12-17 it read
+    # False for hours while the engines kept writing fresh state and the M5
+    # candle advanced, so it painted all four symbols as a dead feed and told
+    # the user nothing was trading. A frozen feed / stale state / no login is
+    # the real condition; the flag stays visible on the row for diagnosis.
+    dead = [r for r in rows if str(r["ea_login"]) == "0"
             or (r["frozen_seconds"] or 0.0) >= 90.0
             or (r["feed_age_seconds"] is not None and r["feed_age_seconds"] > 120.0)]
     return {"ok": True, "now_ts": now, "rows": rows,
@@ -1351,15 +1356,37 @@ _RESTART_TERMINAL_LAST: dict[str, Any] | None = None
 RESTART_TERMINAL_COOLDOWN = 300.0
 
 
-def _maybe_restart_terminal(root: Path) -> dict[str, Any] | None:
-    """Restart the terminal when the broker link is down AND the feed is frozen.
+def _market_likely_open(now: datetime | None = None) -> bool:
+    """A frozen feed on a weekend/rollover is the market closed, not a dead link.
 
-    ``terminal_connected: False`` alone is only a snapshot (it does not prove the
-    broker link is gone), so it is not enough to kill the terminal. The engines'
-    own ``state.json`` says whether the last tick stopped advancing; both
-    together mean every engine is frozen with no error and the only cure is a
-    terminal restart. Once per cooldown, and the verdict is printed so the
-    attempt is never silent.
+    Without this the auto-restart would kill the terminal once per cooldown for
+    the whole weekend: the feed always freezes when there is no market, and a
+    restart cannot invent quotes. Weekday/hour only — MT5 stays the authority.
+    """
+    now = now or datetime.now(timezone.utc)
+    weekday, hour = now.weekday(), now.hour
+    if weekday == 5:                       # Saturday
+        return False
+    if weekday == 6 and hour < 22:         # Sunday before the 22:00 UTC open
+        return False
+    if weekday == 4 and hour >= 21:        # Friday after the 21:00 UTC close
+        return False
+    if hour == 21:                         # daily rollover break
+        return False
+    return True
+
+
+def _maybe_restart_terminal(root: Path, *, now: datetime | None = None) -> dict[str, Any] | None:
+    """Restart the terminal when the engines' market-data feed is frozen.
+
+    The frozen feed is the ground truth, so it is the trigger. The EA's
+    ``terminal_connected`` flag is NOT required: on 2026-12-16/17 the terminal
+    reported "connected" (or the flag was unreadable) from 21:54Z to 01:30Z
+    while no quote arrived for 4.5 h, so the old ``flag False AND frozen``
+    gate never fired and the app sat blind while the broker stopped out three
+    ETH positions. A quiet market is still not a reason to kill the terminal
+    (``frozen_seconds`` stays 0), and a weekend/rollover freeze is skipped.
+    Once per cooldown, and the verdict is printed so the attempt is never silent.
     """
     global _RESTART_TERMINAL_AT, _RESTART_TERMINAL_LAST
     if time.monotonic() - _RESTART_TERMINAL_AT < RESTART_TERMINAL_COOLDOWN:
@@ -1370,10 +1397,20 @@ def _maybe_restart_terminal(root: Path) -> dict[str, Any] | None:
             st = _read_json_file(root / "champions-offline" / spec["state_subdir"] / "state.json")
         except Exception:                                    # noqa: BLE001
             st = {}
-        if _safe_float((st.get("feed") or {}).get("frozen_seconds"), 0.0) >= 120.0:
-            frozen = True
-            break
+        feed = st.get("feed") or {}
+        if _safe_float(feed.get("frozen_seconds"), 0.0) < 120.0:
+            continue
+        # A stale state.json is a dead engine, not a dead feed: restarting the
+        # terminal cannot revive a trader that is not running, and doing it
+        # every cooldown would kill a terminal somebody deliberately stopped.
+        updated = _parse_iso_ts(feed.get("updated"))
+        if updated is not None and time.time() - updated > 300.0:
+            continue
+        frozen = True
+        break
     if not frozen:
+        return None
+    if not _market_likely_open(now):
         return None
     _RESTART_TERMINAL_AT = time.monotonic()
     try:
@@ -1407,7 +1444,7 @@ def champion_broker_clock(root: Path) -> dict[str, Any]:
         opened = bc.ensure_terminal_if_closed()
         if opened is not None:
             ea["terminal"] = opened
-    elif not ea.get("ea_connected") and "terminal" not in ea:
+    elif not ea.get("ea_connected"):
         # A Files dir exists but the EA is silent: until 2026-12-12 this branch
         # returned "EA down" and never asked whether the *terminal* was closed,
         # so a closed MT5 was reported forever and nothing reopened it. The two
@@ -1421,15 +1458,13 @@ def champion_broker_clock(root: Path) -> dict[str, Any]:
     else:
         # The EA answers, so the terminal is up — but it can still be disconnected
         # from the broker, which freezes every engine with no error at all (the
-        # EA keeps returning the last quote). Detect it and bring it back.
-        try:
-            conn = (bc.read_status(files_dir) or {}).get("terminal_connected")
-        except Exception:                                    # noqa: BLE001
-            conn = None
-        if conn is False:
-            restarted = _maybe_restart_terminal(root)
-            if restarted is not None:
-                ea["terminal_restart"] = restarted
+        # EA keeps returning the last quote). The frozen feed is the ground
+        # truth, so the EA's own ``terminal_connected`` flag is not required: on
+        # 2026-12-16/17 it read True (or was unreadable) for 4.5 h while no quote
+        # arrived, so the old ``flag False AND frozen`` gate never fired.
+        restarted = _maybe_restart_terminal(root)
+        if restarted is not None:
+            ea["terminal_restart"] = restarted
     now = time.time()
     row = bc.time_row(now, server_offset=ea.get("server_offset_seconds"))
     return {

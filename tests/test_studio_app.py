@@ -5,7 +5,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -2150,6 +2150,39 @@ def test_champion_feed_summary_reads_the_engine_state_and_flags_a_frozen_feed(tm
     assert "BITCOIN_i" in out["dead_symbols"]
 
 
+def test_a_connected_flag_alone_does_not_mark_the_feed_dead(tmp_path: Path) -> None:
+    """``terminal_connected: False`` while quotes still arrive is not a dead feed.
+
+    2026-12-17 05:04Z: all four symbols read ``terminal_connected: False`` for
+    hours while the engines kept writing fresh state and the M5 candle advanced,
+    so the banner told the user nothing was trading. "Dead" must mean the engine
+    cannot make a bar (frozen feed / stale state / no login).
+    """
+    from trade_mcp.studio_app import _champion_feed_summary
+
+    btc = tmp_path / "champions-offline" / "live_state_btc"
+    btc.mkdir(parents=True)
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    (btc / "layout.json").write_text(json.dumps({
+        "candles": {}, "bad_buckets": {}, "engine_capital_usd": 1000.0,
+        "built_utc": now, "clock_fix": True}), encoding="utf-8")
+    (btc / "state.json").write_text(json.dumps({
+        "feed": {"last_tick_utc": now, "frozen_seconds": 0.0,
+                 "terminal_connected": False, "ea_login": 53291684, "updated": now},
+        "engine_snapshot": {
+            "m5": {"status": "flat_no_signal", "bar_utc": now},
+            "h1": {"status": "outside_london_5utc", "bar_utc": now},
+        },
+    }), encoding="utf-8")
+    (btc / "trader.log").write_text(
+        f"[{now}] LIVE on BITCOIN_i (demo). poll=1.0s dry_run=False chain=OFF. STOP file: x\n",
+        encoding="utf-8")
+    out = _champion_feed_summary(tmp_path)
+    row = next(r for r in out["rows"] if r["symbol"] == "BITCOIN_i")
+    assert row["terminal_connected"] is False          # still shown for diagnosis
+    assert out["dead_symbols"] == []                   # but it is not a dead feed
+
+
 def _seed_frozen_feed(tmp_path: Path, frozen: float) -> None:
     """Give every champion state.json a ``feed`` block with the frozen seconds."""
     from trade_mcp.studio_app import CHAMPION_ENGINE_SPECS
@@ -2164,16 +2197,24 @@ def _seed_frozen_feed(tmp_path: Path, frozen: float) -> None:
             except Exception:                                    # noqa: BLE001
                 state = {}
         state.setdefault("feed", {})["frozen_seconds"] = frozen
+        # a live engine rewrites state.json every ~10 s; the auto-restart must
+        # not trust a frozen_seconds left behind by a trader that has died
+        state["feed"]["updated"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         (d / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+
+# A Thursday 05:00 UTC (market open) and a Saturday 12:00 UTC (market closed),
+# pinned so the auto-restart tests do not depend on the calendar.
+_OPEN = datetime(2026, 12, 17, 5, 0, tzinfo=timezone.utc)
+_WEEKEND = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
 
 
 def test_auto_restart_fires_once_when_the_feed_is_frozen(tmp_path: Path, monkeypatch, capsys) -> None:
     """A dead feed is only restated, never silently tolerated.
 
-    ``terminal_connected: False`` alone is a snapshot, not proof, so the Studio
-    also requires the engines' own frozen_seconds. Then it restarts the terminal
-    once per cooldown and prints the verdict (2026-12-15: 4/4 RUNNING, 0 trades
-    for hours while the last tick was 10:13Z).
+    The engines' own ``frozen_seconds`` is the trigger. Then the Studio restarts
+    the terminal once per cooldown and prints the verdict (2026-12-15: 4/4
+    RUNNING, 0 trades for hours while the last tick was 10:13Z).
     """
     import trade_mcp.studio_app as app
 
@@ -2182,7 +2223,7 @@ def test_auto_restart_fires_once_when_the_feed_is_frozen(tmp_path: Path, monkeyp
     calls: list[dict] = []
     monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
                         lambda **kw: calls.append(kw) or {"ok": True, "killed": [{"pid": 1}]})
-    first = app._maybe_restart_terminal(tmp_path)
+    first = app._maybe_restart_terminal(tmp_path, now=_OPEN)
     assert first and first.get("ok") is True
     assert calls and "pid" in (first["killed"][0])
     assert "auto restart_mt5" in capsys.readouterr().out
@@ -2190,8 +2231,42 @@ def test_auto_restart_fires_once_when_the_feed_is_frozen(tmp_path: Path, monkeyp
     assert app._RESTART_TERMINAL_LAST and app._RESTART_TERMINAL_LAST.get("ok") is True
     assert app._champion_feed_summary(tmp_path)["last_restart"]["ok"] is True
     # The cooldown keeps it from killing the terminal every second.
-    assert app._maybe_restart_terminal(tmp_path) is None
+    assert app._maybe_restart_terminal(tmp_path, now=_OPEN) is None
     assert len(calls) == 1
+
+
+def test_auto_restart_ignores_the_terminal_flag(tmp_path: Path, monkeypatch) -> None:
+    """A frozen feed restarts the terminal even when the flag says "connected".
+
+    2026-12-16/17: the terminal reported ``terminal_connected`` True (or the flag
+    was unreadable) from 21:54Z to 01:30Z while no quote arrived for 4.5 h, so
+    the old ``flag False AND frozen`` gate never fired. The frozen feed is the
+    ground truth.
+    """
+    import trade_mcp.studio_app as app
+
+    _seed_frozen_feed(tmp_path, 4000.0)
+    # the flag explicitly says the terminal is connected — it is still wrong
+    for spec in app.CHAMPION_ENGINE_SPECS:
+        d = tmp_path / "champions-offline" / spec["state_subdir"]
+        state = json.loads((d / "state.json").read_text(encoding="utf-8"))
+        state["feed"]["terminal_connected"] = True
+        (d / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    app._RESTART_TERMINAL_AT = 0.0
+    monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
+                        lambda **kw: {"ok": True, "killed": [{"pid": 1}]})
+    assert app._maybe_restart_terminal(tmp_path, now=_OPEN).get("ok") is True
+
+
+def test_auto_restart_skips_a_weekend_freeze(tmp_path: Path, monkeypatch) -> None:
+    """A weekend freeze is the market closed, not a broken terminal."""
+    import trade_mcp.studio_app as app
+
+    _seed_frozen_feed(tmp_path, 200_000.0)
+    app._RESTART_TERMINAL_AT = 0.0
+    monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
+                        lambda **kw: pytest.fail("the terminal was restarted on a weekend"))
+    assert app._maybe_restart_terminal(tmp_path, now=_WEEKEND) is None
 
 
 def test_auto_restart_is_not_triggered_by_a_live_feed(tmp_path: Path, monkeypatch) -> None:
@@ -2202,15 +2277,15 @@ def test_auto_restart_is_not_triggered_by_a_live_feed(tmp_path: Path, monkeypatc
     app._RESTART_TERMINAL_AT = 0.0
     monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
                         lambda **kw: pytest.fail("the terminal was restarted with a live feed"))
-    assert app._maybe_restart_terminal(tmp_path) is None
+    assert app._maybe_restart_terminal(tmp_path, now=_OPEN) is None
 
 
 def test_broker_clock_restarts_the_terminal_when_the_ea_is_disconnected(tmp_path: Path, monkeypatch) -> None:
     """The EA answering is not the same as the terminal being connected to the broker.
 
-    The frozen-feed check lives behind this branch, so the wiring is asserted:
-    EA connected + ``terminal_connected: False`` + a frozen engine -> the
-    terminal restart verdict comes back on ``ea["terminal_restart"]``.
+    The frozen-feed check is not gated on the flag, so the wiring is asserted:
+    EA connected + a frozen engine -> the terminal restart verdict comes back on
+    ``ea["terminal_restart"]``.
     """
     import trade_mcp.broker_clock as bc
     import trade_mcp.studio_app as app
@@ -2219,12 +2294,34 @@ def test_broker_clock_restarts_the_terminal_when_the_ea_is_disconnected(tmp_path
     app._RESTART_TERMINAL_AT = 0.0
     monkeypatch.setattr(bc, "resolve_files_dir", lambda root: tmp_path)
     monkeypatch.setattr(bc, "probe_ea_cached", lambda files_dir: {"ea_connected": True})
-    monkeypatch.setattr(bc, "read_status", lambda files_dir: {"terminal_connected": False})
+    monkeypatch.setattr(bc, "read_status", lambda files_dir: {"terminal_connected": True})
     monkeypatch.setattr(bc, "time_row", lambda now, server_offset=0.0: {"srv": 0})
     monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
                         lambda **kw: {"ok": True, "killed": [{"pid": 7}]})
     out = app.champion_broker_clock(tmp_path)
     assert out["ea"].get("terminal_restart", {}).get("ok") is True
+
+
+def test_auto_restart_ignores_a_frozen_state_left_by_a_dead_engine(tmp_path: Path, monkeypatch) -> None:
+    """A stale state.json is a dead trader, not a dead feed.
+
+    Restart cannot revive an engine that is not running, and a trader somebody
+    stopped on purpose (STOP file) would otherwise have the terminal killed on
+    every cooldown forever.
+    """
+    import trade_mcp.studio_app as app
+
+    _seed_frozen_feed(tmp_path, 2000.0)
+    stale = (datetime.now(timezone.utc) - timedelta(seconds=3600)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for spec in app.CHAMPION_ENGINE_SPECS:
+        d = tmp_path / "champions-offline" / spec["state_subdir"]
+        state = json.loads((d / "state.json").read_text(encoding="utf-8"))
+        state["feed"]["updated"] = stale
+        (d / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    app._RESTART_TERMINAL_AT = 0.0
+    monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
+                        lambda **kw: pytest.fail("a dead engine must not restart the terminal"))
+    assert app._maybe_restart_terminal(tmp_path, now=_OPEN) is None
 
 
 def test_restart_mt5_action_reports_why_it_failed(tmp_path: Path, monkeypatch) -> None:

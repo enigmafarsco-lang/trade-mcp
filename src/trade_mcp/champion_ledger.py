@@ -176,17 +176,55 @@ def _link_mothers(events: list[dict[str, Any]]) -> None:
             open_mother = None
 
 
+def _engine_log_files(base: Path, dirname: str) -> list[Path]:
+    """``trader.log`` plus the rotated ``trader-<stamp>.log`` files, oldest first.
+
+    Every engine start renames the old ``trader.log`` to ``trader-<stamp>.log``
+    (``_archive_previous_run``). Reading only ``trader.log`` loses a mother that
+    was opened before the restart and closed after it: its ``MOTHER CLOSED``
+    line has no open to link to, so ``net_usd`` stays ``None`` and the trade
+    disappears from the P/L curve and the board (2026-12-17: ETH's 15:01 mother
+    closed at 00:34 after the 17:16 restart -> the Studio said "0 trades, $0.00"
+    while MT5 had closed three deals for -131.78).
+    """
+    d = base / dirname
+    if not d.is_dir():
+        return []
+    files = sorted(d.glob("trader-*.log"))
+    current = d / "trader.log"
+    if current.exists():
+        files.append(current)
+    return files
+
+
+# Parsed-and-linked events per (base dir, engine dir), invalidated by the
+# files' mtime/size. The board reads this on every 2 s poll; re-parsing days of
+# log on each poll is wasted work, and a stale cache would hide a new close.
+_LOG_CACHE: dict[tuple[str, str], tuple[tuple, list]] = {}
+
+
+def _engine_events(base: Path, dirname: str, symbol: str) -> list[dict[str, Any]]:
+    files = _engine_log_files(base, dirname)
+    sig = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in files)
+    key = (str(base), dirname)
+    hit = _LOG_CACHE.get(key)
+    if hit is not None and hit[0] == sig:
+        return [dict(e) for e in hit[1]]
+    evs: list[dict[str, Any]] = []
+    for path in files:
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            evs.extend(parse_log_lines(fh, symbol))
+    evs.sort(key=lambda e: e["epoch"])
+    _link_mothers(evs)
+    _LOG_CACHE[key] = (sig, [dict(e) for e in evs])
+    return [dict(e) for e in evs]
+
+
 def read_log_events(root: Path) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     base = root / "champions-offline"
     for dirname, symbol in ENGINE_DIRS.items():
-        path = base / dirname / "trader.log"
-        if not path.exists():
-            continue
-        with path.open(encoding="utf-8", errors="replace") as fh:
-            evs = parse_log_lines(fh, symbol)
-        _link_mothers(evs)
-        events.extend(evs)
+        events.extend(_engine_events(base, dirname, symbol))
     events.sort(key=lambda e: e["epoch"])
     return events
 

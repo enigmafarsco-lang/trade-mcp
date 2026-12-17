@@ -477,3 +477,43 @@ def test_champion_trades_reads_the_engines_own_log(tmp_path: Path):
     assert all(t["ticket"] != "413942829" for t in out["trades"])
     # symbol filter
     assert cl.champion_trades(tmp_path, "XAUUSD_i", use_mt5=False)["count"] == 0
+
+
+def test_mother_opened_before_a_restart_is_still_counted(tmp_path: Path):
+    """A restart renames trader.log; the open before it must still be linked.
+
+    2026-12-17: ETH's mother opened 15:01, the engine restarted 17:16, and it
+    closed at 00:34. Reading only ``trader.log`` left the close unlinked, so
+    ``net_usd`` stayed None and the Studio reported "0 trades, $0.00" while MT5
+    had closed three deals for -131.78.
+    """
+    d = tmp_path / "champions-offline" / "live_state_eth"
+    d.mkdir(parents=True)
+    (d / "trader-20261216T171604Z.log").write_text(
+        "[2026-12-16T15:01:02Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.1 entry=1330.11 "
+        "stop=1373.48 risk=$4.34 ticket=415993298\n", encoding="utf-8")
+    (d / "trader.log").write_text(
+        "[2026-12-16T17:16:04Z] ===== new process pid=1 code=2d04c4e =====\n"
+        "[2026-12-17T00:34:52Z] MOTHER CLOSED H1_DONCHIAN50_LONDON net_after_cost=-23.22 "
+        "won=False reason=stop_loss children=2\n", encoding="utf-8")
+    out = cl.champion_trades(tmp_path, "ALL", use_mt5=False)
+    assert out["count"] == 1
+    tr = out["trades"][0]
+    assert tr["symbol"] == "ETHEREUM_i" and tr["ticket"] == "415993298"
+    assert tr["pnl_usd"] == -23.22 and tr["close_ts"] > tr["open_ts"]
+
+
+def test_rotated_log_cache_follows_a_new_close(tmp_path: Path):
+    """The parse cache must not hide a close written after the first read."""
+    d = tmp_path / "champions-offline" / "live_state_btc"
+    d.mkdir(parents=True)
+    log = d / "trader.log"
+    log.write_text(
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 entry=46379.88 "
+        "stop=47816.7703 risk=$28.7378 ticket=413942828\n", encoding="utf-8")
+    assert cl.champion_trades(tmp_path, "ALL", use_mt5=False)["count"] == 0
+    log.write_text(log.read_text(encoding="utf-8")
+                   + "[2026-12-11T10:00:00Z] MOTHER CLOSED H1_DONCHIAN50_LONDON "
+                     "net_after_cost=-3.36\n", encoding="utf-8")
+    out = cl.champion_trades(tmp_path, "ALL", use_mt5=False)
+    assert out["count"] == 1 and out["trades"][0]["pnl_usd"] == -3.36
