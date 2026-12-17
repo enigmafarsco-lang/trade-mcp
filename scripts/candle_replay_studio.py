@@ -87,6 +87,7 @@ def _parse_settings(payload: dict) -> dict:
         "cross_mode": bool(payload.get("cross_mode", False)),
         "ma_diff_min": (float(payload["ma_diff_min"]) if payload.get("ma_diff_min") is not None else None),
         "ma_diff_exit_min": (float(payload["ma_diff_exit_min"]) if payload.get("ma_diff_exit_min") is not None else None),
+        "ma_grad_flip_ticks": (int(payload["ma_grad_flip_ticks"]) if payload.get("ma_grad_flip_ticks") is not None else None),
         "ma_grad_min": (float(payload["ma_grad_min"]) if payload.get("ma_grad_min") is not None else None),
         "ma_grad_max": (float(payload["ma_grad_max"]) if payload.get("ma_grad_max") is not None else None),
         "ma_cfar_max_diff": (float(payload["ma_cfar_max_diff"]) if payload.get("ma_cfar_max_diff") is not None else None),

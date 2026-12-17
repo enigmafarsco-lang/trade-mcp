@@ -650,6 +650,7 @@ def replay_tick_stream(
     ma_dir_oppose_entry: bool = False,
     ma_diff_min: float | None = None,
     ma_diff_exit_min: float | None = None,
+    ma_grad_flip_ticks: int | None = None,
     ma2_cfar_diff_min: float | None = None,
     ma2_cfar_diff_max: float | None = None,
     stop_loss_usd: float | None = None,
@@ -779,6 +780,13 @@ def replay_tick_stream(
             raise ValueError("stop_loss_usd must be a number >= 0 or None") from exc
         if stop_loss_usd != stop_loss_usd or stop_loss_usd < 0:
             raise ValueError("stop_loss_usd must be a number >= 0 or None")
+    if ma_grad_flip_ticks is not None:
+        try:
+            ma_grad_flip_ticks = int(ma_grad_flip_ticks)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("ma_grad_flip_ticks must be an integer >= 1 or None") from exc
+        if ma_grad_flip_ticks < 1:
+            raise ValueError("ma_grad_flip_ticks must be an integer >= 1 or None")
     if not isinstance(cross_mode, bool):
         raise ValueError("cross_mode must be a boolean")
     if not ticks:
@@ -846,6 +854,7 @@ def replay_tick_stream(
             "cross_mode": cross_mode,
             "ma_diff_min": ma_diff_min,
             "ma_diff_exit_min": ma_diff_exit_min,
+            "ma_grad_flip_ticks": ma_grad_flip_ticks,
             "entry_instant_speed": None, "entry_avg_speed": None,
             "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
         })
@@ -863,6 +872,7 @@ def replay_tick_stream(
     confirm_sign = 0
     last_cross_sign = 0
     pending_armed = False
+    flip_count = 0
     mids_all = [(t.bid + t.ask) / 2.0 for t in ticks]
     _pre = [0.0]
     for _m in mids_all:
@@ -936,7 +946,20 @@ def replay_tick_stream(
                 # an open position (exit below the exit minimum) or on a pending
                 # cross signal (entry once the diff passes the entry minimum)
                 if open_tick is not None:
-                    if ma_diff_exit_min is not None and _diff_now < ma_diff_exit_min:
+                    if ma_grad_flip_ticks is not None:
+                        # «تغییر جهت گرادیان MA1 بعد از N نقطه»: count consecutive
+                        # ticks whose MA1 gradient opposes the direction at trade start
+                        if ma_grad is not None and ((side == "buy" and ma_grad < 0) or (side == "sell" and ma_grad > 0)):
+                            flip_count += 1
+                        else:
+                            flip_count = 0
+                    if ma_grad_flip_ticks is not None and flip_count >= ma_grad_flip_ticks:
+                        close_trade(open_tick, open_price, open_pos, side, stop, tick,
+                                    tick.bid if side == "buy" else tick.ask, "ma_grad_flip", entry_momentum,
+                                    grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
+                        open_tick = None
+                        flip_count = 0
+                    elif ma_diff_exit_min is not None and _diff_now < ma_diff_exit_min:
                         close_trade(open_tick, open_price, open_pos, side, stop, tick,
                                     tick.bid if side == "buy" else tick.ask, "ma_diff_exit", entry_momentum,
                                     grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
@@ -955,6 +978,7 @@ def replay_tick_stream(
                     entry_grad_x_val = ma_grad_x
                     entry_sign = 1 if ma_grad > 0 else -1
                     stop = ma2_now
+                    flip_count = 0
                     pending_armed = False
                 continue
             last_cross_sign = _ds
@@ -999,6 +1023,7 @@ def replay_tick_stream(
             entry_grad_x_val = ma_grad_x
             entry_sign = 1 if ma_grad > 0 else -1
             stop = ma2_now
+            flip_count = 0
             pending_armed = False
             continue
         if signal_source == "ma":
@@ -1598,6 +1623,7 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma_dir_oppose_entry": bool(settings.get("ma_dir_oppose_entry", False)),
         "ma_diff_min": (float(settings["ma_diff_min"]) if settings.get("ma_diff_min") is not None else None),
         "ma_diff_exit_min": (float(settings["ma_diff_exit_min"]) if settings.get("ma_diff_exit_min") is not None else None),
+        "ma_grad_flip_ticks": (int(settings["ma_grad_flip_ticks"]) if settings.get("ma_grad_flip_ticks") is not None else None),
         "ma_exit_grad_min": (float(settings["ma_exit_grad_min"]) if settings.get("ma_exit_grad_min") is not None else None),
         "ma_exit_gate_on": bool(settings.get("ma_exit_gate_on", False)),
         "ma_exit_grad_lookback": (int(settings["ma_exit_grad_lookback"]) if settings.get("ma_exit_grad_lookback") is not None else None),

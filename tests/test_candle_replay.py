@@ -1814,6 +1814,26 @@ def test_cross_mode_usd_stop():
     assert got == [(5, "buy", 1700000008, "ma_cross"), (8, "sell", 1700000009, "data_end")]
 
 
+def test_cross_mode_ma_grad_flip_exit():
+    """«تغییر جهت گرادیان MA1 بعد از N نقطه»: the trade closes once the MA1
+    gradient has opposed the trade-start direction for N consecutive ticks."""
+    mids = [100.0, 99.5, 99.0, 98.5, 98.0, 97.5, 97.0, 96.5, 99.5, 102.5,
+            102.4, 102.3, 102.2, 102.1, 102.0, 101.9, 101.8, 101.7, 101.6, 101.5, 101.4]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.0, cfar_window=3, cfar_guard=0, cfar_alpha=1.5,
+                slope_mode="ma", ma_period=2, ma_exit_period=8,
+                direction_lookback_ticks=2, cross_mode=True)
+    r = replay_tick_stream(ticks, **base, ma_grad_flip_ticks=3)
+    got = [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"]) for t in r["trades"]]
+    # the buy at tick 9 sees three consecutive opposite-gradient ticks (12-14):
+    # it closes at tick 14 with 'ma_grad_flip', before the MA1/MA2 cross of 16
+    assert got == [(9, "buy", 1700000014, "ma_grad_flip"), (16, "sell", 1700000020, "data_end")]
+    # without the box the same trade stays open until the crossover of tick 16
+    r = replay_tick_stream(ticks, **base)
+    got = [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"]) for t in r["trades"]]
+    assert got == [(9, "buy", 1700000016, "ma_cross"), (16, "sell", 1700000020, "data_end")]
+
+
 def test_same_direction_stream_runs_with_its_own_settings():
     """«معاملات هم‌جهت»: a third independent stream (same_settings) — its trades are
     labelled stream 'same' and follow their own MA/CFAR numbers."""
