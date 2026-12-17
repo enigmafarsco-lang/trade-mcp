@@ -1445,6 +1445,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
     settings = _with_cfar_thresholds(ticks, settings)
     tick_enabled = bool(settings.pop("tick_enabled", True))
     speed_settings = settings.pop("speed_settings", None)
+    same_settings = settings.pop("same_settings", None)
     candles = aggregate_ticks(ticks, seconds)
     if len(candles) < 16:
         raise ValueError("not enough complete candles: need at least 16 (14 prior bars plus a test candle)")
@@ -1453,7 +1454,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
     if cfar_tick_mode:
         # Pure tick-second strategy: trade the raw quote stream once; the
         # candles below are display-only and no candle/window rule applies.
-        streams: dict[str, Any] = {"tick": None, "speed": None}
+        streams: dict[str, Any] = {"tick": None, "speed": None, "same": None}
         merged_trades: list[dict[str, Any]] = []
         if tick_enabled:
             tick_result = replay_tick_stream(ticks, **_tick_stream_kwargs(settings), timeframe_seconds=seconds)
@@ -1464,13 +1465,18 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             speed_result = replay_tick_stream(ticks, **_tick_stream_kwargs(speed_cfg), timeframe_seconds=seconds)
             streams["speed"] = speed_result["summary"]
             merged_trades.extend({**trade, "stream": "speed"} for trade in speed_result["trades"])
+        if same_settings:
+            same_cfg = _with_cfar_thresholds(ticks, dict(same_settings))
+            same_result = replay_tick_stream(ticks, **_tick_stream_kwargs(same_cfg), timeframe_seconds=seconds)
+            streams["same"] = same_result["summary"]
+            merged_trades.extend({**trade, "stream": "same"} for trade in same_result["trades"])
         merged_trades.sort(key=lambda trade: float(trade.get("entry_ts") or 0.0))
         for body_model in ("absolute", "range_ratio"):
             for stop_model in ("bar_extreme", "prior_atr"):
                 variants.append({
                     "key": f"{body_model}__{stop_model}", "body_model": body_model,
                     "stop_model": stop_model,
-                    "summary": streams["tick"] if streams["tick"] is not None else (streams["speed"] or {}),
+                    "summary": streams["tick"] if streams["tick"] is not None else (streams["speed"] if streams["speed"] is not None else (streams["same"] or {})),
                     "trades": merged_trades,
                 })
     else:
@@ -1496,6 +1502,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
         out["streams"] = streams
         out["replay_settings"]["tick_enabled"] = tick_enabled
         out["replay_settings"]["speed_settings"] = _jsonable_settings(speed_settings) if speed_settings else None
+        out["replay_settings"]["same_settings"] = _jsonable_settings(same_settings) if same_settings else None
     if settings.get("cfar_trade_enabled") and settings.get("cfar_thresholds") is not None:
         thr = settings["cfar_thresholds"]
         diffs: list[float] = []

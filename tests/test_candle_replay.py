@@ -1629,3 +1629,27 @@ def test_ma_dir_oppose_entry_gate():
                slope_mode="ma", ma_period=3, direction_lookback_ticks=2)
     assert len(replay_tick_stream(ticks2, **kw2)["trades"]) == 1
     assert replay_tick_stream(ticks2, ma_dir_oppose_entry=True, **kw2)["trades"] == []
+
+
+def test_same_direction_stream_runs_with_its_own_settings():
+    """«معاملات هم‌جهت»: a third independent stream (same_settings) — its trades are
+    labelled stream 'same' and follow their own MA/CFAR numbers."""
+    mids = ([100.0 + 0.3 * i for i in range(8)] +
+            [102.4 - 0.3 * i for i in range(12)])
+    ticks = [Tick(ts=1700000000 + i * 61.0, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    kw = dict(seconds=60, cfar_trade_enabled=True, cfar_diff_threshold=0.5,
+              cfar_exit_diff_threshold=0.2, cfar_window=3, cfar_guard=0,
+              cfar_alpha=1.5, slope_mode="gradient", ma_period=3,
+              direction_lookback_ticks=2, cfar_confirm_ticks=1)
+    same_kw = dict(cfar_trade_enabled=True, cfar_diff_threshold=0.5,
+                   cfar_exit_diff_threshold=0.2, cfar_window=3, cfar_guard=0,
+                   cfar_alpha=1.5, slope_mode="gradient", ma_period=3,
+                   direction_lookback_ticks=2, cfar_confirm_ticks=1)
+    out = timeframe_matrix(ticks, tick_enabled=False, same_settings=same_kw, **kw)
+    tr = out["variants"][0]["trades"]
+    assert tr and all(t["stream"] == "same" for t in tr)
+    assert out["streams"]["same"] is not None and out["streams"]["tick"] is None
+    out2 = timeframe_matrix(ticks, speed_settings=dict(same_kw, ma_period=2),
+                            same_settings=same_kw, **kw)
+    kinds = {t["stream"] for t in out2["variants"][0]["trades"]}
+    assert "same" in kinds and kinds <= {"tick", "speed", "same"}

@@ -300,6 +300,9 @@ class Handler(BaseHTTPRequestHandler):
                 speed_payload = payload.get("speed_settings")
                 if isinstance(speed_payload, dict) and speed_payload:
                     stream_extra["speed_settings"] = _parse_settings(speed_payload)
+                same_payload = payload.get("same_settings")
+                if isinstance(same_payload, dict) and same_payload:
+                    stream_extra["same_settings"] = _parse_settings(same_payload)
                 result = timeframe_matrix(State.ticks, seconds=TIMEFRAMES[timeframe], **settings, **stream_extra)
                 State.last_replay = result
                 State.last_seconds = TIMEFRAMES[timeframe]
