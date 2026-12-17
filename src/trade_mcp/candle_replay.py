@@ -911,6 +911,15 @@ def replay_tick_stream(
             # direction comes from the MA1 gradient at trade start (the cross
             # tick, or the tick where |MA2-MA1| passes its minimum). CFAR is
             # display-only here.
+            if open_tick is not None and stop_loss_usd is not None:
+                _px = tick.bid if side == "buy" else tick.ask
+                _net = ((_px - open_price) * (1 if side == "buy" else -1)) * usd_per_price_unit_per_lot * lot - commission_round_turn_per_lot * lot
+                if -_net >= stop_loss_usd:
+                    # dollar stop: this cross trade's loss reached its stop -> close now
+                    close_trade(open_tick, open_price, open_pos, side, stop, tick,
+                                _px, "usd_stop", entry_momentum,
+                                grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
+                    open_tick = None
             ma2_now = _ma_at(i, exit_period)
             if ma_now is None or ma2_now is None:
                 continue  # warm-up: both MA lines are needed for the cross

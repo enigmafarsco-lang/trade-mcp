@@ -1794,6 +1794,26 @@ def test_cross_mode_direction_read_at_trade_start():
                    (8, "sell", 1700000009, "data_end", -0.35)]
 
 
+def test_cross_mode_usd_stop():
+    """«حد ضرر دلاری» also applies to cross trades: when the dollar loss of the
+    open cross trade reaches the stop it closes with reason 'usd_stop'."""
+    mids = [100, 99.8, 99.6, 99.5, 99.5, 99.7, 100.0, 99.5, 98.5, 97.0]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.0, cfar_window=3, cfar_guard=0, cfar_alpha=1.5,
+                slope_mode="ma", ma_period=2, ma_exit_period=3,
+                direction_lookback_ticks=2, cross_mode=True)
+    r = replay_tick_stream(ticks, **base, stop_loss_usd=0.2)
+    got = [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"], t["net_usd"]) for t in r["trades"]]
+    # trade 1: buy at tick 5 (entry 99.72); tick 7's bid is 99.48 -> -0.24 loss
+    # reaches the 0.2 stop before the down-cross of tick 8
+    assert got == [(5, "buy", 1700000007, "usd_stop", -0.24),
+                   (8, "sell", 1700000009, "data_end", 1.46)]
+    # without the stop the same trade exits at the down-cross on tick 8
+    r = replay_tick_stream(ticks, **base)
+    got = [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"]) for t in r["trades"]]
+    assert got == [(5, "buy", 1700000008, "ma_cross"), (8, "sell", 1700000009, "data_end")]
+
+
 def test_same_direction_stream_runs_with_its_own_settings():
     """«معاملات هم‌جهت»: a third independent stream (same_settings) — its trades are
     labelled stream 'same' and follow their own MA/CFAR numbers."""
