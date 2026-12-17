@@ -1648,6 +1648,53 @@ def test_ma2_cfar_diff_gate_bounds_entry():
     assert replay_tick_stream(ticks, ma2_cfar_diff_min=0.1, ma2_cfar_diff_max=2.0, **kw)["trades"] == []
 
 
+def test_usd_stop_loss_closes_trade_early():
+    """(88): «استاپ مقدار ثابت» — when the open trade's loss reaches its dollar
+    stop (>=), the trade closes at that tick with reason "usd_stop"; the stop
+    limits the loss and leaves the other trades untouched."""
+    mids = [100, 101, 102, 103, 104, 105, 105, 103, 100, 97]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    hug = list(mids[:5]) + [100.0] * 5
+    kw = dict(cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2, cfar_thresholds=hug,
+              slope_mode="ma", ma_period=3, ma_exit_period=3, direction_lookback_ticks=2)
+    plain = replay_tick_stream(ticks, **kw)["trades"]
+    assert [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"], t["net_usd"]) for t in plain] == [
+        (5, "buy", 1700000008, "stop", -5.1), (9, "sell", 1700000009, "data_end", -0.1)]
+    stopped = replay_tick_stream(ticks, stop_loss_usd=0.5, **kw)["trades"]
+    # the buy now closes one tick earlier at the stop (loss -2.1 >= 0.5) ...
+    assert [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"], t["net_usd"]) for t in stopped] == [
+        (5, "buy", 1700000007, "usd_stop", -2.1), (9, "sell", 1700000009, "data_end", -0.1)]
+    # a stop beyond every loss keeps the previous behavior
+    same = replay_tick_stream(ticks, stop_loss_usd=9.0, **kw)["trades"]
+    assert [(t["entry_tick_index"], t["reason"]) for t in same] == [(5, "stop"), (9, "data_end")]
+
+
+def test_usd_stop_loss_is_per_stream():
+    """(88): each stream (tick/speed/هم‌جهت) uses its own dollar stop."""
+    mids = [100, 101, 102, 103, 104, 105, 105, 103, 100, 97] + [97.0] * 10
+    ticks = [Tick(ts=1700000000 + i * 61, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    hug = list(mids[:5]) + [100.0] * 15
+    base = dict(cfar_trade_enabled=True, cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2,
+                cfar_thresholds=hug, slope_mode="ma", ma_period=3, ma_exit_period=3,
+                direction_lookback_ticks=2)
+    out = timeframe_matrix(ticks, seconds=60, tick_enabled=True,
+                           speed_settings=dict(base, stop_loss_usd=0.5),
+                           same_settings=dict(base, stop_loss_usd=0.5),
+                           stop_loss_usd=2.1, **base)
+    trades = out["variants"][0]["trades"]
+    by = {(t["stream"], t["entry_tick_index"]): t for t in trades}
+    # tick stream (stop 2.1): the stop takes the exit label but keeps the last tick
+    assert by[("tick", 5)]["reason"] == "usd_stop" and by[("tick", 5)]["net_usd"] == -5.1
+    # speed/same (stop 0.5): closed early at the stop, loss limited to -2.1
+    for stream in ("speed", "same"):
+        assert by[(stream, 5)]["reason"] == "usd_stop"
+        assert by[(stream, 5)]["net_usd"] == -2.1
+        assert by[(stream, 5)]["exit_ts"] == 1700000427
+    # the later sell is untouched everywhere
+    for stream in ("tick", "speed", "same"):
+        assert by[(stream, 9)]["reason"] == "data_end"
+
+
 def test_same_direction_stream_runs_with_its_own_settings():
     """«معاملات هم‌جهت»: a third independent stream (same_settings) — its trades are
     labelled stream 'same' and follow their own MA/CFAR numbers."""

@@ -648,6 +648,7 @@ def replay_tick_stream(
     ma_dir_oppose_entry: bool = False,
     ma2_cfar_diff_min: float | None = None,
     ma2_cfar_diff_max: float | None = None,
+    stop_loss_usd: float | None = None,
     ma_exit_grad_min: float | None = None,
     ma_exit_gate_on: bool = False,
     ma_exit_grad_lookback: int | None = None,
@@ -766,6 +767,13 @@ def replay_tick_stream(
     exit_period = ma_period if ma_exit_period is None else ma_exit_period
     if lot <= 0 or usd_per_price_unit_per_lot <= 0 or commission_round_turn_per_lot < 0:
         raise ValueError("lot and contract value must be positive; commission cannot be negative")
+    if stop_loss_usd is not None:
+        try:
+            stop_loss_usd = float(stop_loss_usd)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("stop_loss_usd must be a number >= 0 or None") from exc
+        if stop_loss_usd != stop_loss_usd or stop_loss_usd < 0:
+            raise ValueError("stop_loss_usd must be a number >= 0 or None")
     if not ticks:
         raise ValueError("at least one tick is required")
     if cfar_thresholds is not None and len(cfar_thresholds) >= len(ticks):
@@ -812,6 +820,9 @@ def replay_tick_stream(
             "ma_grad_min": ma_grad_min,
             "ma_grad_max": ma_grad_max,
             "ma_cfar_max_diff": ma_cfar_max_diff,
+            "ma2_cfar_diff_min": ma2_cfar_diff_min,
+            "ma2_cfar_diff_max": ma2_cfar_diff_max,
+            "stop_loss_usd": stop_loss_usd,
             "ma_grad_exit": ma_grad_exit,
             "ma_grad_exit_on": ma_grad_exit_on,
             "ma_exit_period": exit_period,
@@ -951,6 +962,16 @@ def replay_tick_stream(
             entry_sign = 1 if diff > 0 else -1
             stop = ref  # the CFAR line itself is the stop reference
             continue
+        if stop_loss_usd is not None:
+            _px = tick.bid if side == "buy" else tick.ask
+            _net = ((_px - open_price) * (1 if side == "buy" else -1)) * usd_per_price_unit_per_lot * lot - commission_round_turn_per_lot * lot
+            if -_net >= stop_loss_usd:
+                # dollar stop: this trade's loss reached its section's stop -> close now
+                close_trade(open_tick, open_price, open_pos, side, stop, tick,
+                            _px, "usd_stop", entry_momentum,
+                            grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
+                open_tick = None
+                continue
         flipped = (diff > 0 and entry_sign < 0) or (diff < 0 and entry_sign > 0)
         if flipped:
             # price crossed the CFAR line to the opposite side of the entry
@@ -1057,6 +1078,7 @@ def replay_one_candle(
     ma_exit_grad_min: float | None = None,
     ma_exit_gate_on: bool = False,
     ma_exit_grad_lookback: int | None = None,
+    stop_loss_usd: float | None = None,
     timeframe_seconds: int | None = None,
 ) -> dict[str, Any]:
     """Run one trade max per candle; entry/stop checks use ordered bid/ask ticks.
@@ -1149,6 +1171,13 @@ def replay_one_candle(
         raise ValueError("thresholds must be positive and ratio must be in (0, 1]")
     if lot <= 0 or usd_per_price_unit_per_lot <= 0 or commission_round_turn_per_lot < 0:
         raise ValueError("lot and contract value must be positive; commission cannot be negative")
+    if stop_loss_usd is not None:
+        try:
+            stop_loss_usd = float(stop_loss_usd)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("stop_loss_usd must be a number >= 0 or None") from exc
+        if stop_loss_usd != stop_loss_usd or stop_loss_usd < 0:
+            raise ValueError("stop_loss_usd must be a number >= 0 or None")
     if not 2 <= speed_lookback_ticks <= 100 or minimum_speed <= 0 or speed_window_seconds <= 0:
         raise ValueError("speed lookback must be 2..100 quotes; speed and early window must be positive")
     if not 0 < max_entry_pct <= 100:
@@ -1284,6 +1313,15 @@ def replay_one_candle(
                     distance = prev_atr * atr_multiple
                     stop = entry_price - distance if side == "buy" else entry_price + distance
                 continue
+            if stop_loss_usd is not None:
+                _px = tick.bid if side == "buy" else tick.ask
+                _net = ((_px - entry_price) * (1 if side == "buy" else -1)) * usd_per_price_unit_per_lot * lot - commission_round_turn_per_lot * lot
+                if -_net >= stop_loss_usd:
+                    # dollar stop: this trade's loss reached its stop -> close now
+                    exit_tick = tick
+                    exit_price = _px
+                    reason = "usd_stop"
+                    break
             if side == "buy" and tick.bid <= float(stop):
                 exit_tick = tick
                 exit_price = tick.bid
@@ -1438,6 +1476,7 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma_cfar_max_diff": (float(settings["ma_cfar_max_diff"]) if settings.get("ma_cfar_max_diff") is not None else None),
         "ma2_cfar_diff_min": (float(settings["ma2_cfar_diff_min"]) if settings.get("ma2_cfar_diff_min") is not None else None),
         "ma2_cfar_diff_max": (float(settings["ma2_cfar_diff_max"]) if settings.get("ma2_cfar_diff_max") is not None else None),
+        "stop_loss_usd": (float(settings["stop_loss_usd"]) if settings.get("stop_loss_usd") is not None else None),
         "ma_grad_exit": (float(settings["ma_grad_exit"]) if settings.get("ma_grad_exit") is not None else None),
         "ma_exit_period": (int(settings["ma_exit_period"]) if settings.get("ma_exit_period") is not None else None),
         "ma_exit_on": bool(settings.get("ma_exit_on", True)),
@@ -1498,7 +1537,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
                 result = replay_one_candle(
                     candles, body_model=body_model, stop_model=stop_model,
                     timeframe_seconds=seconds,
-                    **{k: v for k, v in settings.items() if k != "invert_direction"},
+                    **{k: v for k, v in settings.items() if k not in ("invert_direction", "signal_source", "ma_dir_oppose_entry", "ma2_cfar_diff_min", "ma2_cfar_diff_max")},
                 )
                 variants.append({
                     "key": f"{body_model}__{stop_model}", "body_model": body_model,
