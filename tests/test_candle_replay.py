@@ -1718,6 +1718,22 @@ def test_cross_mode_trades_on_ma_crossovers():
         replay_tick_stream(ticks, **{k: v for k, v in kw.items() if k != "cross_mode"})
 
 
+def test_cross_mode_dir_gates():
+    """(90): the «هم‌جهت» / «خلاف هم» gradient gates also gate cross entries."""
+    mids = [100, 100.5, 101, 101.5, 102, 101.4, 100.8, 100.2, 99.8,
+            100.4, 101.0, 101.6, 102.2, 101.6, 101.0]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    kw = dict(cfar_diff_threshold=0.0, cfar_window=3, cfar_guard=0, cfar_alpha=1.5,
+              slope_mode="ma", ma_period=2, ma_exit_period=3,
+              direction_lookback_ticks=2, cross_mode=True)
+    align = replay_tick_stream(ticks, ma_dir_align_entry=True, **kw)["trades"]
+    assert [(t["entry_tick_index"], t["side"]) for t in align] == [(6, "sell"), (10, "buy")]
+    assert replay_tick_stream(ticks, ma_dir_oppose_entry=True, **kw)["trades"] == []
+    # both on: still gated (the flags are alternatives, never additive)
+    both = replay_tick_stream(ticks, ma_dir_align_entry=True, ma_dir_oppose_entry=True, **kw)["trades"]
+    assert len(both) <= len(align)
+
+
 def test_cross_settings_stream_runs_in_the_matrix():
     """(89): cross_settings is its own stream ('cross') with its own numbers."""
     mids = [100, 100.5, 101, 101.5, 102, 101.4, 100.8, 100.2, 99.8,

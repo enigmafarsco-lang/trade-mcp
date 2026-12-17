@@ -926,6 +926,18 @@ def replay_tick_stream(
                 ma_grad_x is None or abs(ma_grad_x) <= ma_exit_grad_min
             ):
                 continue  # min |MA2 gradient| gate (checkbox on the cross tab)
+            if ma_dir_align_entry and (
+                ma_grad is None or ma_grad_x is None
+                or ma_grad == 0 or ma_grad_x == 0
+                or (ma_grad > 0) != (ma_grad_x > 0)
+            ):
+                continue  # entry condition: both MA gradients must point the same way
+            if ma_dir_oppose_entry and (
+                ma_grad is None or ma_grad_x is None
+                or ma_grad == 0 or ma_grad_x == 0
+                or (ma_grad > 0) == (ma_grad_x > 0)
+            ):
+                continue  # entry condition: the two MA gradients must oppose each other
             side = "buy" if ma_grad > 0 else "sell"
             open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
             entry_momentum = ma_grad
