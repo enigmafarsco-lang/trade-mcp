@@ -517,3 +517,61 @@ def test_rotated_log_cache_follows_a_new_close(tmp_path: Path):
                      "net_after_cost=-3.36\n", encoding="utf-8")
     out = cl.champion_trades(tmp_path, "ALL", use_mt5=False)
     assert out["count"] == 1 and out["trades"][0]["pnl_usd"] == -3.36
+
+
+def test_champion_closed_roundtrips_uses_the_broker_deals(tmp_path: Path, monkeypatch):
+    """One row per closed broker position: the children are real trades too.
+
+    The engine log's MOTHER CLOSED carries only the mother's net (-23.22); the
+    broker closed three positions for -131.78. The curve/board must use the
+    broker's rows, with deal times shifted from broker-server time to UTC.
+    """
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import champion_ledger as cl
+
+    eth = tmp_path / "champions-offline" / "live_state_eth"
+    eth.mkdir(parents=True)
+    (eth / "trader.log").write_text(
+        "[2026-12-16T15:01:02Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.1 entry=1330.11 "
+        "stop=1373.48 risk=$4.34 ticket=415993298\n"
+        "[2026-12-17T00:34:52Z] MOTHER CLOSED H1_DONCHIAN50_LONDON net_after_cost=-23.22 "
+        "won=False reason=stop_loss children=2\n", encoding="utf-8")
+    monkeypatch.setattr(bc, "resolve_files_dir", lambda root: "/tmp/files")
+    monkeypatch.setattr(bc, "read_server_offset", lambda files_dir: (7200, "test"))
+    deals = {"ok": True, "error": None, "deals": [
+        {"symbol": "ETHEREUM_i", "entry": "in", "position_id": "415993298",
+         "side": "sell", "volume": 0.1, "price": 1330.11, "net_usd": 0.0, "epoch": 1797440462},
+        {"symbol": "ETHEREUM_i", "entry": "out", "position_id": "415993298",
+         "side": "buy", "volume": 0.1, "price": 1375.46, "net_usd": -22.68, "epoch": 1797484491},
+        {"symbol": "ETHEREUM_i", "entry": "out", "position_id": "416058543",
+         "side": "buy", "volume": 0.21, "price": 1375.46, "net_usd": -66.43, "epoch": 1797484491},
+    ]}
+    monkeypatch.setattr(cl, "champion_closed_deals", lambda root, files_dir, **kw: deals)
+    out = cl.champion_closed_roundtrips(tmp_path)
+    assert out["source"] == "mt5" and out["count"] == 2
+    assert round(sum(r["pnl_usd"] for r in out["trades"]), 2) == -89.11
+    mother = next(r for r in out["trades"] if r["ticket"] == "415993298")
+    assert mother["symbol"] == "ETHEREUM_i" and mother["side"] == "SELL"
+    assert mother["entry"] == 1330.11 and mother["exit"] == 1375.46
+    assert mother["open_ts"] == 1797440462 - 7200
+    assert mother["close_ts"] == 1797484491 - 7200
+    child = next(r for r in out["trades"] if r["ticket"] == "416058543")
+    assert child["pnl_usd"] == -66.43
+
+
+def test_champion_closed_roundtrips_falls_back_to_the_log(tmp_path: Path, monkeypatch):
+    """No EA -> the engine log is the honest fallback, and it says so."""
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import champion_ledger as cl
+
+    monkeypatch.setattr(bc, "resolve_files_dir", lambda root: "")
+    d = tmp_path / "champions-offline" / "live_state_btc"
+    d.mkdir(parents=True)
+    (d / "trader.log").write_text(
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 entry=46379.88 "
+        "stop=47816.7703 risk=$28.7378 ticket=413942828\n"
+        "[2026-12-11T10:00:00Z] MOTHER CLOSED H1_DONCHIAN50_LONDON net_after_cost=-3.36\n",
+        encoding="utf-8")
+    out = cl.champion_closed_roundtrips(tmp_path)
+    assert out["source"] == "engine_log" and out["count"] == 1
+    assert out["trades"][0]["pnl_usd"] == -3.36

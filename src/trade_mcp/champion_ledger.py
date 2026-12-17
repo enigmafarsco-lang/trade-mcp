@@ -350,6 +350,73 @@ def champion_closed_deals(root: Path, files_dir: str, *, ttl: float = 30.0,
     return out
 
 
+def champion_closed_roundtrips(root: Path, *, ttl: float = 30.0,
+                               timeout: float = 8.0) -> dict[str, Any]:
+    """Closed champion round-trips, one row per closed broker position.
+
+    The engine log's ``MOTHER CLOSED`` carries only the mother's net; each child
+    is a separate broker position whose realized cash exists only in the deal
+    history. The broker is the authority, so this reads its deals (cached) and
+    falls back to ``champion_trades`` when the EA cannot be asked. Deal times
+    are broker-server epochs, so they are shifted by the measured offset to UTC
+    before they sit next to the engine's own UTC rows.
+    """
+    from trade_mcp import broker_clock as bc
+
+    try:
+        files_dir = bc.resolve_files_dir(root) or ""
+    except Exception:                                            # noqa: BLE001
+        files_dir = ""
+    if not files_dir:
+        fallback = champion_trades(root, "ALL", use_mt5=False)
+        return {**fallback, "source": "engine_log"}
+    try:
+        offset, _src = bc.read_server_offset(files_dir)
+    except Exception:                                            # noqa: BLE001
+        offset = None
+    deals = champion_closed_deals(root, files_dir, ttl=ttl, timeout=timeout)
+    rows: list[dict[str, Any]] = []
+    if deals.get("ok"):
+        by_pos: dict[str, dict[str, Any]] = {}
+        for d in deals.get("deals") or []:
+            pos = str(d.get("position_id") or "")
+            if not pos:
+                continue
+            slot = by_pos.setdefault(pos, {"in": None, "out": [], "symbol": d.get("symbol")})
+            if d.get("entry") == "in":
+                if slot["in"] is None:
+                    slot["in"] = d
+            elif d.get("entry") == "out":
+                slot["out"].append(d)
+        for pos, slot in by_pos.items():
+            if not slot["out"]:
+                continue
+            ent, ext = slot["in"], slot["out"][0]
+            ref = ent or ext
+            net = round(sum(float(x.get("net_usd") or 0.0) for x in slot["out"])
+                        + (float(ent.get("net_usd") or 0.0) if ent else 0.0), 2)
+            open_ts = (float(ent["epoch"]) - offset) if (ent and offset is not None) \
+                else (float(ent["epoch"]) if ent else 0.0)
+            close_ts = (float(ext["epoch"]) - offset) if offset is not None \
+                else float(ext["epoch"])
+            rows.append({
+                "symbol": slot["symbol"], "ticket": pos,
+                "side": str(ref.get("side") or "").upper(),
+                "volume": _safe_float_local(ref.get("volume")),
+                "entry": _safe_float_local(ent.get("price")) if ent else None,
+                "exit": _safe_float_local(ext.get("price")),
+                "open_ts": open_ts, "close_ts": close_ts,
+                "pnl_usd": net, "venue": "MT5 DEMO", "source": "mt5",
+                "engine": "champion", "status": "بسته شد",
+            })
+    if rows:
+        rows.sort(key=lambda r: (r["open_ts"], r["ticket"] or ""))
+        return {"ok": True, "symbol": "ALL", "trades": rows, "count": len(rows),
+                "use_mt5": True, "source": "mt5"}
+    fallback = champion_trades(root, "ALL", use_mt5=False)
+    return {**fallback, "source": "engine_log"}
+
+
 def fetch_mt5_deals(files_dir: str, day_start: float, day_end: float, timeout: float = 8.0) -> dict[str, Any]:
     """Champion-magic deals from MT5 history for a window (epoch seconds, UTC).
 

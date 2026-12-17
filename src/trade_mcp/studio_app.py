@@ -2576,7 +2576,7 @@ class StudioDataReader:
         # strategy than the four demo engines.
         try:
             from trade_mcp import champion_ledger as _cl
-            _ct = _cl.champion_trades(self.root, "ALL", use_mt5=False).get("trades") or []
+            _ct = _cl.champion_closed_roundtrips(self.root).get("trades") or []
         except Exception:                                        # noqa: BLE001
             _ct = []
         _ct_buckets = [{
@@ -4053,11 +4053,13 @@ class StudioDataReader:
 
         # Champion-only live curve. The four demo engines are the account; the
         # 21 paper symbols are a different strategy and are no longer mixed in.
-        # Closed round-trips come from the engines' own trader.log (Entry ->
-        # Exit, net after costs); the floating mark is the broker's still-open
-        # positions. Nothing is read from the paper journals.
+        # Closed round-trips come from the broker's deal history (Entry ->
+        # Exit, net after costs) — the engine's trader.log carries only the
+        # mother's leg, so it is the fallback when the EA cannot be asked. The
+        # floating mark is the broker's still-open positions. Nothing is read
+        # from the paper journals.
         from trade_mcp import champion_ledger as _cl
-        champ = _cl.champion_trades(self.root, "ALL", use_mt5=False)
+        champ = _cl.champion_closed_roundtrips(self.root)
         by_sym: dict[str, list[dict]] = {}
         for tr in champ["trades"]:
             sym = str(tr["symbol"])
