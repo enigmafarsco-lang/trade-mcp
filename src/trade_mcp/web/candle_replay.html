@@ -291,7 +291,7 @@
         <div class="toolbar"><div><div id="summaryStrip" style="margin:0 0 6px;padding:6px 10px;border:1px solid #23314a;border-radius:8px;background:#0b1221;font-size:15px;font-weight:600;color:#c9d8f0;white-space:nowrap;overflow-x:auto">در انتظار اجرا…</div><b>چارت قیمت و معاملات</b><div class="subtle">کندل‌های bid · ورود/خروج به قیمت اجرایی bid/ask</div></div><div class="row" style="max-width:350px;flex:0 1 auto"><label class="subtle">موتور</label><select id="timeframe"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><label class="subtle">نمایش</label><select id="chartTf"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><button id="selectRange" disabled>انتخاب بازه برای بررسی</button><button id="pickCandle" disabled>انتخاب کندل</button><button id="resetZoom">آخر داده</button></div></div>
         <div class="chart-wrap"><canvas id="chart"></canvas></div><div id="readout" class="readout">در انتظار داده…</div>
         <div id="pickSection" style="display:none">
-          <div class="pick-head"><span id="pickMeta">—</span><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label><input type="checkbox" id="showAvg"> نمایش نمودار سرعت متوسط</label><label><input type="checkbox" id="showBars" checked> میلههای سرعت لحظهای</label><label><input type="checkbox" id="gridTicks"> grid عمودی تیکها</label><label><input type="checkbox" id="maOn" checked> نمایش میانگین متحرک</label><button id="resetSubZoom" style="padding:4px 10px;font-size:12px">بازنشانی زوم نمودارها</button></div></div><div id="staleNote" style="display:none;margin:6px 0 0;padding:6px 8px;border:1px solid #b45309;border-radius:6px;background:rgba(180,83,9,.12);color:#f8b04c;font-size:12px"></div>
+          <div class="pick-head"><span id="pickMeta">—</span><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label><input type="checkbox" id="showAvg"> نمایش نمودار سرعت متوسط</label><label><input type="checkbox" id="showBars" checked> میلههای سرعت لحظهای</label><label><input type="checkbox" id="gridTicks"> grid عمودی تیکها</label><label><input type="checkbox" id="maOn" checked> نمایش میانگین متحرک</label><label><input type="checkbox" id="cfarShow" checked> نمایش CFAR</label><button id="resetSubZoom" style="padding:4px 10px;font-size:12px">بازنشانی زوم نمودارها</button></div></div><div id="staleNote" style="display:none;margin:6px 0 0;padding:6px 8px;border:1px solid #b45309;border-radius:6px;background:rgba(180,83,9,.12);color:#f8b04c;font-size:12px"></div>
           <div class="tabbar"><button type="button" class="tabbtn active" data-target="paneCharts">نمودارها</button><button type="button" class="tabbtn" data-target="paneInds">شاخص‌های تحلیل</button></div>
           <div id="paneCharts" class="tabpane active">
           <div class="sub-charts">
@@ -422,7 +422,7 @@ function drawSubCharts(quotes,keepViews){pickQuotes=quotes;if(!keepViews){tickVi
 let tickView=null,speedView=null,tickDrag=null,speedDrag=null,tickMap=null,speedMap=null,hiLight=null,tickHover=null;let zoomDragMode=false;
 function drawTickChart(ind){
   const cv=ind?$('indChart'):$('tickChart');
-  const showCf=ind?Boolean($('indShowCFAR')&&$('indShowCFAR').checked):$('cfarOn').checked;
+  const showCf=ind?Boolean($('indShowCFAR')&&$('indShowCFAR').checked):Boolean($('cfarShow')&&$('cfarShow').checked);
   const showMa=ind?Boolean($('indShowMA')&&$('indShowMA').checked):$('maOn').checked;const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
   const q=pickQuotes;if(!q.length){x.fillStyle='#8394ae';x.font='13px Tahoma';x.textAlign='center';x.fillText('quote در این بازه نیست',w/2,h/2);return}
   const L=ind?56:8,R=64,T=10,B=22,pw=Math.max(1,w-L-R),ph=Math.max(1,h-T-B);
@@ -758,7 +758,7 @@ function renderPickTrades(j){
 $('showAvg').onchange=drawSpeedChart;
 $('showBars').onchange=()=>{if(pickedData)drawSpeedChart()};
 $('gridTicks').onchange=()=>{if(pickedData){drawTickChart();drawSpeedChart()}};
-$('maOn').onchange=()=>{if(pickedData)drawTickChart()};$('maN').oninput=()=>{if(pickedData)drawTickChart()};
+$('maOn').onchange=()=>{if(pickedData)drawTickChart()};$('cfarShow').onchange=()=>{if(pickedData)drawTickChart()};$('maN').oninput=()=>{if(pickedData)drawTickChart()};
 $('gradTradeOn').onchange=()=>{if($('gradTradeOn').checked)$('maTradeOn').checked=false;refreshStaleNote()};$('maTradeOn').onchange=()=>{if($('maTradeOn').checked)$('gradTradeOn').checked=false;refreshStaleNote()};$('maDirOppose').addEventListener('change',()=>{if($('maDirOppose').checked)$('maDirAlign').checked=false});$('maDirAlign').addEventListener('change',()=>{if($('maDirAlign').checked)$('maDirOppose').checked=false});
 $('cfarOn').onchange=()=>{const on=$('cfarOn').checked;$('cfarFields').style.opacity=on?'1':'.45';$('cfarFields').style.pointerEvents=on?'auto':'none';if(pickedData)drawTickChart()};
 $('cfarUpdate').onclick=()=>{if(!pickedData){setStatus('اول روی چارت کندل انتخاب کن تا نمودار تیک داشته باشی.','state-error');return}drawTickChart();setStatus('نمودار تیک با پارامترهای جدید CFAR به‌روزرسانی شد.','state-ok')};
