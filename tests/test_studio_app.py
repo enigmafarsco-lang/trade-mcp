@@ -2030,6 +2030,47 @@ def test_champion_board_rows_come_from_the_engines_own_state(tmp_path: Path) -> 
     assert stopped["XAUUSD_i"]["entry_state"]["status"] == "NOT_MONITORED"
 
 
+def test_champion_board_closed_pnl_comes_from_the_broker(tmp_path: Path, monkeypatch) -> None:
+    """The mother's log net is not the account: the children are real positions.
+
+    2026-12-17: ETH's mother logged -23.22 while the broker closed three
+    positions for -131.78. The board/hero must show the broker's number, and say
+    where it came from.
+    """
+    from trade_mcp import champion_ledger as cl
+    from trade_mcp.studio_app import champion_board_rows
+
+    eth = tmp_path / "champions-offline" / "live_state_eth"
+    eth.mkdir(parents=True)
+    (eth / "layout.json").write_text(json.dumps({
+        "candles": {"69": 3.0}, "engine_capital_usd": 1000.0}), encoding="utf-8")
+    (eth / "state.json").write_text(json.dumps(
+        {"updated": "2026-12-17T06:00:00Z", "stats": {}}), encoding="utf-8")
+    (eth / "trader.log").write_text(
+        "[2026-12-16T15:01:02Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.1 entry=1330.11 "
+        "stop=1373.48 risk=$4.34 ticket=415993298\n"
+        "[2026-12-17T00:34:52Z] MOTHER CLOSED H1_DONCHIAN50_LONDON net_after_cost=-23.22 "
+        "won=False reason=stop_loss children=2\n", encoding="utf-8")
+    deals = {"ok": True, "error": None, "deals": [
+        {"symbol": "ETHEREUM_i", "entry": "in", "position_id": "415993298", "net_usd": 0.0},
+        {"symbol": "ETHEREUM_i", "entry": "out", "position_id": "415993298", "net_usd": -22.68},
+        {"symbol": "ETHEREUM_i", "entry": "out", "position_id": "416058543", "net_usd": -66.43},
+        {"symbol": "ETHEREUM_i", "entry": "out", "position_id": "416060538", "net_usd": -42.67},
+    ]}
+    monkeypatch.setattr(cl, "champion_closed_deals", lambda root, files_dir, **kw: deals)
+    monkeypatch.setattr("trade_mcp.broker_clock.resolve_files_dir", lambda root: "/tmp/files")
+    row = champion_board_rows(tmp_path)["ETHEREUM_i"]
+    assert row["trades"] == 3
+    assert row["closed_pnl_usd"] == -131.78
+    assert row["closed_pnl_source"] == "mt5"
+    # when the broker cannot be asked, the engine log is the honest fallback
+    monkeypatch.setattr(cl, "champion_closed_deals",
+                        lambda root, files_dir, **kw: {"ok": False, "error": "no EA", "deals": []})
+    fallback = champion_board_rows(tmp_path)["ETHEREUM_i"]
+    assert fallback["trades"] == 1 and fallback["closed_pnl_usd"] == -23.22
+    assert fallback["closed_pnl_source"] == "engine_log"
+
+
 def test_champion_live_pnl_curve_uses_engine_trades(tmp_path: Path) -> None:
     """The live P/L curve is the champion's own closed mothers, not paper journals."""
     from trade_mcp.studio_app import StudioDataReader
@@ -2219,7 +2260,7 @@ def test_auto_restart_fires_once_when_the_feed_is_frozen(tmp_path: Path, monkeyp
     import trade_mcp.studio_app as app
 
     _seed_frozen_feed(tmp_path, 1500.0)
-    app._RESTART_TERMINAL_AT = 0.0
+    app._RESTART_TERMINAL_AT = float("-inf")
     calls: list[dict] = []
     monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
                         lambda **kw: calls.append(kw) or {"ok": True, "killed": [{"pid": 1}]})
@@ -2252,7 +2293,7 @@ def test_auto_restart_ignores_the_terminal_flag(tmp_path: Path, monkeypatch) -> 
         state = json.loads((d / "state.json").read_text(encoding="utf-8"))
         state["feed"]["terminal_connected"] = True
         (d / "state.json").write_text(json.dumps(state), encoding="utf-8")
-    app._RESTART_TERMINAL_AT = 0.0
+    app._RESTART_TERMINAL_AT = float("-inf")
     monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
                         lambda **kw: {"ok": True, "killed": [{"pid": 1}]})
     assert app._maybe_restart_terminal(tmp_path, now=_OPEN).get("ok") is True
@@ -2263,7 +2304,7 @@ def test_auto_restart_skips_a_weekend_freeze(tmp_path: Path, monkeypatch) -> Non
     import trade_mcp.studio_app as app
 
     _seed_frozen_feed(tmp_path, 200_000.0)
-    app._RESTART_TERMINAL_AT = 0.0
+    app._RESTART_TERMINAL_AT = float("-inf")
     monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
                         lambda **kw: pytest.fail("the terminal was restarted on a weekend"))
     assert app._maybe_restart_terminal(tmp_path, now=_WEEKEND) is None
@@ -2274,7 +2315,7 @@ def test_auto_restart_is_not_triggered_by_a_live_feed(tmp_path: Path, monkeypatc
     import trade_mcp.studio_app as app
 
     _seed_frozen_feed(tmp_path, 0.0)
-    app._RESTART_TERMINAL_AT = 0.0
+    app._RESTART_TERMINAL_AT = float("-inf")
     monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
                         lambda **kw: pytest.fail("the terminal was restarted with a live feed"))
     assert app._maybe_restart_terminal(tmp_path, now=_OPEN) is None
@@ -2291,7 +2332,7 @@ def test_broker_clock_restarts_the_terminal_when_the_ea_is_disconnected(tmp_path
     import trade_mcp.studio_app as app
 
     _seed_frozen_feed(tmp_path, 1500.0)
-    app._RESTART_TERMINAL_AT = 0.0
+    app._RESTART_TERMINAL_AT = float("-inf")
     monkeypatch.setattr(bc, "resolve_files_dir", lambda root: tmp_path)
     monkeypatch.setattr(bc, "probe_ea_cached", lambda files_dir: {"ea_connected": True})
     monkeypatch.setattr(bc, "read_status", lambda files_dir: {"terminal_connected": True})
@@ -2318,7 +2359,7 @@ def test_auto_restart_ignores_a_frozen_state_left_by_a_dead_engine(tmp_path: Pat
         state = json.loads((d / "state.json").read_text(encoding="utf-8"))
         state["feed"]["updated"] = stale
         (d / "state.json").write_text(json.dumps(state), encoding="utf-8")
-    app._RESTART_TERMINAL_AT = 0.0
+    app._RESTART_TERMINAL_AT = float("-inf")
     monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
                         lambda **kw: pytest.fail("a dead engine must not restart the terminal"))
     assert app._maybe_restart_terminal(tmp_path, now=_OPEN) is None

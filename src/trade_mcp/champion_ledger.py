@@ -320,6 +320,36 @@ def _bridge_request(files_dir: str, cmd: str, timeout: float, **params: Any) -> 
     return data.get("data")
 
 
+_MT5_DEALS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def champion_closed_deals(root: Path, files_dir: str, *, ttl: float = 30.0,
+                          timeout: float = 8.0, max_days: float = 90.0) -> dict[str, Any]:
+    """Champion-magic deal history for the board's closed P/L, cached.
+
+    The engine log records only the mother's net in ``MOTHER CLOSED``; the
+    children are separate broker positions whose realized profit exists only in
+    the deal history. A board that reads the log alone understates the account
+    (2026-12-17: ETH's mother was -23.22 while the broker had closed three
+    positions for -131.78). The broker is the authority, so the board asks it
+    whenever the EA answers, and falls back to the log when it does not.
+    """
+    now = datetime.now(timezone.utc).timestamp()
+    try:
+        first = min((e["epoch"] for e in read_log_events(root)), default=now - 7 * 86400)
+    except Exception:                                            # noqa: BLE001
+        first = now - 7 * 86400
+    first = max(float(first), now - max_days * 86400)
+    bucket = int(now // max(1.0, ttl))
+    key = f"{files_dir}|{int(first)}|{bucket}"
+    hit = _MT5_DEALS_CACHE.get(key)
+    if hit is not None and time.monotonic() - hit[0] < ttl:
+        return hit[1]
+    out = fetch_mt5_deals(files_dir, first, now, timeout=timeout)
+    _MT5_DEALS_CACHE[key] = (time.monotonic(), out)
+    return out
+
+
 def fetch_mt5_deals(files_dir: str, day_start: float, day_end: float, timeout: float = 8.0) -> dict[str, Any]:
     """Champion-magic deals from MT5 history for a window (epoch seconds, UTC).
 

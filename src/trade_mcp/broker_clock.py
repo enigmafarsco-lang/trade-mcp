@@ -191,7 +191,7 @@ def heartbeat_age(files_dir: str | Path, data: dict[str, Any] | None = None) -> 
 
 # One attempt to reopen MetaTrader per this many seconds, no matter how many
 # panels ask. Without it every 5-second poll would start a terminal.
-_OPEN_ATTEMPT_AT: float = 0.0
+_OPEN_ATTEMPT_AT: float = float("-inf")
 _OPEN_ATTEMPT_RESULT: dict[str, Any] = {}
 OPEN_COOLDOWN = 60.0
 

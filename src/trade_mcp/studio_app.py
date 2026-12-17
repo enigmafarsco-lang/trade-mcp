@@ -1279,7 +1279,9 @@ def champion_board_rows(root: Path, supervisor: Any = None) -> dict[str, dict[st
     snapshot. The champion engines are the ones actually trading the demo
     account, so their row must come from ``layout.json``/``trader.log`` (via
     champion_params), the broker's open positions (champion_open_positions)
-    and the engine's own closed-mother results in ``trader.log``.
+    and the broker's closed deals (champion_closed_deals) — the engine's own
+    ``MOTHER CLOSED`` line carries only the mother's net, so it is the fallback,
+    not the source of truth.
     """
     from trade_mcp import champion_ledger as cl
 
@@ -1301,6 +1303,32 @@ def champion_board_rows(root: Path, supervisor: Any = None) -> dict[str, dict[st
             closed.setdefault(str(ev.get("symbol")), []).append(ev)
     except Exception:                                            # noqa: BLE001
         closed = {}
+    # Closed P/L and the trade count come from the broker when it answers: the
+    # engine log's ``MOTHER CLOSED`` carries only the mother's net, so a board
+    # fed on the log alone understates the account (2026-12-17: ETH -23.22
+    # instead of the broker's -131.78 for the mother and its two children).
+    closed_pnl_mt5: dict[str, float] = {}
+    closed_pos_mt5: dict[str, set] = {}
+    try:
+        from trade_mcp import broker_clock as bc
+
+        files_dir = bc.resolve_files_dir(root) or ""
+    except Exception:                                            # noqa: BLE001
+        files_dir = ""
+    if files_dir:
+        try:
+            deals = cl.champion_closed_deals(root, files_dir).get("deals") or []
+        except Exception:                                        # noqa: BLE001
+            deals = []
+        for d in deals:
+            if d.get("entry") != "out":
+                continue
+            sym_d = str(d.get("symbol") or "")
+            if not sym_d:
+                continue
+            closed_pnl_mt5[sym_d] = round(closed_pnl_mt5.get(sym_d, 0.0)
+                                          + float(d.get("net_usd") or 0.0), 2)
+            closed_pos_mt5.setdefault(sym_d, set()).add(str(d.get("position_id") or ""))
     out: dict[str, dict[str, Any]] = {}
     for eng in params["engines"]:
         sym = str(eng["symbol"])
@@ -1308,7 +1336,15 @@ def champion_board_rows(root: Path, supervisor: Any = None) -> dict[str, dict[st
         running = bool(w.get("running"))
         sym_opens = [p for p in opens if p.get("symbol") == sym]
         trs = closed.get(sym, [])
-        closed_pnl = round(sum(float(t.get("net_usd") or 0.0) for t in trs), 2)
+        log_closed_pnl = round(sum(float(t.get("net_usd") or 0.0) for t in trs), 2)
+        if sym in closed_pos_mt5:
+            closed_pnl = closed_pnl_mt5.get(sym, 0.0)
+            trades = len(closed_pos_mt5[sym])
+            closed_source = "mt5"
+        else:
+            closed_pnl = log_closed_pnl
+            trades = len(trs)
+            closed_source = "engine_log"
         open_pnl = round(sum(_safe_float(p.get("profit")) for p in sym_opens), 2)
         stats = eng.get("stats") or {}
         if sym_opens:
@@ -1331,8 +1367,9 @@ def champion_board_rows(root: Path, supervisor: Any = None) -> dict[str, dict[st
             "live": eng.get("live"),
             "open_count": len(sym_opens),
             "open_pnl_usd": open_pnl,
-            "trades": len(trs),
+            "trades": trades,
             "closed_pnl_usd": closed_pnl,
+            "closed_pnl_source": closed_source,
             "pnl_usd": round(closed_pnl + open_pnl, 2),
             "mode": (("DRY RUN" if eng.get("dry_run") else "LIVE") if running else "STOPPED"),
             "role": "DEMO",
@@ -1351,7 +1388,7 @@ def champion_board_rows(root: Path, supervisor: Any = None) -> dict[str, dict[st
     return out
 
 
-_RESTART_TERMINAL_AT: float = 0.0
+_RESTART_TERMINAL_AT: float = float("-inf")
 _RESTART_TERMINAL_LAST: dict[str, Any] | None = None
 RESTART_TERMINAL_COOLDOWN = 300.0
 
