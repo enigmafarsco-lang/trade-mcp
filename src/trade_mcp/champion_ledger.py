@@ -360,6 +360,10 @@ def champion_closed_roundtrips(root: Path, *, ttl: float = 30.0,
     falls back to ``champion_trades`` when the EA cannot be asked. Deal times
     are broker-server epochs, so they are shifted by the measured offset to UTC
     before they sit next to the engine's own UTC rows.
+
+    A broker-history problem must never erase the engine's own record: the
+    fallback keeps the curve/buckets honest, and the reason is printed so the
+    Studio log says what happened instead of the page silently showing zero.
     """
     from trade_mcp import broker_clock as bc
 
@@ -370,6 +374,19 @@ def champion_closed_roundtrips(root: Path, *, ttl: float = 30.0,
     if not files_dir:
         fallback = champion_trades(root, "ALL", use_mt5=False)
         return {**fallback, "source": "engine_log"}
+    try:
+        return _roundtrips_from_deals(root, files_dir, ttl=ttl, timeout=timeout)
+    except Exception as exc:                                     # noqa: BLE001
+        print(f"[STUDIO] champion_closed_roundtrips: broker deals unavailable "
+              f"({type(exc).__name__}: {exc}) -> engine log", flush=True)
+        fallback = champion_trades(root, "ALL", use_mt5=False)
+        return {**fallback, "source": "engine_log"}
+
+
+def _roundtrips_from_deals(root: Path, files_dir: str, *, ttl: float,
+                           timeout: float) -> dict[str, Any]:
+    from trade_mcp import broker_clock as bc
+
     try:
         offset, _src = bc.read_server_offset(files_dir)
     except Exception:                                            # noqa: BLE001

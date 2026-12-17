@@ -575,3 +575,26 @@ def test_champion_closed_roundtrips_falls_back_to_the_log(tmp_path: Path, monkey
     out = cl.champion_closed_roundtrips(tmp_path)
     assert out["source"] == "engine_log" and out["count"] == 1
     assert out["trades"][0]["pnl_usd"] == -3.36
+
+
+def test_champion_closed_roundtrips_never_raises(tmp_path: Path, monkeypatch, capsys):
+    """A broker-history failure falls back to the log and says so, never to zero."""
+    from trade_mcp import broker_clock as bc
+    from trade_mcp import champion_ledger as cl
+
+    monkeypatch.setattr(bc, "resolve_files_dir", lambda root: "/tmp/files")
+
+    def _boom(*a, **kw):
+        raise RuntimeError("bridge down")
+
+    monkeypatch.setattr(cl, "champion_closed_deals", _boom)
+    d = tmp_path / "champions-offline" / "live_state_btc"
+    d.mkdir(parents=True)
+    (d / "trader.log").write_text(
+        "[2026-12-11T09:01:01Z] MOTHER H1_DONCHIAN50_LONDON sell vol=0.02 entry=46379.88 "
+        "stop=47816.7703 risk=$28.7378 ticket=413942828\n"
+        "[2026-12-11T10:00:00Z] MOTHER CLOSED H1_DONCHIAN50_LONDON net_after_cost=-3.36\n",
+        encoding="utf-8")
+    out = cl.champion_closed_roundtrips(tmp_path)
+    assert out["source"] == "engine_log" and out["count"] == 1
+    assert "bridge down" in capsys.readouterr().out

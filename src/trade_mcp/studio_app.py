@@ -1318,7 +1318,9 @@ def champion_board_rows(root: Path, supervisor: Any = None) -> dict[str, dict[st
     if files_dir:
         try:
             deals = cl.champion_closed_deals(root, files_dir).get("deals") or []
-        except Exception:                                        # noqa: BLE001
+        except Exception as _exc:                                # noqa: BLE001
+            print(f"[STUDIO] champion_closed_deals failed: "
+                  f"{type(_exc).__name__}: {_exc}", flush=True)
             deals = []
         for d in deals:
             if d.get("entry") != "out":
@@ -2577,7 +2579,9 @@ class StudioDataReader:
         try:
             from trade_mcp import champion_ledger as _cl
             _ct = _cl.champion_closed_roundtrips(self.root).get("trades") or []
-        except Exception:                                        # noqa: BLE001
+        except Exception as _exc:                                # noqa: BLE001
+            print(f"[STUDIO] champion closed round-trips failed: "
+                  f"{type(_exc).__name__}: {_exc}", flush=True)
             _ct = []
         _ct_buckets = [{
             "net_pnl_usd": float(t.get("pnl_usd") or 0.0),
