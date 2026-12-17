@@ -799,7 +799,19 @@ class LiveTrader:
             r = self.mt5.close_position(int(ticket))
             self.log(f"CLOSE ticket={ticket} ({why}) -> {r}")
         except Exception as e:
-            self.log(f"WARN close ticket={ticket} ({why}): {e}")
+            msg = str(e)
+            # The EA answers "not_found" when the terminal has no OPEN position
+            # with this ticket. That is the broker having already closed it — a
+            # stop_loss/take_profit, or an earlier close request that succeeded.
+            # Flat is the goal and flat is already true, so this is a success,
+            # not a failure: 2026-12-17 ETH's stop_loss closed the mother and both
+            # children, and the log called all three confirmed closes "WARN".
+            if "not found" in msg.lower():
+                self.log(f"CLOSE ticket={ticket} ({why}) -> already closed on the "
+                         f"broker, nothing to do ({msg})")
+                self.bump("closes_already_closed")
+            else:
+                self.log(f"WARN close ticket={ticket} ({why}): {msg}")
 
     # ------------------------------------------------------- event logic
     def mother_skip_reason(self, pos):

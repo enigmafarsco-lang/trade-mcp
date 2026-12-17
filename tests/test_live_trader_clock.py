@@ -768,3 +768,38 @@ def test_a_genuine_orphan_is_reported_once_not_every_reconcile(tmp_path):
     t.reconcile()
     log = (tmp_path / "trader.log").read_text()
     assert log.count("SAFETY ALERT: own position ticket=777") == 1
+
+
+def test_close_that_the_broker_already_made_is_not_an_error(tmp_path):
+    """A stop_loss the broker filled is a successful close, not a WARN.
+
+    2026-12-17: ETH's stop_loss closed the mother and both children, so the
+    trader's three ``trade_close`` requests all came back "position not found".
+    The goal state (flat) was already true, but the log recorded three WARN
+    lines and the Studio counted them as close errors.
+    """
+    class _AlreadyClosed(_FakeMT5):
+        def close_position(self, ticket, volume=0.0, deviation=30):
+            raise clt.BridgeError(
+                f"EA error on 'trade_close': position {ticket} not found")
+
+    t = _trader(tmp_path, _AlreadyClosed())
+    t.a.dry_run = False
+    t.close_ticket(415993298, "mother H1_DONCHIAN50_LONDON closed (stop_loss)")
+    log = (tmp_path / "trader.log").read_text()
+    assert "WARN close" not in log
+    assert "already closed on the broker" in log
+    assert t.state["stats"]["closes_already_closed"] == 1
+
+
+def test_a_real_close_failure_is_still_a_warning(tmp_path):
+    class _Refused(_FakeMT5):
+        def close_position(self, ticket, volume=0.0, deviation=30):
+            raise clt.BridgeError("EA error on 'trade_close': broker_rejected")
+
+    t = _trader(tmp_path, _Refused())
+    t.a.dry_run = False
+    t.close_ticket(415993298, "mother closed")
+    log = (tmp_path / "trader.log").read_text()
+    assert "WARN close ticket=415993298" in log
+    assert "closes_already_closed" not in t.state.get("stats", {})

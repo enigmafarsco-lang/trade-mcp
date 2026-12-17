@@ -3343,10 +3343,14 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
         } else {
           const parts = frows.map(r => {
             const age = r.feed_age_seconds == null ? "?" : Math.round(r.feed_age_seconds);
-            const conn = r.terminal_connected === false ? "ترمینال قطع"
-              : (r.terminal_connected === true ? "ترمینال وصل" : "ترمینال ؟");
-            const fresh = (r.frozen_seconds || 0) >= 90
-              ? `خوراک جمع‌شده ${Math.round(r.frozen_seconds)}s`
+            // The label follows the TICK, not the EA's terminal_connected flag:
+            // on 2026-12-17 that flag read false for hours while the feed was
+            // live, so a row said "ترمینال قطع · تیک 3s پیش" — a contradiction.
+            const frozen = (r.frozen_seconds || 0) >= 90
+              || (r.feed_age_seconds != null && r.feed_age_seconds > 120);
+            const conn = frozen ? "ترمینال قطع" : "ترمینال وصل";
+            const fresh = frozen
+              ? `خوراک جمع‌شده ${Math.round(r.frozen_seconds || 0)}s`
               : `تیک ${age}s پیش`;
             const login = String(r.ea_login) === "0" ? " · لاگین نیست" : "";
             return `${esc(r.symbol)}: ${conn}${login} · ${fresh} · M5 ${esc(r.m5_status || "—")} · H1 ${esc(r.h1_status || "—")}`;
