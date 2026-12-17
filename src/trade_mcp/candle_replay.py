@@ -646,6 +646,8 @@ def replay_tick_stream(
     ma_exit_on: bool = True,
     ma_dir_align_entry: bool = False,
     ma_dir_oppose_entry: bool = False,
+    ma2_cfar_diff_min: float | None = None,
+    ma2_cfar_diff_max: float | None = None,
     ma_exit_grad_min: float | None = None,
     ma_exit_gate_on: bool = False,
     ma_exit_grad_lookback: int | None = None,
@@ -913,6 +915,15 @@ def replay_tick_stream(
                 continue  # MA-gradient ceiling: |gradient of the MA chart| must stay within ma_grad_max
             if ma_cfar_max_diff is not None and (ma_now is None or abs(ma_now - ref) > ma_cfar_max_diff):
                 continue  # entry ceiling: |MA - CFAR line| must stay within ma_cfar_max_diff
+            if ma2_cfar_diff_min is not None or ma2_cfar_diff_max is not None:
+                _ma2_now = _ma_at(i, exit_period)
+                if _ma2_now is None:
+                    continue  # warm-up: MA2 unknown while the |CFAR - MA2| gate is on
+                _m2d = abs(ref - _ma2_now)
+                if ma2_cfar_diff_min is not None and not (_m2d > ma2_cfar_diff_min):
+                    continue  # |CFAR - MA2| must exceed the min box
+                if ma2_cfar_diff_max is not None and not (_m2d < ma2_cfar_diff_max):
+                    continue  # |CFAR - MA2| must stay below the max box
             if ma_exit_gate_on and ma_exit_grad_min is not None and (
                 ma_grad_x is None or abs(ma_grad_x) <= ma_exit_grad_min
             ):
@@ -1425,6 +1436,8 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma_grad_min": (float(settings["ma_grad_min"]) if settings.get("ma_grad_min") is not None else None),
         "ma_grad_max": (float(settings["ma_grad_max"]) if settings.get("ma_grad_max") is not None else None),
         "ma_cfar_max_diff": (float(settings["ma_cfar_max_diff"]) if settings.get("ma_cfar_max_diff") is not None else None),
+        "ma2_cfar_diff_min": (float(settings["ma2_cfar_diff_min"]) if settings.get("ma2_cfar_diff_min") is not None else None),
+        "ma2_cfar_diff_max": (float(settings["ma2_cfar_diff_max"]) if settings.get("ma2_cfar_diff_max") is not None else None),
         "ma_grad_exit": (float(settings["ma_grad_exit"]) if settings.get("ma_grad_exit") is not None else None),
         "ma_exit_period": (int(settings["ma_exit_period"]) if settings.get("ma_exit_period") is not None else None),
         "ma_exit_on": bool(settings.get("ma_exit_on", True)),

@@ -1631,6 +1631,23 @@ def test_ma_dir_oppose_entry_gate():
     assert replay_tick_stream(ticks2, ma_dir_oppose_entry=True, **kw2)["trades"] == []
 
 
+def test_ma2_cfar_diff_gate_bounds_entry():
+    """(82): the |CFAR - MA2| gate blocks entries outside [min, max] (strict > / <)."""
+    mids = [100.0, 101.0, 102.0, 103.0, 102.9, 102.7, 102.6, 102.4, 102.1, 101.8]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    hug = list(mids[:5]) + [100.0] * 5
+    kw = dict(cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2, cfar_thresholds=hug,
+              slope_mode="ma", ma_period=2, ma_exit_period=3, direction_lookback_ticks=2)
+    plain = replay_tick_stream(ticks, **kw)["trades"]
+    assert [(t["entry_tick_index"], t["side"]) for t in plain] == [(5, "buy"), (8, "sell")]
+    # |CFAR - MA2| exceeds 2.0 at both entries, so a min of 2.0 keeps them ...
+    keep = replay_tick_stream(ticks, ma2_cfar_diff_min=2.0, **kw)["trades"]
+    assert [(t["entry_tick_index"], t["side"]) for t in keep] == [(5, "buy"), (8, "sell")]
+    # ... while a max of 2.0 (strict <) blocks both, as does a windowed [0.1, 2.0]
+    assert replay_tick_stream(ticks, ma2_cfar_diff_max=2.0, **kw)["trades"] == []
+    assert replay_tick_stream(ticks, ma2_cfar_diff_min=0.1, ma2_cfar_diff_max=2.0, **kw)["trades"] == []
+
+
 def test_same_direction_stream_runs_with_its_own_settings():
     """«معاملات هم‌جهت»: a third independent stream (same_settings) — its trades are
     labelled stream 'same' and follow their own MA/CFAR numbers."""

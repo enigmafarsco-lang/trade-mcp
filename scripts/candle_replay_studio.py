@@ -87,6 +87,8 @@ def _parse_settings(payload: dict) -> dict:
         "ma_grad_min": (float(payload["ma_grad_min"]) if payload.get("ma_grad_min") is not None else None),
         "ma_grad_max": (float(payload["ma_grad_max"]) if payload.get("ma_grad_max") is not None else None),
         "ma_cfar_max_diff": (float(payload["ma_cfar_max_diff"]) if payload.get("ma_cfar_max_diff") is not None else None),
+        "ma2_cfar_diff_min": (float(payload["ma2_cfar_diff_min"]) if payload.get("ma2_cfar_diff_min") is not None else None),
+        "ma2_cfar_diff_max": (float(payload["ma2_cfar_diff_max"]) if payload.get("ma2_cfar_diff_max") is not None else None),
         "ma_grad_exit": (float(payload["ma_grad_exit"]) if payload.get("ma_grad_exit") is not None else None),
         "ma_period": (
             int(payload["ma_period"])
