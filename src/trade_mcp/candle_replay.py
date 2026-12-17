@@ -648,6 +648,8 @@ def replay_tick_stream(
     ma_exit_on: bool = True,
     ma_dir_align_entry: bool = False,
     ma_dir_oppose_entry: bool = False,
+    ma_diff_min: float | None = None,
+    ma_diff_exit_min: float | None = None,
     ma2_cfar_diff_min: float | None = None,
     ma2_cfar_diff_max: float | None = None,
     stop_loss_usd: float | None = None,
@@ -842,6 +844,8 @@ def replay_tick_stream(
             "ma_exit_grad_lookback": ma_exit_grad_lookback,
             "signal_source": signal_source,
             "cross_mode": cross_mode,
+            "ma_diff_min": ma_diff_min,
+            "ma_diff_exit_min": ma_diff_exit_min,
             "entry_instant_speed": None, "entry_avg_speed": None,
             "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
         })
@@ -858,6 +862,8 @@ def replay_tick_stream(
     confirm_count = 0
     confirm_sign = 0
     last_cross_sign = 0
+    pending_side: str | None = None
+    pending_momentum = 0.0
     mids_all = [(t.bid + t.ask) / 2.0 for t in ticks]
     _pre = [0.0]
     for _m in mids_all:
@@ -914,8 +920,29 @@ def replay_tick_stream(
             if last_cross_sign == 0:
                 last_cross_sign = _ds
                 continue  # the first reading only sets the initial side
+            _diff_now = abs(ma2_now - ma_now)
             if _ds == last_cross_sign:
-                continue  # no crossover on this tick
+                # no crossover on this tick: the |MA2-MA1| minimums still act on
+                # an open position (exit below the exit minimum) or on a pending
+                # cross signal (entry once the diff passes the entry minimum)
+                if open_tick is not None:
+                    if ma_diff_exit_min is not None and _diff_now < ma_diff_exit_min:
+                        close_trade(open_tick, open_price, open_pos, side, stop, tick,
+                                    tick.bid if side == "buy" else tick.ask, "ma_diff_exit", entry_momentum,
+                                    grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
+                        open_tick = None
+                elif pending_side is not None and (ma_diff_min is None or _diff_now > ma_diff_min):
+                    side = pending_side
+                    open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
+                    entry_momentum = ma_grad if ma_grad is not None else pending_momentum
+                    entry_grad_val = grad
+                    entry_ma_val = ma_slope
+                    entry_ma_grad_val = ma_grad
+                    entry_grad_x_val = ma_grad_x
+                    entry_sign = 1 if side == "buy" else -1
+                    stop = ma2_now
+                    pending_side = None
+                continue
             last_cross_sign = _ds
             if open_tick is not None:
                 close_trade(open_tick, open_price, open_pos, side, stop, tick,
@@ -944,15 +971,20 @@ def replay_tick_stream(
                 or (ma_grad > 0) == (ma_grad_x > 0)
             ):
                 continue  # entry condition: the two MA gradients must oppose each other
-            side = "buy" if ma_grad > 0 else "sell"
+            pending_side = "buy" if ma_grad > 0 else "sell"
+            pending_momentum = ma_grad
+            if ma_diff_min is not None and _diff_now <= ma_diff_min:
+                continue  # wait: |MA2-MA1| must pass the minimum before entering
+            side = pending_side
             open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
-            entry_momentum = ma_grad
+            entry_momentum = pending_momentum
             entry_grad_val = grad
             entry_ma_val = ma_slope
             entry_ma_grad_val = ma_grad
             entry_grad_x_val = ma_grad_x
             entry_sign = 1 if ma_grad > 0 else -1
             stop = ma2_now
+            pending_side = None
             continue
         if signal_source == "ma":
             if ma_now is None:
@@ -1549,6 +1581,8 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma_exit_on": bool(settings.get("ma_exit_on", True)),
         "ma_dir_align_entry": bool(settings.get("ma_dir_align_entry", False)),
         "ma_dir_oppose_entry": bool(settings.get("ma_dir_oppose_entry", False)),
+        "ma_diff_min": (float(settings["ma_diff_min"]) if settings.get("ma_diff_min") is not None else None),
+        "ma_diff_exit_min": (float(settings["ma_diff_exit_min"]) if settings.get("ma_diff_exit_min") is not None else None),
         "ma_exit_grad_min": (float(settings["ma_exit_grad_min"]) if settings.get("ma_exit_grad_min") is not None else None),
         "ma_exit_gate_on": bool(settings.get("ma_exit_gate_on", False)),
         "ma_exit_grad_lookback": (int(settings["ma_exit_grad_lookback"]) if settings.get("ma_exit_grad_lookback") is not None else None),

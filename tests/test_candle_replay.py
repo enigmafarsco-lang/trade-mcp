@@ -1754,6 +1754,27 @@ def test_cross_settings_stream_runs_in_the_matrix():
     assert out["replay_settings"]["cross_settings"]["cross_mode"] is True
 
 
+def test_cross_mode_ma_diff_entry_and_exit():
+    """«حداقل میزان اختلاف |ma2-ma1|»: entry waits for the diff to pass its
+    minimum after the cross; the exit closes when the diff drops below its own
+    minimum (or at the next crossover, as before)."""
+    mids = [100, 100.4, 100.8, 101.0, 101.0, 100.6, 100.0, 99.2, 98.2, 97.0]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.0, cfar_window=3, cfar_guard=0, cfar_alpha=1.5,
+                slope_mode="ma", ma_period=2, ma_exit_period=3,
+                direction_lookback_ticks=2, cross_mode=True)
+    # the cross happens at tick 5 (|MA2-MA1| = 0.067): entry waits until the
+    # diff passes 0.3, which happens at tick 7
+    r = replay_tick_stream(ticks, **base, ma_diff_min=0.3)
+    got = [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"]) for t in r["trades"]]
+    assert got == [(7, "sell", 1700000009, "data_end")]
+    # without the wait the entry is at the cross tick; the exit fires when the
+    # diff drops below 0.25 (tick 6: 0.233)
+    r = replay_tick_stream(ticks, **base, ma_diff_exit_min=0.25)
+    got = [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"]) for t in r["trades"]]
+    assert got == [(5, "sell", 1700000006, "ma_diff_exit")]
+
+
 def test_same_direction_stream_runs_with_its_own_settings():
     """«معاملات هم‌جهت»: a third independent stream (same_settings) — its trades are
     labelled stream 'same' and follow their own MA/CFAR numbers."""
