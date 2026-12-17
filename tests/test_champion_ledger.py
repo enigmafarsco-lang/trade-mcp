@@ -598,3 +598,31 @@ def test_champion_closed_roundtrips_never_raises(tmp_path: Path, monkeypatch, ca
     out = cl.champion_closed_roundtrips(tmp_path)
     assert out["source"] == "engine_log" and out["count"] == 1
     assert "bridge down" in capsys.readouterr().out
+
+
+def test_champion_closed_deals_runs_the_cached_wrapper(tmp_path: Path, monkeypatch):
+    """The cached wrapper itself must run: it uses ``time.monotonic``.
+
+    2026-12-17: ``champion_closed_deals`` called ``time.monotonic`` with no
+    module-level ``import time`` (only ``_bridge_request`` imported it locally),
+    so every board/hero/bucket read raised NameError and silently fell back to
+    the engine log while the ledger tab (which calls ``fetch_mt5_deals``
+    directly) showed the broker's real deals.
+    """
+    from trade_mcp import champion_ledger as cl
+
+    deals = {"ok": True, "error": None, "deals": [
+        {"symbol": "ETHEREUM_i", "entry": "out", "position_id": 416058543,
+         "net_usd": -66.43, "magic": 770402, "time": 0},
+    ]}
+    monkeypatch.setattr(cl, "fetch_mt5_deals", lambda *a, **kw: deals)
+    d = tmp_path / "champions-offline" / "live_state_eth"
+    d.mkdir(parents=True)
+    (d / "trader.log").write_text(
+        "[2026-12-17T00:34:52Z] MOTHER CLOSED H1_DONCHIAN50_LONDON net_after_cost=-23.22\n",
+        encoding="utf-8")
+    out = cl.champion_closed_deals(tmp_path, "/tmp/files")
+    assert out["ok"] and len(out["deals"]) == 1
+    # the cache write/read path (the other time.monotonic call) must work too
+    again = cl.champion_closed_deals(tmp_path, "/tmp/files")
+    assert again["deals"][0]["position_id"] == 416058543
