@@ -1607,3 +1607,25 @@ def test_invert_direction_survives_the_settings_mapping():
     for a, b in zip(tb, ti):
         assert a["side"] != b["side"] and b["invert_direction"] is True
         assert a["invert_direction"] is False
+
+
+def test_ma_dir_oppose_entry_gate():
+    """«فقط ورود وقتی گرادیان MA شروع و MA اتمام خلاف هم‌اند»: with the box on,
+    entries require the two MA gradients to carry opposite signs; off stays
+    exactly the previous behavior."""
+    mids = [100.0, 101.0, 102.0, 103.0, 102.9, 102.7, 102.6, 102.4, 102.1, 101.8]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids)]
+    hug = list(mids[:5]) + [100.0] * 5
+    kw = dict(cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2, cfar_thresholds=hug,
+              slope_mode="ma", ma_period=2, ma_exit_period=3, direction_lookback_ticks=2)
+    plain = replay_tick_stream(ticks, **kw)
+    assert [(t["entry_tick_index"], t["side"]) for t in plain["trades"]] == [(5, "buy"), (8, "sell")]
+    gated = replay_tick_stream(ticks, ma_dir_oppose_entry=True, **kw)
+    assert [(t["entry_tick_index"], t["side"]) for t in gated["trades"]] == [(6, "sell")]
+    mids2 = [100.0, 101.0, 102.0, 102.0, 102.0, 101.5]
+    ticks2 = [Tick(ts=1700000000 + i, bid=m - 0.05, ask=m + 0.05) for i, m in enumerate(mids2)]
+    hug2 = list(mids2[:5]) + [100.0]
+    kw2 = dict(cfar_diff_threshold=0.5, cfar_exit_diff_threshold=0.2, cfar_thresholds=hug2,
+               slope_mode="ma", ma_period=3, direction_lookback_ticks=2)
+    assert len(replay_tick_stream(ticks2, **kw2)["trades"]) == 1
+    assert replay_tick_stream(ticks2, ma_dir_oppose_entry=True, **kw2)["trades"] == []

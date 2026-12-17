@@ -645,6 +645,7 @@ def replay_tick_stream(
     ma_exit_period: int | None = None,
     ma_exit_on: bool = True,
     ma_dir_align_entry: bool = False,
+    ma_dir_oppose_entry: bool = False,
     ma_exit_grad_min: float | None = None,
     ma_exit_gate_on: bool = False,
     ma_exit_grad_lookback: int | None = None,
@@ -922,6 +923,12 @@ def replay_tick_stream(
                 or (ma_grad > 0) != (ma_grad_x > 0)
             ):
                 continue  # entry condition: both MA gradients must point the same way
+            if ma_dir_oppose_entry and (
+                ma_grad is None or ma_grad_x is None
+                or ma_grad == 0 or ma_grad_x == 0
+                or (ma_grad > 0) == (ma_grad_x > 0)
+            ):
+                continue  # entry condition: the two MA gradients must oppose each other
             if invert_direction:
                 side = "sell" if side == "buy" else "buy"
             open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
@@ -1422,6 +1429,7 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma_exit_period": (int(settings["ma_exit_period"]) if settings.get("ma_exit_period") is not None else None),
         "ma_exit_on": bool(settings.get("ma_exit_on", True)),
         "ma_dir_align_entry": bool(settings.get("ma_dir_align_entry", False)),
+        "ma_dir_oppose_entry": bool(settings.get("ma_dir_oppose_entry", False)),
         "ma_exit_grad_min": (float(settings["ma_exit_grad_min"]) if settings.get("ma_exit_grad_min") is not None else None),
         "ma_exit_gate_on": bool(settings.get("ma_exit_gate_on", False)),
         "ma_exit_grad_lookback": (int(settings["ma_exit_grad_lookback"]) if settings.get("ma_exit_grad_lookback") is not None else None),
