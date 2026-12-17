@@ -808,7 +808,9 @@ def test_cfar_diag_reports_diff_scale_and_hours():
     assert len(trades) == 1
     assert trades[0]["entry_tick_index"] == 1199
     assert trades[0]["reason"] == "data_end"
-    assert out["variants"][1]["trades"] == trades
+    # (93) dedup: the shared trade list lives on variants[0]; the other rows
+    # stay empty so a full-day run's JSON response is not copied 4x.
+    assert out["variants"][1]["trades"] == []
     # body mode: no diag block, no tick mode
     out2 = timeframe_matrix(ticks, seconds=60)
     assert "cfar_diag" not in out2

@@ -559,47 +559,49 @@ def compute_cfar_thresholds(
     order = sorted(set(mids))
     size = len(order)
     rank = {value: i for i, value in enumerate(order)}
+    ranks = [rank[value] for value in mids]
     bit_c = [0.0] * (size + 1)
     bit_s = [0.0] * (size + 1)
-
-    def _add(bit: list[float], idx: int, delta: float) -> None:
-        i = idx + 1
-        while i <= size:
-            bit[i] += delta
-            i += i & (-i)
-
-    def _query(bit: list[float], idx: int) -> float:
-        total = 0.0
-        i = idx + 1
-        while i > 0:
-            total += bit[i]
-            i -= i & (-i)
-        return total
+    bisect = bisect_right
 
     run = 0.0
     for j in range(window):
-        r = rank[mids[j]]
-        _add(bit_c, r, 1.0)
-        _add(bit_s, r, mids[j])
-        run += mids[j]
+        r = ranks[j] + 1
+        v = mids[j]
+        while r <= size:
+            bit_c[r] += 1.0
+            bit_s[r] += v
+            r += r & (-r)
+        run += v
     for i in range(window + guard, n):
         if i > window + guard:
             out_j = i - guard - window - 1
             in_j = i - guard - 1
-            r_out = rank[mids[out_j]]
-            _add(bit_c, r_out, -1.0)
-            _add(bit_s, r_out, -mids[out_j])
-            run -= mids[out_j]
-            r_in = rank[mids[in_j]]
-            _add(bit_c, r_in, 1.0)
-            _add(bit_s, r_in, mids[in_j])
-            run += mids[in_j]
+            v = mids[out_j]
+            r = ranks[out_j] + 1
+            while r <= size:
+                bit_c[r] -= 1.0
+                bit_s[r] -= v
+                r += r & (-r)
+            run -= v
+            v = mids[in_j]
+            r = ranks[in_j] + 1
+            while r <= size:
+                bit_c[r] += 1.0
+                bit_s[r] += v
+                r += r & (-r)
+            run += v
         if i % 65536 == 0:
             run = math.fsum(mids[i - guard - window:i - guard])
         mean = run / window
-        split = bisect_right(order, mean)
-        c_le = _query(bit_c, split - 1) if split else 0.0
-        s_le = _query(bit_s, split - 1) if split else 0.0
+        split = bisect(order, mean)
+        c_le = 0.0
+        s_le = 0.0
+        z = split
+        while z > 0:
+            c_le += bit_c[z]
+            s_le += bit_s[z]
+            z -= z & (-z)
         c_gt = window - c_le
         s_gt = run - s_le
         mad = ((s_gt - c_gt * mean) + (c_le * mean - s_le)) / window
@@ -779,8 +781,12 @@ def replay_tick_stream(
         raise ValueError("cross_mode must be a boolean")
     if not ticks:
         raise ValueError("at least one tick is required")
-    if cfar_thresholds is not None and len(cfar_thresholds) >= len(ticks):
-        thr: Sequence[float | None] = cfar_thresholds
+    if cross_mode:
+        # cross mode trades MA1/MA2 crossovers; its CFAR is display-only (drawn
+        # client-side), so no server-side thresholds are needed at all.
+        thr: Sequence[float | None] = [None] * len(ticks)
+    elif cfar_thresholds is not None and len(cfar_thresholds) >= len(ticks):
+        thr = cfar_thresholds
     else:
         thr = compute_cfar_thresholds(ticks, window=cfar_window, guard=cfar_guard, alpha=cfar_alpha)
     exit_thr = cfar_exit_diff_threshold if cfar_exit_diff_threshold is not None else cfar_diff_threshold
@@ -1449,8 +1455,10 @@ def selection_payload(
             if start_ts <= float(bar[0]) < end_ts
         ]
         variants = []
+        tick_mode = bool(replay_result.get("cfar_tick_mode"))
         for variant in replay_result["variants"]:
-            trades = [trade for trade in variant["trades"] if start_ts <= float(trade["candle_ts"]) < end_ts]
+            src = replay_result["variants"][0]["trades"] if tick_mode else variant["trades"]
+            trades = [trade for trade in src if start_ts <= float(trade["candle_ts"]) < end_ts]
             variants.append({
                 "key": variant["key"],
                 "body_model": variant["body_model"],
@@ -1553,7 +1561,27 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
 
 
 def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dict[str, Any]:
-    settings = _with_cfar_thresholds(ticks, settings)
+    _thr_cache: dict[tuple[Any, Any, Any], list[float | None]] = {}
+
+    def _inject_thr(cfg: dict[str, Any]) -> dict[str, Any]:
+        """Share one cfar_thresholds array per unique (window, guard, alpha) across
+        the tick/speed/same streams; cross streams never need one (their CFAR is
+        display-only, drawn on the client)."""
+        if not cfg.get("cfar_trade_enabled") or cfg.get("cfar_thresholds") is not None or cfg.get("cross_mode"):
+            return cfg
+        key = (cfg.get("cfar_window"), cfg.get("cfar_guard"), cfg.get("cfar_alpha"))
+        if key not in _thr_cache:
+            _thr_cache[key] = compute_cfar_thresholds(
+                ticks,
+                window=50 if key[0] is None else int(key[0]),
+                guard=5 if key[1] is None else int(key[1]),
+                alpha=3.0 if key[2] is None else float(key[2]),
+            )
+        out = dict(cfg)
+        out["cfar_thresholds"] = _thr_cache[key]
+        return out
+
+    settings = _inject_thr(settings)
     tick_enabled = bool(settings.pop("tick_enabled", True))
     speed_settings = settings.pop("speed_settings", None)
     same_settings = settings.pop("same_settings", None)
@@ -1573,17 +1601,17 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             streams["tick"] = tick_result["summary"]
             merged_trades.extend({**trade, "stream": "tick"} for trade in tick_result["trades"])
         if speed_settings:
-            speed_cfg = _with_cfar_thresholds(ticks, dict(speed_settings))
+            speed_cfg = _inject_thr(dict(speed_settings))
             speed_result = replay_tick_stream(ticks, **_tick_stream_kwargs(speed_cfg), timeframe_seconds=seconds)
             streams["speed"] = speed_result["summary"]
             merged_trades.extend({**trade, "stream": "speed"} for trade in speed_result["trades"])
         if same_settings:
-            same_cfg = _with_cfar_thresholds(ticks, dict(same_settings))
+            same_cfg = _inject_thr(dict(same_settings))
             same_result = replay_tick_stream(ticks, **_tick_stream_kwargs(same_cfg), timeframe_seconds=seconds)
             streams["same"] = same_result["summary"]
             merged_trades.extend({**trade, "stream": "same"} for trade in same_result["trades"])
         if cross_settings:
-            cross_cfg = _with_cfar_thresholds(ticks, dict(cross_settings))
+            cross_cfg = _inject_thr(dict(cross_settings))
             cross_result = replay_tick_stream(ticks, **_tick_stream_kwargs(cross_cfg), timeframe_seconds=seconds)
             streams["cross"] = cross_result["summary"]
             merged_trades.extend({**trade, "stream": "cross"} for trade in cross_result["trades"])
@@ -1594,7 +1622,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
                     "key": f"{body_model}__{stop_model}", "body_model": body_model,
                     "stop_model": stop_model,
                     "summary": streams["tick"] if streams["tick"] is not None else (streams["speed"] if streams["speed"] is not None else (streams["same"] if streams["same"] is not None else (streams["cross"] or {}))),
-                    "trades": merged_trades,
+                    "trades": merged_trades if not variants else [],
                 })
     else:
         for body_model in ("absolute", "range_ratio"):
@@ -1625,7 +1653,8 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
         thr = settings["cfar_thresholds"]
         diffs: list[float] = []
         hours: set[int] = set()
-        for tick, rv in zip(ticks, thr):
+        step = 1 if len(ticks) <= 300_000 else math.ceil(len(ticks) / 300_000)
+        for tick, rv in zip(ticks[::step], thr[::step]):
             hours.add((int(tick.ts) // 3600) % 24)
             if rv is not None:
                 diffs.append(abs((tick.bid + tick.ask) / 2.0 - rv))
