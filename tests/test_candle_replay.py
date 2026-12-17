@@ -1775,6 +1775,25 @@ def test_cross_mode_ma_diff_entry_and_exit():
     assert got == [(5, "sell", 1700000006, "ma_diff_exit")]
 
 
+def test_cross_mode_direction_read_at_trade_start():
+    """«جهت ورود به معامله» comes from the MA1 gradient at trade start (the
+    moment the entry executes), not from the crossover moment."""
+    mids = [100.5, 100.8, 100.7, 101.0, 101.4, 100.2, 101.6, 101.2, 100.9, 100.6]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.0, cfar_window=3, cfar_guard=0, cfar_alpha=1.5,
+                slope_mode="ma", ma_period=2, ma_exit_period=3,
+                direction_lookback_ticks=1, cross_mode=True)
+    r = replay_tick_stream(ticks, **base, ma_diff_min=0.1)
+    got = [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"], round(t["entry_ma_grad"], 3))
+           for t in r["trades"]]
+    # the down-cross at tick 5 has an MA1 gradient of -0.4, but the entry waits
+    # for |MA2-MA1| > 0.1 — first true at tick 6 where the gradient is +0.1:
+    # the trade must start BUY (direction at trade start), not sell
+    assert got == [(6, "buy", 1700000007, "ma_cross", 0.1),
+                   (7, "buy", 1700000008, "ma_cross", 0.5),
+                   (8, "sell", 1700000009, "data_end", -0.35)]
+
+
 def test_same_direction_stream_runs_with_its_own_settings():
     """«معاملات هم‌جهت»: a third independent stream (same_settings) — its trades are
     labelled stream 'same' and follow their own MA/CFAR numbers."""

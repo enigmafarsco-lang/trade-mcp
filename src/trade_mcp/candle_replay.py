@@ -862,8 +862,7 @@ def replay_tick_stream(
     confirm_count = 0
     confirm_sign = 0
     last_cross_sign = 0
-    pending_side: str | None = None
-    pending_momentum = 0.0
+    pending_armed = False
     mids_all = [(t.bid + t.ask) / 2.0 for t in ticks]
     _pre = [0.0]
     for _m in mids_all:
@@ -909,7 +908,9 @@ def replay_tick_stream(
                 ma_grad_x = _mx - _mxg
         if cross_mode:
             # «معاملات کراس»: entry and exit at MA1/MA2 crossovers; the trade
-            # direction comes from the MA1 gradient. CFAR is display-only here.
+            # direction comes from the MA1 gradient at trade start (the cross
+            # tick, or the tick where |MA2-MA1| passes its minimum). CFAR is
+            # display-only here.
             ma2_now = _ma_at(i, exit_period)
             if ma_now is None or ma2_now is None:
                 continue  # warm-up: both MA lines are needed for the cross
@@ -931,17 +932,21 @@ def replay_tick_stream(
                                     tick.bid if side == "buy" else tick.ask, "ma_diff_exit", entry_momentum,
                                     grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
                         open_tick = None
-                elif pending_side is not None and (ma_diff_min is None or _diff_now > ma_diff_min):
-                    side = pending_side
+                elif (
+                    pending_armed and (ma_diff_min is None or _diff_now > ma_diff_min)
+                    and ma_grad is not None and ma_grad != 0
+                ):
+                    # «جهت ورود» is read at trade start (this tick), not at the cross
+                    side = "buy" if ma_grad > 0 else "sell"
                     open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
-                    entry_momentum = ma_grad if ma_grad is not None else pending_momentum
+                    entry_momentum = ma_grad
                     entry_grad_val = grad
                     entry_ma_val = ma_slope
                     entry_ma_grad_val = ma_grad
                     entry_grad_x_val = ma_grad_x
-                    entry_sign = 1 if side == "buy" else -1
+                    entry_sign = 1 if ma_grad > 0 else -1
                     stop = ma2_now
-                    pending_side = None
+                    pending_armed = False
                 continue
             last_cross_sign = _ds
             if open_tick is not None:
@@ -949,6 +954,7 @@ def replay_tick_stream(
                             tick.bid if side == "buy" else tick.ask, "ma_cross", entry_momentum,
                             grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
                 open_tick = None
+            pending_armed = False  # a new cross resets any stale pending signal
             if ma_grad is None or ma_grad == 0:
                 continue  # no MA1 gradient: trade direction unknown
             if ma_grad_min is not None and abs(ma_grad) <= ma_grad_min:
@@ -971,20 +977,20 @@ def replay_tick_stream(
                 or (ma_grad > 0) == (ma_grad_x > 0)
             ):
                 continue  # entry condition: the two MA gradients must oppose each other
-            pending_side = "buy" if ma_grad > 0 else "sell"
-            pending_momentum = ma_grad
+            pending_armed = True  # cross setup accepted; the entry may wait for the diff
             if ma_diff_min is not None and _diff_now <= ma_diff_min:
                 continue  # wait: |MA2-MA1| must pass the minimum before entering
-            side = pending_side
+            # «جهت ورود» is read at trade start — here the cross tick itself
+            side = "buy" if ma_grad > 0 else "sell"
             open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
-            entry_momentum = pending_momentum
+            entry_momentum = ma_grad
             entry_grad_val = grad
             entry_ma_val = ma_slope
             entry_ma_grad_val = ma_grad
             entry_grad_x_val = ma_grad_x
             entry_sign = 1 if ma_grad > 0 else -1
             stop = ma2_now
-            pending_side = None
+            pending_armed = False
             continue
         if signal_source == "ma":
             if ma_now is None:
