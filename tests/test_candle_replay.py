@@ -1816,18 +1816,23 @@ def test_cross_mode_usd_stop():
 
 def test_cross_mode_ma_grad_flip_exit():
     """«تغییر جهت گرادیان MA1 بعد از N نقطه»: the trade closes once the MA1
-    gradient has opposed the trade-start direction for N consecutive ticks."""
+    gradient has opposed the trade-start direction for N «نقطه» — and a point
+    is G ticks («از تعداد تیک برای گرادیان MA1 (G) استفاده کن»)."""
     mids = [100.0, 99.5, 99.0, 98.5, 98.0, 97.5, 97.0, 96.5, 99.5, 102.5,
             102.4, 102.3, 102.2, 102.1, 102.0, 101.9, 101.8, 101.7, 101.6, 101.5, 101.4]
     ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
     base = dict(cfar_diff_threshold=0.0, cfar_window=3, cfar_guard=0, cfar_alpha=1.5,
                 slope_mode="ma", ma_period=2, ma_exit_period=8,
                 direction_lookback_ticks=2, cross_mode=True)
+    # G=2 and N=2 -> 2*2=4 opposing ticks (12-15) close the buy at tick 15,
+    # before the MA1/MA2 cross of 16
+    r = replay_tick_stream(ticks, **base, ma_grad_flip_ticks=2)
+    got = [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"]) for t in r["trades"]]
+    assert got == [(9, "buy", 1700000015, "ma_grad_flip"), (16, "sell", 1700000020, "data_end")]
+    # N=3 points = 6 ticks are not reached before the cross -> the cross closes it
     r = replay_tick_stream(ticks, **base, ma_grad_flip_ticks=3)
     got = [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"]) for t in r["trades"]]
-    # the buy at tick 9 sees three consecutive opposite-gradient ticks (12-14):
-    # it closes at tick 14 with 'ma_grad_flip', before the MA1/MA2 cross of 16
-    assert got == [(9, "buy", 1700000014, "ma_grad_flip"), (16, "sell", 1700000020, "data_end")]
+    assert got == [(9, "buy", 1700000016, "ma_cross"), (16, "sell", 1700000020, "data_end")]
     # without the box the same trade stays open until the crossover of tick 16
     r = replay_tick_stream(ticks, **base)
     got = [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"]) for t in r["trades"]]
@@ -1979,6 +1984,22 @@ def test_ma_flip_entry_start():
     r = replay_tick_stream(ticks, **base)
     for t in r["trades"]:
         assert (t["entry_ma_grad"] > 0) == (t["side"] == "buy")
+
+    # «از تعداد تیک n m a از تعداد تیک برای گرادیان MA1 (G) استفاده کن»: the
+    # n/m/a counts are measured in G ticks — the window is [n*G, m*G] after the
+    # change point, the a-check spans a*G ticks before it, and «بعد از N نقطه»
+    # (the gradient-flip close) needs N*G ticks of sustained opposition.
+    mids6 = [100, 101, 102, 103, 104, 103, 102, 101, 100, 99, 98, 97, 96, 95, 94, 93]
+    ticks6 = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids6)]
+    r = replay_tick_stream(ticks6, **dict(base, direction_lookback_ticks=2))
+    assert [(t["entry_tick_index"], t["side"], t["entry"], t["entry_ma_grad"]) for t in r["trades"]] == [(12, "sell", 95.98, -2.0)]
+    # with G=2 the close needs 2*N=4 opposing ticks -> this fixture only has 3
+    mids7 = [100, 101, 102, 103, 104, 103, 102, 101, 100, 99, 98, 97, 96, 97, 98, 99, 100]
+    ticks7 = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids7)]
+    r = replay_tick_stream(ticks7, **dict(base, direction_lookback_ticks=2, ma_flip_entry_m=5),
+                           child_trade_on=True, child_profit_ticks=1, child_profit_usd=0.1,
+                           ma_grad_flip_ticks=2)
+    assert [t["reason"] for t in r["trades"]] == ["data_end"]
 
     with pytest.raises(ValueError):
         replay_tick_stream(ticks, **dict(base, ma_flip_entry_n=0))
