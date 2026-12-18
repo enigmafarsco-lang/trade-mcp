@@ -1072,7 +1072,11 @@ def replay_tick_stream(
                         _lead = 1
                     elif flip_entry_votes[1] > flip_entry_votes[0] + _rem:
                         _lead = -1
-                    if _lead:
+                    if _lead and _sg == _lead:
+                        # «گرادیان برای شروع معامله»: the trade starts only on a
+                        # tick whose own gradient sign points the trade's way; a
+                        # decided majority on an opposing/zero tick waits for a
+                        # matching tick and expires with the window otherwise.
                         # «a نقطه قبل از معامله»: the a points before the change
                         # point must not already point the trade's way
                         _bv = [0, 0]

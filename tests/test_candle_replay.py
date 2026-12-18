@@ -1966,6 +1966,20 @@ def test_ma_flip_entry_start():
     kids = r["child_trades"]
     assert [(k["entry_tick_index"], k["side"]) for k in kids] == [(9, "sell")]
 
+    # regression («گرادیان برای شروع معامله منفی هست و تو خرید زدی»): the window
+    # majority may be buy while the tick where the stop reference finally appears
+    # has a negative/zero gradient — the trade must NOT start there; if no
+    # matching-sign tick comes before m, there is no trade. Every entry's own
+    # gradient sign must point the trade's way.
+    mids5 = [100, 99, 98, 97, 97, 98, 99, 100, 101, 102, 101, 100, 99]
+    ticks5 = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids5)]
+    r = replay_tick_stream(ticks5, **dict(base, ma_exit_period=12, ma_flip_entry_m=6))
+    assert r["trades"] == []
+    # every entry's own gradient sign must point the trade's way
+    r = replay_tick_stream(ticks, **base)
+    for t in r["trades"]:
+        assert (t["entry_ma_grad"] > 0) == (t["side"] == "buy")
+
     with pytest.raises(ValueError):
         replay_tick_stream(ticks, **dict(base, ma_flip_entry_n=0))
     with pytest.raises(ValueError):
