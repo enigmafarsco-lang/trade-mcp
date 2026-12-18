@@ -346,10 +346,18 @@
         <div class="legend"><span><i style="background:var(--green)"></i>خرید / برد</span><span><i style="background:var(--red)"></i>فروش / باخت</span><span>نقطهٔ پر: ورود · حلقه: خروج · خط‌چین: مسیر بین ورود و خروج</span></div>
       </section>
       <section class="panel"><h2>گزارش معامله روی تیک ثانیه · ۴ تایم‌فریم + جدول ساعت</h2>
-        <div class="row"><button id="runReport" class="primary" disabled>ساخت گزارش با تنظیمات فعلی</button><button id="copyReport" disabled>کپی متن گزارش</button></div>
-        <div id="reportStatus" class="status"></div>
-        <div id="reportOut"></div>
-        
+        <div class="group" style="border-top:0;padding-top:0;margin-top:0">
+          <div class="tabbar"><button type="button" class="tabbtn active" data-target="reportMain">گزارش</button><button type="button" class="tabbtn" data-target="reportStats">آمار</button></div>
+          <div id="reportMain" class="tabpane active">
+            <div class="row"><button id="runReport" class="primary" disabled>ساخت گزارش با تنظیمات فعلی</button><button id="copyReport" disabled>کپی متن گزارش</button></div>
+            <div id="reportStatus" class="status"></div>
+            <div id="reportOut"></div>
+          </div>
+          <div id="reportStats" class="tabpane">
+            <div class="subtle" style="margin:0 0 8px">نقاط شروع معامله‌ها با مقدار واریانس و انحراف معیار MA3 در همان نقطه (طبق بازه‌های تب «واریانس و انحراف معیار»). با رفتن به تب دیگر، جدول مخفی می‌شود.</div>
+            <div id="statsTable" class="table-wrap"><div class="empty">هنوز معامله‌ای ثبت نشده است.</div></div>
+          </div>
+        </div>
       </section>
       <section class="panel"><h2>ورودها در چه ساعت‌هایی رخ داده‌اند؟</h2><div id="hourly" class="hourly"></div></section>
       <section class="panel split"><div><h2>فهرست معامله‌ها · برای نشانه‌گذاری مورد اشتباه کلیک کن</h2><div class="group" style="border-top:0;padding-top:0;margin-top:0"><div class="tabbar"><button type="button" class="tabbtn active" data-target="tradesMain">معاملات</button><button type="button" class="tabbtn" data-target="tradesChild">معاملات دوم</button></div><div id="tradesMain" class="tabpane active"><div id="tradeTable" class="table-wrap"><div class="empty">هنوز بازپخشی انجام نشده است.</div></div></div><div id="tradesChild" class="tabpane"><div id="childStats" class="subtle" style="margin:0 0 8px">—</div><div id="childTable" class="table-wrap"><div class="empty">معاملهٔ فرزندی ثبت نشده است.</div></div></div></div></div><div><h2>بررسی معاملهٔ انتخاب‌شده</h2><div id="inspector" class="trade-inspector">یک معامله را از جدول انتخاب کن تا ورود، خروج، استاپ، زمان و سود/زیان آن نمایش داده شود.</div></div></section>
@@ -370,6 +378,7 @@ const $=id=>document.getElementById(id);let statusData=null,resultData=null,acti
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function utc(ts,seconds=false){if(!Number.isFinite(Number(ts)))return '—';return new Date(Number(ts)*1000).toISOString().replace('T',' ').slice(0,seconds?19:16)}
 function fmt(n,d=2){return Number.isFinite(Number(n))?Number(n).toFixed(d):'—'}
+function fmtAd(v){const a2=Math.abs(v);return a2>=100?v.toFixed(1):a2>=1?v.toFixed(3):a2>=0.001?v.toFixed(5):v.toExponential(1)}
 const fmtAvg=v=>String(Number(Number(v).toPrecision(3)));
 function money(n){const value=Number(n);return '\u200E'+(value<0?'-$':'+$')+fmt(Math.abs(value))}
 function setStatus(text,kind=''){ $('status').className='status '+kind;$('status').textContent=text; }
@@ -477,7 +486,6 @@ function drawTickChart(ind){
     if(showSd&&sdArr[i]!=null){if(sdArr[i]<vlo)vlo=sdArr[i];if(sdArr[i]>vhi)vhi=sdArr[i]}}
   if(!isFinite(vlo)){vlo=0;vhi=1}if(vhi-vlo<1e-12)vhi=vlo+1;
   const yv=vv=>T+(vhi-vv)/Math.max(1e-12,vhi-vlo)*ph;
-  const fmtAd=v=>{const a2=Math.abs(v);return a2>=100?v.toFixed(1):a2>=1?v.toFixed(3):a2>=0.001?v.toFixed(5):v.toExponential(1)};
   x.strokeStyle='#25344e';x.fillStyle='#94a6c2';x.font='10px ui-monospace,monospace';x.textAlign='left';
   for(let g=0;g<=4;g++){const p=lo+(hi-lo)*g/4,yy=y(p);x.beginPath();x.moveTo(L,yy);x.lineTo(w-R,yy);x.stroke();x.fillText(p.toFixed(2),w-R+5,yy+3)}
   if(showVarAxis){x.textAlign='right';x.fillStyle='#c792ea';for(let g=0;g<=4;g++){const vv=vlo+(vhi-vlo)*g/4;x.fillText(fmtAd(vv),L-8,yv(vv)+3)}x.font='9px Tahoma';x.fillStyle='#8294af';x.fillText('واریانس/انحراف معیار',L-6,T-1);x.font='10px ui-monospace,monospace';x.textAlign='left'}
@@ -821,6 +829,7 @@ document.querySelectorAll('.tabbtn').forEach(b=>b.addEventListener('click',()=>{
   wrap.querySelectorAll('.tabpane').forEach(p2=>p2.classList.remove('active'));
   pane.classList.add('active');
   if(b.dataset.target==='paneCharts'){drawTickChart();drawSpeedChart()}
+  if(b.dataset.target==='reportStats')renderReportStats();
   if(b.dataset.target==='paneInds'){drawIndicators()}
 }));
 ['indWindow','indShort','indAdx'].forEach(id=>{const el2=$(id);if(el2)el2.addEventListener('input',()=>{clearTimeout(_indTimer);_indTimer=setTimeout(drawIndicators,150)})});
@@ -1026,7 +1035,7 @@ function barIndexFor(ts){const exact=barIndexByTs.get(ts);if(exact!==undefined)r
 function applyChartBars(){const tf=$('chartTf').value;let bars,secs;if(tf===resultData.timeframe||!displayCache[tf]){bars=resultData.candles;secs=resultData.timeframe_seconds||60}else{bars=displayCache[tf].bars;secs=displayCache[tf].secs}chartBars=bars;displaySeconds=secs;barIndexByTs=new Map(chartBars.map((c,i)=>[c[0],i]))}
 async function ensureDisplayBars(){const tf=$('chartTf').value;if(!resultData||tf===resultData.timeframe||displayCache[tf])return;const r=await fetch('/api/candles?tf='+encodeURIComponent(tf));const j=await r.json();if(!r.ok)throw Error(j.error||'candles failed');displayCache[tf]={bars:j.candles,secs:j.timeframe_seconds||60}}
 function xForTime(ts,fallbackIdx,L,s,n,pw){const bi=barIndexFor(ts);if(bi<0)return L+(fallbackIdx-s+.5)*pw/n;const b0=chartBars[bi][0],frac=Math.max(0,Math.min(1,(ts-b0)/(displaySeconds||60)));return L+(bi-s+frac)*pw/n}
-function render(){if(!resultData)return;renderMatrix();chooseVariant(activeVariant,false);childTrades=(resultData.variants&&resultData.variants[0]&&resultData.variants[0].child_trades)||[];renderChildTable(childTrades)}
+function render(){if(!resultData)return;renderMatrix();chooseVariant(activeVariant,false);childTrades=(resultData.variants&&resultData.variants[0]&&resultData.variants[0].child_trades)||[];renderChildTable(childTrades);renderReportStats()}
 function renderMatrix(){const variants=resultData.variants,isCf=!!resultData.cfar_tick_mode;
   const v=isCf?variants[0]:(variants.find(x=>x.key===activeVariant)||variants[0]),s=v.summary;
   const pf=typeof s.profit_factor==='number'?s.profit_factor.toFixed(2):(s.profit_factor||'—');
@@ -1041,6 +1050,36 @@ let tradeSortCol='',tradeSortAsc=true,tableTrades=[];
 function tsv(t,k,i){return k==='idx'?i:k==='stream'?(t.stream==='speed'?1:t.stream==='same'?2:t.stream==='cross'?3:0):k==='entry_ts'?Number(t.entry_ts||0):k==='side'?(t.side==='buy'?0:1):k==='entry'?Number(t.entry||0):k==='stop'?Number(t.stop||0):k==='exit'?Number(t.exit||0):k==='reason'?String(t.reason||''):k==='net'?Number(t.net_usd||0):Number(t.r_multiple||0)}
 function reasonShort(t){return t.reason==='stop'?'SL':t.reason==='data_end'?'پایان داده':t.reason==='line_cross'?'عبور از خط':t.reason==='gradient_flip'?'برگشت گرادیان':t.reason==='ma_flip'?'برگشت جهت MA':t.reason==='ma_grad_exit'?'افت گرادیان MA':t.reason==='ma_cross'?'تقاطع MA':t.reason==='ma_diff_exit'?'کاهش اختلاف MA':t.reason==='ma_grad_flip'?'تغییر جهت گرادیان MA1':'پایان کندل'}
 function renderChildTable(rows){const box=$('childTable'),stats=$('childStats');if(!box)return;rows=rows||[];if(!rows.length){box.innerHTML='<div class="empty">معاملهٔ فرزندی ثبت نشده است.</div>';if(stats)stats.textContent='—';return}let net=0,wins=0,gw=0,gl=0;rows.forEach(t=>{net+=Number(t.net_usd||0);if(t.net_usd>=0){wins++;gw+=Number(t.net_usd||0)}else{gl+=Number(t.net_usd||0)}});const losses=rows.length-wins;if(stats)stats.innerHTML=`تعداد ${rows.length} · برد ${wins} · باخت ${losses} · برد٪ ${fmt(wins/rows.length*100,1)}٪ · خالص <span class="${net>=0?'positive':'negative'}">${money(net)}</span> · سود ناخالص ${money(gw)} · ضرر ناخالص ${money(gl)} · PF ${gl>0?fmt(gw/gl,2):'—'} · میانگین برد/باخت ${losses&&wins?fmt((gw/wins)/Math.abs(gl/losses),2):'—'}`;let h=`<table><thead><tr><th>#</th><th>معاملهٔ اصلی</th><th>زمان ورود (خام)</th><th>جهت</th><th>ورود</th><th>خروج</th><th>دلیل</th><th>خالص</th><th>R</th></tr></thead><tbody>`;rows.forEach((t,i)=>{h+=`<tr><td>${i+1}</td><td>${t.parent_id??'—'}</td><td dir="ltr">${utc(t.entry_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${fmt(t.exit,2)}</td><td>${reasonShort(t)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td></tr>`});h+='</tbody></table>';box.innerHTML=h}
+function renderReportStats(){
+  const box=$('statsTable');if(!box)return;
+  const rows=[];
+  (chartTrades||[]).forEach(t=>rows.push({t:t,kind:'اصلی'}));
+  (childTrades||[]).forEach(t=>rows.push({t:t,kind:'فرزند'}));
+  if(!rows.length){box.innerHTML='<div class="empty">هنوز معامله‌ای ثبت نشده است.</div>';return}
+  rows.sort((u,v2)=>Number(u.t.entry_ts||0)-Number(v2.t.entry_ts||0));
+  const q=pickQuotes,mids=q.map(t=>(t.bid+t.ask)/2);
+  const ma3N=Math.max(2,Number(dv('ma3N').value||20)),varN=Math.max(2,Number(dv('ma3VarN').value||20));
+  const ma3Arr=new Array(mids.length).fill(null),varArr=new Array(mids.length).fill(null),sdArr=new Array(mids.length).fill(null);
+  {let r3=0;for(let i=0;i<mids.length;i++){r3+=mids[i];if(i>=ma3N)r3-=mids[i-ma3N];if(i>=ma3N-1)ma3Arr[i]=r3/ma3N}}
+  {let s1=0,s2=0;const wq=[];for(let i=0;i<mids.length;i++){const v3=ma3Arr[i];if(v3==null)continue;s1+=v3;s2+=v3*v3;wq.push(v3);if(wq.length>varN){const w0=wq.shift();s1-=w0;s2-=w0*w0}if(wq.length===varN){const m3=s1/varN;const vv=Math.max(0,s2/varN-m3*m3);varArr[i]=vv;sdArr[i]=Math.sqrt(vv)}}}
+  const lookup=ts=>{
+    if(!q.length)return -1;
+    if(ts<q[0].ts||ts>q[q.length-1].ts)return -1;
+    let lo=0,hi2=q.length-1,bi=0;
+    while(lo<=hi2){const mm=(lo+hi2)>>1;if(q[mm].ts<=ts){bi=mm;lo=mm+1}else hi2=mm-1}
+    let idx=bi;
+    if(bi<q.length-1&&Math.abs(q[bi+1].ts-ts)<Math.abs(q[bi].ts-ts))idx=bi+1;
+    return idx;
+  };
+  let h='<table><thead><tr><th>#</th><th>نوع</th><th>زمان ورود (خام)</th><th>جهت</th><th>ورود</th><th>واریانس</th><th>انحراف معیار</th></tr></thead><tbody>';
+  rows.forEach((r,i)=>{
+    const t=r.t,idx=lookup(Number(t.entry_ts));
+    const vv=idx>=0?varArr[idx]:null,sdv=idx>=0?sdArr[idx]:null;
+    h+=`<tr><td>${i+1}</td><td>${r.kind}</td><td dir="ltr">${utc(t.entry_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${vv!=null?fmtAd(vv):'—'}</td><td>${sdv!=null?fmtAd(sdv):'—'}</td></tr>`;
+  });
+  h+='</tbody></table>';
+  box.innerHTML=h;
+}
 function renderTradeTable(trades){tableTrades=trades||[];if(!tableTrades.length){$('tradeTable').innerHTML=`<div class="empty">${(resultData&&resultData.cfar_tick_mode)?'روی جریان تیک ثانیه هیچ معامله‌ای ثبت نشده است.':'این ترکیب هیچ معامله‌ای تولید نکرده است.'}</div>`;return}const mk=(k,txt)=>`<th data-k="${k}" style="cursor:pointer">${txt}${tradeSortCol===k?(tradeSortAsc?' ▲':' ▼'):''}</th>`;let h=`<table><thead><tr>${mk('idx','#')}${(resultData&&resultData.streams)?mk('stream','بخش'):''}${mk('entry_ts','زمان ورود (خام)')}${mk('side','جهت')}${mk('entry','ورود')}${mk('stop',(resultData&&resultData.cfar_tick_mode)?'خط CFAR (استاپ)':'استاپ')}${mk('exit','خروج')}${mk('reason','دلیل')}${mk('net','خالص')}${mk('r','R')}</tr></thead><tbody>`;const ord=tableTrades.map((t,i)=>i);if(tradeSortCol)ord.sort((a,b)=>{const va=tsv(tableTrades[a],tradeSortCol,a),vb=tsv(tableTrades[b],tradeSortCol,b);const c=va<vb?-1:va>vb?1:0;return tradeSortAsc?c:-c});const totalRows=ord.length;if(ord.length>3000)ord.length=3000;for(const i of ord){const t=tableTrades[i];h+=`<tr data-i="${i}"><td>${i+1}</td>${(resultData&&resultData.streams)?`<td>${t.stream==='speed'?'سرعتی':t.stream==='same'?'هم‌جهت':t.stream==='cross'?'کراس':'تیک'}</td>`:''}<td dir="ltr">${utc(t.entry_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${fmt(t.stop,2)}</td><td>${fmt(t.exit,2)}</td><td>${reasonShort(t)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td></tr>`}h+='</tbody></table>'+(totalRows>3000?`<div class="empty">نمایش ۳۰۰۰ ردیف اول از ${totalRows.toLocaleString('en')} معامله — برای بررسی دقیق‌تر، بازهٔ کوچک‌تری را انتخاب کن.</div>`:'');$('tradeTable').innerHTML=h;$('tradeTable').querySelectorAll('tbody tr').forEach(row=>row.onclick=()=>selectTrade(Number(row.dataset.i)));$('tradeTable').querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(tradeSortCol===k)tradeSortAsc=!tradeSortAsc;else{tradeSortCol=k;tradeSortAsc=true}renderTradeTable(tableTrades)})}
 function selectTrade(i){selectedTrade=i;const t=chartTrades[i];if(!t)return;let idx=barIndexFor(t.candle_ts);if(idx<0)idx=0;view.count=Math.min(view.count,chartBars.length);view.start=Math.max(0,Math.min(chartBars.length-view.count,idx-Math.floor(view.count/2)));$('tradeTable').querySelectorAll('tbody tr').forEach((r,n)=>r.classList.toggle('selected',Number(r.dataset.i)===i));$('inspector').textContent=`Trade #${i+1}${t.stream?` · ${t.stream==='speed'?'سرعتی':t.stream==='same'?'هم‌جهت':t.stream==='cross'?'کراس':'تیک'}`:''} · ${t.side.toUpperCase()}${t.invert_direction?' (عکس روند)':''} · ${t.reason==='stop'?'بسته‌شده با حد ضرر':t.reason==='data_end'?'بسته‌شده در پایان داده':t.reason==='line_cross'?'بسته‌شده با عبور از خط CFAR (تغییر علامت اختلاف)':t.reason==='gradient_flip'?'بسته‌شده با برگشت گرادیان (شیب G تیک علامتش عوض شده)':t.reason==='ma_flip'?'بسته‌شده با برگشت جهت MA (گرادیان میانگین متحرک برگشت)':t.reason==='ma_grad_exit'?'بسته‌شده با افت گرادیان MA (قدر مطلق گرادیان MA کمتر از آستانهٔ خروج شد)':t.reason==='ma_cross'?'بسته‌شده با تقاطع MA1/MA2':t.reason==='ma_diff_exit'?'بسته‌شده با کاهش اختلاف |MA2−MA1| (کمتر از حداقل شد)':t.reason==='ma_grad_flip'?'بسته‌شده با تغییر جهت گرادیان MA1 (تیک‌های متوالی خلاف جهت شروع معامله)':'بسته‌شده در انتهای کندل'}
 ${($('maOn')&&$('maOn').checked)||t.slope_mode==='ma'?`گرادیان MA: ورود ${t.entry_ma_grad!=null?fmt(t.entry_ma_grad,3):'—'} · خروج ${t.exit_ma_grad!=null?fmt(t.exit_ma_grad,3):'—'}`:t.slope_mode==='none'?'جهت از ضلع CFAR (بدون گرادیان)':`گرادیان: ورود ${t.entry_gradient!=null?fmt(t.entry_gradient,3):(t.entry_momentum!=null?fmt(t.entry_momentum,3):'—')} · خروج ${t.exit_gradient!=null?fmt(t.exit_gradient,3):'—'}`}
