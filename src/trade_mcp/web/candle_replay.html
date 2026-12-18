@@ -275,7 +275,7 @@
             <label class="subtle"><input type="checkbox" id="varShow" checked> نمایش واریانس</label>
             <label class="subtle"><input type="checkbox" id="sdShow" checked> نمایش انحراف معیار</label>
           </div>
-          <div class="subtle">MA3 میانگین متحرک سادهٔ mid قیمت است؛ واریانس و انحراف معیار روی مقادیر MA3 در بازهٔ دوم حساب می‌شوند (واریانس جمعی = تقسیم بر تعداد). «متوسط گرادیان MA1» میانگین متحرکِ گرادیان MA1 (گرادیان G تیک) روی «تعداد نقاط میانگیری» تیک است؛ کنترل‌هایش (نمایش/تعداد) کنار خودِ نمودار تیک است و خط روی مقیاس مستقلِ متقارنِ خودش رسم می‌شود تا همیشه دیده شود. واریانس/انحراف معیار روی مقیاس سمت چپ — واحد این مقیاس دلار نیست. با حرکت موس روی نمودار تیک، مقدار هر کدام که تیک «نمایش» آن زده باشد در هاور نمایش داده می‌شود.</div>
+          <div class="subtle">MA3 میانگین متحرک سادهٔ mid قیمت است؛ واریانس و انحراف معیار روی مقادیر MA3 در بازهٔ دوم حساب می‌شوند (واریانس جمعی = تقسیم بر تعداد). «متوسط گرادیان MA1» میانگین متحرکِ گرادیان MA1 (گرادیان G تیک) روی «تعداد نقاط میانگیری» تیک است؛ کنترل‌هایش (نمایش/تعداد) کنار خودِ نمودار تیک است؛ خط با رنگِ نارنجی روی مقیاس مستقلِ متقارنِ دورِ صفر رسم می‌شود، واحد و مقیاسش سمت چپ نوشته می‌شود، خطِ صفرِ گرادیان هم روی نمودار است و با برداشتنِ «نمایش» همه‌شان مخفی می‌شوند. واریانس/انحراف معیار روی مقیاس سمت چپ — واحد این مقیاس دلار نیست. با حرکت موس روی نمودار تیک، مقدار هر کدام که تیک «نمایش» آن زده باشد در هاور نمایش داده می‌شود.</div>
         </div>
       </div>
       
@@ -488,10 +488,11 @@ function drawTickChart(ind){
   let vlo=Infinity,vhi=-Infinity;
   for(let i=0;i<q.length;i++){const t=q[i];if(t.ts<a-1||t.ts>b+1)continue;
     if(showVar&&varArr[i]!=null){if(varArr[i]<vlo)vlo=varArr[i];if(varArr[i]>vhi)vhi=varArr[i]}
-    if(showSd&&sdArr[i]!=null){if(sdArr[i]<vlo)vlo=sdArr[i];if(sdArr[i]>vhi)vhi=sdArr[i]}
-    if(showGa&&gaArr[i]!=null){if(gaArr[i]<vlo)vlo=gaArr[i];if(gaArr[i]>vhi)vhi=gaArr[i]}}
+    if(showSd&&sdArr[i]!=null){if(sdArr[i]<vlo)vlo=sdArr[i];if(sdArr[i]>vhi)vhi=sdArr[i]}}
   if(!isFinite(vlo)){vlo=0;vhi=1}if(vhi-vlo<1e-12)vhi=vlo+1;
   const yv=vv=>T+(vhi-vv)/Math.max(1e-12,vhi-vlo)*ph;
+  let gaAx=null;
+  if(showGa){let glo=Infinity,ghi=-Infinity;for(let i=0;i<q.length;i++){const t=q[i];if(t.ts<a-1||t.ts>b+1)continue;const vv=gaArr[i];if(vv==null)continue;if(vv<glo)glo=vv;if(vv>ghi)ghi=vv}if(isFinite(glo)){const amax=Math.max(Math.abs(glo),Math.abs(ghi))||1;const yga=v=>T+ph/2-(v/(amax*1.1))*(ph/2);gaAx={yga,amax};x.textAlign='right';x.fillStyle='#ff8c1a';for(let k=0;k<=4;k++){const vv=-amax+2*amax*k/4;x.fillText(fmtAvg(vv),L-8,yga(vv)+3)}x.font='9px Tahoma';x.fillText('واحدِ متوسط گرادیان MA1 (ΔMA1 در '+gN+' تیک)',L-6,T-1);x.font='10px ui-monospace,monospace';x.textAlign='left'}}
   x.strokeStyle='#25344e';x.fillStyle='#94a6c2';x.font='10px ui-monospace,monospace';x.textAlign='left';
   for(let g=0;g<=4;g++){const p=lo+(hi-lo)*g/4,yy=y(p);x.beginPath();x.moveTo(L,yy);x.lineTo(w-R,yy);x.stroke();x.fillText(p.toFixed(2),w-R+5,yy+3)}
   if(showVarAxis){x.textAlign='right';x.fillStyle='#c792ea';for(let g=0;g<=4;g++){const vv=vlo+(vhi-vlo)*g/4;x.fillText(fmtAd(vv),L-8,yv(vv)+3)}x.font='9px Tahoma';x.fillStyle='#8294af';x.fillText('واریانس/انحراف معیار',L-6,T-1);x.font='10px ui-monospace,monospace';x.textAlign='left'}
@@ -536,7 +537,10 @@ function drawTickChart(ind){
       x.stroke()};
     if(showVar)drawVs(varArr,'#f472b6');
     if(showSd)drawVs(sdArr,'#fbbf24');
-    if(showGa){let glo=Infinity,ghi=-Infinity;for(let i=0;i<q.length;i++){const t=q[i];if(t.ts<a-1||t.ts>b+1)continue;const vv=gaArr[i];if(vv==null)continue;if(vv<glo)glo=vv;if(vv>ghi)ghi=vv}const amax=Math.max(Math.abs(glo||0),Math.abs(ghi||0))||1;const yga=v=>T+ph/2-(v/(amax*1.1))*(ph/2);x.strokeStyle='#a78bfa';x.lineWidth=1.6;x.beginPath();let stg=false;for(let i=0;i<q.length;i++){const t=q[i];if(t.ts<a-1||t.ts>b+1)continue;const vv=gaArr[i];if(vv==null){stg=false;continue}const xx=X(t.ts),yy=yga(vv);if(!stg){x.moveTo(xx,yy);stg=true}else x.lineTo(xx,yy)}x.stroke()}
+    if(showGa&&gaAx){const yga=gaAx.yga;
+      x.strokeStyle='#ff8c1a';x.globalAlpha=.5;x.setLineDash([4,3]);x.lineWidth=1;x.beginPath();x.moveTo(L,yga(0));x.lineTo(L+pw,yga(0));x.stroke();x.setLineDash([]);x.globalAlpha=1;
+      x.strokeStyle='#ff8c1a';x.lineWidth=1.8;x.beginPath();let stg=false,glo2=Infinity,ghi2=-Infinity,giLo=-1,giHi=-1,giLast=-1;for(let i=0;i<q.length;i++){const t=q[i];if(t.ts<a-1||t.ts>b+1)continue;const vv=gaArr[i];if(vv==null){stg=false;continue}const xx=X(t.ts),yy=yga(vv);if(!stg){x.moveTo(xx,yy);stg=true}else x.lineTo(xx,yy);if(vv<glo2){glo2=vv;giLo=i}if(vv>ghi2){ghi2=vv;giHi=i}giLast=i}x.stroke();
+      x.font='9px ui-monospace,monospace';x.textAlign='left';for(const gi of [...new Set([giLo,giHi,giLast])]){if(gi<0)continue;const vv=gaArr[gi],tx0=X(q[gi].ts),ty0=yga(vv);const lab='|'+fmtAvg(Math.abs(vv))+'| '+((vv>=0?'+':'')+fmtAvg(vv));const tw2=x.measureText(lab).width;let tx1=tx0+4;if(tx1+tw2+4>L+pw)tx1=tx0-tw2-4;tx1=Math.max(L+2,tx1);const ty1=Math.max(T+2,Math.min(T+ph-13,ty0-13));x.fillStyle='rgba(13,19,32,.85)';x.fillRect(tx1-2,ty1,tw2+4,12);x.fillStyle='#ff8c1a';x.fillText(lab,tx1,ty1+9)}}
     x.lineWidth=1;
   }
   x.restore();
@@ -591,7 +595,7 @@ function drawTickChart(ind){
   let lgY=(showMa?(maXN!==maN?68:54):(showCf?40:26));
   if(showMa3){x.fillStyle='#22d3ee';x.fillText('MA3 ('+ma3N+' نقطه)',L+6,T+lgY);lgY+=14}
   if(showVar){x.fillStyle='#f472b6';x.fillText('واریانس MA3 (بازه '+varN+')',L+6,T+lgY);lgY+=14}
-  if(showSd){x.fillStyle='#fbbf24';x.fillText('انحراف معیار MA3 (بازه '+varN+')',L+6,T+lgY)}if(showGa){x.fillStyle='#a78bfa';x.fillText('متوسط گرادیان MA1 ('+gaW+' نقطه میانگیری)',L+6,T+lgY+14)}
+  if(showSd){x.fillStyle='#fbbf24';x.fillText('انحراف معیار MA3 (بازه '+varN+')',L+6,T+lgY)}if(showGa){x.fillStyle='#ff8c1a';x.fillText('متوسط گرادیان MA1 ('+gaW+' نقطه میانگیری)',L+6,T+lgY+14)}
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
   $(ind?'indFoot':'tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · ${zoomDragMode?'درگ=زوم':'درگ=جابجایی چپ/راست'} · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
   if(indInfo)$(ind?'indFoot':'tickFoot').textContent+=' · '+indInfo;
