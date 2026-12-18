@@ -590,52 +590,64 @@ function drawTickChart(ind){
   if(indInfo)$(ind?'indFoot':'tickFoot').textContent+=' · '+indInfo;
   if(chartTrades&&chartTrades.length){
     x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
-    for(const t of chartTrades){
+    for(let ci=0;ci<chartTrades.length;ci++){
+      const t=chartTrades[ci],sel=ci===selectedTrade;
       const inE=t.entry_ts>=a&&t.entry_ts<=b,inX=t.exit_ts>=a&&t.exit_ts<=b;
       if(!inE&&!inX)continue;
+      const col=t.side==='buy'?'#22c55e':'#ef4444';
+      if(sel){
+        // «پررنگ»: the selected trade connects start→end on the tick chart
+        x.strokeStyle=col;x.lineWidth=2.2;x.setLineDash([5,3]);
+        x.beginPath();x.moveTo(X(t.entry_ts),y(t.entry));x.lineTo(X(t.exit_ts),y(t.exit));x.stroke();
+        x.setLineDash([]);x.lineWidth=1;
+      }
       if(inE){
         const ex=X(t.entry_ts),ey=y(t.entry);
-        x.fillStyle=t.side==='buy'?'#22c55e':'#ef4444';
+        x.fillStyle=col;
         x.beginPath();
-        if(t.side==='buy'){x.moveTo(ex,ey+4);x.lineTo(ex-5,ey+15);x.lineTo(ex+5,ey+15)}
-        else{x.moveTo(ex,ey-4);x.lineTo(ex-5,ey-15);x.lineTo(ex+5,ey-15)}
+        if(t.side==='buy'){x.moveTo(ex,ey+(sel?5:4));x.lineTo(ex-(sel?6:5),ey+(sel?18:15));x.lineTo(ex+(sel?6:5),ey+(sel?18:15))}
+        else{x.moveTo(ex,ey-(sel?5:4));x.lineTo(ex-(sel?6:5),ey-(sel?18:15));x.lineTo(ex+(sel?6:5),ey-(sel?18:15))}
         x.closePath();x.fill();
       }
       if(inX){
         const xx=X(t.exit_ts),xy=y(t.exit);
-        x.fillStyle=t.net_usd>=0?'#22c55e':'#ef4444';
-        x.beginPath();x.arc(xx,xy,3,0,Math.PI*2);x.fill();
-        x.font='10px ui-monospace,monospace';x.textAlign='center';
-        x.fillText((t.net_usd>=0?'+':'')+fmt(t.net_usd,2),xx,xy-9);
+        x.fillStyle=col;
+        x.beginPath();x.arc(xx,xy,sel?5:3,0,Math.PI*2);x.fill();
+        x.font=(sel?'bold 11px':'10px')+' ui-monospace,monospace';x.textAlign='center';
+        x.fillText((t.net_usd>=0?'+':'')+fmt(t.net_usd,2),xx,xy-(sel?11:9));
+        x.font='10px ui-monospace,monospace';
       }
     }
     x.restore();
   }
-  if(Boolean($('childShowCr')&&$('childShowCr').checked)&&childTrades&&childTrades.length){
+  if(childTrades&&childTrades.length){
     // «معاملات دوم»: connected from entry to exit on the tick chart
+    const showKids=Boolean($('childShowCr')&&$('childShowCr').checked);
     x.save();x.beginPath();x.rect(L,T,pw,ph);x.clip();
-    for(const t of childTrades){
+    for(let ci=0;ci<childTrades.length;ci++){
+      const t=childTrades[ci],sel=ci===selectedChildTrade;
+      if(!showKids&&!sel)continue;
       const inE=t.entry_ts>=a&&t.entry_ts<=b,inX=t.exit_ts>=a&&t.exit_ts<=b;
       if(!inE&&!inX)continue;
       const col=t.net_usd>=0?'#22c55e':'#ef4444';
-      x.strokeStyle=col;x.lineWidth=1.3;x.setLineDash([5,3]);
+      x.strokeStyle=col;x.lineWidth=sel?2.4:1.3;x.setLineDash([5,3]);
       x.beginPath();x.moveTo(X(t.entry_ts),y(t.entry));x.lineTo(X(t.exit_ts),y(t.exit));x.stroke();
-      x.setLineDash([]);
+      x.setLineDash([]);x.lineWidth=1;
       if(inE){
         const ex=X(t.entry_ts),ey=y(t.entry);
         x.fillStyle=col;x.beginPath();
-        if(t.side==='buy'){x.moveTo(ex,ey+3);x.lineTo(ex-4,ey+11);x.lineTo(ex+4,ey+11)}
-        else{x.moveTo(ex,ey-3);x.lineTo(ex-4,ey-11);x.lineTo(ex+4,ey-11)}
+        if(t.side==='buy'){x.moveTo(ex,ey+(sel?4:3));x.lineTo(ex-(sel?5:4),ey+(sel?13:11));x.lineTo(ex+(sel?5:4),ey+(sel?13:11))}
+        else{x.moveTo(ex,ey-(sel?4:3));x.lineTo(ex-(sel?5:4),ey-(sel?13:11));x.lineTo(ex+(sel?5:4),ey-(sel?13:11))}
         x.closePath();x.fill();
       }
       if(inX){
         const xx=X(t.exit_ts),xy=y(t.exit);
-        x.fillStyle=col;x.beginPath();x.arc(xx,xy,2.5,0,Math.PI*2);x.fill();
-        x.font='9px ui-monospace,monospace';x.textAlign='center';
-        x.fillText((t.net_usd>=0?'+':'')+fmt(t.net_usd,2),xx,xy-8);
+        x.fillStyle=col;x.beginPath();x.arc(xx,xy,sel?4.5:2.5,0,Math.PI*2);x.fill();
+        x.font=(sel?'bold 10px':'9px')+' ui-monospace,monospace';x.textAlign='center';
+        x.fillText((t.net_usd>=0?'+':'')+fmt(t.net_usd,2),xx,xy-(sel?10:8));
       }
     }
-    x.restore();
+    x.restore();x.font='10px ui-monospace,monospace';
   }
   if(tickDrag){const x1=Math.max(L,Math.min(w-R,tickDrag.x0)),x2=Math.max(L,Math.min(w-R,tickDrag.x1)),y1=Math.max(T,Math.min(T+ph,tickDrag.y0)),y2=Math.max(T,Math.min(T+ph,tickDrag.y1));x.fillStyle='#6b9cff33';x.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.strokeStyle='#8db3ff';x.setLineDash([5,3]);x.strokeRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));x.setLineDash([])}
   if(tickHover){
@@ -1046,17 +1058,20 @@ function renderMatrix(){const variants=resultData.variants,isCf=!!resultData.cfa
 }
 function renderHourly(trades){const box=$('hourly');if(!box)return;const hours=new Array(24).fill(0);for(const t of trades||[]){const h=new Date(Number(t.entry_ts)*1000).getUTCHours();hours[h]++}const mx=Math.max(1,...hours);box.innerHTML=hours.map((n,i)=>`<div class="hour-cell"><b>${n||''}</b><div class="hour-bar" style="height:${Math.max(2,Math.round(n/mx*100))}%"></div><small>${String(i).padStart(2,'0')}</small></div>`).join('')}
 function chooseVariant(key,jump=true){const v=resultData?.variants.find(x=>x.key===key);if(!v)return;activeVariant=key;chartTrades=v.trades;applyChartBars();selectedTrade=null;renderMatrix();renderHourly(v.trades);renderTradeTable(v.trades);$('inspector').textContent='یک معامله را از جدول انتخاب کن تا ورود، خروج، استاپ، زمان و سود/زیان آن نمایش داده شود.';if(jump&&chartBars.length){view.count=Math.min(view.count,chartBars.length);view.start=Math.max(0,chartBars.length-view.count)}draw()}
-let tradeSortCol='',tradeSortAsc=true,tableTrades=[];
+let tradeSortCol='',tradeSortAsc=true,tableTrades=[],statsSortCol='',statsSortAsc=true;let selectedChildTrade=-1;
 function tsv(t,k,i){return k==='idx'?i:k==='stream'?(t.stream==='speed'?1:t.stream==='same'?2:t.stream==='cross'?3:0):k==='entry_ts'?Number(t.entry_ts||0):k==='side'?(t.side==='buy'?0:1):k==='entry'?Number(t.entry||0):k==='stop'?Number(t.stop||0):k==='exit'?Number(t.exit||0):k==='reason'?String(t.reason||''):k==='net'?Number(t.net_usd||0):Number(t.r_multiple||0)}
 function reasonShort(t){return t.reason==='stop'?'SL':t.reason==='data_end'?'پایان داده':t.reason==='line_cross'?'عبور از خط':t.reason==='gradient_flip'?'برگشت گرادیان':t.reason==='ma_flip'?'برگشت جهت MA':t.reason==='ma_grad_exit'?'افت گرادیان MA':t.reason==='ma_cross'?'تقاطع MA':t.reason==='ma_diff_exit'?'کاهش اختلاف MA':t.reason==='ma_grad_flip'?'تغییر جهت گرادیان MA1':'پایان کندل'}
-function renderChildTable(rows){const box=$('childTable'),stats=$('childStats');if(!box)return;rows=rows||[];if(!rows.length){box.innerHTML='<div class="empty">معاملهٔ فرزندی ثبت نشده است.</div>';if(stats)stats.textContent='—';return}let net=0,wins=0,gw=0,gl=0;rows.forEach(t=>{net+=Number(t.net_usd||0);if(t.net_usd>=0){wins++;gw+=Number(t.net_usd||0)}else{gl+=Number(t.net_usd||0)}});const losses=rows.length-wins;if(stats)stats.innerHTML=`تعداد ${rows.length} · برد ${wins} · باخت ${losses} · برد٪ ${fmt(wins/rows.length*100,1)}٪ · خالص <span class="${net>=0?'positive':'negative'}">${money(net)}</span> · سود ناخالص ${money(gw)} · ضرر ناخالص ${money(gl)} · PF ${gl>0?fmt(gw/gl,2):'—'} · میانگین برد/باخت ${losses&&wins?fmt((gw/wins)/Math.abs(gl/losses),2):'—'}`;let h=`<table><thead><tr><th>#</th><th>معاملهٔ اصلی</th><th>زمان ورود (خام)</th><th>جهت</th><th>ورود</th><th>خروج</th><th>دلیل</th><th>خالص</th><th>R</th></tr></thead><tbody>`;rows.forEach((t,i)=>{h+=`<tr><td>${i+1}</td><td>${t.parent_id??'—'}</td><td dir="ltr">${utc(t.entry_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${fmt(t.exit,2)}</td><td>${reasonShort(t)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td></tr>`});h+='</tbody></table>';box.innerHTML=h}
+function renderChildTable(rows){const box=$('childTable'),stats=$('childStats');if(!box)return;rows=rows||[];if(!rows.length){box.innerHTML='<div class="empty">معاملهٔ فرزندی ثبت نشده است.</div>';if(stats)stats.textContent='—';return}let net=0,wins=0,gw=0,gl=0;rows.forEach(t=>{net+=Number(t.net_usd||0);if(t.net_usd>=0){wins++;gw+=Number(t.net_usd||0)}else{gl+=Number(t.net_usd||0)}});const losses=rows.length-wins;if(stats)stats.innerHTML=`تعداد ${rows.length} · برد ${wins} · باخت ${losses} · برد٪ ${fmt(wins/rows.length*100,1)}٪ · خالص <span class="${net>=0?'positive':'negative'}">${money(net)}</span> · سود ناخالص ${money(gw)} · ضرر ناخالص ${money(gl)} · PF ${gl>0?fmt(gw/gl,2):'—'} · میانگین برد/باخت ${losses&&wins?fmt((gw/wins)/Math.abs(gl/losses),2):'—'}`;let h=`<table><thead><tr><th>#</th><th>معاملهٔ اصلی</th><th>زمان ورود (خام)</th><th>جهت</th><th>ورود</th><th>خروج</th><th>دلیل</th><th>خالص</th><th>R</th></tr></thead><tbody>`;rows.forEach((t,i)=>{h+=`<tr data-i="${i}"><td>${i+1}</td><td>${t.parent_id??'—'}</td><td dir="ltr">${utc(t.entry_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${fmt(t.exit,2)}</td><td>${reasonShort(t)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td></tr>`});h+='</tbody></table>';box.innerHTML=h;box.querySelectorAll('tbody tr').forEach(row=>row.onclick=()=>selectChildTrade(Number(row.dataset.i)));markSelRows()}
+function statsSortVal(it,k,i){const t=it.t;
+  if(k==='var')return it.vv==null?Infinity:it.vv;
+  if(k==='sd')return it.sdv==null?Infinity:it.sdv;
+  return k==='idx'?i:k==='kind'?(it.src==='child'?1:0):k==='entry_ts'?Number(t.entry_ts||0):k==='exit_ts'?Number(t.exit_ts||0):k==='side'?(t.side==='buy'?0:1):k==='entry'?Number(t.entry||0):k==='exit'?Number(t.exit||0):k==='reason'?String(t.reason||''):k==='net'?Number(t.net_usd||0):k==='r'?Number(t.r_multiple||0):it.dur}
 function renderReportStats(){
   const box=$('statsTable');if(!box)return;
-  const rows=[];
-  (chartTrades||[]).forEach(t=>rows.push({t:t,kind:'اصلی'}));
-  (childTrades||[]).forEach(t=>rows.push({t:t,kind:'فرزند'}));
-  if(!rows.length){box.innerHTML='<div class="empty">هنوز معامله‌ای ثبت نشده است.</div>';return}
-  rows.sort((u,v2)=>Number(u.t.entry_ts||0)-Number(v2.t.entry_ts||0));
+  const items=[];
+  (chartTrades||[]).forEach((t,i)=>items.push({t:t,kind:'اصلی',src:'main',i:i}));
+  (childTrades||[]).forEach((t,i)=>items.push({t:t,kind:'فرزند',src:'child',i:i}));
+  if(!items.length){box.innerHTML='<div class="empty">هنوز معامله‌ای ثبت نشده است.</div>';return}
   const q=pickQuotes,mids=q.map(t=>(t.bid+t.ask)/2);
   const ma3N=Math.max(2,Number(dv('ma3N').value||20)),varN=Math.max(2,Number(dv('ma3VarN').value||20));
   const ma3Arr=new Array(mids.length).fill(null),varArr=new Array(mids.length).fill(null),sdArr=new Array(mids.length).fill(null);
@@ -1071,19 +1086,53 @@ function renderReportStats(){
     if(bi<q.length-1&&Math.abs(q[bi+1].ts-ts)<Math.abs(q[bi].ts-ts))idx=bi+1;
     return idx;
   };
-  let h='<table><thead><tr><th>#</th><th>نوع</th><th>زمان ورود (خام)</th><th>زمان خروج (خام)</th><th>جهت</th><th>ورود</th><th>خروج</th><th>دلیل</th><th>سود/زیان (خالص)</th><th>R</th><th>مدت (تیک ثانیه)</th><th>واریانس</th><th>انحراف معیار</th></tr></thead><tbody>';
-  rows.forEach((r,i)=>{
-    const t=r.t,idx=lookup(Number(t.entry_ts));
-    let vv=t.entry_ma3_var!=null?Number(t.entry_ma3_var):null,sdv=t.entry_ma3_sd!=null?Number(t.entry_ma3_sd):null;
-    if(vv==null&&idx>=0){vv=varArr[idx];sdv=sdArr[idx]}
-    const dur=Math.max(0,Math.round(Number(t.exit_ts||0)-Number(t.entry_ts||0)));
-    h+=`<tr><td>${i+1}</td><td>${r.kind}</td><td dir="ltr">${utc(t.entry_ts,true)}</td><td dir="ltr">${utc(t.exit_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${fmt(t.exit,2)}</td><td>${reasonShort(t)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td><td>${dur}</td><td>${vv!=null?fmtAd(vv):'—'}</td><td>${sdv!=null?fmtAd(sdv):'—'}</td></tr>`;
+  items.forEach(it=>{
+    const idx=lookup(Number(it.t.entry_ts));
+    it.vv=it.t.entry_ma3_var!=null?Number(it.t.entry_ma3_var):null;
+    it.sdv=it.t.entry_ma3_sd!=null?Number(it.t.entry_ma3_sd):null;
+    if(it.vv==null&&idx>=0){it.vv=varArr[idx];it.sdv=sdArr[idx]}
+    it.dur=Math.max(0,Math.round(Number(it.t.exit_ts||0)-Number(it.t.entry_ts||0)));
   });
+  const ord=items.map((it,i)=>i);
+  if(statsSortCol)ord.sort((a,b)=>{const va=statsSortVal(items[a],statsSortCol,a),vb=statsSortVal(items[b],statsSortCol,b),c=va<vb?-1:va>vb?1:0;return statsSortAsc?c:-c});
+  const mk=(k,txt)=>`<th data-k="${k}" style="cursor:pointer">${txt}${statsSortCol===k?(statsSortAsc?' \u25B2':' \u25BC'):''}</th>`;
+  let h=`<table><thead><tr>${mk('idx','#')}${mk('kind','نوع')}${mk('entry_ts','زمان ورود (خام)')}${mk('exit_ts','زمان خروج (خام)')}${mk('side','جهت')}${mk('entry','ورود')}${mk('exit','خروج')}${mk('reason','دلیل')}${mk('net','سود/زیان (خالص)')}${mk('r','R')}${mk('dur','مدت (تیک ثانیه)')}${mk('var','واریانس')}${mk('sd','انحراف معیار')}</tr></thead><tbody>`;
+  for(const i of ord){
+    const it=items[i],t=it.t;
+    h+=`<tr data-i="${it.i}" data-src="${it.src}"><td>${i+1}</td><td>${it.kind}</td><td dir="ltr">${utc(t.entry_ts,true)}</td><td dir="ltr">${utc(t.exit_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${fmt(t.exit,2)}</td><td>${reasonShort(t)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td><td>${it.dur}</td><td>${it.vv!=null?fmtAd(it.vv):'—'}</td><td>${it.sdv!=null?fmtAd(it.sdv):'—'}</td></tr>`;
+  }
   h+='</tbody></table>';
   box.innerHTML=h;
+  box.querySelectorAll('tbody tr').forEach(row=>row.onclick=()=>{if(row.dataset.src==='child')selectChildTrade(Number(row.dataset.i));else selectTrade(Number(row.dataset.i))});
+  box.querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(statsSortCol===k)statsSortAsc=!statsSortAsc;else{statsSortCol=k;statsSortAsc=true}renderReportStats()});
+  markSelRows();
 }
-function renderTradeTable(trades){tableTrades=trades||[];if(!tableTrades.length){$('tradeTable').innerHTML=`<div class="empty">${(resultData&&resultData.cfar_tick_mode)?'روی جریان تیک ثانیه هیچ معامله‌ای ثبت نشده است.':'این ترکیب هیچ معامله‌ای تولید نکرده است.'}</div>`;return}const mk=(k,txt)=>`<th data-k="${k}" style="cursor:pointer">${txt}${tradeSortCol===k?(tradeSortAsc?' ▲':' ▼'):''}</th>`;let h=`<table><thead><tr>${mk('idx','#')}${(resultData&&resultData.streams)?mk('stream','بخش'):''}${mk('entry_ts','زمان ورود (خام)')}${mk('side','جهت')}${mk('entry','ورود')}${mk('stop',(resultData&&resultData.cfar_tick_mode)?'خط CFAR (استاپ)':'استاپ')}${mk('exit','خروج')}${mk('reason','دلیل')}${mk('net','خالص')}${mk('r','R')}</tr></thead><tbody>`;const ord=tableTrades.map((t,i)=>i);if(tradeSortCol)ord.sort((a,b)=>{const va=tsv(tableTrades[a],tradeSortCol,a),vb=tsv(tableTrades[b],tradeSortCol,b);const c=va<vb?-1:va>vb?1:0;return tradeSortAsc?c:-c});const totalRows=ord.length;if(ord.length>3000)ord.length=3000;for(const i of ord){const t=tableTrades[i];h+=`<tr data-i="${i}"><td>${i+1}</td>${(resultData&&resultData.streams)?`<td>${t.stream==='speed'?'سرعتی':t.stream==='same'?'هم‌جهت':t.stream==='cross'?'کراس':'تیک'}</td>`:''}<td dir="ltr">${utc(t.entry_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${fmt(t.stop,2)}</td><td>${fmt(t.exit,2)}</td><td>${reasonShort(t)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td></tr>`}h+='</tbody></table>'+(totalRows>3000?`<div class="empty">نمایش ۳۰۰۰ ردیف اول از ${totalRows.toLocaleString('en')} معامله — برای بررسی دقیق‌تر، بازهٔ کوچک‌تری را انتخاب کن.</div>`:'');$('tradeTable').innerHTML=h;$('tradeTable').querySelectorAll('tbody tr').forEach(row=>row.onclick=()=>selectTrade(Number(row.dataset.i)));$('tradeTable').querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(tradeSortCol===k)tradeSortAsc=!tradeSortAsc;else{tradeSortCol=k;tradeSortAsc=true}renderTradeTable(tableTrades)})}
-function selectTrade(i){selectedTrade=i;const t=chartTrades[i];if(!t)return;let idx=barIndexFor(t.candle_ts);if(idx<0)idx=0;view.count=Math.min(view.count,chartBars.length);view.start=Math.max(0,Math.min(chartBars.length-view.count,idx-Math.floor(view.count/2)));$('tradeTable').querySelectorAll('tbody tr').forEach((r,n)=>r.classList.toggle('selected',Number(r.dataset.i)===i));$('inspector').textContent=`Trade #${i+1}${t.stream?` · ${t.stream==='speed'?'سرعتی':t.stream==='same'?'هم‌جهت':t.stream==='cross'?'کراس':'تیک'}`:''} · ${t.side.toUpperCase()}${t.invert_direction?' (عکس روند)':''} · ${t.reason==='stop'?'بسته‌شده با حد ضرر':t.reason==='data_end'?'بسته‌شده در پایان داده':t.reason==='line_cross'?'بسته‌شده با عبور از خط CFAR (تغییر علامت اختلاف)':t.reason==='gradient_flip'?'بسته‌شده با برگشت گرادیان (شیب G تیک علامتش عوض شده)':t.reason==='ma_flip'?'بسته‌شده با برگشت جهت MA (گرادیان میانگین متحرک برگشت)':t.reason==='ma_grad_exit'?'بسته‌شده با افت گرادیان MA (قدر مطلق گرادیان MA کمتر از آستانهٔ خروج شد)':t.reason==='ma_cross'?'بسته‌شده با تقاطع MA1/MA2':t.reason==='ma_diff_exit'?'بسته‌شده با کاهش اختلاف |MA2−MA1| (کمتر از حداقل شد)':t.reason==='ma_grad_flip'?'بسته‌شده با تغییر جهت گرادیان MA1 (تیک‌های متوالی خلاف جهت شروع معامله)':'بسته‌شده در انتهای کندل'}
+function renderTradeTable(trades){tableTrades=trades||[];if(!tableTrades.length){$('tradeTable').innerHTML=`<div class="empty">${(resultData&&resultData.cfar_tick_mode)?'روی جریان تیک ثانیه هیچ معامله‌ای ثبت نشده است.':'این ترکیب هیچ معامله‌ای تولید نکرده است.'}</div>`;return}const mk=(k,txt)=>`<th data-k="${k}" style="cursor:pointer">${txt}${tradeSortCol===k?(tradeSortAsc?' ▲':' ▼'):''}</th>`;let h=`<table><thead><tr>${mk('idx','#')}${(resultData&&resultData.streams)?mk('stream','بخش'):''}${mk('entry_ts','زمان ورود (خام)')}${mk('side','جهت')}${mk('entry','ورود')}${mk('stop',(resultData&&resultData.cfar_tick_mode)?'خط CFAR (استاپ)':'استاپ')}${mk('exit','خروج')}${mk('reason','دلیل')}${mk('net','خالص')}${mk('r','R')}</tr></thead><tbody>`;const ord=tableTrades.map((t,i)=>i);if(tradeSortCol)ord.sort((a,b)=>{const va=tsv(tableTrades[a],tradeSortCol,a),vb=tsv(tableTrades[b],tradeSortCol,b);const c=va<vb?-1:va>vb?1:0;return tradeSortAsc?c:-c});const totalRows=ord.length;if(ord.length>3000)ord.length=3000;for(const i of ord){const t=tableTrades[i];h+=`<tr data-i="${i}"><td>${i+1}</td>${(resultData&&resultData.streams)?`<td>${t.stream==='speed'?'سرعتی':t.stream==='same'?'هم‌جهت':t.stream==='cross'?'کراس':'تیک'}</td>`:''}<td dir="ltr">${utc(t.entry_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${fmt(t.stop,2)}</td><td>${fmt(t.exit,2)}</td><td>${reasonShort(t)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td></tr>`}h+='</tbody></table>'+(totalRows>3000?`<div class="empty">نمایش ۳۰۰۰ ردیف اول از ${totalRows.toLocaleString('en')} معامله — برای بررسی دقیق‌تر، بازهٔ کوچک‌تری را انتخاب کن.</div>`:'');$('tradeTable').innerHTML=h;$('tradeTable').querySelectorAll('tbody tr').forEach(row=>row.onclick=()=>selectTrade(Number(row.dataset.i)));$('tradeTable').querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(tradeSortCol===k)tradeSortAsc=!tradeSortAsc;else{tradeSortCol=k;tradeSortAsc=true}renderTradeTable(tableTrades);markSelRows()})}
+function zoomTickChartTo(t){
+  let a=Math.min(Number(t.entry_ts||0),Number(t.exit_ts||0)),b=Math.max(Number(t.entry_ts||0),Number(t.exit_ts||0));
+  if(b-a<1)b=a+1;
+  const padT=Math.max(30,(b-a)*0.25);a-=padT;b+=padT;
+  let lo=Math.min(Number(t.entry||0),Number(t.exit||0)),hi=Math.max(Number(t.entry||0),Number(t.exit||0));
+  if(!(hi>lo)){lo-=1;hi+=1}
+  const padP=(hi-lo)*0.5||1;
+  tickView={a:a,b:b,lo:lo-padP,hi:hi+padP};
+}
+function markSelRows(){
+  const tb=$('tradeTable');if(tb)tb.querySelectorAll('tbody tr').forEach(r=>r.classList.toggle('selected',selectedTrade!=null&&selectedTrade>=0&&Number(r.dataset.i)===selectedTrade));
+  const cb=$('childTable');if(cb)cb.querySelectorAll('tbody tr').forEach(r=>r.classList.toggle('selected',selectedChildTrade>=0&&Number(r.dataset.i)===selectedChildTrade));
+  const sb=$('statsTable');if(sb)sb.querySelectorAll('tbody tr').forEach(r=>{const on=(r.dataset.src==='main'&&selectedTrade!=null&&selectedTrade>=0&&Number(r.dataset.i)===selectedTrade)||(r.dataset.src==='child'&&selectedChildTrade>=0&&Number(r.dataset.i)===selectedChildTrade);r.classList.toggle('selected',on)});
+}
+function selectChildTrade(i){
+  selectedTrade=-1;selectedChildTrade=i;
+  const t=(childTrades||[])[i];if(!t)return;
+  let idx=barIndexFor(t.candle_ts);if(idx<0)idx=0;
+  view.count=Math.min(view.count,chartBars.length);
+  view.start=Math.max(0,Math.min(chartBars.length-view.count,idx-Math.floor(view.count/2)));
+  zoomTickChartTo(t);
+  $('inspector').textContent=`معاملهٔ فرزند #${i+1} · ${t.side.toUpperCase()} · ${reasonShort(t)}\nورود: ${fmt(t.entry,3)} @ ${utc(t.entry_ts,true)} (زمان خام)\nخروج: ${fmt(t.exit,3)} @ ${utc(t.exit_ts,true)} (زمان خام)\nسود/زیان: ${money(t.net_usd)} · R: ${fmt(t.r_multiple,3)} · مدت: ${Math.max(0,Math.round(Number(t.exit_ts||0)-Number(t.entry_ts||0)))} تیک ثانیه\nواریانس/انحراف معیار در ورود: ${t.entry_ma3_var!=null?fmtAd(t.entry_ma3_var):'—'} / ${t.entry_ma3_sd!=null?fmtAd(t.entry_ma3_sd):'—'}`;
+  markSelRows();draw();drawTickChart();
+}
+function selectTrade(i){selectedChildTrade=-1;selectedTrade=i;const t=chartTrades[i];if(!t)return;zoomTickChartTo(t);let idx=barIndexFor(t.candle_ts);if(idx<0)idx=0;view.count=Math.min(view.count,chartBars.length);view.start=Math.max(0,Math.min(chartBars.length-view.count,idx-Math.floor(view.count/2)));$('tradeTable').querySelectorAll('tbody tr').forEach((r,n)=>r.classList.toggle('selected',Number(r.dataset.i)===i));$('inspector').textContent=`Trade #${i+1}${t.stream?` · ${t.stream==='speed'?'سرعتی':t.stream==='same'?'هم‌جهت':t.stream==='cross'?'کراس':'تیک'}`:''} · ${t.side.toUpperCase()}${t.invert_direction?' (عکس روند)':''} · ${t.reason==='stop'?'بسته‌شده با حد ضرر':t.reason==='data_end'?'بسته‌شده در پایان داده':t.reason==='line_cross'?'بسته‌شده با عبور از خط CFAR (تغییر علامت اختلاف)':t.reason==='gradient_flip'?'بسته‌شده با برگشت گرادیان (شیب G تیک علامتش عوض شده)':t.reason==='ma_flip'?'بسته‌شده با برگشت جهت MA (گرادیان میانگین متحرک برگشت)':t.reason==='ma_grad_exit'?'بسته‌شده با افت گرادیان MA (قدر مطلق گرادیان MA کمتر از آستانهٔ خروج شد)':t.reason==='ma_cross'?'بسته‌شده با تقاطع MA1/MA2':t.reason==='ma_diff_exit'?'بسته‌شده با کاهش اختلاف |MA2−MA1| (کمتر از حداقل شد)':t.reason==='ma_grad_flip'?'بسته‌شده با تغییر جهت گرادیان MA1 (تیک‌های متوالی خلاف جهت شروع معامله)':'بسته‌شده در انتهای کندل'}
 ${($('maOn')&&$('maOn').checked)||t.slope_mode==='ma'?`گرادیان MA: ورود ${t.entry_ma_grad!=null?fmt(t.entry_ma_grad,3):'—'} · خروج ${t.exit_ma_grad!=null?fmt(t.exit_ma_grad,3):'—'}`:t.slope_mode==='none'?'جهت از ضلع CFAR (بدون گرادیان)':`گرادیان: ورود ${t.entry_gradient!=null?fmt(t.entry_gradient,3):(t.entry_momentum!=null?fmt(t.entry_momentum,3):'—')} · خروج ${t.exit_gradient!=null?fmt(t.exit_gradient,3):'—'}`}
 ورود: ${fmt(t.entry,3)} @ ${utc(t.entry_ts,true)} (زمان خام)
 استاپِ ثابت‌شده در لحظهٔ ورود: ${fmt(t.stop,3)}
@@ -1092,9 +1141,27 @@ ${($('maOn')&&$('maOn').checked)||t.slope_mode==='ma'?`گرادیان MA: ورو
 سرعت در لحظهٔ ورود: ${t.entry_speed==null?'فیلتر خاموش/ناموجود':`${fmt(t.entry_speed,4)} قیمت/ثانیه (پنجرهٔ ${t.speed_lookback_ticks} quote آخر)`}
 استاپ: ${t.stop_model==='bar_extreme'?'اکستریم کندل':'ATR کندل‌های قبلی'}
 سود ناخالص: ${money(t.gross_usd)} · کمیسیون: ${money(-t.commission_usd)}
-خالص: ${money(t.net_usd)} · ریسک برنامه‌ریزی‌شده: ${money(t.initial_risk_usd)} · R: ${fmt(t.r_multiple,3)}`;draw()}
+خالص: ${money(t.net_usd)} · ریسک برنامه‌ریزی‌شده: ${money(t.initial_risk_usd)} · R: ${fmt(t.r_multiple,3)}`;markSelRows();draw();drawTickChart()}
 const canvas=$('chart'),ctx=canvas.getContext('2d');function resize(){const r=canvas.getBoundingClientRect();canvas.width=Math.max(1,Math.round(r.width*dpr));canvas.height=Math.max(1,Math.round(r.height*dpr));ctx.setTransform(dpr,0,0,dpr,0,0);draw()}window.addEventListener('resize',resize);
-function draw(){const W=canvas.clientWidth,H=canvas.clientHeight;ctx.clearRect(0,0,W,H);if(!chartBars.length){ctx.fillStyle='#8394ae';ctx.font='14px Tahoma';ctx.textAlign='center';ctx.fillText('تیک محلی یافت نشد؛ تشخیص داده و سرور را روی رایانهٔ دارای فایل اجرا کن',W/2,H/2);return}view.count=Math.max(20,Math.min(chartBars.length,view.count||300));view.start=Math.max(0,Math.min(chartBars.length-view.count,view.start));const s=view.start,n=view.count,vis=chartBars.slice(s,s+n);let lo=Math.min(...vis.map(c=>c[3])),hi=Math.max(...vis.map(c=>c[2]));for(const t of chartTrades){const idx=barIndexFor(t.candle_ts);if(idx>=s&&idx<s+n){lo=Math.min(lo,t.entry,t.exit,t.stop);hi=Math.max(hi,t.entry,t.exit,t.stop)}}const pad=(hi-lo)*.08||.5;lo-=pad;hi+=pad;const L=8,R=72,T=14,B=27,pw=W-L-R,ph=H-T-B,x=i=>L+(i-s+.5)*pw/n,y=p=>T+(hi-p)*ph/(hi-lo);ctx.font='10px ui-monospace,monospace';ctx.textAlign='left';ctx.fillStyle='#94a6c2';ctx.strokeStyle='#25344e';for(let g=0;g<=5;g++){const p=lo+(hi-lo)*g/5,yy=y(p);ctx.beginPath();ctx.moveTo(L,yy);ctx.lineTo(W-R,yy);ctx.stroke();ctx.fillText(p.toFixed(2),W-R+6,yy+3)}const step=Math.max(1,Math.floor(n/7));for(let i=s;i<s+n;i+=step){ctx.fillStyle='#8294af';ctx.fillText(utc(chartBars[i][0]).slice(5,16),x(i)-30,H-7)}const cw=Math.max(1,pw/n*.64);for(let i=s;i<s+n;i++){const c=chartBars[i],up=c[4]>=c[1],col=up?'#27d5a0':'#ff667f',xx=x(i);ctx.strokeStyle=col;ctx.beginPath();ctx.moveTo(xx,y(c[2]));ctx.lineTo(xx,y(c[3]));ctx.stroke();ctx.fillStyle=col;const y1=y(c[1]),y2=y(c[4]);ctx.fillRect(xx-cw/2,Math.min(y1,y2),cw,Math.max(1,Math.abs(y2-y1)))}if(hiLight){const bi=barIndexFor(hiLight.ts);if(bi>=s&&bi<s+n){const hx=x(bi),hw=Math.max(4,pw/n*.92);ctx.fillStyle='rgba(245,196,81,.25)';ctx.fillRect(hx-hw/2,T,hw,H-T-B);ctx.strokeStyle='#f5c451';ctx.lineWidth=2;ctx.strokeRect(hx-hw/2,T,hw,H-T-B);ctx.lineWidth=1}}const placedPills=[];for(let i=0;i<chartTrades.length;i++){const t=chartTrades[i],idx=barIndexFor(t.candle_ts);if(idx<s||idx>=s+n)continue;const entryX=xForTime(t.entry_ts,idx,L,s,n,pw),exitX=xForTime(t.exit_ts,idx,L,s,n,pw),entryY=y(t.entry),exitY=y(t.exit),col=t.net_usd>=0?'#27d5a0':'#ff667f';ctx.save();ctx.strokeStyle=col;ctx.lineWidth=i===selectedTrade?2.4:1.4;ctx.setLineDash([4,3]);ctx.beginPath();ctx.moveTo(entryX,entryY);ctx.lineTo(exitX,exitY);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=col;ctx.beginPath();ctx.arc(entryX,entryY,i===selectedTrade?5:3.5,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(exitX,exitY,i===selectedTrade?5:3.5,0,Math.PI*2);ctx.stroke();ctx.strokeStyle='#f5c451';ctx.setLineDash([2,2]);ctx.beginPath();ctx.moveTo(entryX,y(t.stop));ctx.lineTo(exitX,y(t.stop));ctx.stroke();ctx.setLineDash([]);ctx.font='bold 9px ui-monospace,monospace';ctx.fillStyle='#eaf1ff';ctx.direction='ltr';ctx.fillText('IN',Math.max(L,entryX-6),Math.max(T+10,entryY-8));ctx.fillText('OUT',Math.max(L,exitX-10),Math.min(H-B-2,exitY+13));const pnl=money(t.net_usd),labelW=ctx.measureText(pnl).width+8,labelX=Math.max(L,Math.min(W-R-labelW,exitX+5));let labelY=Math.max(T+2,Math.min(H-B-17,exitY-20));for(const off of[0,18,36,54,-18,-36,-54]){const yy=Math.max(T+2,Math.min(H-B-17,exitY-20+off));if(!placedPills.some(b=>labelX<b.x+b.w&&labelX+labelW>b.x&&yy<b.y+b.h&&yy+16>b.y)){labelY=yy;break}}placedPills.push({x:labelX,y:labelY,w:labelW,h:16});ctx.fillStyle=t.net_usd>=0?'#12372f':'#401f2b';ctx.fillRect(labelX,labelY,labelW,16);ctx.fillStyle=col;ctx.font='bold 10px ui-monospace,monospace';ctx.fillText(pnl,labelX+4,labelY+11);ctx.restore()}const pd=selectionDrag||pickDrag;if(pd){const x1=Math.max(L,Math.min(W-R,pd.startX)),x2=Math.max(L,Math.min(W-R,pd.currentX));ctx.fillStyle='#6b9cff33';ctx.fillRect(Math.min(x1,x2),T,Math.abs(x2-x1),H-T-B);ctx.strokeStyle='#8db3ff';ctx.setLineDash([5,3]);ctx.strokeRect(Math.min(x1,x2),T,Math.abs(x2-x1),H-T-B);ctx.setLineDash([])}if(hover){const idx=Math.round(s+(hover.x-L)/pw*n-.5);if(idx>=s&&idx<s+n){const c=chartBars[idx],yy=hover.y;ctx.strokeStyle='#a9bad4';ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(hover.x,T);ctx.lineTo(hover.x,H-B);ctx.stroke();ctx.setLineDash([]);$('readout').textContent=`${utc(c[0],true)} (زمان خام) · O ${fmt(c[1],2)} H ${fmt(c[2],2)} L ${fmt(c[3],2)} C ${fmt(c[4],2)} · spread(last) ${fmt(c[5],2)}`}}}
+function draw(){const W=canvas.clientWidth,H=canvas.clientHeight;ctx.clearRect(0,0,W,H);if(!chartBars.length){ctx.fillStyle='#8394ae';ctx.font='14px Tahoma';ctx.textAlign='center';ctx.fillText('تیک محلی یافت نشد؛ تشخیص داده و سرور را روی رایانهٔ دارای فایل اجرا کن',W/2,H/2);return}view.count=Math.max(20,Math.min(chartBars.length,view.count||300));view.start=Math.max(0,Math.min(chartBars.length-view.count,view.start));const s=view.start,n=view.count,vis=chartBars.slice(s,s+n);let lo=Math.min(...vis.map(c=>c[3])),hi=Math.max(...vis.map(c=>c[2]));for(const t of chartTrades){const idx=barIndexFor(t.candle_ts);if(idx>=s&&idx<s+n){lo=Math.min(lo,t.entry,t.exit,t.stop);hi=Math.max(hi,t.entry,t.exit,t.stop)}}const pad=(hi-lo)*.08||.5;lo-=pad;hi+=pad;const L=8,R=72,T=14,B=27,pw=W-L-R,ph=H-T-B,x=i=>L+(i-s+.5)*pw/n,y=p=>T+(hi-p)*ph/(hi-lo);ctx.font='10px ui-monospace,monospace';ctx.textAlign='left';ctx.fillStyle='#94a6c2';ctx.strokeStyle='#25344e';for(let g=0;g<=5;g++){const p=lo+(hi-lo)*g/5,yy=y(p);ctx.beginPath();ctx.moveTo(L,yy);ctx.lineTo(W-R,yy);ctx.stroke();ctx.fillText(p.toFixed(2),W-R+6,yy+3)}const step=Math.max(1,Math.floor(n/7));for(let i=s;i<s+n;i+=step){ctx.fillStyle='#8294af';ctx.fillText(utc(chartBars[i][0]).slice(5,16),x(i)-30,H-7)}const cw=Math.max(1,pw/n*.64);for(let i=s;i<s+n;i++){const c=chartBars[i],up=c[4]>=c[1],col=up?'#27d5a0':'#ff667f',xx=x(i);ctx.strokeStyle=col;ctx.beginPath();ctx.moveTo(xx,y(c[2]));ctx.lineTo(xx,y(c[3]));ctx.stroke();ctx.fillStyle=col;const y1=y(c[1]),y2=y(c[4]);ctx.fillRect(xx-cw/2,Math.min(y1,y2),cw,Math.max(1,Math.abs(y2-y1)))}if(hiLight){const bi=barIndexFor(hiLight.ts);if(bi>=s&&bi<s+n){const hx=x(bi),hw=Math.max(4,pw/n*.92);ctx.fillStyle='rgba(245,196,81,.25)';ctx.fillRect(hx-hw/2,T,hw,H-T-B);ctx.strokeStyle='#f5c451';ctx.lineWidth=2;ctx.strokeRect(hx-hw/2,T,hw,H-T-B);ctx.lineWidth=1}}const placedPills=[];for(let i=0;i<chartTrades.length;i++){const t=chartTrades[i],idx=barIndexFor(t.candle_ts);if(idx<s||idx>=s+n)continue;const entryX=xForTime(t.entry_ts,idx,L,s,n,pw),exitX=xForTime(t.exit_ts,idx,L,s,n,pw),entryY=y(t.entry),exitY=y(t.exit),col=t.net_usd>=0?'#27d5a0':'#ff667f';ctx.save();ctx.strokeStyle=col;ctx.lineWidth=i===selectedTrade?2.4:1.4;ctx.setLineDash([4,3]);ctx.beginPath();ctx.moveTo(entryX,entryY);ctx.lineTo(exitX,exitY);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=col;ctx.beginPath();ctx.arc(entryX,entryY,i===selectedTrade?5:3.5,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(exitX,exitY,i===selectedTrade?5:3.5,0,Math.PI*2);ctx.stroke();ctx.strokeStyle='#f5c451';ctx.setLineDash([2,2]);ctx.beginPath();ctx.moveTo(entryX,y(t.stop));ctx.lineTo(exitX,y(t.stop));ctx.stroke();ctx.setLineDash([]);ctx.font='bold 9px ui-monospace,monospace';ctx.fillStyle='#eaf1ff';ctx.direction='ltr';ctx.fillText('IN',Math.max(L,entryX-6),Math.max(T+10,entryY-8));ctx.fillText('OUT',Math.max(L,exitX-10),Math.min(H-B-2,exitY+13));const pnl=money(t.net_usd),labelW=ctx.measureText(pnl).width+8,labelX=Math.max(L,Math.min(W-R-labelW,exitX+5));let labelY=Math.max(T+2,Math.min(H-B-17,exitY-20));for(const off of[0,18,36,54,-18,-36,-54]){const yy=Math.max(T+2,Math.min(H-B-17,exitY-20+off));if(!placedPills.some(b=>labelX<b.x+b.w&&labelX+labelW>b.x&&yy<b.y+b.h&&yy+16>b.y)){labelY=yy;break}}placedPills.push({x:labelX,y:labelY,w:labelW,h:16});ctx.fillStyle=t.net_usd>=0?'#12372f':'#401f2b';ctx.fillRect(labelX,labelY,labelW,16);ctx.fillStyle=col;ctx.font='bold 10px ui-monospace,monospace';ctx.fillText(pnl,labelX+4,labelY+11);ctx.restore()}
+  if(selectedChildTrade>=0&&childTrades&&childTrades[selectedChildTrade]){
+    const t=childTrades[selectedChildTrade],idx=barIndexFor(t.candle_ts);
+    if(idx>=s&&idx<s+n){
+      const entryX=xForTime(t.entry_ts,idx,L,s,n,pw),exitX=xForTime(t.exit_ts,idx,L,s,n,pw),entryY=y(t.entry),exitY=y(t.exit);
+      const col=t.net_usd>=0?'#27d5a0':'#ff667f';
+      ctx.save();
+      ctx.strokeStyle=col;ctx.lineWidth=2.6;ctx.setLineDash([6,3]);
+      ctx.beginPath();ctx.moveTo(entryX,entryY);ctx.lineTo(exitX,exitY);ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle=col;
+      ctx.beginPath();ctx.arc(entryX,entryY,5,0,Math.PI*2);ctx.fill();
+      ctx.beginPath();ctx.arc(exitX,exitY,5,0,Math.PI*2);ctx.fill();
+      ctx.font='bold 10px ui-monospace,monospace';ctx.direction='ltr';ctx.textAlign='center';
+      ctx.fillText('فرزند #'+(selectedChildTrade+1),(entryX+exitX)/2,Math.max(T+12,Math.min(entryY,exitY)-9));
+      ctx.restore();
+    }
+  }
+  const pd=selectionDrag||pickDrag;if(pd){const x1=Math.max(L,Math.min(W-R,pd.startX)),x2=Math.max(L,Math.min(W-R,pd.currentX));ctx.fillStyle='#6b9cff33';ctx.fillRect(Math.min(x1,x2),T,Math.abs(x2-x1),H-T-B);ctx.strokeStyle='#8db3ff';ctx.setLineDash([5,3]);ctx.strokeRect(Math.min(x1,x2),T,Math.abs(x2-x1),H-T-B);ctx.setLineDash([])}if(hover){const idx=Math.round(s+(hover.x-L)/pw*n-.5);if(idx>=s&&idx<s+n){const c=chartBars[idx],yy=hover.y;ctx.strokeStyle='#a9bad4';ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(hover.x,T);ctx.lineTo(hover.x,H-B);ctx.stroke();ctx.setLineDash([]);$('readout').textContent=`${utc(c[0],true)} (زمان خام) · O ${fmt(c[1],2)} H ${fmt(c[2],2)} L ${fmt(c[3],2)} C ${fmt(c[4],2)} · spread(last) ${fmt(c[5],2)}`}}}
 canvas.addEventListener('mousemove',e=>{const r=canvas.getBoundingClientRect();if(selectionDrag){selectionDrag.currentX=e.clientX-r.left;draw();return}if(pickDrag){pickDrag.currentX=e.clientX-r.left;draw();return}if(drag){const dx=e.clientX-drag.x;view.start=drag.start-Math.round(dx/Math.max(1,canvas.clientWidth/view.count));draw()}else{hover={x:e.clientX-r.left,y:e.clientY-r.top};draw()}});canvas.addEventListener('mouseleave',()=>{hover=null;$('readout').textContent='';draw()});canvas.addEventListener('mousedown',e=>{if(pickMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;pickDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}if(selectionMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;selectionDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}drag={x:e.clientX,start:view.start}});window.addEventListener('mouseup',e=>{if(pickDrag){const pd=pickDrag;pickDrag=null;setPickMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-pd.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));finishPick(toIndex(pd.startX),toIndex(endX));draw();return}if(selectionDrag){const selection=selectionDrag;selectionDrag=null;setSelectionMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-selection.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));loadSelection(toIndex(selection.startX),toIndex(endX));draw();return}drag=null});canvas.addEventListener('wheel',e=>{if(!chartBars.length)return;e.preventDefault();const old=view.count,frac=(e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth;const anchor=view.start+frac*old;view.count=Math.round(old*(e.deltaY>0?1.25:.8));view.count=Math.max(20,Math.min(chartBars.length,view.count));view.start=Math.round(anchor-frac*view.count);draw()},{passive:false});canvas.addEventListener('click',e=>{if(ignoreNextCanvasClick){ignoreNextCanvasClick=false;return}if(!chartTrades.length)return;const r=canvas.getBoundingClientRect(),s=view.start,n=view.count,L=8,R=72,pw=canvas.clientWidth-L-R;let best=-1,dist=Infinity;chartTrades.forEach((t,i)=>{const idx=barIndexFor(t.candle_ts);if(idx<s||idx>=s+n)return;const xx=L+(idx-s+.5)*pw/n, d=Math.abs(e.clientX-r.left-xx);if(d<dist){best=i;dist=d}});if(best>=0&&dist<Math.max(14,pw/n))selectTrade(best)});
 loadStatus();resize();
 </script>
