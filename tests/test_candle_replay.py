@@ -1868,6 +1868,35 @@ def test_cross_mode_child_trade():
     assert r["child_trades"] == []
 
 
+def test_trade_entry_ma3_stats():
+    """«واریانس و انحراف معیار MA3 در نقطهٔ ورود» are stamped on every trade row
+    (engine-side, over the full tick stream) using the two MA3 windows."""
+    mids = [100, 99.8, 99.6, 99.5, 99.5, 99.7, 100.0, 99.5, 98.5, 97.0]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.0, cfar_window=3, cfar_guard=0, cfar_alpha=1.5,
+                slope_mode="ma", ma_period=2, ma_exit_period=3,
+                direction_lookback_ticks=2, cross_mode=True)
+    r = replay_tick_stream(ticks, **base, child_trade_on=True,
+                           child_profit_ticks=1, child_profit_usd=0.1,
+                           ma3_period=2, ma3_var_period=2)
+    p0, p1 = r["trades"]
+    # parent enters at tick 5: MA3 = (ma3(4)+ma3(5))/2 series -> var 0.0025, sd 0.05
+    assert p0["entry_ma3"] == 99.55
+    assert p0["entry_ma3_var"] == 0.0025
+    assert p0["entry_ma3_sd"] == 0.05
+    assert p1["entry_ma3_var"] == 0.140625 and p1["entry_ma3_sd"] == 0.375
+    c0, c1 = r["child_trades"]
+    # the child stamp is taken at the child's own entry tick, not the parent's
+    assert c0["entry_ma3"] == 99.725
+    assert c0["entry_ma3_var"] == 0.015625 and c0["entry_ma3_sd"] == 0.125
+    assert c1["entry_ma3_var"] == 0.390625 and c1["entry_ma3_sd"] == 0.625
+    for row in r["trades"] + r["child_trades"]:
+        assert abs(row["entry_ma3_sd"] ** 2 - row["entry_ma3_var"]) < 1e-9
+    # with the default 20/20 windows this short series has no MA3 values yet
+    r = replay_tick_stream(ticks, **base)
+    assert all(t["entry_ma3_var"] is None and t["entry_ma3_sd"] is None for t in r["trades"])
+
+
 def test_same_direction_stream_runs_with_its_own_settings():
     """«معاملات هم‌جهت»: a third independent stream (same_settings) — its trades are
     labelled stream 'same' and follow their own MA/CFAR numbers."""

@@ -91,6 +91,8 @@ def _parse_settings(payload: dict) -> dict:
         "child_trade_on": bool(payload.get("child_trade_on", False)),
         "child_profit_ticks": (int(payload["child_profit_ticks"]) if payload.get("child_profit_ticks") is not None else None),
         "child_profit_usd": (float(payload["child_profit_usd"]) if payload.get("child_profit_usd") is not None else None),
+        "ma3_period": int(payload.get("ma3_period") or 20),
+        "ma3_var_period": int(payload.get("ma3_var_period") or 20),
         "ma_grad_min": (float(payload["ma_grad_min"]) if payload.get("ma_grad_min") is not None else None),
         "ma_grad_max": (float(payload["ma_grad_max"]) if payload.get("ma_grad_max") is not None else None),
         "ma_cfar_max_diff": (float(payload["ma_cfar_max_diff"]) if payload.get("ma_cfar_max_diff") is not None else None),

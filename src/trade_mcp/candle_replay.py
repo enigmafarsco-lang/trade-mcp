@@ -654,6 +654,8 @@ def replay_tick_stream(
     child_trade_on: bool = False,
     child_profit_ticks: int | None = None,
     child_profit_usd: float | None = None,
+    ma3_period: int = 20,
+    ma3_var_period: int = 20,
     ma2_cfar_diff_min: float | None = None,
     ma2_cfar_diff_max: float | None = None,
     stop_loss_usd: float | None = None,
@@ -804,6 +806,13 @@ def replay_tick_stream(
             raise ValueError("child_profit_usd must be a number >= 0 or None") from exc
         if child_profit_usd != child_profit_usd or child_profit_usd < 0:
             raise ValueError("child_profit_usd must be a number >= 0 or None")
+    try:
+        ma3_period = int(ma3_period)
+        ma3_var_period = int(ma3_var_period)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("ma3_period and ma3_var_period must be integers >= 2") from exc
+    if ma3_period < 2 or ma3_var_period < 2:
+        raise ValueError("ma3_period and ma3_var_period must be integers >= 2")
     if not isinstance(cross_mode, bool):
         raise ValueError("cross_mode must be a boolean")
     if not ticks:
@@ -829,6 +838,7 @@ def replay_tick_stream(
                     entry_ma_grad: float | None = None,
                     exit_ma_grad: float | None = None) -> None:
         nonlocal child_open
+        _m3, _v3, _s3 = _ma3_stats_at(entry_pos)
         move = (float(exit_price) - entry_price) * (1 if side == "buy" else -1)
         gross_usd = move * usd_per_price_unit_per_lot * lot
         commission = commission_round_turn_per_lot * lot
@@ -878,8 +888,13 @@ def replay_tick_stream(
             "child_trade_on": child_trade_on,
             "child_profit_ticks": child_profit_ticks,
             "child_profit_usd": child_profit_usd,
+            "ma3_period": ma3_period,
+            "ma3_var_period": ma3_var_period,
             "entry_instant_speed": None, "entry_avg_speed": None,
             "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
+            "entry_ma3": round(_m3, 5) if _m3 is not None else None,
+            "entry_ma3_var": round(_v3, 8) if _v3 is not None else None,
+            "entry_ma3_sd": round(_s3, 8) if _s3 is not None else None,
         })
         if child_open is not None:
             # «معامله فرزند»: closes at the same moment, price and reason as
@@ -889,6 +904,7 @@ def replay_tick_stream(
             _cg = _cm * usd_per_price_unit_per_lot * lot
             _cc = commission_round_turn_per_lot * lot
             _crisk = abs(_c["price"] - stop) * usd_per_price_unit_per_lot * lot
+            _m3c, _v3c, _s3c = _ma3_stats_at(_c["pos"])
             _crow = dict(trades[-1])
             _crow.update({
                 "id": len(child_trades) + 1,
@@ -906,6 +922,9 @@ def replay_tick_stream(
                 "net_usd": round(_cg - _cc, 4),
                 "initial_risk_usd": round(_crisk, 4),
                 "r_multiple": round((_cg - _cc) / _crisk, 4) if _crisk > 0 else None,
+                "entry_ma3": round(_m3c, 5) if _m3c is not None else None,
+                "entry_ma3_var": round(_v3c, 8) if _v3c is not None else None,
+                "entry_ma3_sd": round(_s3c, 8) if _s3c is not None else None,
             })
             child_trades.append(_crow)
             child_open = None
@@ -935,6 +954,23 @@ def replay_tick_stream(
         if j < p_len - 1:
             return None
         return (_pre[j + 1] - _pre[j + 1 - p_len]) / p_len
+
+    def _ma3_stats_at(j: int) -> tuple[float | None, float | None, float | None]:
+        # (MA3, population variance of the MA3 chart over ma3_var_period,
+        # standard deviation) ending at tick j — «واریانس و انحراف معیار MA3»
+        if j < ma3_period - 1 + ma3_var_period - 1:
+            return None, None, None
+        s1 = 0.0
+        s2 = 0.0
+        for k in range(j - ma3_var_period + 1, j + 1):
+            v = _ma_at(k, ma3_period)
+            if v is None:
+                return None, None, None
+            s1 += v
+            s2 += v * v
+        m = s1 / ma3_var_period
+        var = max(0.0, s2 / ma3_var_period - m * m)
+        return m, var, var ** 0.5
 
     for i, tick in enumerate(ticks):
         ref = thr[i]
@@ -1696,6 +1732,8 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "child_trade_on": bool(settings.get("child_trade_on", False)),
         "child_profit_ticks": (int(settings["child_profit_ticks"]) if settings.get("child_profit_ticks") is not None else None),
         "child_profit_usd": (float(settings["child_profit_usd"]) if settings.get("child_profit_usd") is not None else None),
+        "ma3_period": int(settings.get("ma3_period") or 20),
+        "ma3_var_period": int(settings.get("ma3_var_period") or 20),
         "ma_exit_grad_min": (float(settings["ma_exit_grad_min"]) if settings.get("ma_exit_grad_min") is not None else None),
         "ma_exit_gate_on": bool(settings.get("ma_exit_gate_on", False)),
         "ma_exit_grad_lookback": (int(settings["ma_exit_grad_lookback"]) if settings.get("ma_exit_grad_lookback") is not None else None),
