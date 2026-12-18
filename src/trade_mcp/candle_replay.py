@@ -651,6 +651,9 @@ def replay_tick_stream(
     ma_diff_min: float | None = None,
     ma_diff_exit_min: float | None = None,
     ma_grad_flip_ticks: int | None = None,
+    child_trade_on: bool = False,
+    child_profit_ticks: int | None = None,
+    child_profit_usd: float | None = None,
     ma2_cfar_diff_min: float | None = None,
     ma2_cfar_diff_max: float | None = None,
     stop_loss_usd: float | None = None,
@@ -787,6 +790,20 @@ def replay_tick_stream(
             raise ValueError("ma_grad_flip_ticks must be an integer >= 1 or None") from exc
         if ma_grad_flip_ticks < 1:
             raise ValueError("ma_grad_flip_ticks must be an integer >= 1 or None")
+    if child_profit_ticks is not None:
+        try:
+            child_profit_ticks = int(child_profit_ticks)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("child_profit_ticks must be an integer >= 1 or None") from exc
+        if child_profit_ticks < 1:
+            raise ValueError("child_profit_ticks must be an integer >= 1 or None")
+    if child_profit_usd is not None:
+        try:
+            child_profit_usd = float(child_profit_usd)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("child_profit_usd must be a number >= 0 or None") from exc
+        if child_profit_usd != child_profit_usd or child_profit_usd < 0:
+            raise ValueError("child_profit_usd must be a number >= 0 or None")
     if not isinstance(cross_mode, bool):
         raise ValueError("cross_mode must be a boolean")
     if not ticks:
@@ -801,6 +818,8 @@ def replay_tick_stream(
         thr = compute_cfar_thresholds(ticks, window=cfar_window, guard=cfar_guard, alpha=cfar_alpha)
     exit_thr = cfar_exit_diff_threshold if cfar_exit_diff_threshold is not None else cfar_diff_threshold
     trades: list[dict[str, Any]] = []
+    child_trades: list[dict[str, Any]] = []
+    child_open: dict[str, Any] | None = None
 
     def close_trade(entry_tick: Tick, entry_price: float, entry_pos: int, side: str,
                     stop: float, exit_tick: Tick, exit_price: float, reason: str,
@@ -809,6 +828,7 @@ def replay_tick_stream(
                     exit_ma: float | None = None,
                     entry_ma_grad: float | None = None,
                     exit_ma_grad: float | None = None) -> None:
+        nonlocal child_open
         move = (float(exit_price) - entry_price) * (1 if side == "buy" else -1)
         gross_usd = move * usd_per_price_unit_per_lot * lot
         commission = commission_round_turn_per_lot * lot
@@ -855,9 +875,40 @@ def replay_tick_stream(
             "ma_diff_min": ma_diff_min,
             "ma_diff_exit_min": ma_diff_exit_min,
             "ma_grad_flip_ticks": ma_grad_flip_ticks,
+            "child_trade_on": child_trade_on,
+            "child_profit_ticks": child_profit_ticks,
+            "child_profit_usd": child_profit_usd,
             "entry_instant_speed": None, "entry_avg_speed": None,
             "speed_lookback_ticks": None, "body_at_entry": None, "body_ratio_at_entry": None,
         })
+        if child_open is not None:
+            # «معامله فرزند»: closes at the same moment, price and reason as
+            # its parent trade («همزمان با معامله اول تمام بشه»)
+            _c = child_open
+            _cm = (float(exit_price) - _c["price"]) * (1 if side == "buy" else -1)
+            _cg = _cm * usd_per_price_unit_per_lot * lot
+            _cc = commission_round_turn_per_lot * lot
+            _crisk = abs(_c["price"] - stop) * usd_per_price_unit_per_lot * lot
+            _crow = dict(trades[-1])
+            _crow.update({
+                "id": len(child_trades) + 1,
+                "parent_id": trades[-1]["id"],
+                "candle_ts": (int(_c["tick"].ts) // timeframe_seconds) * timeframe_seconds,
+                "entry_ts": _c["tick"].ts,
+                "entry": round(_c["price"], 5),
+                "entry_tick_index": _c["pos"],
+                "entry_momentum": _c.get("momentum", 0.0),
+                "entry_gradient": round(_c["grad"], 5) if _c.get("grad") is not None else None,
+                "entry_ma_slope": round(_c["ma_slope"], 5) if _c.get("ma_slope") is not None else None,
+                "entry_ma_grad": round(_c["ma_grad"], 5) if _c.get("ma_grad") is not None else None,
+                "gross_usd": round(_cg, 4),
+                "commission_usd": round(_cc, 4),
+                "net_usd": round(_cg - _cc, 4),
+                "initial_risk_usd": round(_crisk, 4),
+                "r_multiple": round((_cg - _cc) / _crisk, 4) if _crisk > 0 else None,
+            })
+            child_trades.append(_crow)
+            child_open = None
 
     open_tick: Tick | None = None
     open_price = 0.0
@@ -964,6 +1015,23 @@ def replay_tick_stream(
                                     tick.bid if side == "buy" else tick.ask, "ma_diff_exit", entry_momentum,
                                     grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
                         open_tick = None
+                    if (
+                        open_tick is not None and child_trade_on
+                        and child_profit_ticks is not None and child_profit_usd is not None
+                        and child_open is None
+                    ):
+                        # «معامله فرزند»: after a total of N points since trade
+                        # start, once its profit exceeds the box, open a child
+                        # trade inside this one (it closes with the parent)
+                        _cpx = tick.bid if side == "buy" else tick.ask
+                        _cnet = ((_cpx - open_price) * (1 if side == "buy" else -1)) * usd_per_price_unit_per_lot * lot - commission_round_turn_per_lot * lot
+                        if (i - open_pos) >= child_profit_ticks and _cnet > child_profit_usd:
+                            child_open = {
+                                "tick": tick,
+                                "price": (tick.ask if side == "buy" else tick.bid),
+                                "pos": i, "momentum": ma_grad if ma_grad is not None else 0.0,
+                                "grad": grad, "ma_slope": ma_slope, "ma_grad": ma_grad,
+                            }
                 elif (
                     pending_armed and (ma_diff_min is None or _diff_now > ma_diff_min)
                     and ma_grad is not None and ma_grad != 0
@@ -1172,7 +1240,8 @@ def replay_tick_stream(
         close_trade(open_tick, open_price, open_pos, side, stop, last,
                     last.bid if side == "buy" else last.ask, "data_end", entry_momentum,
                     last_grad, entry_grad_val, entry_ma_val, last_ma_slope_x, entry_ma_grad_val, last_ma_grad_x)
-    return {"trades": trades, "summary": _summary(trades)}
+    return {"trades": trades, "summary": _summary(trades),
+            "child_trades": child_trades, "child_summary": _summary(child_trades)}
 
 
 def replay_one_candle(
@@ -1624,6 +1693,9 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma_diff_min": (float(settings["ma_diff_min"]) if settings.get("ma_diff_min") is not None else None),
         "ma_diff_exit_min": (float(settings["ma_diff_exit_min"]) if settings.get("ma_diff_exit_min") is not None else None),
         "ma_grad_flip_ticks": (int(settings["ma_grad_flip_ticks"]) if settings.get("ma_grad_flip_ticks") is not None else None),
+        "child_trade_on": bool(settings.get("child_trade_on", False)),
+        "child_profit_ticks": (int(settings["child_profit_ticks"]) if settings.get("child_profit_ticks") is not None else None),
+        "child_profit_usd": (float(settings["child_profit_usd"]) if settings.get("child_profit_usd") is not None else None),
         "ma_exit_grad_min": (float(settings["ma_exit_grad_min"]) if settings.get("ma_exit_grad_min") is not None else None),
         "ma_exit_gate_on": bool(settings.get("ma_exit_gate_on", False)),
         "ma_exit_grad_lookback": (int(settings["ma_exit_grad_lookback"]) if settings.get("ma_exit_grad_lookback") is not None else None),
@@ -1671,6 +1743,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
         # candles below are display-only and no candle/window rule applies.
         streams: dict[str, Any] = {"tick": None, "speed": None, "same": None, "cross": None}
         merged_trades: list[dict[str, Any]] = []
+        merged_child_trades: list[dict[str, Any]] = []
         if tick_enabled:
             tick_result = replay_tick_stream(ticks, **_tick_stream_kwargs(settings), timeframe_seconds=seconds)
             streams["tick"] = tick_result["summary"]
@@ -1690,6 +1763,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             cross_result = replay_tick_stream(ticks, **_tick_stream_kwargs(cross_cfg), timeframe_seconds=seconds)
             streams["cross"] = cross_result["summary"]
             merged_trades.extend({**trade, "stream": "cross"} for trade in cross_result["trades"])
+            merged_child_trades.extend({**trade, "stream": "cross"} for trade in cross_result.get("child_trades", []))
         merged_trades.sort(key=lambda trade: float(trade.get("entry_ts") or 0.0))
         for body_model in ("absolute", "range_ratio"):
             for stop_model in ("bar_extreme", "prior_atr"):
@@ -1698,6 +1772,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
                     "stop_model": stop_model,
                     "summary": streams["tick"] if streams["tick"] is not None else (streams["speed"] if streams["speed"] is not None else (streams["same"] if streams["same"] is not None else (streams["cross"] or {}))),
                     "trades": merged_trades if not variants else [],
+                    "child_trades": merged_child_trades if not variants else [],
                 })
     else:
         for body_model in ("absolute", "range_ratio"):

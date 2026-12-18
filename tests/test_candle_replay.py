@@ -1834,6 +1834,40 @@ def test_cross_mode_ma_grad_flip_exit():
     assert got == [(9, "buy", 1700000016, "ma_cross"), (16, "sell", 1700000020, "data_end")]
 
 
+def test_cross_mode_child_trade():
+    """«معامله فرزند»: after N points since trade start, once the trade's
+    profit exceeds the box a child trade opens inside it and closes together
+    with the parent (same exit tick, price and reason)."""
+    mids = [100, 99.8, 99.6, 99.5, 99.5, 99.7, 100.0, 99.5, 98.5, 97.0]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.0, cfar_window=3, cfar_guard=0, cfar_alpha=1.5,
+                slope_mode="ma", ma_period=2, ma_exit_period=3,
+                direction_lookback_ticks=2, cross_mode=True)
+    r = replay_tick_stream(ticks, **base, child_trade_on=True,
+                           child_profit_ticks=1, child_profit_usd=0.1)
+    got = [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"], t["net_usd"]) for t in r["trades"]]
+    assert got == [(5, "buy", 1700000008, "ma_cross", -1.24), (8, "sell", 1700000009, "data_end", 1.46)]
+    kids = [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"], t["net_usd"], t["parent_id"])
+            for t in r["child_trades"]]
+    # child 1 opens at tick 6 (after 1 point the parent's profit passed 0.1)
+    # and closes at tick 8 together with its parent ('ma_cross')
+    assert kids == [(6, "buy", 1700000008, "ma_cross", -1.54, 1),
+                    (9, "sell", 1700000009, "data_end", -0.04, 2)]
+    assert r["child_summary"]["trades"] == 2
+    # disabled: no children and the parents are unchanged
+    r = replay_tick_stream(ticks, **base)
+    assert r["child_trades"] == []
+    assert [(t["entry_tick_index"], t["side"], t["exit_ts"], t["reason"], t["net_usd"]) for t in r["trades"]] == got
+    # the trades are never N=2 points old with enough profit -> no children
+    r = replay_tick_stream(ticks, **base, child_trade_on=True,
+                           child_profit_ticks=2, child_profit_usd=0.1)
+    assert r["child_trades"] == []
+    # threshold never exceeded -> no children
+    r = replay_tick_stream(ticks, **base, child_trade_on=True,
+                           child_profit_ticks=1, child_profit_usd=5.0)
+    assert r["child_trades"] == []
+
+
 def test_same_direction_stream_runs_with_its_own_settings():
     """«معاملات هم‌جهت»: a third independent stream (same_settings) — its trades are
     labelled stream 'same' and follow their own MA/CFAR numbers."""
