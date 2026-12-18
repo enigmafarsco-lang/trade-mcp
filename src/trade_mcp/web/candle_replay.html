@@ -467,13 +467,14 @@ function drawTickChart(ind){
   const q=pickQuotes;if(!q.length){x.fillStyle='#8394ae';x.font='13px Tahoma';x.textAlign='center';x.fillText('quote در این بازه نیست',w/2,h/2);return}
   const showMa3=Boolean($('ma3Show')&&$('ma3Show').checked),showVar=Boolean($('varShow')&&$('varShow').checked),showSd=Boolean($('sdShow')&&$('sdShow').checked);
   const showVarAxis=(showVar||showSd)&&!ind;
-  const L=ind?56:(showVarAxis?66:8),R=64,T=10,B=22,pw=Math.max(1,w-L-R),ph=Math.max(1,h-T-B);
+  const showGa=Boolean($('gradAvgShow')&&$('gradAvgShow').checked),showGaAbs=Boolean($('gradAbsShow')&&$('gradAbsShow').checked);
+  const L=ind?56:((showVarAxis||showGa||showGaAbs)?76:8),R=64,T=10,B=22,pw=Math.max(1,w-L-R),ph=Math.max(1,h-T-B);
   const mids=q.map(t=>(t.bid+t.ask)/2);
   const ma3N=Math.max(2,Number(dv('ma3N').value||20)),varN=Math.max(2,Number(dv('ma3VarN').value||20));
   const ma3Arr=new Array(mids.length).fill(null),varArr=new Array(mids.length).fill(null),sdArr=new Array(mids.length).fill(null);
   {let r3=0;for(let i=0;i<mids.length;i++){r3+=mids[i];if(i>=ma3N)r3-=mids[i-ma3N];if(i>=ma3N-1)ma3Arr[i]=r3/ma3N}}
   {let s1=0,s2=0;const wq=[];for(let i=0;i<mids.length;i++){const v3=ma3Arr[i];if(v3==null)continue;s1+=v3;s2+=v3*v3;wq.push(v3);if(wq.length>varN){const w0=wq.shift();s1-=w0;s2-=w0*w0}if(wq.length===varN){const m3=s1/varN;const vv=Math.max(0,s2/varN-m3*m3);varArr[i]=vv;sdArr[i]=Math.sqrt(vv)}}}
-  const gaW=Math.max(1,Number(dv('gradAvgN').value||50));const showGa=Boolean($('gradAvgShow')&&$('gradAvgShow').checked);const showGaAbs=Boolean($('gradAbsShow')&&$('gradAbsShow').checked);const mgArr=new Array(mids.length).fill(null),gaArr=new Array(mids.length).fill(null);{const _mn=Math.max(1,Number(dv('maN').value||20)),_gn=Math.max(1,Number(dv('ctDirN').value||4));let ra=0,rb=0;for(let i=0;i<mids.length;i++){ra+=mids[i];if(i>=_mn)ra-=mids[i-_mn];if(i>=_gn){rb+=mids[i-_gn];if(i>=_gn+_mn)rb-=mids[i-_gn-_mn]}if(i>=_mn-1+_gn)mgArr[i]=(ra-rb)/_mn}}{let rr=0;const wq=[];for(let i=0;i<mids.length;i++){const vv=mgArr[i];if(vv==null)continue;rr+=vv;wq.push(vv);if(wq.length>gaW){rr-=wq.shift()}if(wq.length===gaW){gaArr[i]=rr/gaW}}}
+  const gaW=Math.max(1,Number(dv('gradAvgN').value||50));const mgArr=new Array(mids.length).fill(null),gaArr=new Array(mids.length).fill(null);{const _mn=Math.max(1,Number(dv('maN').value||20)),_gn=Math.max(1,Number(dv('ctDirN').value||4));let ra=0,rb=0;for(let i=0;i<mids.length;i++){ra+=mids[i];if(i>=_mn)ra-=mids[i-_mn];if(i>=_gn){rb+=mids[i-_gn];if(i>=_gn+_mn)rb-=mids[i-_gn-_mn]}if(i>=_mn-1+_gn)mgArr[i]=(ra-rb)/_mn}}{let rr=0;const wq=[];for(let i=0;i<mids.length;i++){const vv=mgArr[i];if(vv==null)continue;rr+=vv;wq.push(vv);if(wq.length>gaW){rr-=wq.shift()}if(wq.length===gaW){gaArr[i]=rr/gaW}}}
   const RW=Math.max(2,Number(dv('cfarWindow').value||50));
   const RG=Math.max(0,Number(dv('cfarGuard').value||0));
   const RA=Math.max(0.1,Number(dv('cfarAlpha').value||3));
@@ -492,7 +493,7 @@ function drawTickChart(ind){
   if(!isFinite(vlo)){vlo=0;vhi=1}if(vhi-vlo<1e-12)vhi=vlo+1;
   const yv=vv=>T+(vhi-vv)/Math.max(1e-12,vhi-vlo)*ph;
   let gaAx=null;
-  if(showGa||showGaAbs){let glo=Infinity,ghi=-Infinity;for(let i=0;i<q.length;i++){const t=q[i];if(t.ts<a-1||t.ts>b+1)continue;const vv=gaArr[i];if(vv==null)continue;if(vv<glo)glo=vv;if(vv>ghi)ghi=vv}if(isFinite(glo)){const amax=Math.max(Math.abs(glo),Math.abs(ghi))||1;const yga=v=>T+ph/2-(v/(amax*1.1))*(ph/2);gaAx={yga,amax};x.textAlign='right';x.fillStyle='#ff8c1a';for(let k=0;k<=4;k++){const vv=-amax+2*amax*k/4;x.fillText(fmtAvg(vv),L-8,yga(vv)+3)}x.font='9px Tahoma';x.fillText('واحدِ متوسط گرادیان MA1 (ΔMA1 در '+gN+' تیک)',L-6,T-1);x.font='10px ui-monospace,monospace';x.textAlign='left'}}
+  if(showGa||showGaAbs){let glo=Infinity,ghi=-Infinity;for(let i=0;i<q.length;i++){const t=q[i];if(t.ts<a-1||t.ts>b+1)continue;const vv=gaArr[i];if(vv==null)continue;if(vv<glo)glo=vv;if(vv>ghi)ghi=vv}if(isFinite(glo)){const amax=Math.max(Math.abs(glo),Math.abs(ghi))||1;const yga=v=>T+ph/2-(v/(amax*1.1))*(ph/2);gaAx={yga,amax};x.textAlign='right';x.fillStyle='#ff8c1a';for(let k=0;k<=4;k++){const vv=-amax+2*amax*k/4;x.fillText(fmtAvg(vv),L-8,yga(vv)+3)}x.font='9px Tahoma';x.textAlign='left';x.fillText('واحدِ متوسط گرادیان MA1 (ΔMA1 در '+gN+' تیک) — مقیاس سمت چپ',2,T-1);x.font='10px ui-monospace,monospace';x.textAlign='left'}}
   x.strokeStyle='#25344e';x.fillStyle='#94a6c2';x.font='10px ui-monospace,monospace';x.textAlign='left';
   for(let g=0;g<=4;g++){const p=lo+(hi-lo)*g/4,yy=y(p);x.beginPath();x.moveTo(L,yy);x.lineTo(w-R,yy);x.stroke();x.fillText(p.toFixed(2),w-R+5,yy+3)}
   if(showVarAxis){x.textAlign='right';x.fillStyle='#c792ea';for(let g=0;g<=4;g++){const vv=vlo+(vhi-vlo)*g/4;x.fillText(fmtAd(vv),L-8,yv(vv)+3)}x.font='9px Tahoma';x.fillStyle='#8294af';x.fillText('واریانس/انحراف معیار',L-6,T-1);x.font='10px ui-monospace,monospace';x.textAlign='left'}
