@@ -97,6 +97,7 @@ def _parse_settings(payload: dict) -> dict:
         "ma_flip_entry_n": int(payload.get("ma_flip_entry_n") if payload.get("ma_flip_entry_n") is not None else 1),
         "ma_flip_entry_m": int(payload.get("ma_flip_entry_m") if payload.get("ma_flip_entry_m") is not None else 10),
         "ma_flip_entry_grad": float(payload.get("ma_flip_entry_grad") if payload.get("ma_flip_entry_grad") is not None else 0.0),
+        "ma_flip_entry_a": int(payload.get("ma_flip_entry_a") if payload.get("ma_flip_entry_a") is not None else 7),
         "ma_grad_min": (float(payload["ma_grad_min"]) if payload.get("ma_grad_min") is not None else None),
         "ma_grad_max": (float(payload["ma_grad_max"]) if payload.get("ma_grad_max") is not None else None),
         "ma_cfar_max_diff": (float(payload["ma_cfar_max_diff"]) if payload.get("ma_cfar_max_diff") is not None else None),

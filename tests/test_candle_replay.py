@@ -1929,7 +1929,7 @@ def test_ma_flip_entry_start():
     mids = [100, 99, 98, 97, 96, 97, 98, 99, 100, 101, 102]
     ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
     base = dict(cfar_diff_threshold=0.1, cross_mode=True, ma_period=2, ma_exit_period=3,
-                direction_lookback_ticks=1, ma_flip_entry=True)
+                direction_lookback_ticks=1, ma_flip_entry=True, ma_flip_entry_a=1)
 
     # MA1 flips up at tick 6; at tick 7 the accumulated MA1 gradient is 1.0
     r = replay_tick_stream(ticks, **base, ma_flip_entry_n=1, ma_flip_entry_m=5,
@@ -1977,3 +1977,23 @@ def test_ma_flip_entry_start():
     r = replay_tick_stream(ticks, **dict(base, ma_exit_period=20),
                            ma_flip_entry_n=1, ma_flip_entry_m=5, ma_flip_entry_grad=0.5)
     assert r["trades"] == []
+
+    # «تعداد نقاط جمع گرادیان برای تشخیص جهت (a)»: the direction is the sign of
+    # the sum of the last a per-tick MA1 gradients (MA1 now - MA1 a points ago)
+    r = replay_tick_stream(ticks, **dict(base, ma_flip_entry_a=3),
+                           ma_flip_entry_n=1, ma_flip_entry_m=5, ma_flip_entry_grad=0.5)
+    assert [(t["entry_tick_index"], t["side"]) for t in r["trades"]] == [(8, "buy")]
+    r = replay_tick_stream(ticks, **dict(base, ma_flip_entry_a=7),
+                           ma_flip_entry_n=1, ma_flip_entry_m=5, ma_flip_entry_grad=0.5)
+    assert r["trades"] == []  # no full direction change inside this stream
+
+    # with the flip-entry start the exit is «تغییر جهت گرادیان MA1 بعد از N نقطه»,
+    # never the MA1/MA2 cross («ma_cross»)
+    mids2 = [100, 99, 98, 97, 96, 97, 98, 99, 100, 101, 102, 101, 100, 99, 98, 97]
+    ticks2 = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids2)]
+    r = replay_tick_stream(ticks2, **base, ma_flip_entry_n=1, ma_flip_entry_m=5,
+                           ma_flip_entry_grad=0.5, ma_grad_flip_ticks=2)
+    assert [t["reason"] for t in r["trades"]] == ["ma_grad_flip", "data_end"]
+    assert r["trades"][0]["entry_tick_index"] == 7
+    assert r["trades"][0]["exit"] == 97.98
+    assert all(t["reason"] != "ma_cross" for t in r["trades"])

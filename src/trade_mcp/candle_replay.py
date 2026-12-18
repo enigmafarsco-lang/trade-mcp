@@ -660,6 +660,7 @@ def replay_tick_stream(
     ma_flip_entry_n: int = 1,
     ma_flip_entry_m: int = 10,
     ma_flip_entry_grad: float = 0.0,
+    ma_flip_entry_a: int = 7,
     ma2_cfar_diff_min: float | None = None,
     ma2_cfar_diff_max: float | None = None,
     stop_loss_usd: float | None = None,
@@ -711,10 +712,13 @@ def replay_tick_stream(
             ma_flip_entry_n = int(ma_flip_entry_n)
             ma_flip_entry_m = int(ma_flip_entry_m)
             ma_flip_entry_grad = float(ma_flip_entry_grad)
+            ma_flip_entry_a = int(ma_flip_entry_a)
         except (TypeError, ValueError) as exc:
-            raise ValueError("ma_flip_entry_n/m/grad must be numbers") from exc
+            raise ValueError("ma_flip_entry_n/m/grad/a must be numbers") from exc
         if ma_flip_entry_n < 1:
             raise ValueError("ma_flip_entry_n must be >= 1")
+        if ma_flip_entry_a < 1:
+            raise ValueError("ma_flip_entry_a must be >= 1")
         if ma_flip_entry_m < ma_flip_entry_n:
             raise ValueError("ma_flip_entry_m must be >= ma_flip_entry_n")
         if ma_flip_entry_grad < 0:
@@ -1035,8 +1039,18 @@ def replay_tick_stream(
             # it; the first point whose accumulated gradient exceeds the box G
             # starts a trade in the new direction. All other start parameters are
             # ignored; «معاملهٔ دوم» (child) keeps its own start parameters.
-            if ma_grad is not None and ma_grad != 0 and ma_now is not None:
-                _fd = 1 if ma_grad > 0 else -1
+            # «تاییدیهٔ جهت»: the direction of MA1 is the sign of the sum of its
+            # last a per-tick gradients (= MA1 now minus MA1 a points ago)
+            _fd = 0
+            if ma_now is not None and i >= ma_flip_entry_a:
+                _maA = _ma_at(i - ma_flip_entry_a)
+                if _maA is not None:
+                    _dir_sum = ma_now - _maA
+                    if _dir_sum > 0:
+                        _fd = 1
+                    elif _dir_sum < 0:
+                        _fd = -1
+            if _fd:
                 if flip_entry_dir is None:
                     flip_entry_dir = _fd  # first direction only seeds the tracker
                 elif _fd != flip_entry_dir:
@@ -1114,7 +1128,7 @@ def replay_tick_stream(
                                     grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
                         open_tick = None
                         flip_count = 0
-                    elif ma_diff_exit_min is not None and _diff_now < ma_diff_exit_min:
+                    elif (not ma_flip_entry) and ma_diff_exit_min is not None and _diff_now < ma_diff_exit_min:
                         close_trade(open_tick, open_price, open_pos, side, stop, tick,
                                     tick.bid if side == "buy" else tick.ask, "ma_diff_exit", entry_momentum,
                                     grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
@@ -1155,7 +1169,9 @@ def replay_tick_stream(
                     pending_armed = False
                 continue
             last_cross_sign = _ds
-            if open_tick is not None:
+            if open_tick is not None and not ma_flip_entry:
+                # «پایان معامله با گرادیان MA1»: with the flip-entry start the
+                # MA1/MA2 cross no longer closes the trade
                 close_trade(open_tick, open_price, open_pos, side, stop, tick,
                             tick.bid if side == "buy" else tick.ask, "ma_cross", entry_momentum,
                             grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
@@ -1811,6 +1827,7 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma_flip_entry_n": int(settings.get("ma_flip_entry_n") if settings.get("ma_flip_entry_n") is not None else 1),
         "ma_flip_entry_m": int(settings.get("ma_flip_entry_m") if settings.get("ma_flip_entry_m") is not None else 10),
         "ma_flip_entry_grad": float(settings.get("ma_flip_entry_grad") if settings.get("ma_flip_entry_grad") is not None else 0.0),
+        "ma_flip_entry_a": int(settings.get("ma_flip_entry_a") if settings.get("ma_flip_entry_a") is not None else 7),
         "ma_exit_grad_min": (float(settings["ma_exit_grad_min"]) if settings.get("ma_exit_grad_min") is not None else None),
         "ma_exit_gate_on": bool(settings.get("ma_exit_gate_on", False)),
         "ma_exit_grad_lookback": (int(settings["ma_exit_grad_lookback"]) if settings.get("ma_exit_grad_lookback") is not None else None),
