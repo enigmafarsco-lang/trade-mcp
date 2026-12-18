@@ -354,7 +354,7 @@
             <div id="reportOut"></div>
           </div>
           <div id="reportStats" class="tabpane">
-            <div class="subtle" style="margin:0 0 8px">نقاط شروع معامله‌ها با مقدار واریانس و انحراف معیار MA3 در همان نقطه (طبق بازه‌های تب «واریانس و انحراف معیار»). با رفتن به تب دیگر، جدول مخفی می‌شود.</div>
+            <div class="subtle" style="margin:0 0 8px">جدول کامل معامله‌ها: زمان ورود/خروج، جهت، قیمت ورود/خروج، دلیل، سود/زیان خالص، R و مدت معامله (تعداد تیک ثانیه‌ای که طول کشیده) به‌همراه واریانس و انحراف معیار MA3 در نقطهٔ ورود (طبق بازه‌های تب «واریانس و انحراف معیار»). با رفتن به تب دیگر، جدول مخفی می‌شود.</div>
             <div id="statsTable" class="table-wrap"><div class="empty">هنوز معامله‌ای ثبت نشده است.</div></div>
           </div>
         </div>
@@ -1071,11 +1071,12 @@ function renderReportStats(){
     if(bi<q.length-1&&Math.abs(q[bi+1].ts-ts)<Math.abs(q[bi].ts-ts))idx=bi+1;
     return idx;
   };
-  let h='<table><thead><tr><th>#</th><th>نوع</th><th>زمان ورود (خام)</th><th>جهت</th><th>ورود</th><th>واریانس</th><th>انحراف معیار</th></tr></thead><tbody>';
+  let h='<table><thead><tr><th>#</th><th>نوع</th><th>زمان ورود (خام)</th><th>زمان خروج (خام)</th><th>جهت</th><th>ورود</th><th>خروج</th><th>دلیل</th><th>سود/زیان (خالص)</th><th>R</th><th>مدت (تیک ثانیه)</th><th>واریانس</th><th>انحراف معیار</th></tr></thead><tbody>';
   rows.forEach((r,i)=>{
     const t=r.t,idx=lookup(Number(t.entry_ts));
     const vv=idx>=0?varArr[idx]:null,sdv=idx>=0?sdArr[idx]:null;
-    h+=`<tr><td>${i+1}</td><td>${r.kind}</td><td dir="ltr">${utc(t.entry_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${vv!=null?fmtAd(vv):'—'}</td><td>${sdv!=null?fmtAd(sdv):'—'}</td></tr>`;
+    const dur=Math.max(0,Math.round(Number(t.exit_ts||0)-Number(t.entry_ts||0)));
+    h+=`<tr><td>${i+1}</td><td>${r.kind}</td><td dir="ltr">${utc(t.entry_ts,true)}</td><td dir="ltr">${utc(t.exit_ts,true)}</td><td class="${t.side==='buy'?'positive':'negative'}">${t.side==='buy'?'BUY':'SELL'}</td><td>${fmt(t.entry,2)}</td><td>${fmt(t.exit,2)}</td><td>${reasonShort(t)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${fmt(t.r_multiple,2)}</td><td>${dur}</td><td>${vv!=null?fmtAd(vv):'—'}</td><td>${sdv!=null?fmtAd(sdv):'—'}</td></tr>`;
   });
   h+='</tbody></table>';
   box.innerHTML=h;
