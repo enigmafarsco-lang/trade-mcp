@@ -863,13 +863,13 @@ def replay_tick_stream(
         gross_usd = move * usd_per_price_unit_per_lot * lot
         commission = commission_round_turn_per_lot * lot
         net_usd = gross_usd - commission
-        initial_risk = abs(entry_price - stop) * usd_per_price_unit_per_lot * lot
+        initial_risk = abs(entry_price - stop) * usd_per_price_unit_per_lot * lot if stop is not None else 0.0
         trades.append({
             "id": len(trades) + 1,
             "candle_ts": (int(entry_tick.ts) // timeframe_seconds) * timeframe_seconds,
             "entry_ts": entry_tick.ts, "exit_ts": exit_tick.ts, "side": side,
             "invert_direction": invert_direction,
-            "entry": round(entry_price, 5), "stop": round(stop, 5), "exit": round(float(exit_price), 5),
+            "entry": round(entry_price, 5), "stop": round(stop, 5) if stop is not None else None, "exit": round(float(exit_price), 5),
             "reason": reason, "body_model": "tick_cfar", "stop_model": "tick_cfar",
             "gross_usd": round(gross_usd, 4), "commission_usd": round(commission, 4),
             "net_usd": round(net_usd, 4), "initial_risk_usd": round(initial_risk, 4),
@@ -1057,18 +1057,20 @@ def replay_tick_stream(
                     ma_flip_entry_n <= _fk <= ma_flip_entry_m
                     and flip_entry_dir * (ma_now - flip_entry_ma) > ma_flip_entry_grad
                 ):
-                    side = "buy" if flip_entry_dir > 0 else "sell"
-                    open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
-                    entry_momentum = ma_grad if ma_grad is not None else 0.0
-                    entry_grad_val = grad
-                    entry_ma_val = ma_slope
-                    entry_ma_grad_val = ma_grad
-                    entry_grad_x_val = ma_grad_x
-                    entry_sign = flip_entry_dir
-                    stop = _ma_at(i, exit_period) if cross_mode else ref
-                    flip_count = 0
-                    pending_armed = False
-                    flip_entry_active = False
+                    _flip_stop = _ma_at(i, exit_period) if cross_mode else ref
+                    if _flip_stop is not None:
+                        side = "buy" if flip_entry_dir > 0 else "sell"
+                        open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
+                        entry_momentum = ma_grad if ma_grad is not None else 0.0
+                        entry_grad_val = grad
+                        entry_ma_val = ma_slope
+                        entry_ma_grad_val = ma_grad
+                        entry_grad_x_val = ma_grad_x
+                        entry_sign = flip_entry_dir
+                        stop = _flip_stop
+                        flip_count = 0
+                        pending_armed = False
+                        flip_entry_active = False
         if cross_mode:
             # «معاملات کراس»: entry and exit at MA1/MA2 crossovers; the trade
             # direction comes from the MA1 gradient at trade start (the cross
@@ -1657,11 +1659,11 @@ def replay_one_candle(
         gross_usd = move * usd_per_price_unit_per_lot * lot
         commission = commission_round_turn_per_lot * lot
         net_usd = gross_usd - commission
-        initial_risk = abs(entry_price - stop) * usd_per_price_unit_per_lot * lot
+        initial_risk = abs(entry_price - stop) * usd_per_price_unit_per_lot * lot if stop is not None else 0.0
         trades.append({
             "id": len(trades) + 1, "candle_ts": candle.ts, "entry_ts": entry_tick.ts,
             "exit_ts": exit_tick.ts, "side": side, "entry": round(entry_price, 5),
-            "stop": round(stop, 5), "exit": round(float(exit_price), 5),
+            "stop": round(stop, 5) if stop is not None else None, "exit": round(float(exit_price), 5),
             "reason": reason, "body_model": body_model, "stop_model": stop_model,
             "gross_usd": round(gross_usd, 4), "commission_usd": round(commission, 4),
             "net_usd": round(net_usd, 4), "initial_risk_usd": round(initial_risk, 4),

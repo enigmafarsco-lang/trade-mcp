@@ -1966,3 +1966,14 @@ def test_ma_flip_entry_start():
         replay_tick_stream(ticks, **base, ma_flip_entry_n=0)
     with pytest.raises(ValueError):
         replay_tick_stream(ticks, **base, ma_flip_entry_n=3, ma_flip_entry_m=2)
+
+
+    # regression: a long MA2 window leaves the stop reference undefined while
+    # the flip window is live -> the entry waits for the stop line (or expires);
+    # it must never open with stop=None (used to crash with float - NoneType)
+    r = replay_tick_stream(ticks, **dict(base, ma_exit_period=10),
+                           ma_flip_entry_n=1, ma_flip_entry_m=5, ma_flip_entry_grad=0.5)
+    assert [(t["entry_tick_index"], t["stop"]) for t in r["trades"]] == [(9, 98.5)]
+    r = replay_tick_stream(ticks, **dict(base, ma_exit_period=20),
+                           ma_flip_entry_n=1, ma_flip_entry_m=5, ma_flip_entry_grad=0.5)
+    assert r["trades"] == []
