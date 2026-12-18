@@ -529,7 +529,7 @@ function drawTickChart(ind){
     for(let i=0;i<q.length;i++){const t=q[i];if(t.ts<a-1||t.ts>b+1)continue;const vv=ma3Arr[i];if(vv==null){st3=false;continue}
       const xx=X(t.ts),yy=y(vv);if(!st3){x.moveTo(xx,yy);st3=true}else x.lineTo(xx,yy)}
     x.stroke();x.lineWidth=1}
-  if(showVar||showSd){
+  if(showVar||showSd||showGa){
     const drawVs=(arr,col)=>{x.strokeStyle=col;x.lineWidth=1.6;x.beginPath();let stv=false;
       for(let i=0;i<q.length;i++){const t=q[i];if(t.ts<a-1||t.ts>b+1)continue;const vv=arr[i];if(vv==null){stv=false;continue}
         const xx=X(t.ts),yy=yv(vv);if(!stv){x.moveTo(xx,yy);stv=true}else x.lineTo(xx,yy)}
@@ -675,7 +675,7 @@ function drawTickChart(ind){
     x.restore();
     const hg=idx>=gN?hmid-(q[idx-gN].bid+q[idx-gN].ask)/2:null;
     let gTxt='';
-    if(showMa){let mg=mgArr[idx];let gXn=gN;{const _v=String(dv('maExitGradN').value||'').trim();if(_v!==''){const _n=Math.round(Number(_v));if(Number.isFinite(_n)&&_n>=1)gXn=_n}}let mx=null;if(idx>=maXN-1+gXn){let sx=0;for(let k=idx-maXN+1;k<=idx;k++)sx+=mids[k];let sw=0;for(let k=idx-gXn-maXN+1;k<=idx-gXn;k++)sw+=mids[k];mx=(sx-sw)/maXN}gTxt=(mg==null?'':` · گرادیان MA ${((mg>=0?'+':'')+fmtAvg(mg))}`)+(mx==null?'':` · گرادیان MA اتمام ${((mx>=0?'+':'')+fmtAvg(mx))}`)}
+    if(showMa){let mg=mgArr[idx];let gXn=gN;{const _v=String(dv('maExitGradN').value||'').trim();if(_v!==''){const _n=Math.round(Number(_v));if(Number.isFinite(_n)&&_n>=1)gXn=_n}}let mx=null;if(idx>=maXN-1+gXn){let sx=0;for(let k=idx-maXN+1;k<=idx;k++)sx+=mids[k];let sw=0;for(let k=idx-gXn-maXN+1;k<=idx-gXn;k++)sw+=mids[k];mx=(sx-sw)/maXN}gTxt=(mg==null?'':` · گرادیان MA ${((mg>=0?'+':'')+fmtAvg(mg))} |${fmtAvg(Math.abs(mg))}|`)+(mx==null?'':` · گرادیان MA اتمام ${((mx>=0?'+':'')+fmtAvg(mx))} |${fmtAvg(Math.abs(mx))}|`)}
     else{gTxt=hg==null?'':` · گرادیان ${((hg>=0?'+':'')+fmtAvg(hg))}`}
     let maNow=null;if(idx>=maN-1){let sa=0;for(let k=idx-maN+1;k<=idx;k++)sa+=mids[k];maNow=sa/maN}
     const maSig=dv('maSignalOn').checked&&maNow!=null;
@@ -686,7 +686,7 @@ function drawTickChart(ind){
       const cxN=Math.max(1,cxRaw===''?cN:Number(cxRaw));
       if(idx>=Math.max(cN,cxN)-1){let s1=0,s2=0;for(let k=idx-cN+1;k<=idx;k++)s1+=mids[k];for(let k=idx-cxN+1;k<=idx;k++)s2+=mids[k];crossTxt=` · |MA2−MA1| ${fmtAvg(Math.abs(s2/cxN-s1/cN))}`}
     }
-    let vsTxt='';if(showMa3&&ma3Arr[idx]!=null)vsTxt+=` · MA3 ${fmt(ma3Arr[idx],2)}`;if(showVar&&varArr[idx]!=null)vsTxt+=` · واریانس ${fmtAd(varArr[idx])}`;if(showSd&&sdArr[idx]!=null)vsTxt+=` · انحراف معیار ${fmtAd(sdArr[idx])}`;if(showGa&&gaArr[idx]!=null)vsTxt+=` · متوسط گرادیان MA1 ${((gaArr[idx]>=0?'+':'')+fmtAvg(gaArr[idx]))}`;
+    let vsTxt='';if(showMa3&&ma3Arr[idx]!=null)vsTxt+=` · MA3 ${fmt(ma3Arr[idx],2)}`;if(showVar&&varArr[idx]!=null)vsTxt+=` · واریانس ${fmtAd(varArr[idx])}`;if(showSd&&sdArr[idx]!=null)vsTxt+=` · انحراف معیار ${fmtAd(sdArr[idx])}`;if(showGa&&gaArr[idx]!=null)vsTxt+=` · متوسط گرادیان MA1 ${((gaArr[idx]>=0?'+':'')+fmtAvg(gaArr[idx]))} |${fmtAvg(Math.abs(gaArr[idx]))}|`;
     const txt=(ref==null?`تیک ${fmt(hmid,2)}${gTxt}`:(maSig?`تیک ${fmt(hmid,2)} · MA ${fmt(maNow,2)} · CFAR ${fmt(ref,2)} · اختلاف MA ${((maNow-ref)>=0?'+':'')+fmtAvg(maNow-ref)} $${gTxt}`:`تیک ${fmt(hmid,2)} · CFAR ${fmt(ref,2)} · اختلاف ${((hmid-ref)>=0?'+':'')+fmtAvg(hmid-ref)} $${gTxt}`))+vsTxt+crossTxt+snapNote;
     x.font='10px ui-monospace,monospace';x.textAlign='left';
     const tw=x.measureText(txt).width;
