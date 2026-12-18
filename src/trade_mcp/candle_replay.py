@@ -659,7 +659,6 @@ def replay_tick_stream(
     ma_flip_entry: bool = False,
     ma_flip_entry_n: int = 1,
     ma_flip_entry_m: int = 10,
-    ma_flip_entry_grad: float = 0.0,
     ma_flip_entry_a: int = 7,
     ma2_cfar_diff_min: float | None = None,
     ma2_cfar_diff_max: float | None = None,
@@ -711,18 +710,15 @@ def replay_tick_stream(
         try:
             ma_flip_entry_n = int(ma_flip_entry_n)
             ma_flip_entry_m = int(ma_flip_entry_m)
-            ma_flip_entry_grad = float(ma_flip_entry_grad)
             ma_flip_entry_a = int(ma_flip_entry_a)
         except (TypeError, ValueError) as exc:
-            raise ValueError("ma_flip_entry_n/m/grad/a must be numbers") from exc
+            raise ValueError("ma_flip_entry_n/m/a must be numbers") from exc
         if ma_flip_entry_n < 1:
             raise ValueError("ma_flip_entry_n must be >= 1")
         if ma_flip_entry_a < 1:
             raise ValueError("ma_flip_entry_a must be >= 1")
         if ma_flip_entry_m < ma_flip_entry_n:
             raise ValueError("ma_flip_entry_m must be >= ma_flip_entry_n")
-        if ma_flip_entry_grad < 0:
-            raise ValueError("ma_flip_entry_grad must be >= 0")
     if not cross_mode and cfar_diff_threshold <= 0:
         raise ValueError("cfar_diff_threshold must be > 0")
     if not cross_mode and cfar_exit_diff_threshold is not None:
@@ -967,12 +963,14 @@ def replay_tick_stream(
     last_cross_sign = 0
     pending_armed = False
     flip_count = 0
-    # «شروع معامله با تغییر جهت MA1» state: last MA1 direction seen plus the
-    # live flip point (tick index and MA1 value) whose n..m window is watched.
-    flip_entry_dir: int | None = None
+    # «شروع معامله با تغییر جهت MA1» state: the established MA1 gradient sign,
+    # the live change point whose n..m sign-vote window is watched, and the
+    # previous tick's gradient sign (for the «بعد از صفر شدن» trigger).
+    flip_last_sign = 0
     flip_entry_pos: int | None = None
-    flip_entry_ma: float | None = None
     flip_entry_active = False
+    flip_entry_votes = [0, 0]
+    _flip_prev_sg = 0
     mids_all = [(t.bid + t.ask) / 2.0 for t in ticks]
     _pre = [0.0]
     for _m in mids_all:
@@ -1034,57 +1032,81 @@ def replay_tick_stream(
             if _mx is not None and _mxg is not None:
                 ma_grad_x = _mx - _mxg
         if ma_flip_entry:
-            # «شروع معامله با تغییر جهت MA1»: on an MA1 direction change at tick
-            # f, watch the accumulated MA1 gradient from f for points n..m after
-            # it; the first point whose accumulated gradient exceeds the box G
-            # starts a trade in the new direction. All other start parameters are
-            # ignored; «معاملهٔ دوم» (child) keeps its own start parameters.
-            # «تاییدیهٔ جهت»: the direction of MA1 is the sign of the sum of its
-            # last a per-tick gradients (= MA1 now minus MA1 a points ago)
-            _fd = 0
-            if ma_now is not None and i >= ma_flip_entry_a:
-                _maA = _ma_at(i - ma_flip_entry_a)
-                if _maA is not None:
-                    _dir_sum = ma_now - _maA
-                    if _dir_sum > 0:
-                        _fd = 1
-                    elif _dir_sum < 0:
-                        _fd = -1
-            if _fd:
-                if flip_entry_dir is None:
-                    flip_entry_dir = _fd  # first direction only seeds the tracker
-                elif _fd != flip_entry_dir:
-                    flip_entry_dir = _fd  # direction change -> new flip point
+            # «شروع معامله با تغییر جهت MA1»: a change point («نقطهٔ تغییر جهت») is
+            # where the MA1 gradient reaches zero after a run («بعد از صفر شدن»)
+            # or turns to the opposite sign. From n to m points after it the sign
+            # of every tick's MA1 gradient is recorded; the sign with the most
+            # votes is the trade direction (entered as soon as it is certain, at
+            # the latest at m). If the a points before the change point already
+            # point that way («هم‌جهت بود یعنی تغییر جهت رخ نداده»), there is no
+            # trade. All other start parameters are ignored; «معاملهٔ دوم» (child)
+            # keeps its own start parameters.
+            _sg = 0
+            if ma_grad is not None:
+                _sg = 1 if ma_grad > 0 else (-1 if ma_grad < 0 else 0)
+            if not flip_entry_active:
+                if flip_last_sign == 0:
+                    if _sg:
+                        flip_last_sign = _sg  # first sign only seeds the tracker
+                elif (_sg == 0 and _flip_prev_sg != 0) or (_sg != 0 and _sg != flip_last_sign):
                     flip_entry_pos = i
-                    flip_entry_ma = ma_now
                     flip_entry_active = True
-            if (
-                flip_entry_active and open_tick is None
-                and flip_entry_pos is not None
-                and flip_entry_ma is not None
-                and ma_now is not None
-            ):
+                    flip_entry_votes = [0, 0]
+                    if _sg:
+                        flip_last_sign = _sg
+            elif _sg:
+                flip_last_sign = _sg
+            _flip_prev_sg = _sg
+            if flip_entry_active and flip_entry_pos is not None:
                 _fk = i - flip_entry_pos
                 if _fk > ma_flip_entry_m:
-                    flip_entry_active = False  # window missed: wait for a new flip
-                elif (
-                    ma_flip_entry_n <= _fk <= ma_flip_entry_m
-                    and flip_entry_dir * (ma_now - flip_entry_ma) > ma_flip_entry_grad
-                ):
-                    _flip_stop = _ma_at(i, exit_period) if cross_mode else ref
-                    if _flip_stop is not None:
-                        side = "buy" if flip_entry_dir > 0 else "sell"
-                        open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
-                        entry_momentum = ma_grad if ma_grad is not None else 0.0
-                        entry_grad_val = grad
-                        entry_ma_val = ma_slope
-                        entry_ma_grad_val = ma_grad
-                        entry_grad_x_val = ma_grad_x
-                        entry_sign = flip_entry_dir
-                        stop = _flip_stop
-                        flip_count = 0
-                        pending_armed = False
-                        flip_entry_active = False
+                    flip_entry_active = False  # window expired without a verdict
+                elif _fk >= ma_flip_entry_n:
+                    if _sg > 0:
+                        flip_entry_votes[0] += 1
+                    elif _sg < 0:
+                        flip_entry_votes[1] += 1
+                    _rem = ma_flip_entry_m - _fk
+                    _lead = 0
+                    if flip_entry_votes[0] > flip_entry_votes[1] + _rem:
+                        _lead = 1
+                    elif flip_entry_votes[1] > flip_entry_votes[0] + _rem:
+                        _lead = -1
+                    if _lead:
+                        # «a نقطه قبل از معامله»: the a points before the change
+                        # point must not already point the trade's way
+                        _bv = [0, 0]
+                        for _j in range(max(0, flip_entry_pos - ma_flip_entry_a), flip_entry_pos):
+                            if _j >= direction_lookback_ticks:
+                                _g1 = _ma_at(_j)
+                                _g0 = _ma_at(_j - direction_lookback_ticks)
+                                if _g1 is not None and _g0 is not None:
+                                    _gj = _g1 - _g0
+                                    if _gj > 0:
+                                        _bv[0] += 1
+                                    elif _gj < 0:
+                                        _bv[1] += 1
+                        _bdir = 1 if _bv[0] > _bv[1] else (-1 if _bv[1] > _bv[0] else 0)
+                        if _bdir == _lead:
+                            flip_entry_active = False  # not a fresh change: no trade
+                        elif open_tick is None:
+                            # the stop reference (MA2 in cross mode, CFAR line
+                            # otherwise) may still be warming up; enter only once
+                            # it exists
+                            _flip_stop = _ma_at(i, exit_period) if cross_mode else ref
+                            if _flip_stop is not None:
+                                side = "buy" if _lead > 0 else "sell"
+                                open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
+                                entry_momentum = ma_grad if ma_grad is not None else 0.0
+                                entry_grad_val = grad
+                                entry_ma_val = ma_slope
+                                entry_ma_grad_val = ma_grad
+                                entry_grad_x_val = ma_grad_x
+                                entry_sign = _lead
+                                stop = _flip_stop
+                                flip_count = 0
+                                pending_armed = False
+                                flip_entry_active = False
         if cross_mode:
             # «معاملات کراس»: entry and exit at MA1/MA2 crossovers; the trade
             # direction comes from the MA1 gradient at trade start (the cross
@@ -1826,7 +1848,6 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma_flip_entry": bool(settings.get("ma_flip_entry", False)),
         "ma_flip_entry_n": int(settings.get("ma_flip_entry_n") if settings.get("ma_flip_entry_n") is not None else 1),
         "ma_flip_entry_m": int(settings.get("ma_flip_entry_m") if settings.get("ma_flip_entry_m") is not None else 10),
-        "ma_flip_entry_grad": float(settings.get("ma_flip_entry_grad") if settings.get("ma_flip_entry_grad") is not None else 0.0),
         "ma_flip_entry_a": int(settings.get("ma_flip_entry_a") if settings.get("ma_flip_entry_a") is not None else 7),
         "ma_exit_grad_min": (float(settings["ma_exit_grad_min"]) if settings.get("ma_exit_grad_min") is not None else None),
         "ma_exit_gate_on": bool(settings.get("ma_exit_gate_on", False)),

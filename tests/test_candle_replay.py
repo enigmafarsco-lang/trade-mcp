@@ -1922,78 +1922,53 @@ def test_same_direction_stream_runs_with_its_own_settings():
 
 
 def test_ma_flip_entry_start():
-    """«شروع معامله با تغییر جهت MA1»: the trade starts in the flip direction
-    when the accumulated MA1 gradient from the flip point passes the box,
-    between n and m points after the flip; every other start parameter is
-    ignored and «معاملهٔ دوم» (child) keeps its own start parameters."""
-    mids = [100, 99, 98, 97, 96, 97, 98, 99, 100, 101, 102]
+    """«شروع معامله با تغییر جهت MA1»: a change point is where the MA1 gradient
+    reaches zero after a run («بعد از صفر شدن») or flips sign. From n to m points
+    after it the sign of each tick's gradient is recorded; the majority sign is
+    the trade direction (entered as soon as it is certain, at the latest at m).
+    If the a points before the change already point that way («هم‌جهت بود یعنی
+    تغییر جهت رخ نداده») there is no trade. Exits are «تغییر جهت گرادیان MA1 بعد
+    از N نقطه»/usd_stop/data_end — never the MA1/MA2 cross. «معاملهٔ دوم» keeps
+    its own start parameters."""
+    # gradient signs: + + + 0(t0) - - ...  -> fresh change -> SELL (not buy)
+    mids = [100, 101, 102, 103, 104, 103, 102, 101, 100, 99, 98, 97]
     ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
     base = dict(cfar_diff_threshold=0.1, cross_mode=True, ma_period=2, ma_exit_period=3,
-                direction_lookback_ticks=1, ma_flip_entry=True, ma_flip_entry_a=1)
+                direction_lookback_ticks=1, ma_flip_entry=True,
+                ma_flip_entry_n=1, ma_flip_entry_m=5, ma_flip_entry_a=3)
+    r = replay_tick_stream(ticks, **base)
+    assert [(t["entry_tick_index"], t["side"], t["entry"]) for t in r["trades"]] == [(8, "sell", 99.98)]
 
-    # MA1 flips up at tick 6; at tick 7 the accumulated MA1 gradient is 1.0
-    r = replay_tick_stream(ticks, **base, ma_flip_entry_n=1, ma_flip_entry_m=5,
-                           ma_flip_entry_grad=0.5, child_trade_on=True,
-                           child_profit_ticks=1, child_profit_usd=0.1)
-    trades = r["trades"]
-    assert len(trades) == 1
-    assert trades[0]["entry_tick_index"] == 7
-    assert trades[0]["side"] == "buy"
-    assert trades[0]["entry"] == 99.02  # buy at ask
-    # «البته برای معاملهٔ دوم باید هنوز باشه»: the child start (N points + profit
-    # box) still works under the flip-entry mode
-    kids = r["child_trades"]
-    assert len(kids) == 1
-    assert kids[0]["entry_tick_index"] == 8
-    assert kids[0]["side"] == "buy"
-
-    # G=2.0: the first point whose accumulated gradient exceeds 2.0 is tick 9
-    r = replay_tick_stream(ticks, **base, ma_flip_entry_n=1, ma_flip_entry_m=5,
-                           ma_flip_entry_grad=2.0)
-    assert [t["entry_tick_index"] for t in r["trades"]] == [9]
-
-    # n=m=3: only the 3rd point after the flip may start the trade
-    r = replay_tick_stream(ticks, **base, ma_flip_entry_n=3, ma_flip_entry_m=3,
-                           ma_flip_entry_grad=0.5)
-    assert [t["entry_tick_index"] for t in r["trades"]] == [9]
-
-    # window missed (accum never exceeds G inside n..m) -> no trade at all
-    r = replay_tick_stream(ticks, **base, ma_flip_entry_n=2, ma_flip_entry_m=2,
-                           ma_flip_entry_grad=5.0)
-    assert r["trades"] == []
-
-    with pytest.raises(ValueError):
-        replay_tick_stream(ticks, **base, ma_flip_entry_n=0)
-    with pytest.raises(ValueError):
-        replay_tick_stream(ticks, **base, ma_flip_entry_n=3, ma_flip_entry_m=2)
-
-
-    # regression: a long MA2 window leaves the stop reference undefined while
-    # the flip window is live -> the entry waits for the stop line (or expires);
-    # it must never open with stop=None (used to crash with float - NoneType)
-    r = replay_tick_stream(ticks, **dict(base, ma_exit_period=10),
-                           ma_flip_entry_n=1, ma_flip_entry_m=5, ma_flip_entry_grad=0.5)
-    assert [(t["entry_tick_index"], t["stop"]) for t in r["trades"]] == [(9, 98.5)]
-    r = replay_tick_stream(ticks, **dict(base, ma_exit_period=20),
-                           ma_flip_entry_n=1, ma_flip_entry_m=5, ma_flip_entry_grad=0.5)
-    assert r["trades"] == []
-
-    # «تعداد نقاط جمع گرادیان برای تشخیص جهت (a)»: the direction is the sign of
-    # the sum of the last a per-tick MA1 gradients (MA1 now - MA1 a points ago)
-    r = replay_tick_stream(ticks, **dict(base, ma_flip_entry_a=3),
-                           ma_flip_entry_n=1, ma_flip_entry_m=5, ma_flip_entry_grad=0.5)
-    assert [(t["entry_tick_index"], t["side"]) for t in r["trades"]] == [(8, "buy")]
-    r = replay_tick_stream(ticks, **dict(base, ma_flip_entry_a=7),
-                           ma_flip_entry_n=1, ma_flip_entry_m=5, ma_flip_entry_grad=0.5)
-    assert r["trades"] == []  # no full direction change inside this stream
-
-    # with the flip-entry start the exit is «تغییر جهت گرادیان MA1 بعد از N نقطه»,
-    # never the MA1/MA2 cross («ma_cross»)
-    mids2 = [100, 99, 98, 97, 96, 97, 98, 99, 100, 101, 102, 101, 100, 99, 98, 97]
+    # a zero inside an uptrend: the a points before point the same way as the
+    # window majority -> «تغییر جهت رخ نداده» -> no trade
+    mids2 = [100, 101, 102, 102, 102, 103, 104, 105]
     ticks2 = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids2)]
-    r = replay_tick_stream(ticks2, **base, ma_flip_entry_n=1, ma_flip_entry_m=5,
-                           ma_flip_entry_grad=0.5, ma_grad_flip_ticks=2)
-    assert [t["reason"] for t in r["trades"]] == ["ma_grad_flip", "data_end"]
-    assert r["trades"][0]["entry_tick_index"] == 7
-    assert r["trades"][0]["exit"] == 97.98
+    assert replay_tick_stream(ticks2, **base)["trades"] == []
+
+    # regression: a long MA2 window leaves the stop reference undefined while the
+    # window is live -> the entry waits for the stop line (or expires); it must
+    # never open with stop=None
+    r = replay_tick_stream(ticks, **dict(base, ma_exit_period=10))
+    assert [(t["entry_tick_index"], t["side"], t["stop"]) for t in r["trades"]] == [(9, "sell", 101.5)]
+    r = replay_tick_stream(ticks, **dict(base, ma_exit_period=20))
+    assert r["trades"] == []
+
+    # exit is «تغییر جهت گرادیان MA1 بعد از N نقطه», never «ma_cross»; the child
+    # trade («معاملهٔ دوم») still starts on its own parameters
+    mids4 = [100, 101, 102, 103, 104, 103, 102, 101, 100, 99, 98, 97, 96, 97, 98, 99, 100]
+    ticks4 = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids4)]
+    r = replay_tick_stream(ticks4, **base, child_trade_on=True, child_profit_ticks=1,
+                           child_profit_usd=0.1, ma_grad_flip_ticks=2)
+    assert [t["reason"] for t in r["trades"]] == ["ma_grad_flip"]
+    assert r["trades"][0]["entry_tick_index"] == 8
+    assert r["trades"][0]["exit"] == 100.02
     assert all(t["reason"] != "ma_cross" for t in r["trades"])
+    kids = r["child_trades"]
+    assert [(k["entry_tick_index"], k["side"]) for k in kids] == [(9, "sell")]
+
+    with pytest.raises(ValueError):
+        replay_tick_stream(ticks, **dict(base, ma_flip_entry_n=0))
+    with pytest.raises(ValueError):
+        replay_tick_stream(ticks, **dict(base, ma_flip_entry_n=3, ma_flip_entry_m=2))
+    with pytest.raises(ValueError):
+        replay_tick_stream(ticks, **dict(base, ma_flip_entry_a=0))
