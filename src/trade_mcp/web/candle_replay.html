@@ -269,14 +269,13 @@
           <div class="group-title">MA3 و نمودارهای واریانس و انحراف معیار (روی نمودار تیک)</div>
           <label class="field"><span>بازهٔ MA3 (تعداد تیک)</span><input id="ma3N" type="number" min="2" step="1" value="20"></label>
           <label class="field"><span>بازهٔ واریانس/انحراف معیار (تعداد تیک)</span><input id="ma3VarN" type="number" min="2" step="1" value="20"></label>
-          <label class="field"><span>تعداد پنجره میانگیری (متوسط گرادیان MA1)</span><input id="gradAvgN" type="number" min="1" step="1" value="50"></label>
+          <div class="tiny">کنترل‌های «متوسط گرادیان MA1» (نمایش / تعداد نقاط میانگیری) کنار خودِ نمودار تیک است.</div>
           <div class="row" style="margin:8px 0">
             <label class="subtle"><input type="checkbox" id="ma3Show" checked> نمایش MA3</label>
             <label class="subtle"><input type="checkbox" id="varShow" checked> نمایش واریانس</label>
             <label class="subtle"><input type="checkbox" id="sdShow" checked> نمایش انحراف معیار</label>
-            <label class="subtle"><input type="checkbox" id="gradAvgShow" checked> نمایش متوسط گرادیان MA1</label>
           </div>
-          <div class="subtle">MA3 میانگین متحرک سادهٔ mid قیمت است؛ واریانس و انحراف معیار روی مقادیر MA3 در بازهٔ دوم حساب می‌شوند (واریانس جمعی = تقسیم بر تعداد). «متوسط گرادیان MA1» میانگین متحرکِ گرادیان MA1 (گرادیان G تیک) روی «تعداد پنجره میانگیری» تیک است. همه روی «نمودار تیک» رسم می‌شوند: MA3 روی مقیاس قیمت (راست) و واریانس/انحراف معیار/متوسط گرادیان MA1 روی مقیاس سمت چپ — واحد این مقیاس دلار نیست. با حرکت موس روی نمودار تیک، مقدار هر کدام که تیک «نمایش» آن زده باشد در هاور نمایش داده می‌شود.</div>
+          <div class="subtle">MA3 میانگین متحرک سادهٔ mid قیمت است؛ واریانس و انحراف معیار روی مقادیر MA3 در بازهٔ دوم حساب می‌شوند (واریانس جمعی = تقسیم بر تعداد). «متوسط گرادیان MA1» میانگین متحرکِ گرادیان MA1 (گرادیان G تیک) روی «تعداد نقاط میانگیری» تیک است؛ کنترل‌هایش (نمایش/تعداد) کنار خودِ نمودار تیک است و خط روی مقیاس مستقلِ متقارنِ خودش رسم می‌شود تا همیشه دیده شود. واریانس/انحراف معیار روی مقیاس سمت چپ — واحد این مقیاس دلار نیست. با حرکت موس روی نمودار تیک، مقدار هر کدام که تیک «نمایش» آن زده باشد در هاور نمایش داده می‌شود.</div>
         </div>
       </div>
       
@@ -323,7 +322,7 @@
         <div class="toolbar"><div><div id="summaryStrip" style="margin:0 0 6px;padding:6px 10px;border:1px solid #23314a;border-radius:8px;background:#0b1221;font-size:15px;font-weight:600;color:#c9d8f0;white-space:nowrap;overflow-x:auto">در انتظار اجرا…</div><b>چارت قیمت و معاملات</b><div class="subtle">کندل‌های bid · ورود/خروج به قیمت اجرایی bid/ask</div></div><div class="row" style="max-width:350px;flex:0 1 auto"><label class="subtle">موتور</label><select id="timeframe"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><label class="subtle">نمایش</label><select id="chartTf"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><button id="selectRange" disabled>انتخاب بازه برای بررسی</button><button id="pickCandle" disabled>انتخاب کندل</button><button id="resetZoom">آخر داده</button></div></div>
         <div class="chart-wrap"><canvas id="chart"></canvas></div><div id="readout" class="readout">در انتظار داده…</div>
         <div id="pickSection" style="display:none">
-          <div class="pick-head"><span id="pickMeta">—</span><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label><input type="checkbox" id="showAvg"> نمایش نمودار سرعت متوسط</label><label><input type="checkbox" id="showBars" checked> میلههای سرعت لحظهای</label><label><input type="checkbox" id="gridTicks"> grid عمودی تیکها</label><label><input type="checkbox" id="maOn" checked> نمایش میانگین متحرک</label><label><input type="checkbox" id="cfarShow" checked> نمایش CFAR</label><button id="resetSubZoom" style="padding:4px 10px;font-size:12px">بازنشانی زوم نمودارها</button></div></div><div id="staleNote" style="display:none;margin:6px 0 0;padding:6px 8px;border:1px solid #b45309;border-radius:6px;background:rgba(180,83,9,.12);color:#f8b04c;font-size:12px"></div>
+          <div class="pick-head"><span id="pickMeta">—</span><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label><input type="checkbox" id="showAvg"> نمایش نمودار سرعت متوسط</label><label><input type="checkbox" id="showBars" checked> میلههای سرعت لحظهای</label><label><input type="checkbox" id="gridTicks"> grid عمودی تیکها</label><label><input type="checkbox" id="maOn" checked> نمایش میانگین متحرک</label><label><input type="checkbox" id="cfarShow" checked> نمایش CFAR</label><label><input type="checkbox" id="gradAvgShow" checked> نمایش متوسط گرادیان MA1</label><label style="display:inline-flex;gap:5px;align-items:center">تعداد نقاط میانگیری <input type="number" id="gradAvgN" min="1" step="1" value="50" style="width:66px;padding:3px 5px;font-size:12px"></label><button id="resetSubZoom" style="padding:4px 10px;font-size:12px">بازنشانی زوم نمودارها</button></div></div><div id="staleNote" style="display:none;margin:6px 0 0;padding:6px 8px;border:1px solid #b45309;border-radius:6px;background:rgba(180,83,9,.12);color:#f8b04c;font-size:12px"></div>
           <div class="tabbar"><button type="button" class="tabbtn active" data-target="paneCharts">نمودارها</button><button type="button" class="tabbtn" data-target="paneInds">شاخص‌های تحلیل</button></div>
           <div id="paneCharts" class="tabpane active">
           <div class="sub-charts">
@@ -537,7 +536,7 @@ function drawTickChart(ind){
       x.stroke()};
     if(showVar)drawVs(varArr,'#f472b6');
     if(showSd)drawVs(sdArr,'#fbbf24');
-    if(showGa)drawVs(gaArr,'#a78bfa');
+    if(showGa){let glo=Infinity,ghi=-Infinity;for(let i=0;i<q.length;i++){const t=q[i];if(t.ts<a-1||t.ts>b+1)continue;const vv=gaArr[i];if(vv==null)continue;if(vv<glo)glo=vv;if(vv>ghi)ghi=vv}const amax=Math.max(Math.abs(glo||0),Math.abs(ghi||0))||1;const yga=v=>T+ph/2-(v/(amax*1.1))*(ph/2);x.strokeStyle='#a78bfa';x.lineWidth=1.6;x.beginPath();let stg=false;for(let i=0;i<q.length;i++){const t=q[i];if(t.ts<a-1||t.ts>b+1)continue;const vv=gaArr[i];if(vv==null){stg=false;continue}const xx=X(t.ts),yy=yga(vv);if(!stg){x.moveTo(xx,yy);stg=true}else x.lineTo(xx,yy)}x.stroke()}
     x.lineWidth=1;
   }
   x.restore();
@@ -592,7 +591,7 @@ function drawTickChart(ind){
   let lgY=(showMa?(maXN!==maN?68:54):(showCf?40:26));
   if(showMa3){x.fillStyle='#22d3ee';x.fillText('MA3 ('+ma3N+' نقطه)',L+6,T+lgY);lgY+=14}
   if(showVar){x.fillStyle='#f472b6';x.fillText('واریانس MA3 (بازه '+varN+')',L+6,T+lgY);lgY+=14}
-  if(showSd){x.fillStyle='#fbbf24';x.fillText('انحراف معیار MA3 (بازه '+varN+')',L+6,T+lgY)}
+  if(showSd){x.fillStyle='#fbbf24';x.fillText('انحراف معیار MA3 (بازه '+varN+')',L+6,T+lgY)}if(showGa){x.fillStyle='#a78bfa';x.fillText('متوسط گرادیان MA1 ('+gaW+' نقطه میانگیری)',L+6,T+lgY+14)}
   x.fillStyle='#8294af';x.textAlign='left';x.fillText(utc(a,true).slice(5),L,h-6);x.textAlign='right';x.fillText(utc(b,true).slice(5),w-R,h-6);x.textAlign='left';
   $(ind?'indFoot':'tickFoot').textContent=`min ${dMin.toFixed(2)} · max ${dMax.toFixed(2)}`+(tickView?` · زوم ${utc(a,true).slice(5)}→${utc(b,true).slice(5)} · دابل-کلیک=هایلایت کندل`:` · ${zoomDragMode?'درگ=زوم':'درگ=جابجایی چپ/راست'} · چرخ=مقیاس · دابل-کلیک=هایلایت کندل`);
   if(indInfo)$(ind?'indFoot':'tickFoot').textContent+=' · '+indInfo;

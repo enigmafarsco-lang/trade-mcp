@@ -1959,13 +1959,22 @@ def test_ma_flip_entry_start():
     ticks4 = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids4)]
     r = replay_tick_stream(ticks4, **base, child_trade_on=True, child_profit_ticks=1,
                            child_profit_usd=0.1, ma_grad_flip_ticks=2)
-    assert [(t["entry_tick_index"], t["side"], t["reason"], t["exit"]) for t in r["trades"]] == [(6, "sell", "ma_grad_flip", 100.02)]
-    assert [(k["entry_tick_index"], k["side"]) for k in r["child_trades"]] == [(7, "sell")]
+    assert [(t["entry_tick_index"], t["side"], t["reason"], t["exit"]) for t in r["trades"]] == [
+        (6, "sell", "ma_grad_flip", 98.02), (14, "buy", "data_end", 99.98)]
+    assert [(k["entry_tick_index"], k["side"]) for k in r["child_trades"]] == [(7, "sell"), (15, "buy")]
 
-    # a change point while a trade is open waits for the close: the next trade
-    # opens right after it («یه معامله بسته شده و معامله جدید باز نشده» fixed)
+    # «معاملات روی تغییر جهت MA1»: even with no «N» box filled the chain must
+    # flip — the open trade closes right at the reversal and the next one starts
+    # in the new direction (never one long trade to data_end)
+    r = replay_tick_stream(ticks4, **base)
+    assert [(t["entry_tick_index"], t["side"], t["reason"], t["exit"]) for t in r["trades"]] == [
+        (6, "sell", "ma_grad_flip", 98.02), (14, "buy", "data_end", 99.98)]
+    assert r["child_trades"] == []
+
+    # the change point itself flips the trade: the open one closes there and
+    # the next starts in the new direction right at that tick
     mids5 = [100, 101, 102, 103, 104, 103, 102, 101, 100, 99, 100, 101, 102, 103]
     ticks5 = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids5)]
     r = replay_tick_stream(ticks5, **base, ma_grad_flip_ticks=1)
     assert [(t["entry_tick_index"], t["side"], t["reason"]) for t in r["trades"]] == [
-        (6, "sell", "ma_grad_flip"), (13, "buy", "data_end")]
+        (6, "sell", "ma_grad_flip"), (11, "buy", "data_end")]

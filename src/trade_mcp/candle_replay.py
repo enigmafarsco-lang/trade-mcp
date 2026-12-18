@@ -1041,6 +1041,17 @@ def replay_tick_stream(
             elif _flip_prev_sg:
                 flip_wait_zero = True  # «بعد از صفر شدن»: wait for the next sign
             _flip_prev_sg = _sg
+            if (
+                flip_pend_dir and open_tick is not None and side is not None
+                and ((side == "buy" and flip_pend_dir < 0) or (side == "sell" and flip_pend_dir > 0))
+            ):
+                # «تغییر جهت MA1»: the open trade cannot survive the gradient
+                # reversal — close it here so the new one can start below
+                close_trade(open_tick, open_price, open_pos, side, stop, tick,
+                            tick.bid if side == "buy" else tick.ask, "ma_grad_flip", entry_momentum,
+                            grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
+                open_tick = None
+                flip_count = 0
             if flip_pend_dir and open_tick is None and _sg == flip_pend_dir:
                 # the stop reference (MA2 in cross mode, CFAR line otherwise) may
                 # still be warming up; enter only once it exists
