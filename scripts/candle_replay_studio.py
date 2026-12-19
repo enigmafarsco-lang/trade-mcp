@@ -515,7 +515,9 @@ class Handler(BaseHTTPRequestHandler):
                             "date": datetime.fromtimestamp(doci[0].ts, tz=timezone.utc).date().isoformat(),
                         })
                 entries.sort(key=lambda e: (float(e["start"]), str(e["file"]), int(e["doc"])))
-                self._json(200, {"dir": str(root), "entries": entries, "moved": moved})
+                other_files = sorted(fp.name for fp in other.iterdir() if fp.is_file()) if other.is_dir() else []
+                self._json(200, {"dir": str(root), "entries": entries, "moved": moved,
+                                 "other_dir": str(other), "other_files": other_files})
             elif path.path == "/api/history/load":
                 root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
                 payload = json.loads(self.rfile.read(length) or b"{}")
