@@ -1857,6 +1857,43 @@ def test_ma3_nocross_entry_gate():
         raise AssertionError("on with no P/Q box must raise")
 
 
+def test_grad_sum_entry_gate():
+    """«جمع متوسط گرادیان روی r نقطه»: the average MA1 gradient (window
+    grad_avg_n) is summed over the last r points; with the threshold box set, a
+    trade starts only when |that sum| reaches the threshold AND the entry
+    condition holds. Checked at every trade-start point (flip + classic CFAR)."""
+    mids = [100, 101, 102, 103, 104, 103, 102, 101, 100, 99, 98, 97]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.1, cross_mode=True, ma_period=2, ma_exit_period=3,
+                direction_lookback_ticks=1, ma_flip_entry=True, ma3_period=2, ma3_var_period=2)
+    r = replay_tick_stream(ticks, **base)
+    assert [(t["entry_tick_index"], t["side"]) for t in r["trades"]] == [(6, "sell")]
+
+    # threshold 0 with a tiny averaging window -> the same trade as without the gate
+    r = replay_tick_stream(ticks, **dict(base, grad_avg_n=1, grad_sum_points=1, grad_sum_threshold=0))
+    assert [(t["entry_tick_index"], t["side"]) for t in r["trades"]] == [(6, "sell")]
+    # a threshold above any possible |sum| -> no trade starts at all
+    r = replay_tick_stream(ticks, **dict(base, grad_avg_n=1, grad_sum_points=1, grad_sum_threshold=1e9))
+    assert r["trades"] == []
+
+    # the classic (non-flip) CFAR start honours the same gate
+    base2 = dict(base, ma_flip_entry=False)
+    r = replay_tick_stream(ticks, **dict(base2, grad_avg_n=1, grad_sum_points=3, grad_sum_threshold=0))
+    assert [(t["entry_tick_index"], t["side"]) for t in r["trades"]] == [(6, "sell")]
+    r = replay_tick_stream(ticks, **dict(base2, grad_avg_n=1, grad_sum_points=3, grad_sum_threshold=1e9))
+    assert r["trades"] == []
+
+    # the two boxes go together; r must be >= 1
+    for bad in (dict(grad_sum_points=1), dict(grad_sum_threshold=0.5),
+                dict(grad_sum_points=0, grad_sum_threshold=0.5)):
+        try:
+            replay_tick_stream(ticks, **dict(base, **bad))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"{bad} must raise")
+
+
 def test_cross_mode_ma_grad_flip_exit():
     """«تغییر جهت گرادیان MA1 بعد از N نقطه»: the trade closes once the MA1
     gradient has opposed the trade-start direction for N consecutive ticks."""

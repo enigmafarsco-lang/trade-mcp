@@ -662,6 +662,9 @@ def replay_tick_stream(
     nocross_start_ma3_ma1_ticks: int | None = None,
     ma3_period: int = 20,
     ma3_var_period: int = 20,
+    grad_avg_n: int = 50,
+    grad_sum_points: int | None = None,
+    grad_sum_threshold: float | None = None,
     ma_flip_entry: bool = False,
     ma2_cfar_diff_min: float | None = None,
     ma2_cfar_diff_max: float | None = None,
@@ -832,6 +835,28 @@ def replay_tick_stream(
         raise ValueError("nocross_entry_ma3_ma2_ticks and nocross_entry_ma3_ma1_ticks are required when nocross_entry_on is set")
     if nocross_start_on and (nocross_start_ma3_ma2_ticks is None or nocross_start_ma3_ma1_ticks is None):
         raise ValueError("nocross_start_ma3_ma2_ticks and nocross_start_ma3_ma1_ticks are required when nocross_start_on is set")
+    try:
+        grad_avg_n = int(grad_avg_n)
+    except (TypeError, ValueError):
+        raise ValueError("grad_avg_n must be an integer >= 1") from None
+    if grad_avg_n < 1:
+        raise ValueError("grad_avg_n must be an integer >= 1")
+    if grad_sum_points is not None:
+        try:
+            grad_sum_points = int(grad_sum_points)
+        except (TypeError, ValueError):
+            raise ValueError("grad_sum_points must be an integer >= 1 or None") from None
+        if grad_sum_points < 1:
+            raise ValueError("grad_sum_points must be an integer >= 1 or None")
+    if grad_sum_threshold is not None:
+        try:
+            grad_sum_threshold = float(grad_sum_threshold)
+        except (TypeError, ValueError):
+            raise ValueError("grad_sum_threshold must be a number >= 0 or None") from None
+        if not grad_sum_threshold >= 0:
+            raise ValueError("grad_sum_threshold must be a number >= 0 or None")
+    if (grad_sum_threshold is None) != (grad_sum_points is None):
+        raise ValueError("grad_sum_points and grad_sum_threshold must be set together")
     if not isinstance(cross_mode, bool):
         raise ValueError("cross_mode must be a boolean")
     if not ticks:
@@ -1027,6 +1052,45 @@ def replay_tick_stream(
         # جفت ۲ — checked at every trade-start point (the actual open tick)
         return nocross_start_on and _cross_within(i, nocross_start_ma3_ma2_ticks, nocross_start_ma3_ma1_ticks)
 
+    # «جمع متوسط گرادیان MA1 روی r نقطه»: گرادیانِ MA1 (ΔMA1 در
+    # direction_lookback_ticks تیک) در پنجرهٔ grad_avg_n میانگین می‌شود
+    # («متوسط گرادیان»)، سپس مجموعِ grad_sum_points مقدارِ اخیرِ آن
+    # («جمع … بعد از r نقطه») سنجیده می‌شود.
+    _gs_arr: list[float | None] = [None] * len(ticks)
+    if grad_sum_threshold is not None:
+        _mg_sum = 0.0
+        _mg_win: list[float] = []
+        _ga_sum = 0.0
+        _ga_win: list[float] = []
+        for _i in range(len(ticks)):
+            if _i < ma_period - 1 + direction_lookback_ticks:
+                continue
+            _m1 = _ma_at(_i)
+            _m0 = _ma_at(_i - direction_lookback_ticks)
+            if _m1 is None or _m0 is None:
+                continue
+            _mg = _m1 - _m0
+            _mg_win.append(_mg)
+            _mg_sum += _mg
+            if len(_mg_win) > grad_avg_n:
+                _mg_sum -= _mg_win.pop(0)
+            if len(_mg_win) < grad_avg_n:
+                continue
+            _ga = _mg_sum / grad_avg_n
+            _ga_win.append(_ga)
+            _ga_sum += _ga
+            if len(_ga_win) > grad_sum_points:
+                _ga_sum -= _ga_win.pop(0)
+            if len(_ga_win) == grad_sum_points:
+                _gs_arr[_i] = _ga_sum
+
+    def _grad_sum_blocked(i: int) -> bool:
+        # «جمع متوسط گرادیان» باید به آستانه برسد تا معامله شروع شود
+        if grad_sum_threshold is None:
+            return False
+        v = _gs_arr[i]
+        return v is None or abs(v) < grad_sum_threshold
+
     for i, tick in enumerate(ticks):
         ref = thr[i]
         if not cross_mode and ref is None:
@@ -1103,7 +1167,7 @@ def replay_tick_stream(
                 # the stop reference (MA2 in cross mode, CFAR line otherwise) may
                 # still be warming up; enter only once it exists
                 _flip_stop = _ma_at(i, exit_period) if cross_mode else ref
-                if _flip_stop is not None and not _start_blocked(i):
+                if _flip_stop is not None and not _start_blocked(i) and not _grad_sum_blocked(i):
                     side = "buy" if flip_pend_dir > 0 else "sell"
                     open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
                     entry_momentum = ma_grad if ma_grad is not None else 0.0
@@ -1168,7 +1232,7 @@ def replay_tick_stream(
                         open_tick is not None and child_trade_on
                         and child_profit_ticks is not None and child_profit_usd is not None
                         and child_open is None
-                        and not _signal_blocked(i) and not _start_blocked(i)
+                        and not _signal_blocked(i) and not _start_blocked(i) and not _grad_sum_blocked(i)
                     ):
                         # «معامله فرزند»: after a total of N points since trade
                         # start, once its profit exceeds the box, open a child
@@ -1187,8 +1251,8 @@ def replay_tick_stream(
                     and pending_armed and (ma_diff_min is None or _diff_now > ma_diff_min)
                     and ma_grad is not None and ma_grad != 0
                 ):
-                    if _start_blocked(i):
-                        continue  # «عدم تقاطع MA3»: the start point is not clean yet
+                    if _start_blocked(i) or _grad_sum_blocked(i):
+                        continue  # start point not clean yet / |جمع متوسط گرادیان| below the box
                     # «جهت ورود» is read at trade start (this tick), not at the cross
                     side = "buy" if ma_grad > 0 else "sell"
                     open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
@@ -1240,8 +1304,8 @@ def replay_tick_stream(
             pending_armed = True  # cross setup accepted; the entry may wait for the diff
             if ma_diff_min is not None and _diff_now <= ma_diff_min:
                 continue  # wait: |MA2-MA1| must pass the minimum before entering
-            if _start_blocked(i):
-                continue  # «عدم تقاطع MA3»: P/Q ticks before the start must be cross-free
+            if _start_blocked(i) or _grad_sum_blocked(i):
+                continue  # «عدم تقاطع MA3» / |جمع متوسط گرادیان|: start point is not ready
             # «جهت ورود» is read at trade start — here the cross tick itself
             side = "buy" if ma_grad > 0 else "sell"
             open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
@@ -1317,7 +1381,7 @@ def replay_tick_stream(
             ):
                 continue  # entry condition: the two MA gradients must oppose each other
             if not ma_flip_entry:
-                if _signal_blocked(i) or _start_blocked(i):
+                if _signal_blocked(i) or _start_blocked(i) or _grad_sum_blocked(i):
                     continue  # «عدم تقاطع MA3»: the signal/start window is not clean
                 # «شروع معامله با تغییر جهت MA1»: the classic start is ignored
                 if invert_direction:
@@ -1864,6 +1928,9 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma3_period": int(settings.get("ma3_period") or 20),
         "ma3_var_period": int(settings.get("ma3_var_period") or 20),
         "ma_flip_entry": bool(settings.get("ma_flip_entry", False)),
+        "grad_avg_n": int(settings.get("grad_avg_n") or 50),
+        "grad_sum_points": (int(settings["grad_sum_points"]) if settings.get("grad_sum_points") is not None else None),
+        "grad_sum_threshold": (float(settings["grad_sum_threshold"]) if settings.get("grad_sum_threshold") is not None else None),
         "nocross_entry_on": bool(settings.get("nocross_entry_on", False)),
         "nocross_entry_ma3_ma2_ticks": (int(settings["nocross_entry_ma3_ma2_ticks"]) if settings.get("nocross_entry_ma3_ma2_ticks") is not None else None),
         "nocross_entry_ma3_ma1_ticks": (int(settings["nocross_entry_ma3_ma1_ticks"]) if settings.get("nocross_entry_ma3_ma1_ticks") is not None else None),
