@@ -654,6 +654,12 @@ def replay_tick_stream(
     child_trade_on: bool = False,
     child_profit_ticks: int | None = None,
     child_profit_usd: float | None = None,
+    nocross_entry_on: bool = False,
+    nocross_entry_ma3_ma2_ticks: int | None = None,
+    nocross_entry_ma3_ma1_ticks: int | None = None,
+    nocross_start_on: bool = False,
+    nocross_start_ma3_ma2_ticks: int | None = None,
+    nocross_start_ma3_ma1_ticks: int | None = None,
     ma3_period: int = 20,
     ma3_var_period: int = 20,
     ma_flip_entry: bool = False,
@@ -814,6 +820,18 @@ def replay_tick_stream(
         raise ValueError("ma3_period and ma3_var_period must be integers >= 2") from exc
     if ma3_period < 2 or ma3_var_period < 2:
         raise ValueError("ma3_period and ma3_var_period must be integers >= 2")
+    for _nc_name, _nc_val in (
+        ("nocross_entry_ma3_ma2_ticks", nocross_entry_ma3_ma2_ticks),
+        ("nocross_entry_ma3_ma1_ticks", nocross_entry_ma3_ma1_ticks),
+        ("nocross_start_ma3_ma2_ticks", nocross_start_ma3_ma2_ticks),
+        ("nocross_start_ma3_ma1_ticks", nocross_start_ma3_ma1_ticks),
+    ):
+        if _nc_val is not None and (isinstance(_nc_val, bool) or not isinstance(_nc_val, int) or _nc_val < 1):
+            raise ValueError(f"{_nc_name} must be an integer >= 1 or None")
+    if nocross_entry_on and (nocross_entry_ma3_ma2_ticks is None or nocross_entry_ma3_ma1_ticks is None):
+        raise ValueError("nocross_entry_ma3_ma2_ticks and nocross_entry_ma3_ma1_ticks are required when nocross_entry_on is set")
+    if nocross_start_on and (nocross_start_ma3_ma2_ticks is None or nocross_start_ma3_ma1_ticks is None):
+        raise ValueError("nocross_start_ma3_ma2_ticks and nocross_start_ma3_ma1_ticks are required when nocross_start_on is set")
     if not isinstance(cross_mode, bool):
         raise ValueError("cross_mode must be a boolean")
     if not ticks:
@@ -980,6 +998,35 @@ def replay_tick_stream(
         var = max(0.0, s2 / ma3_var_period - m * m)
         return m, var, var ** 0.5
 
+    def _cross_within(i: int, p32: int | None, p31: int | None) -> bool:
+        # «عدم تقاطع نمودار MA3 با MA2/MA1 حداکثر تا P تیک ثانیه»: True when the
+        # MA3 chart crossed MA2 (or MA1) inside the last P ticks ending at i.
+        for p_ticks, other in ((p32, exit_period), (p31, ma_period)):
+            if not p_ticks:
+                continue
+            prev_sign = 0
+            for j in range(max(0, i - p_ticks + 1), i + 1):
+                a3 = _ma_at(j, ma3_period)
+                ax = _ma_at(j, other)
+                if a3 is None or ax is None:
+                    continue
+                d = a3 - ax
+                sgn = 1 if d > 0 else (-1 if d < 0 else 0)
+                if sgn == 0:
+                    continue
+                if prev_sign and sgn != prev_sign:
+                    return True
+                prev_sign = sgn
+        return False
+
+    def _signal_blocked(i: int) -> bool:
+        # جفت ۱ — checked at the moment the entry conditions are satisfied
+        return nocross_entry_on and _cross_within(i, nocross_entry_ma3_ma2_ticks, nocross_entry_ma3_ma1_ticks)
+
+    def _start_blocked(i: int) -> bool:
+        # جفت ۲ — checked at every trade-start point (the actual open tick)
+        return nocross_start_on and _cross_within(i, nocross_start_ma3_ma2_ticks, nocross_start_ma3_ma1_ticks)
+
     for i, tick in enumerate(ticks):
         ref = thr[i]
         if not cross_mode and ref is None:
@@ -1030,10 +1077,10 @@ def replay_tick_stream(
             if flip_wait_zero:
                 if _sg:
                     flip_wait_zero = False
-                    if flip_last_sign != 0 and _sg != flip_last_sign:
+                    if flip_last_sign != 0 and _sg != flip_last_sign and not _signal_blocked(i):
                         flip_pend_dir = _sg  # the zero turned into the opposite sign
                     flip_last_sign = _sg
-            elif _sg and flip_last_sign != 0 and _sg != flip_last_sign:
+            elif _sg and flip_last_sign != 0 and _sg != flip_last_sign and not _signal_blocked(i):
                 flip_pend_dir = _sg  # direct sign flip: the change point
                 flip_last_sign = _sg
             elif _sg:
@@ -1056,7 +1103,7 @@ def replay_tick_stream(
                 # the stop reference (MA2 in cross mode, CFAR line otherwise) may
                 # still be warming up; enter only once it exists
                 _flip_stop = _ma_at(i, exit_period) if cross_mode else ref
-                if _flip_stop is not None:
+                if _flip_stop is not None and not _start_blocked(i):
                     side = "buy" if flip_pend_dir > 0 else "sell"
                     open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
                     entry_momentum = ma_grad if ma_grad is not None else 0.0
@@ -1121,6 +1168,7 @@ def replay_tick_stream(
                         open_tick is not None and child_trade_on
                         and child_profit_ticks is not None and child_profit_usd is not None
                         and child_open is None
+                        and not _signal_blocked(i) and not _start_blocked(i)
                     ):
                         # «معامله فرزند»: after a total of N points since trade
                         # start, once its profit exceeds the box, open a child
@@ -1139,6 +1187,8 @@ def replay_tick_stream(
                     and pending_armed and (ma_diff_min is None or _diff_now > ma_diff_min)
                     and ma_grad is not None and ma_grad != 0
                 ):
+                    if _start_blocked(i):
+                        continue  # «عدم تقاطع MA3»: the start point is not clean yet
                     # «جهت ورود» is read at trade start (this tick), not at the cross
                     side = "buy" if ma_grad > 0 else "sell"
                     open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
@@ -1185,9 +1235,13 @@ def replay_tick_stream(
                 or (ma_grad > 0) == (ma_grad_x > 0)
             ):
                 continue  # entry condition: the two MA gradients must oppose each other
+            if _signal_blocked(i):
+                continue  # «عدم تقاطع MA3»: the entry signal is rejected
             pending_armed = True  # cross setup accepted; the entry may wait for the diff
             if ma_diff_min is not None and _diff_now <= ma_diff_min:
                 continue  # wait: |MA2-MA1| must pass the minimum before entering
+            if _start_blocked(i):
+                continue  # «عدم تقاطع MA3»: P/Q ticks before the start must be cross-free
             # «جهت ورود» is read at trade start — here the cross tick itself
             side = "buy" if ma_grad > 0 else "sell"
             open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
@@ -1263,6 +1317,8 @@ def replay_tick_stream(
             ):
                 continue  # entry condition: the two MA gradients must oppose each other
             if not ma_flip_entry:
+                if _signal_blocked(i) or _start_blocked(i):
+                    continue  # «عدم تقاطع MA3»: the signal/start window is not clean
                 # «شروع معامله با تغییر جهت MA1»: the classic start is ignored
                 if invert_direction:
                     side = "sell" if side == "buy" else "buy"
@@ -1808,6 +1864,12 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma3_period": int(settings.get("ma3_period") or 20),
         "ma3_var_period": int(settings.get("ma3_var_period") or 20),
         "ma_flip_entry": bool(settings.get("ma_flip_entry", False)),
+        "nocross_entry_on": bool(settings.get("nocross_entry_on", False)),
+        "nocross_entry_ma3_ma2_ticks": (int(settings["nocross_entry_ma3_ma2_ticks"]) if settings.get("nocross_entry_ma3_ma2_ticks") is not None else None),
+        "nocross_entry_ma3_ma1_ticks": (int(settings["nocross_entry_ma3_ma1_ticks"]) if settings.get("nocross_entry_ma3_ma1_ticks") is not None else None),
+        "nocross_start_on": bool(settings.get("nocross_start_on", False)),
+        "nocross_start_ma3_ma2_ticks": (int(settings["nocross_start_ma3_ma2_ticks"]) if settings.get("nocross_start_ma3_ma2_ticks") is not None else None),
+        "nocross_start_ma3_ma1_ticks": (int(settings["nocross_start_ma3_ma1_ticks"]) if settings.get("nocross_start_ma3_ma1_ticks") is not None else None),
         "ma_exit_grad_min": (float(settings["ma_exit_grad_min"]) if settings.get("ma_exit_grad_min") is not None else None),
         "ma_exit_gate_on": bool(settings.get("ma_exit_gate_on", False)),
         "ma_exit_grad_lookback": (int(settings["ma_exit_grad_lookback"]) if settings.get("ma_exit_grad_lookback") is not None else None),
