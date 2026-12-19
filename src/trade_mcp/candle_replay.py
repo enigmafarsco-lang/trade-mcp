@@ -1841,6 +1841,8 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
         return out
 
     settings = _inject_thr(settings)
+    seam_reset_ts = settings.pop("seam_reset_ts", None) or []
+    reset_ts = sorted({float(t) for t in seam_reset_ts})
     tick_enabled = bool(settings.pop("tick_enabled", True))
     speed_settings = settings.pop("speed_settings", None)
     same_settings = settings.pop("same_settings", None)
@@ -1853,26 +1855,53 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
     if cfar_tick_mode:
         # Pure tick-second strategy: trade the raw quote stream once; the
         # candles below are display-only and no candle/window rule applies.
+        def _run_stream_ticks(cfg: dict[str, Any]) -> dict[str, Any]:
+            """Run one stream; at gap seams («تاریخ ۱ به تاریخ ۸») split the stream so
+            every moving average / parameter restarts, while continuous seams (the
+            Alpari break, Friday close → Monday open) keep history across the join."""
+            kw = _tick_stream_kwargs(cfg)
+            if not reset_ts:
+                return replay_tick_stream(ticks, **kw, timeframe_seconds=seconds)
+            segs: list[list[Tick]] = [[]]
+            ridx = 0
+            for tk in ticks:
+                while ridx < len(reset_ts) and tk.ts >= reset_ts[ridx]:
+                    if segs[-1]:
+                        segs.append([])
+                    ridx += 1
+                segs[-1].append(tk)
+            trades_all: list[dict[str, Any]] = []
+            child_all: list[dict[str, Any]] = []
+            seg_kw = {k: v for k, v in kw.items() if k != "cfar_thresholds"}
+            for seg in segs:
+                if not seg:
+                    continue
+                r = replay_tick_stream(seg, **seg_kw, timeframe_seconds=seconds)
+                trades_all.extend(r["trades"])
+                child_all.extend(r.get("child_trades") or [])
+            trades_all.sort(key=lambda tr: float(tr.get("entry_ts") or 0.0))
+            return {"trades": trades_all, "child_trades": child_all, "summary": _summary(trades_all)}
+
         streams: dict[str, Any] = {"tick": None, "speed": None, "same": None, "cross": None}
         merged_trades: list[dict[str, Any]] = []
         merged_child_trades: list[dict[str, Any]] = []
         if tick_enabled:
-            tick_result = replay_tick_stream(ticks, **_tick_stream_kwargs(settings), timeframe_seconds=seconds)
+            tick_result = _run_stream_ticks(settings)
             streams["tick"] = tick_result["summary"]
             merged_trades.extend({**trade, "stream": "tick"} for trade in tick_result["trades"])
         if speed_settings:
             speed_cfg = _inject_thr(dict(speed_settings))
-            speed_result = replay_tick_stream(ticks, **_tick_stream_kwargs(speed_cfg), timeframe_seconds=seconds)
+            speed_result = _run_stream_ticks(speed_cfg)
             streams["speed"] = speed_result["summary"]
             merged_trades.extend({**trade, "stream": "speed"} for trade in speed_result["trades"])
         if same_settings:
             same_cfg = _inject_thr(dict(same_settings))
-            same_result = replay_tick_stream(ticks, **_tick_stream_kwargs(same_cfg), timeframe_seconds=seconds)
+            same_result = _run_stream_ticks(same_cfg)
             streams["same"] = same_result["summary"]
             merged_trades.extend({**trade, "stream": "same"} for trade in same_result["trades"])
         if cross_settings:
             cross_cfg = _inject_thr(dict(cross_settings))
-            cross_result = replay_tick_stream(ticks, **_tick_stream_kwargs(cross_cfg), timeframe_seconds=seconds)
+            cross_result = _run_stream_ticks(cross_cfg)
             streams["cross"] = cross_result["summary"]
             merged_trades.extend({**trade, "stream": "cross"} for trade in cross_result["trades"])
             merged_child_trades.extend({**trade, "stream": "cross"} for trade in cross_result.get("child_trades", []))

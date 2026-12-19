@@ -125,7 +125,7 @@ def _import_row(row: object) -> Tick | None:
     try:
         if isinstance(row, dict):
             ts, bid, ask = float(row["ts"]), float(row["bid"]), float(row["ask"])
-        elif isinstance(row, (list, tuple)) and len(row) == 3:
+        elif isinstance(row, (list, tuple)) and len(row) >= 3:
             ts, bid, ask = float(row[0]), float(row[1]), float(row[2])
         else:
             return None
@@ -138,38 +138,82 @@ def _import_row(row: object) -> Tick | None:
     return Tick(ts, bid, ask)
 
 
+def _history_docs(text: str) -> list[list[Tick]]:
+    """Split a history file into per-document tick lists.
+
+    Handles multi-document concatenated JSON (the studio's own selection exports:
+    ``{"selection": ..., "quotes": [...]}``, day wrappers: ``{"ticks": [...]}``,
+    single tick rows), and falls back to JSONL / CSV lines. Documents with no
+    usable ticks are skipped. Always returns one list per data document so day
+    boundaries stay known for stitching and seam lines.
+    """
+    dec = json.JSONDecoder()
+    docs: list[list[Tick]] = []
+    i = 0
+    parsed_any = False
+    while i < len(text):
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i >= len(text):
+            break
+        try:
+            obj, j = dec.raw_decode(text, i)
+        except json.JSONDecodeError:
+            parsed_any = False
+            docs = []
+            break
+        parsed_any = True
+        i = j
+        rows: object
+        if isinstance(obj, dict):
+            if isinstance(obj.get("ticks"), list):
+                rows = obj["ticks"]
+            elif isinstance(obj.get("quotes"), list):
+                rows = obj["quotes"]
+            elif "ts" in obj:
+                rows = [obj]
+            else:
+                rows = []
+        elif isinstance(obj, (list, tuple)) and obj and not isinstance(obj[0], (list, tuple, dict)):
+            rows = [obj]
+        else:
+            rows = obj
+        ticks: list[Tick] = []
+        if isinstance(rows, list):
+            for row in rows:
+                tick = _import_row(row)
+                if tick is not None:
+                    ticks.append(tick)
+        if ticks:
+            docs.append(ticks)
+    if parsed_any:
+        return docs
+    # fallback: JSONL or CSV lines (ts,bid,ask)
+    ticks = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        row: object
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            parts = [piece.strip() for piece in line.split(",")]
+            row = parts if len(parts) >= 3 else None
+        tick = _import_row(row) if row is not None else None
+        if tick is not None:
+            ticks.append(tick)
+    return [ticks] if ticks else []
+
+
 def _parse_history_text(text: str, name: str) -> tuple[list[Tick], int]:
-    """Parse an imported history file: export-days JSON wrapper or downloaded JSONL.
+    """Parse an imported history file into one flat tick list.
 
     Returns (ticks, bad_lines); raises ValueError when the file has no tick rows.
     """
-    fresh: list[Tick] = []
+    docs = _history_docs(text)
+    fresh: list[Tick] = [tick for doc in docs for tick in doc]
     bad_lines = 0
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        data = None
-    if isinstance(data, dict) and isinstance(data.get("ticks"), list):
-        for row in data["ticks"]:
-            tick = _import_row(row)
-            if tick is None:
-                raise ValueError(f"malformed tick row in {name}")
-            fresh.append(tick)
-    else:
-        for line in text.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                bad_lines += 1
-                continue
-            tick = _import_row(row)
-            if tick is None:
-                bad_lines += 1
-                continue
-            fresh.append(tick)
     if not fresh:
         if name.lower().endswith(".candles.json"):
             sibling = name[: -len(".candles.json")] + ".jsonl.gz"
@@ -190,6 +234,8 @@ class State:
     last_seconds = 0
     loaded_at = 0.0
     days_dir: Path | None = None
+    seams: list[tuple[float, bool]] = []
+    history_index: dict[str, object] | None = None
     loading = True
     load_progress = ""
     load_error = ""
@@ -319,10 +365,12 @@ class Handler(BaseHTTPRequestHandler):
                 cross_payload = payload.get("cross_settings")
                 if cross_payload is not None:
                     stream_extra["cross_settings"] = _parse_settings(cross_payload)
+                stream_extra["seam_reset_ts"] = [ts for ts, cont in (State.seams or []) if not cont]
                 result = timeframe_matrix(State.ticks, seconds=TIMEFRAMES[timeframe], **settings, **stream_extra)
                 State.last_replay = result
                 State.last_seconds = TIMEFRAMES[timeframe]
-                result.update({"timeframe": timeframe, "filename": State.filename, "source_files": State.source_files, "orders": 0})
+                result.update({"timeframe": timeframe, "filename": State.filename, "source_files": State.source_files, "orders": 0,
+                               "seams": [{"ts": ts, "continuous": cont} for ts, cont in (State.seams or [])]})
                 self._json(200, result)
             elif path.path == "/api/report":
                 if not State.ticks:
@@ -396,6 +444,7 @@ class Handler(BaseHTTPRequestHandler):
                     max_quotes=500_000,
                     lookback_ticks=int(payload.get("lookback_ticks") or 0),
                 )
+                data["seams"] = [{"ts": ts, "continuous": cont} for ts, cont in (State.seams or [])]
                 self._json(200, data)
             elif path.path == "/api/export-days":
                 if not State.ticks:
@@ -426,6 +475,92 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     written.append({"date": day, "ticks": len(day_ticks), "file": target.name})
                 self._json(200, {"dir": str(root), "days": written, "total_ticks": len(State.ticks)})
+            elif path.path == "/api/history":
+                root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
+                root.mkdir(parents=True, exist_ok=True)
+                other = root / "other"
+                entries: list[dict[str, object]] = []
+                moved: list[str] = []
+                suffixes = {".json", ".csv", ".jsonl", ".txt", ".gz", ".dat"}
+                for fp in sorted(root.iterdir()):
+                    if not fp.is_file() or fp.suffix.lower() not in suffixes:
+                        continue
+                    docs: list[list[Tick]] = []
+                    try:
+                        raw = fp.read_bytes()
+                        if raw[:2] == b"\x1f\x8b":
+                            raw = gzip.decompress(raw)
+                        docs = _history_docs(raw.decode("utf-8-sig", errors="replace"))
+                    except Exception:
+                        docs = []
+                    if not docs:
+                        # files without any usable tick do not belong in the app folder
+                        other.mkdir(exist_ok=True)
+                        try:
+                            fp.replace(other / fp.name)
+                            moved.append(fp.name)
+                        except OSError:
+                            pass
+                        continue
+                    for di, doci in enumerate(docs):
+                        entries.append({
+                            "file": fp.name, "doc": di,
+                            "start": doci[0].ts, "end": doci[-1].ts, "ticks": len(doci),
+                            "date": datetime.fromtimestamp(doci[0].ts, tz=timezone.utc).date().isoformat(),
+                        })
+                entries.sort(key=lambda e: (float(e["start"]), str(e["file"]), int(e["doc"])))
+                self._json(200, {"dir": str(root), "entries": entries, "moved": moved})
+            elif path.path == "/api/history/load":
+                root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                items = payload.get("items")
+                if not isinstance(items, list) or not items:
+                    raise ValueError("items must be a non-empty list of {file, doc}")
+                max_gap = float(payload.get("seam_max_gap_s") or 3 * 86400)
+                picked: list[tuple[float, list[Tick], str]] = []
+                for it in items:
+                    if not isinstance(it, dict):
+                        raise ValueError("items must be objects with file and doc")
+                    fname = str(it.get("file") or "")
+                    di = int(it.get("doc") or 0)
+                    fp = (root / fname).resolve()
+                    if not fname or fp.parent != root or not fp.is_file():
+                        raise ValueError(f"history file not found: {fname}")
+                    raw = fp.read_bytes()
+                    if raw[:2] == b"\x1f\x8b":
+                        raw = gzip.decompress(raw)
+                    docs = _history_docs(raw.decode("utf-8-sig", errors="replace"))
+                    if di < 0 or di >= len(docs):
+                        raise ValueError(f"doc {di} not in {fname}")
+                    picked.append((docs[di][0].ts, docs[di], f"{fname}#{di}"))
+                picked.sort(key=lambda rec: rec[0])
+                stitched: list[Tick] = []
+                seams: list[tuple[float, bool]] = []
+                for pi, (_t0, ticks_d, _label) in enumerate(picked):
+                    if pi > 0:
+                        prev_last = stitched[-1].ts if stitched else ticks_d[0].ts
+                        gap = ticks_d[0].ts - prev_last
+                        seams.append((float(ticks_d[0].ts), gap <= max_gap))
+                    stitched.extend(ticks_d)
+                stitched.sort(key=lambda tick: tick.ts)
+                deduped: list[Tick] = []
+                seen: set[tuple[float, float, float]] = set()
+                for tick in stitched:
+                    key = (tick.ts, tick.bid, tick.ask)
+                    if key not in seen:
+                        seen.add(key)
+                        deduped.append(tick)
+                State.ticks = deduped
+                State.seams = seams
+                State.source_files = [label for _, _, label in picked]
+                State.filename = f"history: {len(State.source_files)} بخش"
+                State.load_stats = []
+                State.last_replay = None
+                self._json(200, {
+                    "ticks": len(deduped), "parts": State.source_files,
+                    "seams": [{"ts": ts, "continuous": cont} for ts, cont in seams],
+                    "seam_max_gap_s": max_gap,
+                })
             elif path.path == "/api/import-history":
                 if State.loading:
                     self._json(409, {"error": "local files are still loading"})
@@ -465,6 +600,7 @@ class Handler(BaseHTTPRequestHandler):
                         seen.add(key)
                         deduped.append(tick)
                 State.ticks = deduped
+                State.seams = []
                 State.source_files = [name] if reset else [*State.source_files, name]
                 State.filename = f"history: {len(State.source_files)} file(s)"
                 State.load_stats = []
@@ -525,6 +661,7 @@ def main() -> int:
 
         while True:
             try:
+                State.seams = []
                 State.ticks = load_local_tick_files(
                     paths, max_ticks=args.max_ticks, file_stats=State.load_stats, progress=_progress,
                     cache_dir=args.home / ".tick_cache",
