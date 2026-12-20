@@ -1961,8 +1961,8 @@ def test_grad_flip_reentry_after_m_points():
             mids.append(mids[-1] + 1.2)
         return mids
 
-    def trades(mids, **extra):
-        ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    def trades(mids, spread=0.02, **extra):
+        ticks = [Tick(ts=1700000000 + i, bid=m - spread, ask=m + spread) for i, m in enumerate(mids)]
         base = dict(cfar_diff_threshold=0.1, cross_mode=True, ma_period=3, ma_exit_period=12,
                     direction_lookback_ticks=1, ma_flip_entry=False, ma3_period=2, ma3_var_period=2,
                     ma_grad_flip_ticks=3)
@@ -1998,17 +1998,35 @@ def test_grad_flip_reentry_after_m_points():
     assert trades(mids3, ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=2) == [
         (13, "buy", 26, "ma_grad_flip"), (28, "buy", 37, "ma_grad_flip"), (39, "buy", 45, "data_end")]
 
-    # the restart ignores the entry gates: with the two-stage grad-sum gate
-    # active (t=5, y=200) the regular entry waits for its confirmation (13 -> 18),
-    # but the restart still opens exactly m points after the close
+    # the t-point second condition does not apply to the restart: with the
+    # two-stage gate active (t=5, y=200) the regular entry waits for its
+    # confirmation (13 -> 18), but the restart still opens exactly m points
+    # after the close (its |جمع متوسط گرادیان| check passes and needs no t point)
     assert trades(mids, grad_avg_n=1, grad_sum_points=1, grad_sum_threshold=0,
                   grad_sum_delay_points=5, grad_sum_delay_pct=200,
                   ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=2) == [
         (18, "buy", 26, "ma_grad_flip"), (28, "buy", 34, "data_end")]
 
+    # the |جمع متوسط گرادیان| threshold does apply to the restart: at threshold 1
+    # the entry gradient sum (1.0) passes and the buy opens at 13, but the sum at
+    # the restart tick (~0.53) is below the threshold -> no second trade
+    assert trades(mids, grad_avg_n=1, grad_sum_points=1, grad_sum_threshold=1.0,
+                  ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=2) == [
+        (13, "buy", 26, "ma_grad_flip")]
+    # ... while a lower threshold lets it through again
+    assert trades(mids, grad_avg_n=1, grad_sum_points=1, grad_sum_threshold=0.5,
+                  ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=2) == [
+        (13, "buy", 26, "ma_grad_flip"), (28, "buy", 34, "data_end")]
+
+    # «اگر معامله قبلش ضرر ده بوده معامله دوم باز نشه»: the same fixture with a wide
+    # spread closes the buy at a loss (-4.2) and the restart never starts
+    assert trades(mids, spread=5.0, ma_grad_flip_reentry_on=True,
+                  ma_grad_flip_reentry_points=2) == [(13, "buy", 26, "ma_grad_flip")]
+
     # the flip-mode «تغییر جهت» close arms the restart too: the flip chain is
-    # blocked by the grad-sum gate, yet the trade restarts m points after the
-    # close in the direction of the aligned slopes
+    # blocked at the close tick by the grad-sum gate, yet the trade restarts m
+    # points after the close (its own threshold check passes) in the direction
+    # of the aligned slopes
     mids4 = [150.0]
     for _ in range(8):
         mids4.append(mids4[-1] - 1.0)

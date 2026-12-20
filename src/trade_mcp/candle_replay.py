@@ -1235,8 +1235,10 @@ def replay_tick_stream(
                             grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
                 open_tick = None
                 flip_count = 0
-                if ma_grad_flip_reentry_on and ma_grad_flip_reentry_points is not None:
-                    # این بسته شدنِ «تغییر جهت» هم نامزدِ «شروع دوباره بعد از m نقطه» می‌سازد
+                if (trades[-1]["net_usd"] >= 0 and ma_grad_flip_reentry_on
+                        and ma_grad_flip_reentry_points is not None):
+                    # این بسته شدنِ «تغییر جهت» هم نامزدِ «شروع دوباره بعد از m نقطه» می‌سازد؛
+                    # اگر معاملهٔ قبلی ضررده بود، شروع دوباره نداریم
                     _flip_re_due = i + ma_grad_flip_reentry_points
             if flip_pend_dir and open_tick is None and _sg == flip_pend_dir:
                 # the stop reference (MA2 in cross mode, CFAR line otherwise) may
@@ -1290,14 +1292,15 @@ def replay_tick_stream(
                     # «شروع دوباره بعد از m نقطه»: m نقطه از بسته شدنِ معامله با خروجِ
                     # «تغییر جهت گرادیان» گذشت — اگر گرادیان‌های MA1 و MA2 دوباره هم‌جهت
                     # شده باشند (و در این مدت خط‌ها تقاطع نداشته‌اند)، معامله دوباره در
-                    # جهتِ شیبِ همان دو شروع می‌شود. این شروعِ دوباره فقط همین شرط‌ها را
-                    # دارد و به آستانه/فیلترهای ورود کاری ندارد
+                    # جهتِ شیبِ همان دو شروع می‌شود. آستانهٔ |جمع متوسط گرادیان| (همان
+                    # «شرط ورود به معامله») هم باید برقرار باشد، ولی مرحلهٔ t نقطه لازم نیست
                     _flip_re_due = None
                     if (
                         open_tick is None
                         and ma_grad is not None and ma_grad_x is not None
                         and ma_grad != 0 and ma_grad_x != 0
                         and (ma_grad > 0) == (ma_grad_x > 0)
+                        and not _grad_sum_blocked(i)
                     ):
                         side = "buy" if ma_grad > 0 else "sell"
                         open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
@@ -1326,8 +1329,10 @@ def replay_tick_stream(
                                     grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
                         open_tick = None
                         flip_count = 0
-                        if ma_grad_flip_reentry_on and ma_grad_flip_reentry_points is not None:
-                            # «شروع دوباره بعد از m نقطه»: m نقطه بعد دوباره بررسی می‌شود
+                        if (trades[-1]["net_usd"] >= 0 and ma_grad_flip_reentry_on
+                                and ma_grad_flip_reentry_points is not None):
+                            # «شروع دوباره بعد از m نقطه»: m نقطه بعد دوباره بررسی می‌شود؛
+                            # اگر معاملهٔ قبلی ضررده بود، شروع دوباره نداریم
                             _flip_re_due = i + ma_grad_flip_reentry_points
                     elif (not ma_flip_entry) and ma_diff_exit_min is not None and _diff_now < ma_diff_exit_min:
                         close_trade(open_tick, open_price, open_pos, side, stop, tick,
