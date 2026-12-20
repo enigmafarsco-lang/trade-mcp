@@ -1979,6 +1979,25 @@ def test_grad_flip_reentry_after_m_points():
         (13, "buy", 26, "ma_grad_flip"), (28, "buy", 34, "data_end")]
     assert trades(mids, ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=4) == [
         (13, "buy", 26, "ma_grad_flip"), (30, "buy", 34, "data_end")]
+    # the rule chains: when the restarted trade is itself closed by the N-point
+    # exit, the same m-point check starts the next one — each new trade in the
+    # direction of the aligned MA1/MA2 slopes at its check tick
+    mids3 = [150.0]
+    for _ in range(8):
+        mids3.append(mids3[-1] - 1.0)
+    for _ in range(14):
+        mids3.append(mids3[-1] + 1.0)
+    for _ in range(4):
+        mids3.append(mids3[-1] - 0.8)
+    for _ in range(7):
+        mids3.append(mids3[-1] + 1.2)
+    for _ in range(4):
+        mids3.append(mids3[-1] - 0.8)
+    for _ in range(8):
+        mids3.append(mids3[-1] + 1.2)
+    assert trades(mids3, ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=2) == [
+        (13, "buy", 26, "ma_grad_flip"), (28, "buy", 37, "ma_grad_flip"), (39, "buy", 45, "data_end")]
+
     # a deeper pullback crosses the MA1/MA2 lines inside the window («قطع شد»):
     # the restart candidate is dropped and nothing new starts at the due tick
     mids2 = build(5, 0.8)
