@@ -665,6 +665,8 @@ def replay_tick_stream(
     grad_avg_n: int = 50,
     grad_sum_points: int | None = None,
     grad_sum_threshold: float | None = None,
+    grad_sum_delay_points: int | None = None,
+    grad_sum_delay_pct: float | None = None,
     ma_flip_entry: bool = False,
     ma2_cfar_diff_min: float | None = None,
     ma2_cfar_diff_max: float | None = None,
@@ -857,6 +859,23 @@ def replay_tick_stream(
             raise ValueError("grad_sum_threshold must be a number >= 0 or None")
     if (grad_sum_threshold is None) != (grad_sum_points is None):
         raise ValueError("grad_sum_points and grad_sum_threshold must be set together")
+    if (grad_sum_delay_points is None) != (grad_sum_delay_pct is None):
+        raise ValueError("grad_sum_delay_points and grad_sum_delay_pct must be set together")
+    if grad_sum_delay_points is not None:
+        if grad_sum_threshold is None:
+            raise ValueError("grad_sum_delay_points and grad_sum_delay_pct require grad_sum_threshold")
+        try:
+            grad_sum_delay_points = int(grad_sum_delay_points)
+        except (TypeError, ValueError):
+            raise ValueError("grad_sum_delay_points must be an integer >= 1 or None") from None
+        if grad_sum_delay_points < 1:
+            raise ValueError("grad_sum_delay_points must be an integer >= 1 or None")
+        try:
+            grad_sum_delay_pct = float(grad_sum_delay_pct)
+        except (TypeError, ValueError):
+            raise ValueError("grad_sum_delay_pct must be a number >= 0 or None") from None
+        if not grad_sum_delay_pct >= 0:
+            raise ValueError("grad_sum_delay_pct must be a number >= 0 or None")
     if not isinstance(cross_mode, bool):
         raise ValueError("cross_mode must be a boolean")
     if not ticks:
@@ -1091,6 +1110,27 @@ def replay_tick_stream(
         v = _gs_arr[i]
         return v is None or abs(v) < grad_sum_threshold
 
+    # «شرط دوم» (باکس‌های t نقطه و y درصد): با تنظیم بودنشان، لحظهٔ سیگنالِ ورود
+    # (شرط ورود + |جمع| ≥ آستانه) فقط «نامزد» می‌سازد؛ معامله t نقطه بعد شروع
+    # می‌شود، آن هم فقط اگر |جمع| هنوز ≥ y درصدِ آستانه باشد (وگرنه نامزد رد می‌شود)
+    _gs_limit2 = (
+        grad_sum_delay_pct / 100.0 * grad_sum_threshold
+        if grad_sum_delay_points is not None and grad_sum_threshold is not None
+        else None
+    )
+    _gs_pending: tuple[int, str, int, float | None] | None = None
+
+    def _gs_defer(i: int, side: str, sign: int, stop_val: float | None) -> bool:
+        # True = «الان باز نکن»: یا نامزدی در انتظار تأیید است، یا همین سیگنال
+        # به‌عنوان نامزدِ جدید ثبت شد و t نقطه بعد بررسی می‌شود
+        nonlocal _gs_pending
+        if grad_sum_delay_points is None:
+            return False
+        if _gs_pending is not None:
+            return True
+        _gs_pending = (i + grad_sum_delay_points, side, sign, stop_val)
+        return True
+
     for i, tick in enumerate(ticks):
         ref = thr[i]
         if not cross_mode and ref is None:
@@ -1122,6 +1162,25 @@ def replay_tick_stream(
             _mxg = _ma_at(i - grad_x_lookback, exit_period)
             if _mx is not None and _mxg is not None:
                 ma_grad_x = _mx - _mxg
+        if _gs_pending is not None and i >= _gs_pending[0]:
+            # «شرط دوم»: t نقطه از لحظهٔ سیگنال گذشت — اگر |جمع| هنوز ≥ y% آستانه
+            # باشد معامله همین‌جا شروع می‌شود، وگرنه نامزد دور انداخته می‌شود
+            _due, _pside, _psign, _pstop = _gs_pending
+            _gs_pending = None
+            _Sv = _gs_arr[i]
+            if _Sv is not None and _gs_limit2 is not None and abs(_Sv) >= _gs_limit2:
+                side = _pside
+                open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
+                entry_momentum = ma_grad if ma_grad is not None else 0.0
+                entry_grad_val = grad
+                entry_ma_val = ma_slope
+                entry_ma_grad_val = ma_grad
+                entry_grad_x_val = ma_grad_x
+                entry_sign = _psign
+                stop = _pstop
+                flip_count = 0
+                pending_armed = False
+                flip_pend_dir = 0
         if ma_flip_entry:
             # «شروع معامله با تغییر جهت MA1»: a change point («نقطهٔ تغییر جهت») is
             # where the MA1 gradient turns to the opposite sign, or reaches zero
@@ -1169,17 +1228,18 @@ def replay_tick_stream(
                 _flip_stop = _ma_at(i, exit_period) if cross_mode else ref
                 if _flip_stop is not None and not _start_blocked(i) and not _grad_sum_blocked(i):
                     side = "buy" if flip_pend_dir > 0 else "sell"
-                    open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
-                    entry_momentum = ma_grad if ma_grad is not None else 0.0
-                    entry_grad_val = grad
-                    entry_ma_val = ma_slope
-                    entry_ma_grad_val = ma_grad
-                    entry_grad_x_val = ma_grad_x
-                    entry_sign = flip_pend_dir
-                    stop = _flip_stop
-                    flip_count = 0
-                    pending_armed = False
-                    flip_pend_dir = 0
+                    if not _gs_defer(i, side, flip_pend_dir, _flip_stop):
+                        open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
+                        entry_momentum = ma_grad if ma_grad is not None else 0.0
+                        entry_grad_val = grad
+                        entry_ma_val = ma_slope
+                        entry_ma_grad_val = ma_grad
+                        entry_grad_x_val = ma_grad_x
+                        entry_sign = flip_pend_dir
+                        stop = _flip_stop
+                        flip_count = 0
+                        pending_armed = False
+                        flip_pend_dir = 0
         if cross_mode:
             # «معاملات کراس»: entry and exit at MA1/MA2 crossovers; the trade
             # direction comes from the MA1 gradient at trade start (the cross
@@ -1255,16 +1315,17 @@ def replay_tick_stream(
                         continue  # start point not clean yet / |جمع متوسط گرادیان| below the box
                     # «جهت ورود» is read at trade start (this tick), not at the cross
                     side = "buy" if ma_grad > 0 else "sell"
-                    open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
-                    entry_momentum = ma_grad
-                    entry_grad_val = grad
-                    entry_ma_val = ma_slope
-                    entry_ma_grad_val = ma_grad
-                    entry_grad_x_val = ma_grad_x
-                    entry_sign = 1 if ma_grad > 0 else -1
-                    stop = ma2_now
-                    flip_count = 0
-                    pending_armed = False
+                    if not _gs_defer(i, side, 1 if ma_grad > 0 else -1, ma2_now):
+                        open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
+                        entry_momentum = ma_grad
+                        entry_grad_val = grad
+                        entry_ma_val = ma_slope
+                        entry_ma_grad_val = ma_grad
+                        entry_grad_x_val = ma_grad_x
+                        entry_sign = 1 if ma_grad > 0 else -1
+                        stop = ma2_now
+                        flip_count = 0
+                        pending_armed = False
                 continue
             last_cross_sign = _ds
             if open_tick is not None and not ma_flip_entry:
@@ -1308,17 +1369,18 @@ def replay_tick_stream(
                 continue  # «عدم تقاطع MA3» / |جمع متوسط گرادیان|: start point is not ready
             # «جهت ورود» is read at trade start — here the cross tick itself
             side = "buy" if ma_grad > 0 else "sell"
-            open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
-            entry_momentum = ma_grad
-            entry_grad_val = grad
-            entry_ma_val = ma_slope
-            entry_ma_grad_val = ma_grad
-            entry_grad_x_val = ma_grad_x
-            entry_sign = 1 if ma_grad > 0 else -1
-            stop = ma2_now
-            flip_count = 0
-            pending_armed = False
-            continue
+            if not _gs_defer(i, side, 1 if ma_grad > 0 else -1, ma2_now):
+                open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
+                entry_momentum = ma_grad
+                entry_grad_val = grad
+                entry_ma_val = ma_slope
+                entry_ma_grad_val = ma_grad
+                entry_grad_x_val = ma_grad_x
+                entry_sign = 1 if ma_grad > 0 else -1
+                stop = ma2_now
+                flip_count = 0
+                pending_armed = False
+                continue
         if signal_source == "ma":
             if ma_now is None:
                 continue  # MA warm-up: no signal yet
@@ -1386,15 +1448,16 @@ def replay_tick_stream(
                 # «شروع معامله با تغییر جهت MA1»: the classic start is ignored
                 if invert_direction:
                     side = "sell" if side == "buy" else "buy"
-                open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
-                entry_momentum = entry_slope
-                entry_grad_val = grad
-                entry_ma_val = ma_slope
-                entry_ma_grad_val = ma_grad
-                entry_grad_x_val = ma_grad_x
-                entry_sign = 1 if diff > 0 else -1
-                stop = ref  # the CFAR line itself is the stop reference
-                continue
+                if not _gs_defer(i, side, 1 if diff > 0 else -1, ref):
+                    open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
+                    entry_momentum = entry_slope
+                    entry_grad_val = grad
+                    entry_ma_val = ma_slope
+                    entry_ma_grad_val = ma_grad
+                    entry_grad_x_val = ma_grad_x
+                    entry_sign = 1 if diff > 0 else -1
+                    stop = ref  # the CFAR line itself is the stop reference
+                    continue
         if stop_loss_usd is not None:
             _px = tick.bid if side == "buy" else tick.ask
             _net = ((_px - open_price) * (1 if side == "buy" else -1)) * usd_per_price_unit_per_lot * lot - commission_round_turn_per_lot * lot
@@ -1931,6 +1994,8 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "grad_avg_n": int(settings.get("grad_avg_n") or 50),
         "grad_sum_points": (int(settings["grad_sum_points"]) if settings.get("grad_sum_points") is not None else None),
         "grad_sum_threshold": (float(settings["grad_sum_threshold"]) if settings.get("grad_sum_threshold") is not None else None),
+        "grad_sum_delay_points": (int(settings["grad_sum_delay_points"]) if settings.get("grad_sum_delay_points") is not None else None),
+        "grad_sum_delay_pct": (float(settings["grad_sum_delay_pct"]) if settings.get("grad_sum_delay_pct") is not None else None),
         "nocross_entry_on": bool(settings.get("nocross_entry_on", False)),
         "nocross_entry_ma3_ma2_ticks": (int(settings["nocross_entry_ma3_ma2_ticks"]) if settings.get("nocross_entry_ma3_ma2_ticks") is not None else None),
         "nocross_entry_ma3_ma1_ticks": (int(settings["nocross_entry_ma3_ma1_ticks"]) if settings.get("nocross_entry_ma3_ma1_ticks") is not None else None),

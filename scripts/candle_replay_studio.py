@@ -103,6 +103,8 @@ def _parse_settings(payload: dict) -> dict:
         "grad_avg_n": int(payload.get("grad_avg_n") or 50),
         "grad_sum_points": (int(payload["grad_sum_points"]) if payload.get("grad_sum_points") is not None else None),
         "grad_sum_threshold": (float(payload["grad_sum_threshold"]) if payload.get("grad_sum_threshold") is not None else None),
+        "grad_sum_delay_points": (int(payload["grad_sum_delay_points"]) if payload.get("grad_sum_delay_points") is not None else None),
+        "grad_sum_delay_pct": (float(payload["grad_sum_delay_pct"]) if payload.get("grad_sum_delay_pct") is not None else None),
         "ma_grad_min": (float(payload["ma_grad_min"]) if payload.get("ma_grad_min") is not None else None),
         "ma_grad_max": (float(payload["ma_grad_max"]) if payload.get("ma_grad_max") is not None else None),
         "ma_cfar_max_diff": (float(payload["ma_cfar_max_diff"]) if payload.get("ma_cfar_max_diff") is not None else None),
