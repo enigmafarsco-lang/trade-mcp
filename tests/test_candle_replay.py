@@ -2047,6 +2047,35 @@ def test_grad_flip_reentry_after_m_points():
     assert trades(mids2, ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=2) == trades(mids2)
 
 
+def test_grad_sum_accumulative():
+    """«جمع شونده» (چک‌باکسِ کنارِ آستانهٔ |جمع متوسط گرادیان|): با تیکِ آن،
+    به‌جای سطحِ مطلق، جابه‌جاییِ جمع از «نقطه شروع گرادیان» (آخرین نقطهٔ
+    بازگشتِ جمع) سنجیده می‌شود — مثلاً از −۵۰۰ با آستانهٔ ۱۰۰۰ وقتی جمع به ۵۰۰ رسید."""
+    mids = [104, 103, 102, 101, 100, 99, 98, 99, 100, 101, 102, 103, 104]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.1, cross_mode=True, ma_period=2, ma_exit_period=3,
+                direction_lookback_ticks=1, ma3_period=2, ma3_var_period=2, grad_avg_n=1,
+                grad_sum_points=1)
+
+    def trades(**extra):
+        r = replay_tick_stream(ticks, **dict(base, **extra))
+        return [(t["entry_tick_index"], t["side"], t["exit_ts"] - 1700000000, t["reason"]) for t in r["trades"]]
+
+    # |جمع| falls to −1 (نقطهٔ شروع) and rises to 1 — a move of exactly 2
+    # absolute: |جمع| never reaches 2 -> no trade at all
+    assert trades(grad_sum_threshold=2.0) == []
+    # accumulative: the move of 2 from −1 completes when the sum is 1 -> buy
+    assert trades(grad_sum_threshold=2.0, grad_sum_acc_on=True) == [
+        (8, "buy", 12, "data_end")]
+    # validation: the checkbox needs the threshold box
+    try:
+        replay_tick_stream(ticks, **dict(base, grad_sum_acc_on=True))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
+
+
 def test_ma3_ma1_cross_exit():
     """«تقاطع MA3 با MA1 = نقطهٔ خروج»: با فعال بودن چک‌باکس، تقاطع نمودار MA3
     با MA1 — اگر هیچ خروجِ دیگری رخ نداده باشد — معامله را می‌بندد؛ این شرط بعد

@@ -669,6 +669,7 @@ def replay_tick_stream(
     grad_avg_n: int = 50,
     grad_sum_points: int | None = None,
     grad_sum_threshold: float | None = None,
+    grad_sum_acc_on: bool = False,
     grad_sum_delay_points: int | None = None,
     grad_sum_delay_pct: float | None = None,
     ma_flip_entry: bool = False,
@@ -898,6 +899,8 @@ def replay_tick_stream(
             raise ValueError("grad_sum_delay_pct must be a number >= 0 or None") from None
         if not grad_sum_delay_pct >= 0:
             raise ValueError("grad_sum_delay_pct must be a number >= 0 or None")
+    if grad_sum_acc_on and grad_sum_threshold is None:
+        raise ValueError("grad_sum_acc_on requires grad_sum_threshold")
     if not isinstance(cross_mode, bool):
         raise ValueError("cross_mode must be a boolean")
     if not ticks:
@@ -1126,13 +1129,44 @@ def replay_tick_stream(
                 _ga_sum -= _ga_win.pop(0)
             if len(_ga_win) == grad_sum_points:
                 _gs_arr[_i] = _ga_sum
+    # «جمع شونده»: «نقطه شروع گرادیان» = آخرین نقطهٔ بازگشتِ مقدارِ جمع (کفِ
+    # حرکتِ صعودی یا قلهٔ حرکتِ نزولی)؛ جابه‌جاییِ جمع از این نقطه سنجیده می‌شود
+    _gs_ref: list[float | None] = [None] * len(ticks)
+    if grad_sum_threshold is not None and grad_sum_acc_on:
+        _ref_v: float | None = None
+        _ref_d = 0
+        _ref_p: float | None = None
+        for _i in range(len(ticks)):
+            _v = _gs_arr[_i]
+            if _v is None:
+                _gs_ref[_i] = _ref_v
+                continue
+            if _ref_p is not None and _v != _ref_p:
+                _d = 1 if _v > _ref_p else -1
+                if _ref_d != 0 and _d != _ref_d:
+                    _ref_v = _ref_p  # the turning point: where the move started
+                _ref_d = _d
+            if _ref_v is None:
+                _ref_v = _v
+            _gs_ref[_i] = _ref_v
+            _ref_p = _v
+
+    def _gs_move(i: int) -> float | None:
+        # مقدارِ سنجیده‌شده: |جمع متوسط گرادیان| — در حالتِ «جمع شونده»
+        # جابه‌جاییِ آن از «نقطه شروع گرادیان» (آخرین نقطهٔ بازگشت)
+        v = _gs_arr[i]
+        if v is None:
+            return None
+        if grad_sum_acc_on and _gs_ref[i] is not None:
+            return abs(v - _gs_ref[i])
+        return abs(v)
 
     def _grad_sum_blocked(i: int) -> bool:
         # «جمع متوسط گرادیان» باید به آستانه برسد تا معامله شروع شود
         if grad_sum_threshold is None:
             return False
-        v = _gs_arr[i]
-        return v is None or abs(v) < grad_sum_threshold
+        m = _gs_move(i)
+        return m is None or m < grad_sum_threshold
 
     # «شرط دوم» (باکس‌های t نقطه و y درصد رشد): با تنظیم بودنشان، لحظهٔ سیگنالِ
     # ورود (شرط ورود + |جمع| ≥ آستانه) فقط «نامزد» می‌سازد؛ معامله t نقطه بعد
@@ -1204,7 +1238,8 @@ def replay_tick_stream(
             _due, _pside, _psign, _pstop = _gs_pending
             _gs_pending = None
             _Sv = _gs_arr[i]
-            if open_tick is None and _Sv is not None and _gs_limit2 is not None and abs(_Sv) >= _gs_limit2:
+            _Sm = _gs_move(i)
+            if open_tick is None and _Sm is not None and _gs_limit2 is not None and _Sm >= _gs_limit2:
                 side = _pside
                 open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
                 entry_momentum = ma_grad if ma_grad is not None else 0.0
@@ -2108,6 +2143,7 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "grad_avg_n": int(settings.get("grad_avg_n") or 50),
         "grad_sum_points": (int(settings["grad_sum_points"]) if settings.get("grad_sum_points") is not None else None),
         "grad_sum_threshold": (float(settings["grad_sum_threshold"]) if settings.get("grad_sum_threshold") is not None else None),
+        "grad_sum_acc_on": bool(settings.get("grad_sum_acc_on", False)),
         "grad_sum_delay_points": (int(settings["grad_sum_delay_points"]) if settings.get("grad_sum_delay_points") is not None else None),
         "grad_sum_delay_pct": (float(settings["grad_sum_delay_pct"]) if settings.get("grad_sum_delay_pct") is not None else None),
         "nocross_entry_on": bool(settings.get("nocross_entry_on", False)),
