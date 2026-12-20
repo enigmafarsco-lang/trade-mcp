@@ -1895,10 +1895,10 @@ def test_grad_sum_entry_gate():
 
 
 def test_grad_sum_confirm_delay():
-    """«شرط دوم» (باکس‌های t نقطه و y درصد): لحظهٔ سیگنالِ ورود (شرط ورود +
-    |جمع| ≥ آستانه) فقط نامزد می‌سازد؛ معامله t نقطه بعد و فقط اگر |جمع| هنوز
-    ≥ y درصدِ آستانه باشد شروع می‌شود، وگرنه نامزد رد می‌شود."""
-    mids = [100, 101, 102, 103, 104, 103, 102, 101.5, 101.2, 101.1, 101.1, 101.1]
+    """«شرط دوم» (باکس‌های t نقطه و y درصد رشد): لحظهٔ سیگنالِ ورود (شرط ورود +
+    |جمع| ≥ آستانه) فقط نامزد می‌سازد؛ معامله t نقطه بعد و فقط اگر |جمع| به
+    آستانه × (۱ + y/۱۰۰) رسیده باشد شروع می‌شود، وگرنه نامزد رد می‌شود."""
+    mids = [100, 101, 102, 103, 104, 103, 102, 101, 100, 99, 98, 97]
     ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
     base = dict(cfar_diff_threshold=0.1, cross_mode=True, ma_period=2, ma_exit_period=3,
                 direction_lookback_ticks=1, ma_flip_entry=True, ma3_period=2, ma3_var_period=2,
@@ -1906,14 +1906,19 @@ def test_grad_sum_confirm_delay():
     # without the t/y boxes the signal tick opens immediately (|S[6]| = 1 >= 0.5)
     r = replay_tick_stream(ticks, **base)
     assert [(t["entry_tick_index"], t["side"]) for t in r["trades"]] == [(6, "sell")]
-    # t=2, y=50: the signal at 6 becomes a candidate; at tick 8 |S| = 0.4 is
-    # still >= 50% of 0.5 -> the trade starts at the confirmation tick 8
+    # t=2, y=50: the signal at 6 becomes a candidate; at tick 8 |S| = 1 has
+    # reached 0.5*1.5 = 0.75 («رشد ۵۰٪») -> the trade starts at tick 8
     r = replay_tick_stream(ticks, **dict(base, grad_sum_delay_points=2, grad_sum_delay_pct=50))
     assert [(t["entry_tick_index"], t["side"]) for t in r["trades"]] == [(8, "sell")]
-    # t=2, y=100: at tick 8 |S| = 0.4 must still reach the full threshold 0.5
-    # -> it does not: the candidate is dropped and no trade starts
-    r = replay_tick_stream(ticks, **dict(base, grad_sum_delay_points=2, grad_sum_delay_pct=100))
+    # t=2, y=150: at tick 8 |S| = 1 must reach 0.5*2.5 = 1.25 -> it does not:
+    # the candidate is dropped and no trade starts (the old «y% of the
+    # threshold» formula would have wrongly started one here)
+    r = replay_tick_stream(ticks, **dict(base, grad_sum_delay_points=2, grad_sum_delay_pct=150))
     assert r["trades"] == []
+    # the classic (non-flip) cross start defers the same way
+    r = replay_tick_stream(ticks, **dict(base, ma_flip_entry=False,
+                                         grad_sum_delay_points=2, grad_sum_delay_pct=50))
+    assert [(t["entry_tick_index"], t["side"]) for t in r["trades"]] == [(8, "sell")]
 
 
 def test_grad_sum_confirm_delay_validation():
