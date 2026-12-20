@@ -1998,6 +1998,31 @@ def test_grad_flip_reentry_after_m_points():
     assert trades(mids3, ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=2) == [
         (13, "buy", 26, "ma_grad_flip"), (28, "buy", 37, "ma_grad_flip"), (39, "buy", 45, "data_end")]
 
+    # the restart ignores the entry gates: with the two-stage grad-sum gate
+    # active (t=5, y=200) the regular entry waits for its confirmation (13 -> 18),
+    # but the restart still opens exactly m points after the close
+    assert trades(mids, grad_avg_n=1, grad_sum_points=1, grad_sum_threshold=0,
+                  grad_sum_delay_points=5, grad_sum_delay_pct=200,
+                  ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=2) == [
+        (18, "buy", 26, "ma_grad_flip"), (28, "buy", 34, "data_end")]
+
+    # the flip-mode «تغییر جهت» close arms the restart too: the flip chain is
+    # blocked by the grad-sum gate, yet the trade restarts m points after the
+    # close in the direction of the aligned slopes
+    mids4 = [150.0]
+    for _ in range(8):
+        mids4.append(mids4[-1] - 1.0)
+    for _ in range(12):
+        mids4.append(mids4[-1] + 1.0)
+    for _ in range(3):
+        mids4.append(mids4[-1] - 0.15)
+    for _ in range(8):
+        mids4.append(mids4[-1] + 1.0)
+    assert trades(mids4, ma_flip_entry=True, grad_avg_n=1, grad_sum_points=1,
+                  grad_sum_threshold=0.5, ma_grad_flip_reentry_on=True,
+                  ma_grad_flip_reentry_points=2) == [
+        (11, "buy", 23, "ma_grad_flip"), (25, "buy", 31, "data_end")]
+
     # a deeper pullback crosses the MA1/MA2 lines inside the window («قطع شد»):
     # the restart candidate is dropped and nothing new starts at the due tick
     mids2 = build(5, 0.8)

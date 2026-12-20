@@ -1181,7 +1181,7 @@ def replay_tick_stream(
             _due, _pside, _psign, _pstop = _gs_pending
             _gs_pending = None
             _Sv = _gs_arr[i]
-            if _Sv is not None and _gs_limit2 is not None and abs(_Sv) >= _gs_limit2:
+            if open_tick is None and _Sv is not None and _gs_limit2 is not None and abs(_Sv) >= _gs_limit2:
                 side = _pside
                 open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
                 entry_momentum = ma_grad if ma_grad is not None else 0.0
@@ -1235,6 +1235,9 @@ def replay_tick_stream(
                             grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
                 open_tick = None
                 flip_count = 0
+                if ma_grad_flip_reentry_on and ma_grad_flip_reentry_points is not None:
+                    # این بسته شدنِ «تغییر جهت» هم نامزدِ «شروع دوباره بعد از m نقطه» می‌سازد
+                    _flip_re_due = i + ma_grad_flip_reentry_points
             if flip_pend_dir and open_tick is None and _sg == flip_pend_dir:
                 # the stop reference (MA2 in cross mode, CFAR line otherwise) may
                 # still be warming up; enter only once it exists
@@ -1285,31 +1288,30 @@ def replay_tick_stream(
                 # cross signal (entry once the diff passes the entry minimum)
                 if _flip_re_due is not None and i >= _flip_re_due:
                     # «شروع دوباره بعد از m نقطه»: m نقطه از بسته شدنِ معامله با خروجِ
-                    # «تغییر جهت گرادیان MA1 بعد از N نقطه» گذشت — اگر گرادیان‌های MA1
-                    # و MA2 دوباره هم‌جهت شده باشند (و در این مدت خط‌ها تقاطع نداشته‌اند)،
-                    # معامله دوباره شروع می‌شود
+                    # «تغییر جهت گرادیان» گذشت — اگر گرادیان‌های MA1 و MA2 دوباره هم‌جهت
+                    # شده باشند (و در این مدت خط‌ها تقاطع نداشته‌اند)، معامله دوباره در
+                    # جهتِ شیبِ همان دو شروع می‌شود. این شروعِ دوباره فقط همین شرط‌ها را
+                    # دارد و به آستانه/فیلترهای ورود کاری ندارد
                     _flip_re_due = None
                     if (
                         open_tick is None
                         and ma_grad is not None and ma_grad_x is not None
                         and ma_grad != 0 and ma_grad_x != 0
                         and (ma_grad > 0) == (ma_grad_x > 0)
-                        and not _signal_blocked(i) and not _start_blocked(i) and not _grad_sum_blocked(i)
                     ):
                         side = "buy" if ma_grad > 0 else "sell"
-                        if not _gs_defer(i, side, 1 if ma_grad > 0 else -1, ma2_now):
-                            open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
-                            entry_momentum = ma_grad
-                            entry_grad_val = grad
-                            entry_ma_val = ma_slope
-                            entry_ma_grad_val = ma_grad
-                            entry_grad_x_val = ma_grad_x
-                            entry_sign = 1 if ma_grad > 0 else -1
-                            stop = ma2_now
-                            flip_count = 0
-                            pending_armed = False
-                            flip_pend_dir = 0
-                            continue
+                        open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
+                        entry_momentum = ma_grad
+                        entry_grad_val = grad
+                        entry_ma_val = ma_slope
+                        entry_ma_grad_val = ma_grad
+                        entry_grad_x_val = ma_grad_x
+                        entry_sign = 1 if ma_grad > 0 else -1
+                        stop = ma2_now
+                        flip_count = 0
+                        pending_armed = False
+                        flip_pend_dir = 0
+                        continue
                 if open_tick is not None:
                     if ma_grad_flip_ticks is not None:
                         # «تغییر جهت گرادیان MA1 بعد از N نقطه»: count consecutive
