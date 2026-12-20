@@ -2047,6 +2047,52 @@ def test_grad_flip_reentry_after_m_points():
     assert trades(mids2, ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=2) == trades(mids2)
 
 
+def test_ma3_ma1_cross_exit():
+    """«تقاطع MA3 با MA1 = نقطهٔ خروج»: با فعال بودن چک‌باکس، تقاطع نمودار MA3
+    با MA1 — اگر هیچ خروجِ دیگری رخ نداده باشد — معامله را می‌بندد؛ این شرط بعد
+    از k تیک از شروع معامله بررسی می‌شود."""
+    mids = [150.0]
+    for _ in range(8):
+        mids.append(mids[-1] - 1.0)
+    for _ in range(14):
+        mids.append(mids[-1] + 1.0)
+    for _ in range(6):
+        mids.append(mids[-1] - 1.0)
+    for _ in range(8):
+        mids.append(mids[-1] + 1.2)
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.1, cross_mode=True, ma_period=3, ma_exit_period=12,
+                direction_lookback_ticks=1, ma3_period=2, ma3_var_period=2)
+
+    def trades(**extra):
+        r = replay_tick_stream(ticks, **dict(base, **extra))
+        return [(t["entry_tick_index"], t["side"], t["exit_ts"] - 1700000000, t["reason"]) for t in r["trades"]]
+
+    # off: the buy of tick 13 survives the pullback until the MA1/MA2 cross at 27
+    assert trades() == [(13, "buy", 27, "ma_cross"), (27, "sell", 32, "ma_cross"),
+                        (32, "buy", 36, "data_end")]
+    # on: the MA3/MA1 cross of tick 24 closes the trade (no other exit had fired)
+    assert trades(ma3_ma1_exit_on=True, ma3_ma1_exit_k=2) == [
+        (13, "buy", 24, "ma3_ma1_cross"), (27, "sell", 30, "ma3_ma1_cross"),
+        (32, "buy", 36, "data_end")]
+    # k delays the check: with k=50 the cross of tick 24 (11 ticks after the start)
+    # falls outside the checked window and the trade closes as if the box were off
+    assert trades(ma3_ma1_exit_on=True, ma3_ma1_exit_k=50) == trades()
+    # the other exit conditions win: at tick 24 the N-point gradient exit is also
+    # satisfied, so the trade closes with its reason and not with the new one
+    assert trades(ma_grad_flip_ticks=1, ma3_ma1_exit_on=True, ma3_ma1_exit_k=2) == [
+        (13, "buy", 24, "ma_grad_flip"), (27, "sell", 30, "ma_grad_flip"),
+        (32, "buy", 36, "data_end")]
+    # validation: the checkbox needs its k count
+    for bad in (dict(ma3_ma1_exit_on=True), dict(ma3_ma1_exit_on=True, ma3_ma1_exit_k=0)):
+        try:
+            replay_tick_stream(ticks, **dict(base, **bad))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"expected ValueError for {bad}")
+
+
 def test_grad_flip_reentry_validation():
     mids = [100, 101, 102, 103, 104, 103, 102, 101, 100, 99, 98, 97]
     ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]

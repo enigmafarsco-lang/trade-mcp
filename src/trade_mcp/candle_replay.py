@@ -653,6 +653,8 @@ def replay_tick_stream(
     ma_grad_flip_ticks: int | None = None,
     ma_grad_flip_reentry_on: bool = False,
     ma_grad_flip_reentry_points: int | None = None,
+    ma3_ma1_exit_on: bool = False,
+    ma3_ma1_exit_k: int | None = None,
     child_trade_on: bool = False,
     child_profit_ticks: int | None = None,
     child_profit_usd: float | None = None,
@@ -815,6 +817,15 @@ def replay_tick_stream(
             raise ValueError("ma_grad_flip_reentry_points must be an integer >= 1 or None")
     if ma_grad_flip_reentry_on and (ma_grad_flip_ticks is None or ma_grad_flip_reentry_points is None):
         raise ValueError("ma_grad_flip_reentry_on requires ma_grad_flip_ticks and ma_grad_flip_reentry_points")
+    if ma3_ma1_exit_k is not None:
+        try:
+            ma3_ma1_exit_k = int(ma3_ma1_exit_k)
+        except (TypeError, ValueError):
+            raise ValueError("ma3_ma1_exit_k must be an integer >= 1 or None") from None
+        if ma3_ma1_exit_k < 1:
+            raise ValueError("ma3_ma1_exit_k must be an integer >= 1 or None")
+    if ma3_ma1_exit_on and ma3_ma1_exit_k is None:
+        raise ValueError("ma3_ma1_exit_on requires ma3_ma1_exit_k")
     if child_profit_ticks is not None:
         try:
             child_profit_ticks = int(child_profit_ticks)
@@ -1018,6 +1029,7 @@ def replay_tick_stream(
     pending_armed = False
     flip_count = 0
     _flip_re_due: int | None = None  # «شروع دوباره بعد از m نقطه»: لحظهٔ بررسیِ دوباره
+    _ma3x_sign = 0  # «تقاطع MA3 با MA1» (نقطهٔ خروج): آخرین علامتِ (MA1 − MA3)
     # «شروع معامله با تغییر جهت MA1» state: the established MA1 gradient sign,
     # the pending trade direction from the last change point, the «بعد از صفر
     # شدن» wait for the next sign, and the previous tick's gradient sign.
@@ -1175,6 +1187,17 @@ def replay_tick_stream(
             _mxg = _ma_at(i - grad_x_lookback, exit_period)
             if _mx is not None and _mxg is not None:
                 ma_grad_x = _mx - _mxg
+        # «تقاطع MA3 با MA1» (نقطهٔ خروج): crossover event of the MA3 chart with MA1
+        _ma3x_event = False
+        if ma3_ma1_exit_on:
+            _m3n = _ma_at(i, ma3_period)
+            if ma_now is not None and _m3n is not None:
+                _m3d = ma_now - _m3n
+                if _m3d != 0:
+                    _m3s = 1 if _m3d > 0 else -1
+                    if _ma3x_sign != 0 and _m3s != _ma3x_sign:
+                        _ma3x_event = True
+                    _ma3x_sign = _m3s
         if _gs_pending is not None and i >= _gs_pending[0]:
             # «شرط دوم»: t نقطه از لحظهٔ سیگنال گذشت — اگر |جمع| به آستانه ×
             # (۱ + y%) رسیده باشد معامله همین‌جا شروع می‌شود، وگرنه نامزد رد می‌شود
@@ -1378,6 +1401,17 @@ def replay_tick_stream(
                     stop = ma2_now
                     flip_count = 0
                     pending_armed = False
+                if (
+                    open_tick is not None and _ma3x_event
+                    and ma3_ma1_exit_k is not None and (i - open_pos) >= ma3_ma1_exit_k
+                ):
+                    # «تقاطع MA3 با MA1»: اگر هیچ خروجِ دیگری رخ نداده باشد، این
+                    # تقاطع (بعد از k تیک از شروع معامله) نقطهٔ خروج است
+                    close_trade(open_tick, open_price, open_pos, side, stop, tick,
+                                tick.bid if side == "buy" else tick.ask, "ma3_ma1_cross", entry_momentum,
+                                grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
+                    open_tick = None
+                    flip_count = 0
                 continue
             last_cross_sign = _ds
             if _flip_re_due is not None:
@@ -1390,6 +1424,16 @@ def replay_tick_stream(
                             grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
                 open_tick = None
             pending_armed = False  # a new cross resets any stale pending signal
+            if (
+                open_tick is not None and _ma3x_event
+                and ma3_ma1_exit_k is not None and (i - open_pos) >= ma3_ma1_exit_k
+            ):
+                # «تقاطع MA3 با MA1»: نقطهٔ خروج — اگر معامله هنوز باز است
+                close_trade(open_tick, open_price, open_pos, side, stop, tick,
+                            tick.bid if side == "buy" else tick.ask, "ma3_ma1_cross", entry_momentum,
+                            grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
+                open_tick = None
+                flip_count = 0
             if ma_flip_entry:
                 continue  # «شروع با تغییر جهت MA1»: the classic cross start is ignored
             if ma_grad is None or ma_grad == 0:
@@ -1569,6 +1613,16 @@ def replay_tick_stream(
                         tick.bid if side == "buy" else tick.ask, flip_reason, entry_momentum,
                         grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
             open_tick = None
+        if (
+            open_tick is not None and _ma3x_event
+            and ma3_ma1_exit_k is not None and (i - open_pos) >= ma3_ma1_exit_k
+        ):
+            # «تقاطع MA3 با MA1»: نقطهٔ خروج — اگر هیچ خروجِ دیگری رخ نداده باشد
+            close_trade(open_tick, open_price, open_pos, side, stop, tick,
+                        tick.bid if side == "buy" else tick.ask, "ma3_ma1_cross", entry_momentum,
+                        grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
+            open_tick = None
+            flip_count = 0
     if open_tick is not None and side is not None:
         last = ticks[-1]
         last_grad = None
@@ -2043,6 +2097,8 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma_grad_flip_ticks": (int(settings["ma_grad_flip_ticks"]) if settings.get("ma_grad_flip_ticks") is not None else None),
         "ma_grad_flip_reentry_on": bool(settings.get("ma_grad_flip_reentry_on", False)),
         "ma_grad_flip_reentry_points": (int(settings["ma_grad_flip_reentry_points"]) if settings.get("ma_grad_flip_reentry_points") is not None else None),
+        "ma3_ma1_exit_on": bool(settings.get("ma3_ma1_exit_on", False)),
+        "ma3_ma1_exit_k": (int(settings["ma3_ma1_exit_k"]) if settings.get("ma3_ma1_exit_k") is not None else None),
         "child_trade_on": bool(settings.get("child_trade_on", False)),
         "child_profit_ticks": (int(settings["child_profit_ticks"]) if settings.get("child_profit_ticks") is not None else None),
         "child_profit_usd": (float(settings["child_profit_usd"]) if settings.get("child_profit_usd") is not None else None),

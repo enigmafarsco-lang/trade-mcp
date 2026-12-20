@@ -90,6 +90,8 @@ def _parse_settings(payload: dict) -> dict:
         "ma_grad_flip_ticks": (int(payload["ma_grad_flip_ticks"]) if payload.get("ma_grad_flip_ticks") is not None else None),
         "ma_grad_flip_reentry_on": bool(payload.get("ma_grad_flip_reentry_on", False)),
         "ma_grad_flip_reentry_points": (int(payload["ma_grad_flip_reentry_points"]) if payload.get("ma_grad_flip_reentry_points") is not None else None),
+        "ma3_ma1_exit_on": bool(payload.get("ma3_ma1_exit_on", False)),
+        "ma3_ma1_exit_k": (int(payload["ma3_ma1_exit_k"]) if payload.get("ma3_ma1_exit_k") is not None else None),
         "child_trade_on": bool(payload.get("child_trade_on", False)),
         "child_profit_ticks": (int(payload["child_profit_ticks"]) if payload.get("child_profit_ticks") is not None else None),
         "child_profit_usd": (float(payload["child_profit_usd"]) if payload.get("child_profit_usd") is not None else None),
