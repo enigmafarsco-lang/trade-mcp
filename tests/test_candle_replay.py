@@ -1944,6 +1944,64 @@ def test_grad_sum_confirm_delay_validation():
             raise AssertionError(f"{bad} must raise")
 
 
+def test_grad_flip_reentry_after_m_points():
+    """«شروع دوباره بعد از m نقطه»: وقتی خروجِ «تغییر جهت گرادیان MA1 بعد از N
+    نقطه» معامله را بست، دقیقاً m نقطه بعد اگر گرادیان‌های MA1 و MA2 دوباره
+    هم‌جهت شده باشند و خط‌هایشان در این m نقطه تقاطع نکرده باشند، معامله دوباره
+    شروع می‌شود."""
+    def build(dip_n, dip_s):
+        mids = [150.0]
+        for _ in range(8):
+            mids.append(mids[-1] - 1.0)
+        for _ in range(14):
+            mids.append(mids[-1] + 1.0)
+        for _ in range(dip_n):
+            mids.append(mids[-1] - dip_s)
+        for _ in range(8):
+            mids.append(mids[-1] + 1.2)
+        return mids
+
+    def trades(mids, **extra):
+        ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+        base = dict(cfar_diff_threshold=0.1, cross_mode=True, ma_period=3, ma_exit_period=12,
+                    direction_lookback_ticks=1, ma_flip_entry=False, ma3_period=2, ma3_var_period=2,
+                    ma_grad_flip_ticks=3)
+        r = replay_tick_stream(ticks, **dict(base, **extra))
+        return [(t["entry_tick_index"], t["side"], t["exit_ts"] - 1700000000, t["reason"]) for t in r["trades"]]
+
+    mids = build(4, 0.8)  # shallow pullback: opposing gradients, no MA1/MA2 cross
+    # off: the buy of tick 13 closes at tick 26 with the N-point exit and stays closed
+    assert trades(mids) == [(13, "buy", 26, "ma_grad_flip")]
+    # the check runs exactly m points after the close: at tick 27 the MA1 gradient
+    # has not turned positive yet -> no restart; at 28 it has -> the trade restarts
+    assert trades(mids, ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=1) == [(13, "buy", 26, "ma_grad_flip")]
+    assert trades(mids, ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=2) == [
+        (13, "buy", 26, "ma_grad_flip"), (28, "buy", 34, "data_end")]
+    assert trades(mids, ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=4) == [
+        (13, "buy", 26, "ma_grad_flip"), (30, "buy", 34, "data_end")]
+    # a deeper pullback crosses the MA1/MA2 lines inside the window («قطع شد»):
+    # the restart candidate is dropped and nothing new starts at the due tick
+    mids2 = build(5, 0.8)
+    assert trades(mids2, ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=2) == trades(mids2)
+
+
+def test_grad_flip_reentry_validation():
+    mids = [100, 101, 102, 103, 104, 103, 102, 101, 100, 99, 98, 97]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.1, cross_mode=True, ma_period=2, ma_exit_period=3,
+                direction_lookback_ticks=1, ma3_period=2, ma3_var_period=2)
+    for bad in (dict(ma_grad_flip_reentry_on=True),
+                dict(ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=2),
+                dict(ma_grad_flip_reentry_on=True, ma_grad_flip_ticks=3),
+                dict(ma_grad_flip_reentry_points=0, ma_grad_flip_ticks=3)):
+        try:
+            replay_tick_stream(ticks, **dict(base, **bad))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"{bad} must raise")
+
+
 def test_cross_mode_ma_grad_flip_exit():
     """«تغییر جهت گرادیان MA1 بعد از N نقطه»: the trade closes once the MA1
     gradient has opposed the trade-start direction for N consecutive ticks."""

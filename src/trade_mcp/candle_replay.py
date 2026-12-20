@@ -651,6 +651,8 @@ def replay_tick_stream(
     ma_diff_min: float | None = None,
     ma_diff_exit_min: float | None = None,
     ma_grad_flip_ticks: int | None = None,
+    ma_grad_flip_reentry_on: bool = False,
+    ma_grad_flip_reentry_points: int | None = None,
     child_trade_on: bool = False,
     child_profit_ticks: int | None = None,
     child_profit_usd: float | None = None,
@@ -804,6 +806,15 @@ def replay_tick_stream(
             raise ValueError("ma_grad_flip_ticks must be an integer >= 1 or None") from exc
         if ma_grad_flip_ticks < 1:
             raise ValueError("ma_grad_flip_ticks must be an integer >= 1 or None")
+    if ma_grad_flip_reentry_points is not None:
+        try:
+            ma_grad_flip_reentry_points = int(ma_grad_flip_reentry_points)
+        except (TypeError, ValueError):
+            raise ValueError("ma_grad_flip_reentry_points must be an integer >= 1 or None") from None
+        if ma_grad_flip_reentry_points < 1:
+            raise ValueError("ma_grad_flip_reentry_points must be an integer >= 1 or None")
+    if ma_grad_flip_reentry_on and (ma_grad_flip_ticks is None or ma_grad_flip_reentry_points is None):
+        raise ValueError("ma_grad_flip_reentry_on requires ma_grad_flip_ticks and ma_grad_flip_reentry_points")
     if child_profit_ticks is not None:
         try:
             child_profit_ticks = int(child_profit_ticks)
@@ -1006,6 +1017,7 @@ def replay_tick_stream(
     last_cross_sign = 0
     pending_armed = False
     flip_count = 0
+    _flip_re_due: int | None = None  # «شروع دوباره بعد از m نقطه»: لحظهٔ بررسیِ دوباره
     # «شروع معامله با تغییر جهت MA1» state: the established MA1 gradient sign,
     # the pending trade direction from the last change point, the «بعد از صفر
     # شدن» wait for the next sign, and the previous tick's gradient sign.
@@ -1271,6 +1283,33 @@ def replay_tick_stream(
                 # no crossover on this tick: the |MA2-MA1| minimums still act on
                 # an open position (exit below the exit minimum) or on a pending
                 # cross signal (entry once the diff passes the entry minimum)
+                if _flip_re_due is not None and i >= _flip_re_due:
+                    # «شروع دوباره بعد از m نقطه»: m نقطه از بسته شدنِ معامله با خروجِ
+                    # «تغییر جهت گرادیان MA1 بعد از N نقطه» گذشت — اگر گرادیان‌های MA1
+                    # و MA2 دوباره هم‌جهت شده باشند (و در این مدت خط‌ها تقاطع نداشته‌اند)،
+                    # معامله دوباره شروع می‌شود
+                    _flip_re_due = None
+                    if (
+                        open_tick is None
+                        and ma_grad is not None and ma_grad_x is not None
+                        and ma_grad != 0 and ma_grad_x != 0
+                        and (ma_grad > 0) == (ma_grad_x > 0)
+                        and not _signal_blocked(i) and not _start_blocked(i) and not _grad_sum_blocked(i)
+                    ):
+                        side = "buy" if ma_grad > 0 else "sell"
+                        if not _gs_defer(i, side, 1 if ma_grad > 0 else -1, ma2_now):
+                            open_tick, open_price, open_pos = tick, (tick.ask if side == "buy" else tick.bid), i
+                            entry_momentum = ma_grad
+                            entry_grad_val = grad
+                            entry_ma_val = ma_slope
+                            entry_ma_grad_val = ma_grad
+                            entry_grad_x_val = ma_grad_x
+                            entry_sign = 1 if ma_grad > 0 else -1
+                            stop = ma2_now
+                            flip_count = 0
+                            pending_armed = False
+                            flip_pend_dir = 0
+                            continue
                 if open_tick is not None:
                     if ma_grad_flip_ticks is not None:
                         # «تغییر جهت گرادیان MA1 بعد از N نقطه»: count consecutive
@@ -1285,6 +1324,9 @@ def replay_tick_stream(
                                     grad, entry_grad_val, entry_ma_val, ma_slope_x, entry_ma_grad_val, ma_grad_x)
                         open_tick = None
                         flip_count = 0
+                        if ma_grad_flip_reentry_on and ma_grad_flip_reentry_points is not None:
+                            # «شروع دوباره بعد از m نقطه»: m نقطه بعد دوباره بررسی می‌شود
+                            _flip_re_due = i + ma_grad_flip_reentry_points
                     elif (not ma_flip_entry) and ma_diff_exit_min is not None and _diff_now < ma_diff_exit_min:
                         close_trade(open_tick, open_price, open_pos, side, stop, tick,
                                     tick.bid if side == "buy" else tick.ask, "ma_diff_exit", entry_momentum,
@@ -1331,6 +1373,8 @@ def replay_tick_stream(
                     pending_armed = False
                 continue
             last_cross_sign = _ds
+            if _flip_re_due is not None:
+                _flip_re_due = None  # خط‌های MA1 و MA2 همدیگر را قطع کردند — نامزدِ شروعِ دوباره رد شد
             if open_tick is not None and not ma_flip_entry:
                 # «پایان معامله با گرادیان MA1»: with the flip-entry start the
                 # MA1/MA2 cross no longer closes the trade
@@ -1990,6 +2034,8 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "ma_diff_min": (float(settings["ma_diff_min"]) if settings.get("ma_diff_min") is not None else None),
         "ma_diff_exit_min": (float(settings["ma_diff_exit_min"]) if settings.get("ma_diff_exit_min") is not None else None),
         "ma_grad_flip_ticks": (int(settings["ma_grad_flip_ticks"]) if settings.get("ma_grad_flip_ticks") is not None else None),
+        "ma_grad_flip_reentry_on": bool(settings.get("ma_grad_flip_reentry_on", False)),
+        "ma_grad_flip_reentry_points": (int(settings["ma_grad_flip_reentry_points"]) if settings.get("ma_grad_flip_reentry_points") is not None else None),
         "child_trade_on": bool(settings.get("child_trade_on", False)),
         "child_profit_ticks": (int(settings["child_profit_ticks"]) if settings.get("child_profit_ticks") is not None else None),
         "child_profit_usd": (float(settings["child_profit_usd"]) if settings.get("child_profit_usd") is not None else None),
