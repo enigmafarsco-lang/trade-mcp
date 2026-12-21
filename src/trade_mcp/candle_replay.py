@@ -13,6 +13,7 @@ import io
 import itertools
 import json
 import math
+import re
 from bisect import bisect_right
 import time
 import zlib
@@ -25,6 +26,13 @@ from typing import Any, Callable
 
 TIMEFRAMES = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800}
 MAX_LOCAL_TICKS = 2_000_000
+
+
+class TickLimitExceededError(ValueError):
+    """Raised when combined files exceed max_ticks (never silently drop later days)."""
+
+
+_RECORDER_NAME_RE = re.compile(r"^s1_ticks_(.+?)_(\d{8})(?:[T_].*)?$", re.IGNORECASE)
 
 
 _TICK_FILE_PATTERNS = ("*.jsonl", "*.jsonl.gz", "*.ndjson", "*.ndjson.gz", "*.csv", "*.csv.gz", "*.tsv", "*.tsv.gz")
@@ -82,16 +90,35 @@ def discovery_search_paths(home: Path | None = None, extra_dirs: Iterable[Path] 
     return unique
 
 
-def _scan_tick_root(root: Path, found: set[Path]) -> None:
+def _recorder_symbol_from_name(filename: str) -> str | None:
+    stem = filename.lower()
+    if stem.endswith(".gz"):
+        stem = stem[:-3]
+    for ext in (".jsonl", ".ndjson", ".csv", ".tsv"):
+        if stem.endswith(ext):
+            stem = stem[:-len(ext)]
+            break
+    m = _RECORDER_NAME_RE.match(stem)
+    return m.group(1).strip() if m else None
+
+
+def _scan_tick_root(root: Path, found: set[Path], symbol: str | None = None) -> None:
     if not root.is_dir():
         return
+    symbol_l = symbol.strip().lower() if symbol and symbol.strip().lower() != "all" else ""
+    symbol_base = symbol_l.split("_")[0] if symbol_l else ""
     targets = [root]
     try:
-        targets.extend(p for p in sorted(root.iterdir()) if p.is_dir() and _symbol_dir(p.name))
+        for p in sorted(root.iterdir()):
+            if not p.is_dir():
+                continue
+            if (p.name.lower() in (symbol_l, symbol_base)) if symbol_l else _symbol_dir(p.name):
+                targets.append(p)
     except OSError:
         pass
     for target in targets:
-        symbol_scope = _symbol_dir(target.name)
+        target_name_is_symbol = bool(symbol_l) and target.name.lower() == symbol_l
+        symbol_scope = target_name_is_symbol if symbol_l else _symbol_dir(target.name)
         for pattern in _TICK_FILE_PATTERNS:
             try:
                 matches = target.glob(pattern)
@@ -101,8 +128,20 @@ def _scan_tick_root(root: Path, found: set[Path]) -> None:
                 try:
                     if not path.is_file():
                         continue
-                    if not symbol_scope:
-                        low = path.name.lower()
+                    low = path.name.lower()
+                    if symbol_l:
+                        rec_sym = _recorder_symbol_from_name(low)
+                        if rec_sym is not None:
+                            # Recorder logs s1_ticks_<SYM>_... are per-symbol: match symbol exactly
+                            # so GER40 / NAS100 / XAGUSD / US500 logs are NEVER mixed into XAUUSD_i.
+                            if rec_sym.lower() != symbol_l:
+                                continue
+                        elif not (
+                            symbol_scope or symbol_base in low
+                            or (symbol_base.startswith("xau") and ("xau" in low or "gold" in low))
+                        ):
+                            continue
+                    elif not symbol_scope:
                         if not ("xau" in low or "gold" in low or "tick" in low):
                             continue
                     found.add(path.resolve())
@@ -115,12 +154,14 @@ def discover_local_tick_files(
     extra_dirs: Iterable[Path] | None = None,
     *,
     only_extra_dirs: bool = False,
+    symbol: str | None = "XAUUSD_i",
 ) -> list[Path]:
-    """Find local Alpari XAU tick files (jsonl/ndjson/csv/tsv, optionally gzipped).
+    """Find local tick files (jsonl/ndjson/csv/tsv, optionally gzipped) for one symbol.
 
+    Default symbol is XAUUSD_i (pass symbol=None or "all" to disable symbol filtering).
     By default every documented auto-discovery location is scanned. Pass extra_dirs
     to add folders, or only_extra_dirs=True (--tick-dir on the studio CLI) to scan
-    ONLY those folders (and their XAU/gold symbol subfolders).
+    ONLY those folders (and the symbol's subfolder inside them).
     """
     extra_list = [Path(d).expanduser() for d in extra_dirs] if extra_dirs else []
     if only_extra_dirs and extra_list:
@@ -129,7 +170,7 @@ def discover_local_tick_files(
         roots = discovery_search_paths(home, extra_list)
     found: set[Path] = set()
     for root in roots:
-        _scan_tick_root(root, found)
+        _scan_tick_root(root, found, symbol=symbol)
     return sorted(found, key=lambda p: (p.stat().st_mtime, str(p)))
 
 
@@ -241,13 +282,19 @@ def load_local_tick_files(
                 file_seen.add(key)
                 new_ticks.append(tick)
             if len(ticks) + len(new_ticks) > max_ticks:
-                raise ValueError(f"combined files exceed {max_ticks:,} unique-quote safety limit")
+                raise TickLimitExceededError(
+                    f"combined files exceed {max_ticks:,} unique-quote safety limit "
+                    f"(stopped at {path.name}) — raise --max-ticks or pick a smaller subset"
+                )
             seen.update(file_seen)
             ticks.extend(new_ticks)
             stat["quotes"] = len(parsed)
             if not parsed:
                 stat["error"] = "empty or no valid bid/ask rows"
                 failures.append(f"{path.name}: {stat['error']}")
+        except TickLimitExceededError:
+            stat["error"] = f"would exceed max_ticks={max_ticks:,} safety limit"
+            raise
         except (OSError, UnicodeError, ValueError) as exc:
             stat["error"] = str(exc)
             failures.append(f"{path.name}: {exc}")

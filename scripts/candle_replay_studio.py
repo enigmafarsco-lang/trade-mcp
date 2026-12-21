@@ -736,7 +736,9 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--home", type=Path, default=Path.home(), help="home directory to scan (normally auto-detected)")
     parser.add_argument("--tick-dir", dest="tick_dirs", action="append", type=Path, default=[],
-                        help="folder with tick files to scan (repeatable). When given, ONLY these folders (and their XAU* subfolders) are auto-scanned")
+                        help="folder with tick files to scan (repeatable). When given, ONLY these folders (and their symbol subfolders) are auto-scanned")
+    parser.add_argument("--symbol", default="XAUUSD_i",
+                        help="symbol to discover during scanning (default XAUUSD_i; pass all to disable symbol filter)")
     parser.add_argument("--tick-file", dest="tick_files", action="append", type=Path, default=[],
                         help="specific tick file (.jsonl/.jsonl.gz/.csv/...) to load first (repeatable)")
     parser.add_argument("--max-ticks", type=int, default=MAX_LOCAL_TICKS,
@@ -769,6 +771,7 @@ def main() -> int:
         good_files, _ = _explicit_files()
         found = good_files + discover_local_tick_files(
             args.home, extra_dirs=args.tick_dirs or None, only_extra_dirs=bool(args.tick_dirs),
+            symbol=args.symbol,
         )
         return list(dict.fromkeys(found))
 
@@ -783,7 +786,7 @@ def main() -> int:
             good_files, missing_files = _explicit_files()
             miss_txt = (" فایل‌های --tick-file که هنوز نیستند: " + "، ".join(str(p) for p in missing_files[:4])) if missing_files else ""
             State.load_progress = (
-                "دادهٔ تیک XAUUSD_i در مسیرهای جست‌وجو پیدا نشد — جست‌وجوی خودکار هر ۵ ثانیه ادامه دارد و نیازی به ری‌استارت نیست. "
+                f"دادهٔ تیک {args.symbol} در مسیرهای جست‌وجو پیدا نشد — جست‌وجوی خودکار هر ۵ ثانیه ادامه دارد و نیازی به ری‌استارت نیست. "
                 "می‌توانی از تب «توضیحات» با دکمهٔ «انتخاب فایل (چند روز)» فایل‌های .jsonl یا .jsonl.gz تیک را دستی هم وارد کنی، "
                 "یا سرور را با --tick-dir <پوشهٔ تیک> اجرا کنی. مسیرهای فعلی: "
                 + ("، ".join(State.searched[:6]) or "—") + miss_txt
@@ -802,8 +805,9 @@ def main() -> int:
                 if State.manual_override:
                     return
                 State.ticks = loaded_ticks
-                State.source_files = [str(path) for path in paths]
-                State.filename = f"{len(paths)} local Alpari file(s) · {paths[0].parent.name}"
+                used_paths = [str(s["path"]) for s in State.load_stats if s.get("quotes", 0) > 0]
+                State.source_files = used_paths or [str(path) for path in paths]
+                State.filename = f"{len(used_paths) or len(paths)} local file(s) · {paths[0].parent.name}"
                 duplicates = sum(item["duplicates"] for item in State.load_stats)
                 bad_lines = sum(item["bad_lines"] for item in State.load_stats)
                 print(
@@ -815,8 +819,9 @@ def main() -> int:
             except ValueError as exc:
                 State.load_stats = []
                 State.load_error = (
-                    f"فایل‌ها پیدا شدند ولی هیچ‌کدام بارگذاری نشد: {exc} — "
-                    "فایل‌ها را اصلاح کن یا از «انتخاب فایل» تب «توضیحات» فایل درست وارد کن؛ هر ۵ ثانیه دوباره تلاش می‌شود."
+                    f"فایل‌ها پیدا شدند ولی بارگذاری کامل نشد: {exc} — "
+                    "اگر علت محدودیت سقف تیک (--max-ticks) است، سرور را با --max-ticks بالاتر (مثلاً 20000000) و بدون فیلترهای اضافی اجرا کن؛ "
+                    "هر ۵ ثانیه دوباره تلاش می‌شود یا می‌توانی دستی فایل‌ها را از تب «توضیحات» وارد کنی."
                 )
                 State.load_progress = State.load_error
                 print(f"Local files found but none could be loaded: {exc}; retrying in 5s.", flush=True)

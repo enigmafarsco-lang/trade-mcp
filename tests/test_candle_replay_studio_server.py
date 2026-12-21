@@ -164,3 +164,44 @@ def test_timeframe_matrix_cfar_settings_echo_and_trades():
     assert out["streams"]["tick"] is None
     assert out["streams"]["cfar"]["trades"] > 0
     assert all(t.get("stream") == "cfar" for t in out["variants"][0]["trades"])
+
+
+def test_discovery_defaults_to_xauusd_only_excludes_ger40_nas100_xagusd(tmp_path):
+    from trade_mcp.candle_replay import discover_local_tick_files, load_local_tick_files
+
+    logs = tmp_path / "trade-mcp-live" / "logs"
+    logs.mkdir(parents=True)
+    xau = logs / "s1_ticks_XAUUSD_i_20261126.jsonl"
+    xau.write_text('{"ts":1795610000,"bid":4000.1,"ask":4000.35}\n{"ts":1795610001,"bid":4000.2,"ask":4000.45}\n', encoding="utf-8")
+    others = [
+        ("s1_ticks_GER40_i_20261126.jsonl", 19000.0),
+        ("s1_ticks_NAS100_i_20261126.jsonl", 23000.0),
+        ("s1_ticks_US500_i_20261126.jsonl", 6000.0),
+        ("s1_ticks_XAGUSD_i_20261126.jsonl", 48.0),
+    ]
+    for name, px in others:
+        (logs / name).write_text(f'{{"ts":1795610000,"bid":{px},"ask":{px + 2}}}\n', encoding="utf-8")
+
+    found = discover_local_tick_files(home=tmp_path)
+    assert [p.name for p in found] == [xau.name]
+    loaded = load_local_tick_files(found)
+    assert all(t.bid < 5000 for t in loaded) and len(loaded) == 2
+
+    # Explicit --tick-file via loader or symbol="all" can still load others if requested deliberately.
+    all_found = discover_local_tick_files(home=tmp_path, symbol=None)
+    assert len(all_found) == 5
+
+
+def test_combined_max_ticks_raises_instead_of_silently_dropping_days(tmp_path):
+    from trade_mcp.candle_replay import load_local_tick_files
+
+    paths = []
+    for d in range(3):
+        fp = tmp_path / f"XAUUSD_i_2026-11-{25 + d}.jsonl"
+        fp.write_text(
+            "\n".join(json.dumps({"ts": 1795610000 + d * 1000 + i, "bid": 4000 + i * 0.1, "ask": 4000.3 + i * 0.1}) for i in range(40)) + "\n",
+            encoding="utf-8",
+        )
+        paths.append(fp)
+    with pytest.raises(ValueError, match="safety limit"):
+        load_local_tick_files(paths, max_ticks=100)
