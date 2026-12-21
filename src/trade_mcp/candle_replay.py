@@ -35,20 +35,25 @@ def _symbol_dir(name: str) -> bool:
     return "xau" in low or "gold" in low
 
 
-def discovery_search_paths(home: Path | None = None) -> list[Path]:
+def discovery_search_paths(home: Path | None = None, extra_dirs: Iterable[Path] | None = None) -> list[Path]:
     """Every root scanned for local tick files (also shown in /api/status for diagnosis)."""
     home = (home or Path.home()).expanduser()
-    roots: list[Path] = [
+    roots: list[Path] = []
+    if extra_dirs:
+        roots.extend(Path(d).expanduser() for d in extra_dirs)
+    roots.extend([
         home / "trade-mcp-live" / "logs",
         home / "trade-mcp" / "logs",
         home / "trade-mcp-live" / "data_ticks",
         home / "trade-mcp" / "data_ticks",
         Path("/media/joshua/SATA500/Trade/trade-mcp/logs"),
         Path("/media/joshua/Linux/Trade/trade-mcp/data_ticks/XAUUSD_i"),
-    ]
+    ])
     env = os.environ.get("TRADE_MCP_TICK_DIR") or os.environ.get("TICK_DATA_DIR")
     if env:
-        roots.append(Path(env).expanduser())
+        for part in env.split(os.pathsep):
+            if part.strip():
+                roots.append(Path(part.strip()).expanduser())
     bases = list(dict.fromkeys((home, Path.cwd(), Path(__file__).resolve().parents[1])))
     for base in bases:
         roots.append(base)
@@ -77,35 +82,54 @@ def discovery_search_paths(home: Path | None = None) -> list[Path]:
     return unique
 
 
-def discover_local_tick_files(home: Path | None = None) -> list[Path]:
-    """Find local Alpari XAU tick files (jsonl/ndjson/csv/tsv, optionally gzipped) anywhere reasonable."""
-    found: set[Path] = set()
-    for root in discovery_search_paths(home):
-        if not root.is_dir():
-            continue
-        targets = [root]
-        try:
-            targets.extend(p for p in sorted(root.iterdir()) if p.is_dir() and _symbol_dir(p.name))
-        except OSError:
-            continue
-        for target in targets:
-            symbol_scope = _symbol_dir(target.name)
-            for pattern in _TICK_FILE_PATTERNS:
+def _scan_tick_root(root: Path, found: set[Path]) -> None:
+    if not root.is_dir():
+        return
+    targets = [root]
+    try:
+        targets.extend(p for p in sorted(root.iterdir()) if p.is_dir() and _symbol_dir(p.name))
+    except OSError:
+        pass
+    for target in targets:
+        symbol_scope = _symbol_dir(target.name)
+        for pattern in _TICK_FILE_PATTERNS:
+            try:
+                matches = target.glob(pattern)
+            except OSError:
+                continue
+            for path in matches:
                 try:
-                    matches = target.glob(pattern)
+                    if not path.is_file():
+                        continue
+                    if not symbol_scope:
+                        low = path.name.lower()
+                        if not ("xau" in low or "gold" in low or "tick" in low):
+                            continue
+                    found.add(path.resolve())
                 except OSError:
                     continue
-                for path in matches:
-                    try:
-                        if not path.is_file():
-                            continue
-                        if not symbol_scope:
-                            low = path.name.lower()
-                            if not ("xau" in low or "gold" in low or "tick" in low):
-                                continue
-                        found.add(path.resolve())
-                    except OSError:
-                        continue
+
+
+def discover_local_tick_files(
+    home: Path | None = None,
+    extra_dirs: Iterable[Path] | None = None,
+    *,
+    only_extra_dirs: bool = False,
+) -> list[Path]:
+    """Find local Alpari XAU tick files (jsonl/ndjson/csv/tsv, optionally gzipped).
+
+    By default every documented auto-discovery location is scanned. Pass extra_dirs
+    to add folders, or only_extra_dirs=True (--tick-dir on the studio CLI) to scan
+    ONLY those folders (and their XAU/gold symbol subfolders).
+    """
+    extra_list = [Path(d).expanduser() for d in extra_dirs] if extra_dirs else []
+    if only_extra_dirs and extra_list:
+        roots = list(dict.fromkeys(extra_list))
+    else:
+        roots = discovery_search_paths(home, extra_list)
+    found: set[Path] = set()
+    for root in roots:
+        _scan_tick_root(root, found)
     return sorted(found, key=lambda p: (p.stat().st_mtime, str(p)))
 
 
@@ -421,6 +445,69 @@ def parse_ticks(
     ticks.sort(key=lambda tick: tick.ts)
     # Repeated timestamps can be legitimate quote updates in MT5 tick feeds.
     return ticks
+
+
+def parse_tick_text(
+    text: str,
+    filename: str = "ticks.jsonl",
+    *,
+    max_ticks: int = MAX_LOCAL_TICKS,
+    naive_utc_offset_hours: float = 0.0,
+) -> tuple[list[Tick], int]:
+    """Parse one uploaded tick file (JSONL, CSV, or MT5 TSV), skipping isolated bad lines.
+
+    Returns (ticks_sorted_by_ts, bad_lines). Raises ValueError when the text holds
+    no valid bid/ask tick rows (OHLC candle-only files are rejected).
+    """
+    clean_name = filename.lower().removesuffix(".gz")
+    stripped = text.lstrip("\ufeff\n\r\t ")
+    if not stripped:
+        raise ValueError("the selected file is empty")
+    if clean_name.endswith((".csv", ".tsv")) or (
+        not stripped.startswith("{") and not stripped.startswith("[")
+    ):
+        try:
+            ticks = parse_ticks(
+                text, clean_name if clean_name.endswith((".csv", ".tsv")) else "data.csv",
+                max_ticks=max_ticks, naive_utc_offset_hours=naive_utc_offset_hours,
+            )
+            return ticks, 0
+        except ValueError as csv_exc:
+            if clean_name.endswith((".csv", ".tsv")):
+                raise
+            if not clean_name.endswith((".json", ".jsonl", ".ndjson")) and not stripped.startswith(("{", "[")):
+                raise csv_exc
+
+    ticks: list[Tick] = []
+    bad_lines = 0
+    for line in stripped.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if len(ticks) >= max_ticks:
+            raise ValueError(f"file exceeds the {max_ticks:,}-tick safety limit")
+        try:
+            row = json.loads(line)
+            if isinstance(row, dict):
+                ticks.append(_tick_from_row(row, naive_utc_offset_hours))
+            elif isinstance(row, (list, tuple)) and len(row) >= 4 and not isinstance(row[0], (int, float)):
+                ticks.append(_tick_from_row({"date": row[0], "time": row[1], "bid": row[2], "ask": row[3]}, naive_utc_offset_hours))
+            elif isinstance(row, (list, tuple)) and len(row) >= 3:
+                ticks.append(_tick_from_row({"ts": row[0], "bid": row[1], "ask": row[2]}, naive_utc_offset_hours))
+            else:
+                raise ValueError("row is not a tick object")
+        except (json.JSONDecodeError, TypeError, ValueError, OverflowError):
+            bad_lines += 1
+    if ticks:
+        ticks.sort(key=lambda tick: tick.ts)
+        return ticks, bad_lines
+    try:
+        return parse_ticks(
+            text, "data.csv", max_ticks=max_ticks,
+            naive_utc_offset_hours=naive_utc_offset_hours,
+        ), 0
+    except ValueError:
+        raise ValueError("no valid bid/ask tick rows in file (expected ts/time/timestamp + bid + ask)") from None
 
 
 def aggregate_ticks(ticks: list[Tick], seconds: int) -> list[Candle]:
@@ -2353,6 +2440,8 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
         out["replay_settings"]["speed_settings"] = _jsonable_settings(speed_settings) if speed_settings else None
         out["replay_settings"]["same_settings"] = _jsonable_settings(same_settings) if same_settings else None
         out["replay_settings"]["cross_settings"] = _jsonable_settings(cross_settings) if cross_settings else None
+        out["replay_settings"]["cfar_settings"] = _jsonable_settings(cfar_settings) if cfar_settings else None
+        out["replay_settings"]["cfar_enabled"] = bool(cfar_settings)
     if settings.get("cfar_trade_enabled") and settings.get("cfar_thresholds") is not None:
         thr = settings["cfar_thresholds"]
         diffs: list[float] = []

@@ -1,0 +1,166 @@
+"""HTTP + helper coverage for Candle Replay Studio laptop deployment helpers.
+
+Everything here is offline (127.0.0.1 ephemeral ports, temporary tick files);
+ORDERS=0 and no MT5 connection is ever used.
+"""
+from __future__ import annotations
+
+import base64
+import gzip
+import importlib.util
+import json
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load_studio():
+    spec = importlib.util.spec_from_file_location(
+        "candle_replay_studio_server_test", ROOT / "scripts" / "candle_replay_studio.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture()
+def studio_server():
+    mod = _load_studio()
+    # Simulate "empty home, background scanner still running" (State.loading is True by default).
+    mod.State.ticks = None
+    mod.State.load_stats = []
+    mod.State.source_files = []
+    mod.State.max_ticks = 2_000_000
+    mod.State.manual_override = False
+    mod.State.loading = True
+    server = ThreadingHTTPServer(("127.0.0.1", 0), mod.Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        yield mod, base
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def _post(url: str, payload: dict, timeout: float = 20.0):
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url, data=body, headers={"Content-Type": "application/json"}, method="POST"
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.status, json.loads(resp.read().decode("utf-8"))
+
+
+def _get(url: str, timeout: float = 20.0):
+    with urllib.request.urlopen(url, timeout=timeout) as resp:
+        return resp.status, json.loads(resp.read().decode("utf-8"))
+
+
+def test_import_history_works_while_background_loading_and_large_body(studio_server):
+    """Uploading files by hand must work even before auto-discovery finds anything, and
+    multi-megabyte bodies must be drained/read cleanly without BrokenPipe on the client."""
+    mod, base = studio_server
+    lines = []
+    for i in range(50_000):
+        px = 2650.0 + ((i % 60) - 30) * 0.05
+        lines.append(json.dumps({"ts": 1_700_000_000 + i * 0.5, "bid": round(px, 2), "ask": round(px + 0.2, 2)}))
+    text = ("\n".join(lines) + "\n{bad_line\n").encode("utf-8")
+    b64 = base64.b64encode(text).decode("ascii")
+    assert len(b64) > 3_000_000  # multi-MB payload
+
+    code, j = _post(base + "/api/import-history", {"name": "s1_ticks_XAUUSD_i_20231212.jsonl", "payload_b64": b64, "reset": True})
+    assert code == 200
+    assert j["ticks"] == 50_000
+    assert j["bad_lines"] == 1
+    assert mod.State.loading is False and mod.State.manual_override is True
+
+    _, st = _get(base + "/api/status")
+    assert st["loaded"] is True and st["loading"] is False and st["ticks"] == 50_000
+    assert st["orders"] == 0
+
+
+def test_import_history_accepts_gz_and_mt5_tsv(studio_server):
+    _, base = studio_server
+    # MT5 tab-separated export with <DATE> / <TIME> / <BID> / <ASK> header (naive clock labels)
+    rows = ['"<DATE>"\t"<TIME>"\t"<BID>"\t"<ASK>"\t"<VOLUME>"']
+    for i in range(10):
+        rows.append(f"2026.12.17\t09:15:{i:02d}.100\t2650.{10+i}\t2650.{30+i}\t1")
+    tsv_bytes = ("\n".join(rows) + "\n").encode("utf-8")
+    gz_b64 = base64.b64encode(gzip.compress(tsv_bytes)).decode("ascii")
+    code, j = _post(base + "/api/import-history", {"name": "XAUUSD_2026-12-17.csv.gz", "payload_b64": gz_b64, "reset": True})
+    assert code == 200 and j["ticks"] == 10
+
+
+def test_parse_history_text_formats():
+    mod = _load_studio()
+    csv_txt = "time,bid,ask\n1760000000,2000.0,2000.2\n1760000001,2000.3,2000.5\n"
+    ticks, bad = mod._parse_history_text(csv_txt, "day.csv")
+    assert len(ticks) == 2 and bad == 0
+    with pytest.raises(ValueError, match="jsonl.gz"):
+        mod._parse_history_text("ts,open,high,low,close\n1,2,3,2,2.5\n", "foo.candles.json")
+
+
+def test_only_extra_tick_dirs_discovery(tmp_path):
+    from trade_mcp.candle_replay import discover_local_tick_files
+
+    chosen = tmp_path / "chosen" / "XAUUSD_i"
+    chosen.mkdir(parents=True)
+    target = chosen / "2026-12-17.jsonl.gz"
+    with gzip.open(target, "wt", encoding="utf-8") as fh:
+        fh.write('{"ts":1700000000,"bid":2000,"ask":2000.2}\n')
+    # A file elsewhere on disk (normal home location) that must NOT be scanned with only_extra_dirs=True.
+    home_logs = tmp_path / "trade-mcp-live" / "logs"
+    home_logs.mkdir(parents=True)
+    other = home_logs / "s1_ticks_XAUUSD_i_20261218.jsonl"
+    other.write_text('{"ts":1700000000,"bid":1,"ask":1.2}\n', encoding="utf-8")
+
+    found_only = discover_local_tick_files(
+        home=tmp_path, extra_dirs=[chosen.parent], only_extra_dirs=True
+    )
+    # Also passing the XAUUSD_i folder directly must work even when filenames have no "xau" in them.
+    found_direct = discover_local_tick_files(home=tmp_path, extra_dirs=[chosen], only_extra_dirs=True)
+    assert target.resolve() in found_direct
+    assert target.resolve() in found_only
+    assert other.resolve() not in found_only
+
+
+def test_timeframe_matrix_cfar_settings_echo_and_trades():
+    from trade_mcp.candle_replay import Tick, timeframe_matrix
+
+    # Oscillating mid price so MA(5) and MA(25) cross repeatedly -> trades > 0.
+    ticks = []
+    import math
+    for i in range(12_000):
+        mid = 2650.0 + 2.5 * math.sin(i / 35.0)
+        ts = 1_700_000_000 + i * 0.25
+        ticks.append(Tick(ts, round(mid - 0.05, 5), round(mid + 0.05, 5)))
+
+    cfar_raw = {
+        "ct_enabled": True, "cfar_trade_enabled": True, "cross_mode": True,
+        "ma_period": 5, "ma_exit_period": 25, "direction_lookback_ticks": 4,
+        "cfar_window": 50, "cfar_guard": 5, "cfar_alpha": 3.0,
+        "lot": 0.01, "usd_per_price_unit_per_lot": 100, "commission_round_turn_per_lot": 0,
+        "cfar_diff_threshold": 0, "stop_loss_usd": None,
+        "ma_dir_align_entry": False, "ma_dir_oppose_entry": False,
+    }
+    mod = _load_studio()
+    parsed_cfar = mod._parse_settings(cfar_raw)
+    out = timeframe_matrix(ticks, seconds=60, cfar_trade_enabled=True, cross_mode=False, tick_enabled=False, cfar_settings=parsed_cfar)
+    assert out["cfar_tick_mode"] is True
+    assert out["replay_settings"]["cfar_enabled"] is True
+    rs_cf = out["replay_settings"]["cfar_settings"]
+    assert rs_cf is not None and rs_cf["ma_period"] == 5 and rs_cf["ma_exit_period"] == 25
+    assert out["streams"]["cfar"] is not None
+    assert out["streams"]["tick"] is None
+    assert out["streams"]["cfar"]["trades"] > 0
+    assert all(t.get("stream") == "cfar" for t in out["variants"][0]["trades"])

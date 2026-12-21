@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import gzip
+import io
 import json
 import math
 import sys
@@ -28,6 +29,7 @@ from trade_mcp.candle_replay import (  # noqa: E402
     load_local_tick_files,
     optimize_settings,
     parse_allowed_times,
+    parse_tick_text,
     report_matrix,
     selection_payload,
     timeframe_matrix,
@@ -226,23 +228,62 @@ def _history_docs(text: str) -> list[list[Tick]]:
     return [ticks] if ticks else []
 
 
-def _parse_history_text(text: str, name: str) -> tuple[list[Tick], int]:
+def _gunzip_limited(raw: bytes, max_bytes: int = 256 * 1024 * 1024) -> bytes:
+    """Decompress a gzip upload while bounding the uncompressed size (256 MiB)."""
+    out = bytearray()
+    with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
+        while len(out) <= max_bytes:
+            chunk = gz.read(1024 * 1024)
+            if not chunk:
+                break
+            out.extend(chunk)
+    if len(out) > max_bytes:
+        raise ValueError("decompressed file is larger than 256 MiB (file is too large)")
+    return bytes(out)
+
+
+def _parse_history_text(text: str, name: str, max_ticks: int = MAX_LOCAL_TICKS) -> tuple[list[Tick], int]:
     """Parse an imported history file into one flat tick list.
 
     Returns (ticks, bad_lines); raises ValueError when the file has no tick rows.
+    Supports recorder JSONL (.jsonl/.jsonl.gz), concatenated JSON documents,
+    studio selection exports, CSV/TSV, and MT5 <DATE>/<TIME>/<BID>/<ASK> exports.
     """
+    if name.lower().endswith(".candles.json"):
+        sibling = name[: -len(".candles.json")] + ".jsonl.gz"
+        raise ValueError(
+            f"{name} فایل OHLC کندل است و تیک ندارد — فایل تیک همان روز "
+            f"({sibling}) یا پوشهٔ تاریخچه را انتخاب کن"
+        )
+    clean = name.lower().removesuffix(".gz")
+    if clean.endswith((".jsonl", ".ndjson")):
+        try:
+            fresh, bad_lines = parse_tick_text(text, name, max_ticks=max_ticks)
+            if fresh:
+                return fresh, bad_lines
+        except ValueError:
+            pass
     docs = _history_docs(text)
-    fresh: list[Tick] = [tick for doc in docs for tick in doc]
-    bad_lines = 0
-    if not fresh:
-        if name.lower().endswith(".candles.json"):
-            sibling = name[: -len(".candles.json")] + ".jsonl.gz"
+    fresh = [tick for doc in docs for tick in doc]
+    if fresh:
+        return fresh, 0
+    try:
+        fresh, bad_lines = parse_tick_text(text, name, max_ticks=max_ticks)
+        if fresh:
+            return fresh, bad_lines
+    except ValueError as exc:
+        msg = str(exc)
+        if "OHLC" in msg or "OHLC" in text[:400]:
+            sibling = name + ".jsonl.gz"
             raise ValueError(
-                f"{name} فایل OHLC کندل است و تیک ندارد — فایل تیک همان روز "
-                f"({sibling}) یا پوشهٔ تاریخچه را انتخاب کن"
-            )
-        raise ValueError(f"no tick rows found in {name}")
-    return fresh, bad_lines
+                f"{name}: فایل OHLC کندل است و تیک ندارد — فایل تیک همان روز ({sibling}) یا فایل .jsonl.gz تیک را انتخاب کن"
+            ) from None
+        raise ValueError(
+            f"{name}: در این فایل ردیف تیک bid/ask معتبر پیدا نشد ({msg}) — "
+            "فایل باید تیک خام (.jsonl یا .jsonl.gz با ts/bid/ask یا CSV/TSV اکسپورت تیک MT5 با ستون‌های <BID> و <ASK>) باشد؛ "
+            "فایل OHLC کندل (.candles.json یا OHLC .jsonl.gz) تیک ندارد"
+        ) from None
+    raise ValueError(f"no tick rows found in {name}")
 
 
 class State:
@@ -260,6 +301,8 @@ class State:
     load_progress = ""
     load_error = ""
     searched: list[str] = []
+    max_ticks = MAX_LOCAL_TICKS
+    manual_override = False
 
 
 
@@ -271,13 +314,29 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, status: int, body: str | bytes, content_type: str = "application/json") -> None:
         payload = body.encode("utf-8") if isinstance(body, str) else body
+        if status >= 400:
+            self.close_connection = True
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if status >= 400:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(payload)
+
+    def _read_body(self, length: int) -> bytes:
+        """Read exactly Content-Length bytes before writing any response (avoids TCP RST/BrokenPipe)."""
+        parts: list[bytes] = []
+        remaining = length
+        while remaining > 0:
+            chunk = self.rfile.read(min(remaining, 1024 * 1024))
+            if not chunk:
+                break
+            parts.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(parts)
 
     def _json(self, status: int, data: object) -> None:
         self._send(status, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
@@ -361,14 +420,18 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
             limit = 64 * 1024 * 1024 if path.path == "/api/import-history" else 64 * 1024
-            if length < 0 or length > limit:
+            if length < 0:
+                raise ValueError("invalid Content-Length")
+            raw_body = self._read_body(min(length, limit))
+            if length > limit:
+                self.close_connection = True
                 self._json(413, {"error": "request too large"})
                 return
             if path.path == "/api/replay":
                 if not State.ticks:
                     self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
                     return
-                payload = json.loads(self.rfile.read(length) or b"{}")
+                payload = json.loads(raw_body or b"{}")
                 timeframe = str(payload.get("timeframe", "M1"))
                 if timeframe not in TIMEFRAMES:
                     raise ValueError("unsupported timeframe")
@@ -399,7 +462,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not State.ticks:
                     self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
                     return
-                payload = json.loads(self.rfile.read(length) or b"{}")
+                payload = json.loads(raw_body or b"{}")
                 settings = _parse_settings(payload)
                 requested = payload.get("timeframes") or ["M1", "M5", "M15", "M30"]
                 timeframes = [str(tf) for tf in requested]
@@ -428,7 +491,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not State.ticks:
                     self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
                     return
-                payload = json.loads(self.rfile.read(length) or b"{}")
+                payload = json.loads(raw_body or b"{}")
                 settings = _parse_settings(payload)
                 grid_raw = payload.get("grid")
                 if not isinstance(grid_raw, dict) or not grid_raw:
@@ -457,7 +520,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not State.ticks:
                     self._json(409, {"error": "load a data file first"})
                     return
-                payload = json.loads(self.rfile.read(length) or b"{}")
+                payload = json.loads(raw_body or b"{}")
                 data = selection_payload(
                     State.ticks,
                     State.last_replay,
@@ -537,7 +600,7 @@ class Handler(BaseHTTPRequestHandler):
                                  "other_dir": str(other), "other_files": other_files})
             elif path.path == "/api/history/load":
                 root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
-                payload = json.loads(self.rfile.read(length) or b"{}")
+                payload = json.loads(raw_body or b"{}")
                 items = payload.get("items")
                 if not isinstance(items, list) or not items:
                     raise ValueError("items must be a non-empty list of {file, doc}")
@@ -581,29 +644,28 @@ class Handler(BaseHTTPRequestHandler):
                 State.filename = f"history: {len(State.source_files)} بخش"
                 State.load_stats = []
                 State.last_replay = None
+                State.manual_override = True
+                State.loading = False
                 self._json(200, {
                     "ticks": len(deduped), "parts": State.source_files,
                     "seams": [{"ts": ts, "continuous": cont} for ts, cont in seams],
                     "seam_max_gap_s": max_gap,
                 })
             elif path.path == "/api/import-history":
-                if State.loading:
-                    self._json(409, {"error": "local files are still loading"})
-                    return
-                payload = json.loads(self.rfile.read(length) or b"{}")
+                payload = json.loads(raw_body or b"{}")
                 name = str(payload.get("name") or "history.json")
                 bad_lines = 0
                 if "payload_b64" in payload:
                     try:
                         raw = base64.b64decode(str(payload["payload_b64"]), validate=True)
                     except (ValueError, TypeError):
-                        raise ValueError(f"payload_b64 is not valid base64 for {name}")
+                        raise ValueError(f"payload_b64 is not valid base64 for {name}") from None
                     if raw[:2] == b"\x1f\x8b":
                         try:
-                            raw = gzip.decompress(raw)
+                            raw = _gunzip_limited(raw)
                         except Exception as exc:
                             raise ValueError(f"could not decompress {name}: {exc}") from None
-                    fresh, bad_lines = _parse_history_text(raw.decode("utf-8-sig", errors="replace"), name)
+                    fresh, bad_lines = _parse_history_text(raw.decode("utf-8-sig", errors="replace"), name, State.max_ticks)
                 else:
                     triples = payload.get("ticks")
                     if not isinstance(triples, list) or not triples:
@@ -624,13 +686,24 @@ class Handler(BaseHTTPRequestHandler):
                     if key not in seen:
                         seen.add(key)
                         deduped.append(tick)
+                if len(deduped) > State.max_ticks:
+                    raise ValueError(
+                        f"total unique ticks ({len(deduped):,}) exceeds --max-ticks ({State.max_ticks:,}) — "
+                        f"سرور را با --max-ticks بالاتر اجرا کن"
+                    )
+                # Success: claim manual control so the background scanner never overwrites manual files.
                 State.ticks = deduped
                 State.seams = []
                 State.source_files = [name] if reset else [*State.source_files, name]
-                State.filename = f"history: {len(State.source_files)} file(s)"
-                State.load_stats = []
+                State.filename = f"imported history: {len(State.source_files)} file(s)"
+                prev_stats = [] if reset else list(State.load_stats or [])
+                State.load_stats = [*prev_stats, {"path": name, "quotes": len(fresh), "bad_lines": bad_lines, "duplicates": len(merged) - len(deduped)}]
                 State.last_replay = None
                 State.last_seconds = 0
+                State.manual_override = True
+                State.loading = False
+                State.load_error = ""
+                State.load_progress = ""
                 self._json(200, {
                     "ticks": len(State.ticks),
                     "first_ts": State.ticks[0].ts if State.ticks else None,
@@ -648,49 +721,87 @@ class Handler(BaseHTTPRequestHandler):
             self._json(500, {"error": f"replay failed: {exc}"})
 
 
+def _progress_factory(paths: list[Path]):
+    counter = {"n": 0}
+    def _progress(path: Path) -> None:
+        counter["n"] += 1
+        State.load_progress = f"[{counter['n']}/{len(paths)}] {path.name}"
+        print(State.load_progress, flush=True)
+    return _progress
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Offline one-candle replay viewer (read-only; ORDERS=0)")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--home", type=Path, default=Path.home(), help="home directory to scan (normally auto-detected)")
+    parser.add_argument("--tick-dir", dest="tick_dirs", action="append", type=Path, default=[],
+                        help="folder with tick files to scan (repeatable). When given, ONLY these folders (and their XAU* subfolders) are auto-scanned")
+    parser.add_argument("--tick-file", dest="tick_files", action="append", type=Path, default=[],
+                        help="specific tick file (.jsonl/.jsonl.gz/.csv/...) to load first (repeatable)")
     parser.add_argument("--max-ticks", type=int, default=MAX_LOCAL_TICKS,
                         help=f"unique-quote safety cap when loading local files (default {MAX_LOCAL_TICKS:,})")
     args = parser.parse_args()
     if args.max_ticks <= 0:
         parser.error("--max-ticks must be positive")
     State.days_dir = args.home / "candle-replay-days"
+    State.max_ticks = args.max_ticks
+    State.searched = [str(d.expanduser()) for d in args.tick_dirs] if args.tick_dirs else [str(d) for d in discovery_search_paths(args.home)]
     server = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"Candle Replay Studio · read-only · ORDERS=0 · http://0.0.0.0:{args.port}", flush=True)
+    shown_url_host = "127.0.0.1" if args.host in ("0.0.0.0", "::", "") else args.host
+    print(f"Candle Replay Studio · read-only · ORDERS=0 · http://{shown_url_host}:{args.port}", flush=True)
+    print(f"Searching folders: {', '.join(str(d) for d in args.tick_dirs) if args.tick_dirs else 'auto (standard locations + TRADE_MCP_TICK_DIR)'}", flush=True)
+
+    def _search_roots() -> list[Path]:
+        if args.tick_dirs:
+            return [d.expanduser() for d in args.tick_dirs]
+        return discovery_search_paths(args.home)
+
+    def _explicit_files() -> tuple[list[Path], list[Path]]:
+        good: list[Path] = []
+        missing: list[Path] = []
+        for raw in args.tick_files:
+            p = raw.expanduser()
+            (good if p.is_file() else missing).append(p.resolve() if p.is_file() else p)
+        return good, missing
+
+    def _find_paths() -> list[Path]:
+        good_files, _ = _explicit_files()
+        found = good_files + discover_local_tick_files(
+            args.home, extra_dirs=args.tick_dirs or None, only_extra_dirs=bool(args.tick_dirs),
+        )
+        return list(dict.fromkeys(found))
 
     def _load_in_background() -> None:
-        State.searched = [str(path) for path in discovery_search_paths(args.home)]
-        while True:
-            paths = discover_local_tick_files(args.home)
+        missing_reported = False
+        while not State.manual_override:
+            State.searched = [str(r) for r in _search_roots()]
+            paths = _find_paths()
             if paths:
                 break
             State.load_error = ""
+            good_files, missing_files = _explicit_files()
+            miss_txt = (" فایل‌های --tick-file که هنوز نیستند: " + "، ".join(str(p) for p in missing_files[:4])) if missing_files else ""
             State.load_progress = (
-                "دادهٔ Alpari هنوز پیدا نشده — جست‌وجوی خودکار هر ۵ ثانیه ادامه دارد و نیازی به ری‌استارت نیست. "
-                "فایل‌های تیک (XAUUSD_i_*.jsonl.gz، *.jsonl، *.csv) را در data_ticks/XAUUSD_i داخل پوشهٔ کاربر "
-                "(یا مسیر دلخواه با متغیر محیطی TRADE_MCP_TICK_DIR) بگذار. مسیرهای جست‌وجو: "
-                + "، ".join(State.searched[:5])
+                "دادهٔ تیک XAUUSD_i در مسیرهای جست‌وجو پیدا نشد — جست‌وجوی خودکار هر ۵ ثانیه ادامه دارد و نیازی به ری‌استارت نیست. "
+                "می‌توانی از تب «توضیحات» با دکمهٔ «انتخاب فایل (چند روز)» فایل‌های .jsonl یا .jsonl.gz تیک را دستی هم وارد کنی، "
+                "یا سرور را با --tick-dir <پوشهٔ تیک> اجرا کنی. مسیرهای فعلی: "
+                + ("، ".join(State.searched[:6]) or "—") + miss_txt
             )
-            print("No local XAUUSD_i tick files found yet; re-scanning every 5s (no fabricated data).", flush=True)
+            if not missing_reported or int(time.time()) % 30 < 5:
+                print("No local XAUUSD_i tick files found yet; re-scanning every 5s (manual upload via UI also works).", flush=True)
+            missing_reported = True
             time.sleep(5)
-        counter = {"n": 0}
-
-        def _progress(path: Path) -> None:
-            counter["n"] += 1
-            State.load_progress = f"[{counter['n']}/{len(paths)}] {path.name}"
-            print(State.load_progress, flush=True)
-
-        while True:
+        while not State.manual_override:
             try:
                 State.seams = []
-                State.ticks = load_local_tick_files(
-                    paths, max_ticks=args.max_ticks, file_stats=State.load_stats, progress=_progress,
+                loaded_ticks = load_local_tick_files(
+                    paths, max_ticks=args.max_ticks, file_stats=State.load_stats, progress=_progress_factory(paths),
                     cache_dir=args.home / ".tick_cache",
                 )
+                if State.manual_override:
+                    return
+                State.ticks = loaded_ticks
                 State.source_files = [str(path) for path in paths]
                 State.filename = f"{len(paths)} local Alpari file(s) · {paths[0].parent.name}"
                 duplicates = sum(item["duplicates"] for item in State.load_stats)
@@ -705,15 +816,16 @@ def main() -> int:
                 State.load_stats = []
                 State.load_error = (
                     f"فایل‌ها پیدا شدند ولی هیچ‌کدام بارگذاری نشد: {exc} — "
-                    "فایل‌ها را اصلاح کن؛ هر ۵ ثانیه دوباره تلاش می‌شود (نیازی به ری‌استارت نیست)."
+                    "فایل‌ها را اصلاح کن یا از «انتخاب فایل» تب «توضیحات» فایل درست وارد کن؛ هر ۵ ثانیه دوباره تلاش می‌شود."
                 )
                 State.load_progress = State.load_error
                 print(f"Local files found but none could be loaded: {exc}; retrying in 5s.", flush=True)
                 time.sleep(5)
-                paths = discover_local_tick_files(args.home) or paths
-        State.loading = False
-        State.load_progress = ""
-        State.load_error = ""
+                paths = _find_paths() or paths
+        if not State.manual_override:
+            State.loading = False
+            State.load_progress = ""
+            State.load_error = ""
 
     threading.Thread(target=_load_in_background, daemon=True).start()
     try:
