@@ -5,13 +5,17 @@ from __future__ import annotations
 import argparse
 import base64
 import gzip
+import hashlib
 import io
 import json
 import math
+import os
+import re
 import sys
 import threading
 import time
-from datetime import datetime, timezone
+from array import array
+from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -286,6 +290,207 @@ def _parse_history_text(text: str, name: str, max_ticks: int = MAX_LOCAL_TICKS) 
     raise ValueError(f"no tick rows found in {name}")
 
 
+
+_DATE_ISO_RE = re.compile(r"(20\d{2}-\d{2}-\d{2})")
+_DATE_YMD_RE = re.compile(r"(?<!\d)(20\d{6})(?!\d)")
+
+
+class _HistoryLimitExceeded(Exception):
+    pass
+
+
+def _valid_day_from_name(name: str) -> str | None:
+    """Extract YYYY-MM-DD from a tick day filename without opening the file."""
+    for m in _DATE_ISO_RE.finditer(name):
+        ds = m.group(1)
+        try:
+            date.fromisoformat(ds)
+            return ds
+        except ValueError:
+            continue
+    m = _DATE_YMD_RE.search(name)
+    if m:
+        try:
+            return datetime.strptime(m.group(1), "%Y%m%d").date().isoformat()
+        except ValueError:
+            return None
+    return None
+
+
+def history_external_roots(home: Path, tick_dirs: list[Path] | None = None) -> list[Path]:
+    """Shallow candidate roots for downloaded tick months (never raw CSV caches)."""
+    cands: list[Path] = []
+    try:
+        for p in sorted(home.glob("xau_m*")):
+            if p.is_dir():
+                cands.append(p)
+    except OSError:
+        pass
+    default_out = home / "xau_1s_data"
+    if default_out.is_dir():
+        cands.append(default_out)
+    for d in tick_dirs or []:
+        dp = Path(d).expanduser()
+        if dp.is_dir():
+            cands.append(dp)
+    out: list[Path] = []
+    seen: set[Path] = set()
+    for c in cands:
+        try:
+            r = c.resolve()
+        except OSError:
+            continue
+        if r in seen or r.name == "weekly" or "xau_duka_cache" in r.parts:
+            continue
+        seen.add(r)
+        out.append(r)
+    return out
+
+
+def _day_files_in(d: Path) -> list[tuple[str, Path]]:
+    res: list[tuple[str, Path]] = []
+    try:
+        items = sorted(d.iterdir(), key=lambda x: x.name)
+    except OSError:
+        return res
+    for fp in items:
+        try:
+            if not fp.is_file():
+                continue
+        except OSError:
+            continue
+        low = fp.name.lower()
+        if ".candles." in low or not (low.endswith(".jsonl") or low.endswith(".jsonl.gz")):
+            continue
+        ds = _valid_day_from_name(fp.name)
+        if ds:
+            res.append((ds, fp.resolve()))
+    return res
+
+
+def scan_external_history(
+    home: Path, tick_dirs: list[Path] | None = None,
+) -> tuple[list[dict], list[str], dict[str, Path]]:
+    """Build month/day tree entries from file names + sizes only (zero gunzip reads).
+
+    Returns (entries, indexed_root_strings, key_to_path). Each entry represents one
+    day file (doc=0) and is loaded from disk lazily only when selected by the user.
+    """
+    entries: list[dict] = []
+    path_map: dict[str, Path] = {}
+    seen_files: set[Path] = set()
+    used_roots: list[str] = []
+    for root in history_external_roots(home, tick_dirs):
+        dirs = [root]
+        try:
+            for ch in sorted(root.iterdir(), key=lambda x: x.name):
+                if ch.is_dir() and not ch.name.startswith(".") and ch.name.lower() not in ("other", "cache"):
+                    dirs.append(ch)
+        except OSError:
+            pass
+        root_found = 0
+        for d in dirs:
+            for ds, fp in _day_files_in(d):
+                if fp in seen_files:
+                    continue
+                seen_files.add(fp)
+                y, m, dd = (int(x) for x in ds.split("-"))
+                start = datetime(y, m, dd, tzinfo=timezone.utc).timestamp()
+                tag = d.name if d != root else root.name
+                key = str(fp)
+                path_map[key] = fp
+                entries.append({
+                    "file": key, "doc": 0, "start": start, "end": start + 86399,
+                    "ticks": None, "date": ds, "label": fp.name, "tag": tag, "ext": True,
+                })
+                root_found += 1
+        if root_found:
+            used_roots.append(str(root))
+    return entries, used_roots, path_map
+
+
+def _day_cache_paths(fp: Path, home: Path) -> tuple[Path, Path]:
+    h = hashlib.sha1(str(fp).encode("utf-8")).hexdigest()[:20]
+    d = home / ".tick_cache"
+    return d / f"hist_{h}.bin", d / f"hist_{h}.json"
+
+
+def _read_day_ticks_fast(fp: Path, max_ticks: int, cache_home: Path) -> tuple[list[Tick], int]:
+    """Read one local day tick file (.jsonl/.jsonl.gz) quickly, with a binary cache."""
+    try:
+        st = fp.stat()
+    except OSError:
+        raise ValueError(f"فایل پیدا نشد: {fp.name}") from None
+    bin_p, meta_p = _day_cache_paths(fp, cache_home)
+    try:
+        meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        n = int(meta.get("n", -1))
+        if meta.get("size") == st.st_size and meta.get("mtime_ns") == st.st_mtime_ns and n >= 0:
+            if n > max_ticks:
+                raise _HistoryLimitExceeded()
+            buf = bin_p.read_bytes()
+            if len(buf) == n * 24:
+                arr = array("d")
+                arr.frombytes(buf)
+                return list(map(Tick, arr[0::3], arr[1::3], arr[2::3])), int(meta.get("bad", 0))
+    except _HistoryLimitExceeded:
+        raise
+    except Exception:
+        pass
+
+    ticks: list[Tick] = []
+    bad = 0
+    opener = gzip.open if fp.name.lower().endswith(".gz") else open
+    try:
+        with opener(fp, "rt", encoding="utf-8-sig", errors="replace") as fh:
+            for line in fh:
+                if not line.strip():
+                    continue
+                if len(ticks) >= max_ticks:
+                    raise _HistoryLimitExceeded()
+                try:
+                    r = json.loads(line)
+                    if isinstance(r, dict) and "ts" in r and "bid" in r and "ask" in r:
+                        ts = float(r["ts"])
+                        bid = float(r["bid"])
+                        ask = float(r["ask"])
+                    else:
+                        t = _import_row(r)
+                        if t is None:
+                            bad += 1
+                            continue
+                        ticks.append(t)
+                        continue
+                    if ts > 1e11:
+                        ts *= 0.001
+                    if ts > 0 and bid > 0 and ask >= bid and math.isfinite(ts) and math.isfinite(bid) and math.isfinite(ask):
+                        ticks.append(Tick(ts, bid, ask))
+                    else:
+                        bad += 1
+                except (json.JSONDecodeError, KeyError, TypeError, ValueError, OverflowError):
+                    bad += 1
+    except _HistoryLimitExceeded:
+        raise
+    except OSError as exc:
+        raise ValueError(f"خواندن فایل {fp.name} ناموفق بود: {exc}") from None
+
+    try:
+        bin_p.parent.mkdir(parents=True, exist_ok=True)
+        arr = array("d")
+        for t in ticks:
+            arr.extend((t.ts, t.bid, t.ask))
+        tmp_b = Path(str(bin_p) + ".tmp")
+        tmp_b.write_bytes(arr.tobytes())
+        os.replace(tmp_b, bin_p)
+        meta_p.write_text(
+            json.dumps({"size": st.st_size, "mtime_ns": st.st_mtime_ns, "n": len(ticks), "bad": bad}),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+    return ticks, bad
+
+
 class State:
     ticks: list[Tick] | None = None
     filename = ""
@@ -303,6 +508,9 @@ class State:
     searched: list[str] = []
     max_ticks = MAX_LOCAL_TICKS
     manual_override = False
+    home_dir: Path | None = None
+    tick_dirs: list[Path] = []
+    history_paths: dict[str, Path] = {}
 
 
 
@@ -594,10 +802,15 @@ class Handler(BaseHTTPRequestHandler):
                             "start": doci[0].ts, "end": doci[-1].ts, "ticks": len(doci),
                             "date": datetime.fromtimestamp(doci[0].ts, tz=timezone.utc).date().isoformat(),
                         })
+                home = (State.home_dir or Path.home()).resolve()
+                ext_entries, used_roots, path_map = scan_external_history(home, State.tick_dirs)
+                entries.extend(ext_entries)
+                State.history_paths = path_map
                 entries.sort(key=lambda e: (float(e["start"]), str(e["file"]), int(e["doc"])))
                 other_files = sorted(fp.name for fp in other.iterdir() if fp.is_file()) if other.is_dir() else []
                 self._json(200, {"dir": str(root), "entries": entries, "moved": moved,
-                                 "other_dir": str(other), "other_files": other_files})
+                                 "other_dir": str(other), "other_files": other_files,
+                                 "indexed_roots": used_roots})
             elif path.path == "/api/history/load":
                 root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
                 payload = json.loads(raw_body or b"{}")
@@ -606,21 +819,43 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("items must be a non-empty list of {file, doc}")
                 max_gap = float(payload.get("seam_max_gap_s") or 3 * 86400)
                 picked: list[tuple[float, list[Tick], str]] = []
-                for it in items:
-                    if not isinstance(it, dict):
-                        raise ValueError("items must be objects with file and doc")
-                    fname = str(it.get("file") or "")
-                    di = int(it.get("doc") or 0)
-                    fp = (root / fname).resolve()
-                    if not fname or fp.parent != root or not fp.is_file():
-                        raise ValueError(f"history file not found: {fname}")
-                    raw = fp.read_bytes()
-                    if raw[:2] == b"\x1f\x8b":
-                        raw = gzip.decompress(raw)
-                    docs = _history_docs(raw.decode("utf-8-sig", errors="replace"))
-                    if di < 0 or di >= len(docs):
-                        raise ValueError(f"doc {di} not in {fname}")
-                    picked.append((docs[di][0].ts, docs[di], f"{fname}#{di}"))
+                home_for_cache = (State.home_dir or Path.home()).resolve()
+                try:
+                    counted = 0
+                    for it in items:
+                        if not isinstance(it, dict):
+                            raise ValueError("items must be objects with file and doc")
+                        fname = str(it.get("file") or "")
+                        di = int(it.get("doc") or 0)
+                        mapped = State.history_paths.get(fname)
+                        if mapped is not None:
+                            budget = State.max_ticks - counted
+                            if budget <= 0:
+                                raise _HistoryLimitExceeded()
+                            ticks_day, bad_day = _read_day_ticks_fast(mapped, budget, home_for_cache)
+                            if ticks_day:
+                                picked.append((ticks_day[0].ts, ticks_day, mapped.name))
+                                counted += len(ticks_day)
+                            continue
+                        fp = (root / fname).resolve()
+                        if not fname or fp.parent != root or not fp.is_file():
+                            raise ValueError(f"history file not found: {fname}")
+                        raw = fp.read_bytes()
+                        if raw[:2] == b"\x1f\x8b":
+                            raw = gzip.decompress(raw)
+                        docs = _history_docs(raw.decode("utf-8-sig", errors="replace"))
+                        if di < 0 or di >= len(docs):
+                            raise ValueError(f"doc {di} not in {fname}")
+                        picked.append((docs[di][0].ts, docs[di], f"{fname}#{di}"))
+                        counted += len(docs[di])
+                    if not picked:
+                        raise ValueError("روزهای انتخاب‌شده فایل تیک قابل خواندنی نداشتند")
+                except _HistoryLimitExceeded:
+                    self._json(400, {"error": (
+                        f"تیک‌های انتخاب‌شده از سقف حافظهٔ فعلی (--max-ticks = {State.max_ticks:,} تیک) بیشتر شد و قبل از پر شدن حافظه متوقف شد. "
+                        "روزهای/ماه‌های کمتری تیک بزن (یک ماه تیک یک‌ثانیه حدود ۱٫۵ میلیون تیک دارد)، یا Studio را با --max-ticks بالاتر اجرا کن."
+                    )})
+                    return
                 picked.sort(key=lambda rec: rec[0])
                 stitched: list[Tick] = []
                 seams: list[tuple[float, bool]] = []
@@ -644,6 +879,7 @@ class Handler(BaseHTTPRequestHandler):
                 State.filename = f"history: {len(State.source_files)} بخش"
                 State.load_stats = []
                 State.last_replay = None
+                State.last_seconds = State.last_seconds or 60
                 State.manual_override = True
                 State.loading = False
                 self._json(200, {
@@ -747,6 +983,8 @@ def main() -> int:
     if args.max_ticks <= 0:
         parser.error("--max-ticks must be positive")
     State.days_dir = args.home / "candle-replay-days"
+    State.home_dir = args.home.expanduser()
+    State.tick_dirs = list(args.tick_dirs or [])
     State.max_ticks = args.max_ticks
     State.searched = [str(d.expanduser()) for d in args.tick_dirs] if args.tick_dirs else [str(d) for d in discovery_search_paths(args.home)]
     server = ThreadingHTTPServer((args.host, args.port), Handler)
