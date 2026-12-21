@@ -261,6 +261,7 @@ class State:
     load_progress = ""
     load_error = ""
     searched: list[str] = []
+    manual = False  # data came from an import/history load; stop background overwrite
 
 
 
@@ -291,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
             except OSError as exc:
                 self._json(500, {"error": str(exc)})
         elif path == "/api/status":
-            if State.loading:
+            if State.loading and not State.ticks:
                 self._json(200, {
                     "loaded": False, "loading": True, "progress": State.load_progress,
                     "ticks": 0, "orders": 0, "timeframes": list(TIMEFRAMES),
@@ -578,6 +579,8 @@ class Handler(BaseHTTPRequestHandler):
                         deduped.append(tick)
                 State.ticks = deduped
                 State.seams = seams
+                State.manual = True
+                State.loading = False
                 State.source_files = [label for _, _, label in picked]
                 State.filename = f"history: {len(State.source_files)} بخش"
                 State.load_stats = []
@@ -588,9 +591,8 @@ class Handler(BaseHTTPRequestHandler):
                     "seam_max_gap_s": max_gap,
                 })
             elif path.path == "/api/import-history":
-                if State.loading:
-                    self._json(409, {"error": "local files are still loading"})
-                    return
+                # «باز کردن پوشهٔ تاریخچه» / «انتخاب فایل» must work even while the
+                # background scan is still hunting for local Alpari files
                 payload = json.loads(self.rfile.read(length) or b"{}")
                 name = str(payload.get("name") or "history.json")
                 bad_lines = 0
@@ -627,6 +629,8 @@ class Handler(BaseHTTPRequestHandler):
                         deduped.append(tick)
                 State.ticks = deduped
                 State.seams = []
+                State.manual = True
+                State.loading = False
                 State.source_files = [name] if reset else [*State.source_files, name]
                 State.filename = f"history: {len(State.source_files)} file(s)"
                 State.load_stats = []
@@ -666,6 +670,9 @@ def main() -> int:
     def _load_in_background() -> None:
         State.searched = [str(path) for path in discovery_search_paths(args.home)]
         while True:
+            if State.manual:
+                State.loading = False
+                return
             paths = discover_local_tick_files(args.home)
             if paths:
                 break
@@ -686,6 +693,8 @@ def main() -> int:
             print(State.load_progress, flush=True)
 
         while True:
+            if State.manual:
+                return  # user data already loaded (import/history) — never overwrite
             try:
                 State.seams = []
                 State.ticks = load_local_tick_files(
