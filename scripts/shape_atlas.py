@@ -526,6 +526,107 @@ def month_features(ticks: list[Tick], vol_by_sec: dict[int, float] | None):
         k = bisect.bisect_right(idxs60, i) - 1
         regimes.append(labels60[k] if k >= 0 else "OTHER")
 
+    # ---- v3 charts: asymmetric CFAR edges (up/down separate, by local noise),
+    # CUSUM change statistic, robust median deviation, alpha-beta (Kalman) trend,
+    # short/long noise ratio, edge ages, slope streak. All causal, on mid_s.
+    _v3 = ("cf3_edge_up100", "cf3_edge_dn100", "cf3_edge_up1000", "cf3_edge_dn1000",
+           "cf3_noise_ratio", "cf3_snr100", "cf3_cusum1000", "cf3_med_dev",
+           "cf3_kf_vel_f", "cf3_kf_vel_s", "cf3_kf_resid_z",
+           "cf3_edge_age_up", "cf3_edge_age_dn", "cf3_streak")
+    for _nm in _v3:
+        feats[_nm] = [None] * n_s
+
+    def _psum(vals):
+        out = [0.0]
+        for v in vals:
+            out.append(out[-1] + (v or 0.0))
+        return out
+
+    def _pcnt(vals):
+        out = [0]
+        for v in vals:
+            out.append(out[-1] + (1 if v is not None else 0))
+        return out
+
+    _dev100 = [(mid_s[j] - ma100[j]) if ma100[j] is not None else None for j in range(n_s)]
+    _dev1000 = [(mid_s[j] - ma1000[j]) if ma1000[j] is not None else None for j in range(n_s)]
+    _abs100 = [abs(v) if v is not None else None for v in _dev100]
+    _abs1000 = [abs(v) if v is not None else None for v in _dev1000]
+    _pa100, _ca100 = _psum(_abs100), _pcnt(_abs100)
+    _pa1000, _ca1000 = _psum(_abs1000), _pcnt(_abs1000)
+    _pd1000, _cd1000 = _psum(_dev1000), _pcnt(_dev1000)
+
+    def _wmean(pre, cnt, j, w):
+        lo = max(0, j - w + 1)
+        c = cnt[j + 1] - cnt[lo]
+        return (pre[j + 1] - pre[lo]) / c if c > 0 else None
+
+    def _ab(g, h):
+        pos, vel = mid_s[0], 0.0
+        out_v, out_r = [], []
+        for m in mid_s:
+            pred = pos + vel
+            r = m - pred
+            out_r.append(r)
+            pos = pred + g * r
+            vel = vel + h * r
+            out_v.append(vel)
+        return out_v, out_r
+
+    _vel_f, _res_f = _ab(0.6, 0.2)
+    _vel_s, _res_s = _ab(0.15, 0.03)
+    _pres2 = _psum([r * r for r in _res_f])
+    _last_up = _last_dn = -1
+    _streak_sign, _streak_n = 0, 0
+    for j in range(n_s):
+        n100 = _wmean(_pa100, _ca100, j, 10)
+        n1000 = _wmean(_pa1000, _ca1000, j, 100)
+        d100, d1000 = _dev100[j], _dev1000[j]
+        if d100 is not None and n100:
+            feats["cf3_edge_up100"][j] = max(0.0, d100) / n100
+            feats["cf3_edge_dn100"][j] = max(0.0, -d100) / n100
+        if d1000 is not None and n1000:
+            feats["cf3_edge_up1000"][j] = max(0.0, d1000) / n1000
+            feats["cf3_edge_dn1000"][j] = max(0.0, -d1000) / n1000
+        if n100 and n1000:
+            feats["cf3_noise_ratio"][j] = n100 / n1000
+            s100 = feats["slope100"][j]
+            if s100 is not None:
+                feats["cf3_snr100"][j] = s100 / n100
+        if n1000:
+            cs = _wmean(_pd1000, _cd1000, j, 100)
+            if cs is not None:
+                feats["cf3_cusum1000"][j] = cs * 10.0 / n1000  # sum over <=100 / (noise*sqrt(100))
+        win = sorted(mid_s[max(0, j - 9):j + 1])
+        med = win[len(win) // 2]
+        if n100:
+            feats["cf3_med_dev"][j] = (mid_s[j] - med) / n100
+        feats["cf3_kf_vel_f"][j] = _vel_f[j]
+        feats["cf3_kf_vel_s"][j] = _vel_s[j]
+        _lo = max(0, j - 99)
+        _rms = ((_pres2[j + 1] - _pres2[_lo]) / (j + 1 - _lo)) ** 0.5 if j >= 5 else None
+        if _rms:
+            feats["cf3_kf_resid_z"][j] = _res_f[j] / _rms
+        eu = feats["cf3_edge_up1000"][j]
+        ed = feats["cf3_edge_dn1000"][j]
+        if eu is not None and eu > 2.0:
+            _last_up = j
+        if ed is not None and ed > 2.0:
+            _last_dn = j
+        if _last_up >= 0:
+            feats["cf3_edge_age_up"][j] = float(j - _last_up)
+        if _last_dn >= 0:
+            feats["cf3_edge_age_dn"][j] = float(j - _last_dn)
+        s100 = feats["slope100"][j]
+        sg = 1 if (s100 or 0) > 0 else (-1 if (s100 or 0) < 0 else 0)
+        if sg and sg == _streak_sign:
+            _streak_n += 1
+        elif sg:
+            _streak_sign, _streak_n = sg, 1
+        else:
+            _streak_sign, _streak_n = 0, 0
+        feats["cf3_streak"][j] = float(_streak_sign * _streak_n)
+
     return {
         "samp": samp, "mid_s": mid_s, "ts_s": [ts[i] for i in samp],
         "feats": feats, "events": events, "sine": sine, "regimes": regimes,
