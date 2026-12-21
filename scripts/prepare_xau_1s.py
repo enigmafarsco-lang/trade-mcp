@@ -7,9 +7,10 @@ weekly `.csv.gz` files inside public GitHub repositories:
   - https://github.com/Touhid-HZ/xauusd-tick-data-2026  (2026, auto-updated weekly)
 (each repo also exists for 2023, 2024, ...; files are plain git blobs, not LFS).
 
-Downloads ONLY the weekly files overlapping your date range via `git sparse-checkout`
-(small, resumable, no GitHub API rate limit), and converts them to Studio-native
-per-day gzip JSONL files:
+Downloads ONLY the weekly .csv.gz files overlapping your date range over plain HTTPS
+(individual files from api.github.com with SHA-1 integrity check + cached locally, so a
+connection reset only retries one small weekly file, NOT a huge archive). Converts them
+to Studio-native per-day gzip JSONL files:
 
   <out-dir>/<SYMBOL_LABEL>/<SYMBOL_LABEL>_YYYY-MM-DD.jsonl.gz
   rows: {"ts": <epoch seconds UTC>, "bid": ..., "ask": ...}
@@ -44,20 +45,15 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import json
 import os
-import subprocess
 import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-REPO_URL_TEMPLATE = "https://github.com/Touhid-HZ/xauusd-tick-data-{year}.git"
+API_REPO_TEMPLATE = "https://api.github.com/repos/Touhid-HZ/xauusd-tick-data-{year}"
+WEB_REPO_TEMPLATE = "https://github.com/Touhid-HZ/xauusd-tick-data-{year}"
 DEFAULT_LABEL = "XAUUSD_duka"
-
-
-def _run(cmd: list[str]) -> None:
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    if proc.returncode != 0:
-        raise RuntimeError(f"command failed ({proc.returncode}): {' '.join(cmd[:8])}\n{proc.stdout[-1500:]}")
 
 
 def _day_key(epoch_seconds: float) -> str:
@@ -89,51 +85,140 @@ def week_filenames_for_dates(first_day: date, last_day: date) -> dict[int, list[
     return {y: sorted(names) for y, names in sorted(per_year.items())}
 
 
-def fetch_duka_weeks(first_day: date, last_day: date, cache_dir: Path, offline: bool = False) -> list[Path]:
-    """Download only the weekly .csv.gz blobs covering [first_day, last_day] using git sparse-checkout."""
+def _urlopen_bytes(url: str, accept: str = "application/json", timeout: float = 120.0) -> bytes:
+    from urllib.request import Request, urlopen
+    headers = {"User-Agent": "trade-mcp-xau-ticks/1.0", "Accept": accept}
+    tok = os.environ.get("GITHUB_TOKEN", "").strip()
+    if tok:
+        headers["Authorization"] = f"Bearer {tok}"
+    req = Request(url, headers=headers)
+    with urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def _verify_git_blob(raw: bytes, sha: str | None, size: int | None) -> None:
+    if size is not None and len(raw) != size:
+        raise RuntimeError(f"incomplete download: got {len(raw):,} bytes, expected {size:,}")
+    if sha:
+        import hashlib
+        digest = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+        if digest != sha:
+            raise RuntimeError(f"SHA-1 mismatch ({digest} != {sha})")
+
+
+def fetch_duka_weeks(
+    first_day: date, last_day: date, cache_dir: Path, offline: bool = False,
+    fetcher=None,
+) -> list[Path]:
+    """Fetch only needed weekly .csv.gz files over HTTPS into a flat cache (resumable per week).
+
+    Uses one REST tree call per year to learn filenames+SHAs (60 req/hr unauthenticated
+    budget: one month uses ~1 tree + ~5 blobs = ~6 calls) and falls back to normal
+    github.com/raw links if the REST rate limit is hit.
+    """
+    import time
+
+    fetch = fetcher or _urlopen_bytes
     wanted_by_year = week_filenames_for_dates(first_day, last_day)
+    weekly_cache = cache_dir.expanduser() / "weekly"
+    weekly_cache.mkdir(parents=True, exist_ok=True)
     selected: list[Path] = []
-    cache_dir = cache_dir.expanduser()
-    cache_dir.mkdir(parents=True, exist_ok=True)
+
     for year, wanted in wanted_by_year.items():
-        repo_name = f"xauusd-tick-data-{year}"
-        url = REPO_URL_TEMPLATE.format(year=year)
-        repo_dir = cache_dir / repo_name
-        if not repo_dir.is_dir():
+        tree_map: dict[str, tuple[str | None, int | None]] = {}
+        if not offline:
+            tree_url = f"{API_REPO_TEMPLATE.format(year=year)}/git/trees/main?recursive=1"
+            try:
+                raw_tree = fetch(tree_url)
+                payload = json.loads(raw_tree.decode("utf-8")) if isinstance(raw_tree, (bytes, str)) else raw_tree
+                for item in payload.get("tree") or []:
+                    path = str(item.get("path") or "")
+                    if path.startswith("data/tick/") and path.endswith(".csv.gz") and item.get("type") == "blob":
+                        tree_map[path.split("/")[-1]] = (item.get("sha"), item.get("size"))
+            except Exception as exc:  # tree listing is a convenience for SHA/size check, not required
+                print(f"[warn] listing {year} failed ({type(exc).__name__}); trying direct download links.", flush=True)
+
+        need_download: list[tuple[str, str | None, int | None]] = []
+        for name in wanted:
+            out_path = weekly_cache / name
+            meta_path = Path(str(out_path) + ".meta.json")
+            sha_size = tree_map.get(name)
+            if out_path.is_file():
+                expected_sha, expected_size = (sha_size if sha_size else (None, None))
+                try:
+                    if meta_path.is_file() and not sha_size:
+                        saved = json.loads(meta_path.read_text(encoding="utf-8"))
+                        expected_size = saved.get("size")
+                    # Quick cached check: verify size if known, else non-tiny file.
+                    if (expected_size is not None and out_path.stat().st_size == expected_size) or (
+                        expected_size is None and out_path.stat().st_size > 10_000
+                    ):
+                        selected.append(out_path)
+                        continue
+                except OSError:
+                    pass
             if offline:
-                raise RuntimeError(f"--offline specified but cache folder is missing: {repo_dir}")
-            print(f"[git] cloning metadata of {repo_name} ...", flush=True)
-            _run(["git", "clone", "--depth", "1", "--filter=blob:none", "--no-checkout", url, str(repo_dir)])
-        tick_dir = repo_dir / "data" / "tick"
-        # Verify exact tracked names locally (works with blob:none partial clones without downloading blobs).
-        try:
-            tracked_raw = subprocess.run(
-                ["git", "-C", str(repo_dir), "ls-tree", "-r", "--name-only", "HEAD", "--", "data/tick"],
-                capture_output=True, text=True, check=True,
-            ).stdout.splitlines()
-            tracked_names = {Path(p).name for p in tracked_raw}
-        except (OSError, subprocess.CalledProcessError):
-            tracked_names = set()
-        chosen = [n for n in wanted if not tracked_names or n in tracked_names]
-        missing_wanted = [n for n in wanted if tracked_names and n not in tracked_names]
-        if missing_wanted:
-            print(f"[warn] {repo_name}: not in repo (maybe week beyond published range): {', '.join(missing_wanted)}", flush=True)
-        paths = [tick_dir / name for name in chosen]
+                continue
+            sha, size = sha_size if sha_size else (None, None)
+            need_download.append((name, sha, size))
+
         if offline:
-            missing_local = [p for p in paths if not p.is_file()]
-            if missing_local:
-                raise RuntimeError(f"--offline specified but files are missing in cache: {missing_local[:3]}")
-        else:
-            if paths:
-                print(f"[git] fetching {len(paths)} weekly file(s) for {year} into {tick_dir} ...", flush=True)
-                specs = [f"/data/tick/{name}" for name in chosen]
-                _run(["git", "-C", str(repo_dir), "sparse-checkout", "set", "--no-cone", *specs])
-            # sparse-checkout --no-cone also ignores untracked files, so fetch any missing listed blobs explicitly:
-            for p in paths:
-                if not p.is_file():
-                    _run(["git", "-C", str(repo_dir), "checkout", "HEAD", "--", f"data/tick/{p.name}"])
-        found = [p for p in paths if p.is_file()]
-        selected.extend(found)
+            missing = [n for n in wanted if n not in {p.name for p in selected}]
+            if missing:
+                raise RuntimeError(f"--offline specified but these weekly files are not cached yet: {', '.join(missing[:5])}")
+            continue
+
+        print(f"Years {year}: need to download {len(need_download)} weekly file(s) (already cached: {len(wanted) - len(need_download)})", flush=True)
+        api_used = 0
+        for idx, (name, sha, size) in enumerate(need_download, 1):
+            out_path = weekly_cache / name
+            ok = False
+            api_url = f"{API_REPO_TEMPLATE.format(year=year)}/git/blobs/{sha}" if sha else ""
+            direct_url = f"{WEB_REPO_TEMPLATE.format(year=year)}/raw/refs/heads/main/data/tick/{name}"
+
+            urls_to_try: list[tuple[str, str]] = []
+            if api_url:
+                urls_to_try.append(("api", api_url))
+            urls_to_try.append(("direct", direct_url))
+
+            for mode, url in urls_to_try:
+                if mode == "api" and api_used >= 48 and not os.environ.get("GITHUB_TOKEN"):
+                    # Leave safety margin for tree calls so REST limit is not exceeded mid-run.
+                    continue
+                for attempt in range(1, 4):
+                    try:
+                        print(f"  [{idx}/{len(need_download)}] downloading {name} ({mode}, try {attempt}) ...", flush=True)
+                        accept = "application/vnd.github.raw" if mode == "api" else "application/octet-stream"
+                        if fetcher is not None:
+                            raw = fetch(url)
+                        else:
+                            raw = _urlopen_bytes(url, accept=accept, timeout=180.0)
+                        if mode == "api":
+                            api_used += 1
+                        _verify_git_blob(raw, sha, size)
+                        # Gzip magic bytes + SHA-1/size above ensure HTML error pages never get cached:
+                        if not raw.startswith(b"\x1f\x8b"):
+                            raise RuntimeError("downloaded payload is not a gzip file")
+                        tmp_out = Path(str(out_path) + ".part")
+                        tmp_out.write_bytes(raw)
+                        os.replace(tmp_out, out_path)
+                        Path(str(out_path) + ".meta.json").write_text(json.dumps({"sha": sha, "size": size}), encoding="utf-8")
+                        selected.append(out_path)
+                        ok = True
+                        break
+                    except Exception as exc:
+                        print(f"    failed: {type(exc).__name__}: {str(exc)[:160]}", flush=True)
+                        time.sleep(2 * attempt)
+                if ok:
+                    break
+            if not ok:
+                raise RuntimeError(
+                    f"could not download {name} after retries on all links. "
+                    f"Already downloaded weeks are saved in {weekly_cache}. "
+                    "Re-run the same command to continue; or run another month first."
+                )
+        # Ensure only files inside requested window remain selected from this year.
+        selected.extend(weekly_cache / n for n in wanted if (weekly_cache / n).is_file() and (weekly_cache / n) not in selected)
     return sorted(set(selected))
 
 
@@ -364,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", type=Path, default=Path.home() / "xau_1s_data",
                         help="پوشهٔ خروجی (.jsonl.gz درون <out-dir>/<label>/ نوشته می‌شود)")
     parser.add_argument("--cache-dir", type=Path, default=Path.home() / "xau_duka_cache",
-                        help="پوشهٔ کش فایل‌های هفتگی دانلودشده از گیت‌هاب (قابل ادامه)")
+                        help="پوشهٔ کش فایل‌های هفتگی دانلودشده (فایل‌های خالص CSV.GZ در زیرپوشهٔ weekly ذخیره می‌شوند)")
     parser.add_argument("--offline", action="store_true", help="فقط از فایل‌های موجود در --cache-dir تبدیل کن")
     parser.add_argument("--csv-dir", type=Path, default=None,
                         help="به‌جای دانلود خودکار، فایل‌های CSV/CSV.GZ موجود در این پوشه را به فرمت استودیو تبدیل کن")
@@ -403,6 +488,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Spread sample mean={res['mean_spread']:.4f}, median={res['median_spread']:.4f} USD/oz")
     print("Clock note: timestamps are UTC epoch seconds (s1_ticks recorder logs use broker chart clock UTC+2/+3 — don't mix them in one run).")
     print("ORDERS=0 | No MT5 needed | No synthetic ticks created")
+    print("Next step (run Studio only on this month's folder):")
+    print(f"  python3 scripts/candle_replay_studio.py --tick-dir {out_folder} --symbol {args.label} --max-ticks 3000000")
     return 0
 
 

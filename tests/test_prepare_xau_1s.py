@@ -74,3 +74,31 @@ def test_csv_dir_converter_accepts_iso_and_datetime_strings(tmp_path):
     )
     res = mod.convert_csv_folder(tmp_path, date(2026, 1, 5), date(2026, 1, 5), tmp_path / "out", "XAUUSD_duka")
     assert res["days_written"] == 1 and res["rows"] == 2
+
+
+def test_fetch_duka_weeks_http_cache_and_offline(tmp_path):
+    payload = gzip.compress(b"timestamp,ask,bid,ask_volume,bid_volume\n2026-10-30 00:00:00.000,4000.30,4000.00,1,1\n")
+    # Real git blob sha1 over gzipped file bytes
+    import hashlib
+    sha = hashlib.sha1(b"blob " + str(len(payload)).encode() + b"\0" + payload).hexdigest()
+    calls = []
+
+    def fake_fetch(url):
+        calls.append(url)
+        if "/git/trees/" in url:
+            return json.dumps({"tree": [{"path": "data/tick/XAUUSD_2026_w44.csv.gz", "type": "blob", "sha": sha, "size": len(payload)}]}).encode()
+        assert "/git/blobs/" + sha in url, url
+        return payload
+
+    found = mod.fetch_duka_weeks(date(2026, 10, 31), date(2026, 10, 31), tmp_path / "cache", offline=False, fetcher=fake_fetch)
+    assert len(found) == 1 and found[0].is_file()
+    assert (found[0].parent / "XAUUSD_2026_w44.csv.gz.meta.json").is_file()
+
+    # Second online call must only read the 1 tiny tree listing, not re-download blobs:
+    calls.clear()
+    found2 = mod.fetch_duka_weeks(date(2026, 10, 31), date(2026, 10, 31), tmp_path / "cache", offline=False, fetcher=fake_fetch)
+    assert found2 == found and all("/git/trees/" in c for c in calls)
+
+    # Offline run works from cache only:
+    found3 = mod.fetch_duka_weeks(date(2026, 10, 31), date(2026, 10, 31), tmp_path / "cache", offline=True, fetcher=fake_fetch)
+    assert found3 == found
