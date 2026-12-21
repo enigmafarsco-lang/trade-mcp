@@ -810,7 +810,16 @@ function subInteract(cv,which){
     const py2=py=>m.hi-(Math.max(m.T,Math.min(m.pb,py))-m.T)/Math.max(1,m.pb-m.T)*(m.hi-m.lo);
     setV({a:px2(Math.min(d.x0,d.x1)),b:px2(Math.max(d.x0,d.x1)),lo:py2(Math.max(d.y0,d.y1)),hi:py2(Math.min(d.y0,d.y1))});redraw()});
   cv.addEventListener('dblclick',e=>{const m=getM();if(!m)return;const r=cv.getBoundingClientRect(),px=e.clientX-r.left;const ts=m.a+(Math.max(m.L,Math.min(m.w-m.R,px))-m.L)/Math.max(1,m.w-m.R-m.L)*(m.b-m.a);highlightCandleAt(ts)});
-  cv.addEventListener('wheel',e=>{e.preventDefault();if(which==='tick'&&cv===$('indChart')&&indSel&&indZoom[indSel]!=null){indZoom[indSel]*=(e.deltaY>0?0.8:1.25);indZoom[indSel]=Math.max(0.05,Math.min(60,indZoom[indSel]));drawTickChart(true);return}const m=getM();if(!m)return;let v=getV()||{a:m.a,b:m.b,lo:m.lo,hi:m.hi};const f=e.deltaY>0?1.25:.8,cy=(v.lo+v.hi)/2;setV({a:v.a,b:v.b,lo:cy+(v.lo-cy)*f,hi:cy+(v.hi-cy)*f});redraw()},{passive:false});
+  cv.addEventListener('wheel',e=>{e.preventDefault();
+    if(e.ctrlKey){const m=getM();if(!m)return;let v=getV()||{a:m.a,b:m.b,lo:m.lo,hi:m.hi};
+      const r=cv.getBoundingClientRect(),frac=Math.max(0,Math.min(1,(e.clientX-r.left-m.L)/Math.max(1,m.w-m.R-m.L)));
+      const anchor=v.a+frac*(v.b-v.a),f=e.deltaY>0?1.25:.8,full=Math.max(1e-9,m.b-m.a);
+      let span=Math.min(full,Math.max(Math.max(1e-6,full/100000),(v.b-v.a)*f));
+      let na=anchor-frac*span,nb=na+span;
+      if(na<m.a){nb+=m.a-na;na=m.a}
+      if(nb>m.b){na-=nb-m.b;nb=m.b}
+      setV({a:na,b:nb,lo:v.lo,hi:v.hi});redraw();return}
+    if(which==='tick'&&cv===$('indChart')&&indSel&&indZoom[indSel]!=null){indZoom[indSel]*=(e.deltaY>0?0.8:1.25);indZoom[indSel]=Math.max(0.05,Math.min(60,indZoom[indSel]));drawTickChart(true);return}const m=getM();if(!m)return;let v=getV()||{a:m.a,b:m.b,lo:m.lo,hi:m.hi};const f=e.deltaY>0?1.25:.8,cy=(v.lo+v.hi)/2;setV({a:v.a,b:v.b,lo:cy+(v.lo-cy)*f,hi:cy+(v.hi-cy)*f});redraw()},{passive:false});
 }
 subInteract($('tickChart'),'tick');subInteract($('speedChart'),'speed');subInteract($('indChart'),'tick');
 $('indChart').addEventListener('click',e=>{
