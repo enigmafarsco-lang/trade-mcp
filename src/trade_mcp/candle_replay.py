@@ -672,6 +672,10 @@ def replay_tick_stream(
     grad_sum_acc_on: bool = False,
     grad_sum_delay_points: int | None = None,
     grad_sum_delay_pct: float | None = None,
+    ma4_period: int = 20,
+    grad4_avg_n: int = 50,
+    grad4_sum_points: int | None = None,
+    grad4_threshold: float | None = None,
     ma_flip_entry: bool = False,
     ma2_cfar_diff_min: float | None = None,
     ma2_cfar_diff_max: float | None = None,
@@ -901,6 +905,22 @@ def replay_tick_stream(
             raise ValueError("grad_sum_delay_pct must be a number >= 0 or None")
     if grad_sum_acc_on and grad_sum_threshold is None:
         raise ValueError("grad_sum_acc_on requires grad_sum_threshold")
+    if isinstance(ma4_period, bool) or not isinstance(ma4_period, int) or ma4_period < 2:
+        raise ValueError("ma4_period must be an integer >= 2")
+    if isinstance(grad4_avg_n, bool) or not isinstance(grad4_avg_n, int) or grad4_avg_n < 1:
+        raise ValueError("grad4_avg_n must be an integer >= 1")
+    if (grad4_threshold is None) != (grad4_sum_points is None):
+        raise ValueError("grad4_sum_points and grad4_threshold must be set together")
+    if grad4_sum_points is not None:
+        if isinstance(grad4_sum_points, bool) or not isinstance(grad4_sum_points, int) or grad4_sum_points < 1:
+            raise ValueError("grad4_sum_points must be an integer >= 1 or None")
+    if grad4_threshold is not None:
+        try:
+            grad4_threshold = float(grad4_threshold)
+        except (TypeError, ValueError):
+            raise ValueError("grad4_threshold must be a number >= 0 or None") from None
+        if not grad4_threshold >= 0:
+            raise ValueError("grad4_threshold must be a number >= 0 or None")
     if not isinstance(cross_mode, bool):
         raise ValueError("cross_mode must be a boolean")
     if not ticks:
@@ -1150,6 +1170,35 @@ def replay_tick_stream(
                 _ref_v = _v
             _gs_ref[_i] = _ref_v
             _ref_p = _v
+    # «جمع متوسط گرادیان MA4 (r نقطه)»: همان قاعدهٔ «جمع متوسط گرادیان» ولی روی
+    # خطِ MA4 (پنجرهٔ ma4_period) — به‌عنوان شرطِ ورودِ مستقل
+    _gs4_arr: list[float | None] = [None] * len(ticks)
+    if grad4_threshold is not None:
+        _mg4_sum = 0.0
+        _mg4_win: list[float] = []
+        _ga4_sum = 0.0
+        _ga4_win: list[float] = []
+        for _i in range(len(ticks)):
+            if _i < ma4_period - 1 + direction_lookback_ticks:
+                continue
+            _m1 = _ma_at(_i, ma4_period)
+            _m0 = _ma_at(_i - direction_lookback_ticks, ma4_period)
+            if _m1 is None or _m0 is None:
+                continue
+            _mg4 = _m1 - _m0
+            _mg4_win.append(_mg4)
+            _mg4_sum += _mg4
+            if len(_mg4_win) > grad4_avg_n:
+                _mg4_sum -= _mg4_win.pop(0)
+            if len(_mg4_win) < grad4_avg_n:
+                continue
+            _ga4 = _mg4_sum / grad4_avg_n
+            _ga4_win.append(_ga4)
+            _ga4_sum += _ga4
+            if len(_ga4_win) > grad4_sum_points:
+                _ga4_sum -= _ga4_win.pop(0)
+            if len(_ga4_win) == grad4_sum_points:
+                _gs4_arr[_i] = _ga4_sum
 
     def _gs_move(i: int) -> float | None:
         # مقدارِ سنجیده‌شده: |جمع متوسط گرادیان| — در حالتِ «جمع شونده»
@@ -1162,11 +1211,19 @@ def replay_tick_stream(
         return abs(v)
 
     def _grad_sum_blocked(i: int) -> bool:
-        # «جمع متوسط گرادیان» باید به آستانه برسد تا معامله شروع شود
-        if grad_sum_threshold is None:
+        # «جمع متوسط گرادیان» باید به آستانه برسد تا معامله شروع شود؛
+        # «جمع متوسط گرادیان MA4» هم اگر تنظیم باشد همین‌طور (هر دو با هم)
+        if grad_sum_threshold is None and grad4_threshold is None:
             return False
-        m = _gs_move(i)
-        return m is None or m < grad_sum_threshold
+        if grad_sum_threshold is not None:
+            m = _gs_move(i)
+            if m is None or m < grad_sum_threshold:
+                return True
+        if grad4_threshold is not None:
+            v4 = _gs4_arr[i]
+            if v4 is None or abs(v4) < grad4_threshold:
+                return True
+        return False
 
     # «شرط دوم» (باکس‌های t نقطه و y درصد رشد): با تنظیم بودنشان، لحظهٔ سیگنالِ
     # ورود (شرط ورود + |جمع| ≥ آستانه) فقط «نامزد» می‌سازد؛ معامله t نقطه بعد
@@ -2144,6 +2201,10 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "grad_sum_points": (int(settings["grad_sum_points"]) if settings.get("grad_sum_points") is not None else None),
         "grad_sum_threshold": (float(settings["grad_sum_threshold"]) if settings.get("grad_sum_threshold") is not None else None),
         "grad_sum_acc_on": bool(settings.get("grad_sum_acc_on", False)),
+        "ma4_period": int(settings.get("ma4_period") or 20),
+        "grad4_avg_n": int(settings.get("grad4_avg_n") or 50),
+        "grad4_sum_points": (int(settings["grad4_sum_points"]) if settings.get("grad4_sum_points") is not None else None),
+        "grad4_threshold": (float(settings["grad4_threshold"]) if settings.get("grad4_threshold") is not None else None),
         "grad_sum_delay_points": (int(settings["grad_sum_delay_points"]) if settings.get("grad_sum_delay_points") is not None else None),
         "grad_sum_delay_pct": (float(settings["grad_sum_delay_pct"]) if settings.get("grad_sum_delay_pct") is not None else None),
         "nocross_entry_on": bool(settings.get("nocross_entry_on", False)),
@@ -2191,6 +2252,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
     speed_settings = settings.pop("speed_settings", None)
     same_settings = settings.pop("same_settings", None)
     cross_settings = settings.pop("cross_settings", None)
+    cfar_settings = settings.pop("cfar_settings", None)
     candles = aggregate_ticks(ticks, seconds)
     if len(candles) < 16:
         raise ValueError("not enough complete candles: need at least 16 (14 prior bars plus a test candle)")
@@ -2226,7 +2288,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             trades_all.sort(key=lambda tr: float(tr.get("entry_ts") or 0.0))
             return {"trades": trades_all, "child_trades": child_all, "summary": _summary(trades_all)}
 
-        streams: dict[str, Any] = {"tick": None, "speed": None, "same": None, "cross": None}
+        streams: dict[str, Any] = {"tick": None, "speed": None, "same": None, "cross": None, "cfar": None}
         merged_trades: list[dict[str, Any]] = []
         merged_child_trades: list[dict[str, Any]] = []
         if tick_enabled:
@@ -2249,13 +2311,20 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
             streams["cross"] = cross_result["summary"]
             merged_trades.extend({**trade, "stream": "cross"} for trade in cross_result["trades"])
             merged_child_trades.extend({**trade, "stream": "cross"} for trade in cross_result.get("child_trades", []))
+        if cfar_settings:
+            # «معاملات CFAR»: همان مکانیکِ تقاطع MA1 و MA2 با گیت‌های جمعِ
+            # متوسطِ گرادیانِ MA1 و MA4 و شرط‌های جهتِ گرادیان‌ها
+            cfar_cfg = _inject_thr(dict(cfar_settings))
+            cfar_result = _run_stream_ticks(cfar_cfg)
+            streams["cfar"] = cfar_result["summary"]
+            merged_trades.extend({**trade, "stream": "cfar"} for trade in cfar_result["trades"])
         merged_trades.sort(key=lambda trade: float(trade.get("entry_ts") or 0.0))
         for body_model in ("absolute", "range_ratio"):
             for stop_model in ("bar_extreme", "prior_atr"):
                 variants.append({
                     "key": f"{body_model}__{stop_model}", "body_model": body_model,
                     "stop_model": stop_model,
-                    "summary": streams["tick"] if streams["tick"] is not None else (streams["speed"] if streams["speed"] is not None else (streams["same"] if streams["same"] is not None else (streams["cross"] or {}))),
+                    "summary": streams["tick"] if streams["tick"] is not None else (streams["speed"] if streams["speed"] is not None else (streams["same"] if streams["same"] is not None else (streams["cross"] if streams["cross"] is not None else (streams["cfar"] or {})))),
                     "trades": merged_trades if not variants else [],
                     "child_trades": merged_child_trades if not variants else [],
                 })

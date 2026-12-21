@@ -108,6 +108,10 @@ def _parse_settings(payload: dict) -> dict:
         "grad_sum_points": (int(payload["grad_sum_points"]) if payload.get("grad_sum_points") is not None else None),
         "grad_sum_threshold": (float(payload["grad_sum_threshold"]) if payload.get("grad_sum_threshold") is not None else None),
         "grad_sum_acc_on": bool(payload.get("grad_sum_acc_on", False)),
+        "ma4_period": int(payload.get("ma4_period") or 20),
+        "grad4_avg_n": int(payload.get("grad4_avg_n") or 50),
+        "grad4_sum_points": (int(payload["grad4_sum_points"]) if payload.get("grad4_sum_points") is not None else None),
+        "grad4_threshold": (float(payload["grad4_threshold"]) if payload.get("grad4_threshold") is not None else None),
         "grad_sum_delay_points": (int(payload["grad_sum_delay_points"]) if payload.get("grad_sum_delay_points") is not None else None),
         "grad_sum_delay_pct": (float(payload["grad_sum_delay_pct"]) if payload.get("grad_sum_delay_pct") is not None else None),
         "ma_grad_min": (float(payload["ma_grad_min"]) if payload.get("ma_grad_min") is not None else None),
@@ -381,6 +385,9 @@ class Handler(BaseHTTPRequestHandler):
                 cross_payload = payload.get("cross_settings")
                 if cross_payload is not None:
                     stream_extra["cross_settings"] = _parse_settings(cross_payload)
+                cfar_payload = payload.get("cfar_settings")
+                if cfar_payload is not None:
+                    stream_extra["cfar_settings"] = _parse_settings(cfar_payload)
                 stream_extra["seam_reset_ts"] = [ts for ts, cont in (State.seams or []) if not cont]
                 result = timeframe_matrix(State.ticks, seconds=TIMEFRAMES[timeframe], **settings, **stream_extra)
                 State.last_replay = result

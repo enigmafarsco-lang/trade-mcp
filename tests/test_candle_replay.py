@@ -2047,6 +2047,36 @@ def test_grad_flip_reentry_after_m_points():
     assert trades(mids2, ma_grad_flip_reentry_on=True, ma_grad_flip_reentry_points=2) == trades(mids2)
 
 
+def test_grad4_sum_gate():
+    """«جمع متوسط گرادیان MA4 (r نقطه)»: گیتِ ورودِ مستقل روی خطِ MA4 —
+    |جمع| باید به آستانه برسد وگرنه معامله باز نمی‌شود."""
+    mids = [104, 103, 102, 101, 100, 99, 98, 99, 100, 101, 102, 103, 104]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.1, cross_mode=True, ma_period=2, ma_exit_period=3,
+                direction_lookback_ticks=1, ma3_period=2, ma3_var_period=2, grad_avg_n=1)
+
+    def trades(**extra):
+        r = replay_tick_stream(ticks, **dict(base, **extra))
+        return [(t["entry_tick_index"], t["side"], t["exit_ts"] - 1700000000, t["reason"]) for t in r["trades"]]
+
+    g4 = dict(grad4_avg_n=1, grad4_sum_points=1)
+    # |جمعِ MA4| never reaches 2 -> blocked, no trade
+    assert trades(ma4_period=2, **g4, grad4_threshold=2.0) == []
+    # same series reaches 0.5 exactly at the entry tick
+    assert trades(ma4_period=2, **g4, grad4_threshold=0.5) == [
+        (8, "buy", 12, "data_end")]
+    # a longer MA4 window delays the entry until its own |جمع| passes
+    assert trades(ma4_period=3, **g4, grad4_threshold=0.5) == [
+        (9, "buy", 12, "data_end")]
+    # validation: the points box needs the threshold box
+    try:
+        replay_tick_stream(ticks, **dict(base, grad4_avg_n=1, grad4_sum_points=1))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
+
+
 def test_grad_sum_accumulative():
     """«جمع شونده» (چک‌باکسِ کنارِ آستانهٔ |جمع متوسط گرادیان|): با تیکِ آن،
     به‌جای سطحِ مطلق، جابه‌جاییِ جمع از «نقطه شروع گرادیان» (آخرین نقطهٔ
