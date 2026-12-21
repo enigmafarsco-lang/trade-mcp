@@ -57,7 +57,8 @@ def test_mine_pair_blocker_needs_both_charts():
     slm = _load_models()
     losers = [{"pnl": -2.0, "feats": {"x": 8.0, "y": 8.0}} for _ in range(30)]
     winners = ([{"pnl": 3.0, "feats": {"x": 8.0, "y": 1.0}} for _ in range(20)]
-               + [{"pnl": 3.0, "feats": {"x": 1.0, "y": 8.0}} for _ in range(20)])
+               + [{"pnl": 3.0, "feats": {"x": 1.0, "y": 8.0}} for _ in range(20)]
+               + [{"pnl": 3.0, "feats": {"x": 1.0, "y": 1.0}} for _ in range(60)])
     pb = slm.mine_pair_blocker(losers, winners)
     assert pb is not None
     feats_used = {b["feature"] for b in pb["pair"]}
