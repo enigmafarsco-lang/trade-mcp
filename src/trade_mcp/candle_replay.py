@@ -676,6 +676,7 @@ def replay_tick_stream(
     grad4_avg_n: int = 50,
     grad4_sum_points: int | None = None,
     grad4_threshold: float | None = None,
+    grad4_sum_acc_on: bool = False,
     ma_flip_entry: bool = False,
     ma2_cfar_diff_min: float | None = None,
     ma2_cfar_diff_max: float | None = None,
@@ -911,6 +912,8 @@ def replay_tick_stream(
         raise ValueError("grad4_avg_n must be an integer >= 1")
     if (grad4_threshold is None) != (grad4_sum_points is None):
         raise ValueError("grad4_sum_points and grad4_threshold must be set together")
+    if grad4_sum_acc_on and grad4_threshold is None:
+        raise ValueError("grad4_sum_acc_on requires grad4_threshold")
     if grad4_sum_points is not None:
         if isinstance(grad4_sum_points, bool) or not isinstance(grad4_sum_points, int) or grad4_sum_points < 1:
             raise ValueError("grad4_sum_points must be an integer >= 1 or None")
@@ -1200,6 +1203,38 @@ def replay_tick_stream(
             if len(_ga4_win) == grad4_sum_points:
                 _gs4_arr[_i] = _ga4_sum
 
+    # «جمع شونده»ِ گیتِ MA4: «نقطه شروع گرادیان» = آخرین نقطهٔ بازگشتِ مقدارِ جمع؛
+    # جابه‌جاییِ جمع از این نقطه سنجیده می‌شود (همان قاعدهٔ گیتِ MA1)
+    _gs4_ref: list[float | None] = [None] * len(ticks)
+    if grad4_threshold is not None and grad4_sum_acc_on:
+        _ref4_v: float | None = None
+        _ref4_d = 0
+        _ref4_p: float | None = None
+        for _i in range(len(ticks)):
+            _v = _gs4_arr[_i]
+            if _v is None:
+                _gs4_ref[_i] = _ref4_v
+                continue
+            if _ref4_p is not None and _v != _ref4_p:
+                _d = 1 if _v > _ref4_p else -1
+                if _ref4_d != 0 and _d != _ref4_d:
+                    _ref4_v = _ref4_p
+                _ref4_d = _d
+            if _ref4_v is None:
+                _ref4_v = _v
+            _gs4_ref[_i] = _ref4_v
+            _ref4_p = _v
+
+    def _gs4_move(i: int) -> float | None:
+        # مقدارِ سنجیده‌شده‌ی گیتِ MA4: |جمع متوسط گرادیان MA4| — در حالتِ
+        # «جمع شونده» جابه‌جاییِ آن از «نقطه شروع گرادیان» (آخرین نقطهٔ بازگشت)
+        v = _gs4_arr[i]
+        if v is None:
+            return None
+        if grad4_sum_acc_on and _gs4_ref[i] is not None:
+            return abs(v - _gs4_ref[i])
+        return abs(v)
+
     def _gs_move(i: int) -> float | None:
         # مقدارِ سنجیده‌شده: |جمع متوسط گرادیان| — در حالتِ «جمع شونده»
         # جابه‌جاییِ آن از «نقطه شروع گرادیان» (آخرین نقطهٔ بازگشت)
@@ -1223,8 +1258,8 @@ def replay_tick_stream(
             if m is not None and m >= grad_sum_threshold:
                 return False
         if has4:
-            v4 = _gs4_arr[i]
-            if v4 is not None and abs(v4) >= grad4_threshold:
+            m4 = _gs4_move(i)
+            if m4 is not None and m4 >= grad4_threshold:
                 return False
         return True
 
@@ -2208,6 +2243,7 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "grad4_avg_n": int(settings.get("grad4_avg_n") or 50),
         "grad4_sum_points": (int(settings["grad4_sum_points"]) if settings.get("grad4_sum_points") is not None else None),
         "grad4_threshold": (float(settings["grad4_threshold"]) if settings.get("grad4_threshold") is not None else None),
+        "grad4_sum_acc_on": bool(settings.get("grad4_sum_acc_on", False)),
         "grad_sum_delay_points": (int(settings["grad_sum_delay_points"]) if settings.get("grad_sum_delay_points") is not None else None),
         "grad_sum_delay_pct": (float(settings["grad_sum_delay_pct"]) if settings.get("grad_sum_delay_pct") is not None else None),
         "nocross_entry_on": bool(settings.get("nocross_entry_on", False)),

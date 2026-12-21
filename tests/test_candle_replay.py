@@ -2077,6 +2077,43 @@ def test_grad4_sum_gate():
         raise AssertionError("expected ValueError")
 
 
+def test_grad4_sum_acc_on():
+    """"جمع شونده»ِ گیتِ «جمع متوسط گرادیان MA4»: مثلِ نسخهٔ کراس، جابه‌جاییِ
+    جمع از «نقطه شروع گرادیان» (آخرین نقطهٔ بازگشت) سنجیده می‌شود، نه سطحِ مطلق."""
+    mids = [104, 103, 102, 101, 100, 99, 98, 99, 100, 101, 102, 103, 104]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.1, cross_mode=True, ma_period=2, ma_exit_period=3,
+                direction_lookback_ticks=1, ma3_period=2, ma3_var_period=2, grad_avg_n=1)
+
+    def trades(**extra):
+        r = replay_tick_stream(ticks, **dict(base, **extra))
+        return [(t["entry_tick_index"], t["side"], t["exit_ts"] - 1700000000, t["reason"]) for t in r["trades"]]
+
+    g4 = dict(ma4_period=3, grad4_avg_n=1, grad4_sum_points=1)
+    # level: آستانهٔ 1.01 هرگز برقرار نمی‌شود
+    assert trades(**g4, grad4_threshold=1.01) == []
+    # جمع شونده: همان آستانه از «نقطه شروع» در تیکِ ۸ جبران می‌شود
+    assert trades(**g4, grad4_threshold=1.01, grad4_sum_acc_on=True) == [
+        (8, "buy", 12, "data_end")]
+    # حرکتِ جمعِ شونده تا تیکِ ۹ به 2.0 می‌رسد (سطح هرگز به 2 نمی‌رسد)
+    assert trades(**g4, grad4_threshold=2.0, grad4_sum_acc_on=True) == [
+        (9, "buy", 12, "data_end")]
+    assert trades(**g4, grad4_threshold=2.1, grad4_sum_acc_on=True) == []
+    # OR با «جمع شونده»: هر کدام زودتر -> تیکِ ۸؛ اگر S1 رد شود -> فقط S4 در تیکِ ۹
+    both = dict(grad_sum_points=1, grad_sum_threshold=1.0, **g4,
+                grad4_threshold=2.0, grad4_sum_acc_on=True)
+    assert trades(**both) == [(8, "buy", 12, "data_end")]
+    assert trades(**dict(both, grad_sum_threshold=1.01)) == [(9, "buy", 12, "data_end")]
+    # اعتبارسنجی: «جمع شونده» بدون آستانه بی‌معناست
+    try:
+        replay_tick_stream(ticks, **dict(base, ma4_period=3, grad4_avg_n=1,
+                                         grad4_sum_acc_on=True))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
+
+
 def test_grad_sum_or_gates():
     """"جمع متوسط گرادیان MA1 (r نقطه)" یا "جمع متوسط گرادیان MA4 (r نقطه)" —
     با تیکِ هر دو، هر کدام زودتر برقرار شود معامله همان‌جا شروع می‌شود (یا/یا)."""
