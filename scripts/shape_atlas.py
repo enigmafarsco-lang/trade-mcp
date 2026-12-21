@@ -419,6 +419,106 @@ def month_features(ticks: list[Tick], vol_by_sec: dict[int, float] | None):
             if thr is not None:
                 feats[f"dev_{lab}"][j] = mids[i] - thr
 
+    # --- invented charts (second pass over the sampled series) ---
+    for _nm in ("curv100", "curv1000", "eff100", "eff1000", "range_ratio",
+                "z100", "z1000", "dev_ma100_cf900", "cfar_spread",
+                "cfar_slope900", "dev900_avg100", "age_cross", "osc360",
+                "spread_ratio", "vwslope100", "accel_gavg1000"):
+        feats[_nm] = [None] * n_s
+    _slope100_s = feats["slope100"]
+    _slope1000_s = feats["slope1000"]
+    _spre = [0.0]
+    for _t in ticks:
+        _spre.append(_spre[-1] + (_t.ask - _t.bid))
+    _vpre = None
+    if vol_arr is not None:
+        _vpre = [0.0]
+        for _k in range(len(mids)):
+            _vpre.append(_vpre[-1] + (vol_arr[_k] * (mids[_k] - mids[_k - 1]) if _k else 0.0))
+    _sq_pre = prefix_sums([x * x for x in mid_s])
+    _mid_pre = prefix_sums(mid_s)
+
+    def _std_s(j: int, w: int):
+        if j < w - 1:
+            return None
+        s1 = _mid_pre[j + 1] - _mid_pre[j + 1 - w]
+        s2 = _sq_pre[j + 1] - _sq_pre[j + 1 - w]
+        var = s2 / w - (s1 / w) ** 2
+        return math.sqrt(var) if var > 0 else 0.0
+
+    _thr900_s = [thresholds[CFAR_LABELS[2]][i] for i in samp]
+    _dev900 = feats[f"dev_{CFAR_LABELS[2]}"]
+    _dev50 = feats[f"dev_{CFAR_LABELS[0]}"]
+    _dv_pre = [0.0]
+    _dv_cnt = [0]
+    for _v in _dev900:
+        _dv_pre.append(_dv_pre[-1] + (_v or 0.0))
+        _dv_cnt.append(_dv_cnt[-1] + (1 if _v is not None else 0))
+    _ma180s = rolling_mean(mid_s, 180)
+    _det_sign = [0 if _ma180s[j] is None else (1 if mid_s[j] > _ma180s[j] else (-1 if mid_s[j] < _ma180s[j] else 0))
+                 for j in range(n_s)]
+    _chg = [0]
+    for j in range(1, n_s):
+        _chg.append(_chg[-1] + (1 if (_det_sign[j] and _det_sign[j - 1] and _det_sign[j] != _det_sign[j - 1]) else 0))
+    _age = 0
+    _prev_sg = 0
+    for j, i in enumerate(samp):
+        if _slope100_s[j] is not None and j >= 10 and _slope100_s[j - 10] is not None:
+            feats["curv100"][j] = _slope100_s[j] - _slope100_s[j - 10]
+        if _slope1000_s[j] is not None and j >= 100 and _slope1000_s[j - 100] is not None:
+            feats["curv1000"][j] = _slope1000_s[j] - _slope1000_s[j - 100]
+        _sp100 = None
+        if i >= 100:
+            _path = apre[i] - apre[i - 100]
+            feats["eff100"][j] = abs(mids[i] - mids[i - 100]) / _path if _path > 0 else 0.0
+            _sp100 = (_spre[i + 1] - _spre[i + 1 - 100]) / 100
+        if i >= 1000:
+            _path = apre[i] - apre[i - 1000]
+            feats["eff1000"][j] = abs(mids[i] - mids[i - 1000]) / _path if _path > 0 else 0.0
+            _sp1000 = (_spre[i + 1] - _spre[i + 1 - 1000]) / 1000
+            if _sp100 is not None and _sp1000 > 0:
+                feats["spread_ratio"][j] = _sp100 / _sp1000
+        _sd100 = _std_s(j, 10)
+        _sd1000 = _std_s(j, 100)
+        if _sd100 and ma100[j] is not None:
+            feats["z100"][j] = (mid_s[j] - ma100[j]) / _sd100
+        if _sd1000 and ma1000[j] is not None:
+            feats["z1000"][j] = (mid_s[j] - ma1000[j]) / _sd1000
+        if ma100[j] is not None and _thr900_s[j] is not None:
+            feats["dev_ma100_cf900"][j] = ma100[j] - _thr900_s[j]
+        if _dev50[j] is not None and _dev900[j] is not None:
+            feats["cfar_spread"][j] = _dev50[j] - _dev900[j]
+        if j >= 10 and _thr900_s[j] is not None and _thr900_s[j - 10] is not None:
+            feats["cfar_slope900"][j] = _thr900_s[j] - _thr900_s[j - 10]
+        if j >= 99:
+            _c = _dv_cnt[j + 1] - _dv_cnt[j + 1 - 100]
+            if _c >= 50:
+                feats["dev900_avg100"][j] = (_dv_pre[j + 1] - _dv_pre[j + 1 - 100]) / _c
+        if gavg1000[j] is not None and j >= 10 and gavg1000[j - 10] is not None:
+            feats["accel_gavg1000"][j] = gavg1000[j] - gavg1000[j - 10]
+        if j >= 360:
+            feats["osc360"][j] = float(_chg[j] - _chg[j - 360])
+        _sg = 0
+        if ma100[j] is not None and ma1000[j] is not None and ma100[j] != ma1000[j]:
+            _sg = 1 if ma100[j] > ma1000[j] else -1
+        if _sg and _prev_sg and _sg != _prev_sg:
+            _age = 0
+        else:
+            _age += 1
+        if _sg:
+            _prev_sg = _sg
+        feats["age_cross"][j] = float(_age * STEP)
+        if _vpre is not None and i >= 100 and vol_pre is not None:
+            _vd = _vpre[i + 1] - _vpre[i + 1 - 100]
+            _vv = vol_pre[i + 1] - vol_pre[i + 1 - 100]
+            if _vv > 0:
+                feats["vwslope100"][j] = _vd / _vv
+    _r100 = rolling_range(mid_s, 10)
+    _r1000 = rolling_range(mid_s, 100)
+    for j in range(n_s):
+        if _r100[j] is not None and _r1000[j] not in (None, 0.0):
+            feats["range_ratio"][j] = _r100[j] / _r1000[j]
+
     events = label_events(mid_s)
     sine = sine_flags(mid_s)
     regimes: list[str] = []
@@ -738,6 +838,302 @@ def write_html(path: Path, months: dict[str, dict]) -> None:
     path.write_text("\n".join(chunks), encoding="utf-8")
 
 
+
+# --------------------------------------------------------------------------
+# Shape labs: exemplar windows at 20..3600-tick scales (user method)
+# --------------------------------------------------------------------------
+LAB_SCALES = (20, 100, 500, 1000, 3600)
+NET_FLOOR = {20: 0.8, 100: 1.5, 500: 3.0, 1000: 4.0, 3600: 6.0}
+AMP_FLOOR = {20: 1.2, 100: 2.5, 500: 4.0, 1000: 6.0, 3600: 9.0}
+BREAK_THR = {20: 1.0, 100: 1.5, 500: 2.5, 1000: 3.5, 3600: 5.0}
+INVENTED_CHARTS = {
+    "curv100": "شتاب شیب ۱۰۰ تیک (تغییر شیب در ۱۰۰ تیک اخیر)",
+    "curv1000": "شتاب شیب ۱۰۰۰ تیک",
+    "eff100": "بهره‌وری حرکت ۱۰۰ تیک (|خالص|/مسیر)",
+    "eff1000": "بهره‌وری حرکت ۱۰۰۰ تیک",
+    "range_ratio": "دامنهٔ ۱۰۰ تیک تقسیم بر دامنهٔ ۱۰۰۰ تیک (فشردگی/انبساط)",
+    "z100": "فاصلهٔ قیمت از MA100 برحسب انحراف معیار محلی ۱۰۰ تیک",
+    "z1000": "فاصلهٔ قیمت از MA1000 برحسب انحراف معیار محلی ۱۰۰۰ تیک",
+    "dev_ma100_cf900": "فاصلهٔ MA100 از خط CFAR900 (رابطهٔ MA با CFAR)",
+    "cfar_spread": "اختلاف انحراف CFAR50 و CFAR900 (رابطهٔ بین دو CFAR)",
+    "cfar_slope900": "شیب خودِ خط CFAR900 در ۱۰۰ تیک (متوسط روی CFAR)",
+    "dev900_avg100": "میانگین انحراف از CFAR900 در ۱۰۰۰ تیک اخیر (متوسط روی انحراف CFAR)",
+    "age_cross": "چند تیک از آخرین تقاطع MA100 و MA1000 گذشته است",
+    "osc360": "تعداد عبور از میانگین در ۳۶۰۰ تیک اخیر (شاخص موج/سینوس)",
+    "spread_ratio": "میانگین اسپرد ۱۰۰ تیک تقسیم بر ۱۰۰۰ تیک (رژیم هزینه)",
+    "vwslope100": "شیب ۱۰۰ تیک موزون با حجم تیک",
+    "accel_gavg1000": "شتاب متوسطِ گرادیانِ میانگین‌گیری‌شده روی ۱۰۰۰ تیک",
+}
+
+
+def _window_stats(mid_s: list[float], Ls: int) -> list[dict]:
+    out = []
+    n = len(mid_s)
+    for j in range(Ls, n, Ls):
+        seg = mid_s[j - Ls:j + 1]
+        net = seg[-1] - seg[0]
+        path = 0.0
+        maxstep = 0.0
+        for a, b in zip(seg, seg[1:]):
+            d = abs(b - a)
+            path += d
+            if d > maxstep:
+                maxstep = d
+        turns = 0
+        prev = 0
+        for k in range(j - Ls + 10, j + 1):
+            d = mid_s[k] - mid_s[k - 10]
+            sg = 1 if d > 0 else (-1 if d < 0 else 0)
+            if sg and prev and sg != prev:
+                turns += 1
+            if sg:
+                prev = sg
+        out.append({"j": j, "net": net, "eff": abs(net) / path if path > 0 else 0.0,
+                    "rng": max(seg) - min(seg), "turns": turns, "maxstep": maxstep})
+    return out
+
+
+def _assign_shape(st: dict, L: int, thr: dict) -> str:
+    anet = abs(st["net"])
+    if anet >= thr["net_trend"] and st["eff"] >= 0.18:
+        burst = st["maxstep"] >= 0.45 * anet
+        if st["net"] > 0:
+            return "UP_JUMP" if burst else "UP_TREND"
+        return "DOWN_JUMP" if burst else "DOWN_TREND"
+    Ls = L // STEP
+    if st["eff"] <= 0.08 and st["rng"] >= thr["rng_sine"] and st["turns"] >= max(2, Ls // 20):
+        return "SINE"
+    if st["rng"] <= thr["rng_range"]:
+        return "RANGE"
+    return "OTHER"
+
+
+def build_lab_rows(months: dict[str, dict]):
+    pooled = {L: {"net_abs": [], "rng_all": []} for L in LAB_SCALES}
+    per_month_stats: dict[str, dict[int, list[dict]]] = {}
+    for lab, M in months.items():
+        per_month_stats[lab] = {}
+        for L in LAB_SCALES:
+            stats = _window_stats(M["mid_s"], L // STEP)
+            per_month_stats[lab][L] = stats
+            for st in stats:
+                pooled[L]["net_abs"].append(abs(st["net"]))
+                pooled[L]["rng_all"].append(st["rng"])
+    thresholds = {}
+    for L in LAB_SCALES:
+        thresholds[L] = {
+            "net_trend": round(max(quantile(pooled[L]["net_abs"], 0.8), NET_FLOOR[L]), 4),
+            "rng_sine": round(max(quantile(pooled[L]["rng_all"], 0.7), AMP_FLOOR[L]), 4),
+            "rng_range": round(quantile(pooled[L]["rng_all"], 0.3), 4),
+        }
+    rows_by_scale: dict[int, list[dict]] = {L: [] for L in LAB_SCALES}
+    shape_counts: dict[str, dict] = {str(L): {} for L in LAB_SCALES}
+    for lab, M in months.items():
+        mid_s = M["mid_s"]
+        n = len(mid_s)
+        for L in LAB_SCALES:
+            Ls = L // STEP
+            fwd = 4 * Ls
+            cnt: Counter[str] = Counter()
+            for st in per_month_stats[lab][L]:
+                j = st["j"]
+                shape = _assign_shape(st, L, thresholds[L])
+                cnt[shape] += 1
+                if j + fwd >= n:
+                    continue
+                fwd_net = mid_s[j + fwd] - mid_s[j]
+                anet = abs(st["net"])
+                sgn = 1 if st["net"] > 0 else -1
+                signed_fwd = sgn * fwd_net
+                out = {
+                    "CONT": signed_fwd >= max(1.5, 0.25 * anet),
+                    "FAIL": signed_fwd <= -1.5,
+                    "BREAK_UP": fwd_net >= BREAK_THR[L],
+                    "BREAK_DOWN": fwd_net <= -BREAK_THR[L],
+                }
+                if j + Ls < n:
+                    nxt = mid_s[j:j + Ls + 1]
+                    npath = sum(abs(b - a) for a, b in zip(nxt, nxt[1:]))
+                    nrng = max(nxt) - min(nxt)
+                    neff = abs(nxt[-1] - nxt[0]) / npath if npath > 0 else 0.0
+                    out["PERSIST"] = bool(neff <= 0.12 and nrng >= 0.5 * st["rng"])
+                else:
+                    out["PERSIST"] = False
+                feats_row = {f: M["feats"][f][j] for f in M["feats"]}
+                rows_by_scale[L].append({
+                    "month": lab, "j": j, "shape": shape, "net": st["net"],
+                    "eff": st["eff"], "rng": st["rng"], "feats": feats_row, "out": out,
+                })
+            shape_counts[str(L)][lab] = dict(cnt)
+    return rows_by_scale, shape_counts, thresholds
+
+
+LAB_TARGETS = [
+    (("UP_TREND", "UP_JUMP"), "CONT"),
+    (("UP_TREND", "UP_JUMP"), "FAIL"),
+    (("DOWN_TREND", "DOWN_JUMP"), "CONT"),
+    (("DOWN_TREND", "DOWN_JUMP"), "FAIL"),
+    (("RANGE",), "BREAK_UP"),
+    (("RANGE",), "BREAK_DOWN"),
+    (("SINE",), "PERSIST"),
+    (("SINE",), "BREAK_UP"),
+    (("SINE",), "BREAK_DOWN"),
+]
+
+
+def _lab_pred(row: dict, fname: str, thr: float, direction: str) -> bool:
+    v = row["feats"].get(fname)
+    if v is None:
+        return False
+    return v >= thr if direction == ">=" else v <= thr
+
+
+def mine_lab_relations(rows_by_scale: dict, month_labels: list[str]) -> list[dict]:
+    first = month_labels[0]
+    rest = month_labels[1:]
+    relations: list[dict] = []
+    for L in LAB_SCALES:
+        rows = rows_by_scale[L]
+        rows_first = [r for r in rows if r["month"] == first]
+        if not rows_first:
+            continue
+        feat_names = list(rows_first[0]["feats"].keys())
+        preds: list[tuple[str, float, str]] = []
+        for f in feat_names:
+            vals = [r["feats"][f] for r in rows_first if r["feats"].get(f) is not None]
+            if len(vals) < 40:
+                continue
+            for q in (0.5, 0.67, 0.8, 0.9):
+                preds.append((f, quantile(vals, q), ">="))
+            for q in (0.5, 0.33, 0.2, 0.1):
+                preds.append((f, quantile(vals, q), "<="))
+
+        def evaluate(rule_preds, month, shapes, outcome):
+            grows = [r for r in rows if r["month"] == month and r["shape"] in shapes]
+            if not grows:
+                return None
+            pos = sum(1 for r in grows if r["out"].get(outcome))
+            base = pos / len(grows)
+            fired = [r for r in grows if all(_lab_pred(r, f, t, d) for f, t, d in rule_preds)]
+            hits = sum(1 for r in fired if r["out"].get(outcome))
+            prec = hits / len(fired) if fired else 0.0
+            return {"support": len(fired), "hits": hits, "precision": round(prec, 4),
+                    "base": round(base, 4), "lift": round(prec / base, 3) if base > 0 else 0.0,
+                    "coverage": round(hits / pos, 4) if pos else 0.0,
+                    "group_n": len(grows), "pos_n": pos}
+
+        for shapes, outcome in LAB_TARGETS:
+            grp_first = [r for r in rows_first if r["shape"] in shapes]
+            if len(grp_first) < 25:
+                continue
+            scored = []
+            for (f, t, d) in preds:
+                r1 = evaluate([(f, t, d)], first, shapes, outcome)
+                if r1 and r1["support"] >= 15 and r1["lift"] >= 1.3:
+                    scored.append((r1["lift"], f, t, d, r1))
+            scored.sort(key=lambda x: -x[0])
+            pair_cands = []
+            top6 = scored[:6]
+            for a in range(len(top6)):
+                for b in range(a + 1, len(top6)):
+                    rule = [(top6[a][1], top6[a][2], top6[a][3]),
+                            (top6[b][1], top6[b][2], top6[b][3])]
+                    r1 = evaluate(rule, first, shapes, outcome)
+                    if r1 and r1["support"] >= 12 and r1["lift"] >= 1.4:
+                        pair_cands.append((r1["lift"], rule, r1))
+            cand_rules = [([(f, t, d)], r1) for _l, f, t, d, r1 in scored[:3]]
+            cand_rules += [(rule, r1) for _l, rule, r1 in sorted(pair_cands, key=lambda x: -x[0])[:2]]
+            for rule, r1 in cand_rules:
+                row = {"scale": L, "group": "+".join(shapes), "outcome": outcome,
+                       "rule": " AND ".join(f"{f} {d} {round(t, 4)}" for f, t, d in rule),
+                       "preds": [[f, round(t, 4), d] for f, t, d in rule],
+                       "first_month": r1}
+                ok = True
+                for m in rest:
+                    rm = evaluate(rule, m, shapes, outcome)
+                    row[m] = rm
+                    if rm is None:
+                        ok = False
+                if ok:
+                    relations.append(row)
+    return relations
+
+
+def build_motors(relations: list[dict], rows_by_scale: dict, month_labels: list[str]):
+    first = month_labels[0]
+    rest = month_labels[1:]
+
+    def metrics(rel: dict, month: str):
+        r = rel.get(month) or (rel.get("first_month") if month == first else None)
+        if not r:
+            return None
+        L = rel["scale"]
+        shapes = tuple(rel["group"].split("+"))
+        others = [x for x in rows_by_scale[L] if x["month"] == month and x["shape"] not in shapes]
+        preds = [tuple(p) for p in rel["preds"]]
+        ff = sum(1 for x in others if all(_lab_pred(x, f, t, d) for f, t, d in preds))
+        return {"precision": r["precision"], "lift": r["lift"], "coverage": r["coverage"],
+                "false_fire_pct": round(100 * ff / len(others), 2) if others else None,
+                "support": r["support"]}
+
+    enriched = []
+    for rel in relations:
+        ms = {first: metrics(rel, first)}
+        for m in rest:
+            ms[m] = metrics(rel, m)
+        enriched.append({**rel, "metrics": ms})
+
+    def passes(e: dict, prec: float, lift: float) -> bool:
+        return all(e["metrics"].get(m) and e["metrics"][m]["precision"] >= prec
+                   and e["metrics"][m]["lift"] >= lift and e["metrics"][m]["support"] >= 15
+                   for m in month_labels)
+
+    tiers = [(0.4, 1.6), (0.35, 1.4), (0.3, 1.3)]
+    chosen: list[dict] = []
+    used = tiers[-1]
+    for prec, lift in tiers:
+        cand = [e for e in enriched if passes(e, prec, lift)]
+        used = (prec, lift)
+        if len(cand) >= 20:
+            chosen = cand
+            break
+        chosen = cand
+    chosen.sort(key=lambda e: -min(e["metrics"][m]["lift"] for m in month_labels))
+    motors = []
+    for idx, e in enumerate(chosen[:100], 1):
+        motors.append({
+            "name": f"M{idx:03d}-{e['scale']}t-{e['group'].replace('+', '_')}-{e['outcome']}",
+            "scale": e["scale"], "group": e["group"], "outcome": e["outcome"],
+            "rule": e["rule"], "metrics": e["metrics"],
+        })
+    return motors, {"precision_min": used[0], "lift_min": used[1],
+                    "candidates_total": len(enriched)}
+
+
+def build_labs(months: dict[str, dict]) -> dict:
+    rows_by_scale, shape_counts, thresholds = build_lab_rows(months)
+    month_labels = list(months)
+    relations = mine_lab_relations(rows_by_scale, month_labels)
+    motors, tier = build_motors(relations, rows_by_scale, month_labels)
+    invented_used = sorted({p[0] for r in relations for p in r["preds"]
+                            if p[0] in INVENTED_CHARTS})
+    def _minlift(r: dict) -> float:
+        vals = [r.get("first_month", {}).get("lift", 0.0)] +                [r.get(m, {}).get("lift", 0.0) if r.get(m) else 0.0 for m in month_labels[1:]]
+        return min(vals)
+
+    relations_sorted = sorted(relations, key=_minlift, reverse=True)
+    return {
+        "scales_order": list(LAB_SCALES),
+        "shape_counts": shape_counts,
+        "thresholds": {str(k): v for k, v in thresholds.items()},
+        "relations": relations_sorted,
+        "motors": motors,
+        "motor_tier": tier,
+        "invented_charts": INVENTED_CHARTS,
+        "invented_used": invented_used,
+    }
+
+
 # --------------------------------------------------------------------------
 # Markdown report (Persian)
 # --------------------------------------------------------------------------
@@ -771,6 +1167,57 @@ def write_markdown(path: Path, payload: dict) -> None:
         L.append(f"| {kind} | " + " | ".join(str(ec[lab][kind]) for lab in payload["months"]) + " |")
     L.append(f"| SINE samples | " + " | ".join(str(ec[lab]["SINE_SAMPLES"]) for lab in payload["months"]) + " |")
     L.append("")
+    labs = payload.get("labs") or {}
+    if labs:
+        months_lab = payload["months"]
+        second_lab = months_lab[1] if len(months_lab) > 1 else None
+        L.append("## آزمایشگاه شکل‌ها: مقیاس‌های ۲۰ تا ۳۶۰۰ تیک (ورودی → آیندهٔ چهاربرابر)")
+        L.append("")
+        L.append("پنجره‌های غیرهم‌پوشانِ روند/جهش/سینوسی/رنج در هر مقیاس به‌عنوان نمونه انتخاب شدند و "
+                 "ویژگی‌های علّیِ انتهای پنجره (با بافت تا ۱۰۰۰۰ تیک قبل) در برابر حرکت ۴ برابرِ بعدی سنجیده شدند. "
+                 "آستانه‌های شکل از کوانتایل‌های خودِ داده در هر مقیاس آمدند، نه از سود/ضرر.")
+        L.append("")
+        L.append("### فراوانی شکل‌ها در هر مقیاس (تعداد پنجره)")
+        L.append("")
+        L.append("| مقیاس (تیک→آینده) | شکل | " + " | ".join(months_lab) + " |")
+        L.append("|---|---|---|---|")
+        for L_scale in labs.get("scales_order", []):
+            for shape_name in ("UP_TREND", "DOWN_TREND", "UP_JUMP", "DOWN_JUMP", "SINE", "RANGE", "OTHER"):
+                cells = []
+                for ml in months_lab:
+                    cells.append(str(labs["shape_counts"].get(str(L_scale), {}).get(ml, {}).get(shape_name, 0)))
+                L.append(f"| {L_scale}→{4 * int(L_scale)} | {shape_name} | " + " | ".join(cells) + " |")
+        L.append("")
+        L.append("### روابط کشف‌شده (بهترین‌ها در هر دو ماه)")
+        L.append("")
+        L.append("| مقیاس | گروه شکل | خروجی | رابطه | دقت ماه اول | lift ماه اول | lift ماه دوم |")
+        L.append("|---:|---|---|---|---:|---:|---:|")
+        for r in labs.get("relations", [])[:30]:
+            cell2 = _fmt(r[second_lab]["lift"]) if second_lab and r.get(second_lab) else "—"
+            L.append(f"| {r['scale']} | {r['group']} | {r['outcome']} | `{r['rule']}` | {_fmt(r['first_month']['precision'])} | {_fmt(r['first_month']['lift'])} | {cell2} |")
+        L.append("")
+        L.append("### نمودارهای ابداعی و سرنوشتشان در روابط")
+        L.append("")
+        used_set = set(labs.get("invented_used", []))
+        for nm, meaning in labs.get("invented_charts", {}).items():
+            mark = "★ وارد روابط برتر شد" if nm in used_set else "وارد روابط برتر نشد"
+            L.append(f"- `{nm}` — {meaning}: {mark}.")
+        L.append("")
+        tier = labs.get("motor_tier", {})
+        L.append("### موتورهای تخصصی شکل (آشکارساز، نه موتور سود)")
+        L.append("")
+        L.append(f"معیار پذیرش موتور: دقت ≥ {_fmt(tier.get('precision_min'))} و lift ≥ {_fmt(tier.get('lift_min'))} "
+                 f"در هر دو ماه با پشتیبانی ≥۱۵. هر موتور فقط وقتی شلیک می‌شود که رابطه‌اش برقرار باشد؛ "
+                 f"آتش کاذب یعنی شلیک روی پنجره‌های شکل‌های دیگر. تعداد موتورهای پذیرفته‌شده: {len(labs.get('motors', []))}")
+        L.append("")
+        L.append("| موتور | قانون | دقت (اول/دوم) | پوشش (اول/دوم) | آتش کاذب٪ (اول/دوم) |")
+        L.append("|---|---|---:|---:|---:|")
+        for mo in labs.get("motors", [])[:40]:
+            m1 = mo["metrics"].get(months_lab[0], {}) or {}
+            m2 = mo["metrics"].get(second_lab, {}) if second_lab else {}
+            m2 = m2 or {}
+            L.append(f"| {mo['name']} | `{mo['rule']}` | {_fmt(m1.get('precision'))}/{_fmt(m2.get('precision'))} | {_fmt(m1.get('coverage'))}/{_fmt(m2.get('coverage'))} | {_fmt(m1.get('false_fire_pct'))}/{_fmt(m2.get('false_fire_pct'))} |")
+        L.append("")
     L.append("## پروفایل رویدادها (میانهٔ ویژگی هنگام رویداد در برابر میانهٔ کل)")
     L.append("")
     for kind, rows in payload["profiles"].items():
@@ -887,6 +1334,9 @@ def main(argv: list[str] | None = None) -> int:
               f"events={ {k: len(v) for k, v in months[lab]['events'].items()} }", flush=True)
 
     relations = mine_relations(months) if len(months) >= 1 else {"single": [], "pairs": []}
+    labs = build_labs(months)
+    print(f"[labs] relations={len(labs['relations'])} motors={len(labs['motors'])} "
+          f"tier={labs['motor_tier']}", flush=True)
     profiles = event_profiles(months)
     forward = forward_table(months)
     event_counts = {}
@@ -919,6 +1369,7 @@ def main(argv: list[str] | None = None) -> int:
         "profiles": profiles,
         "relations": relations,
         "forward": forward,
+        "labs": labs,
         "volume_note": volume_note,
         "orders": 0,
     }

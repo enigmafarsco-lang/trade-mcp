@@ -87,3 +87,42 @@ def test_rolling_range_and_extremes():
     rmin = sa.rolling_extreme_end(rev, 3, "min")
     fwd_min = [rmin[len(xs) - 1 - j] for j in range(len(xs))]
     assert fwd_min[0] == 1.0 and fwd_min[2] == 2.0 and fwd_min[3] is None
+
+
+
+def test_window_stats_ramp_efficient_and_jump_burst():
+    sa = _load_atlas()
+    ramp = [4000.0 + 0.1 * j for j in range(3000)]
+    stats = sa._window_stats(ramp, 100)
+    assert stats and stats[0]["eff"] > 0.9 and stats[0]["net"] > 9.0
+    thr = {"net_trend": 5.0, "rng_sine": 6.0, "rng_range": 1.0}
+    assert sa._assign_shape(stats[0], 1000, thr) == "UP_TREND"
+    jumped = [4000.0] * 50 + [4010.0] + [4010.0 + 0.01 * j for j in range(49)]
+    st = sa._window_stats(jumped + [4010.49] * 0, 100)
+    # single big step dominates the net move -> JUMP label
+    joint = {"net": 10.49, "eff": 0.99, "rng": 10.49, "turns": 0, "maxstep": 10.0}
+    assert sa._assign_shape(joint, 1000, thr) == "UP_JUMP"
+
+
+def test_assign_shape_sine_and_range():
+    sa = _load_atlas()
+    thr = {"net_trend": 50.0, "rng_sine": 6.0, "rng_range": 1.0}
+    sine_like = {"net": 0.5, "eff": 0.03, "rng": 16.0, "turns": 30, "maxstep": 0.4}
+    assert sa._assign_shape(sine_like, 3600, thr) == "SINE"
+    flat = {"net": 0.1, "eff": 0.5, "rng": 0.5, "turns": 0, "maxstep": 0.1}
+    assert sa._assign_shape(flat, 1000, thr) == "RANGE"
+
+
+def test_build_motors_uses_first_month_stats():
+    sa = _load_atlas()
+    rows = {100: [{"month": "oct", "shape": "RANGE", "feats": {"f1": 5.0}},
+                  {"month": "nov", "shape": "RANGE", "feats": {"f1": 5.0}},
+                  {"month": "oct", "shape": "UP_TREND", "feats": {"f1": 0.0}},
+                  {"month": "nov", "shape": "UP_TREND", "feats": {"f1": 0.0}}] * 30}
+    rel = {"scale": 100, "group": "RANGE", "outcome": "BREAK_UP",
+           "rule": "f1 >= 5.0", "preds": [["f1", 5.0, ">="]],
+           "first_month": {"precision": 0.6, "lift": 2.0, "coverage": 0.5, "support": 30},
+           "nov": {"precision": 0.55, "lift": 1.9, "coverage": 0.5, "support": 30}}
+    motors, tier = sa.build_motors([rel], rows, ["oct", "nov"])
+    assert len(motors) == 1 and motors[0]["metrics"]["oct"]["support"] == 30
+    assert motors[0]["metrics"]["nov"]["false_fire_pct"] == 0.0
