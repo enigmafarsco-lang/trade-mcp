@@ -511,6 +511,7 @@ class State:
     home_dir: Path | None = None
     tick_dirs: list[Path] = []
     history_paths: dict[str, Path] = {}
+    idle_hint = ""
 
 
 
@@ -561,7 +562,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {
                     "loaded": False, "loading": True, "progress": State.load_progress,
                     "ticks": 0, "orders": 0, "timeframes": list(TIMEFRAMES),
-                    "searched": State.searched, "load_error": State.load_error,
+                    "searched": State.searched, "load_error": State.load_error, "idle_hint": "",
                 })
                 return
             ticks = State.ticks or []
@@ -569,6 +570,7 @@ class Handler(BaseHTTPRequestHandler):
                 "loaded": bool(ticks), "loading": False, "filename": State.filename,
                 "source_files": State.source_files, "load_stats": State.load_stats,
                 "searched": State.searched, "load_error": State.load_error,
+                "idle_hint": "" if ticks else State.idle_hint,
                 "ticks": len(ticks), "first_ts": ticks[0].ts if ticks else None,
                 "last_ts": ticks[-1].ts if ticks else None,
             "timeframes": list(TIMEFRAMES), "orders": 0,
@@ -882,6 +884,7 @@ class Handler(BaseHTTPRequestHandler):
                 State.last_seconds = State.last_seconds or 60
                 State.manual_override = True
                 State.loading = False
+                State.idle_hint = ""
                 self._json(200, {
                     "ticks": len(deduped), "parts": State.source_files,
                     "seams": [{"ts": ts, "continuous": cont} for ts, cont in seams],
@@ -1021,6 +1024,24 @@ def main() -> int:
             if paths:
                 break
             State.load_error = ""
+            if not args.tick_dirs and not args.tick_files:
+                ext_ready, used_roots, _pmap = scan_external_history(args.home.expanduser(), None)
+                if ext_ready:
+                    State.loading = False
+                    State.load_progress = ""
+                    State.idle_hint = (
+                        f"فهرست {len(ext_ready)} روز از ماه‌های دانلودشده آماده است — "
+                        "در «توضیحات» (زیر ردیف تب‌ها) ← «تاریخچه» روی ماه یا روزهای دلخواه تیک بزن"
+                    )
+                    months_dirs = sorted({str(Path(p).parent) for p in [e["file"] for e in ext_ready]})
+                    print(
+                        f"Ready ({len(months_dirs)} month folder(s) indexed in History tree — not loading ticks until you pick them):",
+                        flush=True,
+                    )
+                    for md in months_dirs[:12]:
+                        print(f"  - {md}", flush=True)
+                    print("Open the URL above -> «توضیحات» (below the tab row) -> «تاریخچه», then tick a month.", flush=True)
+                    return
             good_files, missing_files = _explicit_files()
             miss_txt = (" فایل‌های --tick-file که هنوز نیستند: " + "، ".join(str(p) for p in missing_files[:4])) if missing_files else ""
             State.load_progress = (
@@ -1030,7 +1051,7 @@ def main() -> int:
                 + ("، ".join(State.searched[:6]) or "—") + miss_txt
             )
             if not missing_reported or int(time.time()) % 30 < 5:
-                print("No local XAUUSD_i tick files found yet; re-scanning every 5s (manual upload via UI also works).", flush=True)
+                print(f"No local {args.symbol} tick files found yet; re-scanning every 5s (manual upload via UI also works).", flush=True)
             missing_reported = True
             time.sleep(5)
         while not State.manual_override:

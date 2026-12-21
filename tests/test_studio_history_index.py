@@ -210,3 +210,13 @@ def test_help_button_is_below_tab_row_and_css_wraps():
     second_row = html[second_row_open:second_row_close]
     assert 'data-tab="paneHelp"' in second_row and "توضیحات" in second_row
     assert 'data-tab="paneCfarTr"' in second_row
+
+
+def test_idle_hint_reported_when_history_months_are_ready(hist_env):
+    mod, base, _home, _files, t1, _t2 = hist_env
+    mod.State.loading = False
+    mod.State.ticks = None
+    mod.State.idle_hint = "فهرست آماده است"
+    req = urllib.request.Request(base + "/api/status")
+    st = json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8"))
+    assert st["loading"] is False and st["loaded"] is False and st["idle_hint"] == "فهرست آماده است" and st["orders"] == 0
