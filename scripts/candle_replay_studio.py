@@ -1,0 +1,729 @@
+#!/usr/bin/env python3
+"""Read-only graphical replay for one-candle Alpari gold research (ORDERS=0)."""
+from __future__ import annotations
+
+import argparse
+import base64
+import gzip
+import json
+import math
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from trade_mcp.candle_replay import (  # noqa: E402
+    MAX_LOCAL_TICKS,
+    TIMEFRAMES,
+    Tick,
+    aggregate_ticks,
+    discover_local_tick_files,
+    discovery_search_paths,
+    hour_range_rows,
+    load_local_tick_files,
+    optimize_settings,
+    parse_allowed_times,
+    report_matrix,
+    selection_payload,
+    timeframe_matrix,
+)
+
+PAGE = ROOT / "src" / "trade_mcp" / "web" / "candle_replay.html"
+
+
+def _parse_settings(payload: dict) -> dict:
+    """Shared settings parser for /api/replay and /api/report."""
+    return {
+        "body_threshold": float(payload.get("body_threshold", 1.0)),
+        "body_ratio": float(payload.get("body_ratio", 0.75)),
+        "min_body": float(payload.get("min_body", 0.5)),
+        "stop_buffer": float(payload.get("stop_buffer", 0.05)),
+        "atr_multiple": float(payload.get("atr_multiple", 1.0)),
+        "lot": float(payload.get("lot", 0.01)),
+        "usd_per_price_unit_per_lot": float(payload.get("usd_per_price_unit_per_lot", 100.0)),
+        "commission_round_turn_per_lot": float(payload.get("commission_round_turn_per_lot", 0.0)),
+        "speed_filter_enabled": bool(payload.get("speed_filter_enabled", False)),
+        "speed_lookback_ticks": int(payload.get("speed_lookback_ticks", 3)),
+        "minimum_speed": float(payload.get("minimum_speed", 0.8)),
+        "speed_window_seconds": float(payload.get("speed_window_seconds", 15.0)),
+        "allowed_windows": parse_allowed_times(payload.get("allowed_hours")),
+        "max_entry_pct": float(payload.get("max_entry_pct", 100.0)),
+        "confirm_ticks": int(payload.get("confirm_ticks", 0)),
+        "min_entry_delay_seconds": float(payload.get("min_entry_delay_seconds", 0.0)),
+        "min_entry_tick": int(payload.get("min_entry_tick") or 0),
+        "min_instant_speed": float(payload.get("min_instant_speed") or 0) or None,
+        "min_instant_speed_from_tick": int(payload.get("min_instant_speed_from_tick") or 1),
+        "avg_speed_from_tick": int(payload.get("avg_speed_from_tick") or 0),
+        "avg_speed_to_tick": int(payload.get("avg_speed_to_tick") or 0),
+        "min_avg_speed": float(payload.get("min_avg_speed") or 0) or None,
+        "cfar_trade_enabled": bool(payload.get("cfar_trade_enabled", False)),
+        "cfar_diff_threshold": float(payload.get("cfar_diff_threshold") or 0),
+        "cfar_exit_diff_threshold": (
+            float(payload["cfar_exit_diff_threshold"])
+            if payload.get("cfar_exit_diff_threshold") is not None
+            else None
+        ),
+        "cfar_window": int(payload.get("cfar_window") or 50),
+        "cfar_guard": 5 if payload.get("cfar_guard") is None else int(payload.get("cfar_guard")),
+        "cfar_alpha": float(payload.get("cfar_alpha") or 3),
+        "direction_lookback_ticks": (
+            int(payload["direction_lookback_ticks"])
+            if payload.get("direction_lookback_ticks") is not None
+            else 4
+        ),
+        "cfar_confirm_ticks": (
+            int(payload["cfar_confirm_ticks"])
+            if payload.get("cfar_confirm_ticks") is not None
+            else 1
+        ),
+        "slope_mode": str(payload.get("slope_mode") or "gradient"),
+        "signal_source": str(payload.get("signal_source") or "price"),
+        "invert_direction": bool(payload.get("invert_direction", False)),
+        "cross_mode": bool(payload.get("cross_mode", False)),
+        "ma_diff_min": (float(payload["ma_diff_min"]) if payload.get("ma_diff_min") is not None else None),
+        "ma_diff_exit_min": (float(payload["ma_diff_exit_min"]) if payload.get("ma_diff_exit_min") is not None else None),
+        "ma_grad_flip_ticks": (int(payload["ma_grad_flip_ticks"]) if payload.get("ma_grad_flip_ticks") is not None else None),
+        "ma_grad_flip_reentry_on": bool(payload.get("ma_grad_flip_reentry_on", False)),
+        "ma_grad_flip_reentry_points": (int(payload["ma_grad_flip_reentry_points"]) if payload.get("ma_grad_flip_reentry_points") is not None else None),
+        "ma3_ma1_exit_on": bool(payload.get("ma3_ma1_exit_on", False)),
+        "ma3_ma1_exit_k": (int(payload["ma3_ma1_exit_k"]) if payload.get("ma3_ma1_exit_k") is not None else None),
+        "child_trade_on": bool(payload.get("child_trade_on", False)),
+        "child_profit_ticks": (int(payload["child_profit_ticks"]) if payload.get("child_profit_ticks") is not None else None),
+        "child_profit_usd": (float(payload["child_profit_usd"]) if payload.get("child_profit_usd") is not None else None),
+        "ma3_period": int(payload.get("ma3_period") or 20),
+        "ma3_var_period": int(payload.get("ma3_var_period") or 20),
+        "ma_flip_entry": bool(payload.get("ma_flip_entry", False)),
+        "nocross_entry_on": bool(payload.get("nocross_entry_on", False)),
+        "nocross_entry_ma3_ma2_ticks": (int(payload["nocross_entry_ma3_ma2_ticks"]) if payload.get("nocross_entry_ma3_ma2_ticks") is not None else None),
+        "nocross_entry_ma3_ma1_ticks": (int(payload["nocross_entry_ma3_ma1_ticks"]) if payload.get("nocross_entry_ma3_ma1_ticks") is not None else None),
+        "nocross_start_on": bool(payload.get("nocross_start_on", False)),
+        "nocross_start_ma3_ma2_ticks": (int(payload["nocross_start_ma3_ma2_ticks"]) if payload.get("nocross_start_ma3_ma2_ticks") is not None else None),
+        "nocross_start_ma3_ma1_ticks": (int(payload["nocross_start_ma3_ma1_ticks"]) if payload.get("nocross_start_ma3_ma1_ticks") is not None else None),
+        "grad_avg_n": int(payload.get("grad_avg_n") or 50),
+        "grad_sum_points": (int(payload["grad_sum_points"]) if payload.get("grad_sum_points") is not None else None),
+        "grad_sum_threshold": (float(payload["grad_sum_threshold"]) if payload.get("grad_sum_threshold") is not None else None),
+        "grad_sum_acc_on": bool(payload.get("grad_sum_acc_on", False)),
+        "ma4_period": int(payload.get("ma4_period") or 20),
+        "grad4_avg_n": int(payload.get("grad4_avg_n") or 50),
+        "grad4_sum_points": (int(payload["grad4_sum_points"]) if payload.get("grad4_sum_points") is not None else None),
+        "grad4_threshold": (float(payload["grad4_threshold"]) if payload.get("grad4_threshold") is not None else None),
+        "grad_sum_delay_points": (int(payload["grad_sum_delay_points"]) if payload.get("grad_sum_delay_points") is not None else None),
+        "grad_sum_delay_pct": (float(payload["grad_sum_delay_pct"]) if payload.get("grad_sum_delay_pct") is not None else None),
+        "ma_grad_min": (float(payload["ma_grad_min"]) if payload.get("ma_grad_min") is not None else None),
+        "ma_grad_max": (float(payload["ma_grad_max"]) if payload.get("ma_grad_max") is not None else None),
+        "ma_cfar_max_diff": (float(payload["ma_cfar_max_diff"]) if payload.get("ma_cfar_max_diff") is not None else None),
+        "ma2_cfar_diff_min": (float(payload["ma2_cfar_diff_min"]) if payload.get("ma2_cfar_diff_min") is not None else None),
+        "ma2_cfar_diff_max": (float(payload["ma2_cfar_diff_max"]) if payload.get("ma2_cfar_diff_max") is not None else None),
+        "stop_loss_usd": (float(payload["stop_loss_usd"]) if payload.get("stop_loss_usd") is not None else None),
+        "ma_grad_exit": (float(payload["ma_grad_exit"]) if payload.get("ma_grad_exit") is not None else None),
+        "ma_period": (
+            int(payload["ma_period"])
+            if payload.get("ma_period") is not None
+            else 20
+        ),
+        "ma_exit_period": (
+            int(payload["ma_exit_period"])
+            if payload.get("ma_exit_period") is not None
+            else None
+        ),
+        "ma_exit_on": bool(payload.get("ma_exit_on", True)),
+        "ma_dir_align_entry": bool(payload.get("ma_dir_align_entry", False)),
+        "ma_dir_oppose_entry": bool(payload.get("ma_dir_oppose_entry", False)),
+        "ma_exit_grad_min": (float(payload["ma_exit_grad_min"]) if payload.get("ma_exit_grad_min") is not None else None),
+        "ma_exit_gate_on": bool(payload.get("ma_exit_gate_on", False)),
+        "ma_exit_grad_lookback": (int(payload["ma_exit_grad_lookback"]) if payload.get("ma_exit_grad_lookback") is not None else None),
+        "ma_grad_exit_on": bool(payload.get("ma_grad_exit_on", False)),
+    }
+
+
+def _import_row(row: object) -> Tick | None:
+    try:
+        if isinstance(row, dict):
+            ts, bid, ask = float(row["ts"]), float(row["bid"]), float(row["ask"])
+        elif isinstance(row, (list, tuple)) and len(row) >= 3:
+            ts, bid, ask = float(row[0]), float(row[1]), float(row[2])
+        else:
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (math.isfinite(ts) and math.isfinite(bid) and math.isfinite(ask)):
+        return None
+    if ts <= 0 or bid <= 0 or ask < bid:
+        return None
+    return Tick(ts, bid, ask)
+
+
+def _history_docs(text: str) -> list[list[Tick]]:
+    """Split a history file into per-document tick lists.
+
+    Handles multi-document concatenated JSON (the studio's own selection exports:
+    ``{"selection": ..., "quotes": [...]}``, day wrappers: ``{"ticks": [...]}``,
+    single tick rows), and falls back to JSONL / CSV lines. Documents with no
+    usable ticks are skipped. Always returns one list per data document so day
+    boundaries stay known for stitching and seam lines.
+    """
+    dec = json.JSONDecoder()
+    docs: list[list[Tick]] = []
+    i = 0
+    parsed_any = False
+    while i < len(text):
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i >= len(text):
+            break
+        try:
+            obj, j = dec.raw_decode(text, i)
+        except json.JSONDecodeError:
+            parsed_any = False
+            docs = []
+            break
+        parsed_any = True
+        i = j
+        rows: object
+        if isinstance(obj, dict):
+            if isinstance(obj.get("ticks"), list):
+                rows = obj["ticks"]
+            elif isinstance(obj.get("quotes"), list):
+                rows = obj["quotes"]
+            elif "ts" in obj:
+                rows = [obj]
+            else:
+                rows = []
+        elif isinstance(obj, (list, tuple)) and obj and not isinstance(obj[0], (list, tuple, dict)):
+            rows = [obj]
+        else:
+            rows = obj
+        ticks: list[Tick] = []
+        if isinstance(rows, list):
+            for row in rows:
+                tick = _import_row(row)
+                if tick is not None:
+                    ticks.append(tick)
+        if ticks:
+            docs.append(ticks)
+    if parsed_any:
+        return docs
+    # fallback: JSONL or CSV lines (ts,bid,ask)
+    ticks = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        row: object
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            parts = [piece.strip() for piece in line.split(",")]
+            row = parts if len(parts) >= 3 else None
+        tick = _import_row(row) if row is not None else None
+        if tick is not None:
+            ticks.append(tick)
+    return [ticks] if ticks else []
+
+
+def _parse_history_text(text: str, name: str) -> tuple[list[Tick], int]:
+    """Parse an imported history file into one flat tick list.
+
+    Returns (ticks, bad_lines); raises ValueError when the file has no tick rows.
+    """
+    docs = _history_docs(text)
+    fresh: list[Tick] = [tick for doc in docs for tick in doc]
+    bad_lines = 0
+    if not fresh:
+        if name.lower().endswith(".candles.json"):
+            sibling = name[: -len(".candles.json")] + ".jsonl.gz"
+            raise ValueError(
+                f"{name} فایل OHLC کندل است و تیک ندارد — فایل تیک همان روز "
+                f"({sibling}) یا پوشهٔ تاریخچه را انتخاب کن"
+            )
+        raise ValueError(f"no tick rows found in {name}")
+    return fresh, bad_lines
+
+
+class State:
+    ticks: list[Tick] | None = None
+    filename = ""
+    source_files: list[str] = []
+    load_stats: list[dict] = []
+    last_replay: dict | None = None
+    last_seconds = 0
+    loaded_at = 0.0
+    days_dir: Path | None = None
+    seams: list[tuple[float, bool]] = []
+    history_index: dict[str, object] | None = None
+    loading = True
+    load_progress = ""
+    load_error = ""
+    searched: list[str] = []
+
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "CandleReplayStudio/1.0"
+
+    def log_message(self, _fmt: str, *_args: object) -> None:
+        pass
+
+    def _send(self, status: int, body: str | bytes, content_type: str = "application/json") -> None:
+        payload = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _json(self, status: int, data: object) -> None:
+        self._send(status, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+
+    def do_GET(self) -> None:
+        path = urlparse(self.path).path
+        if path == "/":
+            try:
+                self._send(200, PAGE.read_text(encoding="utf-8"), "text/html; charset=utf-8")
+            except OSError as exc:
+                self._json(500, {"error": str(exc)})
+        elif path == "/api/status":
+            if State.loading:
+                self._json(200, {
+                    "loaded": False, "loading": True, "progress": State.load_progress,
+                    "ticks": 0, "orders": 0, "timeframes": list(TIMEFRAMES),
+                    "searched": State.searched, "load_error": State.load_error,
+                })
+                return
+            ticks = State.ticks or []
+            self._json(200, {
+                "loaded": bool(ticks), "loading": False, "filename": State.filename,
+                "source_files": State.source_files, "load_stats": State.load_stats,
+                "searched": State.searched, "load_error": State.load_error,
+                "ticks": len(ticks), "first_ts": ticks[0].ts if ticks else None,
+                "last_ts": ticks[-1].ts if ticks else None,
+            "timeframes": list(TIMEFRAMES), "orders": 0,
+        })
+        elif path.startswith("/api/candles"):
+            query = parse_qs(urlparse(self.path).query)
+            timeframe = (query.get("tf") or ["M1"])[0]
+            if timeframe not in TIMEFRAMES:
+                self._json(400, {"error": "unsupported timeframe"})
+                return
+            if not State.ticks:
+                self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
+                return
+            bars = aggregate_ticks(State.ticks, TIMEFRAMES[timeframe])
+            self._json(200, {
+                "timeframe": timeframe,
+                "timeframe_seconds": TIMEFRAMES[timeframe],
+                "candles": [bar.payload() for bar in bars],
+            })
+        elif path == "/api/export-days":
+            root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
+            files = sorted(root.glob("*.json")) if root.is_dir() else []
+            self._json(200, {
+                "dir": str(root),
+                "files": [
+                    {"name": f.name, "bytes": f.stat().st_size, "url": f"/api/export-days/{f.name}"}
+                    for f in files
+                ],
+            })
+        elif path.startswith("/api/export-days/"):
+            root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
+            name = path.rsplit("/", 1)[-1]
+            if not name or "/" in name or ".." in name or not name.endswith(".json"):
+                self._json(400, {"error": "invalid file name"})
+                return
+            target = (root / name).resolve()
+            if target.parent != root or not target.is_file():
+                self._json(404, {"error": "day file not found"})
+                return
+            try:
+                blob = target.read_bytes()
+            except OSError as exc:
+                self._json(500, {"error": str(exc)})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.send_header("Content-Length", str(len(blob)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(blob)
+        else:
+            self._json(404, {"error": "not found"})
+
+    def do_POST(self) -> None:
+        path = urlparse(self.path)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            limit = 64 * 1024 * 1024 if path.path == "/api/import-history" else 64 * 1024
+            if length < 0 or length > limit:
+                self._json(413, {"error": "request too large"})
+                return
+            if path.path == "/api/replay":
+                if not State.ticks:
+                    self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
+                    return
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                timeframe = str(payload.get("timeframe", "M1"))
+                if timeframe not in TIMEFRAMES:
+                    raise ValueError("unsupported timeframe")
+                settings = _parse_settings(payload)
+                stream_extra = {}
+                if "tick_enabled" in payload:
+                    stream_extra["tick_enabled"] = bool(payload.get("tick_enabled"))
+                speed_payload = payload.get("speed_settings")
+                if isinstance(speed_payload, dict) and speed_payload:
+                    stream_extra["speed_settings"] = _parse_settings(speed_payload)
+                same_payload = payload.get("same_settings")
+                if isinstance(same_payload, dict) and same_payload:
+                    stream_extra["same_settings"] = _parse_settings(same_payload)
+                cross_payload = payload.get("cross_settings")
+                if cross_payload is not None:
+                    stream_extra["cross_settings"] = _parse_settings(cross_payload)
+                cfar_payload = payload.get("cfar_settings")
+                if cfar_payload is not None:
+                    stream_extra["cfar_settings"] = _parse_settings(cfar_payload)
+                stream_extra["seam_reset_ts"] = [ts for ts, cont in (State.seams or []) if not cont]
+                result = timeframe_matrix(State.ticks, seconds=TIMEFRAMES[timeframe], **settings, **stream_extra)
+                State.last_replay = result
+                State.last_seconds = TIMEFRAMES[timeframe]
+                result.update({"timeframe": timeframe, "filename": State.filename, "source_files": State.source_files, "orders": 0,
+                               "seams": [{"ts": ts, "continuous": cont} for ts, cont in (State.seams or [])]})
+                self._json(200, result)
+            elif path.path == "/api/report":
+                if not State.ticks:
+                    self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
+                    return
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                settings = _parse_settings(payload)
+                requested = payload.get("timeframes") or ["M1", "M5", "M15", "M30"]
+                timeframes = [str(tf) for tf in requested]
+                rows = report_matrix(State.ticks, timeframes=timeframes, settings=settings)
+                hours = hour_range_rows(State.ticks)
+                ticks = State.ticks
+                sample = ticks[::max(1, len(ticks) // 1000)]
+                spreads = sorted(tick.ask - tick.bid for tick in sample)
+                stats = {
+                    "files": len(State.source_files),
+                    "unique_quotes": len(ticks),
+                    "first_ts": ticks[0].ts,
+                    "last_ts": ticks[-1].ts,
+                    "spread_mean": sum(spreads) / len(spreads),
+                    "spread_p50": spreads[len(spreads) // 2],
+                    "spread_p90": spreads[int(len(spreads) * 0.9)],
+                    "duplicates": sum(item["duplicates"] for item in State.load_stats),
+                    "bad_lines": sum(item["bad_lines"] for item in State.load_stats),
+                }
+                self._json(200, {
+                    "rows": rows, "hours": hours, "stats": stats,
+                    "settings": {k: (sorted(v) if isinstance(v, set) else v) for k, v in settings.items()},
+                    "orders": 0,
+                })
+            elif path.path == "/api/optimize":
+                if not State.ticks:
+                    self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
+                    return
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                settings = _parse_settings(payload)
+                grid_raw = payload.get("grid")
+                if not isinstance(grid_raw, dict) or not grid_raw:
+                    raise ValueError("grid must be a non-empty object of parameter -> list of values")
+                grid: dict[str, list] = {}
+                for name, values in grid_raw.items():
+                    if not isinstance(name, str) or not isinstance(values, list) or not values:
+                        raise ValueError(f"grid[{name!r}] must be a non-empty list of values")
+                    grid[name] = values
+                tf = str(payload.get("timeframe", "M1"))
+                if tf not in TIMEFRAMES:
+                    raise ValueError("unsupported timeframe")
+                result = optimize_settings(
+                    State.ticks,
+                    timeframes=[tf],
+                    grid=grid,
+                    base=settings,
+                    objective=str(payload.get("objective", "net")),
+                    min_trades=int(payload.get("min_trades", 10)),
+                    min_days=int(payload.get("min_days", 0)),
+                    time_budget_seconds=float(payload.get("time_budget_seconds", 300)),
+                )
+                result["orders"] = 0
+                self._json(200, result)
+            elif path.path == "/api/selection":
+                if not State.ticks:
+                    self._json(409, {"error": "load a data file first"})
+                    return
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                data = selection_payload(
+                    State.ticks,
+                    State.last_replay,
+                    start_ts=float(payload.get("start_ts")),
+                    end_ts=float(payload.get("end_ts")),
+                    timeframe_seconds=int(payload.get("timeframe_seconds") or State.last_seconds or 60),
+                    max_quotes=500_000,
+                    lookback_ticks=int(payload.get("lookback_ticks") or 0),
+                )
+                data["seams"] = [{"ts": ts, "continuous": cont} for ts, cont in (State.seams or [])]
+                self._json(200, data)
+            elif path.path == "/api/export-days":
+                if not State.ticks:
+                    self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
+                    return
+                root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
+                root.mkdir(parents=True, exist_ok=True)
+                days: dict[str, list[Tick]] = {}
+                for tick in State.ticks:
+                    day = datetime.fromtimestamp(tick.ts, tz=timezone.utc).date().isoformat()
+                    days.setdefault(day, []).append(tick)
+                written = []
+                for day in sorted(days):
+                    day_ticks = days[day]
+                    target = root / f"{day}.json"
+                    blob = {
+                        "date": day,
+                        "source": "CandleReplayStudio",
+                        "ticks": [[tick.ts, tick.bid, tick.ask] for tick in day_ticks],
+                        "candles": {
+                            tf: [bar.payload() for bar in aggregate_ticks(day_ticks, seconds)]
+                            for tf, seconds in TIMEFRAMES.items()
+                        },
+                    }
+                    target.write_text(
+                        json.dumps(blob, ensure_ascii=False, separators=(",", ":")),
+                        encoding="utf-8",
+                    )
+                    written.append({"date": day, "ticks": len(day_ticks), "file": target.name})
+                self._json(200, {"dir": str(root), "days": written, "total_ticks": len(State.ticks)})
+            elif path.path == "/api/history":
+                root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
+                root.mkdir(parents=True, exist_ok=True)
+                other = root / "other"
+                entries: list[dict[str, object]] = []
+                moved: list[str] = []
+                suffixes = {".json", ".csv", ".jsonl", ".txt", ".gz", ".dat"}
+                for fp in sorted(root.iterdir()):
+                    if not fp.is_file() or fp.suffix.lower() not in suffixes:
+                        continue
+                    docs: list[list[Tick]] = []
+                    try:
+                        raw = fp.read_bytes()
+                        if raw[:2] == b"\x1f\x8b":
+                            raw = gzip.decompress(raw)
+                        docs = _history_docs(raw.decode("utf-8-sig", errors="replace"))
+                    except Exception:
+                        docs = []
+                    if not docs:
+                        # files without any usable tick do not belong in the app folder
+                        other.mkdir(exist_ok=True)
+                        try:
+                            fp.replace(other / fp.name)
+                            moved.append(fp.name)
+                        except OSError:
+                            pass
+                        continue
+                    for di, doci in enumerate(docs):
+                        entries.append({
+                            "file": fp.name, "doc": di,
+                            "start": doci[0].ts, "end": doci[-1].ts, "ticks": len(doci),
+                            "date": datetime.fromtimestamp(doci[0].ts, tz=timezone.utc).date().isoformat(),
+                        })
+                entries.sort(key=lambda e: (float(e["start"]), str(e["file"]), int(e["doc"])))
+                other_files = sorted(fp.name for fp in other.iterdir() if fp.is_file()) if other.is_dir() else []
+                self._json(200, {"dir": str(root), "entries": entries, "moved": moved,
+                                 "other_dir": str(other), "other_files": other_files})
+            elif path.path == "/api/history/load":
+                root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                items = payload.get("items")
+                if not isinstance(items, list) or not items:
+                    raise ValueError("items must be a non-empty list of {file, doc}")
+                max_gap = float(payload.get("seam_max_gap_s") or 3 * 86400)
+                picked: list[tuple[float, list[Tick], str]] = []
+                for it in items:
+                    if not isinstance(it, dict):
+                        raise ValueError("items must be objects with file and doc")
+                    fname = str(it.get("file") or "")
+                    di = int(it.get("doc") or 0)
+                    fp = (root / fname).resolve()
+                    if not fname or fp.parent != root or not fp.is_file():
+                        raise ValueError(f"history file not found: {fname}")
+                    raw = fp.read_bytes()
+                    if raw[:2] == b"\x1f\x8b":
+                        raw = gzip.decompress(raw)
+                    docs = _history_docs(raw.decode("utf-8-sig", errors="replace"))
+                    if di < 0 or di >= len(docs):
+                        raise ValueError(f"doc {di} not in {fname}")
+                    picked.append((docs[di][0].ts, docs[di], f"{fname}#{di}"))
+                picked.sort(key=lambda rec: rec[0])
+                stitched: list[Tick] = []
+                seams: list[tuple[float, bool]] = []
+                for pi, (_t0, ticks_d, _label) in enumerate(picked):
+                    if pi > 0:
+                        prev_last = stitched[-1].ts if stitched else ticks_d[0].ts
+                        gap = ticks_d[0].ts - prev_last
+                        seams.append((float(ticks_d[0].ts), gap <= max_gap))
+                    stitched.extend(ticks_d)
+                stitched.sort(key=lambda tick: tick.ts)
+                deduped: list[Tick] = []
+                seen: set[tuple[float, float, float]] = set()
+                for tick in stitched:
+                    key = (tick.ts, tick.bid, tick.ask)
+                    if key not in seen:
+                        seen.add(key)
+                        deduped.append(tick)
+                State.ticks = deduped
+                State.seams = seams
+                State.source_files = [label for _, _, label in picked]
+                State.filename = f"history: {len(State.source_files)} بخش"
+                State.load_stats = []
+                State.last_replay = None
+                self._json(200, {
+                    "ticks": len(deduped), "parts": State.source_files,
+                    "seams": [{"ts": ts, "continuous": cont} for ts, cont in seams],
+                    "seam_max_gap_s": max_gap,
+                })
+            elif path.path == "/api/import-history":
+                if State.loading:
+                    self._json(409, {"error": "local files are still loading"})
+                    return
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                name = str(payload.get("name") or "history.json")
+                bad_lines = 0
+                if "payload_b64" in payload:
+                    try:
+                        raw = base64.b64decode(str(payload["payload_b64"]), validate=True)
+                    except (ValueError, TypeError):
+                        raise ValueError(f"payload_b64 is not valid base64 for {name}")
+                    if raw[:2] == b"\x1f\x8b":
+                        try:
+                            raw = gzip.decompress(raw)
+                        except Exception as exc:
+                            raise ValueError(f"could not decompress {name}: {exc}") from None
+                    fresh, bad_lines = _parse_history_text(raw.decode("utf-8-sig", errors="replace"), name)
+                else:
+                    triples = payload.get("ticks")
+                    if not isinstance(triples, list) or not triples:
+                        raise ValueError("payload_b64 or ticks array is required")
+                    fresh = []
+                    for row in triples:
+                        tick = _import_row(row)
+                        if tick is None:
+                            raise ValueError("tick rows must be [ts, bid, ask]")
+                        fresh.append(tick)
+                reset = bool(payload.get("reset")) or not State.ticks
+                merged = fresh if reset else list(State.ticks) + fresh
+                merged.sort(key=lambda tick: tick.ts)
+                deduped: list[Tick] = []
+                seen: set[tuple[float, float, float]] = set()
+                for tick in merged:
+                    key = (tick.ts, tick.bid, tick.ask)
+                    if key not in seen:
+                        seen.add(key)
+                        deduped.append(tick)
+                State.ticks = deduped
+                State.seams = []
+                State.source_files = [name] if reset else [*State.source_files, name]
+                State.filename = f"history: {len(State.source_files)} file(s)"
+                State.load_stats = []
+                State.last_replay = None
+                State.last_seconds = 0
+                self._json(200, {
+                    "ticks": len(State.ticks),
+                    "first_ts": State.ticks[0].ts if State.ticks else None,
+                    "last_ts": State.ticks[-1].ts if State.ticks else None,
+                    "files": State.source_files,
+                    "bad_lines": bad_lines,
+                })
+            else:
+                self._json(404, {"error": "not found"})
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError) as exc:
+            self._json(400, {"error": str(exc)})
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as exc:  # keep failures visible, never pretend a blank result is valid
+            self._json(500, {"error": f"replay failed: {exc}"})
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Offline one-candle replay viewer (read-only; ORDERS=0)")
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--home", type=Path, default=Path.home(), help="home directory to scan (normally auto-detected)")
+    parser.add_argument("--max-ticks", type=int, default=MAX_LOCAL_TICKS,
+                        help=f"unique-quote safety cap when loading local files (default {MAX_LOCAL_TICKS:,})")
+    args = parser.parse_args()
+    if args.max_ticks <= 0:
+        parser.error("--max-ticks must be positive")
+    State.days_dir = args.home / "candle-replay-days"
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"Candle Replay Studio · read-only · ORDERS=0 · http://0.0.0.0:{args.port}", flush=True)
+
+    def _load_in_background() -> None:
+        State.searched = [str(path) for path in discovery_search_paths(args.home)]
+        while True:
+            paths = discover_local_tick_files(args.home)
+            if paths:
+                break
+            State.load_error = ""
+            State.load_progress = (
+                "دادهٔ Alpari هنوز پیدا نشده — جست‌وجوی خودکار هر ۵ ثانیه ادامه دارد و نیازی به ری‌استارت نیست. "
+                "فایل‌های تیک (XAUUSD_i_*.jsonl.gz، *.jsonl، *.csv) را در data_ticks/XAUUSD_i داخل پوشهٔ کاربر "
+                "(یا مسیر دلخواه با متغیر محیطی TRADE_MCP_TICK_DIR) بگذار. مسیرهای جست‌وجو: "
+                + "، ".join(State.searched[:5])
+            )
+            print("No local XAUUSD_i tick files found yet; re-scanning every 5s (no fabricated data).", flush=True)
+            time.sleep(5)
+        counter = {"n": 0}
+
+        def _progress(path: Path) -> None:
+            counter["n"] += 1
+            State.load_progress = f"[{counter['n']}/{len(paths)}] {path.name}"
+            print(State.load_progress, flush=True)
+
+        while True:
+            try:
+                State.seams = []
+                State.ticks = load_local_tick_files(
+                    paths, max_ticks=args.max_ticks, file_stats=State.load_stats, progress=_progress,
+                    cache_dir=args.home / ".tick_cache",
+                )
+                State.source_files = [str(path) for path in paths]
+                State.filename = f"{len(paths)} local Alpari file(s) · {paths[0].parent.name}"
+                duplicates = sum(item["duplicates"] for item in State.load_stats)
+                bad_lines = sum(item["bad_lines"] for item in State.load_stats)
+                print(
+                    f"Detected {len(paths)} local file(s), loaded {len(State.ticks):,} unique real quotes; "
+                    f"removed {duplicates:,} exact overlaps and skipped {bad_lines:,} damaged lines.",
+                    flush=True,
+                )
+                break
+            except ValueError as exc:
+                State.load_stats = []
+                State.load_error = (
+                    f"فایل‌ها پیدا شدند ولی هیچ‌کدام بارگذاری نشد: {exc} — "
+                    "فایل‌ها را اصلاح کن؛ هر ۵ ثانیه دوباره تلاش می‌شود (نیازی به ری‌استارت نیست)."
+                )
+                State.load_progress = State.load_error
+                print(f"Local files found but none could be loaded: {exc}; retrying in 5s.", flush=True)
+                time.sleep(5)
+                paths = discover_local_tick_files(args.home) or paths
+        State.loading = False
+        State.load_progress = ""
+        State.load_error = ""
+
+    threading.Thread(target=_load_in_background, daemon=True).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
