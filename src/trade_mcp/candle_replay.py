@@ -677,6 +677,7 @@ def replay_tick_stream(
     grad4_sum_points: int | None = None,
     grad4_threshold: float | None = None,
     grad4_sum_acc_on: bool = False,
+    grad4_lookback: int | None = None,
     ma_flip_entry: bool = False,
     ma2_cfar_diff_min: float | None = None,
     ma2_cfar_diff_max: float | None = None,
@@ -914,6 +915,10 @@ def replay_tick_stream(
         raise ValueError("grad4_sum_points and grad4_threshold must be set together")
     if grad4_sum_acc_on and grad4_threshold is None:
         raise ValueError("grad4_sum_acc_on requires grad4_threshold")
+    if grad4_lookback is not None and (
+        isinstance(grad4_lookback, bool) or not isinstance(grad4_lookback, int) or grad4_lookback < 1
+    ):
+        raise ValueError("grad4_lookback must be an integer >= 1 or None")
     if grad4_sum_points is not None:
         if isinstance(grad4_sum_points, bool) or not isinstance(grad4_sum_points, int) or grad4_sum_points < 1:
             raise ValueError("grad4_sum_points must be an integer >= 1 or None")
@@ -1181,11 +1186,12 @@ def replay_tick_stream(
         _mg4_win: list[float] = []
         _ga4_sum = 0.0
         _ga4_win: list[float] = []
+        _g4 = grad4_lookback if grad4_lookback is not None else direction_lookback_ticks
         for _i in range(len(ticks)):
-            if _i < ma4_period - 1 + direction_lookback_ticks:
+            if _i < ma4_period - 1 + _g4:
                 continue
             _m1 = _ma_at(_i, ma4_period)
-            _m0 = _ma_at(_i - direction_lookback_ticks, ma4_period)
+            _m0 = _ma_at(_i - _g4, ma4_period)
             if _m1 is None or _m0 is None:
                 continue
             _mg4 = _m1 - _m0
@@ -2244,6 +2250,7 @@ def _tick_stream_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
         "grad4_sum_points": (int(settings["grad4_sum_points"]) if settings.get("grad4_sum_points") is not None else None),
         "grad4_threshold": (float(settings["grad4_threshold"]) if settings.get("grad4_threshold") is not None else None),
         "grad4_sum_acc_on": bool(settings.get("grad4_sum_acc_on", False)),
+        "grad4_lookback": (int(settings["grad4_lookback"]) if settings.get("grad4_lookback") is not None else None),
         "grad_sum_delay_points": (int(settings["grad_sum_delay_points"]) if settings.get("grad_sum_delay_points") is not None else None),
         "grad_sum_delay_pct": (float(settings["grad_sum_delay_pct"]) if settings.get("grad_sum_delay_pct") is not None else None),
         "nocross_entry_on": bool(settings.get("nocross_entry_on", False)),
@@ -2392,6 +2399,7 @@ def timeframe_matrix(ticks: list[Tick], *, seconds: int, **settings: Any) -> dic
         out["replay_settings"]["speed_settings"] = _jsonable_settings(speed_settings) if speed_settings else None
         out["replay_settings"]["same_settings"] = _jsonable_settings(same_settings) if same_settings else None
         out["replay_settings"]["cross_settings"] = _jsonable_settings(cross_settings) if cross_settings else None
+        out["replay_settings"]["cfar_settings"] = _jsonable_settings(cfar_settings) if cfar_settings else None
     if settings.get("cfar_trade_enabled") and settings.get("cfar_thresholds") is not None:
         thr = settings["cfar_thresholds"]
         diffs: list[float] = []

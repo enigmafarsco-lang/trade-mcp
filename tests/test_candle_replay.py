@@ -1857,6 +1857,48 @@ def test_ma3_nocross_entry_gate():
         raise AssertionError("on with no P/Q box must raise")
 
 
+def test_grad4_lookback_overrides_direction_lookback():
+    """«تعداد نقاط گرادیان‌گیری»ِ MA4: وقتی پر نشود همان G است؛ با مقدارِ جدا
+    شیب با همان تعداد نقطه سنجیده می‌شود (موتور + نمودار هر دو)."""
+    mids = [104, 103, 102, 101, 100, 99, 98, 99, 100, 101, 102, 103, 104]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.1, cross_mode=True, ma_period=2, ma_exit_period=3,
+                direction_lookback_ticks=1, ma3_period=2, ma3_var_period=2, grad_avg_n=1)
+
+    def trades(**extra):
+        r = replay_tick_stream(ticks, **dict(base, **extra))
+        return [(t["entry_tick_index"], t["side"], t["exit_ts"] - 1700000000, t["reason"]) for t in r["trades"]]
+
+    g4 = dict(ma4_period=3, grad4_avg_n=1, grad4_sum_points=1)
+    # G=1: بیشینهٔ |شیب| برابر ۱ است -> آستانهٔ 1.5 هرگز برقرار نمی‌شود
+    assert trades(**g4, grad4_threshold=1.5) == []
+    # نقاطِ گرادیان‌گیری = 2: |شیب| به ۲ می‌رسد و گیت باز می‌شود (تیکِ ۱۰)
+    assert trades(**g4, grad4_threshold=1.5, grad4_lookback=2) == [
+        (10, "buy", 12, "data_end")]
+    try:
+        replay_tick_stream(ticks, **dict(base, **g4, grad4_lookback=0))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("grad4_lookback=0 must be rejected")
+
+
+def test_replay_settings_keep_cfar_settings():
+    """«ستاپِ اجرا» باید cfar_settings را نگه دارد (یادداشتِ stale در UI به آن وابسته است)."""
+    from trade_mcp.candle_replay import timeframe_matrix
+    mids = [104, 103, 102, 101, 100, 99, 98, 99, 100, 101, 102, 103, 104] * 40
+    ticks = [Tick(ts=1700000000 + 2 * i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    cfar = dict(cfar_trade_enabled=True, cross_mode=True, cfar_diff_threshold=0.1, ma_period=2,
+                ma_exit_period=3, direction_lookback_ticks=1, ma3_period=2, ma3_var_period=2,
+                grad_avg_n=1, grad4_avg_n=1, grad4_sum_points=1, grad4_threshold=1.5,
+                grad4_lookback=2, ma3_grad_lookback=3, cfar2_grad_lookback=5)
+    out = timeframe_matrix(ticks, seconds=60, cfar_trade_enabled=True, tick_enabled=False,
+                           cfar_diff_threshold=0.5, cfar_settings=cfar)
+    rs = out["replay_settings"]["cfar_settings"]
+    assert rs["grad4_lookback"] == 2 and rs["ma3_grad_lookback"] == 3 and rs["cfar2_grad_lookback"] == 5
+    assert rs.get("cfar1_grad_lookback") is None
+
+
 def test_grad_sum_entry_gate():
     """«جمع متوسط گرادیان روی r نقطه»: the average MA1 gradient (window
     grad_avg_n) is summed over the last r points; with the threshold box set, a
