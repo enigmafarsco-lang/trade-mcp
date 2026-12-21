@@ -1211,19 +1211,22 @@ def replay_tick_stream(
         return abs(v)
 
     def _grad_sum_blocked(i: int) -> bool:
-        # «جمع متوسط گرادیان» باید به آستانه برسد تا معامله شروع شود؛
-        # «جمع متوسط گرادیان MA4» هم اگر تنظیم باشد همین‌طور (هر دو با هم)
-        if grad_sum_threshold is None and grad4_threshold is None:
+        # «شرط ورود به معامله»: با تیکِ «جمع متوسط گرادیان MA1» یا «جمع متوسط
+        # گرادیان MA4» (یا هر دو) — اگر هر دو تیک خورده باشند، هر کدام زودتر
+        # برقرار شود معامله شروع می‌شود (یا/یا، نه هر دو با هم)
+        has1 = grad_sum_threshold is not None
+        has4 = grad4_threshold is not None
+        if not has1 and not has4:
             return False
-        if grad_sum_threshold is not None:
+        if has1:
             m = _gs_move(i)
-            if m is None or m < grad_sum_threshold:
-                return True
-        if grad4_threshold is not None:
+            if m is not None and m >= grad_sum_threshold:
+                return False
+        if has4:
             v4 = _gs4_arr[i]
-            if v4 is None or abs(v4) < grad4_threshold:
-                return True
-        return False
+            if v4 is not None and abs(v4) >= grad4_threshold:
+                return False
+        return True
 
     # «شرط دوم» (باکس‌های t نقطه و y درصد رشد): با تنظیم بودنشان، لحظهٔ سیگنالِ
     # ورود (شرط ورود + |جمع| ≥ آستانه) فقط «نامزد» می‌سازد؛ معامله t نقطه بعد

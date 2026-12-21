@@ -2077,6 +2077,36 @@ def test_grad4_sum_gate():
         raise AssertionError("expected ValueError")
 
 
+def test_grad_sum_or_gates():
+    """"جمع متوسط گرادیان MA1 (r نقطه)" یا "جمع متوسط گرادیان MA4 (r نقطه)" —
+    با تیکِ هر دو، هر کدام زودتر برقرار شود معامله همان‌جا شروع می‌شود (یا/یا)."""
+    mids = [104, 103, 102, 101, 100, 99, 98, 99, 100, 101, 102, 103, 104]
+    ticks = [Tick(ts=1700000000 + i, bid=m - 0.02, ask=m + 0.02) for i, m in enumerate(mids)]
+    base = dict(cfar_diff_threshold=0.1, cross_mode=True, ma_period=2, ma_exit_period=3,
+                direction_lookback_ticks=1, ma3_period=2, ma3_var_period=2, grad_avg_n=1)
+
+    def trades(**extra):
+        r = replay_tick_stream(ticks, **dict(base, **extra))
+        return [(t["entry_tick_index"], t["side"], t["exit_ts"] - 1700000000, t["reason"]) for t in r["trades"]]
+
+    g1 = dict(grad_sum_points=1)          # S1 مثبت می‌شود در تیکِ ۸ (1.0)
+    g4 = dict(ma4_period=3, grad4_avg_n=1, grad4_sum_points=1)   # S4 در تیکِ ۹ (1.0)
+    # تکی: هر گیتی با آستانهٔ خودش
+    assert trades(**g1, grad_sum_threshold=1.0) == [(8, "buy", 12, "data_end")]
+    assert trades(**g4, grad4_threshold=1.0) == [(9, "buy", 12, "data_end")]
+    # هر دو تیک: هر کدام زودتر -> تیکِ ۸ (S1 جلوتر است)
+    assert trades(**g1, grad_sum_threshold=1.0, **g4, grad4_threshold=1.0) == [
+        (8, "buy", 12, "data_end")]
+    # S1 آستانه‌اش رد نمی‌شود -> فقط S4 (تیکِ ۹)
+    assert trades(**g1, grad_sum_threshold=1.01, **g4, grad4_threshold=1.0) == [
+        (9, "buy", 12, "data_end")]
+    # S4 آستانه‌اش رد نمی‌شود -> فقط S1 (تیکِ ۸)
+    assert trades(**g1, grad_sum_threshold=1.0, **g4, grad4_threshold=1.01) == [
+        (8, "buy", 12, "data_end")]
+    # هیچ‌کدام -> بدون معامله
+    assert trades(**g1, grad_sum_threshold=1.01, **g4, grad4_threshold=1.01) == []
+
+
 def test_grad_sum_accumulative():
     """«جمع شونده» (چک‌باکسِ کنارِ آستانهٔ |جمع متوسط گرادیان|): با تیکِ آن،
     به‌جای سطحِ مطلق، جابه‌جاییِ جمع از «نقطه شروع گرادیان» (آخرین نقطهٔ
