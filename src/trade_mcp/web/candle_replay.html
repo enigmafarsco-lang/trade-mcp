@@ -336,10 +336,14 @@
       </div>
       
 <div id="paneMotors" class="tab-pane big">
-        <div class="subtle" style="margin-bottom:8px;line-height:1.9">همهٔ موتورها اینجا کنار هم‌اند: برای هر موتور <b>فعال/غیرفعال</b>، <b>اولویت اجرا</b> (عدد کوچک‌تر = زودتر و قوی‌تر) و <b>تمام ستینگ‌ها</b>. موتورها به ترتیب اولویت روی <b>جریان تیک‌ثانیه</b> (آخرین تیک هر ثانیه از دادهٔ بارگذاری‌شده — همان جریانی که ستینگ‌های شما رویش کالیبره شده‌اند؛ روی تیک خام گیت‌های گرادیان هیچ‌وقت باز نمی‌شوند) اجرا می‌شوند؛ هر موتور کتاب مستقل خودش را دارد. آربیتراژ جهتی: معاملهٔ موتور کم‌اولویت که با معاملهٔ بازِ موتور پران‌اولویتِ مخالف‌جهت هم‌پوشانی داشته باشد، باز نمی‌شود و در کارت شمرده می‌شود. معاملات هر موتور با دکمهٔ «نمایش معاملات روی چارت» روی چارت اصلی و نمودار تیک-ثانیه (بازهٔ انتخاب‌شده) دیده می‌شوند. پیش‌فرض دو موتور اول، عین ستینگ‌های ذخیره‌شدهٔ <b>vc-jooon4</b> و <b>vc-jooon35</b> شماست. ترتیب پایپ‌لاین: اول <b>گیت رژیم روز</b> (کارایی جهت، دامنه، کراس MA850/5000 — جداسازی روز روندی از سينوسی)، بعد موتور. گیت روز انتخاب پس‌نگرانهٔ روز است (عین تست انتخابی شما) و برای اجرای زنده باید با رژیم روزهای قبل جایگزین شود.</div>
         <div style="display:flex;gap:8px;margin-bottom:8px"><button id="runMotors" style="flex:1">اجرای موتورهای فعال</button><button id="motorsAllOn" style="flex:1">فعال‌کردن همه</button><button id="motorsAllOff" style="flex:1">غیرفعال‌کردن همه</button></div>
+        <div id="motorSubTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
         <div id="motorCards"></div>
         <div id="motorsNote" class="subtle" style="margin-top:8px;line-height:1.9"></div>
+        <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">
+          <button type="button" id="motorsHelpToggle" style="padding:3px 10px;font-size:12px">+ توضیحات بخش موتورها</button>
+          <div id="motorsHelpBody" class="subtle" style="display:none;margin-top:8px;line-height:1.9">همهٔ موتورها اینجا کنار هم‌اند: برای هر موتور <b>فعال/غیرفعال</b>، <b>اولویت اجرا</b> (عدد کوچک‌تر = زودتر و قوی‌تر) و <b>تمام ستینگ‌ها</b>. موتورها به ترتیب اولویت روی <b>جریان تیک‌ثانیه</b> (آخرین تیک هر ثانیه از دادهٔ بارگذاری‌شده — همان جریانی که ستینگ‌های شما رویش کالیبره شده‌اند؛ روی تیک خام گیت‌های گرادیان هیچ‌وقت باز نمی‌شوند) اجرا می‌شوند؛ هر موتور کتاب مستقل خودش را دارد. آربیتراژ جهتی: معاملهٔ موتور کم‌اولویت که با معاملهٔ بازِ موتور پران‌اولویتِ مخالف‌جهت هم‌پوشانی داشته باشد، باز نمی‌شود و در کارت شمرده می‌شود. معاملات هر موتور با دکمهٔ «نمایش معاملات روی چارت» روی چارت اصلی و نمودار تیک-ثانیه (بازهٔ انتخاب‌شده) دیده می‌شوند. پیش‌فرض دو موتور اول، عین ستینگ‌های ذخیره‌شدهٔ <b>vc-jooon4</b> و <b>vc-jooon35</b> شماست. ترتیب پایپ‌لاین: اول <b>گیت رژیم روز</b> (کارایی جهت، دامنه، کراس MA850/5000 — جداسازی روز روندی از سينوسی)، بعد موتور. گیت روز انتخاب پس‌نگرانهٔ روز است (عین تست انتخابی شما) و برای اجرای زنده باید با رژیم روزهای قبل جایگزین شود.</div>
+        </div>
       </div>
 <div id="paneHelp" class="tab-pane big">
         <div style="display:flex;gap:8px"><button id="saveSettings" style="flex:1">ذخیرهٔ ستینگ</button><button id="restoreSettings" style="flex:1">بارگذاری ستینگ</button></div>
@@ -397,7 +401,7 @@
           </div>
         </div>
       </section>
-      <section class="panel"><h2>ورودها در چه ساعت‌هایی رخ داده‌اند؟</h2><div id="hourly" class="hourly"></div></section>
+      <section class="panel"><div id="motorReportTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div><h2>ورودها در چه ساعت‌هایی رخ داده‌اند؟</h2><div id="hourly" class="hourly"></div></section>
       <section class="panel split"><div><h2>فهرست معامله‌ها · برای نشانه‌گذاری مورد اشتباه کلیک کن</h2><div class="group" style="border-top:0;padding-top:0;margin-top:0"><div class="tabbar"><button type="button" class="tabbtn active" data-target="tradesMain">معاملات</button><button type="button" class="tabbtn" data-target="tradesChild">معاملات دوم</button></div><div id="tradesMain" class="tabpane active"><div id="tradeTable" class="table-wrap"><div class="empty">هنوز بازپخشی انجام نشده است.</div></div></div><div id="tradesChild" class="tabpane"><div id="childStats" class="subtle" style="margin:0 0 8px">—</div><div id="childTable" class="table-wrap"><div class="empty">معاملهٔ فرزندی ثبت نشده است.</div></div></div></div></div><div><h2>بررسی معاملهٔ انتخاب‌شده</h2><div id="inspector" class="trade-inspector">یک معامله را از جدول انتخاب کن تا ورود، خروج، استاپ، زمان و سود/زیان آن نمایش داده شود.</div></div></section>
       <div class="notice"><b>مهم:</b> برای بازسازی ورود حین تشکیل کندل و برخورد حد ضرر، فایل تیکِ bid/ask لازم است. فایل OHLC کندلی به‌تنهایی ترتیب حرکت‌های داخل کندل را نشان نمی‌دهد. ساعت‌های نمایش‌داده‌شده مختصات خام منبع‌اند؛ تبدیل آن‌ها به UTC برای لاگ‌های MT5 و اکسپورت‌های دارای ابهام تغییر ساعت تابستانی تأیید نشده است. فایل فقط در حافظهٔ همین اپ خوانده می‌شود؛ هیچ سفارشی ارسال نمی‌شود.</div>
   <div class="footer">این ابزار فقط replay پژوهشی است؛ به MT5 وصل نمی‌شود و سفارشی ارسال نمی‌کند. کارمزد/ارزش قرارداد باید با مشخصات واقعی Alpari وارد شود. در دادهٔ دارای شکاف، معامله فقط روی تیک‌های موجود بازپخش می‌شود. آخرین کندل ناقص حذف می‌شود.</div>
@@ -1381,9 +1385,19 @@ function motorFieldHtml(m,f){
   if(kind&&kind.startsWith('sel:')){const opts=kind.slice(4).split(',').map(o=>{const[v,l]=o.split('=');return `<option value="${v}">${l}</option>`}).join('');return `<label class="field"><span>${label}</span><select id="${id}">${opts}</select></label>`}
   return `<label class="field"><span>${label}</span><input id="${id}" type="number" step="any" value="${def}"></label>`;
 }
+function selectMotorSubTab(id){
+  MOTOR_DEFS.forEach(m=>{
+    const card=$('mtr_card_'+m.id);if(card)card.style.display=(m.id===id)?'':'none';
+    const tb=$('mtr_tab_'+m.id);if(tb){tb.style.background=(m.id===id)?'#3565d4':'';tb.style.borderColor=(m.id===id)?'#4b7df4':'';}
+  });
+}
 function renderMotorCards(){
+  const tabs=$('motorSubTabs');
+  if(tabs){
+    tabs.innerHTML=MOTOR_DEFS.map(m=>`<button type="button" id="mtr_tab_${m.id}" style="padding:5px 10px;font-size:12px">${m.name.split('—').pop().trim().slice(0,26)}</button>`).join('');
+  }
   $('motorCards').innerHTML=MOTOR_DEFS.map(m=>`
-   <div class="group" style="margin-top:8px">
+   <div id="mtr_card_${m.id}" class="group" style="margin-top:6px">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <label style="display:inline-flex;gap:6px;align-items:center;font-weight:700"><input type="checkbox" id="mtr_${m.id}_on" ${m.enabled?'checked':''} style="width:auto"> ${m.name}</label>
       <label class="subtle">اولویت اجرا <input id="mtr_${m.id}_pri" type="number" min="1" step="1" value="${m.priority}" style="width:56px"></label>
@@ -1393,7 +1407,13 @@ function renderMotorCards(){
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${m.fields.map(f=>motorFieldHtml(m,f)).join('')}</div>
     <div id="mtr_${m.id}_res" class="subtle" style="margin-top:6px;line-height:1.9">اجرا نشده</div>
    </div>`).join('');
-  MOTOR_DEFS.forEach(m=>{const b=$('mtr_'+m.id+'_show');if(b)b.onclick=()=>showMotorTrades(m.id)});
+  MOTOR_DEFS.forEach(m=>{
+    const b=$('mtr_'+m.id+'_show');if(b)b.onclick=()=>showMotorTrades(m.id);
+    const tb=$('mtr_tab_'+m.id);if(tb)tb.onclick=()=>selectMotorSubTab(m.id);
+  });
+  if(MOTOR_DEFS.length)selectMotorSubTab(MOTOR_DEFS[0].id);
+  const ht=$('motorsHelpToggle'),hb=$('motorsHelpBody');
+  if(ht&&hb)ht.onclick=()=>{const open=hb.style.display==='none';hb.style.display=open?'':'none';ht.textContent=(open?'− ':'+ ')+'توضیحات بخش موتورها';};
 }
 function collectMotors(){
   return MOTOR_DEFS.map(m=>{
@@ -1413,9 +1433,12 @@ async function legacyReplayForChart(){
     const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const j=await r.json();if(!r.ok||!j.candles)return;
     resultData=j;historySeams=j.seams||historySeams;refreshStaleNote();
+    try{await ensureDisplayBars()}catch(e){}
     applyChartBars();
+    if(!chartBars.length&&j.candles&&j.candles.length){chartBars=j.candles;barIndexByTs=new Map(chartBars.map((c,i)=>[c[0],i]))}
+    $('selectRange').disabled=false;$('pickCandle').disabled=false;
     if(chartBars.length){view.count=Math.min(350,chartBars.length);view.start=Math.max(0,chartBars.length-view.count)}
-    draw();
+    drawTickChart();draw();
   }catch(e){}
 }
 function applyMotors(list){
@@ -1460,7 +1483,7 @@ async function runMotors(){
       if(mr.error){el.innerHTML=`<span style="color:#ff667f">خطا: ${mr.error}</span>`;return}
       const fn=mr.funnel||{};
       el.innerHTML=`معاملات <b>${s.trades}</b> · برد ${s.win_rate==null?'—':s.win_rate+'%'} · خالص <b>${s.net_usd} $</b> · PF <b>${fmtPf(s.pf)}</b> · حداکثر افت ${s.max_dd_usd} $ · مسدودشده با آربیتراژ اولویت: <b>${mr.blocked||0}</b>`+(fn.crosses!=null?` · funnel: کراس ${fn.crosses||0} / ورود ${fn.entered||0} / بلاک هم‌جهت ${fn.blocked_align||0} / بلاک GS1 ${fn.blocked_gs1||0} / بلاک GS4 ${fn.blocked_gs4||0}`:'')+(fn.gs1_acc_max!=null?` · بیشینهٔ GS1acc مشاهده‌شده: <b>${fn.gs1_acc_max}</b> (آستانهٔ گیت روی کارت)`:'')+(fn.gs4_abs_max!=null?` · بیشینهٔ |GS4|: <b>${fn.gs4_abs_max}</b>`:'');
-      if((mr.trades||[]).length){const trows=mr.trades.slice(0,60).map(t=>`<tr><td>${new Date(Number(t.entry_ts)*1000).toISOString().slice(5,16).replace('T',' ')}</td><td>${t.side==='buy'?'خرید':'فروش'}</td><td>${t.entry} → ${t.exit}</td><td style="color:${t.net_usd>=0?'#27d5a0':'#ff667f'}">${t.net_usd}</td></tr>`).join('');el.innerHTML+=`<div style="margin-top:6px;max-height:240px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr><th>ورود (UTC)</th><th>جهت</th><th>ورود ← خروج</th><th>خالص $</th></tr></thead><tbody>${trows}</tbody></table>${mr.trades.length>60?`<div class="subtle">… و ${mr.trades.length-60} معاملهٔ دیگر</div>`:''}</div>`}
+
     });
     const activeM=(j.motors||[]).filter(m=>m.enabled&&!m.error);
     const allMotorTrades=activeM.flatMap(m=>(m.trades||[]).map(t=>Object.assign({_motor:m.name},t))).sort((a,b)=>Number(a.entry_ts)-Number(b.entry_ts));
@@ -1471,6 +1494,21 @@ async function runMotors(){
     const segs=activeM.map(m=>`${m.id}: ${m.summary.trades} معامله · برد ${m.summary.win_rate==null?'—':m.summary.win_rate+'%'} · خالص <span class="${m.summary.net_usd>=0?'positive':'negative'}">${m.summary.net_usd}$</span> · PF ${fmtPf(m.summary.pf)} · افت ${m.summary.max_dd_usd}$`).join(' │ ');
     $('summaryStrip').innerHTML=`جمع کل فعال‌ها: تعداد <b>${totTr}</b> · برد <b>${totTr?(totW*100/totTr).toFixed(1)+'%':'—'}</b> · سود خالص <span class="${totNet>=0?'positive':'negative'}"><b>${totNet.toFixed(2)}$</b></span> · سود ناخالص <span class="positive">${totGw.toFixed(2)}$</span> · ضرر ناخالص <span class="negative">-${totGl.toFixed(2)}$</span> · PF <b>${totPf}</b>`+(segs?` │ ${segs}`:'');
     renderHourly(allMotorTrades);renderMotorTradeTable(allMotorTrades);
+    const rt=$('motorReportTabs');
+    if(rt){
+      const btns=[`<button type="button" data-mrt="all" style="padding:4px 10px;font-size:12px;background:#3565d4;border-color:#4b7df4">کل موتورها (${totTr})</button>`].concat(activeM.map(m=>`<button type="button" data-mrt="${m.id}" style="padding:4px 10px;font-size:12px">${m.id} (${m.summary.trades})</button>`));
+      rt.innerHTML=btns.join('');
+      rt.querySelectorAll('button[data-mrt]').forEach(b=>b.onclick=()=>{
+        rt.querySelectorAll('button[data-mrt]').forEach(x=>{x.style.background='';x.style.borderColor='';});
+        b.style.background='#3565d4';b.style.borderColor='#4b7df4';
+        const k=b.dataset.mrt;
+        if(k==='all'){
+          chartTrades=allMotorTrades;renderHourly(allMotorTrades);renderMotorTradeTable(allMotorTrades);
+          $('summaryStrip').innerHTML=`جمع کل فعال‌ها: تعداد <b>${totTr}</b> · برد <b>${totTr?(totW*100/totTr).toFixed(1)+'%':'—'}</b> · سود خالص <span class="${totNet>=0?'positive':'negative'}"><b>${totNet.toFixed(2)}$</b></span> · PF <b>${totPf}</b>`;
+          drawTickChart();draw();
+        }else{showMotorTrades(k);}
+      });
+    }
     $('motorsNote').textContent=`✓ اجرا تمام شد · فایل: ${j.filename||'—'} · جمع خالص همهٔ کتاب‌های فعال: ${totNet.toFixed(2)} $ (هر موتور کتاب مستقل دارد؛ جمع فقط نمایشی است). برای دیدن معاملات هر موتور دکمهٔ «نمایش معاملات روی چارت» همان کارت را بزن.`;const dg=j.stream_diag?` · جریان ورودی: خام ${j.stream_diag.raw_rows.toLocaleString('en')} تیک · بازه ${(j.stream_diag.span_seconds/86400).toFixed(1)} روز · میانهٔ فاصلهٔ تیک نمونه ${j.stream_diag.median_gap_sample} · بخش‌ها ${j.stream_diag.segments}`:'';$('motorsNote').textContent=$('motorsNote').textContent+dg;
   }catch(e){$('motorsNote').innerHTML=`<span style="color:#ff667f">خطا: ${e.message}</span>`}
   finally{btn.disabled=false}
