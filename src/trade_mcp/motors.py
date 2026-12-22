@@ -359,6 +359,18 @@ def _run_cross_family(rows, params, contract_value, with_gs4=True):
     twap_align = bool(params.get("twap_align", False))
     pivot_align = bool(params.get("pivot_align", False))
     slope_ker_gate = bool(params.get("slope_ker_gate", False))
+    be_1r = bool(params.get("be_1r", False))
+    time_stop_bars = int(params["time_stop_bars"]) if params.get("time_stop_bars") not in (None, "", 0, "0", False) else None
+    _use_m5_exit = be_1r or (time_stop_bars is not None and time_stop_bars > 0)
+    _m5_bar_sec = 300
+    _m5_cur_k = None
+    _m5_bh = _m5_bl = _m5_bc = None
+    _m5_prev_cl = None
+    _m5_tr_hist = []
+    _m5_atr = 0.0
+    _entry_atr = 0.0
+    _be_armed = False
+    _bars_held = 0
     sk_veto = None
     if slope_ker_gate:
         # Strictly causal M5 EMA200/EMA9 slope + KER(20) veto state per tick
@@ -474,17 +486,56 @@ def _run_cross_family(rows, params, contract_value, with_gs4=True):
         return None
 
     def try_enter(i, side0):
-        nonlocal open_pos, side, entry_price, armed_side, arm_fail
+        nonlocal open_pos, side, entry_price, armed_side, arm_fail, _entry_atr, _be_armed, _bars_held
         _ts, b, a = rows[i]
         side = ("sell" if side0 == "buy" else "buy") if invert else side0
         entry_price = a if side == "buy" else b
         open_pos = i
         peak_pnl = 0.0
+        _entry_atr = _m5_atr
+        _be_armed = False
+        _bars_held = 0
         funnel["entered"] += 1
         armed_side = None
         arm_fail = None
 
     for i in range(n):
+        if _use_m5_exit:
+            _tk_e, _bk_e, _ak_e = rows[i]
+            _mk_e = (_bk_e + _ak_e) * 0.5
+            _kk_e = int(_tk_e // _m5_bar_sec)
+            if _m5_cur_k is None:
+                _m5_cur_k = _kk_e
+                _m5_bh = _m5_bl = _m5_bc = _mk_e
+            elif _kk_e != _m5_cur_k:
+                # Finalize previous completed M5 bar strictly before current tick
+                if _m5_prev_cl is not None:
+                    _tr_e = max(_m5_bh - _m5_bl, abs(_m5_bh - _m5_prev_cl), abs(_m5_bl - _m5_prev_cl))
+                else:
+                    _tr_e = _m5_bh - _m5_bl
+                _m5_prev_cl = _m5_bc
+                _m5_tr_hist.append(_tr_e)
+                if len(_m5_tr_hist) > 14:
+                    _m5_tr_hist.pop(0)
+                _m5_atr = sum(_m5_tr_hist) / len(_m5_tr_hist)
+                if open_pos is not None:
+                    _bars_held += 1
+                    if time_stop_bars is not None and time_stop_bars > 0 and _bars_held >= time_stop_bars:
+                        close(i, "time_stop")
+                    elif be_1r and _entry_atr > 0:
+                        _fav = ((_m5_bh - entry_price) if side == "buy" else (entry_price - _m5_bl)) / _entry_atr
+                        if not _be_armed and _fav >= 1.0:
+                            _be_armed = True
+                        elif _be_armed and ((side == "buy" and _m5_bc <= entry_price) or (side == "sell" and _m5_bc >= entry_price)):
+                            close(i, "be_1r")
+                _m5_cur_k = _kk_e
+                _m5_bh = _m5_bl = _m5_bc = _mk_e
+            else:
+                if _mk_e > _m5_bh:
+                    _m5_bh = _mk_e
+                if _mk_e < _m5_bl:
+                    _m5_bl = _mk_e
+                _m5_bc = _mk_e
         if open_pos is not None and (sl_usd is not None or tp_usd is not None or trail_usd is not None):
             _t0, _b0, _a0 = rows[i]
             _px = _b0 if side == "buy" else _a0
