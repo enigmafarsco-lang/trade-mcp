@@ -163,11 +163,12 @@ def load_ticks(path: str | Path) -> list[Tick]:
     p = Path(path)
     if p.suffix == ".pkl":
         rows = pickle.loads(p.read_bytes())
-        ticks: list[Tick] = []
-        for r in rows[:1]:
-            ticks.append(Tick(float(r[0]), float(r[1]), float(r[2])))
-        for r in rows[1:]:
-            ticks.append(Tick(float(r[0]), float(r[1]), float(r[2])))
+        ticks = []
+        for r in rows:
+            if hasattr(r, "bid") and hasattr(r, "ts"):      # Tick objects
+                ticks.append(r if isinstance(r, Tick) else Tick(float(r.ts), float(r.bid), float(r.ask)))
+            else:                                            # (ts, bid, ask) tuples
+                ticks.append(Tick(float(r[0]), float(r[1]), float(r[2])))
         ticks.sort(key=lambda t: t.ts)
         return ticks
     opener = gzip.open if p.name.lower().endswith(".gz") else open
@@ -196,7 +197,7 @@ def summarize(trades: list[dict]) -> dict:
     }
 
 
-def run(settings_path: str, tick_paths: list[str], warmup_paths: list[str]) -> dict:
+def run(settings_path: str, tick_paths: list[str], warmup_paths: list[str], cfar_diag: bool = True) -> dict:
     cfar = load_cfar_settings(settings_path)
     kw = engine_kwargs(cfar)
 
@@ -219,10 +220,10 @@ def run(settings_path: str, tick_paths: list[str], warmup_paths: list[str]) -> d
 
     # CFAR1 / CFAR2 diagnostic lines at entry/exit (display-only in engine)
     cfar_diag: dict[str, dict] = {}
-    for label, (wkey, gkey, akey, onkey) in {
+    for label, (wkey, gkey, akey, onkey) in (({} if not cfar_diag else {
         "CFAR1": ("cfar1_window", "cfar1_guard", "cfar1_alpha", "cfar1_on"),
         "CFAR2": ("cfar2_window", "cfar2_guard", "cfar2_alpha", "cfar2_on"),
-    }.items():
+    })).items():
         if cfar.get(onkey) is None and label == "CFAR1":
             w, g, a = cfar.get("cfar_window", 8000), cfar.get("cfar_guard", 5), cfar.get("cfar_alpha", 1.4)
         elif cfar.get(onkey):
@@ -275,8 +276,9 @@ def main(argv=None) -> int:
     ap.add_argument("--ticks", nargs="+", required=True, help="day tick file(s) to report on")
     ap.add_argument("--warmup", nargs="*", default=[], help="previous day file(s): warm-up only, trades not reported")
     ap.add_argument("--out-json", default="")
+    ap.add_argument("--no-cfar-diag", action="store_true", help="skip CFAR1/CFAR2 diagnostic lines (faster on big months)")
     args = ap.parse_args(argv)
-    out = run(args.settings, args.ticks, args.warmup)
+    out = run(args.settings, args.ticks, args.warmup, cfar_diag=not args.no_cfar_diag)
     s = out["summary"]
     print(f"settings : {out['settings_file']}")
     print(f"ticks    : {out['ticks_file']}  warmup={out['n_warmup_ticks']:,}")
