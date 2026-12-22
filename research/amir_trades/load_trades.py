@@ -8,6 +8,7 @@ Usage:  python3 research/amir_trades/load_trades.py [path/to/csv]
 """
 from __future__ import annotations
 
+import calendar
 import re
 import statistics
 import sys
@@ -41,6 +42,20 @@ class Position:
     close_time: datetime
     close_price: float
     profit: float
+
+
+# The broker's server clock follows US DST: UTC+3 until the weekend of 2026-10-31,
+# UTC+2 after it (verified per day: Oct 26-30 match at +3, Nov 2-3 at +2; the
+# trader has no trades on the switch weekend). Using one offset for the whole
+# period misaligned all September-October trades by one hour.
+_DST_SWITCH_UTC = calendar.timegm((2026, 11, 1, 0, 0, 0, 0, 0, 0))
+
+
+def broker_to_utc_epoch(dt: datetime) -> int:
+    """Naive broker server time -> UTC epoch seconds."""
+    naive = calendar.timegm(dt.timetuple())          # dt treated as UTC
+    offset_h = 3 if naive < _DST_SWITCH_UTC else 2   # server clock = UTC + offset
+    return naive - offset_h * 3600
 
 
 def load_positions(path: Path = DEFAULT_CSV) -> List[Position]:

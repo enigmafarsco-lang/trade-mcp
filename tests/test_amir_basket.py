@@ -142,3 +142,15 @@ def test_no_cap_exit_holds_at_cap():
     path = [100.0, 95.0, 90.0, 85.0, 84.0]
     res = simulate(path, _buy_once, BasketParams(step=5.0, target=5.0, max_levels=3))
     assert len(res) == 1 and not res[0].closed and res[0].exit_reason == "open"
+
+
+def test_broker_offset_is_dst_aware():
+    import calendar
+    import sys
+    from datetime import datetime
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research" / "amir_trades"))
+    from load_trades import broker_to_utc_epoch
+    for dt, off in [(datetime(2026, 9, 15, 12), 3), (datetime(2026, 10, 30, 12), 3),
+                    (datetime(2026, 11, 2, 12), 2), (datetime(2026, 12, 10, 12), 2)]:
+        assert calendar.timegm(dt.timetuple()) - broker_to_utc_epoch(dt) == off * 3600

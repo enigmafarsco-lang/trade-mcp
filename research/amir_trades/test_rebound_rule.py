@@ -11,7 +11,7 @@ import bisect, calendar, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from load_trades import load_positions  # noqa: E402
+from load_trades import broker_to_utc_epoch, load_positions  # noqa: E402
 from loser_exit_paths import load  # noqa: E402
 
 ticks_dir = sys.argv[1] if len(sys.argv) > 1 else "/tmp/ticks_csv"
@@ -19,8 +19,8 @@ ts, bid, ask = load(ticks_dir)
 pos = [p for p in load_positions(HERE / "ReportHistory-amir.csv") if p.tp == 0 and p.profit < 0]
 cases = []
 for p in pos:
-    o = calendar.timegm(p.open_time.timetuple()) - 7200
-    c = calendar.timegm(p.close_time.timetuple()) - 7200
+    o = broker_to_utc_epoch(p.open_time)
+    c = broker_to_utc_epoch(p.close_time)
     i0 = bisect.bisect_left(ts, o); i1 = bisect.bisect_right(ts, c)
     if i1 - i0 < 3:
         continue

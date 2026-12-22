@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from load_trades import load_positions  # noqa: E402
+from load_trades import broker_to_utc_epoch, load_positions  # noqa: E402
 
 def load(ticks_dir):
     ts, bid, ask = [], [], []
@@ -27,8 +27,8 @@ def main(ticks_dir="/tmp/ticks_csv"):
     singles = [p for p in pos if p.tp == 0]
     rows = []
     for p in singles:
-        o = calendar.timegm(p.open_time.timetuple()) - 7200   # broker UTC+2 -> UTC
-        c = calendar.timegm(p.close_time.timetuple()) - 7200
+        o = broker_to_utc_epoch(p.open_time)   # broker UTC+2 -> UTC
+        c = broker_to_utc_epoch(p.close_time)
         i0 = bisect.bisect_left(ts, o); i1 = bisect.bisect_right(ts, c)
         if i1 <= i0 or i1 - i0 < 2:
             continue

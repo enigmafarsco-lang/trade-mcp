@@ -75,3 +75,76 @@ Split by time: TRAIN = baskets opened Sep–Oct, TEST = Nov–Dec. Selection on 
 - Earlier rejects (see above): reversal, same-side target sweep, fixed stop, batch closes, time rule.
 
 Conclusion: the winning side is a rule (+5 target). The losing side is not reproduced by any price or time rule tested here. The pattern (holding through +5, long holds, exits near breakeven after deep drawdowns) is consistent with discretionary closes. This cannot be decided from prices alone.
+
+---
+
+## CORRECTION: broker time offset was wrong for Sep–Oct (supersedes earlier numbers)
+
+The broker server clock follows US DST. It is **UTC+3 until 2026-10-31 and UTC+2 from 2026-11-02**.
+Earlier runs used a single +2 offset for the whole period. That misaligned every September–October
+trade by one hour, so the following earlier results are **superseded**:
+
+- the "loser path analysis" rebound rejection (5/257, 1.9%, `test_rebound_rule.py`);
+- the old trader-entry basket runs and the old global grid (TRAIN picks and their TRAIN numbers);
+- the exit-rule search that reported "no rule found".
+
+Fix: `load_trades.broker_to_utc_epoch` (DST-aware). Verified by `check_offset.py`: the median
+|tick mid − broker entry| is 0.13–0.15 points in every month. The old +2 offset gave 9–13 points in Sep–Oct.
+The engine (fa14e785) runs read ticks directly and were not affected.
+
+### Loss exit: rebound off the trough (now real, but partial)
+
+Rule (buy; sell mirrored): track the trough (lowest bid since entry); close when price ≥ trough + R
+while the basket is in loss.
+
+Time-window test (`validate_rebound_rule.py`, 257 losing singles, cyclic-shift null):
+
+| R | match ±120 s | null ±120 s | Sep–Oct | Nov–Dec |
+|---|---|---|---|---|
+| 15 | 61 | 25 | 48 | 13 |
+| 16 | 72 | 37 | 49 | 23 |
+| 17 | 76 | 47 | 45 | 31 |
+| 18 | 75 | 50 | 47 | 28 |
+| 19 | 65 | 44 | 37 | 28 |
+
+Price test (`validate_rebound_price.py`, real close within 0.5 pt of trough+R, vs null):
+R=17 real 24 vs null 6; R=18 19 vs 5; R=19 24 vs 8; R=15 22 vs 11. The lift is in both halves.
+Conclusion: about 10% of the losing exits follow a ~15–19 pt rebound off the trough. The
+remaining losers are not explained by this rule.
+
+### Corrected basket runs (trader entries, Sep–Dec ticks, 1 entry per side)
+
+| variant | closed | open at end | net closed | net incl. open | PF | win % | worst floating | exits target/cap/rebound |
+|---|---|---|---|---|---|---|---|---|
+| hold, 9 lvl (no exit) | 426 | 1 | +60,273 | −224,883 | ∞ | 100 | −411,572 | 426/0/0 (invalid) |
+| cap 9 | 1142 | 0 | −4,662 | −4,662 | 0.955 | 98.4 | −6,706 | 1124/18/0 |
+| cap 6 | 1159 | 0 | −7,502 | −7,502 | 0.837 | 94.1 | −1,009 | 1091/68/0 |
+| cap 4 | 1198 | 0 | −3,751 | −3,751 | 0.838 | 86.8 | −295 | 1040/158/0 |
+| rebound 15, 9 lvl | 1132 | 0 | −31,564 | −31,564 | 0.769 | 98.7 | −46,749 | 1117/0/0 |
+| rebound 17, 9 lvl | 1131 | 0 | −26,255 | −26,255 | 0.804 | 98.8 | −46,749 | 1117/0/0 |
+| rebound 19, 9 lvl | 1129 | 0 | −43,694 | −43,694 | 0.714 | 98.8 | −46,749 | 1116/0/0 |
+| rebound 17 + cap 9 | 1142 | 0 | −4,662 | −4,662 | 0.955 | 98.4 | −6,706 | 1124/18/0 (cap binds first) |
+
+The rebound exit is not profitable on its own in this basket model. Its losers are too deep.
+Add spacing is not the cause: the trader's adds sit a median of 5.0 points from the previous entry
+(4–5 pt mode), matching step 5. The gap is in when the losing basket is closed.
+
+### Corrected global grid (trader entries, 192 points)
+
+`results/global_search.json`. TRAIN = 2026-09-01…10-31, TEST = 11-01…12-20 (UTC). Net includes open floating P&L. Risk limit −8,110.
+
+- Configs positive in both halves: 10. Of these, within the risk limit in both halves: **1**.
+- That one config is step 5, target 3, mult 2, 9 levels, cap on: TRAIN +2,448 (PF 1.13, worst −6,706), TEST +10,928 (PF 1.91, worst −6,513). Its TRAIN fell from +15,304 (the wrong-offset run) to +2,448.
+- The TRAIN-selected config (step 8, target 8, mult 1.5, 9 levels, no cap) gives TRAIN +11,765, but **TEST −21,279 incl. open floating, risk breached**. Selection by TRAIN does not hold.
+- 95 of 192 negative on TEST; 148 of 192 negative on TRAIN.
+
+Verdict: no configuration is robust on two months. The single both-halves winner is sensitive to a one-hour
+offset error and is not a result to trade on. The loss-exit problem is partly solved (rebound, ~10% of losers) but the
+basket is still net negative when all losers are modelled.
+
+### Not done in this pass
+
+- Engine-entry basket grid was not rerun. Its entries come from the fa14e785 engine on its own tick
+  data, so the offset fix does not change them. Earlier engine grid result stands.
+- The final integration (engine entries feeding the basket, or basket as a strategy on `replay_tick_stream`)
+  is not implemented.

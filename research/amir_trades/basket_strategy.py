@@ -36,6 +36,7 @@ class BasketParams:
     entries_per_level: int = 1   # entries sharing one lot size
     max_levels: int = 9          # observed maximum in the real data
     cap_exit: bool = False       # if True: at the level cap, close the basket at market
+    rebound_r: Optional[float] = None  # if set: close in loss after a rebound of R pts off the trough
 
 
 @dataclass
@@ -58,6 +59,7 @@ class _Open:
     open_index: int
     entries: List[Tuple[float, float]] = field(default_factory=list)  # (exec_price, lot)
     worst: float = 0.0
+    trough: Optional[float] = None  # lowest bid (buy) / highest ask (sell) since open
 
     @property
     def total_lot(self) -> float:
@@ -128,15 +130,27 @@ def simulate_quotes(
             levels_used = (len(cur.entries) - 1) // max(1, params.entries_per_level) + 1
             at_cap = levels_used >= params.max_levels
             cap_hit = params.cap_exit and at_cap and adverse >= params.step
-            if hit or cap_hit:
+            reb_hit = False
+            if params.rebound_r is not None and cur.trough is not None:
+                if side == "buy":
+                    reb_hit = bid < wavg and cur.trough < wavg and bid >= cur.trough + params.rebound_r
+                else:
+                    reb_hit = ask > wavg and cur.trough > wavg and ask <= cur.trough - params.rebound_r
+            if hit or cap_hit or reb_hit:
+                reason = "target" if hit else ("rebound" if reb_hit else "cap")
                 results.append(BasketResult(
                     side=side, open_index=cur.open_index, close_index=i,
                     entries=len(cur.entries),
                     max_lot=max(l for _, l in cur.entries), total_lot=cur.total_lot,
                     pnl=cur.pnl_at(bid, ask), max_floating_loss=cur.worst, closed=True,
-                    exit_reason="target" if hit else "cap"))
+                    exit_reason=reason))
                 slots[side] = None
                 continue
+            px_close = bid if side == "buy" else ask
+            if cur.trough is None:
+                cur.trough = px_close
+            else:
+                cur.trough = min(cur.trough, px_close) if side == "buy" else max(cur.trough, px_close)
             if adverse >= params.step and not at_cap:
                 cur.entries.append((cur.open_price(bid, ask), lot_for_entry(len(cur.entries), params)))
 
@@ -146,6 +160,7 @@ def simulate_quotes(
             if one_per_side or not open_any():
                 cur = _Open(side=sig, open_index=i)
                 cur.entries.append((cur.open_price(bid, ask), lot_for_entry(0, params)))
+                cur.trough = bid if sig == "buy" else ask
                 slots[sig] = cur
 
     last_bid, last_ask = quotes[-1] if quotes else (0.0, 0.0)

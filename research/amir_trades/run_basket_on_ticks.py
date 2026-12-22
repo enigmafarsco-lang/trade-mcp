@@ -29,10 +29,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from basket_strategy import BasketParams, full_stats, simulate_quotes  # noqa: E402
-from load_trades import group_baskets, load_positions  # noqa: E402
+from load_trades import broker_to_utc_epoch, group_baskets, load_positions  # noqa: E402
 
 MONTHS = ["2026-09", "2026-10", "2026-11", "2026-12"]
-BROKER_UTC_OFFSET_H = 2  # calibrated: UTC = broker server time - 2h (median err 0.32 vs 1.5 at +3)
+# broker server time -> UTC: see load_trades.broker_to_utc_epoch (DST-aware, +3 then +2)
 
 
 def load_ticks(ticks_dir: Path):
@@ -62,7 +62,7 @@ def trader_events(csv_path: Path):
     ev = []
     for members in bk.values():
         first = members[0]
-        t = calendar.timegm(first.open_time.timetuple()) - BROKER_UTC_OFFSET_H * 3600
+        t = broker_to_utc_epoch(first.open_time)
         ev.append((t, first.side))
     return ev
 
@@ -138,13 +138,14 @@ def main(argv=None) -> int:
     ap.add_argument("--max-levels", type=int, default=9)
     ap.add_argument("--base-lot", type=float, default=0.01)
     ap.add_argument("--cap-exit", action="store_true", help="close at market when the level cap is reached")
+    ap.add_argument("--rebound", type=float, default=None, help="close in loss after rebound of R pts off trough")
     ap.add_argument("--out-json", type=Path)
     args = ap.parse_args(argv)
 
     ts, quotes = load_ticks(args.ticks_dir)
     params = BasketParams(base_lot=args.base_lot, step=args.step, target=args.target,
                           multiplier=args.multiplier, max_levels=args.max_levels,
-                          cap_exit=args.cap_exit)
+                          cap_exit=args.cap_exit, rebound_r=args.rebound)
     engine_only = None
     if args.mode == "trader":
         events = trader_events(args.csv)
