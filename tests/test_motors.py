@@ -180,3 +180,34 @@ def test_funnel_reports_gs_maxima():
                                      "lot": 0.1}}
     m = run_motors(_trend_ticks(n=6000), [cfg], one_second=False)[0]
     assert "gs1_acc_max" in m["funnel"] and "gs4_abs_max" in m["funnel"]
+
+
+def test_acc_series_modes_handcomputed():
+    from trade_mcp.motors import _acc_series_mode
+
+    # zero: ref resets at GS sign change
+    gs = [0.0, 10.0, 20.0, 10.0, 0.0, -10.0]
+    assert _acc_series_mode(gs, "zero") == [0.0, 10.0, 20.0, 10.0, 0.0, 10.0]
+    # cross: ref = GS at last cross tick (idx 2)
+    gs = [0.0, 5.0, 10.0, 30.0, 20.0]
+    assert _acc_series_mode(gs, "cross", cross_idx=[2]) == [0.0, 5.0, 0.0, 20.0, 10.0]
+    # absdev: cumsum |delta| since last cross (idx 2)
+    absd = [None, 1.0, 2.0, 3.0, 4.0]
+    assert _acc_series_mode(gs, "absdev", cross_idx=[2], abs_delta=absd) == \
+        [None, None, 2.0, 5.0, 9.0]
+
+
+def test_absdev_acc_reaches_higher_than_turn_on_trend():
+    base = {"ma1": 20, "ma2": 200, "dir_lb": 4, "exit_lb": 4, "ma4": 10,
+            "gs_thr_on": True, "gs_thr": 1.0, "gs_acc": True, "gs_lb": 50,
+            "gs_avg": 2, "gs_sum": 50, "gs4_thr": None, "lot": 0.1,
+            "arm_entry": True}
+    rows = _trend_ticks(n=6000)
+    res = {}
+    for mode in ("turn", "absdev"):
+        m = run_motors(rows, [{"id": "u", "name": "u", "type": "cfar_user",
+                               "enabled": True, "priority": 1,
+                               "params": dict(base, gs_acc_mode=mode)}],
+                       one_second=False)[0]
+        res[mode] = m["funnel"]["gs1_acc_max"]
+    assert res["absdev"] > res["turn"]

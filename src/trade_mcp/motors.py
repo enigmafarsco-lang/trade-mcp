@@ -99,6 +99,64 @@ def _acc_move_series(gs):
     return out
 
 
+def _acc_series_mode(gs, mode, cross_idx=None, abs_delta=None):
+    """GS1 accumulation series variants (gs_acc gate semantics).
+
+    turn   : |GS - GS at last GS turning point| (repo engine semantics)
+    zero   : |GS - GS at last GS sign change|
+    cross  : |GS - GS at last MA1/MA2 cross tick|
+    absdev : cumulative sum of |delta MA1| since last MA cross
+             (abs_delta = |ΔMA1| series; gs ignored)
+    """
+    n = len(gs)
+    out = [None] * n
+    if mode == "absdev" and abs_delta is not None:
+        cset = set(cross_idx or ())
+        acc = 0.0
+        started = False
+        for i in range(n):
+            if i in cset:
+                acc = 0.0
+                started = True
+            if abs_delta[i] is None:
+                continue
+            acc += abs_delta[i]
+            out[i] = acc if started else None
+        return out
+    if mode == "zero":
+        ref = None
+        prev_sign = 0
+        for i, v in enumerate(gs):
+            if v is None:
+                continue
+            sgn = 1 if v > 0 else (-1 if v < 0 else 0)
+            if sgn != 0 and prev_sign != 0 and sgn != prev_sign:
+                ref = prev_v
+            if sgn != 0:
+                prev_sign = sgn
+            if ref is None:
+                ref = v
+            out[i] = abs(v - ref)
+            prev_v = v
+        return out
+    if mode == "cross":
+        cset = sorted(cross_idx or ())
+        ref = None
+        ci = 0
+        for i, v in enumerate(gs):
+            while ci < len(cset) and cset[ci] <= i:
+                if gs[cset[ci]] is not None:
+                    ref = gs[cset[ci]]
+                ci += 1
+            if v is None:
+                continue
+            if ref is None:
+                ref = v
+            out[i] = abs(v - ref)
+        return out
+    return _acc_move_series(gs)
+
+
 def _norm_ts(ts):
     """Normalize epoch timestamps to seconds (some history exports use
     milliseconds or microseconds; seconds ~1.7e9, ms ~1.7e12, us ~1.7e15)."""
@@ -233,8 +291,34 @@ def _run_cross_family(rows, params, contract_value, with_gs4=True):
     if gs_thr is not None:
         gs1 = _grad_sum_series(mids, ma1_p, _i(params, "gs_lb", dir_lb),
                                _i(params, "gs_avg", 4), _i(params, "gs_sum", 1000))
-        gs1_move = _acc_move_series(gs1) if params.get("gs_acc") else [
-            (abs(v) if v is not None else None) for v in gs1]
+        if params.get("gs_acc"):
+            _mode = str(params.get("gs_acc_mode") or "turn")
+            if _mode in ("cross", "absdev"):
+                _cross_idx = []
+                _ls = 0
+                for _j in range(n):
+                    _mf, _ms = ma_fast[_j], ma_slow[_j]
+                    if _mf is None or _ms is None:
+                        continue
+                    _sg = 1 if _mf > _ms else (-1 if _mf < _ms else 0)
+                    if _sg != 0:
+                        if _ls != 0 and _sg != _ls:
+                            _cross_idx.append(_j)
+                        _ls = _sg
+                _absd = None
+                if _mode == "absdev":
+                    _lb = _i(params, "gs_lb", dir_lb)
+                    _absd = [None] * n
+                    for _j in range(_lb, n):
+                        if ma_fast[_j] is not None and ma_fast[_j - _lb] is not None:
+                            _absd[_j] = abs(ma_fast[_j] - ma_fast[_j - _lb])
+                gs1_move = _acc_series_mode(gs1, _mode, _cross_idx, _absd)
+            elif _mode == "zero":
+                gs1_move = _acc_series_mode(gs1, "zero")
+            else:
+                gs1_move = _acc_move_series(gs1)
+        else:
+            gs1_move = [(abs(v) if v is not None else None) for v in gs1]
         del gs1
     if gs1_move is not None:
         funnel["gs1_acc_max"] = round(max((v for v in gs1_move if v is not None), default=0.0), 1)
