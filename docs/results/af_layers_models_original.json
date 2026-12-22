@@ -1,0 +1,1691 @@
+{
+  "months": [
+    "sep",
+    "oct",
+    "nov",
+    "dec"
+  ],
+  "fit_months": [
+    "sep",
+    "oct"
+  ],
+  "test_months": [
+    "nov",
+    "dec"
+  ],
+  "select_pf": 2.0,
+  "loss_clusters": [
+    {
+      "cluster": 0,
+      "n_losers_fit": 784,
+      "top_motors": [
+        "M014-20t-RANGE-BREAK_UP",
+        "M005-20t-RANGE-BREAK_DOWN"
+      ],
+      "mean_pnl": -0.56,
+      "distinctive_feats": [
+        "cf3_edge_dn1000",
+        "z1000",
+        "ma100_1000"
+      ]
+    },
+    {
+      "cluster": 1,
+      "n_losers_fit": 559,
+      "top_motors": [
+        "M014-20t-RANGE-BREAK_UP",
+        "M005-20t-RANGE-BREAK_DOWN"
+      ],
+      "mean_pnl": -0.53,
+      "distinctive_feats": [
+        "cf3_edge_up1000",
+        "z1000",
+        "slope100"
+      ]
+    },
+    {
+      "cluster": 2,
+      "n_losers_fit": 1622,
+      "top_motors": [
+        "M001-20t-RANGE-BREAK_DOWN",
+        "M012-20t-RANGE-BREAK_UP"
+      ],
+      "mean_pnl": -0.54,
+      "distinctive_feats": [
+        "eff1000",
+        "cf3_edge_up1000",
+        "cv_mf_sine1000_abs"
+      ]
+    },
+    {
+      "cluster": 3,
+      "n_losers_fit": 818,
+      "top_motors": [
+        "M012-20t-RANGE-BREAK_UP",
+        "M001-20t-RANGE-BREAK_DOWN"
+      ],
+      "mean_pnl": -0.5,
+      "distinctive_feats": [
+        "slope1000",
+        "ma100_1000",
+        "z1000"
+      ]
+    }
+  ],
+  "per_motor": [
+    {
+      "name": "M001-20t-RANGE-BREAK_DOWN",
+      "chosen_method": "none",
+      "cluster_blockers": {},
+      "pair_blocker": null,
+      "single_blocker": null,
+      "early_params": {
+        "delta_samp": 5,
+        "thr_mult": 0.3
+      },
+      "fit_scores": {
+        "none": {
+          "n": 1285,
+          "win_pct": 40.9,
+          "pf": 2.108,
+          "net": 428.48,
+          "drawdown": 12.98,
+          "avg_win": 1.55,
+          "avg_loss": -0.51
+        },
+        "block": {
+          "n": 1285,
+          "win_pct": 40.9,
+          "pf": 2.108,
+          "net": 428.48,
+          "drawdown": 12.98,
+          "avg_win": 1.55,
+          "avg_loss": -0.51
+        },
+        "demote": {
+          "n": 1285,
+          "win_pct": 40.9,
+          "pf": 2.108,
+          "net": 428.48,
+          "drawdown": 12.98,
+          "avg_win": 1.55,
+          "avg_loss": -0.51
+        },
+        "early": {
+          "n": 1285,
+          "win_pct": 40.9,
+          "pf": 2.108,
+          "net": 428.55,
+          "drawdown": 12.98,
+          "avg_win": 1.55,
+          "avg_loss": -0.51
+        },
+        "pair": {
+          "n": 1285,
+          "win_pct": 40.9,
+          "pf": 2.108,
+          "net": 428.48,
+          "drawdown": 12.98,
+          "avg_win": 1.55,
+          "avg_loss": -0.51
+        },
+        "single": {
+          "n": 1285,
+          "win_pct": 40.9,
+          "pf": 2.108,
+          "net": 428.48,
+          "drawdown": 12.98,
+          "avg_win": 1.55,
+          "avg_loss": -0.51
+        }
+      },
+      "before": {
+        "sep": {
+          "n": 852,
+          "win_pct": 38.8,
+          "pf": 1.928,
+          "net": 247.66,
+          "drawdown": 10.76,
+          "avg_win": 1.55,
+          "avg_loss": -0.52
+        },
+        "oct": {
+          "n": 433,
+          "win_pct": 45.0,
+          "pf": 2.507,
+          "net": 180.82,
+          "drawdown": 12.98,
+          "avg_win": 1.54,
+          "avg_loss": -0.51
+        },
+        "nov": {
+          "n": 1063,
+          "win_pct": 41.2,
+          "pf": 2.407,
+          "net": 435.26,
+          "drawdown": 9.03,
+          "avg_win": 1.7,
+          "avg_loss": -0.5
+        },
+        "dec": {
+          "n": 481,
+          "win_pct": 41.8,
+          "pf": 2.741,
+          "net": 244.69,
+          "drawdown": 8.95,
+          "avg_win": 1.92,
+          "avg_loss": -0.5
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 852,
+          "win_pct": 38.8,
+          "pf": 1.928,
+          "net": 247.66,
+          "drawdown": 10.76,
+          "avg_win": 1.55,
+          "avg_loss": -0.52
+        },
+        "oct": {
+          "n": 433,
+          "win_pct": 45.0,
+          "pf": 2.507,
+          "net": 180.82,
+          "drawdown": 12.98,
+          "avg_win": 1.54,
+          "avg_loss": -0.51
+        },
+        "nov": {
+          "n": 1063,
+          "win_pct": 41.2,
+          "pf": 2.407,
+          "net": 435.26,
+          "drawdown": 9.03,
+          "avg_win": 1.7,
+          "avg_loss": -0.5
+        },
+        "dec": {
+          "n": 481,
+          "win_pct": 41.8,
+          "pf": 2.741,
+          "net": 244.69,
+          "drawdown": 8.95,
+          "avg_win": 1.92,
+          "avg_loss": -0.5
+        }
+      }
+    },
+    {
+      "name": "M003-20t-RANGE-BREAK_DOWN",
+      "chosen_method": "none",
+      "cluster_blockers": {},
+      "pair_blocker": null,
+      "single_blocker": null,
+      "early_params": {
+        "delta_samp": 5,
+        "thr_mult": 0.3
+      },
+      "fit_scores": {
+        "none": {
+          "n": 636,
+          "win_pct": 42.0,
+          "pf": 2.551,
+          "net": 293.61,
+          "drawdown": 9.31,
+          "avg_win": 1.81,
+          "avg_loss": -0.51
+        },
+        "block": {
+          "n": 636,
+          "win_pct": 42.0,
+          "pf": 2.551,
+          "net": 293.61,
+          "drawdown": 9.31,
+          "avg_win": 1.81,
+          "avg_loss": -0.51
+        },
+        "demote": {
+          "n": 636,
+          "win_pct": 42.0,
+          "pf": 2.551,
+          "net": 293.61,
+          "drawdown": 9.31,
+          "avg_win": 1.81,
+          "avg_loss": -0.51
+        },
+        "early": {
+          "n": 636,
+          "win_pct": 42.0,
+          "pf": 2.551,
+          "net": 293.61,
+          "drawdown": 9.31,
+          "avg_win": 1.81,
+          "avg_loss": -0.51
+        },
+        "pair": {
+          "n": 636,
+          "win_pct": 42.0,
+          "pf": 2.551,
+          "net": 293.61,
+          "drawdown": 9.31,
+          "avg_win": 1.81,
+          "avg_loss": -0.51
+        },
+        "single": {
+          "n": 636,
+          "win_pct": 42.0,
+          "pf": 2.551,
+          "net": 293.61,
+          "drawdown": 9.31,
+          "avg_win": 1.81,
+          "avg_loss": -0.51
+        }
+      },
+      "before": {
+        "sep": {
+          "n": 434,
+          "win_pct": 39.6,
+          "pf": 2.323,
+          "net": 179.25,
+          "drawdown": 8.84,
+          "avg_win": 1.83,
+          "avg_loss": -0.52
+        },
+        "oct": {
+          "n": 202,
+          "win_pct": 47.0,
+          "pf": 3.127,
+          "net": 114.36,
+          "drawdown": 5.66,
+          "avg_win": 1.77,
+          "avg_loss": -0.5
+        },
+        "nov": {
+          "n": 598,
+          "win_pct": 39.3,
+          "pf": 2.252,
+          "net": 228.74,
+          "drawdown": 7.8,
+          "avg_win": 1.75,
+          "avg_loss": -0.5
+        },
+        "dec": {
+          "n": 254,
+          "win_pct": 41.7,
+          "pf": 2.862,
+          "net": 143.51,
+          "drawdown": 6.89,
+          "avg_win": 2.08,
+          "avg_loss": -0.52
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 434,
+          "win_pct": 39.6,
+          "pf": 2.323,
+          "net": 179.25,
+          "drawdown": 8.84,
+          "avg_win": 1.83,
+          "avg_loss": -0.52
+        },
+        "oct": {
+          "n": 202,
+          "win_pct": 47.0,
+          "pf": 3.127,
+          "net": 114.36,
+          "drawdown": 5.66,
+          "avg_win": 1.77,
+          "avg_loss": -0.5
+        },
+        "nov": {
+          "n": 598,
+          "win_pct": 39.3,
+          "pf": 2.252,
+          "net": 228.74,
+          "drawdown": 7.8,
+          "avg_win": 1.75,
+          "avg_loss": -0.5
+        },
+        "dec": {
+          "n": 254,
+          "win_pct": 41.7,
+          "pf": 2.862,
+          "net": 143.51,
+          "drawdown": 6.89,
+          "avg_win": 2.08,
+          "avg_loss": -0.52
+        }
+      }
+    },
+    {
+      "name": "M004-20t-UP_TREND_UP_JUMP-CONT",
+      "chosen_method": "pair",
+      "cluster_blockers": {
+        "2": {
+          "feature": "cv_mf_sine1000",
+          "direction": "<=",
+          "threshold": -0.45318554872140393,
+          "capture": 0.4,
+          "sacrifice": 0.103,
+          "gain_dollars": 7.26,
+          "lost_dollars": 3.35,
+          "ratio": 2.17
+        },
+        "3": {
+          "feature": "cv_mf_sine1000",
+          "direction": "<=",
+          "threshold": -0.8816371736664965,
+          "capture": 0.5,
+          "sacrifice": 0.0,
+          "gain_dollars": 7.24,
+          "lost_dollars": 0,
+          "ratio": 999.0
+        }
+      },
+      "pair_blocker": {
+        "pair": [
+          {
+            "feature": "cv_mf_sine1000",
+            "direction": "<=",
+            "threshold": -0.32465198410734747
+          },
+          {
+            "feature": "cv_mf_sine1000",
+            "direction": "<=",
+            "threshold": -0.47553021777878696
+          }
+        ],
+        "capture": 0.275,
+        "sacrifice": 0.077,
+        "ratio": 6.32,
+        "gain_dollars": 20.22,
+        "lost_dollars": 3.2
+      },
+      "single_blocker": {
+        "feature": "cv_mf_sine1000",
+        "direction": "<=",
+        "threshold": -0.47553021777878696,
+        "capture": 0.275,
+        "sacrifice": 0.077,
+        "gain_dollars": 20.22,
+        "lost_dollars": 3.2,
+        "ratio": 6.32
+      },
+      "early_params": {
+        "delta_samp": 5,
+        "thr_mult": 0.3
+      },
+      "fit_scores": {
+        "none": {
+          "n": 108,
+          "win_pct": 36.1,
+          "pf": 2.093,
+          "net": 97.15,
+          "drawdown": 13.78,
+          "avg_win": 4.77,
+          "avg_loss": -1.29
+        },
+        "block": {
+          "n": 92,
+          "win_pct": 40.2,
+          "pf": 2.493,
+          "net": 111.05,
+          "drawdown": 12.89,
+          "avg_win": 5.01,
+          "avg_loss": -1.35
+        },
+        "demote": {
+          "n": 108,
+          "win_pct": 36.1,
+          "pf": 2.379,
+          "net": 107.58,
+          "drawdown": 13.11,
+          "avg_win": 4.76,
+          "avg_loss": -1.13
+        },
+        "early": {
+          "n": 108,
+          "win_pct": 36.1,
+          "pf": 2.093,
+          "net": 97.15,
+          "drawdown": 13.78,
+          "avg_win": 4.77,
+          "avg_loss": -1.29
+        },
+        "pair": {
+          "n": 86,
+          "win_pct": 41.9,
+          "pf": 2.663,
+          "net": 114.17,
+          "drawdown": 11.45,
+          "avg_win": 5.08,
+          "avg_loss": -1.37
+        },
+        "single": {
+          "n": 86,
+          "win_pct": 41.9,
+          "pf": 2.663,
+          "net": 114.17,
+          "drawdown": 11.45,
+          "avg_win": 5.08,
+          "avg_loss": -1.37
+        }
+      },
+      "before": {
+        "sep": {
+          "n": 78,
+          "win_pct": 32.1,
+          "pf": 1.781,
+          "net": 56.7,
+          "drawdown": 13.78,
+          "avg_win": 5.17,
+          "avg_loss": -1.37
+        },
+        "oct": {
+          "n": 30,
+          "win_pct": 46.7,
+          "pf": 3.479,
+          "net": 40.45,
+          "drawdown": 5.02,
+          "avg_win": 4.05,
+          "avg_loss": -1.02
+        },
+        "nov": {
+          "n": 97,
+          "win_pct": 32.0,
+          "pf": 0.929,
+          "net": -6.14,
+          "drawdown": 21.2,
+          "avg_win": 2.61,
+          "avg_loss": -1.32
+        },
+        "dec": {
+          "n": 58,
+          "win_pct": 46.6,
+          "pf": 2.085,
+          "net": 43.05,
+          "drawdown": 9.67,
+          "avg_win": 3.06,
+          "avg_loss": -1.28
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 65,
+          "win_pct": 36.9,
+          "pf": 2.137,
+          "net": 67.5,
+          "drawdown": 11.45,
+          "avg_win": 5.29,
+          "avg_loss": -1.45
+        },
+        "oct": {
+          "n": 21,
+          "win_pct": 57.1,
+          "pf": 6.018,
+          "net": 46.67,
+          "drawdown": 3.21,
+          "avg_win": 4.66,
+          "avg_loss": -1.03
+        },
+        "nov": {
+          "n": 61,
+          "win_pct": 29.5,
+          "pf": 0.746,
+          "net": -15.24,
+          "drawdown": 20.97,
+          "avg_win": 2.49,
+          "avg_loss": -1.4
+        },
+        "dec": {
+          "n": 44,
+          "win_pct": 47.7,
+          "pf": 2.334,
+          "net": 38.82,
+          "drawdown": 8.65,
+          "avg_win": 3.23,
+          "avg_loss": -1.26
+        }
+      }
+    },
+    {
+      "name": "M005-20t-RANGE-BREAK_DOWN",
+      "chosen_method": "none",
+      "cluster_blockers": {},
+      "pair_blocker": null,
+      "single_blocker": null,
+      "early_params": {
+        "delta_samp": 5,
+        "thr_mult": 0.3
+      },
+      "fit_scores": {
+        "none": {
+          "n": 1082,
+          "win_pct": 41.5,
+          "pf": 2.266,
+          "net": 403.34,
+          "drawdown": 10.14,
+          "avg_win": 1.61,
+          "avg_loss": -0.5
+        },
+        "block": {
+          "n": 1082,
+          "win_pct": 41.5,
+          "pf": 2.266,
+          "net": 403.34,
+          "drawdown": 10.14,
+          "avg_win": 1.61,
+          "avg_loss": -0.5
+        },
+        "demote": {
+          "n": 1082,
+          "win_pct": 41.5,
+          "pf": 2.266,
+          "net": 403.34,
+          "drawdown": 10.14,
+          "avg_win": 1.61,
+          "avg_loss": -0.5
+        },
+        "early": {
+          "n": 1082,
+          "win_pct": 41.5,
+          "pf": 2.266,
+          "net": 403.37,
+          "drawdown": 10.11,
+          "avg_win": 1.61,
+          "avg_loss": -0.5
+        },
+        "pair": {
+          "n": 1082,
+          "win_pct": 41.5,
+          "pf": 2.266,
+          "net": 403.34,
+          "drawdown": 10.14,
+          "avg_win": 1.61,
+          "avg_loss": -0.5
+        },
+        "single": {
+          "n": 1082,
+          "win_pct": 41.5,
+          "pf": 2.266,
+          "net": 403.34,
+          "drawdown": 10.14,
+          "avg_win": 1.61,
+          "avg_loss": -0.5
+        }
+      },
+      "before": {
+        "sep": {
+          "n": 739,
+          "win_pct": 39.6,
+          "pf": 2.105,
+          "net": 247.56,
+          "drawdown": 10.14,
+          "avg_win": 1.61,
+          "avg_loss": -0.5
+        },
+        "oct": {
+          "n": 343,
+          "win_pct": 45.5,
+          "pf": 2.647,
+          "net": 155.78,
+          "drawdown": 9.15,
+          "avg_win": 1.6,
+          "avg_loss": -0.51
+        },
+        "nov": {
+          "n": 822,
+          "win_pct": 39.8,
+          "pf": 2.166,
+          "net": 288.69,
+          "drawdown": 8.54,
+          "avg_win": 1.64,
+          "avg_loss": -0.51
+        },
+        "dec": {
+          "n": 409,
+          "win_pct": 43.5,
+          "pf": 2.826,
+          "net": 214.47,
+          "drawdown": 7.64,
+          "avg_win": 1.86,
+          "avg_loss": -0.51
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 739,
+          "win_pct": 39.6,
+          "pf": 2.105,
+          "net": 247.56,
+          "drawdown": 10.14,
+          "avg_win": 1.61,
+          "avg_loss": -0.5
+        },
+        "oct": {
+          "n": 343,
+          "win_pct": 45.5,
+          "pf": 2.647,
+          "net": 155.78,
+          "drawdown": 9.15,
+          "avg_win": 1.6,
+          "avg_loss": -0.51
+        },
+        "nov": {
+          "n": 822,
+          "win_pct": 39.8,
+          "pf": 2.166,
+          "net": 288.69,
+          "drawdown": 8.54,
+          "avg_win": 1.64,
+          "avg_loss": -0.51
+        },
+        "dec": {
+          "n": 409,
+          "win_pct": 43.5,
+          "pf": 2.826,
+          "net": 214.47,
+          "drawdown": 7.64,
+          "avg_win": 1.86,
+          "avg_loss": -0.51
+        }
+      }
+    },
+    {
+      "name": "M006-20t-DOWN_TREND_DOWN_JUMP-CONT",
+      "chosen_method": "single",
+      "cluster_blockers": {},
+      "pair_blocker": {
+        "pair": [
+          {
+            "feature": "dev_W50/G5/a3",
+            "direction": ">=",
+            "threshold": -3.0889395999770386
+          },
+          {
+            "feature": "cf3_cusum1000",
+            "direction": "<=",
+            "threshold": -9.090992181475416
+          }
+        ],
+        "capture": 0.344,
+        "sacrifice": 0.0,
+        "ratio": 999.0,
+        "gain_dollars": 10.29,
+        "lost_dollars": 0
+      },
+      "single_blocker": {
+        "feature": "dev_W50/G5/a3",
+        "direction": ">=",
+        "threshold": -2.329700000183948,
+        "capture": 0.406,
+        "sacrifice": 0.071,
+        "gain_dollars": 11.64,
+        "lost_dollars": 0.52,
+        "ratio": 22.38
+      },
+      "early_params": {
+        "delta_samp": 5,
+        "thr_mult": 0.3
+      },
+      "fit_scores": {
+        "none": {
+          "n": 46,
+          "win_pct": 30.4,
+          "pf": 2.067,
+          "net": 41.21,
+          "drawdown": 13.13,
+          "avg_win": 5.7,
+          "avg_loss": -1.21
+        },
+        "block": {
+          "n": 46,
+          "win_pct": 30.4,
+          "pf": 2.067,
+          "net": 41.21,
+          "drawdown": 13.13,
+          "avg_win": 5.7,
+          "avg_loss": -1.21
+        },
+        "demote": {
+          "n": 46,
+          "win_pct": 30.4,
+          "pf": 2.067,
+          "net": 41.21,
+          "drawdown": 13.13,
+          "avg_win": 5.7,
+          "avg_loss": -1.21
+        },
+        "early": {
+          "n": 46,
+          "win_pct": 30.4,
+          "pf": 2.091,
+          "net": 41.65,
+          "drawdown": 13.13,
+          "avg_win": 5.7,
+          "avg_loss": -1.19
+        },
+        "pair": {
+          "n": 35,
+          "win_pct": 40.0,
+          "pf": 2.819,
+          "net": 51.5,
+          "drawdown": 9.0,
+          "avg_win": 5.7,
+          "avg_loss": -1.35
+        },
+        "single": {
+          "n": 32,
+          "win_pct": 40.6,
+          "pf": 2.94,
+          "net": 52.33,
+          "drawdown": 8.59,
+          "avg_win": 6.1,
+          "avg_loss": -1.42
+        }
+      },
+      "before": {
+        "sep": {
+          "n": 33,
+          "win_pct": 36.4,
+          "pf": 3.122,
+          "net": 51.39,
+          "drawdown": 11.06,
+          "avg_win": 6.3,
+          "avg_loss": -1.15
+        },
+        "oct": {
+          "n": 13,
+          "win_pct": 15.4,
+          "pf": 0.293,
+          "net": -10.18,
+          "drawdown": 11.05,
+          "avg_win": 2.1,
+          "avg_loss": -1.31
+        },
+        "nov": {
+          "n": 39,
+          "win_pct": 41.0,
+          "pf": 1.305,
+          "net": 7.59,
+          "drawdown": 9.57,
+          "avg_win": 2.03,
+          "avg_loss": -1.08
+        },
+        "dec": {
+          "n": 16,
+          "win_pct": 25.0,
+          "pf": 4.671,
+          "net": 48.72,
+          "drawdown": 4.89,
+          "avg_win": 15.5,
+          "avg_loss": -1.11
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 23,
+          "win_pct": 47.8,
+          "pf": 4.573,
+          "net": 58.67,
+          "drawdown": 8.22,
+          "avg_win": 6.83,
+          "avg_loss": -1.37
+        },
+        "oct": {
+          "n": 9,
+          "win_pct": 22.2,
+          "pf": 0.399,
+          "net": -6.34,
+          "drawdown": 8.59,
+          "avg_win": 2.1,
+          "avg_loss": -1.51
+        },
+        "nov": {
+          "n": 30,
+          "win_pct": 50.0,
+          "pf": 1.541,
+          "net": 9.3,
+          "drawdown": 5.98,
+          "avg_win": 1.77,
+          "avg_loss": -1.15
+        },
+        "dec": {
+          "n": 12,
+          "win_pct": 33.3,
+          "pf": 6.609,
+          "net": 52.61,
+          "drawdown": 3.68,
+          "avg_win": 15.5,
+          "avg_loss": -1.17
+        }
+      }
+    },
+    {
+      "name": "M008-20t-RANGE-BREAK_DOWN",
+      "chosen_method": "none",
+      "cluster_blockers": {},
+      "pair_blocker": null,
+      "single_blocker": null,
+      "early_params": {
+        "delta_samp": 5,
+        "thr_mult": 0.3
+      },
+      "fit_scores": {
+        "none": {
+          "n": 476,
+          "win_pct": 45.4,
+          "pf": 2.928,
+          "net": 254.06,
+          "drawdown": 4.77,
+          "avg_win": 1.79,
+          "avg_loss": -0.51
+        },
+        "block": {
+          "n": 476,
+          "win_pct": 45.4,
+          "pf": 2.928,
+          "net": 254.06,
+          "drawdown": 4.77,
+          "avg_win": 1.79,
+          "avg_loss": -0.51
+        },
+        "demote": {
+          "n": 476,
+          "win_pct": 45.4,
+          "pf": 2.928,
+          "net": 254.06,
+          "drawdown": 4.77,
+          "avg_win": 1.79,
+          "avg_loss": -0.51
+        },
+        "early": {
+          "n": 476,
+          "win_pct": 45.4,
+          "pf": 2.928,
+          "net": 254.06,
+          "drawdown": 4.77,
+          "avg_win": 1.79,
+          "avg_loss": -0.51
+        },
+        "pair": {
+          "n": 476,
+          "win_pct": 45.4,
+          "pf": 2.928,
+          "net": 254.06,
+          "drawdown": 4.77,
+          "avg_win": 1.79,
+          "avg_loss": -0.51
+        },
+        "single": {
+          "n": 476,
+          "win_pct": 45.4,
+          "pf": 2.928,
+          "net": 254.06,
+          "drawdown": 4.77,
+          "avg_win": 1.79,
+          "avg_loss": -0.51
+        }
+      },
+      "before": {
+        "sep": {
+          "n": 330,
+          "win_pct": 45.2,
+          "pf": 3.078,
+          "net": 191.47,
+          "drawdown": 4.77,
+          "avg_win": 1.9,
+          "avg_loss": -0.51
+        },
+        "oct": {
+          "n": 146,
+          "win_pct": 45.9,
+          "pf": 2.581,
+          "net": 62.59,
+          "drawdown": 4.45,
+          "avg_win": 1.53,
+          "avg_loss": -0.5
+        },
+        "nov": {
+          "n": 432,
+          "win_pct": 40.5,
+          "pf": 2.22,
+          "net": 162.82,
+          "drawdown": 8.27,
+          "avg_win": 1.69,
+          "avg_loss": -0.52
+        },
+        "dec": {
+          "n": 208,
+          "win_pct": 41.3,
+          "pf": 2.779,
+          "net": 113.11,
+          "drawdown": 7.25,
+          "avg_win": 2.05,
+          "avg_loss": -0.52
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 330,
+          "win_pct": 45.2,
+          "pf": 3.078,
+          "net": 191.47,
+          "drawdown": 4.77,
+          "avg_win": 1.9,
+          "avg_loss": -0.51
+        },
+        "oct": {
+          "n": 146,
+          "win_pct": 45.9,
+          "pf": 2.581,
+          "net": 62.59,
+          "drawdown": 4.45,
+          "avg_win": 1.53,
+          "avg_loss": -0.5
+        },
+        "nov": {
+          "n": 432,
+          "win_pct": 40.5,
+          "pf": 2.22,
+          "net": 162.82,
+          "drawdown": 8.27,
+          "avg_win": 1.69,
+          "avg_loss": -0.52
+        },
+        "dec": {
+          "n": 208,
+          "win_pct": 41.3,
+          "pf": 2.779,
+          "net": 113.11,
+          "drawdown": 7.25,
+          "avg_win": 2.05,
+          "avg_loss": -0.52
+        }
+      }
+    },
+    {
+      "name": "M009-20t-RANGE-BREAK_UP",
+      "chosen_method": "none",
+      "cluster_blockers": {},
+      "pair_blocker": null,
+      "single_blocker": null,
+      "early_params": {
+        "delta_samp": 5,
+        "thr_mult": 0.3
+      },
+      "fit_scores": {
+        "none": {
+          "n": 395,
+          "win_pct": 33.9,
+          "pf": 2.251,
+          "net": 136.97,
+          "drawdown": 8.82,
+          "avg_win": 1.84,
+          "avg_loss": -0.42
+        },
+        "block": {
+          "n": 395,
+          "win_pct": 33.9,
+          "pf": 2.251,
+          "net": 136.97,
+          "drawdown": 8.82,
+          "avg_win": 1.84,
+          "avg_loss": -0.42
+        },
+        "demote": {
+          "n": 395,
+          "win_pct": 33.9,
+          "pf": 2.251,
+          "net": 136.97,
+          "drawdown": 8.82,
+          "avg_win": 1.84,
+          "avg_loss": -0.42
+        },
+        "early": {
+          "n": 395,
+          "win_pct": 33.9,
+          "pf": 2.251,
+          "net": 136.97,
+          "drawdown": 8.82,
+          "avg_win": 1.84,
+          "avg_loss": -0.42
+        },
+        "pair": {
+          "n": 395,
+          "win_pct": 33.9,
+          "pf": 2.251,
+          "net": 136.97,
+          "drawdown": 8.82,
+          "avg_win": 1.84,
+          "avg_loss": -0.42
+        },
+        "single": {
+          "n": 395,
+          "win_pct": 33.9,
+          "pf": 2.251,
+          "net": 136.97,
+          "drawdown": 8.82,
+          "avg_win": 1.84,
+          "avg_loss": -0.42
+        }
+      },
+      "before": {
+        "sep": {
+          "n": 253,
+          "win_pct": 34.8,
+          "pf": 2.409,
+          "net": 97.76,
+          "drawdown": 7.38,
+          "avg_win": 1.9,
+          "avg_loss": -0.42
+        },
+        "oct": {
+          "n": 142,
+          "win_pct": 32.4,
+          "pf": 1.977,
+          "net": 39.21,
+          "drawdown": 8.82,
+          "avg_win": 1.72,
+          "avg_loss": -0.42
+        },
+        "nov": {
+          "n": 210,
+          "win_pct": 36.2,
+          "pf": 3.282,
+          "net": 130.85,
+          "drawdown": 3.95,
+          "avg_win": 2.48,
+          "avg_loss": -0.43
+        },
+        "dec": {
+          "n": 156,
+          "win_pct": 40.4,
+          "pf": 2.449,
+          "net": 57.03,
+          "drawdown": 4.62,
+          "avg_win": 1.53,
+          "avg_loss": -0.42
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 253,
+          "win_pct": 34.8,
+          "pf": 2.409,
+          "net": 97.76,
+          "drawdown": 7.38,
+          "avg_win": 1.9,
+          "avg_loss": -0.42
+        },
+        "oct": {
+          "n": 142,
+          "win_pct": 32.4,
+          "pf": 1.977,
+          "net": 39.21,
+          "drawdown": 8.82,
+          "avg_win": 1.72,
+          "avg_loss": -0.42
+        },
+        "nov": {
+          "n": 210,
+          "win_pct": 36.2,
+          "pf": 3.282,
+          "net": 130.85,
+          "drawdown": 3.95,
+          "avg_win": 2.48,
+          "avg_loss": -0.43
+        },
+        "dec": {
+          "n": 156,
+          "win_pct": 40.4,
+          "pf": 2.449,
+          "net": 57.03,
+          "drawdown": 4.62,
+          "avg_win": 1.53,
+          "avg_loss": -0.42
+        }
+      }
+    },
+    {
+      "name": "M012-20t-RANGE-BREAK_UP",
+      "chosen_method": "none",
+      "cluster_blockers": {},
+      "pair_blocker": null,
+      "single_blocker": null,
+      "early_params": {
+        "delta_samp": 5,
+        "thr_mult": 0.3
+      },
+      "fit_scores": {
+        "none": {
+          "n": 1290,
+          "win_pct": 41.9,
+          "pf": 2.083,
+          "net": 402.64,
+          "drawdown": 8.75,
+          "avg_win": 1.43,
+          "avg_loss": -0.5
+        },
+        "block": {
+          "n": 1290,
+          "win_pct": 41.9,
+          "pf": 2.083,
+          "net": 402.64,
+          "drawdown": 8.75,
+          "avg_win": 1.43,
+          "avg_loss": -0.5
+        },
+        "demote": {
+          "n": 1290,
+          "win_pct": 41.9,
+          "pf": 2.083,
+          "net": 402.64,
+          "drawdown": 8.75,
+          "avg_win": 1.43,
+          "avg_loss": -0.5
+        },
+        "early": {
+          "n": 1290,
+          "win_pct": 41.9,
+          "pf": 2.083,
+          "net": 402.64,
+          "drawdown": 8.75,
+          "avg_win": 1.43,
+          "avg_loss": -0.5
+        },
+        "pair": {
+          "n": 1290,
+          "win_pct": 41.9,
+          "pf": 2.083,
+          "net": 402.64,
+          "drawdown": 8.75,
+          "avg_win": 1.43,
+          "avg_loss": -0.5
+        },
+        "single": {
+          "n": 1290,
+          "win_pct": 41.9,
+          "pf": 2.083,
+          "net": 402.64,
+          "drawdown": 8.75,
+          "avg_win": 1.43,
+          "avg_loss": -0.5
+        }
+      },
+      "before": {
+        "sep": {
+          "n": 851,
+          "win_pct": 44.9,
+          "pf": 2.347,
+          "net": 313.87,
+          "drawdown": 5.87,
+          "avg_win": 1.43,
+          "avg_loss": -0.5
+        },
+        "oct": {
+          "n": 439,
+          "win_pct": 36.0,
+          "pf": 1.64,
+          "net": 88.77,
+          "drawdown": 8.75,
+          "avg_win": 1.44,
+          "avg_loss": -0.5
+        },
+        "nov": {
+          "n": 1068,
+          "win_pct": 42.7,
+          "pf": 2.688,
+          "net": 513.57,
+          "drawdown": 6.09,
+          "avg_win": 1.79,
+          "avg_loss": -0.5
+        },
+        "dec": {
+          "n": 480,
+          "win_pct": 42.9,
+          "pf": 2.363,
+          "net": 190.41,
+          "drawdown": 7.02,
+          "avg_win": 1.6,
+          "avg_loss": -0.51
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 851,
+          "win_pct": 44.9,
+          "pf": 2.347,
+          "net": 313.87,
+          "drawdown": 5.87,
+          "avg_win": 1.43,
+          "avg_loss": -0.5
+        },
+        "oct": {
+          "n": 439,
+          "win_pct": 36.0,
+          "pf": 1.64,
+          "net": 88.77,
+          "drawdown": 8.75,
+          "avg_win": 1.44,
+          "avg_loss": -0.5
+        },
+        "nov": {
+          "n": 1068,
+          "win_pct": 42.7,
+          "pf": 2.688,
+          "net": 513.57,
+          "drawdown": 6.09,
+          "avg_win": 1.79,
+          "avg_loss": -0.5
+        },
+        "dec": {
+          "n": 480,
+          "win_pct": 42.9,
+          "pf": 2.363,
+          "net": 190.41,
+          "drawdown": 7.02,
+          "avg_win": 1.6,
+          "avg_loss": -0.51
+        }
+      }
+    },
+    {
+      "name": "M013-100t-RANGE-BREAK_DOWN",
+      "chosen_method": "single",
+      "cluster_blockers": {},
+      "pair_blocker": {
+        "pair": [
+          {
+            "feature": "ma100_1000",
+            "direction": ">=",
+            "threshold": -1.353194492340208
+          },
+          {
+            "feature": "range1800",
+            "direction": ">=",
+            "threshold": 15.284999999999854
+          }
+        ],
+        "capture": 0.48,
+        "sacrifice": 0.0,
+        "ratio": 999.0,
+        "gain_dollars": 30.74,
+        "lost_dollars": 0
+      },
+      "single_blocker": {
+        "feature": "cv_mf_up1000",
+        "direction": ">=",
+        "threshold": 0.42634232404489814,
+        "capture": 0.32,
+        "sacrifice": 0.05,
+        "gain_dollars": 22.73,
+        "lost_dollars": 2.47,
+        "ratio": 9.2
+      },
+      "early_params": {
+        "delta_samp": 5,
+        "thr_mult": 1.2
+      },
+      "fit_scores": {
+        "none": {
+          "n": 45,
+          "win_pct": 44.4,
+          "pf": 2.082,
+          "net": 72.38,
+          "drawdown": 15.66,
+          "avg_win": 6.96,
+          "avg_loss": -2.68
+        },
+        "block": {
+          "n": 45,
+          "win_pct": 44.4,
+          "pf": 2.082,
+          "net": 72.38,
+          "drawdown": 15.66,
+          "avg_win": 6.96,
+          "avg_loss": -2.68
+        },
+        "demote": {
+          "n": 45,
+          "win_pct": 44.4,
+          "pf": 2.082,
+          "net": 72.38,
+          "drawdown": 15.66,
+          "avg_win": 6.96,
+          "avg_loss": -2.68
+        },
+        "early": {
+          "n": 45,
+          "win_pct": 42.2,
+          "pf": 2.015,
+          "net": 67.73,
+          "drawdown": 15.73,
+          "avg_win": 7.08,
+          "avg_loss": -2.57
+        },
+        "pair": {
+          "n": 33,
+          "win_pct": 60.6,
+          "pf": 3.852,
+          "net": 103.12,
+          "drawdown": 9.06,
+          "avg_win": 6.96,
+          "avg_loss": -2.78
+        },
+        "single": {
+          "n": 36,
+          "win_pct": 52.8,
+          "pf": 3.097,
+          "net": 92.64,
+          "drawdown": 16.16,
+          "avg_win": 7.2,
+          "avg_loss": -2.6
+        }
+      },
+      "before": {
+        "sep": {
+          "n": 29,
+          "win_pct": 48.3,
+          "pf": 2.565,
+          "net": 59.89,
+          "drawdown": 12.87,
+          "avg_win": 7.01,
+          "avg_loss": -2.55
+        },
+        "oct": {
+          "n": 16,
+          "win_pct": 37.5,
+          "pf": 1.436,
+          "net": 12.49,
+          "drawdown": 15.66,
+          "avg_win": 6.86,
+          "avg_loss": -2.86
+        },
+        "nov": {
+          "n": 38,
+          "win_pct": 31.6,
+          "pf": 0.666,
+          "net": -25.99,
+          "drawdown": 39.62,
+          "avg_win": 4.32,
+          "avg_loss": -2.99
+        },
+        "dec": {
+          "n": 17,
+          "win_pct": 64.7,
+          "pf": 4.04,
+          "net": 48.79,
+          "drawdown": 7.52,
+          "avg_win": 5.89,
+          "avg_loss": -2.68
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 24,
+          "win_pct": 58.3,
+          "pf": 4.225,
+          "net": 74.92,
+          "drawdown": 6.03,
+          "avg_win": 7.01,
+          "avg_loss": -2.32
+        },
+        "oct": {
+          "n": 12,
+          "win_pct": 41.7,
+          "pf": 1.846,
+          "net": 17.72,
+          "drawdown": 16.16,
+          "avg_win": 7.73,
+          "avg_loss": -2.99
+        },
+        "nov": {
+          "n": 31,
+          "win_pct": 38.7,
+          "pf": 0.845,
+          "net": -9.55,
+          "drawdown": 32.68,
+          "avg_win": 4.32,
+          "avg_loss": -3.23
+        },
+        "dec": {
+          "n": 15,
+          "win_pct": 66.7,
+          "pf": 4.659,
+          "net": 45.99,
+          "drawdown": 7.52,
+          "avg_win": 5.86,
+          "avg_loss": -2.51
+        }
+      }
+    },
+    {
+      "name": "M014-20t-RANGE-BREAK_UP",
+      "chosen_method": "none",
+      "cluster_blockers": {},
+      "pair_blocker": null,
+      "single_blocker": null,
+      "early_params": {
+        "delta_samp": 5,
+        "thr_mult": 0.3
+      },
+      "fit_scores": {
+        "none": {
+          "n": 1086,
+          "win_pct": 41.5,
+          "pf": 2.038,
+          "net": 330.25,
+          "drawdown": 12.95,
+          "avg_win": 1.44,
+          "avg_loss": -0.5
+        },
+        "block": {
+          "n": 1086,
+          "win_pct": 41.5,
+          "pf": 2.038,
+          "net": 330.25,
+          "drawdown": 12.95,
+          "avg_win": 1.44,
+          "avg_loss": -0.5
+        },
+        "demote": {
+          "n": 1086,
+          "win_pct": 41.5,
+          "pf": 2.038,
+          "net": 330.25,
+          "drawdown": 12.95,
+          "avg_win": 1.44,
+          "avg_loss": -0.5
+        },
+        "early": {
+          "n": 1086,
+          "win_pct": 41.5,
+          "pf": 2.038,
+          "net": 330.25,
+          "drawdown": 12.95,
+          "avg_win": 1.44,
+          "avg_loss": -0.5
+        },
+        "pair": {
+          "n": 1086,
+          "win_pct": 41.5,
+          "pf": 2.038,
+          "net": 330.25,
+          "drawdown": 12.95,
+          "avg_win": 1.44,
+          "avg_loss": -0.5
+        },
+        "single": {
+          "n": 1086,
+          "win_pct": 41.5,
+          "pf": 2.038,
+          "net": 330.25,
+          "drawdown": 12.95,
+          "avg_win": 1.44,
+          "avg_loss": -0.5
+        }
+      },
+      "before": {
+        "sep": {
+          "n": 738,
+          "win_pct": 42.8,
+          "pf": 2.159,
+          "net": 242.92,
+          "drawdown": 11.83,
+          "avg_win": 1.43,
+          "avg_loss": -0.5
+        },
+        "oct": {
+          "n": 348,
+          "win_pct": 38.8,
+          "pf": 1.804,
+          "net": 87.33,
+          "drawdown": 12.95,
+          "avg_win": 1.45,
+          "avg_loss": -0.51
+        },
+        "nov": {
+          "n": 817,
+          "win_pct": 43.8,
+          "pf": 2.84,
+          "net": 421.44,
+          "drawdown": 7.61,
+          "avg_win": 1.82,
+          "avg_loss": -0.5
+        },
+        "dec": {
+          "n": 407,
+          "win_pct": 42.0,
+          "pf": 2.294,
+          "net": 152.56,
+          "drawdown": 4.98,
+          "avg_win": 1.58,
+          "avg_loss": -0.5
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 738,
+          "win_pct": 42.8,
+          "pf": 2.159,
+          "net": 242.92,
+          "drawdown": 11.83,
+          "avg_win": 1.43,
+          "avg_loss": -0.5
+        },
+        "oct": {
+          "n": 348,
+          "win_pct": 38.8,
+          "pf": 1.804,
+          "net": 87.33,
+          "drawdown": 12.95,
+          "avg_win": 1.45,
+          "avg_loss": -0.51
+        },
+        "nov": {
+          "n": 817,
+          "win_pct": 43.8,
+          "pf": 2.84,
+          "net": 421.44,
+          "drawdown": 7.61,
+          "avg_win": 1.82,
+          "avg_loss": -0.5
+        },
+        "dec": {
+          "n": 407,
+          "win_pct": 42.0,
+          "pf": 2.294,
+          "net": 152.56,
+          "drawdown": 4.98,
+          "avg_win": 1.58,
+          "avg_loss": -0.5
+        }
+      }
+    }
+  ],
+  "books": {
+    "sep": {
+      "before": {
+        "n": 4337,
+        "win_pct": 41.1,
+        "pf": 2.237,
+        "net": 1688.47,
+        "drawdown": 17.04,
+        "avg_win": 1.71,
+        "avg_loss": -0.54
+      },
+      "after": {
+        "n": 4309,
+        "win_pct": 41.3,
+        "pf": 2.295,
+        "net": 1721.58,
+        "drawdown": 15.02,
+        "avg_win": 1.71,
+        "avg_loss": -0.53
+      }
+    },
+    "oct": {
+      "before": {
+        "n": 2112,
+        "win_pct": 41.4,
+        "pf": 2.178,
+        "net": 771.62,
+        "drawdown": 15.66,
+        "avg_win": 1.63,
+        "avg_loss": -0.53
+      },
+      "after": {
+        "n": 2095,
+        "win_pct": 41.6,
+        "pf": 2.237,
+        "net": 786.91,
+        "drawdown": 16.16,
+        "avg_win": 1.63,
+        "avg_loss": -0.52
+      }
+    },
+    "nov": {
+      "before": {
+        "n": 5184,
+        "win_pct": 41.0,
+        "pf": 2.304,
+        "net": 2156.83,
+        "drawdown": 42.21,
+        "avg_win": 1.79,
+        "avg_loss": -0.54
+      },
+      "after": {
+        "n": 5132,
+        "win_pct": 41.1,
+        "pf": 2.352,
+        "net": 2165.88,
+        "drawdown": 35.27,
+        "avg_win": 1.79,
+        "avg_loss": -0.53
+      }
+    },
+    "dec": {
+      "before": {
+        "n": 2486,
+        "win_pct": 42.4,
+        "pf": 2.643,
+        "net": 1256.34,
+        "drawdown": 9.67,
+        "avg_win": 1.92,
+        "avg_loss": -0.53
+      },
+      "after": {
+        "n": 2466,
+        "win_pct": 42.4,
+        "pf": 2.678,
+        "net": 1253.2,
+        "drawdown": 8.95,
+        "avg_win": 1.91,
+        "avg_loss": -0.53
+      }
+    }
+  }
+}

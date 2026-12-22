@@ -1,0 +1,1363 @@
+{
+  "months": [
+    "sep",
+    "oct",
+    "nov",
+    "dec"
+  ],
+  "fit_months": [
+    "sep",
+    "oct"
+  ],
+  "test_months": [
+    "nov",
+    "dec"
+  ],
+  "select_pf": 2.0,
+  "per_motor": [
+    {
+      "name": "M001-20t-RANGE-BREAK_DOWN",
+      "blocker": null,
+      "before": {
+        "sep": {
+          "n": 965,
+          "win_pct": 11.0,
+          "pf": 0.094,
+          "net": -703.59,
+          "drawdown": 703.59,
+          "avg_win": 0.69,
+          "avg_loss": -0.91
+        },
+        "oct": {
+          "n": 507,
+          "win_pct": 15.6,
+          "pf": 0.167,
+          "net": -281.32,
+          "drawdown": 281.32,
+          "avg_win": 0.71,
+          "avg_loss": -0.8
+        },
+        "nov": {
+          "n": 1213,
+          "win_pct": 16.2,
+          "pf": 0.181,
+          "net": -635.1,
+          "drawdown": 635.1,
+          "avg_win": 0.72,
+          "avg_loss": -0.76
+        },
+        "dec": {
+          "n": 550,
+          "win_pct": 18.2,
+          "pf": 0.176,
+          "net": -273.3,
+          "drawdown": 273.3,
+          "avg_win": 0.58,
+          "avg_loss": -0.74
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 965,
+          "win_pct": 11.0,
+          "pf": 0.094,
+          "net": -703.59,
+          "drawdown": 703.59,
+          "avg_win": 0.69,
+          "avg_loss": -0.91
+        },
+        "oct": {
+          "n": 507,
+          "win_pct": 15.6,
+          "pf": 0.167,
+          "net": -281.32,
+          "drawdown": 281.32,
+          "avg_win": 0.71,
+          "avg_loss": -0.8
+        },
+        "nov": {
+          "n": 1213,
+          "win_pct": 16.2,
+          "pf": 0.181,
+          "net": -635.1,
+          "drawdown": 635.1,
+          "avg_win": 0.72,
+          "avg_loss": -0.76
+        },
+        "dec": {
+          "n": 550,
+          "win_pct": 18.2,
+          "pf": 0.176,
+          "net": -273.3,
+          "drawdown": 273.3,
+          "avg_win": 0.58,
+          "avg_loss": -0.74
+        }
+      },
+      "days_before": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 14,
+          "clean_days": 0,
+          "days_with_loss": 14
+        },
+        "nov": {
+          "days": 16,
+          "clean_days": 0,
+          "days_with_loss": 16
+        },
+        "dec": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        }
+      },
+      "days_after": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 14,
+          "clean_days": 0,
+          "days_with_loss": 14
+        },
+        "nov": {
+          "days": 16,
+          "clean_days": 0,
+          "days_with_loss": 16
+        },
+        "dec": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        }
+      }
+    },
+    {
+      "name": "M003-20t-RANGE-BREAK_DOWN",
+      "blocker": null,
+      "before": {
+        "sep": {
+          "n": 462,
+          "win_pct": 12.6,
+          "pf": 0.101,
+          "net": -343.93,
+          "drawdown": 343.93,
+          "avg_win": 0.66,
+          "avg_loss": -0.95
+        },
+        "oct": {
+          "n": 219,
+          "win_pct": 21.0,
+          "pf": 0.229,
+          "net": -105.79,
+          "drawdown": 106.02,
+          "avg_win": 0.68,
+          "avg_loss": -0.8
+        },
+        "nov": {
+          "n": 651,
+          "win_pct": 15.8,
+          "pf": 0.179,
+          "net": -352.29,
+          "drawdown": 352.29,
+          "avg_win": 0.75,
+          "avg_loss": -0.78
+        },
+        "dec": {
+          "n": 270,
+          "win_pct": 18.9,
+          "pf": 0.182,
+          "net": -139.24,
+          "drawdown": 139.24,
+          "avg_win": 0.61,
+          "avg_loss": -0.78
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 462,
+          "win_pct": 12.6,
+          "pf": 0.101,
+          "net": -343.93,
+          "drawdown": 343.93,
+          "avg_win": 0.66,
+          "avg_loss": -0.95
+        },
+        "oct": {
+          "n": 219,
+          "win_pct": 21.0,
+          "pf": 0.229,
+          "net": -105.79,
+          "drawdown": 106.02,
+          "avg_win": 0.68,
+          "avg_loss": -0.8
+        },
+        "nov": {
+          "n": 651,
+          "win_pct": 15.8,
+          "pf": 0.179,
+          "net": -352.29,
+          "drawdown": 352.29,
+          "avg_win": 0.75,
+          "avg_loss": -0.78
+        },
+        "dec": {
+          "n": 270,
+          "win_pct": 18.9,
+          "pf": 0.182,
+          "net": -139.24,
+          "drawdown": 139.24,
+          "avg_win": 0.61,
+          "avg_loss": -0.78
+        }
+      },
+      "days_before": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 14,
+          "clean_days": 2,
+          "days_with_loss": 12
+        },
+        "nov": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "dec": {
+          "days": 14,
+          "clean_days": 0,
+          "days_with_loss": 14
+        }
+      },
+      "days_after": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 14,
+          "clean_days": 2,
+          "days_with_loss": 12
+        },
+        "nov": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "dec": {
+          "days": 14,
+          "clean_days": 0,
+          "days_with_loss": 14
+        }
+      }
+    },
+    {
+      "name": "M004-20t-UP_TREND_UP_JUMP-CONT",
+      "blocker": {
+        "feature": "dev_W50/G5/a3",
+        "direction": ">=",
+        "threshold": -4.977675999974053,
+        "capture": 0.453,
+        "sacrifice": 0.077,
+        "gain_dollars": 44.2,
+        "lost_dollars": 0.01,
+        "ratio": 4420.0,
+        "blocked_losers": 43,
+        "blocked_winners": 1
+      },
+      "before": {
+        "sep": {
+          "n": 78,
+          "win_pct": 9.0,
+          "pf": 0.186,
+          "net": -83.74,
+          "drawdown": 83.74,
+          "avg_win": 2.73,
+          "avg_loss": -1.45
+        },
+        "oct": {
+          "n": 30,
+          "win_pct": 20.0,
+          "pf": 0.773,
+          "net": -6.18,
+          "drawdown": 10.65,
+          "avg_win": 3.5,
+          "avg_loss": -1.13
+        },
+        "nov": {
+          "n": 96,
+          "win_pct": 10.4,
+          "pf": 0.195,
+          "net": -85.55,
+          "drawdown": 85.55,
+          "avg_win": 2.07,
+          "avg_loss": -1.24
+        },
+        "dec": {
+          "n": 59,
+          "win_pct": 25.4,
+          "pf": 0.817,
+          "net": -9.67,
+          "drawdown": 21.17,
+          "avg_win": 2.87,
+          "avg_loss": -1.2
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 48,
+          "win_pct": 12.5,
+          "pf": 0.258,
+          "net": -54.89,
+          "drawdown": 55.84,
+          "avg_win": 3.18,
+          "avg_loss": -1.76
+        },
+        "oct": {
+          "n": 16,
+          "win_pct": 37.5,
+          "pf": 1.772,
+          "net": 9.16,
+          "drawdown": 4.44,
+          "avg_win": 3.5,
+          "avg_loss": -1.19
+        },
+        "nov": {
+          "n": 63,
+          "win_pct": 9.5,
+          "pf": 0.192,
+          "net": -62.95,
+          "drawdown": 62.95,
+          "avg_win": 2.49,
+          "avg_loss": -1.37
+        },
+        "dec": {
+          "n": 42,
+          "win_pct": 23.8,
+          "pf": 0.916,
+          "net": -3.56,
+          "drawdown": 18.23,
+          "avg_win": 3.86,
+          "avg_loss": -1.32
+        }
+      },
+      "days_before": {
+        "sep": {
+          "days": 14,
+          "clean_days": 0,
+          "days_with_loss": 14
+        },
+        "oct": {
+          "days": 11,
+          "clean_days": 0,
+          "days_with_loss": 11
+        },
+        "nov": {
+          "days": 13,
+          "clean_days": 1,
+          "days_with_loss": 12
+        },
+        "dec": {
+          "days": 11,
+          "clean_days": 2,
+          "days_with_loss": 9
+        }
+      },
+      "days_after": {
+        "sep": {
+          "days": 11,
+          "clean_days": 0,
+          "days_with_loss": 11
+        },
+        "oct": {
+          "days": 7,
+          "clean_days": 1,
+          "days_with_loss": 6
+        },
+        "nov": {
+          "days": 12,
+          "clean_days": 1,
+          "days_with_loss": 11
+        },
+        "dec": {
+          "days": 11,
+          "clean_days": 2,
+          "days_with_loss": 9
+        }
+      }
+    },
+    {
+      "name": "M005-20t-RANGE-BREAK_DOWN",
+      "blocker": null,
+      "before": {
+        "sep": {
+          "n": 789,
+          "win_pct": 13.4,
+          "pf": 0.113,
+          "net": -554.34,
+          "drawdown": 554.71,
+          "avg_win": 0.66,
+          "avg_loss": -0.91
+        },
+        "oct": {
+          "n": 373,
+          "win_pct": 18.5,
+          "pf": 0.185,
+          "net": -203.09,
+          "drawdown": 203.09,
+          "avg_win": 0.67,
+          "avg_loss": -0.83
+        },
+        "nov": {
+          "n": 888,
+          "win_pct": 15.1,
+          "pf": 0.174,
+          "net": -486.22,
+          "drawdown": 486.22,
+          "avg_win": 0.77,
+          "avg_loss": -0.78
+        },
+        "dec": {
+          "n": 435,
+          "win_pct": 19.5,
+          "pf": 0.199,
+          "net": -219.36,
+          "drawdown": 219.58,
+          "avg_win": 0.64,
+          "avg_loss": -0.78
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 789,
+          "win_pct": 13.4,
+          "pf": 0.113,
+          "net": -554.34,
+          "drawdown": 554.71,
+          "avg_win": 0.66,
+          "avg_loss": -0.91
+        },
+        "oct": {
+          "n": 373,
+          "win_pct": 18.5,
+          "pf": 0.185,
+          "net": -203.09,
+          "drawdown": 203.09,
+          "avg_win": 0.67,
+          "avg_loss": -0.83
+        },
+        "nov": {
+          "n": 888,
+          "win_pct": 15.1,
+          "pf": 0.174,
+          "net": -486.22,
+          "drawdown": 486.22,
+          "avg_win": 0.77,
+          "avg_loss": -0.78
+        },
+        "dec": {
+          "n": 435,
+          "win_pct": 19.5,
+          "pf": 0.199,
+          "net": -219.36,
+          "drawdown": 219.58,
+          "avg_win": 0.64,
+          "avg_loss": -0.78
+        }
+      },
+      "days_before": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "nov": {
+          "days": 17,
+          "clean_days": 0,
+          "days_with_loss": 17
+        },
+        "dec": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        }
+      },
+      "days_after": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "nov": {
+          "days": 17,
+          "clean_days": 0,
+          "days_with_loss": 17
+        },
+        "dec": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        }
+      }
+    },
+    {
+      "name": "M006-20t-DOWN_TREND_DOWN_JUMP-CONT",
+      "blocker": null,
+      "before": {
+        "sep": {
+          "n": 33,
+          "win_pct": 15.2,
+          "pf": 1.135,
+          "net": 4.23,
+          "drawdown": 11.68,
+          "avg_win": 7.13,
+          "avg_loss": -1.12
+        },
+        "oct": {
+          "n": 13,
+          "win_pct": 7.7,
+          "pf": 0.07,
+          "net": -14.78,
+          "drawdown": 15.2,
+          "avg_win": 1.12,
+          "avg_loss": -1.32
+        },
+        "nov": {
+          "n": 39,
+          "win_pct": 17.9,
+          "pf": 0.4,
+          "net": -18.05,
+          "drawdown": 22.69,
+          "avg_win": 1.72,
+          "avg_loss": -0.94
+        },
+        "dec": {
+          "n": 16,
+          "win_pct": 18.8,
+          "pf": 4.499,
+          "net": 43.39,
+          "drawdown": 8.4,
+          "avg_win": 18.6,
+          "avg_loss": -0.95
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 33,
+          "win_pct": 15.2,
+          "pf": 1.135,
+          "net": 4.23,
+          "drawdown": 11.68,
+          "avg_win": 7.13,
+          "avg_loss": -1.12
+        },
+        "oct": {
+          "n": 13,
+          "win_pct": 7.7,
+          "pf": 0.07,
+          "net": -14.78,
+          "drawdown": 15.2,
+          "avg_win": 1.12,
+          "avg_loss": -1.32
+        },
+        "nov": {
+          "n": 39,
+          "win_pct": 17.9,
+          "pf": 0.4,
+          "net": -18.05,
+          "drawdown": 22.69,
+          "avg_win": 1.72,
+          "avg_loss": -0.94
+        },
+        "dec": {
+          "n": 16,
+          "win_pct": 18.8,
+          "pf": 4.499,
+          "net": 43.39,
+          "drawdown": 8.4,
+          "avg_win": 18.6,
+          "avg_loss": -0.95
+        }
+      },
+      "days_before": {
+        "sep": {
+          "days": 14,
+          "clean_days": 1,
+          "days_with_loss": 13
+        },
+        "oct": {
+          "days": 8,
+          "clean_days": 1,
+          "days_with_loss": 7
+        },
+        "nov": {
+          "days": 11,
+          "clean_days": 1,
+          "days_with_loss": 10
+        },
+        "dec": {
+          "days": 8,
+          "clean_days": 1,
+          "days_with_loss": 7
+        }
+      },
+      "days_after": {
+        "sep": {
+          "days": 14,
+          "clean_days": 1,
+          "days_with_loss": 13
+        },
+        "oct": {
+          "days": 8,
+          "clean_days": 1,
+          "days_with_loss": 7
+        },
+        "nov": {
+          "days": 11,
+          "clean_days": 1,
+          "days_with_loss": 10
+        },
+        "dec": {
+          "days": 8,
+          "clean_days": 1,
+          "days_with_loss": 7
+        }
+      }
+    },
+    {
+      "name": "M008-20t-RANGE-BREAK_DOWN",
+      "blocker": null,
+      "before": {
+        "sep": {
+          "n": 351,
+          "win_pct": 15.7,
+          "pf": 0.142,
+          "net": -238.79,
+          "drawdown": 240.01,
+          "avg_win": 0.72,
+          "avg_loss": -0.94
+        },
+        "oct": {
+          "n": 158,
+          "win_pct": 17.7,
+          "pf": 0.195,
+          "net": -83.54,
+          "drawdown": 83.54,
+          "avg_win": 0.72,
+          "avg_loss": -0.82
+        },
+        "nov": {
+          "n": 467,
+          "win_pct": 16.5,
+          "pf": 0.186,
+          "net": -248.76,
+          "drawdown": 248.76,
+          "avg_win": 0.74,
+          "avg_loss": -0.79
+        },
+        "dec": {
+          "n": 222,
+          "win_pct": 17.6,
+          "pf": 0.223,
+          "net": -115.01,
+          "drawdown": 115.01,
+          "avg_win": 0.84,
+          "avg_loss": -0.81
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 351,
+          "win_pct": 15.7,
+          "pf": 0.142,
+          "net": -238.79,
+          "drawdown": 240.01,
+          "avg_win": 0.72,
+          "avg_loss": -0.94
+        },
+        "oct": {
+          "n": 158,
+          "win_pct": 17.7,
+          "pf": 0.195,
+          "net": -83.54,
+          "drawdown": 83.54,
+          "avg_win": 0.72,
+          "avg_loss": -0.82
+        },
+        "nov": {
+          "n": 467,
+          "win_pct": 16.5,
+          "pf": 0.186,
+          "net": -248.76,
+          "drawdown": 248.76,
+          "avg_win": 0.74,
+          "avg_loss": -0.79
+        },
+        "dec": {
+          "n": 222,
+          "win_pct": 17.6,
+          "pf": 0.223,
+          "net": -115.01,
+          "drawdown": 115.01,
+          "avg_win": 0.84,
+          "avg_loss": -0.81
+        }
+      },
+      "days_before": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 14,
+          "clean_days": 1,
+          "days_with_loss": 13
+        },
+        "nov": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "dec": {
+          "days": 13,
+          "clean_days": 0,
+          "days_with_loss": 13
+        }
+      },
+      "days_after": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 14,
+          "clean_days": 1,
+          "days_with_loss": 13
+        },
+        "nov": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "dec": {
+          "days": 13,
+          "clean_days": 0,
+          "days_with_loss": 13
+        }
+      }
+    },
+    {
+      "name": "M009-20t-RANGE-BREAK_UP",
+      "blocker": null,
+      "before": {
+        "sep": {
+          "n": 278,
+          "win_pct": 1.8,
+          "pf": 0.04,
+          "net": -194.1,
+          "drawdown": 194.1,
+          "avg_win": 1.64,
+          "avg_loss": -0.74
+        },
+        "oct": {
+          "n": 161,
+          "win_pct": 1.2,
+          "pf": 0.006,
+          "net": -90.16,
+          "drawdown": 90.16,
+          "avg_win": 0.26,
+          "avg_loss": -0.57
+        },
+        "nov": {
+          "n": 230,
+          "win_pct": 2.2,
+          "pf": 0.05,
+          "net": -120.36,
+          "drawdown": 120.36,
+          "avg_win": 1.25,
+          "avg_loss": -0.56
+        },
+        "dec": {
+          "n": 172,
+          "win_pct": 4.1,
+          "pf": 0.051,
+          "net": -91.89,
+          "drawdown": 91.89,
+          "avg_win": 0.71,
+          "avg_loss": -0.59
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 278,
+          "win_pct": 1.8,
+          "pf": 0.04,
+          "net": -194.1,
+          "drawdown": 194.1,
+          "avg_win": 1.64,
+          "avg_loss": -0.74
+        },
+        "oct": {
+          "n": 161,
+          "win_pct": 1.2,
+          "pf": 0.006,
+          "net": -90.16,
+          "drawdown": 90.16,
+          "avg_win": 0.26,
+          "avg_loss": -0.57
+        },
+        "nov": {
+          "n": 230,
+          "win_pct": 2.2,
+          "pf": 0.05,
+          "net": -120.36,
+          "drawdown": 120.36,
+          "avg_win": 1.25,
+          "avg_loss": -0.56
+        },
+        "dec": {
+          "n": 172,
+          "win_pct": 4.1,
+          "pf": 0.051,
+          "net": -91.89,
+          "drawdown": 91.89,
+          "avg_win": 0.71,
+          "avg_loss": -0.59
+        }
+      },
+      "days_before": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 13,
+          "clean_days": 0,
+          "days_with_loss": 13
+        },
+        "nov": {
+          "days": 16,
+          "clean_days": 0,
+          "days_with_loss": 16
+        },
+        "dec": {
+          "days": 14,
+          "clean_days": 0,
+          "days_with_loss": 14
+        }
+      },
+      "days_after": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 13,
+          "clean_days": 0,
+          "days_with_loss": 13
+        },
+        "nov": {
+          "days": 16,
+          "clean_days": 0,
+          "days_with_loss": 16
+        },
+        "dec": {
+          "days": 14,
+          "clean_days": 0,
+          "days_with_loss": 14
+        }
+      }
+    },
+    {
+      "name": "M012-20t-RANGE-BREAK_UP",
+      "blocker": null,
+      "before": {
+        "sep": {
+          "n": 964,
+          "win_pct": 13.7,
+          "pf": 0.134,
+          "net": -625.96,
+          "drawdown": 625.96,
+          "avg_win": 0.74,
+          "avg_loss": -0.87
+        },
+        "oct": {
+          "n": 507,
+          "win_pct": 11.0,
+          "pf": 0.104,
+          "net": -322.34,
+          "drawdown": 322.34,
+          "avg_win": 0.67,
+          "avg_loss": -0.8
+        },
+        "nov": {
+          "n": 1214,
+          "win_pct": 17.7,
+          "pf": 0.23,
+          "net": -579.54,
+          "drawdown": 581.35,
+          "avg_win": 0.81,
+          "avg_loss": -0.76
+        },
+        "dec": {
+          "n": 551,
+          "win_pct": 16.5,
+          "pf": 0.209,
+          "net": -272.77,
+          "drawdown": 273.19,
+          "avg_win": 0.79,
+          "avg_loss": -0.75
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 964,
+          "win_pct": 13.7,
+          "pf": 0.134,
+          "net": -625.96,
+          "drawdown": 625.96,
+          "avg_win": 0.74,
+          "avg_loss": -0.87
+        },
+        "oct": {
+          "n": 507,
+          "win_pct": 11.0,
+          "pf": 0.104,
+          "net": -322.34,
+          "drawdown": 322.34,
+          "avg_win": 0.67,
+          "avg_loss": -0.8
+        },
+        "nov": {
+          "n": 1214,
+          "win_pct": 17.7,
+          "pf": 0.23,
+          "net": -579.54,
+          "drawdown": 581.35,
+          "avg_win": 0.81,
+          "avg_loss": -0.76
+        },
+        "dec": {
+          "n": 551,
+          "win_pct": 16.5,
+          "pf": 0.209,
+          "net": -272.77,
+          "drawdown": 273.19,
+          "avg_win": 0.79,
+          "avg_loss": -0.75
+        }
+      },
+      "days_before": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 14,
+          "clean_days": 0,
+          "days_with_loss": 14
+        },
+        "nov": {
+          "days": 16,
+          "clean_days": 0,
+          "days_with_loss": 16
+        },
+        "dec": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        }
+      },
+      "days_after": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 14,
+          "clean_days": 0,
+          "days_with_loss": 14
+        },
+        "nov": {
+          "days": 16,
+          "clean_days": 0,
+          "days_with_loss": 16
+        },
+        "dec": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        }
+      }
+    },
+    {
+      "name": "M013-100t-RANGE-BREAK_DOWN",
+      "blocker": {
+        "feature": "cv_gspread100_1000",
+        "direction": ">=",
+        "threshold": 5.483267674893796,
+        "capture": 0.3,
+        "sacrifice": 0.0,
+        "gain_dollars": 24.45,
+        "lost_dollars": 0,
+        "ratio": 999.0,
+        "blocked_losers": 9,
+        "blocked_winners": 0
+      },
+      "before": {
+        "sep": {
+          "n": 29,
+          "win_pct": 31.0,
+          "pf": 1.064,
+          "net": 3.62,
+          "drawdown": 39.25,
+          "avg_win": 6.72,
+          "avg_loss": -2.84
+        },
+        "oct": {
+          "n": 16,
+          "win_pct": 37.5,
+          "pf": 0.988,
+          "net": -0.38,
+          "drawdown": 17.48,
+          "avg_win": 5.02,
+          "avg_loss": -3.05
+        },
+        "nov": {
+          "n": 38,
+          "win_pct": 28.9,
+          "pf": 0.335,
+          "net": -60.88,
+          "drawdown": 61.43,
+          "avg_win": 2.78,
+          "avg_loss": -3.39
+        },
+        "dec": {
+          "n": 17,
+          "win_pct": 64.7,
+          "pf": 1.854,
+          "net": 16.14,
+          "drawdown": 10.23,
+          "avg_win": 3.18,
+          "avg_loss": -3.15
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 24,
+          "win_pct": 37.5,
+          "pf": 1.411,
+          "net": 17.6,
+          "drawdown": 25.64,
+          "avg_win": 6.72,
+          "avg_loss": -2.86
+        },
+        "oct": {
+          "n": 12,
+          "win_pct": 50.0,
+          "pf": 1.503,
+          "net": 10.09,
+          "drawdown": 11.74,
+          "avg_win": 5.02,
+          "avg_loss": -3.34
+        },
+        "nov": {
+          "n": 28,
+          "win_pct": 25.0,
+          "pf": 0.384,
+          "net": -44.18,
+          "drawdown": 49.8,
+          "avg_win": 3.94,
+          "avg_loss": -3.42
+        },
+        "dec": {
+          "n": 10,
+          "win_pct": 70.0,
+          "pf": 2.055,
+          "net": 9.14,
+          "drawdown": 6.14,
+          "avg_win": 2.54,
+          "avg_loss": -2.89
+        }
+      },
+      "days_before": {
+        "sep": {
+          "days": 10,
+          "clean_days": 0,
+          "days_with_loss": 10
+        },
+        "oct": {
+          "days": 6,
+          "clean_days": 1,
+          "days_with_loss": 5
+        },
+        "nov": {
+          "days": 10,
+          "clean_days": 1,
+          "days_with_loss": 9
+        },
+        "dec": {
+          "days": 11,
+          "clean_days": 6,
+          "days_with_loss": 5
+        }
+      },
+      "days_after": {
+        "sep": {
+          "days": 9,
+          "clean_days": 1,
+          "days_with_loss": 8
+        },
+        "oct": {
+          "days": 5,
+          "clean_days": 1,
+          "days_with_loss": 4
+        },
+        "nov": {
+          "days": 8,
+          "clean_days": 1,
+          "days_with_loss": 7
+        },
+        "dec": {
+          "days": 9,
+          "clean_days": 6,
+          "days_with_loss": 3
+        }
+      }
+    },
+    {
+      "name": "M014-20t-RANGE-BREAK_UP",
+      "blocker": null,
+      "before": {
+        "sep": {
+          "n": 791,
+          "win_pct": 11.3,
+          "pf": 0.111,
+          "net": -565.12,
+          "drawdown": 565.12,
+          "avg_win": 0.79,
+          "avg_loss": -0.91
+        },
+        "oct": {
+          "n": 373,
+          "win_pct": 11.3,
+          "pf": 0.101,
+          "net": -245.82,
+          "drawdown": 248.73,
+          "avg_win": 0.66,
+          "avg_loss": -0.83
+        },
+        "nov": {
+          "n": 888,
+          "win_pct": 17.6,
+          "pf": 0.242,
+          "net": -425.55,
+          "drawdown": 427.17,
+          "avg_win": 0.87,
+          "avg_loss": -0.77
+        },
+        "dec": {
+          "n": 436,
+          "win_pct": 16.7,
+          "pf": 0.191,
+          "net": -233.92,
+          "drawdown": 233.92,
+          "avg_win": 0.76,
+          "avg_loss": -0.8
+        }
+      },
+      "after": {
+        "sep": {
+          "n": 791,
+          "win_pct": 11.3,
+          "pf": 0.111,
+          "net": -565.12,
+          "drawdown": 565.12,
+          "avg_win": 0.79,
+          "avg_loss": -0.91
+        },
+        "oct": {
+          "n": 373,
+          "win_pct": 11.3,
+          "pf": 0.101,
+          "net": -245.82,
+          "drawdown": 248.73,
+          "avg_win": 0.66,
+          "avg_loss": -0.83
+        },
+        "nov": {
+          "n": 888,
+          "win_pct": 17.6,
+          "pf": 0.242,
+          "net": -425.55,
+          "drawdown": 427.17,
+          "avg_win": 0.87,
+          "avg_loss": -0.77
+        },
+        "dec": {
+          "n": 436,
+          "win_pct": 16.7,
+          "pf": 0.191,
+          "net": -233.92,
+          "drawdown": 233.92,
+          "avg_win": 0.76,
+          "avg_loss": -0.8
+        }
+      },
+      "days_before": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "nov": {
+          "days": 17,
+          "clean_days": 0,
+          "days_with_loss": 17
+        },
+        "dec": {
+          "days": 15,
+          "clean_days": 1,
+          "days_with_loss": 14
+        }
+      },
+      "days_after": {
+        "sep": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "oct": {
+          "days": 15,
+          "clean_days": 0,
+          "days_with_loss": 15
+        },
+        "nov": {
+          "days": 17,
+          "clean_days": 0,
+          "days_with_loss": 17
+        },
+        "dec": {
+          "days": 15,
+          "clean_days": 1,
+          "days_with_loss": 14
+        }
+      }
+    }
+  ],
+  "books": {
+    "sep": {
+      "before": {
+        "n": 4740,
+        "win_pct": 12.1,
+        "pf": 0.134,
+        "net": -3301.72,
+        "drawdown": 3301.72,
+        "avg_win": 0.9,
+        "avg_loss": -0.92
+      },
+      "after": {
+        "n": 4705,
+        "win_pct": 12.1,
+        "pf": 0.136,
+        "net": -3258.89,
+        "drawdown": 3258.89,
+        "avg_win": 0.9,
+        "avg_loss": -0.91
+      }
+    },
+    "oct": {
+      "before": {
+        "n": 2357,
+        "win_pct": 14.2,
+        "pf": 0.167,
+        "net": -1353.4,
+        "drawdown": 1354.59,
+        "avg_win": 0.81,
+        "avg_loss": -0.81
+      },
+      "after": {
+        "n": 2339,
+        "win_pct": 14.3,
+        "pf": 0.17,
+        "net": -1327.59,
+        "drawdown": 1328.78,
+        "avg_win": 0.81,
+        "avg_loss": -0.8
+      }
+    },
+    "nov": {
+      "before": {
+        "n": 5724,
+        "win_pct": 16.0,
+        "pf": 0.2,
+        "net": -3012.3,
+        "drawdown": 3013.92,
+        "avg_win": 0.83,
+        "avg_loss": -0.78
+      },
+      "after": {
+        "n": 5681,
+        "win_pct": 15.9,
+        "pf": 0.201,
+        "net": -2973.0,
+        "drawdown": 2974.62,
+        "avg_win": 0.82,
+        "avg_loss": -0.78
+      }
+    },
+    "dec": {
+      "before": {
+        "n": 2728,
+        "win_pct": 17.4,
+        "pf": 0.255,
+        "net": -1295.63,
+        "drawdown": 1295.63,
+        "avg_win": 0.93,
+        "avg_loss": -0.77
+      },
+      "after": {
+        "n": 2704,
+        "win_pct": 17.2,
+        "pf": 0.245,
+        "net": -1296.52,
+        "drawdown": 1296.52,
+        "avg_win": 0.9,
+        "avg_loss": -0.77
+      }
+    }
+  }
+}

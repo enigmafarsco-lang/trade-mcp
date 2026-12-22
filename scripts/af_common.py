@@ -27,6 +27,7 @@ from scipy.signal import lfilter
 ROOT = Path(__file__).resolve().parents[1]
 NPZ_DIR = Path(os.environ.get("AF_NPZ_DIR", "/tmp/npz"))
 PICKLES = {
+    **{f"2026-{m:02d}": f"/tmp/2026-{m:02d}-ticks.pkl" for m in range(1, 9)},
     "2026-09": "/tmp/sep_ticks.pkl",
     "2026-10": "/tmp/2026-10-ticks.pkl",
     "2026-11": "/tmp/2026-11-ticks.pkl",

@@ -16,6 +16,7 @@ pytest.importorskip("scipy")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import af_common as afc  # noqa: E402
+import af_direct as ad  # noqa: E402
 import af_filter_engines as fe  # noqa: E402
 import af_motor_fit as mf  # noqa: E402
 
@@ -133,3 +134,33 @@ def test_motor_training_finds_planted_momentum():
     ent, side = mf.level_entries(mf.full_score("speed", unseen, theta), 0.5)
     st = afc.stats(mf.run_entries(unseen, ent, side, mf.exits_for(unseen, 1500, 1.5, 3.0, None)))
     assert st["pf"] > 1.2 and st["net"] > 0
+
+
+def test_direct_event_gradient_is_exact():
+    rng = np.random.default_rng(0)
+    n, d = 300, 7
+    x = rng.standard_normal((n, d))
+    o_plus, o_minus = rng.standard_normal(n), rng.standard_normal(n)
+    w = rng.standard_normal(d)
+    _loss, grad, _diag = ad.event_loss_grad(w, x, o_plus, o_minus, lam=0.05)
+    eps = 1e-6
+    num = np.zeros(d)
+    for j in range(d):
+        wp, wm = w.copy(), w.copy()
+        wp[j] += eps
+        wm[j] -= eps
+        num[j] = (ad.event_loss_grad(wp, x, o_plus, o_minus, 0.05)[0]
+                  - ad.event_loss_grad(wm, x, o_plus, o_minus, 0.05)[0]) / (2 * eps)
+    assert np.max(np.abs(num - grad)) < 1e-6
+
+
+def test_direct_training_finds_planted_edge():
+    """Outcomes that reward following x[:,0]: direct training must find it."""
+    rng = np.random.default_rng(1)
+    n, d = 4000, 6
+    x = rng.standard_normal((n, d))
+    o_plus = 2.0 * x[:, 0] + 0.3 * rng.standard_normal(n)
+    o_minus = -2.0 * x[:, 0] + 0.3 * rng.standard_normal(n)
+    w, diag = ad.fit_event(x, o_plus, o_minus, lam=0.0)
+    assert diag["sharpe_trade"] > 0.2
+    assert w[0] > 0
