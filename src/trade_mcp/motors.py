@@ -358,6 +358,54 @@ def _run_cross_family(rows, params, contract_value, with_gs4=True):
     peak_pnl = 0.0
     twap_align = bool(params.get("twap_align", False))
     pivot_align = bool(params.get("pivot_align", False))
+    slope_ker_gate = bool(params.get("slope_ker_gate", False))
+    sk_veto = None
+    if slope_ker_gate:
+        # Strictly causal M5 EMA200/EMA9 slope + KER(20) veto state per tick
+        # (uses ONLY the last completed M5 bar strictly before current bar)
+        _bar_sec = 300
+        _b_cl = []; _b_hi = []; _b_lo = []
+        _e9 = _e200 = None
+        _k9 = 2.0 / 10.0; _k200 = 2.0 / 201.0
+        _e9_hist = []; _e200_hist = []; _tr_hist = []
+        _cur_k = None; _bh = _bl = _bc = None
+        _last_veto = (False, False)  # (veto_buy, veto_sell)
+        sk_veto = [(False, False)] * n
+        for _idx in range(n):
+            _tk, _bk, _ak = rows[_idx]
+            _mk = (_bk + _ak) * 0.5
+            _kk = int(_tk // _bar_sec)
+            if _cur_k is None:
+                _cur_k = _kk
+                _bh = _bl = _bc = _mk
+            elif _kk != _cur_k:
+                # Finalize previous completed M5 bar
+                if _b_cl:
+                    _tr = max(_bh - _bl, abs(_bh - _b_cl[-1]), abs(_bl - _b_cl[-1]))
+                else:
+                    _tr = _bh - _bl
+                _b_cl.append(_bc); _b_hi.append(_bh); _b_lo.append(_bl); _tr_hist.append(_tr)
+                _e9 = _bc if _e9 is None else (_bc * _k9 + _e9 * (1.0 - _k9))
+                _e200 = _bc if _e200 is None else (_bc * _k200 + _e200 * (1.0 - _k200))
+                _e9_hist.append(_e9); _e200_hist.append(_e200)
+                if len(_b_cl) > 20:
+                    _atr = sum(_tr_hist[-14:]) / min(14, len(_tr_hist))
+                    if _atr > 0:
+                        _ts = ((_e200_hist[-1] - _e200_hist[-6]) / 5.0) / _atr * 100.0
+                        _fs = ((_e9_hist[-1] - _e9_hist[-4]) / 3.0) / _atr * 100.0
+                        _dir = abs(_b_cl[-1] - _b_cl[-21])
+                        _vol = sum(abs(_b_cl[_m] - _b_cl[_m - 1]) for _m in range(len(_b_cl) - 20, len(_b_cl)))
+                        _ker = _dir / (_vol + 1e-8)
+                        _vb = (_ts < -0.12) or (_fs < -0.4 and _ker > 0.35)
+                        _vs = (_ts > 0.12) or (_fs > 0.4 and _ker > 0.35)
+                        _last_veto = (_vb, _vs)
+                _cur_k = _kk
+                _bh = _bl = _bc = _mk
+            else:
+                if _mk > _bh: _bh = _mk
+                if _mk < _bl: _bl = _mk
+                _bc = _mk
+            sk_veto[_idx] = _last_veto
     twap_series = None
     pivot_series = None
     if twap_align or pivot_align:
@@ -418,6 +466,10 @@ def _run_cross_family(rows, params, contract_value, with_gs4=True):
         if pivot_align and pivot_series is not None and pivot_series[i] is not None:
             _m_now = (rows[i][1] + rows[i][2]) * 0.5
             if (g1 > 0 and _m_now <= pivot_series[i]) or (g1 < 0 and _m_now >= pivot_series[i]):
+                return "blocked_align"
+        if slope_ker_gate and sk_veto is not None:
+            _vb, _vs = sk_veto[i]
+            if (g1 > 0 and _vb) or (g1 < 0 and _vs):
                 return "blocked_align"
         return None
 
