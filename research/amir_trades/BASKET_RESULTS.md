@@ -65,3 +65,13 @@ Split by time: TRAIN = baskets opened Sep–Oct, TEST = Nov–Dec. Selection on 
 - Trader entries: 96 of 192 configs are negative on TEST. Only 2 configs are profitable in both halves within the risk limit: step 5 / target 3 / mult 2 / 9 levels / cap (TEST net +10,928, PF 1.91, worst −6,513) and step 3 / target 8 / mult 2 / 9 levels / cap (TEST +5,948, PF 1.04).
 - Engine entries: 74 configs are profitable in both halves within the risk limit, but the samples are 10 and 18 trades. That is too few to rank configurations reliably.
 - A train-best selection does **not** hold on TEST in either case. Any config picked from this grid is fitted to the in-sample period, so these results are not evidence of a robust edge.
+
+## Loser path analysis (tick paths, 257 losing singles)
+
+- Median drawdown before close: **−24.5 pts** (MAE). Median close: **−6 pts**. Losers were held a median of 198 min; winners 27 min.
+- **71 of 257 losers touched +5 pts before they closed.** A +5 target was available and was not taken. Winners by contrast close at +5 (confirmed).
+- Exit level tracks drawdown depth (corr 0.90) and hold time (corr −0.73). Long holds (> 6 h) exit at a median −21 pts.
+- Rebound rule (close at first tick that rebounds R points off the trough): R = 1…40 tested; best match 5 of 257 (1.9 %). **Rejected.**
+- Earlier rejects (see above): reversal, same-side target sweep, fixed stop, batch closes, time rule.
+
+Conclusion: the winning side is a rule (+5 target). The losing side is not reproduced by any price or time rule tested here. The pattern (holding through +5, long holds, exits near breakeven after deep drawdowns) is consistent with discretionary closes. This cannot be decided from prices alone.
