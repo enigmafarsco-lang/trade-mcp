@@ -37,6 +37,7 @@ GRID = {
     "multiplier": [1.5, 2.0],
     "max_levels": [3, 4, 6, 9],
     "cap_exit": [True, False],
+    "rebound": [None, 15.0, 17.0, 19.0],   # loss exit: close after rebound R pts off trough
 }
 
 _STATE = {}
@@ -71,7 +72,8 @@ def _split_stats(results, ts):
 
 def _run(cfg):
     p = BasketParams(step=cfg["step"], target=cfg["target"], multiplier=cfg["multiplier"],
-                     max_levels=cfg["max_levels"], cap_exit=cfg["cap_exit"])
+                     max_levels=cfg["max_levels"], cap_exit=cfg["cap_exit"],
+                     rebound_r=cfg["rebound"])
     idx = _STATE["idx"]
     res = simulate_quotes(_STATE["quotes"], lambda i, b, a: idx.get(i), p, one_per_side=True)
     train, test = _split_stats(res, _STATE["ts"])

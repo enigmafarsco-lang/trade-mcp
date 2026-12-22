@@ -148,3 +148,24 @@ basket is still net negative when all losers are modelled.
   data, so the offset fix does not change them. Earlier engine grid result stands.
 - The final integration (engine entries feeding the basket, or basket as a strategy on `replay_tick_stream`)
   is not implemented.
+
+---
+
+## Round 2: all loss-exit variants × full grid (768 points, both entry sources)
+
+Grid = previous 192 × rebound ∈ {none, 15, 17, 19}. Same TRAIN (Sep–Oct) / TEST (Nov–Dec) split, same net-incl-open and risk limit −8,110.
+Files: `results/global_search_rebound_trader.json`, `results/global_search_rebound_engine.json`.
+
+**Trader entries (≈1,140 closed baskets per split)**
+- both halves positive: 18 of 768; both positive and within risk limit: 5.
+- rebound configs: 56 of 576 positive on TEST (none-rebound: 97 of 192).
+- TRAIN pick (no rebound, cap off, step 8/target 8/mult 1.5/9 lvl): TRAIN +11,765, **TEST −21,279, risk breached → rejected.**
+- Best both-halves, risk-OK config: step 5 / target 3 / mult 2 / 9 lvl / cap on (rebound changes nothing here): TRAIN +2,448 (PF 1.13, worst −6,706), TEST +10,928 (PF 1.91, worst −6,513).
+- Lowest-risk both-halves config: step 8 / target 8 / mult 1.5 / 9 lvl / cap on / **rebound 15**: TRAIN +1,178 (PF 1.19, worst −1,750), TEST +2,899 (PF 1.55, worst −1,882). Small edge, two months only.
+
+**Engine entries (fa14e785 vc-jooon35; 10 TRAIN and 18 TEST baskets — too few to rank)**
+- both halves positive: 285 of 768; within risk limit: 262 (many are the same basket set, so this is not 262 independent results).
+- Best by min(TRAIN, TEST): step 3 / target 8 / mult 2 / 9 lvl / cap on: TRAIN +1,053 (n=10, worst −343), TEST +6,046 (n=18, worst −3,369). Rebound does not change the result.
+- TRAIN pick (step 3/target 8/mult 2/6 lvl/cap): TEST −2,078 → rejected.
+
+**Verdict:** No configuration passes out of sample with a robust edge. Candidates that are positive in both halves within risk are all small and rest on 10–20 baskets (engine) or on one 2-month window (trader). Rebound helps the worst-loss tail (worst floating drops from −6.7k to −1.9k in the low-risk trader config) but not the net. The loss-exit problem is partly explained (rebound ≈10% of losers); the basket is not yet a profitable strategy.
