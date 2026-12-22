@@ -20,7 +20,7 @@
     "gs4_lb": 20,
     "gs4_avg": 4,
     "gs4_sum": 1000,
-    "align": false,
+    "align": true,
     "oppose": false,
     "exit_mode": "xflip",
     "arm_entry": false,
