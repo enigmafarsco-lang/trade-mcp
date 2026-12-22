@@ -1,0 +1,5935 @@
+{
+ "config": {
+  "theta_usd": 25.0,
+  "pre_s": 1800,
+  "post_s": 600,
+  "fit_share": 0.7,
+  "label": {
+   "cross": [
+    3000,
+    1.0,
+    2.5
+   ],
+   "breakout": [
+    3000,
+    1.0,
+    2.5
+   ],
+   "speed": [
+    1000,
+    1.0,
+    2.0
+   ],
+   "snapback": [
+    300,
+    1.0,
+    2.0
+   ]
+  },
+  "iters": 150
+ },
+ "runs": [
+  {
+   "family": "cross",
+   "train": "2026-09",
+   "mode": "trend",
+   "windows": {
+    "mode": "trend",
+    "trends": 93,
+    "trends_caught": 76,
+    "median_trend_min": 148,
+    "median_trend_usd": 43.4,
+    "fires": 302,
+    "candidates": 95866,
+    "share_of_fit": 0.885
+   },
+   "theta": {
+    "uf": 266,
+    "us": 975,
+    "ug": 342,
+    "ua": 416,
+    "w0": 0.965,
+    "w1": 0.658,
+    "w2": 1.438,
+    "b0": -0.295,
+    "b1": 1.617,
+    "b2": 1.436
+   },
+   "raw_theta": {
+    "uf": 5.5851922721399605,
+    "us": 6.882876857046541,
+    "ug": 5.835154096348207,
+    "ua": 6.030727998816118,
+    "w0": 0.9649381210653064,
+    "w1": 0.6575636516563418,
+    "w2": 1.4377820039329607,
+    "b0": -0.2951407811616467,
+    "b1": 1.6165993058524033,
+    "b2": 1.4364144129834122
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.1603,
+     "pf_soft": 0.852,
+     "rate": 0.2001
+    },
+    {
+     "it": 11,
+     "cost": 0.0666,
+     "pf_soft": 0.939,
+     "rate": 0.5184
+    },
+    {
+     "it": 21,
+     "cost": 0.058,
+     "pf_soft": 0.95,
+     "rate": 0.537
+    },
+    {
+     "it": 31,
+     "cost": 0.0563,
+     "pf_soft": 0.954,
+     "rate": 0.4859
+    },
+    {
+     "it": 41,
+     "cost": 0.0551,
+     "pf_soft": 0.956,
+     "rate": 0.5377
+    },
+    {
+     "it": 51,
+     "cost": 0.0545,
+     "pf_soft": 0.957,
+     "rate": 0.5186
+    },
+    {
+     "it": 61,
+     "cost": 0.0543,
+     "pf_soft": 0.956,
+     "rate": 0.5163
+    },
+    {
+     "it": 71,
+     "cost": 0.0541,
+     "pf_soft": 0.956,
+     "rate": 0.5161
+    },
+    {
+     "it": 81,
+     "cost": 0.0541,
+     "pf_soft": 0.956,
+     "rate": 0.5138
+    },
+    {
+     "it": 91,
+     "cost": 0.054,
+     "pf_soft": 0.956,
+     "rate": 0.5156
+    },
+    {
+     "it": 101,
+     "cost": 0.054,
+     "pf_soft": 0.956,
+     "rate": 0.5152
+    },
+    {
+     "it": 111,
+     "cost": 0.0539,
+     "pf_soft": 0.956,
+     "rate": 0.5154
+    },
+    {
+     "it": 121,
+     "cost": 0.0539,
+     "pf_soft": 0.956,
+     "rate": 0.5153
+    },
+    {
+     "it": 131,
+     "cost": 0.0539,
+     "pf_soft": 0.956,
+     "rate": 0.515
+    },
+    {
+     "it": 141,
+     "cost": 0.0539,
+     "pf_soft": 0.956,
+     "rate": 0.5152
+    },
+    {
+     "it": 150,
+     "cost": 0.0539,
+     "pf_soft": 0.957,
+     "rate": 0.515
+    }
+   ],
+   "soft_pf_first": 0.852,
+   "soft_pf_last": 0.957,
+   "exit_params": {
+    "thr": 0.8,
+    "hold": 4000,
+    "sl": 0.75,
+    "tp": 3.0,
+    "trail": null,
+    "t": 0.46,
+    "pf": 1.089
+   },
+   "periods": {
+    "fit": {
+     "n": 200,
+     "win_pct": 45.0,
+     "pf": 1.089,
+     "net": 84.14,
+     "avg": 0.4207,
+     "max_dd": 188.66,
+     "gross_profit": 1024.95,
+     "gross_loss": 940.81,
+     "t": 0.46,
+     "days": 16,
+     "green_days": 8,
+     "worst_day": -55.35,
+     "best_day": 97.41,
+     "gross_avg": 1.0976,
+     "cost_avg": 0.6769,
+     "long_share": 0.47
+    },
+    "same_month_unseen": {
+     "n": 78,
+     "win_pct": 41.03,
+     "pf": 0.759,
+     "net": -89.2,
+     "avg": -1.1436,
+     "max_dd": 136.84,
+     "gross_profit": 280.6,
+     "gross_loss": 369.8,
+     "t": -1.0,
+     "days": 7,
+     "green_days": 3,
+     "worst_day": -98.17,
+     "best_day": 53.58,
+     "gross_avg": -0.4284,
+     "cost_avg": 0.7153,
+     "long_share": 0.423
+    },
+    "2026-10": {
+     "n": 292,
+     "win_pct": 38.01,
+     "pf": 0.671,
+     "net": -478.98,
+     "avg": -1.6403,
+     "max_dd": 551.26,
+     "gross_profit": 977.56,
+     "gross_loss": 1456.54,
+     "t": -2.83,
+     "days": 24,
+     "green_days": 3,
+     "worst_day": -63.12,
+     "best_day": 19.9,
+     "gross_avg": -1.0533,
+     "cost_avg": 0.5871,
+     "long_share": 0.459
+    },
+    "2026-11": {
+     "n": 333,
+     "win_pct": 39.64,
+     "pf": 0.875,
+     "net": -217.22,
+     "avg": -0.6523,
+     "max_dd": 376.25,
+     "gross_profit": 1525.35,
+     "gross_loss": 1742.57,
+     "t": -0.95,
+     "days": 25,
+     "green_days": 12,
+     "worst_day": -95.62,
+     "best_day": 77.52,
+     "gross_avg": -0.1023,
+     "cost_avg": 0.55,
+     "long_share": 0.489
+    },
+    "2026-12": {
+     "n": 227,
+     "win_pct": 44.05,
+     "pf": 0.98,
+     "net": -22.28,
+     "avg": -0.0981,
+     "max_dd": 232.33,
+     "gross_profit": 1110.64,
+     "gross_loss": 1132.92,
+     "t": -0.12,
+     "days": 17,
+     "green_days": 9,
+     "worst_day": -109.74,
+     "best_day": 86.46,
+     "gross_avg": 0.4334,
+     "cost_avg": 0.5316,
+     "long_share": 0.515
+    }
+   },
+   "oos": {
+    "n": 930,
+    "win_pct": 40.32,
+    "pf": 0.828,
+    "net": -807.68,
+    "avg": -0.8685,
+    "max_dd": 875.56,
+    "gross_profit": 3894.16,
+    "gross_loss": 4701.83,
+    "t": -2.28,
+    "pf_ci95": [
+     0.71,
+     0.957
+    ],
+    "gross_avg": -0.2975,
+    "cost_avg": 0.571,
+    "random": {
+     "median_pf": 0.863,
+     "p95_pf": 1.059,
+     "p_value": 0.7451
+    }
+   }
+  },
+  {
+   "family": "cross",
+   "train": "2026-09",
+   "mode": "month",
+   "windows": {
+    "mode": "month",
+    "candidates": 107998,
+    "share_of_fit": 1.0
+   },
+   "theta": {
+    "uf": 235,
+    "us": 859,
+    "ug": 364,
+    "ua": 426,
+    "w0": 1.036,
+    "w1": 0.914,
+    "w2": 1.466,
+    "b0": -0.133,
+    "b1": 1.599,
+    "b2": 1.449
+   },
+   "raw_theta": {
+    "uf": 5.461258332105267,
+    "us": 6.755527748964559,
+    "ug": 5.896818197106219,
+    "ua": 6.053310889833497,
+    "w0": 1.0359974960559735,
+    "w1": 0.9143631930566651,
+    "w2": 1.4659884413394852,
+    "b0": -0.13320842339374708,
+    "b1": 1.5985220421627166,
+    "b2": 1.4488275876342096
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.2297,
+     "pf_soft": 0.795,
+     "rate": 0.1941
+    },
+    {
+     "it": 11,
+     "cost": 0.1053,
+     "pf_soft": 0.904,
+     "rate": 0.5263
+    },
+    {
+     "it": 21,
+     "cost": 0.0943,
+     "pf_soft": 0.918,
+     "rate": 0.5948
+    },
+    {
+     "it": 31,
+     "cost": 0.0898,
+     "pf_soft": 0.924,
+     "rate": 0.5435
+    },
+    {
+     "it": 41,
+     "cost": 0.0891,
+     "pf_soft": 0.925,
+     "rate": 0.552
+    },
+    {
+     "it": 51,
+     "cost": 0.0882,
+     "pf_soft": 0.926,
+     "rate": 0.5705
+    },
+    {
+     "it": 61,
+     "cost": 0.0879,
+     "pf_soft": 0.926,
+     "rate": 0.5537
+    },
+    {
+     "it": 71,
+     "cost": 0.0878,
+     "pf_soft": 0.926,
+     "rate": 0.5565
+    },
+    {
+     "it": 81,
+     "cost": 0.0876,
+     "pf_soft": 0.926,
+     "rate": 0.5565
+    },
+    {
+     "it": 91,
+     "cost": 0.0876,
+     "pf_soft": 0.926,
+     "rate": 0.5555
+    },
+    {
+     "it": 101,
+     "cost": 0.0875,
+     "pf_soft": 0.926,
+     "rate": 0.5563
+    },
+    {
+     "it": 111,
+     "cost": 0.0875,
+     "pf_soft": 0.926,
+     "rate": 0.5556
+    },
+    {
+     "it": 121,
+     "cost": 0.0875,
+     "pf_soft": 0.926,
+     "rate": 0.5557
+    },
+    {
+     "it": 131,
+     "cost": 0.0875,
+     "pf_soft": 0.926,
+     "rate": 0.5556
+    },
+    {
+     "it": 141,
+     "cost": 0.0875,
+     "pf_soft": 0.926,
+     "rate": 0.5556
+    },
+    {
+     "it": 150,
+     "cost": 0.0875,
+     "pf_soft": 0.926,
+     "rate": 0.5555
+    }
+   ],
+   "soft_pf_first": 0.795,
+   "soft_pf_last": 0.926,
+   "exit_params": {
+    "thr": 0.8,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": 3.0,
+    "trail": 1.5,
+    "t": 0.68,
+    "pf": 1.136
+   },
+   "periods": {
+    "fit": {
+     "n": 207,
+     "win_pct": 52.17,
+     "pf": 1.136,
+     "net": 137.27,
+     "avg": 0.6632,
+     "max_dd": 162.92,
+     "gross_profit": 1148.92,
+     "gross_loss": 1011.65,
+     "t": 0.68,
+     "days": 17,
+     "green_days": 11,
+     "worst_day": -92.39,
+     "best_day": 58.79,
+     "gross_avg": 1.3687,
+     "cost_avg": 0.7056,
+     "long_share": 0.473
+    },
+    "same_month_unseen": {
+     "n": 76,
+     "win_pct": 42.11,
+     "pf": 0.645,
+     "net": -156.32,
+     "avg": -2.0568,
+     "max_dd": 176.28,
+     "gross_profit": 284.59,
+     "gross_loss": 440.91,
+     "t": -1.48,
+     "days": 7,
+     "green_days": 4,
+     "worst_day": -111.05,
+     "best_day": 19.84,
+     "gross_avg": -1.3412,
+     "cost_avg": 0.7156,
+     "long_share": 0.421
+    },
+    "2026-10": {
+     "n": 283,
+     "win_pct": 43.82,
+     "pf": 0.729,
+     "net": -377.91,
+     "avg": -1.3354,
+     "max_dd": 492.34,
+     "gross_profit": 1015.35,
+     "gross_loss": 1393.26,
+     "t": -2.18,
+     "days": 24,
+     "green_days": 7,
+     "worst_day": -85.46,
+     "best_day": 44.62,
+     "gross_avg": -0.75,
+     "cost_avg": 0.5854,
+     "long_share": 0.47
+    },
+    "2026-11": {
+     "n": 340,
+     "win_pct": 42.06,
+     "pf": 0.867,
+     "net": -241.08,
+     "avg": -0.709,
+     "max_dd": 371.49,
+     "gross_profit": 1567.2,
+     "gross_loss": 1808.28,
+     "t": -0.97,
+     "days": 25,
+     "green_days": 12,
+     "worst_day": -130.92,
+     "best_day": 104.37,
+     "gross_avg": -0.1656,
+     "cost_avg": 0.5435,
+     "long_share": 0.494
+    },
+    "2026-12": {
+     "n": 231,
+     "win_pct": 51.52,
+     "pf": 1.293,
+     "net": 298.79,
+     "avg": 1.2935,
+     "max_dd": 104.13,
+     "gross_profit": 1317.32,
+     "gross_loss": 1018.53,
+     "t": 1.5,
+     "days": 17,
+     "green_days": 14,
+     "worst_day": -64.8,
+     "best_day": 116.51,
+     "gross_avg": 1.822,
+     "cost_avg": 0.5285,
+     "long_share": 0.519
+    }
+   },
+   "oos": {
+    "n": 930,
+    "win_pct": 44.95,
+    "pf": 0.898,
+    "net": -476.52,
+    "avg": -0.5124,
+    "max_dd": 797.04,
+    "gross_profit": 4184.47,
+    "gross_loss": 4660.98,
+    "t": -1.26,
+    "pf_ci95": [
+     0.757,
+     1.079
+    ],
+    "gross_avg": 0.0542,
+    "cost_avg": 0.5666,
+    "random": {
+     "median_pf": 0.851,
+     "p95_pf": 0.97,
+     "p_value": 0.2353
+    }
+   }
+  },
+  {
+   "family": "cross",
+   "train": "2026-10",
+   "mode": "trend",
+   "windows": {
+    "mode": "trend",
+    "trends": 67,
+    "trends_caught": 62,
+    "median_trend_min": 227,
+    "median_trend_usd": 38.1,
+    "fires": 309,
+    "candidates": 90204,
+    "share_of_fit": 0.849
+   },
+   "theta": {
+    "uf": 147,
+    "us": 1593,
+    "ug": 120,
+    "ua": 300,
+    "w0": 1.415,
+    "w1": 1.203,
+    "w2": 1.014,
+    "b0": -0.338,
+    "b1": 1.459,
+    "b2": 1.401
+   },
+   "raw_theta": {
+    "uf": 4.9908541280009535,
+    "us": 7.373347554860751,
+    "ug": 4.786578854336654,
+    "ua": 5.704965949987384,
+    "w0": 1.414767517800802,
+    "w1": 1.2025867238992194,
+    "w2": 1.013612854041999,
+    "b0": -0.33766758960165427,
+    "b1": 1.459056703785822,
+    "b2": 1.4011632278958206
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.4052,
+     "pf_soft": 0.667,
+     "rate": 0.1982
+    },
+    {
+     "it": 11,
+     "cost": 0.2701,
+     "pf_soft": 0.767,
+     "rate": 0.5889
+    },
+    {
+     "it": 21,
+     "cost": 0.2603,
+     "pf_soft": 0.779,
+     "rate": 0.7607
+    },
+    {
+     "it": 31,
+     "cost": 0.2608,
+     "pf_soft": 0.78,
+     "rate": 0.7859
+    },
+    {
+     "it": 41,
+     "cost": 0.2587,
+     "pf_soft": 0.78,
+     "rate": 0.7644
+    },
+    {
+     "it": 51,
+     "cost": 0.2574,
+     "pf_soft": 0.779,
+     "rate": 0.7358
+    },
+    {
+     "it": 61,
+     "cost": 0.2571,
+     "pf_soft": 0.779,
+     "rate": 0.724
+    },
+    {
+     "it": 71,
+     "cost": 0.2571,
+     "pf_soft": 0.778,
+     "rate": 0.7173
+    },
+    {
+     "it": 81,
+     "cost": 0.257,
+     "pf_soft": 0.778,
+     "rate": 0.7218
+    },
+    {
+     "it": 91,
+     "cost": 0.2569,
+     "pf_soft": 0.779,
+     "rate": 0.7251
+    },
+    {
+     "it": 101,
+     "cost": 0.2569,
+     "pf_soft": 0.779,
+     "rate": 0.7259
+    },
+    {
+     "it": 111,
+     "cost": 0.2569,
+     "pf_soft": 0.779,
+     "rate": 0.7256
+    },
+    {
+     "it": 121,
+     "cost": 0.2569,
+     "pf_soft": 0.779,
+     "rate": 0.7244
+    },
+    {
+     "it": 131,
+     "cost": 0.2568,
+     "pf_soft": 0.779,
+     "rate": 0.726
+    },
+    {
+     "it": 141,
+     "cost": 0.2568,
+     "pf_soft": 0.779,
+     "rate": 0.7266
+    },
+    {
+     "it": 150,
+     "cost": 0.2568,
+     "pf_soft": 0.779,
+     "rate": 0.726
+    }
+   ],
+   "soft_pf_first": 0.667,
+   "soft_pf_last": 0.779,
+   "exit_params": {
+    "thr": 0.995385,
+    "hold": 1500,
+    "sl": 0.75,
+    "tp": null,
+    "trail": null,
+    "t": -0.06,
+    "pf": 0.981
+   },
+   "periods": {
+    "fit": {
+     "n": 67,
+     "win_pct": 44.78,
+     "pf": 0.981,
+     "net": -3.51,
+     "avg": -0.0524,
+     "max_dd": 48.92,
+     "gross_profit": 185.67,
+     "gross_loss": 189.18,
+     "t": -0.06,
+     "days": 15,
+     "green_days": 7,
+     "worst_day": -27.12,
+     "best_day": 23.47,
+     "gross_avg": 0.546,
+     "cost_avg": 0.5985,
+     "long_share": 0.463
+    },
+    "same_month_unseen": {
+     "n": 32,
+     "win_pct": 31.25,
+     "pf": 0.322,
+     "net": -78.76,
+     "avg": -2.4613,
+     "max_dd": 82.63,
+     "gross_profit": 37.42,
+     "gross_loss": 116.18,
+     "t": -2.71,
+     "days": 6,
+     "green_days": 0,
+     "worst_day": -25.18,
+     "best_day": -1.92,
+     "gross_avg": -1.9183,
+     "cost_avg": 0.543,
+     "long_share": 0.438
+    },
+    "2026-09": {
+     "n": 104,
+     "win_pct": 31.73,
+     "pf": 0.513,
+     "net": -231.28,
+     "avg": -2.2238,
+     "max_dd": 267.49,
+     "gross_profit": 243.38,
+     "gross_loss": 474.66,
+     "t": -2.72,
+     "days": 22,
+     "green_days": 5,
+     "worst_day": -48.9,
+     "best_day": 20.03,
+     "gross_avg": -1.5535,
+     "cost_avg": 0.6703,
+     "long_share": 0.49
+    },
+    "2026-11": {
+     "n": 139,
+     "win_pct": 38.85,
+     "pf": 0.862,
+     "net": -78.91,
+     "avg": -0.5677,
+     "max_dd": 146.5,
+     "gross_profit": 492.22,
+     "gross_loss": 571.12,
+     "t": -0.68,
+     "days": 23,
+     "green_days": 9,
+     "worst_day": -62.86,
+     "best_day": 49.02,
+     "gross_avg": -0.0412,
+     "cost_avg": 0.5264,
+     "long_share": 0.489
+    },
+    "2026-12": {
+     "n": 106,
+     "win_pct": 40.57,
+     "pf": 0.769,
+     "net": -93.42,
+     "avg": -0.8813,
+     "max_dd": 138.89,
+     "gross_profit": 311.84,
+     "gross_loss": 405.26,
+     "t": -1.02,
+     "days": 15,
+     "green_days": 6,
+     "worst_day": -33.27,
+     "best_day": 27.43,
+     "gross_avg": -0.3459,
+     "cost_avg": 0.5354,
+     "long_share": 0.566
+    }
+   },
+   "oos": {
+    "n": 381,
+    "win_pct": 36.75,
+    "pf": 0.692,
+    "net": -482.36,
+    "avg": -1.266,
+    "max_dd": 488.9,
+    "gross_profit": 1084.85,
+    "gross_loss": 1567.22,
+    "t": -2.79,
+    "pf_ci95": [
+     0.537,
+     0.908
+    ],
+    "gross_avg": -0.6964,
+    "cost_avg": 0.5696,
+    "random": {
+     "median_pf": 0.796,
+     "p95_pf": 1.01,
+     "p_value": 0.902
+    }
+   }
+  },
+  {
+   "family": "cross",
+   "train": "2026-11",
+   "mode": "trend",
+   "windows": {
+    "mode": "trend",
+    "trends": 88,
+    "trends_caught": 64,
+    "median_trend_min": 126,
+    "median_trend_usd": 43.6,
+    "fires": 348,
+    "candidates": 100747,
+    "share_of_fit": 0.858
+   },
+   "theta": {
+    "uf": 925,
+    "us": 20000,
+    "ug": 4345,
+    "ua": 10150,
+    "w0": -0.268,
+    "w1": -0.001,
+    "w2": 2.752,
+    "b0": -4.554,
+    "b1": 1.352,
+    "b2": 1.702
+   },
+   "raw_theta": {
+    "uf": 6.82949910461371,
+    "us": 9.903487552536127,
+    "ug": 8.376697006574075,
+    "ua": 9.225196474787358,
+    "w0": -0.2678535527174047,
+    "w1": -0.0011654984181852512,
+    "w2": 2.751543484434803,
+    "b0": -4.553639985841144,
+    "b1": 1.3522542063571499,
+    "b2": 1.7015160404355056
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": -0.0183,
+     "pf_soft": 1.018,
+     "rate": 0.2121
+    },
+    {
+     "it": 11,
+     "cost": -0.1233,
+     "pf_soft": 1.135,
+     "rate": 0.1961
+    },
+    {
+     "it": 21,
+     "cost": -0.1636,
+     "pf_soft": 1.191,
+     "rate": 0.2649
+    },
+    {
+     "it": 31,
+     "cost": -0.1678,
+     "pf_soft": 1.2,
+     "rate": 0.3032
+    },
+    {
+     "it": 41,
+     "cost": -0.1881,
+     "pf_soft": 1.225,
+     "rate": 0.3114
+    },
+    {
+     "it": 51,
+     "cost": -0.249,
+     "pf_soft": 1.307,
+     "rate": 0.3142
+    },
+    {
+     "it": 61,
+     "cost": -0.2593,
+     "pf_soft": 1.327,
+     "rate": 0.338
+    },
+    {
+     "it": 71,
+     "cost": -0.2698,
+     "pf_soft": 1.35,
+     "rate": 0.3203
+    },
+    {
+     "it": 81,
+     "cost": -0.2748,
+     "pf_soft": 1.368,
+     "rate": 0.2984
+    },
+    {
+     "it": 91,
+     "cost": -0.4369,
+     "pf_soft": 1.627,
+     "rate": 0.071
+    },
+    {
+     "it": 101,
+     "cost": -0.6059,
+     "pf_soft": 1.956,
+     "rate": 0.0617
+    },
+    {
+     "it": 111,
+     "cost": -0.6542,
+     "pf_soft": 2.074,
+     "rate": 0.0562
+    },
+    {
+     "it": 121,
+     "cost": -0.6654,
+     "pf_soft": 2.111,
+     "rate": 0.0722
+    },
+    {
+     "it": 131,
+     "cost": -0.6809,
+     "pf_soft": 2.158,
+     "rate": 0.0777
+    },
+    {
+     "it": 141,
+     "cost": -0.7081,
+     "pf_soft": 2.228,
+     "rate": 0.0777
+    },
+    {
+     "it": 150,
+     "cost": -0.7504,
+     "pf_soft": 2.331,
+     "rate": 0.0651
+    }
+   ],
+   "soft_pf_first": 1.018,
+   "soft_pf_last": 2.331,
+   "exit_params": {
+    "thr": 0.5,
+    "hold": 1500,
+    "sl": 0.75,
+    "tp": null,
+    "trail": null,
+    "t": 2.03,
+    "pf": 2.308
+   },
+   "periods": {
+    "fit": {
+     "n": 46,
+     "win_pct": 56.52,
+     "pf": 2.308,
+     "net": 132.04,
+     "avg": 2.8704,
+     "max_dd": 20.26,
+     "gross_profit": 232.99,
+     "gross_loss": 100.95,
+     "t": 2.03,
+     "days": 10,
+     "green_days": 7,
+     "worst_day": -20.26,
+     "best_day": 75.33,
+     "gross_avg": 3.4159,
+     "cost_avg": 0.5455,
+     "long_share": 0.413
+    },
+    "same_month_unseen": {
+     "n": 12,
+     "win_pct": 41.67,
+     "pf": 0.947,
+     "net": -1.66,
+     "avg": -0.138,
+     "max_dd": 20.89,
+     "gross_profit": 29.46,
+     "gross_loss": 31.12,
+     "t": -0.08,
+     "days": 3,
+     "green_days": 1,
+     "worst_day": -15.32,
+     "best_day": 16.76,
+     "gross_avg": 0.4723,
+     "cost_avg": 0.6103,
+     "long_share": 0.917
+    },
+    "2026-09": {
+     "n": 13,
+     "win_pct": 53.85,
+     "pf": 1.122,
+     "net": 4.58,
+     "avg": 0.3523,
+     "max_dd": 13.61,
+     "gross_profit": 41.98,
+     "gross_loss": 37.4,
+     "t": 0.16,
+     "days": 6,
+     "green_days": 3,
+     "worst_day": -7.68,
+     "best_day": 10.64,
+     "gross_avg": 0.9885,
+     "cost_avg": 0.6362,
+     "long_share": 0.692
+    },
+    "2026-10": {
+     "n": 29,
+     "win_pct": 37.93,
+     "pf": 0.626,
+     "net": -33.26,
+     "avg": -1.147,
+     "max_dd": 52.55,
+     "gross_profit": 55.69,
+     "gross_loss": 88.95,
+     "t": -1.06,
+     "days": 8,
+     "green_days": 2,
+     "worst_day": -14.94,
+     "best_day": 8.38,
+     "gross_avg": -0.5902,
+     "cost_avg": 0.5568,
+     "long_share": 0.69
+    },
+    "2026-12": {
+     "n": 61,
+     "win_pct": 45.9,
+     "pf": 1.435,
+     "net": 84.77,
+     "avg": 1.3897,
+     "max_dd": 32.21,
+     "gross_profit": 279.72,
+     "gross_loss": 194.95,
+     "t": 1.17,
+     "days": 8,
+     "green_days": 6,
+     "worst_day": -21.22,
+     "best_day": 35.32,
+     "gross_avg": 1.8776,
+     "cost_avg": 0.4879,
+     "long_share": 0.607
+    }
+   },
+   "oos": {
+    "n": 115,
+    "win_pct": 44.35,
+    "pf": 1.154,
+    "net": 54.43,
+    "avg": 0.4733,
+    "max_dd": 66.39,
+    "gross_profit": 406.85,
+    "gross_loss": 352.42,
+    "t": 0.63,
+    "pf_ci95": [
+     0.771,
+     1.502
+    ],
+    "gross_avg": 1.0081,
+    "cost_avg": 0.5348,
+    "random": {
+     "median_pf": 0.825,
+     "p95_pf": 1.206,
+     "p_value": 0.1176
+    }
+   }
+  },
+  {
+   "family": "breakout",
+   "train": "2026-09",
+   "mode": "trend",
+   "windows": {
+    "mode": "trend",
+    "trends": 93,
+    "trends_caught": 60,
+    "median_trend_min": 148,
+    "median_trend_usd": 43.4,
+    "fires": 4432,
+    "candidates": 67625,
+    "share_of_fit": 0.626
+   },
+   "theta": {
+    "u1": 536,
+    "ur": 2293,
+    "ud": 1698,
+    "w0": 4.449,
+    "b0": -1.104,
+    "b1": 7.038,
+    "b2": -3.112
+   },
+   "raw_theta": {
+    "u1": 6.284169405527769,
+    "ur": 7.737674139434049,
+    "ud": 7.437499180254053,
+    "w0": 4.4493435414390525,
+    "b0": -1.1039891094404017,
+    "b1": 7.038175248798649,
+    "b2": -3.1122170809536143
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.094,
+     "pf_soft": 0.91,
+     "rate": 0.071
+    },
+    {
+     "it": 11,
+     "cost": 0.0084,
+     "pf_soft": 0.994,
+     "rate": 0.0386
+    },
+    {
+     "it": 21,
+     "cost": -0.0894,
+     "pf_soft": 1.104,
+     "rate": 0.0296
+    },
+    {
+     "it": 31,
+     "cost": -0.1964,
+     "pf_soft": 1.24,
+     "rate": 0.0311
+    },
+    {
+     "it": 41,
+     "cost": -0.3264,
+     "pf_soft": 1.438,
+     "rate": 0.0293
+    },
+    {
+     "it": 51,
+     "cost": -0.4055,
+     "pf_soft": 1.586,
+     "rate": 0.0296
+    },
+    {
+     "it": 61,
+     "cost": -0.4476,
+     "pf_soft": 1.681,
+     "rate": 0.0297
+    },
+    {
+     "it": 71,
+     "cost": -0.4721,
+     "pf_soft": 1.748,
+     "rate": 0.0292
+    },
+    {
+     "it": 81,
+     "cost": -0.4853,
+     "pf_soft": 1.791,
+     "rate": 0.0291
+    },
+    {
+     "it": 91,
+     "cost": -0.4931,
+     "pf_soft": 1.824,
+     "rate": 0.029
+    },
+    {
+     "it": 101,
+     "cost": -0.4979,
+     "pf_soft": 1.847,
+     "rate": 0.0289
+    },
+    {
+     "it": 111,
+     "cost": -0.501,
+     "pf_soft": 1.865,
+     "rate": 0.0289
+    },
+    {
+     "it": 121,
+     "cost": -0.503,
+     "pf_soft": 1.879,
+     "rate": 0.0288
+    },
+    {
+     "it": 131,
+     "cost": -0.5043,
+     "pf_soft": 1.89,
+     "rate": 0.0288
+    },
+    {
+     "it": 141,
+     "cost": -0.5053,
+     "pf_soft": 1.899,
+     "rate": 0.0288
+    },
+    {
+     "it": 150,
+     "cost": -0.5058,
+     "pf_soft": 1.905,
+     "rate": 0.0288
+    }
+   ],
+   "soft_pf_first": 0.91,
+   "soft_pf_last": 1.905,
+   "exit_params": {
+    "thr": 0.254162,
+    "hold": 1500,
+    "sl": 1.5,
+    "tp": null,
+    "trail": 1.5,
+    "t": 0.52,
+    "pf": 1.193
+   },
+   "periods": {
+    "fit": {
+     "n": 75,
+     "win_pct": 45.33,
+     "pf": 1.193,
+     "net": 74.32,
+     "avg": 0.9909,
+     "max_dd": 104.37,
+     "gross_profit": 458.55,
+     "gross_loss": 384.23,
+     "t": 0.52,
+     "days": 19,
+     "green_days": 11,
+     "worst_day": -59.24,
+     "best_day": 46.96,
+     "gross_avg": 2.1605,
+     "cost_avg": 1.1697,
+     "long_share": 0.533
+    },
+    "same_month_unseen": {
+     "n": 30,
+     "win_pct": 50.0,
+     "pf": 0.755,
+     "net": -27.28,
+     "avg": -0.9093,
+     "max_dd": 66.79,
+     "gross_profit": 84.22,
+     "gross_loss": 111.5,
+     "t": -0.61,
+     "days": 7,
+     "green_days": 4,
+     "worst_day": -43.53,
+     "best_day": 12.72,
+     "gross_avg": -0.1962,
+     "cost_avg": 0.7132,
+     "long_share": 0.567
+    },
+    "2026-10": {
+     "n": 124,
+     "win_pct": 36.29,
+     "pf": 0.456,
+     "net": -339.51,
+     "avg": -2.738,
+     "max_dd": 357.04,
+     "gross_profit": 284.41,
+     "gross_loss": 623.92,
+     "t": -3.42,
+     "days": 26,
+     "green_days": 7,
+     "worst_day": -63.98,
+     "best_day": 29.06,
+     "gross_avg": -2.0544,
+     "cost_avg": 0.6836,
+     "long_share": 0.484
+    },
+    "2026-11": {
+     "n": 155,
+     "win_pct": 48.39,
+     "pf": 1.086,
+     "net": 52.91,
+     "avg": 0.3414,
+     "max_dd": 127.01,
+     "gross_profit": 669.06,
+     "gross_loss": 616.15,
+     "t": 0.39,
+     "days": 25,
+     "green_days": 14,
+     "worst_day": -57.2,
+     "best_day": 41.23,
+     "gross_avg": 0.9229,
+     "cost_avg": 0.5815,
+     "long_share": 0.555
+    },
+    "2026-12": {
+     "n": 89,
+     "win_pct": 50.56,
+     "pf": 1.123,
+     "net": 49.09,
+     "avg": 0.5516,
+     "max_dd": 64.88,
+     "gross_profit": 447.08,
+     "gross_loss": 398.0,
+     "t": 0.4,
+     "days": 17,
+     "green_days": 8,
+     "worst_day": -30.25,
+     "best_day": 69.13,
+     "gross_avg": 1.1132,
+     "cost_avg": 0.5616,
+     "long_share": 0.461
+    }
+   },
+   "oos": {
+    "n": 398,
+    "win_pct": 45.23,
+    "pf": 0.849,
+    "net": -264.79,
+    "avg": -0.6653,
+    "max_dd": 428.27,
+    "gross_profit": 1484.77,
+    "gross_loss": 1749.56,
+    "t": -1.24,
+    "pf_ci95": [
+     0.657,
+     1.108
+    ],
+    "gross_avg": -0.0465,
+    "cost_avg": 0.6188,
+    "random": {
+     "median_pf": 0.816,
+     "p95_pf": 1.108,
+     "p_value": 0.2941
+    }
+   }
+  },
+  {
+   "family": "breakout",
+   "train": "2026-09",
+   "mode": "month",
+   "windows": {
+    "mode": "month",
+    "candidates": 107998,
+    "share_of_fit": 1.0
+   },
+   "theta": {
+    "u1": 636,
+    "ur": 2037,
+    "ud": 1696,
+    "w0": 4.12,
+    "b0": -1.053,
+    "b1": 6.726,
+    "b2": -2.431
+   },
+   "raw_theta": {
+    "u1": 6.455219175176135,
+    "ur": 7.619363640164349,
+    "ud": 7.435882312791283,
+    "w0": 4.1199994412951435,
+    "b0": -1.0527114011423375,
+    "b1": 6.7256439013697715,
+    "b2": -2.4306189939182423
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.1387,
+     "pf_soft": 0.87,
+     "rate": 0.0687
+    },
+    {
+     "it": 11,
+     "cost": 0.0769,
+     "pf_soft": 0.928,
+     "rate": 0.042
+    },
+    {
+     "it": 21,
+     "cost": 0.0182,
+     "pf_soft": 0.992,
+     "rate": 0.0301
+    },
+    {
+     "it": 31,
+     "cost": -0.0525,
+     "pf_soft": 1.075,
+     "rate": 0.0329
+    },
+    {
+     "it": 41,
+     "cost": -0.1431,
+     "pf_soft": 1.195,
+     "rate": 0.0299
+    },
+    {
+     "it": 51,
+     "cost": -0.2034,
+     "pf_soft": 1.292,
+     "rate": 0.0293
+    },
+    {
+     "it": 61,
+     "cost": -0.2399,
+     "pf_soft": 1.366,
+     "rate": 0.0287
+    },
+    {
+     "it": 71,
+     "cost": -0.2559,
+     "pf_soft": 1.41,
+     "rate": 0.0283
+    },
+    {
+     "it": 81,
+     "cost": -0.2637,
+     "pf_soft": 1.435,
+     "rate": 0.0284
+    },
+    {
+     "it": 91,
+     "cost": -0.2673,
+     "pf_soft": 1.452,
+     "rate": 0.0285
+    },
+    {
+     "it": 101,
+     "cost": -0.269,
+     "pf_soft": 1.463,
+     "rate": 0.0283
+    },
+    {
+     "it": 111,
+     "cost": -0.2699,
+     "pf_soft": 1.469,
+     "rate": 0.0283
+    },
+    {
+     "it": 121,
+     "cost": -0.2704,
+     "pf_soft": 1.474,
+     "rate": 0.0283
+    },
+    {
+     "it": 131,
+     "cost": -0.2707,
+     "pf_soft": 1.476,
+     "rate": 0.0283
+    },
+    {
+     "it": 141,
+     "cost": -0.2708,
+     "pf_soft": 1.478,
+     "rate": 0.0283
+    },
+    {
+     "it": 150,
+     "cost": -0.2708,
+     "pf_soft": 1.48,
+     "rate": 0.0283
+    }
+   ],
+   "soft_pf_first": 0.87,
+   "soft_pf_last": 1.48,
+   "exit_params": {
+    "thr": 0.268603,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": null,
+    "trail": null,
+    "t": 0.58,
+    "pf": 1.254
+   },
+   "periods": {
+    "fit": {
+     "n": 53,
+     "win_pct": 56.6,
+     "pf": 1.254,
+     "net": 90.84,
+     "avg": 1.7139,
+     "max_dd": 185.79,
+     "gross_profit": 449.16,
+     "gross_loss": 358.32,
+     "t": 0.58,
+     "days": 19,
+     "green_days": 13,
+     "worst_day": -90.45,
+     "best_day": 49.22,
+     "gross_avg": 2.7433,
+     "cost_avg": 1.0294,
+     "long_share": 0.528
+    },
+    "same_month_unseen": {
+     "n": 24,
+     "win_pct": 58.33,
+     "pf": 1.245,
+     "net": 31.17,
+     "avg": 1.2987,
+     "max_dd": 38.66,
+     "gross_profit": 158.65,
+     "gross_loss": 127.48,
+     "t": 0.46,
+     "days": 7,
+     "green_days": 5,
+     "worst_day": -22.28,
+     "best_day": 16.1,
+     "gross_avg": 2.0373,
+     "cost_avg": 0.7385,
+     "long_share": 0.458
+    },
+    "2026-10": {
+     "n": 84,
+     "win_pct": 35.71,
+     "pf": 0.42,
+     "net": -370.43,
+     "avg": -4.4099,
+     "max_dd": 387.03,
+     "gross_profit": 268.22,
+     "gross_loss": 638.65,
+     "t": -3.21,
+     "days": 26,
+     "green_days": 8,
+     "worst_day": -65.49,
+     "best_day": 29.3,
+     "gross_avg": -3.699,
+     "cost_avg": 0.711,
+     "long_share": 0.488
+    },
+    "2026-11": {
+     "n": 106,
+     "win_pct": 40.57,
+     "pf": 0.917,
+     "net": -67.96,
+     "avg": -0.6411,
+     "max_dd": 226.46,
+     "gross_profit": 746.98,
+     "gross_loss": 814.94,
+     "t": -0.36,
+     "days": 25,
+     "green_days": 12,
+     "worst_day": -80.71,
+     "best_day": 63.77,
+     "gross_avg": -0.0699,
+     "cost_avg": 0.5712,
+     "long_share": 0.557
+    },
+    "2026-12": {
+     "n": 64,
+     "win_pct": 48.44,
+     "pf": 0.775,
+     "net": -109.35,
+     "avg": -1.7086,
+     "max_dd": 197.28,
+     "gross_profit": 377.3,
+     "gross_loss": 486.64,
+     "t": -0.81,
+     "days": 17,
+     "green_days": 8,
+     "worst_day": -68.43,
+     "best_day": 36.47,
+     "gross_avg": -1.0967,
+     "cost_avg": 0.6119,
+     "long_share": 0.484
+    }
+   },
+   "oos": {
+    "n": 278,
+    "win_pct": 42.45,
+    "pf": 0.75,
+    "net": -516.57,
+    "avg": -1.8582,
+    "max_dd": 628.04,
+    "gross_profit": 1551.14,
+    "gross_loss": 2067.71,
+    "t": -1.92,
+    "pf_ci95": [
+     0.581,
+     0.97
+    ],
+    "gross_avg": -1.2209,
+    "cost_avg": 0.6373,
+    "random": {
+     "median_pf": 0.852,
+     "p95_pf": 1.157,
+     "p_value": 0.8235
+    }
+   }
+  },
+  {
+   "family": "breakout",
+   "train": "2026-10",
+   "mode": "trend",
+   "windows": {
+    "mode": "trend",
+    "trends": 67,
+    "trends_caught": 27,
+    "median_trend_min": 227,
+    "median_trend_usd": 38.1,
+    "fires": 1616,
+    "candidates": 30056,
+    "share_of_fit": 0.282
+   },
+   "theta": {
+    "u1": 22,
+    "ur": 1206,
+    "ud": 51,
+    "w0": 1.289,
+    "b0": -0.646,
+    "b1": 2.63,
+    "b2": 2.137
+   },
+   "raw_theta": {
+    "u1": 3.0812437596297153,
+    "ur": 7.09528724187539,
+    "ud": 3.9308408361302223,
+    "w0": 1.2889840032987432,
+    "b0": -0.6462023920573282,
+    "b1": 2.6302775045990425,
+    "b2": 2.1366335177317044
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.2712,
+     "pf_soft": 0.762,
+     "rate": 0.0836
+    },
+    {
+     "it": 11,
+     "cost": 0.1583,
+     "pf_soft": 0.856,
+     "rate": 0.2168
+    },
+    {
+     "it": 21,
+     "cost": 0.1562,
+     "pf_soft": 0.86,
+     "rate": 0.3033
+    },
+    {
+     "it": 31,
+     "cost": 0.1555,
+     "pf_soft": 0.862,
+     "rate": 0.3072
+    },
+    {
+     "it": 41,
+     "cost": 0.1524,
+     "pf_soft": 0.864,
+     "rate": 0.2772
+    },
+    {
+     "it": 51,
+     "cost": 0.1509,
+     "pf_soft": 0.865,
+     "rate": 0.2447
+    },
+    {
+     "it": 61,
+     "cost": 0.1509,
+     "pf_soft": 0.865,
+     "rate": 0.2321
+    },
+    {
+     "it": 71,
+     "cost": 0.1506,
+     "pf_soft": 0.865,
+     "rate": 0.2361
+    },
+    {
+     "it": 81,
+     "cost": 0.1505,
+     "pf_soft": 0.865,
+     "rate": 0.2389
+    },
+    {
+     "it": 91,
+     "cost": 0.1503,
+     "pf_soft": 0.865,
+     "rate": 0.2357
+    },
+    {
+     "it": 101,
+     "cost": 0.1502,
+     "pf_soft": 0.866,
+     "rate": 0.2323
+    },
+    {
+     "it": 111,
+     "cost": 0.1502,
+     "pf_soft": 0.866,
+     "rate": 0.2313
+    },
+    {
+     "it": 121,
+     "cost": 0.1501,
+     "pf_soft": 0.866,
+     "rate": 0.2308
+    },
+    {
+     "it": 131,
+     "cost": 0.1501,
+     "pf_soft": 0.866,
+     "rate": 0.23
+    },
+    {
+     "it": 141,
+     "cost": 0.15,
+     "pf_soft": 0.866,
+     "rate": 0.2294
+    },
+    {
+     "it": 150,
+     "cost": 0.15,
+     "pf_soft": 0.866,
+     "rate": 0.2292
+    }
+   ],
+   "soft_pf_first": 0.762,
+   "soft_pf_last": 0.866,
+   "exit_params": {
+    "thr": 0.65,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": null,
+    "trail": null,
+    "t": -0.33,
+    "pf": 0.945
+   },
+   "periods": {
+    "fit": {
+     "n": 241,
+     "win_pct": 47.72,
+     "pf": 0.945,
+     "net": -59.03,
+     "avg": -0.2449,
+     "max_dd": 230.16,
+     "gross_profit": 1015.6,
+     "gross_loss": 1074.63,
+     "t": -0.33,
+     "days": 19,
+     "green_days": 8,
+     "worst_day": -122.28,
+     "best_day": 79.13,
+     "gross_avg": 0.3686,
+     "cost_avg": 0.6135,
+     "long_share": 0.531
+    },
+    "same_month_unseen": {
+     "n": 91,
+     "win_pct": 37.36,
+     "pf": 0.45,
+     "net": -312.16,
+     "avg": -3.4304,
+     "max_dd": 319.57,
+     "gross_profit": 255.43,
+     "gross_loss": 567.59,
+     "t": -2.93,
+     "days": 7,
+     "green_days": 2,
+     "worst_day": -120.18,
+     "best_day": 41.38,
+     "gross_avg": -2.8315,
+     "cost_avg": 0.5989,
+     "long_share": 0.604
+    },
+    "2026-09": {
+     "n": 330,
+     "win_pct": 48.79,
+     "pf": 0.928,
+     "net": -140.13,
+     "avg": -0.4246,
+     "max_dd": 527.71,
+     "gross_profit": 1799.09,
+     "gross_loss": 1939.23,
+     "t": -0.51,
+     "days": 26,
+     "green_days": 14,
+     "worst_day": -118.01,
+     "best_day": 84.33,
+     "gross_avg": 0.3031,
+     "cost_avg": 0.7278,
+     "long_share": 0.491
+    },
+    "2026-11": {
+     "n": 377,
+     "win_pct": 41.91,
+     "pf": 0.842,
+     "net": -340.39,
+     "avg": -0.9029,
+     "max_dd": 526.74,
+     "gross_profit": 1812.53,
+     "gross_loss": 2152.92,
+     "t": -1.24,
+     "days": 25,
+     "green_days": 9,
+     "worst_day": -92.23,
+     "best_day": 61.14,
+     "gross_avg": -0.3504,
+     "cost_avg": 0.5525,
+     "long_share": 0.512
+    },
+    "2026-12": {
+     "n": 264,
+     "win_pct": 49.62,
+     "pf": 0.887,
+     "net": -156.46,
+     "avg": -0.5927,
+     "max_dd": 455.89,
+     "gross_profit": 1225.79,
+     "gross_loss": 1382.25,
+     "t": -0.7,
+     "days": 17,
+     "green_days": 7,
+     "worst_day": -193.46,
+     "best_day": 191.78,
+     "gross_avg": -0.0623,
+     "cost_avg": 0.5304,
+     "long_share": 0.523
+    }
+   },
+   "oos": {
+    "n": 1062,
+    "win_pct": 45.57,
+    "pf": 0.843,
+    "net": -949.15,
+    "avg": -0.8937,
+    "max_dd": 972.17,
+    "gross_profit": 5092.84,
+    "gross_loss": 6041.99,
+    "t": -2.05,
+    "pf_ci95": [
+     0.718,
+     1.002
+    ],
+    "gross_avg": -0.2883,
+    "cost_avg": 0.6055,
+    "random": {
+     "median_pf": 0.875,
+     "p95_pf": 1.066,
+     "p_value": 0.7059
+    }
+   }
+  },
+  {
+   "family": "breakout",
+   "train": "2026-11",
+   "mode": "trend",
+   "windows": {
+    "mode": "trend",
+    "trends": 88,
+    "trends_caught": 57,
+    "median_trend_min": 126,
+    "median_trend_usd": 43.6,
+    "fires": 4931,
+    "candidates": 55738,
+    "share_of_fit": 0.478
+   },
+   "theta": {
+    "u1": 326,
+    "ur": 5082,
+    "ud": 102,
+    "w0": 1.419,
+    "b0": 0.815,
+    "b1": 3.074,
+    "b2": -2.896
+   },
+   "raw_theta": {
+    "u1": 5.785738492494764,
+    "ur": 8.533430450324051,
+    "ud": 4.625033237269194,
+    "w0": 1.4194366639957088,
+    "b0": 0.8153641086592894,
+    "b1": 3.07439247724051,
+    "b2": -2.8961790410364867
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.1059,
+     "pf_soft": 0.899,
+     "rate": 0.0855
+    },
+    {
+     "it": 11,
+     "cost": 0.069,
+     "pf_soft": 0.936,
+     "rate": 0.1361
+    },
+    {
+     "it": 21,
+     "cost": 0.0567,
+     "pf_soft": 0.951,
+     "rate": 0.117
+    },
+    {
+     "it": 31,
+     "cost": 0.053,
+     "pf_soft": 0.957,
+     "rate": 0.1332
+    },
+    {
+     "it": 41,
+     "cost": 0.0506,
+     "pf_soft": 0.96,
+     "rate": 0.123
+    },
+    {
+     "it": 51,
+     "cost": 0.049,
+     "pf_soft": 0.963,
+     "rate": 0.1213
+    },
+    {
+     "it": 61,
+     "cost": 0.047,
+     "pf_soft": 0.967,
+     "rate": 0.118
+    },
+    {
+     "it": 71,
+     "cost": 0.0431,
+     "pf_soft": 0.974,
+     "rate": 0.1134
+    },
+    {
+     "it": 81,
+     "cost": 0.0289,
+     "pf_soft": 0.995,
+     "rate": 0.1035
+    },
+    {
+     "it": 91,
+     "cost": 0.0187,
+     "pf_soft": 1.015,
+     "rate": 0.1004
+    },
+    {
+     "it": 101,
+     "cost": 0.0032,
+     "pf_soft": 1.039,
+     "rate": 0.0868
+    },
+    {
+     "it": 111,
+     "cost": -0.0015,
+     "pf_soft": 1.055,
+     "rate": 0.0962
+    },
+    {
+     "it": 121,
+     "cost": -0.0038,
+     "pf_soft": 1.058,
+     "rate": 0.0815
+    },
+    {
+     "it": 131,
+     "cost": -0.004,
+     "pf_soft": 1.057,
+     "rate": 0.0811
+    },
+    {
+     "it": 141,
+     "cost": -0.0044,
+     "pf_soft": 1.059,
+     "rate": 0.0809
+    },
+    {
+     "it": 150,
+     "cost": -0.0044,
+     "pf_soft": 1.059,
+     "rate": 0.082
+    }
+   ],
+   "soft_pf_first": 0.899,
+   "soft_pf_last": 1.059,
+   "exit_params": {
+    "thr": 0.526206,
+    "hold": 1500,
+    "sl": 1.5,
+    "tp": null,
+    "trail": null,
+    "t": 0.84,
+    "pf": 1.215
+   },
+   "periods": {
+    "fit": {
+     "n": 131,
+     "win_pct": 44.27,
+     "pf": 1.215,
+     "net": 106.45,
+     "avg": 0.8126,
+     "max_dd": 50.87,
+     "gross_profit": 602.13,
+     "gross_loss": 495.68,
+     "t": 0.84,
+     "days": 18,
+     "green_days": 9,
+     "worst_day": -26.83,
+     "best_day": 58.16,
+     "gross_avg": 1.4728,
+     "cost_avg": 0.6602,
+     "long_share": 0.58
+    },
+    "same_month_unseen": {
+     "n": 56,
+     "win_pct": 48.21,
+     "pf": 1.341,
+     "net": 82.68,
+     "avg": 1.4764,
+     "max_dd": 44.43,
+     "gross_profit": 325.1,
+     "gross_loss": 242.42,
+     "t": 0.79,
+     "days": 7,
+     "green_days": 5,
+     "worst_day": -44.43,
+     "best_day": 49.92,
+     "gross_avg": 2.0044,
+     "cost_avg": 0.528,
+     "long_share": 0.518
+    },
+    "2026-09": {
+     "n": 152,
+     "win_pct": 44.74,
+     "pf": 0.918,
+     "net": -59.24,
+     "avg": -0.3897,
+     "max_dd": 159.64,
+     "gross_profit": 660.64,
+     "gross_loss": 719.88,
+     "t": -0.39,
+     "days": 25,
+     "green_days": 10,
+     "worst_day": -59.31,
+     "best_day": 69.25,
+     "gross_avg": 0.4483,
+     "cost_avg": 0.838,
+     "long_share": 0.553
+    },
+    "2026-10": {
+     "n": 195,
+     "win_pct": 32.31,
+     "pf": 0.38,
+     "net": -609.01,
+     "avg": -3.1231,
+     "max_dd": 621.04,
+     "gross_profit": 373.03,
+     "gross_loss": 982.04,
+     "t": -5.02,
+     "days": 26,
+     "green_days": 3,
+     "worst_day": -72.61,
+     "best_day": 11.32,
+     "gross_avg": -2.4714,
+     "cost_avg": 0.6518,
+     "long_share": 0.544
+    },
+    "2026-12": {
+     "n": 118,
+     "win_pct": 47.46,
+     "pf": 1.004,
+     "net": 2.33,
+     "avg": 0.0198,
+     "max_dd": 109.76,
+     "gross_profit": 523.43,
+     "gross_loss": 521.1,
+     "t": 0.02,
+     "days": 17,
+     "green_days": 10,
+     "worst_day": -46.75,
+     "best_day": 49.5,
+     "gross_avg": 0.5721,
+     "cost_avg": 0.5524,
+     "long_share": 0.525
+    }
+   },
+   "oos": {
+    "n": 521,
+    "win_pct": 41.07,
+    "pf": 0.763,
+    "net": -583.24,
+    "avg": -1.1195,
+    "max_dd": 780.81,
+    "gross_profit": 1882.2,
+    "gross_loss": 2465.44,
+    "t": -2.25,
+    "pf_ci95": [
+     0.605,
+     0.947
+    ],
+    "gross_avg": -0.4492,
+    "cost_avg": 0.6703,
+    "random": {
+     "median_pf": 0.854,
+     "p95_pf": 0.997,
+     "p_value": 0.7255
+    }
+   }
+  },
+  {
+   "family": "snapback",
+   "train": "2026-09",
+   "mode": "trend",
+   "windows": {
+    "mode": "trend",
+    "trends": 93,
+    "trends_caught": 34,
+    "median_trend_min": 148,
+    "median_trend_usd": 43.4,
+    "fires": 175,
+    "candidates": 37114,
+    "share_of_fit": 0.341
+   },
+   "theta": {
+    "uj": 5,
+    "um": 217,
+    "w0": 0.851,
+    "b0": -2.022,
+    "b1": 0.894,
+    "b2": 3.287
+   },
+   "raw_theta": {
+    "uj": 1.6094379124341003,
+    "um": 5.377863173595298,
+    "w0": 0.8512178736594821,
+    "b0": -2.0223018773652575,
+    "b1": 0.8944248723088519,
+    "b2": 3.2873187614215675
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.4965,
+     "pf_soft": 0.669,
+     "rate": 0.0208
+    },
+    {
+     "it": 11,
+     "cost": 0.3606,
+     "pf_soft": 0.698,
+     "rate": 0.0479
+    },
+    {
+     "it": 21,
+     "cost": 0.3572,
+     "pf_soft": 0.701,
+     "rate": 0.0516
+    },
+    {
+     "it": 31,
+     "cost": 0.3436,
+     "pf_soft": 0.711,
+     "rate": 0.0409
+    },
+    {
+     "it": 41,
+     "cost": 0.3331,
+     "pf_soft": 0.719,
+     "rate": 0.0291
+    },
+    {
+     "it": 51,
+     "cost": 0.3313,
+     "pf_soft": 0.721,
+     "rate": 0.0319
+    },
+    {
+     "it": 61,
+     "cost": 0.329,
+     "pf_soft": 0.723,
+     "rate": 0.0294
+    },
+    {
+     "it": 71,
+     "cost": 0.328,
+     "pf_soft": 0.724,
+     "rate": 0.0301
+    },
+    {
+     "it": 81,
+     "cost": 0.3259,
+     "pf_soft": 0.726,
+     "rate": 0.0297
+    },
+    {
+     "it": 91,
+     "cost": 0.3232,
+     "pf_soft": 0.729,
+     "rate": 0.0292
+    },
+    {
+     "it": 101,
+     "cost": 0.3207,
+     "pf_soft": 0.733,
+     "rate": 0.0291
+    },
+    {
+     "it": 111,
+     "cost": 0.3178,
+     "pf_soft": 0.736,
+     "rate": 0.0291
+    },
+    {
+     "it": 121,
+     "cost": 0.3162,
+     "pf_soft": 0.739,
+     "rate": 0.0292
+    },
+    {
+     "it": 131,
+     "cost": 0.3153,
+     "pf_soft": 0.74,
+     "rate": 0.0291
+    },
+    {
+     "it": 141,
+     "cost": 0.315,
+     "pf_soft": 0.74,
+     "rate": 0.0293
+    },
+    {
+     "it": 150,
+     "cost": 0.3148,
+     "pf_soft": 0.74,
+     "rate": 0.0293
+    }
+   ],
+   "soft_pf_first": 0.669,
+   "soft_pf_last": 0.74,
+   "exit_params": {
+    "thr": 0.8,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": null,
+    "trail": 1.5,
+    "t": 1.13,
+    "pf": 1.516
+   },
+   "periods": {
+    "fit": {
+     "n": 67,
+     "win_pct": 56.72,
+     "pf": 1.516,
+     "net": 169.62,
+     "avg": 2.5316,
+     "max_dd": 146.23,
+     "gross_profit": 498.33,
+     "gross_loss": 328.71,
+     "t": 1.13,
+     "days": 18,
+     "green_days": 11,
+     "worst_day": -78.44,
+     "best_day": 153.31,
+     "gross_avg": 3.3153,
+     "cost_avg": 0.7837,
+     "long_share": 0.433
+    },
+    "same_month_unseen": {
+     "n": 21,
+     "win_pct": 52.38,
+     "pf": 1.065,
+     "net": 5.81,
+     "avg": 0.2767,
+     "max_dd": 68.71,
+     "gross_profit": 94.83,
+     "gross_loss": 89.02,
+     "t": 0.11,
+     "days": 7,
+     "green_days": 3,
+     "worst_day": -37.12,
+     "best_day": 38.31,
+     "gross_avg": 0.9869,
+     "cost_avg": 0.7102,
+     "long_share": 0.381
+    },
+    "2026-10": {
+     "n": 93,
+     "win_pct": 59.14,
+     "pf": 1.315,
+     "net": 120.27,
+     "avg": 1.2932,
+     "max_dd": 146.61,
+     "gross_profit": 501.78,
+     "gross_loss": 381.52,
+     "t": 0.95,
+     "days": 25,
+     "green_days": 17,
+     "worst_day": -71.73,
+     "best_day": 53.26,
+     "gross_avg": 1.9047,
+     "cost_avg": 0.6115,
+     "long_share": 0.409
+    },
+    "2026-11": {
+     "n": 123,
+     "win_pct": 47.15,
+     "pf": 0.72,
+     "net": -270.56,
+     "avg": -2.1997,
+     "max_dd": 298.5,
+     "gross_profit": 696.73,
+     "gross_loss": 967.3,
+     "t": -1.46,
+     "days": 25,
+     "green_days": 10,
+     "worst_day": -100.44,
+     "best_day": 59.53,
+     "gross_avg": -1.597,
+     "cost_avg": 0.6027,
+     "long_share": 0.382
+    },
+    "2026-12": {
+     "n": 74,
+     "win_pct": 47.3,
+     "pf": 1.092,
+     "net": 43.43,
+     "avg": 0.5869,
+     "max_dd": 99.63,
+     "gross_profit": 514.83,
+     "gross_loss": 471.4,
+     "t": 0.27,
+     "days": 17,
+     "green_days": 10,
+     "worst_day": -46.81,
+     "best_day": 41.93,
+     "gross_avg": 1.1393,
+     "cost_avg": 0.5524,
+     "long_share": 0.554
+    }
+   },
+   "oos": {
+    "n": 311,
+    "win_pct": 51.13,
+    "pf": 0.947,
+    "net": -101.06,
+    "avg": -0.3249,
+    "max_dd": 298.5,
+    "gross_profit": 1808.18,
+    "gross_loss": 1909.23,
+    "t": -0.36,
+    "pf_ci95": [
+     0.714,
+     1.236
+    ],
+    "gross_avg": 0.2757,
+    "cost_avg": 0.6006,
+    "random": {
+     "median_pf": 0.901,
+     "p95_pf": 1.189,
+     "p_value": 0.4314
+    }
+   }
+  },
+  {
+   "family": "snapback",
+   "train": "2026-09",
+   "mode": "month",
+   "windows": {
+    "mode": "month",
+    "candidates": 108262,
+    "share_of_fit": 1.0
+   },
+   "theta": {
+    "uj": 5,
+    "um": 95,
+    "w0": 1.002,
+    "b0": -2.184,
+    "b1": 1.656,
+    "b2": 1.807
+   },
+   "raw_theta": {
+    "uj": 1.621933544751953,
+    "um": 4.549751397599577,
+    "w0": 1.0020377538405008,
+    "b0": -2.183579332088882,
+    "b1": 1.6563277453947076,
+    "b2": 1.8066015449440436
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.5939,
+     "pf_soft": 0.614,
+     "rate": 0.0202
+    },
+    {
+     "it": 11,
+     "cost": 0.4741,
+     "pf_soft": 0.623,
+     "rate": 0.0468
+    },
+    {
+     "it": 21,
+     "cost": 0.4742,
+     "pf_soft": 0.624,
+     "rate": 0.0486
+    },
+    {
+     "it": 31,
+     "cost": 0.4666,
+     "pf_soft": 0.628,
+     "rate": 0.0389
+    },
+    {
+     "it": 41,
+     "cost": 0.4606,
+     "pf_soft": 0.634,
+     "rate": 0.0284
+    },
+    {
+     "it": 51,
+     "cost": 0.4584,
+     "pf_soft": 0.633,
+     "rate": 0.0314
+    },
+    {
+     "it": 61,
+     "cost": 0.4564,
+     "pf_soft": 0.635,
+     "rate": 0.0291
+    },
+    {
+     "it": 71,
+     "cost": 0.4557,
+     "pf_soft": 0.636,
+     "rate": 0.0291
+    },
+    {
+     "it": 81,
+     "cost": 0.455,
+     "pf_soft": 0.636,
+     "rate": 0.0294
+    },
+    {
+     "it": 91,
+     "cost": 0.4547,
+     "pf_soft": 0.636,
+     "rate": 0.0295
+    },
+    {
+     "it": 101,
+     "cost": 0.4544,
+     "pf_soft": 0.637,
+     "rate": 0.0295
+    },
+    {
+     "it": 111,
+     "cost": 0.4542,
+     "pf_soft": 0.637,
+     "rate": 0.0295
+    },
+    {
+     "it": 121,
+     "cost": 0.454,
+     "pf_soft": 0.637,
+     "rate": 0.0295
+    },
+    {
+     "it": 131,
+     "cost": 0.4539,
+     "pf_soft": 0.637,
+     "rate": 0.0295
+    },
+    {
+     "it": 141,
+     "cost": 0.4538,
+     "pf_soft": 0.637,
+     "rate": 0.0295
+    },
+    {
+     "it": 150,
+     "cost": 0.4537,
+     "pf_soft": 0.638,
+     "rate": 0.0294
+    }
+   ],
+   "soft_pf_first": 0.614,
+   "soft_pf_last": 0.638,
+   "exit_params": {
+    "thr": 0.8,
+    "hold": 1500,
+    "sl": 1.5,
+    "tp": 3.0,
+    "trail": null,
+    "t": 1.09,
+    "pf": 1.377
+   },
+   "periods": {
+    "fit": {
+     "n": 105,
+     "win_pct": 47.62,
+     "pf": 1.377,
+     "net": 153.6,
+     "avg": 1.4629,
+     "max_dd": 111.12,
+     "gross_profit": 560.7,
+     "gross_loss": 407.09,
+     "t": 1.09,
+     "days": 18,
+     "green_days": 11,
+     "worst_day": -45.88,
+     "best_day": 85.58,
+     "gross_avg": 2.2935,
+     "cost_avg": 0.8306,
+     "long_share": 0.533
+    },
+    "same_month_unseen": {
+     "n": 36,
+     "win_pct": 47.22,
+     "pf": 1.094,
+     "net": 10.34,
+     "avg": 0.2872,
+     "max_dd": 38.85,
+     "gross_profit": 120.23,
+     "gross_loss": 109.89,
+     "t": 0.19,
+     "days": 7,
+     "green_days": 4,
+     "worst_day": -31.71,
+     "best_day": 19.63,
+     "gross_avg": 0.9994,
+     "cost_avg": 0.7122,
+     "long_share": 0.583
+    },
+    "2026-10": {
+     "n": 131,
+     "win_pct": 48.85,
+     "pf": 1.015,
+     "net": 6.84,
+     "avg": 0.0522,
+     "max_dd": 107.08,
+     "gross_profit": 477.82,
+     "gross_loss": 470.98,
+     "t": 0.06,
+     "days": 26,
+     "green_days": 11,
+     "worst_day": -35.02,
+     "best_day": 36.96,
+     "gross_avg": 0.6884,
+     "cost_avg": 0.6362,
+     "long_share": 0.557
+    },
+    "2026-11": {
+     "n": 183,
+     "win_pct": 41.53,
+     "pf": 0.629,
+     "net": -339.65,
+     "avg": -1.856,
+     "max_dd": 369.4,
+     "gross_profit": 576.12,
+     "gross_loss": 915.78,
+     "t": -2.38,
+     "days": 25,
+     "green_days": 6,
+     "worst_day": -50.31,
+     "best_day": 42.97,
+     "gross_avg": -1.2623,
+     "cost_avg": 0.5937,
+     "long_share": 0.486
+    },
+    "2026-12": {
+     "n": 130,
+     "win_pct": 43.85,
+     "pf": 0.694,
+     "net": -173.87,
+     "avg": -1.3375,
+     "max_dd": 219.87,
+     "gross_profit": 394.01,
+     "gross_loss": 567.88,
+     "t": -1.47,
+     "days": 17,
+     "green_days": 6,
+     "worst_day": -60.58,
+     "best_day": 48.67,
+     "gross_avg": -0.7879,
+     "cost_avg": 0.5495,
+     "long_share": 0.538
+    }
+   },
+   "oos": {
+    "n": 480,
+    "win_pct": 44.58,
+    "pf": 0.76,
+    "net": -496.34,
+    "avg": -1.034,
+    "max_dd": 554.4,
+    "gross_profit": 1568.19,
+    "gross_loss": 2064.52,
+    "t": -2.24,
+    "pf_ci95": [
+     0.605,
+     0.95
+    ],
+    "gross_avg": -0.4318,
+    "cost_avg": 0.6022,
+    "random": {
+     "median_pf": 0.844,
+     "p95_pf": 1.023,
+     "p_value": 0.7451
+    }
+   }
+  },
+  {
+   "family": "snapback",
+   "train": "2026-10",
+   "mode": "trend",
+   "windows": {
+    "mode": "trend",
+    "trends": 67,
+    "trends_caught": 17,
+    "median_trend_min": 227,
+    "median_trend_usd": 38.1,
+    "fires": 63,
+    "candidates": 23442,
+    "share_of_fit": 0.22
+   },
+   "theta": {
+    "uj": 12,
+    "um": 42,
+    "w0": 1.022,
+    "b0": -0.766,
+    "b1": 0.758,
+    "b2": 1.247
+   },
+   "raw_theta": {
+    "uj": 2.5006255537798587,
+    "um": 3.7425447247260264,
+    "w0": 1.022025376564727,
+    "b0": -0.7661316960131181,
+    "b1": 0.757969724776219,
+    "b2": 1.24736155801765
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.5004,
+     "pf_soft": 0.664,
+     "rate": 0.0209
+    },
+    {
+     "it": 11,
+     "cost": 0.4287,
+     "pf_soft": 0.652,
+     "rate": 0.0367
+    },
+    {
+     "it": 21,
+     "cost": 0.4027,
+     "pf_soft": 0.675,
+     "rate": 0.0273
+    },
+    {
+     "it": 31,
+     "cost": 0.3936,
+     "pf_soft": 0.677,
+     "rate": 0.0335
+    },
+    {
+     "it": 41,
+     "cost": 0.3806,
+     "pf_soft": 0.688,
+     "rate": 0.0286
+    },
+    {
+     "it": 51,
+     "cost": 0.3799,
+     "pf_soft": 0.687,
+     "rate": 0.0302
+    },
+    {
+     "it": 61,
+     "cost": 0.3785,
+     "pf_soft": 0.688,
+     "rate": 0.0293
+    },
+    {
+     "it": 71,
+     "cost": 0.3778,
+     "pf_soft": 0.688,
+     "rate": 0.0297
+    },
+    {
+     "it": 81,
+     "cost": 0.3769,
+     "pf_soft": 0.689,
+     "rate": 0.0295
+    },
+    {
+     "it": 91,
+     "cost": 0.3762,
+     "pf_soft": 0.689,
+     "rate": 0.0296
+    },
+    {
+     "it": 101,
+     "cost": 0.3757,
+     "pf_soft": 0.69,
+     "rate": 0.0296
+    },
+    {
+     "it": 111,
+     "cost": 0.3752,
+     "pf_soft": 0.69,
+     "rate": 0.0296
+    },
+    {
+     "it": 121,
+     "cost": 0.3748,
+     "pf_soft": 0.691,
+     "rate": 0.0297
+    },
+    {
+     "it": 131,
+     "cost": 0.3746,
+     "pf_soft": 0.691,
+     "rate": 0.0297
+    },
+    {
+     "it": 141,
+     "cost": 0.3744,
+     "pf_soft": 0.691,
+     "rate": 0.0297
+    },
+    {
+     "it": 150,
+     "cost": 0.3743,
+     "pf_soft": 0.691,
+     "rate": 0.0297
+    }
+   ],
+   "soft_pf_first": 0.664,
+   "soft_pf_last": 0.691,
+   "exit_params": {
+    "thr": 0.270428,
+    "hold": 4000,
+    "sl": 0.75,
+    "tp": 3.0,
+    "trail": null,
+    "t": 1.07,
+    "pf": 1.159
+   },
+   "periods": {
+    "fit": {
+     "n": 317,
+     "win_pct": 47.0,
+     "pf": 1.159,
+     "net": 198.29,
+     "avg": 0.6255,
+     "max_dd": 139.79,
+     "gross_profit": 1446.22,
+     "gross_loss": 1247.94,
+     "t": 1.07,
+     "days": 19,
+     "green_days": 12,
+     "worst_day": -77.08,
+     "best_day": 86.12,
+     "gross_avg": 1.2323,
+     "cost_avg": 0.6068,
+     "long_share": 0.489
+    },
+    "same_month_unseen": {
+     "n": 118,
+     "win_pct": 45.76,
+     "pf": 0.826,
+     "net": -91.72,
+     "avg": -0.7773,
+     "max_dd": 123.55,
+     "gross_profit": 434.98,
+     "gross_loss": 526.71,
+     "t": -0.89,
+     "days": 7,
+     "green_days": 1,
+     "worst_day": -43.48,
+     "best_day": 47.02,
+     "gross_avg": -0.1943,
+     "cost_avg": 0.583,
+     "long_share": 0.559
+    },
+    "2026-09": {
+     "n": 441,
+     "win_pct": 41.95,
+     "pf": 0.712,
+     "net": -717.95,
+     "avg": -1.628,
+     "max_dd": 734.49,
+     "gross_profit": 1772.28,
+     "gross_loss": 2490.23,
+     "t": -2.96,
+     "days": 26,
+     "green_days": 9,
+     "worst_day": -161.66,
+     "best_day": 102.35,
+     "gross_avg": -0.8988,
+     "cost_avg": 0.7292,
+     "long_share": 0.515
+    },
+    "2026-11": {
+     "n": 509,
+     "win_pct": 44.2,
+     "pf": 0.951,
+     "net": -123.61,
+     "avg": -0.2429,
+     "max_dd": 415.12,
+     "gross_profit": 2376.27,
+     "gross_loss": 2499.89,
+     "t": -0.44,
+     "days": 25,
+     "green_days": 10,
+     "worst_day": -88.34,
+     "best_day": 105.89,
+     "gross_avg": 0.3043,
+     "cost_avg": 0.5471,
+     "long_share": 0.511
+    },
+    "2026-12": {
+     "n": 337,
+     "win_pct": 43.03,
+     "pf": 0.842,
+     "net": -275.32,
+     "avg": -0.817,
+     "max_dd": 369.34,
+     "gross_profit": 1472.42,
+     "gross_loss": 1747.74,
+     "t": -1.22,
+     "days": 17,
+     "green_days": 6,
+     "worst_day": -172.19,
+     "best_day": 121.01,
+     "gross_avg": -0.3111,
+     "cost_avg": 0.5059,
+     "long_share": 0.487
+    }
+   },
+   "oos": {
+    "n": 1405,
+    "win_pct": 43.35,
+    "pf": 0.834,
+    "net": -1208.61,
+    "avg": -0.8602,
+    "max_dd": 1302.62,
+    "gross_profit": 6055.95,
+    "gross_loss": 7264.56,
+    "t": -2.7,
+    "pf_ci95": [
+     0.724,
+     0.958
+    ],
+    "gross_avg": -0.2628,
+    "cost_avg": 0.5974,
+    "random": {
+     "median_pf": 0.897,
+     "p95_pf": 1.012,
+     "p_value": 0.7255
+    }
+   }
+  },
+  {
+   "family": "snapback",
+   "train": "2026-11",
+   "mode": "trend",
+   "windows": {
+    "mode": "trend",
+    "trends": 88,
+    "trends_caught": 32,
+    "median_trend_min": 126,
+    "median_trend_usd": 43.6,
+    "fires": 178,
+    "candidates": 40522,
+    "share_of_fit": 0.343
+   },
+   "theta": {
+    "uj": 12,
+    "um": 193,
+    "w0": 0.785,
+    "b0": -1.68,
+    "b1": 1.816,
+    "b2": 3.053
+   },
+   "raw_theta": {
+    "uj": 2.4842745273827744,
+    "um": 5.264679380166223,
+    "w0": 0.7849252271346692,
+    "b0": -1.6800491683764776,
+    "b1": 1.8163700131947054,
+    "b2": 3.0533559236764667
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.3835,
+     "pf_soft": 0.731,
+     "rate": 0.022
+    },
+    {
+     "it": 11,
+     "cost": 0.2947,
+     "pf_soft": 0.746,
+     "rate": 0.0516
+    },
+    {
+     "it": 21,
+     "cost": 0.2815,
+     "pf_soft": 0.757,
+     "rate": 0.067
+    },
+    {
+     "it": 31,
+     "cost": 0.2747,
+     "pf_soft": 0.763,
+     "rate": 0.0638
+    },
+    {
+     "it": 41,
+     "cost": 0.2684,
+     "pf_soft": 0.769,
+     "rate": 0.0502
+    },
+    {
+     "it": 51,
+     "cost": 0.2654,
+     "pf_soft": 0.772,
+     "rate": 0.0457
+    },
+    {
+     "it": 61,
+     "cost": 0.2645,
+     "pf_soft": 0.773,
+     "rate": 0.044
+    },
+    {
+     "it": 71,
+     "cost": 0.2636,
+     "pf_soft": 0.774,
+     "rate": 0.0438
+    },
+    {
+     "it": 81,
+     "cost": 0.2632,
+     "pf_soft": 0.775,
+     "rate": 0.0461
+    },
+    {
+     "it": 91,
+     "cost": 0.2629,
+     "pf_soft": 0.776,
+     "rate": 0.0459
+    },
+    {
+     "it": 101,
+     "cost": 0.2627,
+     "pf_soft": 0.776,
+     "rate": 0.045
+    },
+    {
+     "it": 111,
+     "cost": 0.2626,
+     "pf_soft": 0.777,
+     "rate": 0.0456
+    },
+    {
+     "it": 121,
+     "cost": 0.2626,
+     "pf_soft": 0.777,
+     "rate": 0.0457
+    },
+    {
+     "it": 131,
+     "cost": 0.2625,
+     "pf_soft": 0.777,
+     "rate": 0.0454
+    },
+    {
+     "it": 141,
+     "cost": 0.2625,
+     "pf_soft": 0.778,
+     "rate": 0.0455
+    },
+    {
+     "it": 150,
+     "cost": 0.2625,
+     "pf_soft": 0.778,
+     "rate": 0.0455
+    }
+   ],
+   "soft_pf_first": 0.731,
+   "soft_pf_last": 0.778,
+   "exit_params": {
+    "thr": 0.608506,
+    "hold": 1500,
+    "sl": 1.5,
+    "tp": null,
+    "trail": null,
+    "t": 0.55,
+    "pf": 1.077
+   },
+   "periods": {
+    "fit": {
+     "n": 413,
+     "win_pct": 49.88,
+     "pf": 1.077,
+     "net": 105.97,
+     "avg": 0.2566,
+     "max_dd": 237.13,
+     "gross_profit": 1488.33,
+     "gross_loss": 1382.36,
+     "t": 0.55,
+     "days": 18,
+     "green_days": 9,
+     "worst_day": -88.69,
+     "best_day": 147.1,
+     "gross_avg": 0.8277,
+     "cost_avg": 0.5711,
+     "long_share": 0.453
+    },
+    "same_month_unseen": {
+     "n": 167,
+     "win_pct": 43.11,
+     "pf": 0.885,
+     "net": -73.93,
+     "avg": -0.4427,
+     "max_dd": 99.37,
+     "gross_profit": 566.49,
+     "gross_loss": 640.42,
+     "t": -0.52,
+     "days": 7,
+     "green_days": 2,
+     "worst_day": -44.85,
+     "best_day": 38.05,
+     "gross_avg": 0.0458,
+     "cost_avg": 0.4885,
+     "long_share": 0.557
+    },
+    "2026-09": {
+     "n": 460,
+     "win_pct": 43.91,
+     "pf": 0.601,
+     "net": -742.32,
+     "avg": -1.6137,
+     "max_dd": 747.33,
+     "gross_profit": 1119.59,
+     "gross_loss": 1861.91,
+     "t": -4.17,
+     "days": 26,
+     "green_days": 5,
+     "worst_day": -120.93,
+     "best_day": 47.72,
+     "gross_avg": -0.9018,
+     "cost_avg": 0.712,
+     "long_share": 0.552
+    },
+    "2026-10": {
+     "n": 462,
+     "win_pct": 44.37,
+     "pf": 0.915,
+     "net": -115.94,
+     "avg": -0.251,
+     "max_dd": 189.41,
+     "gross_profit": 1255.47,
+     "gross_loss": 1371.41,
+     "t": -0.71,
+     "days": 26,
+     "green_days": 11,
+     "worst_day": -57.97,
+     "best_day": 106.5,
+     "gross_avg": 0.3398,
+     "cost_avg": 0.5908,
+     "long_share": 0.539
+    },
+    "2026-12": {
+     "n": 396,
+     "win_pct": 47.73,
+     "pf": 0.91,
+     "net": -126.28,
+     "avg": -0.3189,
+     "max_dd": 231.96,
+     "gross_profit": 1272.95,
+     "gross_loss": 1399.22,
+     "t": -0.62,
+     "days": 17,
+     "green_days": 7,
+     "worst_day": -103.71,
+     "best_day": 155.22,
+     "gross_avg": 0.1843,
+     "cost_avg": 0.5032,
+     "long_share": 0.53
+    }
+   },
+   "oos": {
+    "n": 1485,
+    "win_pct": 44.98,
+    "pf": 0.799,
+    "net": -1058.47,
+    "avg": -0.7128,
+    "max_dd": 1088.48,
+    "gross_profit": 4214.5,
+    "gross_loss": 5272.97,
+    "t": -3.05,
+    "pf_ci95": [
+     0.69,
+     0.928
+    ],
+    "gross_avg": -0.1193,
+    "cost_avg": 0.5935,
+    "random": {
+     "median_pf": 0.82,
+     "p95_pf": 0.898,
+     "p_value": 0.5686
+    }
+   }
+  },
+  {
+   "family": "speed",
+   "train": "2026-09",
+   "mode": "trend",
+   "windows": {
+    "mode": "trend",
+    "trends": 93,
+    "trends_caught": 93,
+    "median_trend_min": 148,
+    "median_trend_usd": 43.4,
+    "fires": 25577,
+    "candidates": 99675,
+    "share_of_fit": 0.92
+   },
+   "theta": {
+    "uv": 571,
+    "w0": 1.42,
+    "b0": -1.487,
+    "b1": 2.53
+   },
+   "raw_theta": {
+    "uv": 6.347758426367735,
+    "w0": 1.4197772791003653,
+    "b0": -1.4873124782136353,
+    "b1": 2.5297710747465687
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.2808,
+     "pf_soft": 0.755,
+     "rate": 0.0305
+    },
+    {
+     "it": 11,
+     "cost": 0.2619,
+     "pf_soft": 0.771,
+     "rate": 0.0843
+    },
+    {
+     "it": 21,
+     "cost": 0.2504,
+     "pf_soft": 0.782,
+     "rate": 0.1758
+    },
+    {
+     "it": 31,
+     "cost": 0.2368,
+     "pf_soft": 0.794,
+     "rate": 0.1232
+    },
+    {
+     "it": 41,
+     "cost": 0.2222,
+     "pf_soft": 0.809,
+     "rate": 0.1647
+    },
+    {
+     "it": 51,
+     "cost": 0.2123,
+     "pf_soft": 0.823,
+     "rate": 0.2414
+    },
+    {
+     "it": 61,
+     "cost": 0.2119,
+     "pf_soft": 0.824,
+     "rate": 0.216
+    },
+    {
+     "it": 71,
+     "cost": 0.2116,
+     "pf_soft": 0.823,
+     "rate": 0.2092
+    },
+    {
+     "it": 81,
+     "cost": 0.2111,
+     "pf_soft": 0.824,
+     "rate": 0.2113
+    },
+    {
+     "it": 91,
+     "cost": 0.2111,
+     "pf_soft": 0.824,
+     "rate": 0.2136
+    },
+    {
+     "it": 101,
+     "cost": 0.2111,
+     "pf_soft": 0.824,
+     "rate": 0.2101
+    },
+    {
+     "it": 111,
+     "cost": 0.211,
+     "pf_soft": 0.824,
+     "rate": 0.2107
+    },
+    {
+     "it": 121,
+     "cost": 0.211,
+     "pf_soft": 0.824,
+     "rate": 0.2118
+    },
+    {
+     "it": 131,
+     "cost": 0.211,
+     "pf_soft": 0.824,
+     "rate": 0.2102
+    },
+    {
+     "it": 141,
+     "cost": 0.211,
+     "pf_soft": 0.824,
+     "rate": 0.2113
+    },
+    {
+     "it": 150,
+     "cost": 0.211,
+     "pf_soft": 0.824,
+     "rate": 0.2109
+    }
+   ],
+   "soft_pf_first": 0.755,
+   "soft_pf_last": 0.824,
+   "exit_params": {
+    "thr": 0.835245,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": null,
+    "trail": null,
+    "t": 0.35,
+    "pf": 1.088
+   },
+   "periods": {
+    "fit": {
+     "n": 137,
+     "win_pct": 43.8,
+     "pf": 1.088,
+     "net": 63.39,
+     "avg": 0.4627,
+     "max_dd": 98.23,
+     "gross_profit": 781.45,
+     "gross_loss": 718.06,
+     "t": 0.35,
+     "days": 18,
+     "green_days": 11,
+     "worst_day": -33.95,
+     "best_day": 40.35,
+     "gross_avg": 1.2426,
+     "cost_avg": 0.7799,
+     "long_share": 0.482
+    },
+    "same_month_unseen": {
+     "n": 39,
+     "win_pct": 53.85,
+     "pf": 1.163,
+     "net": 27.93,
+     "avg": 0.7162,
+     "max_dd": 73.01,
+     "gross_profit": 199.58,
+     "gross_loss": 171.65,
+     "t": 0.39,
+     "days": 7,
+     "green_days": 5,
+     "worst_day": -42.47,
+     "best_day": 35.36,
+     "gross_avg": 1.4219,
+     "cost_avg": 0.7058,
+     "long_share": 0.436
+    },
+    "2026-10": {
+     "n": 194,
+     "win_pct": 36.6,
+     "pf": 0.551,
+     "net": -511.79,
+     "avg": -2.6381,
+     "max_dd": 535.27,
+     "gross_profit": 626.94,
+     "gross_loss": 1138.73,
+     "t": -3.3,
+     "days": 25,
+     "green_days": 5,
+     "worst_day": -100.94,
+     "best_day": 15.93,
+     "gross_avg": -2.049,
+     "cost_avg": 0.5891,
+     "long_share": 0.526
+    },
+    "2026-11": {
+     "n": 234,
+     "win_pct": 42.74,
+     "pf": 0.942,
+     "net": -79.84,
+     "avg": -0.3412,
+     "max_dd": 314.27,
+     "gross_profit": 1301.87,
+     "gross_loss": 1381.71,
+     "t": -0.34,
+     "days": 24,
+     "green_days": 13,
+     "worst_day": -100.94,
+     "best_day": 83.57,
+     "gross_avg": 0.209,
+     "cost_avg": 0.5502,
+     "long_share": 0.504
+    },
+    "2026-12": {
+     "n": 152,
+     "win_pct": 52.63,
+     "pf": 1.388,
+     "net": 283.51,
+     "avg": 1.8652,
+     "max_dd": 133.8,
+     "gross_profit": 1013.87,
+     "gross_loss": 730.36,
+     "t": 1.47,
+     "days": 17,
+     "green_days": 10,
+     "worst_day": -46.65,
+     "best_day": 123.05,
+     "gross_avg": 2.392,
+     "cost_avg": 0.5268,
+     "long_share": 0.526
+    }
+   },
+   "oos": {
+    "n": 619,
+    "win_pct": 43.94,
+    "pf": 0.918,
+    "net": -280.2,
+    "avg": -0.4527,
+    "max_dd": 746.53,
+    "gross_profit": 3142.26,
+    "gross_loss": 3422.46,
+    "t": -0.8,
+    "pf_ci95": [
+     0.746,
+     1.14
+    ],
+    "gross_avg": 0.1138,
+    "cost_avg": 0.5664,
+    "random": {
+     "median_pf": 0.893,
+     "p95_pf": 1.082,
+     "p_value": 0.4314
+    }
+   }
+  },
+  {
+   "family": "speed",
+   "train": "2026-09",
+   "mode": "month",
+   "windows": {
+    "mode": "month",
+    "candidates": 108192,
+    "share_of_fit": 1.0
+   },
+   "theta": {
+    "uv": 579,
+    "w0": 1.41,
+    "b0": -1.486,
+    "b1": 2.504
+   },
+   "raw_theta": {
+    "uv": 6.361510110592792,
+    "w0": 1.4099855208172825,
+    "b0": -1.4862018196148539,
+    "b1": 2.504208005367126
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.3001,
+     "pf_soft": 0.741,
+     "rate": 0.0299
+    },
+    {
+     "it": 11,
+     "cost": 0.2821,
+     "pf_soft": 0.755,
+     "rate": 0.0862
+    },
+    {
+     "it": 21,
+     "cost": 0.2714,
+     "pf_soft": 0.766,
+     "rate": 0.1637
+    },
+    {
+     "it": 31,
+     "cost": 0.2596,
+     "pf_soft": 0.776,
+     "rate": 0.105
+    },
+    {
+     "it": 41,
+     "cost": 0.2481,
+     "pf_soft": 0.788,
+     "rate": 0.1506
+    },
+    {
+     "it": 51,
+     "cost": 0.2342,
+     "pf_soft": 0.805,
+     "rate": 0.2193
+    },
+    {
+     "it": 61,
+     "cost": 0.2353,
+     "pf_soft": 0.805,
+     "rate": 0.2055
+    },
+    {
+     "it": 71,
+     "cost": 0.234,
+     "pf_soft": 0.805,
+     "rate": 0.2014
+    },
+    {
+     "it": 81,
+     "cost": 0.2336,
+     "pf_soft": 0.805,
+     "rate": 0.1978
+    },
+    {
+     "it": 91,
+     "cost": 0.2336,
+     "pf_soft": 0.806,
+     "rate": 0.2032
+    },
+    {
+     "it": 101,
+     "cost": 0.2335,
+     "pf_soft": 0.806,
+     "rate": 0.1993
+    },
+    {
+     "it": 111,
+     "cost": 0.2335,
+     "pf_soft": 0.806,
+     "rate": 0.2001
+    },
+    {
+     "it": 121,
+     "cost": 0.2335,
+     "pf_soft": 0.806,
+     "rate": 0.2007
+    },
+    {
+     "it": 131,
+     "cost": 0.2335,
+     "pf_soft": 0.806,
+     "rate": 0.2
+    },
+    {
+     "it": 141,
+     "cost": 0.2335,
+     "pf_soft": 0.806,
+     "rate": 0.2005
+    },
+    {
+     "it": 150,
+     "cost": 0.2335,
+     "pf_soft": 0.806,
+     "rate": 0.2004
+    }
+   ],
+   "soft_pf_first": 0.741,
+   "soft_pf_last": 0.806,
+   "exit_params": {
+    "thr": 0.8,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": null,
+    "trail": null,
+    "t": 0.1,
+    "pf": 1.024
+   },
+   "periods": {
+    "fit": {
+     "n": 149,
+     "win_pct": 44.97,
+     "pf": 1.024,
+     "net": 19.13,
+     "avg": 0.1284,
+     "max_dd": 154.69,
+     "gross_profit": 816.59,
+     "gross_loss": 797.47,
+     "t": 0.1,
+     "days": 18,
+     "green_days": 11,
+     "worst_day": -81.96,
+     "best_day": 52.87,
+     "gross_avg": 0.9199,
+     "cost_avg": 0.7916,
+     "long_share": 0.497
+    },
+    "same_month_unseen": {
+     "n": 51,
+     "win_pct": 47.06,
+     "pf": 0.869,
+     "net": -34.91,
+     "avg": -0.6845,
+     "max_dd": 93.56,
+     "gross_profit": 231.62,
+     "gross_loss": 266.53,
+     "t": -0.4,
+     "days": 7,
+     "green_days": 3,
+     "worst_day": -57.23,
+     "best_day": 21.43,
+     "gross_avg": 0.0289,
+     "cost_avg": 0.7134,
+     "long_share": 0.412
+    },
+    "2026-10": {
+     "n": 216,
+     "win_pct": 36.57,
+     "pf": 0.541,
+     "net": -586.65,
+     "avg": -2.7159,
+     "max_dd": 612.45,
+     "gross_profit": 690.84,
+     "gross_loss": 1277.49,
+     "t": -3.58,
+     "days": 25,
+     "green_days": 6,
+     "worst_day": -100.58,
+     "best_day": 17.65,
+     "gross_avg": -2.1283,
+     "cost_avg": 0.5876,
+     "long_share": 0.514
+    },
+    "2026-11": {
+     "n": 247,
+     "win_pct": 42.51,
+     "pf": 0.97,
+     "net": -41.35,
+     "avg": -0.1674,
+     "max_dd": 347.04,
+     "gross_profit": 1354.61,
+     "gross_loss": 1395.97,
+     "t": -0.17,
+     "days": 25,
+     "green_days": 15,
+     "worst_day": -94.74,
+     "best_day": 83.7,
+     "gross_avg": 0.3791,
+     "cost_avg": 0.5465,
+     "long_share": 0.518
+    },
+    "2026-12": {
+     "n": 171,
+     "win_pct": 46.78,
+     "pf": 0.982,
+     "net": -17.6,
+     "avg": -0.1029,
+     "max_dd": 293.58,
+     "gross_profit": 951.21,
+     "gross_loss": 968.81,
+     "t": -0.09,
+     "days": 17,
+     "green_days": 9,
+     "worst_day": -128.63,
+     "best_day": 70.05,
+     "gross_avg": 0.4479,
+     "cost_avg": 0.5509,
+     "long_share": 0.491
+    }
+   },
+   "oos": {
+    "n": 685,
+    "win_pct": 42.04,
+    "pf": 0.826,
+    "net": -680.51,
+    "avg": -0.9934,
+    "max_dd": 845.25,
+    "gross_profit": 3228.28,
+    "gross_loss": 3908.8,
+    "t": -1.87,
+    "pf_ci95": [
+     0.682,
+     1.01
+    ],
+    "gross_avg": -0.4205,
+    "cost_avg": 0.573,
+    "random": {
+     "median_pf": 0.854,
+     "p95_pf": 1.047,
+     "p_value": 0.6863
+    }
+   }
+  },
+  {
+   "family": "speed",
+   "train": "2026-10",
+   "mode": "trend",
+   "windows": {
+    "mode": "trend",
+    "trends": 67,
+    "trends_caught": 67,
+    "median_trend_min": 227,
+    "median_trend_usd": 38.1,
+    "fires": 17977,
+    "candidates": 92227,
+    "share_of_fit": 0.868
+   },
+   "theta": {
+    "uv": 168,
+    "w0": 0.637,
+    "b0": -2.605,
+    "b1": 1.638
+   },
+   "raw_theta": {
+    "uv": 5.121881649659646,
+    "w0": 0.6373196514510121,
+    "b0": -2.604755638322129,
+    "b1": 1.6382339937758899
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.2489,
+     "pf_soft": 0.78,
+     "rate": 0.0318
+    },
+    {
+     "it": 11,
+     "cost": 0.2241,
+     "pf_soft": 0.8,
+     "rate": 0.0329
+    },
+    {
+     "it": 21,
+     "cost": 0.2072,
+     "pf_soft": 0.815,
+     "rate": 0.0302
+    },
+    {
+     "it": 31,
+     "cost": 0.204,
+     "pf_soft": 0.819,
+     "rate": 0.029
+    },
+    {
+     "it": 41,
+     "cost": 0.204,
+     "pf_soft": 0.819,
+     "rate": 0.0294
+    },
+    {
+     "it": 51,
+     "cost": 0.2035,
+     "pf_soft": 0.82,
+     "rate": 0.0296
+    },
+    {
+     "it": 61,
+     "cost": 0.2031,
+     "pf_soft": 0.82,
+     "rate": 0.0293
+    },
+    {
+     "it": 71,
+     "cost": 0.203,
+     "pf_soft": 0.82,
+     "rate": 0.0293
+    },
+    {
+     "it": 81,
+     "cost": 0.2029,
+     "pf_soft": 0.82,
+     "rate": 0.0293
+    },
+    {
+     "it": 91,
+     "cost": 0.2028,
+     "pf_soft": 0.82,
+     "rate": 0.0294
+    },
+    {
+     "it": 101,
+     "cost": 0.2028,
+     "pf_soft": 0.82,
+     "rate": 0.0294
+    },
+    {
+     "it": 111,
+     "cost": 0.2028,
+     "pf_soft": 0.821,
+     "rate": 0.0293
+    },
+    {
+     "it": 121,
+     "cost": 0.2027,
+     "pf_soft": 0.821,
+     "rate": 0.0293
+    },
+    {
+     "it": 131,
+     "cost": 0.2027,
+     "pf_soft": 0.821,
+     "rate": 0.0293
+    },
+    {
+     "it": 141,
+     "cost": 0.2027,
+     "pf_soft": 0.821,
+     "rate": 0.0293
+    },
+    {
+     "it": 150,
+     "cost": 0.2027,
+     "pf_soft": 0.821,
+     "rate": 0.0293
+    }
+   ],
+   "soft_pf_first": 0.78,
+   "soft_pf_last": 0.821,
+   "exit_params": {
+    "thr": 0.46655,
+    "hold": 1500,
+    "sl": 1.5,
+    "tp": 3.0,
+    "trail": 1.5,
+    "t": -1.29,
+    "pf": 0.768
+   },
+   "periods": {
+    "fit": {
+     "n": 163,
+     "win_pct": 42.94,
+     "pf": 0.768,
+     "net": -128.42,
+     "avg": -0.7878,
+     "max_dd": 204.12,
+     "gross_profit": 425.53,
+     "gross_loss": 553.94,
+     "t": -1.29,
+     "days": 18,
+     "green_days": 5,
+     "worst_day": -57.3,
+     "best_day": 27.04,
+     "gross_avg": -0.1872,
+     "cost_avg": 0.6006,
+     "long_share": 0.571
+    },
+    "same_month_unseen": {
+     "n": 71,
+     "win_pct": 40.85,
+     "pf": 0.527,
+     "net": -125.1,
+     "avg": -1.762,
+     "max_dd": 160.72,
+     "gross_profit": 139.26,
+     "gross_loss": 264.36,
+     "t": -2.13,
+     "days": 7,
+     "green_days": 1,
+     "worst_day": -53.99,
+     "best_day": 34.61,
+     "gross_avg": -1.1516,
+     "cost_avg": 0.6104,
+     "long_share": 0.662
+    },
+    "2026-09": {
+     "n": 207,
+     "win_pct": 43.96,
+     "pf": 0.735,
+     "net": -234.07,
+     "avg": -1.1308,
+     "max_dd": 348.74,
+     "gross_profit": 650.58,
+     "gross_loss": 884.64,
+     "t": -1.57,
+     "days": 26,
+     "green_days": 11,
+     "worst_day": -96.33,
+     "best_day": 44.33,
+     "gross_avg": -0.2957,
+     "cost_avg": 0.835,
+     "long_share": 0.565
+    },
+    "2026-11": {
+     "n": 311,
+     "win_pct": 41.48,
+     "pf": 0.882,
+     "net": -143.58,
+     "avg": -0.4617,
+     "max_dd": 206.79,
+     "gross_profit": 1068.85,
+     "gross_loss": 1212.43,
+     "t": -0.84,
+     "days": 25,
+     "green_days": 12,
+     "worst_day": -106.17,
+     "best_day": 88.02,
+     "gross_avg": 0.1042,
+     "cost_avg": 0.5659,
+     "long_share": 0.576
+    },
+    "2026-12": {
+     "n": 217,
+     "win_pct": 42.86,
+     "pf": 0.778,
+     "net": -199.07,
+     "avg": -0.9174,
+     "max_dd": 250.07,
+     "gross_profit": 696.48,
+     "gross_loss": 895.55,
+     "t": -1.37,
+     "days": 17,
+     "green_days": 9,
+     "worst_day": -87.48,
+     "best_day": 23.36,
+     "gross_avg": -0.3857,
+     "cost_avg": 0.5317,
+     "long_share": 0.544
+    }
+   },
+   "oos": {
+    "n": 806,
+    "win_pct": 42.43,
+    "pf": 0.785,
+    "net": -701.83,
+    "avg": -0.8708,
+    "max_dd": 766.32,
+    "gross_profit": 2555.17,
+    "gross_loss": 3256.99,
+    "t": -2.55,
+    "pf_ci95": [
+     0.642,
+     0.946
+    ],
+    "gross_avg": -0.241,
+    "cost_avg": 0.6297,
+    "random": {
+     "median_pf": 0.797,
+     "p95_pf": 0.96,
+     "p_value": 0.5686
+    }
+   }
+  },
+  {
+   "family": "speed",
+   "train": "2026-11",
+   "mode": "trend",
+   "windows": {
+    "mode": "trend",
+    "trends": 88,
+    "trends_caught": 88,
+    "median_trend_min": 126,
+    "median_trend_usd": 43.6,
+    "fires": 22982,
+    "candidates": 104693,
+    "share_of_fit": 0.891
+   },
+   "theta": {
+    "uv": 142,
+    "w0": 1.615,
+    "b0": -0.597,
+    "b1": -0.084
+   },
+   "raw_theta": {
+    "uv": 4.95309557854979,
+    "w0": 1.6154544634191959,
+    "b0": -0.5969943087148705,
+    "b1": -0.08385587151366351
+   },
+   "history": [
+    {
+     "it": 1,
+     "cost": 0.2271,
+     "pf_soft": 0.797,
+     "rate": 0.0337
+    },
+    {
+     "it": 11,
+     "cost": 0.2183,
+     "pf_soft": 0.804,
+     "rate": 0.0299
+    },
+    {
+     "it": 21,
+     "cost": 0.2148,
+     "pf_soft": 0.808,
+     "rate": 0.0297
+    },
+    {
+     "it": 31,
+     "cost": 0.2132,
+     "pf_soft": 0.81,
+     "rate": 0.03
+    },
+    {
+     "it": 41,
+     "cost": 0.2115,
+     "pf_soft": 0.812,
+     "rate": 0.03
+    },
+    {
+     "it": 51,
+     "cost": 0.2076,
+     "pf_soft": 0.817,
+     "rate": 0.03
+    },
+    {
+     "it": 61,
+     "cost": 0.206,
+     "pf_soft": 0.819,
+     "rate": 0.0306
+    },
+    {
+     "it": 71,
+     "cost": 0.2051,
+     "pf_soft": 0.82,
+     "rate": 0.0343
+    },
+    {
+     "it": 81,
+     "cost": 0.2046,
+     "pf_soft": 0.821,
+     "rate": 0.0402
+    },
+    {
+     "it": 91,
+     "cost": 0.2044,
+     "pf_soft": 0.821,
+     "rate": 0.0446
+    },
+    {
+     "it": 101,
+     "cost": 0.2043,
+     "pf_soft": 0.822,
+     "rate": 0.0478
+    },
+    {
+     "it": 111,
+     "cost": 0.2042,
+     "pf_soft": 0.822,
+     "rate": 0.0519
+    },
+    {
+     "it": 121,
+     "cost": 0.2042,
+     "pf_soft": 0.823,
+     "rate": 0.0557
+    },
+    {
+     "it": 131,
+     "cost": 0.2042,
+     "pf_soft": 0.823,
+     "rate": 0.0577
+    },
+    {
+     "it": 141,
+     "cost": 0.2042,
+     "pf_soft": 0.823,
+     "rate": 0.0585
+    },
+    {
+     "it": 150,
+     "cost": 0.2042,
+     "pf_soft": 0.823,
+     "rate": 0.059
+    }
+   ],
+   "soft_pf_first": 0.797,
+   "soft_pf_last": 0.823,
+   "exit_params": {
+    "thr": 0.321589,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": 3.0,
+    "trail": null,
+    "t": 0.1,
+    "pf": 1.019
+   },
+   "periods": {
+    "fit": {
+     "n": 213,
+     "win_pct": 44.13,
+     "pf": 1.019,
+     "net": 19.98,
+     "avg": 0.0938,
+     "max_dd": 143.08,
+     "gross_profit": 1084.2,
+     "gross_loss": 1064.21,
+     "t": 0.1,
+     "days": 18,
+     "green_days": 10,
+     "worst_day": -58.67,
+     "best_day": 73.54,
+     "gross_avg": 0.6505,
+     "cost_avg": 0.5567,
+     "long_share": 0.498
+    },
+    "same_month_unseen": {
+     "n": 81,
+     "win_pct": 49.38,
+     "pf": 1.014,
+     "net": 6.21,
+     "avg": 0.0766,
+     "max_dd": 145.6,
+     "gross_profit": 460.89,
+     "gross_loss": 454.68,
+     "t": 0.05,
+     "days": 7,
+     "green_days": 4,
+     "worst_day": -106.91,
+     "best_day": 63.76,
+     "gross_avg": 0.541,
+     "cost_avg": 0.4644,
+     "long_share": 0.58
+    },
+    "2026-09": {
+     "n": 237,
+     "win_pct": 46.84,
+     "pf": 0.937,
+     "net": -89.58,
+     "avg": -0.378,
+     "max_dd": 262.28,
+     "gross_profit": 1342.41,
+     "gross_loss": 1431.99,
+     "t": -0.37,
+     "days": 26,
+     "green_days": 13,
+     "worst_day": -57.48,
+     "best_day": 55.71,
+     "gross_avg": 0.3219,
+     "cost_avg": 0.6999,
+     "long_share": 0.506
+    },
+    "2026-10": {
+     "n": 247,
+     "win_pct": 40.49,
+     "pf": 0.705,
+     "net": -367.35,
+     "avg": -1.4872,
+     "max_dd": 470.4,
+     "gross_profit": 876.22,
+     "gross_loss": 1243.57,
+     "t": -2.12,
+     "days": 25,
+     "green_days": 6,
+     "worst_day": -64.55,
+     "best_day": 77.05,
+     "gross_avg": -0.8819,
+     "cost_avg": 0.6053,
+     "long_share": 0.543
+    },
+    "2026-12": {
+     "n": 205,
+     "win_pct": 43.41,
+     "pf": 0.8,
+     "net": -259.36,
+     "avg": -1.2651,
+     "max_dd": 332.96,
+     "gross_profit": 1040.52,
+     "gross_loss": 1299.88,
+     "t": -1.25,
+     "days": 17,
+     "green_days": 9,
+     "worst_day": -118.76,
+     "best_day": 66.67,
+     "gross_avg": -0.7573,
+     "cost_avg": 0.5078,
+     "long_share": 0.551
+    }
+   },
+   "oos": {
+    "n": 770,
+    "win_pct": 44.16,
+    "pf": 0.84,
+    "net": -710.08,
+    "avg": -0.9222,
+    "max_dd": 904.02,
+    "gross_profit": 3720.03,
+    "gross_loss": 4430.11,
+    "t": -1.84,
+    "pf_ci95": [
+     0.717,
+     0.971
+    ],
+    "gross_avg": -0.3285,
+    "cost_avg": 0.5936,
+    "random": {
+     "median_pf": 0.91,
+     "p95_pf": 1.13,
+     "p_value": 0.7255
+    }
+   }
+  }
+ ],
+ "base": [
+  {
+   "family": "cross",
+   "exits": "native",
+   "test": {
+    "2026-09": {
+     "n": 210,
+     "win_pct": 31.43,
+     "pf": 1.023,
+     "net": 21.14,
+     "avg": 0.1007,
+     "max_dd": 186.78,
+     "gross_profit": 950.9,
+     "gross_loss": 929.76,
+     "t": 0.11,
+     "days": 24,
+     "green_days": 14,
+     "worst_day": -64.01,
+     "best_day": 62.11,
+     "gross_avg": 0.7925,
+     "cost_avg": 0.6918
+    },
+    "2026-10": {
+     "n": 227,
+     "win_pct": 29.52,
+     "pf": 0.633,
+     "net": -322.83,
+     "avg": -1.4222,
+     "max_dd": 358.55,
+     "gross_profit": 557.16,
+     "gross_loss": 879.99,
+     "t": -2.56,
+     "days": 26,
+     "green_days": 7,
+     "worst_day": -51.11,
+     "best_day": 50.69,
+     "gross_avg": -0.8417,
+     "cost_avg": 0.5804
+    },
+    "2026-11": {
+     "n": 245,
+     "win_pct": 26.53,
+     "pf": 0.69,
+     "net": -354.62,
+     "avg": -1.4474,
+     "max_dd": 440.85,
+     "gross_profit": 788.01,
+     "gross_loss": 1142.62,
+     "t": -1.88,
+     "days": 22,
+     "green_days": 7,
+     "worst_day": -79.69,
+     "best_day": 130.78,
+     "gross_avg": -0.9313,
+     "cost_avg": 0.5161
+    },
+    "2026-12": {
+     "n": 158,
+     "win_pct": 33.54,
+     "pf": 1.134,
+     "net": 89.63,
+     "avg": 0.5673,
+     "max_dd": 138.84,
+     "gross_profit": 760.02,
+     "gross_loss": 670.39,
+     "t": 0.47,
+     "days": 14,
+     "green_days": 9,
+     "worst_day": -89.19,
+     "best_day": 98.03,
+     "gross_avg": 1.0623,
+     "cost_avg": 0.4951
+    }
+   }
+  },
+  {
+   "family": "cross",
+   "exits": "tuned",
+   "train": "2026-09",
+   "params": {
+    "thr": 0.5,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": 1.5,
+    "trail": 1.5,
+    "t": 0.63,
+    "pf": 1.136
+   },
+   "periods": {
+    "fit": {
+     "n": 152,
+     "win_pct": 51.32,
+     "pf": 1.136,
+     "net": 101.74,
+     "avg": 0.6693,
+     "max_dd": 111.59,
+     "gross_profit": 849.67,
+     "gross_loss": 747.93,
+     "t": 0.63,
+     "days": 18,
+     "green_days": 9,
+     "worst_day": -70.71,
+     "best_day": 98.78,
+     "gross_avg": 1.3664,
+     "cost_avg": 0.6971,
+     "long_share": 0.546
+    },
+    "same_month_unseen": {
+     "n": 56,
+     "win_pct": 46.43,
+     "pf": 0.874,
+     "net": -35.04,
+     "avg": -0.6258,
+     "max_dd": 153.17,
+     "gross_profit": 242.82,
+     "gross_loss": 277.86,
+     "t": -0.4,
+     "days": 6,
+     "green_days": 3,
+     "worst_day": -69.16,
+     "best_day": 49.88,
+     "gross_avg": 0.0923,
+     "cost_avg": 0.718,
+     "long_share": 0.625
+    },
+    "2026-10": {
+     "n": 222,
+     "win_pct": 45.05,
+     "pf": 0.909,
+     "net": -86.5,
+     "avg": -0.3896,
+     "max_dd": 199.29,
+     "gross_profit": 866.55,
+     "gross_loss": 953.05,
+     "t": -0.57,
+     "days": 26,
+     "green_days": 14,
+     "worst_day": -62.16,
+     "best_day": 47.27,
+     "gross_avg": 0.2152,
+     "cost_avg": 0.6048,
+     "long_share": 0.559
+    },
+    "2026-11": {
+     "n": 241,
+     "win_pct": 43.98,
+     "pf": 0.743,
+     "net": -343.51,
+     "avg": -1.4254,
+     "max_dd": 345.9,
+     "gross_profit": 993.26,
+     "gross_loss": 1336.77,
+     "t": -1.77,
+     "days": 22,
+     "green_days": 6,
+     "worst_day": -60.3,
+     "best_day": 44.8,
+     "gross_avg": -0.8976,
+     "cost_avg": 0.5277,
+     "long_share": 0.523
+    },
+    "2026-12": {
+     "n": 154,
+     "win_pct": 51.95,
+     "pf": 1.117,
+     "net": 91.54,
+     "avg": 0.5944,
+     "max_dd": 119.77,
+     "gross_profit": 874.9,
+     "gross_loss": 783.36,
+     "t": 0.51,
+     "days": 14,
+     "green_days": 8,
+     "worst_day": -50.13,
+     "best_day": 74.42,
+     "gross_avg": 1.0842,
+     "cost_avg": 0.4897,
+     "long_share": 0.468
+    }
+   },
+   "oos": {
+    "n": 673,
+    "win_pct": 46.36,
+    "pf": 0.889,
+    "net": -373.51,
+    "avg": -0.555,
+    "max_dd": 483.01,
+    "gross_profit": 2977.53,
+    "gross_loss": 3351.04,
+    "t": -1.18,
+    "pf_ci95": [
+     0.754,
+     1.047
+    ],
+    "gross_avg": 0.0053,
+    "cost_avg": 0.5603,
+    "random": {
+     "median_pf": 0.875,
+     "p95_pf": 1.067,
+     "p_value": 0.4314
+    }
+   }
+  },
+  {
+   "family": "cross",
+   "exits": "tuned",
+   "train": "2026-10",
+   "params": {
+    "thr": 0.5,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": 1.5,
+    "trail": null,
+    "t": -0.0,
+    "pf": 0.999
+   },
+   "periods": {
+    "fit": {
+     "n": 158,
+     "win_pct": 46.2,
+     "pf": 0.999,
+     "net": -0.48,
+     "avg": -0.003,
+     "max_dd": 203.29,
+     "gross_profit": 648.79,
+     "gross_loss": 649.27,
+     "t": -0.0,
+     "days": 19,
+     "green_days": 12,
+     "worst_day": -46.26,
+     "best_day": 47.03,
+     "gross_avg": 0.6142,
+     "cost_avg": 0.6173,
+     "long_share": 0.557
+    },
+    "same_month_unseen": {
+     "n": 61,
+     "win_pct": 40.98,
+     "pf": 0.709,
+     "net": -80.45,
+     "avg": -1.3188,
+     "max_dd": 98.03,
+     "gross_profit": 195.99,
+     "gross_loss": 276.44,
+     "t": -1.04,
+     "days": 7,
+     "green_days": 2,
+     "worst_day": -64.12,
+     "best_day": 32.12,
+     "gross_avg": -0.75,
+     "cost_avg": 0.5688,
+     "long_share": 0.574
+    },
+    "2026-09": {
+     "n": 208,
+     "win_pct": 50.0,
+     "pf": 1.059,
+     "net": 60.73,
+     "avg": 0.292,
+     "max_dd": 242.33,
+     "gross_profit": 1092.49,
+     "gross_loss": 1031.76,
+     "t": 0.33,
+     "days": 24,
+     "green_days": 12,
+     "worst_day": -71.07,
+     "best_day": 91.87,
+     "gross_avg": 0.9945,
+     "cost_avg": 0.7026,
+     "long_share": 0.562
+    },
+    "2026-11": {
+     "n": 237,
+     "win_pct": 45.99,
+     "pf": 0.765,
+     "net": -304.44,
+     "avg": -1.2845,
+     "max_dd": 317.76,
+     "gross_profit": 988.74,
+     "gross_loss": 1293.18,
+     "t": -1.58,
+     "days": 22,
+     "green_days": 7,
+     "worst_day": -56.83,
+     "best_day": 43.6,
+     "gross_avg": -0.7544,
+     "cost_avg": 0.5301,
+     "long_share": 0.523
+    },
+    "2026-12": {
+     "n": 153,
+     "win_pct": 52.29,
+     "pf": 0.968,
+     "net": -26.78,
+     "avg": -0.175,
+     "max_dd": 201.13,
+     "gross_profit": 797.94,
+     "gross_loss": 824.72,
+     "t": -0.16,
+     "days": 14,
+     "green_days": 7,
+     "worst_day": -63.14,
+     "best_day": 72.99,
+     "gross_avg": 0.3113,
+     "cost_avg": 0.4863,
+     "long_share": 0.464
+    }
+   },
+   "oos": {
+    "n": 659,
+    "win_pct": 48.25,
+    "pf": 0.898,
+    "net": -350.93,
+    "avg": -0.5325,
+    "max_dd": 490.95,
+    "gross_profit": 3075.17,
+    "gross_loss": 3426.1,
+    "t": -1.08,
+    "pf_ci95": [
+     0.757,
+     1.079
+    ],
+    "gross_avg": 0.0454,
+    "cost_avg": 0.578,
+    "random": {
+     "median_pf": 0.879,
+     "p95_pf": 1.048,
+     "p_value": 0.4902
+    }
+   }
+  },
+  {
+   "family": "cross",
+   "exits": "tuned",
+   "train": "2026-11",
+   "params": {
+    "thr": 0.5,
+    "hold": 1500,
+    "sl": 1.5,
+    "tp": 3.0,
+    "trail": 1.5,
+    "t": -1.18,
+    "pf": 0.824
+   },
+   "periods": {
+    "fit": {
+     "n": 262,
+     "win_pct": 44.27,
+     "pf": 0.824,
+     "net": -148.88,
+     "avg": -0.5683,
+     "max_dd": 250.56,
+     "gross_profit": 698.94,
+     "gross_loss": 847.83,
+     "t": -1.18,
+     "days": 16,
+     "green_days": 7,
+     "worst_day": -89.43,
+     "best_day": 46.67,
+     "gross_avg": -0.0398,
+     "cost_avg": 0.5285,
+     "long_share": 0.515
+    },
+    "same_month_unseen": {
+     "n": 100,
+     "win_pct": 45.0,
+     "pf": 0.89,
+     "net": -42.09,
+     "avg": -0.4209,
+     "max_dd": 128.62,
+     "gross_profit": 340.02,
+     "gross_loss": 382.11,
+     "t": -0.45,
+     "days": 6,
+     "green_days": 3,
+     "worst_day": -50.3,
+     "best_day": 29.0,
+     "gross_avg": 0.0389,
+     "cost_avg": 0.4598,
+     "long_share": 0.5
+    },
+    "2026-09": {
+     "n": 311,
+     "win_pct": 44.69,
+     "pf": 0.858,
+     "net": -142.55,
+     "avg": -0.4584,
+     "max_dd": 188.49,
+     "gross_profit": 862.59,
+     "gross_loss": 1005.14,
+     "t": -1.03,
+     "days": 24,
+     "green_days": 9,
+     "worst_day": -59.29,
+     "best_day": 46.26,
+     "gross_avg": 0.2325,
+     "cost_avg": 0.6908,
+     "long_share": 0.534
+    },
+    "2026-10": {
+     "n": 330,
+     "win_pct": 45.45,
+     "pf": 0.717,
+     "net": -261.74,
+     "avg": -0.7931,
+     "max_dd": 289.06,
+     "gross_profit": 662.1,
+     "gross_loss": 923.84,
+     "t": -2.31,
+     "days": 26,
+     "green_days": 8,
+     "worst_day": -68.09,
+     "best_day": 39.36,
+     "gross_avg": -0.2144,
+     "cost_avg": 0.5788,
+     "long_share": 0.524
+    },
+    "2026-12": {
+     "n": 230,
+     "win_pct": 45.22,
+     "pf": 0.982,
+     "net": -15.05,
+     "avg": -0.0655,
+     "max_dd": 137.86,
+     "gross_profit": 823.63,
+     "gross_loss": 838.68,
+     "t": -0.1,
+     "days": 14,
+     "green_days": 8,
+     "worst_day": -56.14,
+     "best_day": 22.3,
+     "gross_avg": 0.4192,
+     "cost_avg": 0.4846,
+     "long_share": 0.5
+    }
+   },
+   "oos": {
+    "n": 971,
+    "win_pct": 45.11,
+    "pf": 0.854,
+    "net": -461.43,
+    "avg": -0.4752,
+    "max_dd": 572.26,
+    "gross_profit": 2688.34,
+    "gross_loss": 3149.77,
+    "t": -1.86,
+    "pf_ci95": [
+     0.744,
+     0.972
+    ],
+    "gross_avg": 0.1049,
+    "cost_avg": 0.5801,
+    "random": {
+     "median_pf": 0.806,
+     "p95_pf": 0.907,
+     "p_value": 0.2353
+    }
+   }
+  },
+  {
+   "family": "breakout",
+   "exits": "native",
+   "test": {
+    "2026-09": {
+     "n": 173,
+     "win_pct": 43.93,
+     "pf": 0.751,
+     "net": -220.08,
+     "avg": -1.2721,
+     "max_dd": 351.8,
+     "gross_profit": 662.21,
+     "gross_loss": 882.29,
+     "t": -1.37,
+     "days": 23,
+     "green_days": 10,
+     "worst_day": -115.24,
+     "best_day": 35.99,
+     "gross_avg": -0.508,
+     "cost_avg": 0.7641
+    },
+    "2026-10": {
+     "n": 89,
+     "win_pct": 39.33,
+     "pf": 0.622,
+     "net": -191.36,
+     "avg": -2.1501,
+     "max_dd": 264.48,
+     "gross_profit": 314.83,
+     "gross_loss": 506.19,
+     "t": -1.8,
+     "days": 22,
+     "green_days": 8,
+     "worst_day": -56.42,
+     "best_day": 55.92,
+     "gross_avg": -1.5001,
+     "cost_avg": 0.65
+    },
+    "2026-11": {
+     "n": 211,
+     "win_pct": 48.34,
+     "pf": 0.994,
+     "net": -6.09,
+     "avg": -0.0289,
+     "max_dd": 187.63,
+     "gross_profit": 1060.08,
+     "gross_loss": 1066.17,
+     "t": -0.03,
+     "days": 25,
+     "green_days": 12,
+     "worst_day": -84.48,
+     "best_day": 99.13,
+     "gross_avg": 0.5009,
+     "cost_avg": 0.5298
+    },
+    "2026-12": {
+     "n": 123,
+     "win_pct": 45.53,
+     "pf": 0.723,
+     "net": -204.51,
+     "avg": -1.6627,
+     "max_dd": 224.1,
+     "gross_profit": 533.61,
+     "gross_loss": 738.12,
+     "t": -1.19,
+     "days": 15,
+     "green_days": 5,
+     "worst_day": -89.12,
+     "best_day": 68.07,
+     "gross_avg": -1.1357,
+     "cost_avg": 0.527
+    }
+   }
+  },
+  {
+   "family": "breakout",
+   "exits": "tuned",
+   "train": "2026-09",
+   "params": {
+    "thr": 0.5,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": 3.0,
+    "trail": null,
+    "t": 0.25,
+    "pf": 1.077
+   },
+   "periods": {
+    "fit": {
+     "n": 95,
+     "win_pct": 44.21,
+     "pf": 1.077,
+     "net": 47.25,
+     "avg": 0.4974,
+     "max_dd": 173.95,
+     "gross_profit": 662.41,
+     "gross_loss": 615.15,
+     "t": 0.25,
+     "days": 16,
+     "green_days": 8,
+     "worst_day": -140.39,
+     "best_day": 122.35,
+     "gross_avg": 1.3856,
+     "cost_avg": 0.8882,
+     "long_share": 0.537
+    },
+    "same_month_unseen": {
+     "n": 24,
+     "win_pct": 41.67,
+     "pf": 0.492,
+     "net": -83.36,
+     "avg": -3.4733,
+     "max_dd": 83.36,
+     "gross_profit": 80.89,
+     "gross_loss": 164.25,
+     "t": -1.36,
+     "days": 7,
+     "green_days": 3,
+     "worst_day": -38.36,
+     "best_day": 25.25,
+     "gross_avg": -2.6754,
+     "cost_avg": 0.798,
+     "long_share": 0.542
+    },
+    "2026-10": {
+     "n": 63,
+     "win_pct": 47.62,
+     "pf": 0.857,
+     "net": -53.36,
+     "avg": -0.847,
+     "max_dd": 121.53,
+     "gross_profit": 320.71,
+     "gross_loss": 374.07,
+     "t": -0.46,
+     "days": 22,
+     "green_days": 9,
+     "worst_day": -36.12,
+     "best_day": 46.87,
+     "gross_avg": -0.2067,
+     "cost_avg": 0.6403,
+     "long_share": 0.476
+    },
+    "2026-11": {
+     "n": 128,
+     "win_pct": 52.34,
+     "pf": 1.022,
+     "net": 19.4,
+     "avg": 0.1515,
+     "max_dd": 332.97,
+     "gross_profit": 912.75,
+     "gross_loss": 893.35,
+     "t": 0.09,
+     "days": 25,
+     "green_days": 15,
+     "worst_day": -124.71,
+     "best_day": 56.99,
+     "gross_avg": 0.6913,
+     "cost_avg": 0.5398,
+     "long_share": 0.477
+    },
+    "2026-12": {
+     "n": 87,
+     "win_pct": 42.53,
+     "pf": 0.648,
+     "net": -255.84,
+     "avg": -2.9407,
+     "max_dd": 279.47,
+     "gross_profit": 470.04,
+     "gross_loss": 725.89,
+     "t": -1.65,
+     "days": 15,
+     "green_days": 6,
+     "worst_day": -75.88,
+     "best_day": 43.54,
+     "gross_avg": -2.3753,
+     "cost_avg": 0.5655,
+     "long_share": 0.552
+    }
+   },
+   "oos": {
+    "n": 302,
+    "win_pct": 47.68,
+    "pf": 0.827,
+    "net": -373.17,
+    "avg": -1.2357,
+    "max_dd": 600.84,
+    "gross_profit": 1784.39,
+    "gross_loss": 2157.56,
+    "t": -1.28,
+    "pf_ci95": [
+     0.644,
+     1.128
+    ],
+    "gross_avg": -0.647,
+    "cost_avg": 0.5887,
+    "random": {
+     "median_pf": 0.867,
+     "p95_pf": 1.21,
+     "p_value": 0.6078
+    }
+   }
+  },
+  {
+   "family": "breakout",
+   "exits": "tuned",
+   "train": "2026-10",
+   "params": {
+    "thr": 0.5,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": 1.5,
+    "trail": 1.5,
+    "t": -0.68,
+    "pf": 0.765
+   },
+   "periods": {
+    "fit": {
+     "n": 44,
+     "win_pct": 50.0,
+     "pf": 0.765,
+     "net": -63.17,
+     "avg": -1.4356,
+     "max_dd": 85.45,
+     "gross_profit": 205.23,
+     "gross_loss": 268.4,
+     "t": -0.68,
+     "days": 16,
+     "green_days": 6,
+     "worst_day": -33.84,
+     "best_day": 15.98,
+     "gross_avg": -0.7775,
+     "cost_avg": 0.6581,
+     "long_share": 0.477
+    },
+    "same_month_unseen": {
+     "n": 24,
+     "win_pct": 41.67,
+     "pf": 1.448,
+     "net": 50.13,
+     "avg": 2.0887,
+     "max_dd": 42.49,
+     "gross_profit": 162.05,
+     "gross_loss": 111.92,
+     "t": 0.69,
+     "days": 6,
+     "green_days": 5,
+     "worst_day": -20.17,
+     "best_day": 33.79,
+     "gross_avg": 2.7242,
+     "cost_avg": 0.6355,
+     "long_share": 0.5
+    },
+    "2026-09": {
+     "n": 128,
+     "win_pct": 42.19,
+     "pf": 0.785,
+     "net": -182.85,
+     "avg": -1.4285,
+     "max_dd": 251.21,
+     "gross_profit": 667.76,
+     "gross_loss": 850.62,
+     "t": -1.0,
+     "days": 23,
+     "green_days": 10,
+     "worst_day": -124.33,
+     "best_day": 73.82,
+     "gross_avg": -0.5751,
+     "cost_avg": 0.8535,
+     "long_share": 0.586
+    },
+    "2026-11": {
+     "n": 149,
+     "win_pct": 48.99,
+     "pf": 0.937,
+     "net": -68.63,
+     "avg": -0.4606,
+     "max_dd": 399.31,
+     "gross_profit": 1013.15,
+     "gross_loss": 1081.78,
+     "t": -0.32,
+     "days": 25,
+     "green_days": 15,
+     "worst_day": -192.25,
+     "best_day": 66.8,
+     "gross_avg": 0.0941,
+     "cost_avg": 0.5547,
+     "long_share": 0.47
+    },
+    "2026-12": {
+     "n": 92,
+     "win_pct": 46.74,
+     "pf": 0.809,
+     "net": -142.32,
+     "avg": -1.547,
+     "max_dd": 198.42,
+     "gross_profit": 604.5,
+     "gross_loss": 746.82,
+     "t": -0.8,
+     "days": 15,
+     "green_days": 8,
+     "worst_day": -91.43,
+     "best_day": 42.9,
+     "gross_avg": -0.9769,
+     "cost_avg": 0.5701,
+     "long_share": 0.554
+    }
+   },
+   "oos": {
+    "n": 393,
+    "win_pct": 45.8,
+    "pf": 0.877,
+    "net": -343.68,
+    "avg": -0.8745,
+    "max_dd": 587.34,
+    "gross_profit": 2447.45,
+    "gross_loss": 2791.13,
+    "t": -1.02,
+    "pf_ci95": [
+     0.665,
+     1.165
+    ],
+    "gross_avg": -0.214,
+    "cost_avg": 0.6606,
+    "random": {
+     "median_pf": 0.891,
+     "p95_pf": 1.133,
+     "p_value": 0.5098
+    }
+   }
+  },
+  {
+   "family": "breakout",
+   "exits": "tuned",
+   "train": "2026-11",
+   "params": {
+    "thr": 0.5,
+    "hold": 4000,
+    "sl": 0.75,
+    "tp": 3.0,
+    "trail": null,
+    "t": 1.7,
+    "pf": 1.6
+   },
+   "periods": {
+    "fit": {
+     "n": 88,
+     "win_pct": 57.95,
+     "pf": 1.6,
+     "net": 255.91,
+     "avg": 2.908,
+     "max_dd": 89.7,
+     "gross_profit": 682.59,
+     "gross_loss": 426.69,
+     "t": 1.7,
+     "days": 18,
+     "green_days": 13,
+     "worst_day": -88.13,
+     "best_day": 66.9,
+     "gross_avg": 3.4736,
+     "cost_avg": 0.5656,
+     "long_share": 0.523
+    },
+    "same_month_unseen": {
+     "n": 60,
+     "win_pct": 38.33,
+     "pf": 0.845,
+     "net": -73.17,
+     "avg": -1.2195,
+     "max_dd": 129.11,
+     "gross_profit": 398.46,
+     "gross_loss": 471.63,
+     "t": -0.55,
+     "days": 7,
+     "green_days": 2,
+     "worst_day": -51.3,
+     "best_day": 30.43,
+     "gross_avg": -0.7038,
+     "cost_avg": 0.5158,
+     "long_share": 0.433
+    },
+    "2026-09": {
+     "n": 133,
+     "win_pct": 40.6,
+     "pf": 0.966,
+     "net": -28.07,
+     "avg": -0.2111,
+     "max_dd": 206.0,
+     "gross_profit": 800.9,
+     "gross_loss": 828.98,
+     "t": -0.14,
+     "days": 23,
+     "green_days": 10,
+     "worst_day": -56.0,
+     "best_day": 122.35,
+     "gross_avg": 0.6482,
+     "cost_avg": 0.8592,
+     "long_share": 0.526
+    },
+    "2026-10": {
+     "n": 76,
+     "win_pct": 40.79,
+     "pf": 0.687,
+     "net": -153.39,
+     "avg": -2.0183,
+     "max_dd": 213.76,
+     "gross_profit": 336.89,
+     "gross_loss": 490.28,
+     "t": -1.35,
+     "days": 22,
+     "green_days": 8,
+     "worst_day": -62.63,
+     "best_day": 38.57,
+     "gross_avg": -1.3728,
+     "cost_avg": 0.6454,
+     "long_share": 0.539
+    },
+    "2026-12": {
+     "n": 98,
+     "win_pct": 40.82,
+     "pf": 0.666,
+     "net": -247.28,
+     "avg": -2.5233,
+     "max_dd": 270.9,
+     "gross_profit": 492.69,
+     "gross_loss": 739.97,
+     "t": -1.66,
+     "days": 15,
+     "green_days": 6,
+     "worst_day": -82.77,
+     "best_day": 36.78,
+     "gross_avg": -1.9654,
+     "cost_avg": 0.5578,
+     "long_share": 0.531
+    }
+   },
+   "oos": {
+    "n": 367,
+    "win_pct": 40.33,
+    "pf": 0.802,
+    "net": -501.91,
+    "avg": -1.3676,
+    "max_dd": 630.29,
+    "gross_profit": 2028.94,
+    "gross_loss": 2530.86,
+    "t": -1.66,
+    "pf_ci95": [
+     0.632,
+     1.016
+    ],
+    "gross_avg": -0.6893,
+    "cost_avg": 0.6783,
+    "random": {
+     "median_pf": 0.876,
+     "p95_pf": 1.078,
+     "p_value": 0.7843
+    }
+   }
+  },
+  {
+   "family": "snapback",
+   "exits": "native",
+   "test": {
+    "2026-09": {
+     "n": 187,
+     "win_pct": 37.43,
+     "pf": 0.619,
+     "net": -176.82,
+     "avg": -0.9455,
+     "max_dd": 200.67,
+     "gross_profit": 287.18,
+     "gross_loss": 463.99,
+     "t": -2.29,
+     "days": 25,
+     "green_days": 8,
+     "worst_day": -102.97,
+     "best_day": 28.49,
+     "gross_avg": -0.197,
+     "cost_avg": 0.7486
+    },
+    "2026-10": {
+     "n": 86,
+     "win_pct": 44.19,
+     "pf": 0.552,
+     "net": -90.09,
+     "avg": -1.0476,
+     "max_dd": 91.74,
+     "gross_profit": 110.97,
+     "gross_loss": 201.06,
+     "t": -1.99,
+     "days": 21,
+     "green_days": 7,
+     "worst_day": -31.39,
+     "best_day": 9.91,
+     "gross_avg": -0.3695,
+     "cost_avg": 0.6781
+    },
+    "2026-11": {
+     "n": 266,
+     "win_pct": 45.86,
+     "pf": 0.77,
+     "net": -99.18,
+     "avg": -0.3728,
+     "max_dd": 137.37,
+     "gross_profit": 332.26,
+     "gross_loss": 431.44,
+     "t": -1.51,
+     "days": 24,
+     "green_days": 9,
+     "worst_day": -28.3,
+     "best_day": 27.21,
+     "gross_avg": 0.1786,
+     "cost_avg": 0.5514
+    },
+    "2026-12": {
+     "n": 168,
+     "win_pct": 48.21,
+     "pf": 0.933,
+     "net": -19.85,
+     "avg": -0.1181,
+     "max_dd": 67.3,
+     "gross_profit": 275.17,
+     "gross_loss": 295.02,
+     "t": -0.26,
+     "days": 15,
+     "green_days": 7,
+     "worst_day": -16.65,
+     "best_day": 18.62,
+     "gross_avg": 0.4083,
+     "cost_avg": 0.5264
+    }
+   }
+  },
+  {
+   "family": "snapback",
+   "exits": "tuned",
+   "train": "2026-09",
+   "params": {
+    "thr": 0.5,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": 1.5,
+    "trail": null,
+    "t": 1.0,
+    "pf": 1.362
+   },
+   "periods": {
+    "fit": {
+     "n": 77,
+     "win_pct": 55.84,
+     "pf": 1.362,
+     "net": 176.53,
+     "avg": 2.2926,
+     "max_dd": 127.2,
+     "gross_profit": 664.09,
+     "gross_loss": 487.56,
+     "t": 1.0,
+     "days": 18,
+     "green_days": 10,
+     "worst_day": -36.13,
+     "best_day": 77.9,
+     "gross_avg": 3.1402,
+     "cost_avg": 0.8476,
+     "long_share": 0.636
+    },
+    "same_month_unseen": {
+     "n": 19,
+     "win_pct": 47.37,
+     "pf": 0.637,
+     "net": -48.78,
+     "avg": -2.5674,
+     "max_dd": 68.26,
+     "gross_profit": 85.43,
+     "gross_loss": 134.21,
+     "t": -0.77,
+     "days": 7,
+     "green_days": 3,
+     "worst_day": -35.85,
+     "best_day": 17.98,
+     "gross_avg": -1.8513,
+     "cost_avg": 0.7161,
+     "long_share": 0.684
+    },
+    "2026-10": {
+     "n": 55,
+     "win_pct": 54.55,
+     "pf": 1.026,
+     "net": 8.38,
+     "avg": 0.1523,
+     "max_dd": 92.72,
+     "gross_profit": 333.9,
+     "gross_loss": 325.52,
+     "t": 0.08,
+     "days": 21,
+     "green_days": 11,
+     "worst_day": -44.34,
+     "best_day": 74.46,
+     "gross_avg": 0.7866,
+     "cost_avg": 0.6343,
+     "long_share": 0.636
+    },
+    "2026-11": {
+     "n": 119,
+     "win_pct": 46.22,
+     "pf": 0.859,
+     "net": -138.55,
+     "avg": -1.1642,
+     "max_dd": 217.79,
+     "gross_profit": 843.43,
+     "gross_loss": 981.97,
+     "t": -0.68,
+     "days": 24,
+     "green_days": 12,
+     "worst_day": -123.04,
+     "best_day": 72.56,
+     "gross_avg": -0.6116,
+     "cost_avg": 0.5527,
+     "long_share": 0.739
+    },
+    "2026-12": {
+     "n": 86,
+     "win_pct": 40.7,
+     "pf": 0.61,
+     "net": -282.59,
+     "avg": -3.286,
+     "max_dd": 291.97,
+     "gross_profit": 441.73,
+     "gross_loss": 724.33,
+     "t": -1.7,
+     "days": 15,
+     "green_days": 3,
+     "worst_day": -80.91,
+     "best_day": 110.99,
+     "gross_avg": -2.7403,
+     "cost_avg": 0.5457,
+     "long_share": 0.709
+    }
+   },
+   "oos": {
+    "n": 279,
+    "win_pct": 46.24,
+    "pf": 0.787,
+    "net": -461.54,
+    "avg": -1.6543,
+    "max_dd": 489.68,
+    "gross_profit": 1704.49,
+    "gross_loss": 2166.03,
+    "t": -1.59,
+    "pf_ci95": [
+     0.573,
+     1.072
+    ],
+    "gross_avg": -1.0766,
+    "cost_avg": 0.5778,
+    "random": {
+     "median_pf": 0.819,
+     "p95_pf": 1.111,
+     "p_value": 0.6471
+    }
+   }
+  },
+  {
+   "family": "snapback",
+   "exits": "tuned",
+   "train": "2026-10",
+   "params": {
+    "thr": 0.5,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": 1.5,
+    "trail": null,
+    "t": -0.78,
+    "pf": 0.744
+   },
+   "periods": {
+    "fit": {
+     "n": 40,
+     "win_pct": 47.5,
+     "pf": 0.744,
+     "net": -72.23,
+     "avg": -1.8058,
+     "max_dd": 92.72,
+     "gross_profit": 210.04,
+     "gross_loss": 282.27,
+     "t": -0.78,
+     "days": 16,
+     "green_days": 7,
+     "worst_day": -44.34,
+     "best_day": 35.42,
+     "gross_avg": -1.1457,
+     "cost_avg": 0.6602,
+     "long_share": 0.675
+    },
+    "same_month_unseen": {
+     "n": 15,
+     "win_pct": 73.33,
+     "pf": 2.864,
+     "net": 80.61,
+     "avg": 5.3741,
+     "max_dd": 43.22,
+     "gross_profit": 123.86,
+     "gross_loss": 43.25,
+     "t": 1.53,
+     "days": 5,
+     "green_days": 4,
+     "worst_day": -40.73,
+     "best_day": 74.46,
+     "gross_avg": 5.9394,
+     "cost_avg": 0.5653,
+     "long_share": 0.533
+    },
+    "2026-09": {
+     "n": 96,
+     "win_pct": 54.17,
+     "pf": 1.205,
+     "net": 127.75,
+     "avg": 1.3308,
+     "max_dd": 127.2,
+     "gross_profit": 749.52,
+     "gross_loss": 621.77,
+     "t": 0.68,
+     "days": 25,
+     "green_days": 13,
+     "worst_day": -36.13,
+     "best_day": 77.9,
+     "gross_avg": 2.1523,
+     "cost_avg": 0.8216,
+     "long_share": 0.646
+    },
+    "2026-11": {
+     "n": 119,
+     "win_pct": 46.22,
+     "pf": 0.859,
+     "net": -138.55,
+     "avg": -1.1642,
+     "max_dd": 217.79,
+     "gross_profit": 843.43,
+     "gross_loss": 981.97,
+     "t": -0.68,
+     "days": 24,
+     "green_days": 12,
+     "worst_day": -123.04,
+     "best_day": 72.56,
+     "gross_avg": -0.6116,
+     "cost_avg": 0.5527,
+     "long_share": 0.739
+    },
+    "2026-12": {
+     "n": 86,
+     "win_pct": 40.7,
+     "pf": 0.61,
+     "net": -282.59,
+     "avg": -3.286,
+     "max_dd": 291.97,
+     "gross_profit": 441.73,
+     "gross_loss": 724.33,
+     "t": -1.7,
+     "days": 15,
+     "green_days": 3,
+     "worst_day": -80.91,
+     "best_day": 110.99,
+     "gross_avg": -2.7403,
+     "cost_avg": 0.5457,
+     "long_share": 0.709
+    }
+   },
+   "oos": {
+    "n": 316,
+    "win_pct": 48.42,
+    "pf": 0.91,
+    "net": -212.77,
+    "avg": -0.6733,
+    "max_dd": 535.24,
+    "gross_profit": 2158.54,
+    "gross_loss": 2371.32,
+    "t": -0.65,
+    "pf_ci95": [
+     0.68,
+     1.205
+    ],
+    "gross_avg": -0.0403,
+    "cost_avg": 0.6331,
+    "random": {
+     "median_pf": 0.817,
+     "p95_pf": 1.107,
+     "p_value": 0.2549
+    }
+   }
+  },
+  {
+   "family": "snapback",
+   "exits": "tuned",
+   "train": "2026-11",
+   "params": {
+    "thr": 0.5,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": null,
+    "trail": 1.5,
+    "t": 0.22,
+    "pf": 1.063
+   },
+   "periods": {
+    "fit": {
+     "n": 79,
+     "win_pct": 49.37,
+     "pf": 1.063,
+     "net": 34.12,
+     "avg": 0.432,
+     "max_dd": 124.05,
+     "gross_profit": 574.99,
+     "gross_loss": 540.86,
+     "t": 0.22,
+     "days": 17,
+     "green_days": 9,
+     "worst_day": -50.84,
+     "best_day": 39.69,
+     "gross_avg": 0.9909,
+     "cost_avg": 0.559,
+     "long_share": 0.684
+    },
+    "same_month_unseen": {
+     "n": 39,
+     "win_pct": 35.9,
+     "pf": 0.641,
+     "net": -152.59,
+     "avg": -3.9125,
+     "max_dd": 230.71,
+     "gross_profit": 272.42,
+     "gross_loss": 425.01,
+     "t": -1.11,
+     "days": 7,
+     "green_days": 3,
+     "worst_day": -137.37,
+     "best_day": 60.64,
+     "gross_avg": -3.4083,
+     "cost_avg": 0.5042,
+     "long_share": 0.872
+    },
+    "2026-09": {
+     "n": 94,
+     "win_pct": 55.32,
+     "pf": 1.167,
+     "net": 96.12,
+     "avg": 1.0225,
+     "max_dd": 134.36,
+     "gross_profit": 670.99,
+     "gross_loss": 574.87,
+     "t": 0.53,
+     "days": 25,
+     "green_days": 12,
+     "worst_day": -47.74,
+     "best_day": 94.77,
+     "gross_avg": 1.8106,
+     "cost_avg": 0.7881,
+     "long_share": 0.638
+    },
+    "2026-10": {
+     "n": 53,
+     "win_pct": 52.83,
+     "pf": 0.866,
+     "net": -46.41,
+     "avg": -0.8757,
+     "max_dd": 122.98,
+     "gross_profit": 299.5,
+     "gross_loss": 345.91,
+     "t": -0.41,
+     "days": 21,
+     "green_days": 11,
+     "worst_day": -42.11,
+     "best_day": 58.84,
+     "gross_avg": -0.2418,
+     "cost_avg": 0.6339,
+     "long_share": 0.642
+    },
+    "2026-12": {
+     "n": 87,
+     "win_pct": 42.53,
+     "pf": 0.596,
+     "net": -278.89,
+     "avg": -3.2056,
+     "max_dd": 295.78,
+     "gross_profit": 411.28,
+     "gross_loss": 690.16,
+     "t": -1.82,
+     "days": 15,
+     "green_days": 4,
+     "worst_day": -118.17,
+     "best_day": 111.02,
+     "gross_avg": -2.6497,
+     "cost_avg": 0.5559,
+     "long_share": 0.701
+    }
+   },
+   "oos": {
+    "n": 273,
+    "win_pct": 47.99,
+    "pf": 0.812,
+    "net": -381.77,
+    "avg": -1.3984,
+    "max_dd": 450.08,
+    "gross_profit": 1654.18,
+    "gross_loss": 2035.95,
+    "t": -1.29,
+    "pf_ci95": [
+     0.559,
+     1.161
+    ],
+    "gross_avg": -0.7548,
+    "cost_avg": 0.6436,
+    "random": {
+     "median_pf": 0.879,
+     "p95_pf": 1.129,
+     "p_value": 0.6667
+    }
+   }
+  },
+  {
+   "family": "speed",
+   "exits": "native",
+   "test": {
+    "2026-09": {
+     "n": 8926,
+     "win_pct": 23.74,
+     "pf": 0.423,
+     "net": -6444.89,
+     "avg": -0.722,
+     "max_dd": 6445.26,
+     "gross_profit": 4731.17,
+     "gross_loss": 11176.06,
+     "t": -28.09,
+     "days": 26,
+     "green_days": 0,
+     "worst_day": -413.08,
+     "best_day": -7.79,
+     "gross_avg": -0.0465,
+     "cost_avg": 0.6755
+    },
+    "2026-10": {
+     "n": 6785,
+     "win_pct": 25.98,
+     "pf": 0.457,
+     "net": -3946.36,
+     "avg": -0.5816,
+     "max_dd": 3951.16,
+     "gross_profit": 3322.24,
+     "gross_loss": 7268.61,
+     "t": -23.1,
+     "days": 26,
+     "green_days": 0,
+     "worst_day": -296.24,
+     "best_day": -9.1,
+     "gross_avg": -0.0098,
+     "cost_avg": 0.5719
+    },
+    "2026-11": {
+     "n": 9445,
+     "win_pct": 26.38,
+     "pf": 0.518,
+     "net": -5250.25,
+     "avg": -0.5559,
+     "max_dd": 5261.45,
+     "gross_profit": 5634.16,
+     "gross_loss": 10884.41,
+     "t": -22.29,
+     "days": 26,
+     "green_days": 2,
+     "worst_day": -412.39,
+     "best_day": 0.32,
+     "gross_avg": -0.0385,
+     "cost_avg": 0.5174
+    },
+    "2026-12": {
+     "n": 6174,
+     "win_pct": 26.97,
+     "pf": 0.574,
+     "net": -2934.69,
+     "avg": -0.4753,
+     "max_dd": 2943.49,
+     "gross_profit": 3962.16,
+     "gross_loss": 6896.84,
+     "t": -14.64,
+     "days": 17,
+     "green_days": 0,
+     "worst_day": -329.39,
+     "best_day": -11.71,
+     "gross_avg": 0.0188,
+     "cost_avg": 0.4942
+    }
+   }
+  },
+  {
+   "family": "speed",
+   "exits": "tuned",
+   "train": "2026-09",
+   "params": {
+    "thr": 0.5,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": 1.5,
+    "trail": null,
+    "t": 0.08,
+    "pf": 1.012
+   },
+   "periods": {
+    "fit": {
+     "n": 297,
+     "win_pct": 46.8,
+     "pf": 1.012,
+     "net": 19.73,
+     "avg": 0.0664,
+     "max_dd": 161.3,
+     "gross_profit": 1625.26,
+     "gross_loss": 1605.53,
+     "t": 0.08,
+     "days": 19,
+     "green_days": 10,
+     "worst_day": -108.65,
+     "best_day": 70.5,
+     "gross_avg": 0.7832,
+     "cost_avg": 0.7168,
+     "long_share": 0.498
+    },
+    "same_month_unseen": {
+     "n": 108,
+     "win_pct": 46.3,
+     "pf": 0.824,
+     "net": -105.11,
+     "avg": -0.9732,
+     "max_dd": 126.81,
+     "gross_profit": 491.83,
+     "gross_loss": 596.94,
+     "t": -0.82,
+     "days": 7,
+     "green_days": 4,
+     "worst_day": -93.61,
+     "best_day": 13.82,
+     "gross_avg": -0.2662,
+     "cost_avg": 0.707,
+     "long_share": 0.509
+    },
+    "2026-10": {
+     "n": 390,
+     "win_pct": 42.82,
+     "pf": 0.731,
+     "net": -516.45,
+     "avg": -1.3242,
+     "max_dd": 640.76,
+     "gross_profit": 1404.19,
+     "gross_loss": 1920.64,
+     "t": -2.41,
+     "days": 26,
+     "green_days": 6,
+     "worst_day": -111.66,
+     "best_day": 46.72,
+     "gross_avg": -0.7199,
+     "cost_avg": 0.6043,
+     "long_share": 0.467
+    },
+    "2026-11": {
+     "n": 443,
+     "win_pct": 48.53,
+     "pf": 1.061,
+     "net": 131.72,
+     "avg": 0.2973,
+     "max_dd": 249.32,
+     "gross_profit": 2282.25,
+     "gross_loss": 2150.53,
+     "t": 0.48,
+     "days": 26,
+     "green_days": 15,
+     "worst_day": -105.15,
+     "best_day": 95.73,
+     "gross_avg": 0.8561,
+     "cost_avg": 0.5587,
+     "long_share": 0.458
+    },
+    "2026-12": {
+     "n": 303,
+     "win_pct": 48.84,
+     "pf": 0.821,
+     "net": -321.55,
+     "avg": -1.0612,
+     "max_dd": 487.87,
+     "gross_profit": 1476.72,
+     "gross_loss": 1798.27,
+     "t": -1.36,
+     "days": 17,
+     "green_days": 7,
+     "worst_day": -109.28,
+     "best_day": 89.03,
+     "gross_avg": -0.53,
+     "cost_avg": 0.5312,
+     "long_share": 0.492
+    }
+   },
+   "oos": {
+    "n": 1244,
+    "win_pct": 46.62,
+    "pf": 0.875,
+    "net": -811.39,
+    "avg": -0.6522,
+    "max_dd": 884.61,
+    "gross_profit": 5654.99,
+    "gross_loss": 6466.37,
+    "t": -1.85,
+    "pf_ci95": [
+     0.77,
+     0.994
+    ],
+    "gross_avg": -0.073,
+    "cost_avg": 0.5792,
+    "random": {
+     "median_pf": 0.873,
+     "p95_pf": 1.056,
+     "p_value": 0.4902
+    }
+   }
+  },
+  {
+   "family": "speed",
+   "exits": "tuned",
+   "train": "2026-10",
+   "params": {
+    "thr": 0.5,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": 1.5,
+    "trail": 1.5,
+    "t": -1.0,
+    "pf": 0.865
+   },
+   "periods": {
+    "fit": {
+     "n": 295,
+     "win_pct": 44.75,
+     "pf": 0.865,
+     "net": -179.45,
+     "avg": -0.6083,
+     "max_dd": 349.94,
+     "gross_profit": 1145.56,
+     "gross_loss": 1325.01,
+     "t": -1.0,
+     "days": 19,
+     "green_days": 7,
+     "worst_day": -80.61,
+     "best_day": 81.09,
+     "gross_avg": 0.0175,
+     "cost_avg": 0.6258,
+     "long_share": 0.451
+    },
+    "same_month_unseen": {
+     "n": 109,
+     "win_pct": 38.53,
+     "pf": 0.71,
+     "net": -149.37,
+     "avg": -1.3704,
+     "max_dd": 174.57,
+     "gross_profit": 366.2,
+     "gross_loss": 515.57,
+     "t": -1.41,
+     "days": 7,
+     "green_days": 4,
+     "worst_day": -137.1,
+     "best_day": 30.37,
+     "gross_avg": -0.7857,
+     "cost_avg": 0.5846,
+     "long_share": 0.459
+    },
+    "2026-09": {
+     "n": 412,
+     "win_pct": 46.12,
+     "pf": 0.873,
+     "net": -286.49,
+     "avg": -0.6954,
+     "max_dd": 346.67,
+     "gross_profit": 1961.87,
+     "gross_loss": 2248.36,
+     "t": -1.1,
+     "days": 26,
+     "green_days": 14,
+     "worst_day": -119.36,
+     "best_day": 60.88,
+     "gross_avg": 0.0176,
+     "cost_avg": 0.713,
+     "long_share": 0.468
+    },
+    "2026-11": {
+     "n": 462,
+     "win_pct": 45.67,
+     "pf": 0.904,
+     "net": -241.84,
+     "avg": -0.5235,
+     "max_dd": 427.43,
+     "gross_profit": 2290.05,
+     "gross_loss": 2531.89,
+     "t": -0.84,
+     "days": 26,
+     "green_days": 16,
+     "worst_day": -161.63,
+     "best_day": 163.93,
+     "gross_avg": 0.0308,
+     "cost_avg": 0.5542,
+     "long_share": 0.442
+    },
+    "2026-12": {
+     "n": 316,
+     "win_pct": 42.41,
+     "pf": 0.731,
+     "net": -528.94,
+     "avg": -1.6739,
+     "max_dd": 572.35,
+     "gross_profit": 1437.6,
+     "gross_loss": 1966.54,
+     "t": -2.24,
+     "days": 17,
+     "green_days": 5,
+     "worst_day": -101.93,
+     "best_day": 58.96,
+     "gross_avg": -1.1414,
+     "cost_avg": 0.5325,
+     "long_share": 0.516
+    }
+   },
+   "oos": {
+    "n": 1299,
+    "win_pct": 44.42,
+    "pf": 0.834,
+    "net": -1206.64,
+    "avg": -0.9289,
+    "max_dd": 1231.01,
+    "gross_profit": 6055.71,
+    "gross_loss": 7262.35,
+    "t": -2.59,
+    "pf_ci95": [
+     0.712,
+     0.966
+    ],
+    "gross_avg": -0.3271,
+    "cost_avg": 0.6018,
+    "random": {
+     "median_pf": 0.882,
+     "p95_pf": 1.036,
+     "p_value": 0.6667
+    }
+   }
+  },
+  {
+   "family": "speed",
+   "exits": "tuned",
+   "train": "2026-11",
+   "params": {
+    "thr": 0.5,
+    "hold": 4000,
+    "sl": 1.5,
+    "tp": 3.0,
+    "trail": null,
+    "t": 0.18,
+    "pf": 1.027
+   },
+   "periods": {
+    "fit": {
+     "n": 305,
+     "win_pct": 48.85,
+     "pf": 1.027,
+     "net": 41.17,
+     "avg": 0.135,
+     "max_dd": 191.17,
+     "gross_profit": 1559.44,
+     "gross_loss": 1518.27,
+     "t": 0.18,
+     "days": 19,
+     "green_days": 9,
+     "worst_day": -111.99,
+     "best_day": 104.48,
+     "gross_avg": 0.7032,
+     "cost_avg": 0.5682,
+     "long_share": 0.436
+    },
+    "same_month_unseen": {
+     "n": 120,
+     "win_pct": 50.83,
+     "pf": 0.987,
+     "net": -9.13,
+     "avg": -0.0761,
+     "max_dd": 179.78,
+     "gross_profit": 687.5,
+     "gross_loss": 696.63,
+     "t": -0.05,
+     "days": 7,
+     "green_days": 4,
+     "worst_day": -63.71,
+     "best_day": 44.56,
+     "gross_avg": 0.4474,
+     "cost_avg": 0.5234,
+     "long_share": 0.442
+    },
+    "2026-09": {
+     "n": 392,
+     "win_pct": 48.72,
+     "pf": 0.863,
+     "net": -301.69,
+     "avg": -0.7696,
+     "max_dd": 321.66,
+     "gross_profit": 1907.39,
+     "gross_loss": 2209.08,
+     "t": -1.11,
+     "days": 26,
+     "green_days": 10,
+     "worst_day": -108.65,
+     "best_day": 75.39,
+     "gross_avg": -0.0598,
+     "cost_avg": 0.7098,
+     "long_share": 0.487
+    },
+    "2026-10": {
+     "n": 372,
+     "win_pct": 43.01,
+     "pf": 0.74,
+     "net": -464.45,
+     "avg": -1.2485,
+     "max_dd": 538.91,
+     "gross_profit": 1325.25,
+     "gross_loss": 1789.7,
+     "t": -2.23,
+     "days": 26,
+     "green_days": 7,
+     "worst_day": -77.87,
+     "best_day": 38.95,
+     "gross_avg": -0.6502,
+     "cost_avg": 0.5983,
+     "long_share": 0.468
+    },
+    "2026-12": {
+     "n": 288,
+     "win_pct": 48.26,
+     "pf": 0.755,
+     "net": -413.68,
+     "avg": -1.4364,
+     "max_dd": 520.13,
+     "gross_profit": 1273.44,
+     "gross_loss": 1687.11,
+     "t": -1.85,
+     "days": 17,
+     "green_days": 6,
+     "worst_day": -135.97,
+     "best_day": 42.63,
+     "gross_avg": -0.9049,
+     "cost_avg": 0.5315,
+     "long_share": 0.531
+    }
+   },
+   "oos": {
+    "n": 1172,
+    "win_pct": 47.01,
+    "pf": 0.814,
+    "net": -1188.94,
+    "avg": -1.0145,
+    "max_dd": 1279.05,
+    "gross_profit": 5193.58,
+    "gross_loss": 6382.53,
+    "t": -2.68,
+    "pf_ci95": [
+     0.725,
+     0.913
+    ],
+    "gross_avg": -0.4029,
+    "cost_avg": 0.6115,
+    "random": {
+     "median_pf": 0.839,
+     "p95_pf": 1.027,
+     "p_value": 0.7451
+    }
+   }
+  }
+ ]
+}
