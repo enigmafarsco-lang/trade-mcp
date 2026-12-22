@@ -24,12 +24,14 @@ Design (staying inside the user's CFAR framework):
     align/oppose gate, GS1/GS3/GS4 averaged-gradient-sum gates (sum over
     1000), exit at opposite cross; plus a `fade` option (trade against the
     cross gradient) for the sine/noise libraries.
-  * Per regime: 2000 random candidates + mutants of the top 8, cost
+  * Per regime: 20000 random candidates + mutants of the top 20, cost
     -log((GP+150)/(GL+150)) on train days with entries only in that regime;
-    library = top 4 per regime by worst-half consistency (train days split
-    into two alternating halves; score = worse half's smoothed PF) with
-    parameter diversity (<=16 engines).  Router priority PF = that same
-    worst-half PF.
+    library = top 20 per regime (<=80 engines; --lib-per-regime) by
+    worst-half consistency (train days split into two alternating halves;
+    score = worse half's smoothed PF) with parameter diversity.  Router
+    priority PF = that same worst-half PF.  The test evaluation also
+    reports the router for the top K=1/4/10/20 engines per regime
+    (descriptive scaling curve, not used for selection).
   * Router on test days: every library engine generates trades (entries
     only in its own regime); merging is chronological with one position;
     a conflicting later entry replaces the open one only if its train PF
@@ -65,7 +67,6 @@ EXIT_LBS = (100, 200, 300)
 W = 1000
 REGIME_NAMES = {0: "BULL", 1: "BEAR", 2: "SINE", 3: "NOISE"}
 MIN_TRAIN_TRADES = 60
-LIB_PER_REGIME = 4
 VC35_SAVED = {"pair": [700, 5000], "align": True, "oppose": False, "fade": False,
               "exit_lb": 200,
               "gates": [{"chart": "GS4", "feat": "gs4_abs_100", "thr": 1500.0}]}
@@ -471,8 +472,10 @@ def stats_of(trades: list[dict]) -> dict:
 # ------------------------------------------------------------------ main
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--candidates-per-regime", type=int, default=2000)
-    ap.add_argument("--mutants-per-top", type=int, default=100)
+    ap.add_argument("--candidates-per-regime", type=int, default=20000)
+    ap.add_argument("--mutants-per-top", type=int, default=300)
+    ap.add_argument("--lib-per-regime", type=int, default=20)
+    ap.add_argument("--pool-per-regime", type=int, default=800)
     ap.add_argument("--seed", type=int, default=11)
     ap.add_argument("--out-json", default="docs/results/af_regime_engines.json")
     args = ap.parse_args(argv)
@@ -562,8 +565,11 @@ def main(argv=None) -> int:
             cand = sample_candidate(rng, pair, tables, regime_name)
             tr = trades_on(per_pair_train, cand, regime_code)
             scored.append((regime_score([t[2] for t in tr]), cand))
+            if (_it + 1) % 5000 == 0:
+                print(f"  {regime_name} stage1 {_it + 1} [{time.time() - t0:.0f}s]",
+                      flush=True)
         scored.sort(key=lambda x: -x[0])
-        for _s, cand in scored[:8]:
+        for _s, cand in scored[:20]:
             for _ in range(args.mutants_per_top):
                 mc = mutate(rng, cand)
                 tr = trades_on(per_pair_train, mc, regime_code)
@@ -595,7 +601,7 @@ def main(argv=None) -> int:
             cons = min(_smoothed(halves[0]), _smoothed(halves[1]))
             pool.append({"cand": cand, "score": float(score), "train": tr_stats,
                          "halves": halves, "cons_pf": round(float(cons), 4)})
-            if len(pool) >= 150:
+            if len(pool) >= args.pool_per_regime:
                 break
         pool.sort(key=lambda e: (-e["cons_pf"], -e["score"]))
         picked: list[dict] = []
@@ -611,7 +617,7 @@ def main(argv=None) -> int:
                             "priority_pf": entry["cons_pf"],
                             "test_standalone": te_stats,
                             "train_score": round(entry["score"], 4)})
-            if len(picked) >= LIB_PER_REGIME:
+            if len(picked) >= args.lib_per_regime:
                 break
         for eng in library:
             if eng["regime"] == regime_name:
@@ -621,9 +627,9 @@ def main(argv=None) -> int:
         print(f"  [{regime_name} done {time.time() - t0:.0f}s]", flush=True)
 
     # router on test days (+ train days for context)
-    def run_router(data_by_pair):
+    def run_router(data_by_pair, engines):
         events = []
-        for eng in library:
+        for eng in engines:
             train_pf_v = float(eng.get("priority_pf") or
                                (eng["train"]["gp"] + 150.0) / (eng["train"]["gl"] + 150.0))
             for entry_ts, exit_ts, pnl, _reg in trades_on(
@@ -634,8 +640,24 @@ def main(argv=None) -> int:
         accepted = merge_router(events)
         return events, accepted
 
-    raw_events, accepted = run_router(per_pair_test)
-    _, accepted_train = run_router(per_pair_train)
+    def engines_top_k(k: int):
+        out = []
+        for name in REGIME_NAMES.values():
+            out.extend([e for e in library if e["regime"] == name][:k])
+        return out
+
+    router_by_k = {}
+    for k in (1, 4, 10, 20):
+        if k > args.lib_per_regime:
+            continue
+        ev_k, acc_k = run_router(per_pair_test, engines_top_k(k))
+        router_by_k[str(k)] = {
+            "accepted": stats_of(acc_k), "raw_events": len(ev_k),
+            "per_regime": {name: stats_of([t for t in acc_k if t["regime"] == name])
+                           for name in REGIME_NAMES.values()}}
+        print(f"[router K={k}/regime] {router_by_k[str(k)]['accepted']}", flush=True)
+    raw_events, accepted = run_router(per_pair_test, library)
+    _, accepted_train = run_router(per_pair_train, library)
     sep_dec = [t for t in accepted if month_of(t["entry_ts"]) >= "2026-09"]
     per_regime = {}
     for name in REGIME_NAMES.values():
@@ -668,11 +690,14 @@ def main(argv=None) -> int:
                                 "conflicts won by higher priority PF (worse-half "
                                 "smoothed PF on train-day halves)",
                       "candidates_per_regime": args.candidates_per_regime,
+                      "lib_per_regime": args.lib_per_regime,
+                      "pool_per_regime": args.pool_per_regime,
                       "seed": args.seed},
            "library": library,
            "router_test": {"raw_events": len(raw_events), "accepted": stats_of(accepted),
                            "per_regime": per_regime, "per_month": per_month,
                            "sep_dec_subset": stats_of(sep_dec)},
+           "router_by_k": router_by_k,
            "router_train_insample": stats_of(accepted_train),
            "baseline_vc35_saved": {"test_days": base_stats, "sep_dec": base_sep_dec,
                                    "train_days": base_train},
