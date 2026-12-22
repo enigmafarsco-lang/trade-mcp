@@ -49,6 +49,7 @@
       </div>
       <div class="tabs" style="margin-top:-2px">
         <button class="tab-btn" data-tab="paneCfarTr">معاملات CFAR</button>
+        <button class="tab-btn" data-tab="paneMotors">موتورها</button>
         <button class="tab-btn" data-tab="paneHelp">توضیحات</button>
       </div>
       <div id="paneTrades" class="tab-pane big active">
@@ -1324,6 +1325,102 @@ function draw(){const W=canvas.clientWidth,H=canvas.clientHeight;ctx.clearRect(0
   }
   const pd=selectionDrag||pickDrag;if(pd){const x1=Math.max(L,Math.min(W-R,pd.startX)),x2=Math.max(L,Math.min(W-R,pd.currentX));ctx.fillStyle='#6b9cff33';ctx.fillRect(Math.min(x1,x2),T,Math.abs(x2-x1),H-T-B);ctx.strokeStyle='#8db3ff';ctx.setLineDash([5,3]);ctx.strokeRect(Math.min(x1,x2),T,Math.abs(x2-x1),H-T-B);ctx.setLineDash([])}if(hover){const idx=Math.round(s+(hover.x-L)/pw*n-.5);if(idx>=s&&idx<s+n){const c=chartBars[idx],yy=hover.y;ctx.strokeStyle='#a9bad4';ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(hover.x,T);ctx.lineTo(hover.x,H-B);ctx.stroke();ctx.setLineDash([]);let ro=`${utc(c[0],true)} (زمان خام) · O ${fmt(c[1],2)} H ${fmt(c[2],2)} L ${fmt(c[3],2)} C ${fmt(c[4],2)} · spread(last) ${fmt(c[5],2)}`;if(chartTrades&&chartTrades.length){let bt=null,bd=14;for(let ti=0;ti<chartTrades.length;ti++){const t=chartTrades[ti];const ei=barIndexFor(t.candle_ts);if(ei<s||ei>=s+n)continue;for(const pair of[[t.entry_ts,true],[t.exit_ts,false]]){const px2=xForTime(pair[0],ei,L,s,n,pw),py2=y(pair[1]?t.entry:t.exit);const dd=Math.hypot(px2-hover.x,py2-hover.y);if(dd<bd){bd=dd;bt=[t,ti+1,pair[1]]}}}if(bt){const t=bt[0],tnum=bt[1],isEnt=bt[2];const gsr2=gaSumAtTs(isEnt?t.entry_ts:t.exit_ts);ro=`معامله #${tnum} · ${isEnt?'شروع':'پایان'} · ${t.side==='buy'?'خرید':'فروش'} · ${t.net_usd>=0?'سود':'ضرر'} ${money(t.net_usd)} · جمع متوسط گرادیان: ${gsr2==null?'—':((gsr2>=0?'+':'')+fmtAvg(gsr2))}`}}$('readout').textContent=ro}}}
 canvas.addEventListener('mousemove',e=>{const r=canvas.getBoundingClientRect();if(selectionDrag){selectionDrag.currentX=e.clientX-r.left;draw();return}if(pickDrag){pickDrag.currentX=e.clientX-r.left;draw();return}if(drag){const dx=e.clientX-drag.x;view.start=drag.start-Math.round(dx/Math.max(1,canvas.clientWidth/view.count));draw()}else{hover={x:e.clientX-r.left,y:e.clientY-r.top};draw()}});canvas.addEventListener('mouseleave',()=>{hover=null;$('readout').textContent='';draw()});canvas.addEventListener('mousedown',e=>{if(pickMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;pickDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}if(selectionMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;selectionDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}drag={x:e.clientX,start:view.start}});window.addEventListener('mouseup',e=>{if(pickDrag){const pd=pickDrag;pickDrag=null;setPickMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-pd.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));finishPick(toIndex(pd.startX),toIndex(endX));draw();return}if(selectionDrag){const selection=selectionDrag;selectionDrag=null;setSelectionMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-selection.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));loadSelection(toIndex(selection.startX),toIndex(endX));draw();return}drag=null});canvas.addEventListener('wheel',e=>{if(!chartBars.length)return;e.preventDefault();const old=view.count,frac=(e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth;const anchor=view.start+frac*old;view.count=Math.round(old*(e.deltaY>0?1.25:.8));view.count=Math.max(20,Math.min(chartBars.length,view.count));view.start=Math.round(anchor-frac*view.count);draw()},{passive:false});canvas.addEventListener('click',e=>{if(ignoreNextCanvasClick){ignoreNextCanvasClick=false;return}if(!chartTrades.length)return;const r=canvas.getBoundingClientRect(),s=view.start,n=view.count,L=8,R=72,pw=canvas.clientWidth-L-R;let best=-1,dist=Infinity;chartTrades.forEach((t,i)=>{const idx=barIndexFor(t.candle_ts);if(idx<s||idx>=s+n)return;const xx=L+(idx-s+.5)*pw/n, d=Math.abs(e.clientX-r.left-xx);if(d<dist){best=i;dist=d}});if(best>=0&&dist<Math.max(14,pw/n))selectTrade(best)});
+/* ================= تب موتورها ================= */
+const MOTOR_DEFS=[
+ {id:'user4',name:'موتور CFAR کاربر — vc-jooon4 (ستینگ ذخیره‌شده)',type:'cfar_user',priority:1,enabled:true,fields:[
+  ['ma1','پنجرهٔ MA1',850,'n'],['ma2','پنجرهٔ MA2',5000,'n'],['dir_lb','لوک‌بک گرادیان MA1 (جهت)',4,'n'],['exit_lb','لوک‌بک گرادیان MA2',200,'n'],['ma4','پنجرهٔ MA4 (GS4)',20,'n'],
+  ['gs_thr_on','گیت GS1 روشن','1','chk'],['gs_thr','آستانهٔ GS1',1300,'n'],['gs_acc','GS1 تجمعی از نقطهٔ برگشت','1','chk'],['gs_lb','لوک‌بک GS1',4,'n'],['gs_avg','میانگین‌گیری GS1',4,'n'],['gs_sum','جمع GS1',1000,'n'],
+  ['gs4_thr','آستانهٔ GS4 (خالی=بدون گیت)','250','n'],['gs4_lb','لوک‌بک GS4',4,'n'],['gs4_avg','میانگین‌گیری GS4',4,'n'],['gs4_sum','جمع GS4',1000,'n'],
+  ['align','گیت هم‌جهت MA2','','chk'],['oppose','گیت مخالف‌جهت MA2','','chk'],
+  ['exit_mode','حالت خروج','','sel:xflip=کراس مخالف,gradflip=برگشت گرادیان MA2'],
+  ['lot','لات',0.1,'n'],['invert','معکوس‌کردن جهت','','chk']]},
+ {id:'user35',name:'موتور CFAR کاربر — vc-jooon35 (ستینگ ذخیره‌شده)',type:'cfar_user',priority:2,enabled:true,fields:[
+  ['ma1','پنجرهٔ MA1',700,'n'],['ma2','پنجرهٔ MA2',5000,'n'],['dir_lb','لوک‌بک گرادیان MA1 (جهت)',4,'n'],['exit_lb','لوک‌بک گرادیان MA2',200,'n'],['ma4','پنجرهٔ MA4 (GS4)',20,'n'],
+  ['gs_thr_on','گیت GS1 روشن','','chk'],['gs_thr','آستانهٔ GS1 (در صورت روشن‌بودن گیت)',1300,'n'],['gs_acc','GS1 تجمعی از نقطهٔ برگشت','','chk'],['gs_lb','لوک‌بک GS1',4,'n'],['gs_avg','میانگین‌گیری GS1',4,'n'],['gs_sum','جمع GS1',1000,'n'],
+  ['gs4_thr','آستانهٔ GS4 (خالی=بدون گیت)','1500','n'],['gs4_lb','لوک‌بک GS4',100,'n'],['gs4_avg','میانگین‌گیری GS4',4,'n'],['gs4_sum','جمع GS4',1000,'n'],
+  ['align','گیت هم‌جهت MA2','1','chk'],['oppose','گیت مخالف‌جهت MA2','','chk'],
+  ['exit_mode','حالت خروج','','sel:xflip=کراس مخالف,gradflip=برگشت گرادیان MA2'],
+  ['lot','لات',0.1,'n'],['invert','معکوس‌کردن جهت','','chk']]},
+ {id:'cross1',name:'موتور کراس MA (با گیت‌های قابل تنظیم)',type:'cross',priority:3,enabled:false,fields:[
+  ['ma1','پنجرهٔ MA1',850,'n'],['ma2','پنجرهٔ MA2',5000,'n'],['dir_lb','لوک‌بک گرادیان MA1 (جهت)',4,'n'],['exit_lb','لوک‌بک گرادیان MA2',200,'n'],
+  ['direction_mode','جهت ورود','','sel:grad=از گرادیان MA1,cross=از خود کراس'],
+  ['gs_thr_on','گیت GS1 روشن','','chk'],['gs_thr','آستانهٔ GS1',1300,'n'],['gs_acc','GS1 تجمعی از نقطهٔ برگشت','','chk'],['gs_lb','لوک‌بک GS1',4,'n'],['gs_avg','میانگین‌گیری GS1',4,'n'],['gs_sum','جمع GS1',1000,'n'],
+  ['align','گیت هم‌جهت MA2','','chk'],['oppose','گیت مخالف‌جهت MA2','','chk'],
+  ['exit_mode','حالت خروج','','sel:xflip=کراس مخالف,gradflip=برگشت گرادیان MA2'],
+  ['lot','لات',0.1,'n'],['invert','معکوس‌کردن جهت','','chk']]},
+ {id:'cfardiff',name:'موتور اختلاف CFAR',type:'cfar_diff',priority:4,enabled:false,fields:[
+  ['window','پنجرهٔ CFAR',50,'n'],['guard','گارد CFAR',5,'n'],['dir_lb','لوک‌بک گرادیان جهت',4,'n'],
+  ['diff_entry','آستانهٔ ورود اختلاف',0.5,'n'],['diff_exit','آستانهٔ خروج اختلاف',0.25,'n'],
+  ['lot','لات',0.1,'n'],['invert','معکوس‌کردن جهت','','chk']]},
+ {id:'speed1',name:'موتور سرعت',type:'speed',priority:5,enabled:false,fields:[
+  ['n','بازهٔ سرعت (تیک)',100,'n'],['thr','آستانهٔ حرکت در بازه ($)',2,'n'],
+  ['stop_usd','استاپ دلاری (خالی=ندارد)','','n'],['take_usd','تیک‌پرافیت دلاری (خالی=ندارد)','','n'],
+  ['lot','لات',0.1,'n'],['invert','معکوس‌کردن جهت','','chk']]}
+];
+function motorFieldHtml(m,f){
+  const [key,label,def,kind]=f;const id=`mtr_${m.id}_${key}`;
+  if(kind==='chk')return `<label class="field"><span>${label}</span><input id="${id}" type="checkbox" style="width:auto" ${def==='1'?'checked':''}></label>`;
+  if(kind&&kind.startsWith('sel:')){const opts=kind.slice(4).split(',').map(o=>{const[v,l]=o.split('=');return `<option value="${v}">${l}</option>`}).join('');return `<label class="field"><span>${label}</span><select id="${id}">${opts}</select></label>`}
+  return `<label class="field"><span>${label}</span><input id="${id}" type="number" step="any" value="${def}"></label>`;
+}
+function renderMotorCards(){
+  $('motorCards').innerHTML=MOTOR_DEFS.map(m=>`
+   <div class="group" style="margin-top:8px">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <label style="display:inline-flex;gap:6px;align-items:center;font-weight:700"><input type="checkbox" id="mtr_${m.id}_on" ${m.enabled?'checked':''} style="width:auto"> ${m.name}</label>
+      <label class="subtle">اولویت اجرا <input id="mtr_${m.id}_pri" type="number" min="1" step="1" value="${m.priority}" style="width:56px"></label>
+      <span class="subtle">نوع: ${m.type}</span>
+      <button type="button" id="mtr_${m.id}_show" style="padding:4px 10px">نمایش معاملات روی چارت</button>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${m.fields.map(f=>motorFieldHtml(m,f)).join('')}</div>
+    <div id="mtr_${m.id}_res" class="subtle" style="margin-top:6px;line-height:1.9">اجرا نشده</div>
+   </div>`).join('');
+  MOTOR_DEFS.forEach(m=>{const b=$('mtr_'+m.id+'_show');if(b)b.onclick=()=>showMotorTrades(m.id)});
+}
+function collectMotors(){
+  return MOTOR_DEFS.map(m=>{
+    const params={};
+    m.fields.forEach(f=>{
+      const [key,, ,kind]=f;const el=$('mtr_'+m.id+'_'+key);if(!el)return;
+      if(kind==='chk')params[key]=el.checked;
+      else if(kind&&kind.startsWith('sel:'))params[key]=el.value;
+      else{const raw=String(el.value).trim();params[key]=raw===''?null:Number(raw)}
+    });
+    return {id:m.id,name:m.name,type:m.type,enabled:$('mtr_'+m.id+'_on').checked,priority:Number($('mtr_'+m.id+'_pri').value||99),params};
+  });
+}
+let motorResults={};
+function fmtPf(pf){return pf==null?'—':(pf==='inf'?'∞':Number(pf).toFixed(2))}
+function showMotorTrades(id){
+  const r=motorResults[id];if(!r){setStatus('این موتور هنوز اجرا نشده؛ اول «اجرای موتورهای فعال» را بزن.','state-error');return}
+  chartTrades=r.trades||[];childTrades=[];selectedTrade=null;
+  $('summaryStrip').textContent=`${r.name} · اولویت ${r.priority} · معاملات ${r.summary.trades} · برد ${r.summary.win_rate==null?'—':r.summary.win_rate+'%'} · خالص ${r.summary.net_usd} $ · PF ${fmtPf(r.summary.pf)} · مسدودشده ${r.blocked||0}`;
+  drawTickChart();draw();
+  setStatus(`معاملات موتور «${r.name}» روی چارت نمایش داده شد (${chartTrades.length} معامله). نمودار تیک-ثانیه در بازهٔ انتخاب‌شده هم‌زمان به‌روز شد.`,'state-ok');
+}
+async function runMotors(){
+  const btn=$('runMotors');btn.disabled=true;$('motorsNote').textContent='در حال اجرای موتورها روی تیک‌های بارگذاری‌شده…';
+  try{
+    const payload={contract_value:Number($('contractValue').value||100),motors:collectMotors()};
+    const r=await fetch('/api/motors',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const j=await r.json();if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+    motorResults={};let totNet=0;
+    (j.motors||[]).forEach(mr=>{
+      motorResults[mr.id]=mr;const s=mr.summary;totNet+=Number(s.net_usd||0);
+      const el=$('mtr_'+mr.id+'_res');
+      if(!mr.enabled){el.textContent='غیرفعال — اجرا نشد';return}
+      if(mr.error){el.innerHTML=`<span style="color:#ff667f">خطا: ${mr.error}</span>`;return}
+      const fn=mr.funnel||{};
+      el.innerHTML=`معاملات <b>${s.trades}</b> · برد ${s.win_rate==null?'—':s.win_rate+'%'} · خالص <b>${s.net_usd} $</b> · PF <b>${fmtPf(s.pf)}</b> · حداکثر افت ${s.max_dd_usd} $ · مسدودشده با آربیتراژ اولویت: <b>${mr.blocked||0}</b>`+(fn.crosses!=null?` · funnel: کراس ${fn.crosses||0} / ورود ${fn.entered||0} / بلاک هم‌جهت ${fn.blocked_align||0} / بلاک GS1 ${fn.blocked_gs1||0} / بلاک GS4 ${fn.blocked_gs4||0}`:'');
+    });
+    $('motorsNote').textContent=`✓ اجرا تمام شد · فایل: ${j.filename||'—'} · جمع خالص همهٔ کتاب‌های فعال: ${totNet.toFixed(2)} $ (هر موتور کتاب مستقل دارد؛ جمع فقط نمایشی است). برای دیدن معاملات هر موتور دکمهٔ «نمایش معاملات روی چارت» همان کارت را بزن.`;
+  }catch(e){$('motorsNote').innerHTML=`<span style="color:#ff667f">خطا: ${e.message}</span>`}
+  finally{btn.disabled=false}
+}
+renderMotorCards();
+$('runMotors').onclick=runMotors;
+$('motorsAllOn').onclick=()=>MOTOR_DEFS.forEach(m=>{$('mtr_'+m.id+'_on').checked=true});
+$('motorsAllOff').onclick=()=>MOTOR_DEFS.forEach(m=>{$('mtr_'+m.id+'_on').checked=false});
 loadStatus();resize();
 </script>
 </body></html>

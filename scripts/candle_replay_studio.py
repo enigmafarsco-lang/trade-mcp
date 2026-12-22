@@ -668,6 +668,29 @@ class Handler(BaseHTTPRequestHandler):
                 result.update({"timeframe": timeframe, "filename": State.filename, "source_files": State.source_files, "orders": 0,
                                "seams": [{"ts": ts, "continuous": cont} for ts, cont in (State.seams or [])]})
                 self._json(200, result)
+            elif path.path == "/api/motors":
+                if not State.ticks:
+                    self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
+                    return
+                from trade_mcp.motors import run_motors
+
+                payload = json.loads(raw_body or b"{}")
+                motors_cfg = payload.get("motors")
+                if not isinstance(motors_cfg, list) or not motors_cfg:
+                    raise ValueError("motors must be a non-empty list")
+                contract_value = float(payload.get("contract_value") or 100.0)
+                seam_reset = [ts for ts, cont in (State.seams or []) if not cont]
+                results = run_motors(
+                    State.ticks, motors_cfg,
+                    seam_reset_ts=seam_reset,
+                    contract_value=contract_value,
+                )
+                self._json(200, {
+                    "motors": results,
+                    "filename": State.filename,
+                    "source_files": State.source_files,
+                    "seams": [{"ts": ts, "continuous": cont} for ts, cont in (State.seams or [])],
+                })
             elif path.path == "/api/report":
                 if not State.ticks:
                     self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
