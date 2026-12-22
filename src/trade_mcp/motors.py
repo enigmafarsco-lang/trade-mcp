@@ -211,6 +211,7 @@ def _run_cross_family(rows, params, contract_value, with_gs4=True):
     invert = bool(params.get("invert"))
     exit_mode = str(params.get("exit_mode") or "xflip")
     direction_mode = str(params.get("direction_mode") or "grad")
+    arm_entry = bool(params.get("arm_entry"))
 
     pref = _prefix(mids)
     ma_fast = _ma_array(pref, ma1_p, n)
@@ -251,6 +252,37 @@ def _run_cross_family(rows, params, contract_value, with_gs4=True):
         open_pos = None
         side = None
 
+    armed_side = None
+    arm_fail = None
+
+    def gates_pass(i, g1):
+        gx = None
+        if i >= exit_lb and ma_slow[i - exit_lb] is not None:
+            gx = ma_slow[i] - ma_slow[i - exit_lb]
+        if align and (gx is None or gx == 0 or (g1 > 0) != (gx > 0)):
+            return "blocked_align"
+        if oppose and (gx is None or gx == 0 or (g1 > 0) == (gx > 0)):
+            return "blocked_align"
+        if gs1_move is not None and gs_thr is not None:
+            mv = gs1_move[i]
+            if mv is None or mv < gs_thr:
+                return "blocked_gs1"
+        if gs4 is not None:
+            v4 = gs4[i]
+            if v4 is None or abs(v4) < gs4_thr:
+                return "blocked_gs4"
+        return None
+
+    def try_enter(i, side0):
+        nonlocal open_pos, side, entry_price, armed_side, arm_fail
+        _ts, b, a = rows[i]
+        side = ("sell" if side0 == "buy" else "buy") if invert else side0
+        entry_price = a if side == "buy" else b
+        open_pos = i
+        funnel["entered"] += 1
+        armed_side = None
+        arm_fail = None
+
     for i in range(n):
         mf, ms = ma_fast[i], ma_slow[i]
         if exit_mode == "gradflip" and open_pos is not None and ms is not None \
@@ -267,46 +299,41 @@ def _run_cross_family(rows, params, contract_value, with_gs4=True):
         if last_sign == 0:
             last_sign = s
             continue
-        if s == last_sign:
-            continue
-        funnel["crosses"] += 1
-        if open_pos is not None:
-            close(i, "ma_cross")
-        last_sign = s
-        if direction_mode == "grad":
-            if i < dir_lb or ma_fast[i - dir_lb] is None:
-                continue
-            g1 = mf - ma_fast[i - dir_lb]
-            if g1 == 0:
-                continue
-        else:
-            g1 = float(s)
-        gx = None
-        if i >= exit_lb and ma_slow[i - exit_lb] is not None:
-            gx = ms - ma_slow[i - exit_lb]
-        if align and (gx is None or gx == 0 or (g1 > 0) != (gx > 0)):
-            funnel["blocked_align"] += 1
-            continue
-        if oppose and (gx is None or gx == 0 or (g1 > 0) == (gx > 0)):
-            funnel["blocked_align"] += 1
-            continue
-        if gs1_move is not None:
-            mv = gs1_move[i]
-            if mv is None or mv < gs_thr:
-                funnel["blocked_gs1"] += 1
-                continue
-        if gs4 is not None:
-            v4 = gs4[i]
-            if v4 is None or abs(v4) < gs4_thr:
-                funnel["blocked_gs4"] += 1
-                continue
-        side = "buy" if g1 > 0 else "sell"
-        if invert:
-            side = "sell" if side == "buy" else "buy"
-        _ts, b, a = rows[i]
-        entry_price = a if side == "buy" else b
-        open_pos = i
-        funnel["entered"] += 1
+        if s != last_sign:
+            funnel["crosses"] += 1
+            if armed_side is not None and arm_fail:
+                funnel[arm_fail] += 1
+                armed_side = None
+                arm_fail = None
+            if open_pos is not None:
+                close(i, "ma_cross")
+            last_sign = s
+            if direction_mode == "grad":
+                g1 = (mf - ma_fast[i - dir_lb]) if i >= dir_lb and ma_fast[i - dir_lb] is not None else 0.0
+            else:
+                g1 = float(s)
+            if g1 != 0:
+                armed_side = "buy" if g1 > 0 else "sell"
+                arm_fail = gates_pass(i, g1)
+                if not arm_entry and arm_fail:
+                    funnel[arm_fail] += 1
+                    armed_side = None
+                    arm_fail = None
+        if open_pos is None and armed_side is not None:
+            if direction_mode == "grad":
+                if i < dir_lb or ma_fast[i - dir_lb] is None:
+                    continue
+                g1_now = mf - ma_fast[i - dir_lb]
+            else:
+                g1_now = float(s)
+            if g1_now != 0 and ((armed_side == "buy") == (g1_now > 0)):
+                fail = gates_pass(i, g1_now)
+                if fail is None:
+                    try_enter(i, armed_side)
+                else:
+                    arm_fail = fail
+    if armed_side is not None and arm_fail and arm_entry:
+        funnel[arm_fail] += 1
     if open_pos is not None:
         close(n - 1, "data_end")
     return trades, funnel
@@ -558,6 +585,7 @@ def preset_to_motor_params(cfar_settings):
         "align": bool(c.get("ma_dir_align_entry")),
         "oppose": bool(c.get("ma_dir_oppose_entry")),
         "exit_mode": "xflip",
+        "arm_entry": True,
         "lot": c.get("lot", 0.1),
         "commission": c.get("commission_round_turn_per_lot", 0.0),
     }

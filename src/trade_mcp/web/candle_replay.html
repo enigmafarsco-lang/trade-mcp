@@ -1178,7 +1178,7 @@ function cfarDiagShow(j){
   const el=$('cfarDiag');el.innerHTML=L.join('<br>');el.style.display='block';
   $('cfarDiagApply').onclick=()=>{$('ctDiffEntry').value=sugE;$('ctDiffExit').value=sugX;cfarDiagClear();setStatus('آستانه‌های پیشنهادی اعمال شد — برای اجرا «معامله» را بزن','state-ok')};
 }
-$('run').onclick=async()=>{if(!statusData)return;if(document.querySelector('#paneMotors.active')){runMotors();return}if(!$('ctEnabled').checked&&!$('ctEnabledSp').checked&&!$('ctEnabledSm').checked&&!$('ctEnabledCr').checked&&!$('ctEnabledCf').checked){if(typeof MOTOR_DEFS!=='undefined'&&MOTOR_DEFS.some(m=>{const _e=$('mtr_'+m.id+'_on');return _e&&_e.checked})){runMotors();return}setStatus('اول یکی از بخش‌های معامله (تیکی / سرعتی / هم‌جهت / کراس / CFAR) را فعال کن تا معامله اجرا شود.','state-error');return}const btn=$('run');btn.disabled=true;btn.textContent='در حال انجام معامله…';cfarDiagClear();setStatus('در حال اجرای معامله روی جریان تیک ثانیه — همهٔ تیک‌ها، بدون محدودیت کندل/ساعت…');try{const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings())}),j=await r.json();if(!r.ok)throw Error(j.error);resultData=j;historySeams=j.seams||historySeams;refreshStaleNote();$('selectRange').disabled=false;$('pickCandle').disabled=false;setSelectionMode(false);activeVariant=j.variants[0]?.key||null;selectedTrade=null;if(!chartBars.length){view.start=0;view.count=Math.min(350,j.candles.length)}else{view.count=Math.max(20,Math.min(view.count,Math.max(20,j.candles.length)));view.start=Math.max(0,Math.min(view.start,Math.max(0,j.candles.length-view.count)))}try{await ensureDisplayBars()}catch(e){}render();if($('chartTf').value!==j.timeframe&&chartBars.length){view.start=Math.max(0,chartBars.length-view.count);render()}if(!j.cfar_tick_mode){setStatus('⚠ نسخهٔ سرور قدیمی است و حالت معامله روی تیک را نمی‌شناسد — سرور را با دستور جدید متوقف و دوباره اجرا کن، صفحه را تازه (Ctrl+F5) کن و دوباره «معامله روی تیک» را بزن.','state-error');return}const _stLabels=[['tick','تیک'],['speed','سرعتی'],['same','هم‌جهت'],['cross','کراس'],['cfar','CFAR']].filter(x=>j.streams&&j.streams[x[0]]).map(x=>x[1]);setStatus(`${j.filename} · ${j.candles.length.toLocaleString('en')} کندل · ${j.variants[0].trades.length.toLocaleString('en')} معامله (${_stLabels.join('، ')||'بخش‌های فعال'}) · سفارش=۰`,'state-ok');if(j.cfar_diag&&!j.variants.reduce((a,v)=>a+v.summary.trades,0)){cfarDiagShow(j)}refreshPickPanel();refreshSelectionDialog()}catch(e){setStatus(e.message,'state-error')}finally{btn.disabled=false;btn.textContent='معامله'}};
+$('run').onclick=async()=>{if(!statusData)return;if(document.querySelector('#paneMotors.active')){runMotors();legacyReplayForChart();return}if(!$('ctEnabled').checked&&!$('ctEnabledSp').checked&&!$('ctEnabledSm').checked&&!$('ctEnabledCr').checked&&!$('ctEnabledCf').checked){if(typeof MOTOR_DEFS!=='undefined'&&MOTOR_DEFS.some(m=>{const _e=$('mtr_'+m.id+'_on');return _e&&_e.checked})){runMotors();legacyReplayForChart();return}setStatus('اول یکی از بخش‌های معامله (تیکی / سرعتی / هم‌جهت / کراس / CFAR) را فعال کن تا معامله اجرا شود.','state-error');return}const btn=$('run');btn.disabled=true;btn.textContent='در حال انجام معامله…';cfarDiagClear();setStatus('در حال اجرای معامله روی جریان تیک ثانیه — همهٔ تیک‌ها، بدون محدودیت کندل/ساعت…');try{const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings())}),j=await r.json();if(!r.ok)throw Error(j.error);resultData=j;historySeams=j.seams||historySeams;refreshStaleNote();$('selectRange').disabled=false;$('pickCandle').disabled=false;setSelectionMode(false);activeVariant=j.variants[0]?.key||null;selectedTrade=null;if(!chartBars.length){view.start=0;view.count=Math.min(350,j.candles.length)}else{view.count=Math.max(20,Math.min(view.count,Math.max(20,j.candles.length)));view.start=Math.max(0,Math.min(view.start,Math.max(0,j.candles.length-view.count)))}try{await ensureDisplayBars()}catch(e){}render();if($('chartTf').value!==j.timeframe&&chartBars.length){view.start=Math.max(0,chartBars.length-view.count);render()}if(!j.cfar_tick_mode){setStatus('⚠ نسخهٔ سرور قدیمی است و حالت معامله روی تیک را نمی‌شناسد — سرور را با دستور جدید متوقف و دوباره اجرا کن، صفحه را تازه (Ctrl+F5) کن و دوباره «معامله روی تیک» را بزن.','state-error');return}const _stLabels=[['tick','تیک'],['speed','سرعتی'],['same','هم‌جهت'],['cross','کراس'],['cfar','CFAR']].filter(x=>j.streams&&j.streams[x[0]]).map(x=>x[1]);setStatus(`${j.filename} · ${j.candles.length.toLocaleString('en')} کندل · ${j.variants[0].trades.length.toLocaleString('en')} معامله (${_stLabels.join('، ')||'بخش‌های فعال'}) · سفارش=۰`,'state-ok');if(j.cfar_diag&&!j.variants.reduce((a,v)=>a+v.summary.trades,0)){cfarDiagShow(j)}refreshPickPanel();refreshSelectionDialog()}catch(e){setStatus(e.message,'state-error')}finally{btn.disabled=false;btn.textContent='معامله'}};
 $('timeframe').onchange=()=>{if(resultData)refreshStaleNote()}
 $('chartTf').onchange=async()=>{if(!resultData)return;try{await ensureDisplayBars();view.start=Math.max(0,Math.min(view.start,Math.max(0,chartBars.length-1)));render()}catch(e){setStatus(e.message,'state-error')}};$('resetZoom').onclick=()=>{if(!chartBars.length)return;view.count=Math.min(350,chartBars.length);view.start=Math.max(0,chartBars.length-view.count);draw()};
 let reportData=null,reportText='';
@@ -1338,6 +1338,7 @@ const MOTOR_DEFS=[
   ['gs_thr_on','گیت GS1 روشن','1','chk'],['gs_thr','آستانهٔ GS1',1300,'n'],['gs_acc','GS1 تجمعی از نقطهٔ برگشت','1','chk'],['gs_lb','لوک‌بک GS1',4,'n'],['gs_avg','میانگین‌گیری GS1',4,'n'],['gs_sum','جمع GS1',1000,'n'],
   ['gs4_thr','آستانهٔ GS4 (خالی=بدون گیت)','250','n'],['gs4_lb','لوک‌بک GS4',20,'n'],['gs4_avg','میانگین‌گیری GS4',4,'n'],['gs4_sum','جمع GS4',1000,'n'],
   ['align','گیت هم‌جهت MA2','','chk'],['oppose','گیت مخالف‌جهت MA2','','chk'],
+  ['arm_entry','ورود مسلح (کراس مسلح می‌کند، ورود با پاس گیت‌ها)','1','chk'],
   ['exit_mode','حالت خروج','','sel:xflip=کراس مخالف,gradflip=برگشت گرادیان MA2'],
   ['lot','لات',0.1,'n'],['invert','معکوس‌کردن جهت','','chk']]},
  {id:'user35',name:'موتور CFAR کاربر — vc-jooon35 (ستینگ ذخیره‌شده)',type:'cfar_user',priority:2,enabled:true,fields:[
@@ -1345,6 +1346,7 @@ const MOTOR_DEFS=[
   ['gs_thr_on','گیت GS1 روشن','','chk'],['gs_thr','آستانهٔ GS1 (در صورت روشن‌بودن گیت)',1300,'n'],['gs_acc','GS1 تجمعی از نقطهٔ برگشت','','chk'],['gs_lb','لوک‌بک GS1',4,'n'],['gs_avg','میانگین‌گیری GS1',4,'n'],['gs_sum','جمع GS1',1000,'n'],
   ['gs4_thr','آستانهٔ GS4 (خالی=بدون گیت)','1500','n'],['gs4_lb','لوک‌بک GS4',100,'n'],['gs4_avg','میانگین‌گیری GS4',4,'n'],['gs4_sum','جمع GS4',1000,'n'],
   ['align','گیت هم‌جهت MA2','1','chk'],['oppose','گیت مخالف‌جهت MA2','','chk'],
+  ['arm_entry','ورود مسلح (کراس مسلح می‌کند، ورود با پاس گیت‌ها)','1','chk'],
   ['exit_mode','حالت خروج','','sel:xflip=کراس مخالف,gradflip=برگشت گرادیان MA2'],
   ['lot','لات',0.1,'n'],['invert','معکوس‌کردن جهت','','chk']]},
  {id:'de1',name:'موتور DE سراسری (مینیمم فیت ژوئیه-اکتبر PF≈4.25 — روی تست نوامبر-دسامبر PF≈0.45 مردود؛ فقط مشاهده)',type:'cfar_user',priority:9,enabled:false,fields:[
@@ -1404,6 +1406,17 @@ function collectMotors(){
     });
     return {id:m.id,name:m.name,type:m.type,enabled:$('mtr_'+m.id+'_on').checked,priority:Number($('mtr_'+m.id+'_pri').value||99),params};
   });
+}
+async function legacyReplayForChart(){
+  try{
+    const payload=settings();
+    const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const j=await r.json();if(!r.ok||!j.candles)return;
+    resultData=j;historySeams=j.seams||historySeams;refreshStaleNote();
+    applyChartBars();
+    if(chartBars.length){view.count=Math.min(350,chartBars.length);view.start=Math.max(0,chartBars.length-view.count)}
+    draw();
+  }catch(e){}
 }
 function applyMotors(list){
   (list||[]).forEach(cfg=>{

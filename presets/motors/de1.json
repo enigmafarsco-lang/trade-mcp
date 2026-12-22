@@ -23,6 +23,7 @@
   "align": false,
   "oppose": false,
   "exit_mode": "xflip",
+  "arm_entry": false,
   "lot": 0.1,
   "commission": 0.0,
   "_note": "DE round-2 winner on Jul-Oct fit; FAILED Nov-Dec test (PF 0.447). Observation only."

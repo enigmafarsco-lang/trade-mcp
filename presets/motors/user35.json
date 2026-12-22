@@ -23,6 +23,7 @@
   "align": true,
   "oppose": false,
   "exit_mode": "xflip",
+  "arm_entry": true,
   "lot": 0.1,
   "commission": 0
  }

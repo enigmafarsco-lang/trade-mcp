@@ -138,3 +138,23 @@ def test_one_second_resample_matches_presampled_stream():
     m_1s = run_motors(base, [cfg], one_second=True)[0]
     assert m_raw["summary"] == m_1s["summary"]
     assert m_raw["summary"]["trades"] >= 1
+
+
+def test_arm_entry_enters_after_gates_pass_post_cross():
+    # GS4 gate fails at the cross tick but passes ~50 ticks later while the
+    # MAs stay separated: legacy (at-cross) never trades; armed entry does.
+    rows = _trend_ticks(n=4000)
+    base = {"ma1": 20, "ma2": 100, "dir_lb": 4, "exit_lb": 4, "ma4": 10,
+            "gs_thr_on": False, "gs4_thr": 8.0, "gs4_lb": 4, "gs4_avg": 2,
+            "gs4_sum": 50, "lot": 0.1}
+    legacy = run_motors(rows, [{"id": "m", "name": "m", "type": "cfar_user",
+                                "enabled": True, "priority": 1,
+                                "params": dict(base, arm_entry=False)}],
+                        one_second=False)[0]
+    armed = run_motors(rows, [{"id": "m", "name": "m", "type": "cfar_user",
+                               "enabled": True, "priority": 1,
+                               "params": dict(base, arm_entry=True)}],
+                       one_second=False)[0]
+    assert legacy["summary"]["trades"] == 0 and legacy["funnel"]["blocked_gs4"] == 1
+    assert armed["summary"]["trades"] == 1 and armed["summary"]["net_usd"] > 0
+    assert armed["trades"][0]["entry_ts"] > 1000  # entered after the cross tick
