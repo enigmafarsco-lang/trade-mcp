@@ -57,3 +57,24 @@ def test_synthetic_day_replay_produces_trades(tmp_path):
     assert out["summary"]["n"] >= 1
     assert out["trades"][0]["side"] in ("buy", "sell")
     assert "cfar1_window" in out["display_only_keys_in_settings"]
+
+
+def test_engine_kwargs_match_studio_mapping():
+    """shape_user_cfar must feed replay_tick_stream exactly what the studio
+    feeds it for the same cfar_settings (minus cfar_thresholds, which is
+    None and unused in cross_mode)."""
+    suc = _load()
+    spec = importlib.util.spec_from_file_location(
+        "studio_for_mapping", ROOT / "scripts" / "candle_replay_studio.py"
+    )
+    studio = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(studio)
+    from trade_mcp.candle_replay import _tick_stream_kwargs
+
+    for rel in ("vc-jooon4-userday-sep18_nov06.json", "vc-jooon35.json"):
+        cf = suc.load_cfar_settings(ROOT / "presets" / "cfar-user" / rel)
+        studio_kw = _tick_stream_kwargs(studio._parse_settings(cf))
+        mine = suc.engine_kwargs(cf)
+        for key, val in mine.items():
+            assert studio_kw.get(key) == val, f"{rel}: {key} {studio_kw.get(key)!r} != {val!r}"

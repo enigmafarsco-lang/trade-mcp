@@ -125,6 +125,8 @@ def engine_kwargs(cfar: dict) -> dict:
         "child_trade_on": bool(cfar.get("child_trade_on", False)),
         "child_profit_ticks": _num(cfar, "child_profit_ticks", int),
         "child_profit_usd": _num(cfar, "child_profit_usd", float),
+        "ma3_ma1_exit_on": bool(cfar.get("ma3_ma1_exit_on", False)),
+        "ma3_ma1_exit_k": _num(cfar, "ma3_ma1_exit_k", int),
         "ma3_period": int(cfar.get("ma3_period") or 20),
         "ma3_var_period": int(cfar.get("ma3_var_period") or 20),
         "ma_flip_entry": bool(cfar.get("ma_flip_entry", False)),

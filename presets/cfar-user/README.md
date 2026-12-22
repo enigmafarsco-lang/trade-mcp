@@ -19,8 +19,12 @@
 ## اجرا در اپ
 
 ```bash
-git clone -b arena/fa14e785-trade-mcp https://github.com/enigmafarsco-lang/trade-mcp.git
-cd trade-mcp
+# اگر پوشهٔ trade-mcp از قبل هست، داخل همان clone نکن (خطای already exists)؛
+# کنارش یک پوشهٔ تازه بگیر:
+cd ~
+git clone -b arena/fa14e785-trade-mcp https://github.com/enigmafarsco-lang/trade-mcp.git trade-mcp-work
+cd trade-mcp-work
+ls scripts/candle_replay_studio.py
 python3 scripts/candle_replay_studio.py --host 127.0.0.1 --port 8765
 # مرورگر: http://127.0.0.1:8765  ← تب «توضیحات» ← «بارگذاری ستینگ» ←
 # presets/cfar-user/settings-cfar-vcjooon4-only.json ← تب «معاملات CFAR» ← «معامله»

@@ -191,17 +191,21 @@
 ### دستور دانلود و اجرا (روی لپ‌تاپی که فایل‌های تیک هست)
 
 ```bash
-git clone -b arena/fa14e785-trade-mcp https://github.com/enigmafarsco-lang/trade-mcp.git
-cd trade-mcp
+# اگر پوشهٔ trade-mcp از قبل هست (معمولاً روی main)، همان‌جا clone نکن — خطای
+# "destination path 'trade-mcp' already exists" می‌دهد و فایل استودیو روی main نیست.
+# یک پوشهٔ تازه کنارش بساز (repo قبلی و فایل‌های تیک دست نمی‌خورند):
+cd ~
+git clone -b arena/fa14e785-trade-mcp https://github.com/enigmafarsco-lang/trade-mcp.git trade-mcp-work
+cd trade-mcp-work
+ls scripts/candle_replay_studio.py   # باید همین فایل را نشان دهد؛ اگر نداد، روی branch اشتباهی هستی
 # اپ (فقط کتابخانهٔ استاندارد پایتون لازم است؛ نصب پکیج لازم نیست)
 python3 scripts/candle_replay_studio.py --host 127.0.0.1 --port 8765
-# اگر فایل‌های تیک جای دیگری‌اند:
-python3 scripts/candle_replay_studio.py --host 127.0.0.1 --port 8765 \
-  --tick-dir /path/to/tick/folder --symbol XAUUSD_i
 # یا یک فایل روز مشخص:
 python3 scripts/candle_replay_studio.py --host 127.0.0.1 --port 8765 \
   --tick-file /path/to/2026-09-18.tick.jsonl.gz
 ```
+روزهای `~/candle-replay-days` در خود اپ از تب تاریخچه/فهرست روزها انتخاب می‌شوند و
+نیاز به `--tick-dir` ندارند.
 
 بعد در مرورگر `http://127.0.0.1:8765` را باز کن: فایل روز را انتخاب کن ← تب
 «توضیحات» ← «بارگذاری ستینگ» ← `presets/cfar-user/settings-cfar-vcjooon4-only.json` ←
