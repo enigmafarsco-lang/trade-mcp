@@ -169,3 +169,16 @@ Files: `results/global_search_rebound_trader.json`, `results/global_search_rebou
 - TRAIN pick (step 3/target 8/mult 2/6 lvl/cap): TEST −2,078 → rejected.
 
 **Verdict:** No configuration passes out of sample with a robust edge. Candidates that are positive in both halves within risk are all small and rest on 10–20 baskets (engine) or on one 2-month window (trader). Rebound helps the worst-loss tail (worst floating drops from −6.7k to −1.9k in the low-risk trader config) but not the net. The loss-exit problem is partly explained (rebound ≈10% of losers); the basket is not yet a profitable strategy.
+
+---
+
+## PF correction (open-inclusive)
+
+Earlier PF in the result JSON ignored open baskets. Many "PF = ∞" rows (no cap, few levels) had open losing baskets, so PF was overstated. `full_stats` now reports `profit_factor` including open floating P&L and keeps `profit_factor_closed_only`. Existing JSON files still carry the closed-only value; recompute from `gross_profit`, `gross_loss`, `open_floating_usd` where needed.
+
+Best both-halves PF after correction (trader entries, risk OK, ≥30 closed baskets per half):
+- step 8 / target 8 / mult 1.5 / 9 lvl / cap / rebound 15: TRAIN PF 1.19 (net +1,178), TEST PF 1.55 (net +2,899).
+- step 5 / target 3 / mult 2 / 9 lvl / cap: TRAIN PF 1.13 (net +2,448), TEST PF 1.90 (net +10,928).
+Engine entries: none with PF > 1 in both halves with ≥30 baskets.
+
+Raising PF further by searching more would be fitting the same two months again. Not done.

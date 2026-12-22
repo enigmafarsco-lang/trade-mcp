@@ -197,6 +197,10 @@ def summarize(results: Sequence[BasketResult]) -> dict:
     }
 
 
+def _pf(gp: float, gl: float):
+    return round(gp / gl, 3) if gl > 0 else float("inf")
+
+
 def full_stats(results: Sequence[BasketResult]) -> dict:
     """Profit factor, gross/net, drawdown of closed-basket equity, and other stats."""
     closed = [r for r in results if r.closed]
@@ -211,6 +215,7 @@ def full_stats(results: Sequence[BasketResult]) -> dict:
         peak = max(peak, eq)
         dd = max(dd, peak - eq)
     open_b = [r for r in results if not r.closed]
+    open_pnl = sum(r.pnl for r in open_b)
     return {
         "baskets_closed": len(closed),
         "baskets_open_at_end": len(open_b),
@@ -218,7 +223,10 @@ def full_stats(results: Sequence[BasketResult]) -> dict:
         "gross_profit": round(gp, 2),
         "gross_loss": round(-gl, 2),
         "net_profit": round(sum(pnls), 2),
-        "profit_factor": round(gp / gl, 3) if gl > 0 else float("inf"),
+        # PF counts open baskets' floating P&L too (an open losing basket is a loss).
+        # Closed-only PF ignores them and reports inf when every closed basket won.
+        "profit_factor": _pf(gp + max(0.0, open_pnl), gl + max(0.0, -open_pnl)),
+        "profit_factor_closed_only": _pf(gp, gl),
         "win_rate_pct": round(100 * len(wins) / len(closed), 2) if closed else 0.0,
         "avg_win": round(statistics.mean(wins), 2) if wins else 0.0,
         "avg_loss": round(statistics.mean(losses), 2) if losses else 0.0,

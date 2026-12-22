@@ -154,3 +154,14 @@ def test_broker_offset_is_dst_aware():
     for dt, off in [(datetime(2026, 9, 15, 12), 3), (datetime(2026, 10, 30, 12), 3),
                     (datetime(2026, 11, 2, 12), 2), (datetime(2026, 12, 10, 12), 2)]:
         assert calendar.timegm(dt.timetuple()) - broker_to_utc_epoch(dt) == off * 3600
+
+
+def test_profit_factor_counts_open_losing_basket():
+    from basket_strategy import BasketResult, full_stats
+    res = [BasketResult(side="buy", open_index=0, close_index=1, entries=1, max_lot=0.01,
+                        total_lot=0.01, pnl=100.0, max_floating_loss=0.0, closed=True, exit_reason="target"),
+           BasketResult(side="sell", open_index=2, close_index=2, entries=1, max_lot=0.01,
+                        total_lot=0.01, pnl=-300.0, max_floating_loss=-300.0, closed=False, exit_reason="")]
+    st = full_stats(res)
+    assert st["profit_factor_closed_only"] == float("inf")
+    assert st["profit_factor"] == round(100 / 300, 3)
