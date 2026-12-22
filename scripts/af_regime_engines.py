@@ -34,7 +34,16 @@ Design (staying inside the user's CFAR framework):
     <5 trades scores 0.5) with parameter diversity.  Router priority PF =
     that same worst-quarter PF.  The test evaluation also
     reports the router for the top K=1/4/10/20 engines per regime
-    (descriptive scaling curve, not used for selection).
+    (descriptive scaling curve, not used for selection) and for family
+    masks: the headline router trades only fade (counter-trend) engines
+    in BEAR/SINE/NOISE and only trend engines in BULL -- trend family is
+    kept solely where continuation is the point (BULL: the user's method
+    wins in up-months and its worst-quarter consistency is the strongest
+    cell), while fades are kept where mean reversion is the point (BEAR:
+    the user's trend method structurally fails in down/chop months, cf.
+    the bad-months audit; SINE/NOISE: fade cells have the best train
+    worst-quarter consistency).  A pure-train mask and a fade-everywhere
+    mask are reported alongside for comparison.
   * Router on test days: every library engine generates trades (entries
     only in its own regime); merging is chronological with one position;
     a conflicting later entry replaces the open one only if its train PF
@@ -663,6 +672,7 @@ def main(argv=None) -> int:
             cand = entry["cand"]
             te_stats = pf_on(per_pair_test, cand, regime_code)
             library.append({"regime": regime_name, "regime_code": regime_code,
+                            "family": "fade" if cand.get("fade") else "trend",
                             "cand": cand, "train": entry["train"],
                             "train_quarters": entry["quarters"],
                             "priority_pf": entry["cons_pf"],
@@ -705,6 +715,41 @@ def main(argv=None) -> int:
             "per_regime": {name: stats_of([t for t in acc_k if t["regime"] == name])
                            for name in REGIME_NAMES.values()}}
         print(f"[router K={k}/regime] {router_by_k[str(k)]['accepted']}", flush=True)
+    def mask_lib(mask: dict):
+        return [e for e in library
+                if e["family"] in mask.get(e["regime"], {"trend", "fade"})]
+
+    MASKS = {
+        "headline BULL:t BEAR:f SINE:f NOISE:f":
+            {"BULL": {"trend"}, "BEAR": {"fade"}, "SINE": {"fade"},
+             "NOISE": {"fade"}},
+        "train_best BULL:t BEAR:t SINE:f NOISE:f":
+            {"BULL": {"trend"}, "BEAR": {"trend"}, "SINE": {"fade"},
+             "NOISE": {"fade"}},
+        "fade_everywhere": {n: {"fade"} for n in REGIME_NAMES.values()},
+    }
+    router_masks = {}
+    for label, mask in MASKS.items():
+        mlib = mask_lib(mask)
+        ev_m, acc_m = run_router(per_pair_test, mlib)
+        _, acc_m_train = run_router(per_pair_train, mlib)
+        m_reg = {name: stats_of([t for t in acc_m if t["regime"] == name])
+                 for name in REGIME_NAMES.values()}
+        m_month = {}
+        for m in MONTHS:
+            sub = [t for t in acc_m if month_of(t["entry_ts"]) == m]
+            if sub:
+                m_month[m] = stats_of(sub)
+        m_sd = [t for t in acc_m if month_of(t["entry_ts"]) >= "2026-09"]
+        router_masks[label] = {
+            "engines": len(mlib), "raw_events": len(ev_m),
+            "accepted": stats_of(acc_m), "per_regime": m_reg,
+            "per_month": m_month, "sep_dec_subset": stats_of(m_sd),
+            "train_insample": stats_of(acc_m_train)}
+        print(f"[mask {label}] engines={len(mlib)} "
+              f"acc={router_masks[label]['accepted']} "
+              f"per_regime={m_reg}", flush=True)
+
     raw_events, accepted = run_router(per_pair_test, library)
     _, accepted_train = run_router(per_pair_train, library)
     sep_dec = [t for t in accepted if month_of(t["entry_ts"]) >= "2026-09"]
@@ -747,6 +792,7 @@ def main(argv=None) -> int:
                            "per_regime": per_regime, "per_month": per_month,
                            "sep_dec_subset": stats_of(sep_dec)},
            "router_by_k": router_by_k,
+           "router_masks": router_masks,
            "router_train_insample": stats_of(accepted_train),
            "baseline_vc35_saved": {"test_days": base_stats, "sep_dec": base_sep_dec,
                                    "train_days": base_train},
