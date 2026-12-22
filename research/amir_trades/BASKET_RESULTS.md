@@ -182,3 +182,19 @@ Best both-halves PF after correction (trader entries, risk OK, ≥30 closed bask
 Engine entries: none with PF > 1 in both halves with ≥30 baskets.
 
 Raising PF further by searching more would be fitting the same two months again. Not done.
+
+---
+
+## Overfit on Sep–Oct, test on Nov (month 3), Dec as second holdout
+
+`monthly_search.py`: full 768-point grid (trader entries), per-month stats. Selection uses Sep+Oct only; Nov and Dec were not used for choosing. Data: `results/monthly_search_trader.json`.
+
+Selection rules: TRAIN = Sep+Oct combined (PF open-inclusive, risk worst floating ≥ −8,110, ≥30 closed baskets).
+- Max TRAIN PF without the finite-PF filter is ∞ for 645 configs. These hold losers without closing them (no closed losses), so PF is meaningless. Nov for the top PF-∞ pick: net −27,278, worst −47,311. Rejected.
+- With finite PF only:
+  - Best TRAIN PF 1.56 (step 5 / target 8 / mult 2 / 4 lvl / no cap / rebound 19): TRAIN net +5,089. **NOV PF 0.60, net −4,934.** DEC PF 0.71, net −2,096.
+  - Second (step 5/t8/m2/6 lvl/rebound 19): TRAIN PF 1.53, net +11,115; **NOV PF 0.60, net −12,157**; DEC net +3,852.
+  - Of the top 50 by TRAIN PF, only 1 is positive in Nov.
+- Across all 768 configs: 190 of 768 are positive in Nov.
+
+Verdict: in-sample PF doesn't carry to Nov. The overfit pick loses on the first out-of-sample month. No configuration here has an edge that survives Nov.
