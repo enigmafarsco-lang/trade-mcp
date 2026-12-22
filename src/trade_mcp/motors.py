@@ -352,6 +352,10 @@ def _run_cross_family(rows, params, contract_value, with_gs4=True):
 
     armed_side = None
     arm_fail = None
+    sl_usd = float(params["sl_usd"]) if params.get("sl_usd") not in (None, "") else None
+    tp_usd = float(params["tp_usd"]) if params.get("tp_usd") not in (None, "") else None
+    trail_usd = float(params["trail_usd"]) if params.get("trail_usd") not in (None, "") else None
+    peak_pnl = 0.0
 
     def gates_pass(i, g1):
         gx = None
@@ -377,11 +381,24 @@ def _run_cross_family(rows, params, contract_value, with_gs4=True):
         side = ("sell" if side0 == "buy" else "buy") if invert else side0
         entry_price = a if side == "buy" else b
         open_pos = i
+        peak_pnl = 0.0
         funnel["entered"] += 1
         armed_side = None
         arm_fail = None
 
     for i in range(n):
+        if open_pos is not None and (sl_usd is not None or tp_usd is not None or trail_usd is not None):
+            _t0, _b0, _a0 = rows[i]
+            _px = _b0 if side == "buy" else _a0
+            _cur_pnl = ((_px - entry_price) if side == "buy" else (entry_price - _px)) * contract_value * lot
+            if _cur_pnl > peak_pnl:
+                peak_pnl = _cur_pnl
+            if sl_usd is not None and sl_usd > 0 and _cur_pnl <= -sl_usd:
+                close(i, "sl_usd")
+            elif tp_usd is not None and tp_usd > 0 and _cur_pnl >= tp_usd:
+                close(i, "tp_usd")
+            elif trail_usd is not None and trail_usd > 0 and peak_pnl > 0 and (peak_pnl - _cur_pnl) >= trail_usd:
+                close(i, "trail_usd")
         mf, ms = ma_fast[i], ma_slow[i]
         if exit_mode == "gradflip" and open_pos is not None and ms is not None \
                 and i >= exit_lb and ma_slow[i - exit_lb] is not None:
