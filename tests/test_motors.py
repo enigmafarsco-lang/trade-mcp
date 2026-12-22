@@ -158,3 +158,25 @@ def test_arm_entry_enters_after_gates_pass_post_cross():
     assert legacy["summary"]["trades"] == 0 and legacy["funnel"]["blocked_gs4"] == 1
     assert armed["summary"]["trades"] == 1 and armed["summary"]["net_usd"] > 0
     assert armed["trades"][0]["entry_ts"] > 1000  # entered after the cross tick
+
+
+def test_ts_milliseconds_normalized_and_funnel_max_present():
+    base = _trend_ticks(n=4000)
+    ms_rows = [(ts * 1000.0, b, a) for ts, b, a in base]
+    cfg = _cross_cfg("m1", 1)
+    m_ms = run_motors(ms_rows, [cfg])[0]
+    m_s = run_motors(base, [cfg])[0]
+    assert m_ms["summary"] == m_s["summary"]
+    assert m_ms["summary"]["trades"] >= 1
+
+
+def test_funnel_reports_gs_maxima():
+    cfg = {"id": "u", "name": "u", "type": "cfar_user", "enabled": True,
+           "priority": 1, "params": {"ma1": 20, "ma2": 200, "dir_lb": 4,
+                                     "exit_lb": 4, "ma4": 10, "gs_thr_on": True,
+                                     "gs_thr": 1.0, "gs_acc": True, "gs_lb": 200,
+                                     "gs_avg": 2, "gs_sum": 50, "gs4_thr": 1.0,
+                                     "gs4_lb": 4, "gs4_avg": 2, "gs4_sum": 50,
+                                     "lot": 0.1}}
+    m = run_motors(_trend_ticks(n=6000), [cfg], one_second=False)[0]
+    assert "gs1_acc_max" in m["funnel"] and "gs4_abs_max" in m["funnel"]

@@ -1409,7 +1409,7 @@ function collectMotors(){
 }
 async function legacyReplayForChart(){
   try{
-    const payload=settings();
+    let payload;try{payload=settings()}catch(e){payload={timeframe:$('timeframe').value,lot:Number($('lot').value||0.1),usd_per_price_unit_per_lot:Number($('contractValue').value||100),commission_round_turn_per_lot:0,tick_enabled:false,ct_enabled:true,ct_mode:'cfar',cfar_trade_enabled:true,cfar_diff_threshold:0.5,cfar_exit_diff_threshold:0.25,direction_lookback_ticks:4,cfar_confirm_ticks:1,ma_period:20,slope_mode:'none'}}
     const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const j=await r.json();if(!r.ok||!j.candles)return;
     resultData=j;historySeams=j.seams||historySeams;refreshStaleNote();
@@ -1452,9 +1452,9 @@ async function runMotors(){
       if(!mr.enabled){el.textContent='غیرفعال — اجرا نشد';return}
       if(mr.error){el.innerHTML=`<span style="color:#ff667f">خطا: ${mr.error}</span>`;return}
       const fn=mr.funnel||{};
-      el.innerHTML=`معاملات <b>${s.trades}</b> · برد ${s.win_rate==null?'—':s.win_rate+'%'} · خالص <b>${s.net_usd} $</b> · PF <b>${fmtPf(s.pf)}</b> · حداکثر افت ${s.max_dd_usd} $ · مسدودشده با آربیتراژ اولویت: <b>${mr.blocked||0}</b>`+(fn.crosses!=null?` · funnel: کراس ${fn.crosses||0} / ورود ${fn.entered||0} / بلاک هم‌جهت ${fn.blocked_align||0} / بلاک GS1 ${fn.blocked_gs1||0} / بلاک GS4 ${fn.blocked_gs4||0}`:'');
+      el.innerHTML=`معاملات <b>${s.trades}</b> · برد ${s.win_rate==null?'—':s.win_rate+'%'} · خالص <b>${s.net_usd} $</b> · PF <b>${fmtPf(s.pf)}</b> · حداکثر افت ${s.max_dd_usd} $ · مسدودشده با آربیتراژ اولویت: <b>${mr.blocked||0}</b>`+(fn.crosses!=null?` · funnel: کراس ${fn.crosses||0} / ورود ${fn.entered||0} / بلاک هم‌جهت ${fn.blocked_align||0} / بلاک GS1 ${fn.blocked_gs1||0} / بلاک GS4 ${fn.blocked_gs4||0}`:'')+(fn.gs1_acc_max!=null?` · بیشینهٔ GS1acc مشاهده‌شده: <b>${fn.gs1_acc_max}</b> (آستانهٔ گیت روی کارت)`:'')+(fn.gs4_abs_max!=null?` · بیشینهٔ |GS4|: <b>${fn.gs4_abs_max}</b>`:'');
     });
-    $('motorsNote').textContent=`✓ اجرا تمام شد · فایل: ${j.filename||'—'} · جمع خالص همهٔ کتاب‌های فعال: ${totNet.toFixed(2)} $ (هر موتور کتاب مستقل دارد؛ جمع فقط نمایشی است). برای دیدن معاملات هر موتور دکمهٔ «نمایش معاملات روی چارت» همان کارت را بزن.`;
+    $('motorsNote').textContent=`✓ اجرا تمام شد · فایل: ${j.filename||'—'} · جمع خالص همهٔ کتاب‌های فعال: ${totNet.toFixed(2)} $ (هر موتور کتاب مستقل دارد؛ جمع فقط نمایشی است). برای دیدن معاملات هر موتور دکمهٔ «نمایش معاملات روی چارت» همان کارت را بزن.`;const dg=j.stream_diag?` · جریان ورودی: خام ${j.stream_diag.raw_rows.toLocaleString('en')} تیک · بازه ${(j.stream_diag.span_seconds/86400).toFixed(1)} روز · میانهٔ فاصلهٔ تیک نمونه ${j.stream_diag.median_gap_sample} · بخش‌ها ${j.stream_diag.segments}`:'';$('motorsNote').textContent=$('motorsNote').textContent+dg;$('summaryStrip').textContent=`موتورها اجرا شدند · جمع خالص کتاب‌های فعال: ${totNet.toFixed(2)} $ · جزئیات هر موتور در کارت خودش`;
   }catch(e){$('motorsNote').innerHTML=`<span style="color:#ff667f">خطا: ${e.message}</span>`}
   finally{btn.disabled=false}
 }

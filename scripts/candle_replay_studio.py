@@ -690,8 +690,21 @@ class Handler(BaseHTTPRequestHandler):
                     contract_value=contract_value,
                     one_second=True,
                 )
+                _ticks = State.ticks
+                _step = max(1, len(_ticks) // 2000)
+                _sample = [float(_ticks[i].ts) for i in range(0, len(_ticks), _step)]
+                _gaps = sorted(b - a for a, b in zip(_sample, _sample[1:]))
+                stream_diag = {
+                    "raw_rows": len(_ticks),
+                    "ts_first": _sample[0] if _sample else None,
+                    "ts_last": _sample[-1] if _sample else None,
+                    "span_seconds": (_sample[-1] - _sample[0]) if len(_sample) > 1 else 0,
+                    "median_gap_sample": _gaps[len(_gaps) // 2] if _gaps else None,
+                    "segments": len(seam_reset) + 1,
+                }
                 self._json(200, {
                     "motors": results,
+                    "stream_diag": stream_diag,
                     "filename": State.filename,
                     "source_files": State.source_files,
                     "seams": [{"ts": ts, "continuous": cont} for ts, cont in (State.seams or [])],

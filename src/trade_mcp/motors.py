@@ -99,15 +99,26 @@ def _acc_move_series(gs):
     return out
 
 
+def _norm_ts(ts):
+    """Normalize epoch timestamps to seconds (some history exports use
+    milliseconds or microseconds; seconds ~1.7e9, ms ~1.7e12, us ~1.7e15)."""
+    ts = float(ts)
+    if ts > 5e14:
+        return ts / 1e6
+    if ts > 5e11:
+        return ts / 1000.0
+    return ts
+
+
 def _norm_ticks(ticks):
     out = []
     for t in ticks:
         if isinstance(t, Tick):
-            out.append((float(t.ts), float(t.bid), float(t.ask)))
+            out.append((_norm_ts(t.ts), float(t.bid), float(t.ask)))
         elif isinstance(t, (tuple, list)):
-            out.append((float(t[0]), float(t[1]), float(t[2])))
+            out.append((_norm_ts(t[0]), float(t[1]), float(t[2])))
         else:  # duck-typed
-            out.append((float(t.ts), float(t.bid), float(t.ask)))
+            out.append((_norm_ts(t.ts), float(t.bid), float(t.ask)))
     return out
 
 
@@ -225,11 +236,14 @@ def _run_cross_family(rows, params, contract_value, with_gs4=True):
         gs1_move = _acc_move_series(gs1) if params.get("gs_acc") else [
             (abs(v) if v is not None else None) for v in gs1]
         del gs1
+    if gs1_move is not None:
+        funnel["gs1_acc_max"] = round(max((v for v in gs1_move if v is not None), default=0.0), 1)
     gs4 = None
     gs4_thr = _maybe_f(params, "gs4_thr") if with_gs4 else None
     if gs4_thr is not None:
         gs4 = _grad_sum_series(mids, _i(params, "ma4", 20), _i(params, "gs4_lb", dir_lb),
                                _i(params, "gs4_avg", 4), _i(params, "gs4_sum", 1000))
+        funnel["gs4_abs_max"] = round(max((abs(v) for v in gs4 if v is not None), default=0.0), 1)
 
     align = bool(params.get("align"))
     oppose = bool(params.get("oppose"))
@@ -632,7 +646,10 @@ def run_motors(ticks, motors, seam_reset_ts=(), contract_value=100.0, one_second
             t, f = runner(seg, params, float(contract_value))
             all_trades.extend(t)
             for k, v in f.items():
-                funnel[k] = funnel.get(k, 0) + v
+                if k.endswith("_max"):
+                    funnel[k] = max(funnel.get(k, 0), v)
+                else:
+                    funnel[k] = funnel.get(k, 0) + v
         # keep the diff-threshold reference warm for big windows (parity with tab)
         _ = compute_cfar_thresholds  # imported for API parity; diff motor uses center
         # day-regime gate (ex-post day selection, as in the user's selective
