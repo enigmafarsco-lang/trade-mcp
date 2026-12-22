@@ -42,3 +42,26 @@ Per-month breakdown of the no-cap run is in `results/trader_hold_cap9.json`.
 - Entry trigger in "trader" mode is the trader's own choice, so it is a hindsight-quality entry. Even so, the basket management alone does not reproduce his profit.
 - No spread model beyond bid/ask. No swap, no commission.
 - Cap-exit variants were chosen to be consistent with the observed loser depth (max 6 levels on real losers). This is a sensitivity study, not an optimised result. A global search (per the local-optimum issue) is still pending.
+
+## Exit-rule analysis (real positions)
+
+Confirmed:
+- Take-profit at **+5 points** from the entry (singles) and from the weighted average (groups). Single positions spike at exactly +5 pts (215 positions, against ~50 in each neighbouring bin). Market-closed groups cluster at +3…+7 pts (68 of 202 in that band; median +4.7).
+
+Not explained (losing exits, 257 singles and some groups):
+- Hold time is spread out (median ~200 min, no time rule).
+- Losses are spread from −1 to −15 points (no fixed stop).
+- Rejected: opposite-side open within 60 s / 5 min / 30 min (same base rate as winners); same-side target-hit within 5 min or 30 min (0 coupling); a fixed points stop; a batch-close rule on any group.
+
+## Global grid search (192 points, exhaustive; step ∈ {3,5,8,10}, target ∈ {3,5,8}, multiplier ∈ {1.5,2}, levels ∈ {3,4,6,9}, cap exit on/off)
+
+Split by time: TRAIN = baskets opened Sep–Oct, TEST = Nov–Dec. Selection on TRAIN only: net including open floating P&L, among configs whose worst floating loss stays within amir's real max drawdown (−8,110). Full table: `results/global_search.json` (trader entries) and `results/global_search_engine.json` (engine entries).
+
+| Entry source | Chosen on TRAIN | TRAIN net | TEST net | TEST PF |
+|---|---|---|---|---|
+| trader | step 5, target 8, mult 2, 9 levels, cap exit | +15,488 | **−26,214** | 0.78 |
+| engine vc35 | step 3, target 8, mult 2, 6 levels, cap exit | +1,053 (n=10) | **−2,078** (n=18) | 0.30 |
+
+- Trader entries: 96 of 192 configs are negative on TEST. Only 2 configs are profitable in both halves within the risk limit: step 5 / target 3 / mult 2 / 9 levels / cap (TEST net +10,928, PF 1.91, worst −6,513) and step 3 / target 8 / mult 2 / 9 levels / cap (TEST +5,948, PF 1.04).
+- Engine entries: 74 configs are profitable in both halves within the risk limit, but the samples are 10 and 18 trades. That is too few to rank configurations reliably.
+- A train-best selection does **not** hold on TEST in either case. Any config picked from this grid is fitted to the in-sample period, so these results are not evidence of a robust edge.
