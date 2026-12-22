@@ -25,6 +25,7 @@
     "exit_mode": "xflip",
     "arm_entry": false,
     "lot": 0.1,
-    "commission": 0
+    "commission": 0,
+    "twap_align": true
   }
 }

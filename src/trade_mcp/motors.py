@@ -356,6 +356,44 @@ def _run_cross_family(rows, params, contract_value, with_gs4=True):
     tp_usd = float(params["tp_usd"]) if params.get("tp_usd") not in (None, "") else None
     trail_usd = float(params["trail_usd"]) if params.get("trail_usd") not in (None, "") else None
     peak_pnl = 0.0
+    twap_align = bool(params.get("twap_align", False))
+    pivot_align = bool(params.get("pivot_align", False))
+    twap_series = None
+    pivot_series = None
+    if twap_align or pivot_align:
+        from datetime import datetime, timezone
+        if twap_align:
+            twap_series = [0.0] * n
+        if pivot_align:
+            pivot_series = [None] * n
+        _cur_day = None
+        _d_sum = 0.0
+        _d_cnt = 0
+        _d_hi = _d_lo = _d_cl = None
+        _prev_piv = None
+        for _k in range(n):
+            _tk, _bk, _ak = rows[_k]
+            _mk = (_bk + _ak) * 0.5
+            _dk = datetime.fromtimestamp(_tk, timezone.utc).date().isoformat()
+            if _dk != _cur_day:
+                if _d_hi is not None:
+                    _prev_piv = (_d_hi + _d_lo + _d_cl) / 3.0
+                _cur_day = _dk
+                _d_sum = 0.0
+                _d_cnt = 0
+                _d_hi = _d_lo = _d_cl = _mk
+            else:
+                if _mk > _d_hi:
+                    _d_hi = _mk
+                if _mk < _d_lo:
+                    _d_lo = _mk
+                _d_cl = _mk
+            _d_sum += _mk
+            _d_cnt += 1
+            if twap_align:
+                twap_series[_k] = _d_sum / _d_cnt
+            if pivot_align:
+                pivot_series[_k] = _prev_piv
 
     def gates_pass(i, g1):
         gx = None
@@ -373,6 +411,14 @@ def _run_cross_family(rows, params, contract_value, with_gs4=True):
             v4 = gs4[i]
             if v4 is None or abs(v4) < gs4_thr:
                 return "blocked_gs4"
+        if twap_align and twap_series is not None:
+            _m_now = (rows[i][1] + rows[i][2]) * 0.5
+            if (g1 > 0 and _m_now <= twap_series[i]) or (g1 < 0 and _m_now >= twap_series[i]):
+                return "blocked_align"
+        if pivot_align and pivot_series is not None and pivot_series[i] is not None:
+            _m_now = (rows[i][1] + rows[i][2]) * 0.5
+            if (g1 > 0 and _m_now <= pivot_series[i]) or (g1 < 0 and _m_now >= pivot_series[i]):
+                return "blocked_align"
         return None
 
     def try_enter(i, side0):
