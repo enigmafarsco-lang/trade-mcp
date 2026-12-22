@@ -514,6 +514,39 @@ def _blocked_by_higher(trade, higher_trades):
     return False
 
 
+
+def preset_to_motor_params(cfar_settings):
+    """Convert a saved studio CFAR-tab profile (`cfar_settings` dict from
+    vc-jooon4.json / vc-jooon35.json) into motors.run_motors params.
+
+    Uses the saved per-chart gradient lookbacks the repo engine ignores:
+    GS1 lookback = ma3_grad_lookback, GS4 lookback = grad4_lookback.
+    """
+    c = cfar_settings or {}
+    gs_thr = c.get("grad_sum_threshold")
+    return {
+        "ma1": c.get("ma_period", 850),
+        "ma2": c.get("ma_exit_period", 5000),
+        "dir_lb": c.get("direction_lookback_ticks", 4),
+        "exit_lb": c.get("ma_exit_grad_lookback", 200),
+        "ma4": c.get("ma4_period", 20),
+        "gs_thr_on": gs_thr is not None,
+        "gs_thr": gs_thr,
+        "gs_acc": bool(c.get("grad_sum_acc_on")),
+        "gs_lb": c.get("ma3_grad_lookback", c.get("direction_lookback_ticks", 4)),
+        "gs_avg": c.get("grad_avg_n", 4),
+        "gs_sum": c.get("grad_sum_points", 1000),
+        "gs4_thr": c.get("grad4_threshold"),
+        "gs4_lb": c.get("grad4_lookback", c.get("direction_lookback_ticks", 4)),
+        "gs4_avg": c.get("grad4_avg_n", 4),
+        "gs4_sum": c.get("grad4_sum_points", 1000),
+        "align": bool(c.get("ma_dir_align_entry")),
+        "oppose": bool(c.get("ma_dir_oppose_entry")),
+        "exit_mode": "xflip",
+        "lot": c.get("lot", 0.1),
+        "commission": c.get("commission_round_turn_per_lot", 0.0),
+    }
+
 def run_motors(ticks, motors, seam_reset_ts=(), contract_value=100.0):
     """Run enabled motors in priority order with direction-aware arbitration.
 

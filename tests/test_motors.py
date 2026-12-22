@@ -99,3 +99,26 @@ def test_unknown_type_reported_not_raised():
                      [{"id": "x", "name": "x", "type": "nope", "enabled": True,
                        "priority": 1, "params": {}}])
     assert "error" in out[0]
+
+
+def test_preset_to_motor_params_uses_saved_perchart_lookbacks():
+    import json
+    from pathlib import Path
+
+    from trade_mcp.motors import preset_to_motor_params
+
+    root = Path(__file__).resolve().parents[1]
+    d4 = json.loads((root / "presets/cfar-user/vc-jooon4-userday-sep18_nov06.json").read_text())
+    cf4 = d4["settings"]["cfar_settings"]
+    p4 = preset_to_motor_params(cf4)
+    assert p4["ma1"] == 850 and p4["ma2"] == 5000
+    assert p4["gs_lb"] == 200          # ma3_grad_lookback, NOT direction_lookback
+    assert p4["gs4_lb"] == 20          # grad4_lookback
+    assert p4["gs_thr"] == 1300 and p4["gs_acc"] is True and p4["gs_thr_on"] is True
+    assert p4["gs4_thr"] == 250 and p4["lot"] == 0.1
+
+    d35 = json.loads((root / "presets/cfar-user/vc-jooon35.json").read_text())
+    cf35 = d35.get("cfar_settings") or d35["settings"]["cfar_settings"]
+    p35 = preset_to_motor_params(cf35)
+    assert p35["ma1"] == 700 and p35["gs_thr_on"] is False  # grad_sum_threshold null
+    assert p35["align"] is True and p35["gs4_lb"] == 100 and p35["gs4_thr"] == 1500
