@@ -683,7 +683,7 @@ def preset_to_motor_params(cfar_settings):
         "align": bool(c.get("ma_dir_align_entry")),
         "oppose": bool(c.get("ma_dir_oppose_entry")),
         "exit_mode": "xflip",
-        "arm_entry": True,
+        "arm_entry": False,
         "lot": c.get("lot", 0.1),
         "commission": c.get("commission_round_turn_per_lot", 0.0),
     }
