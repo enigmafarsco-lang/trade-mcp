@@ -44,3 +44,22 @@ Period: 2026-09-11 → 2026-12-16. Symbol: XAUUSD only. Account: hedge.
   basket TP = wavg ± offset, no SL, cap on levels.
 - The per-model optimizer bug (local optima) should be handled by a global search
   (e.g., random restarts / grid over the 4–5 basket parameters) rather than local hill-climbing.
+
+## Phase 2 prep — implementation + verification (this commit)
+
+- `basket_strategy.py`: pure-stdlib basket simulator implementing the rules above.
+  The entry trigger is a pluggable `signal(i, price)` callable, because the trigger is still unknown.
+- `calibrate_from_csv()` measures the parameters from the real history:
+  step median 5.0, multiplier median 2.0, target median 4.95, max levels 9.
+- Verified against the real account:
+  - P&L = sign × (close − open) × lot × **100** (XAUUSD contract). Basket sums match the broker to within 0.04.
+  - 1402 of 1829 baskets close with every member exactly at the TP.
+  - 534 TP-set positions close 0.5–1 point short of TP. This is consistent with spread on the bid for buys / ask for sells.
+  - 1080 positions have no TP. They are singletons that take a steady ~5-point profit (median ≈ +4.8). So the ~5-point target is used in both cases.
+
+## Data limitation (important)
+
+The replay branch `arena/fa14e785-trade-mcp` expects Dukascopy tick files (`*.tick.jsonl.gz`).
+Those files are **not** in git, and this sandbox cannot download them (only GitHub, npm, PyPI are reachable).
+So the basket method could **not** be replayed on real ticks here. The simulator is verified on synthetic paths and
+on the broker's own history. Replaying on ticks needs the Dukascopy files placed locally.
