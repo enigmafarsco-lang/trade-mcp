@@ -122,3 +122,19 @@ def test_preset_to_motor_params_uses_saved_perchart_lookbacks():
     p35 = preset_to_motor_params(cf35)
     assert p35["ma1"] == 700 and p35["gs_thr_on"] is False  # grad_sum_threshold null
     assert p35["align"] is True and p35["gs4_lb"] == 100 and p35["gs4_thr"] == 1500
+
+
+def test_one_second_resample_matches_presampled_stream():
+    # multiply each second into 3 raw quotes (same last quote per second):
+    # with one_second=True the motor must see the identical stream.
+    base = _trend_ticks(n=4000)
+    raw = []
+    for ts, b, a in base:
+        raw.append((ts, b - 0.4, a - 0.4))
+        raw.append((ts + 0.33, b - 0.2, a - 0.2))
+        raw.append((ts + 0.66, b, a))  # last in second == base row
+    cfg = _cross_cfg("m1", 1)
+    m_raw = run_motors(raw, [cfg], one_second=True)[0]
+    m_1s = run_motors(base, [cfg], one_second=True)[0]
+    assert m_raw["summary"] == m_1s["summary"]
+    assert m_raw["summary"]["trades"] >= 1

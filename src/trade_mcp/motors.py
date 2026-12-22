@@ -111,6 +111,21 @@ def _norm_ticks(ticks):
     return out
 
 
+def _resample_1s(rows):
+    """Tick-second stream: last quote of each UTC second (the stream the
+    user's CFAR tab trades on). Idempotent on already-1s data."""
+    out = []
+    last_sec = None
+    for r in rows:
+        sec = int(r[0])
+        if sec == last_sec and out:
+            out[-1] = r
+        else:
+            out.append(r)
+            last_sec = sec
+    return out
+
+
 def _segments(rows, seam_reset_ts):
     if not seam_reset_ts:
         return [rows] if rows else []
@@ -547,7 +562,7 @@ def preset_to_motor_params(cfar_settings):
         "commission": c.get("commission_round_turn_per_lot", 0.0),
     }
 
-def run_motors(ticks, motors, seam_reset_ts=(), contract_value=100.0):
+def run_motors(ticks, motors, seam_reset_ts=(), contract_value=100.0, one_second=True):
     """Run enabled motors in priority order with direction-aware arbitration.
 
     motors: list of dicts {id, name, type, enabled, priority, params{...}}.
@@ -555,6 +570,8 @@ def run_motors(ticks, motors, seam_reset_ts=(), contract_value=100.0):
     summary, trades (arbitration-filtered) and blocked count.
     """
     rows_all = _norm_ticks(ticks)
+    if one_second:
+        rows_all = _resample_1s(rows_all)
     seam_set = set(float(x) for x in (seam_reset_ts or ()))
     gate_stats = None  # computed lazily once if any motor uses the day gate
     ordered = sorted(

@@ -680,10 +680,15 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("motors must be a non-empty list")
                 contract_value = float(payload.get("contract_value") or 100.0)
                 seam_reset = [ts for ts, cont in (State.seams or []) if not cont]
+                # Motors trade on the tick-second stream (last quote per
+                # second) -- the stream the user's CFAR tab runs on. On raw
+                # quotes the gradient-sum gates are scaled ~3-7x smaller and
+                # never open (verified on 2026-09-18 raw vs 1s).
                 results = run_motors(
                     State.ticks, motors_cfg,
                     seam_reset_ts=seam_reset,
                     contract_value=contract_value,
+                    one_second=True,
                 )
                 self._json(200, {
                     "motors": results,
