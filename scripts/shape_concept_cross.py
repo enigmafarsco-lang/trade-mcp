@@ -279,8 +279,8 @@ def simulate(md, cfg, with_children=False):
                 # fast charts within the last W samples (regime transition)
                 if age31[j] <= cfg["nocross_W"] or age32[j] <= cfg["nocross_W"]:
                     ok = False
-            if ok and cfg.get("use_gs", True) and \
-                    d * (GSarr[j] - gs_arm) < cfg["acc_thr"] * sdGS[j]:
+            if ok and cfg.get("use_gs", True) and (
+                    sdGS[j] <= 0 or d * (GSarr[j] - gs_arm) < cfg["acc_thr"] * sdGS[j]):
                 ok = False
             if ok and cfg.get("use_grad", True):
                 if not ((g1[j] > 0) == (d > 0) and g1[j] != 0

@@ -66,7 +66,8 @@ def test_children_spawn_and_close_with_mother():
 def test_nocross_ages_grow_between_crosses():
     scc = _load()
     md = scc.month_series(_synthetic(), (10, 50, 200))
-    # after the big up-cross of MA3xMA1 early in the rise, age grows sample by sample
+    # age resets at a flip of MA3xMA1 and grows between flips
     ages = md["age31"]
-    assert ages[1500] > ages[800] > 0
+    flip = next(j for j in range(201, len(ages)) if ages[j] < ages[j - 1])
+    assert ages[flip] < 5 and ages[flip + 50] == ages[flip] + 50
     assert md["sigma"][500] > 0                                   # noise floor sane
