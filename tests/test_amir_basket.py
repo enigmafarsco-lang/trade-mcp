@@ -10,7 +10,7 @@ if str(RESEARCH) not in sys.path:
     sys.path.insert(0, str(RESEARCH))
 
 from basket_strategy import (  # noqa: E402
-    BasketParams, calibrate_from_csv, lot_for_entry, simulate, summarize,
+    BasketParams, calibrate_from_csv, lot_for_entry, simulate, simulate_quotes, summarize,
 )
 from load_trades import group_baskets, load_positions  # noqa: E402
 
@@ -37,8 +37,8 @@ def test_buy_adds_on_step_and_closes_at_weighted_target():
     assert len(res) == 1
     r = res[0]
     assert r.closed and r.entries == 2 and r.max_lot == 0.02
-    wavg = (100.0 * 0.01 + 95.0 * 0.02) / 0.03
-    expected = (wavg + 5.0 - 100.0) * 0.01 * 100 + (wavg + 5.0 - 95.0) * 0.02 * 100
+    # closes at the crossing tick (101.7), not at the exact target level
+    expected = (101.7 - 100.0) * 0.01 * 100 + (101.7 - 95.0) * 0.02 * 100
     assert r.pnl == pytest.approx(expected, rel=1e-9)
     assert r.pnl > 0
 
@@ -73,9 +73,20 @@ def test_one_basket_at_a_time_then_new_basket_after_close():
         return "buy"
 
     res = simulate(path, sig, BasketParams(step=5.0, target=5.0))
-    # first basket opens at index 0 and closes at 105.5 (>= 100+5); new one opens at 106.0
+    # first basket opens at index 0 and closes at 105.5 (>= 100+5); the signal fires
+    # again on that same tick, so a new basket opens at index 1 (slot freed first)
     assert res[0].closed and res[0].open_index == 0
-    assert res[1].open_index == 2
+    assert res[1].open_index == 1
+
+
+def test_one_per_side_allows_hedged_baskets():
+    # buy opens at 100; sell opens at 101 on the same path while buy is still open.
+    path = [100.0, 101.0, 99.0]
+    sig = lambda i, b, a: {0: "buy", 1: "sell"}.get(i)
+    res = simulate_quotes([(p, p) for p in path], lambda i, b, a: sig(i, b, a),
+                          BasketParams(step=5.0, target=5.0), one_per_side=True)
+    sides = sorted(r.side for r in res)
+    assert sides == ["buy", "sell"]
 
 
 def test_invalid_params_rejected():
@@ -114,3 +125,20 @@ def test_calibration_matches_default_params():
     assert c["multiplier_median"] == pytest.approx(d.multiplier)
     assert c["target_median"] == pytest.approx(d.target, abs=0.1)
     assert c["max_levels"] == d.max_levels
+
+
+def test_cap_exit_closes_at_market_when_cap_reached():
+    # buy at 100, adds at 95 and 90 (max_levels=3, cap_exit on). Next step-down at 85 is
+    # the cap: the basket closes at market (bid 85) instead of adding.
+    path = [100.0, 95.0, 90.0, 85.0, 84.0]
+    res = simulate(path, _buy_once,
+                   BasketParams(step=5.0, target=5.0, max_levels=3, cap_exit=True))
+    assert len(res) == 1 and res[0].closed and res[0].exit_reason == "cap"
+    assert res[0].entries == 3 and res[0].close_index == 3
+    assert res[0].pnl < 0
+
+
+def test_no_cap_exit_holds_at_cap():
+    path = [100.0, 95.0, 90.0, 85.0, 84.0]
+    res = simulate(path, _buy_once, BasketParams(step=5.0, target=5.0, max_levels=3))
+    assert len(res) == 1 and not res[0].closed and res[0].exit_reason == "open"

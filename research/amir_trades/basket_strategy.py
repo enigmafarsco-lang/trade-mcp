@@ -1,18 +1,19 @@
 """Basket grid strategy reproducing the method decoded from amir's real trades.
 
-Rules (from FINDINGS_PHASE1.md, verified against the CSV):
-  * One basket = one direction. The first entry opens at the signal price.
+Rules (FINDINGS_PHASE1.md, verified against the broker CSV):
+  * One basket = one direction. The first entry opens on the signal.
   * While the basket is open and price moves ``step`` points against the last
     entry, add one entry. Lot doubles (``multiplier``) every ``entries_per_level``.
   * NO stop loss. The whole basket closes when price reaches the weighted-average
-    entry plus/minus ``target`` points (in the profit direction).
+    entry plus/minus ``target`` points (profit direction).
   * Adds stop at ``max_levels`` levels; the basket then waits for the target.
 
-Pure stdlib. Prices are mid prices; no spread is modelled (the real fills show
-~0.5-1 point of spread on TP exits, see ``calibrate_from_csv``).
+Execution model (quote-based): buys open and add at ASK and close at BID; sells
+open and add at BID and close at ASK. Closes are at the tick that crosses the
+target (not at the exact target price), like a real broker fill.
+Contract: 100 oz per lot (verified against broker profit).
 
-The entry signal is a callable, because the trader's entry trigger is still an
-open question (phase 2). ``signal(i, price) -> "buy" | "sell" | None``.
+The entry trigger is a pluggable callable ``signal(i, bid, ask) -> "buy"|"sell"|None``.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 
 from load_trades import group_baskets, levels, load_positions
 
-CONTRACT_SIZE = 100  # XAUUSD: 100 oz per lot (verified against broker profit)
+CONTRACT_SIZE = 100  # XAUUSD: 100 oz per lot
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,7 @@ class BasketParams:
     multiplier: float = 2.0      # lot multiplier per level
     entries_per_level: int = 1   # entries sharing one lot size
     max_levels: int = 9          # observed maximum in the real data
+    cap_exit: bool = False       # if True: at the level cap, close the basket at market
 
 
 @dataclass
@@ -47,13 +49,14 @@ class BasketResult:
     pnl: float
     max_floating_loss: float
     closed: bool
+    exit_reason: str = "target"  # "target" | "cap" | "open"
 
 
 @dataclass
 class _Open:
     side: str
     open_index: int
-    entries: List[Tuple[float, float]] = field(default_factory=list)  # (price, lot)
+    entries: List[Tuple[float, float]] = field(default_factory=list)  # (exec_price, lot)
     worst: float = 0.0
 
     @property
@@ -63,9 +66,16 @@ class _Open:
     def wavg(self) -> float:
         return sum(p * lot for p, lot in self.entries) / self.total_lot
 
-    def floating(self, price: float) -> float:
+    def close_price(self, bid: float, ask: float) -> float:
+        return bid if self.side == "buy" else ask
+
+    def open_price(self, bid: float, ask: float) -> float:
+        return ask if self.side == "buy" else bid
+
+    def pnl_at(self, bid: float, ask: float) -> float:
         sign = 1 if self.side == "buy" else -1
-        return sum(sign * (price - p) * lot * CONTRACT_SIZE for p, lot in self.entries)
+        c = self.close_price(bid, ask)
+        return sum(sign * (c - p) * lot * CONTRACT_SIZE for p, lot in self.entries)
 
 
 def lot_for_entry(n: int, params: BasketParams) -> float:
@@ -74,56 +84,89 @@ def lot_for_entry(n: int, params: BasketParams) -> float:
     return round(params.base_lot * (params.multiplier ** level), 2)
 
 
-def simulate(
-    prices: Sequence[float],
-    signal: Callable[[int, float], Optional[str]],
-    params: BasketParams = BasketParams(),
-) -> List[BasketResult]:
-    """Run the basket method over a mid-price series. Returns closed + open-at-end baskets."""
+def _check(params: BasketParams) -> None:
     if params.step <= 0 or params.target <= 0:
         raise ValueError("step and target must be positive")
     if params.max_levels < 1 or params.base_lot <= 0:
         raise ValueError("max_levels and base_lot must be positive")
 
+
+def simulate_quotes(
+    quotes: Sequence[Tuple[float, float]],
+    signal: Callable[[int, float, float], Optional[str]],
+    params: BasketParams = BasketParams(),
+    one_per_side: bool = True,
+) -> List[BasketResult]:
+    """Run the basket method over a bid/ask series.
+
+    ``one_per_side``: a buy basket and a sell basket may be open together (hedge
+    account, as the trader does). A signal on a side whose basket is already open
+    is ignored. With ``one_per_side=False`` only one basket is open at a time.
+    Returns closed baskets plus any still open at the end of the series.
+    """
+    _check(params)
     results: List[BasketResult] = []
-    cur: Optional[_Open] = None
-    for i, price in enumerate(prices):
-        if cur is None:
-            side = signal(i, price)
-            if side in ("buy", "sell"):
-                cur = _Open(side=side, open_index=i)
-                cur.entries.append((price, lot_for_entry(0, params)))
-            continue
+    slots: dict = {"buy": None, "sell": None}
 
-        # 1) target check on the weighted-average entry (no look-ahead: uses this tick only)
-        tp = cur.wavg() + params.target if cur.side == "buy" else cur.wavg() - params.target
-        hit = price >= tp if cur.side == "buy" else price <= tp
-        cur.worst = min(cur.worst, cur.floating(price))
-        if hit:
-            pnl = cur.floating(tp)  # closed at the target price
+    def open_any() -> bool:
+        return any(v is not None for v in slots.values())
+
+    for i, (bid, ask) in enumerate(quotes):
+        # 1) manage open baskets (target check, then adds)
+        for side in ("buy", "sell"):
+            cur = slots[side]
+            if cur is None:
+                continue
+            wavg = cur.wavg()
+            if side == "buy":
+                hit = bid >= wavg + params.target
+            else:
+                hit = ask <= wavg - params.target
+            cur.worst = min(cur.worst, cur.pnl_at(bid, ask))
+            last_px = cur.entries[-1][0]
+            adverse = (last_px - ask) if side == "buy" else (bid - last_px)
+            levels_used = (len(cur.entries) - 1) // max(1, params.entries_per_level) + 1
+            at_cap = levels_used >= params.max_levels
+            cap_hit = params.cap_exit and at_cap and adverse >= params.step
+            if hit or cap_hit:
+                results.append(BasketResult(
+                    side=side, open_index=cur.open_index, close_index=i,
+                    entries=len(cur.entries),
+                    max_lot=max(l for _, l in cur.entries), total_lot=cur.total_lot,
+                    pnl=cur.pnl_at(bid, ask), max_floating_loss=cur.worst, closed=True,
+                    exit_reason="target" if hit else "cap"))
+                slots[side] = None
+                continue
+            if adverse >= params.step and not at_cap:
+                cur.entries.append((cur.open_price(bid, ask), lot_for_entry(len(cur.entries), params)))
+
+        # 2) new basket on signal
+        sig = signal(i, bid, ask)
+        if sig in ("buy", "sell") and slots[sig] is None:
+            if one_per_side or not open_any():
+                cur = _Open(side=sig, open_index=i)
+                cur.entries.append((cur.open_price(bid, ask), lot_for_entry(0, params)))
+                slots[sig] = cur
+
+    last_bid, last_ask = quotes[-1] if quotes else (0.0, 0.0)
+    for side, cur in slots.items():
+        if cur is not None:
             results.append(BasketResult(
-                side=cur.side, open_index=cur.open_index, close_index=i,
-                entries=len(cur.entries),
-                max_lot=max(l for _, l in cur.entries), total_lot=cur.total_lot,
-                pnl=pnl, max_floating_loss=cur.worst, closed=True))
-            cur = None
-            continue
-
-        # 2) add a level when price moved `step` against the last entry
-        last_price = cur.entries[-1][0]
-        adverse = (last_price - price) if cur.side == "buy" else (price - last_price)
-        levels_used = (len(cur.entries) - 1) // max(1, params.entries_per_level) + 1
-        if adverse >= params.step and levels_used < params.max_levels:
-            cur.entries.append((price, lot_for_entry(len(cur.entries), params)))
-
-    if cur is not None:  # still open at the end of the series: report, not closed
-        last = prices[-1]
-        results.append(BasketResult(
-            side=cur.side, open_index=cur.open_index, close_index=len(prices) - 1,
-            entries=len(cur.entries), max_lot=max(l for _, l in cur.entries),
-            total_lot=cur.total_lot, pnl=cur.floating(last),
-            max_floating_loss=cur.worst, closed=False))
+                side=side, open_index=cur.open_index, close_index=len(quotes) - 1,
+                entries=len(cur.entries), max_lot=max(l for _, l in cur.entries),
+                total_lot=cur.total_lot, pnl=cur.pnl_at(last_bid, last_ask),
+                max_floating_loss=cur.worst, closed=False, exit_reason="open"))
     return results
+
+
+def simulate(
+    prices: Sequence[float],
+    signal: Callable[[int, float], Optional[str]],
+    params: BasketParams = BasketParams(),
+) -> List[BasketResult]:
+    """Mid-price variant (bid == ask == price). Kept for simple synthetic paths."""
+    return simulate_quotes([(p, p) for p in prices],
+                           lambda i, b, a: signal(i, b), params)
 
 
 def summarize(results: Sequence[BasketResult]) -> dict:
@@ -136,6 +179,44 @@ def summarize(results: Sequence[BasketResult]) -> dict:
         "net_pnl": sum(r.pnl for r in results),
         "worst_floating": min((r.max_floating_loss for r in results), default=0.0),
         "max_entries": max((r.entries for r in results), default=0),
+    }
+
+
+def full_stats(results: Sequence[BasketResult]) -> dict:
+    """Profit factor, gross/net, drawdown of closed-basket equity, and other stats."""
+    closed = [r for r in results if r.closed]
+    pnls = [r.pnl for r in closed]
+    gp = sum(p for p in pnls if p > 0)
+    gl = -sum(p for p in pnls if p < 0)
+    wins = [p for p in pnls if p > 0]
+    losses = [p for p in pnls if p < 0]
+    eq = peak = dd = 0.0
+    for p in pnls:
+        eq += p
+        peak = max(peak, eq)
+        dd = max(dd, peak - eq)
+    open_b = [r for r in results if not r.closed]
+    return {
+        "baskets_closed": len(closed),
+        "baskets_open_at_end": len(open_b),
+        "open_floating_usd": round(sum(r.pnl for r in open_b), 2),
+        "gross_profit": round(gp, 2),
+        "gross_loss": round(-gl, 2),
+        "net_profit": round(sum(pnls), 2),
+        "profit_factor": round(gp / gl, 3) if gl > 0 else float("inf"),
+        "win_rate_pct": round(100 * len(wins) / len(closed), 2) if closed else 0.0,
+        "avg_win": round(statistics.mean(wins), 2) if wins else 0.0,
+        "avg_loss": round(statistics.mean(losses), 2) if losses else 0.0,
+        "largest_win": round(max(pnls), 2) if pnls else 0.0,
+        "largest_loss": round(min(pnls), 2) if pnls else 0.0,
+        "max_closed_equity_dd": round(dd, 2),
+        "expectancy_per_basket": round(statistics.mean(pnls), 3) if pnls else 0.0,
+        "avg_entries": round(statistics.mean(r.entries for r in results), 2) if results else 0.0,
+        "max_entries": max((r.entries for r in results), default=0),
+        "max_total_lot": round(max((r.total_lot for r in results), default=0.0), 2),
+        "worst_floating_usd": round(min((r.max_floating_loss for r in results), default=0.0), 2),
+        "exits_target": sum(1 for r in closed if r.exit_reason == "target"),
+        "exits_cap": sum(1 for r in closed if r.exit_reason == "cap"),
     }
 
 
