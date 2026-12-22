@@ -335,6 +335,12 @@
         </div>
       </div>
       
+<div id="paneMotors" class="tab-pane big">
+        <div class="subtle" style="margin-bottom:8px;line-height:1.9">همهٔ موتورها اینجا کنار هم‌اند: برای هر موتور <b>فعال/غیرفعال</b>، <b>اولویت اجرا</b> (عدد کوچک‌تر = زودتر و قوی‌تر) و <b>تمام ستینگ‌ها</b>. موتورها به ترتیب اولویت روی تیک‌های بارگذاری‌شده اجرا می‌شوند؛ هر موتور کتاب مستقل خودش را دارد. آربیتراژ جهتی: معاملهٔ موتور کم‌اولویت که با معاملهٔ بازِ موتور پران‌اولویتِ مخالف‌جهت هم‌پوشانی داشته باشد، باز نمی‌شود و در کارت شمرده می‌شود. معاملات هر موتور با دکمهٔ «نمایش معاملات روی چارت» روی چارت اصلی و نمودار تیک-ثانیه (بازهٔ انتخاب‌شده) دیده می‌شوند. پیش‌فرض دو موتور اول، عین ستینگ‌های ذخیره‌شدهٔ <b>vc-jooon4</b> و <b>vc-jooon35</b> شماست. ترتیب پایپ‌لاین: اول <b>گیت رژیم روز</b> (کارایی جهت، دامنه، کراس MA850/5000 — جداسازی روز روندی از سينوسی)، بعد موتور. گیت روز انتخاب پس‌نگرانهٔ روز است (عین تست انتخابی شما) و برای اجرای زنده باید با رژیم روزهای قبل جایگزین شود.</div>
+        <div style="display:flex;gap:8px;margin-bottom:8px"><button id="runMotors" style="flex:1">اجرای موتورهای فعال</button><button id="motorsAllOn" style="flex:1">فعال‌کردن همه</button><button id="motorsAllOff" style="flex:1">غیرفعال‌کردن همه</button></div>
+        <div id="motorCards"></div>
+        <div id="motorsNote" class="subtle" style="margin-top:8px;line-height:1.9"></div>
+      </div>
 <div id="paneHelp" class="tab-pane big">
         <div style="display:flex;gap:8px"><button id="saveSettings" style="flex:1">ذخیرهٔ ستینگ</button><button id="restoreSettings" style="flex:1">بارگذاری ستینگ</button></div>
       <input type="file" id="restoreFile" accept=".json,application/json" style="display:none">
@@ -1357,6 +1363,9 @@ const MOTOR_DEFS=[
   ['stop_usd','استاپ دلاری (خالی=ندارد)','','n'],['take_usd','تیک‌پرافیت دلاری (خالی=ندارد)','','n'],
   ['lot','لات',0.1,'n'],['invert','معکوس‌کردن جهت','','chk']]}
 ];
+const DAY_GATE_FIELDS=[['day_eff_min','گیت روز: حداقل کارایی جهت (۰ تا ۱، خالی=خاموش)','','n'],['day_range_min','گیت روز: حداقل دامنهٔ روز ($)','','n'],['day_cross_max','گیت روز: حداکثر کراس MA850/5000 در روز','','n']];
+function motorFields(m){return seady(m)}
+function seady(m){return [...m.fields,...((m.type==='cfar_user'||m.type==='cross')?DAY_GATE_FIELDS:[])]}
 function motorFieldHtml(m,f){
   const [key,label,def,kind]=f;const id=`mtr_${m.id}_${key}`;
   if(kind==='chk')return `<label class="field"><span>${label}</span><input id="${id}" type="checkbox" style="width:auto" ${def==='1'?'checked':''}></label>`;

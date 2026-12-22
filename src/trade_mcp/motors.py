@@ -28,6 +28,8 @@ summed over sum_points) computed here with prefix sums.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from trade_mcp.candle_replay import Tick, compute_cfar_thresholds
 
 # --------------------------------------------------------------------------
@@ -447,6 +449,62 @@ _RUNNERS = {
 }
 
 
+def _day_gate_stats(rows):
+    """Per-UTC-day regime stats for the day gate: directional efficiency
+    |close-open|/range, day range ($), MA850/MA5000 cross count (sine
+    detector: many crosses = oscillatory day)."""
+    mids = [(b + a) / 2.0 for _ts, b, a in rows]
+    n = len(mids)
+    pref = _prefix(mids)
+    ma_f = _ma_array(pref, 850, n)
+    ma_s = _ma_array(pref, 5000, n)
+    days = {}
+    last_sign = 0
+    for i, (ts, _b, _a) in enumerate(rows):
+        day = datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
+        d = days.get(day)
+        if d is None:
+            d = days[day] = [mids[i], mids[i], mids[i], mids[i], 0]  # hi lo first last crosses
+        if mids[i] > d[0]:
+            d[0] = mids[i]
+        if mids[i] < d[1]:
+            d[1] = mids[i]
+        d[3] = mids[i]
+        mf, ms = ma_f[i], ma_s[i]
+        if mf is not None and ms is not None:
+            s = 1 if mf > ms else (-1 if mf < ms else 0)
+            if s != 0:
+                if last_sign != 0 and s != last_sign:
+                    d[4] += 1
+                last_sign = s
+    out = {}
+    for day, (hi, lo, first, last, crosses) in days.items():
+        rng = hi - lo
+        out[day] = {
+            "range": rng,
+            "eff": abs(last - first) / rng if rng > 0 else 0.0,
+            "crosses": crosses,
+        }
+    return out
+
+
+def _passes_day_gate(day_stats, params):
+    eff_min = _maybe_f(params, "day_eff_min")
+    range_min = _maybe_f(params, "day_range_min")
+    cross_max = params.get("day_cross_max")
+    if eff_min is None and range_min is None and (cross_max is None or cross_max == ""):
+        return True
+    if day_stats is None:
+        return False
+    if eff_min is not None and day_stats["eff"] < eff_min:
+        return False
+    if range_min is not None and day_stats["range"] < range_min:
+        return False
+    if cross_max is not None and cross_max != "" and day_stats["crosses"] > int(cross_max):
+        return False
+    return True
+
+
 def _blocked_by_higher(trade, higher_trades):
     for ht in higher_trades:
         if ht["side"] == trade["side"]:
@@ -465,6 +523,7 @@ def run_motors(ticks, motors, seam_reset_ts=(), contract_value=100.0):
     """
     rows_all = _norm_ticks(ticks)
     seam_set = set(float(x) for x in (seam_reset_ts or ()))
+    gate_stats = None  # computed lazily once if any motor uses the day gate
     ordered = sorted(
         (m for m in motors if isinstance(m, dict)),
         key=lambda m: (_i(m, "priority", 99), str(m.get("id", ""))),
@@ -478,7 +537,7 @@ def run_motors(ticks, motors, seam_reset_ts=(), contract_value=100.0):
         base = {
             "id": mid, "name": str(m.get("name") or mid), "type": mtype,
             "priority": _i(m, "priority", 99), "enabled": bool(m.get("enabled")),
-            "trades": [], "blocked": 0, "funnel": {}, "summary": summarize([]),
+            "trades": [], "blocked": 0, "day_blocked": 0, "funnel": {}, "summary": summarize([]),
         }
         if not base["enabled"]:
             results.append(base)
@@ -498,6 +557,21 @@ def run_motors(ticks, motors, seam_reset_ts=(), contract_value=100.0):
                 funnel[k] = funnel.get(k, 0) + v
         # keep the diff-threshold reference warm for big windows (parity with tab)
         _ = compute_cfar_thresholds  # imported for API parity; diff motor uses center
+        # day-regime gate (ex-post day selection, as in the user's selective
+        # testing): drop trades whose entry day fails the motor's day gate.
+        day_blocked = 0
+        if any(params.get(k) not in (None, "") for k in
+               ("day_eff_min", "day_range_min", "day_cross_max")):
+            if gate_stats is None:
+                gate_stats = _day_gate_stats(rows_all)
+            filtered = []
+            for t in all_trades:
+                day = datetime.fromtimestamp(t["entry_ts"], timezone.utc).date().isoformat()
+                if _passes_day_gate(gate_stats.get(day), params):
+                    filtered.append(t)
+                else:
+                    day_blocked += 1
+            all_trades = filtered
         kept, blocked = [], 0
         for t in all_trades:
             if _blocked_by_higher(t, higher):
@@ -505,7 +579,8 @@ def run_motors(ticks, motors, seam_reset_ts=(), contract_value=100.0):
             else:
                 kept.append(t)
         higher.extend(kept)
-        base.update({"trades": kept, "blocked": blocked, "funnel": funnel,
+        base.update({"trades": kept, "blocked": blocked, "day_blocked": day_blocked,
+                     "funnel": funnel,
                      "summary": summarize(kept)})
         results.append(base)
     return results

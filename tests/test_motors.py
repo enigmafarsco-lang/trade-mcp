@@ -67,6 +67,33 @@ def test_cfar_user_and_speed_and_diff_smoke():
     assert "error" not in by_id["s"] and by_id["s"]["summary"]["trades"] >= 1
 
 
+def test_day_gate_blocks_sine_day_trades():
+    import math
+    from datetime import datetime, timezone
+
+    t0 = datetime(2026, 9, 1, tzinfo=timezone.utc).timestamp()
+    rows = []
+    px = 4000.0
+    # day 1: directional (down then up), range ~80, eff ~0.5
+    for i in range(4000):
+        d = -0.02 if i < 1000 else 0.02
+        px += d
+        rows.append((t0 + i, round(px - 0.15, 3), round(px + 0.15, 3)))
+    # day 2: sine, small range, low efficiency
+    for i in range(4000):
+        px2 = 4060.0 + 2.0 * math.sin(i / 30.0)
+        rows.append((t0 + 86400 + i, round(px2 - 0.15, 3), round(px2 + 0.15, 3)))
+    base = _cross_cfg("m1", 1)
+    plain = run_motors(rows, [base])[0]
+    gated_cfg = _cross_cfg("m1", 1, day_eff_min=0.45, day_range_min=40.0)
+    gated = run_motors(rows, [gated_cfg])[0]
+    assert plain["summary"]["trades"] >= 1
+    assert gated["day_blocked"] == plain["summary"]["trades"] - gated["summary"]["trades"]
+    for t in gated["trades"]:
+        day = datetime.fromtimestamp(t["entry_ts"], timezone.utc).day
+        assert day == 1
+
+
 def test_unknown_type_reported_not_raised():
     out = run_motors(_trend_ticks(n=100),
                      [{"id": "x", "name": "x", "type": "nope", "enabled": True,
