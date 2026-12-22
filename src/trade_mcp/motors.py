@@ -644,8 +644,208 @@ def _run_speed(rows, params, contract_value):
     return trades, funnel
 
 
+
+
+def _run_v2_ribbon(rows, params, contract_value=100.0):
+    """Causal AdvancedTradingEngine v2 (Regime + 4-EMA Ribbon + Causal OS-CFAR).
+
+    Builds M5 bars from the tick stream, then runs:
+      1. ADX + Hurst regime classifier (TREND / SINUSOIDAL / NOISE)
+      2. 4-EMA ribbon (p1 < p2 < p3 < p4) with ATR-normalized slopes
+      3. Strictly causal OS-CFAR (lag_cells ONLY — no look-ahead)
+      4. Trend entry + slope-invalidation exit; sinusoidal CFAR reversion
+    """
+    import math
+    if not rows:
+        return [], {"bars": 0}
+    bar_sec = max(60, int(params.get("bar_sec", 300)))
+    lot = float(params.get("lot", 0.1))
+    comm = float(params.get("commission", 0.0))
+    invert = bool(params.get("invert", False))
+    p1 = max(2, int(params.get("p1", 9)))
+    p2 = max(p1 + 1, int(params.get("p2", 21)))
+    p3 = max(p2 + 1, int(params.get("p3", 50)))
+    p4 = max(p3 + 1, int(params.get("p4", 200)))
+    slope_lb = max(1, int(params.get("slope_lb", 5)))
+    slope_th = float(params.get("slope_th", 0.5))
+    adx_p = max(2, int(params.get("adx_period", 14)))
+    hurst_w = max(25, int(params.get("hurst_window", 50)))
+    num_train = max(4, int(params.get("cfar_train", 16)))
+    num_guard = max(1, int(params.get("cfar_guard", 4)))
+    pfa = float(params.get("cfar_pfa", 1e-3))
+
+    # Build OHLC bars (mid price for indicators, bid/ask for fills)
+    bars = []  # [bar_ts, o, h, l, c, close_bid, close_ask, close_ts]
+    cur_k = None
+    for ts, b, a in rows:
+        mid = (b + a) * 0.5
+        k = int(ts // bar_sec)
+        if k != cur_k:
+            cur_k = k
+            bars.append([k * bar_sec, mid, mid, mid, mid, b, a, ts])
+        else:
+            br = bars[-1]
+            if mid > br[2]: br[2] = mid
+            if mid < br[3]: br[3] = mid
+            br[4] = mid; br[5] = b; br[6] = a; br[7] = ts
+
+    nb = len(bars)
+    if nb < p4 + 5:
+        return [], {"bars": nb}
+
+    closes = [br[4] for br in bars]
+    highs = [br[2] for br in bars]
+    lows = [br[3] for br in bars]
+
+    def ema(vals, period):
+        k = 2.0 / (period + 1.0)
+        out = [vals[0]] * len(vals)
+        for i in range(1, len(vals)):
+            out[i] = vals[i] * k + out[i - 1] * (1.0 - k)
+        return out
+
+    e1, e2, e3, e4 = ema(closes, p1), ema(closes, p2), ema(closes, p3), ema(closes, p4)
+
+    # ATR & ADX
+    tr = [0.0] * nb
+    pdm = [0.0] * nb
+    mdm = [0.0] * nb
+    for i in range(1, nb):
+        tr[i] = max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+        up = highs[i] - highs[i - 1]
+        dn = lows[i - 1] - lows[i]
+        pdm[i] = up if (up > dn and up > 0) else 0.0
+        mdm[i] = dn if (dn > up and dn > 0) else 0.0
+
+    def sma(vals, w):
+        out = [None] * len(vals)
+        acc = 0.0
+        for i, v in enumerate(vals):
+            acc += v
+            if i >= w:
+                acc -= vals[i - w]
+            if i >= w - 1:
+                out[i] = acc / w
+        return out
+
+    atr = sma(tr, adx_p)
+    pdi_m = sma(pdm, adx_p)
+    mdi_m = sma(mdm, adx_p)
+    dx = [0.0] * nb
+    for i in range(nb):
+        if atr[i] and atr[i] > 0 and pdi_m[i] is not None and mdi_m[i] is not None:
+            pdi = 100.0 * pdi_m[i] / atr[i]
+            mdi = 100.0 * mdi_m[i] / atr[i]
+            denom = pdi + mdi
+            dx[i] = (abs(pdi - mdi) / denom * 100.0) if denom > 0 else 0.0
+    adx = sma(dx, adx_p)
+
+    # Hurst helper (pure Python OLS on log(lag) vs log(std(diff)))
+    lags = list(range(2, 20))
+    log_lags = [math.log(lg) for lg in lags]
+    mx = sum(log_lags) / len(log_lags)
+    sxx = sum((x - mx) ** 2 for x in log_lags)
+
+    def calc_hurst(seg):
+        ys = []
+        for lg in lags:
+            diffs = [seg[j] - seg[j - lg] for j in range(lg, len(seg))]
+            m = sum(diffs) / len(diffs)
+            var = sum((d - m) ** 2 for d in diffs) / len(diffs)
+            ys.append(math.log(max(math.sqrt(var), 1e-12)))
+        my = sum(ys) / len(ys)
+        sxy = sum((x - mx) * (y - my) for x, y in zip(log_lags, ys))
+        return (sxy / sxx) * 2.0 if sxx > 0 else 0.5
+
+    # Strictly causal OS-CFAR (past lag_cells ONLY)
+    sig_abs = [abs(closes[i] - e2[i]) for i in range(nb)]
+    k_rank = min(num_train - 1, max(0, int(num_train * 0.75)))
+    alpha = num_train * (pfa ** (-1.0 / num_train) - 1.0)
+    cfar_anom = [False] * nb
+    for i in range(num_train + num_guard, nb):
+        lag_cells = sorted(sig_abs[i - num_train - num_guard : i - num_guard])
+        thr = alpha * lag_cells[k_rank]
+        if sig_abs[i] > thr:
+            cfar_anom[i] = True
+
+    trades = []
+    open_pos = None
+    side = None
+    entry_price = 0.0
+    funnel = {"bars": nb, "trend_bars": 0, "sin_bars": 0, "noise_bars": 0, "entered": 0}
+
+    def close(i, reason):
+        nonlocal open_pos, side
+        br = bars[i]
+        xp = br[5] if side == "buy" else br[6]
+        move = (xp - entry_price) * (1 if side == "buy" else -1)
+        ets = bars[open_pos][7]
+        trades.append({
+            "entry_ts": ets, "exit_ts": br[7], "candle_ts": ets, "side": side,
+            "entry": round(entry_price, 5), "exit": round(xp, 5), "reason": reason,
+            "net_usd": round(move * float(contract_value) * lot - comm, 4), "lot": lot,
+        })
+        open_pos = None
+        side = None
+
+    start_i = max(p4, hurst_w, num_train + num_guard, slope_lb)
+    for i in range(start_i, nb):
+        if adx[i] is None or not atr[i] or atr[i] <= 0:
+            continue
+        h = calc_hurst(closes[i - hurst_w + 1 : i + 1])
+        if adx[i] > 25.0 and h > 0.52:
+            regime = "TREND"
+            funnel["trend_bars"] += 1
+        elif h < 0.48 and adx[i] <= 25.0:
+            regime = "SINUSOIDAL"
+            funnel["sin_bars"] += 1
+        else:
+            regime = "NOISE"
+            funnel["noise_bars"] += 1
+
+        fast_slope = ((e1[i] - e1[i - slope_lb]) / slope_lb) / atr[i] * 100.0
+        trend_slope = ((e4[i] - e4[i - slope_lb]) / slope_lb) / atr[i] * 100.0
+        bull = (e1[i] > e2[i]) + (e2[i] > e3[i]) + (e3[i] > e4[i]) + (trend_slope > 0)
+        bear = (e1[i] < e2[i]) + (e2[i] < e3[i]) + (e3[i] < e4[i]) + (trend_slope < 0)
+
+        target = None
+        if regime == "TREND":
+            if bull >= 3 and fast_slope > slope_th and trend_slope > 0:
+                target = "buy"
+            elif bear >= 3 and fast_slope < -slope_th and trend_slope < 0:
+                target = "sell"
+            elif open_pos is not None:
+                if (side == "buy" and trend_slope < -0.2) or (side == "sell" and trend_slope > 0.2):
+                    close(i, "slope_inv")
+        elif regime == "SINUSOIDAL":
+            if cfar_anom[i]:
+                if closes[i] > e2[i] and fast_slope < 1.0:
+                    target = "sell"
+                elif closes[i] < e2[i] and fast_slope > -1.0:
+                    target = "buy"
+        else:
+            if open_pos is not None:
+                close(i, "noise_exit")
+
+        if target is not None:
+            t_side = ("sell" if target == "buy" else "buy") if invert else target
+            if open_pos is not None and side != t_side:
+                close(i, "flip")
+            if open_pos is None:
+                br = bars[i]
+                side = t_side
+                entry_price = br[6] if side == "buy" else br[5]
+                open_pos = i
+                funnel["entered"] += 1
+
+    if open_pos is not None:
+        close(nb - 1, "end")
+    return trades, funnel
+
+
 _RUNNERS = {
     "cfar_user": lambda rows, p, cv: _run_cross_family(rows, p, cv, with_gs4=True),
+    "v2_ribbon": lambda rows, p, cv: _run_v2_ribbon(rows, p, cv),
     "cross": lambda rows, p, cv: _run_cross_family(rows, p, cv, with_gs4=False),
     "cfar_diff": _run_cfar_diff,
     "speed": _run_speed,
