@@ -4,18 +4,19 @@ User proposal (2026-12-22): months are only the aggregate of days; the
 behaviour differs by day / trend shape, not by month.  So build several
 engines per behaviour shape -- bullish trend, bearish trend, sine-like
 oscillation, noise/chop -- each modelled on a trailing window of ticks
-(100..10000; W=1000 used here), each with its own PF cost on the samples of
+(100..10000; W=1000 and W=10000 used here), each with its own PF cost on the samples of
 its own shape, coefficients optimised per shape.  At runtime the router
 reads the current shape from the last W ticks and only that shape's engines
 may trade; if several engines fire at once, the highest-PF (train) engine
 wins the position.
 
 Design (staying inside the user's CFAR framework):
-  * Causal regime at tick t from the last W=1000 ticks: efficiency ratio
-    ER=|net|/path, crossings of the trailing mean, oscillation amplitude
-    std/(mean-step*sqrt(W)).  Quantile thresholds pooled over 2026:
-    ER>=q75 -> trend (sign of net: BULL/BEAR); else crossings>=q66 and
-    amp>=median -> SINE; else NOISE.
+  * Causal multi-scale regime at tick t: 10000-tick efficiency ratio
+    ER10=|net|/path decides the trend classes (ER10>=q75 -> BULL/BEAR by
+    net10 sign); otherwise the 1000-tick shape decides (trend only if it
+    agrees with the 10000-tick direction, else crossings>=q66 and
+    amp>=median -> SINE, else NOISE).  ER/crossings/amp are the trailing-
+    window features; quantile thresholds pooled over 2026.
   * Day shape (full day, for reporting/stratification only): same features
     over the whole day; ER>=q80 -> trend day, else sine/noise split.
   * Train/test split = alternate days within each day-shape class
@@ -26,10 +27,12 @@ Design (staying inside the user's CFAR framework):
     cross gradient) for the sine/noise libraries.
   * Per regime: 20000 random candidates + mutants of the top 20, cost
     -log((GP+150)/(GL+150)) on train days with entries only in that regime;
-    library = top 20 per regime (<=80 engines; --lib-per-regime) by
-    worst-half consistency (train days split into two alternating halves;
-    score = worse half's smoothed PF) with parameter diversity.  Router
-    priority PF = that same worst-half PF.  The test evaluation also
+    library = top 20 per regime (<=80 engines; --lib-per-regime): 10
+    trend-following + 10 fade sub-family picks (filled across families if
+    one is short), each ranked by worst chronological-quarter consistency
+    over train days (score = worse quarter's smoothed PF; a quarter with
+    <5 trades scores 0.5) with parameter diversity.  Router priority PF =
+    that same worst-quarter PF.  The test evaluation also
     reports the router for the top K=1/4/10/20 engines per regime
     (descriptive scaling curve, not used for selection).
   * Router on test days: every library engine generates trades (entries
@@ -134,55 +137,61 @@ def pf_net(pnls) -> dict:
 
 
 # ------------------------------------------------------------------ regimes
-def regime_features(p: np.ndarray) -> dict:
-    """Trailing-W features per tick (valid from index W-1)."""
+def regime_features(p: np.ndarray, w: int = 1000) -> dict:
+    """Trailing-w features per tick (valid from index w-1)."""
     n = len(p)
     cs = np.concatenate(([0.0], np.cumsum(p)))
     m_w = np.full(n, np.nan)
-    if n >= W:
-        m_w[W - 1:] = (cs[W:] - cs[:-W]) / W
+    if n >= w:
+        m_w[w - 1:] = (cs[w:] - cs[:-w]) / w
     ad = np.concatenate(([0.0], np.abs(np.diff(p))))
     cad = np.concatenate(([0.0], np.cumsum(ad)))
     path = np.zeros(n)
-    if n >= W:
-        path[W - 1:] = cad[W:] - cad[:-W]
+    if n >= w:
+        path[w - 1:] = cad[w:] - cad[:-w]
     net = np.zeros(n)
-    if n > W:
-        net[W:] = p[W:] - p[:-W]
+    if n > w:
+        net[w:] = p[w:] - p[:-w]
     sq = np.concatenate(([0.0], np.cumsum(p * p)))
     mean = np.zeros(n)
     var = np.zeros(n)
-    if n >= W:
-        mean[W - 1:] = (cs[W:] - cs[:-W]) / W
-        ex2 = (sq[W:] - sq[:-W]) / W
-        var[W - 1:] = np.maximum(ex2 - mean[W - 1:] ** 2, 0.0)
+    if n >= w:
+        mean[w - 1:] = (cs[w:] - cs[:-w]) / w
+        ex2 = (sq[w:] - sq[:-w]) / w
+        var[w - 1:] = np.maximum(ex2 - mean[w - 1:] ** 2, 0.0)
     d = p - m_w
     s = np.sign(d)
     s[s == 0] = 1.0
-    s[:W - 1] = 0.0
+    s[:w - 1] = 0.0
     ch = np.zeros(n)
     ch[1:] = (s[1:] != s[:-1]) & (s[:-1] != 0)
     cch = np.concatenate(([0.0], np.cumsum(ch)))
     cross = np.zeros(n)
-    if n >= W:
-        cross[W - 1:] = cch[W:] - cch[:-W]
-    step = path / W
+    if n >= w:
+        cross[w - 1:] = cch[w:] - cch[:-w]
+    step = path / w
     std = np.sqrt(var)
     er = np.abs(net) / (path + 1e-12)
-    amp = std / (step * np.sqrt(W) + 1e-12)
+    amp = std / (step * np.sqrt(w) + 1e-12)
     valid = np.zeros(n, bool)
-    valid[W:] = True
+    valid[w:] = True
     return {"er": er, "net": net, "cross": cross, "amp": amp, "valid": valid}
 
 
-def regime_codes(feats: dict, thr: dict) -> np.ndarray:
-    code = np.full(len(feats["er"]), -1, np.int8)
-    v = feats["valid"]
-    trend = v & (feats["er"] >= thr["er_trend"])
-    code[trend & (feats["net"] > 0)] = 0
-    code[trend & (feats["net"] <= 0)] = 1
-    rest = v & ~trend
-    sine = rest & (feats["cross"] >= thr["cross_sine"]) & (feats["amp"] >= thr["amp_sine"])
+def regime_codes(f1: dict, f10: dict, thr: dict) -> np.ndarray:
+    """Multi-scale causal regime: 10000-tick trend first, else 1000-tick shape."""
+    code = np.full(len(f1["er"]), -1, np.int8)
+    v1, v10 = f1["valid"], f10["valid"]
+    trend10 = v10 & (f10["er"] >= thr["er10_trend"])
+    code[trend10 & (f10["net"] > 0)] = 0
+    code[trend10 & (f10["net"] <= 0)] = 1
+    rest = v1 & (code < 0)
+    agree10 = v10 & (np.sign(f1["net"]) == np.sign(f10["net"]))
+    trend1 = rest & (f1["er"] >= thr["er_trend"]) & (agree10 | ~v10)
+    code[trend1 & (f1["net"] > 0)] = 0
+    code[trend1 & (f1["net"] <= 0)] = 1
+    rest = v1 & (code < 0)
+    sine = rest & (f1["cross"] >= thr["cross_sine"]) & (f1["amp"] >= thr["amp_sine"])
     code[sine] = 2
     code[rest & ~sine] = 3
     return code
@@ -484,7 +493,7 @@ def main(argv=None) -> int:
 
     # pass 1: causal-regime feature quantiles + day shapes
     print("[pass1] regime quantiles + day shapes ...", flush=True)
-    samp = {"er": [], "cross": [], "amp": []}
+    samp = {"er": [], "cross": [], "amp": [], "er10": []}
     days: list[dict] = []
     for m in MONTHS:
         ts, bid, ask = load_month(PICKLES[m])
@@ -492,12 +501,16 @@ def main(argv=None) -> int:
         rf = regime_features(mid)
         v = rf["valid"]
         idx = np.nonzero(v)[0][::997]
-        for k in samp:
+        for k in ("er", "cross", "amp"):
             samp[k].append(rf[k][idx])
+        rf10 = regime_features(mid, 10000)
+        idx10 = np.nonzero(rf10["valid"])[0][::4999]
+        samp["er10"].append(rf10["er"][idx10])
         days.extend(day_shapes(ts, mid))
-        del ts, bid, ask, mid, rf
+        del ts, bid, ask, mid, rf, rf10
         print(f"  {m} [{time.time() - t0:.0f}s]", flush=True)
-    thr = {"er_trend": float(np.quantile(np.concatenate(samp["er"]), 0.75)),
+    thr = {"er10_trend": float(np.quantile(np.concatenate(samp["er10"]), 0.75)),
+           "er_trend": float(np.quantile(np.concatenate(samp["er"]), 0.75)),
            "cross_sine": float(np.quantile(np.concatenate(samp["cross"]), 0.66)),
            "amp_sine": float(np.quantile(np.concatenate(samp["amp"]), 0.50)),
            "day_er": float(np.quantile([d["er"] for d in days], 0.80)),
@@ -531,7 +544,8 @@ def main(argv=None) -> int:
         for m in MONTHS:
             ts, bid, ask = load_month(PICKLES[m])
             mid = (bid + ask) / 2.0
-            codes = regime_codes(regime_features(mid), thr)
+            codes = regime_codes(regime_features(mid),
+                                 regime_features(mid, 10000), thr)
             mf = month_features2(ts, bid, ask, pair[0], pair[1], codes)
             if len(mf.get("cross", [])):
                 train_parts.append(select_days(mf, train_days))
@@ -542,6 +556,10 @@ def main(argv=None) -> int:
         print(f"  pair {pair}: train crosses={len(per_pair_train[pair]['g1'])} "
               f"test crosses={len(per_pair_test[pair]['g1'])} [{time.time() - t0:.0f}s]",
               flush=True)
+        if pair == PAIRS[0]:
+            from collections import Counter as _Counter
+            print(f"  regime codes at train crosses: "
+                  f"{dict(_Counter(per_pair_train[pair]['regime'].tolist()))}", flush=True)
 
     def trades_on(data_by_pair, cand, regime_only):
         data = data_by_pair[tuple(cand["pair"])]
@@ -575,50 +593,81 @@ def main(argv=None) -> int:
                 tr = trades_on(per_pair_train, mc, regime_code)
                 scored.append((regime_score([t[2] for t in tr]), mc))
         scored.sort(key=lambda x: -x[0])
-        # library selection by worst-half consistency over train-day halves
+        # library selection: worst chronological-quarter consistency over
+        # train days, separately for trend-following and fade sub-families
         train_day_list = sorted(train_days)
-        half_of = {d: i % 2 for i, d in enumerate(train_day_list)}
-        pool: list[dict] = []
+        quarter_of = {dnum: min(3, i * 4 // len(train_day_list))
+                      for i, dnum in enumerate(train_day_list)}
+
+        def _smoothed(st):
+            return (st["gp"] + 150.0) / (st["gl"] + 150.0)
+
+        def consistency(tr_trades, quarter_of=quarter_of):
+            quarters = []
+            for q in range(4):
+                sub = [t[2] for t in tr_trades
+                       if quarter_of.get(int(t[0] // 86400), 0) == q]
+                quarters.append(pf_net(sub))
+            cons = min(_smoothed(st) if st["n"] >= 5 else 0.5 for st in quarters)
+            return cons, quarters
+
+        pools: dict[bool, list] = {False: [], True: []}
         seen = set()
         for score, cand in scored:
             key = json.dumps(cand, sort_keys=True)
             if key in seen:
                 continue
             seen.add(key)
+            fade = bool(cand.get("fade", False))
+            if len(pools[fade]) >= 400:
+                continue
             tr_trades = trades_on(per_pair_train, cand, regime_code)
             tr_stats = pf_net([t[2] for t in tr_trades])
             if tr_stats["n"] < 40:
                 continue
-            halves = []
-            for h in (0, 1):
-                sub = [t[2] for t in tr_trades
-                       if half_of.get(int(t[0] // 86400), 0) == h]
-                halves.append(pf_net(sub))
-
-            def _smoothed(st):
-                return (st["gp"] + 150.0) / (st["gl"] + 150.0)
-
-            cons = min(_smoothed(halves[0]), _smoothed(halves[1]))
-            pool.append({"cand": cand, "score": float(score), "train": tr_stats,
-                         "halves": halves, "cons_pf": round(float(cons), 4)})
-            if len(pool) >= args.pool_per_regime:
+            cons, quarters = consistency(tr_trades)
+            pools[fade].append({"cand": cand, "score": float(score),
+                                "train": tr_stats, "quarters": quarters,
+                                "cons_pf": round(float(cons), 4)})
+            if len(pools[False]) >= 400 and len(pools[True]) >= 400:
                 break
-        pool.sort(key=lambda e: (-e["cons_pf"], -e["score"]))
+        for fade in pools:
+            pools[fade].sort(key=lambda e: (-e["cons_pf"], -e["score"]))
+        print(f"  {regime_name} pools: trend={len(pools[False])} "
+              f"fade={len(pools[True])} best-cons trend="
+              f"{pools[False][0]['cons_pf'] if pools[False] else None} fade="
+              f"{pools[True][0]['cons_pf'] if pools[True] else None}", flush=True)
         picked: list[dict] = []
-        for entry in pool:
+        picked_cands: list[dict] = []
+
+        def _take(entries, quota, picked=picked, picked_cands=picked_cands):
+            got = 0
+            for entry in entries:
+                if got >= quota:
+                    break
+                if any(param_close(entry["cand"], pc) for pc in picked_cands):
+                    continue
+                picked.append(entry)
+                picked_cands.append(entry["cand"])
+                got += 1
+
+        half_lib = args.lib_per_regime // 2
+        _take(pools[False], half_lib)
+        _take(pools[True], args.lib_per_regime - half_lib)
+        if len(picked) < args.lib_per_regime:
+            rest = sorted(pools[False] + pools[True],
+                          key=lambda e: (-e["cons_pf"], -e["score"]))
+            _take(rest, args.lib_per_regime - len(picked))
+        picked.sort(key=lambda e: (-e["cons_pf"], -e["score"]))
+        for entry in picked:
             cand = entry["cand"]
-            if any(param_close(cand, pc) for pc in picked):
-                continue
             te_stats = pf_on(per_pair_test, cand, regime_code)
-            picked.append(cand)
             library.append({"regime": regime_name, "regime_code": regime_code,
                             "cand": cand, "train": entry["train"],
-                            "train_halves": entry["halves"],
+                            "train_quarters": entry["quarters"],
                             "priority_pf": entry["cons_pf"],
                             "test_standalone": te_stats,
                             "train_score": round(entry["score"], 4)})
-            if len(picked) >= args.lib_per_regime:
-                break
         for eng in library:
             if eng["regime"] == regime_name:
                 print(f"  {regime_name} engine: train={eng['train']} "
