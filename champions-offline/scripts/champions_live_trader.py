@@ -1180,7 +1180,7 @@ class LiveTrader:
             self.persist()
         return adopted
 
-    def seed_adopted_strategy(self):
+    def seed_adopted_strategy(self, *, only_live=None):
         """Hand adopted mothers to the champion engine so ITS rule manages them.
 
         Adoption fills ``self.mothers`` so the ticket is known, but the only
@@ -1194,6 +1194,10 @@ class LiveTrader:
         ``on_mother_close`` then closes the real broker ticket. The rule itself
         is not changed — this only wires a position the engine already owns
         (the broker comment names its engine) into the engine.
+
+        ``only_live`` (a set of broker tickets) restricts seeding to positions
+        the broker still reports open, so a ticket that closed while the engine
+        did not know cannot come back as a phantom position.
         """
         if self.eng is None:
             return 0
@@ -1201,56 +1205,82 @@ class LiveTrader:
         for ctx in list(self.mothers.values()):
             ticket = ctx.get("ticket")
             eng_name = ctx.get("champion_engine")
-            if not ctx.get("adopted") or not ticket or not eng_name:
+            if not ctx.get("adopted"):
+                continue
+            if only_live is not None and int(ticket or 0) not in only_live:
+                continue          # the broker already closed it; do not invent a position
+            if not ticket or not eng_name:
                 # A child without its mother, or a ticket with no CHM- comment:
-                # there is no champion rule to hand it to, so say so once
-                # instead of quietly leaving it unmanaged forever.
-                if ctx.get("adopted") and ticket:
-                    self.log(f"ADOPTED but UNMANAGED ticket={ticket} "
-                             f"engine={ctx.get('engine')} (no CHM- comment) "
-                             f"-> no champion rule applies; close it in MT5")
+                # there is no champion rule to hand it to. reconcile() calls
+                # this every 15 s, so the line is throttled to once per 5 min —
+                # an unmanaged position must be visible, not flood the file.
+                if ticket:
+                    now = time.time()
+                    if now - float(getattr(self, "_unmanaged_log_at", 0.0)) > 300.0:
+                        self._unmanaged_log_at = now
+                        self.log(f"ADOPTED but UNMANAGED ticket={ticket} "
+                                 f"engine={ctx.get('engine')} (no CHM- comment) "
+                                 f"-> no champion rule applies; close it in MT5")
                 continue
             if eng_name in self.eng.positions:
                 continue
-            opened_at = float(ctx.get("opened_at") or 0.0)
-            is_m5 = "M5" in eng_name
-            bars = getattr(self, "m5" if is_m5 else "h1", []) or []
-            best = float(ctx["entry"])
-            held = 0
-            for b in bars:
-                if float(b[0]) < opened_at:
-                    continue
-                held += 1
-                best = (min(best, float(b[3])) if ctx["side"] == "sell"
-                        else max(best, float(b[2])))
-            pos = {
-                "trade_id": int(ticket),
-                "engine": eng_name,
-                "symbol": self.symbol,
-                "side": ctx["side"],
-                "volume": float(ctx["volume"]),
-                "entry": round(float(ctx["entry"]), 4),
-                "stop": round(float(ctx["stop0"]), 4),
-                "initial_stop_dist_price": round(float(ctx["stop_dist"]), 4),
-                "initial_risk_usd": round(float(ctx["risk_usd"]), 4),
-                "entry_spread_price": 0.0,
-                "opened_at": opened_at,
-                "opened_utc": datetime.fromtimestamp(
-                    opened_at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "bars_held": held,
-                "trailed": False,
-                "best_px": round(best, 4),
-                "legs_count": 1,
-                "tp": float(ctx.get("tp") or 0.0) or None,
-                "adopted_ticket": int(ticket),
-            }
+            try:
+                pos = self._adopted_position_payload(ctx, eng_name, int(ticket))
+            except Exception as e:                       # noqa: BLE001
+                # One bad context must not abort the others (reconcile calls
+                # this), and the failure has to be readable.
+                self.log(f"WARN could not seed adopted ticket={ticket} "
+                         f"engine={eng_name}: {type(e).__name__}: {e}")
+                continue
             self.eng.positions[eng_name] = pos
             seeded += 1
             self.log(f"ADOPTED->ENGINE {eng_name} ticket={ticket} "
                      f"entry={pos['entry']} stop={pos['stop']} best_px={pos['best_px']} "
-                     f"bars_held={held} -> the champion's own stop/trail/exit rule "
-                     f"manages it now; its CLOSE event closes the broker ticket")
+                     f"bars_held={pos['bars_held']} -> the champion's own "
+                     f"stop/trail/exit rule manages it now; its CLOSE event "
+                     f"closes the broker ticket")
         return seeded
+
+    def _adopted_position_payload(self, ctx, eng_name, ticket):
+        """Build the engine's position record for one adopted broker ticket."""
+        opened_at = float(ctx.get("opened_at") or 0.0)
+        is_m5 = "M5" in eng_name
+        bars = getattr(self, "m5" if is_m5 else "h1", []) or []
+        best = float(ctx["entry"])
+        for b in bars:
+            if float(b[0]) < opened_at:
+                continue
+            best = (min(best, float(b[3])) if ctx["side"] == "sell"
+                    else max(best, float(b[2])))
+        # How long the position has really been held. Counting only the bars in
+        # this process's memory understates it: the engine rebuilds its bars
+        # from the warmup, so a position opened before the restart looked brand
+        # new and the champion's max-hold rule (100 H1 bars) never fired. The
+        # elapsed time since entry is the honest number.
+        period = 300.0 if is_m5 else 3600.0
+        now_ts = float(self.last_tick_ts or time.time())
+        held = int(max(0.0, now_ts - opened_at) // period)
+        return {
+            "trade_id": int(ticket),
+            "engine": eng_name,
+            "symbol": self.symbol,
+            "side": ctx["side"],
+            "volume": float(ctx["volume"]),
+            "entry": round(float(ctx["entry"]), 4),
+            "stop": round(float(ctx["stop0"]), 4),
+            "initial_stop_dist_price": round(float(ctx["stop_dist"]), 4),
+            "initial_risk_usd": round(float(ctx["risk_usd"]), 4),
+            "entry_spread_price": 0.0,
+            "opened_at": opened_at,
+            "opened_utc": datetime.fromtimestamp(
+                opened_at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "bars_held": held,
+            "trailed": False,
+            "best_px": round(best, 4),
+            "legs_count": 1,
+            "tp": float(ctx.get("tp") or 0.0) or None,
+            "adopted_ticket": int(ticket),
+        }
 
     def reconcile(self):
         live = {int(p["ticket"]) for p in self.our_positions()}
@@ -1275,8 +1305,40 @@ class LiveTrader:
             if ticket not in known and ticket not in reported:
                 reported.add(ticket)
                 self.log(f"SAFETY ALERT: own position ticket={ticket} "
-                         f"magic={p.get('magic')} is not in the engine's map "
-                         f"-> NOT closed automatically (check MT5)")
+                         f"magic={p.get('magic')} is not a ticket this trader "
+                         f"knows (no mother, no child) -> NOT closed "
+                         f"automatically (check MT5)")
+        # An ADOPTED mother whose engine no longer holds it is unmanaged: the
+        # broker ticket stays open with no stop, no trail and no close. Hand it
+        # back to the champion rule — this is not a close, the rule decides when
+        # to close it. Without this, BRN 418010145 (opened 2026-12-22 10:01Z)
+        # sat open for two days with nothing managing it and no close line.
+        lost = []
+        for ctx in list(self.mothers.values()):
+            if self.eng is None or not ctx.get("adopted"):
+                continue
+            eng_name = ctx.get("champion_engine")
+            ticket = int(ctx.get("ticket") or 0)
+            if not eng_name or not ticket or ticket not in live:
+                continue
+            if eng_name not in self.eng.positions:
+                lost.append((eng_name, ticket))
+        if lost:
+            seeded = self.seed_adopted_strategy(only_live=live)
+            if seeded:
+                self.log(f"RE-SEEDED {seeded} adopted position(s) the engine had "
+                         f"lost -> the champion rule manages them again: "
+                         + ", ".join(f"{e} ticket={t}" for e, t in lost))
+            else:
+                # Seeding failed every time: say so on every reconcile instead
+                # of once, because a silently unmanaged position is the bug.
+                now = time.time()
+                if now - float(getattr(self, "_unmanaged_warn_at", 0.0)) > 60.0:
+                    self._unmanaged_warn_at = now
+                    self.log(f"WARN adopted position(s) still UNMANAGED (not in "
+                             f"the engine's map, broker ticket still open): "
+                             + ", ".join(f"{e} ticket={t}" for e, t in lost)
+                             + " -> no stop/trail/close is applied to them")
 
     def wait_for_ea(self):
         """Original bridge behaviour (FileBridge.wait_for_ea): wait until

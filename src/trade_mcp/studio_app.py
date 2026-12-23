@@ -1393,6 +1393,19 @@ def champion_board_rows(root: Path, supervisor: Any = None) -> dict[str, dict[st
 _RESTART_TERMINAL_AT: float = float("-inf")
 _RESTART_TERMINAL_LAST: dict[str, Any] | None = None
 RESTART_TERMINAL_COOLDOWN = 300.0
+# A restart only helps if the feed comes back afterwards, and the terminal needs
+# time to boot, log in and re-attach the EA. So after a restart the next check
+# is held off for a grace period, and if the feed is *still* frozen when it
+# ends the attempt is counted and the wait grows. The cooldown alone was not
+# enough: on 2026-12-22 the Studio restarted the terminal every 5 minutes, 40
+# times, and each cycle killed the terminal the previous cycle had just started
+# (started pid 157241 -> killed 157243 -> started 158833 -> ...), so the broker
+# link never came back. Proof of a fresh tick, then a backoff, then a stop.
+RESTART_FEED_GRACE = 240.0
+RESTART_MAX_ATTEMPTS = 3
+_RESTART_FEED_DEADLINE: float | None = None
+_RESTART_ATTEMPTS = 0
+_RESTART_COOLDOWN = RESTART_TERMINAL_COOLDOWN
 
 
 def _market_likely_open(now: datetime | None = None) -> bool:
@@ -1415,22 +1428,8 @@ def _market_likely_open(now: datetime | None = None) -> bool:
     return True
 
 
-def _maybe_restart_terminal(root: Path, *, now: datetime | None = None) -> dict[str, Any] | None:
-    """Restart the terminal when the engines' market-data feed is frozen.
-
-    The frozen feed is the ground truth, so it is the trigger. The EA's
-    ``terminal_connected`` flag is NOT required: on 2026-12-16/17 the terminal
-    reported "connected" (or the flag was unreadable) from 21:54Z to 01:30Z
-    while no quote arrived for 4.5 h, so the old ``flag False AND frozen``
-    gate never fired and the app sat blind while the broker stopped out three
-    ETH positions. A quiet market is still not a reason to kill the terminal
-    (``frozen_seconds`` stays 0), and a weekend/rollover freeze is skipped.
-    Once per cooldown, and the verdict is printed so the attempt is never silent.
-    """
-    global _RESTART_TERMINAL_AT, _RESTART_TERMINAL_LAST
-    if time.monotonic() - _RESTART_TERMINAL_AT < RESTART_TERMINAL_COOLDOWN:
-        return None
-    frozen = False
+def _champion_feed_frozen(root: Path) -> bool:
+    """Is a *live* engine's market-data feed frozen? (the restart trigger)"""
     for spec in CHAMPION_ENGINE_SPECS:
         try:
             st = _read_json_file(root / "champions-offline" / spec["state_subdir"] / "state.json")
@@ -1445,19 +1444,75 @@ def _maybe_restart_terminal(root: Path, *, now: datetime | None = None) -> dict[
         updated = _parse_iso_ts(feed.get("updated"))
         if updated is not None and time.time() - updated > 300.0:
             continue
-        frozen = True
-        break
-    if not frozen:
+        return True
+    return False
+
+
+def _maybe_restart_terminal(root: Path, *, now: datetime | None = None) -> dict[str, Any] | None:
+    """Restart the terminal when the engines' market-data feed is frozen.
+
+    The frozen feed is the ground truth, so it is the trigger. The EA's
+    ``terminal_connected`` flag is NOT required: on 2026-12-16/17 the terminal
+    reported "connected" (or the flag was unreadable) from 21:54Z to 01:30Z
+    while no quote arrived for 4.5 h, so the old ``flag False AND frozen``
+    gate never fired and the app sat blind while the broker stopped out three
+    ETH positions. A quiet market is still not a reason to kill the terminal
+    (``frozen_seconds`` stays 0), and a weekend/rollover freeze is skipped.
+
+    The restart is the easy half; the hard half is not restarting forever. A
+    restart is followed by a grace period in which the feed must come back on
+    its own. If it does, the streak is forgotten. If it does not, the attempt
+    is counted, the next wait doubles, and after ``RESTART_MAX_ATTEMPTS`` the
+    Studio stops and says the terminal opens but the broker link stays down —
+    a loop that kills a freshly started terminal every few minutes is worse
+    than no restart at all (2026-12-22: 40 kills, feed never returned).
+    """
+    global _RESTART_TERMINAL_AT, _RESTART_TERMINAL_LAST, _RESTART_FEED_DEADLINE
+    global _RESTART_ATTEMPTS, _RESTART_COOLDOWN
+    now_m = time.monotonic()
+    if now_m - _RESTART_TERMINAL_AT < _RESTART_COOLDOWN:
+        return None
+    if not _champion_feed_frozen(root):
+        if _RESTART_ATTEMPTS:
+            print(f"[STUDIO] feed is fresh again after {_RESTART_ATTEMPTS} "
+                  f"terminal restart(s) — restart streak cleared", flush=True)
+        _RESTART_ATTEMPTS = 0
+        _RESTART_FEED_DEADLINE = None
+        _RESTART_COOLDOWN = RESTART_TERMINAL_COOLDOWN
         return None
     if not _market_likely_open(now):
         return None
-    _RESTART_TERMINAL_AT = time.monotonic()
+    if _RESTART_FEED_DEADLINE is not None:
+        if now_m < _RESTART_FEED_DEADLINE:
+            return None          # the last restart is still being given its chance
+        _RESTART_FEED_DEADLINE = None
+        if _RESTART_ATTEMPTS >= RESTART_MAX_ATTEMPTS:
+            _RESTART_TERMINAL_AT = now_m
+            _RESTART_COOLDOWN = 3600.0
+            res = {"ok": False, "gave_up": True, "attempts": _RESTART_ATTEMPTS,
+                   "reason": (f"{_RESTART_ATTEMPTS} terminal restarts did not bring "
+                              f"the feed back — the terminal opens but the broker "
+                              f"link stays down. Check MT5 by hand (login, server, "
+                              f"internet); automatic restarts are paused for an hour.")}
+            print(f"[STUDIO] auto restart_mt5 GAVE UP: "
+                  f"{json.dumps(res, ensure_ascii=False)}", flush=True)
+            _RESTART_TERMINAL_LAST = dict(res)
+            return dict(res)
+        print(f"[STUDIO] feed still frozen {_RESTART_ATTEMPTS} restart(s) later "
+              f"-> restarting again", flush=True)
+    _RESTART_ATTEMPTS += 1
+    _RESTART_TERMINAL_AT = now_m
+    _RESTART_FEED_DEADLINE = now_m + RESTART_FEED_GRACE
+    _RESTART_COOLDOWN = RESTART_TERMINAL_COOLDOWN * (2 ** _RESTART_ATTEMPTS)
     try:
         from trade_mcp import mt5_terminal
 
         res = mt5_terminal.restart_terminal()
     except Exception as exc:                                 # noqa: BLE001
         res = {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
+    res = dict(res)
+    res["attempt"] = _RESTART_ATTEMPTS
+    res["feed_must_recover_within_s"] = RESTART_FEED_GRACE
     print(f"[STUDIO] auto restart_mt5 (terminal disconnected + feed frozen): "
           f"{json.dumps(res, ensure_ascii=False)}", flush=True)
     _RESTART_TERMINAL_LAST = dict(res)
@@ -2344,6 +2399,26 @@ class StudioDataReader:
                         gold_equity = round(_safe_float(_ac.get("equity"), gold_balance), 2)
                         gold_login = _ac.get("login") or gold_login
                         gold_server = str(_ac.get("server") or gold_server)
+                    except Exception:
+                        pass
+                if gold_balance <= 0.0:
+                    # No V5 report (the champion workers write none) and the
+                    # account_info round-trip can fail while the EA is still
+                    # writing its heartbeat every second. status.json carries the
+                    # same login/balance/equity, so read it before printing
+                    # "$0.00" — a zero that is not the account's zero is a lie
+                    # (2026-12-23: the Gold row said $0.00 while the broker held
+                    # $2323.24).
+                    try:
+                        from trade_mcp import broker_clock as _bc
+
+                        _fd = _bc.resolve_files_dir(self.root)
+                        _st = _bc.read_status(_fd) if _fd else {}
+                        if _st:
+                            gold_balance = round(_safe_float(_st.get("balance"), 0.0), 2)
+                            gold_equity = round(_safe_float(_st.get("equity"), gold_balance), 2)
+                            gold_login = _st.get("login") or gold_login
+                            gold_server = str(_st.get("server") or gold_server)
                     except Exception:
                         pass
 

@@ -3360,8 +3360,15 @@ The full second-by-second tick log (plus the raw journal row, MFE/MAE excursions
           feedBox.innerHTML = parts.map(p => `<div>${p}</div>`).join("");
           if (lastRs) {
             const killed = (lastRs.killed || []).length;
-            feedBox.innerHTML += `<div>ری‌استارت خودکار ترمینال: `
-              + (lastRs.ok ? `انجام شد (${killed} پروسه بسته شد)` : `ناموفق — ${esc(lastRs.reason || "علت نامشخص")}`)
+            const attempt = lastRs.attempt ? ` (تلاش ${lastRs.attempt})` : "";
+            const grace = lastRs.feed_must_recover_within_s
+              ? ` · خوراک باید ${lastRs.feed_must_recover_within_s / 60} دقیقه برگردد`
+              : "";
+            feedBox.innerHTML += `<div>ری‌استارت خودکار ترمینال${attempt}: `
+              + (lastRs.gave_up
+                  ? `دست کشیده شد — ${esc(lastRs.reason || "علت نامشخص")}`
+                  : (lastRs.ok ? `انجام شد (${killed} پروسه بسته شد)${grace}`
+                                : `ناموفق — ${esc(lastRs.reason || "علت نامشخص")}`))
               + `</div>`;
           }
           if (deadNow.length) {

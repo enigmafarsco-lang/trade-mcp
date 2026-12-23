@@ -2224,6 +2224,24 @@ def test_a_connected_flag_alone_does_not_mark_the_feed_dead(tmp_path: Path) -> N
     assert out["dead_symbols"] == []                   # but it is not a dead feed
 
 
+@pytest.fixture(autouse=True)
+def _fresh_terminal_restart_state():
+    """Every test starts with no restart streak.
+
+    The Studio process is long-lived, so the auto-restart backoff lives in
+    module globals; a test that leaves a deadline in the future would otherwise
+    silence the next test's restart.
+    """
+    import trade_mcp.studio_app as app
+
+    app._RESTART_TERMINAL_AT = float("-inf")
+    app._RESTART_TERMINAL_LAST = None
+    app._RESTART_FEED_DEADLINE = None
+    app._RESTART_ATTEMPTS = 0
+    app._RESTART_COOLDOWN = app.RESTART_TERMINAL_COOLDOWN
+    yield
+
+
 def _seed_frozen_feed(tmp_path: Path, frozen: float) -> None:
     """Give every champion state.json a ``feed`` block with the frozen seconds."""
     from trade_mcp.studio_app import CHAMPION_ENGINE_SPECS
@@ -2274,6 +2292,86 @@ def test_auto_restart_fires_once_when_the_feed_is_frozen(tmp_path: Path, monkeyp
     # The cooldown keeps it from killing the terminal every second.
     assert app._maybe_restart_terminal(tmp_path, now=_OPEN) is None
     assert len(calls) == 1
+
+
+def test_auto_restart_gives_the_feed_a_chance_before_restarting_again(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """A restart that did not fix the feed must not be repeated immediately.
+
+    2026-12-22: the Studio restarted the terminal every 5 minutes, 40 times, and
+    each cycle killed the terminal the previous cycle had just started (started
+    pid 157241 -> killed 157243 -> started 158833 -> ...). The broker link never
+    came back because no terminal was ever left alone long enough to reconnect.
+    """
+    import trade_mcp.studio_app as app
+
+    _seed_frozen_feed(tmp_path, 1500.0)
+    calls: list[dict] = []
+    monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
+                        lambda **kw: calls.append(kw) or {"ok": True, "killed": []})
+    first = app._maybe_restart_terminal(tmp_path, now=_OPEN)
+    assert first["attempt"] == 1
+    # still frozen, but inside the grace period -> the terminal is left alone
+    app._RESTART_TERMINAL_AT = float("-inf")
+    assert app._maybe_restart_terminal(tmp_path, now=_OPEN) is None
+    assert len(calls) == 1
+    # the grace expires and the feed is still frozen -> one more attempt
+    app._RESTART_TERMINAL_AT = float("-inf")
+    app._RESTART_FEED_DEADLINE = time.monotonic() - 1.0
+    second = app._maybe_restart_terminal(tmp_path, now=_OPEN)
+    assert second["attempt"] == 2
+    assert len(calls) == 2
+
+
+def test_auto_restart_stops_after_three_failed_attempts(tmp_path: Path, monkeypatch, capsys) -> None:
+    """After three restarts that did not bring the feed back, stop and say so.
+
+    A loop that keeps killing a healthy terminal is worse than no restart: the
+    user is told the terminal opens but the broker link stays down, and the
+    automatic restarts are paused for an hour.
+    """
+    import trade_mcp.studio_app as app
+
+    _seed_frozen_feed(tmp_path, 1500.0)
+    calls: list[dict] = []
+    monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
+                        lambda **kw: calls.append(kw) or {"ok": True, "killed": []})
+    for expected in (1, 2, 3):
+        app._RESTART_TERMINAL_AT = float("-inf")
+        app._RESTART_FEED_DEADLINE = time.monotonic() - 1.0
+        out = app._maybe_restart_terminal(tmp_path, now=_OPEN)
+        assert out["attempt"] == expected
+    assert len(calls) == 3
+    # fourth time: no restart, a plain verdict
+    app._RESTART_TERMINAL_AT = float("-inf")
+    app._RESTART_FEED_DEADLINE = time.monotonic() - 1.0
+    gave_up = app._maybe_restart_terminal(tmp_path, now=_OPEN)
+    assert gave_up["ok"] is False and gave_up["gave_up"] is True
+    assert gave_up["attempts"] == 3
+    assert len(calls) == 3
+    out = capsys.readouterr().out
+    assert "GAVE UP" in out and "did not bring the feed back" in out
+    # and it stays quiet for the next hour
+    assert app._maybe_restart_terminal(tmp_path, now=_OPEN) is None
+    assert len(calls) == 3
+
+
+def test_auto_restart_streak_clears_when_the_feed_comes_back(tmp_path: Path, monkeypatch, capsys) -> None:
+    """A feed that recovers on its own must not leave a backoff behind."""
+    import trade_mcp.studio_app as app
+
+    _seed_frozen_feed(tmp_path, 1500.0)
+    monkeypatch.setattr("trade_mcp.mt5_terminal.restart_terminal",
+                        lambda **kw: {"ok": True, "killed": []})
+    assert app._maybe_restart_terminal(tmp_path, now=_OPEN)["attempt"] == 1
+    _seed_frozen_feed(tmp_path, 0.0)                 # the feed is fresh again
+    app._RESTART_TERMINAL_AT = float("-inf")
+    assert app._maybe_restart_terminal(tmp_path, now=_OPEN) is None
+    assert app._RESTART_ATTEMPTS == 0
+    assert app._RESTART_FEED_DEADLINE is None
+    assert app._RESTART_COOLDOWN == app.RESTART_TERMINAL_COOLDOWN
+    assert "feed is fresh again" in capsys.readouterr().out
 
 
 def test_auto_restart_ignores_the_terminal_flag(tmp_path: Path, monkeypatch) -> None:

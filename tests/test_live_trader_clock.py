@@ -803,3 +803,158 @@ def test_a_real_close_failure_is_still_a_warning(tmp_path):
     log = (tmp_path / "trader.log").read_text()
     assert "WARN close ticket=415993298" in log
     assert "closes_already_closed" not in t.state.get("stats", {})
+
+
+def _brn_trader(tmp_path, mt5, *, warmup_bars=5):
+    """A BRN trader with a real champion engine, as the brent worker runs it."""
+    a = argparse.Namespace(symbol="BRN_i", state_dir=str(tmp_path),
+                           magic_mother=770201, magic_child=770202, max_spread=0.0,
+                           no_chain=True, history_csv="", layout_file="",
+                           refresh_layout=False, warmup_bars=warmup_bars,
+                           poll=1.0, dry_run=True, risk=1.5, capital=2406.08,
+                           min_h1_atr=5.0, commission=0.0, ea_wait=1.0)
+    t = clt.LiveTrader(mt5, a)
+    t.measure_server_offset()
+    t.setup_symbol_and_engine(2406.08)
+    t.last_tick_ts = datetime.now(timezone.utc).timestamp()
+    return t
+
+
+def test_an_adopted_mother_is_seeded_into_its_engine(tmp_path):
+    """BRN 418010145 sat open for two days with nothing managing it.
+
+    Adoption only fills the trader's own map; the one close path is a CLOSE
+    event from the engine, so the ticket must also be handed to the engine under
+    its own name. Otherwise no stop, no trail and no exit ever applies to it and
+    the broker position simply stays open.
+    """
+    class _BRN(_FakeMT5):
+        def symbol_info(self, _symbol):
+            return {"digits": 2, "volume_min": 0.01, "volume_max": 1.0,
+                    "volume_step": 0.01, "trade_contract_size": 1.0,
+                    "trade_tick_size": 0.01, "trade_tick_value": 1.0,
+                    "point": 0.01, "currency_profit": "USD", "bid": 90.5,
+                    "ask": 90.6}
+
+        def positions(self):
+            # opened five days before this restart, like a trade left open
+            return [{"ticket": 418010145, "symbol": "BRN_i", "type": "buy",
+                     "volume": 0.02, "magic": 770201, "price_open": 89.98,
+                     "sl": 88.68, "tp": 0.0,
+                     "comment": "CHM-H1_DONCHIAN50_LONDON",
+                     "time": datetime.now(timezone.utc).timestamp() + OFFSET
+                     - 5 * 86400}]
+
+    t = _brn_trader(tmp_path, _BRN())
+    assert t.adopt_unknown_own_positions() == 1
+    t.do_warmup()
+    assert t.eng.positions == {}          # warmup clears what it built
+    assert t.seed_adopted_strategy() == 1
+    pos = t.eng.positions["H1_DONCHIAN50_LONDON"]
+    assert pos["adopted_ticket"] == 418010145
+    assert pos["stop"] == 88.68 and pos["entry"] == 89.98
+    # five days is 120 H1 bars: the champion's max-hold rule must see the real
+    # age, not "0 bars" from a process that only just started
+    assert pos["bars_held"] >= 100
+    assert "ADOPTED->ENGINE H1_DONCHIAN50_LONDON ticket=418010145" in \
+        (tmp_path / "trader.log").read_text()
+
+
+def test_reconcile_reseeds_an_adopted_mother_the_engine_lost(tmp_path):
+    """An adopted ticket the engine no longer holds is unmanaged — hand it back.
+
+    reconcile() runs every 15 s. If the engine's map loses an adopted mother
+    while the broker ticket is still open, the trader must put it back rather
+    than leave a live position with no manager.
+    """
+    class _BRN(_FakeMT5):
+        def symbol_info(self, _symbol):
+            return {"digits": 2, "volume_min": 0.01, "volume_max": 1.0,
+                    "volume_step": 0.01, "trade_contract_size": 1.0,
+                    "trade_tick_size": 0.01, "trade_tick_value": 1.0,
+                    "point": 0.01, "currency_profit": "USD", "bid": 90.5,
+                    "ask": 90.6}
+
+        def positions(self):
+            return [{"ticket": 418010145, "symbol": "BRN_i", "type": "buy",
+                     "volume": 0.02, "magic": 770201, "price_open": 89.98,
+                     "sl": 88.68, "tp": 0.0,
+                     "comment": "CHM-H1_DONCHIAN50_LONDON",
+                     "time": datetime.now(timezone.utc).timestamp() + OFFSET - 3600}]
+
+    t = _brn_trader(tmp_path, _BRN())
+    t.adopt_unknown_own_positions()
+    t.do_warmup()
+    t.seed_adopted_strategy()
+    assert "H1_DONCHIAN50_LONDON" in t.eng.positions
+    # the engine's map is rebuilt from the warmup bars / a fresh engine object
+    t.eng.positions.clear()
+    t.reconcile()
+    assert "H1_DONCHIAN50_LONDON" in t.eng.positions
+    log = (tmp_path / "trader.log").read_text()
+    assert "RE-SEEDED 1 adopted position(s) the engine had lost" in log
+    # a known ticket is never called an orphan
+    assert "SAFETY ALERT" not in log
+
+
+def test_an_adopted_mother_with_no_chm_comment_is_reported_not_seeded(tmp_path):
+    """Without the broker comment there is no champion rule to hand it to."""
+    class _NoComment(_FakeMT5):
+        def symbol_info(self, _symbol):
+            return {"digits": 2, "volume_min": 0.01, "volume_max": 1.0,
+                    "volume_step": 0.01, "trade_contract_size": 1.0,
+                    "trade_tick_size": 0.01, "trade_tick_value": 1.0,
+                    "point": 0.01, "currency_profit": "USD", "bid": 90.5,
+                    "ask": 90.6}
+
+        def positions(self):
+            return [{"ticket": 418010145, "symbol": "BRN_i", "type": "buy",
+                     "volume": 0.02, "magic": 770201, "price_open": 89.98,
+                     "sl": 88.68, "tp": 0.0, "comment": "",
+                     "time": datetime.now(timezone.utc).timestamp() + OFFSET - 3600}]
+
+    t = _brn_trader(tmp_path, _NoComment())
+    t.adopt_unknown_own_positions()
+    t.do_warmup()
+    assert t.seed_adopted_strategy() == 0
+    log = (tmp_path / "trader.log").read_text()
+    assert "ADOPTED but UNMANAGED ticket=418010145" in log
+    # and reconcile() repeats it at most once per 5 min, not every 15 s
+    t.reconcile()
+    t.reconcile()
+    assert log.count("ADOPTED but UNMANAGED ticket=418010145") == 1
+
+
+def test_seeding_can_be_limited_to_positions_the_broker_still_holds(tmp_path):
+    """A ticket the broker already closed must not come back as a phantom.
+
+    reconcile() re-seeds what the engine lost, but only for tickets the broker
+    still reports open — otherwise a close the engine never saw would be
+    resurrected as a virtual position that nothing ever closes.
+    """
+    class _TwoMothers(_FakeMT5):
+        def symbol_info(self, _symbol):
+            return {"digits": 2, "volume_min": 0.01, "volume_max": 1.0,
+                    "volume_step": 0.01, "trade_contract_size": 1.0,
+                    "trade_tick_size": 0.01, "trade_tick_value": 1.0,
+                    "point": 0.01, "currency_profit": "USD", "bid": 90.5,
+                    "ask": 90.6}
+
+        def positions(self):
+            now = datetime.now(timezone.utc).timestamp() + OFFSET - 3600
+            return [
+                {"ticket": 9001, "symbol": "BRN_i", "type": "buy", "volume": 0.02,
+                 "magic": 770201, "price_open": 89.98, "sl": 88.68, "tp": 0.0,
+                 "comment": "CHM-H1_DONCHIAN50_LONDON", "time": now},
+                {"ticket": 9002, "symbol": "BRN_i", "type": "buy", "volume": 0.02,
+                 "magic": 770201, "price_open": 89.98, "sl": 88.68, "tp": 0.0,
+                 "comment": "CHM-M5_MOMENTUM_G5_ADX20_35", "time": now},
+            ]
+
+    t = _brn_trader(tmp_path, _TwoMothers())
+    assert t.adopt_unknown_own_positions() == 2
+    t.do_warmup()
+    # ticket 9002 was closed on the broker while the engine never knew
+    assert t.seed_adopted_strategy(only_live={9001}) == 1
+    assert "H1_DONCHIAN50_LONDON" in t.eng.positions
+    assert "M5_MOMENTUM_G5_ADX20_35" not in t.eng.positions
