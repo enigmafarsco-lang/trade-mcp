@@ -261,6 +261,8 @@ def main() -> None:
     parser.add_argument("--lb2", type=int, default=8)
     parser.add_argument("--max-wait", type=int, default=10000)
     parser.add_argument("--cost-per-lot", type=float, default=0.0)
+    parser.add_argument("--symbol", default="XAUUSD_i")
+    parser.add_argument("--ticks-dir", action="append", default=[])
     parser.add_argument("--json-out", default="")
     args = parser.parse_args()
 
@@ -276,18 +278,45 @@ def main() -> None:
         for k in ("BASE", "CONFIRM")
     }
 
-    for prefix, path, off in DEFAULT_MONTHS:
-        if not os.path.exists(path):
-            print(f"SKIP {prefix}: missing {path}")
-            continue
+    has_pkl = any(os.path.exists(p) for _, p, _ in DEFAULT_MONTHS)
+    month_sources: List[Tuple[str, List[Tuple[float, float, float]], float]] = []
+
+    if has_pkl:
+        for prefix, path, off in DEFAULT_MONTHS:
+            if not os.path.exists(path):
+                continue
+            with open(path, "rb") as f:
+                part = pickle.load(f)
+            rows = sorted(((float(r.ts), float(r.bid), float(r.ask)) for r in part), key=lambda r: r[0])
+            del part
+            month_sources.append((prefix, rows, off))
+    else:
+        from pathlib import Path
+        from trade_mcp.tick_replay import discover_local_tick_files, discovery_search_paths, load_ticks_from_paths
+        dirs = [Path(d).expanduser() for d in args.ticks_dir] if args.ticks_dir else list(discovery_search_paths())
+        sym = None if args.symbol.lower() == "all" else args.symbol
+        files = discover_local_tick_files(dirs, symbol=sym)
+        if not files:
+            print(f"No local tick files discovered in: {', '.join(str(d) for d in dirs)}")
+            sys.exit(1)
+        print(f"Discovered {len(files)} local tick file(s). Loading...")
+        all_ticks = load_ticks_from_paths(files, symbol=sym)
+        by_m: Dict[str, List[Tuple[float, float, float]]] = {}
+        for t in all_ticks:
+            dt = datetime.datetime.fromtimestamp(float(t.ts), tz=datetime.timezone.utc)
+            pfx = f"{dt.year:04d}.{dt.month:02d}."
+            by_m.setdefault(pfx, []).append((float(t.ts), float(t.bid), float(t.ask)))
+        off_lookup = {m: o for m, _, o in DEFAULT_MONTHS}
+        for pfx in sorted(by_m):
+            rows = sorted(by_m[pfx], key=lambda r: r[0])
+            off = off_lookup.get(pfx, -7200.0 if int(pfx[5:7]) in (11, 12, 1, 2) else -10800.0)
+            month_sources.append((pfx, rows, off))
+
+    for prefix, rows, off in month_sources:
         raw = _load_amir_trades(args.amir_csv, prefix, off)
         if not raw:
             print(f"SKIP {prefix}: no trades in {args.amir_csv}")
             continue
-        with open(path, "rb") as f:
-            part = pickle.load(f)
-        rows = sorted(((float(r.ts), float(r.bid), float(r.ask)) for r in part), key=lambda r: r[0])
-        del part
         ts = [r[0] for r in rows]
         bid = [r[1] for r in rows]
         ask = [r[2] for r in rows]
