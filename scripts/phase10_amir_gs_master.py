@@ -300,7 +300,7 @@ def main() -> None:
             print(f"No local tick files discovered in: {', '.join(str(d) for d in dirs)}")
             sys.exit(1)
         print(f"Discovered {len(files)} local tick file(s). Loading...")
-        all_ticks, _ = load_local_tick_files(files, max_ticks=10_000_000)
+        all_ticks = load_local_tick_files(files, max_ticks=10_000_000)
         by_m: Dict[str, List[Tuple[float, float, float]]] = {}
         for t in all_ticks:
             dt = datetime.datetime.fromtimestamp(float(t.ts), tz=datetime.timezone.utc)
