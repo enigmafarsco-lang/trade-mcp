@@ -946,9 +946,107 @@ def _run_v2_ribbon(rows, params, contract_value=100.0):
     return trades, funnel
 
 
+def _run_amir_basket(rows, params, contract_value=100.0):
+    """Dynamic weighted basket grid engine (reverse-engineered from ReportHistory-amir.csv).
+    Strictly causal tick-by-tick simulation using real bid/ask fills.
+    Returns individual leg trades so every layer entry/exit plots on the chart & ticks.
+    """
+    base_lot = float(params.get("base_lot") or params.get("lot") or 0.01)
+    step_dollars = float(params.get("step_dollars") or 4.5)
+    tp_delta = float(params.get("tp_delta_dollars") or 2.2)
+    max_layers = max(1, int(params.get("max_layers") or 7))
+    basket_sl = float(params.get("basket_sl_usd") or 0.0)
+    alt_dir = bool(params.get("alt_dir", True))
+    invert = bool(params.get("invert", False))
+    comm_per_lot = float(params.get("commission") or 0.0)
+
+    def _layer_lot(idx):
+        if idx < 4:
+            return base_lot
+        if idx == 4:
+            return round(base_lot * 2.0, 4)
+        return round(base_lot * 4.0, 4)
+
+    funnel = {"baskets": 0, "tp_baskets": 0, "sl_baskets": 0, "max_depth": 0, "max_float_dd": 0.0, "entered": 0}
+    trades = []
+    pos = []  # (dir_int, entry_ts, entry_px, lot, layer_num)
+    next_dir = -1 if invert else 1
+
+    def _close_basket(exit_ts, exit_bid, exit_ask, reason):
+        if not pos:
+            return
+        d = pos[0][0]
+        ex_px = exit_bid if d == 1 else exit_ask
+        for p_dir, e_ts, e_px, lot, layer_num in pos:
+            gross = p_dir * (ex_px - e_px) * lot * contract_value
+            comm = comm_per_lot * lot
+            net = gross - comm
+            trades.append({
+                "entry_ts": e_ts,
+                "exit_ts": exit_ts,
+                "candle_ts": int(e_ts // 60) * 60,
+                "side": "buy" if p_dir == 1 else "sell",
+                "lot": lot,
+                "entry": round(e_px, 4),
+                "exit": round(ex_px, 4),
+                "gross_usd": round(gross, 2),
+                "commission_usd": round(comm, 2),
+                "net_usd": round(net, 2),
+                "reason": f"{reason}_L{layer_num}",
+                "layer": layer_num,
+            })
+        funnel["baskets"] += 1
+        if reason == "tp":
+            funnel["tp_baskets"] += 1
+        elif reason == "sl":
+            funnel["sl_baskets"] += 1
+        if len(pos) > funnel["max_depth"]:
+            funnel["max_depth"] = len(pos)
+        pos.clear()
+
+    for ts, bid, ask in rows:
+        if not pos:
+            d = next_dir
+            epx = ask if d == 1 else bid
+            pos.append((d, ts, epx, base_lot, 1))
+            funnel["entered"] += 1
+            continue
+
+        d = pos[0][0]
+        chk = bid if d == 1 else ask
+        tot_vol = sum(p[3] for p in pos)
+        avg_px = sum(p[2] * p[3] for p in pos) / tot_vol
+        fpnl = sum(p[0] * (chk - p[2]) * p[3] * contract_value for p in pos)
+        if -fpnl > funnel["max_float_dd"]:
+            funnel["max_float_dd"] = round(-fpnl, 2)
+
+        tp_hit = (chk >= avg_px + tp_delta) if d == 1 else (chk <= avg_px - tp_delta)
+        sl_hit = basket_sl > 0.0 and fpnl <= -basket_sl
+        if tp_hit or sl_hit:
+            _close_basket(ts, bid, ask, "sl" if sl_hit else "tp")
+            if alt_dir:
+                next_dir = -d
+            continue
+
+        if len(pos) < max_layers:
+            last_px = pos[-1][2]
+            if (d == 1 and last_px - chk >= step_dollars) or (d == -1 and chk - last_px >= step_dollars):
+                lot = _layer_lot(len(pos))
+                epx = ask if d == 1 else bid
+                pos.append((d, ts, epx, lot, len(pos) + 1))
+                funnel["entered"] += 1
+
+    if pos and rows:
+        ts_last, bid_last, ask_last = rows[-1]
+        _close_basket(ts_last, bid_last, ask_last, "end")
+
+    return trades, funnel
+
+
 _RUNNERS = {
     "cfar_user": lambda rows, p, cv: _run_cross_family(rows, p, cv, with_gs4=True),
     "v2_ribbon": lambda rows, p, cv: _run_v2_ribbon(rows, p, cv),
+    "amir_basket": _run_amir_basket,
     "cross": lambda rows, p, cv: _run_cross_family(rows, p, cv, with_gs4=False),
     "cfar_diff": _run_cfar_diff,
     "speed": _run_speed,
