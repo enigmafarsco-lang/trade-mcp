@@ -295,7 +295,7 @@ def main() -> None:
         from trade_mcp.candle_replay import discover_local_tick_files, discovery_search_paths, load_local_tick_files
         dirs = [Path(d).expanduser() for d in args.ticks_dir] if args.ticks_dir else list(discovery_search_paths())
         sym = None if args.symbol.lower() == "all" else args.symbol
-        files = discover_local_tick_files(dirs, symbol=sym)
+        files = discover_local_tick_files(home=None, extra_dirs=dirs if args.ticks_dir else None, symbol=sym)
         if not files:
             print(f"No local tick files discovered in: {', '.join(str(d) for d in dirs)}")
             sys.exit(1)
