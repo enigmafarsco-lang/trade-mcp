@@ -46,17 +46,22 @@ def load_ticks_for_month(
             ticks = pickle.load(f)
         print(f"[+] {key}: loaded {len(ticks):,} ticks from {pkl_path}")
         return ticks
-    if ticks_dir:
-        from trade_mcp.candle_replay import discover_local_tick_files, load_local_tick_files
+    from trade_mcp.candle_replay import discover_local_tick_files, load_local_tick_files
 
-        month_num = prefix.split(".")[1]
-        year_num = prefix.split(".")[0]
-        files = discover_local_tick_files(symbol=symbol, search_paths=[Path(ticks_dir)])
-        matched = [p for p in files if f"{year_num}{month_num}" in p.name or f"{year_num}-{month_num}" in p.name or f"{year_num}_{month_num}" in p.name]
-        if matched:
-            ticks, _ = load_local_tick_files(matched, max_ticks=max_ticks)
-            print(f"[+] {key}: loaded {len(ticks):,} ticks from {len(matched)} files in {ticks_dir}")
-            return ticks
+    month_num = prefix.split(".")[1]
+    year_num = prefix.split(".")[0]
+    search = [Path(ticks_dir)] if ticks_dir else None
+    files = discover_local_tick_files(symbol=symbol, search_paths=search)
+    matched = [
+        p for p in files
+        if f"{year_num}{month_num}" in p.name
+        or f"{year_num}-{month_num}" in p.name
+        or f"{year_num}_{month_num}" in p.name
+    ]
+    if matched:
+        ticks, _ = load_local_tick_files(matched, max_ticks=max_ticks)
+        print(f"[+] {key}: loaded {len(ticks):,} ticks from {len(matched)} auto-discovered files")
+        return ticks
     print(f"[!] {key}: no tick files found")
     return []
 
