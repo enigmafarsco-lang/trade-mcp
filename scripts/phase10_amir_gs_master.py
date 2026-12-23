@@ -292,7 +292,7 @@ def main() -> None:
             month_sources.append((prefix, rows, off))
     else:
         from pathlib import Path
-        from trade_mcp.tick_replay import discover_local_tick_files, discovery_search_paths, load_ticks_from_paths
+        from trade_mcp.candle_replay import discover_local_tick_files, discovery_search_paths, load_local_tick_files
         dirs = [Path(d).expanduser() for d in args.ticks_dir] if args.ticks_dir else list(discovery_search_paths())
         sym = None if args.symbol.lower() == "all" else args.symbol
         files = discover_local_tick_files(dirs, symbol=sym)
@@ -300,7 +300,7 @@ def main() -> None:
             print(f"No local tick files discovered in: {', '.join(str(d) for d in dirs)}")
             sys.exit(1)
         print(f"Discovered {len(files)} local tick file(s). Loading...")
-        all_ticks = load_ticks_from_paths(files, symbol=sym)
+        all_ticks, _ = load_local_tick_files(files, symbol=sym, max_ticks=10_000_000)
         by_m: Dict[str, List[Tuple[float, float, float]]] = {}
         for t in all_ticks:
             dt = datetime.datetime.fromtimestamp(float(t.ts), tz=datetime.timezone.utc)
