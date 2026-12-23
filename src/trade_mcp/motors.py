@@ -952,20 +952,22 @@ def _run_amir_basket(rows, params, contract_value=100.0):
     Returns individual leg trades so every layer entry/exit plots on the chart & ticks.
     """
     base_lot = float(params.get("base_lot") or params.get("lot") or 0.01)
-    step_dollars = float(params.get("step_dollars") or 4.5)
+    step_dollars = float(params.get("step_dollars") or 5.0)
     tp_delta = float(params.get("tp_delta_dollars") or 2.2)
-    max_layers = max(1, int(params.get("max_layers") or 7))
+    max_layers = max(1, int(params.get("max_layers") or 19))
     basket_sl = float(params.get("basket_sl_usd") or 0.0)
     alt_dir = bool(params.get("alt_dir", True))
     invert = bool(params.get("invert", False))
     comm_per_lot = float(params.get("commission") or 0.0)
 
+    # Exact paired lot multipliers extracted from ReportHistory-amir.csv
+    _LOT_MULTS = (1, 1, 1, 1, 2, 2, 4, 4, 6, 6, 11, 11, 18, 18, 30, 30, 51, 51, 87)
+
     def _layer_lot(idx):
-        if idx < 4:
-            return base_lot
-        if idx == 4:
-            return round(base_lot * 2.0, 4)
-        return round(base_lot * 4.0, 4)
+        if idx < len(_LOT_MULTS):
+            return round(base_lot * _LOT_MULTS[idx], 4)
+        extra = (idx - len(_LOT_MULTS)) // 2 + 1
+        return round(base_lot * _LOT_MULTS[-1] * (1.7 ** extra), 2)
 
     funnel = {"baskets": 0, "tp_baskets": 0, "sl_baskets": 0, "max_depth": 0, "max_float_dd": 0.0, "entered": 0}
     trades = []
