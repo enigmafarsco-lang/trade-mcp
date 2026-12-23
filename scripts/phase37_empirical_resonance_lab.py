@@ -107,7 +107,7 @@ def load_month_ticks(m: str):
         files = discover_local_tick_files(extra_dirs=extra, symbol="XAUUSD_i")
         matched = [f for f in files if ym in str(f)]
         if matched:
-            ticks, _meta = load_local_tick_files(matched, max_ticks=3_000_000)
+            ticks = load_local_tick_files(matched, max_ticks=3_000_000)
             print(f"[+] Loaded {m:<3} from {len(matched)} local tick file(s) ({len(ticks):,} ticks)")
             return ticks
     except Exception as e:
