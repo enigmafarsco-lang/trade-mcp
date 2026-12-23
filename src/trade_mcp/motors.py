@@ -1082,18 +1082,19 @@ def _run_phase10_amir_gs(rows, params, contract_value=100.0):
 
     grad = [0.0] * n
     for i in range(ma1_win - 1 + lb1, n):
-        grad[i] = (ma1[i] - ma1[i - lb1]) / lb1 * 10000.0
+        grad[i] = ma1[i] - ma1[i - lb1]
     gavg = [0.0] * n
     gpref = [0.0] * (n + 1)
     for i in range(n):
         gpref[i + 1] = gpref[i] + grad[i]
-    for i in range(avg_n - 1, n):
+    ok_from = ma1_win - 1 + lb1 + avg_n - 1
+    for i in range(ok_from, n):
         gavg[i] = (gpref[i + 1] - gpref[i + 1 - avg_n]) / avg_n
-    gs = [0.0] * n
+    gs = [None] * n
     gapref = [0.0] * (n + 1)
     for i in range(n):
         gapref[i + 1] = gapref[i] + gavg[i]
-    for i in range(sum_len - 1, n):
+    for i in range(ok_from + sum_len - 1, n):
         gs[i] = gapref[i + 1] - gapref[i + 1 - sum_len]
 
     trades = []
@@ -1127,18 +1128,18 @@ def _run_phase10_amir_gs(rows, params, contract_value=100.0):
                 en_idx = i_open
                 reason = "amir_raw"
             else:
+                if gs[i_open] is None:
+                    continue
                 en_idx = None
-                lim = min(n, i_open + max_wait)
+                lim = min(i_close, i_open + max_wait)
                 for k in range(i_open, lim):
-                    if k < lb2:
+                    gv = gs[k]
+                    if gv is None or d * gv < thr:
                         continue
-                    sl = ma2[k] - ma2[k - lb2]
-                    if d == 1 and gs[k] >= thr and sl > 0:
-                        en_idx = k
-                        break
-                    if d == -1 and gs[k] <= -thr and sl < 0:
-                        en_idx = k
-                        break
+                    if k < ma2_win + lb2 or d * (ma2[k] - ma2[k - lb2]) <= 0:
+                        continue
+                    en_idx = k
+                    break
                 if en_idx is None:
                     continue
                 reason = "p10_confirm"
@@ -1146,6 +1147,7 @@ def _run_phase10_amir_gs(rows, params, contract_value=100.0):
             e_px = float(rows[en_idx][2]) if d == 1 else float(rows[en_idx][1])
             ex_ts = ts_list[i_close]
             ex_px = float(rows[i_close][1]) if d == 1 else float(rows[i_close][2])
+            pnl = d * (ex_px - e_px) * lot * contract_value
             trades.append({
                 "entry_ts": e_ts,
                 "exit_ts": ex_ts,
@@ -1154,9 +1156,9 @@ def _run_phase10_amir_gs(rows, params, contract_value=100.0):
                 "lot": lot,
                 "entry": round(e_px, 4),
                 "exit": round(ex_px, 4),
-                "gross_usd": round(csv_pnl, 2),
+                "gross_usd": round(pnl, 2),
                 "commission_usd": 0.0,
-                "net_usd": round(csv_pnl, 2),
+                "net_usd": round(pnl, 2),
                 "reason": reason,
             })
             funnel["entered"] += 1
