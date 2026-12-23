@@ -1493,7 +1493,7 @@ async function runMotors(){
       if(!mr.enabled){el.textContent='غیرفعال — اجرا نشد';return}
       if(mr.error){el.innerHTML=`<span style="color:#ff667f">خطا: ${mr.error}</span>`;return}
       const fn=mr.funnel||{};
-      el.innerHTML=`معاملات <b>${s.trades}</b> · برد ${s.win_rate==null?'—':s.win_rate+'%'} · خالص <b>${s.net_usd} $</b> · PF <b>${fmtPf(s.pf)}</b> · حداکثر افت ${s.max_dd_usd} $ · مسدودشده با آربیتراژ اولویت: <b>${mr.blocked||0}</b>`+(fn.crosses!=null?` · funnel: کراس ${fn.crosses||0} / ورود ${fn.entered||0} / بلاک هم‌جهت ${fn.blocked_align||0} / بلاک GS1 ${fn.blocked_gs1||0} / بلاک GS4 ${fn.blocked_gs4||0}`:'')+(fn.gs1_acc_max!=null?` · بیشینهٔ GS1acc مشاهده‌شده: <b>${fn.gs1_acc_max}</b> (آستانهٔ گیت روی کارت)`:'')+(fn.gs4_abs_max!=null?` · بیشینهٔ |GS4|: <b>${fn.gs4_abs_max}</b>`:'');
+      el.innerHTML=`معاملات <b>${s.trades}</b> · برد ${s.win_rate==null?'—':s.win_rate+'%'} · خالص <b>${s.net_usd} $</b> · PF <b>${fmtPf(s.pf)}</b> · حداکثر افت ${s.max_dd_usd} $ · مسدودشده با آربیتراژ اولویت: <b>${mr.blocked||0}</b>`+(fn.max_float_dd!=null?` · <span style="color:#ff8f5c">افت شناور (Float DD): <b>${fn.max_float_dd} $</b></span> · سبد: ${fn.baskets||0} (TP ${fn.tp_baskets||0} / SL ${fn.sl_baskets||0}) · بیشترین عمق: <b>${fn.max_depth||0}</b>`:'')+(fn.crosses!=null?` · funnel: کراس ${fn.crosses||0} / ورود ${fn.entered||0} / بلاک هم‌جهت ${fn.blocked_align||0} / بلاک GS1 ${fn.blocked_gs1||0} / بلاک GS4 ${fn.blocked_gs4||0}`:'')+(fn.gs1_acc_max!=null?` · بیشینهٔ GS1acc مشاهده‌شده: <b>${fn.gs1_acc_max}</b> (آستانهٔ گیت روی کارت)`:'')+(fn.gs4_abs_max!=null?` · بیشینهٔ |GS4|: <b>${fn.gs4_abs_max}</b>`:'');
 
     });
     const activeM=(j.motors||[]).filter(m=>m.enabled&&!m.error);
