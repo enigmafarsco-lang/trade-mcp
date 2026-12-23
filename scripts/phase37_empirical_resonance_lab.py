@@ -102,15 +102,12 @@ def load_month_ticks(m: str):
 
     # Fallback: auto-discover local XAUUSD_i tick files
     try:
-        from trade_mcp.candle_replay import discover_local_tick_files, load_tick_quotes_csv
+        from trade_mcp.candle_replay import discover_local_tick_files, load_local_tick_files
         extra = [str(Path.home() / "trade-mcp"), "/tmp"]
         files = discover_local_tick_files(extra_dirs=extra, symbol="XAUUSD_i")
         matched = [f for f in files if ym in str(f)]
         if matched:
-            ticks = []
-            for fp in matched:
-                qs = load_tick_quotes_csv(fp, max_ticks=3_000_000)
-                ticks.extend(qs)
+            ticks, _meta = load_local_tick_files(matched, max_ticks=3_000_000)
             print(f"[+] Loaded {m:<3} from {len(matched)} local tick file(s) ({len(ticks):,} ticks)")
             return ticks
     except Exception as e:
