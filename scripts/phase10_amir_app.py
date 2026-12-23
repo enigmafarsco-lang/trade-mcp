@@ -50,8 +50,8 @@ def load_ticks_for_month(
 
     month_num = prefix.split(".")[1]
     year_num = prefix.split(".")[0]
-    search = [Path(ticks_dir)] if ticks_dir else None
-    files = discover_local_tick_files(symbol=symbol, search_paths=search)
+    extra = [Path(ticks_dir)] if ticks_dir else None
+    files = discover_local_tick_files(extra_dirs=extra, only_extra_dirs=bool(ticks_dir), symbol=symbol)
     matched = [
         p for p in files
         if f"{year_num}{month_num}" in p.name
