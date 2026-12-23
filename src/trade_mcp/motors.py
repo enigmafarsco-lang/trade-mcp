@@ -1045,10 +1045,129 @@ def _run_amir_basket(rows, params, contract_value=100.0):
     return trades, funnel
 
 
+def _run_phase10_amir_gs(rows, params, contract_value=100.0):
+    """Phase 10 Optimal GS-Confirmed Amir Engine (exits from ReportHistory-amir.csv)."""
+    import bisect as _bisect
+    import csv as _csv
+    from datetime import datetime as _dt, timezone as _tz
+    from pathlib import Path as _Path
+
+    ma1_win = int(params.get("ma1_win") or 850)
+    lb1 = int(params.get("lb1") or 200)
+    avg_n = int(params.get("avg_n") or 16)
+    sum_len = int(params.get("sum_len") or 1000)
+    thr = float(params.get("thr") or 1075.0)
+    ma2_win = int(params.get("ma2_win") or 300)
+    lb2 = int(params.get("lb2") or 8)
+    max_wait = int(params.get("max_wait") or 10000)
+    show_raw = bool(params.get("show_raw", False))
+    csv_path = _Path(params.get("amir_csv") or "ReportHistory-amir.csv")
+    if not csv_path.exists():
+        csv_path = _Path(__file__).resolve().parents[2] / "ReportHistory-amir.csv"
+    if not rows or not csv_path.exists():
+        return [], {"signals": 0, "entered": 0, "error": f"CSV not found: {csv_path}"}
+
+    n = len(rows)
+    ts_list = [float(r[0]) for r in rows]
+    pref = [0.0] * (n + 1)
+    for i, r in enumerate(rows):
+        pref[i + 1] = pref[i] + 0.5 * (float(r[1]) + float(r[2]))
+
+    ma1 = [0.0] * n
+    for i in range(ma1_win - 1, n):
+        ma1[i] = (pref[i + 1] - pref[i + 1 - ma1_win]) / ma1_win
+    ma2 = [0.0] * n
+    for i in range(ma2_win - 1, n):
+        ma2[i] = (pref[i + 1] - pref[i + 1 - ma2_win]) / ma2_win
+
+    grad = [0.0] * n
+    for i in range(ma1_win - 1 + lb1, n):
+        grad[i] = (ma1[i] - ma1[i - lb1]) / lb1 * 10000.0
+    gavg = [0.0] * n
+    gpref = [0.0] * (n + 1)
+    for i in range(n):
+        gpref[i + 1] = gpref[i] + grad[i]
+    for i in range(avg_n - 1, n):
+        gavg[i] = (gpref[i + 1] - gpref[i + 1 - avg_n]) / avg_n
+    gs = [0.0] * n
+    gapref = [0.0] * (n + 1)
+    for i in range(n):
+        gapref[i + 1] = gapref[i] + gavg[i]
+    for i in range(sum_len - 1, n):
+        gs[i] = gapref[i + 1] - gapref[i + 1 - sum_len]
+
+    trades = []
+    funnel = {"signals": 0, "entered": 0}
+    t_min, t_max = ts_list[0], ts_list[-1]
+    with csv_path.open("r", encoding="utf-8-sig", errors="replace") as f:
+        reader = _csv.reader(f)
+        for r in reader:
+            if len(r) < 13 or not (r[0].startswith("2026.09.") or r[0].startswith("2026.10.") or r[0].startswith("2026.11.") or r[0].startswith("2026.12.")):
+                continue
+            side = r[3].strip().lower()
+            if side not in ("buy", "sell"):
+                continue
+            offset = -3 * 3600 if (r[0].startswith("2026.09.") or r[0].startswith("2026.10.")) else -2 * 3600
+            try:
+                t_in = _dt.strptime(r[0].strip(), "%Y.%m.%d %H:%M:%S").replace(tzinfo=_tz.utc).timestamp() + offset
+                t_out = _dt.strptime(r[8].strip(), "%Y.%m.%d %H:%M:%S").replace(tzinfo=_tz.utc).timestamp() + offset
+                lot = float(r[4].replace(" ", ""))
+                csv_pnl = float(r[12].replace(" ", ""))
+            except Exception:
+                continue
+            if t_in < t_min or t_in > t_max:
+                continue
+            funnel["signals"] += 1
+            i_open = _bisect.bisect_left(ts_list, t_in)
+            if i_open >= n:
+                continue
+            i_close = min(n - 1, _bisect.bisect_left(ts_list, t_out))
+            d = 1 if side == "buy" else -1
+            if show_raw:
+                en_idx = i_open
+                reason = "amir_raw"
+            else:
+                en_idx = None
+                lim = min(n, i_open + max_wait)
+                for k in range(i_open, lim):
+                    if k < lb2:
+                        continue
+                    sl = ma2[k] - ma2[k - lb2]
+                    if d == 1 and gs[k] >= thr and sl > 0:
+                        en_idx = k
+                        break
+                    if d == -1 and gs[k] <= -thr and sl < 0:
+                        en_idx = k
+                        break
+                if en_idx is None:
+                    continue
+                reason = "p10_confirm"
+            e_ts = ts_list[en_idx]
+            e_px = float(rows[en_idx][2]) if d == 1 else float(rows[en_idx][1])
+            ex_ts = ts_list[i_close]
+            ex_px = float(rows[i_close][1]) if d == 1 else float(rows[i_close][2])
+            trades.append({
+                "entry_ts": e_ts,
+                "exit_ts": ex_ts,
+                "candle_ts": int(e_ts // 60) * 60,
+                "side": side,
+                "lot": lot,
+                "entry": round(e_px, 4),
+                "exit": round(ex_px, 4),
+                "gross_usd": round(csv_pnl, 2),
+                "commission_usd": 0.0,
+                "net_usd": round(csv_pnl, 2),
+                "reason": reason,
+            })
+            funnel["entered"] += 1
+    return trades, funnel
+
+
 _RUNNERS = {
     "cfar_user": lambda rows, p, cv: _run_cross_family(rows, p, cv, with_gs4=True),
     "v2_ribbon": lambda rows, p, cv: _run_v2_ribbon(rows, p, cv),
     "amir_basket": _run_amir_basket,
+    "phase10_amir_gs": _run_phase10_amir_gs,
     "cross": lambda rows, p, cv: _run_cross_family(rows, p, cv, with_gs4=False),
     "cfar_diff": _run_cfar_diff,
     "speed": _run_speed,
