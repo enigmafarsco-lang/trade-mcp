@@ -1352,6 +1352,13 @@ const MOTOR_DEFS=[
   ['lb2','لوک‌بک MA2 (lb2)',8,'n'],
   ['max_wait','حداکثر انتظار تیک (max_wait)',10000,'n'],
   ['show_raw','نمایش همهٔ معاملات خام امیر (بدون فیلتر GS)','','chk']]},
+ {id:'ma3000_h1_be',name:'موتور MA3000 + هم‌جهتی H1 + نیمهٔ اول + Breakeven (PF=2.95)',type:'ma3000_h1_be',priority:1,enabled:false,fields:[
+  ['ma_win','پنجرهٔ MA',3000,'n'],
+  ['exit_lb','فاصلهٔ گرادیان خروج (lb)',1000,'n'],
+  ['min_slope_usd','حداقل |شیب| دلاری ورود',5,'n'],
+  ['be_trigger_usd','آستانهٔ ریسک‌فری Breakeven ($)',10,'n'],
+  ['h1_align','فیلتر هم‌جهتی کندل H1 قبلی','1','chk'],
+  ['first_half_only','فقط نیمهٔ اول سبدهای امیر','1','chk']]},
  {id:'amir_basket',name:'سبد گرید امیر — Amir Basket (تیک‌به‌تیک · از ReportHistory-amir.csv)',type:'amir_basket',priority:4,enabled:false,fields:[
   ['base_lot','لات پایه (لایه ۱ تا ۴)',0.01,'n'],
   ['step_dollars','فاصله پله‌های گرید ($)',5.0,'n'],
