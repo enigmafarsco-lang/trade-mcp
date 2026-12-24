@@ -1405,7 +1405,7 @@ function motorFields(m){return seady(m)}
 function seady(m){return [...m.fields,...((m.type==='cfar_user'||m.type==='cross')?DAY_GATE_FIELDS:[])]}
 function motorFieldHtml(m,f){
   const [key,label,def,kind]=f;const id=`mtr_${m.id}_${key}`;
-  if(kind==='chk')return `<label class="field"><span>${label}</span><input id="${id}" type="checkbox" style="width:auto" ${def==='1'?'checked':''}></label>`;
+  if(kind==='chk'){const auto=(m.id==='phase10_amir_gs'&&key==='show_raw')?' onchange="runMotors().then(()=>showMotorTrades(\'phase10_amir_gs\'))"':'';return `<label class="field"><span>${label}</span><input id="${id}" type="checkbox" style="width:auto" ${def==='1'?'checked':''}${auto}></label>`;}
   if(kind&&kind.startsWith('sel:')){const opts=kind.slice(4).split(',').map(o=>{const[v,l]=o.split('=');return `<option value="${v}">${l}</option>`}).join('');return `<label class="field"><span>${label}</span><select id="${id}">${opts}</select></label>`}
   return `<label class="field"><span>${label}</span><input id="${id}" type="number" step="any" value="${def}"></label>`;
 }
