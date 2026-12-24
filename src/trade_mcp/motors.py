@@ -1124,29 +1124,42 @@ def _run_phase10_amir_gs(rows, params, contract_value=100.0):
                 continue
             i_close = min(n - 1, _bisect.bisect_left(ts_list, t_out))
             d = 1 if side == "buy" else -1
-            if show_raw:
-                en_idx = i_open
-                reason = "amir_raw"
-            else:
-                if gs[i_open] is None:
-                    continue
-                en_idx = None
-                lim = min(i_close, i_open + max_wait)
-                for k in range(i_open, lim):
-                    gv = gs[k]
-                    if gv is None or d * gv < thr:
-                        continue
-                    if k < ma2_win + lb2 or d * (ma2[k] - ma2[k - lb2]) <= 0:
-                        continue
-                    en_idx = k
-                    break
-                if en_idx is None:
-                    continue
-                reason = "p10_confirm"
-            e_ts = ts_list[en_idx]
-            e_px = float(rows[en_idx][2]) if d == 1 else float(rows[en_idx][1])
             ex_ts = ts_list[i_close]
             ex_px = float(rows[i_close][1]) if d == 1 else float(rows[i_close][2])
+            if show_raw:
+                re_ts = ts_list[i_open]
+                re_px = float(rows[i_open][2]) if d == 1 else float(rows[i_open][1])
+                rpnl = d * (ex_px - re_px) * lot * contract_value
+                trades.append({
+                    "entry_ts": re_ts,
+                    "exit_ts": ex_ts,
+                    "candle_ts": int(re_ts // 60) * 60,
+                    "side": side,
+                    "lot": lot,
+                    "entry": round(re_px, 4),
+                    "exit": round(ex_px, 4),
+                    "gross_usd": round(rpnl, 2),
+                    "commission_usd": 0.0,
+                    "net_usd": round(rpnl, 2),
+                    "reason": "amir_raw",
+                    "is_amir": True,
+                })
+            if gs[i_open] is None:
+                continue
+            en_idx = None
+            lim = min(i_close, i_open + max_wait)
+            for k in range(i_open, lim):
+                gv = gs[k]
+                if gv is None or d * gv < thr:
+                    continue
+                if k < ma2_win + lb2 or d * (ma2[k] - ma2[k - lb2]) <= 0:
+                    continue
+                en_idx = k
+                break
+            if en_idx is None:
+                continue
+            e_ts = ts_list[en_idx]
+            e_px = float(rows[en_idx][2]) if d == 1 else float(rows[en_idx][1])
             pnl = d * (ex_px - e_px) * lot * contract_value
             trades.append({
                 "entry_ts": e_ts,
@@ -1159,7 +1172,8 @@ def _run_phase10_amir_gs(rows, params, contract_value=100.0):
                 "gross_usd": round(pnl, 2),
                 "commission_usd": 0.0,
                 "net_usd": round(pnl, 2),
-                "reason": reason,
+                "reason": "p10_confirm",
+                "is_amir": False,
             })
             funnel["entered"] += 1
     return trades, funnel

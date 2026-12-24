@@ -653,12 +653,25 @@ function drawTickChart(ind){
       const t=chartTrades[ci],sel=ci===selectedTrade;
       const inE=t.entry_ts>=a&&t.entry_ts<=b,inX=t.exit_ts>=a&&t.exit_ts<=b;
       if(!inE&&!inX)continue;
-      const sideCol=t.side==='buy'?'#22c55e':'#ef4444';
+      const isAmir=Boolean(t.is_amir||t.reason==='amir_raw');
+      const sideCol=isAmir?'#ec4899':(t.side==='buy'?'#22c55e':'#ef4444');
       const pnlCol=t.net_usd>=0?'#22c55e':'#ef4444';
+      const ex1=X(t.entry_ts),ey1=y(t.entry),ex2=X(t.exit_ts),ey2=y(t.exit);
       // Connect entry→exit with dashed line for all visible trades, colored by profit/loss
       x.strokeStyle=pnlCol;x.lineWidth=sel?2.4:1.3;x.setLineDash([5,3]);
-      x.beginPath();x.moveTo(X(t.entry_ts),y(t.entry));x.lineTo(X(t.exit_ts),y(t.exit));x.stroke();
+      x.beginPath();x.moveTo(ex1,ey1);x.lineTo(ex2,ey2);x.stroke();
       x.setLineDash([]);x.lineWidth=1;
+      if(isAmir){
+        const mx=(ex1+ex2)/2,my=(ey1+ey2)/2;
+        x.fillStyle='#ec4899';
+        x.beginPath();x.arc(mx,my,4.5,0,Math.PI*2);x.fill();
+        x.font='bold 10px Tahoma,sans-serif';x.textAlign='left';
+        x.fillStyle='rgba(12,20,37,.88)';
+        const aw=x.measureText('امیر').width+6;
+        x.fillRect(mx+6,my-8,aw,14);
+        x.fillStyle='#f472b6';
+        x.fillText('امیر',mx+9,my+3);
+      }
       if(sel){
         const _ml=t._motor||t.motor||t.stream||'';
         if(_ml){const _mx=(X(t.entry_ts)+X(t.exit_ts))/2,_my=(y(t.entry)+y(t.exit))/2-6;x.font='bold 10px Tahoma';x.fillStyle='#0c1425';const _mw=x.measureText(_ml).width+8;x.fillRect(_mx-_mw/2,_my-10,_mw,14);x.fillStyle='#f5d98f';x.fillText(_ml,_mx-_mw/2+4,_my+1)}
