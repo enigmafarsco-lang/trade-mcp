@@ -1482,7 +1482,7 @@ function fmtPf(pf){return pf==null?'—':(pf==='inf'?'∞':Number(pf).toFixed(2)
 function renderMotorTradeTable(trades){
   const tb=$('tradeTable');if(!tb)return;
   if(!trades||!trades.length){tb.innerHTML='<div class="empty">معامله‌ای برای نمایش نیست.</div>';return}
-  const rows=trades.map((t,i)=>`<tr data-idx="${i}"><td>${t._motor||'—'}</td><td>${new Date(Number(t.entry_ts)*1000).toISOString().slice(0,16).replace('T',' ')}</td><td>${t.side==='buy'?'خرید':'فروش'}</td><td>${t.entry}</td><td>${t.exit}</td><td class="${t.net_usd>=0?'positive':'negative'}">${Number(t.net_usd).toFixed(2)}</td></tr>`).join('');
+  const rows=trades.map((t,i)=>{const ia=Boolean(t.is_amir||t.reason==='amir_raw');const ml=ia?'<span style="color:#f472b6;font-weight:700">● امیر (خام)</span>':(t._motor||'—');return `<tr data-idx="${i}"><td>${ml}</td><td>${new Date(Number(t.entry_ts)*1000).toISOString().slice(0,16).replace('T',' ')}</td><td>${t.side==='buy'?'خرید':'فروش'}</td><td>${t.entry}</td><td>${t.exit}</td><td class="${t.net_usd>=0?'positive':'negative'}">${Number(t.net_usd).toFixed(2)}</td></tr>`}).join('');
   tb.innerHTML=`<table><thead><tr><th>موتور</th><th>ورود (UTC)</th><th>جهت</th><th>ورود</th><th>خروج</th><th>خالص ($)</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 function showMotorTrades(id){
