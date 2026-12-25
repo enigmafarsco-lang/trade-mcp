@@ -65,3 +65,19 @@ def test_screening_report_all_reject_under_preregistered_criteria():
             assert w["dd_kills"] == 0       # -$15K inert at 0.01 lot on FX
         assert row["verdict"] == "REJECT"
         assert pd.Timestamp(rep["split"]).year == 2026
+
+
+def test_all_forex_report_and_robustness():
+    all_rep = DATA / "screening_report_all.json"
+    rob_rep = DATA / "robustness_report.json"
+    if not all_rep.exists() or not rob_rep.exists():
+        pytest.skip("run symbol_screening.py --all --robust first")
+    rep = json.loads(all_rep.read_text(encoding="utf-8"))
+    assert rep["scope"] == "all_forex"
+    assert len(rep["symbols"]) == 28
+    passes = sorted(s for s, v in rep["symbols"].items() if v["verdict"] == "PASS")
+    assert passes == ["GBPNZD", "USDJPY"]
+    rob = json.loads(rob_rep.read_text(encoding="utf-8"))
+    for sym in passes:
+        assert rob["symbols"][sym]["test_halves"]["late"]["pf"] < 1.5
+        assert sum(1 for v in rob["symbols"][sym]["splits"].values() if v["pass"]) <= 2

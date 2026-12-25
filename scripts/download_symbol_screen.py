@@ -11,6 +11,7 @@ Destination: data/symbol_screen/ (gitignored, never committed).
 
 from __future__ import annotations
 
+import argparse
 import base64
 import csv
 import gzip
@@ -23,9 +24,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / "data" / "symbol_screen"
 REPO = "ankushchhajed7-cmd/INVESTOR-ID"
-SYMBOLS = ["XAUUSD", "EURGBP", "AUDNZD", "EURUSD", "USDCAD", "AUDUSD", "GBPUSD"]
-# Downloaded only to convert non-USD quote legs into USD per standard lot.
-CONVERSION_SYMBOLS = ["NZDUSD"]
+# Phase-1 six candidates plus fiat conversion pairs; --all downloads every FX
+# pair present in the dataset (plus XAUUSD for r_gold calibration).
+CORE = ["XAUUSD", "EURGBP", "AUDNZD", "EURUSD", "USDCAD", "AUDUSD", "GBPUSD",
+        "NZDUSD", "GBPUSD"]
+EXCLUDE = {"US30"}       # equity index CFD, not a forex pair
 
 
 def api(path: str) -> dict:
@@ -38,13 +41,25 @@ def blob_bytes(sha: str) -> bytes:
 
 
 def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--all", action="store_true",
+                    help="download every forex pair in the dataset + XAUUSD")
+    args = ap.parse_args()
+
     DEST.mkdir(parents=True, exist_ok=True)
     tree = api(f"repos/{REPO}/git/trees/HEAD?recursive=1")["tree"]
     tm = {x["path"]: x["sha"] for x in tree if x.get("type") == "blob"}
+    available = sorted(
+        p.split("/")[-1].replace("m_M1.json", "")
+        for p in tm if p.startswith("data/m1/") and p.endswith("m_M1.json")
+        and p.split("/")[-1].replace("m_M1.json", "") not in EXCLUDE
+    )
+    wanted = available if args.all else sorted(set(CORE) & set(available))
     manifest = {"source_repo": REPO, "source_branch": "HEAD",
                 "source_folder": "data/m1", "server": "Exness-MT5Trial17",
+                "scope": "all_forex" if args.all else "core",
                 "symbols": {}}
-    for sym in SYMBOLS + CONVERSION_SYMBOLS:
+    for sym in wanted:
         meta_path = f"data/m1/{sym}m_M1.json"
         gz_path = f"data/m1/{sym}m_M1.csv.gz"
         if meta_path not in tm or gz_path not in tm:
@@ -74,8 +89,7 @@ def main() -> int:
               f"{meta['from']} -> {meta['to']}  point={meta['point']}", flush=True)
     (DEST / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(f"[done] {len(manifest['symbols'])} symbols -> {DEST}")
-    need = set(SYMBOLS + CONVERSION_SYMBOLS)
-    return 0 if set(manifest["symbols"]) == need else 1
+    return 0 if set(manifest["symbols"]) == set(wanted) else 1
 
 
 if __name__ == "__main__":
