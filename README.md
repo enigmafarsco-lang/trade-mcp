@@ -246,6 +246,7 @@ opencode mcp list          # باید trade را connected ببینی
 | [docs/V2-STUDIO-FA.md](docs/V2-STUDIO-FA.md) | استودیوی اختصاصی FROZEN_V2 (همهٔ آمار فقط از موتور بهینه، ORDERS=0) |
 | [docs/V2-PAPER-MT5-FA.md](docs/V2-PAPER-MT5-FA.md) | اتصال مستقل MT5 و کاغذی‌سازی FROZEN_V2 روی دو حساب دمو |
 | [docs/V2-ENGINE-SIMPLE-FA.md](docs/V2-ENGINE-SIMPLE-FA.md) | موتور معاملاتی v2.0 — توضیح کامل و ساده |
+| [docs/SYMBOL-SCREENING-FA.md](docs/SYMBOL-SCREENING-FA.md) | غربالگری فاز ۱ شش نماد فارکس روی دادهٔ دانلودشده به sandbox |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | پروتکل سوکت: دستورها و شکل پیام‌ها |
 
 ## وضعیت پروژه
