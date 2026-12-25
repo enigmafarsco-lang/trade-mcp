@@ -1423,7 +1423,7 @@ function motorFieldHtml(m,f){
   const [key,label,def,kind]=f;const id=`mtr_${m.id}_${key}`;
   if(kind==='chk'){const auto=(m.id==='phase10_amir_gs'&&key==='show_raw')?' onchange="runMotors().then(()=>showMotorTrades(\'phase10_amir_gs\'))"':'';return `<label class="field"><span>${label}</span><input id="${id}" type="checkbox" style="width:auto" ${def==='1'?'checked':''}${auto}></label>`;}
   if(kind&&kind.startsWith('sel:')){const opts=kind.slice(4).split(',').map(o=>{const[v,l]=o.split('=');return `<option value="${v}">${l}</option>`}).join('');return `<label class="field"><span>${label}</span><select id="${id}">${opts}</select></label>`}
-  const numAuto=(m.id==='phase10_amir_gs')?' onchange="drawTickChart()" oninput="drawTickChart()"':'';
+  const numAuto=(m.id==='phase10_amir_gs'||m.id==='pro_trend_q75')?' onchange="drawTickChart()" oninput="drawTickChart()"':'';
   return `<label class="field"><span>${label}</span><input id="${id}" type="number" step="any" value="${def}"${numAuto}></label>`;
 }
 function selectMotorSubTab(id){
@@ -1504,6 +1504,20 @@ function renderMotorTradeTable(trades){
 }
 function showMotorTrades(id){
   const r=motorResults[id];if(!r){setStatus('این موتور هنوز اجرا نشده؛ اول «اجرای موتورهای فعال» را بزن.','state-error');return}
+  if(id==='pro_trend_q75'){
+    const mn=($('mtr_pro_trend_q75_ma_n')&&$('mtr_pro_trend_q75_ma_n').value)||3000;
+    const lb=($('mtr_pro_trend_q75_lb')&&$('mtr_pro_trend_q75_lb').value)||1000;
+    if($('maNCr'))$('maNCr').value=mn;
+    if($('ctDirNCr'))$('ctDirNCr').value=lb;
+    if($('ma1Show'))$('ma1Show').checked=true;
+    if($('gradAvgShow'))$('gradAvgShow').checked=true;
+    if($('ma2Show'))$('ma2Show').checked=false;
+    if($('ma3Show'))$('ma3Show').checked=false;
+    if($('cfarShow'))$('cfarShow').checked=false;
+    if($('cfar2Show'))$('cfar2Show').checked=false;
+    if($('showAvg'))$('showAvg').checked=false;
+    if($('showBars'))$('showBars').checked=false;
+  }
   chartTrades=(r.trades||[]).map(t=>Object.assign({_motor:r.name},t));childTrades=[];selectedTrade=null;
   $('summaryStrip').textContent=`${r.name} · اولویت ${r.priority} · معاملات ${r.summary.trades} · برد ${r.summary.win_rate==null?'—':r.summary.win_rate+'%'} · خالص ${r.summary.net_usd} $ · PF ${fmtPf(r.summary.pf)} · افت ${r.summary.max_dd_usd} $ · مسدودشده ${r.blocked||0}`;
   renderHourly(chartTrades);renderMotorTradeTable(chartTrades);
