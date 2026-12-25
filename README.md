@@ -266,7 +266,7 @@ Windows Python, no `MetaTrader5` pip package and no DLL mess under Wine.
 * Hard guard rails: trading off by default, max lot / max risk / max positions /
   max spread / symbol allow-list, 1R price-drift check, proposal expiry,
   stop-widening refused.
-* `--mock` backend and 106 offline tests so you can develop without MetaTrader.
+* `--mock` backend and 107 offline tests so you can develop without MetaTrader.
 * Works with OpenCode, Claude Desktop or any MCP client over stdio.
 
 Quick start: `python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/trade-mcp --mock doctor`

@@ -114,3 +114,16 @@ def test_v2_complete_trade_tables_reconcile() -> None:
             assert len(baskets) == final["n_baskets"]
             assert abs(sum(r["net_pnl_usd"] for r in legs) - final["net"]) <= 0.005 * len(legs) + 0.05
             assert abs(sum(r["net_pnl_usd"] for r in baskets) - final["net"]) <= 0.005 * len(baskets) + 0.05
+
+
+def test_v2_engine_stats_1m_and_6m_projection() -> None:
+    d = json.loads((ROOT / "forward_test" / "tables_v2" /
+                    "engine_stats_windows_v2.json").read_text(encoding="utf-8"))
+    m1 = d["measured_windows"]["1_month_2026-11_A"]
+    assert m1["n_baskets"] == 105 and m1["n_legs"] == 227
+    assert m1["pf_legs"] == 2.01 and abs(m1["net_usd"] - 7037.68) < 0.05
+    assert m1["leg_hold"]["median_min"] < 20.0 < m1["loss_leg_hold"]["mean_min"]
+    proj = d["projection_6m"]["A"]
+    assert proj["horizon_active_days"] == 180 and proj["n_sim"] == 10000
+    assert proj["maxdd_q99"] > proj["maxdd_median"] > 0
+    assert proj["baskets_median"] > 900
