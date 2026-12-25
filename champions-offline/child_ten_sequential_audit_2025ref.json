@@ -1,0 +1,161 @@
+{
+ "source": "/tmp/xau-data/xauusd-m1-data-main/data/XAUUSDm_M1_2025.csv.gz",
+ "variants": {
+  "baseline": {
+   "trades": 181,
+   "mothers_net": 433.9,
+   "multipliers_by_strength": [
+    10.0,
+    10.0,
+    9.0,
+    8.0,
+    7.0,
+    6.0,
+    5.0,
+    4.0,
+    3.0,
+    2.0
+   ],
+   "rows": [
+    {
+     "candle": 55,
+     "mult": 5.0,
+     "open": 87,
+     "in_profit": 44,
+     "independent_entries": 44,
+     "sequential_entries": 44,
+     "blocked_but_profitable": 0,
+     "independent_usd": 2351.09,
+     "sequential_usd": 2351.09
+    },
+    {
+     "candle": 67,
+     "mult": 6.0,
+     "open": 83,
+     "in_profit": 43,
+     "independent_entries": 43,
+     "sequential_entries": 39,
+     "blocked_but_profitable": 4,
+     "independent_usd": 2835.17,
+     "sequential_usd": 2809.69
+    },
+    {
+     "candle": 69,
+     "mult": 4.0,
+     "open": 81,
+     "in_profit": 40,
+     "independent_entries": 40,
+     "sequential_entries": 36,
+     "blocked_but_profitable": 4,
+     "independent_usd": 1847.16,
+     "sequential_usd": 1835.46
+    },
+    {
+     "candle": 157,
+     "mult": 3.0,
+     "open": 67,
+     "in_profit": 45,
+     "independent_entries": 45,
+     "sequential_entries": 29,
+     "blocked_but_profitable": 16,
+     "independent_usd": 1352.57,
+     "sequential_usd": 1158.56
+    },
+    {
+     "candle": 179,
+     "mult": 7.0,
+     "open": 67,
+     "in_profit": 47,
+     "independent_entries": 47,
+     "sequential_entries": 28,
+     "blocked_but_profitable": 19,
+     "independent_usd": 3309.44,
+     "sequential_usd": 2904.76
+    },
+    {
+     "candle": 180,
+     "mult": 10.0,
+     "open": 67,
+     "in_profit": 46,
+     "independent_entries": 46,
+     "sequential_entries": 28,
+     "blocked_but_profitable": 18,
+     "independent_usd": 4891.11,
+     "sequential_usd": 4046.66
+    },
+    {
+     "candle": 181,
+     "mult": 10.0,
+     "open": 67,
+     "in_profit": 46,
+     "independent_entries": 46,
+     "sequential_entries": 28,
+     "blocked_but_profitable": 18,
+     "independent_usd": 4918.49,
+     "sequential_usd": 4024.49
+    },
+    {
+     "candle": 182,
+     "mult": 9.0,
+     "open": 67,
+     "in_profit": 46,
+     "independent_entries": 46,
+     "sequential_entries": 28,
+     "blocked_but_profitable": 18,
+     "independent_usd": 4329.38,
+     "sequential_usd": 3523.64
+    },
+    {
+     "candle": 183,
+     "mult": 8.0,
+     "open": 67,
+     "in_profit": 46,
+     "independent_entries": 46,
+     "sequential_entries": 28,
+     "blocked_but_profitable": 18,
+     "independent_usd": 3809.83,
+     "sequential_usd": 3053.09
+    },
+    {
+     "candle": 194,
+     "mult": 2.0,
+     "open": 66,
+     "in_profit": 47,
+     "independent_entries": 47,
+     "sequential_entries": 27,
+     "blocked_but_profitable": 20,
+     "independent_usd": 896.15,
+     "sequential_usd": 759.96
+    }
+   ],
+   "independent_total": 30540.39,
+   "independent_basket": 30974.29,
+   "sequential_total": 26467.4,
+   "sequential_basket": 26901.3,
+   "prefix_checked": 719,
+   "prefix_mismatch": 0,
+   "audit_by_final_mother_outcome_only_for_check": {
+    "independent": {
+     "won_mother": [
+      326,
+      51724.28
+     ],
+     "lost_mother": [
+      124,
+      -21183.9
+     ]
+    },
+    "sequential": {
+     "won_mother": [
+      253,
+      36877.15
+     ],
+     "lost_mother": [
+      62,
+      -10409.75
+     ]
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,244 @@
+{
+ "source": "/tmp/xau-data/data/XAUUSDm_M1_2026.csv.gz",
+ "variants": {
+  "baseline": {
+   "mothers": 172,
+   "children_arrangement": [
+    {
+     "candle": 5,
+     "mult": 8.0
+    },
+    {
+     "candle": 23,
+     "mult": 10.0
+    },
+    {
+     "candle": 26,
+     "mult": 10.0
+    },
+    {
+     "candle": 28,
+     "mult": 9.0
+    },
+    {
+     "candle": 162,
+     "mult": 4.0
+    },
+    {
+     "candle": 170,
+     "mult": 3.0
+    },
+    {
+     "candle": 199,
+     "mult": 7.0
+    },
+    {
+     "candle": 201,
+     "mult": 2.0
+    },
+    {
+     "candle": 203,
+     "mult": 6.0
+    },
+    {
+     "candle": 204,
+     "mult": 5.0
+    }
+   ],
+   "bad_buckets": {
+    "London": [
+     4,
+     6,
+     7,
+     8,
+     10,
+     12
+    ],
+    "NewYork": [
+     -5,
+     -2,
+     2,
+     3,
+     7
+    ]
+   },
+   "rows": [
+    {
+     "row": "no_filter",
+     "kept_mothers": 172,
+     "mother_won": 65,
+     "mother_lost": 107,
+     "mother_win_pct": 37.8,
+     "mother_pf": 1.0039,
+     "child_won": 125,
+     "child_lost": 180,
+     "child_win_pct": 41.0,
+     "child_pf": 1.2137,
+     "basket_pf": 1.201,
+     "basket_win_pct": 39.8,
+     "mother_gross_profit": 1632.57,
+     "mother_gross_loss": -1626.19,
+     "mothers_net": 6.38,
+     "child_entries": 305,
+     "child_gross_profit": 30810.04,
+     "child_gross_loss": -25385.94,
+     "children_usd": 5424.1,
+     "total_gross_profit": 32442.61,
+     "total_gross_loss": -27012.13,
+     "basket": 5430.48,
+     "delta_vs_no_filter": 0.0
+    },
+    {
+     "row": "bad_hour_only",
+     "kept_mothers": 63,
+     "mother_won": 34,
+     "mother_lost": 29,
+     "mother_win_pct": 54.0,
+     "mother_pf": 2.1702,
+     "child_won": 66,
+     "child_lost": 54,
+     "child_win_pct": 55.0,
+     "child_pf": 2.7899,
+     "basket_pf": 2.7565,
+     "basket_win_pct": 54.6,
+     "mother_gross_profit": 926.91,
+     "mother_gross_loss": -427.1,
+     "mothers_net": 499.81,
+     "child_entries": 120,
+     "child_gross_profit": 20903.26,
+     "child_gross_loss": -7492.5,
+     "children_usd": 13410.76,
+     "total_gross_profit": 21830.17,
+     "total_gross_loss": -7919.6,
+     "basket": 13910.57,
+     "delta_vs_no_filter": 8480.09
+    },
+    {
+     "row": "chain3_only",
+     "kept_mothers": 149,
+     "mother_won": 57,
+     "mother_lost": 92,
+     "mother_win_pct": 38.3,
+     "mother_pf": 1.0953,
+     "child_won": 104,
+     "child_lost": 156,
+     "child_win_pct": 40.0,
+     "child_pf": 1.2669,
+     "basket_pf": 1.257,
+     "basket_win_pct": 39.4,
+     "mother_gross_profit": 1495.13,
+     "mother_gross_loss": -1365.08,
+     "mothers_net": 130.05,
+     "child_entries": 260,
+     "child_gross_profit": 28118.73,
+     "child_gross_loss": -22194.07,
+     "children_usd": 5924.66,
+     "total_gross_profit": 29613.86,
+     "total_gross_loss": -23559.15,
+     "basket": 6054.71,
+     "delta_vs_no_filter": 624.23
+    },
+    {
+     "row": "bad_plus_chain3",
+     "kept_mothers": 51,
+     "mother_won": 30,
+     "mother_lost": 21,
+     "mother_win_pct": 58.8,
+     "mother_pf": 2.8569,
+     "child_won": 59,
+     "child_lost": 49,
+     "child_win_pct": 54.6,
+     "child_pf": 3.1593,
+     "basket_pf": 3.1459,
+     "basket_win_pct": 56.0,
+     "mother_gross_profit": 844.4,
+     "mother_gross_loss": -295.56,
+     "mothers_net": 548.84,
+     "child_entries": 108,
+     "child_gross_profit": 20218.85,
+     "child_gross_loss": -6399.83,
+     "children_usd": 13819.02,
+     "total_gross_profit": 21063.25,
+     "total_gross_loss": -6695.39,
+     "basket": 14367.86,
+     "delta_vs_no_filter": 8937.38
+    },
+    {
+     "row": "rule2_only",
+     "kept_mothers": 166,
+     "mother_won": 64,
+     "mother_lost": 102,
+     "mother_win_pct": 38.6,
+     "mother_pf": 1.0483,
+     "child_won": 124,
+     "child_lost": 178,
+     "child_win_pct": 41.1,
+     "child_pf": 1.2257,
+     "basket_pf": 1.2154,
+     "basket_win_pct": 40.2,
+     "mother_gross_profit": 1626.38,
+     "mother_gross_loss": -1551.45,
+     "mothers_net": 74.93,
+     "child_entries": 302,
+     "child_gross_profit": 30780.99,
+     "child_gross_loss": -25111.97,
+     "children_usd": 5669.02,
+     "total_gross_profit": 32407.37,
+     "total_gross_loss": -26663.42,
+     "basket": 5743.95,
+     "delta_vs_no_filter": 313.47
+    },
+    {
+     "row": "rule2_then_rule3",
+     "kept_mothers": 144,
+     "mother_won": 53,
+     "mother_lost": 91,
+     "mother_win_pct": 36.8,
+     "mother_pf": 1.011,
+     "child_won": 99,
+     "child_lost": 154,
+     "child_win_pct": 39.1,
+     "child_pf": 1.2014,
+     "basket_pf": 1.1907,
+     "basket_win_pct": 38.3,
+     "mother_gross_profit": 1348.38,
+     "mother_gross_loss": -1333.76,
+     "mothers_net": 14.62,
+     "child_entries": 253,
+     "child_gross_profit": 26833.63,
+     "child_gross_loss": -22334.57,
+     "children_usd": 4499.06,
+     "total_gross_profit": 28182.01,
+     "total_gross_loss": -23668.33,
+     "basket": 4513.68,
+     "delta_vs_no_filter": -916.8
+    },
+    {
+     "row": "bad_plus_rule2_rule3",
+     "kept_mothers": 54,
+     "mother_won": 29,
+     "mother_lost": 25,
+     "mother_win_pct": 53.7,
+     "mother_pf": 2.3543,
+     "child_won": 59,
+     "child_lost": 45,
+     "child_win_pct": 56.7,
+     "child_pf": 3.2375,
+     "basket_pf": 3.1897,
+     "basket_win_pct": 55.7,
+     "mother_gross_profit": 841.13,
+     "mother_gross_loss": -357.27,
+     "mothers_net": 483.86,
+     "child_entries": 104,
+     "child_gross_profit": 20218.85,
+     "child_gross_loss": -6245.14,
+     "children_usd": 13973.71,
+     "total_gross_profit": 21059.98,
+     "total_gross_loss": -6602.41,
+     "basket": 14457.57,
+     "delta_vs_no_filter": 9027.09
+    }
+   ]
+  }
+ }
+}

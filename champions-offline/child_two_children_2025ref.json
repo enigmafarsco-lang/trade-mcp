@@ -1,0 +1,6431 @@
+{
+ "source": "/tmp/xau-data/xauusd-m1-data-main/data/XAUUSDm_M1_2025.csv.gz",
+ "anchor": {
+  "x1": 1,
+  "x2": 5
+ },
+ "variants": {
+  "baseline": {
+   "trades": 181,
+   "mothers_net": 433.9,
+   "anchor": [
+    {
+     "scenario": "S1",
+     "child1_mult": 1.0,
+     "child2_mult": 2.0,
+     "child1_usd": 78.93,
+     "child2_usd": 467.72,
+     "combined_usd": 546.65,
+     "basket_usd": 980.55
+    },
+    {
+     "scenario": "S2",
+     "child1_mult": 2.0,
+     "child2_mult": 1.0,
+     "child1_usd": 157.86,
+     "child2_usd": 233.86,
+     "combined_usd": 391.72,
+     "basket_usd": 825.62
+    },
+    {
+     "scenario": "S3",
+     "child1_mult": 3.0,
+     "child2_mult": 2.0,
+     "child1_usd": 236.79,
+     "child2_usd": 467.72,
+     "combined_usd": 704.51,
+     "basket_usd": 1138.41
+    },
+    {
+     "scenario": "S4",
+     "child1_mult": 2.0,
+     "child2_mult": 3.0,
+     "child1_usd": 157.86,
+     "child2_usd": 701.58,
+     "combined_usd": 859.44,
+     "basket_usd": 1293.34
+    }
+   ],
+   "scan_top": {
+    "S1": [
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 343.25,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1146.47,
+      "basket_usd": 1580.37
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 325.38,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1128.6,
+      "basket_usd": 1562.5
+     },
+     {
+      "x1": 150,
+      "n1": 41,
+      "child1_usd": 401.61,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1110.95,
+      "basket_usd": 1544.85
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 264.72,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1067.94,
+      "basket_usd": 1501.84
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 343.25,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1052.59,
+      "basket_usd": 1486.49
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 246.99,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1050.21,
+      "basket_usd": 1484.11
+     }
+    ],
+    "S2": [
+     {
+      "x1": 150,
+      "n1": 41,
+      "child1_usd": 803.22,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 1157.89,
+      "basket_usd": 1591.79
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 1088.11,
+      "basket_usd": 1522.01
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 650.76,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 1052.37,
+      "basket_usd": 1486.27
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 1041.17,
+      "basket_usd": 1475.07
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 1011.88,
+      "basket_usd": 1445.78
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 650.76,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 1005.43,
+      "basket_usd": 1439.33
+     }
+    ],
+    "S3": [
+     {
+      "x1": 150,
+      "n1": 41,
+      "child1_usd": 1204.83,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1914.17,
+      "basket_usd": 2348.07
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 1029.75,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1832.97,
+      "basket_usd": 2266.87
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 976.14,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1779.36,
+      "basket_usd": 2213.26
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 1029.75,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1739.09,
+      "basket_usd": 2172.99
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 976.14,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1685.48,
+      "basket_usd": 2119.38
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 1029.75,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 1680.51,
+      "basket_usd": 2114.41
+     }
+    ],
+    "S4": [
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1891.33,
+      "basket_usd": 2325.23
+     },
+     {
+      "x1": 150,
+      "n1": 41,
+      "child1_usd": 803.22,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1867.23,
+      "basket_usd": 2301.13
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 650.76,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1855.59,
+      "basket_usd": 2289.49
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1750.51,
+      "basket_usd": 2184.41
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 529.44,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1734.27,
+      "basket_usd": 2168.17
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 650.76,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1714.77,
+      "basket_usd": 2148.67
+     }
+    ]
+   },
+   "scan_all": {
+    "S1": [
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 343.25,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1146.47,
+      "basket_usd": 1580.37
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 325.38,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1128.6,
+      "basket_usd": 1562.5
+     },
+     {
+      "x1": 150,
+      "n1": 41,
+      "child1_usd": 401.61,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1110.95,
+      "basket_usd": 1544.85
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 264.72,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1067.94,
+      "basket_usd": 1501.84
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 343.25,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1052.59,
+      "basket_usd": 1486.49
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 246.99,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1050.21,
+      "basket_usd": 1484.11
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1038.29,
+      "basket_usd": 1472.19
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1037.08,
+      "basket_usd": 1470.98
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 325.38,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1034.72,
+      "basket_usd": 1468.62
+     },
+     {
+      "x1": 125,
+      "n1": 44,
+      "child1_usd": 228.55,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1031.77,
+      "basket_usd": 1465.67
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 225.95,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1029.17,
+      "basket_usd": 1463.07
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 343.25,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 994.01,
+      "basket_usd": 1427.91
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 190.77,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 993.99,
+      "basket_usd": 1427.89
+     },
+     {
+      "x1": 100,
+      "n1": 42,
+      "child1_usd": 175.37,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 978.59,
+      "basket_usd": 1412.49
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 264.72,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 974.06,
+      "basket_usd": 1407.96
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 166.59,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 969.81,
+      "basket_usd": 1403.71
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 246.99,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 956.33,
+      "basket_usd": 1390.23
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 944.41,
+      "basket_usd": 1378.31
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 943.2,
+      "basket_usd": 1377.1
+     },
+     {
+      "x1": 125,
+      "n1": 44,
+      "child1_usd": 228.55,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 937.89,
+      "basket_usd": 1371.79
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 132.61,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 935.83,
+      "basket_usd": 1369.73
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 225.95,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 935.29,
+      "basket_usd": 1369.19
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 246.99,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 933.49,
+      "basket_usd": 1367.39
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 921.57,
+      "basket_usd": 1355.47
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 920.36,
+      "basket_usd": 1354.26
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 920.08,
+      "basket_usd": 1353.98
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 264.72,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 915.48,
+      "basket_usd": 1349.38
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 225.95,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 912.45,
+      "basket_usd": 1346.35
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 190.77,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 900.11,
+      "basket_usd": 1334.01
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 246.99,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 897.75,
+      "basket_usd": 1331.65
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 885.83,
+      "basket_usd": 1319.73
+     },
+     {
+      "x1": 100,
+      "n1": 42,
+      "child1_usd": 175.37,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 884.71,
+      "basket_usd": 1318.61
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 884.62,
+      "basket_usd": 1318.52
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 882.15,
+      "basket_usd": 1316.05
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 190.77,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 877.27,
+      "basket_usd": 1311.17
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 225.95,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 876.71,
+      "basket_usd": 1310.61
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 166.59,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 875.93,
+      "basket_usd": 1309.83
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 343.25,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 872.69,
+      "basket_usd": 1306.59
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 166.59,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 853.09,
+      "basket_usd": 1286.99
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 132.61,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 841.95,
+      "basket_usd": 1275.85
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 190.77,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 841.53,
+      "basket_usd": 1275.43
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 826.2,
+      "basket_usd": 1260.1
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 132.61,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 819.11,
+      "basket_usd": 1253.01
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 166.59,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 817.35,
+      "basket_usd": 1251.25
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 13.32,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 816.54,
+      "basket_usd": 1250.44
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 7.65,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 810.87,
+      "basket_usd": 1244.77
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 803.36,
+      "basket_usd": 1237.26
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 343.25,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 800.35,
+      "basket_usd": 1234.25
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 788.27,
+      "basket_usd": 1222.17
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 132.61,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 783.37,
+      "basket_usd": 1217.27
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 325.38,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 782.48,
+      "basket_usd": 1216.38
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 246.99,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 776.43,
+      "basket_usd": 1210.33
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 767.62,
+      "basket_usd": 1201.52
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 765.43,
+      "basket_usd": 1199.33
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 764.51,
+      "basket_usd": 1198.41
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 763.3,
+      "basket_usd": 1197.2
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 225.95,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 755.39,
+      "basket_usd": 1189.29
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 729.69,
+      "basket_usd": 1163.59
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 729.05,
+      "basket_usd": 1162.95
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 727.84,
+      "basket_usd": 1161.74
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 13.32,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 722.66,
+      "basket_usd": 1156.56
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 264.72,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 721.82,
+      "basket_usd": 1155.72
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 190.77,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 720.21,
+      "basket_usd": 1154.11
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 7.65,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 716.99,
+      "basket_usd": 1150.89
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 246.99,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 704.09,
+      "basket_usd": 1137.99
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 5,
+      "n2": 87,
+      "child2_usd": 467.72,
+      "combined_usd": 702.79,
+      "basket_usd": 1136.69
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 13.32,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 699.82,
+      "basket_usd": 1133.72
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 246.99,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 698.89,
+      "basket_usd": 1132.79
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 166.59,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 696.03,
+      "basket_usd": 1129.93
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 7.65,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 694.15,
+      "basket_usd": 1128.05
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 343.25,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 693.99,
+      "basket_usd": 1127.89
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 692.17,
+      "basket_usd": 1126.07
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 690.96,
+      "basket_usd": 1124.86
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 686.97,
+      "basket_usd": 1120.87
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 685.76,
+      "basket_usd": 1119.66
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 190.77,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 684.75,
+      "basket_usd": 1118.65
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 225.95,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 683.05,
+      "basket_usd": 1116.95
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 325.38,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 676.12,
+      "basket_usd": 1110.02
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 13.32,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 664.08,
+      "basket_usd": 1097.98
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 132.61,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 662.05,
+      "basket_usd": 1095.95
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 7.65,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 658.41,
+      "basket_usd": 1092.31
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 190.77,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 647.87,
+      "basket_usd": 1081.77
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 646.3,
+      "basket_usd": 1080.2
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 190.77,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 642.67,
+      "basket_usd": 1076.57
+     },
+     {
+      "x1": 100,
+      "n1": 42,
+      "child1_usd": 175.37,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 632.47,
+      "basket_usd": 1066.37
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 132.61,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 626.59,
+      "basket_usd": 1060.49
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 166.59,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 623.69,
+      "basket_usd": 1057.59
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 381.54,
+      "combined_usd": 616.61,
+      "basket_usd": 1050.51
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 264.72,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 615.46,
+      "basket_usd": 1049.36
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 381.54,
+      "combined_usd": 615.4,
+      "basket_usd": 1049.3
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 610.84,
+      "basket_usd": 1044.74
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 608.37,
+      "basket_usd": 1042.27
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 246.99,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 597.73,
+      "basket_usd": 1031.63
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 132.61,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 589.71,
+      "basket_usd": 1023.61
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 3,
+      "n2": 95,
+      "child2_usd": 470.14,
+      "combined_usd": 587.0,
+      "basket_usd": 1020.9
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 585.81,
+      "basket_usd": 1019.71
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 584.6,
+      "basket_usd": 1018.5
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 5,
+      "n2": 87,
+      "child2_usd": 467.72,
+      "combined_usd": 584.58,
+      "basket_usd": 1018.48
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 132.61,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 584.51,
+      "basket_usd": 1018.41
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 246.99,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 580.17,
+      "basket_usd": 1014.07
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 225.95,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 576.69,
+      "basket_usd": 1010.59
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 573.96,
+      "basket_usd": 1007.86
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 572.91,
+      "basket_usd": 1006.81
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 568.76,
+      "basket_usd": 1002.66
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 568.25,
+      "basket_usd": 1002.15
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 567.04,
+      "basket_usd": 1000.94
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 225.95,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 559.13,
+      "basket_usd": 993.03
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 3,
+      "n2": 95,
+      "child2_usd": 470.14,
+      "combined_usd": 549.07,
+      "basket_usd": 982.97
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 5,
+      "n2": 87,
+      "child2_usd": 467.72,
+      "combined_usd": 546.65,
+      "basket_usd": 980.55
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 13.32,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 542.76,
+      "basket_usd": 976.66
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 190.77,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 541.51,
+      "basket_usd": 975.41
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 7.65,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 537.09,
+      "basket_usd": 970.99
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 536.03,
+      "basket_usd": 969.93
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 530.83,
+      "basket_usd": 964.73
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 190.77,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 523.95,
+      "basket_usd": 957.85
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 166.59,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 517.33,
+      "basket_usd": 951.23
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 132.61,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 381.54,
+      "combined_usd": 514.15,
+      "basket_usd": 948.05
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 13.32,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 507.3,
+      "basket_usd": 941.2
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 265.22,
+      "combined_usd": 500.29,
+      "basket_usd": 934.19
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 265.22,
+      "combined_usd": 499.08,
+      "basket_usd": 932.98
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 381.54,
+      "combined_usd": 498.4,
+      "basket_usd": 932.3
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 132.61,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 483.35,
+      "basket_usd": 917.25
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 13.32,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 470.42,
+      "basket_usd": 904.32
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 467.6,
+      "basket_usd": 901.5
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 132.61,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 465.79,
+      "basket_usd": 899.69
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 13.32,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 465.22,
+      "basket_usd": 899.12
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 7.65,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 464.75,
+      "basket_usd": 898.65
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 381.54,
+      "combined_usd": 460.47,
+      "basket_usd": 894.37
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 450.04,
+      "basket_usd": 883.94
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 429.67,
+      "basket_usd": 863.57
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 412.11,
+      "basket_usd": 846.01
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 13.32,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 381.54,
+      "combined_usd": 394.86,
+      "basket_usd": 828.76
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 265.22,
+      "combined_usd": 382.08,
+      "basket_usd": 815.98
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 13.32,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 364.06,
+      "basket_usd": 797.96
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 7.65,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 358.39,
+      "basket_usd": 792.29
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 13.32,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 346.5,
+      "basket_usd": 780.4
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 265.22,
+      "combined_usd": 344.15,
+      "basket_usd": 778.05
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 2,
+      "n2": 99,
+      "child2_usd": 233.72,
+      "combined_usd": 312.65,
+      "basket_usd": 746.55
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 13.32,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 265.22,
+      "combined_usd": 278.54,
+      "basket_usd": 712.44
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 246.99,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 262.29,
+      "basket_usd": 696.19
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 26.64,
+      "combined_usd": 261.71,
+      "basket_usd": 695.61
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 26.64,
+      "combined_usd": 260.5,
+      "basket_usd": 694.4
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 235.07,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 250.37,
+      "basket_usd": 684.27
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 233.86,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 249.16,
+      "basket_usd": 683.06
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 225.95,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 241.25,
+      "basket_usd": 675.15
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 190.77,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 206.07,
+      "basket_usd": 639.97
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 166.59,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 181.89,
+      "basket_usd": 615.79
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 132.61,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 147.91,
+      "basket_usd": 581.81
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 26.64,
+      "combined_usd": 143.5,
+      "basket_usd": 577.4
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 116.86,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 132.16,
+      "basket_usd": 566.06
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 26.64,
+      "combined_usd": 105.57,
+      "basket_usd": 539.47
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 78.93,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 94.23,
+      "basket_usd": 528.13
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 13.32,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 28.62,
+      "basket_usd": 462.52
+     }
+    ],
+    "S2": [
+     {
+      "x1": 150,
+      "n1": 41,
+      "child1_usd": 803.22,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 1157.89,
+      "basket_usd": 1591.79
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 1088.11,
+      "basket_usd": 1522.01
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 650.76,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 1052.37,
+      "basket_usd": 1486.27
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 1041.17,
+      "basket_usd": 1475.07
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 1011.88,
+      "basket_usd": 1445.78
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 650.76,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 1005.43,
+      "basket_usd": 1439.33
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 264.72,
+      "combined_usd": 951.22,
+      "basket_usd": 1385.12
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 529.44,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 931.05,
+      "basket_usd": 1364.95
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 915.05,
+      "basket_usd": 1348.95
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 895.59,
+      "basket_usd": 1329.49
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 529.44,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 884.11,
+      "basket_usd": 1318.01
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 650.76,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 879.31,
+      "basket_usd": 1313.21
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 871.75,
+      "basket_usd": 1305.65
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 869.33,
+      "basket_usd": 1303.23
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 861.87,
+      "basket_usd": 1295.77
+     },
+     {
+      "x1": 125,
+      "n1": 44,
+      "child1_usd": 457.1,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 858.71,
+      "basket_usd": 1292.61
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 529.44,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 854.82,
+      "basket_usd": 1288.72
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 853.51,
+      "basket_usd": 1287.41
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 848.65,
+      "basket_usd": 1282.55
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 343.25,
+      "combined_usd": 837.23,
+      "basket_usd": 1271.13
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 650.76,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 826.13,
+      "basket_usd": 1260.03
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 824.81,
+      "basket_usd": 1258.71
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 822.39,
+      "basket_usd": 1256.29
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 819.36,
+      "basket_usd": 1253.26
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 343.25,
+      "combined_usd": 813.39,
+      "basket_usd": 1247.29
+     },
+     {
+      "x1": 125,
+      "n1": 44,
+      "child1_usd": 457.1,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 811.77,
+      "basket_usd": 1245.67
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 343.25,
+      "combined_usd": 810.97,
+      "basket_usd": 1244.87
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 806.57,
+      "basket_usd": 1240.47
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 795.52,
+      "basket_usd": 1229.42
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 343.25,
+      "combined_usd": 795.15,
+      "basket_usd": 1229.05
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 793.1,
+      "basket_usd": 1227.0
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 783.15,
+      "basket_usd": 1217.05
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 777.28,
+      "basket_usd": 1211.18
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 264.72,
+      "combined_usd": 758.7,
+      "basket_usd": 1192.6
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 529.44,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 757.99,
+      "basket_usd": 1191.89
+     },
+     {
+      "x1": 100,
+      "n1": 42,
+      "child1_usd": 350.74,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 752.35,
+      "basket_usd": 1186.25
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 736.21,
+      "basket_usd": 1170.11
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 264.72,
+      "combined_usd": 734.86,
+      "basket_usd": 1168.76
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 734.79,
+      "basket_usd": 1168.69
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 264.72,
+      "combined_usd": 732.44,
+      "basket_usd": 1166.34
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 343.25,
+      "combined_usd": 724.79,
+      "basket_usd": 1158.69
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 722.53,
+      "basket_usd": 1156.43
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 225.95,
+      "combined_usd": 719.93,
+      "basket_usd": 1153.83
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 246.99,
+      "combined_usd": 717.13,
+      "basket_usd": 1151.03
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 264.72,
+      "combined_usd": 716.62,
+      "basket_usd": 1150.52
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 246.99,
+      "combined_usd": 714.71,
+      "basket_usd": 1148.61
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 706.92,
+      "basket_usd": 1140.82
+     },
+     {
+      "x1": 100,
+      "n1": 42,
+      "child1_usd": 350.74,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 705.41,
+      "basket_usd": 1139.31
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 529.44,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 704.81,
+      "basket_usd": 1138.71
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 5,
+      "n2": 87,
+      "child2_usd": 233.86,
+      "combined_usd": 704.0,
+      "basket_usd": 1137.9
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 698.69,
+      "basket_usd": 1132.59
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 696.27,
+      "basket_usd": 1130.17
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 225.95,
+      "combined_usd": 696.09,
+      "basket_usd": 1129.99
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 225.95,
+      "combined_usd": 693.67,
+      "basket_usd": 1127.57
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 687.85,
+      "basket_usd": 1121.75
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 680.45,
+      "basket_usd": 1114.35
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 343.25,
+      "combined_usd": 676.43,
+      "basket_usd": 1110.33
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 669.35,
+      "basket_usd": 1103.25
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 666.83,
+      "basket_usd": 1100.73
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 190.77,
+      "combined_usd": 660.91,
+      "basket_usd": 1094.81
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 166.59,
+      "combined_usd": 660.57,
+      "basket_usd": 1094.47
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 658.56,
+      "basket_usd": 1092.46
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 190.77,
+      "combined_usd": 658.49,
+      "basket_usd": 1092.39
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 264.72,
+      "combined_usd": 646.26,
+      "basket_usd": 1080.16
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 645.51,
+      "basket_usd": 1079.41
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 643.09,
+      "basket_usd": 1076.99
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 166.59,
+      "combined_usd": 636.73,
+      "basket_usd": 1070.63
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 635.33,
+      "basket_usd": 1069.23
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 166.59,
+      "combined_usd": 634.31,
+      "basket_usd": 1068.21
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 246.99,
+      "combined_usd": 628.53,
+      "basket_usd": 1062.43
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 627.27,
+      "basket_usd": 1061.17
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 619.89,
+      "basket_usd": 1053.79
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 166.59,
+      "combined_usd": 618.49,
+      "basket_usd": 1052.39
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 610.09,
+      "basket_usd": 1043.99
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 343.25,
+      "combined_usd": 608.47,
+      "basket_usd": 1042.37
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 225.95,
+      "combined_usd": 607.49,
+      "basket_usd": 1041.39
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 132.61,
+      "combined_usd": 602.75,
+      "basket_usd": 1036.65
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 132.61,
+      "combined_usd": 600.33,
+      "basket_usd": 1034.23
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 264.72,
+      "combined_usd": 597.9,
+      "basket_usd": 1031.8
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 590.6,
+      "basket_usd": 1024.5
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 588.39,
+      "basket_usd": 1022.29
+     },
+     {
+      "x1": 100,
+      "n1": 42,
+      "child1_usd": 350.74,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 579.29,
+      "basket_usd": 1013.19
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 343.25,
+      "combined_usd": 576.97,
+      "basket_usd": 1010.87
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 561.73,
+      "basket_usd": 995.63
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 559.47,
+      "basket_usd": 993.37
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 559.1,
+      "basket_usd": 993.0
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 556.91,
+      "basket_usd": 990.81
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 166.59,
+      "combined_usd": 548.13,
+      "basket_usd": 982.03
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 264.72,
+      "combined_usd": 529.94,
+      "basket_usd": 963.84
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 512.53,
+      "basket_usd": 946.43
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 246.99,
+      "combined_usd": 512.21,
+      "basket_usd": 946.11
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 508.55,
+      "basket_usd": 942.45
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 7.65,
+      "combined_usd": 501.63,
+      "basket_usd": 935.53
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 343.25,
+      "combined_usd": 501.11,
+      "basket_usd": 935.01
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 264.72,
+      "combined_usd": 498.44,
+      "basket_usd": 932.34
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 493.77,
+      "basket_usd": 927.67
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 225.95,
+      "combined_usd": 491.17,
+      "basket_usd": 925.07
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 13.32,
+      "combined_usd": 483.46,
+      "basket_usd": 917.36
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 483.24,
+      "basket_usd": 917.14
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 13.32,
+      "combined_usd": 481.04,
+      "basket_usd": 914.94
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 246.99,
+      "combined_usd": 480.71,
+      "basket_usd": 914.61
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 7.65,
+      "combined_usd": 477.79,
+      "basket_usd": 911.69
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 7.65,
+      "combined_usd": 475.37,
+      "basket_usd": 909.27
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 3,
+      "n2": 95,
+      "child2_usd": 235.07,
+      "combined_usd": 468.79,
+      "basket_usd": 902.69
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 5,
+      "n2": 87,
+      "child2_usd": 233.86,
+      "combined_usd": 467.58,
+      "basket_usd": 901.48
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 462.27,
+      "basket_usd": 896.17
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 225.95,
+      "combined_usd": 459.67,
+      "basket_usd": 893.57
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 7.65,
+      "combined_usd": 459.55,
+      "basket_usd": 893.45
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 190.77,
+      "combined_usd": 455.99,
+      "basket_usd": 889.89
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 440.59,
+      "basket_usd": 874.49
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 166.59,
+      "combined_usd": 431.81,
+      "basket_usd": 865.71
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 428.25,
+      "basket_usd": 862.15
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 190.77,
+      "combined_usd": 424.49,
+      "basket_usd": 858.39
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 264.72,
+      "combined_usd": 422.58,
+      "basket_usd": 856.48
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 401.61,
+      "combined_usd": 416.91,
+      "basket_usd": 850.81
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 409.09,
+      "basket_usd": 842.99
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 246.99,
+      "combined_usd": 404.85,
+      "basket_usd": 838.75
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 166.59,
+      "combined_usd": 400.31,
+      "basket_usd": 834.21
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 3,
+      "n2": 95,
+      "child2_usd": 235.07,
+      "combined_usd": 392.93,
+      "basket_usd": 826.83
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 5,
+      "n2": 87,
+      "child2_usd": 233.86,
+      "combined_usd": 391.72,
+      "basket_usd": 825.62
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 7.65,
+      "combined_usd": 389.19,
+      "basket_usd": 823.09
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 386.41,
+      "basket_usd": 820.31
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 225.95,
+      "combined_usd": 383.81,
+      "basket_usd": 817.71
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 381.31,
+      "basket_usd": 815.21
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 354.67,
+      "combined_usd": 369.97,
+      "basket_usd": 803.87
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 343.25,
+      "combined_usd": 369.89,
+      "basket_usd": 803.79
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 132.61,
+      "combined_usd": 366.33,
+      "basket_usd": 800.23
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 343.25,
+      "combined_usd": 358.55,
+      "basket_usd": 792.45
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 352.02,
+      "basket_usd": 785.92
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 190.77,
+      "combined_usd": 348.63,
+      "basket_usd": 782.53
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 7.65,
+      "combined_usd": 340.83,
+      "basket_usd": 774.73
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 325.38,
+      "combined_usd": 340.68,
+      "basket_usd": 774.58
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 333.23,
+      "basket_usd": 767.13
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 166.59,
+      "combined_usd": 324.45,
+      "basket_usd": 758.35
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 264.72,
+      "combined_usd": 291.36,
+      "basket_usd": 725.26
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 132.61,
+      "combined_usd": 290.47,
+      "basket_usd": 724.37
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 264.72,
+      "combined_usd": 280.02,
+      "basket_usd": 713.92
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 2,
+      "n2": 99,
+      "child2_usd": 116.86,
+      "combined_usd": 274.72,
+      "basket_usd": 708.62
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 246.99,
+      "combined_usd": 273.63,
+      "basket_usd": 707.53
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 7.65,
+      "combined_usd": 272.87,
+      "basket_usd": 706.77
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 255.19,
+      "basket_usd": 689.09
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 225.95,
+      "combined_usd": 252.59,
+      "basket_usd": 686.49
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 13.32,
+      "combined_usd": 247.04,
+      "basket_usd": 680.94
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 228.55,
+      "combined_usd": 243.85,
+      "basket_usd": 677.75
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 7.65,
+      "combined_usd": 241.37,
+      "basket_usd": 675.27
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 190.77,
+      "combined_usd": 217.41,
+      "basket_usd": 651.31
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 202.01,
+      "basket_usd": 635.91
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 166.59,
+      "combined_usd": 193.23,
+      "basket_usd": 627.13
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 175.37,
+      "combined_usd": 190.67,
+      "basket_usd": 624.57
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 13.32,
+      "combined_usd": 171.18,
+      "basket_usd": 605.08
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 7.65,
+      "combined_usd": 165.51,
+      "basket_usd": 599.41
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 132.61,
+      "combined_usd": 159.25,
+      "basket_usd": 593.15
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 7.65,
+      "combined_usd": 34.29,
+      "basket_usd": 468.19
+     }
+    ],
+    "S3": [
+     {
+      "x1": 150,
+      "n1": 41,
+      "child1_usd": 1204.83,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1914.17,
+      "basket_usd": 2348.07
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 1029.75,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1832.97,
+      "basket_usd": 2266.87
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 976.14,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1779.36,
+      "basket_usd": 2213.26
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 1029.75,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1739.09,
+      "basket_usd": 2172.99
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 976.14,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1685.48,
+      "basket_usd": 2119.38
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 1029.75,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 1680.51,
+      "basket_usd": 2114.41
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 794.16,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1597.38,
+      "basket_usd": 2031.28
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 1029.75,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 1559.19,
+      "basket_usd": 1993.09
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 740.97,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1544.19,
+      "basket_usd": 1978.09
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1508.43,
+      "basket_usd": 1942.33
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1504.8,
+      "basket_usd": 1938.7
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 794.16,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1503.5,
+      "basket_usd": 1937.4
+     },
+     {
+      "x1": 125,
+      "n1": 44,
+      "child1_usd": 685.65,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1488.87,
+      "basket_usd": 1922.77
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 1029.75,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 1486.85,
+      "basket_usd": 1920.75
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 677.85,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1481.07,
+      "basket_usd": 1914.97
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 740.97,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1450.31,
+      "basket_usd": 1884.21
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 794.16,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 1444.92,
+      "basket_usd": 1878.82
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 976.14,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 1433.24,
+      "basket_usd": 1867.14
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 740.97,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 1427.47,
+      "basket_usd": 1861.37
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1414.55,
+      "basket_usd": 1848.45
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1410.92,
+      "basket_usd": 1844.82
+     },
+     {
+      "x1": 125,
+      "n1": 44,
+      "child1_usd": 685.65,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1394.99,
+      "basket_usd": 1828.89
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 740.97,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 1391.73,
+      "basket_usd": 1825.63
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 1391.71,
+      "basket_usd": 1825.61
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 1388.08,
+      "basket_usd": 1821.98
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 677.85,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1387.19,
+      "basket_usd": 1821.09
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 1029.75,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 1380.49,
+      "basket_usd": 1814.39
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 572.31,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1375.53,
+      "basket_usd": 1809.43
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 677.85,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 1364.35,
+      "basket_usd": 1798.25
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 1355.97,
+      "basket_usd": 1789.87
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 1352.34,
+      "basket_usd": 1786.24
+     },
+     {
+      "x1": 100,
+      "n1": 42,
+      "child1_usd": 526.11,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1329.33,
+      "basket_usd": 1763.23
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 677.85,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 1328.61,
+      "basket_usd": 1762.51
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 976.14,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 1326.88,
+      "basket_usd": 1760.78
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 499.77,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1302.99,
+      "basket_usd": 1736.89
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 572.31,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1281.65,
+      "basket_usd": 1715.55
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 740.97,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 1270.41,
+      "basket_usd": 1704.31
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 572.31,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 1258.81,
+      "basket_usd": 1692.71
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 794.16,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 1251.26,
+      "basket_usd": 1685.16
+     },
+     {
+      "x1": 100,
+      "n1": 42,
+      "child1_usd": 526.11,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1235.45,
+      "basket_usd": 1669.35
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 1234.65,
+      "basket_usd": 1668.55
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 1231.02,
+      "basket_usd": 1664.92
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 572.31,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 1223.07,
+      "basket_usd": 1656.97
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 499.77,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1209.11,
+      "basket_usd": 1643.01
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 677.85,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 1207.29,
+      "basket_usd": 1641.19
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 397.83,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1201.05,
+      "basket_usd": 1634.95
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 1199.19,
+      "basket_usd": 1633.09
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 740.97,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 1198.07,
+      "basket_usd": 1631.97
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 1195.56,
+      "basket_usd": 1629.46
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 740.97,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 1192.87,
+      "basket_usd": 1626.77
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 499.77,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 1186.27,
+      "basket_usd": 1620.17
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 5,
+      "n2": 87,
+      "child2_usd": 467.72,
+      "combined_usd": 1172.93,
+      "basket_usd": 1606.83
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 1162.31,
+      "basket_usd": 1596.21
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 1158.68,
+      "basket_usd": 1592.58
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 1157.11,
+      "basket_usd": 1591.01
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1153.8,
+      "basket_usd": 1587.7
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 1153.48,
+      "basket_usd": 1587.38
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 499.77,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 1150.53,
+      "basket_usd": 1584.43
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 794.16,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 1144.9,
+      "basket_usd": 1578.8
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 677.85,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 1134.95,
+      "basket_usd": 1568.85
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 397.83,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1107.17,
+      "basket_usd": 1541.07
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 572.31,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 1101.75,
+      "basket_usd": 1535.65
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 740.97,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 1091.71,
+      "basket_usd": 1525.61
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 381.54,
+      "combined_usd": 1086.75,
+      "basket_usd": 1520.65
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 397.83,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 1084.33,
+      "basket_usd": 1518.23
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 381.54,
+      "combined_usd": 1083.12,
+      "basket_usd": 1517.02
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 740.97,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 1074.15,
+      "basket_usd": 1508.05
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 572.31,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 1066.29,
+      "basket_usd": 1500.19
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 1059.92,
+      "basket_usd": 1493.82
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 1055.95,
+      "basket_usd": 1489.85
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 1052.32,
+      "basket_usd": 1486.22
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 397.83,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 1048.59,
+      "basket_usd": 1482.49
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 1040.01,
+      "basket_usd": 1473.91
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 1038.39,
+      "basket_usd": 1472.29
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 1037.08,
+      "basket_usd": 1470.98
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 1034.76,
+      "basket_usd": 1468.66
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 572.31,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 1029.41,
+      "basket_usd": 1463.31
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 499.77,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 1029.21,
+      "basket_usd": 1463.11
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 677.85,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 1028.59,
+      "basket_usd": 1462.49
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 572.31,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 1024.21,
+      "basket_usd": 1458.11
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 677.85,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 1011.03,
+      "basket_usd": 1444.93
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 1001.34,
+      "basket_usd": 1435.24
+     },
+     {
+      "x1": 100,
+      "n1": 42,
+      "child1_usd": 526.11,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 983.21,
+      "basket_usd": 1417.11
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 265.22,
+      "combined_usd": 970.43,
+      "basket_usd": 1404.33
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 265.22,
+      "combined_usd": 966.8,
+      "basket_usd": 1400.7
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 499.77,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 956.87,
+      "basket_usd": 1390.77
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 946.13,
+      "basket_usd": 1380.03
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 397.83,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 927.27,
+      "basket_usd": 1361.17
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 923.29,
+      "basket_usd": 1357.19
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 572.31,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 923.05,
+      "basket_usd": 1356.95
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 572.31,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 905.49,
+      "basket_usd": 1339.39
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 397.83,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 891.81,
+      "basket_usd": 1325.71
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 887.55,
+      "basket_usd": 1321.45
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 880.02,
+      "basket_usd": 1313.92
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 397.83,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 854.93,
+      "basket_usd": 1288.83
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 499.77,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 850.51,
+      "basket_usd": 1284.41
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 397.83,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 849.73,
+      "basket_usd": 1283.63
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 844.56,
+      "basket_usd": 1278.46
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 39.96,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 843.18,
+      "basket_usd": 1277.08
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 22.95,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 803.22,
+      "combined_usd": 826.17,
+      "basket_usd": 1260.07
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 3,
+      "n2": 95,
+      "child2_usd": 470.14,
+      "combined_usd": 820.72,
+      "basket_usd": 1254.62
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 5,
+      "n2": 87,
+      "child2_usd": 467.72,
+      "combined_usd": 818.3,
+      "basket_usd": 1252.2
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 807.68,
+      "basket_usd": 1241.58
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 802.48,
+      "basket_usd": 1236.38
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 397.83,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 381.54,
+      "combined_usd": 779.37,
+      "basket_usd": 1213.27
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 766.23,
+      "basket_usd": 1200.13
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 740.97,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 756.27,
+      "basket_usd": 1190.17
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 39.96,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 749.3,
+      "basket_usd": 1183.2
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 397.83,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 748.57,
+      "basket_usd": 1182.47
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 22.95,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 709.34,
+      "combined_usd": 732.29,
+      "basket_usd": 1166.19
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 381.54,
+      "combined_usd": 732.12,
+      "basket_usd": 1166.02
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 26.64,
+      "combined_usd": 731.85,
+      "basket_usd": 1165.75
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 397.83,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 731.01,
+      "basket_usd": 1164.91
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 730.77,
+      "basket_usd": 1164.67
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 26.64,
+      "combined_usd": 728.22,
+      "basket_usd": 1162.12
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 39.96,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 726.46,
+      "basket_usd": 1160.36
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 705.21,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 720.51,
+      "basket_usd": 1154.41
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 701.58,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 716.88,
+      "basket_usd": 1150.78
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 22.95,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 686.5,
+      "combined_usd": 709.45,
+      "basket_usd": 1143.35
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 3,
+      "n2": 95,
+      "child2_usd": 470.14,
+      "combined_usd": 706.93,
+      "basket_usd": 1140.83
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 5,
+      "n2": 87,
+      "child2_usd": 467.72,
+      "combined_usd": 704.51,
+      "basket_usd": 1138.41
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 701.32,
+      "basket_usd": 1135.22
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 693.89,
+      "basket_usd": 1127.79
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 677.85,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 693.15,
+      "basket_usd": 1127.05
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 39.96,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 690.72,
+      "basket_usd": 1124.62
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 688.69,
+      "basket_usd": 1122.59
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 683.76,
+      "basket_usd": 1117.66
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 22.95,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 650.76,
+      "combined_usd": 673.71,
+      "basket_usd": 1107.61
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 381.54,
+      "combined_usd": 618.33,
+      "basket_usd": 1052.23
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 265.22,
+      "combined_usd": 615.8,
+      "basket_usd": 1049.7
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 572.31,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 587.61,
+      "basket_usd": 1021.51
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 587.53,
+      "basket_usd": 1021.43
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 569.97,
+      "basket_usd": 1003.87
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 39.96,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 569.4,
+      "basket_usd": 1003.3
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 22.95,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 529.44,
+      "combined_usd": 552.39,
+      "basket_usd": 986.29
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 39.96,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 493.98,
+      "combined_usd": 533.94,
+      "basket_usd": 967.84
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 499.77,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 515.07,
+      "basket_usd": 948.97
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 265.22,
+      "combined_usd": 502.01,
+      "basket_usd": 935.91
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 39.96,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 497.06,
+      "basket_usd": 930.96
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 39.96,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 451.9,
+      "combined_usd": 491.86,
+      "basket_usd": 925.76
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 22.95,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 457.1,
+      "combined_usd": 480.05,
+      "basket_usd": 913.95
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 2,
+      "n2": 99,
+      "child2_usd": 233.72,
+      "combined_usd": 470.51,
+      "basket_usd": 904.41
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 39.96,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 381.54,
+      "combined_usd": 421.5,
+      "basket_usd": 855.4
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 397.83,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 413.13,
+      "basket_usd": 847.03
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 39.96,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 390.7,
+      "basket_usd": 824.6
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 26.64,
+      "combined_usd": 377.22,
+      "basket_usd": 811.12
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 22.95,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 350.74,
+      "combined_usd": 373.69,
+      "basket_usd": 807.59
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 39.96,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 333.18,
+      "combined_usd": 373.14,
+      "basket_usd": 807.04
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 350.58,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 365.88,
+      "basket_usd": 799.78
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 39.96,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 265.22,
+      "combined_usd": 305.18,
+      "basket_usd": 739.08
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 26.64,
+      "combined_usd": 263.43,
+      "basket_usd": 697.33
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 236.79,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 252.09,
+      "basket_usd": 685.99
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 39.96,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 15.3,
+      "combined_usd": 55.26,
+      "basket_usd": 489.16
+     }
+    ],
+    "S4": [
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1891.33,
+      "basket_usd": 2325.23
+     },
+     {
+      "x1": 150,
+      "n1": 41,
+      "child1_usd": 803.22,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1867.23,
+      "basket_usd": 2301.13
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 650.76,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1855.59,
+      "basket_usd": 2289.49
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1750.51,
+      "basket_usd": 2184.41
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 529.44,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1734.27,
+      "basket_usd": 2168.17
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 650.76,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1714.77,
+      "basket_usd": 2148.67
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1698.81,
+      "basket_usd": 2132.71
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1674.97,
+      "basket_usd": 2108.87
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1672.55,
+      "basket_usd": 2106.45
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 976.14,
+      "combined_usd": 1662.64,
+      "basket_usd": 2096.54
+     },
+     {
+      "x1": 125,
+      "n1": 44,
+      "child1_usd": 457.1,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1661.93,
+      "basket_usd": 2095.83
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1656.73,
+      "basket_usd": 2090.63
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 529.44,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1593.45,
+      "basket_usd": 2027.35
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1586.37,
+      "basket_usd": 2020.27
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1557.99,
+      "basket_usd": 1991.89
+     },
+     {
+      "x1": 100,
+      "n1": 42,
+      "child1_usd": 350.74,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1555.57,
+      "basket_usd": 1989.47
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1538.01,
+      "basket_usd": 1971.91
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1534.15,
+      "basket_usd": 1968.05
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1531.73,
+      "basket_usd": 1965.63
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 1029.75,
+      "combined_usd": 1523.73,
+      "basket_usd": 1957.63
+     },
+     {
+      "x1": 125,
+      "n1": 44,
+      "child1_usd": 457.1,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1521.11,
+      "basket_usd": 1955.01
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1515.91,
+      "basket_usd": 1949.81
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 529.44,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 976.14,
+      "combined_usd": 1505.58,
+      "basket_usd": 1939.48
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 1029.75,
+      "combined_usd": 1499.89,
+      "basket_usd": 1933.79
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 1029.75,
+      "combined_usd": 1497.47,
+      "basket_usd": 1931.37
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 1029.75,
+      "combined_usd": 1481.65,
+      "basket_usd": 1915.55
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 794.16,
+      "combined_usd": 1480.66,
+      "basket_usd": 1914.56
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 976.14,
+      "combined_usd": 1470.12,
+      "basket_usd": 1904.02
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1470.05,
+      "basket_usd": 1903.95
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 976.14,
+      "combined_usd": 1446.28,
+      "basket_usd": 1880.18
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1445.55,
+      "basket_usd": 1879.45
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 976.14,
+      "combined_usd": 1443.86,
+      "basket_usd": 1877.76
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1438.55,
+      "basket_usd": 1872.45
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 976.14,
+      "combined_usd": 1428.04,
+      "basket_usd": 1861.94
+     },
+     {
+      "x1": 100,
+      "n1": 42,
+      "child1_usd": 350.74,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1414.75,
+      "basket_usd": 1848.65
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 1029.75,
+      "combined_usd": 1411.29,
+      "basket_usd": 1845.19
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1397.19,
+      "basket_usd": 1831.09
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 1372.15,
+      "basket_usd": 1806.05
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 1029.75,
+      "combined_usd": 1362.93,
+      "basket_usd": 1796.83
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1362.69,
+      "basket_usd": 1796.59
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 976.14,
+      "combined_usd": 1357.68,
+      "basket_usd": 1791.58
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 650.76,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 1336.41,
+      "basket_usd": 1770.31
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1329.23,
+      "basket_usd": 1763.13
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 976.14,
+      "combined_usd": 1309.32,
+      "basket_usd": 1743.22
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1297.73,
+      "basket_usd": 1731.63
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 1029.75,
+      "combined_usd": 1294.97,
+      "basket_usd": 1728.87
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 794.16,
+      "combined_usd": 1288.14,
+      "basket_usd": 1722.04
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 794.16,
+      "combined_usd": 1264.3,
+      "basket_usd": 1698.2
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 1029.75,
+      "combined_usd": 1263.47,
+      "basket_usd": 1697.37
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 794.16,
+      "combined_usd": 1261.88,
+      "basket_usd": 1695.78
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 794.16,
+      "combined_usd": 1246.06,
+      "basket_usd": 1679.96
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 976.14,
+      "combined_usd": 1241.36,
+      "basket_usd": 1675.26
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1231.47,
+      "basket_usd": 1665.37
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1221.87,
+      "basket_usd": 1655.77
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 150,
+      "n2": 41,
+      "child2_usd": 1204.83,
+      "combined_usd": 1220.13,
+      "basket_usd": 1654.03
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 529.44,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 1215.09,
+      "basket_usd": 1648.99
+     },
+     {
+      "x1": 50,
+      "n1": 49,
+      "child1_usd": 686.5,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 1212.61,
+      "basket_usd": 1646.51
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 740.97,
+      "combined_usd": 1211.11,
+      "basket_usd": 1645.01
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 976.14,
+      "combined_usd": 1209.86,
+      "basket_usd": 1643.76
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 740.97,
+      "combined_usd": 1208.69,
+      "basket_usd": 1642.59
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 1029.75,
+      "combined_usd": 1187.61,
+      "basket_usd": 1621.51
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 1179.63,
+      "basket_usd": 1613.53
+     },
+     {
+      "x1": 75,
+      "n1": 42,
+      "child1_usd": 650.76,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 1176.87,
+      "basket_usd": 1610.77
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 794.16,
+      "combined_usd": 1175.7,
+      "basket_usd": 1609.6
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 677.85,
+      "combined_usd": 1171.83,
+      "basket_usd": 1605.73
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 5,
+      "n2": 87,
+      "child2_usd": 701.58,
+      "combined_usd": 1171.72,
+      "basket_usd": 1605.62
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 1155.79,
+      "basket_usd": 1589.69
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 1153.37,
+      "basket_usd": 1587.27
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 677.85,
+      "combined_usd": 1147.99,
+      "basket_usd": 1581.89
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 677.85,
+      "combined_usd": 1145.57,
+      "basket_usd": 1579.47
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 1137.55,
+      "basket_usd": 1571.45
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 976.14,
+      "combined_usd": 1134.0,
+      "basket_usd": 1567.9
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 794.16,
+      "combined_usd": 1127.34,
+      "basket_usd": 1561.24
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 740.97,
+      "combined_usd": 1122.51,
+      "basket_usd": 1556.41
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1090.65,
+      "basket_usd": 1524.55
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 200,
+      "n2": 44,
+      "child2_usd": 1064.01,
+      "combined_usd": 1079.31,
+      "basket_usd": 1513.21
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 1067.19,
+      "basket_usd": 1501.09
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 677.85,
+      "combined_usd": 1059.39,
+      "basket_usd": 1493.29
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 794.16,
+      "combined_usd": 1059.38,
+      "basket_usd": 1493.28
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 1029.75,
+      "combined_usd": 1056.39,
+      "basket_usd": 1490.29
+     },
+     {
+      "x1": 60,
+      "n1": 42,
+      "child1_usd": 529.44,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 1055.55,
+      "basket_usd": 1489.45
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 50,
+      "n2": 49,
+      "child2_usd": 1029.75,
+      "combined_usd": 1045.05,
+      "basket_usd": 1478.95
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 572.31,
+      "combined_usd": 1042.45,
+      "basket_usd": 1476.35
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 572.31,
+      "combined_usd": 1040.03,
+      "basket_usd": 1473.93
+     },
+     {
+      "x1": 100,
+      "n1": 42,
+      "child1_usd": 350.74,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 1036.39,
+      "basket_usd": 1470.29
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 794.16,
+      "combined_usd": 1027.88,
+      "basket_usd": 1461.78
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 1020.09,
+      "basket_usd": 1453.99
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 1018.83,
+      "basket_usd": 1452.73
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 740.97,
+      "combined_usd": 1006.19,
+      "basket_usd": 1440.09
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 976.14,
+      "combined_usd": 1002.78,
+      "basket_usd": 1436.68
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 996.25,
+      "basket_usd": 1430.15
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 993.83,
+      "basket_usd": 1427.73
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 499.77,
+      "combined_usd": 993.75,
+      "basket_usd": 1427.65
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 75,
+      "n2": 42,
+      "child2_usd": 976.14,
+      "combined_usd": 991.44,
+      "basket_usd": 1425.34
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 978.01,
+      "basket_usd": 1411.91
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 740.97,
+      "combined_usd": 974.69,
+      "basket_usd": 1408.59
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 499.77,
+      "combined_usd": 969.91,
+      "basket_usd": 1403.81
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 499.77,
+      "combined_usd": 967.49,
+      "basket_usd": 1401.39
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 794.16,
+      "combined_usd": 952.02,
+      "basket_usd": 1385.92
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 499.77,
+      "combined_usd": 951.67,
+      "basket_usd": 1385.57
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 950.87,
+      "basket_usd": 1384.77
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 677.85,
+      "combined_usd": 943.07,
+      "basket_usd": 1376.97
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 3,
+      "n2": 95,
+      "child2_usd": 705.21,
+      "combined_usd": 938.93,
+      "basket_usd": 1372.83
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 5,
+      "n2": 87,
+      "child2_usd": 701.58,
+      "combined_usd": 935.3,
+      "basket_usd": 1369.2
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 919.37,
+      "basket_usd": 1353.27
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 677.85,
+      "combined_usd": 911.57,
+      "basket_usd": 1345.47
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 907.65,
+      "basket_usd": 1341.55
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 740.97,
+      "combined_usd": 898.83,
+      "basket_usd": 1332.73
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 499.77,
+      "combined_usd": 881.31,
+      "basket_usd": 1315.21
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 397.83,
+      "combined_usd": 867.97,
+      "basket_usd": 1301.87
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 397.83,
+      "combined_usd": 865.55,
+      "basket_usd": 1299.45
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 3,
+      "n2": 95,
+      "child2_usd": 705.21,
+      "combined_usd": 863.07,
+      "basket_usd": 1296.97
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 5,
+      "n2": 87,
+      "child2_usd": 701.58,
+      "combined_usd": 859.44,
+      "basket_usd": 1293.34
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 859.29,
+      "basket_usd": 1293.19
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 843.51,
+      "basket_usd": 1277.41
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 572.31,
+      "combined_usd": 837.53,
+      "basket_usd": 1271.43
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 677.85,
+      "combined_usd": 835.71,
+      "basket_usd": 1269.61
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 794.16,
+      "combined_usd": 820.8,
+      "basket_usd": 1254.7
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 60,
+      "n2": 42,
+      "child2_usd": 794.16,
+      "combined_usd": 809.46,
+      "basket_usd": 1243.36
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 572.31,
+      "combined_usd": 806.03,
+      "basket_usd": 1239.93
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 791.33,
+      "basket_usd": 1225.23
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 20,
+      "n2": 73,
+      "child2_usd": 740.97,
+      "combined_usd": 767.61,
+      "basket_usd": 1201.51
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 499.77,
+      "combined_usd": 764.99,
+      "basket_usd": 1198.89
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 759.83,
+      "basket_usd": 1193.73
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 499.77,
+      "combined_usd": 733.49,
+      "basket_usd": 1167.39
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 572.31,
+      "combined_usd": 730.17,
+      "basket_usd": 1164.07
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 712.29,
+      "basket_usd": 1146.19
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 25,
+      "n2": 65,
+      "child2_usd": 677.85,
+      "combined_usd": 704.49,
+      "basket_usd": 1138.39
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 125,
+      "n2": 44,
+      "child2_usd": 685.65,
+      "combined_usd": 700.95,
+      "basket_usd": 1134.85
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 683.97,
+      "basket_usd": 1117.87
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 499.77,
+      "combined_usd": 657.63,
+      "basket_usd": 1091.53
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 397.83,
+      "combined_usd": 631.55,
+      "basket_usd": 1065.45
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 15,
+      "n2": 80,
+      "child2_usd": 572.31,
+      "combined_usd": 598.95,
+      "basket_usd": 1032.85
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 397.83,
+      "combined_usd": 555.69,
+      "basket_usd": 989.59
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 552.75,
+      "basket_usd": 986.65
+     },
+     {
+      "x1": 40,
+      "n1": 58,
+      "child1_usd": 15.3,
+      "x2": 100,
+      "n2": 42,
+      "child2_usd": 526.11,
+      "combined_usd": 541.41,
+      "basket_usd": 975.31
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 30,
+      "n2": 59,
+      "child2_usd": 499.77,
+      "combined_usd": 526.41,
+      "basket_usd": 960.31
+     },
+     {
+      "x1": 20,
+      "n1": 73,
+      "child1_usd": 493.98,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 22.95,
+      "combined_usd": 516.93,
+      "basket_usd": 950.83
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 39.96,
+      "combined_usd": 510.1,
+      "basket_usd": 944.0
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 2,
+      "n2": 99,
+      "child2_usd": 350.58,
+      "combined_usd": 508.44,
+      "basket_usd": 942.34
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 39.96,
+      "combined_usd": 507.68,
+      "basket_usd": 941.58
+     },
+     {
+      "x1": 3,
+      "n1": 95,
+      "child1_usd": 470.14,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 22.95,
+      "combined_usd": 493.09,
+      "basket_usd": 926.99
+     },
+     {
+      "x1": 5,
+      "n1": 87,
+      "child1_usd": 467.72,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 22.95,
+      "combined_usd": 490.67,
+      "basket_usd": 924.57
+     },
+     {
+      "x1": 25,
+      "n1": 65,
+      "child1_usd": 451.9,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 22.95,
+      "combined_usd": 474.85,
+      "basket_usd": 908.75
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 10,
+      "n2": 73,
+      "child2_usd": 397.83,
+      "combined_usd": 424.47,
+      "basket_usd": 858.37
+     },
+     {
+      "x1": 15,
+      "n1": 80,
+      "child1_usd": 381.54,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 22.95,
+      "combined_usd": 404.49,
+      "basket_usd": 838.39
+     },
+     {
+      "x1": 30,
+      "n1": 59,
+      "child1_usd": 333.18,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 22.95,
+      "combined_usd": 356.13,
+      "basket_usd": 790.03
+     },
+     {
+      "x1": 10,
+      "n1": 73,
+      "child1_usd": 265.22,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 22.95,
+      "combined_usd": 288.17,
+      "basket_usd": 722.07
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 39.96,
+      "combined_usd": 273.68,
+      "basket_usd": 707.58
+     },
+     {
+      "x1": 2,
+      "n1": 99,
+      "child1_usd": 233.72,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 22.95,
+      "combined_usd": 256.67,
+      "basket_usd": 690.57
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 7,
+      "n2": 83,
+      "child2_usd": 39.96,
+      "combined_usd": 197.82,
+      "basket_usd": 631.72
+     },
+     {
+      "x1": 1,
+      "n1": 93,
+      "child1_usd": 157.86,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 22.95,
+      "combined_usd": 180.81,
+      "basket_usd": 614.71
+     },
+     {
+      "x1": 7,
+      "n1": 83,
+      "child1_usd": 26.64,
+      "x2": 40,
+      "n2": 58,
+      "child2_usd": 22.95,
+      "combined_usd": 49.59,
+      "basket_usd": 483.49
+     }
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,9 @@
+{
+  "source": "user Alpari MT5 export xauusd_m1_year.csv, 351865 M1 bars, 2025-12-04..2026-12-04, spread 0.400, XAUUSD_i contract 100, capital 1000, commission 7/lot, variant pyramid_1r. Risk sweep reported by user 2026-12-04 18:03 UTC. Trade count/win-rate/expectancy-R identical across rows => pure sizing study, trade logic unchanged.",
+  "rows": [
+    {"risk_pct": 0.75, "trades": 191, "net_after_cost_usd": 1607.99, "pf": 1.930, "max_dd_usd_after": 173.82, "win_rate_pct": 41.88, "expectancy_r": 0.7472, "max_agg_lot": 0.12, "pyr_profit_usd": 1892.54},
+    {"risk_pct": 1.0,  "trades": 191, "net_after_cost_usd": 2263.36, "pf": 2.143, "max_dd_usd_after": 177.76, "win_rate_pct": 41.88, "expectancy_r": 0.7472, "max_agg_lot": 0.21, "pyr_profit_usd": 2787.95},
+    {"risk_pct": 1.5,  "trades": 191, "net_after_cost_usd": 3256.66, "pf": 2.163, "max_dd_usd_after": 351.02, "win_rate_pct": 41.88, "expectancy_r": 0.7472, "max_agg_lot": 0.30, "pyr_profit_usd": 4352.54},
+    {"risk_pct": 2.0,  "trades": 191, "net_after_cost_usd": 3976.09, "pf": 1.983, "max_dd_usd_after": 516.72, "win_rate_pct": 41.88, "expectancy_r": 0.7472, "max_agg_lot": 0.30, "pyr_profit_usd": 5813.79}
+  ]
+}

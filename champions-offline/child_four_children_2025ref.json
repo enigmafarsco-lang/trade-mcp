@@ -1,0 +1,72 @@
+{
+ "source": "/tmp/xau-data/xauusd-m1-data-main/data/XAUUSDm_M1_2025.csv.gz",
+ "variants": {
+  "baseline": {
+   "trades": 181,
+   "mothers_net": 433.9,
+   "two_children_c1c2": 935.29,
+   "cases": [
+    {
+     "child3_candle": 3,
+     "child4_candle": 6,
+     "child1_c2_2x": 233.71,
+     "n1": 99,
+     "child3_4x": 940.28,
+     "n3": 95,
+     "child2_c5_3x": 701.58,
+     "n2": 87,
+     "child4_5x": 716.1,
+     "n4": 88,
+     "children_total": 2591.67,
+     "basket": 3025.57,
+     "added_by_3rd_4th": 1656.38
+    },
+    {
+     "child3_candle": 3,
+     "child4_candle": 7,
+     "child1_c2_2x": 233.71,
+     "n1": 99,
+     "child3_4x": 940.28,
+     "n3": 95,
+     "child2_c5_3x": 701.58,
+     "n2": 87,
+     "child4_5x": 66.62,
+     "n4": 83,
+     "children_total": 1942.19,
+     "basket": 2376.09,
+     "added_by_3rd_4th": 1006.9
+    },
+    {
+     "child3_candle": 4,
+     "child4_candle": 6,
+     "child1_c2_2x": 233.71,
+     "n1": 99,
+     "child3_4x": 1182.7,
+     "n3": 93,
+     "child2_c5_3x": 701.58,
+     "n2": 87,
+     "child4_5x": 716.1,
+     "n4": 88,
+     "children_total": 2834.09,
+     "basket": 3267.99,
+     "added_by_3rd_4th": 1898.8
+    },
+    {
+     "child3_candle": 4,
+     "child4_candle": 7,
+     "child1_c2_2x": 233.71,
+     "n1": 99,
+     "child3_4x": 1182.7,
+     "n3": 93,
+     "child2_c5_3x": 701.58,
+     "n2": 87,
+     "child4_5x": 66.62,
+     "n4": 83,
+     "children_total": 2184.61,
+     "basket": 2618.51,
+     "added_by_3rd_4th": 1249.32
+    }
+   ]
+  }
+ }
+}

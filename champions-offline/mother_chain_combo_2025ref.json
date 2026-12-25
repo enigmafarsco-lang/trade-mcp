@@ -1,0 +1,67 @@
+{
+ "source": "/tmp/xau-data/xauusd-m1-data-main/data/XAUUSDm_M1_2025.csv.gz",
+ "variants": {
+  "baseline": {
+   "k2": 200,
+   "k3": 3000,
+   "no_filter": {
+    "trades": 181,
+    "won_n": 71,
+    "gross_profit_usd": 1940.73,
+    "lost_n": 110,
+    "gross_loss_usd": -1506.83,
+    "net_usd": 433.9
+   },
+   "rule2_triggers": 23,
+   "rule2_skipped": {
+    "trades": 10,
+    "won_n": 2,
+    "gross_profit_usd": 60.45,
+    "lost_n": 8,
+    "gross_loss_usd": -99.66,
+    "net_usd": -39.21
+   },
+   "after_rule2": {
+    "trades": 171,
+    "won_n": 69,
+    "gross_profit_usd": 1880.28,
+    "lost_n": 102,
+    "gross_loss_usd": -1407.18,
+    "net_usd": 473.1
+   },
+   "rule3_triggers_on_survivors": 13,
+   "rule3_skipped_on_survivors": {
+    "trades": 15,
+    "won_n": 7,
+    "gross_profit_usd": 133.53,
+    "lost_n": 8,
+    "gross_loss_usd": -113.3,
+    "net_usd": 20.23
+   },
+   "both_combined": {
+    "trades": 156,
+    "won_n": 62,
+    "gross_profit_usd": 1746.75,
+    "lost_n": 94,
+    "gross_loss_usd": -1293.87,
+    "net_usd": 452.88
+   },
+   "rule3_only_for_reference": {
+    "trades": 165,
+    "won_n": 62,
+    "gross_profit_usd": 1751.67,
+    "lost_n": 103,
+    "gross_loss_usd": -1408.04,
+    "net_usd": 343.63
+   },
+   "total_removed_both": {
+    "trades": 25,
+    "won_n": 9,
+    "gross_profit_usd": 193.98,
+    "lost_n": 16,
+    "gross_loss_usd": -212.96,
+    "net_usd": -18.98
+   }
+  }
+ }
+}
