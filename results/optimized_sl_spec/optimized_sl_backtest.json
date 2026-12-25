@@ -1,0 +1,20 @@
+{
+  "engine": {
+    "max_risk_pips": 65.0,
+    "time_limit_minutes": 45,
+    "min_profit_pips": 10.0,
+    "atr_cap_ratio": null,
+    "pivot_mode": "tail8",
+    "causal": true,
+    "spread_pips": 3.0,
+    "roundtrip_spread_pips": 3.0
+  },
+  "n": 3156,
+  "net_usd": 11960.34,
+  "profit_factor": 1.56,
+  "win_rate_pct": 51.8,
+  "sl_hit_pct": 60.8,
+  "time_exit_pct": 5.2,
+  "capped_pct": 63.9,
+  "fallback_n": 0
+}

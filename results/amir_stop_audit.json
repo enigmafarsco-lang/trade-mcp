@@ -1,0 +1,182 @@
+{
+  "meta": {
+    "n_trades": 3156,
+    "n_archive_trades": 3156,
+    "archive_pnl_diff": 0.0,
+    "date_from": "2026.09.11 11:32:48",
+    "date_to": "2026.12.16 05:26:01",
+    "sl_nonzero": 0,
+    "tp_nonzero": 2076,
+    "timezone": {
+      "best": {
+        "offset_hours": 2,
+        "ok": 2506,
+        "total": 3156,
+        "pct": 79.4
+      },
+      "scores": [
+        {
+          "offset_hours": -5,
+          "ok": 611,
+          "total": 3156,
+          "pct": 19.36
+        },
+        {
+          "offset_hours": -4,
+          "ok": 648,
+          "total": 3156,
+          "pct": 20.53
+        },
+        {
+          "offset_hours": -3,
+          "ok": 736,
+          "total": 3156,
+          "pct": 23.32
+        },
+        {
+          "offset_hours": -2,
+          "ok": 796,
+          "total": 3156,
+          "pct": 25.22
+        },
+        {
+          "offset_hours": -1,
+          "ok": 899,
+          "total": 3156,
+          "pct": 28.49
+        },
+        {
+          "offset_hours": 0,
+          "ok": 1089,
+          "total": 3156,
+          "pct": 34.51
+        },
+        {
+          "offset_hours": 1,
+          "ok": 1376,
+          "total": 3156,
+          "pct": 43.6
+        },
+        {
+          "offset_hours": 2,
+          "ok": 2506,
+          "total": 3156,
+          "pct": 79.4
+        },
+        {
+          "offset_hours": 3,
+          "ok": 1958,
+          "total": 3156,
+          "pct": 62.04
+        },
+        {
+          "offset_hours": 4,
+          "ok": 1013,
+          "total": 3156,
+          "pct": 32.1
+        },
+        {
+          "offset_hours": 5,
+          "ok": 899,
+          "total": 3156,
+          "pct": 28.49
+        }
+      ],
+      "per_month": {
+        "2026-09": {
+          "offset_hours": 3,
+          "pct": 100.0
+        },
+        "2026-10": {
+          "offset_hours": 3,
+          "pct": 100.0
+        },
+        "2026-11": {
+          "offset_hours": 2,
+          "pct": 100.0
+        },
+        "2026-12": {
+          "offset_hours": 2,
+          "pct": 100.0
+        }
+      }
+    }
+  },
+  "n_features": 60,
+  "models": {
+    "مدل ۰: بدون استاپ MT5 (خروج سبدی/دستی)": 3156
+  },
+  "report": {
+    "time_sync_ok_pct": 99.46,
+    "spread_sync_ok_pct": 100.0,
+    "basket_5s_pct": 79.94,
+    "concurrent_median": 3.0,
+    "mae_pips_median": 83.35,
+    "mae_atr_median": 1.53,
+    "pnl_sum": 55686.56,
+    "win_rate_pct": 69.55
+  },
+  "pivot_tf_distribution": {
+    "M5": 1859,
+    "M15": 758,
+    "H1": 350,
+    "H4": 178,
+    "NONE": 11
+  },
+  "counterfactual_M15": [
+    {
+      "Buffer_ATR14": 0.0,
+      "N": 3032,
+      "SL_Hit_Pct": 49.6,
+      "Hunt_Proxy_Pct": 2.4,
+      "Win_Rate_Pct": 70.1,
+      "Net_USD": 111085.28,
+      "PF": 8.8
+    },
+    {
+      "Buffer_ATR14": 0.5,
+      "N": 3032,
+      "SL_Hit_Pct": 44.0,
+      "Hunt_Proxy_Pct": 0.5,
+      "Win_Rate_Pct": 70.6,
+      "Net_USD": 100779.31,
+      "PF": 7.08
+    },
+    {
+      "Buffer_ATR14": 1.0,
+      "N": 3032,
+      "SL_Hit_Pct": 41.4,
+      "Hunt_Proxy_Pct": 0.5,
+      "Win_Rate_Pct": 69.2,
+      "Net_USD": 82830.85,
+      "PF": 4.84
+    },
+    {
+      "Buffer_ATR14": 1.5,
+      "N": 3032,
+      "SL_Hit_Pct": 38.1,
+      "Hunt_Proxy_Pct": 0.3,
+      "Win_Rate_Pct": 68.0,
+      "Net_USD": 65071.13,
+      "PF": 3.43
+    },
+    {
+      "Buffer_ATR14": 2.0,
+      "N": 3032,
+      "SL_Hit_Pct": 34.8,
+      "Hunt_Proxy_Pct": 0.2,
+      "Win_Rate_Pct": 67.1,
+      "Net_USD": 50723.03,
+      "PF": 2.6
+    },
+    {
+      "Buffer_ATR14": 3.0,
+      "N": 3032,
+      "SL_Hit_Pct": 29.2,
+      "Hunt_Proxy_Pct": 0.2,
+      "Win_Rate_Pct": 66.1,
+      "Net_USD": 22059.71,
+      "PF": 1.49
+    }
+  ]
+}

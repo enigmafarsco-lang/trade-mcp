@@ -1,0 +1,74 @@
+{
+  "amir_none": {
+    "train_tp_pips": 50.9,
+    "train_months": [
+      "2026.09",
+      "2026.10"
+    ],
+    "test_months": [
+      "2026.11",
+      "2026.12"
+    ],
+    "OOS": {
+      "n": 1749,
+      "net_usd": 64470.56,
+      "pf": 2.73,
+      "wr_pct": 66.2,
+      "expectancy_usd": 36.86,
+      "maxdd_usd": -7898.92,
+      "worst_trade_usd": -867.3,
+      "worst_trade_ticket": 128623977,
+      "best_trade_usd": 13361.92,
+      "monthly": {
+        "2026.11": {
+          "n": 1036,
+          "net_usd": 14274.14,
+          "pf": 1.63,
+          "wr_pct": 65.0
+        },
+        "2026.12": {
+          "n": 713,
+          "net_usd": 50196.42,
+          "pf": 4.4,
+          "wr_pct": 68.0
+        }
+      }
+    }
+  },
+  "amir_validated_f1": {
+    "train_tp_pips": 50.9,
+    "train_months": [
+      "2026.09",
+      "2026.10"
+    ],
+    "test_months": [
+      "2026.11",
+      "2026.12"
+    ],
+    "OOS": {
+      "n": 868,
+      "net_usd": 60997.52,
+      "pf": 3.16,
+      "wr_pct": 65.7,
+      "expectancy_usd": 70.27,
+      "maxdd_usd": -7807.96,
+      "worst_trade_usd": -867.3,
+      "worst_trade_ticket": 128623977,
+      "best_trade_usd": 13361.92,
+      "monthly": {
+        "2026.11": {
+          "n": 521,
+          "net_usd": 12811.53,
+          "pf": 1.65,
+          "wr_pct": 62.6
+        },
+        "2026.12": {
+          "n": 347,
+          "net_usd": 48185.99,
+          "pf": 6.59,
+          "wr_pct": 70.3
+        }
+      }
+    }
+  }
+}

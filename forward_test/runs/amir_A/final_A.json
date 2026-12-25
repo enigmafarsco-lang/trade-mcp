@@ -1,0 +1,25 @@
+{
+  "arm": "A",
+  "gate": "f1",
+  "verdict": "FAILED_KILL (DD_KILL -15155)",
+  "net": -20502.11,
+  "pf": 0.07,
+  "pf_legs": 0.09,
+  "n_closed_legs": 233,
+  "wr_pct": 93.0,
+  "expectancy_usd": -359.69,
+  "baskets": 57,
+  "maxdd_closed": 22019.0,
+  "worst_trade_usd": -15133.15,
+  "worst_floating_open_pnl_usd": -15133.15,
+  "max_floating_dd_usd": -15154.83,
+  "max_concurrent_legs": 16,
+  "curve_hash": "a62ce59de3f60ee311e40fbcb7895ecc4949237e5350dd1cd0c8adb46b121c60",
+  "n_events_this_run": 451,
+  "flags": [
+    "LEGS_ALERT 12 @ 2026-09-14 13:10:00+00:00",
+    "FEED_GAP @ 2026-09-14 22:00:00+00:00",
+    "DD_ALERT -10034 @ 2026-09-28 07:32:00+00:00"
+  ],
+  "config_hash": "d777e4382733ecdf16587705f2854118577a791b63449b94e708078d07386108"
+}

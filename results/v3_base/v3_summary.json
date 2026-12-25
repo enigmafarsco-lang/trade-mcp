@@ -1,0 +1,52 @@
+{
+  "config": {
+    "time_stop_minutes": 45,
+    "time_stop_loss_threshold_pips": 40.0,
+    "max_portfolio_loss_usd": 3000.0,
+    "max_concurrent_positions": 10,
+    "spread_pips": 1.5,
+    "slippage_pips": 0.5,
+    "commission_per_lot": 0.0,
+    "pip_value_per_lot": 10.0
+  },
+  "n_total": 3156,
+  "n_taken": 3154,
+  "n_skipped": 2,
+  "time_stops": 1304,
+  "basket_flattens": 4,
+  "exit_reasons": {
+    "Amir_Exit": 1830,
+    "Time_Stop": 1304,
+    "Basket_DD": 20
+  },
+  "net_usd": -5167.03,
+  "profit_factor": 0.92,
+  "win_rate_pct": 54.0,
+  "max_drawdown_usd": -16012.28,
+  "monthly": {
+    "2026.09": {
+      "n": 578,
+      "net_usd": -6757.52,
+      "profit_factor": 0.41,
+      "win_rate_pct": 54.8
+    },
+    "2026.10": {
+      "n": 829,
+      "net_usd": 6473.48,
+      "profit_factor": 2.13,
+      "win_rate_pct": 55.9
+    },
+    "2026.11": {
+      "n": 1036,
+      "net_usd": 7939.11,
+      "profit_factor": 1.42,
+      "win_rate_pct": 52.3
+    },
+    "2026.12": {
+      "n": 711,
+      "net_usd": -12822.1,
+      "profit_factor": 0.58,
+      "win_rate_pct": 53.7
+    }
+  }
+}

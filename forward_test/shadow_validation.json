@@ -1,0 +1,77 @@
+{
+  "config_hash": "d777e4382733ecdf16587705f2854118577a791b63449b94e708078d07386108",
+  "mode": "SHADOW_VALIDATION_ONLY_NOT_FORWARD_TEST",
+  "assertions": {
+    "reproduce_ArmB_GS_unfiltered": {
+      "pass": true,
+      "measured": {
+        "pf_legs": 2.42,
+        "net": 22542.32,
+        "n_closed_legs": 1329,
+        "pf_basket": 4.49,
+        "governance": "disabled (published backtest)"
+      },
+      "target": {
+        "pf_legs": 2.44,
+        "net": 22849.17,
+        "tolerance": "±2%"
+      },
+      "rel_err": {
+        "pf_legs": 0.0082,
+        "net": 0.0134
+      },
+      "note": "Leg-level PF matches published trade-level PF; basket-level PF differs due to aggregation. M1 bid/ask (1.5-pip spread) limit touch differs from published M1 mid-price close."
+    },
+    "reproduce_ArmB_Amir": {
+      "pass": false,
+      "measured": {
+        "pf_legs": 2.51,
+        "net": 79841.11,
+        "n_closed_legs": 3156,
+        "pf_basket": 105.63,
+        "governance": "disabled (published backtest)"
+      },
+      "target": {
+        "pf_legs": 2.56,
+        "net": 81764.9,
+        "tolerance": "±2%"
+      },
+      "rel_err": {
+        "pf_legs": 0.0195,
+        "net": 0.0235
+      },
+      "note": "Leg-level PF matches published trade-level PF; basket-level PF differs due to aggregation. M1 bid/ask (1.5-pip spread) limit touch differs from published M1 mid-price close."
+    },
+    "determinism": {
+      "pass": true,
+      "arm_A_hash": "be6e403ddca605d9dc9b8905277dbcc2b3eddda39543be2ba4331e952c440f15",
+      "arm_B_hash": "1d646b0850a5408d3e0921f46a9182e8e430b2299f184d6fe811c36e7578c430",
+      "repeat_A_hash": "be6e403ddca605d9dc9b8905277dbcc2b3eddda39543be2ba4331e952c440f15",
+      "repeat_B_hash": "1d646b0850a5408d3e0921f46a9182e8e430b2299f184d6fe811c36e7578c430"
+    },
+    "crash_recovery": {
+      "pass": true,
+      "verdict": "DIAGNOSTIC_KILL_MIDWAY",
+      "n_baskets": 50,
+      "net": 620.55,
+      "pf": 5.68,
+      "curve_hash": "eb92d964386deae4d5962f01aa35ccc8a61bd6f746c1e858801d00db1a7798a5",
+      "journal_replay": {
+        "net": 620.55,
+        "pf": 5.68,
+        "pf_legs": 3.78,
+        "n_baskets": 50,
+        "curve_hash": "eb92d964386deae4d5962f01aa35ccc8a61bd6f746c1e858801d00db1a7798a5"
+      }
+    },
+    "no_future_leak": {
+      "pass": true,
+      "perturb_from_s": 1793008380,
+      "events_before_t0": 643,
+      "basket_closes_before_t0": 132,
+      "base_curve_hash": "1d646b0850a5408d3e0921f46a9182e8e430b2299f184d6fe811c36e7578c430"
+    }
+  },
+  "all_passed": false,
+  "verdict": "STOP_SHADOW_FAILED_NO_PAPER"
+}

@@ -1,0 +1,438 @@
+{"t": "open", "leg": 1, "time_s": 1789115580}
+{"t": "basket_close", "pnl": 7.27, "leg_pnls": [7.27], "eq": 7.27, "time_s": 1789116900}
+{"t": "exit", "basket": 1, "why": "LIMIT_ARM", "time_s": 1789116900, "pnl": 7.27}
+{"t": "open", "leg": 2, "time_s": 1789146420}
+{"t": "open", "leg": 3, "time_s": 1789147920}
+{"t": "open", "leg": 4, "time_s": 1789148460}
+{"t": "exit", "basket": 2, "why": "Natural_Exit", "time_s": 1789148460, "pnl": 1.37}
+{"t": "exit", "basket": 2, "why": "Natural_Exit", "time_s": 1789148460, "pnl": 7.58}
+{"t": "exit", "basket": 2, "why": "Natural_Exit", "time_s": 1789149660, "pnl": 2.8}
+{"t": "basket_close", "pnl": 11.75, "leg_pnls": [1.37, 7.58, 2.8], "eq": 19.02, "time_s": 1789149660}
+{"t": "open", "leg": 5, "time_s": 1789354800}
+{"t": "open", "leg": 6, "time_s": 1789355340}
+{"t": "exit", "basket": 3, "why": "Natural_Exit", "time_s": 1789355340, "pnl": 4.53}
+{"t": "open", "leg": 7, "time_s": 1789356960}
+{"t": "open", "leg": 8, "time_s": 1789361100}
+{"t": "basket_close", "pnl": 19.53, "leg_pnls": [4.53, -1.37, 5.21, 11.16], "eq": 38.54, "time_s": 1789363920}
+{"t": "exit", "basket": 3, "why": "LIMIT_ARM", "time_s": 1789363920, "pnl": 19.53}
+{"t": "open", "leg": 9, "time_s": 1789363980}
+{"t": "open", "leg": 10, "time_s": 1789364580}
+{"t": "open", "leg": 11, "time_s": 1789365480}
+{"t": "exit", "basket": 4, "why": "Natural_Exit", "time_s": 1789365480, "pnl": -0.33}
+{"t": "exit", "basket": 4, "why": "Natural_Exit", "time_s": 1789365480, "pnl": 8.86}
+{"t": "open", "leg": 12, "time_s": 1789366380}
+{"t": "open", "leg": 13, "time_s": 1789368660}
+{"t": "open", "leg": 14, "time_s": 1789372320}
+{"t": "open", "leg": 15, "time_s": 1789376040}
+{"t": "open", "leg": 16, "time_s": 1789377480}
+{"t": "open", "leg": 17, "time_s": 1789377720}
+{"t": "open", "leg": 18, "time_s": 1789378020}
+{"t": "open", "leg": 19, "time_s": 1789389480}
+{"t": "open", "leg": 20, "time_s": 1789390380}
+{"t": "open", "leg": 21, "time_s": 1789391280}
+{"t": "open", "leg": 22, "time_s": 1789391340}
+{"t": "open", "leg": 23, "time_s": 1789393620}
+{"t": "basket_close", "pnl": 263.87, "leg_pnls": [-0.33, 8.86, -55.87, -49.08, -41.86, -30.87, -51.6, -34.66, -38.79, -12.47, 28.51, 67.45, 192.52, 282.28, -0.22], "eq": 302.41, "time_s": 1789393620}
+{"t": "exit", "basket": 4, "why": "LIMIT_ARM", "time_s": 1789393620, "pnl": 263.87}
+{"t": "open", "leg": 24, "time_s": 1789394100}
+{"t": "open", "leg": 25, "time_s": 1789394580}
+{"t": "open", "leg": 26, "time_s": 1789395180}
+{"t": "basket_close", "pnl": 16.56, "leg_pnls": [5.03, 11.83, -0.3], "eq": 318.97, "time_s": 1789395180}
+{"t": "exit", "basket": 5, "why": "LIMIT_ARM", "time_s": 1789395180, "pnl": 16.56}
+{"t": "open", "leg": 27, "time_s": 1789395720}
+{"t": "basket_close", "pnl": 6.96, "leg_pnls": [6.96], "eq": 325.93, "time_s": 1789397040}
+{"t": "exit", "basket": 6, "why": "LIMIT_ARM", "time_s": 1789397040, "pnl": 6.96}
+{"t": "open", "leg": 28, "time_s": 1789397100}
+{"t": "exit", "basket": 7, "why": "Natural_Exit", "time_s": 1789398300, "pnl": 4.71}
+{"t": "basket_close", "pnl": 4.71, "leg_pnls": [4.71], "eq": 330.64, "time_s": 1789398300}
+{"t": "open", "leg": 29, "time_s": 1789398360}
+{"t": "open", "leg": 30, "time_s": 1789398840}
+{"t": "open", "leg": 31, "time_s": 1789399800}
+{"t": "exit", "basket": 8, "why": "Natural_Exit", "time_s": 1789399800, "pnl": 0.66}
+{"t": "exit", "basket": 8, "why": "Natural_Exit", "time_s": 1789399800, "pnl": 8.71}
+{"t": "open", "leg": 32, "time_s": 1789399980}
+{"t": "exit", "basket": 8, "why": "Natural_Exit", "time_s": 1789399980, "pnl": 4.84}
+{"t": "exit", "basket": 8, "why": "Natural_Exit", "time_s": 1789400280, "pnl": 4.5}
+{"t": "basket_close", "pnl": 18.71, "leg_pnls": [0.66, 8.71, 4.84, 4.5], "eq": 349.35, "time_s": 1789400280}
+{"t": "open", "leg": 33, "time_s": 1789400340}
+{"t": "open", "leg": 34, "time_s": 1789400880}
+{"t": "open", "leg": 35, "time_s": 1789402680}
+{"t": "exit", "basket": 9, "why": "Natural_Exit", "time_s": 1789402680, "pnl": 7.84}
+{"t": "exit", "basket": 9, "why": "Natural_Exit", "time_s": 1789402740, "pnl": 1.25}
+{"t": "basket_close", "pnl": 14.42, "leg_pnls": [7.84, 1.25, 5.33], "eq": 363.76, "time_s": 1789402980}
+{"t": "exit", "basket": 9, "why": "LIMIT_ARM", "time_s": 1789402980, "pnl": 14.42}
+{"t": "open", "leg": 36, "time_s": 1789403100}
+{"t": "open", "leg": 37, "time_s": 1789404420}
+{"t": "exit", "basket": 10, "why": "Natural_Exit", "time_s": 1789404420, "pnl": 4.31}
+{"t": "open", "leg": 38, "time_s": 1789404660}
+{"t": "exit", "basket": 10, "why": "Natural_Exit", "time_s": 1789404660, "pnl": 4.31}
+{"t": "open", "leg": 39, "time_s": 1789406400}
+{"t": "exit", "basket": 10, "why": "Natural_Exit", "time_s": 1789434960, "pnl": -14.48}
+{"t": "exit", "basket": 10, "why": "Natural_Exit", "time_s": 1789434960, "pnl": -8.62}
+{"t": "basket_close", "pnl": -14.48, "leg_pnls": [4.31, 4.31, -14.48, -8.62], "eq": 349.28, "time_s": 1789434960}
+{"t": "open", "leg": 40, "time_s": 1789474140}
+{"t": "open", "leg": 41, "time_s": 1789474800}
+{"t": "basket_close", "pnl": 14.44, "leg_pnls": [4.38, 10.07], "eq": 363.73, "time_s": 1789475640}
+{"t": "exit", "basket": 11, "why": "LIMIT_ARM", "time_s": 1789475640, "pnl": 14.44}
+{"t": "open", "leg": 42, "time_s": 1789530840}
+{"t": "basket_close", "pnl": 5.19, "leg_pnls": [5.19], "eq": 368.91, "time_s": 1789534080}
+{"t": "exit", "basket": 12, "why": "LIMIT_ARM", "time_s": 1789534080, "pnl": 5.19}
+{"t": "open", "leg": 43, "time_s": 1789537260}
+{"t": "basket_close", "pnl": 5.58, "leg_pnls": [5.58], "eq": 374.49, "time_s": 1789538580}
+{"t": "exit", "basket": 13, "why": "LIMIT_ARM", "time_s": 1789538580, "pnl": 5.58}
+{"t": "open", "leg": 44, "time_s": 1789538760}
+{"t": "open", "leg": 45, "time_s": 1789541520}
+{"t": "open", "leg": 46, "time_s": 1789543080}
+{"t": "open", "leg": 47, "time_s": 1789545960}
+{"t": "exit", "basket": 14, "why": "Natural_Exit", "time_s": 1789545960, "pnl": -2.64}
+{"t": "exit", "basket": 14, "why": "Natural_Exit", "time_s": 1789545960, "pnl": 4.82}
+{"t": "exit", "basket": 14, "why": "Natural_Exit", "time_s": 1789545960, "pnl": 11.76}
+{"t": "open", "leg": 48, "time_s": 1789546680}
+{"t": "open", "leg": 49, "time_s": 1789552680}
+{"t": "open", "leg": 50, "time_s": 1789553400}
+{"t": "open", "leg": 51, "time_s": 1789558140}
+{"t": "exit", "basket": 14, "why": "Natural_Exit", "time_s": 1789561800, "pnl": -11.7}
+{"t": "exit", "basket": 14, "why": "Natural_Exit", "time_s": 1789561800, "pnl": -4.74}
+{"t": "exit", "basket": 14, "why": "Natural_Exit", "time_s": 1789561800, "pnl": 2.2}
+{"t": "exit", "basket": 14, "why": "Natural_Exit", "time_s": 1789561800, "pnl": 8.89}
+{"t": "exit", "basket": 14, "why": "Natural_Exit", "time_s": 1789561800, "pnl": 32.64}
+{"t": "basket_close", "pnl": 41.23, "leg_pnls": [-2.64, 4.82, 11.76, -11.7, -4.74, 2.2, 8.89, 32.64], "eq": 415.72, "time_s": 1789561800}
+{"t": "open", "leg": 52, "time_s": 1789570440}
+{"t": "open", "leg": 53, "time_s": 1789570800}
+{"t": "open", "leg": 54, "time_s": 1789572360}
+{"t": "exit", "basket": 15, "why": "Natural_Exit", "time_s": 1789572360, "pnl": 1.29}
+{"t": "exit", "basket": 15, "why": "Natural_Exit", "time_s": 1789572360, "pnl": 7.07}
+{"t": "open", "leg": 55, "time_s": 1789573680}
+{"t": "open", "leg": 56, "time_s": 1789576020}
+{"t": "exit", "basket": 15, "why": "Natural_Exit", "time_s": 1789576020, "pnl": 0.35}
+{"t": "exit", "basket": 15, "why": "Natural_Exit", "time_s": 1789576020, "pnl": 9.11}
+{"t": "open", "leg": 57, "time_s": 1789581480}
+{"t": "open", "leg": 58, "time_s": 1789581600}
+{"t": "basket_close", "pnl": 39.33, "leg_pnls": [1.29, 7.07, 0.35, 9.11, 6.15, 14.71, 0.65], "eq": 455.05, "time_s": 1789581600}
+{"t": "exit", "basket": 15, "why": "LIMIT_ARM", "time_s": 1789581600, "pnl": 39.33}
+{"t": "open", "leg": 59, "time_s": 1789581660}
+{"t": "open", "leg": 60, "time_s": 1789581720}
+{"t": "open", "leg": 61, "time_s": 1789582080}
+{"t": "open", "leg": 62, "time_s": 1789582260}
+{"t": "basket_close", "pnl": 43.42, "leg_pnls": [2.1, 15.74, 26.24, -0.67], "eq": 498.47, "time_s": 1789582260}
+{"t": "exit", "basket": 16, "why": "LIMIT_ARM", "time_s": 1789582260, "pnl": 43.42}
+{"t": "open", "leg": 63, "time_s": 1789582320}
+{"t": "exit", "basket": 17, "why": "Natural_Exit", "time_s": 1789582620, "pnl": 4.96}
+{"t": "basket_close", "pnl": 4.96, "leg_pnls": [4.96], "eq": 503.43, "time_s": 1789582620}
+{"t": "open", "leg": 64, "time_s": 1789582920}
+{"t": "open", "leg": 65, "time_s": 1789583400}
+{"t": "open", "leg": 66, "time_s": 1789583400}
+{"t": "exit", "basket": 18, "why": "Natural_Exit", "time_s": 1789583400, "pnl": 1.84}
+{"t": "exit", "basket": 18, "why": "Natural_Exit", "time_s": 1789583400, "pnl": 8.59}
+{"t": "open", "leg": 67, "time_s": 1789583460}
+{"t": "exit", "basket": 18, "why": "Natural_Exit", "time_s": 1789583460, "pnl": 4.2}
+{"t": "basket_close", "pnl": 29.58, "leg_pnls": [1.84, 8.59, 4.2, 14.95], "eq": 533.01, "time_s": 1789583520}
+{"t": "exit", "basket": 18, "why": "LIMIT_ARM", "time_s": 1789583520, "pnl": 29.58}
+{"t": "open", "leg": 68, "time_s": 1789583580}
+{"t": "exit", "basket": 19, "why": "Natural_Exit", "time_s": 1789583580, "pnl": 2.83}
+{"t": "basket_close", "pnl": 2.83, "leg_pnls": [2.83], "eq": 535.84, "time_s": 1789583580}
+{"t": "open", "leg": 69, "time_s": 1789583640}
+{"t": "open", "leg": 70, "time_s": 1789583640}
+{"t": "exit", "basket": 20, "why": "Natural_Exit", "time_s": 1789583640, "pnl": 6.16}
+{"t": "basket_close", "pnl": 15.1, "leg_pnls": [6.16, 8.94], "eq": 550.93, "time_s": 1789583700}
+{"t": "exit", "basket": 20, "why": "LIMIT_ARM", "time_s": 1789583700, "pnl": 15.1}
+{"t": "open", "leg": 71, "time_s": 1789583760}
+{"t": "exit", "basket": 21, "why": "Natural_Exit", "time_s": 1789583820, "pnl": 3.26}
+{"t": "basket_close", "pnl": 3.26, "leg_pnls": [3.26], "eq": 554.19, "time_s": 1789583820}
+{"t": "open", "leg": 72, "time_s": 1789613520}
+{"t": "exit", "basket": 22, "why": "Natural_Exit", "time_s": 1789614480, "pnl": 4.35}
+{"t": "basket_close", "pnl": 4.35, "leg_pnls": [4.35], "eq": 558.54, "time_s": 1789614480}
+{"t": "open", "leg": 73, "time_s": 1789622640}
+{"t": "open", "leg": 74, "time_s": 1789623060}
+{"t": "exit", "basket": 23, "why": "Natural_Exit", "time_s": 1789623060, "pnl": 4.47}
+{"t": "exit", "basket": 23, "why": "Natural_Exit", "time_s": 1789623600, "pnl": 4.57}
+{"t": "basket_close", "pnl": 9.04, "leg_pnls": [4.47, 4.57], "eq": 567.58, "time_s": 1789623600}
+{"t": "open", "leg": 75, "time_s": 1789642860}
+{"t": "open", "leg": 76, "time_s": 1789643400}
+{"t": "basket_close", "pnl": 18.27, "leg_pnls": [0.39, 17.88], "eq": 585.85, "time_s": 1789643940}
+{"t": "exit", "basket": 24, "why": "LIMIT_ARM", "time_s": 1789643940, "pnl": 18.27}
+{"t": "open", "leg": 77, "time_s": 1789646160}
+{"t": "open", "leg": 78, "time_s": 1789646280}
+{"t": "open", "leg": 79, "time_s": 1789647300}
+{"t": "open", "leg": 80, "time_s": 1789647540}
+{"t": "open", "leg": 81, "time_s": 1789647720}
+{"t": "open", "leg": 82, "time_s": 1789648080}
+{"t": "basket_close", "pnl": 172.48, "leg_pnls": [-37.37, -46.1, -20.42, 15.87, 68.61, 191.89], "eq": 758.34, "time_s": 1789649040}
+{"t": "exit", "basket": 25, "why": "LIMIT_ARM", "time_s": 1789649040, "pnl": 172.48}
+{"t": "open", "leg": 83, "time_s": 1789656960}
+{"t": "open", "leg": 84, "time_s": 1789658040}
+{"t": "open", "leg": 85, "time_s": 1789660380}
+{"t": "open", "leg": 86, "time_s": 1789669800}
+{"t": "basket_close", "pnl": 21.42, "leg_pnls": [0.94, 7.43, 13.4, -0.35], "eq": 779.76, "time_s": 1789669800}
+{"t": "exit", "basket": 26, "why": "LIMIT_ARM", "time_s": 1789669800, "pnl": 21.42}
+{"t": "open", "leg": 87, "time_s": 1789672860}
+{"t": "basket_close", "pnl": 4.91, "leg_pnls": [4.91], "eq": 784.67, "time_s": 1789673340}
+{"t": "exit", "basket": 27, "why": "LIMIT_ARM", "time_s": 1789673340, "pnl": 4.91}
+{"t": "open", "leg": 88, "time_s": 1789691040}
+{"t": "exit", "basket": 28, "why": "Natural_Exit", "time_s": 1789695180, "pnl": 1.16}
+{"t": "basket_close", "pnl": 1.16, "leg_pnls": [1.16], "eq": 785.83, "time_s": 1789695180}
+{"t": "open", "leg": 89, "time_s": 1789701480}
+{"t": "open", "leg": 90, "time_s": 1789702380}
+{"t": "exit", "basket": 29, "why": "Natural_Exit", "time_s": 1789702380, "pnl": 4.49}
+{"t": "open", "leg": 91, "time_s": 1789702500}
+{"t": "exit", "basket": 29, "why": "Natural_Exit", "time_s": 1789702500, "pnl": 4.49}
+{"t": "open", "leg": 92, "time_s": 1789702920}
+{"t": "exit", "basket": 29, "why": "Natural_Exit", "time_s": 1789702920, "pnl": 4.39}
+{"t": "open", "leg": 93, "time_s": 1789706520}
+{"t": "exit", "basket": 29, "why": "Natural_Exit", "time_s": 1789706520, "pnl": 4.05}
+{"t": "exit", "basket": 29, "why": "Natural_Exit", "time_s": 1789707600, "pnl": 4.6}
+{"t": "basket_close", "pnl": 22.02, "leg_pnls": [4.49, 4.49, 4.39, 4.05, 4.6], "eq": 807.85, "time_s": 1789707600}
+{"t": "open", "leg": 94, "time_s": 1789941900}
+{"t": "open", "leg": 95, "time_s": 1789944600}
+{"t": "open", "leg": 96, "time_s": 1789948920}
+{"t": "open", "leg": 97, "time_s": 1789949760}
+{"t": "exit", "basket": 30, "why": "Natural_Exit", "time_s": 1789951200, "pnl": -6.96}
+{"t": "exit", "basket": 30, "why": "Natural_Exit", "time_s": 1789951200, "pnl": 0.51}
+{"t": "exit", "basket": 30, "why": "Natural_Exit", "time_s": 1789951200, "pnl": 6.74}
+{"t": "exit", "basket": 30, "why": "Natural_Exit", "time_s": 1789951200, "pnl": 13.87}
+{"t": "basket_close", "pnl": 14.16, "leg_pnls": [-6.96, 0.51, 6.74, 13.87], "eq": 822.01, "time_s": 1789951200}
+{"t": "open", "leg": 98, "time_s": 1789971600}
+{"t": "open", "leg": 99, "time_s": 1789974360}
+{"t": "exit", "basket": 31, "why": "Natural_Exit", "time_s": 1789974360, "pnl": 4.71}
+{"t": "open", "leg": 100, "time_s": 1789974720}
+{"t": "open", "leg": 101, "time_s": 1789979580}
+{"t": "exit", "basket": 31, "why": "Natural_Exit", "time_s": 1789979580, "pnl": 0.42}
+{"t": "exit", "basket": 31, "why": "Natural_Exit", "time_s": 1789979580, "pnl": 8.21}
+{"t": "open", "leg": 102, "time_s": 1789983000}
+{"t": "open", "leg": 103, "time_s": 1789985700}
+{"t": "exit", "basket": 31, "why": "Natural_Exit", "time_s": 1789985700, "pnl": 0.24}
+{"t": "exit", "basket": 31, "why": "Natural_Exit", "time_s": 1789985700, "pnl": 9.18}
+{"t": "open", "leg": 104, "time_s": 1789986900}
+{"t": "open", "leg": 105, "time_s": 1789988400}
+{"t": "open", "leg": 106, "time_s": 1789989540}
+{"t": "exit", "basket": 31, "why": "Natural_Exit", "time_s": 1789989540, "pnl": -2.16}
+{"t": "exit", "basket": 31, "why": "Natural_Exit", "time_s": 1789989540, "pnl": 4.44}
+{"t": "exit", "basket": 31, "why": "Natural_Exit", "time_s": 1789989540, "pnl": 11.26}
+{"t": "exit", "basket": 31, "why": "Natural_Exit", "time_s": 1789990560, "pnl": 4.56}
+{"t": "basket_close", "pnl": 40.86, "leg_pnls": [4.71, 0.42, 8.21, 0.24, 9.18, -2.16, 4.44, 11.26, 4.56], "eq": 862.87, "time_s": 1789990560}
+{"t": "open", "leg": 107, "time_s": 1789993500}
+{"t": "open", "leg": 108, "time_s": 1789994640}
+{"t": "exit", "basket": 32, "why": "Natural_Exit", "time_s": 1789994640, "pnl": 4.18}
+{"t": "open", "leg": 109, "time_s": 1789994820}
+{"t": "exit", "basket": 32, "why": "Natural_Exit", "time_s": 1789996980, "pnl": 1.2}
+{"t": "exit", "basket": 32, "why": "Natural_Exit", "time_s": 1789996980, "pnl": 8.39}
+{"t": "basket_close", "pnl": 13.77, "leg_pnls": [4.18, 1.2, 8.39], "eq": 876.64, "time_s": 1789996980}
+{"t": "open", "leg": 110, "time_s": 1789997040}
+{"t": "open", "leg": 111, "time_s": 1789997520}
+{"t": "open", "leg": 112, "time_s": 1789998900}
+{"t": "open", "leg": 113, "time_s": 1789999380}
+{"t": "open", "leg": 114, "time_s": 1789999440}
+{"t": "open", "leg": 115, "time_s": 1790003160}
+{"t": "exit", "basket": 33, "why": "Natural_Exit", "time_s": 1790003160, "pnl": -17.47}
+{"t": "exit", "basket": 33, "why": "Natural_Exit", "time_s": 1790003160, "pnl": -7.25}
+{"t": "exit", "basket": 33, "why": "Natural_Exit", "time_s": 1790003160, "pnl": 0.45}
+{"t": "exit", "basket": 33, "why": "Natural_Exit", "time_s": 1790003160, "pnl": 8.22}
+{"t": "exit", "basket": 33, "why": "Natural_Exit", "time_s": 1790003160, "pnl": 41.0}
+{"t": "open", "leg": 116, "time_s": 1790004240}
+{"t": "exit", "basket": 33, "why": "Natural_Exit", "time_s": 1790004240, "pnl": 4.27}
+{"t": "open", "leg": 117, "time_s": 1790007540}
+{"t": "exit", "basket": 33, "why": "Natural_Exit", "time_s": 1790007540, "pnl": 4.39}
+{"t": "open", "leg": 118, "time_s": 1790007960}
+{"t": "open", "leg": 119, "time_s": 1790011200}
+{"t": "open", "leg": 120, "time_s": 1790015520}
+{"t": "exit", "basket": 33, "why": "Natural_Exit", "time_s": 1790015580, "pnl": -0.86}
+{"t": "basket_close", "pnl": 49.76, "leg_pnls": [-17.47, -7.25, 0.45, 8.22, 41.0, 4.27, 4.39, -0.86, -1.71, 5.81, 12.91], "eq": 926.39, "time_s": 1790030700}
+{"t": "exit", "basket": 33, "why": "LIMIT_ARM", "time_s": 1790030700, "pnl": 49.76}
+{"t": "open", "leg": 121, "time_s": 1790050620}
+{"t": "open", "leg": 122, "time_s": 1790052780}
+{"t": "open", "leg": 123, "time_s": 1790053740}
+{"t": "open", "leg": 124, "time_s": 1790054460}
+{"t": "exit", "basket": 34, "why": "Natural_Exit", "time_s": 1790054460, "pnl": 0.07}
+{"t": "exit", "basket": 34, "why": "Natural_Exit", "time_s": 1790054460, "pnl": 4.74}
+{"t": "exit", "basket": 34, "why": "Natural_Exit", "time_s": 1790054460, "pnl": 9.21}
+{"t": "open", "leg": 125, "time_s": 1790054580}
+{"t": "exit", "basket": 34, "why": "Natural_Exit", "time_s": 1790054580, "pnl": 4.64}
+{"t": "exit", "basket": 34, "why": "Natural_Exit", "time_s": 1790054760, "pnl": 4.54}
+{"t": "basket_close", "pnl": 23.2, "leg_pnls": [0.07, 4.74, 9.21, 4.64, 4.54], "eq": 949.59, "time_s": 1790054760}
+{"t": "open", "leg": 126, "time_s": 1790062380}
+{"t": "basket_close", "pnl": 11.65, "leg_pnls": [11.65], "eq": 961.24, "time_s": 1790063160}
+{"t": "exit", "basket": 35, "why": "LIMIT_ARM", "time_s": 1790063160, "pnl": 11.65}
+{"t": "open", "leg": 127, "time_s": 1790063520}
+{"t": "basket_close", "pnl": 9.8, "leg_pnls": [9.8], "eq": 971.04, "time_s": 1790064420}
+{"t": "exit", "basket": 36, "why": "LIMIT_ARM", "time_s": 1790064420, "pnl": 9.8}
+{"t": "open", "leg": 128, "time_s": 1790065860}
+{"t": "open", "leg": 129, "time_s": 1790066040}
+{"t": "basket_close", "pnl": 45.24, "leg_pnls": [18.56, 26.68], "eq": 1016.28, "time_s": 1790066100}
+{"t": "exit", "basket": 37, "why": "LIMIT_ARM", "time_s": 1790066100, "pnl": 45.24}
+{"t": "open", "leg": 130, "time_s": 1790066340}
+{"t": "basket_close", "pnl": 6.74, "leg_pnls": [6.74], "eq": 1023.03, "time_s": 1790066460}
+{"t": "exit", "basket": 38, "why": "LIMIT_ARM", "time_s": 1790066460, "pnl": 6.74}
+{"t": "open", "leg": 131, "time_s": 1790066580}
+{"t": "open", "leg": 132, "time_s": 1790066820}
+{"t": "open", "leg": 133, "time_s": 1790066940}
+{"t": "exit", "basket": 39, "why": "Natural_Exit", "time_s": 1790066940, "pnl": 2.82}
+{"t": "exit", "basket": 39, "why": "Natural_Exit", "time_s": 1790066940, "pnl": 6.07}
+{"t": "open", "leg": 134, "time_s": 1790067060}
+{"t": "exit", "basket": 39, "why": "Natural_Exit", "time_s": 1790067060, "pnl": 4.67}
+{"t": "open", "leg": 135, "time_s": 1790067360}
+{"t": "exit", "basket": 39, "why": "Natural_Exit", "time_s": 1790067360, "pnl": 4.29}
+{"t": "open", "leg": 136, "time_s": 1790067540}
+{"t": "open", "leg": 137, "time_s": 1790067780}
+{"t": "open", "leg": 138, "time_s": 1790067840}
+{"t": "open", "leg": 139, "time_s": 1790069760}
+{"t": "open", "leg": 140, "time_s": 1790070720}
+{"t": "basket_close", "pnl": 52.35, "leg_pnls": [2.82, 6.07, 4.67, 4.29, -6.44, -1.6, 3.99, 9.32, 30.25, -1.04], "eq": 1075.38, "time_s": 1790070720}
+{"t": "exit", "basket": 39, "why": "LIMIT_ARM", "time_s": 1790070720, "pnl": 52.35}
+{"t": "open", "leg": 141, "time_s": 1790070780}
+{"t": "open", "leg": 142, "time_s": 1790070960}
+{"t": "open", "leg": 143, "time_s": 1790070960}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790070960, "pnl": 1.4}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790070960, "pnl": 8.03}
+{"t": "open", "leg": 144, "time_s": 1790072580}
+{"t": "open", "leg": 145, "time_s": 1790074680}
+{"t": "open", "leg": 146, "time_s": 1790074860}
+{"t": "open", "leg": 147, "time_s": 1790075280}
+{"t": "open", "leg": 148, "time_s": 1790075400}
+{"t": "open", "leg": 149, "time_s": 1790078520}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790078520, "pnl": -9.47}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790078520, "pnl": -5.11}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790078520, "pnl": -0.61}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790078520, "pnl": 4.15}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790078520, "pnl": 16.88}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790078520, "pnl": 24.26}
+{"t": "open", "leg": 150, "time_s": 1790079600}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790079600, "pnl": 4.59}
+{"t": "open", "leg": 151, "time_s": 1790079780}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790079780, "pnl": 4.39}
+{"t": "open", "leg": 152, "time_s": 1790079960}
+{"t": "open", "leg": 153, "time_s": 1790080260}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790080260, "pnl": 0.61}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790080260, "pnl": 8.31}
+{"t": "open", "leg": 154, "time_s": 1790081040}
+{"t": "open", "leg": 155, "time_s": 1790081100}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790082960, "pnl": -0.97}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790082960, "pnl": 5.59}
+{"t": "exit", "basket": 40, "why": "Natural_Exit", "time_s": 1790082960, "pnl": 9.46}
+{"t": "basket_close", "pnl": 71.51, "leg_pnls": [1.4, 8.03, -9.47, -5.11, -0.61, 4.15, 16.88, 24.26, 4.59, 4.39, 0.61, 8.31, -0.97, 5.59, 9.46], "eq": 1146.89, "time_s": 1790082960}
+{"t": "open", "leg": 156, "time_s": 1790085360}
+{"t": "exit", "basket": 41, "why": "Natural_Exit", "time_s": 1790085480, "pnl": 4.81}
+{"t": "basket_close", "pnl": 4.81, "leg_pnls": [4.81], "eq": 1151.7, "time_s": 1790085480}
+{"t": "open", "leg": 157, "time_s": 1790086740}
+{"t": "open", "leg": 158, "time_s": 1790087700}
+{"t": "exit", "basket": 42, "why": "Natural_Exit", "time_s": 1790087940, "pnl": 1.23}
+{"t": "exit", "basket": 42, "why": "Natural_Exit", "time_s": 1790087940, "pnl": 8.33}
+{"t": "basket_close", "pnl": 9.56, "leg_pnls": [1.23, 8.33], "eq": 1161.26, "time_s": 1790087940}
+{"t": "open", "leg": 159, "time_s": 1790105520}
+{"t": "open", "leg": 160, "time_s": 1790105700}
+{"t": "basket_close", "pnl": 107.69, "leg_pnls": [25.3, 82.39], "eq": 1268.95, "time_s": 1790107500}
+{"t": "exit", "basket": 43, "why": "LIMIT_ARM", "time_s": 1790107500, "pnl": 107.69}
+{"t": "open", "leg": 161, "time_s": 1790125500}
+{"t": "open", "leg": 162, "time_s": 1790126220}
+{"t": "exit", "basket": 44, "why": "Natural_Exit", "time_s": 1790126220, "pnl": 4.31}
+{"t": "exit", "basket": 44, "why": "Natural_Exit", "time_s": 1790127060, "pnl": 4.52}
+{"t": "basket_close", "pnl": 8.83, "leg_pnls": [4.31, 4.52], "eq": 1277.78, "time_s": 1790127060}
+{"t": "open", "leg": 163, "time_s": 1790127120}
+{"t": "open", "leg": 164, "time_s": 1790127600}
+{"t": "exit", "basket": 45, "why": "Natural_Exit", "time_s": 1790128980, "pnl": 2.61}
+{"t": "exit", "basket": 45, "why": "Natural_Exit", "time_s": 1790128980, "pnl": 6.17}
+{"t": "basket_close", "pnl": 8.78, "leg_pnls": [2.61, 6.17], "eq": 1286.56, "time_s": 1790128980}
+{"t": "open", "leg": 165, "time_s": 1790129040}
+{"t": "open", "leg": 166, "time_s": 1790131140}
+{"t": "exit", "basket": 46, "why": "Natural_Exit", "time_s": 1790131200, "pnl": 3.79}
+{"t": "open", "leg": 167, "time_s": 1790133180}
+{"t": "open", "leg": 168, "time_s": 1790135340}
+{"t": "open", "leg": 169, "time_s": 1790137140}
+{"t": "open", "leg": 170, "time_s": 1790141880}
+{"t": "exit", "basket": 46, "why": "Natural_Exit", "time_s": 1790141880, "pnl": -1.79}
+{"t": "exit", "basket": 46, "why": "Natural_Exit", "time_s": 1790141880, "pnl": 2.48}
+{"t": "exit", "basket": 46, "why": "Natural_Exit", "time_s": 1790141880, "pnl": 6.57}
+{"t": "exit", "basket": 46, "why": "Natural_Exit", "time_s": 1790141880, "pnl": 11.16}
+{"t": "open", "leg": 171, "time_s": 1790142180}
+{"t": "exit", "basket": 46, "why": "Natural_Exit", "time_s": 1790142180, "pnl": 4.44}
+{"t": "open", "leg": 172, "time_s": 1790142960}
+{"t": "open", "leg": 173, "time_s": 1790144460}
+{"t": "exit", "basket": 46, "why": "Natural_Exit", "time_s": 1790144460, "pnl": 1.92}
+{"t": "exit", "basket": 46, "why": "Natural_Exit", "time_s": 1790144460, "pnl": 7.29}
+{"t": "open", "leg": 174, "time_s": 1790144700}
+{"t": "open", "leg": 175, "time_s": 1790146020}
+{"t": "basket_close", "pnl": 50.77, "leg_pnls": [3.79, -1.79, 2.48, 6.57, 11.16, 4.44, 1.92, 7.29, 0.83, 4.91, 9.17], "eq": 1337.33, "time_s": 1790147520}
+{"t": "exit", "basket": 46, "why": "LIMIT_ARM", "time_s": 1790147520, "pnl": 50.77}
+{"t": "open", "leg": 176, "time_s": 1790152980}
+{"t": "open", "leg": 177, "time_s": 1790156820}
+{"t": "open", "leg": 178, "time_s": 1790162580}
+{"t": "open", "leg": 179, "time_s": 1790163000}
+{"t": "open", "leg": 180, "time_s": 1790163480}
+{"t": "basket_close", "pnl": 43.12, "leg_pnls": [-5.32, -0.46, 4.82, 17.38, 26.7], "eq": 1380.45, "time_s": 1790164800}
+{"t": "exit", "basket": 47, "why": "LIMIT_ARM", "time_s": 1790164800, "pnl": 43.12}
+{"t": "open", "leg": 181, "time_s": 1790165100}
+{"t": "open", "leg": 182, "time_s": 1790166660}
+{"t": "open", "leg": 183, "time_s": 1790167080}
+{"t": "open", "leg": 184, "time_s": 1790169060}
+{"t": "open", "leg": 185, "time_s": 1790170140}
+{"t": "exit", "basket": 48, "why": "Natural_Exit", "time_s": 1790170140, "pnl": -3.0}
+{"t": "exit", "basket": 48, "why": "Natural_Exit", "time_s": 1790170140, "pnl": 1.24}
+{"t": "exit", "basket": 48, "why": "Natural_Exit", "time_s": 1790170140, "pnl": 6.67}
+{"t": "exit", "basket": 48, "why": "Natural_Exit", "time_s": 1790170140, "pnl": 11.83}
+{"t": "open", "leg": 186, "time_s": 1790170200}
+{"t": "open", "leg": 187, "time_s": 1790170380}
+{"t": "open", "leg": 188, "time_s": 1790170980}
+{"t": "open", "leg": 189, "time_s": 1790171640}
+{"t": "open", "leg": 190, "time_s": 1790173200}
+{"t": "basket_close", "pnl": 63.97, "leg_pnls": [-3.0, 1.24, 6.67, 11.83, -14.39, -10.39, -5.36, 9.69, 29.66, 38.02], "eq": 1444.42, "time_s": 1790175180}
+{"t": "exit", "basket": 48, "why": "LIMIT_ARM", "time_s": 1790175180, "pnl": 63.97}
+{"t": "open", "leg": 191, "time_s": 1790175420}
+{"t": "open", "leg": 192, "time_s": 1790175900}
+{"t": "open", "leg": 193, "time_s": 1790177400}
+{"t": "open", "leg": 194, "time_s": 1790178060}
+{"t": "open", "leg": 195, "time_s": 1790186280}
+{"t": "exit", "basket": 49, "why": "Natural_Exit", "time_s": 1790186280, "pnl": -2.93}
+{"t": "exit", "basket": 49, "why": "Natural_Exit", "time_s": 1790186280, "pnl": 1.21}
+{"t": "exit", "basket": 49, "why": "Natural_Exit", "time_s": 1790186280, "pnl": 8.08}
+{"t": "exit", "basket": 49, "why": "Natural_Exit", "time_s": 1790186280, "pnl": 12.28}
+{"t": "open", "leg": 196, "time_s": 1790187900}
+{"t": "open", "leg": 197, "time_s": 1790192280}
+{"t": "basket_close", "pnl": 33.49, "leg_pnls": [-2.93, 1.21, 8.08, 12.28, 0.0, 4.46, 10.39], "eq": 1477.91, "time_s": 1790200980}
+{"t": "exit", "basket": 49, "why": "LIMIT_ARM", "time_s": 1790200980, "pnl": 33.49}
+{"t": "open", "leg": 198, "time_s": 1790201040}
+{"t": "open", "leg": 199, "time_s": 1790201580}
+{"t": "exit", "basket": 50, "why": "Natural_Exit", "time_s": 1790210760, "pnl": 1.7}
+{"t": "exit", "basket": 50, "why": "Natural_Exit", "time_s": 1790210760, "pnl": 7.21}
+{"t": "basket_close", "pnl": 8.91, "leg_pnls": [1.7, 7.21], "eq": 1486.82, "time_s": 1790210760}
+{"t": "open", "leg": 200, "time_s": 1790248620}
+{"t": "open", "leg": 201, "time_s": 1790248860}
+{"t": "exit", "basket": 51, "why": "Natural_Exit", "time_s": 1790257260, "pnl": -10.3}
+{"t": "exit", "basket": 51, "why": "Natural_Exit", "time_s": 1790257260, "pnl": -3.69}
+{"t": "basket_close", "pnl": -13.99, "leg_pnls": [-10.3, -3.69], "eq": 1472.83, "time_s": 1790257260}
+{"t": "open", "leg": 202, "time_s": 1790550060}
+{"t": "basket_close", "pnl": 5.62, "leg_pnls": [5.62], "eq": 1478.45, "time_s": 1790550240}
+{"t": "exit", "basket": 52, "why": "LIMIT_ARM", "time_s": 1790550240, "pnl": 5.62}
+{"t": "open", "leg": 203, "time_s": 1790554980}
+{"t": "open", "leg": 204, "time_s": 1790555460}
+{"t": "open", "leg": 205, "time_s": 1790555580}
+{"t": "open", "leg": 206, "time_s": 1790556900}
+{"t": "open", "leg": 207, "time_s": 1790557320}
+{"t": "open", "leg": 208, "time_s": 1790559360}
+{"t": "open", "leg": 209, "time_s": 1790559600}
+{"t": "open", "leg": 210, "time_s": 1790563560}
+{"t": "open", "leg": 211, "time_s": 1790563920}
+{"t": "open", "leg": 212, "time_s": 1790564160}
+{"t": "open", "leg": 213, "time_s": 1790572080}
+{"t": "open", "leg": 214, "time_s": 1790572980}
+{"t": "open", "leg": 215, "time_s": 1790574000}
+{"t": "open", "leg": 216, "time_s": 1790575260}
+{"t": "open", "leg": 217, "time_s": 1790576880}
+{"t": "open", "leg": 218, "time_s": 1790578560}
+{"t": "basket_close", "pnl": -15449.68, "leg_pnls": [-215.74, -189.5, -358.64, -345.96, -456.78, -419.64, -722.59, -680.35, -1020.96, -920.7, -1397.1, -1240.5, -1873.74, -1605.48, -2315.07, -1686.93], "eq": -13971.23, "time_s": 1790584140}
+{"t": "kill", "why": "DD_KILL -15466", "time_s": 1790584140}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -172.78}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -146.54}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -272.72}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -260.04}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -327.9}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -290.76}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -486.31}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -444.07}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -634.32}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -534.6}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -763.2}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -607.2}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -797.13}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -536.52}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": -505.47}
+{"t": "exit", "basket": 53, "why": "Natural_Exit", "time_s": 1790584140, "pnl": 107.88}
+{"t": "basket_close", "pnl": -6671.68, "leg_pnls": [-172.78, -146.54, -272.72, -260.04, -327.9, -290.76, -486.31, -444.07, -634.32, -534.6, -763.2, -607.2, -797.13, -536.52, -505.47, 107.88], "eq": -20642.91, "time_s": 1790584140}

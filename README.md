@@ -46,10 +46,71 @@ trade-mcp/
 │   └── bridge/          # سرور سوکت + کلاینت + بک‌اند mock
 ├── mt5-connector/
 │   └── TradeMCPConnector.mq5   # اکسپرت متاتریدر
-├── docs/                # نصب، OpenCode، معماری، پروتکل
+├── docs/                # نصب، OpenCode، معماری، پروتکل + گزارش ممیزی استاپ امیر
+├── scripts/amir_stop_loss_auditor.py   # موتور تشخیصی ۶۰-فیچر استاپ/تایمزون/پیوت
+├── scripts/optimized_sl_engine.py      # موتور استاپ مستقل V2.1 (فراکتال تأییدشده علّی + دو سقف)
+├── scripts/portfolio_risk_engine_v3.py # موتور ریسک پورتفولیو V3 (بدون Hard SL، ماتریس ۵۴تایی)
+├── scripts/basket_auditor.py           # ممیزی تشخیصی سبدهای Amir (بدون سیگنال/استاپ)
+├── scripts/entry_shadow_replay.py      # فیچرهای علّی ورود + Cohort + Walk-Forward
+├── scripts/amir_optimized_risk_engine.py       # موتور سبد/TP/Tail ارسالی کاربر (منطق verbatim)
+├── scripts/amir_optimized_engine_backtest.py   # ریپلی علّی آن روی دیتای Amir + Optimized
+├── scripts/independent_exit_engine.py        # ۴ فاز مستقل خروج + شبکهٔ ۳۴٬۵۶۰ ترکیبه (رد)
+├── docs/INDEPENDENT-EXIT-ENGINE-FA.md       # نتیجهٔ صادقانهٔ مستقل خروج
+├── forward_test/                           # PREREGISTRATION v1.0 + shadow + Monte Carlo (STOP)
+└── docs/FORWARD-TEST-PREREG-FA.md          # گزارش پیش‌ثبت، هش‌ها و حكم توقف
+├── ReportHistory-amir.csv + history/   # دیتای واقعی ۳٬۱۵۶ معامله + کندل M1 (Sep–Dec 2026)
+├── results/             # خروجی CSV/JSON کامل ممیزی و بک‌تست استاپ (تک‌تک معاملات)
 ├── examples/opencode.jsonc
-└── tests/               # ۴۱ تست، کامل آفلاین
+└── tests/               # ۹۷ تست، کامل آفلاین
 ```
+
+## ممیزی استاپ‌های امیر (Diagnostic Engine)
+
+برای راستی‌آزمایی فرضیات برنچ‌های قبلی روی دیتای واقعی (`ReportHistory-amir.csv` + `history/`):
+
+```bash
+pip install pandas numpy
+python3 scripts/amir_stop_loss_auditor.py                 # گزارش کامل فارسی
+python3 scripts/amir_stop_loss_auditor.py --mode mock     # تست ساختگی
+python3 scripts/amir_stop_loss_auditor.py --out-dir results
+```
+
+نتیجهٔ خلاصه: **۰/۳٬۱۵۶ معامله دارای S/L** (خروج ۷۹٫۹٪ سبدی هم‌زمان)، آفست بروکر **UTC+3 (سپ–اکت) / UTC+2 (نو–دس)** با تطابق **۱۰۰٪ ماهانه**، و **۰ مورد Stop Hunt واقعی**.
+جزئیات و جداول: [docs/AMIR-STOP-LOSS-AUDIT-FA.md](docs/AMIR-STOP-LOSS-AUDIT-FA.md).
+
+موتور استاپ مستقل ۳ لایه (پیوت M15 علّی + سقف ریسک کالیبره + استاپ زمانی ۴۵ دقیقه):
+
+```bash
+python3 scripts/optimized_sl_engine.py --calibrate
+python3 scripts/optimized_sl_engine.py --max-risk 170 --time-limit 45 --spread-pips 3
+```
+
+نتیجهٔ علّی V1: سقف ۶۵ پیپ ۶۴٪ معاملات را قطع می‌کند (PF=1.56)؛ سقف کالیبرهٔ ۱۷۰ پیپ → PF=3.06. عدد PF=22.28 فراکتال V1 ناشی از باگ «استاپ سمت اشتباه» در ۳۴٫۹٪ معاملات بود.
+**V2.1 (فراکتال تأییدشدهٔ سمت‌درست + سقف ۱۷۰/۳۰۰ + ۴۵ دقیقه): PF=0.89 → آمادهٔ لایو نیست.**
+جزئیات: [docs/OPTIMIZED-SL-ENGINE-FA.md](docs/OPTIMIZED-SL-ENGINE-FA.md) و [docs/OPTIMIZED-SL-ENGINE-V2.1-FA.md](docs/OPTIMIZED-SL-ENGINE-V2.1-FA.md).
+
+**V3 (موتور ریسک پورتفولیو بدون Hard SL: توقف زمانی مشروط + سقف دراو سبد + سقف هم‌زمان):**
+```bash
+python3 scripts/portfolio_risk_engine_v3.py --time 45 --loss-threshold 40 --cap 3000 --max-concurrent 10
+python3 scripts/portfolio_risk_engine_v3.py --matrix --out-dir results/v3
+```
+نتیجهٔ صادقانه: بهترینِ ۵۴ ترکیب `PF=1.22 / +$14,414` و پیکربندی پیش‌بینی‌شده `PF=0.92 / -$5,167` — **هیچ‌کدام از Amir بدون S/L (`PF=1.91 / +$53,066`) بهتر نیست**؛ فیلتر Layer-4 و اتصال لایو اجرا نشدند.
+جزئیات: [docs/PORTFOLIO-RISK-ENGINE-V3-FA.md](docs/PORTFOLIO-RISK-ENGINE-V3-FA.md).
+
+**فاز تشخیصی بعدی (هر دو روش آزمایش شد):**
+```bash
+python3 scripts/basket_auditor.py        # ۱٬۲۳۵ سبد، ۱۰۰٪ تک‌جهته، ۹۸٫۱٪ برنده، خروج در +$9.5 شناور (AUC=0.977)
+python3 scripts/entry_shadow_replay.py   # Cohort + Walk-Forward؛ F1: +$54,946 / PF 2.13 / ۴/۴ ماه >1.66
+```
+سبدهای Amir **برداشت سود تک‌جهته**اند (نه حد ضرر)؛ تنها فیلتر ورود معتبر `~H1_aligned & n_same_dir_open>=1` است، با برتری متواضع و بدون مجوز لایو.
+جزئیات: [docs/BASKET-AUDIT-FA.md](docs/BASKET-AUDIT-FA.md) و [docs/ENTRY-SHADOW-REPLAY-FA.md](docs/ENTRY-SHADOW-REPLAY-FA.md).
+
+**تست موتور OptimizedRiskEngine ارسالی روی هر دو دیتا (Amir ۳٬۱۵۶ + GS-confirmed ۱٬۳۲۹):**
+```bash
+python3 scripts/amir_optimized_engine_backtest.py --sensitivity
+```
+Tail SL و پارامتر مردهٔ DD cap در هر دو دیتا مخرب/غیرفعال؛ Basket TP فقط روی کتاب بدون فیلتر Amir برنده است و با ورودی بهینهٔ GS معکوس می‌شود؛ تنها ترکیب پایدار `validated_f1` + خروج طبیعی است.
+جزئیات: [docs/AMIR-OPTIMIZED-ENGINE-FA.md](docs/AMIR-OPTIMIZED-ENGINE-FA.md).
 
 ## نصب سریع (۵ دقیقه)
 
@@ -205,7 +266,7 @@ Windows Python, no `MetaTrader5` pip package and no DLL mess under Wine.
 * Hard guard rails: trading off by default, max lot / max risk / max positions /
   max spread / symbol allow-list, 1R price-drift check, proposal expiry,
   stop-widening refused.
-* `--mock` backend and 41 offline tests so you can develop without MetaTrader.
+* `--mock` backend and 97 offline tests so you can develop without MetaTrader.
 * Works with OpenCode, Claude Desktop or any MCP client over stdio.
 
 Quick start: `python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/trade-mcp --mock doctor`

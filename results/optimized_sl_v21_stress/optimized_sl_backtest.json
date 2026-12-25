@@ -1,0 +1,53 @@
+{
+  "version": "V2.1",
+  "engine": {
+    "soft_cap_pips": 170.0,
+    "hard_cap_pips": 300.0,
+    "hard_atr_multiple": 4.0,
+    "time_limit_minutes": 45,
+    "min_profit_pips": 10.0,
+    "spread_pips": 3.5,
+    "slippage_pips": 0.5,
+    "commission_usd_per_lot": 30.0,
+    "confirmed_lag_bars": 2
+  },
+  "n_total": 3156,
+  "n_taken": 2870,
+  "no_trade_n": 286,
+  "net_usd": -7941.6,
+  "profit_factor": 0.78,
+  "win_rate_pct": 45.3,
+  "engine_loss_rate_pct": 54.7,
+  "level_touch_rate_pct": 42.5,
+  "engine_sl_exit_pct": 29.9,
+  "time_exit_pct": 20.6,
+  "soft_cap_pct": 10.6,
+  "hard_cap_pct": 34.4,
+  "max_drawdown_usd": -13236.98,
+  "monthly": {
+    "2026.09": {
+      "n": 522,
+      "net_usd": -247.16,
+      "profit_factor": 0.9,
+      "win_rate_pct": 48.3
+    },
+    "2026.10": {
+      "n": 779,
+      "net_usd": -830.01,
+      "profit_factor": 0.79,
+      "win_rate_pct": 45.3
+    },
+    "2026.11": {
+      "n": 923,
+      "net_usd": -2820.89,
+      "profit_factor": 0.65,
+      "win_rate_pct": 44.6
+    },
+    "2026.12": {
+      "n": 646,
+      "net_usd": -4043.54,
+      "profit_factor": 0.81,
+      "win_rate_pct": 43.7
+    }
+  }
+}

@@ -1,0 +1,1508 @@
+{
+  "manifest": {
+    "version": "entry_features_v1.0",
+    "causality": "all features from closed bars with bar_close <= entry_time; M15 fractals confirmed_close <= entry_time",
+    "outcome_columns_excluded_from_features": [
+      "amir_net",
+      "win",
+      "mfe_pips",
+      "mae_pips",
+      "hold_min",
+      "pnl_per_min"
+    ],
+    "missing_data_policy": "NaN -> No-Trade/Unknown (never 0)",
+    "cost_model": "spread 1.5 + slippage 0.5 = 2.0 pips * $10/pip/lot * lot; Amir pnl includes actual commission/swap"
+  },
+  "f1_sensitivity": {
+    "F1_base_counter_ge1": {
+      "n": 1565,
+      "net_usd": 54946.37,
+      "pf": 2.13,
+      "wr_pct": 66.8,
+      "expectancy_usd": 35.11,
+      "maxdd_usd": -7001.89
+    },
+    "crowded_ge2": {
+      "n": 1114,
+      "net_usd": 55301.37,
+      "pf": 2.21,
+      "wr_pct": 64.2,
+      "expectancy_usd": 49.64,
+      "maxdd_usd": -6902.38
+    },
+    "crowded_ge3": {
+      "n": 837,
+      "net_usd": 55528.93,
+      "pf": 2.27,
+      "wr_pct": 62.5,
+      "expectancy_usd": 66.34,
+      "maxdd_usd": -6811.37
+    },
+    "counter_only": {
+      "n": 2489,
+      "net_usd": 54517.36,
+      "pf": 2.04,
+      "wr_pct": 69.1,
+      "expectancy_usd": 21.9,
+      "maxdd_usd": -7108.0
+    },
+    "crowded_only": {
+      "n": 1951,
+      "net_usd": 54138.52,
+      "pf": 2.02,
+      "wr_pct": 66.7,
+      "expectancy_usd": 27.75,
+      "maxdd_usd": -7001.89
+    },
+    "counter_strict_close_lt_ema": {
+      "n": 1224,
+      "net_usd": 54432.53,
+      "pf": 2.29,
+      "wr_pct": 65.8,
+      "expectancy_usd": 44.47,
+      "maxdd_usd": -7001.89
+    },
+    "counter_with_atr_band": {
+      "n": 1503,
+      "net_usd": 54800.66,
+      "pf": 2.19,
+      "wr_pct": 67.1,
+      "expectancy_usd": 36.46,
+      "maxdd_usd": -7001.89
+    },
+    "F1_plus_m15_not_opposing": {
+      "n": 1036,
+      "net_usd": 8869.89,
+      "pf": 1.41,
+      "wr_pct": 66.5,
+      "expectancy_usd": 8.56,
+      "maxdd_usd": -3378.36
+    }
+  },
+  "n_trades": 3156,
+  "data_quality": {
+    "missing_features_pct": {
+      "H1_aligned": 0.0,
+      "H4_aligned": 0.0,
+      "m15_slope_pips": 0.0,
+      "atr_ratio": 0.0,
+      "dist_last_pivot_pips": 0.0,
+      "chase_5m_atr": 0.63,
+      "ret_60m_pips": 0.63
+    },
+    "causality_check": "all TF indices use bar_close <= entry_time; fractals use confirmed_close <= entry_time"
+  },
+  "no_filter_baseline": {
+    "n": 3156,
+    "net_usd": 53066.16,
+    "pf": 1.91,
+    "wr_pct": 68.9,
+    "expectancy_usd": 16.81,
+    "maxdd_usd": -7108.0
+  },
+  "cohorts": [
+    {
+      "cohort": "BUY",
+      "n": 2173,
+      "wr_pct": 67.6,
+      "mean_pnl": 19.36,
+      "median_pnl": 4.6,
+      "pf": 1.93,
+      "mfe_med": 58.7,
+      "mae_med": -87.2,
+      "hold_med_min": 54.5,
+      "share_gross_profit_pct": 78.3,
+      "share_gross_loss_pct": 77.5
+    },
+    {
+      "cohort": "SELL",
+      "n": 983,
+      "wr_pct": 71.9,
+      "mean_pnl": 11.2,
+      "median_pnl": 4.73,
+      "pf": 1.83,
+      "mfe_med": 29.5,
+      "mae_med": -45.6,
+      "hold_med_min": 44.9,
+      "share_gross_profit_pct": 21.7,
+      "share_gross_loss_pct": 22.5
+    },
+    {
+      "cohort": "H1_aligned",
+      "n": 667,
+      "wr_pct": 68.4,
+      "mean_pnl": -2.18,
+      "median_pnl": 4.56,
+      "pf": 0.77,
+      "mfe_med": 48.0,
+      "mae_med": -71.1,
+      "hold_med_min": 44.8,
+      "share_gross_profit_pct": 4.3,
+      "share_gross_loss_pct": 10.6
+    },
+    {
+      "cohort": "H1_counter",
+      "n": 2489,
+      "wr_pct": 69.1,
+      "mean_pnl": 21.9,
+      "median_pnl": 4.68,
+      "pf": 2.04,
+      "mfe_med": 52.6,
+      "mae_med": -73.5,
+      "hold_med_min": 53.0,
+      "share_gross_profit_pct": 95.7,
+      "share_gross_loss_pct": 89.4
+    },
+    {
+      "cohort": "H4_aligned",
+      "n": 636,
+      "wr_pct": 67.3,
+      "mean_pnl": 15.62,
+      "median_pnl": 4.59,
+      "pf": 1.98,
+      "mfe_med": 46.7,
+      "mae_med": -72.3,
+      "hold_med_min": 52.3,
+      "share_gross_profit_pct": 18.0,
+      "share_gross_loss_pct": 17.3
+    },
+    {
+      "cohort": "H4_counter",
+      "n": 2520,
+      "wr_pct": 69.3,
+      "mean_pnl": 17.11,
+      "median_pnl": 4.67,
+      "pf": 1.89,
+      "mfe_med": 53.0,
+      "mae_med": -73.5,
+      "hold_med_min": 50.5,
+      "share_gross_profit_pct": 82.0,
+      "share_gross_loss_pct": 82.7
+    },
+    {
+      "cohort": "chase_low",
+      "n": 1568,
+      "wr_pct": 65.5,
+      "mean_pnl": 26.73,
+      "median_pnl": 5.46,
+      "pf": 1.98,
+      "mfe_med": 66.4,
+      "mae_med": -99.2,
+      "hold_med_min": 74.1,
+      "share_gross_profit_pct": 75.8,
+      "share_gross_loss_pct": 73.0
+    },
+    {
+      "cohort": "chase_high",
+      "n": 1568,
+      "wr_pct": 72.4,
+      "mean_pnl": 7.16,
+      "median_pnl": 4.45,
+      "pf": 1.72,
+      "mfe_med": 41.5,
+      "mae_med": -50.1,
+      "hold_med_min": 28.6,
+      "share_gross_profit_pct": 24.1,
+      "share_gross_loss_pct": 26.7
+    },
+    {
+      "cohort": "atr_low",
+      "n": 1578,
+      "wr_pct": 70.7,
+      "mean_pnl": 17.59,
+      "median_pnl": 4.65,
+      "pf": 2.11,
+      "mfe_med": 50.6,
+      "mae_med": -70.7,
+      "hold_med_min": 58.3,
+      "share_gross_profit_pct": 47.2,
+      "share_gross_loss_pct": 42.5
+    },
+    {
+      "cohort": "atr_high",
+      "n": 1578,
+      "wr_pct": 67.1,
+      "mean_pnl": 16.04,
+      "median_pnl": 4.64,
+      "pf": 1.75,
+      "mfe_med": 53.0,
+      "mae_med": -74.6,
+      "hold_med_min": 44.2,
+      "share_gross_profit_pct": 52.8,
+      "share_gross_loss_pct": 57.5
+    },
+    {
+      "cohort": "solo_entry",
+      "n": 1205,
+      "wr_pct": 72.4,
+      "mean_pnl": -0.89,
+      "median_pnl": 4.15,
+      "pf": 0.8,
+      "mfe_med": 32.2,
+      "mae_med": -44.5,
+      "hold_med_min": 19.5,
+      "share_gross_profit_pct": 3.8,
+      "share_gross_loss_pct": 9.1
+    },
+    {
+      "cohort": "crowded_1plus",
+      "n": 1951,
+      "wr_pct": 66.7,
+      "mean_pnl": 27.75,
+      "median_pnl": 6.59,
+      "pf": 2.02,
+      "mfe_med": 70.7,
+      "mae_med": -96.2,
+      "hold_med_min": 77.4,
+      "share_gross_profit_pct": 96.2,
+      "share_gross_loss_pct": 90.9
+    },
+    {
+      "cohort": "crowded_3plus",
+      "n": 967,
+      "wr_pct": 63.2,
+      "mean_pnl": 57.36,
+      "median_pnl": 10.84,
+      "pf": 2.2,
+      "mfe_med": 91.2,
+      "mae_med": -131.1,
+      "hold_med_min": 111.9,
+      "share_gross_profit_pct": 91.1,
+      "share_gross_loss_pct": 78.9
+    },
+    {
+      "cohort": "before_maxDD_trough",
+      "n": 458,
+      "wr_pct": 70.5,
+      "mean_pnl": -8.8,
+      "median_pnl": 4.59,
+      "pf": 0.54,
+      "mfe_med": 49.7,
+      "mae_med": -69.1,
+      "hold_med_min": 49.2,
+      "share_gross_profit_pct": 4.3,
+      "share_gross_loss_pct": 15.0
+    },
+    {
+      "cohort": "after_maxDD_trough",
+      "n": 2698,
+      "wr_pct": 68.6,
+      "mean_pnl": 21.16,
+      "median_pnl": 4.68,
+      "pf": 2.15,
+      "mfe_med": 51.8,
+      "mae_med": -73.5,
+      "hold_med_min": 51.3,
+      "share_gross_profit_pct": 95.7,
+      "share_gross_loss_pct": 85.0
+    },
+    {
+      "cohort": "session_Asia",
+      "n": 1231,
+      "wr_pct": 67.2,
+      "mean_pnl": 2.76,
+      "median_pnl": 4.61,
+      "pf": 1.1,
+      "mfe_med": 51.0,
+      "mae_med": -70.8,
+      "hold_med_min": 47.0,
+      "share_gross_profit_pct": 34.3,
+      "share_gross_loss_pct": 59.5
+    },
+    {
+      "cohort": "session_London",
+      "n": 526,
+      "wr_pct": 73.4,
+      "mean_pnl": 60.06,
+      "median_pnl": 4.76,
+      "pf": 6.39,
+      "mfe_med": 53.9,
+      "mae_med": -70.8,
+      "hold_med_min": 76.9,
+      "share_gross_profit_pct": 33.5,
+      "share_gross_loss_pct": 10.0
+    },
+    {
+      "cohort": "session_NewYork",
+      "n": 1244,
+      "wr_pct": 68.5,
+      "mean_pnl": 11.45,
+      "median_pnl": 4.66,
+      "pf": 1.94,
+      "mfe_med": 52.4,
+      "mae_med": -75.7,
+      "hold_med_min": 46.4,
+      "share_gross_profit_pct": 26.3,
+      "share_gross_loss_pct": 25.8
+    },
+    {
+      "cohort": "session_LateNY",
+      "n": 155,
+      "wr_pct": 71.0,
+      "mean_pnl": 24.69,
+      "median_pnl": 4.62,
+      "pf": 2.4,
+      "mfe_med": 43.4,
+      "mae_med": -86.6,
+      "hold_med_min": 49.0,
+      "share_gross_profit_pct": 5.9,
+      "share_gross_loss_pct": 4.7
+    },
+    {
+      "cohort": "UTC_00_06",
+      "n": 1231,
+      "wr_pct": 67.2,
+      "mean_pnl": 2.76,
+      "median_pnl": 4.61,
+      "pf": 1.1,
+      "mfe_med": 51.0,
+      "mae_med": -70.8,
+      "hold_med_min": 47.0,
+      "share_gross_profit_pct": 34.3,
+      "share_gross_loss_pct": 59.5
+    },
+    {
+      "cohort": "UTC_07_11",
+      "n": 526,
+      "wr_pct": 73.4,
+      "mean_pnl": 60.06,
+      "median_pnl": 4.76,
+      "pf": 6.39,
+      "mfe_med": 53.9,
+      "mae_med": -70.8,
+      "hold_med_min": 76.9,
+      "share_gross_profit_pct": 33.5,
+      "share_gross_loss_pct": 10.0
+    },
+    {
+      "cohort": "UTC_12_17",
+      "n": 985,
+      "wr_pct": 69.2,
+      "mean_pnl": 13.65,
+      "median_pnl": 4.66,
+      "pf": 2.4,
+      "mfe_med": 53.2,
+      "mae_med": -74.2,
+      "hold_med_min": 41.0,
+      "share_gross_profit_pct": 20.6,
+      "share_gross_loss_pct": 16.4
+    },
+    {
+      "cohort": "UTC_18_23",
+      "n": 414,
+      "wr_pct": 67.6,
+      "mean_pnl": 11.19,
+      "median_pnl": 4.63,
+      "pf": 1.56,
+      "mfe_med": 48.0,
+      "mae_med": -83.8,
+      "hold_med_min": 64.2,
+      "share_gross_profit_pct": 11.6,
+      "share_gross_loss_pct": 14.1
+    }
+  ],
+  "walk_forward": {
+    "months": [
+      "2026.09",
+      "2026.10",
+      "2026.11",
+      "2026.12"
+    ],
+    "models": {
+      "A_regime": {
+        "fit_thresholds_Sep": {
+          "atr_lo": 0.743298611818331,
+          "atr_hi": 1.5024118741829506
+        },
+        "overall": {
+          "n": 330,
+          "net_usd": -588.64,
+          "pf": 0.75,
+          "wr_pct": 66.7,
+          "expectancy_usd": -1.78,
+          "maxdd_usd": -1219.04
+        },
+        "taken_only": {
+          "n": 330,
+          "net_usd": -588.64,
+          "pf": 0.75,
+          "wr_pct": 66.7,
+          "expectancy_usd": -1.78,
+          "maxdd_usd": -1219.04
+        },
+        "monthly": {
+          "2026.09": {
+            "n": 43,
+            "net_usd": -61.28,
+            "pf": 0.69,
+            "wr_pct": 65.1,
+            "expectancy_usd": -1.43,
+            "maxdd_usd": -101.3
+          },
+          "2026.10": {
+            "n": 97,
+            "net_usd": 199.88,
+            "pf": 1.9,
+            "wr_pct": 70.1,
+            "expectancy_usd": 2.06,
+            "maxdd_usd": -75.06
+          },
+          "2026.11": {
+            "n": 113,
+            "net_usd": -100.6,
+            "pf": 0.82,
+            "wr_pct": 65.5,
+            "expectancy_usd": -0.89,
+            "maxdd_usd": -292.86
+          },
+          "2026.12": {
+            "n": 77,
+            "net_usd": -626.64,
+            "pf": 0.54,
+            "wr_pct": 64.9,
+            "expectancy_usd": -8.14,
+            "maxdd_usd": -966.2
+          }
+        },
+        "expanding_folds": [
+          {
+            "fit": [
+              "2026.09"
+            ],
+            "eval": "2026.10",
+            "thresholds": {
+              "atr_lo": 0.743298611818331,
+              "atr_hi": 1.5024118741829506
+            },
+            "metrics": {
+              "n": 97,
+              "net_usd": 199.88,
+              "pf": 1.9,
+              "wr_pct": 70.1,
+              "expectancy_usd": 2.06,
+              "maxdd_usd": -75.06
+            },
+            "monthly_pf": {
+              "2026.10": 1.9
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10"
+            ],
+            "eval": "2026.11",
+            "thresholds": {
+              "atr_lo": 0.7400827502900109,
+              "atr_hi": 1.515601452759182
+            },
+            "metrics": {
+              "n": 114,
+              "net_usd": -96.03,
+              "pf": 0.83,
+              "wr_pct": 65.8,
+              "expectancy_usd": -0.84,
+              "maxdd_usd": -292.86
+            },
+            "monthly_pf": {
+              "2026.11": 0.83
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10",
+              "2026.11"
+            ],
+            "eval": "2026.12",
+            "thresholds": {
+              "atr_lo": 0.740054536721909,
+              "atr_hi": 1.561026440589874
+            },
+            "metrics": {
+              "n": 77,
+              "net_usd": -626.64,
+              "pf": 0.54,
+              "wr_pct": 64.9,
+              "expectancy_usd": -8.14,
+              "maxdd_usd": -966.2
+            },
+            "monthly_pf": {
+              "2026.12": 0.54
+            }
+          }
+        ],
+        "exposure_pct": 10.5,
+        "turnover_n": 330
+      },
+      "B_antichase": {
+        "fit_thresholds_Sep": {
+          "chase_max": 0.6307834166646696,
+          "pivot_max": 6.5923338441223365
+        },
+        "overall": {
+          "n": 935,
+          "net_usd": 4949.0,
+          "pf": 1.27,
+          "wr_pct": 65.8,
+          "expectancy_usd": 5.29,
+          "maxdd_usd": -5761.01
+        },
+        "taken_only": {
+          "n": 935,
+          "net_usd": 4949.0,
+          "pf": 1.27,
+          "wr_pct": 65.8,
+          "expectancy_usd": 5.29,
+          "maxdd_usd": -5761.01
+        },
+        "monthly": {
+          "2026.09": {
+            "n": 266,
+            "net_usd": 695.9,
+            "pf": 1.55,
+            "wr_pct": 68.8,
+            "expectancy_usd": 2.62,
+            "maxdd_usd": -362.82
+          },
+          "2026.10": {
+            "n": 315,
+            "net_usd": 865.92,
+            "pf": 1.28,
+            "wr_pct": 69.8,
+            "expectancy_usd": 2.75,
+            "maxdd_usd": -1841.41
+          },
+          "2026.11": {
+            "n": 230,
+            "net_usd": 868.54,
+            "pf": 1.2,
+            "wr_pct": 66.5,
+            "expectancy_usd": 3.78,
+            "maxdd_usd": -2189.07
+          },
+          "2026.12": {
+            "n": 124,
+            "net_usd": 2518.64,
+            "pf": 1.27,
+            "wr_pct": 47.6,
+            "expectancy_usd": 20.31,
+            "maxdd_usd": -4294.82
+          }
+        },
+        "expanding_folds": [
+          {
+            "fit": [
+              "2026.09"
+            ],
+            "eval": "2026.10",
+            "thresholds": {
+              "chase_max": 0.6307834166646696,
+              "pivot_max": 6.5923338441223365
+            },
+            "metrics": {
+              "n": 315,
+              "net_usd": 865.92,
+              "pf": 1.28,
+              "wr_pct": 69.8,
+              "expectancy_usd": 2.75,
+              "maxdd_usd": -1841.41
+            },
+            "monthly_pf": {
+              "2026.10": 1.28
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10"
+            ],
+            "eval": "2026.11",
+            "thresholds": {
+              "chase_max": 0.6280854323387569,
+              "pivot_max": 8.063290686738178
+            },
+            "metrics": {
+              "n": 262,
+              "net_usd": 612.34,
+              "pf": 1.12,
+              "wr_pct": 66.0,
+              "expectancy_usd": 2.34,
+              "maxdd_usd": -2782.48
+            },
+            "monthly_pf": {
+              "2026.11": 1.12
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10",
+              "2026.11"
+            ],
+            "eval": "2026.12",
+            "thresholds": {
+              "chase_max": 0.6231680189919172,
+              "pivot_max": 13.153240909696184
+            },
+            "metrics": {
+              "n": 310,
+              "net_usd": 7801.94,
+              "pf": 1.59,
+              "wr_pct": 60.0,
+              "expectancy_usd": 25.17,
+              "maxdd_usd": -4448.84
+            },
+            "monthly_pf": {
+              "2026.12": 1.59
+            }
+          }
+        ],
+        "exposure_pct": 29.6,
+        "turnover_n": 935
+      },
+      "C_structure": {
+        "fit_thresholds_Sep": {
+          "room_min": 78.77000000000046
+        },
+        "overall": {
+          "n": 326,
+          "net_usd": 12548.76,
+          "pf": 2.32,
+          "wr_pct": 65.3,
+          "expectancy_usd": 38.49,
+          "maxdd_usd": -5094.73
+        },
+        "taken_only": {
+          "n": 326,
+          "net_usd": 12548.76,
+          "pf": 2.32,
+          "wr_pct": 65.3,
+          "expectancy_usd": 38.49,
+          "maxdd_usd": -5094.73
+        },
+        "monthly": {
+          "2026.09": {
+            "n": 49,
+            "net_usd": 272.14,
+            "pf": 3.28,
+            "wr_pct": 69.4,
+            "expectancy_usd": 5.55,
+            "maxdd_usd": -33.64
+          },
+          "2026.10": {
+            "n": 123,
+            "net_usd": 2746.8,
+            "pf": 2.73,
+            "wr_pct": 72.4,
+            "expectancy_usd": 22.33,
+            "maxdd_usd": -1386.04
+          },
+          "2026.11": {
+            "n": 94,
+            "net_usd": 59.2,
+            "pf": 1.01,
+            "wr_pct": 57.4,
+            "expectancy_usd": 0.63,
+            "maxdd_usd": -5094.73
+          },
+          "2026.12": {
+            "n": 60,
+            "net_usd": 9470.62,
+            "pf": 4.76,
+            "wr_pct": 60.0,
+            "expectancy_usd": 157.84,
+            "maxdd_usd": -2364.76
+          }
+        },
+        "expanding_folds": [
+          {
+            "fit": [
+              "2026.09"
+            ],
+            "eval": "2026.10",
+            "thresholds": {
+              "room_min": 78.77000000000046
+            },
+            "metrics": {
+              "n": 123,
+              "net_usd": 2746.8,
+              "pf": 2.73,
+              "wr_pct": 72.4,
+              "expectancy_usd": 22.33,
+              "maxdd_usd": -1386.04
+            },
+            "monthly_pf": {
+              "2026.10": 2.73
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10"
+            ],
+            "eval": "2026.11",
+            "thresholds": {
+              "room_min": 46.97199999999975
+            },
+            "metrics": {
+              "n": 97,
+              "net_usd": 82.91,
+              "pf": 1.02,
+              "wr_pct": 58.8,
+              "expectancy_usd": 0.85,
+              "maxdd_usd": -5090.2
+            },
+            "monthly_pf": {
+              "2026.11": 1.02
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10",
+              "2026.11"
+            ],
+            "eval": "2026.12",
+            "thresholds": {
+              "room_min": 34.7700000000041
+            },
+            "metrics": {
+              "n": 62,
+              "net_usd": 12845.16,
+              "pf": 6.09,
+              "wr_pct": 61.3,
+              "expectancy_usd": 207.18,
+              "maxdd_usd": -2364.76
+            },
+            "monthly_pf": {
+              "2026.12": 6.09
+            }
+          }
+        ],
+        "exposure_pct": 10.3,
+        "turnover_n": 326
+      },
+      "D_exposure": {
+        "fit_thresholds_Sep": {
+          "max_same_dir": 3.0
+        },
+        "overall": {
+          "n": 2427,
+          "net_usd": -2982.59,
+          "pf": 0.8,
+          "wr_pct": 70.7,
+          "expectancy_usd": -1.23,
+          "maxdd_usd": -4903.27
+        },
+        "taken_only": {
+          "n": 2427,
+          "net_usd": -2982.59,
+          "pf": 0.8,
+          "wr_pct": 70.7,
+          "expectancy_usd": -1.23,
+          "maxdd_usd": -4903.27
+        },
+        "monthly": {
+          "2026.09": {
+            "n": 463,
+            "net_usd": -120.09,
+            "pf": 0.94,
+            "wr_pct": 71.9,
+            "expectancy_usd": -0.26,
+            "maxdd_usd": -415.51
+          },
+          "2026.10": {
+            "n": 683,
+            "net_usd": 966.03,
+            "pf": 1.52,
+            "wr_pct": 74.7,
+            "expectancy_usd": 1.41,
+            "maxdd_usd": -393.97
+          },
+          "2026.11": {
+            "n": 756,
+            "net_usd": -1797.17,
+            "pf": 0.62,
+            "wr_pct": 68.4,
+            "expectancy_usd": -2.38,
+            "maxdd_usd": -2643.26
+          },
+          "2026.12": {
+            "n": 525,
+            "net_usd": -2031.36,
+            "pf": 0.67,
+            "wr_pct": 67.6,
+            "expectancy_usd": -3.87,
+            "maxdd_usd": -2449.96
+          }
+        },
+        "expanding_folds": [
+          {
+            "fit": [
+              "2026.09"
+            ],
+            "eval": "2026.10",
+            "thresholds": {
+              "max_same_dir": 3.0
+            },
+            "metrics": {
+              "n": 683,
+              "net_usd": 966.03,
+              "pf": 1.52,
+              "wr_pct": 74.7,
+              "expectancy_usd": 1.41,
+              "maxdd_usd": -393.97
+            },
+            "monthly_pf": {
+              "2026.10": 1.52
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10"
+            ],
+            "eval": "2026.11",
+            "thresholds": {
+              "max_same_dir": 3.0
+            },
+            "metrics": {
+              "n": 756,
+              "net_usd": -1797.17,
+              "pf": 0.62,
+              "wr_pct": 68.4,
+              "expectancy_usd": -2.38,
+              "maxdd_usd": -2643.26
+            },
+            "monthly_pf": {
+              "2026.11": 0.62
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10",
+              "2026.11"
+            ],
+            "eval": "2026.12",
+            "thresholds": {
+              "max_same_dir": 3.0
+            },
+            "metrics": {
+              "n": 525,
+              "net_usd": -2031.36,
+              "pf": 0.67,
+              "wr_pct": 67.6,
+              "expectancy_usd": -3.87,
+              "maxdd_usd": -2449.96
+            },
+            "monthly_pf": {
+              "2026.12": 0.67
+            }
+          }
+        ],
+        "exposure_pct": 76.9,
+        "turnover_n": 2427
+      },
+      "E1_next_m5_close": {
+        "fit_thresholds_Sep": {
+          "delay_min": 5.0
+        },
+        "overall": {
+          "n": 3156,
+          "net_usd": 79214.52,
+          "pf": 2.48,
+          "wr_pct": 67.0,
+          "expectancy_usd": 25.1,
+          "maxdd_usd": -8314.64
+        },
+        "taken_only": {
+          "n": 3156,
+          "net_usd": 79214.52,
+          "pf": 2.48,
+          "wr_pct": 67.0,
+          "expectancy_usd": 25.1,
+          "maxdd_usd": -8314.64
+        },
+        "monthly": {
+          "2026.09": {
+            "n": 578,
+            "net_usd": 8627.39,
+            "pf": 1.9,
+            "wr_pct": 67.1,
+            "expectancy_usd": 14.93,
+            "maxdd_usd": -7795.91
+          },
+          "2026.10": {
+            "n": 829,
+            "net_usd": 8557.02,
+            "pf": 2.39,
+            "wr_pct": 72.9,
+            "expectancy_usd": 10.32,
+            "maxdd_usd": -2750.52
+          },
+          "2026.11": {
+            "n": 1036,
+            "net_usd": 9198.82,
+            "pf": 1.38,
+            "wr_pct": 61.8,
+            "expectancy_usd": 8.88,
+            "maxdd_usd": -8314.64
+          },
+          "2026.12": {
+            "n": 713,
+            "net_usd": 52831.29,
+            "pf": 4.98,
+            "wr_pct": 67.5,
+            "expectancy_usd": 74.1,
+            "maxdd_usd": -3246.48
+          }
+        },
+        "expanding_folds": [
+          {
+            "fit": [
+              "2026.09"
+            ],
+            "eval": "2026.10",
+            "thresholds": {
+              "delay_min": 5.0
+            },
+            "metrics": {
+              "n": 829,
+              "net_usd": 8557.02,
+              "pf": 2.39,
+              "wr_pct": 72.9,
+              "expectancy_usd": 10.32,
+              "maxdd_usd": -2750.52
+            },
+            "monthly_pf": {
+              "2026.10": 2.39
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10"
+            ],
+            "eval": "2026.11",
+            "thresholds": {
+              "delay_min": 5.0
+            },
+            "metrics": {
+              "n": 1036,
+              "net_usd": 9198.82,
+              "pf": 1.38,
+              "wr_pct": 61.8,
+              "expectancy_usd": 8.88,
+              "maxdd_usd": -8314.64
+            },
+            "monthly_pf": {
+              "2026.11": 1.38
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10",
+              "2026.11"
+            ],
+            "eval": "2026.12",
+            "thresholds": {
+              "delay_min": 5.0
+            },
+            "metrics": {
+              "n": 713,
+              "net_usd": 52831.29,
+              "pf": 4.98,
+              "wr_pct": 67.5,
+              "expectancy_usd": 74.1,
+              "maxdd_usd": -3246.48
+            },
+            "monthly_pf": {
+              "2026.12": 4.98
+            }
+          }
+        ],
+        "exposure_pct": 100.0,
+        "turnover_n": 3156
+      },
+      "E2_limit_pullback": {
+        "fit_thresholds_Sep": {
+          "pullback_pips": 20.714732142857073,
+          "window_min": 30.0
+        },
+        "overall": {
+          "n": 183,
+          "net_usd": 8816.6,
+          "pf": 3.95,
+          "wr_pct": 63.9,
+          "expectancy_usd": 48.18,
+          "maxdd_usd": -1074.9
+        },
+        "taken_only": {
+          "n": 183,
+          "net_usd": 8816.6,
+          "pf": 3.95,
+          "wr_pct": 63.9,
+          "expectancy_usd": 48.18,
+          "maxdd_usd": -1074.9
+        },
+        "monthly": {
+          "2026.09": {
+            "n": 26,
+            "net_usd": 539.26,
+            "pf": 3.63,
+            "wr_pct": 76.9,
+            "expectancy_usd": 20.74,
+            "maxdd_usd": -132.76
+          },
+          "2026.10": {
+            "n": 15,
+            "net_usd": 1489.64,
+            "pf": 37.08,
+            "wr_pct": 86.7,
+            "expectancy_usd": 99.31,
+            "maxdd_usd": -37.04
+          },
+          "2026.11": {
+            "n": 76,
+            "net_usd": 30.85,
+            "pf": 1.02,
+            "wr_pct": 52.6,
+            "expectancy_usd": 0.41,
+            "maxdd_usd": -877.58
+          },
+          "2026.12": {
+            "n": 66,
+            "net_usd": 6756.85,
+            "pf": 6.94,
+            "wr_pct": 66.7,
+            "expectancy_usd": 102.38,
+            "maxdd_usd": -404.74
+          }
+        },
+        "expanding_folds": [
+          {
+            "fit": [
+              "2026.09"
+            ],
+            "eval": "2026.10",
+            "thresholds": {
+              "pullback_pips": 20.714732142857073,
+              "window_min": 30.0
+            },
+            "metrics": {
+              "n": 15,
+              "net_usd": 1489.64,
+              "pf": 37.08,
+              "wr_pct": 86.7,
+              "expectancy_usd": 99.31,
+              "maxdd_usd": -37.04
+            },
+            "monthly_pf": {
+              "2026.10": 37.08
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10"
+            ],
+            "eval": "2026.11",
+            "thresholds": {
+              "pullback_pips": 18.31026785714292,
+              "window_min": 30.0
+            },
+            "metrics": {
+              "n": 100,
+              "net_usd": 295.58,
+              "pf": 1.11,
+              "wr_pct": 51.0,
+              "expectancy_usd": 2.96,
+              "maxdd_usd": -1059.28
+            },
+            "monthly_pf": {
+              "2026.11": 1.11
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10",
+              "2026.11"
+            ],
+            "eval": "2026.12",
+            "thresholds": {
+              "pullback_pips": 19.88678571428506,
+              "window_min": 30.0
+            },
+            "metrics": {
+              "n": 77,
+              "net_usd": 6362.28,
+              "pf": 5.29,
+              "wr_pct": 62.3,
+              "expectancy_usd": 82.63,
+              "maxdd_usd": -444.06
+            },
+            "monthly_pf": {
+              "2026.12": 5.29
+            }
+          }
+        ],
+        "exposure_pct": 5.8,
+        "turnover_n": 183
+      },
+      "F1_counter_crowded": {
+        "fit_thresholds_Sep": {},
+        "overall": {
+          "n": 1565,
+          "net_usd": 54946.37,
+          "pf": 2.13,
+          "wr_pct": 66.8,
+          "expectancy_usd": 35.11,
+          "maxdd_usd": -7001.89
+        },
+        "taken_only": {
+          "n": 1565,
+          "net_usd": 54946.37,
+          "pf": 2.13,
+          "wr_pct": 66.8,
+          "expectancy_usd": 35.11,
+          "maxdd_usd": -7001.89
+        },
+        "monthly": {
+          "2026.09": {
+            "n": 290,
+            "net_usd": 8367.46,
+            "pf": 2.04,
+            "wr_pct": 71.4,
+            "expectancy_usd": 28.85,
+            "maxdd_usd": -7001.89
+          },
+          "2026.10": {
+            "n": 406,
+            "net_usd": 7864.6,
+            "pf": 2.51,
+            "wr_pct": 74.6,
+            "expectancy_usd": 19.37,
+            "maxdd_usd": -2545.0
+          },
+          "2026.11": {
+            "n": 521,
+            "net_usd": 13431.28,
+            "pf": 1.66,
+            "wr_pct": 58.9,
+            "expectancy_usd": 25.78,
+            "maxdd_usd": -6997.01
+          },
+          "2026.12": {
+            "n": 348,
+            "net_usd": 25283.03,
+            "pf": 2.68,
+            "wr_pct": 65.5,
+            "expectancy_usd": 72.65,
+            "maxdd_usd": -5807.48
+          }
+        },
+        "expanding_folds": [
+          {
+            "fit": [
+              "2026.09"
+            ],
+            "eval": "2026.10",
+            "thresholds": {},
+            "metrics": {
+              "n": 406,
+              "net_usd": 7864.6,
+              "pf": 2.51,
+              "wr_pct": 74.6,
+              "expectancy_usd": 19.37,
+              "maxdd_usd": -2545.0
+            },
+            "monthly_pf": {
+              "2026.10": 2.51
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10"
+            ],
+            "eval": "2026.11",
+            "thresholds": {},
+            "metrics": {
+              "n": 521,
+              "net_usd": 13431.28,
+              "pf": 1.66,
+              "wr_pct": 58.9,
+              "expectancy_usd": 25.78,
+              "maxdd_usd": -6997.01
+            },
+            "monthly_pf": {
+              "2026.11": 1.66
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10",
+              "2026.11"
+            ],
+            "eval": "2026.12",
+            "thresholds": {},
+            "metrics": {
+              "n": 348,
+              "net_usd": 25283.03,
+              "pf": 2.68,
+              "wr_pct": 65.5,
+              "expectancy_usd": 72.65,
+              "maxdd_usd": -5807.48
+            },
+            "monthly_pf": {
+              "2026.12": 2.68
+            }
+          }
+        ],
+        "exposure_pct": 49.6,
+        "turnover_n": 1565
+      },
+      "F4_counter_crowded_or_london": {
+        "fit_thresholds_Sep": {},
+        "overall": {
+          "n": 1795,
+          "net_usd": 55363.53,
+          "pf": 2.12,
+          "wr_pct": 68.0,
+          "expectancy_usd": 30.84,
+          "maxdd_usd": -7001.89
+        },
+        "taken_only": {
+          "n": 1795,
+          "net_usd": 55363.53,
+          "pf": 2.12,
+          "wr_pct": 68.0,
+          "expectancy_usd": 30.84,
+          "maxdd_usd": -7001.89
+        },
+        "monthly": {
+          "2026.09": {
+            "n": 327,
+            "net_usd": 8336.16,
+            "pf": 2.03,
+            "wr_pct": 70.9,
+            "expectancy_usd": 25.49,
+            "maxdd_usd": -7001.89
+          },
+          "2026.10": {
+            "n": 461,
+            "net_usd": 7909.54,
+            "pf": 2.48,
+            "wr_pct": 75.1,
+            "expectancy_usd": 17.16,
+            "maxdd_usd": -2545.0
+          },
+          "2026.11": {
+            "n": 600,
+            "net_usd": 13546.3,
+            "pf": 1.65,
+            "wr_pct": 60.7,
+            "expectancy_usd": 22.58,
+            "maxdd_usd": -6997.01
+          },
+          "2026.12": {
+            "n": 407,
+            "net_usd": 25571.53,
+            "pf": 2.68,
+            "wr_pct": 68.6,
+            "expectancy_usd": 62.83,
+            "maxdd_usd": -5807.48
+          }
+        },
+        "expanding_folds": [
+          {
+            "fit": [
+              "2026.09"
+            ],
+            "eval": "2026.10",
+            "thresholds": {},
+            "metrics": {
+              "n": 461,
+              "net_usd": 7909.54,
+              "pf": 2.48,
+              "wr_pct": 75.1,
+              "expectancy_usd": 17.16,
+              "maxdd_usd": -2545.0
+            },
+            "monthly_pf": {
+              "2026.10": 2.48
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10"
+            ],
+            "eval": "2026.11",
+            "thresholds": {},
+            "metrics": {
+              "n": 600,
+              "net_usd": 13546.3,
+              "pf": 1.65,
+              "wr_pct": 60.7,
+              "expectancy_usd": 22.58,
+              "maxdd_usd": -6997.01
+            },
+            "monthly_pf": {
+              "2026.11": 1.65
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10",
+              "2026.11"
+            ],
+            "eval": "2026.12",
+            "thresholds": {},
+            "metrics": {
+              "n": 407,
+              "net_usd": 25571.53,
+              "pf": 2.68,
+              "wr_pct": 68.6,
+              "expectancy_usd": 62.83,
+              "maxdd_usd": -5807.48
+            },
+            "monthly_pf": {
+              "2026.12": 2.68
+            }
+          }
+        ],
+        "exposure_pct": 56.9,
+        "turnover_n": 1795
+      },
+      "F5_counter_crowded_lowchase": {
+        "fit_thresholds_Sep": {
+          "chase_max": -0.27496268363579635
+        },
+        "overall": {
+          "n": 1197,
+          "net_usd": 43431.51,
+          "pf": 2.13,
+          "wr_pct": 66.2,
+          "expectancy_usd": 36.28,
+          "maxdd_usd": -5940.39
+        },
+        "taken_only": {
+          "n": 1197,
+          "net_usd": 43431.51,
+          "pf": 2.13,
+          "wr_pct": 66.2,
+          "expectancy_usd": 36.28,
+          "maxdd_usd": -5940.39
+        },
+        "monthly": {
+          "2026.09": {
+            "n": 227,
+            "net_usd": 7146.72,
+            "pf": 2.05,
+            "wr_pct": 71.4,
+            "expectancy_usd": 31.48,
+            "maxdd_usd": -5940.39
+          },
+          "2026.10": {
+            "n": 293,
+            "net_usd": 6398.53,
+            "pf": 2.86,
+            "wr_pct": 75.1,
+            "expectancy_usd": 21.84,
+            "maxdd_usd": -1251.67
+          },
+          "2026.11": {
+            "n": 409,
+            "net_usd": 9324.43,
+            "pf": 1.54,
+            "wr_pct": 56.0,
+            "expectancy_usd": 22.8,
+            "maxdd_usd": -5675.55
+          },
+          "2026.12": {
+            "n": 268,
+            "net_usd": 20561.83,
+            "pf": 2.9,
+            "wr_pct": 67.5,
+            "expectancy_usd": 76.72,
+            "maxdd_usd": -4098.08
+          }
+        },
+        "expanding_folds": [
+          {
+            "fit": [
+              "2026.09"
+            ],
+            "eval": "2026.10",
+            "thresholds": {
+              "chase_max": -0.27496268363579635
+            },
+            "metrics": {
+              "n": 293,
+              "net_usd": 6398.53,
+              "pf": 2.86,
+              "wr_pct": 75.1,
+              "expectancy_usd": 21.84,
+              "maxdd_usd": -1251.67
+            },
+            "monthly_pf": {
+              "2026.10": 2.86
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10"
+            ],
+            "eval": "2026.11",
+            "thresholds": {
+              "chase_max": -0.2593059009823984
+            },
+            "metrics": {
+              "n": 418,
+              "net_usd": 10317.39,
+              "pf": 1.58,
+              "wr_pct": 56.0,
+              "expectancy_usd": 24.68,
+              "maxdd_usd": -5675.55
+            },
+            "monthly_pf": {
+              "2026.11": 1.58
+            }
+          },
+          {
+            "fit": [
+              "2026.09",
+              "2026.10",
+              "2026.11"
+            ],
+            "eval": "2026.12",
+            "thresholds": {
+              "chase_max": -0.28759711452460657
+            },
+            "metrics": {
+              "n": 264,
+              "net_usd": 20533.69,
+              "pf": 2.92,
+              "wr_pct": 67.4,
+              "expectancy_usd": 77.78,
+              "maxdd_usd": -4098.08
+            },
+            "monthly_pf": {
+              "2026.12": 2.92
+            }
+          }
+        ],
+        "exposure_pct": 37.9,
+        "turnover_n": 1197
+      }
+    }
+  }
+}
