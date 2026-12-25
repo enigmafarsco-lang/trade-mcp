@@ -242,6 +242,7 @@ opencode mcp list          # باید trade را connected ببینی
 | [docs/BACKTEST-6M-TICKS-FA.md](docs/BACKTEST-6M-TICKS-FA.md) | بک‌تست ۶ ماهه روی ۴۶ میلیون تیک واقعی XAUUSD |
 | [docs/V3-ENGINE-EVALUATION-FA.md](docs/V3-ENGINE-EVALUATION-FA.md) | ارزیابی صادقانهٔ موتور تحقیقاتی v3.0 روی تیک واقعی |
 | [docs/ABANDONED-BASKET-RESCUE-FA.md](docs/ABANDONED-BASKET-RESCUE-FA.md) | آزمون تایم‌استاپ شرطی سبدهای متروک روی ۴۶M تیک |
+| [docs/V2-ENGINE-STUDIO-TAB-FA.md](docs/V2-ENGINE-STUDIO-TAB-FA.md) | ادغام موتور قفل‌شده v2.0 در تب معاملاتی جدید استودیو |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | پروتکل سوکت: دستورها و شکل پیام‌ها |
 
 ## وضعیت پروژه

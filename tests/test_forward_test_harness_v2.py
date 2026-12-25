@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "forward_test"))
@@ -131,6 +132,8 @@ def test_v2_engine_stats_1m_and_6m_projection() -> None:
 
 def test_6m_real_tick_backtest_reconciles() -> None:
     out = ROOT / "forward_test" / "runs_6m_ticks"
+    if not (out / "reports_6m_ticks.json").exists():
+        pytest.skip("gitignored derived 6-month real-tick outputs not downloaded in this checkout")
     d = json.loads((out / "reports_6m_ticks.json").read_text(encoding="utf-8"))
     assert d["ticks"]["raw"] > 40_000_000 and d["ticks"]["1s_rows"] > 8_000_000
     for key in ("AUTONOMOUS_GS_A", "AUTONOMOUS_GS_B",

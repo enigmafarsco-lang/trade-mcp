@@ -203,7 +203,7 @@ def test_help_button_is_below_tab_row_and_css_wraps():
     first_row_close = html.index("</div>", first_row_open)
     first_row = html[first_row_open:first_row_close]
     assert 'data-tab="paneHelp"' not in first_row
-    assert 'data-tab="paneVarSd"' in first_row
+    assert 'data-tab="paneV2"' in first_row  # frozen v2 engine tab (paneVarSd removed in app)
 
     second_row_open = html.index('<div class="tabs" style="margin-top:-2px">', first_row_close)
     second_row_close = html.index("</div>", second_row_open)

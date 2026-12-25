@@ -42,6 +42,7 @@
       
       <div class="tabs">
         <button class="tab-btn active" data-tab="paneTrades">معامله روی تیک</button>
+        <button class="tab-btn" data-tab="paneV2">موتور v2.0 (قفل‌شده)</button>
         <button class="tab-btn" data-tab="paneSpeed">معاملات سرعتی</button><button class="tab-btn" data-tab="paneSame">معاملات هم‌جهت</button><button class="tab-btn" data-tab="paneCr">معاملات کراس</button>
         <button class="tab-btn" data-tab="paneStop">استاپ</button>
         <button class="tab-btn" data-tab="paneCfar">CFAR</button>
@@ -322,6 +323,30 @@
         </div>
       </div>
       
+<div id="paneV2" class="tab-pane big">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+          <label class="field" style="margin:0;grid-template-columns:auto 120px"><span>بازو</span><select id="v2Arm"><option value="A">Arm A (ICDF δ، seed 20250911)</option><option value="B">Arm B (δ ثابت ۵۰ پیپ)</option></select></label>
+          <label class="field" style="margin:0;grid-template-columns:auto 90px"><span>لات</span><input id="v2Lot" type="number" min="0.001" step="0.001" value="0.01"></label>
+          <button id="v2Run" class="primary" style="flex:1">اجرای موتور v2.0 روی تیک‌های بارگذاری‌شده</button>
+        </div>
+        <div class="notice" style="margin-bottom:10px">
+          <b>موتور پیش‌ثبت‌شدهٔ v2.0 (فقط بک‌تست، خواندنی／ORDERS=0)</b> · هش قفل <b dir="ltr">a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa</b><br>
+          ورود: GS_phase10 علّی (thr=1075) + ValidatedF1GateV2 روی H1 بسته · خروج: سبد/VWAP + TP لگ A یا B + حاکمیت v2.0 (DDalert −$10K / DDkill −$15K، legs 12/16، PFkill 1.00 بعد ۵۰ سبد) · هزینه $20/لات · بدون استاپ/تایم‌استاپ.<br>
+          <b>پیپ = $0.10، ۵۰ پیپ = $5.00 حرکت قیمتی.</b> دیتای Alpari/Dukascopy با اسپرد فرضی قفل ($0.15) یکسان نیست؛ <b>paper/live شروع نشده و LIVE تا دو فوروارد مستقل ممنوع است.</b>
+        </div>
+        <div id="v2Note" class="status">برای اجرا، اول تیک‌ها را بارگذاری کن (پنل سمت چپ)، سپس دکمهٔ اجرا را بزن.</div>
+        <div id="v2Cards" class="cards"></div>
+        <div class="split" style="margin-top:12px">
+          <div><div class="group-title">ماه‌به‌ماه</div><div id="v2Monthly" class="table-wrap"></div></div>
+          <div><div class="group-title">حاکمیت و علت بستن</div><div id="v2Flags" class="trade-inspector" style="min-height:120px">—</div></div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;margin-top:12px">
+          <button type="button" id="v2ShowLegs" class="tabbtn active">معاملات لگ</button>
+          <button type="button" id="v2ShowBaskets" class="tabbtn">سبدها</button>
+          <button type="button" id="v2ShowChart" style="padding:5px 12px">نمایش لگ‌ها روی چارت</button>
+        </div>
+        <div id="v2Trades" class="table-wrap" style="margin-top:8px"></div>
+      </div>
 <div id="paneMotors" class="tab-pane big">
         <div style="display:flex;gap:8px;margin-bottom:8px"><button id="runMotors" style="flex:1">اجرای موتورهای فعال</button><button id="motorsAllOn" style="flex:1">فعال‌کردن همه</button><button id="motorsAllOff" style="flex:1">غیرفعال‌کردن همه</button></div>
         <div id="motorSubTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
@@ -1545,6 +1570,71 @@ async function runMotors(){
   }catch(e){$('motorsNote').innerHTML=`<span style="color:#ff667f">خطا: ${e.message}</span>`}
   finally{btn.disabled=false}
 }
+/* ================= تب موتور قفل‌شده v2.0 ================= */
+let v2Result=null,v2Level='legs';
+function v2Card(label,val,cls){return `<div class="card"><span>${label}</span><b class="${cls||''}">${val}</b></div>`}
+function v2Render(){
+  if(!v2Result)return;
+  const s=v2Result.summary||{},ver=v2Result.verdict||'—';
+  const pos=Number(s.net_usd||0)>=0?'positive':'negative';
+  $('v2Cards').innerHTML=[
+    v2Card('حکم',esc(ver),ver.startsWith('FAILED')?'negative':'state-ok'),
+    v2Card('خالص $',money(s.net_usd||0),pos),
+    v2Card('PF لگ',fmt(s.pf_legs,2)),
+    v2Card('PF سبد',fmt(s.pf_baskets,2)),
+    v2Card('برد لگ٪',s.wr_leg_pct==null?'—':fmt(s.wr_leg_pct,1)+'%'),
+    v2Card('سبد / لگ',`${s.n_baskets||0} / ${s.n_legs||0}`),
+    v2Card('MaxDD بسته $',money(s.maxdd_closed||0)),
+    v2Card('بدترین شناور $',money(s.worst_floating_open||0),'negative'),
+  ].join('');
+  const mo=v2Result.monthly||[];
+  $('v2Monthly').innerHTML=mo.length?`<table><thead><tr><th>ماه</th><th>سبد</th><th>لگ</th><th>خالص $</th></tr></thead><tbody>${mo.map(m=>`<tr><td dir="ltr">${esc(m.month)}</td><td>${m.n_baskets}</td><td>${m.n_legs}</td><td class="${m.net_usd>=0?'positive':'negative'}">${money(m.net_usd)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">داده‌ای نیست.</div>';
+  $('v2Flags').textContent=(v2Result.flags&&v2Result.flags.length?v2Result.flags.join('\n'):'هیچ پرچم حاکمیتی فعال نشد.')+
+    `\nعلت بستن: ${JSON.stringify(v2Result.close_reasons||{})}`+
+    `\nگرادیان گیت: ${JSON.stringify(v2Result.gate_reasons||{})}`+
+    `\nتیک ۱ثانیه: ${v2Result.ticks_1s||0} · کاندید GS: ${v2Result.candidates||0} · بازه: ${(v2Result.range_utc||[]).join(' → ')}`;
+  v2RenderTrades();
+}
+function v2RenderTrades(){
+  const rows=(v2Level==='legs'?(v2Result.legs||[]):(v2Result.baskets||[]));
+  if(!rows.length){$('v2Trades').innerHTML='<div class="empty">معامله‌ای ثبت نشد.</div>';return}
+  const h=v2Level==='legs'
+    ? `<table><thead><tr><th>#</th><th>ورود (UTC)</th><th>خروج (UTC)</th><th>جهت</th><th>ورود</th><th>خروج</th><th>δ پیپ</th><th>مدت (دقیقه)</th><th>علت</th><th>خالص $</th></tr></thead><tbody>`+
+      rows.map((t,i)=>`<tr data-i="${i}"><td>${i+1}</td><td dir="ltr">${esc(String(t.open_time_utc||'').replace('T',' '))}</td><td dir="ltr">${esc(String(t.close_time_utc||'').replace('T',' '))}</td><td class="${t.side==='BUY'?'positive':'negative'}">${esc(t.side)}</td><td>${fmt(t.entry,2)}</td><td>${fmt(t.exit,2)}</td><td>${fmt(t.delta_pips,1)}</td><td>${fmt(t.hold_min,1)}</td><td>${esc(t.close_reason)}</td><td class="${t.net_pnl_usd>=0?'positive':'negative'}">${money(t.net_pnl_usd)}</td></tr>`).join('')+'</tbody></table>'
+    : `<table><thead><tr><th>#</th><th>سبد</th><th>جهت</th><th>لگ</th><th>δ پیپ</th><th>ماه</th><th>مدت (دقیقه)</th><th>علت</th><th>خالص $</th></tr></thead><tbody>`+
+      rows.map((t,i)=>`<tr data-i="${i}"><td>${i+1}</td><td>${t.basket_id}</td><td class="${t.direction==='BUY'?'positive':'negative'}">${esc(t.direction)}</td><td>${t.n_legs}</td><td>${fmt(t.delta_pips,1)}</td><td dir="ltr">${esc(t.month)}</td><td>${fmt(t.hold_min,1)}</td><td>${esc(t.close_reason)}</td><td class="${t.net_pnl_usd>=0?'positive':'negative'}">${money(t.net_pnl_usd)}</td></tr>`).join('')+'</tbody></table>';
+  $('v2Trades').innerHTML=h;
+  $('v2Trades').querySelectorAll('tbody tr').forEach(r=>r.onclick=()=>{
+    const t=rows[Number(r.dataset.i)];if(!t||t.entry==null)return;
+    chartTrades=[{entry_ts:Number(t.entry_ts),exit_ts:Number(t.exit_ts),candle_ts:Number(t.entry_ts),
+                  side:String(t.side).toLowerCase(),entry:Number(t.entry),exit:Number(t.exit),
+                  net_usd:Number(t.net_pnl_usd),reason:'limit'}];
+    childTrades=[];selectedTrade=null;drawTickChart();draw();
+    setStatus(`موتور v2.0 · ${t.side} · ${esc(t.close_reason)} · ${money(t.net_pnl_usd)} روی چارت نمایش داده شد.`,'state-ok');
+  });
+}
+$('v2ShowLegs').onclick=()=>{v2Level='legs';$('v2ShowLegs').classList.add('active');$('v2ShowBaskets').classList.remove('active');v2RenderTrades()};
+$('v2ShowBaskets').onclick=()=>{v2Level='baskets';$('v2ShowBaskets').classList.add('active');$('v2ShowLegs').classList.remove('active');v2RenderTrades()};
+$('v2ShowChart').onclick=()=>{
+  if(!v2Result||!(v2Result.legs||[]).length){setStatus('اول موتور v2.0 را اجرا کن.','state-error');return}
+  chartTrades=(v2Result.legs||[]).map(t=>({entry_ts:Number(t.entry_ts),exit_ts:Number(t.exit_ts),
+    candle_ts:Number(t.entry_ts),side:String(t.side).toLowerCase(),entry:Number(t.entry),
+    exit:Number(t.exit),net_usd:Number(t.net_pnl_usd),reason:'limit'}));
+  childTrades=[];selectedTrade=null;drawTickChart();draw();
+  setStatus(`${chartTrades.length} لگ موتور v2.0 روی چارت نمایش داده شد.`,'state-ok');
+};
+$('v2Run').onclick=async()=>{
+  const btn=$('v2Run');btn.disabled=true;$('v2Note').textContent='در حال اجرای موتور قفل‌شدهٔ v2.0 روی تیک ثانیه…';
+  try{
+    const r=await fetch('/api/v2-engine',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({arm:$('v2Arm').value,lot:Number($('v2Lot').value||0.01)})});
+    const j=await r.json();if(!r.ok)throw Error(j.error||('HTTP '+r.status));
+    v2Result=j;v2Render();
+    $('v2Note').textContent=`✓ ${j.verdict} · هش قفل ${j.config_hash} · ${j.summary.n_baskets} سبد / ${j.summary.n_legs} لگ · خالص ${money(j.summary.net_usd)} $ · PF لگ ${fmt(j.summary.pf_legs,2)} · فایل: ${j.filename||'—'} · سفارش=۰`;
+    setStatus(`موتور v2.0 (${j.arm}) اجرا شد · ${j.summary.n_baskets} سبد · خالص ${money(j.summary.net_usd)} $ · ORDERS=0`,'state-ok');
+  }catch(e){$('v2Note').innerHTML=`<span style="color:#ff667f">خطا: ${esc(e.message)}</span>`;setStatus(e.message,'state-error')}
+  finally{btn.disabled=false}
+};
 renderMotorCards();
 $('runMotors').onclick=()=>{runMotors();legacyReplayForChart()};
 $('motorsAllOn').onclick=()=>MOTOR_DEFS.forEach(m=>{$('mtr_'+m.id+'_on').checked=true});
