@@ -1,0 +1,881 @@
+{
+  "ticks": {
+    "raw": 46297334,
+    "1s_rows": 8818126
+  },
+  "rescue_params": {
+    "min_age_hours": 48.0,
+    "abandonment_pips": 100.0,
+    "gradient_threshold": 2.0,
+    "pip_size": 0.1,
+    "cadence": "1 minute"
+  },
+  "results": {
+    "AUTONOMOUS_GS_A_BASELINE": {
+      "test": "AUTONOMOUS_GS",
+      "arm": "A",
+      "data": "Dukascopy XAUUSD real ticks 2026-07-01..2026-12-23 UTC (1s)",
+      "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+      "verdict": "RUNNING",
+      "kill_time_utc": null,
+      "n_baskets": 307,
+      "n_legs": 487,
+      "gross_profit_legs": 4303.71,
+      "gross_loss_legs": 1253.26,
+      "net": 3050.5,
+      "pf_legs": 3.43,
+      "pf_baskets": 5085.18,
+      "wr_leg_pct": 84.19,
+      "wr_basket_pct": 99.67,
+      "expectancy_leg": 6.26,
+      "expectancy_basket": 9.94,
+      "best_leg": 84.44,
+      "worst_leg": -115.39,
+      "best_basket": 163.11,
+      "worst_basket": -0.6,
+      "maxdd_closed": 156.04,
+      "worst_floating_open": -856.0,
+      "max_floating_dd": -863.75,
+      "max_concurrent_legs": 9,
+      "legs_per_basket": 1.59,
+      "mean_leg_hold_min": 648.6,
+      "median_leg_hold_min": 90.4,
+      "mean_basket_hold_min": 375.8,
+      "median_basket_hold_min": 39.4,
+      "close_reasons": {
+        "LIMIT_ARM": 306,
+        "END_OF_DATA": 1
+      },
+      "flags": [
+        "FEED_GAP 190863s @ 1783288801"
+      ],
+      "monthly": {
+        "2026-07": {
+          "n_baskets": 38,
+          "n_legs": 66,
+          "net": 505.26,
+          "pf_legs": 3.54,
+          "gp": 704.35,
+          "gl": 199.09
+        },
+        "2026-08": {
+          "n_baskets": 56,
+          "n_legs": 90,
+          "net": 535.79,
+          "pf_legs": 3.95,
+          "gp": 717.4,
+          "gl": 181.61
+        },
+        "2026-09": {
+          "n_baskets": 55,
+          "n_legs": 85,
+          "net": 533.8,
+          "pf_legs": 4.06,
+          "gp": 708.04,
+          "gl": 174.24
+        },
+        "2026-10": {
+          "n_baskets": 48,
+          "n_legs": 70,
+          "net": 389.97,
+          "pf_legs": 5.06,
+          "gp": 485.99,
+          "gl": 96.03
+        },
+        "2026-11": {
+          "n_baskets": 55,
+          "n_legs": 88,
+          "net": 586.73,
+          "pf_legs": 2.49,
+          "gp": 980.63,
+          "gl": 393.9
+        },
+        "2026-12": {
+          "n_baskets": 55,
+          "n_legs": 88,
+          "net": 498.95,
+          "pf_legs": 3.39,
+          "gp": 707.35,
+          "gl": 208.4
+        }
+      }
+    },
+    "AUTONOMOUS_GS_A_RESCUE": {
+      "test": "AUTONOMOUS_GS",
+      "arm": "A",
+      "data": "Dukascopy XAUUSD real ticks 2026-07-01..2026-12-23 UTC (1s)",
+      "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+      "verdict": "RUNNING",
+      "kill_time_utc": null,
+      "n_baskets": 342,
+      "n_legs": 512,
+      "gross_profit_legs": 3891.14,
+      "gross_loss_legs": 1662.72,
+      "net": 2228.43,
+      "pf_legs": 2.34,
+      "pf_baskets": 4.73,
+      "wr_leg_pct": 83.98,
+      "wr_basket_pct": 97.95,
+      "expectancy_leg": 4.35,
+      "expectancy_basket": 6.52,
+      "best_leg": 86.4,
+      "worst_leg": -106.76,
+      "best_basket": 105.39,
+      "worst_basket": -296.22,
+      "maxdd_closed": 296.54,
+      "worst_floating_open": -705.07,
+      "max_floating_dd": -705.27,
+      "max_concurrent_legs": 8,
+      "legs_per_basket": 1.5,
+      "mean_leg_hold_min": 447.3,
+      "median_leg_hold_min": 70.1,
+      "mean_basket_hold_min": 319.4,
+      "median_basket_hold_min": 35.7,
+      "close_reasons": {
+        "LIMIT_ARM": 335,
+        "ABANDONED_RESCUE": 6,
+        "END_OF_DATA": 1
+      },
+      "flags": [
+        "FEED_GAP 190863s @ 1783288801"
+      ],
+      "monthly": {
+        "2026-07": {
+          "n_baskets": 38,
+          "n_legs": 66,
+          "net": 505.26,
+          "pf_legs": 3.54,
+          "gp": 704.35,
+          "gl": 199.09
+        },
+        "2026-08": {
+          "n_baskets": 69,
+          "n_legs": 106,
+          "net": 234.7,
+          "pf_legs": 1.58,
+          "gp": 636.11,
+          "gl": 401.41
+        },
+        "2026-09": {
+          "n_baskets": 61,
+          "n_legs": 90,
+          "net": 414.76,
+          "pf_legs": 2.6,
+          "gp": 673.43,
+          "gl": 258.67
+        },
+        "2026-10": {
+          "n_baskets": 55,
+          "n_legs": 71,
+          "net": 190.85,
+          "pf_legs": 2.09,
+          "gp": 365.52,
+          "gl": 174.68
+        },
+        "2026-11": {
+          "n_baskets": 62,
+          "n_legs": 90,
+          "net": 403.56,
+          "pf_legs": 2.13,
+          "gp": 761.66,
+          "gl": 358.11
+        },
+        "2026-12": {
+          "n_baskets": 57,
+          "n_legs": 89,
+          "net": 479.31,
+          "pf_legs": 2.77,
+          "gp": 750.1,
+          "gl": 270.79
+        }
+      }
+    },
+    "AUTONOMOUS_GS_B_BASELINE": {
+      "test": "AUTONOMOUS_GS",
+      "arm": "B",
+      "data": "Dukascopy XAUUSD real ticks 2026-07-01..2026-12-23 UTC (1s)",
+      "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+      "verdict": "RUNNING",
+      "kill_time_utc": null,
+      "n_baskets": 310,
+      "n_legs": 496,
+      "gross_profit_legs": 4070.79,
+      "gross_loss_legs": 1405.56,
+      "net": 2665.3,
+      "pf_legs": 2.9,
+      "pf_baskets": 4443.17,
+      "wr_leg_pct": 83.27,
+      "wr_basket_pct": 99.68,
+      "expectancy_leg": 5.37,
+      "expectancy_basket": 8.6,
+      "best_leg": 81.78,
+      "worst_leg": -128.6,
+      "best_basket": 86.8,
+      "worst_basket": -0.6,
+      "maxdd_closed": 195.68,
+      "worst_floating_open": -705.07,
+      "max_floating_dd": -705.27,
+      "max_concurrent_legs": 9,
+      "legs_per_basket": 1.6,
+      "mean_leg_hold_min": 560.4,
+      "median_leg_hold_min": 93.9,
+      "mean_basket_hold_min": 356.3,
+      "median_basket_hold_min": 48.4,
+      "close_reasons": {
+        "LIMIT_ARM": 309,
+        "END_OF_DATA": 1
+      },
+      "flags": [
+        "FEED_GAP 190863s @ 1783288801"
+      ],
+      "monthly": {
+        "2026-07": {
+          "n_baskets": 40,
+          "n_legs": 67,
+          "net": 385.66,
+          "pf_legs": 3.49,
+          "gp": 540.26,
+          "gl": 154.6
+        },
+        "2026-08": {
+          "n_baskets": 56,
+          "n_legs": 93,
+          "net": 516.85,
+          "pf_legs": 3.81,
+          "gp": 700.76,
+          "gl": 183.91
+        },
+        "2026-09": {
+          "n_baskets": 61,
+          "n_legs": 89,
+          "net": 515.31,
+          "pf_legs": 3.72,
+          "gp": 704.97,
+          "gl": 189.66
+        },
+        "2026-10": {
+          "n_baskets": 50,
+          "n_legs": 70,
+          "net": 353.59,
+          "pf_legs": 5.71,
+          "gp": 428.7,
+          "gl": 75.11
+        },
+        "2026-11": {
+          "n_baskets": 49,
+          "n_legs": 83,
+          "net": 418.04,
+          "pf_legs": 1.92,
+          "gp": 870.95,
+          "gl": 452.9
+        },
+        "2026-12": {
+          "n_baskets": 54,
+          "n_legs": 94,
+          "net": 475.84,
+          "pf_legs": 2.36,
+          "gp": 825.2,
+          "gl": 349.36
+        }
+      }
+    },
+    "AUTONOMOUS_GS_B_RESCUE": {
+      "test": "AUTONOMOUS_GS",
+      "arm": "B",
+      "data": "Dukascopy XAUUSD real ticks 2026-07-01..2026-12-23 UTC (1s)",
+      "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+      "verdict": "RUNNING",
+      "kill_time_utc": null,
+      "n_baskets": 335,
+      "n_legs": 518,
+      "gross_profit_legs": 3778.45,
+      "gross_loss_legs": 1682.16,
+      "net": 2096.34,
+      "pf_legs": 2.25,
+      "pf_baskets": 4.75,
+      "wr_leg_pct": 82.24,
+      "wr_basket_pct": 97.91,
+      "expectancy_leg": 4.05,
+      "expectancy_basket": 6.26,
+      "best_leg": 81.78,
+      "worst_leg": -106.76,
+      "best_basket": 86.8,
+      "worst_basket": -194.23,
+      "maxdd_closed": 194.55,
+      "worst_floating_open": -705.07,
+      "max_floating_dd": -705.27,
+      "max_concurrent_legs": 7,
+      "legs_per_basket": 1.55,
+      "mean_leg_hold_min": 392.7,
+      "median_leg_hold_min": 86.2,
+      "mean_basket_hold_min": 294.7,
+      "median_basket_hold_min": 48.0,
+      "close_reasons": {
+        "LIMIT_ARM": 328,
+        "ABANDONED_RESCUE": 6,
+        "END_OF_DATA": 1
+      },
+      "flags": [
+        "FEED_GAP 190863s @ 1783288801"
+      ],
+      "monthly": {
+        "2026-07": {
+          "n_baskets": 40,
+          "n_legs": 67,
+          "net": 385.66,
+          "pf_legs": 3.49,
+          "gp": 540.26,
+          "gl": 154.6
+        },
+        "2026-08": {
+          "n_baskets": 69,
+          "n_legs": 110,
+          "net": 339.22,
+          "pf_legs": 2.05,
+          "gp": 663.57,
+          "gl": 324.35
+        },
+        "2026-09": {
+          "n_baskets": 61,
+          "n_legs": 89,
+          "net": 515.31,
+          "pf_legs": 3.72,
+          "gp": 704.97,
+          "gl": 189.66
+        },
+        "2026-10": {
+          "n_baskets": 55,
+          "n_legs": 73,
+          "net": 185.42,
+          "pf_legs": 2.01,
+          "gp": 368.85,
+          "gl": 183.43
+        },
+        "2026-11": {
+          "n_baskets": 55,
+          "n_legs": 85,
+          "net": 350.75,
+          "pf_legs": 1.91,
+          "gp": 737.43,
+          "gl": 386.68
+        },
+        "2026-12": {
+          "n_baskets": 55,
+          "n_legs": 94,
+          "net": 319.98,
+          "pf_legs": 1.72,
+          "gp": 763.42,
+          "gl": 443.44
+        }
+      }
+    },
+    "FROZEN_CANDIDATES_A_BASELINE": {
+      "test": "FROZEN_CANDIDATES",
+      "arm": "A",
+      "data": "Dukascopy XAUUSD real ticks 2026-07-01..2026-12-23 UTC (1s)",
+      "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+      "verdict": "RUNNING",
+      "kill_time_utc": null,
+      "n_baskets": 366,
+      "n_legs": 783,
+      "gross_profit_legs": 29906.23,
+      "gross_loss_legs": 11256.93,
+      "net": 18649.24,
+      "pf_legs": 2.66,
+      "pf_baskets": 5.43,
+      "wr_leg_pct": 75.61,
+      "wr_basket_pct": 82.51,
+      "expectancy_leg": 23.82,
+      "expectancy_basket": 50.95,
+      "best_leg": 3003.52,
+      "worst_leg": -1292.56,
+      "best_basket": 5561.89,
+      "worst_basket": -2169.87,
+      "maxdd_closed": 3472.85,
+      "worst_floating_open": -9189.36,
+      "max_floating_dd": -10076.52,
+      "max_concurrent_legs": 14,
+      "legs_per_basket": 2.14,
+      "mean_leg_hold_min": 75.8,
+      "median_leg_hold_min": 16.7,
+      "mean_basket_hold_min": 63.9,
+      "median_basket_hold_min": 14.0,
+      "close_reasons": {
+        "LIMIT_ARM": 125,
+        "Natural_Exit": 241
+      },
+      "flags": [
+        "FEED_GAP 3601s @ 1789423200",
+        "MC_ENVELOPE_WARNING float=-6626 @ 1790596842",
+        "LEGS_ALERT 14 @ 1795133358"
+      ],
+      "monthly": {
+        "2026-09": {
+          "n_baskets": 63,
+          "n_legs": 123,
+          "net": 4284.25,
+          "pf_legs": 15.48,
+          "gp": 4580.13,
+          "gl": 295.88
+        },
+        "2026-10": {
+          "n_baskets": 101,
+          "n_legs": 218,
+          "net": 2399.86,
+          "pf_legs": 4.16,
+          "gp": 3158.64,
+          "gl": 758.77
+        },
+        "2026-11": {
+          "n_baskets": 102,
+          "n_legs": 225,
+          "net": 6580.76,
+          "pf_legs": 1.83,
+          "gp": 14481.74,
+          "gl": 7900.97
+        },
+        "2026-12": {
+          "n_baskets": 100,
+          "n_legs": 217,
+          "net": 5384.36,
+          "pf_legs": 3.34,
+          "gp": 7685.69,
+          "gl": 2301.33
+        }
+      }
+    },
+    "FROZEN_CANDIDATES_A_RESCUE": {
+      "test": "FROZEN_CANDIDATES",
+      "arm": "A",
+      "data": "Dukascopy XAUUSD real ticks 2026-07-01..2026-12-23 UTC (1s)",
+      "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+      "verdict": "RUNNING",
+      "kill_time_utc": null,
+      "n_baskets": 366,
+      "n_legs": 783,
+      "gross_profit_legs": 29906.23,
+      "gross_loss_legs": 11256.93,
+      "net": 18649.24,
+      "pf_legs": 2.66,
+      "pf_baskets": 5.43,
+      "wr_leg_pct": 75.61,
+      "wr_basket_pct": 82.51,
+      "expectancy_leg": 23.82,
+      "expectancy_basket": 50.95,
+      "best_leg": 3003.52,
+      "worst_leg": -1292.56,
+      "best_basket": 5561.89,
+      "worst_basket": -2169.87,
+      "maxdd_closed": 3472.85,
+      "worst_floating_open": -9189.36,
+      "max_floating_dd": -10076.52,
+      "max_concurrent_legs": 14,
+      "legs_per_basket": 2.14,
+      "mean_leg_hold_min": 75.8,
+      "median_leg_hold_min": 16.7,
+      "mean_basket_hold_min": 63.9,
+      "median_basket_hold_min": 14.0,
+      "close_reasons": {
+        "LIMIT_ARM": 125,
+        "Natural_Exit": 241
+      },
+      "flags": [
+        "FEED_GAP 3601s @ 1789423200",
+        "MC_ENVELOPE_WARNING float=-6626 @ 1790596842",
+        "LEGS_ALERT 14 @ 1795133358"
+      ],
+      "monthly": {
+        "2026-09": {
+          "n_baskets": 63,
+          "n_legs": 123,
+          "net": 4284.25,
+          "pf_legs": 15.48,
+          "gp": 4580.13,
+          "gl": 295.88
+        },
+        "2026-10": {
+          "n_baskets": 101,
+          "n_legs": 218,
+          "net": 2399.86,
+          "pf_legs": 4.16,
+          "gp": 3158.64,
+          "gl": 758.77
+        },
+        "2026-11": {
+          "n_baskets": 102,
+          "n_legs": 225,
+          "net": 6580.76,
+          "pf_legs": 1.83,
+          "gp": 14481.74,
+          "gl": 7900.97
+        },
+        "2026-12": {
+          "n_baskets": 100,
+          "n_legs": 217,
+          "net": 5384.36,
+          "pf_legs": 3.34,
+          "gp": 7685.69,
+          "gl": 2301.33
+        }
+      }
+    },
+    "FROZEN_CANDIDATES_B_BASELINE": {
+      "test": "FROZEN_CANDIDATES",
+      "arm": "B",
+      "data": "Dukascopy XAUUSD real ticks 2026-07-01..2026-12-23 UTC (1s)",
+      "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+      "verdict": "RUNNING",
+      "kill_time_utc": null,
+      "n_baskets": 359,
+      "n_legs": 783,
+      "gross_profit_legs": 28112.78,
+      "gross_loss_legs": 11760.01,
+      "net": 16352.77,
+      "pf_legs": 2.39,
+      "pf_baskets": 4.82,
+      "wr_leg_pct": 74.97,
+      "wr_basket_pct": 81.89,
+      "expectancy_leg": 20.88,
+      "expectancy_basket": 45.55,
+      "best_leg": 2398.37,
+      "worst_leg": -1505.71,
+      "best_basket": 3796.38,
+      "worst_basket": -2169.87,
+      "maxdd_closed": 3406.58,
+      "worst_floating_open": -9189.36,
+      "max_floating_dd": -10076.52,
+      "max_concurrent_legs": 14,
+      "legs_per_basket": 2.18,
+      "mean_leg_hold_min": 82.6,
+      "median_leg_hold_min": 19.6,
+      "mean_basket_hold_min": 70.3,
+      "median_basket_hold_min": 17.2,
+      "close_reasons": {
+        "Natural_Exit": 257,
+        "LIMIT_ARM": 102
+      },
+      "flags": [
+        "FEED_GAP 3601s @ 1789423200",
+        "MC_ENVELOPE_WARNING float=-6626 @ 1790596842",
+        "LEGS_ALERT 14 @ 1795133358"
+      ],
+      "monthly": {
+        "2026-09": {
+          "n_baskets": 64,
+          "n_legs": 123,
+          "net": 4543.91,
+          "pf_legs": 34.47,
+          "gp": 4679.69,
+          "gl": 135.78
+        },
+        "2026-10": {
+          "n_baskets": 100,
+          "n_legs": 218,
+          "net": 2263.8,
+          "pf_legs": 3.68,
+          "gp": 3108.66,
+          "gl": 844.86
+        },
+        "2026-11": {
+          "n_baskets": 101,
+          "n_legs": 225,
+          "net": 4985.33,
+          "pf_legs": 1.6,
+          "gp": 13290.23,
+          "gl": 8304.9
+        },
+        "2026-12": {
+          "n_baskets": 94,
+          "n_legs": 217,
+          "net": 4559.73,
+          "pf_legs": 2.84,
+          "gp": 7034.22,
+          "gl": 2474.49
+        }
+      }
+    },
+    "FROZEN_CANDIDATES_B_RESCUE": {
+      "test": "FROZEN_CANDIDATES",
+      "arm": "B",
+      "data": "Dukascopy XAUUSD real ticks 2026-07-01..2026-12-23 UTC (1s)",
+      "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+      "verdict": "RUNNING",
+      "kill_time_utc": null,
+      "n_baskets": 359,
+      "n_legs": 783,
+      "gross_profit_legs": 28112.78,
+      "gross_loss_legs": 11760.01,
+      "net": 16352.77,
+      "pf_legs": 2.39,
+      "pf_baskets": 4.82,
+      "wr_leg_pct": 74.97,
+      "wr_basket_pct": 81.89,
+      "expectancy_leg": 20.88,
+      "expectancy_basket": 45.55,
+      "best_leg": 2398.37,
+      "worst_leg": -1505.71,
+      "best_basket": 3796.38,
+      "worst_basket": -2169.87,
+      "maxdd_closed": 3406.58,
+      "worst_floating_open": -9189.36,
+      "max_floating_dd": -10076.52,
+      "max_concurrent_legs": 14,
+      "legs_per_basket": 2.18,
+      "mean_leg_hold_min": 82.6,
+      "median_leg_hold_min": 19.6,
+      "mean_basket_hold_min": 70.3,
+      "median_basket_hold_min": 17.2,
+      "close_reasons": {
+        "Natural_Exit": 257,
+        "LIMIT_ARM": 102
+      },
+      "flags": [
+        "FEED_GAP 3601s @ 1789423200",
+        "MC_ENVELOPE_WARNING float=-6626 @ 1790596842",
+        "LEGS_ALERT 14 @ 1795133358"
+      ],
+      "monthly": {
+        "2026-09": {
+          "n_baskets": 64,
+          "n_legs": 123,
+          "net": 4543.91,
+          "pf_legs": 34.47,
+          "gp": 4679.69,
+          "gl": 135.78
+        },
+        "2026-10": {
+          "n_baskets": 100,
+          "n_legs": 218,
+          "net": 2263.8,
+          "pf_legs": 3.68,
+          "gp": 3108.66,
+          "gl": 844.86
+        },
+        "2026-11": {
+          "n_baskets": 101,
+          "n_legs": 225,
+          "net": 4985.33,
+          "pf_legs": 1.6,
+          "gp": 13290.23,
+          "gl": 8304.9
+        },
+        "2026-12": {
+          "n_baskets": 94,
+          "n_legs": 217,
+          "net": 4559.73,
+          "pf_legs": 2.84,
+          "gp": 7034.22,
+          "gl": 2474.49
+        }
+      }
+    },
+    "AMIR_SEP_A_BASELINE": {
+      "test": "AMIR_SEP",
+      "arm": "A",
+      "data": "Dukascopy XAUUSD real ticks 2026-07-01..2026-12-23 UTC (1s)",
+      "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+      "verdict": "FAILED_KILL (PF_KILL 0.60)",
+      "kill_time_utc": "2026-09-28T15:07:10+00:00",
+      "n_baskets": 110,
+      "n_legs": 219,
+      "gross_profit_legs": 3692.99,
+      "gross_loss_legs": 6150.84,
+      "net": -2457.85,
+      "pf_legs": 0.6,
+      "pf_baskets": 0.54,
+      "wr_leg_pct": 72.6,
+      "wr_basket_pct": 99.09,
+      "expectancy_leg": -11.22,
+      "expectancy_basket": -22.34,
+      "best_leg": 401.67,
+      "worst_leg": -757.2,
+      "best_basket": 401.67,
+      "worst_basket": -5306.68,
+      "maxdd_closed": 5306.68,
+      "worst_floating_open": -13408.63,
+      "max_floating_dd": -13387.56,
+      "max_concurrent_legs": 16,
+      "legs_per_basket": 1.99,
+      "mean_leg_hold_min": 101.9,
+      "median_leg_hold_min": 21.0,
+      "mean_basket_hold_min": 41.1,
+      "median_basket_hold_min": 0.1,
+      "close_reasons": {
+        "LIMIT_ARM": 79,
+        "Natural_Exit": 31
+      },
+      "flags": [
+        "FEED_GAP 3601s @ 1789509600",
+        "LEGS_ALERT 12 @ 1790574367",
+        "MC_ENVELOPE_WARNING float=-6503 @ 1790583655",
+        "DD_ALERT -10062 @ 1790606181"
+      ],
+      "monthly": {
+        "2026-09": {
+          "n_baskets": 110,
+          "n_legs": 219,
+          "net": -2457.85,
+          "pf_legs": 0.6,
+          "gp": 3693.0,
+          "gl": 6150.85
+        }
+      }
+    },
+    "AMIR_SEP_A_RESCUE": {
+      "test": "AMIR_SEP",
+      "arm": "A",
+      "data": "Dukascopy XAUUSD real ticks 2026-07-01..2026-12-23 UTC (1s)",
+      "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+      "verdict": "FAILED_KILL (PF_KILL 0.60)",
+      "kill_time_utc": "2026-09-28T15:07:10+00:00",
+      "n_baskets": 110,
+      "n_legs": 219,
+      "gross_profit_legs": 3692.99,
+      "gross_loss_legs": 6150.84,
+      "net": -2457.85,
+      "pf_legs": 0.6,
+      "pf_baskets": 0.54,
+      "wr_leg_pct": 72.6,
+      "wr_basket_pct": 99.09,
+      "expectancy_leg": -11.22,
+      "expectancy_basket": -22.34,
+      "best_leg": 401.67,
+      "worst_leg": -757.2,
+      "best_basket": 401.67,
+      "worst_basket": -5306.68,
+      "maxdd_closed": 5306.68,
+      "worst_floating_open": -13408.63,
+      "max_floating_dd": -13387.56,
+      "max_concurrent_legs": 16,
+      "legs_per_basket": 1.99,
+      "mean_leg_hold_min": 101.9,
+      "median_leg_hold_min": 21.0,
+      "mean_basket_hold_min": 41.1,
+      "median_basket_hold_min": 0.1,
+      "close_reasons": {
+        "LIMIT_ARM": 79,
+        "Natural_Exit": 31
+      },
+      "flags": [
+        "FEED_GAP 3601s @ 1789509600",
+        "LEGS_ALERT 12 @ 1790574367",
+        "MC_ENVELOPE_WARNING float=-6503 @ 1790583655",
+        "DD_ALERT -10062 @ 1790606181"
+      ],
+      "monthly": {
+        "2026-09": {
+          "n_baskets": 110,
+          "n_legs": 219,
+          "net": -2457.85,
+          "pf_legs": 0.6,
+          "gp": 3693.0,
+          "gl": 6150.85
+        }
+      }
+    },
+    "AMIR_SEP_B_BASELINE": {
+      "test": "AMIR_SEP",
+      "arm": "B",
+      "data": "Dukascopy XAUUSD real ticks 2026-07-01..2026-12-23 UTC (1s)",
+      "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+      "verdict": "FAILED_KILL (PF_KILL 0.64)",
+      "kill_time_utc": "2026-09-28T15:07:10+00:00",
+      "n_baskets": 109,
+      "n_legs": 219,
+      "gross_profit_legs": 3852.49,
+      "gross_loss_legs": 6052.27,
+      "net": -2199.81,
+      "pf_legs": 0.64,
+      "pf_baskets": 0.59,
+      "wr_leg_pct": 74.89,
+      "wr_basket_pct": 99.08,
+      "expectancy_leg": -10.04,
+      "expectancy_basket": -20.18,
+      "best_leg": 401.67,
+      "worst_leg": -757.2,
+      "best_basket": 401.67,
+      "worst_basket": -5306.68,
+      "maxdd_closed": 5306.68,
+      "worst_floating_open": -13408.63,
+      "max_floating_dd": -13387.56,
+      "max_concurrent_legs": 16,
+      "legs_per_basket": 2.01,
+      "mean_leg_hold_min": 100.9,
+      "median_leg_hold_min": 23.6,
+      "mean_basket_hold_min": 40.2,
+      "median_basket_hold_min": 0.1,
+      "close_reasons": {
+        "LIMIT_ARM": 78,
+        "Natural_Exit": 31
+      },
+      "flags": [
+        "FEED_GAP 3601s @ 1789509600",
+        "LEGS_ALERT 12 @ 1790574367",
+        "MC_ENVELOPE_WARNING float=-6503 @ 1790583655",
+        "DD_ALERT -10062 @ 1790606181"
+      ],
+      "monthly": {
+        "2026-09": {
+          "n_baskets": 109,
+          "n_legs": 219,
+          "net": -2199.81,
+          "pf_legs": 0.64,
+          "gp": 3852.48,
+          "gl": 6052.29
+        }
+      }
+    },
+    "AMIR_SEP_B_RESCUE": {
+      "test": "AMIR_SEP",
+      "arm": "B",
+      "data": "Dukascopy XAUUSD real ticks 2026-07-01..2026-12-23 UTC (1s)",
+      "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+      "verdict": "FAILED_KILL (PF_KILL 0.64)",
+      "kill_time_utc": "2026-09-28T15:07:10+00:00",
+      "n_baskets": 109,
+      "n_legs": 219,
+      "gross_profit_legs": 3852.49,
+      "gross_loss_legs": 6052.27,
+      "net": -2199.81,
+      "pf_legs": 0.64,
+      "pf_baskets": 0.59,
+      "wr_leg_pct": 74.89,
+      "wr_basket_pct": 99.08,
+      "expectancy_leg": -10.04,
+      "expectancy_basket": -20.18,
+      "best_leg": 401.67,
+      "worst_leg": -757.2,
+      "best_basket": 401.67,
+      "worst_basket": -5306.68,
+      "maxdd_closed": 5306.68,
+      "worst_floating_open": -13408.63,
+      "max_floating_dd": -13387.56,
+      "max_concurrent_legs": 16,
+      "legs_per_basket": 2.01,
+      "mean_leg_hold_min": 100.9,
+      "median_leg_hold_min": 23.6,
+      "mean_basket_hold_min": 40.2,
+      "median_basket_hold_min": 0.1,
+      "close_reasons": {
+        "LIMIT_ARM": 78,
+        "Natural_Exit": 31
+      },
+      "flags": [
+        "FEED_GAP 3601s @ 1789509600",
+        "LEGS_ALERT 12 @ 1790574367",
+        "MC_ENVELOPE_WARNING float=-6503 @ 1790583655",
+        "DD_ALERT -10062 @ 1790606181"
+      ],
+      "monthly": {
+        "2026-09": {
+          "n_baskets": 109,
+          "n_legs": 219,
+          "net": -2199.81,
+          "pf_legs": 0.64,
+          "gp": 3852.48,
+          "gl": 6052.29
+        }
+      }
+    }
+  }
+}

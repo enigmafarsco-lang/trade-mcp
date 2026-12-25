@@ -130,7 +130,9 @@ def tick_h1_trend(ts: np.ndarray, mid: np.ndarray) -> np.ndarray:
 
 def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
                     trend: np.ndarray, cands: np.ndarray, arm: str,
-                    *, mode: str, mc_float_dd_q99: float = 4330.0) -> dict[str, Any]:
+                    *, mode: str, mc_float_dd_q99: float = 4330.0,
+                    rescue: Any = None, h4_grad: np.ndarray | None = None,
+                    h4_idx: np.ndarray | None = None) -> dict[str, Any]:
     """Tick-level v2.0 engine: F1 gate + basket/VWAP/TP + governance on real bid/ask."""
     fc2.verify_lock_v2(auto_create=False)
     gate = h2.ValidatedF1GateV2()
@@ -307,6 +309,27 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
             hit = (b_px >= target) if direction == "BUY" else (a_px <= target)
             if hit:
                 close_basket(b, now, i, "LIMIT_ARM")
+        # 3b) Optional Abandoned Basket Rescue (research only; 1-minute cadence)
+        if (rescue is not None and h4_grad is not None and h4_idx is not None
+                and baskets and i % 60 == 0):
+            from abandoned_basket_rescue import BasketSnapshot, H4Context
+            h4_ctx = H4Context(gradient=float(h4_grad[h4_idx[i]]), atr_pips=0.0)
+            now_dt = datetime.fromtimestamp(now, timezone.utc)
+            for direction in ("BUY", "SELL"):
+                b = baskets.get(direction)
+                if b is None:
+                    continue
+                sign = 1.0 if direction == "BUY" else -1.0
+                vwap = b["vwap_num"] / b["vol_sum"]
+                px = b_px if direction == "BUY" else a_px
+                snap = BasketSnapshot(
+                    direction=direction, vwap=vwap, current_price=px,
+                    total_volume=b["vol_sum"], n_legs=b["total_legs"],
+                    open_time=datetime.fromtimestamp(b["open_ts"], timezone.utc),
+                    floating_pnl_pips=sign * (px - vwap) / PIP)
+                close, _why = rescue.should_close(snap, h4_ctx, now_dt)
+                if close:
+                    close_basket(b, now, i, "ABANDONED_RESCUE")
         # 4) Natural broker exits (frozen candidates only)
         while close_order is not None and close_ptr < n_c and cand_exit_t[close_order[close_ptr]] <= now:
             ci = int(close_order[close_ptr])
