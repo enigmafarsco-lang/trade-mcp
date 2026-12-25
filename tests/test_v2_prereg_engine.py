@@ -52,7 +52,11 @@ def test_engine_on_synthetic_warmup_and_trend() -> None:
 def test_studio_html_tab_and_endpoint() -> None:
     html = (ROOT / "src" / "trade_mcp" / "web" / "candle_replay.html").read_text(encoding="utf-8")
     assert 'data-tab="paneV2"' in html and 'id="paneV2"' in html
+    assert 'id="v2Title"' in html  # visible engine name inside the tab
+    assert "id:'frozen_v2_gold'" in html  # motor card / sub-tab name in Motors tab
     assert "'/api/v2-engine'" in html
+    from trade_mcp.motors import _RUNNERS
+    assert "frozen_v2_gold" in _RUNNERS
     assert "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa" in html
     studio = (ROOT / "scripts" / "candle_replay_studio.py").read_text(encoding="utf-8")
     assert 'path.path == "/api/v2-engine"' in studio

@@ -324,6 +324,7 @@
       </div>
       
 <div id="paneV2" class="tab-pane big">
+        <div id="v2Title" class="group-title" style="font-size:14px;color:#d8e6fb;margin-bottom:8px">موتور قفل‌شدهٔ v2.0 — Arm A · GS_phase10 + ValidatedF1GateV2 + سبد/VWAP/TP</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
           <label class="field" style="margin:0;grid-template-columns:auto 120px"><span>بازو</span><select id="v2Arm"><option value="A">Arm A (ICDF δ، seed 20250911)</option><option value="B">Arm B (δ ثابت ۵۰ پیپ)</option></select></label>
           <label class="field" style="margin:0;grid-template-columns:auto 90px"><span>لات</span><input id="v2Lot" type="number" min="0.001" step="0.001" value="0.01"></label>
@@ -1367,6 +1368,9 @@ function draw(){const W=canvas.clientWidth,H=canvas.clientHeight;ctx.clearRect(0
 canvas.addEventListener('mousemove',e=>{const r=canvas.getBoundingClientRect();if(selectionDrag){selectionDrag.currentX=e.clientX-r.left;draw();return}if(pickDrag){pickDrag.currentX=e.clientX-r.left;draw();return}if(drag){const dx=e.clientX-drag.x;view.start=drag.start-Math.round(dx/Math.max(1,canvas.clientWidth/view.count));draw()}else{hover={x:e.clientX-r.left,y:e.clientY-r.top};draw()}});canvas.addEventListener('mouseleave',()=>{hover=null;$('readout').textContent='';draw()});canvas.addEventListener('mousedown',e=>{if(pickMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;pickDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}if(selectionMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;selectionDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}drag={x:e.clientX,start:view.start}});window.addEventListener('mouseup',e=>{if(pickDrag){const pd=pickDrag;pickDrag=null;setPickMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-pd.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));finishPick(toIndex(pd.startX),toIndex(endX));draw();return}if(selectionDrag){const selection=selectionDrag;selectionDrag=null;setSelectionMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-selection.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));loadSelection(toIndex(selection.startX),toIndex(endX));draw();return}drag=null});canvas.addEventListener('wheel',e=>{if(!chartBars.length)return;e.preventDefault();const old=view.count,frac=(e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth;const anchor=view.start+frac*old;view.count=Math.round(old*(e.deltaY>0?1.25:.8));view.count=Math.max(20,Math.min(chartBars.length,view.count));view.start=Math.round(anchor-frac*view.count);draw()},{passive:false});canvas.addEventListener('click',e=>{if(ignoreNextCanvasClick){ignoreNextCanvasClick=false;return}if(!chartTrades.length)return;const r=canvas.getBoundingClientRect(),s=view.start,n=view.count,L=8,R=72,pw=canvas.clientWidth-L-R;let best=-1,dist=Infinity;chartTrades.forEach((t,i)=>{const idx=barIndexFor(t.candle_ts);if(idx<s||idx>=s+n)return;const xx=L+(idx-s+.5)*pw/n, d=Math.abs(e.clientX-r.left-xx);if(d<dist){best=i;dist=d}});if(best>=0&&dist<Math.max(14,pw/n))selectTrade(best)});
 /* ================= تب موتورها ================= */
 const MOTOR_DEFS=[
+ {id:'frozen_v2_gold',name:'موتور قفل‌شدهٔ v2.0 — Arm A/B (FROZEN_V2 · GS/A بهینه)',type:'frozen_v2_gold',priority:0,enabled:true,fields:[
+  ['arm','بازو (A=ICDF δ / B=۵۰ پیپ)','A','sel:A=Arm A (ICDF),B=Arm B (50p)'],
+  ['lot','لات',0.01,'n']]},
  {id:'phase10_amir_gs',name:'موتور بهینه فاز ۱۰ — GS=1075 + MA300/lb8 (خروج از سیستم امیر)',type:'phase10_amir_gs',priority:0,enabled:true,fields:[
   ['ma1_win','پنجرهٔ MA1',850,'n'],
   ['lb1','لوک‌بک MA1 (lb1)',200,'n'],
@@ -1539,7 +1543,7 @@ async function runMotors(){
       if(!mr.enabled){el.textContent='غیرفعال — اجرا نشد';return}
       if(mr.error){el.innerHTML=`<span style="color:#ff667f">خطا: ${mr.error}</span>`;return}
       const fn=mr.funnel||{};
-      el.innerHTML=`معاملات <b>${s.trades}</b> · برد ${s.win_rate==null?'—':s.win_rate+'%'} · خالص <b>${s.net_usd} $</b> · PF <b>${fmtPf(s.pf)}</b> · حداکثر افت ${s.max_dd_usd} $ · مسدودشده با آربیتراژ اولویت: <b>${mr.blocked||0}</b>`+(fn.max_float_dd!=null?` · <span style="color:#ff8f5c">افت شناور (Float DD): <b>${fn.max_float_dd} $</b></span> · سبد: ${fn.baskets||0} (TP ${fn.tp_baskets||0} / SL ${fn.sl_baskets||0}) · بیشترین عمق: <b>${fn.max_depth||0}</b>`:'')+(fn.crosses!=null?` · funnel: کراس ${fn.crosses||0} / ورود ${fn.entered||0} / بلاک هم‌جهت ${fn.blocked_align||0} / بلاک GS1 ${fn.blocked_gs1||0} / بلاک GS4 ${fn.blocked_gs4||0}`:'')+(fn.gs1_acc_max!=null?` · بیشینهٔ GS1acc مشاهده‌شده: <b>${fn.gs1_acc_max}</b> (آستانهٔ گیت روی کارت)`:'')+(fn.gs4_abs_max!=null?` · بیشینهٔ |GS4|: <b>${fn.gs4_abs_max}</b>`:'');
+      el.innerHTML=`معاملات <b>${s.trades}</b> · برد ${s.win_rate==null?'—':s.win_rate+'%'} · خالص <b>${s.net_usd} $</b> · PF <b>${fmtPf(s.pf)}</b> · حداکثر افت ${s.max_dd_usd} $ · مسدودشده با آربیتراژ اولویت: <b>${mr.blocked||0}</b>`+(fn.max_float_dd!=null?` · <span style="color:#ff8f5c">افت شناور (Float DD): <b>${fn.max_float_dd} $</b></span> · سبد: ${fn.baskets||0} (TP ${fn.tp_baskets||0} / SL ${fn.sl_baskets||0}) · بیشترین عمق: <b>${fn.max_depth||0}</b>`:'')+(fn.crosses!=null?` · funnel: کراس ${fn.crosses||0} / ورود ${fn.entered||0} / بلاک هم‌جهت ${fn.blocked_align||0} / بلاک GS1 ${fn.blocked_gs1||0} / بلاک GS4 ${fn.blocked_gs4||0}`:'')+(fn.gs1_acc_max!=null?` · بیشینهٔ GS1acc مشاهده‌شده: <b>${fn.gs1_acc_max}</b> (آستانهٔ گیت روی کارت)`:'')+(fn.gs4_abs_max!=null?` · بیشینهٔ |GS4|: <b>${fn.gs4_abs_max}</b>`:'')+(fn.config_hash!=null?` · <span style="color:#93c5fd">هش قفل: <b>${fn.config_hash}</b> · PF لگ: <b>${fmt(fn.pf_legs,2)}</b> · ${esc(fn.verdict||'')}</span>`:'');
 
     });
     const activeM=(j.motors||[]).filter(m=>m.enabled&&!m.error);
@@ -1576,6 +1580,8 @@ function v2Card(label,val,cls){return `<div class="card"><span>${label}</span><b
 function v2Render(){
   if(!v2Result)return;
   const s=v2Result.summary||{},ver=v2Result.verdict||'—';
+  const armSel=$('v2Arm');if(armSel&&v2Result.arm)armSel.value=v2Result.arm;
+  $('v2Title').textContent=`موتور قفل‌شدهٔ v2.0 — Arm ${v2Result.arm||'A'} · GS_phase10 + ValidatedF1GateV2 + سبد/VWAP/TP · هش ${String(v2Result.config_hash||'').slice(0,12)}`;
   const pos=Number(s.net_usd||0)>=0?'positive':'negative';
   $('v2Cards').innerHTML=[
     v2Card('حکم',esc(ver),ver.startsWith('FAILED')?'negative':'state-ok'),

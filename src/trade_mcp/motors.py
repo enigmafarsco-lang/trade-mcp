@@ -1306,7 +1306,33 @@ def _run_ma3000_h1_be(rows, params, contract_value=100.0):
     return trades, funnel
 
 
+def _run_frozen_v2_gold(rows, params, contract_value=100.0):
+    """FROZEN_V2 pre-registered gold engine (GS/A or B), read-only research replay."""
+    from trade_mcp.v2_prereg_engine import run_frozen_v2_engine
+
+    arm = str(params.get("arm") or "A").upper()
+    lot = float(params.get("lot") or 0.01)
+    res = run_frozen_v2_engine(rows, arm=arm, lot=lot)
+    trades = [{
+        "entry_ts": int(leg["entry_ts"]), "exit_ts": int(leg["exit_ts"]),
+        "candle_ts": int(leg["entry_ts"]), "side": str(leg["side"]).lower(),
+        "entry": float(leg["entry"]), "exit": float(leg["exit"]), "stop": None,
+        "net_usd": float(leg["net_pnl_usd"]), "reason": "limit",
+        "_motor": f"FROZEN_V2/{arm}",
+    } for leg in res.get("legs", [])]
+    sm = res.get("summary", {})
+    funnel = {
+        "baskets": sm.get("n_baskets", 0),
+        "tp_baskets": res.get("close_reasons", {}).get("LIMIT_ARM", 0),
+        "max_float_dd": sm.get("worst_floating_open", 0.0),
+        "max_depth": sm.get("max_concurrent_legs", 0),
+        "pf_legs": sm.get("pf_legs", 0.0),
+    }
+    return trades, funnel
+
+
 _RUNNERS = {
+    "frozen_v2_gold": _run_frozen_v2_gold,
     "cfar_user": lambda rows, p, cv: _run_cross_family(rows, p, cv, with_gs4=True),
     "v2_ribbon": lambda rows, p, cv: _run_v2_ribbon(rows, p, cv),
     "amir_basket": _run_amir_basket,
