@@ -1,0 +1,31 @@
+{
+ "id": "de1",
+ "name": "موتور DE سراسری (فیت PF4.25 — تست مردود)",
+ "type": "cfar_user",
+ "enabled": false,
+ "priority": 9,
+ "params": {
+  "ma1": 300,
+  "ma2": 6019,
+  "dir_lb": 1,
+  "exit_lb": 40,
+  "ma4": 13,
+  "gs_thr_on": false,
+  "gs_thr": 400,
+  "gs_acc": false,
+  "gs_lb": 60,
+  "gs_avg": 4,
+  "gs_sum": 1000,
+  "gs4_thr": 1058.954,
+  "gs4_lb": 78,
+  "gs4_avg": 4,
+  "gs4_sum": 1000,
+  "align": false,
+  "oppose": false,
+  "exit_mode": "xflip",
+  "arm_entry": false,
+  "lot": 0.1,
+  "commission": 0.0,
+  "_note": "DE round-2 winner on Jul-Oct fit; FAILED Nov-Dec test (PF 0.447). Observation only."
+ }
+}

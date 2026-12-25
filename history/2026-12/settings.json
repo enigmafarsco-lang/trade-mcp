@@ -1,0 +1,26 @@
+{
+  "motor": "phase10_amir_gs",
+  "ma1_win": 850,
+  "lb1": 200,
+  "avg_n": 16,
+  "sum_len": 1000,
+  "thr": 1075.0,
+  "ma2_win": 300,
+  "lb2": 8,
+  "max_wait": 10000,
+  "contract_value": 100.0,
+  "cost_per_lot": 0.0,
+  "exit_model": "amir_csv_exit",
+  "month": "2026-12",
+  "tick_source_file": "2026-12-ticks.pkl",
+  "tick_count": 1090008,
+  "chart_file": "chart_1m.csv.gz",
+  "amir_trades_count": 713,
+  "optimized_stats": {
+    "trades": 332,
+    "wins": 249,
+    "win_rate_pct": 75.0,
+    "net_usd": 20106.2,
+    "profit_factor": 5.03
+  }
+}
