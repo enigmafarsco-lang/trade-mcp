@@ -306,7 +306,7 @@ class LedgerV2:
 
 
 def close_out_basket(b: Basket, ledger: LedgerV2, leg_pnls: list[float],
-                     now_s: int, why: str) -> None:
+                     now_s: int, why: str, trace: dict[str, Any] | None = None) -> None:
     pnl = float(sum(leg_pnls))
     for lp in leg_pnls:
         ledger.close_leg(lp)
@@ -316,6 +316,12 @@ def close_out_basket(b: Basket, ledger: LedgerV2, leg_pnls: list[float],
         "worst_float": b.worst_float, "why": why, "close_s": now_s,
         "open_s": b.open_s, "n_legs": len(b.cand_idxs),
     })
+    if trace is not None:
+        trace.setdefault("closes", []).append({
+            "basket_id": b.bid, "time_s": now_s, "why": why,
+            "pnl": pnl, "leg_pnls": [round(x, 2) for x in leg_pnls],
+            "nat_pnl": [round(x, 2) for x in b.natural_leg_pnls],
+        })
 
 
 def run_v2(feed: dict[str, Any], arm: str, *, outdir: Path | None = None,
@@ -323,7 +329,8 @@ def run_v2(feed: dict[str, Any], arm: str, *, outdir: Path | None = None,
            kill_after_baskets: int | None = None,
            perturb_from_s: int | None = None,
            mc_float_dd_q99: float = 5000.0,
-           return_ledger: bool = False, resume: bool = False) -> Any:
+           return_ledger: bool = False, resume: bool = False,
+           trace: dict[str, Any] | None = None) -> Any:
     fc2.verify_lock_v2()
     gate = ValidatedF1GateV2()
     journal_path = (outdir / f"journal_{arm}.jsonl") if outdir else None
@@ -384,7 +391,7 @@ def run_v2(feed: dict[str, Any], arm: str, *, outdir: Path | None = None,
                 for b in list(open_baskets):
                     exit_px = bid if b.direction == "BUY" else ask
                     all_pnls = b.natural_leg_pnls + [b.leg_pnl(leg, exit_px) for leg in b.legs]
-                    close_out_basket(b, ledger, all_pnls, now_s, "KILL_FLATTEN")
+                    close_out_basket(b, ledger, all_pnls, now_s, "KILL_FLATTEN", trace)
                     open_legs = [leg for leg in open_legs if leg not in b.legs]
                 open_baskets.clear()
                 verdict = f"FAILED_KILL ({why})"
@@ -417,6 +424,12 @@ def run_v2(feed: dict[str, Any], arm: str, *, outdir: Path | None = None,
                     same[0].legs.append(leg)
                     same[0].cand_idxs.append(k)
                 ledger.append({"t": "open", "leg": leg.ticket, "time_s": now_s})
+                if trace is not None:
+                    active = [b for b in open_baskets if leg in b.legs]
+                    trace.setdefault("opens", []).append({
+                        "ticket": leg.ticket, "cand_k": k, "time_s": now_s,
+                        "basket_id": active[0].bid if active else -1,
+                    })
             next_ord += 1
 
         # §2 limit close-all at VWAP +/- delta
@@ -425,7 +438,7 @@ def run_v2(feed: dict[str, Any], arm: str, *, outdir: Path | None = None,
             if hit:
                 exit_px = bid if b.direction == "BUY" else ask
                 all_pnls = b.natural_leg_pnls + [b.leg_pnl(leg, exit_px) for leg in b.legs]
-                close_out_basket(b, ledger, all_pnls, now_s, "LIMIT_ARM")
+                close_out_basket(b, ledger, all_pnls, now_s, "LIMIT_ARM", trace)
                 open_legs = [leg for leg in open_legs if leg not in b.legs]
                 open_baskets.remove(b)
 
@@ -444,7 +457,7 @@ def run_v2(feed: dict[str, Any], arm: str, *, outdir: Path | None = None,
                 if survivors:
                     b.legs = survivors
                 else:
-                    close_out_basket(b, ledger, b.natural_leg_pnls, now_s, "Natural_Exit")
+                    close_out_basket(b, ledger, b.natural_leg_pnls, now_s, "Natural_Exit", trace)
                     open_baskets.remove(b)
 
         if kill_after_baskets is not None and ledger.n_baskets >= kill_after_baskets:
@@ -456,7 +469,7 @@ def run_v2(feed: dict[str, Any], arm: str, *, outdir: Path | None = None,
         for leg in b.legs:
             pnl = float(cand_native[ticket_to_cand[leg.ticket]]) - COST_USD_PER_LOT * leg.volume
             b.natural_leg_pnls.append(pnl)
-        close_out_basket(b, ledger, b.natural_leg_pnls, now_s, "Natural_Exit")
+        close_out_basket(b, ledger, b.natural_leg_pnls, now_s, "Natural_Exit", trace)
         open_baskets.remove(b)
     open_legs.clear()
 

@@ -101,3 +101,16 @@ def test_v2_paper_readiness_7_checks() -> None:
         hedging_allowed=True, ntp_synced=True,
         journal_dir=ROOT / "forward_test", backup_dir=ROOT / "forward_test")
     assert fails_ok == []
+
+
+def test_v2_complete_trade_tables_reconcile() -> None:
+    import build_trade_tables_v2 as tb
+    for ds in ("gs", "amir"):
+        for arm in ("A", "B"):
+            legs, baskets = tb.reconstruct(ds, arm)
+            final = json.loads((h2.HERE / "runs_v2" / f"{ds}_{arm}" /
+                                f"final_{arm}_v2.json").read_text(encoding="utf-8"))
+            assert len(legs) == final["n_closed_legs"]
+            assert len(baskets) == final["n_baskets"]
+            assert abs(sum(r["net_pnl_usd"] for r in legs) - final["net"]) <= 0.005 * len(legs) + 0.05
+            assert abs(sum(r["net_pnl_usd"] for r in baskets) - final["net"]) <= 0.005 * len(baskets) + 0.05
