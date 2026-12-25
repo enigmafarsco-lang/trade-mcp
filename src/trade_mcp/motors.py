@@ -1317,7 +1317,9 @@ def _run_frozen_v2_gold(rows, params, contract_value=100.0):
         "entry_ts": int(leg["entry_ts"]), "exit_ts": int(leg["exit_ts"]),
         "candle_ts": int(leg["entry_ts"]), "side": str(leg["side"]).lower(),
         "entry": float(leg["entry"]), "exit": float(leg["exit"]), "stop": None,
-        "net_usd": float(leg["net_pnl_usd"]), "reason": "limit",
+        "net_usd": float(leg["net_pnl_usd"]),
+        "reason": {"LIMIT_ARM": "v2_limit_arm", "END_OF_DATA": "data_end"}.get(
+            str(leg.get("close_reason")), "v2_kill"),
         "_motor": f"FROZEN_V2/{arm}",
     } for leg in res.get("legs", [])]
     sm = res.get("summary", {})

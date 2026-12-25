@@ -57,6 +57,15 @@ def test_studio_html_tab_and_endpoint() -> None:
     assert "'/api/v2-engine'" in html
     from trade_mcp.motors import _RUNNERS
     assert "frozen_v2_gold" in _RUNNERS
+    from trade_mcp.motors import _norm_ticks, _resample_1s
+    mid = [4000.0 + 0.01 * i for i in range(2100)]
+    rows = _resample_1s(_norm_ticks([(1793574000.0 + i, p - 0.075, p + 0.075)
+                                     for i, p in enumerate(mid)]))
+    trades, funnel = _RUNNERS["frozen_v2_gold"](rows, {"arm": "B", "lot": 0.01}, 100.0)
+    assert funnel["baskets"] >= 0
+    for t in trades:
+        assert t["reason"] in ("v2_limit_arm", "data_end", "v2_kill")
+        assert t["_motor"] == "FROZEN_V2/B"
     assert "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa" in html
     studio = (ROOT / "scripts" / "candle_replay_studio.py").read_text(encoding="utf-8")
     assert 'path.path == "/api/v2-engine"' in studio
