@@ -244,6 +244,7 @@ opencode mcp list          # باید trade را connected ببینی
 | [docs/ABANDONED-BASKET-RESCUE-FA.md](docs/ABANDONED-BASKET-RESCUE-FA.md) | آزمون تایم‌استاپ شرطی سبدهای متروک روی ۴۶M تیک |
 | [docs/V2-ENGINE-STUDIO-TAB-FA.md](docs/V2-ENGINE-STUDIO-TAB-FA.md) | ادغام موتور قفل‌شده v2.0 در تب معاملاتی جدید استودیو |
 | [docs/V2-STUDIO-FA.md](docs/V2-STUDIO-FA.md) | استودیوی اختصاصی FROZEN_V2 (همهٔ آمار فقط از موتور بهینه، ORDERS=0) |
+| [docs/V2-PAPER-MT5-FA.md](docs/V2-PAPER-MT5-FA.md) | اتصال مستقل MT5 و کاغذی‌سازی FROZEN_V2 روی دو حساب دمو |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | پروتکل سوکت: دستورها و شکل پیام‌ها |
 
 ## وضعیت پروژه

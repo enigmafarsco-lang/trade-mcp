@@ -27,6 +27,9 @@ logs/
 .idea/
 .vscode/
 .DS_Store
+# Local FROZEN_V2 paper trading state (ticks, journal, logs)
+state_v2_paper/
+
 # 6-month real-tick backtest outputs (derived from gitignored data/dukascopy_2026)
 forward_test/runs_6m_ticks/legs_*.csv
 forward_test/runs_6m_ticks/baskets_*.csv
