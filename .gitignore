@@ -27,3 +27,7 @@ logs/
 .idea/
 .vscode/
 .DS_Store
+# 6-month real-tick backtest outputs (derived from gitignored data/dukascopy_2026)
+forward_test/runs_6m_ticks/legs_*.csv
+forward_test/runs_6m_ticks/baskets_*.csv
+forward_test/runs_6m_ticks/reports_6m_ticks.json

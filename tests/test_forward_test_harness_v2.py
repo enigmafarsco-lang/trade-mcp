@@ -127,3 +127,17 @@ def test_v2_engine_stats_1m_and_6m_projection() -> None:
     assert proj["horizon_active_days"] == 180 and proj["n_sim"] == 10000
     assert proj["maxdd_q99"] > proj["maxdd_median"] > 0
     assert proj["baskets_median"] > 900
+
+
+def test_6m_real_tick_backtest_reconciles() -> None:
+    out = ROOT / "forward_test" / "runs_6m_ticks"
+    d = json.loads((out / "reports_6m_ticks.json").read_text(encoding="utf-8"))
+    assert d["ticks"]["raw"] > 40_000_000 and d["ticks"]["1s_rows"] > 8_000_000
+    for key in ("AUTONOMOUS_GS_A", "AUTONOMOUS_GS_B",
+                "FROZEN_CANDIDATES_A", "FROZEN_CANDIDATES_B"):
+        r = d["reports"][key]
+        assert r["config_hash"] == fc2.HASH_V2
+        assert r["verdict"] == "RUNNING"
+        assert r["n_legs"] == sum(1 for _ in (out / f"legs_{key}.csv").open(encoding="utf-8")) - 1
+        assert r["n_baskets"] == sum(1 for _ in (out / f"baskets_{key}.csv").open(encoding="utf-8")) - 1
+        assert len(r["monthly"]) == (6 if key.startswith("AUTONOMOUS") else 4)
