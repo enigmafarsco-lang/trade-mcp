@@ -1,0 +1,312 @@
+{
+  "version": "2.0",
+  "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+  "n_sim": 10000,
+  "seq_len": 100,
+  "seed": 42,
+  "quantile": 0.99,
+  "mtm_multiplier": 1.5,
+  "definition": "10,000 x 100-basket bootstrap of historical basket P&L (governance disabled). float_dd_q99 = q99 of |closed-equity MaxDD|; envelope = q99 x 1.5. NOTE: this is derived from CLOSED-equity MaxDD, not from simultaneous floating MtM.",
+  "datasets": {
+    "gs": {
+      "f1": {
+        "A": {
+          "n_sim": 10000,
+          "seq_len": 100,
+          "seed": 42,
+          "net_median": 6388.01,
+          "net_ci95": [
+            -1250.86,
+            19963.78
+          ],
+          "pf_basket_median": 8.17,
+          "pf_basket_ci95": [
+            0.58,
+            84.72
+          ],
+          "pf_legs_median": 3.3,
+          "pf_legs_ci95": [
+            0.74,
+            16.56
+          ],
+          "maxdd_median": 394.85,
+          "maxdd_ci95": [
+            39.44,
+            2939.78
+          ],
+          "float_dd_q99": 4324.41,
+          "float_dd_envelope": 6486.62,
+          "p_pf_below_1.0_legs": 0.0646,
+          "p_pf_below_1.3_legs": 0.1094,
+          "p_pf_below_1.0_basket": 0.0646,
+          "net_history": 24134.97,
+          "pf_legs_history": 3.28,
+          "maxdd_history": 2504.18,
+          "worst_floating_open_pnl_usd": -8827.44,
+          "max_floating_dd_usd": -9782.4,
+          "n_baskets": 357
+        },
+        "B": {
+          "n_sim": 10000,
+          "seq_len": 100,
+          "seed": 42,
+          "net_median": 5230.74,
+          "net_ci95": [
+            -1216.64,
+            16703.06
+          ],
+          "pf_basket_median": 7.3,
+          "pf_basket_ci95": [
+            0.61,
+            67.21
+          ],
+          "pf_legs_median": 2.7,
+          "pf_legs_ci95": [
+            0.76,
+            12.18
+          ],
+          "maxdd_median": 391.99,
+          "maxdd_ci95": [
+            39.44,
+            3002.83
+          ],
+          "float_dd_q99": 4337.15,
+          "float_dd_envelope": 6505.73,
+          "p_pf_below_1.0_legs": 0.0653,
+          "p_pf_below_1.3_legs": 0.1176,
+          "p_pf_below_1.0_basket": 0.0653,
+          "net_history": 20580.76,
+          "pf_legs_history": 2.74,
+          "maxdd_history": 2504.18,
+          "worst_floating_open_pnl_usd": -8827.44,
+          "max_floating_dd_usd": -9161.93,
+          "n_baskets": 350
+        }
+      },
+      "none": {
+        "A": {
+          "n_sim": 10000,
+          "seq_len": 100,
+          "seed": 42,
+          "net_median": 2995.22,
+          "net_ci95": [
+            -1249.93,
+            13239.51
+          ],
+          "pf_basket_median": 7.21,
+          "pf_basket_ci95": [
+            0.53,
+            79.32
+          ],
+          "pf_legs_median": 3.25,
+          "pf_legs_ci95": [
+            0.7,
+            16.48
+          ],
+          "maxdd_median": 334.31,
+          "maxdd_ci95": [
+            25.56,
+            2576.2
+          ],
+          "float_dd_q99": 3116.34,
+          "float_dd_envelope": 4674.51,
+          "p_pf_below_1.0_legs": 0.0708,
+          "p_pf_below_1.3_legs": 0.1303,
+          "p_pf_below_1.0_basket": 0.0708,
+          "net_history": 24789.9,
+          "pf_legs_history": 3.18,
+          "maxdd_history": 2303.41,
+          "worst_floating_open_pnl_usd": -8827.44,
+          "max_floating_dd_usd": -9614.29,
+          "n_baskets": 621
+        },
+        "B": {
+          "n_sim": 10000,
+          "seq_len": 100,
+          "seed": 42,
+          "net_median": 2774.93,
+          "net_ci95": [
+            -1503.97,
+            12524.31
+          ],
+          "pf_basket_median": 5.65,
+          "pf_basket_ci95": [
+            0.49,
+            60.59
+          ],
+          "pf_legs_median": 2.47,
+          "pf_legs_ci95": [
+            0.65,
+            11.41
+          ],
+          "maxdd_median": 416.22,
+          "maxdd_ci95": [
+            28.06,
+            2917.79
+          ],
+          "float_dd_q99": 3741.33,
+          "float_dd_envelope": 5612.0,
+          "p_pf_below_1.0_legs": 0.0995,
+          "p_pf_below_1.3_legs": 0.1694,
+          "p_pf_below_1.0_basket": 0.0995,
+          "net_history": 22542.32,
+          "pf_legs_history": 2.42,
+          "maxdd_history": 2284.55,
+          "worst_floating_open_pnl_usd": -8827.44,
+          "max_floating_dd_usd": -9595.43,
+          "n_baskets": 606
+        }
+      }
+    },
+    "amir": {
+      "f1": {
+        "A": {
+          "n_sim": 10000,
+          "seq_len": 100,
+          "seed": 42,
+          "net_median": 12780.42,
+          "net_ci95": [
+            4312.77,
+            65399.22
+          ],
+          "pf_basket_median": 224.46,
+          "pf_basket_ci95": [
+            9.42,
+            7067.05
+          ],
+          "pf_legs_median": 3.17,
+          "pf_legs_ci95": [
+            1.94,
+            12.69
+          ],
+          "maxdd_median": 29.36,
+          "maxdd_ci95": [
+            1.72,
+            563.24
+          ],
+          "float_dd_q99": 585.21,
+          "float_dd_envelope": 877.82,
+          "p_pf_below_1.0_legs": 0.0,
+          "p_pf_below_1.3_legs": 0.0,
+          "p_pf_below_1.0_basket": 0.0,
+          "net_history": 78808.15,
+          "pf_legs_history": 3.77,
+          "maxdd_history": 559.1,
+          "worst_floating_open_pnl_usd": -35866.03,
+          "max_floating_dd_usd": -35880.41,
+          "n_baskets": 409
+        },
+        "B": {
+          "n_sim": 10000,
+          "seq_len": 100,
+          "seed": 42,
+          "net_median": 13355.33,
+          "net_ci95": [
+            5402.72,
+            70610.0
+          ],
+          "pf_basket_median": 217.21,
+          "pf_basket_ci95": [
+            10.58,
+            4467.4
+          ],
+          "pf_legs_median": 3.14,
+          "pf_legs_ci95": [
+            2.01,
+            11.82
+          ],
+          "maxdd_median": 23.23,
+          "maxdd_ci95": [
+            2.57,
+            549.45
+          ],
+          "float_dd_q99": 566.59,
+          "float_dd_envelope": 849.88,
+          "p_pf_below_1.0_legs": 0.0,
+          "p_pf_below_1.3_legs": 0.0,
+          "p_pf_below_1.0_basket": 0.0,
+          "net_history": 74500.52,
+          "pf_legs_history": 3.74,
+          "maxdd_history": 553.53,
+          "worst_floating_open_pnl_usd": -35866.03,
+          "max_floating_dd_usd": -35880.41,
+          "n_baskets": 359
+        }
+      },
+      "none": {
+        "A": {
+          "n_sim": 10000,
+          "seq_len": 100,
+          "seed": 42,
+          "net_median": 6408.22,
+          "net_ci95": [
+            2693.05,
+            39772.09
+          ],
+          "pf_basket_median": 233.9,
+          "pf_basket_ci95": [
+            6.86,
+            16384.58
+          ],
+          "pf_legs_median": 2.08,
+          "pf_legs_ci95": [
+            1.43,
+            8.66
+          ],
+          "maxdd_median": 3.02,
+          "maxdd_ci95": [
+            0.0,
+            546.43
+          ],
+          "float_dd_q99": 547.63,
+          "float_dd_envelope": 821.44,
+          "p_pf_below_1.0_legs": 0.0,
+          "p_pf_below_1.3_legs": 0.0031,
+          "p_pf_below_1.0_basket": 0.0,
+          "net_history": 74917.71,
+          "pf_legs_history": 2.41,
+          "maxdd_history": 546.43,
+          "worst_floating_open_pnl_usd": -37153.64,
+          "max_floating_dd_usd": -37173.34,
+          "n_baskets": 697
+        },
+        "B": {
+          "n_sim": 10000,
+          "seq_len": 100,
+          "seed": 42,
+          "net_median": 8408.86,
+          "net_ci95": [
+            3753.96,
+            43119.36
+          ],
+          "pf_basket_median": 343.73,
+          "pf_basket_ci95": [
+            8.45,
+            14726.47
+          ],
+          "pf_legs_median": 2.27,
+          "pf_legs_ci95": [
+            1.5,
+            8.38
+          ],
+          "maxdd_median": 6.21,
+          "maxdd_ci95": [
+            0.0,
+            546.43
+          ],
+          "float_dd_q99": 547.95,
+          "float_dd_envelope": 821.93,
+          "p_pf_below_1.0_legs": 0.0,
+          "p_pf_below_1.3_legs": 0.0004,
+          "p_pf_below_1.0_basket": 0.0,
+          "net_history": 79841.11,
+          "pf_legs_history": 2.51,
+          "maxdd_history": 546.43,
+          "worst_floating_open_pnl_usd": -37153.64,
+          "max_floating_dd_usd": -37211.44,
+          "n_baskets": 600
+        }
+      }
+    }
+  }
+}

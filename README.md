@@ -56,12 +56,12 @@ trade-mcp/
 ├── scripts/amir_optimized_engine_backtest.py   # ریپلی علّی آن روی دیتای Amir + Optimized
 ├── scripts/independent_exit_engine.py        # ۴ فاز مستقل خروج + شبکهٔ ۳۴٬۵۶۰ ترکیبه (رد)
 ├── docs/INDEPENDENT-EXIT-ENGINE-FA.md       # نتیجهٔ صادقانهٔ مستقل خروج
-├── forward_test/                           # PREREGISTRATION v1.0 + shadow + Monte Carlo (STOP)
+├── forward_test/                           # PREREGISTRATION v1.0 (STOP) + v2.0 (shadow 5/5)
 └── docs/FORWARD-TEST-PREREG-FA.md          # گزارش پیش‌ثبت، هش‌ها و حكم توقف
 ├── ReportHistory-amir.csv + history/   # دیتای واقعی ۳٬۱۵۶ معامله + کندل M1 (Sep–Dec 2026)
 ├── results/             # خروجی CSV/JSON کامل ممیزی و بک‌تست استاپ (تک‌تک معاملات)
 ├── examples/opencode.jsonc
-└── tests/               # ۹۷ تست، کامل آفلاین
+└── tests/               # ۱۰۴ تست، کامل آفلاین
 ```
 
 ## ممیزی استاپ‌های امیر (Diagnostic Engine)
@@ -266,7 +266,7 @@ Windows Python, no `MetaTrader5` pip package and no DLL mess under Wine.
 * Hard guard rails: trading off by default, max lot / max risk / max positions /
   max spread / symbol allow-list, 1R price-drift check, proposal expiry,
   stop-widening refused.
-* `--mock` backend and 97 offline tests so you can develop without MetaTrader.
+* `--mock` backend and 104 offline tests so you can develop without MetaTrader.
 * Works with OpenCode, Claude Desktop or any MCP client over stdio.
 
 Quick start: `python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/trade-mcp --mock doctor`

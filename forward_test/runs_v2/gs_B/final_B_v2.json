@@ -1,0 +1,29 @@
+{
+  "version": "2.0",
+  "arm": "B",
+  "gate": "f1",
+  "verdict": "RUNNING",
+  "net": 20580.76,
+  "pf_legs": 2.74,
+  "pf_basket": 5.7,
+  "n_baskets": 350,
+  "n_closed_legs": 784,
+  "wr_leg_pct": 74.2,
+  "wr_basket_pct": 81.1,
+  "expectancy_basket_usd": 58.8,
+  "expectancy_leg_usd": 26.25,
+  "maxdd_closed": 2504.18,
+  "worst_trade_usd": -1458.47,
+  "worst_floating_open_pnl_usd": -8827.44,
+  "max_floating_dd_usd": -9161.93,
+  "max_concurrent_legs": 14,
+  "mc_float_dd_q99": 4337.15,
+  "mc_float_dd_envelope": -6505.72,
+  "curve_hash": "1d646b0850a5408d3e0921f46a9182e8e430b2299f184d6fe811c36e7578c430",
+  "flags": [
+    "FEED_GAP 3660s @ 2026-09-14 22:01:00+00:00",
+    "LEGS_ALERT 14 @ 2026-11-20 00:11:00+00:00",
+    "MC_ENVELOPE_WARNING float=-6899 envelope=6506 @ 2026-11-27 10:38:00+00:00"
+  ],
+  "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa"
+}

@@ -1,0 +1,66 @@
+{
+  "version": "2.0",
+  "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa",
+  "mode": "SHADOW_VALIDATION_ONLY_NOT_FORWARD_TEST",
+  "n_assertions": 5,
+  "n_passed": 5,
+  "assertions": {
+    "reproduce_ArmB_GS": {
+      "pass": true,
+      "measured": {
+        "pf_legs": 2.42,
+        "net": 22542.32,
+        "n_closed_legs": 1329,
+        "pf_basket": 4.49
+      },
+      "target": {
+        "pf": 2.44,
+        "net": 22849.17
+      },
+      "rel_err": {
+        "pf": 0.0082,
+        "net": 0.0134
+      },
+      "tolerance": 0.03
+    },
+    "reproduce_ArmB_Amir": {
+      "pass": true,
+      "measured": {
+        "pf_legs": 2.51,
+        "net": 79841.11,
+        "n_closed_legs": 3156,
+        "pf_basket": 105.63
+      },
+      "target": {
+        "pf": 2.56,
+        "net": 81765.0
+      },
+      "rel_err": {
+        "pf": 0.0195,
+        "net": 0.0235
+      },
+      "tolerance": 0.03
+    },
+    "determinism": {
+      "pass": true,
+      "arm_A_hash": "be6e403ddca605d9dc9b8905277dbcc2b3eddda39543be2ba4331e952c440f15",
+      "arm_B_hash": "1d646b0850a5408d3e0921f46a9182e8e430b2299f184d6fe811c36e7578c430"
+    },
+    "crash_recovery": {
+      "pass": true,
+      "n_baskets": 50,
+      "net": 620.55,
+      "pf_legs": 3.78,
+      "curve_hash": "eb92d964386deae4d5962f01aa35ccc8a61bd6f746c1e858801d00db1a7798a5",
+      "journal_replay_hash": "eb92d964386deae4d5962f01aa35ccc8a61bd6f746c1e858801d00db1a7798a5"
+    },
+    "no_future_leak": {
+      "pass": true,
+      "perturb_from_s": 1793008380,
+      "events_before_t0": 411,
+      "basket_closes_before_t0": 132
+    }
+  },
+  "all_passed": true,
+  "verdict": "SHADOW_V2_5_OF_5_PASSED"
+}

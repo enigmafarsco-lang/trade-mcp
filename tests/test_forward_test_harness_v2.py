@@ -1,0 +1,89 @@
+"""Tests for PREREGISTRATION v2.0 lock, harness, shadow 5/5, MC envelope."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "forward_test"))
+
+import forward_test_harness as h1  # noqa: E402
+import forward_test_harness_v2 as h2  # noqa: E402
+import frozen_config_v2 as fc2  # noqa: E402
+import montecarlo_envelope_v2 as mc2  # noqa: E402
+
+
+def test_v2_hash_lock_immutable() -> None:
+    stored = fc2.PREREG_HASH_FILE.read_text(encoding="utf-8").strip()
+    assert stored == fc2.HASH_V2
+    assert stored == "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa"
+    assert fc2.verify_lock_v2(auto_create=False) == stored
+    assert fc2.FROZEN_V2["shadow"]["tolerance"] == 0.03
+    assert fc2.FROZEN_V2["gov"]["kill_pf_legs"] == 1.00
+    assert fc2.FROZEN_V2["gov"]["pf_metric"] == "legs"
+    assert fc2.FROZEN_V2["mc_envelope"] == {"quantile": 0.99, "mtm_multiplier": 1.5}
+    assert fc2.FROZEN_V2["entry"]["cold_start"] == "counter_h1_if_flat"
+
+
+def test_v2_shadow_5_of_5() -> None:
+    shadow = json.loads((h2.HERE / "shadow_validation_v2.json").read_text(encoding="utf-8"))
+    assert shadow["config_hash"] == fc2.HASH_V2
+    assert shadow["n_assertions"] == 5 and shadow["n_passed"] == 5
+    assert shadow["all_passed"] is True
+    assert shadow["verdict"] == "SHADOW_V2_5_OF_5_PASSED"
+    a = shadow["assertions"]
+    assert a["reproduce_ArmB_Amir"]["rel_err"]["net"] == 0.0235
+    assert a["reproduce_ArmB_Amir"]["pass"] is True
+    assert a["determinism"]["arm_A_hash"] == "be6e403ddca605d9dc9b8905277dbcc2b3eddda39543be2ba4331e952c440f15"
+    assert a["crash_recovery"]["pass"] is True
+
+
+def test_v2_envelope_hash() -> None:
+    text = (h2.HERE / "envelope_v2.json").read_text(encoding="utf-8")
+    stored = (h2.HERE / "envelope_v2.sha256").read_text(encoding="utf-8").strip()
+    assert stored == __import__("hashlib").sha256(text.encode()).hexdigest()
+    env = json.loads(text)
+    assert env["config_hash"] == fc2.HASH_V2
+    assert env["quantile"] == 0.99 and env["mtm_multiplier"] == 1.5
+    gs = env["datasets"]["gs"]["f1"]
+    assert gs["A"]["float_dd_envelope"] > 6000
+    assert gs["A"]["p_pf_below_1.0_legs"] < 0.08
+
+
+def test_v2_governance_leg_pf_kills_at_1_0() -> None:
+    feed = h1.load_shadow_feed(h1.DATA_DIR, "amir")
+    rep = h2.run_v2(feed, "A", mc_float_dd_q99=585.21)
+    assert rep["verdict"] == "FAILED_KILL (DD_KILL -15067)"
+    assert rep["pf_legs"] < 1.00
+    assert rep["n_baskets"] < 100
+    assert any(f.startswith("MC_ENVELOPE_WARNING") for f in rep["flags"])
+
+
+def test_v2_f1_cold_start_counter_h1_if_flat() -> None:
+    gate = h2.ValidatedF1GateV2()
+    assert gate.admit("BUY", [], "BEAR") is True
+    assert gate.admit("SELL", [], "BULL") is True
+    assert gate.admit("BUY", [], "FLAT") is False
+    assert gate.admit("BUY", [], "BULL") is False
+    assert gate.admit("BUY", [h2.Leg(1, "BUY", 0.03, 1.0, None)], "BEAR") is True
+    assert gate.admit("SELL", [h2.Leg(1, "BUY", 0.03, 1.0, None)], "BULL") is False
+
+
+def test_v2_bootstrap_uses_same_basket_indices_for_legs() -> None:
+    bp = [100.0, -100.0, 50.0]
+    lp = [[100.0], [-100.0], [50.0]]
+    res = mc2.bootstrap_v2(bp, lp, n_sim=50, seq_len=3, seed=1)
+    assert np.isclose(res["float_dd_envelope"], res["float_dd_q99"] * 1.5, atol=0.01)
+
+
+def test_v2_paper_entrypoint_aborts() -> None:
+    try:
+        h2.paper_entrypoint()
+    except SystemExit as exc:
+        assert "DEMO" in str(exc) and "NOT started" in str(exc)
+    else:
+        raise AssertionError("paper_entrypoint must abort")

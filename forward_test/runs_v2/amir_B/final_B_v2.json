@@ -1,0 +1,30 @@
+{
+  "version": "2.0",
+  "arm": "B",
+  "gate": "f1",
+  "verdict": "FAILED_KILL (DD_KILL -15366)",
+  "net": -13971.23,
+  "pf_legs": 0.13,
+  "pf_basket": 0.1,
+  "n_baskets": 53,
+  "n_closed_legs": 218,
+  "wr_leg_pct": 71.6,
+  "wr_basket_pct": 94.3,
+  "expectancy_basket_usd": -263.61,
+  "expectancy_leg_usd": -64.09,
+  "maxdd_closed": 15458.05,
+  "worst_trade_usd": -2315.07,
+  "worst_floating_open_pnl_usd": -15449.68,
+  "max_floating_dd_usd": -15465.74,
+  "max_concurrent_legs": 16,
+  "mc_float_dd_q99": 566.59,
+  "mc_float_dd_envelope": -849.88,
+  "curve_hash": "8a131ff862358ada4730a56c2f15d08000cb47853679b942b1ef92642eac4c61",
+  "flags": [
+    "MC_ENVELOPE_WARNING float=-942 envelope=850 @ 2026-09-14 13:09:00+00:00",
+    "LEGS_ALERT 12 @ 2026-09-14 13:11:00+00:00",
+    "FEED_GAP 3660s @ 2026-09-14 22:01:00+00:00",
+    "DD_ALERT -10252 @ 2026-09-28 07:23:00+00:00"
+  ],
+  "config_hash": "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa"
+}

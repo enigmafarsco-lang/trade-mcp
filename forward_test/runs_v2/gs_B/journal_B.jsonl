@@ -1,0 +1,1134 @@
+{"t": "open", "leg": 1, "time_s": 1789149360}
+{"t": "basket_close", "pnl": 2.49, "leg_pnls": [2.49], "eq": 2.49, "time_s": 1789149660}
+{"t": "open", "leg": 2, "time_s": 1789382100}
+{"t": "open", "leg": 3, "time_s": 1789382100}
+{"t": "open", "leg": 4, "time_s": 1789382100}
+{"t": "open", "leg": 5, "time_s": 1789382100}
+{"t": "open", "leg": 6, "time_s": 1789382100}
+{"t": "open", "leg": 7, "time_s": 1789392660}
+{"t": "open", "leg": 8, "time_s": 1789392660}
+{"t": "open", "leg": 9, "time_s": 1789392660}
+{"t": "open", "leg": 10, "time_s": 1789392660}
+{"t": "basket_close", "pnl": -79.96, "leg_pnls": [-12.14, -24.28, -24.28, -48.56, -48.56, 13.74, 13.74, 25.19, 25.19], "eq": -77.47, "time_s": 1789393620}
+{"t": "open", "leg": 11, "time_s": 1789397520}
+{"t": "basket_close", "pnl": 5.83, "leg_pnls": [5.83], "eq": -71.64, "time_s": 1789398300}
+{"t": "open", "leg": 12, "time_s": 1789400340}
+{"t": "open", "leg": 13, "time_s": 1789401240}
+{"t": "basket_close", "pnl": 10.44, "leg_pnls": [0.97, 9.47], "eq": -61.2, "time_s": 1789402680}
+{"t": "open", "leg": 14, "time_s": 1789402860}
+{"t": "basket_close", "pnl": 5.76, "leg_pnls": [5.76], "eq": -55.44, "time_s": 1789402980}
+{"t": "open", "leg": 15, "time_s": 1789403100}
+{"t": "basket_close", "pnl": 6.06, "leg_pnls": [6.06], "eq": -49.38, "time_s": 1789404420}
+{"t": "open", "leg": 16, "time_s": 1789404780}
+{"t": "basket_close", "pnl": -14.96, "leg_pnls": [-14.96], "eq": -64.34, "time_s": 1789434960}
+{"t": "open", "leg": 17, "time_s": 1789500600}
+{"t": "open", "leg": 18, "time_s": 1789500600}
+{"t": "open", "leg": 19, "time_s": 1789500600}
+{"t": "basket_close", "pnl": 24.82, "leg_pnls": [4.96, 9.93, 9.93], "eq": -39.51, "time_s": 1789504020}
+{"t": "open", "leg": 20, "time_s": 1789530840}
+{"t": "basket_close", "pnl": 4.94, "leg_pnls": [4.94], "eq": -34.57, "time_s": 1789534080}
+{"t": "open", "leg": 21, "time_s": 1789545840}
+{"t": "open", "leg": 22, "time_s": 1789545840}
+{"t": "open", "leg": 23, "time_s": 1789545840}
+{"t": "basket_close", "pnl": 2.25, "leg_pnls": [0.75, 0.75, 0.75], "eq": -32.32, "time_s": 1789545960}
+{"t": "open", "leg": 24, "time_s": 1789546020}
+{"t": "open", "leg": 25, "time_s": 1789548540}
+{"t": "basket_close", "pnl": -22.12, "leg_pnls": [-12.27, -9.85], "eq": -54.44, "time_s": 1789561800}
+{"t": "open", "leg": 26, "time_s": 1789573260}
+{"t": "basket_close", "pnl": 4.36, "leg_pnls": [4.36], "eq": -50.08, "time_s": 1789576020}
+{"t": "open", "leg": 27, "time_s": 1789582320}
+{"t": "basket_close", "pnl": 2.44, "leg_pnls": [2.44], "eq": -47.64, "time_s": 1789582320}
+{"t": "open", "leg": 28, "time_s": 1789582380}
+{"t": "basket_close", "pnl": 4.68, "leg_pnls": [4.68], "eq": -42.96, "time_s": 1789582620}
+{"t": "open", "leg": 29, "time_s": 1789583040}
+{"t": "basket_close", "pnl": 2.26, "leg_pnls": [2.26], "eq": -40.7, "time_s": 1789583400}
+{"t": "open", "leg": 30, "time_s": 1789583460}
+{"t": "basket_close", "pnl": 4.91, "leg_pnls": [4.91], "eq": -35.8, "time_s": 1789583460}
+{"t": "open", "leg": 31, "time_s": 1789583520}
+{"t": "basket_close", "pnl": 14.49, "leg_pnls": [14.49], "eq": -21.31, "time_s": 1789583520}
+{"t": "open", "leg": 32, "time_s": 1789583580}
+{"t": "basket_close", "pnl": 1.28, "leg_pnls": [1.28], "eq": -20.03, "time_s": 1789583580}
+{"t": "open", "leg": 33, "time_s": 1789583640}
+{"t": "basket_close", "pnl": 5.96, "leg_pnls": [5.96], "eq": -14.07, "time_s": 1789583640}
+{"t": "open", "leg": 34, "time_s": 1789583700}
+{"t": "basket_close", "pnl": 9.19, "leg_pnls": [9.19], "eq": -4.88, "time_s": 1789583700}
+{"t": "open", "leg": 35, "time_s": 1789583820}
+{"t": "basket_close", "pnl": -0.08, "leg_pnls": [-0.08], "eq": -4.96, "time_s": 1789583820}
+{"t": "open", "leg": 36, "time_s": 1789653120}
+{"t": "open", "leg": 37, "time_s": 1789653120}
+{"t": "open", "leg": 38, "time_s": 1789653120}
+{"t": "open", "leg": 39, "time_s": 1789653120}
+{"t": "open", "leg": 40, "time_s": 1789653120}
+{"t": "open", "leg": 41, "time_s": 1789653120}
+{"t": "open", "leg": 42, "time_s": 1789653120}
+{"t": "basket_close", "pnl": 214.03, "leg_pnls": [12.23, 12.23, 24.46, 24.46, 36.69, 36.69, 67.27], "eq": 209.06, "time_s": 1789655940}
+{"t": "open", "leg": 43, "time_s": 1789657020}
+{"t": "open", "leg": 44, "time_s": 1789663320}
+{"t": "open", "leg": 45, "time_s": 1789663320}
+{"t": "basket_close", "pnl": 5.23, "leg_pnls": [-2.03, 3.63, 3.63], "eq": 214.29, "time_s": 1789669800}
+{"t": "open", "leg": 46, "time_s": 1789670280}
+{"t": "basket_close", "pnl": 2.83, "leg_pnls": [2.83], "eq": 217.12, "time_s": 1789672860}
+{"t": "open", "leg": 47, "time_s": 1789703100}
+{"t": "basket_close", "pnl": 3.41, "leg_pnls": [3.41], "eq": 220.53, "time_s": 1789706520}
+{"t": "open", "leg": 48, "time_s": 1789707420}
+{"t": "basket_close", "pnl": -0.35, "leg_pnls": [-0.35], "eq": 220.18, "time_s": 1789707600}
+{"t": "open", "leg": 49, "time_s": 1789979340}
+{"t": "open", "leg": 50, "time_s": 1789979340}
+{"t": "open", "leg": 51, "time_s": 1789979580}
+{"t": "basket_close", "pnl": 2.21, "leg_pnls": [0.92, 0.92, 0.37], "eq": 222.39, "time_s": 1789985700}
+{"t": "open", "leg": 52, "time_s": 1789985940}
+{"t": "basket_close", "pnl": 1.15, "leg_pnls": [1.15], "eq": 223.54, "time_s": 1789989540}
+{"t": "open", "leg": 53, "time_s": 1789990200}
+{"t": "basket_close", "pnl": 6.56, "leg_pnls": [6.56], "eq": 230.1, "time_s": 1789990500}
+{"t": "open", "leg": 54, "time_s": 1790003340}
+{"t": "basket_close", "pnl": 2.81, "leg_pnls": [2.81], "eq": 232.91, "time_s": 1790004240}
+{"t": "open", "leg": 55, "time_s": 1790004300}
+{"t": "basket_close", "pnl": 4.83, "leg_pnls": [4.83], "eq": 237.74, "time_s": 1790007540}
+{"t": "open", "leg": 56, "time_s": 1790014320}
+{"t": "open", "leg": 57, "time_s": 1790014320}
+{"t": "open", "leg": 58, "time_s": 1790014320}
+{"t": "basket_close", "pnl": 15.03, "leg_pnls": [5.01, 5.01, 5.01], "eq": 252.77, "time_s": 1790030700}
+{"t": "open", "leg": 59, "time_s": 1790050620}
+{"t": "basket_close", "pnl": -0.04, "leg_pnls": [-0.04], "eq": 252.73, "time_s": 1790054460}
+{"t": "open", "leg": 60, "time_s": 1790066880}
+{"t": "open", "leg": 61, "time_s": 1790066880}
+{"t": "basket_close", "pnl": 2.4, "leg_pnls": [1.2, 1.2], "eq": 255.13, "time_s": 1790066940}
+{"t": "open", "leg": 62, "time_s": 1790067000}
+{"t": "basket_close", "pnl": 4.96, "leg_pnls": [4.96], "eq": 260.1, "time_s": 1790067060}
+{"t": "open", "leg": 63, "time_s": 1790067120}
+{"t": "basket_close", "pnl": 3.65, "leg_pnls": [3.65], "eq": 263.75, "time_s": 1790067360}
+{"t": "open", "leg": 64, "time_s": 1790067420}
+{"t": "open", "leg": 65, "time_s": 1790068140}
+{"t": "open", "leg": 66, "time_s": 1790068140}
+{"t": "open", "leg": 67, "time_s": 1790068140}
+{"t": "basket_close", "pnl": 1.81, "leg_pnls": [-9.11, 3.64, 3.64, 3.64], "eq": 265.56, "time_s": 1790070720}
+{"t": "open", "leg": 68, "time_s": 1790070960}
+{"t": "open", "leg": 69, "time_s": 1790070960}
+{"t": "basket_close", "pnl": 14.85, "leg_pnls": [7.43, 7.43], "eq": 280.41, "time_s": 1790070960}
+{"t": "open", "leg": 70, "time_s": 1790071020}
+{"t": "basket_close", "pnl": -8.73, "leg_pnls": [-8.73], "eq": 271.68, "time_s": 1790078520}
+{"t": "open", "leg": 71, "time_s": 1790079240}
+{"t": "basket_close", "pnl": 10.5, "leg_pnls": [10.5], "eq": 282.18, "time_s": 1790079600}
+{"t": "open", "leg": 72, "time_s": 1790079840}
+{"t": "open", "leg": 73, "time_s": 1790080200}
+{"t": "basket_close", "pnl": 3.71, "leg_pnls": [1.91, 1.8], "eq": 285.89, "time_s": 1790080260}
+{"t": "open", "leg": 74, "time_s": 1790080320}
+{"t": "basket_close", "pnl": -1.24, "leg_pnls": [-1.24], "eq": 284.65, "time_s": 1790082960}
+{"t": "open", "leg": 75, "time_s": 1790108400}
+{"t": "open", "leg": 76, "time_s": 1790108400}
+{"t": "open", "leg": 77, "time_s": 1790108400}
+{"t": "open", "leg": 78, "time_s": 1790108400}
+{"t": "open", "leg": 79, "time_s": 1790108400}
+{"t": "open", "leg": 80, "time_s": 1790108400}
+{"t": "basket_close", "pnl": 242.97, "leg_pnls": [23.14, 23.14, 34.71, 34.71, 63.64, 63.64], "eq": 527.62, "time_s": 1790125320}
+{"t": "open", "leg": 81, "time_s": 1790126040}
+{"t": "open", "leg": 82, "time_s": 1790126220}
+{"t": "open", "leg": 83, "time_s": 1790127120}
+{"t": "basket_close", "pnl": 7.73, "leg_pnls": [1.59, 4.01, 2.13], "eq": 535.35, "time_s": 1790128980}
+{"t": "open", "leg": 84, "time_s": 1790129700}
+{"t": "basket_close", "pnl": 1.34, "leg_pnls": [1.34], "eq": 536.69, "time_s": 1790131200}
+{"t": "open", "leg": 85, "time_s": 1790142240}
+{"t": "open", "leg": 86, "time_s": 1790143440}
+{"t": "basket_close", "pnl": 10.57, "leg_pnls": [3.25, 7.32], "eq": 547.26, "time_s": 1790144460}
+{"t": "open", "leg": 87, "time_s": 1790165160}
+{"t": "basket_close", "pnl": -3.17, "leg_pnls": [-3.17], "eq": 544.09, "time_s": 1790170140}
+{"t": "open", "leg": 88, "time_s": 1790174880}
+{"t": "open", "leg": 89, "time_s": 1790174880}
+{"t": "open", "leg": 90, "time_s": 1790174880}
+{"t": "open", "leg": 91, "time_s": 1790174880}
+{"t": "open", "leg": 92, "time_s": 1790174880}
+{"t": "open", "leg": 93, "time_s": 1790174880}
+{"t": "basket_close", "pnl": 78.36, "leg_pnls": [9.79, 9.79, 9.79, 9.79, 19.59, 19.59], "eq": 622.45, "time_s": 1790175180}
+{"t": "open", "leg": 94, "time_s": 1790176080}
+{"t": "open", "leg": 95, "time_s": 1790176080}
+{"t": "open", "leg": 96, "time_s": 1790186220}
+{"t": "open", "leg": 97, "time_s": 1790186220}
+{"t": "basket_close", "pnl": -1.42, "leg_pnls": [-1.64, -1.64, 0.93, 0.93], "eq": 621.03, "time_s": 1790186280}
+{"t": "open", "leg": 98, "time_s": 1790186340}
+{"t": "basket_close", "pnl": -0.48, "leg_pnls": [-0.48], "eq": 620.55, "time_s": 1790201040}
+{"t": "open", "leg": 99, "time_s": 1790589300}
+{"t": "open", "leg": 100, "time_s": 1790589300}
+{"t": "open", "leg": 101, "time_s": 1790589300}
+{"t": "open", "leg": 102, "time_s": 1790589300}
+{"t": "basket_close", "pnl": 5985.39, "leg_pnls": [1880.91, 1111.79, 1111.79, 1880.91], "eq": 6605.94, "time_s": 1790597100}
+{"t": "open", "leg": 103, "time_s": 1790603520}
+{"t": "basket_close", "pnl": -23.0, "leg_pnls": [-23.0], "eq": 6582.94, "time_s": 1790612640}
+{"t": "open", "leg": 104, "time_s": 1790616180}
+{"t": "open", "leg": 105, "time_s": 1790616180}
+{"t": "open", "leg": 106, "time_s": 1790616180}
+{"t": "basket_close", "pnl": -29.7, "leg_pnls": [-9.9, -9.9, -9.9], "eq": 6553.24, "time_s": 1790637900}
+{"t": "open", "leg": 107, "time_s": 1790693340}
+{"t": "open", "leg": 108, "time_s": 1790693340}
+{"t": "basket_close", "pnl": 0.63, "leg_pnls": [0.29, 0.34], "eq": 6553.87, "time_s": 1790694660}
+{"t": "open", "leg": 109, "time_s": 1790731440}
+{"t": "basket_close", "pnl": -3.08, "leg_pnls": [-3.08], "eq": 6550.79, "time_s": 1790740320}
+{"t": "open", "leg": 110, "time_s": 1790746080}
+{"t": "open", "leg": 111, "time_s": 1790759160}
+{"t": "open", "leg": 112, "time_s": 1790759160}
+{"t": "open", "leg": 113, "time_s": 1790759160}
+{"t": "open", "leg": 114, "time_s": 1790759160}
+{"t": "basket_close", "pnl": 61.02, "leg_pnls": [-13.14, 8.24, 16.48, 16.48, 32.96], "eq": 6611.81, "time_s": 1790760360}
+{"t": "open", "leg": 115, "time_s": 1790774340}
+{"t": "open", "leg": 116, "time_s": 1790774340}
+{"t": "open", "leg": 117, "time_s": 1790774340}
+{"t": "open", "leg": 118, "time_s": 1790774340}
+{"t": "open", "leg": 119, "time_s": 1790774340}
+{"t": "open", "leg": 120, "time_s": 1790774340}
+{"t": "basket_close", "pnl": 37.36, "leg_pnls": [4.7, 4.7, 4.66, 4.66, 9.32, 9.32], "eq": 6649.17, "time_s": 1790774460}
+{"t": "open", "leg": 121, "time_s": 1790774520}
+{"t": "basket_close", "pnl": 6.69, "leg_pnls": [6.69], "eq": 6655.86, "time_s": 1790775480}
+{"t": "open", "leg": 122, "time_s": 1790775540}
+{"t": "basket_close", "pnl": 5.68, "leg_pnls": [5.68], "eq": 6661.54, "time_s": 1790775900}
+{"t": "open", "leg": 123, "time_s": 1790775960}
+{"t": "basket_close", "pnl": 3.41, "leg_pnls": [3.41], "eq": 6664.95, "time_s": 1790776860}
+{"t": "open", "leg": 124, "time_s": 1790817000}
+{"t": "basket_close", "pnl": 0.98, "leg_pnls": [0.98], "eq": 6665.93, "time_s": 1790817540}
+{"t": "open", "leg": 125, "time_s": 1790817600}
+{"t": "basket_close", "pnl": -0.77, "leg_pnls": [-0.77], "eq": 6665.16, "time_s": 1790823900}
+{"t": "open", "leg": 126, "time_s": 1790824020}
+{"t": "basket_close", "pnl": 2.83, "leg_pnls": [2.83], "eq": 6667.99, "time_s": 1790826120}
+{"t": "open", "leg": 127, "time_s": 1790827080}
+{"t": "basket_close", "pnl": 2.47, "leg_pnls": [2.47], "eq": 6670.46, "time_s": 1790830500}
+{"t": "open", "leg": 128, "time_s": 1790831340}
+{"t": "basket_close", "pnl": 1.15, "leg_pnls": [1.15], "eq": 6671.61, "time_s": 1790832000}
+{"t": "open", "leg": 129, "time_s": 1790832060}
+{"t": "basket_close", "pnl": 4.83, "leg_pnls": [4.83], "eq": 6676.44, "time_s": 1790832840}
+{"t": "open", "leg": 130, "time_s": 1790833140}
+{"t": "basket_close", "pnl": -21.88, "leg_pnls": [-21.88], "eq": 6654.56, "time_s": 1790850840}
+{"t": "open", "leg": 131, "time_s": 1790877960}
+{"t": "basket_close", "pnl": -5.3, "leg_pnls": [-5.3], "eq": 6649.26, "time_s": 1790899980}
+{"t": "open", "leg": 132, "time_s": 1790905380}
+{"t": "open", "leg": 133, "time_s": 1790905380}
+{"t": "open", "leg": 134, "time_s": 1790905380}
+{"t": "open", "leg": 135, "time_s": 1790905380}
+{"t": "open", "leg": 136, "time_s": 1790905380}
+{"t": "open", "leg": 137, "time_s": 1790905380}
+{"t": "open", "leg": 138, "time_s": 1790905380}
+{"t": "open", "leg": 139, "time_s": 1790905380}
+{"t": "basket_close", "pnl": 94.64, "leg_pnls": [5.91, 5.91, 5.91, 5.91, 11.83, 11.83, 23.66, 23.66], "eq": 6743.9, "time_s": 1790906640}
+{"t": "open", "leg": 140, "time_s": 1791159660}
+{"t": "basket_close", "pnl": 2.22, "leg_pnls": [2.22], "eq": 6746.12, "time_s": 1791159720}
+{"t": "open", "leg": 141, "time_s": 1791159840}
+{"t": "open", "leg": 142, "time_s": 1791160920}
+{"t": "basket_close", "pnl": 8.35, "leg_pnls": [1.98, 6.37], "eq": 6754.47, "time_s": 1791162300}
+{"t": "open", "leg": 143, "time_s": 1791166260}
+{"t": "basket_close", "pnl": -17.93, "leg_pnls": [-17.93], "eq": 6736.54, "time_s": 1791180180}
+{"t": "open", "leg": 144, "time_s": 1791180900}
+{"t": "basket_close", "pnl": 0.08, "leg_pnls": [0.08], "eq": 6736.62, "time_s": 1791180960}
+{"t": "open", "leg": 145, "time_s": 1791193620}
+{"t": "open", "leg": 146, "time_s": 1791193620}
+{"t": "open", "leg": 147, "time_s": 1791193620}
+{"t": "open", "leg": 148, "time_s": 1791193620}
+{"t": "basket_close", "pnl": 7.47, "leg_pnls": [1.84, 1.9, 1.9, 1.83], "eq": 6744.09, "time_s": 1791200640}
+{"t": "open", "leg": 149, "time_s": 1791201120}
+{"t": "open", "leg": 150, "time_s": 1791205320}
+{"t": "open", "leg": 151, "time_s": 1791205320}
+{"t": "basket_close", "pnl": 1.64, "leg_pnls": [-2.08, 1.86, 1.86], "eq": 6745.73, "time_s": 1791205500}
+{"t": "open", "leg": 152, "time_s": 1791205680}
+{"t": "open", "leg": 153, "time_s": 1791205800}
+{"t": "basket_close", "pnl": 9.78, "leg_pnls": [2.53, 7.25], "eq": 6755.51, "time_s": 1791207360}
+{"t": "open", "leg": 154, "time_s": 1791208620}
+{"t": "basket_close", "pnl": 0.54, "leg_pnls": [0.54], "eq": 6756.05, "time_s": 1791210660}
+{"t": "open", "leg": 155, "time_s": 1791293520}
+{"t": "open", "leg": 156, "time_s": 1791293520}
+{"t": "open", "leg": 157, "time_s": 1791293520}
+{"t": "open", "leg": 158, "time_s": 1791293520}
+{"t": "open", "leg": 159, "time_s": 1791293520}
+{"t": "basket_close", "pnl": 19.0, "leg_pnls": [2.68, 2.36, 3.54, 2.94, 7.48], "eq": 6775.05, "time_s": 1791293940}
+{"t": "open", "leg": 160, "time_s": 1791294060}
+{"t": "basket_close", "pnl": 4.89, "leg_pnls": [4.89], "eq": 6779.94, "time_s": 1791296160}
+{"t": "open", "leg": 161, "time_s": 1791296940}
+{"t": "open", "leg": 162, "time_s": 1791297540}
+{"t": "open", "leg": 163, "time_s": 1791315900}
+{"t": "open", "leg": 164, "time_s": 1791315900}
+{"t": "open", "leg": 165, "time_s": 1791315900}
+{"t": "basket_close", "pnl": 0.93, "leg_pnls": [-19.95, -15.4, 7.08, 14.6, 14.6], "eq": 6780.87, "time_s": 1791318000}
+{"t": "open", "leg": 166, "time_s": 1791378420}
+{"t": "open", "leg": 167, "time_s": 1791378420}
+{"t": "open", "leg": 168, "time_s": 1791378420}
+{"t": "open", "leg": 169, "time_s": 1791378420}
+{"t": "open", "leg": 170, "time_s": 1791378420}
+{"t": "open", "leg": 171, "time_s": 1791378420}
+{"t": "open", "leg": 172, "time_s": 1791378420}
+{"t": "basket_close", "pnl": 696.18, "leg_pnls": [51.66, 49.32, 82.2, 86.1, 138.72, 102.0, 186.18], "eq": 7477.05, "time_s": 1791378960}
+{"t": "open", "leg": 173, "time_s": 1791379140}
+{"t": "open", "leg": 174, "time_s": 1791379800}
+{"t": "basket_close", "pnl": 3.11, "leg_pnls": [-0.84, 3.95], "eq": 7480.16, "time_s": 1791380760}
+{"t": "open", "leg": 175, "time_s": 1791381540}
+{"t": "open", "leg": 176, "time_s": 1791381540}
+{"t": "basket_close", "pnl": 6.76, "leg_pnls": [3.32, 3.44], "eq": 7486.92, "time_s": 1791381660}
+{"t": "open", "leg": 177, "time_s": 1791382020}
+{"t": "basket_close", "pnl": 3.3, "leg_pnls": [3.3], "eq": 7490.22, "time_s": 1791382500}
+{"t": "open", "leg": 178, "time_s": 1791384420}
+{"t": "open", "leg": 179, "time_s": 1791384420}
+{"t": "basket_close", "pnl": 9.76, "leg_pnls": [4.88, 4.88], "eq": 7499.98, "time_s": 1791387300}
+{"t": "open", "leg": 180, "time_s": 1791428880}
+{"t": "open", "leg": 181, "time_s": 1791428880}
+{"t": "open", "leg": 182, "time_s": 1791428880}
+{"t": "open", "leg": 183, "time_s": 1791428880}
+{"t": "open", "leg": 184, "time_s": 1791428880}
+{"t": "open", "leg": 185, "time_s": 1791429060}
+{"t": "basket_close", "pnl": 14.21, "leg_pnls": [2.44, 2.44, 2.27, 2.27, 5.06, -0.27], "eq": 7514.19, "time_s": 1791437160}
+{"t": "open", "leg": 186, "time_s": 1791439020}
+{"t": "basket_close", "pnl": 2.17, "leg_pnls": [2.17], "eq": 7516.36, "time_s": 1791440760}
+{"t": "open", "leg": 187, "time_s": 1791445620}
+{"t": "open", "leg": 188, "time_s": 1791445620}
+{"t": "open", "leg": 189, "time_s": 1791445620}
+{"t": "basket_close", "pnl": 0.92, "leg_pnls": [0.31, 0.31, 0.3], "eq": 7517.28, "time_s": 1791455100}
+{"t": "open", "leg": 190, "time_s": 1791455820}
+{"t": "basket_close", "pnl": -4.03, "leg_pnls": [-4.03], "eq": 7513.25, "time_s": 1791463920}
+{"t": "open", "leg": 191, "time_s": 1791463980}
+{"t": "basket_close", "pnl": -8.15, "leg_pnls": [-8.15], "eq": 7505.1, "time_s": 1791470760}
+{"t": "open", "leg": 192, "time_s": 1791526140}
+{"t": "open", "leg": 193, "time_s": 1791526140}
+{"t": "open", "leg": 194, "time_s": 1791526140}
+{"t": "open", "leg": 195, "time_s": 1791526140}
+{"t": "open", "leg": 196, "time_s": 1791526140}
+{"t": "open", "leg": 197, "time_s": 1791526140}
+{"t": "open", "leg": 198, "time_s": 1791526140}
+{"t": "basket_close", "pnl": 1678.65, "leg_pnls": [106.02, 106.02, 176.7, 176.7, 300.39, 300.39, 512.43], "eq": 9183.75, "time_s": 1791535800}
+{"t": "open", "leg": 199, "time_s": 1791764520}
+{"t": "basket_close", "pnl": 3.24, "leg_pnls": [3.24], "eq": 9186.99, "time_s": 1791766800}
+{"t": "open", "leg": 200, "time_s": 1791811140}
+{"t": "open", "leg": 201, "time_s": 1791811140}
+{"t": "open", "leg": 202, "time_s": 1791811140}
+{"t": "basket_close", "pnl": 11.22, "leg_pnls": [2.42, 4.4, 4.4], "eq": 9198.21, "time_s": 1791811320}
+{"t": "open", "leg": 203, "time_s": 1791811440}
+{"t": "basket_close", "pnl": -0.97, "leg_pnls": [-0.97], "eq": 9197.24, "time_s": 1791829740}
+{"t": "open", "leg": 204, "time_s": 1791873480}
+{"t": "basket_close", "pnl": 1.04, "leg_pnls": [1.04], "eq": 9198.28, "time_s": 1791883740}
+{"t": "open", "leg": 205, "time_s": 1791896640}
+{"t": "basket_close", "pnl": 2.55, "leg_pnls": [2.55], "eq": 9200.83, "time_s": 1791896700}
+{"t": "open", "leg": 206, "time_s": 1791896760}
+{"t": "basket_close", "pnl": -2.43, "leg_pnls": [-2.43], "eq": 9198.4, "time_s": 1791899040}
+{"t": "open", "leg": 207, "time_s": 1791915420}
+{"t": "open", "leg": 208, "time_s": 1791915420}
+{"t": "open", "leg": 209, "time_s": 1791915420}
+{"t": "basket_close", "pnl": 40.57, "leg_pnls": [10.14, 10.14, 20.29], "eq": 9238.97, "time_s": 1791919560}
+{"t": "open", "leg": 210, "time_s": 1792037700}
+{"t": "basket_close", "pnl": 2.04, "leg_pnls": [2.04], "eq": 9241.01, "time_s": 1792042260}
+{"t": "open", "leg": 211, "time_s": 1792093920}
+{"t": "basket_close", "pnl": -13.06, "leg_pnls": [-13.06], "eq": 9227.95, "time_s": 1792117860}
+{"t": "open", "leg": 212, "time_s": 1792118700}
+{"t": "basket_close", "pnl": 2.28, "leg_pnls": [2.28], "eq": 9230.23, "time_s": 1792118940}
+{"t": "open", "leg": 213, "time_s": 1792119000}
+{"t": "basket_close", "pnl": 9.29, "leg_pnls": [9.29], "eq": 9239.52, "time_s": 1792119360}
+{"t": "open", "leg": 214, "time_s": 1792119420}
+{"t": "basket_close", "pnl": -1.79, "leg_pnls": [-1.79], "eq": 9237.73, "time_s": 1792122480}
+{"t": "open", "leg": 215, "time_s": 1792143600}
+{"t": "basket_close", "pnl": 4.98, "leg_pnls": [4.98], "eq": 9242.71, "time_s": 1792144860}
+{"t": "open", "leg": 216, "time_s": 1792375980}
+{"t": "open", "leg": 217, "time_s": 1792376580}
+{"t": "basket_close", "pnl": 2.88, "leg_pnls": [-1.94, 4.82], "eq": 9245.59, "time_s": 1792380180}
+{"t": "open", "leg": 218, "time_s": 1792432020}
+{"t": "open", "leg": 219, "time_s": 1792432020}
+{"t": "open", "leg": 220, "time_s": 1792461000}
+{"t": "open", "leg": 221, "time_s": 1792461000}
+{"t": "open", "leg": 222, "time_s": 1792461000}
+{"t": "basket_close", "pnl": 267.58, "leg_pnls": [-43.51, -43.51, 97.52, 97.52, 159.57], "eq": 9513.17, "time_s": 1792462680}
+{"t": "open", "leg": 223, "time_s": 1792463100}
+{"t": "basket_close", "pnl": 2.13, "leg_pnls": [2.13], "eq": 9515.3, "time_s": 1792465440}
+{"t": "open", "leg": 224, "time_s": 1792466160}
+{"t": "basket_close", "pnl": 3.58, "leg_pnls": [3.58], "eq": 9518.88, "time_s": 1792467480}
+{"t": "open", "leg": 225, "time_s": 1792508460}
+{"t": "basket_close", "pnl": 4.25, "leg_pnls": [4.25], "eq": 9523.13, "time_s": 1792509120}
+{"t": "open", "leg": 226, "time_s": 1792510140}
+{"t": "open", "leg": 227, "time_s": 1792510140}
+{"t": "basket_close", "pnl": 5.75, "leg_pnls": [2.97, 2.78], "eq": 9528.88, "time_s": 1792510560}
+{"t": "open", "leg": 228, "time_s": 1792510620}
+{"t": "basket_close", "pnl": 2.83, "leg_pnls": [2.83], "eq": 9531.71, "time_s": 1792512240}
+{"t": "open", "leg": 229, "time_s": 1792513500}
+{"t": "basket_close", "pnl": 1.46, "leg_pnls": [1.46], "eq": 9533.17, "time_s": 1792515660}
+{"t": "open", "leg": 230, "time_s": 1792516380}
+{"t": "open", "leg": 231, "time_s": 1792537560}
+{"t": "basket_close", "pnl": 0.7, "leg_pnls": [-0.36, 1.06], "eq": 9533.87, "time_s": 1792537860}
+{"t": "open", "leg": 232, "time_s": 1792537920}
+{"t": "basket_close", "pnl": 4.34, "leg_pnls": [4.34], "eq": 9538.21, "time_s": 1792540500}
+{"t": "open", "leg": 233, "time_s": 1792545120}
+{"t": "open", "leg": 234, "time_s": 1792545480}
+{"t": "open", "leg": 235, "time_s": 1792558320}
+{"t": "open", "leg": 236, "time_s": 1792562100}
+{"t": "basket_close", "pnl": -4.81, "leg_pnls": [-5.63, -4.4, 0.19, 5.03], "eq": 9533.4, "time_s": 1792563780}
+{"t": "open", "leg": 237, "time_s": 1792591680}
+{"t": "basket_close", "pnl": 0.74, "leg_pnls": [0.74], "eq": 9534.14, "time_s": 1792591740}
+{"t": "open", "leg": 238, "time_s": 1792591800}
+{"t": "open", "leg": 239, "time_s": 1792592280}
+{"t": "open", "leg": 240, "time_s": 1792598400}
+{"t": "open", "leg": 241, "time_s": 1792598400}
+{"t": "basket_close", "pnl": 11.3, "leg_pnls": [-3.35, 1.79, 6.43, 6.43], "eq": 9545.44, "time_s": 1792608660}
+{"t": "open", "leg": 242, "time_s": 1792624140}
+{"t": "basket_close", "pnl": 5.2, "leg_pnls": [5.2], "eq": 9550.64, "time_s": 1792627980}
+{"t": "open", "leg": 243, "time_s": 1792629300}
+{"t": "basket_close", "pnl": 4.1, "leg_pnls": [4.1], "eq": 9554.74, "time_s": 1792630860}
+{"t": "open", "leg": 244, "time_s": 1792649280}
+{"t": "basket_close", "pnl": 2.2, "leg_pnls": [2.2], "eq": 9556.94, "time_s": 1792649280}
+{"t": "open", "leg": 245, "time_s": 1792649340}
+{"t": "basket_close", "pnl": 4.46, "leg_pnls": [4.46], "eq": 9561.4, "time_s": 1792649700}
+{"t": "open", "leg": 246, "time_s": 1792649760}
+{"t": "basket_close", "pnl": 0.62, "leg_pnls": [0.62], "eq": 9562.02, "time_s": 1792652940}
+{"t": "open", "leg": 247, "time_s": 1792671600}
+{"t": "open", "leg": 248, "time_s": 1792671600}
+{"t": "basket_close", "pnl": 6.56, "leg_pnls": [3.19, 3.37], "eq": 9568.58, "time_s": 1792672320}
+{"t": "open", "leg": 249, "time_s": 1792673040}
+{"t": "basket_close", "pnl": 2.78, "leg_pnls": [2.78], "eq": 9571.36, "time_s": 1792673160}
+{"t": "open", "leg": 250, "time_s": 1792673220}
+{"t": "basket_close", "pnl": 3.48, "leg_pnls": [3.48], "eq": 9574.84, "time_s": 1792673220}
+{"t": "open", "leg": 251, "time_s": 1792673280}
+{"t": "open", "leg": 252, "time_s": 1792673940}
+{"t": "open", "leg": 253, "time_s": 1792674300}
+{"t": "open", "leg": 254, "time_s": 1792680420}
+{"t": "open", "leg": 255, "time_s": 1792680420}
+{"t": "open", "leg": 256, "time_s": 1792680420}
+{"t": "open", "leg": 257, "time_s": 1792680420}
+{"t": "open", "leg": 258, "time_s": 1792680420}
+{"t": "open", "leg": 259, "time_s": 1792680420}
+{"t": "open", "leg": 260, "time_s": 1792680540}
+{"t": "open", "leg": 261, "time_s": 1792689840}
+{"t": "open", "leg": 262, "time_s": 1792689840}
+{"t": "open", "leg": 263, "time_s": 1792689840}
+{"t": "open", "leg": 264, "time_s": 1792689840}
+{"t": "open", "leg": 265, "time_s": 1792689840}
+{"t": "open", "leg": 266, "time_s": 1792717080}
+{"t": "basket_close", "pnl": -497.54, "leg_pnls": [-24.36, -21.3, 2.51, 4.84, 5.44, -28.09, 10.36, 9.52, 14.16, -49.27, -32.0, -31.58, -31.86, -64.27, -63.61, -198.03], "eq": 9077.3, "time_s": 1792721760}
+{"t": "open", "leg": 267, "time_s": 1792722000}
+{"t": "basket_close", "pnl": 4.75, "leg_pnls": [4.75], "eq": 9082.05, "time_s": 1792722720}
+{"t": "open", "leg": 268, "time_s": 1792722780}
+{"t": "basket_close", "pnl": 4.32, "leg_pnls": [4.32], "eq": 9086.37, "time_s": 1792724040}
+{"t": "open", "leg": 269, "time_s": 1792732560}
+{"t": "open", "leg": 270, "time_s": 1792732560}
+{"t": "open", "leg": 271, "time_s": 1792732560}
+{"t": "open", "leg": 272, "time_s": 1792732560}
+{"t": "open", "leg": 273, "time_s": 1792732560}
+{"t": "basket_close", "pnl": 21.1, "leg_pnls": [3.62, 3.8, 6.86, 3.36, 3.46], "eq": 9107.47, "time_s": 1792733400}
+{"t": "open", "leg": 274, "time_s": 1792733460}
+{"t": "open", "leg": 275, "time_s": 1792733640}
+{"t": "basket_close", "pnl": 1.73, "leg_pnls": [3.25, -1.52], "eq": 9109.2, "time_s": 1792745040}
+{"t": "open", "leg": 276, "time_s": 1792973340}
+{"t": "open", "leg": 277, "time_s": 1792973700}
+{"t": "open", "leg": 278, "time_s": 1792974180}
+{"t": "basket_close", "pnl": 7.25, "leg_pnls": [1.81, 2.68, 2.76], "eq": 9116.45, "time_s": 1792974240}
+{"t": "open", "leg": 279, "time_s": 1792974420}
+{"t": "basket_close", "pnl": -1.03, "leg_pnls": [-1.03], "eq": 9115.42, "time_s": 1792975200}
+{"t": "open", "leg": 280, "time_s": 1793065620}
+{"t": "basket_close", "pnl": 1.95, "leg_pnls": [1.95], "eq": 9117.37, "time_s": 1793072160}
+{"t": "open", "leg": 281, "time_s": 1793072760}
+{"t": "basket_close", "pnl": 4.92, "leg_pnls": [4.92], "eq": 9122.29, "time_s": 1793074620}
+{"t": "open", "leg": 282, "time_s": 1793074680}
+{"t": "open", "leg": 283, "time_s": 1793092800}
+{"t": "open", "leg": 284, "time_s": 1793092800}
+{"t": "open", "leg": 285, "time_s": 1793092800}
+{"t": "basket_close", "pnl": 85.18, "leg_pnls": [-17.1, 20.46, 40.91, 40.91], "eq": 9207.48, "time_s": 1793097840}
+{"t": "open", "leg": 286, "time_s": 1793098080}
+{"t": "open", "leg": 287, "time_s": 1793098140}
+{"t": "open", "leg": 288, "time_s": 1793098620}
+{"t": "basket_close", "pnl": 10.06, "leg_pnls": [3.3, 2.45, 4.31], "eq": 9217.54, "time_s": 1793102640}
+{"t": "open", "leg": 289, "time_s": 1793104620}
+{"t": "open", "leg": 290, "time_s": 1793105220}
+{"t": "basket_close", "pnl": 4.74, "leg_pnls": [0.62, 4.12], "eq": 9222.28, "time_s": 1793106000}
+{"t": "open", "leg": 291, "time_s": 1793124480}
+{"t": "basket_close", "pnl": 1.31, "leg_pnls": [1.31], "eq": 9223.59, "time_s": 1793125500}
+{"t": "open", "leg": 292, "time_s": 1793152320}
+{"t": "basket_close", "pnl": 5.12, "leg_pnls": [5.12], "eq": 9228.71, "time_s": 1793159880}
+{"t": "open", "leg": 293, "time_s": 1793173080}
+{"t": "open", "leg": 294, "time_s": 1793173080}
+{"t": "open", "leg": 295, "time_s": 1793173080}
+{"t": "open", "leg": 296, "time_s": 1793173080}
+{"t": "basket_close", "pnl": 7.54, "leg_pnls": [2.09, 2.09, 1.68, 1.68], "eq": 9236.25, "time_s": 1793174220}
+{"t": "open", "leg": 297, "time_s": 1793174760}
+{"t": "basket_close", "pnl": 3.07, "leg_pnls": [3.07], "eq": 9239.32, "time_s": 1793175480}
+{"t": "open", "leg": 298, "time_s": 1793175540}
+{"t": "basket_close", "pnl": 5.32, "leg_pnls": [5.32], "eq": 9244.64, "time_s": 1793177040}
+{"t": "open", "leg": 299, "time_s": 1793190180}
+{"t": "basket_close", "pnl": -14.22, "leg_pnls": [-14.22], "eq": 9230.42, "time_s": 1793212380}
+{"t": "open", "leg": 300, "time_s": 1793228400}
+{"t": "open", "leg": 301, "time_s": 1793229720}
+{"t": "basket_close", "pnl": 3.8, "leg_pnls": [1.74, 2.06], "eq": 9234.22, "time_s": 1793232240}
+{"t": "open", "leg": 302, "time_s": 1793233200}
+{"t": "open", "leg": 303, "time_s": 1793233740}
+{"t": "basket_close", "pnl": 3.37, "leg_pnls": [1.38, 1.99], "eq": 9237.59, "time_s": 1793233920}
+{"t": "open", "leg": 304, "time_s": 1793233980}
+{"t": "open", "leg": 305, "time_s": 1793240700}
+{"t": "open", "leg": 306, "time_s": 1793240700}
+{"t": "open", "leg": 307, "time_s": 1793240700}
+{"t": "open", "leg": 308, "time_s": 1793240700}
+{"t": "basket_close", "pnl": 5.02, "leg_pnls": [-10.48, 3.1, 3.1, 3.1, 6.2], "eq": 9242.61, "time_s": 1793240880}
+{"t": "open", "leg": 309, "time_s": 1793240940}
+{"t": "basket_close", "pnl": 6.47, "leg_pnls": [6.47], "eq": 9249.08, "time_s": 1793241000}
+{"t": "open", "leg": 310, "time_s": 1793241060}
+{"t": "basket_close", "pnl": 1.65, "leg_pnls": [1.65], "eq": 9250.73, "time_s": 1793243340}
+{"t": "open", "leg": 311, "time_s": 1793257380}
+{"t": "open", "leg": 312, "time_s": 1793257380}
+{"t": "open", "leg": 313, "time_s": 1793257380}
+{"t": "open", "leg": 314, "time_s": 1793257380}
+{"t": "open", "leg": 315, "time_s": 1793257380}
+{"t": "open", "leg": 316, "time_s": 1793257800}
+{"t": "open", "leg": 317, "time_s": 1793261940}
+{"t": "open", "leg": 318, "time_s": 1793261940}
+{"t": "open", "leg": 319, "time_s": 1793261940}
+{"t": "basket_close", "pnl": -17.25, "leg_pnls": [-0.34, -0.34, -0.48, -0.48, -0.44, -8.12, -2.49, -2.28, -2.28], "eq": 9233.48, "time_s": 1793264160}
+{"t": "open", "leg": 320, "time_s": 1793265120}
+{"t": "open", "leg": 321, "time_s": 1793265120}
+{"t": "open", "leg": 322, "time_s": 1793265840}
+{"t": "basket_close", "pnl": 16.39, "leg_pnls": [3.95, 3.95, 8.49], "eq": 9249.87, "time_s": 1793272080}
+{"t": "open", "leg": 323, "time_s": 1793272200}
+{"t": "open", "leg": 324, "time_s": 1793272740}
+{"t": "open", "leg": 325, "time_s": 1793276820}
+{"t": "open", "leg": 326, "time_s": 1793276820}
+{"t": "basket_close", "pnl": 22.8, "leg_pnls": [-1.93, 0.96, 11.82, 11.95], "eq": 9272.67, "time_s": 1793280960}
+{"t": "open", "leg": 327, "time_s": 1793284860}
+{"t": "open", "leg": 328, "time_s": 1793284860}
+{"t": "open", "leg": 329, "time_s": 1793284860}
+{"t": "basket_close", "pnl": 10.16, "leg_pnls": [2.5, 3.83, 3.83], "eq": 9282.83, "time_s": 1793285040}
+{"t": "open", "leg": 330, "time_s": 1793285160}
+{"t": "open", "leg": 331, "time_s": 1793294400}
+{"t": "open", "leg": 332, "time_s": 1793294400}
+{"t": "open", "leg": 333, "time_s": 1793294400}
+{"t": "open", "leg": 334, "time_s": 1793294400}
+{"t": "open", "leg": 335, "time_s": 1793294400}
+{"t": "open", "leg": 336, "time_s": 1793302860}
+{"t": "basket_close", "pnl": 0.51, "leg_pnls": [-14.13, 0.07, 0.07, 0.07, 0.13, 0.13, 14.17], "eq": 9283.34, "time_s": 1793303820}
+{"t": "open", "leg": 337, "time_s": 1793337000}
+{"t": "basket_close", "pnl": 3.63, "leg_pnls": [3.63], "eq": 9286.97, "time_s": 1793338020}
+{"t": "open", "leg": 338, "time_s": 1793348160}
+{"t": "open", "leg": 339, "time_s": 1793348160}
+{"t": "basket_close", "pnl": 6.96, "leg_pnls": [3.48, 3.48], "eq": 9293.93, "time_s": 1793348280}
+{"t": "open", "leg": 340, "time_s": 1793348340}
+{"t": "basket_close", "pnl": 5.64, "leg_pnls": [5.64], "eq": 9299.57, "time_s": 1793349960}
+{"t": "open", "leg": 341, "time_s": 1793670360}
+{"t": "basket_close", "pnl": 3.05, "leg_pnls": [3.05], "eq": 9302.62, "time_s": 1793671380}
+{"t": "open", "leg": 342, "time_s": 1793672340}
+{"t": "basket_close", "pnl": 0.1, "leg_pnls": [0.1], "eq": 9302.72, "time_s": 1793675520}
+{"t": "open", "leg": 343, "time_s": 1793708880}
+{"t": "basket_close", "pnl": 6.09, "leg_pnls": [6.09], "eq": 9308.8, "time_s": 1793710020}
+{"t": "open", "leg": 344, "time_s": 1793710440}
+{"t": "open", "leg": 345, "time_s": 1793710620}
+{"t": "basket_close", "pnl": 6.69, "leg_pnls": [1.54, 5.15], "eq": 9315.49, "time_s": 1793711160}
+{"t": "open", "leg": 346, "time_s": 1793711220}
+{"t": "basket_close", "pnl": 7.6, "leg_pnls": [7.6], "eq": 9323.09, "time_s": 1793712360}
+{"t": "open", "leg": 347, "time_s": 1793721000}
+{"t": "open", "leg": 348, "time_s": 1793721000}
+{"t": "open", "leg": 349, "time_s": 1793721000}
+{"t": "open", "leg": 350, "time_s": 1793721000}
+{"t": "open", "leg": 351, "time_s": 1793721000}
+{"t": "open", "leg": 352, "time_s": 1793721000}
+{"t": "basket_close", "pnl": -1.46, "leg_pnls": [0.11, 0.25, -0.14, -0.28, -1.1, -0.3], "eq": 9321.63, "time_s": 1793721180}
+{"t": "open", "leg": 353, "time_s": 1793721240}
+{"t": "basket_close", "pnl": -6.65, "leg_pnls": [-6.65], "eq": 9314.98, "time_s": 1793746920}
+{"t": "open", "leg": 354, "time_s": 1793757600}
+{"t": "basket_close", "pnl": 2.89, "leg_pnls": [2.89], "eq": 9317.87, "time_s": 1793757720}
+{"t": "open", "leg": 355, "time_s": 1793838480}
+{"t": "basket_close", "pnl": 11.92, "leg_pnls": [11.92], "eq": 9329.79, "time_s": 1793838600}
+{"t": "open", "leg": 356, "time_s": 1793838720}
+{"t": "open", "leg": 357, "time_s": 1793839260}
+{"t": "open", "leg": 358, "time_s": 1793839260}
+{"t": "basket_close", "pnl": 14.54, "leg_pnls": [-1.1, 7.82, 7.82], "eq": 9344.33, "time_s": 1793839440}
+{"t": "open", "leg": 359, "time_s": 1793839500}
+{"t": "basket_close", "pnl": 4.24, "leg_pnls": [4.24], "eq": 9348.57, "time_s": 1793839800}
+{"t": "open", "leg": 360, "time_s": 1793839860}
+{"t": "open", "leg": 361, "time_s": 1793840460}
+{"t": "basket_close", "pnl": 7.39, "leg_pnls": [1.79, 5.6], "eq": 9355.96, "time_s": 1793841060}
+{"t": "open", "leg": 362, "time_s": 1793841480}
+{"t": "open", "leg": 363, "time_s": 1793841480}
+{"t": "basket_close", "pnl": 10.25, "leg_pnls": [5.12, 5.12], "eq": 9366.21, "time_s": 1793841600}
+{"t": "open", "leg": 364, "time_s": 1793841720}
+{"t": "open", "leg": 365, "time_s": 1793841900}
+{"t": "open", "leg": 366, "time_s": 1793842320}
+{"t": "basket_close", "pnl": 17.02, "leg_pnls": [-0.78, 4.86, 12.93], "eq": 9383.23, "time_s": 1793842440}
+{"t": "open", "leg": 367, "time_s": 1793842500}
+{"t": "basket_close", "pnl": 6.29, "leg_pnls": [6.29], "eq": 9389.52, "time_s": 1793842680}
+{"t": "open", "leg": 368, "time_s": 1793843160}
+{"t": "basket_close", "pnl": 2.74, "leg_pnls": [2.74], "eq": 9392.26, "time_s": 1793843280}
+{"t": "open", "leg": 369, "time_s": 1793843340}
+{"t": "basket_close", "pnl": 4.82, "leg_pnls": [4.82], "eq": 9397.08, "time_s": 1793843400}
+{"t": "open", "leg": 370, "time_s": 1793843520}
+{"t": "open", "leg": 371, "time_s": 1793843640}
+{"t": "open", "leg": 372, "time_s": 1793844060}
+{"t": "basket_close", "pnl": 19.21, "leg_pnls": [2.42, 7.05, 9.74], "eq": 9416.29, "time_s": 1793844360}
+{"t": "open", "leg": 373, "time_s": 1793844420}
+{"t": "basket_close", "pnl": -1.03, "leg_pnls": [-1.03], "eq": 9415.26, "time_s": 1793846700}
+{"t": "open", "leg": 374, "time_s": 1793847180}
+{"t": "open", "leg": 375, "time_s": 1793847600}
+{"t": "open", "leg": 376, "time_s": 1793847600}
+{"t": "basket_close", "pnl": 14.54, "leg_pnls": [0.11, 7.22, 7.22], "eq": 9429.8, "time_s": 1793848020}
+{"t": "open", "leg": 377, "time_s": 1793848980}
+{"t": "basket_close", "pnl": 1.81, "leg_pnls": [1.81], "eq": 9431.61, "time_s": 1793850000}
+{"t": "open", "leg": 378, "time_s": 1793854560}
+{"t": "open", "leg": 379, "time_s": 1793854560}
+{"t": "basket_close", "pnl": -26.98, "leg_pnls": [-13.49, -13.49], "eq": 9404.63, "time_s": 1793859300}
+{"t": "open", "leg": 380, "time_s": 1793886660}
+{"t": "open", "leg": 381, "time_s": 1793886660}
+{"t": "open", "leg": 382, "time_s": 1793886660}
+{"t": "open", "leg": 383, "time_s": 1793886660}
+{"t": "basket_close", "pnl": 9.32, "leg_pnls": [1.89, 1.89, 1.85, 3.69], "eq": 9413.95, "time_s": 1793886900}
+{"t": "open", "leg": 384, "time_s": 1793887260}
+{"t": "basket_close", "pnl": 3.6, "leg_pnls": [3.6], "eq": 9417.55, "time_s": 1793889060}
+{"t": "open", "leg": 385, "time_s": 1793891520}
+{"t": "open", "leg": 386, "time_s": 1793891580}
+{"t": "open", "leg": 387, "time_s": 1793891820}
+{"t": "basket_close", "pnl": -50.57, "leg_pnls": [-19.87, -14.29, -16.41], "eq": 9366.98, "time_s": 1793895420}
+{"t": "open", "leg": 388, "time_s": 1793895720}
+{"t": "basket_close", "pnl": -0.34, "leg_pnls": [-0.34], "eq": 9366.64, "time_s": 1793895720}
+{"t": "open", "leg": 389, "time_s": 1793895780}
+{"t": "basket_close", "pnl": 3.27, "leg_pnls": [3.27], "eq": 9369.91, "time_s": 1793896500}
+{"t": "open", "leg": 390, "time_s": 1793896680}
+{"t": "basket_close", "pnl": 5.82, "leg_pnls": [5.82], "eq": 9375.73, "time_s": 1793897460}
+{"t": "open", "leg": 391, "time_s": 1793897520}
+{"t": "open", "leg": 392, "time_s": 1793898480}
+{"t": "basket_close", "pnl": -18.39, "leg_pnls": [-11.06, -7.33], "eq": 9357.34, "time_s": 1793907900}
+{"t": "open", "leg": 393, "time_s": 1793908200}
+{"t": "basket_close", "pnl": -25.32, "leg_pnls": [-25.32], "eq": 9332.02, "time_s": 1793921220}
+{"t": "open", "leg": 394, "time_s": 1793931960}
+{"t": "open", "leg": 395, "time_s": 1793931960}
+{"t": "basket_close", "pnl": -33.77, "leg_pnls": [-16.83, -16.94], "eq": 9298.25, "time_s": 1793951640}
+{"t": "open", "leg": 396, "time_s": 1793951940}
+{"t": "open", "leg": 397, "time_s": 1793952300}
+{"t": "basket_close", "pnl": 2.11, "leg_pnls": [1.0, 1.11], "eq": 9300.36, "time_s": 1793952900}
+{"t": "open", "leg": 398, "time_s": 1793953380}
+{"t": "basket_close", "pnl": 3.49, "leg_pnls": [3.49], "eq": 9303.85, "time_s": 1793954520}
+{"t": "open", "leg": 399, "time_s": 1793954580}
+{"t": "basket_close", "pnl": 6.49, "leg_pnls": [6.49], "eq": 9310.34, "time_s": 1793955600}
+{"t": "open", "leg": 400, "time_s": 1793956320}
+{"t": "basket_close", "pnl": -2.07, "leg_pnls": [-2.07], "eq": 9308.27, "time_s": 1793957580}
+{"t": "open", "leg": 401, "time_s": 1794252960}
+{"t": "open", "leg": 402, "time_s": 1794252960}
+{"t": "basket_close", "pnl": 44.5, "leg_pnls": [22.25, 22.25], "eq": 9352.77, "time_s": 1794253080}
+{"t": "open", "leg": 403, "time_s": 1794253140}
+{"t": "basket_close", "pnl": 3.59, "leg_pnls": [3.59], "eq": 9356.36, "time_s": 1794253200}
+{"t": "open", "leg": 404, "time_s": 1794253320}
+{"t": "basket_close", "pnl": 3.34, "leg_pnls": [3.34], "eq": 9359.7, "time_s": 1794253320}
+{"t": "open", "leg": 405, "time_s": 1794255720}
+{"t": "basket_close", "pnl": -3.12, "leg_pnls": [-3.12], "eq": 9356.58, "time_s": 1794256680}
+{"t": "open", "leg": 406, "time_s": 1794288960}
+{"t": "basket_close", "pnl": 5.51, "leg_pnls": [5.51], "eq": 9362.09, "time_s": 1794289380}
+{"t": "open", "leg": 407, "time_s": 1794323460}
+{"t": "open", "leg": 408, "time_s": 1794323460}
+{"t": "open", "leg": 409, "time_s": 1794323460}
+{"t": "open", "leg": 410, "time_s": 1794323460}
+{"t": "open", "leg": 411, "time_s": 1794335940}
+{"t": "open", "leg": 412, "time_s": 1794335940}
+{"t": "open", "leg": 413, "time_s": 1794335940}
+{"t": "open", "leg": 414, "time_s": 1794335940}
+{"t": "basket_close", "pnl": 676.29, "leg_pnls": [-130.21, -213.07, -213.07, -355.11, 217.5, 369.75, 369.75, 630.75], "eq": 10038.38, "time_s": 1794354780}
+{"t": "open", "leg": 415, "time_s": 1794360960}
+{"t": "basket_close", "pnl": 1.78, "leg_pnls": [1.78], "eq": 10040.16, "time_s": 1794361200}
+{"t": "open", "leg": 416, "time_s": 1794361260}
+{"t": "open", "leg": 417, "time_s": 1794367500}
+{"t": "basket_close", "pnl": 5.04, "leg_pnls": [1.97, 3.07], "eq": 10045.2, "time_s": 1794373560}
+{"t": "open", "leg": 418, "time_s": 1794389280}
+{"t": "basket_close", "pnl": 1.86, "leg_pnls": [1.86], "eq": 10047.06, "time_s": 1794393420}
+{"t": "open", "leg": 419, "time_s": 1794443580}
+{"t": "open", "leg": 420, "time_s": 1794443580}
+{"t": "open", "leg": 421, "time_s": 1794443580}
+{"t": "basket_close", "pnl": 640.53, "leg_pnls": [145.58, 247.48, 247.48], "eq": 10687.59, "time_s": 1794444060}
+{"t": "open", "leg": 422, "time_s": 1794445140}
+{"t": "basket_close", "pnl": 2.26, "leg_pnls": [2.26], "eq": 10689.85, "time_s": 1794445500}
+{"t": "open", "leg": 423, "time_s": 1794445560}
+{"t": "open", "leg": 424, "time_s": 1794445920}
+{"t": "open", "leg": 425, "time_s": 1794476160}
+{"t": "open", "leg": 426, "time_s": 1794476160}
+{"t": "open", "leg": 427, "time_s": 1794476160}
+{"t": "open", "leg": 428, "time_s": 1794476160}
+{"t": "open", "leg": 429, "time_s": 1794476160}
+{"t": "open", "leg": 430, "time_s": 1794476160}
+{"t": "open", "leg": 431, "time_s": 1794476160}
+{"t": "open", "leg": 432, "time_s": 1794476160}
+{"t": "basket_close", "pnl": 588.45, "leg_pnls": [-52.07, -50.82, 26.59, 39.89, 39.89, 73.12, 73.12, 119.66, 119.66, 199.43], "eq": 11278.3, "time_s": 1794478200}
+{"t": "open", "leg": 433, "time_s": 1794482940}
+{"t": "basket_close", "pnl": 5.9, "leg_pnls": [5.9], "eq": 11284.2, "time_s": 1794486480}
+{"t": "open", "leg": 434, "time_s": 1794487260}
+{"t": "basket_close", "pnl": -2.01, "leg_pnls": [-2.01], "eq": 11282.19, "time_s": 1794488940}
+{"t": "open", "leg": 435, "time_s": 1794498180}
+{"t": "basket_close", "pnl": 5.71, "leg_pnls": [5.71], "eq": 11287.9, "time_s": 1794498300}
+{"t": "open", "leg": 436, "time_s": 1794503280}
+{"t": "open", "leg": 437, "time_s": 1794503280}
+{"t": "open", "leg": 438, "time_s": 1794503280}
+{"t": "basket_close", "pnl": 16.33, "leg_pnls": [5.44, 5.44, 5.44], "eq": 11304.23, "time_s": 1794506700}
+{"t": "open", "leg": 439, "time_s": 1794507600}
+{"t": "basket_close", "pnl": 5.73, "leg_pnls": [5.73], "eq": 11309.96, "time_s": 1794508560}
+{"t": "open", "leg": 440, "time_s": 1794533880}
+{"t": "basket_close", "pnl": 2.01, "leg_pnls": [2.01], "eq": 11311.97, "time_s": 1794538740}
+{"t": "open", "leg": 441, "time_s": 1794543780}
+{"t": "basket_close", "pnl": -1.18, "leg_pnls": [-1.18], "eq": 11310.79, "time_s": 1794545280}
+{"t": "open", "leg": 442, "time_s": 1794784020}
+{"t": "open", "leg": 443, "time_s": 1794784020}
+{"t": "open", "leg": 444, "time_s": 1794784080}
+{"t": "basket_close", "pnl": 3.37, "leg_pnls": [-0.69, 0.62, 3.44], "eq": 11314.16, "time_s": 1794785880}
+{"t": "open", "leg": 445, "time_s": 1794809820}
+{"t": "basket_close", "pnl": 4.62, "leg_pnls": [4.62], "eq": 11318.78, "time_s": 1794809940}
+{"t": "open", "leg": 446, "time_s": 1794810000}
+{"t": "basket_close", "pnl": 3.31, "leg_pnls": [3.31], "eq": 11322.09, "time_s": 1794810000}
+{"t": "open", "leg": 447, "time_s": 1794812820}
+{"t": "basket_close", "pnl": 7.73, "leg_pnls": [7.73], "eq": 11329.82, "time_s": 1794814080}
+{"t": "open", "leg": 448, "time_s": 1794824160}
+{"t": "basket_close", "pnl": 3.33, "leg_pnls": [3.33], "eq": 11333.15, "time_s": 1794825600}
+{"t": "open", "leg": 449, "time_s": 1794826440}
+{"t": "basket_close", "pnl": 1.73, "leg_pnls": [1.73], "eq": 11334.88, "time_s": 1794827400}
+{"t": "open", "leg": 450, "time_s": 1794979800}
+{"t": "open", "leg": 451, "time_s": 1794979800}
+{"t": "open", "leg": 452, "time_s": 1794991320}
+{"t": "open", "leg": 453, "time_s": 1794991320}
+{"t": "open", "leg": 454, "time_s": 1794991320}
+{"t": "open", "leg": 455, "time_s": 1794991320}
+{"t": "basket_close", "pnl": 4104.95, "leg_pnls": [-1458.47, -854.96, 1496.94, 1496.94, 892.01, 2532.49], "eq": 15439.82, "time_s": 1794993900}
+{"t": "open", "leg": 456, "time_s": 1794994800}
+{"t": "open", "leg": 457, "time_s": 1794995400}
+{"t": "open", "leg": 458, "time_s": 1795004100}
+{"t": "open", "leg": 459, "time_s": 1795004100}
+{"t": "open", "leg": 460, "time_s": 1795004100}
+{"t": "basket_close", "pnl": -92.41, "leg_pnls": [-22.73, -22.0, -11.92, -11.92, -23.84], "eq": 15347.41, "time_s": 1795007280}
+{"t": "open", "leg": 461, "time_s": 1795113600}
+{"t": "open", "leg": 462, "time_s": 1795113600}
+{"t": "open", "leg": 463, "time_s": 1795113600}
+{"t": "open", "leg": 464, "time_s": 1795133340}
+{"t": "open", "leg": 465, "time_s": 1795133340}
+{"t": "open", "leg": 466, "time_s": 1795133340}
+{"t": "open", "leg": 467, "time_s": 1795133340}
+{"t": "open", "leg": 468, "time_s": 1795133340}
+{"t": "open", "leg": 469, "time_s": 1795133340}
+{"t": "open", "leg": 470, "time_s": 1795133340}
+{"t": "open", "leg": 471, "time_s": 1795133340}
+{"t": "open", "leg": 472, "time_s": 1795133340}
+{"t": "open", "leg": 473, "time_s": 1795133340}
+{"t": "open", "leg": 474, "time_s": 1795133340}
+{"t": "basket_close", "pnl": 1400.58, "leg_pnls": [-62.96, -62.96, -62.96, 26.94, 40.41, 40.41, 74.09, 74.09, 121.23, 121.23, 202.05, 202.05, 343.49, 343.49], "eq": 16748.0, "time_s": 1795133400}
+{"t": "open", "leg": 475, "time_s": 1795133460}
+{"t": "basket_close", "pnl": 4.65, "leg_pnls": [4.65], "eq": 16752.65, "time_s": 1795133760}
+{"t": "open", "leg": 476, "time_s": 1795133820}
+{"t": "basket_close", "pnl": -19.11, "leg_pnls": [-19.11], "eq": 16733.54, "time_s": 1795136400}
+{"t": "open", "leg": 477, "time_s": 1795153920}
+{"t": "basket_close", "pnl": 1.66, "leg_pnls": [1.66], "eq": 16735.2, "time_s": 1795153980}
+{"t": "open", "leg": 478, "time_s": 1795154040}
+{"t": "open", "leg": 479, "time_s": 1795154160}
+{"t": "open", "leg": 480, "time_s": 1795154520}
+{"t": "basket_close", "pnl": 10.48, "leg_pnls": [-2.41, 5.74, 7.15], "eq": 16745.68, "time_s": 1795154640}
+{"t": "open", "leg": 481, "time_s": 1795170060}
+{"t": "basket_close", "pnl": 5.3, "leg_pnls": [5.3], "eq": 16750.98, "time_s": 1795170300}
+{"t": "open", "leg": 482, "time_s": 1795170660}
+{"t": "basket_close", "pnl": 6.35, "leg_pnls": [6.35], "eq": 16757.33, "time_s": 1795170900}
+{"t": "open", "leg": 483, "time_s": 1795170960}
+{"t": "basket_close", "pnl": 5.05, "leg_pnls": [5.05], "eq": 16762.37, "time_s": 1795171440}
+{"t": "open", "leg": 484, "time_s": 1795172220}
+{"t": "open", "leg": 485, "time_s": 1795172220}
+{"t": "basket_close", "pnl": -12.36, "leg_pnls": [-6.18, -6.18], "eq": 16750.01, "time_s": 1795180020}
+{"t": "open", "leg": 486, "time_s": 1795393020}
+{"t": "open", "leg": 487, "time_s": 1795393620}
+{"t": "basket_close", "pnl": 8.48, "leg_pnls": [4.06, 4.42], "eq": 16758.49, "time_s": 1795394220}
+{"t": "open", "leg": 488, "time_s": 1795398420}
+{"t": "open", "leg": 489, "time_s": 1795398420}
+{"t": "basket_close", "pnl": 8.16, "leg_pnls": [4.08, 4.08], "eq": 16766.65, "time_s": 1795398540}
+{"t": "open", "leg": 490, "time_s": 1795398600}
+{"t": "basket_close", "pnl": 5.57, "leg_pnls": [5.57], "eq": 16772.22, "time_s": 1795399020}
+{"t": "open", "leg": 491, "time_s": 1795399080}
+{"t": "open", "leg": 492, "time_s": 1795399380}
+{"t": "basket_close", "pnl": 11.01, "leg_pnls": [4.2, 6.81], "eq": 16783.23, "time_s": 1795399500}
+{"t": "open", "leg": 493, "time_s": 1795399560}
+{"t": "basket_close", "pnl": 6.32, "leg_pnls": [6.32], "eq": 16789.55, "time_s": 1795399680}
+{"t": "open", "leg": 494, "time_s": 1795399740}
+{"t": "basket_close", "pnl": 4.23, "leg_pnls": [4.23], "eq": 16793.78, "time_s": 1795400640}
+{"t": "open", "leg": 495, "time_s": 1795400700}
+{"t": "basket_close", "pnl": 6.02, "leg_pnls": [6.02], "eq": 16799.79, "time_s": 1795401000}
+{"t": "open", "leg": 496, "time_s": 1795401060}
+{"t": "basket_close", "pnl": -57.79, "leg_pnls": [-57.79], "eq": 16742.0, "time_s": 1795418100}
+{"t": "open", "leg": 497, "time_s": 1795479360}
+{"t": "open", "leg": 498, "time_s": 1795479360}
+{"t": "open", "leg": 499, "time_s": 1795479360}
+{"t": "basket_close", "pnl": 122.59, "leg_pnls": [31.98, 31.98, 58.63], "eq": 16864.59, "time_s": 1795479720}
+{"t": "open", "leg": 500, "time_s": 1795479960}
+{"t": "basket_close", "pnl": 6.75, "leg_pnls": [6.75], "eq": 16871.34, "time_s": 1795480260}
+{"t": "open", "leg": 501, "time_s": 1795480320}
+{"t": "basket_close", "pnl": 5.77, "leg_pnls": [5.77], "eq": 16877.11, "time_s": 1795480920}
+{"t": "open", "leg": 502, "time_s": 1795480980}
+{"t": "basket_close", "pnl": 5.25, "leg_pnls": [5.25], "eq": 16882.35, "time_s": 1795481280}
+{"t": "open", "leg": 503, "time_s": 1795481340}
+{"t": "open", "leg": 504, "time_s": 1795481700}
+{"t": "basket_close", "pnl": 4.69, "leg_pnls": [1.87, 2.82], "eq": 16887.04, "time_s": 1795481700}
+{"t": "open", "leg": 505, "time_s": 1795481760}
+{"t": "basket_close", "pnl": 1.35, "leg_pnls": [1.35], "eq": 16888.39, "time_s": 1795483260}
+{"t": "open", "leg": 506, "time_s": 1795483980}
+{"t": "basket_close", "pnl": 6.2, "leg_pnls": [6.2], "eq": 16894.59, "time_s": 1795484040}
+{"t": "open", "leg": 507, "time_s": 1795484160}
+{"t": "open", "leg": 508, "time_s": 1795484520}
+{"t": "open", "leg": 509, "time_s": 1795485120}
+{"t": "open", "leg": 510, "time_s": 1795496460}
+{"t": "open", "leg": 511, "time_s": 1795496460}
+{"t": "open", "leg": 512, "time_s": 1795496460}
+{"t": "open", "leg": 513, "time_s": 1795496460}
+{"t": "open", "leg": 514, "time_s": 1795496460}
+{"t": "open", "leg": 515, "time_s": 1795510140}
+{"t": "open", "leg": 516, "time_s": 1795510140}
+{"t": "open", "leg": 517, "time_s": 1795510140}
+{"t": "basket_close", "pnl": -165.22, "leg_pnls": [103.2, 62.28, -47.65, -47.56, -40.88, -67.98, -71.78, -40.29, -41.22, -25.54, 52.2], "eq": 16729.37, "time_s": 1795519440}
+{"t": "open", "leg": 518, "time_s": 1795524120}
+{"t": "basket_close", "pnl": 2.35, "leg_pnls": [2.35], "eq": 16731.72, "time_s": 1795524180}
+{"t": "open", "leg": 519, "time_s": 1795524240}
+{"t": "basket_close", "pnl": -11.1, "leg_pnls": [-11.1], "eq": 16720.62, "time_s": 1795531200}
+{"t": "open", "leg": 520, "time_s": 1795531500}
+{"t": "open", "leg": 521, "time_s": 1795532400}
+{"t": "open", "leg": 522, "time_s": 1795562100}
+{"t": "open", "leg": 523, "time_s": 1795568700}
+{"t": "open", "leg": 524, "time_s": 1795570920}
+{"t": "basket_close", "pnl": 417.48, "leg_pnls": [-72.23, -63.4, -21.2, 357.21, 217.11], "eq": 17138.1, "time_s": 1795572840}
+{"t": "open", "leg": 525, "time_s": 1795573140}
+{"t": "basket_close", "pnl": 3.04, "leg_pnls": [3.04], "eq": 17141.14, "time_s": 1795573200}
+{"t": "open", "leg": 526, "time_s": 1795573260}
+{"t": "basket_close", "pnl": 4.69, "leg_pnls": [4.69], "eq": 17145.83, "time_s": 1795573620}
+{"t": "open", "leg": 527, "time_s": 1795573680}
+{"t": "basket_close", "pnl": 4.44, "leg_pnls": [4.44], "eq": 17150.27, "time_s": 1795573800}
+{"t": "open", "leg": 528, "time_s": 1795573860}
+{"t": "open", "leg": 529, "time_s": 1795574040}
+{"t": "open", "leg": 530, "time_s": 1795576980}
+{"t": "open", "leg": 531, "time_s": 1795576980}
+{"t": "open", "leg": 532, "time_s": 1795576980}
+{"t": "open", "leg": 533, "time_s": 1795576980}
+{"t": "open", "leg": 534, "time_s": 1795581300}
+{"t": "basket_close", "pnl": -334.31, "leg_pnls": [-44.92, -40.44, -54.59, -55.82, -28.09, -27.69, -82.76], "eq": 16815.96, "time_s": 1795594860}
+{"t": "open", "leg": 535, "time_s": 1795759020}
+{"t": "open", "leg": 536, "time_s": 1795759020}
+{"t": "open", "leg": 537, "time_s": 1795759020}
+{"t": "open", "leg": 538, "time_s": 1795759020}
+{"t": "open", "leg": 539, "time_s": 1795759020}
+{"t": "open", "leg": 540, "time_s": 1795774020}
+{"t": "open", "leg": 541, "time_s": 1795774020}
+{"t": "open", "leg": 542, "time_s": 1795774020}
+{"t": "open", "leg": 543, "time_s": 1795774020}
+{"t": "open", "leg": 544, "time_s": 1795774020}
+{"t": "basket_close", "pnl": -2169.87, "leg_pnls": [-876.6, -882.3, -530.82, -530.82, -319.0, 281.78, 294.92, 140.94, 159.21, 92.82], "eq": 14646.09, "time_s": 1795780020}
+{"t": "open", "leg": 545, "time_s": 1796014320}
+{"t": "open", "leg": 546, "time_s": 1796018640}
+{"t": "open", "leg": 547, "time_s": 1796018640}
+{"t": "basket_close", "pnl": 18.32, "leg_pnls": [-11.48, 14.9, 14.9], "eq": 14664.41, "time_s": 1796018880}
+{"t": "open", "leg": 548, "time_s": 1796018940}
+{"t": "basket_close", "pnl": -13.56, "leg_pnls": [-13.56], "eq": 14650.85, "time_s": 1796036460}
+{"t": "open", "leg": 549, "time_s": 1796042160}
+{"t": "open", "leg": 550, "time_s": 1796042160}
+{"t": "open", "leg": 551, "time_s": 1796042160}
+{"t": "open", "leg": 552, "time_s": 1796042160}
+{"t": "open", "leg": 553, "time_s": 1796042160}
+{"t": "open", "leg": 554, "time_s": 1796049780}
+{"t": "open", "leg": 555, "time_s": 1796049780}
+{"t": "open", "leg": 556, "time_s": 1796049780}
+{"t": "open", "leg": 557, "time_s": 1796049780}
+{"t": "open", "leg": 558, "time_s": 1796049780}
+{"t": "open", "leg": 559, "time_s": 1796049780}
+{"t": "basket_close", "pnl": 302.07, "leg_pnls": [-45.3, -45.3, -45.3, -45.3, -90.6, 34.78, 69.56, 69.56, 104.34, 104.34, 191.29], "eq": 14952.92, "time_s": 1796050380}
+{"t": "open", "leg": 560, "time_s": 1796050440}
+{"t": "basket_close", "pnl": 14.01, "leg_pnls": [14.01], "eq": 14966.93, "time_s": 1796050440}
+{"t": "open", "leg": 561, "time_s": 1796050500}
+{"t": "basket_close", "pnl": 26.01, "leg_pnls": [26.01], "eq": 14992.94, "time_s": 1796050560}
+{"t": "open", "leg": 562, "time_s": 1796050620}
+{"t": "basket_close", "pnl": 10.15, "leg_pnls": [10.15], "eq": 15003.09, "time_s": 1796050680}
+{"t": "open", "leg": 563, "time_s": 1796050920}
+{"t": "open", "leg": 564, "time_s": 1796051220}
+{"t": "open", "leg": 565, "time_s": 1796051760}
+{"t": "open", "leg": 566, "time_s": 1796059080}
+{"t": "open", "leg": 567, "time_s": 1796059080}
+{"t": "basket_close", "pnl": -6.54, "leg_pnls": [-30.8, -5.99, -2.05, 10.77, 21.53], "eq": 14996.55, "time_s": 1796061300}
+{"t": "open", "leg": 568, "time_s": 1796119260}
+{"t": "open", "leg": 569, "time_s": 1796119260}
+{"t": "open", "leg": 570, "time_s": 1796126580}
+{"t": "open", "leg": 571, "time_s": 1796126580}
+{"t": "open", "leg": 572, "time_s": 1796126580}
+{"t": "basket_close", "pnl": 76.44, "leg_pnls": [-297.0, -297.0, 181.2, 181.2, 308.04], "eq": 15072.99, "time_s": 1796131260}
+{"t": "open", "leg": 573, "time_s": 1796131620}
+{"t": "open", "leg": 574, "time_s": 1796131920}
+{"t": "basket_close", "pnl": 12.08, "leg_pnls": [3.6, 8.48], "eq": 15085.07, "time_s": 1796132220}
+{"t": "open", "leg": 575, "time_s": 1796132280}
+{"t": "basket_close", "pnl": 10.11, "leg_pnls": [10.11], "eq": 15095.18, "time_s": 1796133600}
+{"t": "open", "leg": 576, "time_s": 1796175420}
+{"t": "open", "leg": 577, "time_s": 1796175420}
+{"t": "open", "leg": 578, "time_s": 1796175420}
+{"t": "open", "leg": 579, "time_s": 1796175420}
+{"t": "open", "leg": 580, "time_s": 1796175420}
+{"t": "open", "leg": 581, "time_s": 1796183820}
+{"t": "basket_close", "pnl": -3.08, "leg_pnls": [-2.52, -5.04, -5.04, -10.08, -10.08, 29.68], "eq": 15092.1, "time_s": 1796184060}
+{"t": "open", "leg": 582, "time_s": 1796184120}
+{"t": "basket_close", "pnl": 8.57, "leg_pnls": [8.57], "eq": 15100.67, "time_s": 1796184900}
+{"t": "open", "leg": 583, "time_s": 1796184960}
+{"t": "basket_close", "pnl": 10.17, "leg_pnls": [10.17], "eq": 15110.84, "time_s": 1796186040}
+{"t": "open", "leg": 584, "time_s": 1796186100}
+{"t": "basket_close", "pnl": 11.12, "leg_pnls": [11.12], "eq": 15121.96, "time_s": 1796188560}
+{"t": "open", "leg": 585, "time_s": 1796189280}
+{"t": "basket_close", "pnl": 12.38, "leg_pnls": [12.38], "eq": 15134.34, "time_s": 1796189400}
+{"t": "open", "leg": 586, "time_s": 1796189460}
+{"t": "open", "leg": 587, "time_s": 1796189820}
+{"t": "basket_close", "pnl": -17.86, "leg_pnls": [-15.27, -2.59], "eq": 15116.48, "time_s": 1796193000}
+{"t": "open", "leg": 588, "time_s": 1796193420}
+{"t": "open", "leg": 589, "time_s": 1796193660}
+{"t": "basket_close", "pnl": 12.13, "leg_pnls": [4.86, 7.27], "eq": 15128.61, "time_s": 1796198460}
+{"t": "open", "leg": 590, "time_s": 1796199360}
+{"t": "basket_close", "pnl": 11.06, "leg_pnls": [11.06], "eq": 15139.67, "time_s": 1796199960}
+{"t": "open", "leg": 591, "time_s": 1796200680}
+{"t": "basket_close", "pnl": 3.98, "leg_pnls": [3.98], "eq": 15143.65, "time_s": 1796202120}
+{"t": "open", "leg": 592, "time_s": 1796225100}
+{"t": "basket_close", "pnl": 11.7, "leg_pnls": [11.7], "eq": 15155.35, "time_s": 1796225220}
+{"t": "open", "leg": 593, "time_s": 1796225280}
+{"t": "open", "leg": 594, "time_s": 1796225880}
+{"t": "basket_close", "pnl": -1.6, "leg_pnls": [-4.52, 2.92], "eq": 15153.75, "time_s": 1796229480}
+{"t": "open", "leg": 595, "time_s": 1796245920}
+{"t": "open", "leg": 596, "time_s": 1796245920}
+{"t": "open", "leg": 597, "time_s": 1796245920}
+{"t": "basket_close", "pnl": 80.56, "leg_pnls": [20.14, 20.14, 40.28], "eq": 15234.31, "time_s": 1796253840}
+{"t": "open", "leg": 598, "time_s": 1796254560}
+{"t": "open", "leg": 599, "time_s": 1796255400}
+{"t": "basket_close", "pnl": 16.52, "leg_pnls": [6.72, 9.8], "eq": 15250.83, "time_s": 1796256540}
+{"t": "open", "leg": 600, "time_s": 1796279100}
+{"t": "basket_close", "pnl": 6.72, "leg_pnls": [6.72], "eq": 15257.55, "time_s": 1796279640}
+{"t": "open", "leg": 601, "time_s": 1796279700}
+{"t": "basket_close", "pnl": 9.6, "leg_pnls": [9.6], "eq": 15267.15, "time_s": 1796279940}
+{"t": "open", "leg": 602, "time_s": 1796280000}
+{"t": "basket_close", "pnl": 18.23, "leg_pnls": [18.23], "eq": 15285.37, "time_s": 1796280120}
+{"t": "open", "leg": 603, "time_s": 1796280240}
+{"t": "basket_close", "pnl": 8.53, "leg_pnls": [8.53], "eq": 15293.9, "time_s": 1796280360}
+{"t": "open", "leg": 604, "time_s": 1796280420}
+{"t": "open", "leg": 605, "time_s": 1796280780}
+{"t": "open", "leg": 606, "time_s": 1796290320}
+{"t": "open", "leg": 607, "time_s": 1796290320}
+{"t": "open", "leg": 608, "time_s": 1796290320}
+{"t": "open", "leg": 609, "time_s": 1796290320}
+{"t": "open", "leg": 610, "time_s": 1796290320}
+{"t": "open", "leg": 611, "time_s": 1796290320}
+{"t": "basket_close", "pnl": 56.22, "leg_pnls": [-43.68, -35.34, 9.66, 9.66, 19.32, 19.32, 38.64, 38.64], "eq": 15350.12, "time_s": 1796290500}
+{"t": "open", "leg": 612, "time_s": 1796290560}
+{"t": "basket_close", "pnl": 12.1, "leg_pnls": [12.1], "eq": 15362.22, "time_s": 1796291040}
+{"t": "open", "leg": 613, "time_s": 1796297940}
+{"t": "open", "leg": 614, "time_s": 1796298060}
+{"t": "basket_close", "pnl": -2.37, "leg_pnls": [-6.75, 4.38], "eq": 15359.85, "time_s": 1796299920}
+{"t": "open", "leg": 615, "time_s": 1796306160}
+{"t": "open", "leg": 616, "time_s": 1796306160}
+{"t": "basket_close", "pnl": 23.51, "leg_pnls": [11.76, 11.76], "eq": 15383.36, "time_s": 1796306220}
+{"t": "open", "leg": 617, "time_s": 1796306340}
+{"t": "basket_close", "pnl": 10.6, "leg_pnls": [10.6], "eq": 15393.96, "time_s": 1796306400}
+{"t": "open", "leg": 618, "time_s": 1796306940}
+{"t": "basket_close", "pnl": 19.62, "leg_pnls": [19.62], "eq": 15413.58, "time_s": 1796306940}
+{"t": "open", "leg": 619, "time_s": 1796307000}
+{"t": "open", "leg": 620, "time_s": 1796307420}
+{"t": "basket_close", "pnl": -50.11, "leg_pnls": [-28.76, -21.35], "eq": 15363.47, "time_s": 1796313420}
+{"t": "open", "leg": 621, "time_s": 1796315520}
+{"t": "basket_close", "pnl": 7.82, "leg_pnls": [7.82], "eq": 15371.29, "time_s": 1796315880}
+{"t": "open", "leg": 622, "time_s": 1796315940}
+{"t": "basket_close", "pnl": 8.95, "leg_pnls": [8.95], "eq": 15380.24, "time_s": 1796317140}
+{"t": "open", "leg": 623, "time_s": 1796328840}
+{"t": "open", "leg": 624, "time_s": 1796328840}
+{"t": "open", "leg": 625, "time_s": 1796328840}
+{"t": "open", "leg": 626, "time_s": 1796328840}
+{"t": "basket_close", "pnl": 58.84, "leg_pnls": [9.81, 9.81, 19.61, 19.61], "eq": 15439.08, "time_s": 1796329620}
+{"t": "open", "leg": 627, "time_s": 1796329740}
+{"t": "basket_close", "pnl": 11.07, "leg_pnls": [11.07], "eq": 15450.15, "time_s": 1796331000}
+{"t": "open", "leg": 628, "time_s": 1796372220}
+{"t": "open", "leg": 629, "time_s": 1796372220}
+{"t": "open", "leg": 630, "time_s": 1796372220}
+{"t": "basket_close", "pnl": 4016.0, "leg_pnls": [1091.85, 1091.85, 1832.3], "eq": 19466.15, "time_s": 1796373060}
+{"t": "open", "leg": 631, "time_s": 1796604540}
+{"t": "open", "leg": 632, "time_s": 1796604540}
+{"t": "open", "leg": 633, "time_s": 1796604540}
+{"t": "open", "leg": 634, "time_s": 1796604540}
+{"t": "open", "leg": 635, "time_s": 1796604540}
+{"t": "open", "leg": 636, "time_s": 1796604540}
+{"t": "open", "leg": 637, "time_s": 1796604540}
+{"t": "basket_close", "pnl": 171.96, "leg_pnls": [14.33, 14.33, 14.33, 14.33, 28.66, 28.66, 57.32], "eq": 19638.11, "time_s": 1796604960}
+{"t": "open", "leg": 638, "time_s": 1796605080}
+{"t": "basket_close", "pnl": 9.01, "leg_pnls": [9.01], "eq": 19647.12, "time_s": 1796605140}
+{"t": "open", "leg": 639, "time_s": 1796605200}
+{"t": "basket_close", "pnl": 11.36, "leg_pnls": [11.36], "eq": 19658.48, "time_s": 1796605260}
+{"t": "open", "leg": 640, "time_s": 1796605320}
+{"t": "open", "leg": 641, "time_s": 1796605500}
+{"t": "basket_close", "pnl": 14.52, "leg_pnls": [2.6, 11.92], "eq": 19673.0, "time_s": 1796605620}
+{"t": "open", "leg": 642, "time_s": 1796605740}
+{"t": "basket_close", "pnl": 12.8, "leg_pnls": [12.8], "eq": 19685.79, "time_s": 1796605800}
+{"t": "open", "leg": 643, "time_s": 1796605920}
+{"t": "basket_close", "pnl": 12.91, "leg_pnls": [12.91], "eq": 19698.7, "time_s": 1796605920}
+{"t": "open", "leg": 644, "time_s": 1796605980}
+{"t": "basket_close", "pnl": 23.52, "leg_pnls": [23.52], "eq": 19722.22, "time_s": 1796605980}
+{"t": "open", "leg": 645, "time_s": 1796606040}
+{"t": "open", "leg": 646, "time_s": 1796606100}
+{"t": "open", "leg": 647, "time_s": 1796606640}
+{"t": "basket_close", "pnl": 33.07, "leg_pnls": [0.82, 10.42, 21.84], "eq": 19755.29, "time_s": 1796607480}
+{"t": "open", "leg": 648, "time_s": 1796607900}
+{"t": "open", "leg": 649, "time_s": 1796608200}
+{"t": "open", "leg": 650, "time_s": 1796615340}
+{"t": "open", "leg": 651, "time_s": 1796615340}
+{"t": "open", "leg": 652, "time_s": 1796615340}
+{"t": "basket_close", "pnl": -2.39, "leg_pnls": [-11.72, -10.43, 4.94, 4.94, 9.88], "eq": 19752.9, "time_s": 1796615640}
+{"t": "open", "leg": 653, "time_s": 1796651760}
+{"t": "open", "leg": 654, "time_s": 1796651760}
+{"t": "basket_close", "pnl": 22.1, "leg_pnls": [11.05, 11.05], "eq": 19775.0, "time_s": 1796653680}
+{"t": "open", "leg": 655, "time_s": 1796654160}
+{"t": "basket_close", "pnl": 5.2, "leg_pnls": [5.2], "eq": 19780.2, "time_s": 1796654460}
+{"t": "open", "leg": 656, "time_s": 1796654580}
+{"t": "basket_close", "pnl": 12.33, "leg_pnls": [12.33], "eq": 19792.53, "time_s": 1796655000}
+{"t": "open", "leg": 657, "time_s": 1796655120}
+{"t": "basket_close", "pnl": 14.19, "leg_pnls": [14.19], "eq": 19806.72, "time_s": 1796655180}
+{"t": "open", "leg": 658, "time_s": 1796655240}
+{"t": "basket_close", "pnl": 11.77, "leg_pnls": [11.77], "eq": 19818.49, "time_s": 1796655420}
+{"t": "open", "leg": 659, "time_s": 1796655480}
+{"t": "open", "leg": 660, "time_s": 1796655600}
+{"t": "open", "leg": 661, "time_s": 1796655960}
+{"t": "open", "leg": 662, "time_s": 1796668080}
+{"t": "open", "leg": 663, "time_s": 1796668080}
+{"t": "open", "leg": 664, "time_s": 1796668080}
+{"t": "open", "leg": 665, "time_s": 1796668080}
+{"t": "basket_close", "pnl": 53.05, "leg_pnls": [-42.13, -33.23, -24.05, 50.82, 25.41, 25.41, 50.82], "eq": 19871.54, "time_s": 1796668980}
+{"t": "open", "leg": 666, "time_s": 1796669040}
+{"t": "basket_close", "pnl": 3.98, "leg_pnls": [3.98], "eq": 19875.52, "time_s": 1796673060}
+{"t": "open", "leg": 667, "time_s": 1796692560}
+{"t": "basket_close", "pnl": 9.97, "leg_pnls": [9.97], "eq": 19885.49, "time_s": 1796692620}
+{"t": "open", "leg": 668, "time_s": 1796692680}
+{"t": "open", "leg": 669, "time_s": 1796692860}
+{"t": "open", "leg": 670, "time_s": 1796693520}
+{"t": "open", "leg": 671, "time_s": 1796693520}
+{"t": "basket_close", "pnl": 24.76, "leg_pnls": [-6.46, 4.58, 13.32, 13.32], "eq": 19910.25, "time_s": 1796693700}
+{"t": "open", "leg": 672, "time_s": 1796745540}
+{"t": "basket_close", "pnl": 7.14, "leg_pnls": [7.14], "eq": 19917.39, "time_s": 1796747280}
+{"t": "open", "leg": 673, "time_s": 1796775780}
+{"t": "basket_close", "pnl": 5.26, "leg_pnls": [5.26], "eq": 19922.65, "time_s": 1796775960}
+{"t": "open", "leg": 674, "time_s": 1796785320}
+{"t": "basket_close", "pnl": 12.96, "leg_pnls": [12.96], "eq": 19935.61, "time_s": 1796785620}
+{"t": "open", "leg": 675, "time_s": 1796785680}
+{"t": "basket_close", "pnl": 13.65, "leg_pnls": [13.65], "eq": 19949.26, "time_s": 1796786100}
+{"t": "open", "leg": 676, "time_s": 1796786160}
+{"t": "open", "leg": 677, "time_s": 1796787120}
+{"t": "open", "leg": 678, "time_s": 1796787120}
+{"t": "basket_close", "pnl": 33.81, "leg_pnls": [0.92, 16.44, 16.44], "eq": 19983.07, "time_s": 1796787540}
+{"t": "open", "leg": 679, "time_s": 1796788200}
+{"t": "basket_close", "pnl": 5.75, "leg_pnls": [5.75], "eq": 19988.82, "time_s": 1796788920}
+{"t": "open", "leg": 680, "time_s": 1796788980}
+{"t": "basket_close", "pnl": 9.3, "leg_pnls": [9.3], "eq": 19998.12, "time_s": 1796789580}
+{"t": "open", "leg": 681, "time_s": 1796790180}
+{"t": "open", "leg": 682, "time_s": 1796801280}
+{"t": "open", "leg": 683, "time_s": 1796801280}
+{"t": "open", "leg": 684, "time_s": 1796801280}
+{"t": "open", "leg": 685, "time_s": 1796801280}
+{"t": "open", "leg": 686, "time_s": 1796801280}
+{"t": "open", "leg": 687, "time_s": 1796801280}
+{"t": "basket_close", "pnl": 127.99, "leg_pnls": [-31.58, 14.51, 14.51, 14.51, 29.01, 29.01, 58.02], "eq": 20126.1, "time_s": 1796802180}
+{"t": "open", "leg": 688, "time_s": 1796802600}
+{"t": "basket_close", "pnl": 1.88, "leg_pnls": [1.88], "eq": 20127.98, "time_s": 1796802840}
+{"t": "open", "leg": 689, "time_s": 1796802900}
+{"t": "basket_close", "pnl": -8.48, "leg_pnls": [-8.48], "eq": 20119.5, "time_s": 1796805420}
+{"t": "open", "leg": 690, "time_s": 1796848140}
+{"t": "open", "leg": 691, "time_s": 1796848140}
+{"t": "open", "leg": 692, "time_s": 1796848560}
+{"t": "open", "leg": 693, "time_s": 1796848560}
+{"t": "open", "leg": 694, "time_s": 1796851260}
+{"t": "open", "leg": 695, "time_s": 1796851260}
+{"t": "open", "leg": 696, "time_s": 1796851260}
+{"t": "open", "leg": 697, "time_s": 1796851260}
+{"t": "open", "leg": 698, "time_s": 1796851260}
+{"t": "open", "leg": 699, "time_s": 1796851260}
+{"t": "open", "leg": 700, "time_s": 1796851260}
+{"t": "open", "leg": 701, "time_s": 1796851260}
+{"t": "basket_close", "pnl": -39.44, "leg_pnls": [-116.83, -116.83, -90.94, -90.94, 16.35, 16.35, 32.7, 32.7, 49.06, 49.06, 89.94, 89.94], "eq": 20080.06, "time_s": 1796852400}
+{"t": "open", "leg": 702, "time_s": 1796886000}
+{"t": "open", "leg": 703, "time_s": 1796891760}
+{"t": "open", "leg": 704, "time_s": 1796891760}
+{"t": "open", "leg": 705, "time_s": 1796891760}
+{"t": "open", "leg": 706, "time_s": 1796891760}
+{"t": "basket_close", "pnl": -4.12, "leg_pnls": [-19.74, 2.98, 2.98, 5.96, 3.7], "eq": 20075.94, "time_s": 1796892120}
+{"t": "open", "leg": 707, "time_s": 1796898120}
+{"t": "basket_close", "pnl": 5.0, "leg_pnls": [5.0], "eq": 20080.94, "time_s": 1796899920}
+{"t": "open", "leg": 708, "time_s": 1796908680}
+{"t": "basket_close", "pnl": 9.63, "leg_pnls": [9.63], "eq": 20090.57, "time_s": 1796909100}
+{"t": "open", "leg": 709, "time_s": 1796909220}
+{"t": "basket_close", "pnl": -6.15, "leg_pnls": [-6.15], "eq": 20084.42, "time_s": 1796909400}
+{"t": "open", "leg": 710, "time_s": 1796909760}
+{"t": "open", "leg": 711, "time_s": 1796909760}
+{"t": "basket_close", "pnl": 47.09, "leg_pnls": [23.54, 23.54], "eq": 20131.51, "time_s": 1796910000}
+{"t": "open", "leg": 712, "time_s": 1796913660}
+{"t": "open", "leg": 713, "time_s": 1796913660}
+{"t": "open", "leg": 714, "time_s": 1796913660}
+{"t": "open", "leg": 715, "time_s": 1796913660}
+{"t": "open", "leg": 716, "time_s": 1796913660}
+{"t": "basket_close", "pnl": 30.9, "leg_pnls": [5.15, 5.15, 5.15, 5.15, 10.3], "eq": 20162.41, "time_s": 1796914320}
+{"t": "open", "leg": 717, "time_s": 1796919480}
+{"t": "open", "leg": 718, "time_s": 1796919480}
+{"t": "open", "leg": 719, "time_s": 1796950500}
+{"t": "open", "leg": 720, "time_s": 1796950500}
+{"t": "open", "leg": 721, "time_s": 1796950500}
+{"t": "open", "leg": 722, "time_s": 1796950500}
+{"t": "open", "leg": 723, "time_s": 1796950500}
+{"t": "open", "leg": 724, "time_s": 1796950500}
+{"t": "open", "leg": 725, "time_s": 1796950500}
+{"t": "basket_close", "pnl": 260.37, "leg_pnls": [-141.99, -141.99, 34.38, 34.38, 57.3, 57.3, 97.41, 97.41, 166.17], "eq": 20422.78, "time_s": 1796950560}
+{"t": "open", "leg": 726, "time_s": 1796950620}
+{"t": "open", "leg": 727, "time_s": 1796951100}
+{"t": "open", "leg": 728, "time_s": 1796953500}
+{"t": "basket_close", "pnl": -76.59, "leg_pnls": [-39.44, -27.19, -9.96], "eq": 20346.19, "time_s": 1796971320}
+{"t": "open", "leg": 729, "time_s": 1796971500}
+{"t": "basket_close", "pnl": 10.71, "leg_pnls": [10.71], "eq": 20356.89, "time_s": 1796973060}
+{"t": "open", "leg": 730, "time_s": 1796973720}
+{"t": "basket_close", "pnl": 5.03, "leg_pnls": [5.03], "eq": 20361.92, "time_s": 1796973900}
+{"t": "open", "leg": 731, "time_s": 1796973960}
+{"t": "basket_close", "pnl": 13.97, "leg_pnls": [13.97], "eq": 20375.89, "time_s": 1796974680}
+{"t": "open", "leg": 732, "time_s": 1796974740}
+{"t": "basket_close", "pnl": 12.01, "leg_pnls": [12.01], "eq": 20387.9, "time_s": 1796975220}
+{"t": "open", "leg": 733, "time_s": 1796975280}
+{"t": "basket_close", "pnl": 9.8, "leg_pnls": [9.8], "eq": 20397.7, "time_s": 1796975880}
+{"t": "open", "leg": 734, "time_s": 1796975940}
+{"t": "basket_close", "pnl": 10.84, "leg_pnls": [10.84], "eq": 20408.54, "time_s": 1796976000}
+{"t": "open", "leg": 735, "time_s": 1796976120}
+{"t": "basket_close", "pnl": 11.6, "leg_pnls": [11.6], "eq": 20420.14, "time_s": 1796976420}
+{"t": "open", "leg": 736, "time_s": 1796976480}
+{"t": "open", "leg": 737, "time_s": 1796977320}
+{"t": "basket_close", "pnl": 17.38, "leg_pnls": [6.56, 10.82], "eq": 20437.52, "time_s": 1796979120}
+{"t": "open", "leg": 738, "time_s": 1797225540}
+{"t": "basket_close", "pnl": -310.68, "leg_pnls": [-310.68], "eq": 20126.84, "time_s": 1797250440}
+{"t": "open", "leg": 739, "time_s": 1797250920}
+{"t": "basket_close", "pnl": 6.66, "leg_pnls": [6.66], "eq": 20133.5, "time_s": 1797251220}
+{"t": "open", "leg": 740, "time_s": 1797251340}
+{"t": "basket_close", "pnl": 16.95, "leg_pnls": [16.95], "eq": 20150.45, "time_s": 1797252480}
+{"t": "open", "leg": 741, "time_s": 1797252540}
+{"t": "basket_close", "pnl": 12.9, "leg_pnls": [12.9], "eq": 20163.35, "time_s": 1797252600}
+{"t": "open", "leg": 742, "time_s": 1797252660}
+{"t": "open", "leg": 743, "time_s": 1797255600}
+{"t": "open", "leg": 744, "time_s": 1797255600}
+{"t": "open", "leg": 745, "time_s": 1797255600}
+{"t": "basket_close", "pnl": 14.37, "leg_pnls": [-10.2, 8.19, 8.19, 8.19], "eq": 20177.72, "time_s": 1797256440}
+{"t": "open", "leg": 746, "time_s": 1797265080}
+{"t": "open", "leg": 747, "time_s": 1797265080}
+{"t": "open", "leg": 748, "time_s": 1797265080}
+{"t": "open", "leg": 749, "time_s": 1797265080}
+{"t": "open", "leg": 750, "time_s": 1797265080}
+{"t": "open", "leg": 751, "time_s": 1797265080}
+{"t": "open", "leg": 752, "time_s": 1797265080}
+{"t": "open", "leg": 753, "time_s": 1797265080}
+{"t": "open", "leg": 754, "time_s": 1797265080}
+{"t": "open", "leg": 755, "time_s": 1797265080}
+{"t": "open", "leg": 756, "time_s": 1797273540}
+{"t": "open", "leg": 757, "time_s": 1797273540}
+{"t": "open", "leg": 758, "time_s": 1797273540}
+{"t": "basket_close", "pnl": 1.92, "leg_pnls": [-12.36, -12.36, -12.36, -12.36, -24.72, -24.72, -49.44, -49.44, -74.16, -74.16, 95.7, 95.7, 156.6], "eq": 20179.64, "time_s": 1797293700}
+{"t": "open", "leg": 759, "time_s": 1797294120}
+{"t": "basket_close", "pnl": 2.19, "leg_pnls": [2.19], "eq": 20181.83, "time_s": 1797294180}
+{"t": "open", "leg": 760, "time_s": 1797294240}
+{"t": "basket_close", "pnl": 13.16, "leg_pnls": [13.16], "eq": 20194.99, "time_s": 1797294600}
+{"t": "open", "leg": 761, "time_s": 1797295320}
+{"t": "basket_close", "pnl": 17.02, "leg_pnls": [17.02], "eq": 20212.01, "time_s": 1797295860}
+{"t": "open", "leg": 762, "time_s": 1797302100}
+{"t": "open", "leg": 763, "time_s": 1797302640}
+{"t": "basket_close", "pnl": 27.13, "leg_pnls": [11.4, 15.73], "eq": 20239.14, "time_s": 1797302880}
+{"t": "open", "leg": 764, "time_s": 1797302940}
+{"t": "basket_close", "pnl": -0.42, "leg_pnls": [-0.42], "eq": 20238.72, "time_s": 1797304080}
+{"t": "open", "leg": 765, "time_s": 1797359880}
+{"t": "open", "leg": 766, "time_s": 1797359880}
+{"t": "open", "leg": 767, "time_s": 1797359880}
+{"t": "open", "leg": 768, "time_s": 1797359880}
+{"t": "open", "leg": 769, "time_s": 1797359880}
+{"t": "open", "leg": 770, "time_s": 1797359880}
+{"t": "open", "leg": 771, "time_s": 1797359880}
+{"t": "basket_close", "pnl": 177.77, "leg_pnls": [14.81, 14.81, 14.81, 14.81, 29.63, 29.63, 59.26], "eq": 20416.49, "time_s": 1797361380}
+{"t": "open", "leg": 772, "time_s": 1797381600}
+{"t": "open", "leg": 773, "time_s": 1797381600}
+{"t": "open", "leg": 774, "time_s": 1797381600}
+{"t": "open", "leg": 775, "time_s": 1797381600}
+{"t": "open", "leg": 776, "time_s": 1797381600}
+{"t": "open", "leg": 777, "time_s": 1797381600}
+{"t": "basket_close", "pnl": 130.5, "leg_pnls": [28.13, 17.06, 17.06, 17.06, 17.06, 34.13], "eq": 20546.99, "time_s": 1797381840}
+{"t": "open", "leg": 778, "time_s": 1797381900}
+{"t": "open", "leg": 779, "time_s": 1797381960}
+{"t": "open", "leg": 780, "time_s": 1797388980}
+{"t": "open", "leg": 781, "time_s": 1797388980}
+{"t": "open", "leg": 782, "time_s": 1797388980}
+{"t": "open", "leg": 783, "time_s": 1797388980}
+{"t": "basket_close", "pnl": 36.17, "leg_pnls": [-31.81, -19.42, 14.57, 14.57, 29.13, 29.13], "eq": 20583.16, "time_s": 1797390120}
+{"t": "open", "leg": 784, "time_s": 1797390780}
+{"t": "basket_close", "pnl": -2.4, "leg_pnls": [-2.4], "eq": 20580.76, "time_s": 1797393360}
