@@ -1518,5 +1518,10 @@ def run_motors(ticks, motors, seam_reset_ts=(), contract_value=100.0, one_second
         base.update({"trades": kept, "blocked": blocked, "day_blocked": day_blocked,
                      "funnel": funnel,
                      "summary": summarize(kept)})
+        if mid == "frozen_v2_gold":
+            from trade_mcp.v2_prereg_engine import HASH_V2
+            base["meta"] = {"config_hash": HASH_V2,
+                            "pf_legs": funnel.get("pf_legs"),
+                            "verdict": "FROZEN_V2 · Arm A/B · GS/A بهینه · ORDERS=0"}
         results.append(base)
     return results

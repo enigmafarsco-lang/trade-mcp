@@ -1525,7 +1525,7 @@ function renderMotorTradeTable(trades){
 function showMotorTrades(id){
   const r=motorResults[id];if(!r){setStatus('این موتور هنوز اجرا نشده؛ اول «اجرای موتورهای فعال» را بزن.','state-error');return}
   chartTrades=(r.trades||[]).map(t=>Object.assign({_motor:r.name},t));childTrades=[];selectedTrade=null;
-  const _f=r.funnel||{};
+  const _f=Object.assign({},r.meta||{},r.funnel||{});
   $('summaryStrip').textContent=`${r.name} · اولویت ${r.priority} · معاملات ${r.summary.trades} · برد ${r.summary.win_rate==null?'—':r.summary.win_rate+'%'} · خالص ${r.summary.net_usd} $ · PF ${fmtPf(r.summary.pf)} · افت ${r.summary.max_dd_usd} $ · مسدودشده ${r.blocked||0}`+(_f.max_float_dd!=null?` · افت شناور ${_f.max_float_dd} $ · سبد ${_f.baskets||0} (TP ${_f.tp_baskets||0} / SL ${_f.sl_baskets||0}) · عمق ${_f.max_depth||0}`:'')+(_f.config_hash!=null?` · هش قفل ${String(_f.config_hash).slice(0,12)} · PF لگ ${fmt(_f.pf_legs,2)}`:'');
   renderHourly(chartTrades);renderMotorTradeTable(chartTrades);
   drawTickChart();draw();
@@ -1556,7 +1556,7 @@ async function runMotors(){
     const segs=activeM.map(m=>`${m.id}: ${m.summary.trades} معامله · برد ${m.summary.win_rate==null?'—':m.summary.win_rate+'%'} · خالص <span class="${m.summary.net_usd>=0?'positive':'negative'}">${m.summary.net_usd}$</span> · PF ${fmtPf(m.summary.pf)} · افت ${m.summary.max_dd_usd}$`).join(' │ ');
     const singleSummary=()=>{
       if(activeM.length!==1)return null;
-      const m=activeM[0],s=m.summary,fn=m.funnel||{};
+      const m=activeM[0],s=m.summary,fn=Object.assign({},m.meta||{},m.funnel||{});
       const hash=fn.config_hash!=null?` · هش قفل <b>${String(fn.config_hash).slice(0,12)}</b> · PF لگ <b>${fmt(fn.pf_legs,2)}</b> · ${esc(fn.verdict||'')}`:'';
       const fld=fn.max_float_dd!=null?` · افت شناور <b>${fn.max_float_dd} $</b> · سبد ${fn.baskets||0} (TP ${fn.tp_baskets||0} / SL ${fn.sl_baskets||0}) · عمق ${fn.max_depth||0}`:'';
       return `<b>${esc(m.name)}</b> · تعداد <b>${s.trades}</b> · برد <b>${s.win_rate==null?'—':s.win_rate+'%'}</b> · خالص <span class="${s.net_usd>=0?'positive':'negative'}"><b>${Number(s.net_usd).toFixed(2)}$</b></span> · سود ناخالص <span class="positive">${totGw.toFixed(2)}$</span> · ضرر ناخالص <span class="negative">-${totGl.toFixed(2)}$</span> · PF <b>${totPf}</b> · افت ${s.max_dd_usd}$ · مسدودشده ${m.blocked||0}${fld}${hash}`;
@@ -1580,7 +1580,7 @@ async function runMotors(){
       });
     }
     $('motorsNote').textContent=activeM.length===1
-      ? `✓ اجرا تمام شد · تنها موتور فعال: ${activeM[0].name} · فایل: ${j.filename||'—'} · خالص ${Number(activeM[0].summary.net_usd).toFixed(2)} $ · PF ${fmtPf(activeM[0].summary.pf)}${activeM[0].funnel&&activeM[0].funnel.config_hash!=null?` · هش قفل ${String(activeM[0].funnel.config_hash).slice(0,12)}`:''} · بقیهٔ موتورها غیرفعال‌اند؛ تمام آمار و جدول‌ها مربوط به همین موتور است.`
+      ? `✓ اجرا تمام شد · تنها موتور فعال: ${activeM[0].name} · فایل: ${j.filename||'—'} · خالص ${Number(activeM[0].summary.net_usd).toFixed(2)} $ · PF ${fmtPf(activeM[0].summary.pf)}${activeM[0].meta&&activeM[0].meta.config_hash!=null?` · هش قفل ${String(activeM[0].meta.config_hash).slice(0,12)}`:''} · بقیهٔ موتورها غیرفعال‌اند؛ تمام آمار و جدول‌ها مربوط به همین موتور است.`
       : `✓ اجرا تمام شد · فایل: ${j.filename||'—'} · جمع خالص همهٔ کتاب‌های فعال: ${totNet.toFixed(2)} $ (هر موتور کتاب مستقل دارد؛ جمع فقط نمایشی است). برای دیدن معاملات هر موتور دکمهٔ «نمایش معاملات روی چارت» همان کارت را بزن.`;const dg=j.stream_diag?` · جریان ورودی: خام ${j.stream_diag.raw_rows.toLocaleString('en')} تیک · بازه ${(j.stream_diag.span_seconds/86400).toFixed(1)} روز · میانهٔ فاصلهٔ تیک نمونه ${j.stream_diag.median_gap_sample} · بخش‌ها ${j.stream_diag.segments}`:'';$('motorsNote').textContent=$('motorsNote').textContent+dg;
   }catch(e){$('motorsNote').innerHTML=`<span style="color:#ff667f">خطا: ${e.message}</span>`}
   finally{btn.disabled=false}
