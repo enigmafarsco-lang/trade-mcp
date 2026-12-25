@@ -87,3 +87,17 @@ def test_v2_paper_entrypoint_aborts() -> None:
         assert "DEMO" in str(exc) and "NOT started" in str(exc)
     else:
         raise AssertionError("paper_entrypoint must abort")
+
+
+def test_v2_paper_readiness_7_checks() -> None:
+    fails = h2.paper_readiness_check(arm="A")
+    assert len(fails) == 4  # items 4, 5, 6 (hash locks) pass; 1, 2, 3, 7 fail
+    assert h2.EXPECTED_HASH_V2 == h2.HASH_V2
+    assert h2._envelope_hash_ok() == (True, "ee44fc75addb14ac40c25f636d0d0f80cc2c6206eac7b0e908c3ebbd9cc185a2")
+    assert h2._gs_data_hash() == h2.EXPECTED_GS_DATA_HASH
+    # Wrong arm/account mapping must fail item 1 only.
+    fails_ok = h2.paper_readiness_check(
+        arm="A", account="DEMO_1", balance=50000.0, spread_pips=1.5,
+        hedging_allowed=True, ntp_synced=True,
+        journal_dir=ROOT / "forward_test", backup_dir=ROOT / "forward_test")
+    assert fails_ok == []

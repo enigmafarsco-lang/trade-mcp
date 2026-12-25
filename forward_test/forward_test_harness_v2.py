@@ -35,6 +35,67 @@ FROZEN_V2, HASH_V2 = fc2.FROZEN_V2, fc2.HASH_V2
 PREREG_HASH_FILE = fc2.PREREG_HASH_FILE
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE.parent
+EXPECTED_HASH_V2 = "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa"
+EXPECTED_ENVELOPE_HASH = "ee44fc75addb14ac40c25f636d0d0f80cc2c6206eac7b0e908c3ebbd9cc185a2"
+EXPECTED_GS_DATA_HASH = "786746a0503de5be90adf445ddcbfd75d1369ace113ac3ae4fbc750e0784ff2c"
+ENVELOPE_HASH_FILE = HERE / "envelope_v2.sha256"
+GS_DATA_HASH_FILE = HERE / "gs_data_v2.sha256"
+
+
+def _envelope_hash_ok() -> tuple[bool, str]:
+    stored = ENVELOPE_HASH_FILE.read_text(encoding="utf-8").strip() if ENVELOPE_HASH_FILE.exists() else ""
+    return (stored == EXPECTED_ENVELOPE_HASH, stored or "MISSING")
+
+
+def _gs_data_hash() -> str:
+    files = sorted((DATA_DIR / "history").glob("2026-*/optimized_trades.csv"))
+    dig = hashlib.sha256()
+    for p in files:
+        dig.update(str(p.relative_to(DATA_DIR)).encode())
+        dig.update(hashlib.sha256(p.read_bytes()).digest())
+    return dig.hexdigest()
+
+
+def paper_readiness_check(*, arm: str, account: str | None = None,
+                          balance: float | None = None,
+                          spread_pips: float | None = None,
+                          hedging_allowed: bool = False, ntp_synced: bool = False,
+                          journal_dir: Path | None = None,
+                          backup_dir: Path | None = None) -> list[str]:
+    """7-item PAPER READINESS CHECKLIST; any FAIL => paper_entrypoint() aborts."""
+    lock_stored = (PREREG_HASH_FILE.read_text(encoding="utf-8").strip()
+                   if PREREG_HASH_FILE.exists() else "MISSING")
+    lock_ok = lock_stored == EXPECTED_HASH_V2 == HASH_V2
+    env_ok, env_stored = _envelope_hash_ok()
+    print(f"[{'LOCK OK' if lock_ok else 'LOCK FAIL'}] {lock_stored}")
+    print(f"[{'ENVELOPE OK' if env_ok else 'ENVELOPE FAIL'}] {env_stored}")
+    expected_account = "DEMO_1" if arm == "A" else "DEMO_2"
+    gs_ok = GS_DATA_HASH_FILE.exists() and (
+        GS_DATA_HASH_FILE.read_text(encoding="utf-8").strip() == EXPECTED_GS_DATA_HASH == _gs_data_hash())
+    journal_ok = bool(journal_dir and backup_dir and journal_dir.is_dir() and backup_dir.is_dir())
+    checks = [
+        ("1. two separate DEMO accounts, same broker",
+         account == expected_account,
+         f"expected --account {expected_account} for Arm {arm}, got {account}"),
+        ("2. initial balance >= $30K (recommend $50K)",
+         balance is not None and balance >= 30000.0,
+         f"balance={balance}; worst historical float=-$8,827"),
+        ("3. hedging allowed + XAUUSD spread <= 2.0 pips",
+         hedging_allowed and spread_pips is not None and spread_pips <= 2.0,
+         f"hedging_allowed={hedging_allowed}, spread_pips={spread_pips}"),
+        ("4. FROZEN_V2 lock verified at startup", lock_ok, lock_stored),
+        ("5. envelope_v2 hash verified at startup", env_ok, env_stored),
+        ("6. GS_phase10 data frozen", gs_ok, EXPECTED_GS_DATA_HASH),
+        ("7. journaling + daily backup + NTP sync",
+         journal_ok and ntp_synced,
+         f"journal_dir={journal_dir}, backup_dir={backup_dir}, ntp_synced={ntp_synced}"),
+    ]
+    failures: list[str] = []
+    for label, ok, detail in checks:
+        print(f"[{'PASS' if ok else 'FAIL'}] {label} — {detail}")
+        if not ok:
+            failures.append(f"{label}: {detail}")
+    return failures
 
 
 @dataclass
@@ -428,15 +489,31 @@ def run_v2(feed: dict[str, Any], arm: str, *, outdir: Path | None = None,
     return (rep, ledger) if return_ledger else rep
 
 
-def paper_entrypoint() -> None:
-    sys.exit("[ABORT v2] --mode paper requires a live DEMO feed adapter and TWO SEPARATE "
-             "DEMO ACCOUNTS (DEMO_1 Arm A, DEMO_2 Arm B, equal initial balance). "
-             "No broker/connector is connected; paper/live NOT started.")
+def paper_entrypoint(args: Any | None = None) -> None:
+    if args is None:
+        sys.exit("[ABORT v2] --mode paper requires a live DEMO feed adapter and TWO SEPARATE "
+                 "DEMO ACCOUNTS (DEMO_1 Arm A, DEMO_2 Arm B, equal initial balance). "
+                 "No broker/connector is connected; paper/live NOT started.")
+    failures = paper_readiness_check(
+        arm=args.arm, account=args.account, balance=args.balance,
+        spread_pips=args.spread_pips, hedging_allowed=args.hedging_allowed,
+        ntp_synced=args.ntp_synced, journal_dir=args.journal_dir,
+        backup_dir=args.backup_dir)
+    failures.append("8. live DEMO feed adapter connected: NO broker/connector is connected")
+    sys.exit("[ABORT v2] PAPER NOT STARTED — unmet readiness conditions:\n  - "
+             + "\n  - ".join(failures))
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Pre-Registered Forward Test Harness v2.0")
     ap.add_argument("--mode", choices=("shadow", "paper"), required=True)
+    ap.add_argument("--account", choices=("DEMO_1", "DEMO_2"), default=None)
+    ap.add_argument("--balance", type=float, default=None)
+    ap.add_argument("--spread-pips", type=float, default=None)
+    ap.add_argument("--hedging-allowed", action="store_true")
+    ap.add_argument("--ntp-synced", action="store_true")
+    ap.add_argument("--journal-dir", type=Path, default=None)
+    ap.add_argument("--backup-dir", type=Path, default=None)
     ap.add_argument("--arm", choices=("A", "B"), required=True)
     ap.add_argument("--dataset", choices=("gs", "amir"), default="gs")
     ap.add_argument("--gate", choices=("f1", "none"), default="f1")
@@ -448,7 +525,7 @@ def main(argv: list[str] | None = None) -> int:
     stored = fc2.verify_lock_v2(auto_create=False)
     print(f"[LOCK v2.0] HASH_V2 = {stored}")
     if args.mode == "paper":
-        paper_entrypoint()
+        paper_entrypoint(args)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     feed = h1.load_shadow_feed(args.data_dir, args.dataset)
     rep = run_v2(feed, args.arm, outdir=args.out_dir, gate_mode=args.gate,

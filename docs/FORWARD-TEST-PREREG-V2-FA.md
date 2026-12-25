@@ -108,3 +108,25 @@ a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa
 ---
 
 *هشدار نهایی: این اسناد توصیهٔ معاملاتی نیستند. موتور سالم است؛ استراتژی هنوز اعتبارسنجی نشده است.*
+
+---
+
+## پیوست: دروازهٔ آمادگی پیپر (پس از تأیید قفل v2.0، بدون تغییر `FROZEN_V2`)
+
+هش‌ها و نتایج بالا **تغییری نکرده‌اند**. تنها «چک‌لیست ۷گانهٔ پیش از اتصال» به عنوان
+`paper_readiness_check()` در `forward_test_harness_v2.py` پیاده شد تا ران‌بوک پیپر قابل اجرا و
+همزمان به‌طور پیش‌فرض abort باشد:
+
+```bash
+python3 forward_test/forward_test_harness_v2.py --mode paper --arm A --account DEMO_1 \
+  --balance 50000 --spread-pips 1.5 --hedging-allowed --ntp-synced \
+  --journal-dir <dir> --backup-dir <dir>
+python3 forward_test/forward_test_harness_v2.py --mode paper --arm B --account DEMO_2 \
+  --balance 50000 --spread-pips 1.5 --hedging-allowed --ntp-synced \
+  --journal-dir <dir> --backup-dir <dir>
+```
+
+هر استارت چاپ می‌کند: `[LOCK OK] a4b312c6…` و `[ENVELOPE OK] ee44fc75…` و نتیجهٔ ۷ بند؛
+هم‌چنین هش دیتای frozen GS_phase10 = `786746a0503de5be90adf445ddcbfd75d1369ace113ac3ae4fbc750e0784ff2c`
+(`forward_test/gs_data_v2.sha256`) بررسی می‌شود. با نبود آداپتور زندهٔ DEMO، ورودی پیپر **همواره abort**
+می‌کند و هیچ حسابی شروع نشده است. تست‌ها: **۱۰۵/۱۰۵ پاس**.
