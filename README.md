@@ -240,6 +240,7 @@ opencode mcp list          # باید trade را connected ببینی
 | [docs/OPENCODE.md](docs/OPENCODE.md) | کانفیگ OpenCode، اجازه‌ها، نمونه گفتگو |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | تصمیم‌های طراحی و لایه‌بندی |
 | [docs/BACKTEST-6M-TICKS-FA.md](docs/BACKTEST-6M-TICKS-FA.md) | بک‌تست ۶ ماهه روی ۴۶ میلیون تیک واقعی XAUUSD |
+| [docs/V3-ENGINE-EVALUATION-FA.md](docs/V3-ENGINE-EVALUATION-FA.md) | ارزیابی صادقانهٔ موتور تحقیقاتی v3.0 روی تیک واقعی |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | پروتکل سوکت: دستورها و شکل پیام‌ها |
 
 ## وضعیت پروژه
@@ -267,7 +268,7 @@ Windows Python, no `MetaTrader5` pip package and no DLL mess under Wine.
 * Hard guard rails: trading off by default, max lot / max risk / max positions /
   max spread / symbol allow-list, 1R price-drift check, proposal expiry,
   stop-widening refused.
-* `--mock` backend and 108 offline tests so you can develop without MetaTrader.
+* `--mock` backend and 112 offline tests so you can develop without MetaTrader.
 * Works with OpenCode, Claude Desktop or any MCP client over stdio.
 
 Quick start: `python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/trade-mcp --mock doctor`

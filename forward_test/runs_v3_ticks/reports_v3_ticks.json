@@ -1,0 +1,525 @@
+{
+  "ticks": {
+    "raw": 46297334,
+    "1s_rows": 8818126,
+    "spread_pips_median": 5.7,
+    "pct_seconds_spread_le_2_5": 0.354
+  },
+  "results": {
+    "AUTONOMOUS_GS__V3_DEFAULT": {
+      "label": "AUTONOMOUS_GS__V3_DEFAULT",
+      "stream": "AUTONOMOUS_GS",
+      "spread_mode": "real",
+      "cap_pips": 2.5,
+      "candidates": 1202,
+      "admitted": 1,
+      "gate_reasons": {
+        "WIDE_SPREAD": 1200,
+        "ADMITTED": 1,
+        "BLOCKED_F1_CHASING_H1_BULL": 1
+      },
+      "close_reasons": {
+        "DECAY_TP_HIT": 1
+      },
+      "n_baskets": 1,
+      "n_legs": 1,
+      "net": 4.92,
+      "gp": 4.92,
+      "gl": 0.0,
+      "pf_legs": 99.0,
+      "maxdd_closed": 0.0,
+      "worst_floating_open": -10.42,
+      "max_leg_hold_h": 1.19,
+      "p90_leg_hold_h": 1.19,
+      "p95_leg_hold_h": 1.19,
+      "median_leg_hold_h": 1.19,
+      "median_basket_hold_h": 1.19,
+      "baskets_le_4h": 1,
+      "baskets_4_24h": 0,
+      "baskets_24_72h": 0,
+      "baskets_gt_72h": 0,
+      "baskets_gt_24h": 0,
+      "baskets_gt_153h": 0,
+      "monthly": {
+        "2026-08": {
+          "n_baskets": 1,
+          "n_legs": 1,
+          "net": 4.92,
+          "pf_legs": 99.0
+        }
+      }
+    },
+    "AUTONOMOUS_GS__V3_NO_SPREAD_CAP": {
+      "label": "AUTONOMOUS_GS__V3_NO_SPREAD_CAP",
+      "stream": "AUTONOMOUS_GS",
+      "spread_mode": "real",
+      "cap_pips": 1000000.0,
+      "candidates": 1202,
+      "admitted": 499,
+      "gate_reasons": {
+        "ADMITTED": 499,
+        "BLOCKED_HEDGING_OR_NEW_DIR_WHILE_OPEN": 89,
+        "BLOCKED_F1_CHASING_H1_BULL": 194,
+        "BLOCKED_F1_CHASING_H1_BEAR": 248,
+        "BLOCKED_BY_H4_MACRO_BEAR_RUNAWAY": 97,
+        "BLOCKED_BY_H4_MACRO_BULL_RUNAWAY": 75
+      },
+      "close_reasons": {
+        "DECAY_TP_HIT": 326,
+        "END_OF_DATA": 1
+      },
+      "n_baskets": 327,
+      "n_legs": 499,
+      "net": 2232.61,
+      "gp": 3644.37,
+      "gl": 1411.76,
+      "pf_legs": 2.58,
+      "maxdd_closed": 0.6,
+      "worst_floating_open": -900.07,
+      "max_leg_hold_h": 147.75,
+      "p90_leg_hold_h": 21.05,
+      "p95_leg_hold_h": 43.56,
+      "median_leg_hold_h": 1.38,
+      "median_basket_hold_h": 0.81,
+      "baskets_le_4h": 249,
+      "baskets_4_24h": 58,
+      "baskets_24_72h": 15,
+      "baskets_gt_72h": 5,
+      "baskets_gt_24h": 20,
+      "baskets_gt_153h": 0,
+      "monthly": {
+        "2026-07": {
+          "n_baskets": 63,
+          "n_legs": 93,
+          "net": 408.54,
+          "pf_legs": 3.94
+        },
+        "2026-08": {
+          "n_baskets": 42,
+          "n_legs": 77,
+          "net": 313.02,
+          "pf_legs": 1.8
+        },
+        "2026-09": {
+          "n_baskets": 67,
+          "n_legs": 97,
+          "net": 543.37,
+          "pf_legs": 3.71
+        },
+        "2026-10": {
+          "n_baskets": 59,
+          "n_legs": 90,
+          "net": 368.27,
+          "pf_legs": 2.39
+        },
+        "2026-11": {
+          "n_baskets": 42,
+          "n_legs": 61,
+          "net": 261.42,
+          "pf_legs": 2.04
+        },
+        "2026-12": {
+          "n_baskets": 54,
+          "n_legs": 81,
+          "net": 337.99,
+          "pf_legs": 3.06
+        }
+      }
+    },
+    "AUTONOMOUS_GS__V3_V2_SPREAD": {
+      "label": "AUTONOMOUS_GS__V3_V2_SPREAD",
+      "stream": "AUTONOMOUS_GS",
+      "spread_mode": "v2_spread",
+      "cap_pips": 2.5,
+      "candidates": 1202,
+      "admitted": 499,
+      "gate_reasons": {
+        "ADMITTED": 499,
+        "BLOCKED_HEDGING_OR_NEW_DIR_WHILE_OPEN": 89,
+        "BLOCKED_F1_CHASING_H1_BULL": 194,
+        "BLOCKED_F1_CHASING_H1_BEAR": 248,
+        "BLOCKED_BY_H4_MACRO_BEAR_RUNAWAY": 97,
+        "BLOCKED_BY_H4_MACRO_BULL_RUNAWAY": 75
+      },
+      "close_reasons": {
+        "DECAY_TP_HIT": 329,
+        "END_OF_DATA": 1
+      },
+      "n_baskets": 330,
+      "n_legs": 499,
+      "net": 2277.04,
+      "gp": 3672.26,
+      "gl": 1395.22,
+      "pf_legs": 2.63,
+      "maxdd_closed": 0.37,
+      "worst_floating_open": -896.6,
+      "max_leg_hold_h": 147.75,
+      "p90_leg_hold_h": 21.05,
+      "p95_leg_hold_h": 43.56,
+      "median_leg_hold_h": 1.27,
+      "median_basket_hold_h": 0.8,
+      "baskets_le_4h": 255,
+      "baskets_4_24h": 55,
+      "baskets_24_72h": 15,
+      "baskets_gt_72h": 5,
+      "baskets_gt_24h": 20,
+      "baskets_gt_153h": 0,
+      "monthly": {
+        "2026-07": {
+          "n_baskets": 65,
+          "n_legs": 93,
+          "net": 424.06,
+          "pf_legs": 4.21
+        },
+        "2026-08": {
+          "n_baskets": 42,
+          "n_legs": 77,
+          "net": 313.41,
+          "pf_legs": 1.8
+        },
+        "2026-09": {
+          "n_baskets": 67,
+          "n_legs": 97,
+          "net": 564.27,
+          "pf_legs": 3.93
+        },
+        "2026-10": {
+          "n_baskets": 59,
+          "n_legs": 90,
+          "net": 370.25,
+          "pf_legs": 2.4
+        },
+        "2026-11": {
+          "n_baskets": 43,
+          "n_legs": 61,
+          "net": 260.02,
+          "pf_legs": 2.03
+        },
+        "2026-12": {
+          "n_baskets": 54,
+          "n_legs": 81,
+          "net": 345.04,
+          "pf_legs": 3.14
+        }
+      }
+    },
+    "FROZEN_CANDIDATES__V3_DEFAULT": {
+      "label": "FROZEN_CANDIDATES__V3_DEFAULT",
+      "stream": "FROZEN_CANDIDATES",
+      "spread_mode": "real",
+      "cap_pips": 2.5,
+      "candidates": 1329,
+      "admitted": 3,
+      "gate_reasons": {
+        "WIDE_SPREAD": 1324,
+        "ADMITTED": 3,
+        "BLOCKED_F1_CHASING_H1_BULL": 2
+      },
+      "close_reasons": {
+        "DECAY_TP_HIT": 1
+      },
+      "n_baskets": 1,
+      "n_legs": 3,
+      "net": 40.1,
+      "gp": 40.1,
+      "gl": 0.0,
+      "pf_legs": 99.0,
+      "maxdd_closed": 0.0,
+      "worst_floating_open": -17.76,
+      "max_leg_hold_h": 1.15,
+      "p90_leg_hold_h": 1.15,
+      "p95_leg_hold_h": 1.15,
+      "median_leg_hold_h": 1.15,
+      "median_basket_hold_h": 1.15,
+      "baskets_le_4h": 1,
+      "baskets_4_24h": 0,
+      "baskets_24_72h": 0,
+      "baskets_gt_72h": 0,
+      "baskets_gt_24h": 0,
+      "baskets_gt_153h": 0,
+      "monthly": {
+        "2026-10": {
+          "n_baskets": 1,
+          "n_legs": 3,
+          "net": 40.1,
+          "pf_legs": 99.0
+        }
+      }
+    },
+    "FROZEN_CANDIDATES__V3_NO_SPREAD_CAP": {
+      "label": "FROZEN_CANDIDATES__V3_NO_SPREAD_CAP",
+      "stream": "FROZEN_CANDIDATES",
+      "spread_mode": "real",
+      "cap_pips": 1000000.0,
+      "candidates": 1329,
+      "admitted": 684,
+      "gate_reasons": {
+        "ADMITTED": 684,
+        "BLOCKED_F1_CHASING_H1_BEAR": 97,
+        "BLOCKED_BY_H4_MACRO_BEAR_RUNAWAY": 224,
+        "BLOCKED_F1_CHASING_H1_BULL": 253,
+        "BLOCKED_BY_H4_MACRO_BULL_RUNAWAY": 53,
+        "BLOCKED_HEDGING_OR_NEW_DIR_WHILE_OPEN": 18
+      },
+      "close_reasons": {
+        "DECAY_TP_HIT": 194
+      },
+      "n_baskets": 194,
+      "n_legs": 684,
+      "net": 14262.22,
+      "gp": 20200.72,
+      "gl": 5938.5,
+      "pf_legs": 3.4,
+      "maxdd_closed": 0.0,
+      "worst_floating_open": -7555.78,
+      "max_leg_hold_h": 164.06,
+      "p90_leg_hold_h": 14.44,
+      "p95_leg_hold_h": 108.33,
+      "median_leg_hold_h": 1.37,
+      "median_basket_hold_h": 0.95,
+      "baskets_le_4h": 142,
+      "baskets_4_24h": 45,
+      "baskets_24_72h": 3,
+      "baskets_gt_72h": 4,
+      "baskets_gt_24h": 7,
+      "baskets_gt_153h": 1,
+      "monthly": {
+        "2026-09": {
+          "n_baskets": 50,
+          "n_legs": 156,
+          "net": 1209.16,
+          "pf_legs": 8.03
+        },
+        "2026-10": {
+          "n_baskets": 71,
+          "n_legs": 224,
+          "net": 3956.46,
+          "pf_legs": 9.68
+        },
+        "2026-11": {
+          "n_baskets": 27,
+          "n_legs": 137,
+          "net": 2461.67,
+          "pf_legs": 1.84
+        },
+        "2026-12": {
+          "n_baskets": 46,
+          "n_legs": 167,
+          "net": 6634.92,
+          "pf_legs": 3.81
+        }
+      }
+    },
+    "FROZEN_CANDIDATES__V3_V2_SPREAD": {
+      "label": "FROZEN_CANDIDATES__V3_V2_SPREAD",
+      "stream": "FROZEN_CANDIDATES",
+      "spread_mode": "v2_spread",
+      "cap_pips": 2.5,
+      "candidates": 1329,
+      "admitted": 690,
+      "gate_reasons": {
+        "ADMITTED": 690,
+        "BLOCKED_F1_CHASING_H1_BEAR": 97,
+        "BLOCKED_BY_H4_MACRO_BEAR_RUNAWAY": 224,
+        "BLOCKED_F1_CHASING_H1_BULL": 253,
+        "BLOCKED_BY_H4_MACRO_BULL_RUNAWAY": 53,
+        "BLOCKED_HEDGING_OR_NEW_DIR_WHILE_OPEN": 12
+      },
+      "close_reasons": {
+        "DECAY_TP_HIT": 213
+      },
+      "n_baskets": 213,
+      "n_legs": 690,
+      "net": 14372.13,
+      "gp": 19171.51,
+      "gl": 4799.38,
+      "pf_legs": 3.99,
+      "maxdd_closed": 0.0,
+      "worst_floating_open": -7494.16,
+      "max_leg_hold_h": 164.06,
+      "p90_leg_hold_h": 10.68,
+      "p95_leg_hold_h": 13.54,
+      "median_leg_hold_h": 1.21,
+      "median_basket_hold_h": 0.81,
+      "baskets_le_4h": 159,
+      "baskets_4_24h": 48,
+      "baskets_24_72h": 3,
+      "baskets_gt_72h": 3,
+      "baskets_gt_24h": 6,
+      "baskets_gt_153h": 1,
+      "monthly": {
+        "2026-09": {
+          "n_baskets": 52,
+          "n_legs": 156,
+          "net": 1197.32,
+          "pf_legs": 8.1
+        },
+        "2026-10": {
+          "n_baskets": 75,
+          "n_legs": 251,
+          "net": 4068.58,
+          "pf_legs": 9.3
+        },
+        "2026-11": {
+          "n_baskets": 40,
+          "n_legs": 116,
+          "net": 2637.08,
+          "pf_legs": 2.51
+        },
+        "2026-12": {
+          "n_baskets": 46,
+          "n_legs": 167,
+          "net": 6469.16,
+          "pf_legs": 3.7
+        }
+      }
+    },
+    "AMIR_SEP__V3_DEFAULT": {
+      "label": "AMIR_SEP__V3_DEFAULT",
+      "stream": "AMIR_SEP",
+      "spread_mode": "real",
+      "cap_pips": 2.5,
+      "candidates": 578,
+      "admitted": 1,
+      "gate_reasons": {
+        "WIDE_SPREAD": 576,
+        "BLOCKED_BY_H4_MACRO_BEAR_RUNAWAY": 1,
+        "ADMITTED": 1
+      },
+      "close_reasons": {
+        "DECAY_TP_HIT": 1
+      },
+      "n_baskets": 1,
+      "n_legs": 1,
+      "net": 22.74,
+      "gp": 22.74,
+      "gl": 0.0,
+      "pf_legs": 99.0,
+      "maxdd_closed": 0.0,
+      "worst_floating_open": 0.0,
+      "max_leg_hold_h": 0.0,
+      "p90_leg_hold_h": 0.0,
+      "p95_leg_hold_h": 0.0,
+      "median_leg_hold_h": 0.0,
+      "median_basket_hold_h": 0.0,
+      "baskets_le_4h": 1,
+      "baskets_4_24h": 0,
+      "baskets_24_72h": 0,
+      "baskets_gt_72h": 0,
+      "baskets_gt_24h": 0,
+      "baskets_gt_153h": 0,
+      "monthly": {
+        "2026-09": {
+          "n_baskets": 1,
+          "n_legs": 1,
+          "net": 22.74,
+          "pf_legs": 99.0
+        }
+      }
+    },
+    "AMIR_SEP__V3_NO_SPREAD_CAP": {
+      "label": "AMIR_SEP__V3_NO_SPREAD_CAP",
+      "stream": "AMIR_SEP",
+      "spread_mode": "real",
+      "cap_pips": 1000000.0,
+      "candidates": 578,
+      "admitted": 340,
+      "gate_reasons": {
+        "ADMITTED": 340,
+        "BLOCKED_HEDGING_OR_NEW_DIR_WHILE_OPEN": 27,
+        "BLOCKED_F1_CHASING_H1_BEAR": 97,
+        "BLOCKED_BY_H4_MACRO_BEAR_RUNAWAY": 72,
+        "BLOCKED_F1_CHASING_H1_BULL": 34,
+        "BLOCKED_BY_H4_MACRO_BULL_RUNAWAY": 8
+      },
+      "close_reasons": {
+        "DECAY_TP_HIT": 90
+      },
+      "n_baskets": 90,
+      "n_legs": 340,
+      "net": 2976.07,
+      "gp": 5933.36,
+      "gl": 2957.28,
+      "pf_legs": 2.01,
+      "maxdd_closed": 0.0,
+      "worst_floating_open": -2134.56,
+      "max_leg_hold_h": 53.74,
+      "p90_leg_hold_h": 13.89,
+      "p95_leg_hold_h": 24.65,
+      "median_leg_hold_h": 3.07,
+      "median_basket_hold_h": 0.0,
+      "baskets_le_4h": 74,
+      "baskets_4_24h": 13,
+      "baskets_24_72h": 3,
+      "baskets_gt_72h": 0,
+      "baskets_gt_24h": 3,
+      "baskets_gt_153h": 0,
+      "monthly": {
+        "2026-09": {
+          "n_baskets": 89,
+          "n_legs": 333,
+          "net": 2931.75,
+          "pf_legs": 2.0
+        },
+        "2026-10": {
+          "n_baskets": 1,
+          "n_legs": 7,
+          "net": 44.32,
+          "pf_legs": 2.53
+        }
+      }
+    },
+    "AMIR_SEP__V3_V2_SPREAD": {
+      "label": "AMIR_SEP__V3_V2_SPREAD",
+      "stream": "AMIR_SEP",
+      "spread_mode": "v2_spread",
+      "cap_pips": 2.5,
+      "candidates": 578,
+      "admitted": 343,
+      "gate_reasons": {
+        "ADMITTED": 343,
+        "BLOCKED_HEDGING_OR_NEW_DIR_WHILE_OPEN": 24,
+        "BLOCKED_F1_CHASING_H1_BEAR": 97,
+        "BLOCKED_BY_H4_MACRO_BEAR_RUNAWAY": 72,
+        "BLOCKED_F1_CHASING_H1_BULL": 34,
+        "BLOCKED_BY_H4_MACRO_BULL_RUNAWAY": 8
+      },
+      "close_reasons": {
+        "DECAY_TP_HIT": 95
+      },
+      "n_baskets": 95,
+      "n_legs": 343,
+      "net": 3102.82,
+      "gp": 5952.79,
+      "gl": 2849.97,
+      "pf_legs": 2.09,
+      "maxdd_closed": 0.0,
+      "worst_floating_open": -2130.32,
+      "max_leg_hold_h": 53.74,
+      "p90_leg_hold_h": 13.63,
+      "p95_leg_hold_h": 24.47,
+      "median_leg_hold_h": 2.95,
+      "median_basket_hold_h": 0.0,
+      "baskets_le_4h": 79,
+      "baskets_4_24h": 13,
+      "baskets_24_72h": 3,
+      "baskets_gt_72h": 0,
+      "baskets_gt_24h": 3,
+      "baskets_gt_153h": 0,
+      "monthly": {
+        "2026-09": {
+          "n_baskets": 94,
+          "n_legs": 336,
+          "net": 3056.7,
+          "pf_legs": 2.08
+        },
+        "2026-10": {
+          "n_baskets": 1,
+          "n_legs": 7,
+          "net": 46.12,
+          "pf_legs": 2.63
+        }
+      }
+    }
+  }
+}
