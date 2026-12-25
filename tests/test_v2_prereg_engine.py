@@ -54,6 +54,11 @@ def test_studio_html_tab_and_endpoint() -> None:
     assert 'data-tab="paneV2"' in html and 'id="paneV2"' in html
     assert 'id="v2Title"' in html  # visible engine name inside the tab
     assert "id:'frozen_v2_gold'" in html  # motor card / sub-tab name in Motors tab
+    defs = html[html.index("const MOTOR_DEFS=["):html.index("const DAY_GATE_FIELDS=")]
+    assert defs.count("enabled:true") == 1  # only our frozen v2 motor is enabled
+    assert defs.count("enabled:false") == 9
+    assert "تنها موتور فعال" in html  # stats scoped to our motor only
+    assert "خلاصهٔ آمار موتور قفل‌شدهٔ v2.0" in html
     assert "'/api/v2-engine'" in html
     from trade_mcp.motors import _RUNNERS
     assert "frozen_v2_gold" in _RUNNERS

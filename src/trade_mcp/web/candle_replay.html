@@ -1296,7 +1296,7 @@ function renderReportStats(){
     it.sdv=liveS!=null?liveS:(it.t.entry_ma3_sd!=null?Number(it.t.entry_ma3_sd):null);
     it.dur=Math.max(0,Math.round(Number(it.t.exit_ts||0)-Number(it.t.entry_ts||0)));
   });
-  {const _ss=$('statsSummary');if(_ss){const _pn=items.map(it=>Number(it.t.net_usd||0));const _n=_pn.length;const _wins=_pn.filter(v=>v>0);const _loss=_pn.filter(v=>v<0);const _gw=_wins.reduce((a2,v)=>a2+v,0),_gl=Math.abs(_loss.reduce((a2,v)=>a2+v,0)),_net=_gw-_gl;_ss.innerHTML='خلاصهٔ آمار همهٔ معامله‌ها: تعداد '+_n+' · درصد برد '+(_n?(_wins.length*100/_n).toFixed(2)+'٪':'—')+' · سود خالص <span class="'+(_net>=0?'positive':'negative')+'">'+money(_net)+'</span> · سود کلی <span class="positive">'+money(_gw)+'</span> · ضرر <span class="negative">'+money(-_gl)+'</span> · PF '+(_gl>0?(_gw/_gl).toFixed(2):(_gw>0?'∞':'—'))}}const ord=items.map((it,i)=>i);
+  {const _ss=$('statsSummary');if(_ss){const _pn=items.map(it=>Number(it.t.net_usd||0));const _n=_pn.length;const _wins=_pn.filter(v=>v>0);const _loss=_pn.filter(v=>v<0);const _gw=_wins.reduce((a2,v)=>a2+v,0),_gl=Math.abs(_loss.reduce((a2,v)=>a2+v,0)),_net=_gw-_gl;_ss.innerHTML=(chartTrades.length&&chartTrades.every(t=>String(t._motor||'').startsWith('FROZEN_V2'))?'خلاصهٔ آمار موتور قفل‌شدهٔ v2.0 (FROZEN_V2): ':'خلاصهٔ آمار همهٔ معامله‌ها: ')+'تعداد '+_n+' · درصد برد '+(_n?(_wins.length*100/_n).toFixed(2)+'٪':'—')+' · سود خالص <span class="'+(_net>=0?'positive':'negative')+'">'+money(_net)+'</span> · سود کلی <span class="positive">'+money(_gw)+'</span> · ضرر <span class="negative">'+money(-_gl)+'</span> · PF '+(_gl>0?(_gw/_gl).toFixed(2):(_gw>0?'∞':'—'))}}const ord=items.map((it,i)=>i);
   if(statsSortCol)ord.sort((a,b)=>{const va=statsSortVal(items[a],statsSortCol,a),vb=statsSortVal(items[b],statsSortCol,b),c=va<vb?-1:va>vb?1:0;return statsSortAsc?c:-c});
   const mk=(k,txt)=>`<th data-k="${k}" style="cursor:pointer">${txt}${statsSortCol===k?(statsSortAsc?' \u25B2':' \u25BC'):''}</th>`;
   let h=`<table><thead><tr>${mk('idx','#')}${mk('kind','نوع')}${mk('entry_ts','زمان ورود (خام)')}${mk('exit_ts','زمان خروج (خام)')}${mk('side','جهت')}${mk('entry','ورود')}${mk('exit','خروج')}${mk('reason','دلیل')}${mk('net','سود/زیان (خالص)')}${mk('r','R')}${mk('dur','مدت (تیک ثانیه)')}${mk('var','واریانس')}${mk('sd','انحراف معیار')}</tr></thead><tbody>`;
@@ -1371,7 +1371,7 @@ const MOTOR_DEFS=[
  {id:'frozen_v2_gold',name:'موتور قفل‌شدهٔ v2.0 — Arm A/B (FROZEN_V2 · GS/A بهینه)',type:'frozen_v2_gold',priority:0,enabled:true,fields:[
   ['arm','بازو (A=ICDF δ / B=۵۰ پیپ)','A','sel:A=Arm A (ICDF),B=Arm B (50p)'],
   ['lot','لات',0.01,'n']]},
- {id:'phase10_amir_gs',name:'موتور بهینه فاز ۱۰ — GS=1075 + MA300/lb8 (خروج از سیستم امیر)',type:'phase10_amir_gs',priority:0,enabled:true,fields:[
+ {id:'phase10_amir_gs',name:'موتور بهینه فاز ۱۰ — GS=1075 + MA300/lb8 (خروج از سیستم امیر)',type:'phase10_amir_gs',priority:0,enabled:false,fields:[
   ['ma1_win','پنجرهٔ MA1',850,'n'],
   ['lb1','لوک‌بک MA1 (lb1)',200,'n'],
   ['avg_n','میانگین‌گیری گرادیان (avg_n)',16,'n'],
@@ -1397,7 +1397,7 @@ const MOTOR_DEFS=[
   ['commission','کمیسیون به ازای هر 1.0 لات ($)',50,'n'],
   ['alt_dir','تغییر جهت خرید/فروش بعد از هر سبد','1','chk'],
   ['invert','معکوس‌کردن جهت شروع','','chk']]},
- {id:'user4',name:'موتور CFAR کاربر — vc-jooon4 (ستینگ ذخیره‌شده)',type:'cfar_user',priority:1,enabled:true,fields:[
+ {id:'user4',name:'موتور CFAR کاربر — vc-jooon4 (ستینگ ذخیره‌شده)',type:'cfar_user',priority:1,enabled:false,fields:[
   ['ma1','پنجرهٔ MA1',850,'n'],['ma2','پنجرهٔ MA2',5000,'n'],['dir_lb','لوک‌بک گرادیان MA1 (جهت)',4,'n'],['exit_lb','لوک‌بک گرادیان MA2',200,'n'],['ma4','پنجرهٔ MA4 (GS4)',20,'n'],
   ['gs_thr_on','گیت GS1 روشن','1','chk'],['gs_thr','آستانهٔ GS1',1300,'n'],['gs_acc','GS1 تجمعی از نقطهٔ برگشت','1','chk'],['gs_acc_mode','حالت تجمع GS1','','sel:turn=از نقطهٔ برگشت GS,zero=از تغییر علامت GS,cross=از آخرین کراس MA,absdev=جمع قدرمطلق ΔMA از آخرین کراس'],['gs_lb','لوک‌بک GS1 (ma3_grad_lookback)',200,'n'],['gs_avg','میانگین‌گیری GS1',4,'n'],['gs_sum','جمع GS1',1000,'n'],
   ['gs4_thr','آستانهٔ GS4 (خالی=بدون گیت)','250','n'],['gs4_lb','لوک‌بک GS4',20,'n'],['gs4_avg','میانگین‌گیری GS4',4,'n'],['gs4_sum','جمع GS4',1000,'n'],
@@ -1405,7 +1405,7 @@ const MOTOR_DEFS=[
   ['arm_entry','ورود مسلح (کراس مسلح می‌کند، ورود با پاس گیت‌ها)','','chk'],
   ['exit_mode','حالت خروج','','sel:xflip=کراس مخالف,gradflip=برگشت گرادیان MA2'],
   ['lot','لات',0.1,'n'],['invert','معکوس‌کردن جهت','','chk']]},
- {id:'user35',name:'موتور CFAR کاربر — vc-jooon35 (ستینگ ذخیره‌شده)',type:'cfar_user',priority:2,enabled:true,fields:[
+ {id:'user35',name:'موتور CFAR کاربر — vc-jooon35 (ستینگ ذخیره‌شده)',type:'cfar_user',priority:2,enabled:false,fields:[
   ['ma1','پنجرهٔ MA1',700,'n'],['ma2','پنجرهٔ MA2',5000,'n'],['dir_lb','لوک‌بک گرادیان MA1 (جهت)',4,'n'],['exit_lb','لوک‌بک گرادیان MA2',200,'n'],['ma4','پنجرهٔ MA4 (GS4)',20,'n'],
   ['gs_thr_on','گیت GS1 روشن','','chk'],['gs_thr','آستانهٔ GS1 (در صورت روشن‌بودن گیت)',1300,'n'],['gs_acc','GS1 تجمعی از نقطهٔ برگشت','','chk'],['gs_lb','لوک‌بک GS1',4,'n'],['gs_avg','میانگین‌گیری GS1',4,'n'],['gs_sum','جمع GS1',1000,'n'],
   ['gs4_thr','آستانهٔ GS4 (خالی=بدون گیت)','1500','n'],['gs4_lb','لوک‌بک GS4',100,'n'],['gs4_avg','میانگین‌گیری GS4',4,'n'],['gs4_sum','جمع GS4',1000,'n'],
@@ -1525,7 +1525,8 @@ function renderMotorTradeTable(trades){
 function showMotorTrades(id){
   const r=motorResults[id];if(!r){setStatus('این موتور هنوز اجرا نشده؛ اول «اجرای موتورهای فعال» را بزن.','state-error');return}
   chartTrades=(r.trades||[]).map(t=>Object.assign({_motor:r.name},t));childTrades=[];selectedTrade=null;
-  $('summaryStrip').textContent=`${r.name} · اولویت ${r.priority} · معاملات ${r.summary.trades} · برد ${r.summary.win_rate==null?'—':r.summary.win_rate+'%'} · خالص ${r.summary.net_usd} $ · PF ${fmtPf(r.summary.pf)} · افت ${r.summary.max_dd_usd} $ · مسدودشده ${r.blocked||0}`;
+  const _f=r.funnel||{};
+  $('summaryStrip').textContent=`${r.name} · اولویت ${r.priority} · معاملات ${r.summary.trades} · برد ${r.summary.win_rate==null?'—':r.summary.win_rate+'%'} · خالص ${r.summary.net_usd} $ · PF ${fmtPf(r.summary.pf)} · افت ${r.summary.max_dd_usd} $ · مسدودشده ${r.blocked||0}`+(_f.max_float_dd!=null?` · افت شناور ${_f.max_float_dd} $ · سبد ${_f.baskets||0} (TP ${_f.tp_baskets||0} / SL ${_f.sl_baskets||0}) · عمق ${_f.max_depth||0}`:'')+(_f.config_hash!=null?` · هش قفل ${String(_f.config_hash).slice(0,12)} · PF لگ ${fmt(_f.pf_legs,2)}`:'');
   renderHourly(chartTrades);renderMotorTradeTable(chartTrades);
   drawTickChart();draw();
   setStatus(`معاملات موتور «${r.name}» روی چارت، نمودار ساعت و فهرست معامله‌ها نمایش داده شد (${chartTrades.length} معامله).`,'state-ok');
@@ -1553,11 +1554,19 @@ async function runMotors(){
     const totGl=Math.abs(allMotorTrades.filter(t=>Number(t.net_usd)<0).reduce((a,t)=>a+Number(t.net_usd),0));
     const totPf=totGl>0?(totGw/totGl).toFixed(2):(totGw>0?'∞':'—');
     const segs=activeM.map(m=>`${m.id}: ${m.summary.trades} معامله · برد ${m.summary.win_rate==null?'—':m.summary.win_rate+'%'} · خالص <span class="${m.summary.net_usd>=0?'positive':'negative'}">${m.summary.net_usd}$</span> · PF ${fmtPf(m.summary.pf)} · افت ${m.summary.max_dd_usd}$`).join(' │ ');
-    $('summaryStrip').innerHTML=`جمع کل فعال‌ها: تعداد <b>${totTr}</b> · برد <b>${totTr?(totW*100/totTr).toFixed(1)+'%':'—'}</b> · سود خالص <span class="${totNet>=0?'positive':'negative'}"><b>${totNet.toFixed(2)}$</b></span> · سود ناخالص <span class="positive">${totGw.toFixed(2)}$</span> · ضرر ناخالص <span class="negative">-${totGl.toFixed(2)}$</span> · PF <b>${totPf}</b>`+(segs?` │ ${segs}`:'');
+    const singleSummary=()=>{
+      if(activeM.length!==1)return null;
+      const m=activeM[0],s=m.summary,fn=m.funnel||{};
+      const hash=fn.config_hash!=null?` · هش قفل <b>${String(fn.config_hash).slice(0,12)}</b> · PF لگ <b>${fmt(fn.pf_legs,2)}</b> · ${esc(fn.verdict||'')}`:'';
+      const fld=fn.max_float_dd!=null?` · افت شناور <b>${fn.max_float_dd} $</b> · سبد ${fn.baskets||0} (TP ${fn.tp_baskets||0} / SL ${fn.sl_baskets||0}) · عمق ${fn.max_depth||0}`:'';
+      return `<b>${esc(m.name)}</b> · تعداد <b>${s.trades}</b> · برد <b>${s.win_rate==null?'—':s.win_rate+'%'}</b> · خالص <span class="${s.net_usd>=0?'positive':'negative'}"><b>${Number(s.net_usd).toFixed(2)}$</b></span> · سود ناخالص <span class="positive">${totGw.toFixed(2)}$</span> · ضرر ناخالص <span class="negative">-${totGl.toFixed(2)}$</span> · PF <b>${totPf}</b> · افت ${s.max_dd_usd}$ · مسدودشده ${m.blocked||0}${fld}${hash}`;
+    };
+    $('summaryStrip').innerHTML=singleSummary()||(`جمع کل فعال‌ها: تعداد <b>${totTr}</b> · برد <b>${totTr?(totW*100/totTr).toFixed(1)+'%':'—'}</b> · سود خالص <span class="${totNet>=0?'positive':'negative'}"><b>${totNet.toFixed(2)}$</b></span> · سود ناخالص <span class="positive">${totGw.toFixed(2)}$</span> · ضرر ناخالص <span class="negative">-${totGl.toFixed(2)}$</span> · PF <b>${totPf}</b>`+(segs?` │ ${segs}`:''));
     renderHourly(allMotorTrades);renderMotorTradeTable(allMotorTrades);
     const rt=$('motorReportTabs');
     if(rt){
-      const btns=[`<button type="button" data-mrt="all" style="padding:4px 10px;font-size:12px;background:#3565d4;border-color:#4b7df4">کل موتورها (${totTr})</button>`].concat(activeM.map(m=>`<button type="button" data-mrt="${m.id}" style="padding:4px 10px;font-size:12px">${m.id} (${m.summary.trades})</button>`));
+      const baseBtn=activeM.length===1?[]:[`<button type="button" data-mrt="all" style="padding:4px 10px;font-size:12px;background:#3565d4;border-color:#4b7df4">کل موتورها (${totTr})</button>`];
+      const btns=baseBtn.concat(activeM.map(m=>`<button type="button" data-mrt="${m.id}" style="padding:4px 10px;font-size:12px;${activeM.length===1?'background:#3565d4;border-color:#4b7df4':''}">${m.id} (${m.summary.trades})</button>`));
       rt.innerHTML=btns.join('');
       rt.querySelectorAll('button[data-mrt]').forEach(b=>b.onclick=()=>{
         rt.querySelectorAll('button[data-mrt]').forEach(x=>{x.style.background='';x.style.borderColor='';});
@@ -1565,12 +1574,14 @@ async function runMotors(){
         const k=b.dataset.mrt;
         if(k==='all'){
           chartTrades=allMotorTrades;renderHourly(allMotorTrades);renderMotorTradeTable(allMotorTrades);
-          $('summaryStrip').innerHTML=`جمع کل فعال‌ها: تعداد <b>${totTr}</b> · برد <b>${totTr?(totW*100/totTr).toFixed(1)+'%':'—'}</b> · سود خالص <span class="${totNet>=0?'positive':'negative'}"><b>${totNet.toFixed(2)}$</b></span> · PF <b>${totPf}</b>`;
+          $('summaryStrip').innerHTML=singleSummary()||(`جمع کل فعال‌ها: تعداد <b>${totTr}</b> · برد <b>${totTr?(totW*100/totTr).toFixed(1)+'%':'—'}</b> · سود خالص <span class="${totNet>=0?'positive':'negative'}"><b>${totNet.toFixed(2)}$</b></span> · PF <b>${totPf}</b>`);
           drawTickChart();draw();
         }else{showMotorTrades(k);}
       });
     }
-    $('motorsNote').textContent=`✓ اجرا تمام شد · فایل: ${j.filename||'—'} · جمع خالص همهٔ کتاب‌های فعال: ${totNet.toFixed(2)} $ (هر موتور کتاب مستقل دارد؛ جمع فقط نمایشی است). برای دیدن معاملات هر موتور دکمهٔ «نمایش معاملات روی چارت» همان کارت را بزن.`;const dg=j.stream_diag?` · جریان ورودی: خام ${j.stream_diag.raw_rows.toLocaleString('en')} تیک · بازه ${(j.stream_diag.span_seconds/86400).toFixed(1)} روز · میانهٔ فاصلهٔ تیک نمونه ${j.stream_diag.median_gap_sample} · بخش‌ها ${j.stream_diag.segments}`:'';$('motorsNote').textContent=$('motorsNote').textContent+dg;
+    $('motorsNote').textContent=activeM.length===1
+      ? `✓ اجرا تمام شد · تنها موتور فعال: ${activeM[0].name} · فایل: ${j.filename||'—'} · خالص ${Number(activeM[0].summary.net_usd).toFixed(2)} $ · PF ${fmtPf(activeM[0].summary.pf)}${activeM[0].funnel&&activeM[0].funnel.config_hash!=null?` · هش قفل ${String(activeM[0].funnel.config_hash).slice(0,12)}`:''} · بقیهٔ موتورها غیرفعال‌اند؛ تمام آمار و جدول‌ها مربوط به همین موتور است.`
+      : `✓ اجرا تمام شد · فایل: ${j.filename||'—'} · جمع خالص همهٔ کتاب‌های فعال: ${totNet.toFixed(2)} $ (هر موتور کتاب مستقل دارد؛ جمع فقط نمایشی است). برای دیدن معاملات هر موتور دکمهٔ «نمایش معاملات روی چارت» همان کارت را بزن.`;const dg=j.stream_diag?` · جریان ورودی: خام ${j.stream_diag.raw_rows.toLocaleString('en')} تیک · بازه ${(j.stream_diag.span_seconds/86400).toFixed(1)} روز · میانهٔ فاصلهٔ تیک نمونه ${j.stream_diag.median_gap_sample} · بخش‌ها ${j.stream_diag.segments}`:'';$('motorsNote').textContent=$('motorsNote').textContent+dg;
   }catch(e){$('motorsNote').innerHTML=`<span style="color:#ff667f">خطا: ${e.message}</span>`}
   finally{btn.disabled=false}
 }
