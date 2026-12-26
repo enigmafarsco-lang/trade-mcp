@@ -1353,7 +1353,15 @@ const MOTOR_DEFS=[
   ['lb2','لوک‌بک MA2 (lb2)',8,'n'],
   ['max_wait','حداکثر انتظار تیک (max_wait)',10000,'n'],
   ['show_raw','نمایش همهٔ معاملات خام امیر (بدون فیلتر GS)','','chk']]},
- {id:'pro_trend_q75',name:'موتور مستقل ProTrend Q75 + Before-PB (PF=1.78 · 6/7 ماه مثبت)',type:'pro_trend_q75',priority:0,enabled:true,fields:[
+ {id:'pro_trend_m1',name:'موتور زمانی M1 — ProTrend (50/200/$2/120m · Sandbox=Studio=MT5)',type:'pro_trend_m1',priority:0,enabled:true,fields:[
+  ['preset','ترکیب برندهٔ ماتریسی (M1 زمانی)','50_200_120','sel:50_200_120=50/200/$2/120m (+$924 · PF 3.88 · FL -$189 · DD $93 · WR 61%),100_200_120=100/200/$2/120m (+$1562 · PF 4.09 · FL -$183 · DD $207 · WR 53%),60_83_0=60/83/$2/0m (+$869 · PF 3.07 · FL -$51 · DD $90 · WR 35%)'],
+  ['min_5m_range','آستانهٔ نوسان ۵دقیقه ($)',7.0,'n'],
+  ['min_leg_dist','حداقل فاصلهٔ لگ ($)',3.0,'n'],
+  ['max_legs','حداکثر لگ سبد',6,'n'],
+  ['tp_usd','حد سود سبد در مهلت صبر ($)',10.0,'n'],
+  ['h1_thresh_pips','آستانهٔ روند H1 (پیپ)',1.0,'n'],
+  ['lot','حجم ثابت (لات)',0.01,'n']]},
+ {id:'pro_trend_q75',name:'موتور مستقل ProTrend Q75 + Before-PB (تیکی)',type:'pro_trend_q75',priority:1,enabled:false,fields:[
   ['ma_n','پنجرهٔ MA',3000,'n'],
   ['ma2_n','پنجرهٔ MA2 (میانگین روی چارت)',200,'n'],
   ['lb','لوک‌بک خروج (lb)',1000,'n'],

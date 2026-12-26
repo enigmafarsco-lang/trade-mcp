@@ -1546,6 +1546,160 @@ def _run_pro_trend_q75(rows, params, contract_value=100.0):
     return trades, funnel
 
 
+def _run_pro_trend_m1(rows, params, contract_value=100.0):
+    """Strictly causal M1 time-based ProTrend motor (Sandbox == Studio == MT5)."""
+    from .pro_trend_starter import ProTrendStarterConfig, H1TrendDetector, TrendState
+
+    funnel = {"scanned": 0, "entered": 0}
+    if not rows:
+        return [], funnel
+
+    preset = str(params.get("preset", "50_200_120"))
+    presets = {
+        "50_200_120":  (50, 200, 2.0, 120),
+        "100_200_120": (100, 200, 2.0, 120),
+        "60_83_0":     (60, 83, 2.0, 0),
+    }
+    ma1, ma2, pb_usd, wait_min = presets.get(preset, (50, 200, 2.0, 120))
+    lb1 = max(1, ma1 // 3)
+    lb2 = max(1, ma2 // 3)
+    min_rng = float(params.get("min_5m_range", 7.0))
+    min_dist = float(params.get("min_leg_dist", 3.0))
+    max_legs = max(1, int(params.get("max_legs", 6)))
+    tp_usd = float(params.get("tp_usd", 10.0))
+    lot = float(params.get("lot", 0.01))
+    h1_thresh = float(params.get("h1_thresh_pips", 1.0))
+
+    bars = {}
+    for r in rows:
+        ts, b, a = float(r[0]), float(r[1]), float(r[2])
+        m = int(ts // 60)
+        mid = 0.5 * (b + a)
+        if m not in bars:
+            bars[m] = [ts, b, a, mid, mid, mid]
+        else:
+            x = bars[m]
+            x[0] = ts; x[1] = b; x[2] = a; x[3] = mid
+            if mid > x[4]: x[4] = mid
+            if mid < x[5]: x[5] = mid
+    m1 = [bars[k] for k in sorted(bars.keys())]
+    n = len(m1)
+    warm = max(ma1 + lb1, ma2 + lb2) + 1
+    if n <= warm + 2:
+        return [], funnel
+
+    pref = [0.0] * (n + 1)
+    h1_d = {}; m30_d = {}
+    for i, x in enumerate(m1):
+        pref[i + 1] = pref[i] + x[3]
+        h1_d[int(x[0] // 3600)] = x[3]
+        mb = int(x[0] // 1800)
+        if mb not in m30_d:
+            m30_d[mb] = [x[3], x[4], x[5]]
+        else:
+            if x[4] > m30_d[mb][1]: m30_d[mb][1] = x[4]
+            if x[5] < m30_d[mb][2]: m30_d[mb][2] = x[5]
+    h1_keys = sorted(h1_d.keys()); h1_pos = {k: idx for idx, k in enumerate(h1_keys)}
+    h1_closes = [h1_d[k] for k in h1_keys]
+    m30_keys = sorted(m30_d.keys()); m30_pos = {k: idx for idx, k in enumerate(m30_keys)}
+    cfg = ProTrendStarterConfig(h1_ema_period=20, h1_sma_period=20, h1_trend_threshold_pips=h1_thresh)
+
+    cur_legs = []; cur_dir = 0; best_px = None; had_pb = False; started = False
+    baskets = {}
+    for i in range(warm, n - 1):
+        funnel["scanned"] += 1
+        ts, b, a, mid, _, _ = m1[i]
+        hi = h1_pos[int(ts // 3600)]
+        if hi < 21:
+            continue
+        tr = H1TrendDetector.calculate_trend(h1_closes[max(0, hi - 60):hi], cfg)
+        d = 1 if tr == TrendState.BULLISH else (-1 if tr == TrendState.BEARISH else 0)
+        if d == 0:
+            cur_legs = []; cur_dir = 0; best_px = None; had_pb = False; started = False
+            continue
+        d0 = (pref[i + 1] - pref[i + 1 - ma1]) - (pref[i + 1 - lb1] - pref[i + 1 - ma1 - lb1])
+        if d * d0 <= 0:
+            continue
+        if cur_dir != 0 and d != cur_dir:
+            cur_legs = []; best_px = None; had_pb = False; started = False
+        cur_dir = d
+
+        if best_px is None:
+            best_px = mid
+        else:
+            if d == 1:
+                if mid > best_px: best_px = mid
+                if best_px - mid >= pb_usd: had_pb = True
+            else:
+                if mid < best_px: best_px = mid
+                if mid - best_px >= pb_usd: had_pb = True
+
+        e_px = a if d == 1 else b
+        if not started and had_pb:
+            continue
+        if cur_legs and abs(e_px - cur_legs[-1]) < min_dist:
+            continue
+        if len(cur_legs) >= max_legs:
+            continue
+        w0 = max(0, i - 5)
+        if max(x[4] for x in m1[w0:i + 1]) - min(x[5] for x in m1[w0:i + 1]) < min_rng:
+            continue
+        mi = m30_pos.get(int(ts // 1800), -1)
+        if mi < 1:
+            continue
+        pm = m30_d[m30_keys[mi - 1]]
+        if not ((d == 1 and e_px > pm[1]) or (d == -1 and e_px < pm[2])):
+            continue
+        d_ma2 = (pref[i + 1] - pref[i + 1 - ma2]) - (pref[i + 1 - lb2] - pref[i + 1 - ma2 - lb2])
+        if d * d_ma2 <= 0:
+            continue
+
+        started = True
+        cur_legs.append(e_px)
+        i_out = n - 1
+        for k in range(i + 1, n):
+            dk = (pref[k + 1] - pref[k + 1 - ma1]) - (pref[k + 1 - lb1] - pref[k + 1 - ma1 - lb1])
+            if d * dk < 0:
+                i_out = k
+                break
+        baskets.setdefault((i_out, d), []).append((ts, e_px, len(cur_legs)))
+
+    trades = []
+    for (i1, d), legs in sorted(baskets.items()):
+        ex1 = m1[i1][1] if d == 1 else m1[i1][2]
+        bp = sum(d * (ex1 - lp) * lot * contract_value for _, lp, _ in legs)
+        chosen = i1
+        if bp < 0 and wait_min > 0 and i1 < n - 1:
+            end_i = min(n - 1, i1 + wait_min)
+            chosen = end_i
+            for k in range(i1 + 1, end_i + 1):
+                exk = m1[k][1] if d == 1 else m1[k][2]
+                pk = sum(d * (exk - lp) * lot * contract_value for _, lp, _ in legs)
+                if pk >= tp_usd:
+                    chosen = k
+                    break
+        ex_px = m1[chosen][1] if d == 1 else m1[chosen][2]
+        ex_ts = m1[chosen][0]
+        for e_ts, e_px, leg_n in legs:
+            pnl = d * (ex_px - e_px) * lot * contract_value
+            trades.append({
+                "entry_ts": float(e_ts),
+                "exit_ts": float(ex_ts),
+                "candle_ts": int(e_ts // 60) * 60,
+                "side": "buy" if d == 1 else "sell",
+                "lot": lot,
+                "entry": round(e_px, 4),
+                "exit": round(ex_px, 4),
+                "gross_usd": round(pnl, 2),
+                "commission_usd": 0.0,
+                "net_usd": round(pnl, 2),
+                "reason": f"pro_trend_m1_{preset}_leg{leg_n}",
+            })
+            funnel["entered"] += 1
+    trades.sort(key=lambda x: x["entry_ts"])
+    return trades, funnel
+
+
 _RUNNERS = {
     "cfar_user": lambda rows, p, cv: _run_cross_family(rows, p, cv, with_gs4=True),
     "v2_ribbon": lambda rows, p, cv: _run_v2_ribbon(rows, p, cv),
@@ -1553,6 +1707,7 @@ _RUNNERS = {
     "phase10_amir_gs": _run_phase10_amir_gs,
     "ma3000_h1_be": _run_ma3000_h1_be,
     "pro_trend_q75": _run_pro_trend_q75,
+    "pro_trend_m1": _run_pro_trend_m1,
     "cross": lambda rows, p, cv: _run_cross_family(rows, p, cv, with_gs4=False),
     "cfar_diff": _run_cfar_diff,
     "speed": _run_speed,
