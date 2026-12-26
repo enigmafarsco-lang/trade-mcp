@@ -1485,6 +1485,10 @@ function collectMotors(){
       else if(kind&&kind.startsWith('sel:'))params[key]=el.value;
       else{const raw=String(el.value).trim();params[key]=raw===''?null:Number(raw)}
     });
+    if(m.id==='pro_trend_q75'){
+      params.ma1_min=Math.max(2,Math.round((Number(params.ma_n)||3000)/60));
+      params.ma2_min=Math.max(2,Math.round((Number(params.ma2_filter_win)||12000)/60));
+    }
     return {id:m.id,name:m.name,type:m.type,enabled:$('mtr_'+m.id+'_on').checked,priority:Number($('mtr_'+m.id+'_pri').value||99),params};
   });
 }
