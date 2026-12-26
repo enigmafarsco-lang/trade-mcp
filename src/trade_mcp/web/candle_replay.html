@@ -1352,13 +1352,15 @@ const MOTOR_DEFS=[
   ['lb2','لوک‌بک MA2 (lb2)',8,'n'],
   ['max_wait','حداکثر انتظار تیک (max_wait)',10000,'n'],
   ['show_raw','نمایش همهٔ معاملات خام امیر (بدون فیلتر GS)','','chk']]},
- {id:'pro_trend_q75',name:'موتور مستقل ProTrend Q75 + Max6 + MA3000 (PF=1.52 OOS · بدون CSV)',type:'pro_trend_q75',priority:0,enabled:true,fields:[
+ {id:'pro_trend_q75',name:'موتور مستقل ProTrend Q75 + Max6 + Before-PB + MA3000 (PF=2.21 · 6/6)',type:'pro_trend_q75',priority:0,enabled:true,fields:[
   ['ma_n','پنجرهٔ MA',3000,'n'],
   ['lb','لوک‌بک خروج (lb)',1000,'n'],
   ['max_legs','حداکثر لگ سبد (Max6)',6,'n'],
   ['min_leg_dist','حداقل فاصلهٔ لگ ($)',3.0,'n'],
   ['min_5m_range','آستانهٔ نوسان ۵دقیقه ($ · Q75=7.0)',7.0,'n'],
   ['h1_thresh_pips','آستانهٔ روند H1 (پیپ)',1.0,'n'],
+  ['pullback_usd','آستانهٔ پولبک شروع سبد ($)',3.0,'n'],
+  ['before_pb_only','شروع سبد فقط قبل از اولین پولبک (علّی · 6/6)','1','chk'],
   ['lot','حجم ثابت (لات)',0.01,'n'],
   ['use_m30_sr','فیلتر شکست سقف/کف M30 (PF=1.63)','','chk']]},
  {id:'ma3000_h1_be',name:'موتور MA3000 + هم‌جهتی H1 + نیمهٔ اول + Breakeven (PF=2.95)',type:'ma3000_h1_be',priority:1,enabled:false,fields:[
