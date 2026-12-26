@@ -538,9 +538,10 @@ function drawTickChart(ind){
   q.forEach(t=>{if(t.ts<a-1||t.ts>b+1)return;const xx=X(t.ts),yy=y((t.bid+t.ask)/2);if(!st){x.moveTo(xx,yy);st=true}else x.lineTo(xx,yy)});
   x.stroke();}
   const _p10On=Boolean($('mtr_phase10_amir_gs_on')&&$('mtr_phase10_amir_gs_on').checked);
-  const maN=_p10On?Math.max(1,Number(($('mtr_phase10_amir_gs_ma1_win')&&$('mtr_phase10_amir_gs_ma1_win').value)||850)):Math.max(1,Number(dv('maN').value||20));
-  const maXN=_p10On?Math.max(1,Number(($('mtr_phase10_amir_gs_ma2_win')&&$('mtr_phase10_amir_gs_ma2_win').value)||300)):Math.max(1,Number(dv('maExitN').value||20));
-  const secSets=_p10On?[['',[],true]]:[['',[],!$('tickShow')||$('tickShow').checked],['Sp',[6,4],Boolean($('speedShow')&&$('speedShow').checked)],['Sm',[2,3],Boolean($('sameShow')&&$('sameShow').checked)],['Cr',[8,5],Boolean($('crShow')&&$('crShow').checked)]];
+  const _ptqOn=Boolean($('mtr_pro_trend_q75_on')&&$('mtr_pro_trend_q75_on').checked);
+  const maN=_ptqOn?Math.max(1,Number(($('mtr_pro_trend_q75_ma_n')&&$('mtr_pro_trend_q75_ma_n').value)||3000)):(_p10On?Math.max(1,Number(($('mtr_phase10_amir_gs_ma1_win')&&$('mtr_phase10_amir_gs_ma1_win').value)||850)):Math.max(1,Number(dv('maN').value||20)));
+  const maXN=_ptqOn?Math.max(1,Number(($('mtr_pro_trend_q75_ma2_n')&&$('mtr_pro_trend_q75_ma2_n').value)||200)):(_p10On?Math.max(1,Number(($('mtr_phase10_amir_gs_ma2_win')&&$('mtr_phase10_amir_gs_ma2_win').value)||300)):Math.max(1,Number(dv('maExitN').value||20)));
+  const secSets=(_p10On||_ptqOn)?[['',[],true]]:[['',[],!$('tickShow')||$('tickShow').checked],['Sp',[6,4],Boolean($('speedShow')&&$('speedShow').checked)],['Sm',[2,3],Boolean($('sameShow')&&$('sameShow').checked)],['Cr',[8,5],Boolean($('crShow')&&$('crShow').checked)]];
   for(const secSet of secSets){
     if(!secSet[2])continue;
     const suf=secSet[0],dash=secSet[1];
