@@ -1329,6 +1329,8 @@ def _run_pro_trend_q75(rows, params, contract_value=100.0):
     use_m30_sr = bool(params.get("use_m30_sr", False))
     before_pb_only = bool(params.get("before_pb_only", True))
     pb_usd = float(params.get("pullback_usd", 3.0))
+    ma2_dir_filter = bool(params.get("ma2_dir_filter", True))
+    ma2_filter_win = max(3, int(params.get("ma2_filter_win", 5000)))
     exit_comb_mode = bool(params.get("exit_comb_mode", False))
     exit_tp_usd = float(params.get("exit_tp_usd", 10.0))
     exit_wait_sec = float(params.get("exit_wait_min", 180.0)) * 60.0
@@ -1439,6 +1441,14 @@ def _run_pro_trend_q75(rows, params, contract_value=100.0):
             pm = m30_d[m30_keys[mi_idx - 1]]
             if not ((d == 1 and e_px > pm[1]) or (d == -1 and e_px < pm[2])):
                 funnel["filtered_m30"] += 1
+                continue
+
+        if ma2_dir_filter:
+            lb2 = max(1, ma2_filter_win // 3)
+            if i < ma2_filter_win + lb2:
+                continue
+            d_ma2 = (pref[i + 1] - pref[i + 1 - ma2_filter_win]) - (pref[i + 1 - lb2] - pref[i + 1 - ma2_filter_win - lb2])
+            if d * d_ma2 <= 0:
                 continue
 
         started = True
