@@ -555,7 +555,7 @@ function drawTickChart(ind){
         x.stroke();x.setLineDash([]);x.lineWidth=1;
       }
     }
-    const mNs=_p10On?maN:Math.max(1,gvv('maN'+suf,maN)),xNs=_p10On?maXN:Math.max(1,gvv('maExitN'+suf,maXN));
+    const mNs=(_p10On||_ptqOn)?maN:Math.max(1,gvv('maN'+suf,maN)),xNs=(_p10On||_ptqOn)?maXN:Math.max(1,gvv('maExitN'+suf,maXN));
     if(showMa1||showMa2){
       x.setLineDash(dash);
       if(showMa1){x.strokeStyle='#6b9cff';x.lineWidth=1.4;x.beginPath();let mst=false;let mrun=0;let mseg=0;
