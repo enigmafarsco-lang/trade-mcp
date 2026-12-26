@@ -1327,6 +1327,8 @@ def _run_pro_trend_q75(rows, params, contract_value=100.0):
     min_dist = float(params.get("min_leg_dist", 3.0))
     min_rng = float(params.get("min_5m_range", 7.0))
     use_m30_sr = bool(params.get("use_m30_sr", False))
+    before_pb_only = bool(params.get("before_pb_only", True))
+    pb_usd = float(params.get("pullback_usd", 3.0))
     lot = float(params.get("lot", 0.01))
     step = max(1, int(params.get("scan_step", 50)))
 
@@ -1363,6 +1365,9 @@ def _run_pro_trend_q75(rows, params, contract_value=100.0):
     funnel = {"rows": n, "scanned": 0, "filtered_range": 0, "filtered_m30": 0, "entered": 0}
     cur_legs = []
     cur_dir = 0
+    best_px = None
+    had_pb = False
+    started = False
 
     for i in range(warmup, n - 1, step):
         funnel["scanned"] += 1
@@ -1376,6 +1381,9 @@ def _run_pro_trend_q75(rows, params, contract_value=100.0):
         if d == 0:
             cur_legs = []
             cur_dir = 0
+            best_px = None
+            had_pb = False
+            started = False
             continue
 
         d0 = (pref[i + 1] - pref[i + 1 - ma_n]) - (pref[i + 1 - lb] - pref[i + 1 - ma_n - lb])
@@ -1384,9 +1392,29 @@ def _run_pro_trend_q75(rows, params, contract_value=100.0):
 
         if cur_dir != 0 and d != cur_dir:
             cur_legs = []
+            best_px = None
+            had_pb = False
+            started = False
         cur_dir = d
 
+        mid_i = mids[i]
+        if best_px is None:
+            best_px = mid_i
+        else:
+            if d == 1:
+                if mid_i > best_px:
+                    best_px = mid_i
+                if best_px - mid_i >= pb_usd:
+                    had_pb = True
+            else:
+                if mid_i < best_px:
+                    best_px = mid_i
+                if mid_i - best_px >= pb_usd:
+                    had_pb = True
+
         e_px = asks[i] if d == 1 else bids[i]
+        if before_pb_only and not started and had_pb:
+            continue
         if cur_legs and abs(e_px - cur_legs[-1]) < min_dist:
             continue
         if len(cur_legs) >= max_legs:
@@ -1408,6 +1436,8 @@ def _run_pro_trend_q75(rows, params, contract_value=100.0):
             if not ((d == 1 and e_px > pm[1]) or (d == -1 and e_px < pm[2])):
                 funnel["filtered_m30"] += 1
                 continue
+
+        started = True
 
         i_out = n - 1
         for k in range(i + 1, n):
