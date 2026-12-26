@@ -1329,6 +1329,10 @@ def _run_pro_trend_q75(rows, params, contract_value=100.0):
     use_m30_sr = bool(params.get("use_m30_sr", False))
     before_pb_only = bool(params.get("before_pb_only", True))
     pb_usd = float(params.get("pullback_usd", 3.0))
+    exit_comb_mode = bool(params.get("exit_comb_mode", True))
+    exit_tp_usd = float(params.get("exit_tp_usd", 10.0))
+    exit_wait_sec = float(params.get("exit_wait_min", 180.0)) * 60.0
+    exit_max_flips = max(1, int(params.get("exit_max_flips", 3)))
     lot = float(params.get("lot", 0.01))
     step = max(1, int(params.get("scan_step", 50)))
 
@@ -1460,8 +1464,75 @@ def _run_pro_trend_q75(rows, params, contract_value=100.0):
             "commission_usd": 0.0,
             "net_usd": round(pnl, 2),
             "reason": f"pro_trend_q75_leg{len(cur_legs)}",
+            "_i_out": i_out,
+            "_d": d,
+            "_e_px": e_px,
         })
         funnel["entered"] += 1
+
+    if exit_comb_mode and trades:
+        baskets = {}
+        for tr in trades:
+            baskets.setdefault((tr["_i_out"], tr["_d"]), []).append(tr)
+        for (i1, d), b_trs in baskets.items():
+            if i1 >= n - 1:
+                continue
+            bp = sum(tr["net_usd"] for tr in b_trs)
+            if bp >= 0:
+                continue
+            all_loss = all(tr["net_usd"] < 0 for tr in b_trs)
+            chosen_idx = i1
+            if all_loss and exit_max_flips > 1:
+                exit_idxs = [i1]
+                cur_k = i1
+                for _ in range(exit_max_flips - 1):
+                    i_re = None
+                    for k in range(cur_k + 1, n):
+                        dk = (pref[k + 1] - pref[k + 1 - ma_n]) - (pref[k + 1 - lb] - pref[k + 1 - ma_n - lb])
+                        if d * dk > 0:
+                            i_re = k
+                            break
+                    if i_re is None:
+                        break
+                    i_nx = n - 1
+                    for k in range(i_re + 1, n):
+                        dk = (pref[k + 1] - pref[k + 1 - ma_n]) - (pref[k + 1 - lb] - pref[k + 1 - ma_n - lb])
+                        if d * dk < 0:
+                            i_nx = k
+                            break
+                    exit_idxs.append(i_nx)
+                    cur_k = i_nx
+                chosen_idx = exit_idxs[-1]
+                for ei in exit_idxs[1:]:
+                    exj = bids[ei] if d == 1 else asks[ei]
+                    pj = sum(d * (exj - tr["_e_px"]) * lot * contract_value for tr in b_trs)
+                    if pj >= exit_tp_usd:
+                        chosen_idx = ei
+                        break
+            elif exit_wait_sec > 0:
+                end_t = float(ts_list[i1]) + exit_wait_sec
+                chosen_idx = n - 1
+                for k in range(i1 + 1, n, 10):
+                    exk = bids[k] if d == 1 else asks[k]
+                    pk = sum(d * (exk - tr["_e_px"]) * lot * contract_value for tr in b_trs)
+                    if pk >= exit_tp_usd or float(ts_list[k]) >= end_t:
+                        chosen_idx = k
+                        break
+            exf = bids[chosen_idx] if d == 1 else asks[chosen_idx]
+            exf_ts = float(ts_list[chosen_idx])
+            tag = "_comb_f3" if all_loss else "_comb_w"
+            for tr in b_trs:
+                npnl = d * (exf - tr["_e_px"]) * lot * contract_value
+                tr["exit_ts"] = exf_ts
+                tr["exit"] = round(exf, 4)
+                tr["gross_usd"] = round(npnl, 2)
+                tr["net_usd"] = round(npnl, 2)
+                tr["reason"] = tr["reason"] + tag
+
+    for tr in trades:
+        tr.pop("_i_out", None)
+        tr.pop("_d", None)
+        tr.pop("_e_px", None)
     return trades, funnel
 
 

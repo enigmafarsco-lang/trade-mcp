@@ -92,7 +92,7 @@
         <label class="field"><span>کمیسیون round-turn / لات</span><input id="commission" type="number" min="0" step="0.1" value="0"></label>
       </div>
             </div>
-        <label class="field"><span>تیک نمایش: اعداد هاور و گرادیان‌ها با تنظیمات این تب</span><input id="tickShow" type="checkbox" checked style="width:auto"></label>
+        <label class="field"><span>تیک نمایش: اعداد هاور و گرادیان‌ها با تنظیمات این تب</span><input id="tickShow" type="checkbox" style="width:auto"></label>
       </div>
 <div id="paneSame" class="tab-pane big">
 
@@ -1342,7 +1342,7 @@ function draw(){const W=canvas.clientWidth,H=canvas.clientHeight;ctx.clearRect(0
 canvas.addEventListener('mousemove',e=>{const r=canvas.getBoundingClientRect();if(selectionDrag){selectionDrag.currentX=e.clientX-r.left;draw();return}if(pickDrag){pickDrag.currentX=e.clientX-r.left;draw();return}if(drag){const dx=e.clientX-drag.x;view.start=drag.start-Math.round(dx/Math.max(1,canvas.clientWidth/view.count));draw()}else{hover={x:e.clientX-r.left,y:e.clientY-r.top};draw()}});canvas.addEventListener('mouseleave',()=>{hover=null;$('readout').textContent='';draw()});canvas.addEventListener('mousedown',e=>{if(pickMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;pickDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}if(selectionMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;selectionDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}drag={x:e.clientX,start:view.start}});window.addEventListener('mouseup',e=>{if(pickDrag){const pd=pickDrag;pickDrag=null;setPickMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-pd.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));finishPick(toIndex(pd.startX),toIndex(endX));draw();return}if(selectionDrag){const selection=selectionDrag;selectionDrag=null;setSelectionMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-selection.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));loadSelection(toIndex(selection.startX),toIndex(endX));draw();return}drag=null});canvas.addEventListener('wheel',e=>{if(!chartBars.length)return;e.preventDefault();const old=view.count,frac=(e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth;const anchor=view.start+frac*old;view.count=Math.round(old*(e.deltaY>0?1.25:.8));view.count=Math.max(20,Math.min(chartBars.length,view.count));view.start=Math.round(anchor-frac*view.count);draw()},{passive:false});canvas.addEventListener('click',e=>{if(ignoreNextCanvasClick){ignoreNextCanvasClick=false;return}if(!chartTrades.length)return;const r=canvas.getBoundingClientRect(),s=view.start,n=view.count,L=8,R=72,pw=canvas.clientWidth-L-R;let best=-1,dist=Infinity;chartTrades.forEach((t,i)=>{const idx=barIndexFor(t.candle_ts);if(idx<s||idx>=s+n)return;const xx=L+(idx-s+.5)*pw/n, d=Math.abs(e.clientX-r.left-xx);if(d<dist){best=i;dist=d}});if(best>=0&&dist<Math.max(14,pw/n))selectTrade(best)});
 /* ================= تب موتورها ================= */
 const MOTOR_DEFS=[
- {id:'phase10_amir_gs',name:'موتور بهینه فاز ۱۰ — GS=1075 + MA300/lb8 (خروج از سیستم امیر)',type:'phase10_amir_gs',priority:0,enabled:true,fields:[
+ {id:'phase10_amir_gs',name:'موتور بهینه فاز ۱۰ — GS=1075 + MA300/lb8 (خروج از سیستم امیر)',type:'phase10_amir_gs',priority:0,enabled:false,fields:[
   ['ma1_win','پنجرهٔ MA1',850,'n'],
   ['lb1','لوک‌بک MA1 (lb1)',200,'n'],
   ['avg_n','میانگین‌گیری گرادیان (avg_n)',16,'n'],
@@ -1352,7 +1352,7 @@ const MOTOR_DEFS=[
   ['lb2','لوک‌بک MA2 (lb2)',8,'n'],
   ['max_wait','حداکثر انتظار تیک (max_wait)',10000,'n'],
   ['show_raw','نمایش همهٔ معاملات خام امیر (بدون فیلتر GS)','','chk']]},
- {id:'pro_trend_q75',name:'موتور مستقل ProTrend Q75 + Max6 + Before-PB + MA3000 (PF=2.21 · 6/6)',type:'pro_trend_q75',priority:0,enabled:true,fields:[
+ {id:'pro_trend_q75',name:'موتور مستقل ProTrend Q75 + Before-PB + خروج ترکیبی C (PF=2.88)',type:'pro_trend_q75',priority:0,enabled:true,fields:[
   ['ma_n','پنجرهٔ MA',3000,'n'],
   ['lb','لوک‌بک خروج (lb)',1000,'n'],
   ['max_legs','حداکثر لگ سبد (Max6)',6,'n'],
@@ -1361,6 +1361,10 @@ const MOTOR_DEFS=[
   ['h1_thresh_pips','آستانهٔ روند H1 (پیپ)',1.0,'n'],
   ['pullback_usd','آستانهٔ پولبک شروع سبد ($)',3.0,'n'],
   ['before_pb_only','شروع سبد فقط قبل از اولین پولبک (علّی · 6/6)','1','chk'],
+  ['exit_comb_mode','خروج ترکیبی C (همه بازنده→#3 · بخشی بازنده→180m)','1','chk'],
+  ['exit_tp_usd','حد سود سبد در خروج ترکیبی ($)',10.0,'n'],
+  ['exit_wait_min','مهلت صبر خروج ترکیبی (دقیقه)',180,'n'],
+  ['exit_max_flips','حداکثر سیگنال خروج (همه بازنده)',3,'n'],
   ['lot','حجم ثابت (لات)',0.01,'n'],
   ['use_m30_sr','فیلتر شکست سقف/کف M30 (PF=1.63)','','chk']]},
  {id:'ma3000_h1_be',name:'موتور MA3000 + هم‌جهتی H1 + نیمهٔ اول + Breakeven (PF=2.95)',type:'ma3000_h1_be',priority:1,enabled:false,fields:[
@@ -1379,7 +1383,7 @@ const MOTOR_DEFS=[
   ['commission','کمیسیون به ازای هر 1.0 لات ($)',50,'n'],
   ['alt_dir','تغییر جهت خرید/فروش بعد از هر سبد','1','chk'],
   ['invert','معکوس‌کردن جهت شروع','','chk']]},
- {id:'user4',name:'موتور CFAR کاربر — vc-jooon4 (ستینگ ذخیره‌شده)',type:'cfar_user',priority:1,enabled:true,fields:[
+ {id:'user4',name:'موتور CFAR کاربر — vc-jooon4 (ستینگ ذخیره‌شده)',type:'cfar_user',priority:1,enabled:false,fields:[
   ['ma1','پنجرهٔ MA1',850,'n'],['ma2','پنجرهٔ MA2',5000,'n'],['dir_lb','لوک‌بک گرادیان MA1 (جهت)',4,'n'],['exit_lb','لوک‌بک گرادیان MA2',200,'n'],['ma4','پنجرهٔ MA4 (GS4)',20,'n'],
   ['gs_thr_on','گیت GS1 روشن','1','chk'],['gs_thr','آستانهٔ GS1',1300,'n'],['gs_acc','GS1 تجمعی از نقطهٔ برگشت','1','chk'],['gs_acc_mode','حالت تجمع GS1','','sel:turn=از نقطهٔ برگشت GS,zero=از تغییر علامت GS,cross=از آخرین کراس MA,absdev=جمع قدرمطلق ΔMA از آخرین کراس'],['gs_lb','لوک‌بک GS1 (ma3_grad_lookback)',200,'n'],['gs_avg','میانگین‌گیری GS1',4,'n'],['gs_sum','جمع GS1',1000,'n'],
   ['gs4_thr','آستانهٔ GS4 (خالی=بدون گیت)','250','n'],['gs4_lb','لوک‌بک GS4',20,'n'],['gs4_avg','میانگین‌گیری GS4',4,'n'],['gs4_sum','جمع GS4',1000,'n'],
@@ -1387,7 +1391,7 @@ const MOTOR_DEFS=[
   ['arm_entry','ورود مسلح (کراس مسلح می‌کند، ورود با پاس گیت‌ها)','','chk'],
   ['exit_mode','حالت خروج','','sel:xflip=کراس مخالف,gradflip=برگشت گرادیان MA2'],
   ['lot','لات',0.1,'n'],['invert','معکوس‌کردن جهت','','chk']]},
- {id:'user35',name:'موتور CFAR کاربر — vc-jooon35 (ستینگ ذخیره‌شده)',type:'cfar_user',priority:2,enabled:true,fields:[
+ {id:'user35',name:'موتور CFAR کاربر — vc-jooon35 (ستینگ ذخیره‌شده)',type:'cfar_user',priority:2,enabled:false,fields:[
   ['ma1','پنجرهٔ MA1',700,'n'],['ma2','پنجرهٔ MA2',5000,'n'],['dir_lb','لوک‌بک گرادیان MA1 (جهت)',4,'n'],['exit_lb','لوک‌بک گرادیان MA2',200,'n'],['ma4','پنجرهٔ MA4 (GS4)',20,'n'],
   ['gs_thr_on','گیت GS1 روشن','','chk'],['gs_thr','آستانهٔ GS1 (در صورت روشن‌بودن گیت)',1300,'n'],['gs_acc','GS1 تجمعی از نقطهٔ برگشت','','chk'],['gs_lb','لوک‌بک GS1',4,'n'],['gs_avg','میانگین‌گیری GS1',4,'n'],['gs_sum','جمع GS1',1000,'n'],
   ['gs4_thr','آستانهٔ GS4 (خالی=بدون گیت)','1500','n'],['gs4_lb','لوک‌بک GS4',100,'n'],['gs4_avg','میانگین‌گیری GS4',4,'n'],['gs4_sum','جمع GS4',1000,'n'],
