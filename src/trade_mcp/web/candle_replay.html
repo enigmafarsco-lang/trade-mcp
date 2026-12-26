@@ -1363,6 +1363,7 @@ const MOTOR_DEFS=[
   ['max_wait','حداکثر انتظار تیک (max_wait)',10000,'n'],
   ['show_raw','نمایش همهٔ معاملات خام امیر (بدون فیلتر GS)','','chk']]},
  {id:'pro_trend_q75',name:'موتور مستقل ProTrend Q75 + Before-PB (PF=3.88 پیش‌فرض)',type:'pro_trend_q75',priority:0,enabled:true,fields:[
+  ['use_m1_mode','اجرای زمانی M1 (هم‌ارز Sandbox=Studio=MT5)','1','chk'],
   ['ma_n','پنجرهٔ MA',3000,'n'],
   ['ma2_n','پنجرهٔ MA2 (میانگین روی چارت)',200,'n'],
   ['lb','لوک‌بک خروج (lb)',1000,'n'],
@@ -1524,19 +1525,21 @@ function renderMotorTradeTable(trades){
 function applyPtqPreset(ma1m,ma2m,pb,waitm){
   const setV=(k,v)=>{const el=$('mtr_pro_trend_q75_'+k);if(el)el.value=v;};
   const setC=(k,on)=>{const el=$('mtr_pro_trend_q75_'+k);if(el)el.checked=on;};
+  window._ptqPreset={ma1_min:ma1m,ma2_min:ma2m,pullback_usd:pb,exit_wait_min:waitm};
   setV('ma_n',ma1m*60);
   setV('lb',Math.max(1,Math.round(ma1m*20)));
   setV('ma2_filter_win',ma2m*60);
   setV('ma2_n',ma2m*60);
   setV('pullback_usd',pb);
   setV('exit_wait_min',waitm);
+  setC('use_m1_mode',true);
   setC('before_pb_only',true);
   setC('ma2_dir_filter',true);
   setC('use_m30_sr',true);
   setC('exit_comb_mode',waitm>0);
   selectMotorSubTab('pro_trend_q75');
   drawTickChart();
-  setStatus(`پریست ${ma1m}/${ma2m}/$${pb}/${waitm}m روی موتور pro_trend_q75 اعمال شد.`,'state-ok');
+  setStatus(`پریست M1 زمانی ${ma1m}/${ma2m}/$${pb}/${waitm}m روی موتور pro_trend_q75 اعمال شد.`,'state-ok');
 }
 function showMotorTrades(id){
   const r=motorResults[id];if(!r){setStatus('این موتور هنوز اجرا نشده؛ اول «اجرای موتورهای فعال» را بزن.','state-error');return}

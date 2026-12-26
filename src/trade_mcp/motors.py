@@ -1561,6 +1561,10 @@ def _run_pro_trend_m1(rows, params, contract_value=100.0):
         "60_83_0":     (60, 83, 2.0, 0),
     }
     ma1, ma2, pb_usd, wait_min = presets.get(preset, (50, 200, 2.0, 120))
+    ma1 = max(2, int(params.get("ma1_min", ma1)))
+    ma2 = max(2, int(params.get("ma2_min", ma2)))
+    pb_usd = float(params.get("pullback_usd", pb_usd))
+    wait_min = max(0, int(params.get("exit_wait_min", wait_min)))
     lb1 = max(1, ma1 // 3)
     lb2 = max(1, ma2 // 3)
     min_rng = float(params.get("min_5m_range", 7.0))
@@ -1706,7 +1710,7 @@ _RUNNERS = {
     "amir_basket": _run_amir_basket,
     "phase10_amir_gs": _run_phase10_amir_gs,
     "ma3000_h1_be": _run_ma3000_h1_be,
-    "pro_trend_q75": _run_pro_trend_q75,
+    "pro_trend_q75": lambda rows, p, cv: _run_pro_trend_m1(rows, p, cv) if p.get("use_m1_mode", True) else _run_pro_trend_q75(rows, p, cv),
     "pro_trend_m1": _run_pro_trend_m1,
     "cross": lambda rows, p, cv: _run_cross_family(rows, p, cv, with_gs4=False),
     "cfar_diff": _run_cfar_diff,
