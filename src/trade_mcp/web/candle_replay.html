@@ -1352,7 +1352,7 @@ const MOTOR_DEFS=[
   ['lb2','لوک‌بک MA2 (lb2)',8,'n'],
   ['max_wait','حداکثر انتظار تیک (max_wait)',10000,'n'],
   ['show_raw','نمایش همهٔ معاملات خام امیر (بدون فیلتر GS)','','chk']]},
- {id:'pro_trend_q75',name:'موتور مستقل ProTrend Q75 + Before-PB + خروج ترکیبی C (PF=2.88)',type:'pro_trend_q75',priority:0,enabled:true,fields:[
+ {id:'pro_trend_q75',name:'موتور مستقل ProTrend Q75 + Before-PB (PF=1.78 · 6/7 ماه مثبت)',type:'pro_trend_q75',priority:0,enabled:true,fields:[
   ['ma_n','پنجرهٔ MA',3000,'n'],
   ['lb','لوک‌بک خروج (lb)',1000,'n'],
   ['max_legs','حداکثر لگ سبد (Max6)',6,'n'],
@@ -1360,8 +1360,8 @@ const MOTOR_DEFS=[
   ['min_5m_range','آستانهٔ نوسان ۵دقیقه ($ · Q75=7.0)',7.0,'n'],
   ['h1_thresh_pips','آستانهٔ روند H1 (پیپ)',1.0,'n'],
   ['pullback_usd','آستانهٔ پولبک شروع سبد ($)',3.0,'n'],
-  ['before_pb_only','شروع سبد فقط قبل از اولین پولبک (علّی · 6/6)','1','chk'],
-  ['exit_comb_mode','خروج ترکیبی C (همه بازنده→#3 · بخشی بازنده→180m)','1','chk'],
+  ['before_pb_only','شروع سبد فقط قبل از اولین پولبک (علّی · 6/7)','1','chk'],
+  ['exit_comb_mode','خروج ترکیبی C (پیش‌فرض خاموش · DD بالا)','','chk'],
   ['exit_tp_usd','حد سود سبد در خروج ترکیبی ($)',10.0,'n'],
   ['exit_wait_min','مهلت صبر خروج ترکیبی (دقیقه)',180,'n'],
   ['exit_max_flips','حداکثر سیگنال خروج (همه بازنده)',3,'n'],
