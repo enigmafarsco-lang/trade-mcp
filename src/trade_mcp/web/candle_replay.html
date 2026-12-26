@@ -329,7 +329,16 @@
         <div id="motorsNote" class="subtle" style="margin-top:8px;line-height:1.9"></div>
         <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">
           <button type="button" id="motorsHelpToggle" style="padding:3px 10px;font-size:12px">+ توضیحات بخش موتورها</button>
-          <div id="motorsHelpBody" class="subtle" style="display:none;margin-top:8px;line-height:1.9">همهٔ موتورها اینجا کنار هم‌اند: برای هر موتور <b>فعال/غیرفعال</b>، <b>اولویت اجرا</b> (عدد کوچک‌تر = زودتر و قوی‌تر) و <b>تمام ستینگ‌ها</b>. موتورها به ترتیب اولویت روی <b>جریان تیک‌ثانیه</b> (آخرین تیک هر ثانیه از دادهٔ بارگذاری‌شده — همان جریانی که ستینگ‌های شما رویش کالیبره شده‌اند؛ روی تیک خام گیت‌های گرادیان هیچ‌وقت باز نمی‌شوند) اجرا می‌شوند؛ هر موتور کتاب مستقل خودش را دارد. آربیتراژ جهتی: معاملهٔ موتور کم‌اولویت که با معاملهٔ بازِ موتور پران‌اولویتِ مخالف‌جهت هم‌پوشانی داشته باشد، باز نمی‌شود و در کارت شمرده می‌شود. معاملات هر موتور با دکمهٔ «نمایش معاملات روی چارت» روی چارت اصلی و نمودار تیک-ثانیه (بازهٔ انتخاب‌شده) دیده می‌شوند. پیش‌فرض دو موتور اول، عین ستینگ‌های ذخیره‌شدهٔ <b>vc-jooon4</b> و <b>vc-jooon35</b> شماست. ترتیب پایپ‌لاین: اول <b>گیت رژیم روز</b> (کارایی جهت، دامنه، کراس MA850/5000 — جداسازی روز روندی از سينوسی)، بعد موتور. گیت روز انتخاب پس‌نگرانهٔ روز است (عین تست انتخابی شما) و برای اجرای زنده باید با رژیم روزهای قبل جایگزین شود.</div>
+          <div id="motorsHelpBody" class="subtle" style="display:none;margin-top:8px;line-height:1.9">
+            <div style="margin-bottom:8px;padding:8px;border:1px solid #2b4368;border-radius:8px;background:#0d1a2e">
+              <div style="font-weight:700;color:#e2e8f0;margin-bottom:6px">پریست‌های آمادهٔ موتور ProTrend (کلیک = پر کردن خودکار ستینگ‌ها):</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" onclick="applyPtqPreset(50,200,2,120)" style="padding:4px 10px;font-size:12px;border-color:#38bdf8;color:#e0f2fe"><b>50/200/$2/120m</b> (پیش‌فرض · +$924 · PF 3.88 · DD $93)</button>
+                <button type="button" onclick="applyPtqPreset(100,200,2,120)" style="padding:4px 10px;font-size:12px">100/200/$2/120m (+$1562 · PF 4.09 · DD $207)</button>
+                <button type="button" onclick="applyPtqPreset(60,83,2,0)" style="padding:4px 10px;font-size:12px">60/83/$2/0m (+$869 · PF 3.07 · DD $90)</button>
+              </div>
+            </div>
+            همهٔ موتورها اینجا کنار هم‌اند: برای هر موتور <b>فعال/غیرفعال</b>، <b>اولویت اجرا</b> (عدد کوچک‌تر = زودتر و قوی‌تر) و <b>تمام ستینگ‌ها</b>. موتورها به ترتیب اولویت روی <b>جریان تیک‌ثانیه</b> (آخرین تیک هر ثانیه از دادهٔ بارگذاری‌شده — همان جریانی که ستینگ‌های شما رویش کالیبره شده‌اند؛ روی تیک خام گیت‌های گرادیان هیچ‌وقت باز نمی‌شوند) اجرا می‌شوند؛ هر موتور کتاب مستقل خودش را دارد. آربیتراژ جهتی: معاملهٔ موتور کم‌اولویت که با معاملهٔ بازِ موتور پران‌اولویتِ مخالف‌جهت هم‌پوشانی داشته باشد، باز نمی‌شود و در کارت شمرده می‌شود. معاملات هر موتور با دکمهٔ «نمایش معاملات روی چارت» روی چارت اصلی و نمودار تیک-ثانیه (بازهٔ انتخاب‌شده) دیده می‌شوند. پیش‌فرض دو موتور اول، عین ستینگ‌های ذخیره‌شدهٔ <b>vc-jooon4</b> و <b>vc-jooon35</b> شماست. ترتیب پایپ‌لاین: اول <b>گیت رژیم روز</b> (کارایی جهت، دامنه، کراس MA850/5000 — جداسازی روز روندی از سينوسی)، بعد موتور. گیت روز انتخاب پس‌نگرانهٔ روز است (عین تست انتخابی شما) و برای اجرای زنده باید با رژیم روزهای قبل جایگزین شود.</div>
         </div>
       </div>
 <div id="paneHelp" class="tab-pane big">
@@ -1353,15 +1362,7 @@ const MOTOR_DEFS=[
   ['lb2','لوک‌بک MA2 (lb2)',8,'n'],
   ['max_wait','حداکثر انتظار تیک (max_wait)',10000,'n'],
   ['show_raw','نمایش همهٔ معاملات خام امیر (بدون فیلتر GS)','','chk']]},
- {id:'pro_trend_m1',name:'موتور زمانی M1 — ProTrend (50/200/$2/120m · Sandbox=Studio=MT5)',type:'pro_trend_m1',priority:0,enabled:true,fields:[
-  ['preset','ترکیب برندهٔ ماتریسی (M1 زمانی)','50_200_120','sel:50_200_120=50/200/$2/120m (+$924 · PF 3.88 · FL -$189 · DD $93 · WR 61%),100_200_120=100/200/$2/120m (+$1562 · PF 4.09 · FL -$183 · DD $207 · WR 53%),60_83_0=60/83/$2/0m (+$869 · PF 3.07 · FL -$51 · DD $90 · WR 35%)'],
-  ['min_5m_range','آستانهٔ نوسان ۵دقیقه ($)',7.0,'n'],
-  ['min_leg_dist','حداقل فاصلهٔ لگ ($)',3.0,'n'],
-  ['max_legs','حداکثر لگ سبد',6,'n'],
-  ['tp_usd','حد سود سبد در مهلت صبر ($)',10.0,'n'],
-  ['h1_thresh_pips','آستانهٔ روند H1 (پیپ)',1.0,'n'],
-  ['lot','حجم ثابت (لات)',0.01,'n']]},
- {id:'pro_trend_q75',name:'موتور مستقل ProTrend Q75 + Before-PB (تیکی)',type:'pro_trend_q75',priority:1,enabled:false,fields:[
+ {id:'pro_trend_q75',name:'موتور مستقل ProTrend Q75 + Before-PB (PF=3.88 پیش‌فرض)',type:'pro_trend_q75',priority:0,enabled:true,fields:[
   ['ma_n','پنجرهٔ MA',3000,'n'],
   ['ma2_n','پنجرهٔ MA2 (میانگین روی چارت)',200,'n'],
   ['lb','لوک‌بک خروج (lb)',1000,'n'],
@@ -1519,6 +1520,23 @@ function renderMotorTradeTable(trades){
   if(!trades||!trades.length){tb.innerHTML='<div class="empty">معامله‌ای برای نمایش نیست.</div>';return}
   const rows=trades.map((t,i)=>{const ia=Boolean(t.is_amir||t.reason==='amir_raw');const ml=ia?'<span style="color:#f472b6;font-weight:700">● امیر (خام)</span>':(t._motor||'—');return `<tr data-idx="${i}"><td>${ml}</td><td>${new Date(Number(t.entry_ts)*1000).toISOString().slice(0,16).replace('T',' ')}</td><td>${t.side==='buy'?'خرید':'فروش'}</td><td>${t.entry}</td><td>${t.exit}</td><td class="${t.net_usd>=0?'positive':'negative'}">${Number(t.net_usd).toFixed(2)}</td></tr>`}).join('');
   tb.innerHTML=`<table><thead><tr><th>موتور</th><th>ورود (UTC)</th><th>جهت</th><th>ورود</th><th>خروج</th><th>خالص ($)</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function applyPtqPreset(ma1m,ma2m,pb,waitm){
+  const setV=(k,v)=>{const el=$('mtr_pro_trend_q75_'+k);if(el)el.value=v;};
+  const setC=(k,on)=>{const el=$('mtr_pro_trend_q75_'+k);if(el)el.checked=on;};
+  setV('ma_n',ma1m*60);
+  setV('lb',Math.max(1,Math.round(ma1m*20)));
+  setV('ma2_filter_win',ma2m*60);
+  setV('ma2_n',ma2m*60);
+  setV('pullback_usd',pb);
+  setV('exit_wait_min',waitm);
+  setC('before_pb_only',true);
+  setC('ma2_dir_filter',true);
+  setC('use_m30_sr',true);
+  setC('exit_comb_mode',waitm>0);
+  selectMotorSubTab('pro_trend_q75');
+  drawTickChart();
+  setStatus(`پریست ${ma1m}/${ma2m}/$${pb}/${waitm}m روی موتور pro_trend_q75 اعمال شد.`,'state-ok');
 }
 function showMotorTrades(id){
   const r=motorResults[id];if(!r){setStatus('این موتور هنوز اجرا نشده؛ اول «اجرای موتورهای فعال» را بزن.','state-error');return}
