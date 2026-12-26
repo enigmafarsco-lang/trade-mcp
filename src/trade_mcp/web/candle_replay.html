@@ -337,6 +337,14 @@
                 <button type="button" onclick="applyPtqPreset(100,200,2,120)" style="padding:4px 10px;font-size:12px">100/200/$2/120m (+$1562 · PF 4.09 · DD $207)</button>
                 <button type="button" onclick="applyPtqPreset(60,83,2,0)" style="padding:4px 10px;font-size:12px">60/83/$2/0m (+$869 · PF 3.07 · DD $90)</button>
               </div>
+              <div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <label for="ptqRngSessionSelect" style="font-weight:700;color:#e2e8f0;font-size:12px">حالت پنجرهٔ نوسان و ریست سشن:</label>
+                <select id="ptqRngSessionSelect" onchange="applyPtqRngSession(this.value)" style="padding:4px 8px;font-size:12px;background:#0f172a;color:#e2e8f0;border:1px solid #38bdf8;border-radius:6px;max-width:100%">
+                  <option value="5m_7_none">5m / $7 بدون ریست (پیش‌فرض · 37 سبد · +$961 · PF 4.16 · DD $88)</option>
+                  <option value="10m_6_none">10m / $6 بدون ریست (91 سبد · +$1,566 · PF 3.49 · DD $89 · WR 64.8%)</option>
+                  <option value="10m_6_0813">10m / $6 + ریست لندن و نیویورک 08,13 (145 سبد · +$1,658 · PF 1.96 · DD $230 · WR 60.0%)</option>
+                </select>
+              </div>
             </div>
             همهٔ موتورها اینجا کنار هم‌اند: برای هر موتور <b>فعال/غیرفعال</b>، <b>اولویت اجرا</b> (عدد کوچک‌تر = زودتر و قوی‌تر) و <b>تمام ستینگ‌ها</b>. موتورها به ترتیب اولویت روی <b>جریان تیک‌ثانیه</b> (آخرین تیک هر ثانیه از دادهٔ بارگذاری‌شده — همان جریانی که ستینگ‌های شما رویش کالیبره شده‌اند؛ روی تیک خام گیت‌های گرادیان هیچ‌وقت باز نمی‌شوند) اجرا می‌شوند؛ هر موتور کتاب مستقل خودش را دارد. آربیتراژ جهتی: معاملهٔ موتور کم‌اولویت که با معاملهٔ بازِ موتور پران‌اولویتِ مخالف‌جهت هم‌پوشانی داشته باشد، باز نمی‌شود و در کارت شمرده می‌شود. معاملات هر موتور با دکمهٔ «نمایش معاملات روی چارت» روی چارت اصلی و نمودار تیک-ثانیه (بازهٔ انتخاب‌شده) دیده می‌شوند. پیش‌فرض دو موتور اول، عین ستینگ‌های ذخیره‌شدهٔ <b>vc-jooon4</b> و <b>vc-jooon35</b> شماست. ترتیب پایپ‌لاین: اول <b>گیت رژیم روز</b> (کارایی جهت، دامنه، کراس MA850/5000 — جداسازی روز روندی از سينوسی)، بعد موتور. گیت روز انتخاب پس‌نگرانهٔ روز است (عین تست انتخابی شما) و برای اجرای زنده باید با رژیم روزهای قبل جایگزین شود.</div>
         </div>
@@ -1488,6 +1496,9 @@ function collectMotors(){
     if(m.id==='pro_trend_q75'){
       params.ma1_min=Math.max(2,Math.round((Number(params.ma_n)||3000)/60));
       params.ma2_min=Math.max(2,Math.round((Number(params.ma2_filter_win)||12000)/60));
+      const rs=window._ptqRngSession||{rng_win_min:5,session_reset_hours:''};
+      params.rng_win_min=rs.rng_win_min;
+      params.session_reset_hours=rs.session_reset_hours;
     }
     return {id:m.id,name:m.name,type:m.type,enabled:$('mtr_'+m.id+'_on').checked,priority:Number($('mtr_'+m.id+'_pri').value||99),params};
   });
@@ -1525,6 +1536,22 @@ function renderMotorTradeTable(trades){
   if(!trades||!trades.length){tb.innerHTML='<div class="empty">معامله‌ای برای نمایش نیست.</div>';return}
   const rows=trades.map((t,i)=>{const ia=Boolean(t.is_amir||t.reason==='amir_raw');const ml=ia?'<span style="color:#f472b6;font-weight:700">● امیر (خام)</span>':(t._motor||'—');return `<tr data-idx="${i}"><td>${ml}</td><td>${new Date(Number(t.entry_ts)*1000).toISOString().slice(0,16).replace('T',' ')}</td><td>${t.side==='buy'?'خرید':'فروش'}</td><td>${t.entry}</td><td>${t.exit}</td><td class="${t.net_usd>=0?'positive':'negative'}">${Number(t.net_usd).toFixed(2)}</td></tr>`}).join('');
   tb.innerHTML=`<table><thead><tr><th>موتور</th><th>ورود (UTC)</th><th>جهت</th><th>ورود</th><th>خروج</th><th>خالص ($)</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function applyPtqRngSession(val){
+  const minEl=$('mtr_pro_trend_q75_min_5m_range');
+  if(val==='10m_6_none'){
+    window._ptqRngSession={rng_win_min:10,session_reset_hours:''};
+    if(minEl)minEl.value=6;
+    setStatus('حالت 10m / $6 بدون ریست سشن روی pro_trend_q75 اعمال شد.','state-ok');
+  }else if(val==='10m_6_0813'){
+    window._ptqRngSession={rng_win_min:10,session_reset_hours:'8,13'};
+    if(minEl)minEl.value=6;
+    setStatus('حالت 10m / $6 + ریست سشن لندن و نیویورک (08, 13) روی pro_trend_q75 اعمال شد.','state-ok');
+  }else{
+    window._ptqRngSession={rng_win_min:5,session_reset_hours:''};
+    if(minEl)minEl.value=7;
+    setStatus('حالت پیش‌فرض 5m / $7 بدون ریست سشن روی pro_trend_q75 اعمال شد.','state-ok');
+  }
 }
 function applyPtqPreset(ma1m,ma2m,pb,waitm){
   const setV=(k,v)=>{const el=$('mtr_pro_trend_q75_'+k);if(el)el.value=v;};

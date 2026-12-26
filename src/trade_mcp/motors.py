@@ -1568,6 +1568,14 @@ def _run_pro_trend_m1(rows, params, contract_value=100.0):
     lb1 = max(1, ma1 // 3)
     lb2 = max(1, ma2 // 3)
     min_rng = float(params.get("min_5m_range", 7.0))
+    rng_win_min = max(1, int(params.get("rng_win_min", 5)))
+    raw_srh = params.get("session_reset_hours", "")
+    if isinstance(raw_srh, str):
+        reset_hours = {int(x.strip()) for x in raw_srh.split(",") if x.strip().isdigit()}
+    elif isinstance(raw_srh, (list, tuple, set)):
+        reset_hours = {int(x) for x in raw_srh}
+    else:
+        reset_hours = set()
     min_dist = float(params.get("min_leg_dist", 3.0))
     max_legs = max(1, int(params.get("max_legs", 6)))
     tp_usd = float(params.get("tp_usd", 10.0))
@@ -1610,9 +1618,15 @@ def _run_pro_trend_m1(rows, params, contract_value=100.0):
 
     cur_legs = []; cur_dir = 0; best_px = None; had_pb = False; started = False
     baskets = {}
+    prev_hr = -1
     for i in range(warm, n - 1):
         funnel["scanned"] += 1
         ts, b, a, mid, _, _ = m1[i]
+        if reset_hours:
+            hr = int((ts % 86400) // 3600)
+            if hr != prev_hr and hr in reset_hours and not cur_legs:
+                best_px = None; had_pb = False; started = False
+            prev_hr = hr
         hi = h1_pos[int(ts // 3600)]
         if hi < 21:
             continue
@@ -1645,7 +1659,7 @@ def _run_pro_trend_m1(rows, params, contract_value=100.0):
             continue
         if len(cur_legs) >= max_legs:
             continue
-        w0 = max(0, i - 5)
+        w0 = max(0, i - rng_win_min)
         if max(x[4] for x in m1[w0:i + 1]) - min(x[5] for x in m1[w0:i + 1]) < min_rng:
             continue
         mi = m30_pos.get(int(ts // 1800), -1)
