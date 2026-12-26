@@ -1354,6 +1354,7 @@ const MOTOR_DEFS=[
   ['show_raw','نمایش همهٔ معاملات خام امیر (بدون فیلتر GS)','','chk']]},
  {id:'pro_trend_q75',name:'موتور مستقل ProTrend Q75 + Before-PB (PF=1.78 · 6/7 ماه مثبت)',type:'pro_trend_q75',priority:0,enabled:true,fields:[
   ['ma_n','پنجرهٔ MA',3000,'n'],
+  ['ma2_n','پنجرهٔ MA2 (میانگین روی چارت)',200,'n'],
   ['lb','لوک‌بک خروج (lb)',1000,'n'],
   ['max_legs','حداکثر لگ سبد (Max6)',6,'n'],
   ['min_leg_dist','حداقل فاصلهٔ لگ ($)',3.0,'n'],
@@ -1512,12 +1513,14 @@ function showMotorTrades(id){
   const r=motorResults[id];if(!r){setStatus('این موتور هنوز اجرا نشده؛ اول «اجرای موتورهای فعال» را بزن.','state-error');return}
   if(id==='pro_trend_q75'){
     const mn=($('mtr_pro_trend_q75_ma_n')&&$('mtr_pro_trend_q75_ma_n').value)||3000;
+    const mn2=($('mtr_pro_trend_q75_ma2_n')&&$('mtr_pro_trend_q75_ma2_n').value)||200;
     const lb=($('mtr_pro_trend_q75_lb')&&$('mtr_pro_trend_q75_lb').value)||1000;
     if($('maNCr'))$('maNCr').value=mn;
+    if($('maExitNCr'))$('maExitNCr').value=mn2;
     if($('ctDirNCr'))$('ctDirNCr').value=lb;
     if($('ma1Show'))$('ma1Show').checked=true;
     if($('gradAvgShow'))$('gradAvgShow').checked=true;
-    if($('ma2Show'))$('ma2Show').checked=false;
+    if($('ma2Show'))$('ma2Show').checked=true;
     if($('ma3Show'))$('ma3Show').checked=false;
     if($('cfarShow'))$('cfarShow').checked=false;
     if($('cfar2Show'))$('cfar2Show').checked=false;
