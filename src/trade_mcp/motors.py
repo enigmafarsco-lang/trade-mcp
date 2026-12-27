@@ -1742,6 +1742,18 @@ def _run_compound_ptq_u4(rows, params, contract_value=100.0):
     pyramid = bool(params.get("pyramid_lot", True))
     _PTQ_SEQ = [0.01, 0.07, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01]
     _U4_SEQ = [0.01, 0.02, 0.03, 0.04, 0.05, 0.05]
+    ts_list = [float(r[0]) for r in rows]
+    n = len(rows)
+    u4_hold_ma = int(params.get("u4_hold_ma_win", 3000))
+    u4_hold_lb = max(1, u4_hold_ma // 3)
+    win_ma = int(params.get("win_hold_ma_win", 50000))
+    win_lb = max(1, win_ma // 3)
+    ptq_wh_s = max(0, int(params.get("ptq_win_hold_min", 180))) * 60.0
+    u4_wh_s = max(0, int(params.get("u4_win_hold_min", 120))) * 60.0
+    pref = [0.0] * (n + 1)
+    if u4_hold_ma > 0 or win_ma > 0:
+        for _i, _r in enumerate(rows):
+            pref[_i + 1] = pref[_i] + 0.5 * (float(_r[1]) + float(_r[2]))
 
     # 1) pro_trend_q75 M1
     ptq_p = {
@@ -1773,10 +1785,25 @@ def _run_compound_ptq_u4(rows, params, contract_value=100.0):
                 lots.append(_PTQ_SEQ[i] if i < len(_PTQ_SEQ) else lot_base)
             else:
                 lots.append(lot_base)
+        ex_ts = float(_xt); ex_px = float(legs[0]["exit"])
+        bp_win = sum(float(t["net_usd"]) * (lt / lot_base) for t, lt in zip(legs, lots)) if lot_base > 0 else 0.0
+        if bp_win > 0 and ptq_wh_s > 0 and win_ma > 0:
+            i1 = min(n - 1, _bisect.bisect_right(ts_list, ex_ts) - 1)
+            if i1 >= win_ma + win_lb and i1 < n - 1:
+                wsl = (pref[i1 + 1] - pref[i1 + 1 - win_ma]) - (pref[i1 + 1 - win_lb] - pref[i1 + 1 - win_ma - win_lb])
+                if d * wsl > 0:
+                    end_i = min(n - 1, _bisect.bisect_right(ts_list, float(rows[i1][0]) + ptq_wh_s) - 1)
+                    for k in range(i1 + 1, end_i + 1, 30):
+                        exk = float(rows[k][1] if d == 1 else rows[k][2])
+                        pk = sum(d * (exk - float(t["entry"])) * (lt * contract_value) for t, lt in zip(legs, lots))
+                        ex_ts = float(rows[k][0]); ex_px = exk
+                        if pk <= 0:
+                            break
         for t, lt in zip(legs, lots):
             t2 = dict(t)
-            if lot_base > 0:
-                t2["net_usd"] = round(float(t["net_usd"]) * (lt / lot_base), 2)
+            t2["exit_ts"] = ex_ts
+            t2["exit"] = round(ex_px, 2)
+            t2["net_usd"] = round(d * (ex_px - float(t["entry"])) * (lt * contract_value), 2)
             t2["lot"] = lt
             t2["reason"] = f"cmp_ptq_{t.get('reason', '')}"
             trades.append(t2)
