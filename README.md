@@ -252,6 +252,8 @@ opencode mcp list          # باید trade را connected ببینی
 | [docs/V2-ENTRY-FILTER-7M-FA.md](docs/V2-ENTRY-FILTER-7M-FA.md) | جدول کامل قبل/بعد فیلتر ورودی H4 روی ۷ ماه تیک واقعی |
 | [docs/V2-48H-CAP-PREREG-FA.md](docs/V2-48H-CAP-PREREG-FA.md) | پیش‌ثبت مستقل آزمون تضمین حداکثر ۴۸ ساعت |
 | [docs/V2-48H-CAP-REPORT-FA.md](docs/V2-48H-CAP-REPORT-FA.md) | راه تضمین ≤۴۸ ساعت + جدول کامل قبل/بعد ۷ ماهه |
+| [docs/V3-48H-CAP-PREREG-FA.md](docs/V3-48H-CAP-PREREG-FA.md) | پیش‌ثبت رسمی موتور مستقل `V3-48H-CAP` (`d3739833…`) |
+| [docs/V3-48H-CAP-VALIDATION-FA.md](docs/V3-48H-CAP-VALIDATION-FA.md) | نتایج دو فوروارد مستقل V3 (No-Go برای پیپر) |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | پروتکل سوکت: دستورها و شکل پیام‌ها |
 
 ## وضعیت پروژه

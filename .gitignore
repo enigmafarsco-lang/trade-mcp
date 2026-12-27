@@ -37,3 +37,6 @@ forward_test/runs_6m_ticks/reports_6m_ticks.json
 
 # 7-month H4 entry-filter research outputs (derived from gitignored data/dukascopy_2026)
 forward_test/runs_7m_ticks/
+
+# Independent V3-48H-CAP validation outputs
+forward_test/runs_v3_48h/
