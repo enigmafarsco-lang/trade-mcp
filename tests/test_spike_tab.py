@@ -72,7 +72,7 @@ def test_spike_studio_launcher_kills_port_8766_and_loads_nov_dec():
 
 def test_spike_chart_dashed_lines_and_gradient_scroller():
     # two full-width dashed horizontal lines, draggable with the mouse
-    assert "let spikeHLines=null,spikeLineDrag=null,gradDrag=null,gradView={off:0,zoom:1};" in HTML
+    assert "let gradViews={ma1:{off:0,zoom:1},ma2:{off:0,zoom:1}};let gradView=gradViews.ma1;" in HTML
     # lines are anchored to the LEFT (average-gradient) axis, not price:
     # values are gradient units, drawn via gaAx.yga, labelled with fmtAvg
     assert "if(spikeMode&&!spikeHLines)spikeHLines=[amax*0.55,-amax*0.55];" in HTML
@@ -86,20 +86,35 @@ def test_spike_chart_dashed_lines_and_gradient_scroller():
     # mousemove drag converts the pixel back through the gradient scale (m0.ga)
     assert "spikeHLines[spikeLineDrag]=_R*((m0.T+_ph/2-yy)/Math.max(1,_ph/2))-m0.ga.off;" in HTML
     assert "pv.toFixed(2)" not in HTML.split("spikeHLines.forEach((pv,i)=>{const yy=gaAx.yga(pv)")[1].split("});")[0]
-    # left gradient-axis scroller: yellow track, orange handle, labels yellow-orange
-    assert "x.strokeStyle='#facc15';x.lineWidth=4;x.beginPath();x.moveTo(9,trT);x.lineTo(9,trB)" in HTML
-    assert "x.fillStyle='#ff8c1a';x.strokeStyle='#7c2d12'" in HTML  # handle
-    assert "const gaLabCol=spikeMode?'#ffb020':'#ff8c1a';" in HTML  # scale numbers
-    assert "gradDrag={y0:py,off0:gradView.off}" in HTML  # drag scroller up/down
-    assert "gradView.off=gradDrag.off0+(gradDrag.y0-py)" in HTML
-    assert "gradView.zoom=Math.max(0.15,Math.min(12,gradView.zoom*(e.deltaY>0?0.85:1.18)))" in HTML
-    assert "spikeMode?T+ph/2-(((v+gradView.off)/(amax*1.1*gradView.zoom))*(ph/2)):" in HTML
+    # two independent left gradient scales (pink MA1, green MA2) instead of
+    # one shared scroller: each series is normalised by its OWN amax so a
+    # small series next to a big one stays readable
+    assert "const amax2=spikeMode?(isFinite(glo2)?Math.max(Math.abs(glo2),Math.abs(ghi2))||1:1):amax;" in HTML
+    assert "gaAx={yga,amax,yga2,amax2};" in HTML
+    assert "yy=(gaAx.yga2||yga)(vv);" in HTML  # MA2 gradient on its own scale
+    assert "drawGradScale(GRAD_SCALE1_X,gv1.zoom,'#ff4fa3')" in HTML
+    assert "drawGradScale(GRAD_SCALE2_X,gv2.zoom,'#4ade80')" in HTML
+    assert "const hy=gradZoomY(zoom,trT,trB);" in HTML  # handle position = zoom level
+    assert "x.fillStyle='#ff4fa3';for(let k=0;k<=4;k++)" in HTML  # MA1 scale numbers
+    assert "x.fillStyle='#4ade80';for(let k=0;k<=4;k++)" in HTML  # MA2 scale numbers
+    assert "x.fillText(fmtAvg(vv),GRAD_LAB1_X,yga(vv)+3)" in HTML
+    assert "x.fillText(fmtAvg(vv2),GRAD_LAB2_X,yga2(vv2)+3)" in HTML
+    assert "const gaLabCol=spikeMode?'#ffb020':'#ff8c1a';" in HTML  # non-spike axis numbers/title
+    # drag a scale handle up = zoom in, down = zoom out (absolute slider),
+    # wheel over a scale zone zooms that series only
+    assert "gradDrag={which:px<GRAD_ZONE1?'ma1':'ma2',y0:py}" in HTML
+    assert "gradViews[gradDrag.which].zoom=gradZoomAtY(py,m0.T+18,m0.pb-18)" in HTML
+    assert "_wv.zoom=Math.max(GRAD_ZMIN,Math.min(GRAD_ZMAX,_wv.zoom*(e.deltaY>0?0.85:1.18)))" in HTML
+    assert "gradViews[_wpx<GRAD_ZONE1?'ma1':'ma2']" in HTML
+    assert "spikeMode?T+ph/2-(((v+gv1.off)/(amax*1.1*gv1.zoom))*(ph/2)):" in HTML
+    assert "spikeMode?T+ph/2-(((v+gv2.off)/(amax2*1.1*gv2.zoom))*(ph/2)):yga(v)" in HTML
     # average-gradient line is pink in spike mode
     assert "x.strokeStyle=spikeMode?'#ff4fa3':'#ff8c1a';x.lineWidth=1.8" in HTML
     assert "legendLine(spikeMode?'#ff4fa3':'#ff8c1a',spikeMode?'متوسط گرادیان MA1 اسپایک" in HTML
-    # double-click on the scroller resets the gradient axis; new selection resets both
-    assert "px<26){gradView={off:0,zoom:1};drawTickChart();return}" in HTML
-    assert "spikeHLines=null;spikeLineDrag=null;gradDrag=null;gradView={off:0,zoom:1}" in HTML
+    # double-click on a scale resets only that scale; new selection resets both
+    assert "px<GRAD_ZONE2_END){const _gw=px<GRAD_ZONE1?'ma1':'ma2';gradViews[_gw].off=0;gradViews[_gw].zoom=1;drawTickChart();return}" in HTML
+    assert "gradViews={ma1:{off:0,zoom:1},ma2:{off:0,zoom:1}};gradView=gradViews.ma1}" in HTML
+    assert "spikeMode?136:" in HTML  # wider left margin fits both scales + labels
 
 
 def test_spike_ma2_mirrors_ma1_settings_and_charts():
@@ -117,8 +132,8 @@ def test_spike_ma2_mirrors_ma1_settings_and_charts():
     assert "const ma2Arr=new Array(mids.length).fill(null),ga2Arr=new Array(mids.length).fill(null);" in HTML
     assert "if(i-_rs2>=_mn2-1)ma2Arr[i]=ra2/_mn2;" in HTML
     assert "ga2Arr[i]=rr/spkGa2W" in HTML
-    # shared left gradient scale covers both gradient series
-    assert "if(spikeMode&&ga2Arr[i]!=null){const vv2=ga2Arr[i];" in HTML
+    # each gradient series has its OWN left scale range (no shared amax)
+    assert "if(spikeMode&&ga2Arr[i]!=null){const vv2=ga2Arr[i];if(vv2<glo2)glo2=vv2;if(vv2>ghi2)ghi2=vv2}" in HTML
     # chart lines in spike mode: MA2 purple, its average gradient green
     assert "if(spikeMode){x.strokeStyle='#c792ea'" in HTML
     assert "if(spikeMode){x.strokeStyle='#4ade80';x.lineWidth=1.8;" in HTML
@@ -127,10 +142,28 @@ def test_spike_ma2_mirrors_ma1_settings_and_charts():
     # settings saved/loaded like MA1's
     assert "ma2_period:mn2,ma2_direction_lookback_ticks:gn2,ma2_grad_avg_n:ga2" in HTML
     assert "if(spk.ma2_period!=null)$('ma2NSpk').value=String(spk.ma2_period);" in HTML
-    # spike MA2 is drawn (only other tabs' MA2 is suppressed); shared left
-    # gradient axis is labelled for both MA1 and MA2 average gradients
+    # spike MA2 is drawn (only other tabs' MA2 is suppressed); the two left
+    # gradient scales are independent (pink MA1 scale beside green MA2 scale)
     assert "MA2 تب‌های دیگر، MA3، MA4" in pane
     assert "واحدِ متوسط گرادیان MA1/MA2 اسپایک (ΔMA در " in HTML
+
+
+def test_spike_gradient_scale_sliders_map_up_zoom_in_down_zoom_out():
+    # scale layout constants: MA1 rail/labels, MA2 rail/labels, hit zones
+    assert "GRAD_SCALE1_X=10,GRAD_SCALE2_X=70,GRAD_LAB1_X=50,GRAD_LAB2_X=112" in HTML
+    assert "GRAD_ZONE1=56,GRAD_ZONE2_END=122" in HTML
+    # log-slider mapping between handle Y and zoom (top=max zoom, bottom=min)
+    assert "function gradZoomY(zoom,trT,trB)" in HTML
+    assert "function gradZoomAtY(py,trT,trB)" in HTML
+    assert "return GRAD_ZMAX*Math.pow(GRAD_ZMIN/GRAD_ZMAX,f)" in HTML
+    # mousedown on either scale zone grabs that scale and jumps its zoom
+    assert "gradViews[gradDrag.which].zoom=gradZoomAtY(py,m.T+18,m.pb-18);drawTickChart();return" in HTML
+    # cursor shows resize affordance over both scale zones
+    assert "const onScr=px<GRAD_ZONE2_END&&py>=m0.T&&py<=m0.pb;" in HTML
+    # pane help describes the two independent scales
+    pane = HTML[HTML.index('<div id="paneSpike"'):HTML.index('<div id="paneSame"')]
+    assert "دو اسکیل (درجه‌بندی) کنار هم" in pane
+    assert "هر کدام مقیاس و زوم مستقل خودش را دارد" in pane
 
 
 def test_spike_settings_are_collected_and_applied():
