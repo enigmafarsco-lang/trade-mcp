@@ -1750,8 +1750,10 @@ def _run_compound_ptq_u4(rows, params, contract_value=100.0):
     win_lb = max(1, win_ma // 3)
     ptq_wh_s = max(0, int(params.get("ptq_win_hold_min", 180))) * 60.0
     u4_wh_s = max(0, int(params.get("u4_win_hold_min", 120))) * 60.0
+    ptq_entry_ma = int(params.get("ptq_entry_ma_win", 62000))
+    u4_entry_ma = int(params.get("u4_entry_ma_win", 52000))
     pref = [0.0] * (n + 1)
-    if u4_hold_ma > 0 or win_ma > 0:
+    if u4_hold_ma > 0 or win_ma > 0 or ptq_entry_ma > 0 or u4_entry_ma > 0:
         for _i, _r in enumerate(rows):
             pref[_i + 1] = pref[_i] + 0.5 * (float(_r[1]) + float(_r[2]))
 
@@ -1777,6 +1779,13 @@ def _run_compound_ptq_u4(rows, params, contract_value=100.0):
     for (_xt, side), legs in ptq_b.items():
         legs.sort(key=lambda x: float(x["entry_ts"]))
         d = 1 if side == "buy" else -1
+        if ptq_entry_ma > 0:
+            _elb = max(1, ptq_entry_ma // 3)
+            _i0 = _bisect.bisect_left(ts_list, float(legs[0]["entry_ts"]))
+            if _i0 >= ptq_entry_ma + _elb:
+                _esl = (pref[_i0 + 1] - pref[_i0 + 1 - ptq_entry_ma]) - (pref[_i0 + 1 - _elb] - pref[_i0 + 1 - ptq_entry_ma - _elb])
+                if d * _esl < 0:
+                    continue
         lots = [lot_base]
         for i in range(1, len(legs)):
             cur_e = float(legs[i]["entry"])
@@ -1857,6 +1866,12 @@ def _run_compound_ptq_u4(rows, params, contract_value=100.0):
         i1 = min(n - 1, _bisect.bisect_right(ts_list, xt) - 1)
         if i1 <= i0:
             continue
+        if u4_entry_ma > 0:
+            _elb = max(1, u4_entry_ma // 3)
+            if i0 >= u4_entry_ma + _elb:
+                _esl = (pref[i0 + 1] - pref[i0 + 1 - u4_entry_ma]) - (pref[i0 + 1 - _elb] - pref[i0 + 1 - u4_entry_ma - _elb])
+                if d * _esl < 0:
+                    continue
         legs = [(float(rows[i0][0]), float(rows[i0][2] if d == 1 else rows[i0][1]))]
         lots = [lot_base]
         for k in range(i0 + 1, i1, 10):
