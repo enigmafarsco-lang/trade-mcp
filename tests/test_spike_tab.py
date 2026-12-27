@@ -59,6 +59,17 @@ def test_spike_mode_isolates_tick_chart():
     assert "const gaW=spikeMode?spkGaW:" in HTML
 
 
+def test_spike_studio_launcher_kills_port_8766_and_loads_nov_dec():
+    launcher = (ROOT / "scripts" / "run_spike_studio.sh").read_text(encoding="utf-8")
+    assert 'PORT="${PORT:-8766}"' in launcher
+    assert 'fuser -k "${PORT}/tcp"' in launcher
+    assert "--symbol all" in launcher
+    assert "--tick-dir history/2026-11" in launcher
+    assert "--tick-dir history/2026-12" in launcher
+    assert "--max-ticks 10000000" in launcher
+    assert "scripts/candle_replay_studio.py" in launcher
+
+
 def test_spike_settings_are_collected_and_applied():
     assert "function collectSpike(){" in HTML
     assert "core.spike_settings=collectSpike();" in HTML

@@ -150,6 +150,33 @@ print(res[0]["summary"])
 Smoke-test انجام‌شده هنگام انتقال روی دسامبر ۲۰۲۶: بارگذاری ۱٬۰۹۰٬۰۰۸ تیک و
 اجرای `compound_ptq_u4` (۵۵ معامله) و `pro_trend_q75` بدون خطا.
 
+## ۵) اجرای سریع روی لپ‌تاپ — پوشهٔ `trade-mcp-vspik`، بستن پورت ۸۷۶۶ و استودیو
+
+این دستور تک‌خطی: پوشه را می‌سازد (دفعهٔ اول کلون می‌کند، دفعات بعد فقط سینک
+می‌کند)، اگر روی پورت ۸۷۶۶ چیزی باز باشد می‌بنددش، برنچ این کار
+(`arena/97fddb42-trade-mcp`، شامل تب «موتور اسپایک») را روی آخرین کامیت
+می‌نشاند و استودیو را با تیک‌های نوامبر+دسامبر الپاری بالا می‌آورد:
+
+```bash
+mkdir -p ~/trade-mcp-vspik; fuser -k 8766/tcp 2>/dev/null || true; sleep 1; cd ~/trade-mcp-vspik && (git rev-parse --is-inside-work-tree >/dev/null 2>&1 || git clone -q -b arena/97fddb42-trade-mcp https://github.com/enigmafarsco-lang/trade-mcp.git .) && git fetch -q origin arena/97fddb42-trade-mcp && git reset --hard -q origin/arena/97fddb42-trade-mcp && python3 scripts/candle_replay_studio.py --host 0.0.0.0 --port 8766 --symbol all --tick-dir history/2026-11 --tick-dir history/2026-12 --max-ticks 10000000
+```
+
+بعد در مرورگر همان لپ‌تاپ: `http://127.0.0.1:8766` و تب «موتور اسپایک».
+
+نکته‌ها:
+
+- اگر `fuser` نصب نباشد دستور خراب نمی‌شود (`|| true`) ولی پورت بسته نمی‌شود؛
+  یا `sudo apt install -y psmisc` بزنید یا لانچر داخل ریپو را اجرا کنید که خودش
+  با `ss` پردازهٔ روی پورت را پیدا و می‌بندد: `bash scripts/run_spike_studio.sh`
+  (با `PORT=8765` پورت عوض می‌شود).
+- `--symbol all` برای این دو پوشه لازم است: فایل‌ها `ticks.csv.gz` هستند و نه
+  اسم فایل و نه اسم پوشه نماد دارند؛ با `XAUUSD_i` تعداد فایل پیدا‌شده صفر است
+  (تست‌شده). سقف ۱۰ میلیون کافی است: نوامبر+دسامبر روی هم ۲٬۷۲۷٬۰۷۲ تیک خام‌اند.
+- `git reset --hard` هر اجرای این دستور، تغییرات محلی پوشهٔ `trade-mcp-vspik`
+  را دور می‌ریزد و آن را دقیقاً برنچ می‌کند — برای همین این پوشه، پوشهٔ اجرای
+  اسپایک باشد نه پوشهٔ توسعه.
+- برای توقف: `Ctrl+C` در همان ترمینال، یا `fuser -k 8766/tcp`.
+
 راهنمای کامل رابط و محدودیت‌ها: [CANDLE-REPLAY-STUDIO-FA.md](CANDLE-REPLAY-STUDIO-FA.md) ·
 منبع داده و ساعت‌ها: [GOLD-1Y-TICKS-FA.md](GOLD-1Y-TICKS-FA.md) ·
 پارامتر موتورها: [MOTOR-PARAMETERS-VISUAL-GUIDE-FA.md](MOTOR-PARAMETERS-VISUAL-GUIDE-FA.md).
