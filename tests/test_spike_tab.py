@@ -31,6 +31,35 @@ def test_spike_pane_has_cross_like_settings():
     assert "فعال‌سازی موتور اسپایک" in pane
 
 
+def test_tick_toolbar_keeps_only_ma1_ma2_and_gradient_average_toggles():
+    bar = HTML[HTML.index('<span id="pickMeta">'):HTML.index('<div id="staleNote"')]
+    # kept: MA1, MA2, average gradient of MA1 and of MA2
+    for kept in ("ma1Show", "ma2Show", "gradAvgShow", "gradAvg2Show"):
+        assert f'id="{kept}"' in bar
+    assert "نمایش متوسط گرادیان MA1" in bar
+    assert "نمایش متوسط گرادیان MA2" in bar
+    # removed from the toolbar: MA3, CFAR1, CFAR2, absolute average gradient
+    for removed in ("ma3Show", "cfarShow", "cfar2Show", "gradAbsShow"):
+        assert f'id="{removed}"' not in HTML
+    assert "> MA3<" not in bar and "CFAR1" not in bar and "CFAR2" not in bar
+    assert "قدرمطلق میانگین گرادیان MA1" not in bar
+    # no unguarded references remain that would throw on the missing elements
+    assert "$('cfarShow').onchange" not in HTML
+    assert "if($('ma3Show'))$('ma3Show').checked=s.ma3_show!==false;" in HTML
+    assert "if($('gradAbsShow'))$('gradAbsShow').checked=s.grad_abs_show===true;" in HTML
+    # toggles redraw the tick chart in spike mode (input + onchange listeners)
+    assert "'gradAvg2Show'" in HTML
+    assert "['tickLineShow','ma1Show','ma2Show','gradAvg2Show']" in HTML
+    # gradient lines/scales/legends are gated independently per checkbox, so
+    # hiding MA1 average gradient does not hide MA2's (and vice versa)
+    assert "if((showGa||showGa2)&&gaAx){const yga=gaAx.yga;if(showGa){" in HTML
+    assert "if(showGa)drawGradScale(GRAD_SCALE1_X,gv1.zoom,'#ff4fa3');" in HTML
+    assert "if(showGa2&&isFinite(glo2))drawGradScale(GRAD_SCALE2_X,gv2.zoom,'#4ade80')" in HTML
+    assert "if(spikeMode&&showSpkMa1)legendLine('#6b9cff'" in HTML
+    assert "if(spikeMode&&showSpkMa2)legendLine('#c792ea'" in HTML
+    assert "if(spikeMode&&showGa2)legendLine('#4ade80'" in HTML
+
+
 def test_spike_mode_isolates_tick_chart():
     assert "const spikeMode=!ind&&Boolean($('paneSpike')&&$('paneSpike').classList.contains('active'))" in HTML
     # spike params come from the spike pane, not dv() cross/cfar fields
@@ -47,10 +76,14 @@ def test_spike_mode_isolates_tick_chart():
     assert "const secSets=spikeMode?[]:" in HTML
     assert "if(!spikeMode&&chartTrades&&chartTrades.length){" in HTML
     assert "if(!spikeMode&&childTrades&&childTrades.length){" in HTML
-    # tick mid and average gradient are forced on, MA1 drawn from spike window
-    assert "const showTickLine=spikeMode?true:" in HTML
-    assert "const showGa=spikeMode?true:" in HTML
-    assert "if(spikeMode){x.strokeStyle='#6b9cff'" in HTML
+    # tick mid / MA1 / MA2 / average gradients honour their toolbar checkboxes
+    # (no forced-on in spike mode any more), drawn from spike windows
+    assert "const showTickLine=ind?true:Boolean($('tickLineShow')&&$('tickLineShow').checked);" in HTML
+    assert "const showGa=Boolean($('gradAvgShow')&&$('gradAvgShow').checked)" in HTML
+    assert "showSpkMa1=spikeMode?Boolean($('ma1Show')&&$('ma1Show').checked):false" in HTML
+    assert "showSpkMa2=spikeMode?Boolean($('ma2Show')&&$('ma2Show').checked):false" in HTML
+    assert "showGa2=spikeMode?Boolean($('gradAvg2Show')&&$('gradAvg2Show').checked):false" in HTML
+    assert "if(spikeMode&&showSpkMa1){x.strokeStyle='#6b9cff'" in HTML
     assert "MA1 اسپایک (" in HTML
     assert "متوسط گرادیان MA1 اسپایک (" in HTML
     # gradient series uses spike MA window / gradient points / averaging points
@@ -76,7 +109,7 @@ def test_spike_chart_dashed_lines_and_gradient_scroller():
     # lines are anchored to the LEFT (average-gradient) axis, not price:
     # values are gradient units, drawn via gaAx.yga, labelled with fmtAvg
     assert "if(spikeMode&&!spikeHLines)spikeHLines=[amax*0.55,-amax*0.55];" in HTML
-    assert "if(spikeMode&&spikeHLines&&gaAx){" in HTML
+    assert "if(spikeMode&&showGa&&spikeHLines&&gaAx){" in HTML  # dashed follow MA1-grad checkbox
     assert "const yy=gaAx.yga(pv);" in HTML
     assert "x.fillText((pv>=0?'+':'')+fmtAvg(pv),L+6,yy-5)" in HTML
     assert "x.setLineDash([8,6])" in HTML
@@ -135,8 +168,8 @@ def test_spike_ma2_mirrors_ma1_settings_and_charts():
     # each gradient series has its OWN left scale range (no shared amax)
     assert "if(spikeMode&&ga2Arr[i]!=null){const vv2=ga2Arr[i];if(vv2<glo2)glo2=vv2;if(vv2>ghi2)ghi2=vv2}" in HTML
     # chart lines in spike mode: MA2 purple, its average gradient green
-    assert "if(spikeMode){x.strokeStyle='#c792ea'" in HTML
-    assert "if(spikeMode){x.strokeStyle='#4ade80';x.lineWidth=1.8;" in HTML
+    assert "if(spikeMode&&showSpkMa2){x.strokeStyle='#c792ea'" in HTML
+    assert "if(spikeMode&&showGa2){x.strokeStyle='#4ade80';x.lineWidth=1.8;" in HTML
     assert "MA2 اسپایک ('+spkMa2N+" in HTML
     assert "متوسط گرادیان MA2 اسپایک ('+spkGa2W+" in HTML
     # settings saved/loaded like MA1's
