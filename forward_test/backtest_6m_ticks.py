@@ -132,7 +132,8 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
                     trend: np.ndarray, cands: np.ndarray, arm: str,
                     *, mode: str, mc_float_dd_q99: float = 4330.0,
                     rescue: Any = None, h4_grad: np.ndarray | None = None,
-                    h4_idx: np.ndarray | None = None) -> dict[str, Any]:
+                    h4_idx: np.ndarray | None = None,
+                    entry_filter: Any = None) -> dict[str, Any]:
     """Tick-level v2.0 engine: F1 gate + basket/VWAP/TP + governance on real bid/ask."""
     fc2.verify_lock_v2(auto_create=False)
     gate = h2.ValidatedF1GateV2()
@@ -167,6 +168,7 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
     max_concurrent = 0
     flags: list[str] = []
     reasons: dict[str, int] = defaultdict(int)
+    n_filter_blocked = 0
     leg_rows: list[dict[str, Any]] = []
     basket_rows: list[dict[str, Any]] = []
     monthly: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
@@ -184,7 +186,7 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
         return sign * (px - vwap) / PIP * USD_PIP_LOT * b["vol_sum"]
 
     def record_leg(b: dict[str, Any], entry_ts: int, exit_t: int, side: str,
-                   pnl: float, why: str) -> None:
+                   pnl: float, why: str, entry_px: float = 0.0, vol: float = 0.0) -> None:
         nonlocal closed_pnl, gp_legs, gl_legs, n_legs_closed, peak, maxdd
         gp_legs += max(pnl, 0.0)
         gl_legs += max(-pnl, 0.0)
@@ -204,6 +206,7 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
             "open_time_utc": datetime.fromtimestamp(entry_ts, timezone.utc).isoformat(),
             "close_time_utc": datetime.fromtimestamp(exit_t, timezone.utc).isoformat(),
             "hold_min": round((exit_t - entry_ts) / 60.0, 2),
+            "entry_px": round(entry_px, 3), "vol": vol,
             "net_pnl_usd": round(pnl, 2), "result": "WIN" if pnl > 0 else "LOSS",
             "close_reason": why,
         })
@@ -231,7 +234,8 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
         for ci in list(b["legs"]):
             m = legs_by_idx.pop(ci)
             pnl = sign * (exit_px - m["entry_px"]) / PIP * USD_PIP_LOT * m["vol"] - COST * m["vol"]
-            record_leg(b, m["entry_ts"], exit_t, b["direction"], pnl, why)
+            record_leg(b, m["entry_ts"], exit_t, b["direction"], pnl, why,
+                       m["entry_px"], m["vol"])
         b["legs"].clear()
         finish_basket(b, exit_t, why)
 
@@ -277,7 +281,11 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
         active_legs = [h2.Leg(0, m["side"], 0.0, 0.0, None) for m in legs_by_idx.values()]
         while p < n_c and cand_t[p] <= now:
             side = cand_side[p]
-            if gate.admit(side, active_legs, str(trend[i])) and not halt_new:
+            admitted = gate.admit(side, active_legs, str(trend[i])) and not halt_new
+            if admitted and entry_filter is not None and not entry_filter(side, i):
+                admitted = False
+                n_filter_blocked += 1
+            if admitted:
                 ticket_seq += 1
                 entry_px, vol = cand_px[p], cand_vol[p]
                 b = baskets.get(side)
@@ -341,7 +349,8 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
             if b is None:
                 continue
             pnl = cand_native[ci] - COST * m["vol"]
-            record_leg(b, m["entry_ts"], now, m["side"], pnl, "Natural_Exit")
+            record_leg(b, m["entry_ts"], now, m["side"], pnl, "Natural_Exit",
+                       m["entry_px"], m["vol"])
             del legs_by_idx[ci]
             b["legs"].remove(ci)
             b["vwap_num"] -= m["entry_px"] * m["vol"]
@@ -382,7 +391,7 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
         "median_leg_hold_min": round(float(np.median([r["hold_min"] for r in leg_rows])), 1) if leg_rows else 0.0,
         "mean_basket_hold_min": round(float(np.mean([r["hold_min"] for r in basket_rows])), 1) if basket_rows else 0.0,
         "median_basket_hold_min": round(float(np.median([r["hold_min"] for r in basket_rows])), 1) if basket_rows else 0.0,
-        "close_reasons": dict(reasons), "flags": flags,
+        "close_reasons": dict(reasons), "n_filter_blocked": n_filter_blocked, "flags": flags,
         "monthly": {m: {"n_baskets": int(v["n_baskets"]), "n_legs": int(v["n_legs"]),
                         "net": round(float(v["net"]), 2),
                         "pf_legs": round(float(v["gp"] / v["gl"]), 2) if v["gl"] > 0 else 99.0,
