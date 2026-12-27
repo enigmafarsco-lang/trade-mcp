@@ -1752,6 +1752,24 @@ def _run_compound_ptq_u4(rows, params, contract_value=100.0):
     u4_wh_s = max(0, int(params.get("u4_win_hold_min", 120))) * 60.0
     ptq_entry_ma = int(params.get("ptq_entry_ma_win", 62000))
     u4_entry_ma = int(params.get("u4_entry_ma_win", 52000))
+    _m1_d = {}
+    for _r in rows:
+        _m1_d[int(float(_r[0]) // 60)] = 0.5 * (float(_r[1]) + float(_r[2]))
+    _m1_keys = sorted(_m1_d.keys())
+    _m1_pos = {_k: _idx for _idx, _k in enumerate(_m1_keys)}
+    _m1_pref = [0.0] * (len(_m1_keys) + 1)
+    for _idx, _k in enumerate(_m1_keys):
+        _m1_pref[_idx + 1] = _m1_pref[_idx] + _m1_d[_k]
+
+    def _m1_slope(ts_val, win_sec):
+        if win_sec <= 0:
+            return 0.0
+        wm = max(2, int(round(win_sec / 60.0)))
+        lb = max(1, wm // 3)
+        idx = _m1_pos.get(int(ts_val // 60), -1)
+        if idx < wm + lb:
+            return 0.0
+        return (_m1_pref[idx + 1] - _m1_pref[idx + 1 - wm]) - (_m1_pref[idx + 1 - lb] - _m1_pref[idx + 1 - wm - lb])
     pref = [0.0] * (n + 1)
     if u4_hold_ma > 0 or win_ma > 0 or ptq_entry_ma > 0 or u4_entry_ma > 0:
         for _i, _r in enumerate(rows):
