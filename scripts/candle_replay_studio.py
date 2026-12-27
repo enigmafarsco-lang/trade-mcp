@@ -734,6 +734,31 @@ class Handler(BaseHTTPRequestHandler):
                     "seams": [{"ts": ts, "continuous": cont} for ts, cont in (State.seams or [])],
                 })
                 self._json(200, result)
+            elif path.path == "/api/v3-engine":
+                if not State.ticks:
+                    self._json(409, {"error": "no local bid/ask ticks discovered"})
+                    return
+                from trade_mcp.motors import _norm_ticks, _resample_1s
+                from trade_mcp.v3_48h_engine import run_v3_48h_segments
+
+                payload = json.loads(raw_body or b"{}")
+                arm = str(payload.get("arm", "A")).upper()
+                if arm not in ("A", "B"):
+                    raise ValueError("arm must be A or B")
+                lot = float(payload.get("lot") or 0.01)
+                seam_reset = [ts for ts, cont in (State.seams or []) if not cont]
+                rows = _resample_1s(_norm_ticks(State.ticks))
+                result = run_v3_48h_segments(
+                    rows, seam_reset_ts=seam_reset, arm=arm, lot=lot,
+                    max_trades=int(payload.get("max_trades") or 5000),
+                )
+                result.update({
+                    "orders": 0,
+                    "filename": State.filename,
+                    "source_files": State.source_files,
+                    "seams": [{"ts": ts, "continuous": cont} for ts, cont in (State.seams or [])],
+                })
+                self._json(200, result)
             elif path.path == "/api/report":
                 if not State.ticks:
                     self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
