@@ -1,0 +1,69 @@
+"""Spike motor tab: pane placement, spike settings, and tick-chart isolation.
+
+When the «موتور اسپایک» tab is active, the tick chart
+(«نمودار تیک (mid قیمت) · بازهٔ انتخاب‌شده زوم») must show only:
+the mid tick line, MA1 (with the spike tab's averaging window) and the
+average gradient of MA1 (with the spike tab's gradient/averaging points).
+Lines from other tabs/motors must not be drawn in spike mode.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HTML = (ROOT / "src" / "trade_mcp" / "web" / "candle_replay.html").read_text(encoding="utf-8")
+
+
+def test_spike_tab_button_right_after_tick_trade_tab():
+    trades_btn = HTML.index('data-tab="paneTrades">معامله روی تیک')
+    spike_btn = HTML.index('data-tab="paneSpike">موتور اسپایک')
+    speed_btn = HTML.index('data-tab="paneSpeed">معاملات سرعتی')
+    assert trades_btn < spike_btn < speed_btn
+
+
+def test_spike_pane_has_cross_like_settings():
+    pane = HTML[HTML.index('<div id="paneSpike"'):HTML.index('<div id="paneSame"')]
+    assert 'id="ctEnabledSpk"' in pane
+    assert 'id="maNSpk"' in pane  # MA1 averaging window
+    assert 'id="ctDirNSpk"' in pane  # gradient lookback points (G)
+    assert 'id="gradAvgNSpk"' in pane  # averaging points for average MA1 gradient
+    assert "پنجرهٔ MA1 (میانگیرگیری)" in pane
+    assert "فعال‌سازی موتور اسپایک" in pane
+
+
+def test_spike_mode_isolates_tick_chart():
+    assert "const spikeMode=!ind&&Boolean($('paneSpike')&&$('paneSpike').classList.contains('active'))" in HTML
+    # spike params come from the spike pane, not dv() cross/cfar fields
+    assert "spkMaN=Math.max(1,Number(($('maNSpk')" in HTML
+    assert "spkGN=Math.max(1,Number(($('ctDirNSpk')" in HTML
+    assert "spkGaW=Math.max(1,Number(($('gradAvgNSpk')" in HTML
+    # everything else is forced off in spike mode
+    assert "const showCf=spikeMode?false:" in HTML
+    assert "showMa1=spikeMode?false:" in HTML
+    assert "showMa2=spikeMode?false:" in HTML
+    assert "showMa3=spikeMode?false:" in HTML
+    assert "showGaAbs=spikeMode?false:" in HTML
+    assert "const showMa4=!spikeMode&&!ind&&" in HTML
+    assert "const secSets=spikeMode?[]:" in HTML
+    assert "if(!spikeMode&&chartTrades&&chartTrades.length){" in HTML
+    assert "if(!spikeMode&&childTrades&&childTrades.length){" in HTML
+    # tick mid and average gradient are forced on, MA1 drawn from spike window
+    assert "const showTickLine=spikeMode?true:" in HTML
+    assert "const showGa=spikeMode?true:" in HTML
+    assert "if(spikeMode){x.strokeStyle='#6b9cff'" in HTML
+    assert "MA1 اسپایک (" in HTML
+    assert "متوسط گرادیان MA1 اسپایک (" in HTML
+    # gradient series uses spike MA window / gradient points / averaging points
+    assert "const _mn=spikeMode?spkMaN:" in HTML
+    assert "_gn=spikeMode?spkGN:" in HTML
+    assert "const gaW=spikeMode?spkGaW:" in HTML
+
+
+def test_spike_settings_are_collected_and_applied():
+    assert "function collectSpike(){" in HTML
+    assert "core.spike_settings=collectSpike();" in HTML
+    assert "const spk=s.spike_settings||null;" in HTML
+    for field_id in ("maNSpk", "ctDirNSpk", "gradAvgNSpk", "ctEnabledSpk"):
+        assert f"'{field_id}'" in HTML  # redraw-on-input listener list
+    # switching any control tab redraws the tick chart (spike mode depends on it)
+    assert "if(pickedData&&pickQuotes.length)drawTickChart();\n}});" in HTML
