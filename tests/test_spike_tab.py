@@ -70,6 +70,31 @@ def test_spike_studio_launcher_kills_port_8766_and_loads_nov_dec():
     assert "scripts/candle_replay_studio.py" in launcher
 
 
+def test_spike_chart_dashed_lines_and_gradient_scroller():
+    # two full-width dashed horizontal lines, draggable with the mouse
+    assert "let spikeHLines=null,spikeLineDrag=null,gradDrag=null,gradView={off:0,zoom:1};" in HTML
+    assert "if(spikeMode&&!spikeHLines)spikeHLines=[lo+(hi-lo)*2/3,lo+(hi-lo)/3];" in HTML
+    assert "x.setLineDash([8,6])" in HTML
+    assert "x.strokeStyle=i===0?'#facc15':'#fb923c'" in HTML
+    assert "x.moveTo(L,yy);x.lineTo(L+pw,yy)" in HTML  # across the whole plot
+    assert "spikeLineDrag=bi;redraw();return" in HTML  # mousedown grab (<=7px)
+    assert "spikeHLines[spikeLineDrag]=m0.hi-" in HTML  # mousemove drag sets price
+    # left gradient-axis scroller: yellow track, orange handle, labels yellow-orange
+    assert "x.strokeStyle='#facc15';x.lineWidth=4;x.beginPath();x.moveTo(9,trT);x.lineTo(9,trB)" in HTML
+    assert "x.fillStyle='#ff8c1a';x.strokeStyle='#7c2d12'" in HTML  # handle
+    assert "const gaLabCol=spikeMode?'#ffb020':'#ff8c1a';" in HTML  # scale numbers
+    assert "gradDrag={y0:py,off0:gradView.off}" in HTML  # drag scroller up/down
+    assert "gradView.off=gradDrag.off0+(gradDrag.y0-py)" in HTML
+    assert "gradView.zoom=Math.max(0.15,Math.min(12,gradView.zoom*(e.deltaY>0?0.85:1.18)))" in HTML
+    assert "spikeMode?T+ph/2-(((v+gradView.off)/(amax*1.1*gradView.zoom))*(ph/2)):" in HTML
+    # average-gradient line is pink in spike mode
+    assert "x.strokeStyle=spikeMode?'#ff4fa3':'#ff8c1a';x.lineWidth=1.8" in HTML
+    assert "legendLine(spikeMode?'#ff4fa3':'#ff8c1a',spikeMode?'متوسط گرادیان MA1 اسپایک" in HTML
+    # double-click on the scroller resets the gradient axis; new selection resets both
+    assert "px<26){gradView={off:0,zoom:1};drawTickChart();return}" in HTML
+    assert "spikeHLines=null;spikeLineDrag=null;gradDrag=null;gradView={off:0,zoom:1}" in HTML
+
+
 def test_spike_settings_are_collected_and_applied():
     assert "function collectSpike(){" in HTML
     assert "core.spike_settings=collectSpike();" in HTML
