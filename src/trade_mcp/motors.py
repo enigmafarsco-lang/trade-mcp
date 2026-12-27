@@ -1732,6 +1732,128 @@ _RUNNERS = {
 }
 
 
+def _run_compound_ptq_u4(rows, params, contract_value=100.0):
+    """Compound motor: pro_trend_q75 (M1 10m/$6) + user4 basket (850/5000/1000, 4 legs/$5/120m)."""
+    import bisect as _bisect
+
+    if not rows:
+        return [], {"scanned": 0, "entered": 0}
+    lot_base = float(params.get("lot", 0.01))
+    pyramid = bool(params.get("pyramid_lot", True))
+    max_lot = float(params.get("max_lot", 0.05))
+
+    # 1) pro_trend_q75 M1
+    ptq_p = {
+        "use_m1_mode": True,
+        "ma1_min": int(params.get("ptq_ma1_min", 50)),
+        "ma2_min": int(params.get("ptq_ma2_min", 200)),
+        "pullback_usd": float(params.get("ptq_pb_usd", 2.0)),
+        "exit_wait_min": int(params.get("ptq_wait_min", 120)),
+        "rng_win_min": int(params.get("ptq_rng_win_min", 10)),
+        "min_5m_range": float(params.get("ptq_min_rng", 6.0)),
+        "min_leg_dist": float(params.get("ptq_min_dist", 3.0)),
+        "max_legs": int(params.get("ptq_max_legs", 6)),
+        "tp_usd": float(params.get("ptq_tp_usd", 10.0)),
+        "lot": lot_base,
+    }
+    ptq_trs, ptq_f = _run_pro_trend_m1(rows, ptq_p, contract_value)
+    trades = []
+    ptq_b = {}
+    for t in ptq_trs:
+        ptq_b.setdefault((float(t["exit_ts"]), t["side"]), []).append(t)
+    for (_xt, side), legs in ptq_b.items():
+        legs.sort(key=lambda x: float(x["entry_ts"]))
+        d = 1 if side == "buy" else -1
+        lots = [lot_base]
+        for i in range(1, len(legs)):
+            if pyramid and d * (float(legs[i]["entry"]) - float(legs[i - 1]["entry"])) > 0:
+                lots.append(min(max_lot, round(lots[-1] + 0.01, 2)))
+            else:
+                lots.append(lot_base)
+        for t, lt in zip(legs, lots):
+            t2 = dict(t)
+            if lot_base > 0:
+                t2["net_usd"] = round(float(t["net_usd"]) * (lt / lot_base), 2)
+            t2["lot"] = lt
+            t2["reason"] = f"cmp_ptq_{t.get('reason', '')}"
+            trades.append(t2)
+
+    # 2) user4 basket
+    u4_p = {
+        "ma1": int(params.get("u4_ma1", 850)),
+        "ma2": int(params.get("u4_ma2", 5000)),
+        "dir_lb": int(params.get("u4_dir_lb", 4)),
+        "exit_lb": int(params.get("u4_exit_lb", 200)),
+        "ma4": int(params.get("u4_ma4", 20)),
+        "gs_thr_on": True,
+        "gs_thr": float(params.get("u4_gs_thr", 1000)),
+        "gs_acc": True,
+        "gs_lb": int(params.get("u4_gs_lb", 200)),
+        "gs_avg": int(params.get("u4_gs_avg", 4)),
+        "gs_sum": int(params.get("u4_gs_sum", 1000)),
+        "gs4_thr": float(params.get("u4_gs4_thr", 250)),
+        "gs4_lb": int(params.get("u4_gs4_lb", 20)),
+        "gs4_avg": int(params.get("u4_gs4_avg", 4)),
+        "gs4_sum": int(params.get("u4_gs4_sum", 1000)),
+        "align": False,
+        "oppose": False,
+        "exit_mode": "xflip",
+        "arm_entry": False,
+        "lot": lot_base,
+        "commission": 0.0,
+    }
+    u4_trs, _ = _run_cross_family(rows, u4_p, contract_value, with_gs4=True)
+    ts_list = [float(r[0]) for r in rows]
+    n = len(rows)
+    u4_max_legs = max(1, int(params.get("u4_max_legs", 4)))
+    u4_step = float(params.get("u4_step_usd", 5.0))
+    u4_wait_s = max(0, int(params.get("u4_wait_min", 120))) * 60.0
+    u4_tp = float(params.get("u4_tp_usd", 10.0))
+
+    for t in u4_trs:
+        et = float(t["entry_ts"]); xt = float(t["exit_ts"])
+        side = t["side"]; d = 1 if side == "buy" else -1
+        i0 = _bisect.bisect_left(ts_list, et)
+        i1 = min(n - 1, _bisect.bisect_right(ts_list, xt) - 1)
+        if i1 <= i0:
+            continue
+        legs = [(float(rows[i0][0]), float(rows[i0][2] if d == 1 else rows[i0][1]))]
+        lots = [lot_base]
+        for k in range(i0 + 1, i1, 10):
+            if len(legs) >= u4_max_legs:
+                break
+            px = float(rows[k][2] if d == 1 else rows[k][1])
+            if abs(px - legs[-1][1]) >= u4_step and d * (px - legs[-1][1]) > 0:
+                legs.append((float(rows[k][0]), px))
+                lots.append(min(max_lot, round(lots[-1] + 0.01, 2)) if pyramid else lot_base)
+        ex1 = float(rows[i1][1] if d == 1 else rows[i1][2])
+        bp1 = sum(d * (ex1 - lp) * (lot_base * contract_value) for _, lp in legs)
+        ex_ts = float(rows[i1][0]); ex_px = ex1
+        if bp1 < 0 and u4_wait_s > 0 and i1 < n - 1:
+            end_i = min(n - 1, _bisect.bisect_right(ts_list, float(rows[i1][0]) + u4_wait_s) - 1)
+            ex_ts = float(rows[end_i][0])
+            ex_px = float(rows[end_i][1] if d == 1 else rows[end_i][2])
+            for k in range(i1 + 1, end_i + 1, 30):
+                exk = float(rows[k][1] if d == 1 else rows[k][2])
+                if sum(d * (exk - lp) * (lot_base * contract_value) for _, lp in legs) >= u4_tp:
+                    ex_ts = float(rows[k][0]); ex_px = exk
+                    break
+        for (lts, lpx), lt in zip(legs, lots):
+            net = d * (ex_px - lpx) * (lt * contract_value)
+            trades.append({
+                "entry_ts": lts, "exit_ts": ex_ts, "side": side,
+                "entry": round(lpx, 2), "exit": round(ex_px, 2),
+                "net_usd": round(net, 2), "lot": lt,
+                "reason": f"cmp_u4_L{len(legs)}",
+            })
+
+    trades.sort(key=lambda x: float(x["entry_ts"]))
+    return trades, {"scanned": ptq_f.get("scanned", 0), "entered": len(trades)}
+
+
+_RUNNERS["compound_ptq_u4"] = _run_compound_ptq_u4
+
+
 def _day_gate_stats(rows):
     """Per-UTC-day regime stats for the day gate: directional efficiency
     |close-open|/range, day range ($), MA850/MA5000 cross count (sine
