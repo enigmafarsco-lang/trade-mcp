@@ -127,6 +127,10 @@ def test_spike_ma2_mirrors_ma1_settings_and_charts():
     # settings saved/loaded like MA1's
     assert "ma2_period:mn2,ma2_direction_lookback_ticks:gn2,ma2_grad_avg_n:ga2" in HTML
     assert "if(spk.ma2_period!=null)$('ma2NSpk').value=String(spk.ma2_period);" in HTML
+    # spike MA2 is drawn (only other tabs' MA2 is suppressed); shared left
+    # gradient axis is labelled for both MA1 and MA2 average gradients
+    assert "MA2 تب‌های دیگر، MA3، MA4" in pane
+    assert "واحدِ متوسط گرادیان MA1/MA2 اسپایک (ΔMA در " in HTML
 
 
 def test_spike_settings_are_collected_and_applied():
