@@ -1740,7 +1740,7 @@ def _run_compound_ptq_u4(rows, params, contract_value=100.0):
         return [], {"scanned": 0, "entered": 0}
     lot_base = float(params.get("lot", 0.01))
     pyramid = bool(params.get("pyramid_lot", True))
-    max_lot = float(params.get("max_lot", 0.05))
+    _LOT_SEQ = [0.01, 0.07, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01]
 
     # 1) pro_trend_q75 M1
     ptq_p = {
@@ -1766,8 +1766,10 @@ def _run_compound_ptq_u4(rows, params, contract_value=100.0):
         d = 1 if side == "buy" else -1
         lots = [lot_base]
         for i in range(1, len(legs)):
-            if pyramid and d * (float(legs[i]["entry"]) - float(legs[i - 1]["entry"])) > 0:
-                lots.append(min(max_lot, round(lots[-1] + 0.01, 2)))
+            cur_e = float(legs[i]["entry"])
+            all_win = all(d * (cur_e - float(legs[j]["entry"])) > 0 for j in range(i))
+            if pyramid and all_win:
+                lots.append(_LOT_SEQ[i] if i < len(_LOT_SEQ) else lot_base)
             else:
                 lots.append(lot_base)
         for t, lt in zip(legs, lots):
@@ -1824,8 +1826,9 @@ def _run_compound_ptq_u4(rows, params, contract_value=100.0):
                 break
             px = float(rows[k][2] if d == 1 else rows[k][1])
             if abs(px - legs[-1][1]) >= u4_step and d * (px - legs[-1][1]) > 0:
+                idx = len(legs)
                 legs.append((float(rows[k][0]), px))
-                lots.append(min(max_lot, round(lots[-1] + 0.01, 2)) if pyramid else lot_base)
+                lots.append((_LOT_SEQ[idx] if idx < len(_LOT_SEQ) else lot_base) if pyramid else lot_base)
         ex1 = float(rows[i1][1] if d == 1 else rows[i1][2])
         bp1 = sum(d * (ex1 - lp) * (lot_base * contract_value) for _, lp in legs)
         ex_ts = float(rows[i1][0]); ex_px = ex1
