@@ -133,13 +133,24 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
                     *, mode: str, mc_float_dd_q99: float = 4330.0,
                     rescue: Any = None, h4_grad: np.ndarray | None = None,
                     h4_idx: np.ndarray | None = None,
-                    entry_filter: Any = None) -> dict[str, Any]:
+                    entry_filter: Any = None,
+                    max_basket_hold_sec: int | None = None,
+                    pyramid_cap: int | None = None,
+                    disable_pf_kill: bool = False,
+                    delta_override_pips: float | None = None,
+                    weekend_flatten: bool = False) -> dict[str, Any]:
     """Tick-level v2.0 engine: F1 gate + basket/VWAP/TP + governance on real bid/ask."""
     fc2.verify_lock_v2(auto_create=False)
     gate = h2.ValidatedF1GateV2()
     sampler = h2.ArmASampler() if arm == "A" else None
-    delta_fixed = fc2.FROZEN_V2["arm_B"]["delta_pips"]
+    delta_fixed = (float(delta_override_pips) if delta_override_pips is not None
+                   else fc2.FROZEN_V2["arm_B"]["delta_pips"])
     n = len(ts)
+    # Friday >= 16:00 UTC: before the earliest weekly market close (Fri 16:58 UTC)
+    # 1970-01-01 was Thursday (weekday 3 with Mon=0)
+    weekday = (ts // 86400 + 3) % 7
+    hour_of_day = (ts // 3600) % 24
+    flatten_now = ((weekday == 4) & (hour_of_day >= 16))
     cand_t = np.array([int(x[0]) for x in cands], dtype=np.int64)
     cand_side = [str(x[1]).upper() for x in cands]
     cand_px = [float(x[2]) for x in cands]
@@ -169,6 +180,7 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
     flags: list[str] = []
     reasons: dict[str, int] = defaultdict(int)
     n_filter_blocked = 0
+    n_pyramid_blocked = 0
     leg_rows: list[dict[str, Any]] = []
     basket_rows: list[dict[str, Any]] = []
     monthly: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
@@ -269,19 +281,30 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
         halt_new = total_legs >= fc2.FROZEN_V2["gov"]["legs_block"]
         if total_legs >= fc2.FROZEN_V2["gov"]["legs_alert"] and not any(x.startswith("LEGS_ALERT") for x in flags):
             flags.append(f"LEGS_ALERT {total_legs} @ {now}")
-        if (n_baskets >= fc2.FROZEN_V2["gov"]["kill_min_baskets"] and gl_legs > 0
-                and gp_legs / gl_legs < fc2.FROZEN_V2["gov"]["kill_pf_legs"]):
+        if (not disable_pf_kill and n_baskets >= fc2.FROZEN_V2["gov"]["kill_min_baskets"]
+                and gl_legs > 0 and gp_legs / gl_legs < fc2.FROZEN_V2["gov"]["kill_pf_legs"]):
             verdict = f"FAILED_KILL (PF_KILL {gp_legs / gl_legs:.2f})"
             kill_time = now
             for dr in list(baskets):
                 close_basket(baskets[dr], now, i, "KILL_FLATTEN")
             break
         last_tick_t = now
+        # 1b) Optional causal weekend flatten (before Friday market close)
+        if weekend_flatten and flatten_now[i]:
+            for direction in ("BUY", "SELL"):
+                b = baskets.get(direction)
+                if b is not None:
+                    close_basket(b, now, i, "WEEKEND_FLATTEN")
         # 2) Entries (causal: candidate entry_ts <= now)
         active_legs = [h2.Leg(0, m["side"], 0.0, 0.0, None) for m in legs_by_idx.values()]
         while p < n_c and cand_t[p] <= now:
             side = cand_side[p]
-            admitted = gate.admit(side, active_legs, str(trend[i])) and not halt_new
+            admitted = (gate.admit(side, active_legs, str(trend[i])) and not halt_new
+                        and not (weekend_flatten and flatten_now[i]))
+            if admitted and pyramid_cap is not None and side in baskets \
+                    and baskets[side]["total_legs"] >= pyramid_cap:
+                admitted = False
+                n_pyramid_blocked += 1
             if admitted and entry_filter is not None and not entry_filter(side, i):
                 admitted = False
                 n_filter_blocked += 1
@@ -317,6 +340,12 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
             hit = (b_px >= target) if direction == "BUY" else (a_px <= target)
             if hit:
                 close_basket(b, now, i, "LIMIT_ARM")
+        # 3a) Optional hard basket hold cap (research only; TP has priority on ties)
+        if max_basket_hold_sec is not None:
+            for direction in ("BUY", "SELL"):
+                b = baskets.get(direction)
+                if b is not None and now - b["open_ts"] >= max_basket_hold_sec:
+                    close_basket(b, now, i, "TIME_CAP_48H")
         # 3b) Optional Abandoned Basket Rescue (research only; 1-minute cadence)
         if (rescue is not None and h4_grad is not None and h4_idx is not None
                 and baskets and i % 60 == 0):
@@ -391,7 +420,8 @@ def run_tick_engine(ts: np.ndarray, bid: np.ndarray, ask: np.ndarray,
         "median_leg_hold_min": round(float(np.median([r["hold_min"] for r in leg_rows])), 1) if leg_rows else 0.0,
         "mean_basket_hold_min": round(float(np.mean([r["hold_min"] for r in basket_rows])), 1) if basket_rows else 0.0,
         "median_basket_hold_min": round(float(np.median([r["hold_min"] for r in basket_rows])), 1) if basket_rows else 0.0,
-        "close_reasons": dict(reasons), "n_filter_blocked": n_filter_blocked, "flags": flags,
+        "close_reasons": dict(reasons), "n_filter_blocked": n_filter_blocked,
+        "n_pyramid_blocked": n_pyramid_blocked, "flags": flags,
         "monthly": {m: {"n_baskets": int(v["n_baskets"]), "n_legs": int(v["n_legs"]),
                         "net": round(float(v["net"]), 2),
                         "pf_legs": round(float(v["gp"] / v["gl"]), 2) if v["gl"] > 0 else 99.0,

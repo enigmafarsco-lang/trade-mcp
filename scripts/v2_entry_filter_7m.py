@@ -161,6 +161,10 @@ def summarize(res: dict[str, Any], ts: np.ndarray, bid: np.ndarray, ask: np.ndar
     rep["gt24h_net_usd"] = round(sum(b["net_pnl_usd"] for b in gt24), 2)
     rep["gt24h_max_hold_h"] = round(max((b["hold_min"] / 60.0 for b in gt24), default=0.0), 1)
     rep["gt24h_worst_float_usd"] = round(min(all_long_float), 2) if all_long_float else 0.0
+    rep["max_basket_hold_h"] = round(max((b["hold_min"] / 60.0 for b in baskets), default=0.0), 2)
+    rep["n_time_cap_closed"] = sum(1 for b in baskets if b["close_reason"] == "TIME_CAP_48H")
+    rep["time_cap_pnl_usd"] = round(
+        sum(b["net_pnl_usd"] for b in baskets if b["close_reason"] == "TIME_CAP_48H"), 2)
     rep["gt24h_detail"] = [{k: b[k] for k in ("basket_id", "direction", "n_legs", "open_ts",
                                               "close_ts", "hold_min", "net_pnl_usd",
                                               "close_reason", "worst_float_usd")} for b in gt24]

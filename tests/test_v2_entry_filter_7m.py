@@ -57,3 +57,33 @@ def test_entry_filter_is_external_and_blocks_all_candidates():
     assert blocked["report"]["n_legs"] == 0
     assert blocked["report"]["n_filter_blocked"] == 1
     assert blocked["report"]["config_hash"] == baseline["report"]["config_hash"]
+
+
+def test_weekend_flatten_closes_before_market_close():
+    # Friday 15:00..16:30 UTC (2026-07-03), then Sunday 22:00 UTC
+    ts = np.arange(1783090800, 1783096201, 60, dtype=np.int64)
+    ts = np.concatenate((ts, np.array([1783288801, 1783288861], dtype=np.int64)))
+    px = 3000.0 + 0.01 * np.arange(len(ts))
+    bid, ask = px - 0.3, px + 0.3
+    trend = np.full(len(ts), "BEAR", dtype=object)
+    cands = np.array([[1783091400, "BUY", float(ask[10]), 0.01]], dtype=object)
+    plain = b6.run_tick_engine(ts, bid, ask, trend, cands, "B", mode="AUTONOMOUS_GS")
+    flat = b6.run_tick_engine(ts, bid, ask, trend, cands, "B", mode="AUTONOMOUS_GS",
+                              weekend_flatten=True)
+    assert plain["baskets"][0]["close_reason"] == "END_OF_DATA"
+    assert flat["baskets"][0]["close_reason"] == "WEEKEND_FLATTEN"
+    assert flat["baskets"][0]["close_ts"] < 1783096201
+    assert flat["baskets"][0]["hold_min"] / 60.0 < 2.0
+
+
+def test_cap48_closes_at_deadline():
+    ts = np.arange(1780000000, 1780000000 + 60 * 60 * 50, 60, dtype=np.int64)
+    px = 3000.0 + 0.0001 * np.arange(len(ts))
+    bid, ask = px - 0.3, px + 0.3
+    trend = np.full(len(ts), "BEAR", dtype=object)
+    cands = np.array([[int(ts[0]), "BUY", float(ask[0]), 0.01]], dtype=object)
+    res = b6.run_tick_engine(ts, bid, ask, trend, cands, "B", mode="AUTONOMOUS_GS",
+                             max_basket_hold_sec=48 * 3600)
+    b = res["baskets"][0]
+    assert b["close_reason"] == "TIME_CAP_48H"
+    assert abs(b["hold_min"] / 60.0 - 48.0) <= 1 / 60
