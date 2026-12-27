@@ -102,6 +102,33 @@ def test_spike_chart_dashed_lines_and_gradient_scroller():
     assert "spikeHLines=null;spikeLineDrag=null;gradDrag=null;gradView={off:0,zoom:1}" in HTML
 
 
+def test_spike_ma2_mirrors_ma1_settings_and_charts():
+    pane = HTML[HTML.index('<div id="paneSpike"'):HTML.index('<div id="paneSame"')]
+    for field_id in ("ma2NSpk", "ctDirN2Spk", "gradAvgN2Spk"):
+        assert f'id="{field_id}"' in pane  # same three settings as MA1
+        assert f"'{field_id}'" in HTML  # redraw-on-input listener
+    assert "پنجرهٔ MA2 (میانگیرگیری)" in pane
+    assert "تعداد نقاط برای گرادیان‌گیری MA2 (G)" in pane
+    assert "تعداد نقاط میانگیری (متوسط گرادیان MA2)" in pane
+    # params + series computation from the spike pane's own fields
+    assert "spkMa2N=Math.max(1,Number(($('ma2NSpk')" in HTML
+    assert "spkG2N=Math.max(1,Number(($('ctDirN2Spk')" in HTML
+    assert "spkGa2W=Math.max(1,Number(($('gradAvgN2Spk')" in HTML
+    assert "const ma2Arr=new Array(mids.length).fill(null),ga2Arr=new Array(mids.length).fill(null);" in HTML
+    assert "if(i-_rs2>=_mn2-1)ma2Arr[i]=ra2/_mn2;" in HTML
+    assert "ga2Arr[i]=rr/spkGa2W" in HTML
+    # shared left gradient scale covers both gradient series
+    assert "if(spikeMode&&ga2Arr[i]!=null){const vv2=ga2Arr[i];" in HTML
+    # chart lines in spike mode: MA2 purple, its average gradient green
+    assert "if(spikeMode){x.strokeStyle='#c792ea'" in HTML
+    assert "if(spikeMode){x.strokeStyle='#4ade80';x.lineWidth=1.8;" in HTML
+    assert "MA2 اسپایک ('+spkMa2N+" in HTML
+    assert "متوسط گرادیان MA2 اسپایک ('+spkGa2W+" in HTML
+    # settings saved/loaded like MA1's
+    assert "ma2_period:mn2,ma2_direction_lookback_ticks:gn2,ma2_grad_avg_n:ga2" in HTML
+    assert "if(spk.ma2_period!=null)$('ma2NSpk').value=String(spk.ma2_period);" in HTML
+
+
 def test_spike_settings_are_collected_and_applied():
     assert "function collectSpike(){" in HTML
     assert "core.spike_settings=collectSpike();" in HTML
