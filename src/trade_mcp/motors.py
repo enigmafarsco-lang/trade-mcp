@@ -1844,8 +1844,8 @@ def _run_compound_ptq_u4(rows, params, contract_value=100.0):
     u4_trs, _ = _run_cross_family(rows, u4_p, contract_value, with_gs4=True)
     ts_list = [float(r[0]) for r in rows]
     n = len(rows)
-    u4_max_legs = max(1, int(params.get("u4_max_legs", 4)))
-    u4_step = float(params.get("u4_step_usd", 5.0))
+    u4_max_legs = max(1, int(params.get("u4_max_legs", 6)))
+    u4_step = float(params.get("u4_step_usd", 3.0))
     u4_wait_s = max(0, int(params.get("u4_wait_min", 120))) * 60.0
     u4_tp = float(params.get("u4_tp_usd", 10.0))
     u4_hold_ma = int(params.get("u4_hold_ma_win", 3000))
