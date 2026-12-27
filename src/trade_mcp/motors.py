@@ -1307,28 +1307,40 @@ def _run_ma3000_h1_be(rows, params, contract_value=100.0):
 
 
 def _run_frozen_v2_gold(rows, params, contract_value=100.0):
-    """FROZEN_V2 pre-registered gold engine (GS/A or B), read-only research replay."""
-    from trade_mcp.v2_prereg_engine import run_frozen_v2_engine
+    """V3-48H-CAP upgrade inside the frozen_v2_gold motor slot (read-only replay).
+
+    Same GS_phase10 + ValidatedF1 + basket/VWAP/TP core, plus the best <48h
+    research result: hard 48h basket cap, Friday >=16:00 UTC flatten, no PF_KILL.
+    Settings/UI unchanged; ORDERS=0; no paper/live (No-Go on 2 forward passes).
+    """
+    from trade_mcp.v3_48h_engine import run_v3_48h_engine
 
     arm = str(params.get("arm") or "A").upper()
     lot = float(params.get("lot") or 0.01)
-    res = run_frozen_v2_engine(rows, arm=arm, lot=lot)
+    res = run_v3_48h_engine(rows, arm=arm, lot=lot)
     trades = [{
         "entry_ts": int(leg["entry_ts"]), "exit_ts": int(leg["exit_ts"]),
         "candle_ts": int(leg["entry_ts"]), "side": str(leg["side"]).lower(),
         "entry": float(leg["entry"]), "exit": float(leg["exit"]), "stop": None,
         "net_usd": float(leg["net_pnl_usd"]),
-        "reason": {"LIMIT_ARM": "v2_limit_arm", "END_OF_DATA": "data_end"}.get(
-            str(leg.get("close_reason")), "v2_kill"),
+        "reason": {
+            "LIMIT_ARM": "v2_limit_arm", "END_OF_DATA": "data_end",
+            "TIME_CAP_48H": "v2_time_cap_48h", "WEEKEND_FLATTEN": "v2_weekend_flatten",
+        }.get(str(leg.get("close_reason")), "v2_kill"),
         "_motor": f"FROZEN_V2/{arm}",
     } for leg in res.get("legs", [])]
     sm = res.get("summary", {})
+    cr = res.get("close_reasons", {})
     funnel = {
         "baskets": sm.get("n_baskets", 0),
-        "tp_baskets": res.get("close_reasons", {}).get("LIMIT_ARM", 0),
+        "tp_baskets": cr.get("LIMIT_ARM", 0),
         "max_float_dd": sm.get("worst_floating_open", 0.0),
         "max_depth": sm.get("max_concurrent_legs", 0),
         "pf_legs": sm.get("pf_legs", 0.0),
+        "max_basket_hold_h": sm.get("max_basket_hold_h", 0.0),
+        "n_gt48h": sm.get("n_gt48h", 0),
+        "time_cap_baskets": cr.get("TIME_CAP_48H", 0),
+        "weekend_flatten_baskets": cr.get("WEEKEND_FLATTEN", 0),
     }
     return trades, funnel
 
@@ -1519,9 +1531,9 @@ def run_motors(ticks, motors, seam_reset_ts=(), contract_value=100.0, one_second
                      "funnel": funnel,
                      "summary": summarize(kept)})
         if mid == "frozen_v2_gold":
-            from trade_mcp.v2_prereg_engine import HASH_V2
-            base["meta"] = {"config_hash": HASH_V2,
+            from trade_mcp.v3_48h_engine import HASH_V3
+            base["meta"] = {"config_hash": HASH_V3,
                             "pf_legs": funnel.get("pf_legs"),
-                            "verdict": "FROZEN_V2 · Arm A/B · GS/A بهینه · ORDERS=0"}
+                            "verdict": "V3-48H-CAP · Arm A/B · سقف ۴۸س · ORDERS=0 (No-Go for paper)"}
         results.append(base)
     return results

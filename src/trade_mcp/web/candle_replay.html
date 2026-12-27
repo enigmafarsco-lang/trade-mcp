@@ -324,16 +324,16 @@
       </div>
       
 <div id="paneV2" class="tab-pane big">
-        <div id="v2Title" class="group-title" style="font-size:14px;color:#d8e6fb;margin-bottom:8px">موتور قفل‌شدهٔ v2.0 — Arm A/B (FROZEN_V2 · GS/A بهینه) · ارتقای ≤۴۸ ساعت</div>
+        <div id="v2Title" class="group-title" style="font-size:14px;color:#d8e6fb;margin-bottom:8px">موتور قفل‌شدهٔ v2.0 — Arm A · GS_phase10 + ValidatedF1GateV2 + سبد/VWAP/TP</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
           <label class="field" style="margin:0;grid-template-columns:auto 120px"><span>بازو</span><select id="v2Arm"><option value="A">Arm A (ICDF δ، seed 20250911)</option><option value="B">Arm B (δ ثابت ۵۰ پیپ)</option></select></label>
           <label class="field" style="margin:0;grid-template-columns:auto 90px"><span>لات</span><input id="v2Lot" type="number" min="0.001" step="0.001" value="0.01"></label>
           <button id="v2Run" class="primary" style="flex:1">اجرای موتور v2.0 روی تیک‌های بارگذاری‌شده</button>
         </div>
         <div class="notice" style="margin-bottom:10px">
-          <b>موتور پیش‌ثبت‌شدهٔ v2.0 (فقط بک‌تست، خواندنی／ORDERS=0)</b> · هش ارتقای ≤۴۸س <b dir="ltr">d3739833ebcab9e732f4ebc362988831102c058124b94fed83aee22b75d55341</b> (مبنای قفل <b dir="ltr">a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa</b>)<br>
-          ورود: GS_phase10 علّی (thr=1075) + ValidatedF1GateV2 روی H1 بسته · خروج: سبد/VWAP + TP لگ A یا B + <b>سقف سخت ۴۸ ساعت</b> + <b>بستن جمعه ≥ ۱۶:۰۰ UTC</b> + حاکمیت (DDalert −$10K / DDkill −$15K، legs 12/16، بدون PFkill) · هزینه $20/لات.<br>
-          <b>پیپ = $0.10، ۵۰ پیپ = $5.00 حرکت قیمتی.</b> بهترین نتیجهٔ ۷ ماهه: A +$1,516.87 / B +$1,542.46 · حداکثر نگهداری ۴۸٫۰ ساعت · ۰ سبد >۴۸س؛ <b>پیش‌ثبت دو فوروارد کامل پاس نشد (No-Go برای پیپر/لایو)</b>.
+          <b>موتور پیش‌ثبت‌شدهٔ v2.0 (فقط بک‌تست، خواندنی／ORDERS=0)</b> · هش قفل <b dir="ltr">a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa</b><br>
+          ورود: GS_phase10 علّی (thr=1075) + ValidatedF1GateV2 روی H1 بسته · خروج: سبد/VWAP + TP لگ A یا B + حاکمیت v2.0 (DDalert −$10K / DDkill −$15K، legs 12/16، PFkill 1.00 بعد ۵۰ سبد) · هزینه $20/لات · بدون استاپ/تایم‌استاپ.<br>
+          <b>پیپ = $0.10، ۵۰ پیپ = $5.00 حرکت قیمتی.</b> دیتای Alpari/Dukascopy با اسپرد فرضی قفل ($0.15) یکسان نیست؛ <b>paper/live شروع نشده و LIVE تا دو فوروارد مستقل ممنوع است.</b>
         </div>
         <div id="v2Note" class="status">برای اجرا، اول تیک‌ها را بارگذاری کن (پنل سمت چپ)، سپس دکمهٔ اجرا را بزن.</div>
         <div id="v2Cards" class="cards"></div>
@@ -1592,7 +1592,7 @@ function v2Render(){
   if(!v2Result)return;
   const s=v2Result.summary||{},ver=v2Result.verdict||'—';
   const armSel=$('v2Arm');if(armSel&&v2Result.arm)armSel.value=v2Result.arm;
-  $('v2Title').textContent=`موتور قفل‌شدهٔ v2.0 — Arm ${v2Result.arm||'A'} (FROZEN_V2 · GS/A بهینه) · ارتقای ≤۴۸س · هش ${String(v2Result.config_hash||'').slice(0,12)}`;
+  $('v2Title').textContent=`موتور قفل‌شدهٔ v2.0 — Arm ${v2Result.arm||'A'} · GS_phase10 + ValidatedF1GateV2 + سبد/VWAP/TP · هش ${String(v2Result.config_hash||'').slice(0,12)}`;
   const pos=Number(s.net_usd||0)>=0?'positive':'negative';
   $('v2Cards').innerHTML=[
     v2Card('حکم',esc(ver),ver.startsWith('FAILED')?'negative':'state-ok'),
@@ -1603,9 +1603,6 @@ function v2Render(){
     v2Card('سبد / لگ',`${s.n_baskets||0} / ${s.n_legs||0}`),
     v2Card('MaxDD بسته $',money(s.maxdd_closed||0)),
     v2Card('بدترین شناور $',money(s.worst_floating_open||0),'negative'),
-    v2Card('حداکثر نگهداری سبد',fmt(s.max_basket_hold_h,2)+' ساعت',(s.n_gt48h||0)>0?'negative':'state-ok'),
-    v2Card('سبد >۴۸س',s.n_gt48h==null?'—':s.n_gt48h,(s.n_gt48h||0)>0?'negative':'state-ok'),
-    v2Card('سقف ۴۸س / جمعه',`${s.n_time_cap_closed||0} / ${s.n_weekend_flatten||0}`),
   ].join('');
   const mo=v2Result.monthly||[];
   $('v2Monthly').innerHTML=mo.length?`<table><thead><tr><th>ماه</th><th>سبد</th><th>لگ</th><th>خالص $</th></tr></thead><tbody>${mo.map(m=>`<tr><td dir="ltr">${esc(m.month)}</td><td>${m.n_baskets}</td><td>${m.n_legs}</td><td class="${m.net_usd>=0?'positive':'negative'}">${money(m.net_usd)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">داده‌ای نیست.</div>';
@@ -1650,7 +1647,7 @@ $('v2Run').onclick=async()=>{
       body:JSON.stringify({arm:$('v2Arm').value,lot:Number($('v2Lot').value||0.01)})});
     const j=await r.json();if(!r.ok)throw Error(j.error||('HTTP '+r.status));
     v2Result=j;v2Render();
-    $('v2Note').textContent=`✓ ${j.verdict} · هش ${j.config_hash} · ${j.summary.n_baskets} سبد / ${j.summary.n_legs} لگ · خالص ${money(j.summary.net_usd)} $ · PF لگ ${fmt(j.summary.pf_legs,2)} · حداکثر نگهداری ${fmt(j.summary.max_basket_hold_h,2)} ساعت · >۴۸س: ${j.summary.n_gt48h} · فایل: ${j.filename||'—'} · سفارش=۰`;
+    $('v2Note').textContent=`✓ ${j.verdict} · هش قفل ${j.config_hash} · ${j.summary.n_baskets} سبد / ${j.summary.n_legs} لگ · خالص ${money(j.summary.net_usd)} $ · PF لگ ${fmt(j.summary.pf_legs,2)} · فایل: ${j.filename||'—'} · سفارش=۰`;
     setStatus(`موتور v2.0 (${j.arm}) اجرا شد · ${j.summary.n_baskets} سبد · خالص ${money(j.summary.net_usd)} $ · ORDERS=0`,'state-ok');
   }catch(e){$('v2Note').innerHTML=`<span style="color:#ff667f">خطا: ${esc(e.message)}</span>`;setStatus(e.message,'state-error')}
   finally{btn.disabled=false}

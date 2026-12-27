@@ -714,7 +714,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(409, {"error": "no local bid/ask ticks discovered"})
                     return
                 from trade_mcp.motors import _norm_ticks, _resample_1s
-                from trade_mcp.v3_48h_engine import run_v3_48h_segments
+                from trade_mcp.v2_prereg_engine import run_frozen_v2_segments
 
                 payload = json.loads(raw_body or b"{}")
                 arm = str(payload.get("arm", "A")).upper()
@@ -723,7 +723,7 @@ class Handler(BaseHTTPRequestHandler):
                 lot = float(payload.get("lot") or 0.01)
                 seam_reset = [ts for ts, cont in (State.seams or []) if not cont]
                 rows = _resample_1s(_norm_ticks(State.ticks))
-                result = run_v3_48h_segments(
+                result = run_frozen_v2_segments(
                     rows, seam_reset_ts=seam_reset, arm=arm, lot=lot,
                     max_trades=int(payload.get("max_trades") or 5000),
                 )
