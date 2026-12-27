@@ -1390,8 +1390,8 @@ const MOTOR_DEFS=[
   ['lot','حجم ثابت (لات)',0.01,'n'],
   ['use_m30_sr','فیلتر شکست سقف/کف M30 (PF=1.63)','','chk']]},
  {id:'compound_ptq_u4',name:'موتور کامپاند: ProTrend (10m/$6) + User4 سبدی (7/7 ماه · +$6058 · PF=2.82)',type:'compound_ptq_u4',priority:0,enabled:true,fields:[
-  ['lot','حجم پایه (لات)',0.01,'n'],
-  ['pyramid_lot','لات‌پله‌ای پویا (+0.01 در سود تا max_lot)','1','chk'],
+  ['lot','حجم دستی (لات — وقتی لات اتومات خاموش است)',0.01,'n'],
+  ['pyramid_lot','لات اتومات بهینه (Hybrid: PTQ 0.07↓ / U4 0.01→0.05)','1','chk'],
   ['max_lot','سقف حجم لات‌پله‌ای',0.05,'n'],
   ['ptq_ma1_min','PTQ · پنجره MA1 (دقیقه)',50,'n'],
   ['ptq_ma2_min','PTQ · پنجره MA2 (دقیقه)',200,'n'],
