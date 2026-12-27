@@ -72,9 +72,11 @@ def test_studio_html_tab_and_endpoint() -> None:
         assert t["reason"] in ("v2_limit_arm", "data_end", "v2_kill")
         assert t["_motor"] == "FROZEN_V2/B"
     assert "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa" in html
+    assert "d3739833ebcab9e732f4ebc362988831102c058124b94fed83aee22b75d55341" in html
     studio = (ROOT / "scripts" / "candle_replay_studio.py").read_text(encoding="utf-8")
     assert 'path.path == "/api/v2-engine"' in studio
-    assert "run_frozen_v2_segments" in studio
+    # User-directed <48h upgrade runs inside the same v2.0 engine tab
+    assert "run_v3_48h_segments" in studio
 
 
 def test_v2_prereg_engine_rejects_bad_arm() -> None:
