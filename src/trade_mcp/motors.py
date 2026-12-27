@@ -1740,8 +1740,8 @@ def _run_compound_ptq_u4(rows, params, contract_value=100.0):
         return [], {"scanned": 0, "entered": 0}
     lot_base = float(params.get("lot", 0.01))
     pyramid = bool(params.get("pyramid_lot", True))
-    _PTQ_SEQ = [0.01, 0.15, 0.15, 0.10, 0.10, 0.05, 0.05, 0.01]
-    _U4_SEQ = [0.01, 0.05, 0.05, 0.10, 0.10, 0.15]
+    _PTQ_SEQ = [0.01, 0.15, 0.15, 0.11, 0.11, 0.06, 0.06, 0.01]
+    _U4_SEQ = [0.01, 0.02, 0.02, 0.02, 0.04, 0.04]
     ts_list = [float(r[0]) for r in rows]
     n = len(rows)
     u4_hold_ma = int(params.get("u4_hold_ma_win", 3000))
