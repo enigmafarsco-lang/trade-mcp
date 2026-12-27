@@ -1812,6 +1812,12 @@ def _run_compound_ptq_u4(rows, params, contract_value=100.0):
     u4_step = float(params.get("u4_step_usd", 5.0))
     u4_wait_s = max(0, int(params.get("u4_wait_min", 120))) * 60.0
     u4_tp = float(params.get("u4_tp_usd", 10.0))
+    u4_hold_ma = int(params.get("u4_hold_ma_win", 3000))
+    u4_hold_lb = max(1, u4_hold_ma // 3)
+    pref = [0.0] * (n + 1)
+    if u4_hold_ma > 0:
+        for _i, _r in enumerate(rows):
+            pref[_i + 1] = pref[_i] + 0.5 * (float(_r[1]) + float(_r[2]))
 
     for t in u4_trs:
         et = float(t["entry_ts"]); xt = float(t["exit_ts"])
@@ -1833,7 +1839,11 @@ def _run_compound_ptq_u4(rows, params, contract_value=100.0):
         ex1 = float(rows[i1][1] if d == 1 else rows[i1][2])
         bp1 = sum(d * (ex1 - lp) * (lot_base * contract_value) for _, lp in legs)
         ex_ts = float(rows[i1][0]); ex_px = ex1
-        if bp1 < 0 and u4_wait_s > 0 and i1 < n - 1:
+        aligned_hold = True
+        if u4_hold_ma > 0 and i1 >= u4_hold_ma + u4_hold_lb:
+            sl = (pref[i1 + 1] - pref[i1 + 1 - u4_hold_ma]) - (pref[i1 + 1 - u4_hold_lb] - pref[i1 + 1 - u4_hold_ma - u4_hold_lb])
+            aligned_hold = (d * sl > 0)
+        if bp1 < 0 and u4_wait_s > 0 and aligned_hold and i1 < n - 1:
             end_i = min(n - 1, _bisect.bisect_right(ts_list, float(rows[i1][0]) + u4_wait_s) - 1)
             ex_ts = float(rows[end_i][0])
             ex_px = float(rows[end_i][1] if d == 1 else rows[end_i][2])
