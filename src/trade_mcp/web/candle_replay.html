@@ -427,6 +427,22 @@
     <div id="bkGradSummary" class="subtle" style="margin-top:6px;line-height:1.9">آماده — دکمه را بزن.</div>
     <div id="bkGradTable" class="table-wrap" style="margin-top:6px"><div class="empty">—</div></div>
   </div>
+  <div class="group" style="margin-bottom:8px">
+    <div class="group-title">فیلتر علی — لات پویا بر اساس شیب گرادیان MA2</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <label class="field"><span>تعداد گروه (مرتب بر اساس شیب)</span><input id="aliK" type="number" min="2" max="10" step="1" value="5"></label>
+      <label class="field"><span>سقف لات</span><input id="aliMaxLot" type="number" min="0.01" step="0.01" value="0.15"></label>
+      <label class="field"><span>میان‌گیری گرادیان (تیک)</span><input id="aliAvgW" type="number" min="1" max="20000" step="100" value="5000"></label>
+      <label class="field"><span>حالت</span><select id="aliMode">
+        <option value="walkforward">فقط از ماه‌های قبل (بی‌نگاه به آینده)</option>
+        <option value="insample">درون‌نمونه (بهینه روی همین داده)</option>
+      </select></label>
+    </div>
+    <button id="aliRun" style="margin-top:8px">اجرای فیلتر علی (ماه‌به‌ماه)</button>
+    <div id="aliSummary" class="subtle" style="margin-top:6px;line-height:1.9">آماده — دکمه را بزن.</div>
+    <div id="aliGroups" class="table-wrap" style="margin-top:6px"><div class="empty">—</div></div>
+    <div id="aliMonthly" class="table-wrap" style="margin-top:8px"><div class="empty">—</div></div>
+  </div>
   <div id="basketPaneHint" class="subtle" style="margin:0 0 6px"></div>
   <div id="basketStatus" class="status" style="margin:6px 0 8px">موتور آماده است — دکمهٔ اجرا را بزن.</div>
   <div id="basketWarn" class="notice" style="display:none;margin:0 0 8px;line-height:1.9"></div>
@@ -1204,6 +1220,43 @@ function renderBkGradient(j){
   const c=j.corr||{},p=j.params||{};
   $('bkGradSummary').innerHTML=`MA2 ${p.ma2_n} تیک · G ${p.g2_n} · میان‌گیری ${p.ga2_w} · شیب ${p.slope_n} تیک · ${Number(j.samples||0)} سبد از ${Number((j.basket||{}).baskets||0)} (${Number(j.ticks||0).toLocaleString('en')} تیک) · همبستگی گرادیان↔سود ${c.grad_vs_pnl==null?'—':bkFmt(c.grad_vs_pnl,3)} · شیب↔سود ${c.slope_vs_pnl==null?'—':bkFmt(c.slope_vs_pnl,3)}`;
 }
+function aliPF(b){
+  if(b.profit_factor==null)return b.pf_infinite?'∞':'—';
+  return b.profit_factor>99?'∞':bkFmt(b.profit_factor,2);
+}
+function aliStatsCell(b){
+  const pf=aliPF(b);
+  return `<td>${b.n}</td><td>${bkFmt(b.win_rate,1)}٪</td><td class="${b.net>=0?'positive':'negative'}">${money(b.net)}</td><td>${pf}</td><td>${bkAbs(b.drawdown==null?0:b.drawdown)}</td>`;
+}
+function renderAli(j){
+  const cfg=j.config||{}, a=j.ali||{}, b=j.base||{};
+  const grows=(j.cells||[]).map(c=>`<tr style="${c.lot>0?'':'opacity:.55'}"><td>گروه ${c.group} · ${bkFmt(c.slope_from,5)} → ${bkFmt(c.slope_to,5)}</td>
+    <td>${c.n}</td><td>${bkFmt(c.win_rate,1)}٪</td><td class="${c.net>=0?'positive':'negative'}">${money(c.net)}</td><td>${bkAbs(c.avg)}</td>
+    <td>${c.lot>0?bkFmt(c.lot,2):'<b style="color:var(--red)">حذف</b>'}</td></tr>`).join('');
+  $('aliGroups').innerHTML=`<table><thead><tr><th>گروه (شیب گرادیان)</th><th>سبد</th><th>برد٪</th><th>خالص @۰٫۱</th><th>میانگین</th><th>لات</th></tr></thead><tbody>${grows||'<tr><td colspan="6">—</td></tr>'}</tbody></table>`;
+  const mrows=(j.monthly||[]).map(m=>`<tr><td>${m.month}</td>${aliStatsCell(m.base)}<td class="${m.ali.net>=0?'positive':'negative'}"><b>${money(m.ali.net)}</b></td><td>${bkFmt(m.ali.win_rate,1)}٪</td><td>${aliPF(m.ali)}</td><td>${bkAbs(m.ali.drawdown)}</td><td>${m.ali.dropped}</td><td>${bkFmt(m.ali.avg_lot,2)}</td></tr>`).join('');
+  $('aliMonthly').innerHTML=`<table><thead><tr><th>ماه</th><th>سبد پایه</th><th>برد٪ پایه</th><th>خالص پایه</th><th>PF پایه</th><th>افت پایه</th><th>خالص فیلتر علی</th><th>برد٪ علی</th><th>PF علی</th><th>افت علی</th><th>حذف‌شده</th><th>میانگین لات</th></tr></thead><tbody>${mrows}</tbody></table>`;
+  $('aliSummary').innerHTML=`حالت <b>${cfg.mode==='walkforward'?'بی‌نگاه به آینده':'درون‌نمونه'}</b> · لات پایه ۰٫۱ → سقف ${bkFmt(cfg.max_lot,2)} · میان‌گیری ${(j.grad_params||{}).ga2_w} تیک · `
+    +`سبد: ${a.n} از ${b.n} (${a.dropped} حذف) · برد <b>${bkFmt(a.win_rate,1)}٪</b> در برابر ${bkFmt(b.win_rate,1)}٪ · `
+    +`خالص <b class="${a.net>=0?'positive':'negative'}">${money(a.net)}</b> در برابر ${money(b.net)} · PF ${aliPF(a)} در برابر ${bkFmt(b.profit_factor,2)} · `
+    +`افت ${bkAbs(a.drawdown)} در برابر ${bkAbs(b.drawdown)}`;
+}
+async function aliRun(){const btn=$('aliRun');btn.disabled=true;const _l=btn.textContent;btn.textContent='در حال اجرا…';
+  try{
+    const body={settings:bkSettings(),from:$('bkFrom').value||null,to:$('bkTo').value||null,
+      source:$('bkSource')?$('bkSource').value:'auto',
+      grad:{ma2_n:Number($('bkGradMa2').value)||1000,g2_n:Number($('bkGradG2').value)||4,
+            ga2_w:Number($('aliAvgW').value)||5000,slope_n:Number($('bkGradSlope').value)||100},
+      ali:{k:Number($('aliK').value)||5,max_lot:Number($('aliMaxLot').value)||0.15,mode:$('aliMode').value}};
+    delete body.settings.from;delete body.settings.to;
+    const r=await fetch('/api/ali-filter',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),j=await r.json();
+    if(!r.ok)throw Error(j.error||'اجرای فیلتر ناموفق بود');
+    renderAli(j);
+    $('basketStatus').className='status state-ok';
+    $('basketStatus').textContent=`فیلتر علی: ${j.ali.n} سبد از ${j.base.n} با لات پویا — جدول ماه‌به‌ماه پایین.`;
+  }catch(e){$('aliSummary').textContent='خطا: '+e.message}
+  finally{btn.disabled=false;btn.textContent=_l}
+}
 async function bkGradient(){const btn=$('bkGradRun');btn.disabled=true;const _l=btn.textContent;btn.textContent='در حال تحلیل…';
   try{
     const body={settings:bkSettings(),from:$('bkFrom').value||null,to:$('bkTo').value||null,
@@ -1258,6 +1311,7 @@ setTimeout(()=>{const off=bkAllOffAtStart();
 setTimeout(bkLoadDefaults,600);
 if($('basketRun'))$('basketRun').onclick=bkRun;
 if($('bkGradRun'))$('bkGradRun').onclick=bkGradient;
+if($('aliRun'))$('aliRun').onclick=aliRun;
 if($('basketReset'))$('basketReset').onclick=bkReset;
 document.querySelectorAll('.tab-btn').forEach(b=>{b.onclick=()=>{
   document.querySelectorAll('.tab-btn').forEach(x=>x.classList.toggle('active',x===b));

@@ -789,6 +789,36 @@ class Handler(BaseHTTPRequestHandler):
                                       "net": round(tot["net"], 2), "pf": tot["pf"]}
                 analysis["meta"] = ctx["meta"]
                 self._json(200, analysis)
+            elif path.path == "/api/ali-filter":
+                # «فیلتر علی»: lot per basket from the slope of the average MA2 gradient
+                from trade_mcp import ali_filter, basket_gradient
+                from trade_mcp import countertrend_basket as basket
+
+                payload = json.loads(raw_body or b"{}")
+                try:
+                    ctx = self._basket_context(payload)
+                except _BasketError as exc:
+                    self._json(exc.status, {"error": exc.message})
+                    return
+                trades = basket.simulate(ctx["bars"], ctx["settings"])
+                grad = payload.get("grad") if isinstance(payload.get("grad"), dict) else {}
+                grad.setdefault("ma2_n", 1000)
+                grad.setdefault("g2_n", 4)
+                grad.setdefault("ga2_w", 5000)
+                grad.setdefault("slope_n", 100)
+                feats = basket_gradient.report(trades, ctx["ts"], ctx["bid"], ctx["ask"], grad)
+                rows = [{"date": trade.get("date"), "pnl": float(trade["pnl"]),
+                         "legs": trade.get("legs", 1), "dir": trade.get("dir"),
+                         "entry_ts": trade.get("entry_ts"), "reason": trade.get("reason"),
+                         "slope": feat.get("slope"), "grad": feat.get("grad")}
+                        for trade, feat in zip(trades, feats["rows"])]
+                plan = ali_filter.plan(rows, payload.get("ali") or {})
+                tot = basket.summary(trades)
+                plan["basket"] = {"baskets": tot["baskets"], "win_rate": tot["win_rate"],
+                                  "net": round(tot["net"], 2), "pf": tot["pf"]}
+                plan["grad_params"] = feats["params"]
+                plan["meta"] = ctx["meta"]
+                self._json(200, plan)
             elif path.path == "/api/basket/defaults":
                 from trade_mcp import countertrend_basket as basket
 
