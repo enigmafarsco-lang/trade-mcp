@@ -1742,3 +1742,42 @@ JS errors: none
 
 همچنین پاراگراف بلند بالای تب اسپایک حذف و به یک خط تبدیل شد:
 «فقط خطوط اسپایک: تیک (mid)، MA1/MA2 و متوسط گرادیان‌شان…».
+
+### ۳۲.۱۶ «انتخاب بازه برای بررسی» و «انتخاب کندل» در حالت سبد هم کار می‌کنند
+
+**شکایت:** در تب سبد این دو دکمه خاکستری/غیرفعال بودند.
+
+**علت:** هر دو در HTML با `disabled` می‌آیند و تنها جای فعال‌شدنشان، مسیر قدیمی موفق
+`/api/replay` بود (`$('selectRange').disabled=false` بعد از `resultData=j`). موتور سبد
+`resultData` را `null` می‌گذارد، پس دکمه‌ها هیچ‌وقت روشن نمی‌شدند. بدتر: خودِ
+`loadSelection`/`finishPick` هم ثانیهٔ کندل را از `resultData.timeframe_seconds`
+می‌خواندند و در حالت سبد با `TypeError` می‌افتادند؛ یعنی حتی اگر دکمه روشن می‌شد،
+انتخاب بازه کار نمی‌کرد.
+
+**رفع:**
+
+1. `chartSecs()` = `(resultData&&resultData.timeframe_seconds)||displaySeconds||60` —
+   هم در `loadSelection` و هم در `finishPick`.
+2. به‌محض این‌که کندل‌ها روی چارت بیایند (`bkEnsureBars`) و در `bkPublish`، هر دو دکمه
+   فعال می‌شوند.
+3. **جدول‌های همان بازه حالا معامله‌های سبد را نشان می‌دهند، نه خروجی یک رانِ دیگر:**
+   `basketRowsHtml(start,end)` فهرست سبدهای داخل بازه را با «سبد #، ورود/خروج خام،
+   قیمت ورود/خروج، خالص، نحوهٔ خروج (تارگت VWAP / استاپ ۶ گام / خروج بازیابی /
+   تایم‌استاپ ۳۰۰)» می‌سازد و هم دیالوگ «انتخاب بازه» و هم پنل «انتخاب کندل» از همان
+   استفاده می‌کنند؛ خط وضعیت هم می‌گوید «N سبد در این بازه». پرچم `basketMode` در
+   مسیر `/api/replay` و موتورها و در `bkPublish` درست ست می‌شود.
+4. جای `j.variants.reduce(...)` در متن‌ها `(j.variants||[])` شد تا در حالت سبد هم
+   crash نکند.
+
+**تست (jsdom، همان صفحهٔ زنده):**
+
+```
+selectRange disabled: false | pickCandle disabled: false
+selectRange click: لغو انتخاب   →  درگ روی چارت
+selectionMeta: 129 کندل · 7,697 quote واقعی · 3 سبد در این بازه
+selection rows: 3   (#59 +$25.15 خروج بازیابی · #60 …)
+pickMeta: ۷ کندل … (jsdom فقط scrollIntoView ندارد) · pick rows: 1
+JS errors: none
+```
+
+و در `tests/basket_ui_smoke.mjs` هم خط `range/candle buttons enabled: true` اضافه شد.

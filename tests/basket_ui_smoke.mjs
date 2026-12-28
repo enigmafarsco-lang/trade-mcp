@@ -107,6 +107,7 @@ try {
   const after = window.__basketDebug();
   console.log('minimap click → selected basket:', after.selected, '| view:', q('JSON.stringify({s:view.start,n:view.count})'));
 } catch (e) { console.log('minimap click failed:', e.message); }
+console.log('range/candle buttons enabled:', !$('selectRange').disabled && !$('pickCandle').disabled, '| labels:', $('selectRange').textContent, '/', $('pickCandle').textContent);
 console.log('canvas arc() calls (trade markers):', drawCalls.arc || 0);
 console.log('JS errors:', errors.length ? errors.slice(0, 5) : 'none');
 process.exit(0);
