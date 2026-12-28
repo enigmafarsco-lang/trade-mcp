@@ -21,6 +21,8 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import calendar
+import csv
 import gzip
 import json
 import math
@@ -54,6 +56,65 @@ def load_points(gold_dir: Path, date_from: str, date_to: str):
     ask = np.asarray(ask_l, dtype=np.float64)
     order = np.argsort(ts, kind="stable")
     return ts[order], bid[order], ask[order]
+
+
+
+def _parse_epoch(text):
+    """Fast epoch parse for 'YYYY-MM-DD HH:MM:SS.fff' / 'YYYYMMDD HH:MM:SS.fff' / dotted variants."""
+    text = text.strip().replace("T", " ")
+    date_part, _, time_part = text.partition(" ")
+    if "-" in date_part:
+        parts = date_part.split("-")
+        y, mo, d = int(parts[0]), int(parts[1]), int(parts[2])
+    elif "." in date_part:
+        parts = date_part.split(".")
+        y, mo, d = int(parts[0]), int(parts[1]), int(parts[2])
+    else:
+        y, mo, d = int(date_part[:4]), int(date_part[4:6]), int(date_part[6:8])
+    hh, mm, ss = time_part.split(":")
+    sec = float(ss)
+    base = calendar.timegm((y, mo, d, int(hh), int(mm), int(sec), 0, 0, 0))
+    return base + (sec - int(sec))
+
+
+def load_points_csv(path, date_from, date_to, clock_offset_seconds=0):
+    """Dukascopy-style tick CSV -> 1s points (last tick per second, like the gold cache).
+
+    Corrected timestamp = raw - clock_offset_seconds (same convention as
+    cross_symbol_tick_candidates_check.py: a UTC+2 file needs +7200).
+    """
+    from datetime import datetime, timezone
+    t0 = int(datetime.fromisoformat(date_from).replace(tzinfo=timezone.utc).timestamp())
+    t1 = int(datetime.fromisoformat(date_to).replace(tzinfo=timezone.utc).timestamp()) + 86400
+    last = {}
+    with open(path, newline="", encoding="utf-8", errors="replace") as fh:
+        reader = csv.reader(fh)
+        header = next(reader, None)
+        if header is None:
+            return (np.empty(0, dtype=np.int64), np.empty(0), np.empty(0))
+        hmap = {h.strip().lower(): i for i, h in enumerate(header)}
+        tcol = next((i for h, i in hmap.items() if "time" in h), 0)
+        bcol = hmap.get("bid", 1)
+        acol = hmap.get("ask", 2)
+        need = max(tcol, bcol, acol)
+        for row in reader:
+            if len(row) <= need:
+                continue
+            try:
+                ts = int(_parse_epoch(row[tcol])) - int(clock_offset_seconds)
+                if ts < t0 or ts >= t1:
+                    continue
+                bid = float(row[bcol])
+                ask = float(row[acol])
+            except (ValueError, IndexError, OverflowError):
+                continue
+            if bid > 0 and ask > 0:
+                last[ts] = (bid, ask)
+    keys = sorted(last)
+    ts = np.asarray(keys, dtype=np.int64)
+    bid = np.asarray([last[k][0] for k in keys], dtype=np.float64)
+    ask = np.asarray([last[k][1] for k in keys], dtype=np.float64)
+    return ts, bid, ask
 
 
 def minute_bars(ts, mid):
@@ -297,6 +358,8 @@ def summarise(episodes):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--gold-dir", default="data/xau_1s_2026-06_12/XAUUSD_duka")
+    ap.add_argument("--candidate-csv", default="")
+    ap.add_argument("--clock-offset-seconds", type=int, default=0)
     ap.add_argument("--from", dest="date_from", default="2026-09-01")
     ap.add_argument("--to", dest="date_to", default="2026-11-30")
     ap.add_argument("--n-list", default="2500,5000")
@@ -309,7 +372,11 @@ def main():
     ap.add_argument("--json", dest="json_out", default="")
     args = ap.parse_args()
 
-    ts, bid, ask = load_points(Path(args.gold_dir), args.date_from, args.date_to)
+    if args.candidate_csv:
+        ts, bid, ask = load_points_csv(Path(args.candidate_csv), args.date_from,
+                                       args.date_to, args.clock_offset_seconds)
+    else:
+        ts, bid, ask = load_points(Path(args.gold_dir), args.date_from, args.date_to)
     mid = (bid + ask) / 2.0
     bars = minute_bars(ts, mid)
     m0, _op0, _H0, _L0, _C0 = bars

@@ -102,3 +102,23 @@ def test_swing_look_changes_availability_delay():
     avH, _ = M.swing_availability(H, L, look=3)
     assert avH[7] == 9.0        # peak at index 4 known 3 bars later
     assert np.isnan(avH[6])
+
+
+def test_load_points_csv_aggregation_and_offset(tmp_path):
+    import calendar as _cal
+    csv_path = tmp_path / "ticks.csv"
+    csv_path.write_text(
+        "DateTime,Bid,Ask,Volume\n"
+        "20231115 00:00:00.050,1.08784,1.08799,1\n"
+        "20231115 00:00:01.100,1.08780,1.08795,1\n"
+        "20231115 00:00:01.900,1.08781,1.08796,1\n"
+        "20231116 00:00:00.050,1.08800,1.08815,1\n",
+        encoding="utf-8",
+    )
+    exp0 = _cal.timegm((2023, 11, 15, 0, 0, 0, 0, 0, 0))
+    ts, bid, ask = M.load_points_csv(csv_path, "2023-11-15", "2023-11-15", 0)
+    assert ts.tolist() == [exp0, exp0 + 1]
+    assert bid[1] == 1.08781  # last tick of the second wins
+    # corrected = raw - offset: offset -3600 shifts stamps +1h, still in range
+    ts2, _, _ = M.load_points_csv(csv_path, "2023-11-15", "2023-11-15", -3600)
+    assert ts2[0] == exp0 + 3600
