@@ -272,6 +272,7 @@ opencode mcp list          # باید trade را connected ببینی
 | [docs/V9-ALIGNED-SLOPE-REPORT-FA.md](docs/V9-ALIGNED-SLOPE-REPORT-FA.md) | جدول کامل ماه‌به‌ماه V9، OOS Pass=False |
 | [docs/V10-PRO-LADDER-PREREG-FA.md](docs/V10-PRO-LADDER-PREREG-FA.md) | پیش‌ثبت سبدسازی هم‌جهت با روند (`9b4274f4…`) |
 | [docs/V10-PRO-LADDER-REPORT-FA.md](docs/V10-PRO-LADDER-REPORT-FA.md) | جدول کامل ماه‌به‌ماه V10 (PRO vs COUNTER)، OOS Pass=False |
+| [docs/FINAL-7M-BASELINE-VS-SLOPE-FA.md](docs/FINAL-7M-BASELINE-VS-SLOPE-FA.md) | **مقایسهٔ نهایی ۷ ماهه: مبنای بهینه V3 در برابر الگوی شیب تند، با همهٔ پارامترها** |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | پروتکل سوکت: دستورها و شکل پیام‌ها |
 
 > **قاعدهٔ همیشگی:** هر اجرا/پژوهش جدید باید **جدول مقایسهٔ ماه‌به‌ماه کامل** (همهٔ ماه‌ها، هر دو بازو، خالص/لگ/سبد/PF/شناور/>48s) برای مبنا و گزینهٔ جدید ارائه دهد — خلاصهٔ IS/OOS به‌تنهایی کافی نیست.
