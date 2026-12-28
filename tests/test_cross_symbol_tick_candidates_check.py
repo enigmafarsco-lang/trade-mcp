@@ -47,3 +47,4 @@ def test_synthetic_lead_is_detected():
     ll = rep["leadlag_corr"]["w10_fh10"]
     assert ll["cand_to_gold"] is not None and ll["cand_to_gold"] > 0.9
     assert rep["goal1_confirmation"]["60"]["base"]["n"] > 100
+    assert rep["early_pullback"]["early_confirmation"]["base_strong"]["fut1200"]["n"] > 50

@@ -4,6 +4,10 @@
 Goal 1 (confirmation): gold moved over horizon H; does the candidate moving
 in the expected direction (same sign for EURUSD/GBPUSD/AUDUSD, opposite for
 DXY/USDxxx) make the gold move more likely to continue?
+Goal 1b (early confirmation, 3m): gold has a strong 20-minute trend; did the
+candidate move meaningfully in the expected direction over the last 3 minutes?
+Goal 1c (pullback): inside a strong gold trend, gold pulls back over 3m; does
+the candidate hold its trend or pull back too - which predicts continuation?
 Goal 2 (seconds lead): candidate spikes over 2/5/10s; does gold react in the
 next 2-60s (same expected direction), especially when gold was quiet during
 the candidate spike (isolated events)? Lead-lag correlations both ways too.
@@ -204,6 +208,53 @@ def analyse(gold: dict[int, float], cand: dict[int, float], expected_sign: int) 
             "threshold_bp": thr * 1e4,
             "all": {str(fh): blk(ev_all, fh) for fh in SPIKE_FH},
             "isolated_gold_quiet": {str(fh): blk(ev_iso, fh) for fh in SPIKE_FH}}
+
+    # Goals 1b/1c: strong 20m gold trend; candidate behaviour over the last
+    # 3 minutes (early confirmation / during a gold pullback). Sampled every
+    # 60s; "strong" = top-quartile |20m gold return|, "meaningful" = at/above
+    # the median absolute 3m return. Outcomes: gold next 5m and 20m.
+    rows = []
+    for t in common:
+        if t % 60:
+            continue
+        g20, g3, c3 = logret(gold, t, 1200), logret(gold, t, 180), logret(cand, t, 180)
+        a5, a20, b = gold.get(t + 300), gold.get(t + 1200), gold.get(t)
+        if None in (g20, g3, c3) or not a5 or not a20 or not b or g20 == 0 or g3 == 0 or c3 == 0:
+            continue
+        rows.append((g20, g3, expected_sign * c3, math.log(a5 / b), math.log(a20 / b)))
+    ep: dict = {}
+    if len(rows) >= 100:
+        thr20 = _pct([abs(r[0]) for r in rows], 0.75)
+        medc3 = _pct([abs(r[2]) for r in rows], 0.50)
+        medg3 = _pct([abs(r[1]) for r in rows], 0.50)
+        strong = [r for r in rows if abs(r[0]) >= thr20]
+
+        def cblk(sub, fi):
+            if not sub:
+                return {"n": 0}
+            return {"n": len(sub),
+                    "cont_rate": sum(1 for r in sub if (r[fi] > 0) == (r[0] > 0)) / len(sub),
+                    "signed_mean_bp": sum(math.copysign(abs(r[fi]), r[0]) for r in sub) / len(sub) * 1e4}
+
+        def pair(sub):
+            return {"fut300": cblk(sub, 3), "fut1200": cblk(sub, 4)}
+
+        def agree(r):
+            return (r[2] > 0) == (r[0] > 0)
+        ep["early_confirmation"] = {
+            "base_strong": pair(strong),
+            "agree_strong_mag": pair([r for r in strong if agree(r) and abs(r[2]) >= medc3]),
+            "agree_weak_mag": pair([r for r in strong if agree(r) and abs(r[2]) < medc3]),
+            "disagree_strong_mag": pair([r for r in strong if not agree(r) and abs(r[2]) >= medc3]),
+            "disagree_weak_mag": pair([r for r in strong if not agree(r) and abs(r[2]) < medc3]),
+        }
+        pb = [r for r in strong if (r[1] > 0) != (r[0] > 0) and abs(r[1]) >= medg3]
+        ep["pullback"] = {
+            "base": pair(pb),
+            "cand_holds_trend": pair([r for r in pb if agree(r)]),
+            "cand_also_pulls_back": pair([r for r in pb if not agree(r)]),
+        }
+    report["early_pullback"] = ep
     return report
 
 
@@ -248,6 +299,16 @@ def main() -> None:
                            f"{v['all'][fh].get('mean_bp', 0):+.2f}bp" for fh in map(str, SPIKE_FH))
         iso_n = v["isolated_gold_quiet"]["2"]["n"]
         print(f"  w={w}s (thr {v['threshold_bp']:.1f}bp) all: {cells} | isolated events: {iso_n}")
+    ep = rep.get("early_pullback") or {}
+    if ep:
+        print("\nGoal 1b - early (3m) confirmation of a strong 20m gold trend:")
+        for k, v in ep.get("early_confirmation", {}).items():
+            f = v["fut1200"]
+            print(f"  {k:<22} fut20m cont {pct(f.get('cont_rate'))} {f.get('signed_mean_bp', 0):+.1f}bp (n={f['n']:,})")
+        print("Goal 1c - pullback behaviour (strong trend, gold counter-move 3m):")
+        for k, v in ep.get("pullback", {}).items():
+            f = v["fut1200"]
+            print(f"  {k:<22} fut20m cont {pct(f.get('cont_rate'))} {f.get('signed_mean_bp', 0):+.1f}bp (n={f['n']:,})")
 
 
 if __name__ == "__main__":
