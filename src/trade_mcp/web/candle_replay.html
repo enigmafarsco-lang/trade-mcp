@@ -1075,6 +1075,16 @@ function bkMoney(n){return money(Number(n||0))}
 function bkAbs(n){const v=Number(n||0);return (v<0?'\u2212':'')+'$'+fmt(Math.abs(v))}
 function bkFmt(n,d=2){return Number.isFinite(Number(n))?Number(n).toFixed(d):'—'}
 const BK_REF={from:'2026-06-01',to:'2026-12-20'};
+function bkRefMap(j){window.__bkRef={};for(const r of (j.reference||[]))window.__bkRef[r.month]=r}
+function bkRefCell(month){const r=(window.__bkRef||{})[month];if(!r)return '—';
+  if(r.status==='match')return '<span style="color:var(--green)">✓ همان سند</span>';
+  if(r.status==='missing')return `<span class="subtle">در سند: ${r.reference.baskets} سبد · ${bkAbs(r.reference.net)}</span>`;
+  if(r.status==='extra')return '<span class="subtle">ماه بیرون از سند</span>';
+  return `<span style="color:var(--red)">✗ سند: ${r.reference.baskets} سبد · ${bkAbs(r.reference.net)}</span>`}
+function bkRefLine(j){const ref=j.reference||[];const inDoc=ref.filter(r=>r.status!=='extra');const ok=inDoc.filter(r=>r.status==='match').length;
+  if(!inDoc.length)return '';
+  const color=ok===inDoc.length?'var(--green)':(ok?'#f5d98f':'var(--red)');
+  return `<div style="margin:0 0 8px;font-size:12px;color:${color}">هم‌خوانی با سند: <b>${ok} از ${inDoc.length} ماه</b>${ok===inDoc.length?' — همین اعداد سند، از دادهٔ خودت':' — ماه‌های ✗ روی فید/بازهٔ دیگری غیر از دادهٔ مرجع (Dukascopy) اجرا شده‌اند'}</div>`}
 function bkDays(a,b){const ms=Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z');return Math.round(ms/86400000)+1}
 function bkCheckWindow(j){const el=$('basketWarn');if(!el)return;const first=j.first_day||'',last=j.last_day||'';const days=(first&&last)?bkDays(first,last):0;const full=first<=BK_REF.from&&last>=BK_REF.to;if(full){el.style.display='none';el.textContent='';return}
   el.style.display='block';
@@ -1088,9 +1098,11 @@ async function bkRun(){const btn=$('basketRun');btn.disabled=true;btn.textConten
   window.__bkResult=j;
   const s=j.summary||{};
   $('basketSummary').innerHTML=`<b>PF ${bkFmt(s.pf,2)}</b> · خالص <b class="${Number(s.net)>=0?'positive':'negative'}">${bkMoney(s.net)}</b> · ${s.baskets} سبد · برد ${bkFmt(s.win_rate,1)}% · سود ناخالص ${bkAbs(s.gross_win)} · ضرر ناخالص ${bkAbs(s.gross_loss)} · میانگین برد ${bkAbs(s.avg_win)} · میانگین ضرر ${bkAbs(s.avg_loss)} · بدترین شناور ${bkAbs(s.worst_mae)} · حداکثر افت ${bkAbs(s.max_drawdown)}`;
-  const m=j.monthly||[];let html='<div class="table-wrap" style="max-height:none"><table><thead><tr><th>ماه</th><th>سبد</th><th>برد٪</th><th>سود ناخالص</th><th>ضرر ناخالص</th><th>خالص</th><th>PF</th><th>حاشیه٪</th><th>میانگین برد</th><th>میانگین ضرر</th><th>بدترین شناور</th><th>میانگین شناور</th><th>بدترین روز</th><th>افت ماه</th></tr></thead><tbody>';
-  for(const row of m){const cl=Number(row.net)>=0?'positive':'negative';html+=`<tr style="cursor:default"><td dir="ltr">${esc(row.month)}</td><td>${row.baskets}</td><td>${bkFmt(row.win_rate,1)}%</td><td class="positive">${bkAbs(row.gross_win)}</td><td class="negative">${bkAbs(row.gross_loss)}</td><td class="${cl}"><b>${bkMoney(row.net)}</b></td><td>${bkFmt(row.pf,2)}</td><td>${bkFmt(row.margin,1)}%</td><td>${bkAbs(row.avg_win)}</td><td>${bkAbs(row.avg_loss)}</td><td>${bkAbs(row.worst_mae)}</td><td>${bkAbs(row.avg_mae)}</td><td>${bkAbs(row.worst_day)}</td><td>${bkAbs(row.max_drawdown)}</td></tr>`}
+  const m=j.monthly||[];let html='<div class="table-wrap" style="max-height:none"><table><thead><tr><th>ماه</th><th>سبد</th><th>برد٪</th><th>سود ناخالص</th><th>ضرر ناخالص</th><th>خالص</th><th>PF</th><th>حاشیه٪</th><th>میانگین برد</th><th>میانگین ضرر</th><th>بدترین شناور</th><th>میانگین شناور</th><th>بدترین روز</th><th>افت ماه</th><th>سند (مرجع)</th></tr></thead><tbody>';
+  for(const row of m){const cl=Number(row.net)>=0?'positive':'negative';html+=`<tr style="cursor:default"><td dir="ltr">${esc(row.month)}</td><td>${row.baskets}</td><td>${bkFmt(row.win_rate,1)}%</td><td class="positive">${bkAbs(row.gross_win)}</td><td class="negative">${bkAbs(row.gross_loss)}</td><td class="${cl}"><b>${bkMoney(row.net)}</b></td><td>${bkFmt(row.pf,2)}</td><td>${bkFmt(row.margin,1)}%</td><td>${bkAbs(row.avg_win)}</td><td>${bkAbs(row.avg_loss)}</td><td>${bkAbs(row.worst_mae)}</td><td>${bkAbs(row.avg_mae)}</td><td>${bkAbs(row.worst_day)}</td><td>${bkAbs(row.max_drawdown)}</td><td>${bkRefCell(row.month)}</td></tr>`}
   html+='</tbody></table></div>';
+  bkRefMap(j);
+  html=bkRefLine(j)+html;
   $('basketMonthly').innerHTML=html;
   const trades=(j.trades||[]).slice().sort((a,b)=>Number(a.mae)-Number(b.mae)).slice(0,10);let wh='<div class="table-wrap" style="max-height:none"><table><thead><tr><th>تاریخ</th><th>ساعت</th><th>جهت</th><th>لگ</th><th>لات</th><th>شناور</th><th>بهترین شناور</th><th>خروج</th><th>خالص</th><th>مدت</th></tr></thead><tbody>';
   for(const t of trades){wh+=`<tr style="cursor:default"><td dir="ltr">${esc(t.date)}</td><td>${t.hour}</td><td>${Number(t.dir)>0?'خرید':'فروش'}</td><td>${t.legs}</td><td>${bkFmt(t.lots,1)}</td><td class="negative">${bkAbs(t.mae)}</td><td>${bkAbs(t.mfe)}</td><td>${esc(t.reason)}</td><td class="${Number(t.pnl)>=0?'positive':'negative'}">${bkMoney(t.pnl)}</td><td>${t.dur}m</td></tr>`}

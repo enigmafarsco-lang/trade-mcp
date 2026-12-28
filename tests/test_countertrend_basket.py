@@ -255,3 +255,20 @@ def test_pure_python_path_matches_numpy(monkeypatch):
     assert [round(t["pnl"], 6) for t in left] == [round(t["pnl"], 6) for t in right]
     assert mod.summary(left) == mod.summary(right)
     assert mod.monthly_table(left) == mod.monthly_table(right)
+
+def test_compare_reference_flags_matches_and_foreign_feeds():
+    from trade_mcp.countertrend_basket import REFERENCE_MONTHS, compare_reference
+
+    june = next(row for row in REFERENCE_MONTHS if row["month"] == "2026-06")
+    perfect = [dict(month=row["month"], baskets=row["baskets"], net=row["net"],
+                    pf=row["pf"], win_rate=row["win_rate"]) for row in REFERENCE_MONTHS]
+    statuses = {row["month"]: row["status"] for row in compare_reference(perfect)}
+    assert set(statuses.values()) == {"match"}
+
+    foreign = [dict(month="2026-06", baskets=31, net=-5402.38, pf=0.243, win_rate=58.1),
+               dict(month="2027-01", baskets=5, net=10.0, pf=1.5, win_rate=60.0)]
+    rows = {row["month"]: row for row in compare_reference(foreign)}
+    assert rows["2026-06"]["status"] == "different"
+    assert rows["2026-06"]["reference"]["baskets"] == june["baskets"]
+    assert rows["2026-07"]["status"] == "missing"
+    assert rows["2027-01"]["status"] == "extra"

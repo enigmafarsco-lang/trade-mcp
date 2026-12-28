@@ -152,6 +152,23 @@ def main() -> int:
     print()
     print_table(report_data["monthly"], total)
     print()
+    reference = [row for row in report_data["reference"] if row["status"] != "extra"]
+    if reference:
+        matched = [row["month"] for row in reference if row["status"] == "match"]
+        print(f"هم‌خوانی با سند: {len(matched)} از {len(reference)} ماه"
+              + (f" ({', '.join(matched)})" if matched else ""))
+        for row in reference:
+            if row["status"] == "match":
+                continue
+            ref = row["reference"] or {}
+            got = row["actual"] or {}
+            if row["status"] == "missing":
+                print(f"  {row['month']}: در اجرا نیست — سند: {ref['baskets']} سبد · {ref['net']:+.2f}")
+            else:
+                print(f"  {row['month']}: اپ {got['baskets']} سبد · {got['net']:+.2f} · PF {got['pf']:.2f}"
+                      f" ≠ سند {ref['baskets']} سبد · {ref['net']:+.2f} · PF {ref['pf']:.2f}"
+                      " → فید یا بازهٔ متفاوت")
+    print()
     print(f"خروج: {report_data['exits']}")
     print(f"لگ: {report_data['legs']}")
     print("سفارش=۰ · ORDERS=0 · ستینگ: بخش ۲۹ (بدون هج)")

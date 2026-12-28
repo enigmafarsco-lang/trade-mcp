@@ -70,6 +70,51 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 }
 
 
+# Month-by-month result of the reference run (docs sections 28 / 32) on the
+# Dukascopy 1-second set (data/xau_1s_2026-06_12, 10,262,805 ticks). The studio
+# uses it to say, month by month, whether the data it just ran on reproduces the
+# document or is a different feed / shorter window.
+REFERENCE_MONTHS: tuple[dict[str, Any], ...] = (
+    dict(month="2026-06", baskets=52, win_rate=84.6, net=319.65, pf=1.072),
+    dict(month="2026-07", baskets=54, win_rate=92.6, net=4115.40, pf=4.736),
+    dict(month="2026-08", baskets=62, win_rate=85.5, net=415.54, pf=1.086),
+    dict(month="2026-09", baskets=58, win_rate=91.4, net=3621.04, pf=2.792),
+    dict(month="2026-10", baskets=62, win_rate=90.3, net=2851.40, pf=2.189),
+    dict(month="2026-11", baskets=37, win_rate=86.5, net=1029.88, pf=1.425),
+    dict(month="2026-12", baskets=32, win_rate=90.6, net=447.25, pf=1.315),
+)
+
+
+def compare_reference(monthly: list[dict[str, Any]], tol: float = 1.0) -> list[dict[str, Any]]:
+    """Month-by-month comparison with the reference run (match / different / missing).
+
+    A month is "match" only when both the basket count and the net P/L agree
+    (net within ``tol`` dollars), i.e. the same feed and the same window.
+    """
+    actual = {row["month"]: row for row in monthly}
+    out: list[dict[str, Any]] = []
+    for reference in REFERENCE_MONTHS:
+        month = reference["month"]
+        row = actual.get(month)
+        if row is None:
+            out.append(dict(month=month, status="missing", reference=reference, actual=None))
+            continue
+        same = (row["baskets"] == reference["baskets"]
+                and abs(float(row["net"]) - float(reference["net"])) <= tol)
+        out.append(dict(
+            month=month, status="match" if same else "different", reference=reference,
+            actual=dict(baskets=row["baskets"], net=float(row["net"]),
+                        pf=row["pf"], win_rate=row["win_rate"]),
+        ))
+    for month in sorted(set(actual) - {item["month"] for item in REFERENCE_MONTHS}):
+        out.append(dict(month=month, status="extra", reference=None,
+                        actual=dict(baskets=actual[month]["baskets"],
+                                    net=float(actual[month]["net"]),
+                                    pf=actual[month]["pf"],
+                                    win_rate=actual[month]["win_rate"])))
+    return out
+
+
 def _settings(settings: dict[str, Any] | None) -> dict[str, Any]:
     merged = dict(DEFAULT_SETTINGS)
     if settings:
@@ -679,4 +724,5 @@ def report(trades: list[dict[str, Any]], settings: dict[str, Any] | None = None)
         exits[trade["reason"]] = exits.get(trade["reason"], 0) + 1
         legs[str(trade["legs"])] = legs.get(str(trade["legs"]), 0) + 1
     return dict(settings=cfg, summary=total, monthly=months, exits=exits,
-                legs=dict(sorted(legs.items(), key=lambda kv: int(kv[0]))))
+                legs=dict(sorted(legs.items(), key=lambda kv: int(kv[0]))),
+                reference=compare_reference(months))
