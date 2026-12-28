@@ -254,3 +254,87 @@ def report(trades: Sequence[dict[str, Any]], ts: Sequence[float],
         },
         "rows": points,
     }
+
+
+def _month_of(ts_value: float) -> str:
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(float(ts_value), tz=timezone.utc).strftime("%Y-%m")
+
+
+def month_relative_features(trades: Sequence[dict[str, Any]], ts: Sequence[float],
+                            bid: Sequence[float], ask: Sequence[float],
+                            params: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Classify every entry by the gradient *relative to its own month*.
+
+    For each basket the average MA2 gradient ``avgG`` at the entry tick is compared with
+    the **monthly average of ``avgG``** (mean over all ticks of that month), and the
+    slope of the average-gradient line gives the direction. So every basket falls into
+    one of four cells:
+
+        g > month mean / g < month mean  ×  slope up / slope down
+
+    plus the plain sign of ``avgG``. Returns the per-trade rows, the monthly means, and
+    the four-cell / eight-cell bucket stats.
+    """
+    p = _norm_params(params)
+    if not len(ts):
+        return {"error": "no ticks", "params": p}
+    ts_list = [float(x) for x in ts]
+    avg, slope = gradient_series(bid, ask, p)
+
+    # monthly mean of avgG over the ticks of that month
+    totals: dict[str, list[float]] = {}
+    for i, t in enumerate(ts_list):
+        v = _value(avg, i)
+        if v is None:
+            continue
+        totals.setdefault(_month_of(t), []).append(v)
+    month_mean = {m: sum(v) / len(v) for m, v in totals.items() if v}
+    # the mean *magnitude* of the gradient in that month, and its standard deviation:
+    # entries almost always sit at an extreme, so comparing |avgG| with the month's
+    # average |avgG| is what actually separates "a big push" from "a small one".
+    month_abs: dict[str, list[float]] = {}
+    for i, t in enumerate(ts_list):
+        v = _value(avg, i)
+        if v is not None:
+            month_abs.setdefault(_month_of(t), []).append(abs(v))
+    month_abs_mean = {m: sum(v) / len(v) for m, v in month_abs.items() if v}
+    month_std = {}
+    for month, values in totals.items():
+        if len(values) > 1:
+            mu = month_mean[month]
+            month_std[month] = (sum((x - mu) ** 2 for x in values) / (len(values) - 1)) ** 0.5
+
+    rows: list[dict[str, Any]] = []
+    for i, trade in enumerate(trades):
+        entry = float(trade.get("entry_ts") or 0.0)
+        idx = bisect_right(ts_list, entry) - 1
+        g = _value(avg, idx)
+        sl = _value(slope, idx) if g is not None else None
+        month = _month_of(entry)
+        mean = month_mean.get(month)
+        rel = None if (g is None or mean is None) else ("above" if g > mean else "below")
+        abs_mean = month_abs_mean.get(month)
+        abs_rel = None if (g is None or abs_mean is None) else (
+            "strong" if abs(g) > abs_mean else "weak")
+        sd = month_std.get(month)
+        z = None if (g is None or not sd) else (g - mean) / sd
+        rows.append({
+            "i": i,
+            "date": trade.get("date"),
+            "month": month,
+            "pnl": float(trade.get("pnl") or 0.0),
+            "grad": None if g is None else round(g, 6),
+            "slope": None if sl is None else round(sl, 6),
+            "month_mean": None if mean is None else round(mean, 6),
+            "rel": rel,
+            "abs_rel": abs_rel,
+            "abs_mean": None if month_abs_mean.get(month) is None else round(month_abs_mean[month], 6),
+            "z": None if z is None else round(z, 3),
+            "sign": None if g is None else ("pos" if g > 0 else "neg"),
+            "slope_sign": None if sl is None else ("up" if sl > 0 else "down"),
+        })
+
+    return {"params": p, "rows": rows,
+            "month_mean": {k: round(v, 6) for k, v in month_mean.items()},
+            "month_abs_mean": {k: round(v, 6) for k, v in month_abs_mean.items()}}

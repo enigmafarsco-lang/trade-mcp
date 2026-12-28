@@ -427,26 +427,6 @@
     <div id="bkGradSummary" class="subtle" style="margin-top:6px;line-height:1.9">آماده — دکمه را بزن.</div>
     <div id="bkGradTable" class="table-wrap" style="margin-top:6px"><div class="empty">—</div></div>
   </div>
-  <div class="group" style="margin-bottom:8px">
-    <div class="group-title">فیلتر علی — لات پویا بر اساس شیب گرادیان MA2</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <label class="field"><span>تعداد گروه (مرتب بر اساس شیب)</span><input id="aliK" type="number" min="2" max="10" step="1" value="5"></label>
-      <label class="field"><span>سقف لات</span><input id="aliMaxLot" type="number" min="0.01" step="0.01" value="0.15"></label>
-      <label class="field"><span>میان‌گیری گرادیان (تیک)</span><input id="aliAvgW" type="number" min="1" max="20000" step="100" value="5000"></label>
-      <label class="field"><span>گروه‌های نگه‌داشته‌شده (از آموزش)</span><input id="aliKeep" type="number" min="1" max="10" step="1" value="2"></label>
-      <label class="field"><span>ماه‌های آموزش (اول سری)</span><input id="aliTrain" type="number" min="1" max="12" step="1" value="2"></label>
-      <label class="field"><span>قاعده</span><select id="aliRule">
-        <option value="quintile">پنجکی: لات از حاشیهٔ گروه، بقیه حذف</option>
-        <option value="monotone">یکنوا: شیب منفی‌تر = لات بیشتر</option>
-      </select></label>
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-      <button id="aliRun" style="flex:1">آموزش فیلتر و تست روی بقیهٔ ماه‌ها</button>
-    </div>
-    <div id="aliSummary" class="subtle" style="margin-top:6px;line-height:1.9">آماده — دکمه را بزن.</div>
-    <div id="aliGroups" class="table-wrap" style="margin-top:6px"><div class="empty">—</div></div>
-    <div id="aliMonthly" class="table-wrap" style="margin-top:8px"><div class="empty">—</div></div>
-  </div>
   <div id="basketPaneHint" class="subtle" style="margin:0 0 6px"></div>
   <div id="basketStatus" class="status" style="margin:6px 0 8px">موتور آماده است — دکمهٔ اجرا را بزن.</div>
   <div id="basketWarn" class="notice" style="display:none;margin:0 0 8px;line-height:1.9"></div>
@@ -1228,54 +1208,6 @@ function aliPF(b){
   if(b.profit_factor==null)return b.pf_infinite?'∞':'—';
   return b.profit_factor>99?'∞':bkFmt(b.profit_factor,2);
 }
-function aliCell3(b){
-  if(!b||!b.n)return '—';
-  return `${b.n} سبد · ${money(b.net)} · ${bkFmt(b.win_rate,1)}٪ · میانگین ${bkAbs(b.avg)} · PF ${aliPF(b)}`;
-}
-function renderAliTrain(j){
-  const cfg=j.config||{}, cells=j.cells||[], basket=j.basket||{};
-  const grows=cells.map(c=>`<tr style="${c.kept===false?'opacity:.5':''}"><td>گروه ${c.group} · ${bkFmt(c.slope_from,5)} → ${bkFmt(c.slope_to,5)}</td>
-    <td>${c.n}</td><td>${bkFmt(c.win_rate,1)}٪</td><td class="${c.net>=0?'positive':'negative'}">${money(c.net)}</td>
-    <td>${bkAbs(c.avg)}</td><td>${c.lot>0?bkFmt(c.lot,2):'<b style="color:var(--red)">حذف</b>'}</td></tr>`).join('');
-  $('aliGroups').innerHTML=`<div class="subtle" style="margin-bottom:4px">آموزش روی ${cfg.train_count} ماه اول (${(j.train_months||[]).join(', ')}) · تست روی ${(j.test_months||[]).length} ماه بعد</div>`
-    +`<table><thead><tr><th>گروه (شیب گرادیان · آموزش)</th><th>سبد</th><th>برد٪</th><th>خالص</th><th>میانگین</th><th>لات</th></tr></thead><tbody>${grows||'<tr><td colspan="6">—</td></tr>'}</tbody></table>`;
-  let rows='';
-  for(const m of (j.monthly||[])){
-    const phase=m.phase==='train'?'آموزش':'<b style="color:#f5d98f">تست</b>';
-    rows+=`<tr><td>${m.month}</td><td>${phase}</td><td>${aliCell3(m.base)}</td><td>${aliCell3(m.fixed)}</td><td>${aliCell3(m.var)}</td></tr>`;
-  }
-  const ph=j.phases||{};
-  for(const [key,label] of [['train','جمع آموزش'],['test','<b>جمع تست</b>']]){
-    const p=ph[key]; if(!p)continue;
-    rows+=`<tr style="font-weight:600"><td colspan="2">${label}</td><td>${aliCell3(p.base)}</td><td>${aliCell3(p.fixed)}</td><td>${aliCell3(p.var)}</td></tr>`;
-  }
-  const t=j.total||{}; 
-  if(t.base){
-    rows+=`<tr style="font-weight:700"><td colspan="2">کل</td><td>${aliCell3(t.base)}</td><td>${aliCell3(t.fixed)}</td><td>${aliCell3(t.var)}</td></tr>`;
-    rows+=`<tr class="subtle"><td colspan="2">افت / حذف</td><td>${bkAbs(t.base.drawdown)}</td><td>${bkAbs(t.fixed.drawdown)}</td><td>${bkAbs(t.var.drawdown)} / ${t.var.dropped||0} سبد · میانگین لات ${bkFmt(t.var.avg_lot||0,2)}</td></tr>`;
-  }
-  $('aliMonthly').innerHTML=`<table><thead><tr><th>ماه</th><th>فاز</th><th>بدون فیلتر · لات ۰٫۱</th><th>فیلتر · لات ثابت ۰٫۱</th><th>فیلتر · لات متغیر</th></tr></thead><tbody>${rows}</tbody></table>`;
-  $('aliSummary').innerHTML=`قاعده <b>${cfg.rule==='monotone'?'یکنوا':'پنجکی'}</b> · آموزش ${(j.train_months||[]).join('، ')} · `
-    +`تست ${(j.test_months||[]).length} ماه · ${basket.baskets||0} سبد پایه · سقف لات ${bkFmt(cfg.max_lot,2)} · نگه‌داشتن ${cfg.keep||0} گروه از ${cells.length}`;
-}
-async function aliRun(){const btn=$('aliRun');btn.disabled=true;const _l=btn.textContent;btn.textContent='در حال آموزش و تست…';
-  try{
-    const body={settings:bkSettings(),from:$('bkFrom').value||null,to:$('bkTo').value||null,
-      source:$('bkSource')?$('bkSource').value:'auto',
-      grad:{ma2_n:Number($('bkGradMa2').value)||1000,g2_n:Number($('bkGradG2').value)||4,
-            ga2_w:Number($('aliAvgW').value)||5000,slope_n:Number($('bkGradSlope').value)||100},
-      ali:{k:Number($('aliK').value)||5,max_lot:Number($('aliMaxLot').value)||0.15,
-           keep:Number($('aliKeep').value)||2,train_count:Number($('aliTrain').value)||2,
-           rule:$('aliRule').value}};
-    delete body.settings.from;delete body.settings.to;
-    const r=await fetch('/api/ali-filter',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),j=await r.json();
-    if(!r.ok)throw Error(j.error||'اجرای فیلتر ناموفق بود');
-    renderAliTrain(j);
-    $('basketStatus').className='status state-ok';
-    $('basketStatus').textContent=`فیلتر روی ${(j.train_months||[]).join('، ')} آموزش دید و روی ${(j.test_months||[]).length} ماه بعد تست شد — جدول پایین.`;
-  }catch(e){$('aliSummary').textContent='خطا: '+e.message}
-  finally{btn.disabled=false;btn.textContent=_l}
-}
 async function bkGradient(){const btn=$('bkGradRun');btn.disabled=true;const _l=btn.textContent;btn.textContent='در حال تحلیل…';
   try{
     const body={settings:bkSettings(),from:$('bkFrom').value||null,to:$('bkTo').value||null,
@@ -1330,7 +1262,6 @@ setTimeout(()=>{const off=bkAllOffAtStart();
 setTimeout(bkLoadDefaults,600);
 if($('basketRun'))$('basketRun').onclick=bkRun;
 if($('bkGradRun'))$('bkGradRun').onclick=bkGradient;
-if($('aliRun'))$('aliRun').onclick=aliRun;
 if($('basketReset'))$('basketReset').onclick=bkReset;
 document.querySelectorAll('.tab-btn').forEach(b=>{b.onclick=()=>{
   document.querySelectorAll('.tab-btn').forEach(x=>x.classList.toggle('active',x===b));

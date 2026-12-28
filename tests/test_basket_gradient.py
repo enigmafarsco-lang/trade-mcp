@@ -74,3 +74,18 @@ def test_params_are_clamped_and_slope_defaults():
     p = bg._norm_params({"ma2_n": 0, "g2_n": -3, "ga2_w": 5000, "slope_n": 0})
     assert p["ma2_n"] == 1 and p["g2_n"] == 1 and p["ga2_w"] == 5000
     assert p["slope_n"] == 500   # ga2_w // 10 when not given
+
+
+def test_month_relative_buckets_split_on_abs_and_sign():
+    ts, bid, ask = _series(4000, 500, 0.002)
+    trades = [{"entry_ts": ts[i], "pnl": 10.0 if k % 2 else -10.0, "date": "2026-11-01"}
+              for k, i in enumerate((900, 1300, 1700, 2100, 2500, 2900, 3300, 3700))]
+    res = bg.month_relative_features(trades, ts, bid, ask,
+                                     {"ma2_n": 60, "g2_n": 4, "ga2_w": 150, "slope_n": 30})
+    assert res["rows"]
+    for row in res["rows"]:
+        assert row["sign"] in ("pos", "neg")
+        assert row["abs_rel"] in ("strong", "weak")
+        assert row["slope_sign"] in ("up", "down")
+        assert row["month_mean"] is not None
+    assert len(res["month_mean"]) == 1          # the whole series is one month
