@@ -59,3 +59,46 @@ def test_run_combo_short_episode_triggers():
     eps = M.run_combo(ts, bid, ask, mid, bars, ga_pt, -1, min_leg_bp=5.0)
     assert eps, "short run must find episodes in a downtrend"
     assert all(e["sign"] == -1 for e in eps)
+
+
+def test_wilder_adx_high_in_trend():
+    rng = np.random.default_rng(3)
+    n = 2000
+    C = 100.0 + np.cumsum(rng.normal(0.05, 0.5, n))
+    H = C + np.abs(rng.normal(0, 0.3, n))
+    L = C - np.abs(rng.normal(0, 0.3, n))
+    adx = M.wilder_adx(H, L, C, period=14)
+    assert np.nanmax(adx[-200:]) > 25.0
+
+
+def _synthetic_downtrend():
+    rng = np.random.default_rng(7)
+    n_min = 3000
+    price = 4000.0 - np.cumsum(np.abs(rng.normal(0, 0.6, n_min)) + 0.15) \
+        + np.cumsum(rng.normal(0, 0.4, n_min))
+    ts, mid = [], []
+    for i, p in enumerate(price):
+        ts += [i * 60, i * 60 + 30]
+        mid += [p, p + 0.3]
+    ts = np.array(ts, dtype=np.int64)
+    mid = np.array(mid)
+    return ts, mid - 0.2, mid + 0.2, mid
+
+
+def test_adx_gate_blocks_all_outcomes():
+    ts, bid, ask, mid = _synthetic_downtrend()
+    bars = M.minute_bars(ts, mid)
+    ga_pt = np.full(len(bars[1]), -1.0)
+    adx_zero = np.zeros(len(bars[1]))
+    eps = M.run_combo(ts, bid, ask, mid, bars, ga_pt, -1, min_leg_bp=5.0,
+                      adx_arr=adx_zero, adx_min=25.0)
+    assert eps
+    assert all(not e["outcomes"] for e in eps)
+
+
+def test_swing_look_changes_availability_delay():
+    H = np.array([1.0, 2.0, 3.0, 4.0, 9.0, 5.0, 3.0, 2.0, 2.0, 2.0, 2.0, 2.0])
+    L = np.full_like(H, 0.5)
+    avH, _ = M.swing_availability(H, L, look=3)
+    assert avH[7] == 9.0        # peak at index 4 known 3 bars later
+    assert np.isnan(avH[6])

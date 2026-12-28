@@ -114,7 +114,52 @@ def compute_ga(mid, n_ma, g_lag, ga_win):
     return ga
 
 
-def run_combo(ts, bid, ask, mid, bars, ga_pt, sign, min_leg_bp=10.0, timeout_min=180):
+
+def wilder_adx(H, L, C, period=14):
+    """Wilder ADX on minute bars; NaN-gap minutes filled flat at previous close."""
+    n = len(C)
+    adx = np.full(n, np.nan)
+    Hf, Lf, Cf = H.copy(), L.copy(), C.copy()
+    last = np.nan
+    for i in range(n):
+        if np.isfinite(Cf[i]):
+            last = Cf[i]
+        elif np.isfinite(last):
+            Cf[i] = last
+            Hf[i] = last
+            Lf[i] = last
+    if not np.isfinite(Cf).any():
+        return adx
+    up = Hf[1:] - Hf[:-1]
+    dn = Lf[:-1] - Lf[1:]
+    plus_dm = np.where((up > dn) & (up > 0), up, 0.0)
+    minus_dm = np.where((dn > up) & (dn > 0), dn, 0.0)
+    tr = np.maximum(Hf[1:] - Lf[1:],
+                    np.maximum(np.abs(Hf[1:] - Cf[:-1]), np.abs(Lf[1:] - Cf[:-1])))
+
+    def wilder(x):
+        out = np.full(len(x), np.nan)
+        if len(x) >= period:
+            out[period - 1] = np.nanmean(x[:period])
+            for i in range(period, len(x)):
+                out[i] = (out[i - 1] * (period - 1) + x[i]) / period
+        return out
+
+    str_ = wilder(tr)
+    sp = wilder(plus_dm)
+    sm = wilder(minus_dm)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        pdi = 100.0 * sp / str_
+        mdi = 100.0 * sm / str_
+        dx = 100.0 * np.abs(pdi - mdi) / (pdi + mdi)
+    dx = np.where(np.isfinite(dx), dx, 0.0)
+    adx_w = wilder(dx)  # index k corresponds to bar k+1
+    adx[1:] = adx_w
+    return adx
+
+
+def run_combo(ts, bid, ask, mid, bars, ga_pt, sign, min_leg_bp=10.0, timeout_min=180,
+              swing_look=2, adx_arr=None, adx_min=0.0, disp3_min_bp=0.0):
     """One oriented run (sign=+1 long logic on oriented prices)."""
     m0, O0, H0, L0, C0 = bars
     if sign > 0:
@@ -125,7 +170,7 @@ def run_combo(ts, bid, ask, mid, bars, ga_pt, sign, min_leg_bp=10.0, timeout_min
         _op, H, L, C = -O0, -L0, -H0, -C0
         ga = -ga_pt
     n = len(C)
-    availH, availL = swing_availability(H, L, look=2)
+    availH, availL = swing_availability(H, L, look=swing_look)
     minute_end = (m0 + np.arange(n) + 1) * 60
 
     def outcome(i, horizon):
@@ -141,6 +186,19 @@ def run_combo(ts, bid, ask, mid, bars, ga_pt, sign, min_leg_bp=10.0, timeout_min
             pnl = math.log(bid[ei] / ask[xi]) * 1e4
         pnl_mid = sign * math.log(mid[xi] / mid[ei]) * 1e4
         return (pnl, pnl_mid)
+
+
+    def passes(i, use_disp):
+        if adx_arr is not None and adx_min > 0:
+            a = adx_arr[i]
+            if not np.isfinite(a) or a < adx_min:
+                return False
+        if use_disp and disp3_min_bp > 0:
+            if i < 3 or not np.isfinite(C[i - 3]) or C[i - 3] == 0:
+                return False
+            if (C[i] - C[i - 3]) / abs(C[i - 3]) * 1e4 < disp3_min_bp:
+                return False
+        return True
 
     episodes = []
     last_sh = (np.nan, -1)  # value, center index
@@ -159,17 +217,18 @@ def run_combo(ts, bid, ask, mid, bars, ga_pt, sign, min_leg_bp=10.0, timeout_min
         ga_at_pb = float(ga[i]) if np.isfinite(ga[i]) else 0.0
         rec = {"sign": sign, "pb_start_min": int(m0 + i),
                "outcomes": {}}
-        oc = outcome(i, 1200), outcome(i, 3600)
-        if oc[0] and oc[1]:
-            rec["outcomes"]["pullback_start"] = {"1200": oc[0], "3600": oc[1]}
+        if passes(i, use_disp=False):
+            oc = outcome(i, 1200), outcome(i, 3600)
+            if oc[0] and oc[1]:
+                rec["outcomes"]["pullback_start"] = {"1200": oc[0], "3600": oc[1]}
         state = "pullback"
 
     i = 0
     while i < n:
         if not np.isnan(availH[i]):
-            last_sh = (float(availH[i]), i - 2)
+            last_sh = (float(availH[i]), i - swing_look)
         if not np.isnan(availL[i]):
-            last_sl = (float(availL[i]), i - 2)
+            last_sl = (float(availL[i]), i - swing_look)
         if np.isnan(C[i]) or np.isnan(ga[i]):
             i += 1
             continue
@@ -185,16 +244,17 @@ def run_combo(ts, bid, ask, mid, bars, ga_pt, sign, min_leg_bp=10.0, timeout_min
         # pullback state
         leg = TH - TL
         pb_low = min(pb_low, L[i]) if np.isfinite(L[i]) else pb_low
-        if np.isfinite(availH[i]) and availH[i] < TH and (i - 2) > pb_start:
+        if np.isfinite(availH[i]) and availH[i] < TH and (i - swing_look) > pb_start:
             minor_high = float(availH[i])
         invalid = (C[i] < TL) or (ga[i] <= 0)
         timeout = (i - pb_start) > timeout_min
         if not invalid and not timeout:
-            if np.isfinite(minor_high) and C[i] > minor_high and "internal" not in rec["outcomes"]:
+            if np.isfinite(minor_high) and C[i] > minor_high and "internal" not in rec["outcomes"] \
+                    and passes(i, use_disp=True):
                 oc = outcome(i, 1200), outcome(i, 3600)
                 if oc[0] and oc[1]:
                     rec["outcomes"]["internal"] = {"1200": oc[0], "3600": oc[1]}
-            if C[i] > TH:
+            if C[i] > TH and passes(i, use_disp=True):
                 oc = outcome(i, 1200), outcome(i, 3600)
                 if oc[0] and oc[1]:
                     rec["outcomes"]["external"] = {"1200": oc[0], "3600": oc[1]}
@@ -243,13 +303,17 @@ def main():
     ap.add_argument("--ga-list", default="1000,3000")
     ap.add_argument("--g-lag", type=int, default=4)
     ap.add_argument("--min-leg-bp", type=float, default=10.0)
+    ap.add_argument("--swing-look", type=int, default=2)
+    ap.add_argument("--adx-min", type=float, default=0.0)
+    ap.add_argument("--disp3-min-bp", type=float, default=0.0)
     ap.add_argument("--json", dest="json_out", default="")
     args = ap.parse_args()
 
     ts, bid, ask = load_points(Path(args.gold_dir), args.date_from, args.date_to)
     mid = (bid + ask) / 2.0
     bars = minute_bars(ts, mid)
-    m0 = bars[0]
+    m0, _op0, _H0, _L0, _C0 = bars
+    adx_arr = wilder_adx(_H0, _L0, _C0, period=14) if args.adx_min > 0 else None
     minute_end = (m0 + np.arange(len(bars[1])) + 1) * 60
     print(f"points={len(ts):,} minutes={len(bars[1]):,} {args.date_from}..{args.date_to}")
 
@@ -272,7 +336,9 @@ def main():
             ga_min = np.where(idx >= 0, ga_pt[np.clip(idx, 0, len(mid) - 1)], np.nan)
             eps = []
             for sign in (+1, -1):
-                eps += run_combo(ts, bid, ask, mid, bars, ga_min, sign, args.min_leg_bp)
+                eps += run_combo(ts, bid, ask, mid, bars, ga_min, sign, args.min_leg_bp,
+                           swing_look=args.swing_look, adx_arr=adx_arr,
+                           adx_min=args.adx_min, disp3_min_bp=args.disp3_min_bp)
             key = f"N{n_ma}_Ga{ga_win}"
             report[key] = summarise(eps)
             print(f"\n{key} G={gl}: episodes={report[key]['episodes']} "

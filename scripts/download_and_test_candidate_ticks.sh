@@ -78,9 +78,22 @@ for spec in "${SPECS[@]}"; do
     csv="$(find "$symdir" -name '*.csv' -type f | head -1)"
     if [ -z "$csv" ]; then echo "NO CSV found for $sym in $symdir" | tee -a "$RESULTS"; continue; fi
     echo "CSV: $csv"
+    # --- clock alignment scan: find feed time shift vs gold, then apply it ---
+    align_out="$(python3 scripts/cross_symbol_tick_candidates_check.py \
+      --gold-dir "$GOLD_DIR" --from 2026-08-01 --to 2026-08-31 \
+      --candidate-csv "$csv" --expected-sign "$sign" --label "$sym" \
+      --alignment-scan 2>&1)"
+    echo "$align_out" | tee -a "$RESULTS"
+    offset="$(printf '%s\n' "$align_out" | grep -m1 -- '-> --clock-offset-seconds' \
+      | sed -E 's/.*--clock-offset-seconds ([+-][0-9]+).*/\1/')"
+    case "$offset" in
+      ''|*[!0-9+-]*) offset=0 ;;
+    esac
+    echo "Applied clock offset for $sym: $offset seconds" | tee -a "$RESULTS"
     python3 scripts/cross_symbol_tick_candidates_check.py \
       --gold-dir "$GOLD_DIR" --from 2026-08-01 --to 2026-08-31 \
       --candidate-csv "$csv" --expected-sign "$sign" --label "$sym" \
+      --clock-offset-seconds "$offset" \
       --json "$DL_DIR/${sym}_2026-08.json" 2>&1 | tee -a "$RESULTS"
   fi
 done
