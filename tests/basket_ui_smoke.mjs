@@ -45,17 +45,22 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 await wait(2500);
 
 const $ = id => window.document.getElementById(id);
-// 1) open the basket tab the way a user does
-const tab = [...window.document.querySelectorAll('.tab-btn')].find(b => b.dataset.tab === 'paneBasket');
-tab.onclick();
-console.log('basket pane active:', $('paneBasket').classList.contains('active'));
+const openTab = name => {
+  const btn = [...window.document.querySelectorAll('.tab-btn')].find(b => b.dataset.tab === name);
+  btn.onclick();
+  return $(name).classList.contains('active');
+};
+// 1) nothing but the basket engine may be on by default
+await wait(1500);  // the startup sweep runs 400ms after load
+const checkedMotors = [...window.document.querySelectorAll('input[id^="mtr_"][id$="_on"]')].filter(el => el.checked);
+const checkedSections = ['ctEnabled', 'ctEnabledSp', 'ctEnabledSm', 'ctEnabledCr', 'ctEnabledCf']
+  .filter(id => $(id) && $(id).checked);
+console.log('motors on after load:', checkedMotors.length, '| sections on after load:', checkedSections.length);
+console.log('basket tab opens:', openTab('paneBasket'));
 console.log('isolate default:', $('bkIsolate').checked, '| source select:', $('bkSource').value);
 
-// 2) turn some other sections on (like the user's page) then press «معامله»
-$('ctEnabledCr').checked = true;
-if ($('ctEnabledCr').onchange) $('ctEnabledCr').onchange();
-console.log('cross enabled before:', $('ctEnabledCr').checked);
-
+// 2) the reported bug: press «معامله» while on another tab with nothing enabled
+console.log('spike tab opens:', openTab('paneSpike'));
 $('run').onclick();
 const t0 = Date.now();
 while (Date.now() - t0 < 240000) {

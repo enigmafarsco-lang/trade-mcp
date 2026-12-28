@@ -419,6 +419,7 @@
       <label class="field"><span>آستانهٔ بازیابی ($)</span><input id="bkRecover" type="number" step="10" value="-100"></label>
     </div>
   </div>
+  <div id="basketPaneHint" class="subtle" style="margin:0 0 6px"></div>
   <div id="basketStatus" class="status" style="margin:6px 0 8px">موتور آماده است — دکمهٔ اجرا را بزن.</div>
   <div id="basketWarn" class="notice" style="display:none;margin:0 0 8px;line-height:1.9"></div>
   <div id="basketSummary" style="margin:0 0 8px;padding:8px 10px;border:1px solid #23314a;border-radius:8px;background:#0b1221;font-size:13px;line-height:1.9">—</div>
@@ -1154,6 +1155,18 @@ async function bkRun(){const btn=$('basketRun');if(bkIsolateOn())bkDisableOthers
   bkPublish(j);
   $('basketStatus').textContent='اجرا کامل شد — خلاصه در نوار بالای چارت و فهرست معامله‌ها هم مال همین موتور است. برای هم‌سانی با جدول سند، بازه را ۲۰۲۶-۰۶-۰۱ تا ۲۰۲۶-۱۲-۲۰ بگذار.';$('basketStatus').className='status state-ok';
 }catch(e){$('basketStatus').textContent='خطا: '+e.message;$('basketStatus').className='status state-error'}finally{btn.disabled=false;btn.textContent=_label||'اجرای موتور سبد خلاف‌روند'}}
+function bkAllOffAtStart(){
+  let off=0;
+  for(const id of ['ctEnabled','ctEnabledSp','ctEnabledSm','ctEnabledCr','ctEnabledCf']){
+    const el=$(id);if(el&&el.checked){el.checked=false;if(el.onchange)el.onchange();off++}}
+  document.querySelectorAll('input[id^="mtr_"][id$="_on"]').forEach(el=>{
+    if(el.checked){el.checked=false;if(el.onchange)el.onchange();if(el.onclick)el.onclick();off++}});
+  return off;
+}
+setTimeout(()=>{const off=bkAllOffAtStart();
+  if(off&&$('basketStatus')&&$('basketPaneHint')){
+    $('basketPaneHint').textContent=`${off} موتور/بخش دیگر خاموش شد — پیش‌فرض استودیو: فقط موتور سبد خلاف‌روند روشن است.`;
+  }},400);
 setTimeout(bkLoadDefaults,600);
 if($('basketRun'))$('basketRun').onclick=bkRun;
 if($('basketReset'))$('basketReset').onclick=bkReset;
@@ -1397,7 +1410,12 @@ function cfarDiagShow(j){
   const el=$('cfarDiag');el.innerHTML=L.join('<br>');el.style.display='block';
   $('cfarDiagApply').onclick=()=>{$('ctDiffEntry').value=sugE;$('ctDiffExit').value=sugX;cfarDiagClear();setStatus('آستانه‌های پیشنهادی اعمال شد — برای اجرا «معامله» را بزن','state-ok')};
 }
-$('run').onclick=async()=>{if(!statusData)return;if(document.querySelector('#paneBasket.active')){bkRun();return}if(document.querySelector('#paneMotors.active')){runMotors();legacyReplayForChart();return}if(!$('ctEnabled').checked&&!$('ctEnabledSp').checked&&!$('ctEnabledSm').checked&&!$('ctEnabledCr').checked&&!$('ctEnabledCf').checked){if(typeof MOTOR_DEFS!=='undefined'&&MOTOR_DEFS.some(m=>{const _e=$('mtr_'+m.id+'_on');return _e&&_e.checked})){runMotors();legacyReplayForChart();return}setStatus('اول یکی از بخش‌های معامله (تیکی / سرعتی / هم‌جهت / کراس / CFAR) را فعال کن تا معامله اجرا شود.','state-error');return}const btn=$('run');btn.disabled=true;btn.textContent='در حال انجام معامله…';cfarDiagClear();setStatus('در حال اجرای معامله روی جریان تیک ثانیه — همهٔ تیک‌ها، بدون محدودیت کندل/ساعت…');try{const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings())}),j=await r.json();if(!r.ok)throw Error(j.error);resultData=j;historySeams=j.seams||historySeams;refreshStaleNote();$('selectRange').disabled=false;$('pickCandle').disabled=false;setSelectionMode(false);activeVariant=j.variants[0]?.key||null;selectedTrade=null;if(!chartBars.length){view.start=0;view.count=Math.min(350,j.candles.length)}else{view.count=Math.max(20,Math.min(view.count,Math.max(20,j.candles.length)));view.start=Math.max(0,Math.min(view.start,Math.max(0,j.candles.length-view.count)))}try{await ensureDisplayBars()}catch(e){}render();if($('chartTf').value!==j.timeframe&&chartBars.length){view.start=Math.max(0,chartBars.length-view.count);render()}if(!j.cfar_tick_mode){setStatus('⚠ نسخهٔ سرور قدیمی است و حالت معامله روی تیک را نمی‌شناسد — سرور را با دستور جدید متوقف و دوباره اجرا کن، صفحه را تازه (Ctrl+F5) کن و دوباره «معامله روی تیک» را بزن.','state-error');return}const _stLabels=[['tick','تیک'],['speed','سرعتی'],['same','هم‌جهت'],['cross','کراس'],['cfar','CFAR']].filter(x=>j.streams&&j.streams[x[0]]).map(x=>x[1]);setStatus(`${j.filename} · ${j.candles.length.toLocaleString('en')} کندل · ${j.variants[0].trades.length.toLocaleString('en')} معامله (${_stLabels.join('، ')||'بخش‌های فعال'}) · سفارش=۰`,'state-ok');if(j.cfar_diag&&!j.variants.reduce((a,v)=>a+v.summary.trades,0)){cfarDiagShow(j)}refreshPickPanel();refreshSelectionDialog()}catch(e){setStatus(e.message,'state-error')}finally{btn.disabled=false;btn.textContent='معامله'}};
+$('run').onclick=async()=>{if(!statusData)return;if(document.querySelector('#paneBasket.active')){bkRun();return}
+  const _secOn=['ctEnabled','ctEnabledSp','ctEnabledSm','ctEnabledCr','ctEnabledCf'].some(id=>{const el=$(id);return el&&el.checked});
+  const _motOn=(typeof MOTOR_DEFS!=='undefined')&&MOTOR_DEFS.some(m=>{const _e=$('mtr_'+m.id+'_on');return _e&&_e.checked});
+  if(document.querySelector('#paneMotors.active')&&_motOn){runMotors();legacyReplayForChart();return}
+  if(!_secOn&&!_motOn){setStatus('هیچ موتور و بخشی روشن نیست — موتور سبد خلاف‌روند (تنها موتور پیش‌فرض) اجرا شد و اعداد/جدول‌ها مال همان است.','state-ok');bkRun();return}
+  if(!_secOn){runMotors();legacyReplayForChart();return}const btn=$('run');btn.disabled=true;btn.textContent='در حال انجام معامله…';cfarDiagClear();setStatus('در حال اجرای معامله روی جریان تیک ثانیه — همهٔ تیک‌ها، بدون محدودیت کندل/ساعت…');try{const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings())}),j=await r.json();if(!r.ok)throw Error(j.error);resultData=j;historySeams=j.seams||historySeams;refreshStaleNote();$('selectRange').disabled=false;$('pickCandle').disabled=false;setSelectionMode(false);activeVariant=j.variants[0]?.key||null;selectedTrade=null;if(!chartBars.length){view.start=0;view.count=Math.min(350,j.candles.length)}else{view.count=Math.max(20,Math.min(view.count,Math.max(20,j.candles.length)));view.start=Math.max(0,Math.min(view.start,Math.max(0,j.candles.length-view.count)))}try{await ensureDisplayBars()}catch(e){}render();if($('chartTf').value!==j.timeframe&&chartBars.length){view.start=Math.max(0,chartBars.length-view.count);render()}if(!j.cfar_tick_mode){setStatus('⚠ نسخهٔ سرور قدیمی است و حالت معامله روی تیک را نمی‌شناسد — سرور را با دستور جدید متوقف و دوباره اجرا کن، صفحه را تازه (Ctrl+F5) کن و دوباره «معامله روی تیک» را بزن.','state-error');return}const _stLabels=[['tick','تیک'],['speed','سرعتی'],['same','هم‌جهت'],['cross','کراس'],['cfar','CFAR']].filter(x=>j.streams&&j.streams[x[0]]).map(x=>x[1]);setStatus(`${j.filename} · ${j.candles.length.toLocaleString('en')} کندل · ${j.variants[0].trades.length.toLocaleString('en')} معامله (${_stLabels.join('، ')||'بخش‌های فعال'}) · سفارش=۰`,'state-ok');if(j.cfar_diag&&!j.variants.reduce((a,v)=>a+v.summary.trades,0)){cfarDiagShow(j)}refreshPickPanel();refreshSelectionDialog()}catch(e){setStatus(e.message,'state-error')}finally{btn.disabled=false;btn.textContent='معامله'}};
 $('timeframe').onchange=()=>{if(resultData)refreshStaleNote()}
 $('chartTf').onchange=async()=>{if(!resultData)return;try{await ensureDisplayBars();view.start=Math.max(0,Math.min(view.start,Math.max(0,chartBars.length-1)));render()}catch(e){setStatus(e.message,'state-error')}};$('resetZoom').onclick=()=>{if(!chartBars.length)return;view.count=Math.min(350,chartBars.length);view.start=Math.max(0,chartBars.length-view.count);draw()};
 let reportData=null,reportText='';
@@ -1696,7 +1714,7 @@ function renderMotorCards(){
   $('motorCards').innerHTML=MOTOR_DEFS.map(m=>`
    <div id="mtr_card_${m.id}" class="group" style="margin-top:6px">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <label style="display:inline-flex;gap:6px;align-items:center;font-weight:700"><input type="checkbox" id="mtr_${m.id}_on" ${m.enabled?'checked':''} style="width:auto"> ${m.name}</label>
+      <label style="display:inline-flex;gap:6px;align-items:center;font-weight:700"><input type="checkbox" id="mtr_${m.id}_on" style="width:auto"> ${m.name}</label>
       <label class="subtle">اولویت اجرا <input id="mtr_${m.id}_pri" type="number" min="1" step="1" value="${m.priority}" style="width:56px"></label>
       <span class="subtle">نوع: ${m.type}</span>
       <button type="button" id="mtr_${m.id}_show" style="padding:4px 10px">نمایش معاملات روی چارت</button>
