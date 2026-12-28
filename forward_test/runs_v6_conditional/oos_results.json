@@ -1,0 +1,131 @@
+{
+ "hash": "2b6f738042783b55d76288300f8d47bf1bdaf8d6c99621970e3ff78ef41104f3",
+ "results": {
+  "STEP_15": {
+   "pass": false,
+   "arms": {
+    "A": {
+     "n_baskets": 144,
+     "n_legs": 271,
+     "legs_per_basket": 1.882,
+     "net_usd": 841.56,
+     "pf_legs": 1.65,
+     "worst_floating_open": -1953.52,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 55,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-10",
+       "net_usd": 297.97,
+       "n_legs": 87
+      },
+      {
+       "month": "2026-11",
+       "net_usd": 321.64,
+       "n_legs": 97
+      },
+      {
+       "month": "2026-12",
+       "net_usd": 221.95,
+       "n_legs": 87
+      }
+     ]
+    },
+    "B": {
+     "n_baskets": 150,
+     "n_legs": 279,
+     "legs_per_basket": 1.86,
+     "net_usd": -781.14,
+     "pf_legs": 0.69,
+     "worst_floating_open": -1957.85,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 1,
+     "n_pyramid_legs": 57,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-10",
+       "net_usd": 271.36,
+       "n_legs": 88
+      },
+      {
+       "month": "2026-11",
+       "net_usd": -1202.77,
+       "n_legs": 105
+      },
+      {
+       "month": "2026-12",
+       "net_usd": 150.33,
+       "n_legs": 86
+      }
+     ]
+    }
+   }
+  },
+  "STEP_0": {
+   "pass": false,
+   "arms": {
+    "A": {
+     "n_baskets": 148,
+     "n_legs": 220,
+     "legs_per_basket": 1.486,
+     "net_usd": 859.7,
+     "pf_legs": 1.9,
+     "worst_floating_open": -917.92,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 0,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-10",
+       "net_usd": 183.69,
+       "n_legs": 63
+      },
+      {
+       "month": "2026-11",
+       "net_usd": 396.39,
+       "n_legs": 81
+      },
+      {
+       "month": "2026-12",
+       "net_usd": 279.68,
+       "n_legs": 76
+      }
+     ]
+    },
+    "B": {
+     "n_baskets": 147,
+     "n_legs": 220,
+     "legs_per_basket": 1.497,
+     "net_usd": 488.25,
+     "pf_legs": 1.44,
+     "worst_floating_open": -705.07,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 0,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-10",
+       "net_usd": 147.84,
+       "n_legs": 63
+      },
+      {
+       "month": "2026-11",
+       "net_usd": 135.49,
+       "n_legs": 81
+      },
+      {
+       "month": "2026-12",
+       "net_usd": 204.97,
+       "n_legs": 76
+      }
+     ]
+    }
+   }
+  }
+ }
+}

@@ -37,6 +37,7 @@ verify_lock_v4()
 def run_v4_basket_engine(rows: list[tuple[float, float, float]] | Any,
                          *, arm: str = "A", lot: float = 0.01,
                          cfg: dict[str, Any] | None = None,
+                         pattern_gate: Any = None,
                          max_trades: int = 5000) -> dict[str, Any]:
     """Run one pre-registered V4-BASKET config on a 1-second (ts, bid, ask) stream."""
     if arm not in ("A", "B"):
@@ -214,6 +215,7 @@ def run_v4_basket_engine(rows: list[tuple[float, float, float]] | Any,
                         "open_ts": now, "legs": [], "vwap_num": 0.0, "vol_sum": 0.0,
                         "total_pnl": 0.0, "total_legs": 0,
                         "last_entry_px": entry_px, "last_addon_ts": now,
+                        "pattern_ok": bool(pattern_gate is None or pattern_gate(i, side)),
                     }
                     b = baskets[side]
                 legs_by_idx[p] = {"ticket": ticket_seq, "side": side, "vol": vol,
@@ -233,7 +235,7 @@ def run_v4_basket_engine(rows: list[tuple[float, float, float]] | Any,
                 step = None  # global legs_block=16 enforced after GS entries too
             for direction in ("BUY", "SELL"):
                 b = baskets.get(direction)
-                if b is None or b["total_legs"] >= max_legs_basket:
+                if b is None or b["total_legs"] >= max_legs_basket or not b.get("pattern_ok", True):
                     continue
                 if now - b["last_addon_ts"] < cooldown:
                     continue

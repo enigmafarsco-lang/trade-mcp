@@ -1,0 +1,451 @@
+{
+ "hash": "2b6f738042783b55d76288300f8d47bf1bdaf8d6c99621970e3ff78ef41104f3",
+ "window": 900,
+ "thresh": 0.5,
+ "results": {
+  "STEP_15": {
+   "safe": true,
+   "score": 3.7767,
+   "arms": {
+    "A": {
+     "n_baskets": 220,
+     "n_legs": 451,
+     "legs_per_basket": 2.05,
+     "net_usd": 1364.46,
+     "pf_legs": 1.71,
+     "worst_floating_open": -805.96,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 112,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-06",
+       "net_usd": -178.38,
+       "n_legs": 88
+      },
+      {
+       "month": "2026-07",
+       "net_usd": 399.44,
+       "n_legs": 107
+      },
+      {
+       "month": "2026-08",
+       "net_usd": 477.61,
+       "n_legs": 148
+      },
+      {
+       "month": "2026-09",
+       "net_usd": 665.83,
+       "n_legs": 108
+      }
+     ]
+    },
+    "B": {
+     "n_baskets": 220,
+     "n_legs": 437,
+     "legs_per_basket": 1.986,
+     "net_usd": 1166.12,
+     "pf_legs": 1.65,
+     "worst_floating_open": -805.96,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 98,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-06",
+       "net_usd": -237.78,
+       "n_legs": 94
+      },
+      {
+       "month": "2026-07",
+       "net_usd": 339.63,
+       "n_legs": 90
+      },
+      {
+       "month": "2026-08",
+       "net_usd": 496.43,
+       "n_legs": 145
+      },
+      {
+       "month": "2026-09",
+       "net_usd": 567.87,
+       "n_legs": 108
+      }
+     ]
+    }
+   }
+  },
+  "STEP_25": {
+   "safe": true,
+   "score": 3.4576,
+   "arms": {
+    "A": {
+     "n_baskets": 220,
+     "n_legs": 430,
+     "legs_per_basket": 1.955,
+     "net_usd": 1273.32,
+     "pf_legs": 1.67,
+     "worst_floating_open": -805.96,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 91,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-06",
+       "net_usd": -178.56,
+       "n_legs": 88
+      },
+      {
+       "month": "2026-07",
+       "net_usd": 370.44,
+       "n_legs": 100
+      },
+      {
+       "month": "2026-08",
+       "net_usd": 439.95,
+       "n_legs": 138
+      },
+      {
+       "month": "2026-09",
+       "net_usd": 641.53,
+       "n_legs": 104
+      }
+     ]
+    },
+    "B": {
+     "n_baskets": 221,
+     "n_legs": 418,
+     "legs_per_basket": 1.891,
+     "net_usd": 1058.19,
+     "pf_legs": 1.59,
+     "worst_floating_open": -805.96,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 78,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-06",
+       "net_usd": -247.03,
+       "n_legs": 93
+      },
+      {
+       "month": "2026-07",
+       "net_usd": 307.99,
+       "n_legs": 84
+      },
+      {
+       "month": "2026-08",
+       "net_usd": 450.22,
+       "n_legs": 137
+      },
+      {
+       "month": "2026-09",
+       "net_usd": 547.05,
+       "n_legs": 104
+      }
+     ]
+    }
+   }
+  },
+  "STEP_35": {
+   "safe": true,
+   "score": 2.6284,
+   "arms": {
+    "A": {
+     "n_baskets": 218,
+     "n_legs": 415,
+     "legs_per_basket": 1.904,
+     "net_usd": 664.11,
+     "pf_legs": 1.28,
+     "worst_floating_open": -805.96,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 79,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-06",
+       "net_usd": -179.19,
+       "n_legs": 88
+      },
+      {
+       "month": "2026-07",
+       "net_usd": -187.32,
+       "n_legs": 90
+      },
+      {
+       "month": "2026-08",
+       "net_usd": 391.8,
+       "n_legs": 133
+      },
+      {
+       "month": "2026-09",
+       "net_usd": 638.88,
+       "n_legs": 104
+      }
+     ]
+    },
+    "B": {
+     "n_baskets": 222,
+     "n_legs": 405,
+     "legs_per_basket": 1.824,
+     "net_usd": 1002.23,
+     "pf_legs": 1.56,
+     "worst_floating_open": -805.96,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 66,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-06",
+       "net_usd": -245.65,
+       "n_legs": 93
+      },
+      {
+       "month": "2026-07",
+       "net_usd": 293.17,
+       "n_legs": 81
+      },
+      {
+       "month": "2026-08",
+       "net_usd": 425.8,
+       "n_legs": 131
+      },
+      {
+       "month": "2026-09",
+       "net_usd": 528.95,
+       "n_legs": 100
+      }
+     ]
+    }
+   }
+  },
+  "STEP_50": {
+   "safe": true,
+   "score": 3.0024,
+   "arms": {
+    "A": {
+     "n_baskets": 220,
+     "n_legs": 401,
+     "legs_per_basket": 1.823,
+     "net_usd": 1115.81,
+     "pf_legs": 1.59,
+     "worst_floating_open": -805.96,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 62,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-06",
+       "net_usd": -185.85,
+       "n_legs": 87
+      },
+      {
+       "month": "2026-07",
+       "net_usd": 345.69,
+       "n_legs": 90
+      },
+      {
+       "month": "2026-08",
+       "net_usd": 346.8,
+       "n_legs": 125
+      },
+      {
+       "month": "2026-09",
+       "net_usd": 609.2,
+       "n_legs": 99
+      }
+     ]
+    },
+    "B": {
+     "n_baskets": 222,
+     "n_legs": 390,
+     "legs_per_basket": 1.757,
+     "net_usd": 931.02,
+     "pf_legs": 1.52,
+     "worst_floating_open": -805.96,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 50,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-06",
+       "net_usd": -256.53,
+       "n_legs": 91
+      },
+      {
+       "month": "2026-07",
+       "net_usd": 280.47,
+       "n_legs": 78
+      },
+      {
+       "month": "2026-08",
+       "net_usd": 390.91,
+       "n_legs": 123
+      },
+      {
+       "month": "2026-09",
+       "net_usd": 516.19,
+       "n_legs": 98
+      }
+     ]
+    }
+   }
+  },
+  "STEP_70": {
+   "safe": true,
+   "score": 2.8158,
+   "arms": {
+    "A": {
+     "n_baskets": 220,
+     "n_legs": 389,
+     "legs_per_basket": 1.768,
+     "net_usd": 1068.85,
+     "pf_legs": 1.57,
+     "worst_floating_open": -805.96,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 50,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-06",
+       "net_usd": -192.6,
+       "n_legs": 86
+      },
+      {
+       "month": "2026-07",
+       "net_usd": 339.65,
+       "n_legs": 87
+      },
+      {
+       "month": "2026-08",
+       "net_usd": 336.75,
+       "n_legs": 122
+      },
+      {
+       "month": "2026-09",
+       "net_usd": 585.1,
+       "n_legs": 94
+      }
+     ]
+    },
+    "B": {
+     "n_baskets": 222,
+     "n_legs": 378,
+     "legs_per_basket": 1.703,
+     "net_usd": 860.88,
+     "pf_legs": 1.48,
+     "worst_floating_open": -805.96,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 38,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-06",
+       "net_usd": -265.81,
+       "n_legs": 89
+      },
+      {
+       "month": "2026-07",
+       "net_usd": 272.93,
+       "n_legs": 77
+      },
+      {
+       "month": "2026-08",
+       "net_usd": 365.57,
+       "n_legs": 119
+      },
+      {
+       "month": "2026-09",
+       "net_usd": 488.19,
+       "n_legs": 93
+      }
+     ]
+    }
+   }
+  },
+  "STEP_90": {
+   "safe": true,
+   "score": 2.0282,
+   "arms": {
+    "A": {
+     "n_baskets": 226,
+     "n_legs": 381,
+     "legs_per_basket": 1.686,
+     "net_usd": 485.56,
+     "pf_legs": 1.2,
+     "worst_floating_open": -805.96,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 43,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-06",
+       "net_usd": -200.88,
+       "n_legs": 85
+      },
+      {
+       "month": "2026-07",
+       "net_usd": -176.82,
+       "n_legs": 86
+      },
+      {
+       "month": "2026-08",
+       "net_usd": 313.38,
+       "n_legs": 119
+      },
+      {
+       "month": "2026-09",
+       "net_usd": 549.91,
+       "n_legs": 91
+      }
+     ]
+    },
+    "B": {
+     "n_baskets": 224,
+     "n_legs": 370,
+     "legs_per_basket": 1.652,
+     "net_usd": 820.51,
+     "pf_legs": 1.46,
+     "worst_floating_open": -805.96,
+     "max_basket_hold_h": 48.0,
+     "n_gt48h": 0,
+     "n_pyramid_legs": 30,
+     "verdict": "RUNNING",
+     "monthly": [
+      {
+       "month": "2026-06",
+       "net_usd": -274.51,
+       "n_legs": 87
+      },
+      {
+       "month": "2026-07",
+       "net_usd": 262.36,
+       "n_legs": 75
+      },
+      {
+       "month": "2026-08",
+       "net_usd": 355.75,
+       "n_legs": 117
+      },
+      {
+       "month": "2026-09",
+       "net_usd": 476.93,
+       "n_legs": 91
+      }
+     ]
+    }
+   }
+  }
+ }
+}
