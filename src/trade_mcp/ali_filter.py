@@ -87,6 +87,8 @@ def _stats(pnls: Sequence[float]) -> dict[str, Any]:
         "gross_loss": round(gl, 2),
         "avg": round(float(sum(pnls)) / len(pnls), 2) if pnls else 0.0,
         "profit_factor": round(gp / gl, 3) if gl > 0 else None,
+        "worst": round(min(pnls), 2) if pnls else 0.0,
+        "best": round(max(pnls), 2) if pnls else 0.0,
         "pf_infinite": gl == 0 and gp > 0,
     }
 
@@ -301,10 +303,20 @@ def plan_train(rows: Sequence[dict[str, Any]], params: dict[str, Any] | None = N
     def _phase(months_in: Sequence[str]) -> dict[str, Any]:
         base = [r["pnl"] for r in rows if str(r.get("date") or "")[:7] in months_in]
         kept_ph = [(r, lot) for r, lot in kept if str(r.get("date") or "")[:7] in months_in]
-        return {"base": _stat(base),
-                "fixed": _stat([r["pnl"] for r, _ in kept_ph]),
-                "var": _stat([scale_pnl(r["pnl"], r.get("legs") or 1, lot, cfg["base_lot"],
-                                        cfg["cost_per_leg"]) for r, lot in kept_ph])}
+        phase = {"base": _stat(base),
+                 "fixed": _stat([r["pnl"] for r, _ in kept_ph]),
+                 "var": _stat([scale_pnl(r["pnl"], r.get("legs") or 1, lot, cfg["base_lot"],
+                                         cfg["cost_per_leg"]) for r, lot in kept_ph])}
+        lots = [lot for _, lot in kept_ph]
+        info = {"min": round(min(lots), 2) if lots else 0.0,
+                "max": round(max(lots), 2) if lots else 0.0,
+                "avg": round(sum(lots) / len(lots), 3) if lots else 0.0,
+                "values": sorted({round(lot, 2) for lot in lots})}
+        for key in ("fixed", "var"):
+            phase[key]["lots"] = info
+        phase["base"]["lots"] = {"min": cfg["base_lot"], "max": cfg["base_lot"],
+                                 "avg": cfg["base_lot"], "values": [cfg["base_lot"]]}
+        return phase
 
     phases = {"train": _phase(train_months), "test": _phase(months[count:])}
     return {"config": {**cfg, "train_count": count, "train_months": train_months},

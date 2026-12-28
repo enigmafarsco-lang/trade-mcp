@@ -98,9 +98,20 @@ def run_config(month_data, trades, months, train_count, params) -> dict[str, Any
                                         "max_lot": 0.15, "train_count": train_count})
 
 
+def lots_text(stats: dict[str, Any]) -> str:
+    info = stats.get("lots") or {}
+    if not info:
+        return "—"
+    values = info.get("values") or []
+    if len(values) <= 1:
+        return f"{info.get('avg', 0):.2f}"
+    return f"{values[0]:.2f}–{values[-1]:.2f} (avg {info.get('avg', 0):.2f})"
+
+
 def line(stats: dict[str, Any]) -> str:
     return (f"{stats['n']} · {stats['win_rate']:.1f}% · {money(stats['avg'])} · "
-            f"{money(stats['net'])} · PF {pf_text(stats.get('profit_factor'))}")
+            f"{money(stats['net'])} · worst {money(stats.get('worst'))} · "
+            f"lot {lots_text(stats)}")
 
 
 def main() -> int:
@@ -148,23 +159,25 @@ def main() -> int:
     print("\n## Grid — filter learnt on the first "
           f"{args.train} months ({', '.join(months[:args.train])}), tested on "
           f"{', '.join(months[args.train:])}\n")
-    print("| MA2 | avg | model | trades | win rate | margin | net | PF |")
-    print("|---|---|---|---|---|---|---|---|")
+    print("| MA2 | avg | model | trades | win rate | margin | net | PF | worst loss | lot |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
     for res in results:
         name = f"MA2 {res['ma2']} · avg {res['avg']}"
-        kept = f" (cell {res['cell'].replace('|', '·')}, lot {res['lot']:.2f})"
+        kept = f" ({res['cell'].replace('|', '·')})"
         for key, label in (("base", "no filter"), ("fixed", "filter · flat 0.1"),
                            ("var", "filter · variable lot")):
             st = res["test"][key]
-            print(f"| {name} | {label}{kept if key == 'fixed' else ''} | {st['n']} | "
+            print(f"| {name} | {label}{kept if key != 'base' else ''} | {st['n']} | "
                   f"{st['win_rate']:.1f}% | {money(st['avg'])} | {money(st['net'])} | "
-                  f"{pf_text(st.get('profit_factor'))} |")
-        print("|---|---|---|---|---|---|---|---|")
+                  f"{pf_text(st.get('profit_factor'))} | {money(st.get('worst'))} | "
+                  f"{lots_text(st)} |")
+        print("|---|---|---|---|---|---|---|---|---|---|")
 
     if args.detail and first:
         print("\n## Per month — first configuration\n")
         print("| month | phase | no filter | filter · flat 0.1 | filter · variable lot |")
         print("|---|---|---|---|---|")
+        print("| | | trades · win rate · margin · net · worst loss | | |")
         for m in first["monthly"]:
             print(f"| {m['month']} | {'train' if m['phase'] == 'train' else '**test**'} | "
                   f"{line(m['base'])} | {line(m['fixed'])} | {line(m['var'])} |")
