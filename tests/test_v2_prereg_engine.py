@@ -72,6 +72,25 @@ def test_studio_html_tab_and_endpoint() -> None:
         assert t["reason"] in ("v2_limit_arm", "data_end", "v2_kill")
         assert t["_motor"] == "FROZEN_V2/B"
     assert "a4b312c6780db745efeebbe434aa03ecf25c62a82bcf23fb43a74dbf888e4bfa" in html
+
+
+def test_picker_ma1_gradient_params_are_draw_only() -> None:
+    """Three MA1/gradient controls live on the picker toolbar, drawing only (never trading)."""
+    html = (ROOT / "src" / "trade_mcp" / "web" / "candle_replay.html").read_text(encoding="utf-8")
+    for label, ident, default in (
+        ("پنجرهٔ MA1 (میانگیرگیری)", "maNSpk", 20),
+        ("تعداد نقاط برای گرادیان‌گیری MA1 (G)", "ctDirNSpk", 5),
+        ("تعداد نقاط میانگیری (متوسط گرادیان MA1)", "gradAvgNSpk", 50),
+    ):
+        assert label in html
+        assert f'id="{ident}"' in html
+        assert f'value="{default}"' in html
+        assert ident in html[html.index("function drawTickChart"):html.index("function drawSpeedChart")]
+    # drawing-only: never part of the trading settings payload
+    core = html[html.index("const core={"):html.index("core.speed_settings=")]
+    for ident in ("maNSpk", "ctDirNSpk", "gradAvgNSpk"):
+        assert ident not in core
+    assert "نمایش متوسط گرادیان MA1" in html
     studio = (ROOT / "scripts" / "candle_replay_studio.py").read_text(encoding="utf-8")
     assert 'path.path == "/api/v2-engine"' in studio
     assert "run_frozen_v2_segments" in studio
