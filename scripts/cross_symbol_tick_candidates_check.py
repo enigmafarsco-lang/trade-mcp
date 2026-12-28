@@ -255,6 +255,44 @@ def analyse(gold: dict[int, float], cand: dict[int, float], expected_sign: int) 
             "cand_also_pulls_back": pair([r for r in pb if not agree(r)]),
         }
     report["early_pullback"] = ep
+
+    # Non-overlapping pullback events: same strong-trend + gold-counter-move
+    # definition, but accepted events are >=20m apart so samples do not
+    # overlap (the honest effective sample size for the pullback split).
+    ev_rows = []
+    if len(rows) >= 100:
+        thr20 = _pct([abs(r[0]) for r in rows], 0.75)
+        medg3 = _pct([abs(r[1]) for r in rows], 0.50)
+        last_ev = -10**18
+        for t in common:
+            if t % 60 or t - last_ev < 1200:
+                continue
+            g20, g3, c3 = logret(gold, t, 1200), logret(gold, t, 180), logret(cand, t, 180)
+            a5, a20, b = gold.get(t + 300), gold.get(t + 1200), gold.get(t)
+            if None in (g20, g3, c3) or not a5 or not a20 or not b or g20 == 0 or g3 == 0 or c3 == 0:
+                continue
+            if abs(g20) < thr20 or (g3 > 0) == (g20 > 0) or abs(g3) < medg3:
+                continue
+            ev_rows.append((g20, g3, expected_sign * c3, math.log(a5 / b), math.log(a20 / b)))
+            last_ev = t
+
+    def cblk2(sub, fi):
+        if not sub:
+            return {"n": 0}
+        return {"n": len(sub),
+                "cont_rate": sum(1 for r in sub if (r[fi] > 0) == (r[0] > 0)) / len(sub),
+                "signed_mean_bp": sum(math.copysign(abs(r[fi]), r[0]) for r in sub) / len(sub) * 1e4}
+
+    def agrees(r):
+        return (r[2] > 0) == (r[0] > 0)
+
+    report["pullback_nonoverlap"] = {
+        "base": {"fut300": cblk2(ev_rows, 3), "fut1200": cblk2(ev_rows, 4)},
+        "cand_holds_trend": {"fut300": cblk2([r for r in ev_rows if agrees(r)], 3),
+                             "fut1200": cblk2([r for r in ev_rows if agrees(r)], 4)},
+        "cand_also_pulls_back": {"fut300": cblk2([r for r in ev_rows if not agrees(r)], 3),
+                                 "fut1200": cblk2([r for r in ev_rows if not agrees(r)], 4)},
+    }
     return report
 
 
@@ -307,6 +345,12 @@ def main() -> None:
             print(f"  {k:<22} fut20m cont {pct(f.get('cont_rate'))} {f.get('signed_mean_bp', 0):+.1f}bp (n={f['n']:,})")
         print("Goal 1c - pullback behaviour (strong trend, gold counter-move 3m):")
         for k, v in ep.get("pullback", {}).items():
+            f = v["fut1200"]
+            print(f"  {k:<22} fut20m cont {pct(f.get('cont_rate'))} {f.get('signed_mean_bp', 0):+.1f}bp (n={f['n']:,})")
+    pb = rep.get("pullback_nonoverlap") or {}
+    if pb:
+        print("Goal 1c-NONOVERLAP - pullback events >=20m apart (honest n):")
+        for k, v in pb.items():
             f = v["fut1200"]
             print(f"  {k:<22} fut20m cont {pct(f.get('cont_rate'))} {f.get('signed_mean_bp', 0):+.1f}bp (n={f['n']:,})")
 
