@@ -20,6 +20,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import numpy as np
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from trade_mcp.candle_replay import (  # noqa: E402
@@ -491,6 +493,10 @@ def _read_day_ticks_fast(fp: Path, max_ticks: int, cache_home: Path) -> tuple[li
     return ticks, bad
 
 
+basket_cache: dict[str, object] = {}
+bar_cache: dict[str, object] = {}
+
+
 class State:
     ticks: list[Tick] | None = None
     filename = ""
@@ -509,6 +515,7 @@ class State:
     max_ticks = MAX_LOCAL_TICKS
     manual_override = False
     home_dir: Path | None = None
+    tick_files: list[Path] = []
     tick_dirs: list[Path] = []
     history_paths: dict[str, Path] = {}
     idle_hint = ""
@@ -668,6 +675,77 @@ class Handler(BaseHTTPRequestHandler):
                 result.update({"timeframe": timeframe, "filename": State.filename, "source_files": State.source_files, "orders": 0,
                                "seams": [{"ts": ts, "continuous": cont} for ts, cont in (State.seams or [])]})
                 self._json(200, result)
+            elif path.path == "/api/basket":
+                from trade_mcp import countertrend_basket as basket
+
+                payload = json.loads(raw_body or b"{}")
+                settings = payload.get("settings") if isinstance(payload.get("settings"), dict) else {}
+                dfrom = str(payload.get("from") or "") or None
+                dto = str(payload.get("to") or "") or None
+                # The basket engine reads the 1-second quote files at full
+                # resolution (State.ticks is capped at 2M rows, which would
+                # silently truncate a 6+ month window and break parity with the
+                # research lab). Arrays are cached per window.
+                files = [str(item) for item in (State.tick_files or discover_local_tick_files(
+                    home=State.home_dir, extra_dirs=State.tick_dirs or None,
+                    only_extra_dirs=bool(State.tick_dirs)))]
+                mode = "files" if files else ("ticks" if State.ticks else "")
+                if not mode:
+                    self._json(409, {"error": "no local tick files found for the basket engine"})
+                    return
+                key = (mode, tuple(files), dfrom, dto, len(State.ticks or ()))
+                if basket_cache.get("key") != key:
+                    if mode == "files":
+                        b_ts, b_bid, b_ask = basket.load_points(files, dfrom=dfrom, dto=dto)
+                        dated = all(basket._DAY_IN_NAME.search(Path(item).name) for item in files)
+                    else:  # ticks imported by hand in the UI (day files already filtered there)
+                        b_ts = np.asarray([float(t.ts) for t in State.ticks or ()], dtype=np.int64)
+                        b_bid = np.asarray([float(t.bid) for t in State.ticks or ()], dtype=np.float64)
+                        b_ask = np.asarray([float(t.ask) for t in State.ticks or ()], dtype=np.float64)
+                        dated = False
+                    if b_ts.size == 0:
+                        self._json(409, {"error": "no ticks inside the requested window"})
+                        return
+                    basket_cache.clear()
+                    basket_cache.update(key=key, ts=b_ts, bid=b_bid, ask=b_ask, dated=dated)
+                    bar_cache.clear()
+                ts, bid, ask = basket_cache["ts"], basket_cache["bid"], basket_cache["ask"]
+                if bar_cache.get("key") != key:
+                    bar_cache.update(key=key, bars=basket.minute_bars(
+                        ts, bid, ask,
+                        dfrom=None if basket_cache["dated"] else dfrom,
+                        dto=None if basket_cache["dated"] else dto,
+                    ))
+                bars = bar_cache["bars"]
+                trades = basket.simulate(bars, settings)
+                result = basket.report(trades, settings)
+                result.update({
+                    "from": dfrom,
+                    "to": dto,
+                    "ticks": int(ts.size),
+                    "minutes": int(len(bars["C"])),
+                    "bars": int(np.isfinite(bars["C"]).sum()),
+                    "first_bar": int(bars["m0"]),
+                    "first_day": bars["day"][0],
+                    "last_day": bars["day"][-1],
+                    "source_files": files if mode == "files" else ["(imported ticks)"],
+                    "source": mode,
+                    "orders": 0,
+                    "trades": [{k: t[k] for k in ("date", "hour", "dir", "legs", "lots",
+                                                  "pnl", "reason", "mae", "mfe", "dur",
+                                                  "sig0", "depth_sig", "entry_z")}
+                               for t in trades],
+                })
+                self._json(200, result)
+            elif path.path == "/api/basket/defaults":
+                from trade_mcp import countertrend_basket as basket
+
+                self._json(200, {
+                    "settings": basket.DEFAULT_SETTINGS,
+                    "presets": [
+                        {"name": "optimal (section 29)", "settings": basket.DEFAULT_SETTINGS},
+                    ],
+                })
             elif path.path == "/api/motors":
                 if not State.ticks:
                     self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
@@ -1105,6 +1183,7 @@ def main() -> int:
                 if State.manual_override:
                     return
                 State.ticks = loaded_ticks
+                State.tick_files = list(paths)
                 used_paths = [str(s["path"]) for s in State.load_stats if s.get("quotes", 0) > 0]
                 State.source_files = used_paths or [str(path) for path in paths]
                 State.filename = f"{len(used_paths) or len(paths)} local file(s) · {paths[0].parent.name}"

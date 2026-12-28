@@ -50,6 +50,7 @@
       <div class="tabs" style="margin-top:-2px">
         <button class="tab-btn" data-tab="paneCfarTr">معاملات CFAR</button>
         <button class="tab-btn" data-tab="paneMotors">موتورها</button>
+        <button class="tab-btn" data-tab="paneBasket">سبد خلاف‌روند (بهینه)</button>
         <button class="tab-btn" data-tab="paneHelp">توضیحات</button>
       </div>
       <div id="paneTrades" class="tab-pane big active">
@@ -366,6 +367,55 @@
             همهٔ موتورها اینجا کنار هم‌اند: برای هر موتور <b>فعال/غیرفعال</b>، <b>اولویت اجرا</b> (عدد کوچک‌تر = زودتر و قوی‌تر) و <b>تمام ستینگ‌ها</b>. موتورها به ترتیب اولویت روی <b>جریان تیک‌ثانیه</b> (آخرین تیک هر ثانیه از دادهٔ بارگذاری‌شده — همان جریانی که ستینگ‌های شما رویش کالیبره شده‌اند؛ روی تیک خام گیت‌های گرادیان هیچ‌وقت باز نمی‌شوند) اجرا می‌شوند؛ هر موتور کتاب مستقل خودش را دارد. آربیتراژ جهتی: معاملهٔ موتور کم‌اولویت که با معاملهٔ بازِ موتور پران‌اولویتِ مخالف‌جهت هم‌پوشانی داشته باشد، باز نمی‌شود و در کارت شمرده می‌شود. معاملات هر موتور با دکمهٔ «نمایش معاملات روی چارت» روی چارت اصلی و نمودار تیک-ثانیه (بازهٔ انتخاب‌شده) دیده می‌شوند. پیش‌فرض دو موتور اول، عین ستینگ‌های ذخیره‌شدهٔ <b>vc-jooon4</b> و <b>vc-jooon35</b> شماست. ترتیب پایپ‌لاین: اول <b>گیت رژیم روز</b> (کارایی جهت، دامنه، کراس MA850/5000 — جداسازی روز روندی از سينوسی)، بعد موتور. گیت روز انتخاب پس‌نگرانهٔ روز است (عین تست انتخابی شما) و برای اجرای زنده باید با رژیم روزهای قبل جایگزین شود.</div>
         </div>
       </div>
+<div id="paneBasket" class="tab-pane big">
+  <div class="subtle" style="line-height:1.95;margin-bottom:8px">
+    موتور سبد خلاف‌روند با باند <b>VWAP ± 2σ</b>: ورود با کلوز برگشتی (reclaim) در سمت درست VWAP،
+    گیت الگوهای برنده (σ ورود ≤ $۶ یا عمق کشیدگی ≤ $۲ یا z ≤ ۱٫۶۵)، نردبان ۶ لگ با گام $۲٫۵،
+    استاپ ۶ گام پشت افراط، تارگت VWAP لحظهٔ ورود ∓ $۱، خروج بازیابی، تایم‌استاپ ۳۰۰ دقیقه و
+    بدون ورود ۰۰–۰۶ و ۱۲–۱۴ UTC. تبدیل ثانیه→دقیقه دقیقاً مثل موتور پژوهشی است (mid، بار پیوستهٔ
+    دقیقه‌ای، VWAP سشن از بار قبلی) تا عدد این تب با عدد مرجع یکی باشد.
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+    <button id="basketRun" style="flex:1">اجرای موتور سبد خلاف‌روند</button>
+    <button id="basketReset" style="flex:1">برگرداندن به ستینگ پیش‌فرض بهینه</button>
+  </div>
+  <div class="group" style="margin-bottom:8px">
+    <div class="group-title">بازهٔ داده (UTC) و پول</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <label class="field"><span>از تاریخ</span><input id="bkFrom" type="date" value="2026-06-01"></label>
+      <label class="field"><span>تا تاریخ</span><input id="bkTo" type="date" value="2026-12-20"></label>
+      <label class="field"><span>حجم هر لگ (لات)</span><input id="bkLot" type="number" step="0.01" value="0.1"></label>
+      <label class="field"><span>هزینهٔ هر لگ ($)</span><input id="bkCost" type="number" step="0.5" value="3"></label>
+    </div>
+  </div>
+  <div class="group" style="margin-bottom:8px">
+    <div class="group-title">باند و گیت ورود</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <label class="field"><span>kσ باند</span><input id="bkK" type="number" step="0.1" value="2"></label>
+      <label class="field"><span>سقف σ ورود ($)</span><input id="bkSig" type="number" step="0.5" value="6"></label>
+      <label class="field"><span>سقف عمق ($)</span><input id="bkDepth" type="number" step="0.5" value="2"></label>
+      <label class="field"><span>سقف z</span><input id="bkZ" type="number" step="0.05" value="1.65"></label>
+    </div>
+  </div>
+  <div class="group" style="margin-bottom:8px">
+    <div class="group-title">نردبان و خروج</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <label class="field"><span>گام لگ ($)</span><input id="bkStep" type="number" step="0.5" value="2.5"></label>
+      <label class="field"><span>حداکثر لگ</span><input id="bkLegs" type="number" step="1" value="6"></label>
+      <label class="field"><span>استاپ (تعداد گام)</span><input id="bkStop" type="number" step="1" value="6"></label>
+      <label class="field"><span>δ تارگت ($)</span><input id="bkDelta" type="number" step="0.5" value="1"></label>
+      <label class="field"><span>تایم‌استاپ (دقیقه)</span><input id="bkTstop" type="number" step="10" value="300"></label>
+      <label class="field"><span>آستانهٔ بازیابی ($)</span><input id="bkRecover" type="number" step="10" value="-100"></label>
+    </div>
+  </div>
+  <div id="basketStatus" class="status" style="margin:6px 0 8px">موتور آماده است — دکمهٔ اجرا را بزن.</div>
+  <div id="basketSummary" style="margin:0 0 8px;padding:8px 10px;border:1px solid #23314a;border-radius:8px;background:#0b1221;font-size:13px;line-height:1.9">—</div>
+  <h3 style="margin:6px 0">جدول ماه‌به‌ماه</h3>
+  <div id="basketMonthly" class="table-wrap"><div class="empty">هنوز اجرا نشده است.</div></div>
+  <h3 style="margin:12px 0 6px">ده سبد بدتر (شناور)</h3>
+  <div id="basketWorst" class="table-wrap"><div class="empty">—</div></div>
+  <div id="basketMeta" class="subtle" style="margin-top:8px;line-height:1.9"></div>
+</div>
 <div id="paneHelp" class="tab-pane big">
         <div style="display:flex;gap:8px"><button id="saveSettings" style="flex:1">ذخیرهٔ ستینگ</button><button id="restoreSettings" style="flex:1">بارگذاری ستینگ</button></div>
       <input type="file" id="restoreFile" accept=".json,application/json" style="display:none">
@@ -1008,6 +1058,34 @@ $('gradTradeOn').onchange=()=>{if($('gradTradeOn').checked)$('maTradeOn').checke
 $('cfarOn').onchange=()=>{const on=$('cfarOn').checked;$('cfarFields').style.opacity=on?'1':'.45';$('cfarFields').style.pointerEvents=on?'auto':'none';if(pickedData)drawTickChart()};
 $('cfarUpdate').onclick=()=>{if(!pickedData){setStatus('اول روی چارت کندل انتخاب کن تا نمودار تیک داشته باشی.','state-error');return}drawTickChart();setStatus('نمودار تیک با پارامترهای جدید CFAR به‌روزرسانی شد.','state-ok')};
 window.addEventListener('resize',()=>{if(pickedData&&pickQuotes.length){drawTickChart();drawSpeedChart();drawIndicators()}});
+/* ---- counter-trend basket engine (section 25-29) ---- */
+const BK_FIELDS={from:'bkFrom',to:'bkTo',lot:'bkLot',cost_per_leg:'bkCost',k_sigma:'bkK',max_sig0:'bkSig',max_depth_dollars:'bkDepth',max_entry_z:'bkZ',step:'bkStep',maxlegs:'bkLegs',stop_steps:'bkStop',delta:'bkDelta',time_stop:'bkTstop',recover_thr:'bkRecover'};
+function bkSettings(){const s={};for(const [k,id] of Object.entries(BK_FIELDS)){const v=$(id).value.trim();if(v!=='')s[k]=Number(v)}if(s.time_stop)s.time_stop=Math.round(s.time_stop);if(s.maxlegs)s.maxlegs=Math.round(s.maxlegs);if(s.stop_steps)s.stop_steps=Math.round(s.stop_steps);return s}
+async function bkLoadDefaults(){try{const r=await fetch('/api/basket/defaults',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const j=await r.json();if(!r.ok)return;const d=j.settings||{};for(const [k,id] of Object.entries(BK_FIELDS)){if(d[k]!=null&&$(id))$(id).value=d[k]}$('basketStatus').textContent='ستینگ پیش‌فرض بهینه (بخش ۲۹: PF ۱٫۶۹ روی ۶٫۷ ماه) بارگذاری شد.';window.__bkDefaults=d}catch(e){}}
+function bkReset(){const d=window.__bkDefaults;if(!d){bkLoadDefaults();return}for(const [k,id] of Object.entries(BK_FIELDS)){if(d[k]!=null&&$(id))$(id).value=d[k]}}
+function bkMoney(n){return money(Number(n||0))}
+function bkAbs(n){const v=Number(n||0);return (v<0?'\u2212':'')+'$'+fmt(Math.abs(v))}
+function bkFmt(n,d=2){return Number.isFinite(Number(n))?Number(n).toFixed(d):'—'}
+async function bkRun(){const btn=$('basketRun');btn.disabled=true;btn.textContent='در حال اجرا…';$('basketStatus').className='status';$('basketStatus').textContent='در حال ساخت بار دقیقه‌ای از تیک‌ها و اجرای موتور…';try{
+  const body={settings:bkSettings(),from:$('bkFrom').value||null,to:$('bkTo').value||null};
+  delete body.settings.from;delete body.settings.to;
+  const r=await fetch('/api/basket',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error||'اجرا ناموفق بود');
+  window.__bkResult=j;
+  const s=j.summary||{};
+  $('basketSummary').innerHTML=`<b>PF ${bkFmt(s.pf,2)}</b> · خالص <b class="${Number(s.net)>=0?'positive':'negative'}">${bkMoney(s.net)}</b> · ${s.baskets} سبد · برد ${bkFmt(s.win_rate,1)}% · سود ناخالص ${bkAbs(s.gross_win)} · ضرر ناخالص ${bkAbs(s.gross_loss)} · میانگین برد ${bkAbs(s.avg_win)} · میانگین ضرر ${bkAbs(s.avg_loss)} · بدترین شناور ${bkAbs(s.worst_mae)} · حداکثر افت ${bkAbs(s.max_drawdown)}`;
+  const m=j.monthly||[];let html='<div class="table-wrap" style="max-height:none"><table><thead><tr><th>ماه</th><th>سبد</th><th>برد٪</th><th>سود ناخالص</th><th>ضرر ناخالص</th><th>خالص</th><th>PF</th><th>حاشیه٪</th><th>میانگین برد</th><th>میانگین ضرر</th><th>بدترین شناور</th><th>میانگین شناور</th><th>بدترین روز</th><th>افت ماه</th></tr></thead><tbody>';
+  for(const row of m){const cl=Number(row.net)>=0?'positive':'negative';html+=`<tr style="cursor:default"><td dir="ltr">${esc(row.month)}</td><td>${row.baskets}</td><td>${bkFmt(row.win_rate,1)}%</td><td class="positive">${bkAbs(row.gross_win)}</td><td class="negative">${bkAbs(row.gross_loss)}</td><td class="${cl}"><b>${bkMoney(row.net)}</b></td><td>${bkFmt(row.pf,2)}</td><td>${bkFmt(row.margin,1)}%</td><td>${bkAbs(row.avg_win)}</td><td>${bkAbs(row.avg_loss)}</td><td>${bkAbs(row.worst_mae)}</td><td>${bkAbs(row.avg_mae)}</td><td>${bkAbs(row.worst_day)}</td><td>${bkAbs(row.max_drawdown)}</td></tr>`}
+  html+='</tbody></table></div>';
+  $('basketMonthly').innerHTML=html;
+  const trades=(j.trades||[]).slice().sort((a,b)=>Number(a.mae)-Number(b.mae)).slice(0,10);let wh='<div class="table-wrap" style="max-height:none"><table><thead><tr><th>تاریخ</th><th>ساعت</th><th>جهت</th><th>لگ</th><th>لات</th><th>شناور</th><th>بهترین شناور</th><th>خروج</th><th>خالص</th><th>مدت</th></tr></thead><tbody>';
+  for(const t of trades){wh+=`<tr style="cursor:default"><td dir="ltr">${esc(t.date)}</td><td>${t.hour}</td><td>${Number(t.dir)>0?'خرید':'فروش'}</td><td>${t.legs}</td><td>${bkFmt(t.lots,1)}</td><td class="negative">${bkAbs(t.mae)}</td><td>${bkAbs(t.mfe)}</td><td>${esc(t.reason)}</td><td class="${Number(t.pnl)>=0?'positive':'negative'}">${bkMoney(t.pnl)}</td><td>${t.dur}m</td></tr>`}
+  wh+='</tbody></table></div>';$('basketWorst').innerHTML=wh;
+  $('basketMeta').textContent=`${j.bars.toLocaleString('en')} بار دقیقه‌ای (${j.minutes.toLocaleString('en')} دقیقهٔ پیوسته) · بازه ${j.from||'شروع'} تا ${j.to||'پایان'} · خروج‌ها ${JSON.stringify(j.exits)} · لگ‌ها ${JSON.stringify(j.legs)} · سفارش=۰`;
+  $('basketStatus').textContent='اجرا کامل شد؛ همین جدول با اعداد مرجع سند یکی است اگر بازه ۲۰۲۶-۰۶-۰۱..۲۰۲۶-۱۲-۲۰ باشد.';$('basketStatus').className='status state-ok';
+}catch(e){$('basketStatus').textContent='خطا: '+e.message;$('basketStatus').className='status state-error'}finally{btn.disabled=false;btn.textContent='اجرای موتور سبد خلاف‌روند'}}
+setTimeout(bkLoadDefaults,600);
+if($('basketRun'))$('basketRun').onclick=bkRun;
+if($('basketReset'))$('basketReset').onclick=bkReset;
 document.querySelectorAll('.tab-btn').forEach(b=>{b.onclick=()=>{
   document.querySelectorAll('.tab-btn').forEach(x=>x.classList.toggle('active',x===b));
   document.querySelectorAll('.tab-pane').forEach(p=>p.classList.toggle('active',p.id===b.dataset.tab));
