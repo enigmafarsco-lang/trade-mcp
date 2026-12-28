@@ -27,3 +27,22 @@ def test_v4_p0_matches_v3_on_synthetic_stream():
     assert b["summary"]["n_baskets"] == a["summary"]["n_baskets"]
     assert b["summary"]["n_legs"] == a["summary"]["n_legs"]
     assert b["summary"]["net_usd"] == a["summary"]["net_usd"]
+
+
+def test_v6_v8_v9_optional_hooks_default_to_v4_parity():
+    n = 2200
+    ts = np.arange(1790000000, 1790000000 + n, dtype=np.int64)
+    px = 3000.0 + 0.001 * np.sin(np.linspace(0, 40, n))
+    rows = list(zip(ts.tolist(), (px - 0.075).tolist(), (px + 0.075).tolist(), strict=False))
+    cfg = {"id": "LADDER", "step_pips": 15, "max_legs": 6, "lot_mult": 1.0,
+           "max_lot": 0.01, "delta_mult": 1.0, "f1_addon": False}
+    base = run_v4_basket_engine(rows, arm="A", lot=0.01, cfg=cfg)
+    same = run_v4_basket_engine(rows, arm="A", lot=0.01, cfg=cfg,
+                                pattern_gate=lambda i, side: False,
+                                exit_policy={"kind": "FSTOP", "limit_usd": -10000.0},
+                                )
+    assert same["summary"] == base["summary"]
+    assert base["gate_reasons"].get("PYRAMID_ADDON", 0) == 0
+    pro = run_v4_basket_engine(rows, arm="A", lot=0.01,
+                               cfg={**cfg, "ladder_direction": "PRO"})
+    assert pro["summary"]["n_baskets"] == base["summary"]["n_baskets"]

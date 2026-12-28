@@ -38,6 +38,7 @@ def run_v4_basket_engine(rows: list[tuple[float, float, float]] | Any,
                          *, arm: str = "A", lot: float = 0.01,
                          cfg: dict[str, Any] | None = None,
                          pattern_gate: Any = None,
+                         exit_policy: dict[str, Any] | None = None,
                          max_trades: int = 5000) -> dict[str, Any]:
     """Run one pre-registered V4-BASKET config on a 1-second (ts, bid, ask) stream."""
     if arm not in ("A", "B"):
@@ -49,6 +50,9 @@ def run_v4_basket_engine(rows: list[tuple[float, float, float]] | Any,
     max_lot = float(cfg.get("max_lot") or lot)
     delta_mult = float(cfg.get("delta_mult") or 1.0)
     f1_addon = bool(cfg.get("f1_addon", True))
+    ladder_direction = str(cfg.get("ladder_direction", "COUNTER"))
+    if ladder_direction not in ("COUNTER", "PRO"):
+        raise ValueError("ladder_direction must be 'COUNTER' or 'PRO'")
     cooldown = int(V4_CONFIG["pyramid_mechanism"]["cooldown_sec"])
     ts = np.array([int(float(r[0])) for r in rows], dtype=np.int64)
     bid = np.array([float(r[1]) for r in rows], dtype=np.float64)
@@ -239,7 +243,10 @@ def run_v4_basket_engine(rows: list[tuple[float, float, float]] | Any,
                     continue
                 if now - b["last_addon_ts"] < cooldown:
                     continue
-                px_move = (b["last_entry_px"] - b_px) if direction == "BUY" else (a_px - b["last_entry_px"])
+                if ladder_direction == "PRO":
+                    px_move = (b_px - b["last_entry_px"]) if direction == "BUY" else (b["last_entry_px"] - a_px)
+                else:
+                    px_move = (b["last_entry_px"] - b_px) if direction == "BUY" else (a_px - b["last_entry_px"])
                 if px_move < step:
                     continue
                 if f1_addon and not _admit(direction, active_sides, str(trend[i])):
@@ -268,6 +275,21 @@ def run_v4_basket_engine(rows: list[tuple[float, float, float]] | Any,
             target = b["vwap_num"] / b["vol_sum"] + sign * b["delta"] * PIP
             if (b_px >= target) if direction == "BUY" else (a_px <= target):
                 close_basket(b, now, i, "LIMIT_ARM")
+        # Optional V8 research exit policy (default None -> exact V4/V6/V7 parity)
+        if exit_policy is not None:
+            kind = exit_policy.get("kind")
+            limit_usd = float(exit_policy.get("limit_usd", -200.0))
+            reverse_sec = int(exit_policy.get("reverse_sec", 60))
+            for direction in ("BUY", "SELL"):
+                b = baskets.get(direction)
+                if b is None:
+                    continue
+                sign = 1.0 if direction == "BUY" else -1.0
+                if kind == "FSTOP" and float_of(b, b_px, a_px) <= limit_usd:
+                    close_basket(b, now, i, "BASKET_FLOAT_STOP")
+                elif (kind == "BRAKE" and b["total_legs"] >= 2 and i >= reverse_sec
+                      and sign * (mid[i] - mid[i - reverse_sec]) < 0.0):
+                    close_basket(b, now, i, "BRAKE_EXIT")
         # V3 difference #1: hard 48h basket time cap
         for direction in ("BUY", "SELL"):
             b = baskets.get(direction)

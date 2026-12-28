@@ -266,6 +266,12 @@ opencode mcp list          # باید trade را connected ببینی
 | [docs/MONTHLY-COMPARISON-ALL-RESEARCH-FA.md](docs/MONTHLY-COMPARISON-ALL-RESEARCH-FA.md) | **جدول مقایسهٔ کامل ماه‌به‌ماه (ماه ۰۶–۱۲، دو بازو) برای پژوهش‌های V3–V6** |
 | [docs/V7-SLOPE-LADDER-PREREG-FA.md](docs/V7-SLOPE-LADDER-PREREG-FA.md) | پیش‌ثبت فرضیهٔ «شیب تند پیش از ترمز» (`b06701cb…`) |
 | [docs/V7-SLOPE-LADDER-REPORT-FA.md](docs/V7-SLOPE-LADDER-REPORT-FA.md) | بازتولید مورد `t1bask1.txt` + جدول کامل ماه‌به‌ماه ۱۳ پیکربندی، OOS Pass=False |
+| [docs/V8-SLOPE-EXIT-PREREG-FA.md](docs/V8-SLOPE-EXIT-PREREG-FA.md) | پیش‌ثبت بازطراحی خروج سبد (`e3b39723…`) |
+| [docs/V8-SLOPE-EXIT-REPORT-FA.md](docs/V8-SLOPE-EXIT-REPORT-FA.md) | خروج سبد + تشخیص علّی سبد ۴۱ month ۱۱، جدول کامل ماه‌به‌ماه |
+| [docs/V9-ALIGNED-SLOPE-PREREG-FA.md](docs/V9-ALIGNED-SLOPE-PREREG-FA.md) | پیش‌ثبت گیت شیب هم‌جهت (`50f9b3b8…`) |
+| [docs/V9-ALIGNED-SLOPE-REPORT-FA.md](docs/V9-ALIGNED-SLOPE-REPORT-FA.md) | جدول کامل ماه‌به‌ماه V9، OOS Pass=False |
+| [docs/V10-PRO-LADDER-PREREG-FA.md](docs/V10-PRO-LADDER-PREREG-FA.md) | پیش‌ثبت سبدسازی هم‌جهت با روند (`9b4274f4…`) |
+| [docs/V10-PRO-LADDER-REPORT-FA.md](docs/V10-PRO-LADDER-REPORT-FA.md) | جدول کامل ماه‌به‌ماه V10 (PRO vs COUNTER)، OOS Pass=False |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | پروتکل سوکت: دستورها و شکل پیام‌ها |
 
 > **قاعدهٔ همیشگی:** هر اجرا/پژوهش جدید باید **جدول مقایسهٔ ماه‌به‌ماه کامل** (همهٔ ماه‌ها، هر دو بازو، خالص/لگ/سبد/PF/شناور/>48s) برای مبنا و گزینهٔ جدید ارائه دهد — خلاصهٔ IS/OOS به‌تنهایی کافی نیست.
