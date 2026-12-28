@@ -68,7 +68,8 @@ def month_ticks(month_dir: Path, ticks_path: Path | None, rows, prefer_bars: boo
 def fmt_money(value: float | None) -> str:
     if value is None:
         return "—"
-    return f"{value:+,.2f}$"
+    sign = "+" if value >= 0 else "−"
+    return f"{sign}${abs(value):,.2f}"
 
 
 def pf_text(value: float | None) -> str:
@@ -96,7 +97,8 @@ def main() -> int:
     ap.add_argument("--max-lot", type=float, default=0.15)
     ap.add_argument("--min-wr", type=float, default=0.0)
     ap.add_argument("--mode", choices=("walkforward", "insample", "both"), default="both")
-    ap.add_argument("--rule", choices=("quintile", "monotone"), default="quintile")
+    ap.add_argument("--rule", choices=("quintile", "monotone", "both"), default="both")
+    ap.add_argument("--detail", action="store_true", help="also print the long per-model tables")
     ap.add_argument("--source", choices=("auto", "bars"), default="auto",
                     help="auto = ticks when available; bars = force the chart_1m path")
     ap.add_argument("--json", default=None, help="write the full result to this file")
@@ -147,53 +149,94 @@ def main() -> int:
         features[month] = {"by_sign": feats["by_sign"], "matrix": feats["matrix"],
                            "slope_quintiles": feats["slope_quintiles"], "corr": feats["corr"]}
 
-    print("\n## ماه‌به‌ماه — خط پایه (لات ۰٫۱)\n")
-    print("| ماه | منبع (بار/تیک گرادیان) | سبد | برد٪ | خالص | PF | حداکثر افت |")
-    print("|---|---|---|---|---|---|---|")
-    for m in per_month:
-        print(f"| {m['month']} | {m['source']} | {m['baskets']} | {m['win_rate']:.1f}% | "
-              f"{fmt_money(m['net'])} | {pf_text(m['pf'])} | {fmt_money(m['drawdown'])} |")
-    total = basket.summary([{"pnl": r["pnl"], "mae": 0.0} for r in rows])
-    signs = [{"pnl": r["pnl"], "mae": 0.0} for r in rows]
-    print(f"| **کل** | — | {len(rows)} | {total['win_rate']:.1f}% | {fmt_money(total['net'])} | "
-          f"{pf_text(total['pf'])} | {fmt_money(basket._drawdown([s['pnl'] for s in signs]))} |")
-
-    out: dict[str, Any] = {"params": grad_params, "months": per_month, "features": features}
+    # ---- one comparison table: every month in a row, every rule/mode in a column ----
+    rules = ("quintile", "monotone") if args.rule == "both" else (args.rule,)
     modes = ("walkforward", "insample") if args.mode == "both" else (args.mode,)
-    for mode in modes:
-        plan = ali_filter.plan(rows, {"k": args.k, "max_lot": args.max_lot,
-                                      "min_wr": args.min_wr, "mode": mode, "rule": args.rule})
-        out[mode] = plan
-        label = ("بی‌نگاه به آینده (walk-forward)" if mode == "walkforward" else "درون‌نمونه (بهینه)")
-        label += " · قاعده " + ("پنجکی (لات از سود گروه)" if args.rule == "quintile" else "یکنوا (شیب منفی‌تر = لات بیشتر)")
-        print(f"\n## فیلتر علی — {label}\n")
-        print("| ماه | سبد پایه | خالص پایه | سبد علی | برد٪ علی | خالص علی | خالص هم‌مقیاس | PF علی | افت علی | حذف‌شده | میانگین لات |")
-        print("|---|---|---|---|---|---|---|---|---|---|---|")
-        for m in plan["monthly"]:
-            b, a = m["base"], m["ali"]
-            nrm_m = m.get("ali_norm") or {}
-            print(f"| {m['month']} | {b['n']} | {fmt_money(b['net'])} | {a['n']} | "
-                  f"{a['win_rate']:.1f}% | {fmt_money(a['net'])} | {fmt_money(nrm_m.get('net'))} | "
-                  f"{pf_text(a.get('profit_factor'))} | "
-                  f"{fmt_money(a['drawdown'])} | {a['dropped']} | {a['avg_lot']:.2f} |")
-        b, a = plan["base"], plan["ali"]
-        nrm = plan.get("ali_norm", {})
-        print(f"| **کل** | {b['n']} | {fmt_money(b['net'])} | {a['n']} | {a['win_rate']:.1f}% | "
-              f"{fmt_money(a['net'])} | {fmt_money(nrm.get('net'))} | {pf_text(a.get('profit_factor'))} | "
-              f"{fmt_money(a['drawdown'])} | {a['dropped']} | {a['avg_lot']:.2f} |")
-        if nrm:
-            print(f"\nهم‌مقیاس (میانگین لات = {args.k and '0.1'} و ضریب {nrm.get('lot_factor')}): "
-                  f"سبد {nrm['n']} · برد {nrm['win_rate']:.1f}% · خالص {fmt_money(nrm['net'])} "
-                  f"(پایه {fmt_money(b['net'])}) · PF {pf_text(nrm.get('profit_factor'))} "
-                  f"(پایه {pf_text(b.get('profit_factor'))}) · افت {fmt_money(nrm.get('drawdown'))} "
-                  f"(پایه {fmt_money(b.get('drawdown'))})")
-        if plan["cells"]:
-            print("\n| گروه (شیب گرادیان) | سبد | برد٪ | خالص @۰٫۱ | میانگین | لات |")
-            print("|---|---|---|---|---|---|")
-            for c in plan["cells"]:
-                lot = f"{c['lot']:.2f}" if c["lot"] > 0 else "**حذف**"
-                print(f"| {c['slope_from']:+.5f} → {c['slope_to']:+.5f} | {c['n']} | "
-                      f"{c['win_rate']:.1f}% | {fmt_money(c['net'])} | {fmt_money(c['avg'])} | {lot} |")
+    rule_fa = {"quintile": "پنجکی", "monotone": "یکنوا"}
+    mode_fa = {"walkforward": "بی‌نگاه‌به‌آینده", "insample": "درون‌نمونه"}
+    plans: dict[tuple[str, str], dict[str, Any]] = {}
+    out: dict[str, Any] = {"params": grad_params, "months": per_month, "features": features}
+    for rule in rules:
+        for mode in modes:
+            plan = ali_filter.plan(rows, {"k": args.k, "max_lot": args.max_lot,
+                                          "min_wr": args.min_wr, "mode": mode, "rule": rule})
+            plans[(rule, mode)] = plan
+            out[f"{rule}_{mode}"] = plan
+    columns = [(rule, mode) for rule in rules for mode in modes]
+
+    def base_cell(stats: dict[str, Any]) -> str:
+        n = stats.get("n", stats.get("baskets", 0))
+        pf = stats.get("pf", stats.get("profit_factor"))
+        return (f"{n} سبد · {fmt_money(stats.get('net'))} · {stats.get('win_rate', 0):.1f}٪ · "
+                f"PF {pf_text(pf)}")
+
+    def ali_cell(month_entry: dict[str, Any]) -> str:
+        nrm = month_entry.get("ali_norm") or {}
+        ali = month_entry.get("ali") or {}
+        n = ali.get("n", 0)
+        return (f"{n} سبد · {fmt_money(nrm.get('net'))} · {ali.get('win_rate', 0):.1f}٪ · "
+                f"PF {pf_text(nrm.get('profit_factor'))}")
+
+    print("\n## جدول مقایسه‌ای ماه‌به‌ماه (لات پایه ۰٫۱)\n")
+    print("ستون‌های فیلتر **هم‌مقیاس** هستند: لات‌ها به میانگین ۰٫۱ برگردانده شده‌اند تا "
+          "مقایسه با لات ثابت منصفانه باشد. قالب سلول: سبد · خالص · برد٪ · PF.\n"
+          "ماه اول سری، تاریخ قبلی ندارد؛ پس ستون‌های «بی‌نگاه‌به‌آینده» در آن ماه با لات "
+          "ثابت اجرا می‌شوند (با ستون پایه یکی است).\n")
+    head = "| ماه | پایه (لات ۰٫۱) | " + " | ".join(
+        f"{rule_fa[rule]} · {mode_fa[mode]}" for rule, mode in columns) + " |"
+    print(head)
+    print("|" + "---|" * (len(columns) + 2))
+    by_month = {m["month"]: m for m in per_month}
+    for month in sorted(by_month):
+        cells = [f"| {month} | {base_cell(by_month[month])} "]
+        for key in columns:
+            entry = next((m for m in plans[key]["monthly"] if m["month"] == month), None)
+            cells.append(f"| {ali_cell(entry) if entry else '—'} ")
+        print("".join(cells) + "|")
+    base_total = basket.summary([{"pnl": r["pnl"], "mae": 0.0} for r in rows])
+    total_row = [f"| **کل** | **{base_cell({'n': len(rows), 'net': round(sum(r['pnl'] for r in rows), 2), 'win_rate': base_total['win_rate'], 'pf': base_total['pf']})}** "]
+    for key in columns:
+        plan = plans[key]
+        nrm = plan.get("ali_norm") or {}
+        total_row.append(f"| **{nrm.get('n', 0)} سبد** · {fmt_money(nrm.get('net'))} · "
+                         f"{nrm.get('win_rate', 0):.1f}٪ · PF {pf_text(nrm.get('profit_factor'))} ")
+    print("".join(total_row) + "|")
+    # drawdown + dropped line for the totals (kept out of the cells to stay readable)
+    print("\n| کل | افت پایه | " + " | ".join(
+        f"افت {rule_fa[rule]}·{mode_fa[mode]} / حذف" for rule, mode in columns) + " |")
+    print("|" + "---|" * (len(columns) + 2))
+    dd_row = [f"| کل | {fmt_money(basket._drawdown([r['pnl'] for r in rows]))} "]
+    for key in columns:
+        nrm = plans[key].get("ali_norm") or {}
+        dd_row.append(f"| {fmt_money(nrm.get('drawdown'))} / {plans[key]['ali'].get('dropped', 0)} سبد ")
+    print("".join(dd_row) + "|")
+
+    if args.detail:
+        print("\n## جزئیات ماه‌به‌ماه — خط پایه\n")
+        print("| ماه | منبع | سبد | برد٪ | خالص | PF | افت |")
+        print("|---|---|---|---|---|---|---|")
+        for m in per_month:
+            print(f"| {m['month']} | {m['source']} | {m['baskets']} | {m['win_rate']:.1f}% | "
+                  f"{fmt_money(m['net'])} | {pf_text(m['pf'])} | {fmt_money(m['drawdown'])} |")
+        for key in columns:
+            plan = plans[key]
+            rule, mode = key
+            print(f"\n### {rule_fa[rule]} · {mode_fa[mode]}\n")
+            print("| ماه | سبد پایه | خالص پایه | سبد علی | برد٪ علی | خالص علی | خالص هم‌مقیاس | PF | افت علی | حذف‌شده | میانگین لات |")
+            print("|---|---|---|---|---|---|---|---|---|---|---|")
+            for m in plan["monthly"]:
+                b, a, nrm_m = m["base"], m["ali"], (m.get("ali_norm") or {})
+                print(f"| {m['month']} | {b['n']} | {fmt_money(b['net'])} | {a['n']} | "
+                      f"{a['win_rate']:.1f}% | {fmt_money(a['net'])} | {fmt_money(nrm_m.get('net'))} | "
+                      f"{pf_text(a.get('profit_factor'))} | {fmt_money(a['drawdown'])} | "
+                      f"{a['dropped']} | {a['avg_lot']:.2f} |")
+            if plan["cells"]:
+                print("\n| گروه (شیب گرادیان) | سبد | برد٪ | خالص | میانگین | لات |")
+                print("|---|---|---|---|---|---|")
+                for c in plan["cells"]:
+                    lot = f"{c['lot']:.2f}" if c["lot"] > 0 else "**حذف**"
+                    print(f"| {c['slope_from']:+.5f} → {c['slope_to']:+.5f} | {c['n']} | "
+                          f"{c['win_rate']:.1f}% | {fmt_money(c['net'])} | {fmt_money(c['avg'])} | {lot} |")
 
     if args.json:
         Path(args.json).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")

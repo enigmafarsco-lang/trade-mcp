@@ -812,10 +812,24 @@ class Handler(BaseHTTPRequestHandler):
                          "entry_ts": trade.get("entry_ts"), "reason": trade.get("reason"),
                          "slope": feat.get("slope"), "grad": feat.get("grad")}
                         for trade, feat in zip(trades, feats["rows"])]
-                plan = ali_filter.plan(rows, payload.get("ali") or {})
+                ali = payload.get("ali") if isinstance(payload.get("ali"), dict) else {}
                 tot = basket.summary(trades)
-                plan["basket"] = {"baskets": tot["baskets"], "win_rate": tot["win_rate"],
-                                  "net": round(tot["net"], 2), "pf": tot["pf"]}
+                summary = {"baskets": tot["baskets"], "win_rate": tot["win_rate"],
+                           "net": round(tot["net"], 2), "pf": tot["pf"]}
+                if ali.get("all"):
+                    # one call, all four variants: quintile/monotone x walkforward/insample
+                    plans = {}
+                    for rule in ("quintile", "monotone"):
+                        for mode in ("walkforward", "insample"):
+                            cfg = dict(ali)
+                            cfg.update(rule=rule, mode=mode)
+                            cfg.pop("all", None)
+                            plans[f"{rule}_{mode}"] = ali_filter.plan(rows, cfg)
+                    self._json(200, {"plans": plans, "basket": summary,
+                                     "grad_params": feats["params"], "meta": ctx["meta"]})
+                    return
+                plan = ali_filter.plan(rows, ali)
+                plan["basket"] = summary
                 plan["grad_params"] = feats["params"]
                 plan["meta"] = ctx["meta"]
                 self._json(200, plan)
