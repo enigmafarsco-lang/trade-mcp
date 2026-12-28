@@ -47,15 +47,16 @@ fi
 download_zip() { # repo tag dest_zip
   local repo="$1" tag="$2" dest="$3"
   if [ "${DRY_RUN:-0}" = "1" ]; then echo "DRY: download $repo@$tag -> $dest"; return 0; fi
-  if command -v gh >/dev/null 2>&1; then
-    gh release download "$tag" -R "$repo" -p "*.zip" -D "$(dirname "$dest")" --clobber
-  else
-    local aid
-    aid="$(curl -fsSL "https://api.github.com/repos/$repo/releases/tags/$tag" \
-      | python3 -c 'import sys,json; print(json.load(sys.stdin)["assets"][0]["id"])')"
-    curl -fsSL -H "Accept: application/octet-stream" \
-      -o "$dest" "https://api.github.com/repos/$repo/releases/assets/$aid"
+  if command -v gh >/dev/null 2>&1 && gh release download "$tag" -R "$repo" -p "*.zip" -D "$(dirname "$dest")" --clobber; then
+    return 0
   fi
+  # Fallback (gh missing or not logged in): public REST asset download.
+  echo "gh download unavailable/failed - falling back to curl/REST for $repo@$tag"
+  local aid
+  aid="$(curl -fsSL "https://api.github.com/repos/$repo/releases/tags/$tag" \
+    | python3 -c 'import sys,json; print(json.load(sys.stdin)["assets"][0]["id"])')"
+  curl -fsSL -H "Accept: application/octet-stream" \
+    -o "$dest" "https://api.github.com/repos/$repo/releases/assets/$aid"
 }
 
 : > "$RESULTS"
