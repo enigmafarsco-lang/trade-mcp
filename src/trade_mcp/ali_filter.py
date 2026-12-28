@@ -282,15 +282,27 @@ def plan_train(rows: Sequence[dict[str, Any]], params: dict[str, Any] | None = N
     monthly = []
     for month in sorted(by_month):
         bucket = by_month[month]
+        month_lots = [lot for r, lot in kept if str(r.get("date") or "")[:7] == month]
         monthly.append({
             "month": month,
             "phase": "train" if month in train_months else "test",
             "base": _stat(bucket["base"]),
             "fixed": _stat(bucket["fixed"]),
             "var": _stat(bucket["var"]),
-            "avg_lot": round(sum(lot for r, lot in kept if str(r.get("date") or "")[:7] == month)
-                             / max(1, sum(1 for r, lot in kept if str(r.get("date") or "")[:7] == month)), 2),
+            "avg_lot": round(sum(month_lots) / max(1, len(month_lots)), 2),
         })
+        flat_lots = {"min": cfg["base_lot"], "max": cfg["base_lot"],
+                     "avg": cfg["base_lot"], "values": [cfg["base_lot"]]}
+        var_lots = {"min": round(min(month_lots), 2) if month_lots else 0.0,
+                    "max": round(max(month_lots), 2) if month_lots else 0.0,
+                    "avg": round(sum(month_lots) / len(month_lots), 3) if month_lots else 0.0,
+                    "values": sorted({round(lot, 2) for lot in month_lots})}
+        for st, lot_sum, lot_info in (
+                (monthly[-1]["base"], len(bucket["base"]) * cfg["base_lot"], flat_lots),
+                (monthly[-1]["fixed"], len(bucket["fixed"]) * cfg["base_lot"], flat_lots),
+                (monthly[-1]["var"], sum(month_lots), var_lots)):
+            st["total_lot"] = round(lot_sum, 2)
+            st["lots"] = lot_info
     total = {
         "base": _stat([r["pnl"] for r in rows]),
         "fixed": _stat([r["pnl"] for r, _ in kept]),
@@ -316,6 +328,10 @@ def plan_train(rows: Sequence[dict[str, Any]], params: dict[str, Any] | None = N
             phase[key]["lots"] = info
         phase["base"]["lots"] = {"min": cfg["base_lot"], "max": cfg["base_lot"],
                                  "avg": cfg["base_lot"], "values": [cfg["base_lot"]]}
+        # total lot volume (sum of the lots that were actually traded)
+        phase["base"]["total_lot"] = round(len(base) * cfg["base_lot"], 2)
+        phase["fixed"]["total_lot"] = round(len(kept_ph) * cfg["base_lot"], 2)
+        phase["var"]["total_lot"] = round(sum(lots), 2)
         return phase
 
     phases = {"train": _phase(train_months), "test": _phase(months[count:])}
