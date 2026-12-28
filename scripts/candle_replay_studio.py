@@ -520,7 +520,85 @@ class State:
 
 
 
+class _BasketError(Exception):
+    """Raised by Handler._basket_context when there is nothing to run on."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
 class Handler(BaseHTTPRequestHandler):
+    def _basket_context(self, payload: dict) -> dict:
+        """Ticks + minute bars for the basket engine, cached per data window.
+
+        Shared by /api/basket and /api/basket-gradient so both always run on exactly
+        the same data as the chart above them.
+        """
+        from trade_mcp import countertrend_basket as basket
+
+        settings = payload.get("settings") if isinstance(payload.get("settings"), dict) else {}
+        dfrom = str(payload.get("from") or "") or None
+        dto = str(payload.get("to") or "") or None
+        # The basket engine reads the 1-second quote files at full resolution
+        # (State.ticks is capped at 2M rows, which would silently truncate a 6+
+        # month window and break parity with the research lab).
+        files = [str(item) for item in (State.tick_files or discover_local_tick_files(
+            home=State.home_dir, extra_dirs=State.tick_dirs or None,
+            only_extra_dirs=bool(State.tick_dirs)))]
+        # "auto" = whatever the user is looking at.
+        source = str(payload.get("source") or "auto")
+        if source == "files":
+            mode = "files" if files else ""
+        elif source == "ticks":
+            mode = "ticks" if State.ticks else ""
+        else:
+            mode = "ticks" if (State.manual_override and State.ticks) else (
+                "files" if files else ("ticks" if State.ticks else ""))
+        if not mode:
+            raise _BasketError(409, "no ticks loaded in the studio and no tick files "
+                                    "found for the basket engine")
+        key = (mode, tuple(files), dfrom, dto, len(State.ticks or ()),
+               float(State.ticks[0].ts) if mode == "ticks" and State.ticks else 0.0,
+               float(State.ticks[-1].ts) if mode == "ticks" and State.ticks else 0.0)
+        if basket_cache.get("key") != key:
+            if mode == "files":
+                b_ts, b_bid, b_ask = basket.load_points(files, dfrom=dfrom, dto=dto)
+                dated = all(basket._DAY_IN_NAME.search(Path(item).name) for item in files)
+            else:  # ticks imported by hand in the UI (day files already filtered there)
+                b_ts = [float(t.ts) for t in State.ticks or ()]
+                b_bid = [float(t.bid) for t in State.ticks or ()]
+                b_ask = [float(t.ask) for t in State.ticks or ()]
+                dated = False
+            if len(b_ts) == 0:
+                raise _BasketError(409, "no ticks inside the requested window")
+            basket_cache.clear()
+            basket_cache.update(key=key, ts=b_ts, bid=b_bid, ask=b_ask, dated=dated)
+            bar_cache.clear()
+        ts, bid, ask = basket_cache["ts"], basket_cache["bid"], basket_cache["ask"]
+        if bar_cache.get("key") != key:
+            bar_cache.update(key=key, bars=basket.minute_bars(
+                ts, bid, ask,
+                dfrom=None if basket_cache["dated"] else dfrom,
+                dto=None if basket_cache["dated"] else dto,
+            ))
+        bars = bar_cache["bars"]
+        meta = {
+            "from": dfrom,
+            "to": dto,
+            "ticks": int(len(ts)),
+            "minutes": int(len(bars["C"])),
+            "bars": int(basket.count_bars(bars)),
+            "first_bar": int(bars["m0"]),
+            "first_day": bars["day"][0],
+            "last_day": bars["day"][-1],
+            "source_files": files if mode == "files" else ["(imported ticks)"],
+            "source": mode,
+            "orders": 0,
+        }
+        return {"settings": settings, "ts": ts, "bid": bid, "ask": ask, "bars": bars, "meta": meta}
+
     server_version = "CandleReplayStudio/1.0"
 
     def log_message(self, _fmt: str, *_args: object) -> None:
@@ -677,81 +755,40 @@ class Handler(BaseHTTPRequestHandler):
                 # works with or without numpy (pure-python fallback inside the module)
                 from trade_mcp import countertrend_basket as basket
 
-                payload = json.loads(raw_body or b"{}")
-                settings = payload.get("settings") if isinstance(payload.get("settings"), dict) else {}
-                dfrom = str(payload.get("from") or "") or None
-                dto = str(payload.get("to") or "") or None
-                # The basket engine reads the 1-second quote files at full
-                # resolution (State.ticks is capped at 2M rows, which would
-                # silently truncate a 6+ month window and break parity with the
-                # research lab). Arrays are cached per window.
-                files = [str(item) for item in (State.tick_files or discover_local_tick_files(
-                    home=State.home_dir, extra_dirs=State.tick_dirs or None,
-                    only_extra_dirs=bool(State.tick_dirs)))]
-                # "auto" = whatever the user is looking at: ticks loaded from the
-                # history tree / by hand win over the files found on disk, so the
-                # basket tab can never silently run on a different dataset than
-                # the chart above it.
-                source = str(payload.get("source") or "auto")
-                if source == "files":
-                    mode = "files" if files else ""
-                elif source == "ticks":
-                    mode = "ticks" if State.ticks else ""
-                else:
-                    mode = "ticks" if (State.manual_override and State.ticks) else (
-                        "files" if files else ("ticks" if State.ticks else ""))
-                if not mode:
-                    self._json(409, {"error": "no ticks loaded in the studio and no tick files "
-                                              "found for the basket engine"})
+                try:
+                    ctx = self._basket_context(json.loads(raw_body or b"{}"))
+                except _BasketError as exc:
+                    self._json(exc.status, {"error": exc.message})
                     return
-                key = (mode, tuple(files), dfrom, dto, len(State.ticks or ()),
-                       float(State.ticks[0].ts) if mode == "ticks" and State.ticks else 0.0,
-                       float(State.ticks[-1].ts) if mode == "ticks" and State.ticks else 0.0)
-                if basket_cache.get("key") != key:
-                    if mode == "files":
-                        b_ts, b_bid, b_ask = basket.load_points(files, dfrom=dfrom, dto=dto)
-                        dated = all(basket._DAY_IN_NAME.search(Path(item).name) for item in files)
-                    else:  # ticks imported by hand in the UI (day files already filtered there)
-                        b_ts = [float(t.ts) for t in State.ticks or ()]
-                        b_bid = [float(t.bid) for t in State.ticks or ()]
-                        b_ask = [float(t.ask) for t in State.ticks or ()]
-                        dated = False
-                    if len(b_ts) == 0:
-                        self._json(409, {"error": "no ticks inside the requested window"})
-                        return
-                    basket_cache.clear()
-                    basket_cache.update(key=key, ts=b_ts, bid=b_bid, ask=b_ask, dated=dated)
-                    bar_cache.clear()
-                ts, bid, ask = basket_cache["ts"], basket_cache["bid"], basket_cache["ask"]
-                if bar_cache.get("key") != key:
-                    bar_cache.update(key=key, bars=basket.minute_bars(
-                        ts, bid, ask,
-                        dfrom=None if basket_cache["dated"] else dfrom,
-                        dto=None if basket_cache["dated"] else dto,
-                    ))
-                bars = bar_cache["bars"]
-                trades = basket.simulate(bars, settings)
-                result = basket.report(trades, settings)
-                result.update({
-                    "from": dfrom,
-                    "to": dto,
-                    "ticks": int(len(ts)),
-                    "minutes": int(len(bars["C"])),
-                    "bars": int(basket.count_bars(bars)),
-                    "first_bar": int(bars["m0"]),
-                    "first_day": bars["day"][0],
-                    "last_day": bars["day"][-1],
-                    "source_files": files if mode == "files" else ["(imported ticks)"],
-                    "source": mode,
-                    "orders": 0,
-                    "trades": [{k: t[k] for k in ("date", "hour", "dir", "legs", "lots",
-                                                  "pnl", "reason", "mae", "mfe", "dur",
-                                                  "sig0", "depth_sig", "entry_z",
-                                                  "entry_ts", "exit_ts", "entry_px",
-                                                  "exit_px", "stop_px", "legs_px")}
-                               for t in trades],
-                })
+                trades = basket.simulate(ctx["bars"], ctx["settings"])
+                result = basket.report(trades, ctx["settings"])
+                result.update(ctx["meta"])
+                result["trades"] = [{k: t[k] for k in ("date", "hour", "dir", "legs", "lots",
+                                                       "pnl", "reason", "mae", "mfe", "dur",
+                                                       "sig0", "depth_sig", "entry_z",
+                                                       "entry_ts", "exit_ts", "entry_px",
+                                                       "exit_px", "stop_px", "legs_px")}
+                                    for t in trades]
                 self._json(200, result)
+            elif path.path == "/api/basket-gradient":
+                # "does the smoothed MA2 gradient say anything about the baskets?"
+                from trade_mcp import basket_gradient
+                from trade_mcp import countertrend_basket as basket
+
+                payload = json.loads(raw_body or b"{}")
+                try:
+                    ctx = self._basket_context(payload)
+                except _BasketError as exc:
+                    self._json(exc.status, {"error": exc.message})
+                    return
+                trades = basket.simulate(ctx["bars"], ctx["settings"])
+                grad = payload.get("grad") if isinstance(payload.get("grad"), dict) else {}
+                analysis = basket_gradient.report(trades, ctx["ts"], ctx["bid"], ctx["ask"], grad)
+                tot = basket.summary(trades)
+                analysis["basket"] = {"baskets": tot["baskets"], "win_rate": tot["win_rate"],
+                                      "net": round(tot["net"], 2), "pf": tot["pf"]}
+                analysis["meta"] = ctx["meta"]
+                self._json(200, analysis)
             elif path.path == "/api/basket/defaults":
                 from trade_mcp import countertrend_basket as basket
 

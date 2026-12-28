@@ -106,9 +106,9 @@
             <label class="field"><span>تعداد نقاط برای گرادیان‌گیری MA1 (G)</span><input id="ctDirNSpk" type="number" min="1" step="1" value="4"></label>
             <label class="field"><span>تعداد نقاط میانگیری (متوسط گرادیان MA1)</span><input id="gradAvgNSpk" type="number" min="1" step="1" value="50"></label>
             <div class="group-title" style="margin-top:6px">MA2 — میانگین دوم و متوسط گرادیان آن</div>
-            <label class="field"><span>پنجرهٔ MA2 (میانگیرگیری)</span><input id="ma2NSpk" type="number" min="1" step="1" value="50"></label>
+            <label class="field"><span>پنجرهٔ MA2 (میانگیرگیری)</span><input id="ma2NSpk" type="number" min="1" step="1" value="1000"></label>
             <label class="field"><span>تعداد نقاط برای گرادیان‌گیری MA2 (G)</span><input id="ctDirN2Spk" type="number" min="1" step="1" value="4"></label>
-            <label class="field"><span>تعداد نقاط میانگیری (متوسط گرادیان MA2)</span><input id="gradAvgN2Spk" type="number" min="1" step="1" value="50"></label>
+            <label class="field"><span>تعداد نقاط میانگیری (متوسط گرادیان MA2 · ۱۰۰۰ تا ۵۰۰۰)</span><input id="gradAvgN2Spk" type="number" min="1" max="20000" step="100" value="1000"></label>
           </div>
         </div>
       </div>
@@ -368,12 +368,8 @@
         </div>
       </div>
 <div id="paneBasket" class="tab-pane big">
-  <div class="subtle" style="line-height:1.95;margin-bottom:8px">
-    موتور سبد خلاف‌روند با باند <b>VWAP ± 2σ</b>: ورود با کلوز برگشتی (reclaim) در سمت درست VWAP،
-    گیت الگوهای برنده (σ ورود ≤ $۶ یا عمق کشیدگی ≤ $۲ یا z ≤ ۱٫۶۵)، نردبان ۶ لگ با گام $۲٫۵،
-    استاپ ۶ گام پشت افراط، تارگت VWAP لحظهٔ ورود ∓ $۱، خروج بازیابی، تایم‌استاپ ۳۰۰ دقیقه و
-    بدون ورود ۰۰–۰۶ و ۱۲–۱۴ UTC. تبدیل ثانیه→دقیقه دقیقاً مثل موتور پژوهشی است (mid، بار پیوستهٔ
-    دقیقه‌ای، VWAP سشن از بار قبلی) تا عدد این تب با عدد مرجع یکی باشد.
+  <div class="subtle" style="line-height:1.9;margin-bottom:8px">
+    سبد خلاف‌روند VWAP ± 2σ · reclaim + گیت z≤۱٫۶۵ · نردبان ۶ لگ $۲٫۵ · استاپ ۶ گام · تارگت VWAP∓$۱ · بازیابی · تایم‌استاپ ۳۰۰ دقیقه · بدون ورود ۰۰–۰۶ و ۱۲–۱۴ UTC.
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
     <button id="basketRun" style="flex:1">اجرای موتور سبد خلاف‌روند</button>
@@ -418,6 +414,18 @@
       <label class="field"><span>تایم‌استاپ (دقیقه)</span><input id="bkTstop" type="number" step="10" value="300"></label>
       <label class="field"><span>آستانهٔ بازیابی ($)</span><input id="bkRecover" type="number" step="10" value="-100"></label>
     </div>
+  </div>
+  <div class="group" style="margin-bottom:8px">
+    <div class="group-title">رابطهٔ گرادیان MA2 با نتیجهٔ سبدها</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <label class="field"><span>پنجرهٔ MA2 (تیک)</span><input id="bkGradMa2" type="number" min="1" step="1" value="1000"></label>
+      <label class="field"><span>گرادیان MA2 (G · تیک)</span><input id="bkGradG2" type="number" min="1" step="1" value="4"></label>
+      <label class="field"><span>میان‌گیری گرادیان (تیک · ۱۰۰۰ تا ۵۰۰۰)</span><input id="bkGradAvgW" type="number" min="1" max="20000" step="100" value="1000"></label>
+      <label class="field"><span>طول شیب (تیک)</span><input id="bkGradSlope" type="number" min="1" step="10" value="100"></label>
+    </div>
+    <button id="bkGradRun" style="margin-top:8px">تحلیل گرادیان MA2 روی همین سبدها</button>
+    <div id="bkGradSummary" class="subtle" style="margin-top:6px;line-height:1.9">آماده — دکمه را بزن.</div>
+    <div id="bkGradTable" class="table-wrap" style="margin-top:6px"><div class="empty">—</div></div>
   </div>
   <div id="basketPaneHint" class="subtle" style="margin:0 0 6px"></div>
   <div id="basketStatus" class="status" style="margin:6px 0 8px">موتور آماده است — دکمهٔ اجرا را بزن.</div>
@@ -1178,6 +1186,39 @@ function bkDays(a,b){const ms=Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00
 function bkCheckWindow(j){const el=$('basketWarn');if(!el)return;const first=j.first_day||'',last=j.last_day||'';const days=(first&&last)?bkDays(first,last):0;const full=first<=BK_REF.from&&last>=BK_REF.to;if(full){el.style.display='none';el.textContent='';return}
   el.style.display='block';
   el.innerHTML=`⚠ این اجرا فقط روی <b>${first}..${last}</b> (${days} روز، ${Number(j.ticks||0).toLocaleString('en')} تیک) است، نه کل بازهٔ مرجع <b>${BK_REF.from}..${BK_REF.to}</b> (۲۰۳ روز) — پس با جدول سند یکی نمی‌شود. برای همان اعداد: منبع داده را «همهٔ فایل‌های تیک روی دیسک (کامل)» بگذار، یا در تب تاریخچه همهٔ ماه‌های ۲۰۲۶-۰۶ تا ۲۰۲۶-۱۲ را لود کن.`}
+function bkGradRow(label,b){
+  if(!b||!b.n)return '';
+  const pf=(b.profit_factor==null)?(b.pf_infinite?'∞':'—'):bkFmt(b.profit_factor,2);
+  return `<tr><td>${label}</td><td>${b.n}</td><td>${bkFmt(b.win_rate,1)}٪</td><td class="${b.net>=0?'positive':'negative'}">${money(b.net)}</td><td>${pf}</td><td>${bkAbs(b.avg)}</td></tr>`;
+}
+function renderBkGradient(j){
+  const m=j.matrix||{},sg=j.by_sign||{},sl=j.by_slope||{};
+  const head='<table><thead><tr><th>دسته (گرادیان متوسط MA2 و شیبش)</th><th>سبد</th><th>برد٪</th><th>خالص</th><th>PF</th><th>میانگین</th></tr></thead><tbody>';
+  const body=bkGradRow('گرادیان > ۰',sg.pos)+bkGradRow('گرادیان < ۰',sg.neg)
+    +bkGradRow('گرادیان > ۰ · شیب رو به بالا',m.pos_up)+bkGradRow('گرادیان > ۰ · شیب رو به پایین',m.pos_down)
+    +bkGradRow('گرادیان < ۰ · شیب رو به بالا',m.neg_up)+bkGradRow('گرادیان < ۰ · شیب رو به پایین',m.neg_down)
+    +bkGradRow('شیب رو به بالا',sl.up)+bkGradRow('شیب رو به پایین',sl.down);
+  const q=(j.slope_quintiles||[]).map(x=>`<tr><td>پنجک ${x.group} · ${bkFmt(x.slope_from,5)} → ${bkFmt(x.slope_to,5)}</td><td>${x.n}</td><td>${bkFmt(x.win_rate,1)}٪</td><td class="${x.net>=0?'positive':'negative'}">${money(x.net)}</td><td>${x.profit_factor==null?(x.pf_infinite?'∞':'—'):bkFmt(x.profit_factor,2)}</td><td>${bkAbs(x.avg)}</td></tr>`).join('');
+  const qt=q?`<table style="margin-top:8px"><thead><tr><th>شیب: پنجک</th><th>سبد</th><th>برد٪</th><th>خالص</th><th>PF</th><th>میانگین</th></tr></thead><tbody>${q}</tbody></table>`:'';
+  $('bkGradTable').innerHTML=head+body+'</tbody></table>'+qt;
+  const c=j.corr||{},p=j.params||{};
+  $('bkGradSummary').innerHTML=`MA2 ${p.ma2_n} تیک · G ${p.g2_n} · میان‌گیری ${p.ga2_w} · شیب ${p.slope_n} تیک · ${Number(j.samples||0)} سبد از ${Number((j.basket||{}).baskets||0)} (${Number(j.ticks||0).toLocaleString('en')} تیک) · همبستگی گرادیان↔سود ${c.grad_vs_pnl==null?'—':bkFmt(c.grad_vs_pnl,3)} · شیب↔سود ${c.slope_vs_pnl==null?'—':bkFmt(c.slope_vs_pnl,3)}`;
+}
+async function bkGradient(){const btn=$('bkGradRun');btn.disabled=true;const _l=btn.textContent;btn.textContent='در حال تحلیل…';
+  try{
+    const body={settings:bkSettings(),from:$('bkFrom').value||null,to:$('bkTo').value||null,
+      source:$('bkSource')?$('bkSource').value:'auto',
+      grad:{ma2_n:Number($('bkGradMa2').value)||1000,g2_n:Number($('bkGradG2').value)||4,
+            ga2_w:Number($('bkGradAvgW').value)||1000,slope_n:Number($('bkGradSlope').value)||100}};
+    delete body.settings.from;delete body.settings.to;
+    const r=await fetch('/api/basket-gradient',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),j=await r.json();
+    if(!r.ok)throw Error(j.error||'تحلیل ناموفق بود');
+    renderBkGradient(j);
+    $('basketStatus').className='status state-ok';
+    $('basketStatus').textContent=`گرادیان MA2 (میان‌گیری ${j.params.ga2_w} تیک) روی ${j.samples} سبد سنجیده شد — جدول پایین.`;
+  }catch(e){$('bkGradSummary').textContent='خطا: '+e.message}
+  finally{btn.disabled=false;btn.textContent=_l}
+}
 async function bkRun(){const btn=$('basketRun');if(bkIsolateOn())bkDisableOthers();
   btn.disabled=true;const _label=btn.textContent;btn.textContent='در حال اجرا…';$('basketStatus').className='status';$('basketStatus').textContent='در حال ساخت بار دقیقه‌ای از تیک‌ها و اجرای موتور…';try{
   const body={settings:bkSettings(),from:$('bkFrom').value||null,to:$('bkTo').value||null};
@@ -1216,6 +1257,7 @@ setTimeout(()=>{const off=bkAllOffAtStart();
   }},400);
 setTimeout(bkLoadDefaults,600);
 if($('basketRun'))$('basketRun').onclick=bkRun;
+if($('bkGradRun'))$('bkGradRun').onclick=bkGradient;
 if($('basketReset'))$('basketReset').onclick=bkReset;
 document.querySelectorAll('.tab-btn').forEach(b=>{b.onclick=()=>{
   document.querySelectorAll('.tab-btn').forEach(x=>x.classList.toggle('active',x===b));
