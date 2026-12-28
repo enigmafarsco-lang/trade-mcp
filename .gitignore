@@ -34,3 +34,7 @@ logs/
 # Optional root-level paper simulation journal
 /trades_log.json
 /trades_log.json.lock
+
+# Node (jsdom smoke tests)
+node_modules/
+package-lock.json

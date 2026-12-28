@@ -1672,5 +1672,6 @@ inspector: سبد #1 · SELL · لگ 6 · لات 0.6 · ورود 3895.81 · اس
 JS errors: none
 ```
 
-فایل تست: `tests/basket_ui_smoke.mjs`
-(`npm install jsdom` و بعد `node tests/basket_ui_smoke.mjs` با استودیو در حال اجرا).
+فایل تست: `tests/basket_ui_smoke.mjs` —
+`npm install jsdom` در ریشهٔ ریپو و بعد `node tests/basket_ui_smoke.mjs`
+با استودیو در حال اجرا (`BASE=http://127.0.0.1:8767` اگر پورت دیگری داری).
