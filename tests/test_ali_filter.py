@@ -116,3 +116,26 @@ def test_plan_train_keeps_only_the_best_groups():
     assert len(kept) == 1
     assert kept[0]["avg"] == max(c["avg"] for c in plan["cells"])
     assert kept[0]["lot"] == pytest.approx(0.15)
+
+
+def test_cells_rule_keeps_only_the_best_training_cell():
+    rows = []
+    for month, pnl in (("2026-09", 10.0), ("2026-10", 10.0)):
+        for k in range(6):
+            rows.append({"date": f"{month}-0{k+1}", "pnl": pnl, "legs": 1, "slope": -1.0,
+                         "grad": -0.5, "sign": "neg", "abs_rel": "strong", "slope_sign": "down"})
+        for k in range(6):
+            rows.append({"date": f"{month}-1{k+1}", "pnl": -5.0, "legs": 1, "slope": 1.0,
+                         "grad": 0.5, "sign": "pos", "abs_rel": "weak", "slope_sign": "up"})
+    rows.append({"date": "2026-11-01", "pnl": 100.0, "legs": 1, "slope": -1.0, "grad": -0.5,
+                 "sign": "neg", "abs_rel": "strong", "slope_sign": "down"})
+    rows.append({"date": "2026-11-02", "pnl": -100.0, "legs": 1, "slope": 1.0, "grad": 0.5,
+                 "sign": "pos", "abs_rel": "weak", "slope_sign": "up"})
+    plan = af.plan_train(rows, {"rule": "cells", "keep": 1, "train_count": 2,
+                                        "max_lot": 0.15})
+    kept = {c["key"]: c for c in plan["cells"]}
+    assert kept["neg|strong"]["lot"] > 0
+    assert kept["pos|weak"]["lot"] == 0
+    # the losing training cell is dropped, in training and in the test month alike
+    assert plan["phases"]["test"]["fixed"]["n"] == 1
+    assert plan["phases"]["test"]["fixed"]["net"] == 100.0

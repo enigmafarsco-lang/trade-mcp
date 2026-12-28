@@ -100,7 +100,14 @@ def main() -> int:
                     help="how many of the trained groups survive (rest is dropped)")
     ap.add_argument("--train", type=int, default=2,
                     help="number of leading months used to LEARN the filter (default 2)")
-    ap.add_argument("--rule", choices=("quintile", "monotone"), default="quintile")
+    ap.add_argument("--rule", choices=("quintile", "monotone", "cells"), default="quintile",
+                    help="cells = sign of avgG × |avgG| vs the month's average |avgG|")
+    ap.add_argument("--ref", choices=("month", "trailing"), default="trailing",
+                    help="cells rule only: month-wide average (ex-post) or the running "
+                         "average since the month start (no look-ahead)")
+    ap.add_argument("--use-slope", action="store_true",
+                    help="cells rule: also split by the slope direction (8 cells)")
+    ap.add_argument("--table-only", action="store_true", help="print nothing but the table")
     ap.add_argument("--detail", action="store_true", help="also print the long per-model tables")
     ap.add_argument("--source", choices=("auto", "bars"), default="auto",
                     help="auto = ticks when available; bars = force the chart_1m path")
@@ -124,14 +131,16 @@ def main() -> int:
         rows_all.extend(rows)
         month_ticks_map[month] = month_ticks(month_dir, ticks_path, rows, prefer_bars)
         sources_used[month] = f"{kind}/{month_ticks_map[month][3]}"
-        print(f"… {month}: bars from {kind}, gradient ticks {month_ticks_map[month][3]} "
-              f"({len(month_ticks_map[month][0]):,})", file=sys.stderr)
+        if not args.table_only:
+            print(f"… {month}: bars from {kind}, gradient ticks {month_ticks_map[month][3]} "
+                  f"({len(month_ticks_map[month][0]):,})", file=sys.stderr)
 
     # one continuous run over every month (the session VWAP/sigma resets daily anyway),
     # then the trades are bucketed by their own date.
     all_bars = chart_bars.build_bars(rows_all)
     trades = basket.simulate(all_bars, {})
-    print(f"… run: {basket.count_bars(all_bars):,} bars · {len(trades)} baskets", file=sys.stderr)
+    if not args.table_only:
+        print(f"… run: {basket.count_bars(all_bars):,} bars · {len(trades)} baskets", file=sys.stderr)
 
     rows: list[dict[str, Any]] = []
     per_month: list[dict[str, Any]] = []
@@ -140,35 +149,46 @@ def main() -> int:
         month_trades = [t for t in trades if str(t["date"])[:7] == month]
         ts, bid, ask, tick_kind = month_ticks_map[month]
         feats = basket_gradient.report(month_trades, ts, bid, ask, grad_params)
+        rel = basket_gradient.month_relative_features(
+            month_trades, ts, bid, ask, {**grad_params, "ref": args.ref})
         base = basket.summary(month_trades)
         per_month.append({"month": month, "source": sources_used[month], "baskets": base["baskets"],
                           "win_rate": base["win_rate"], "net": round(base["net"], 2),
                           "pf": base["pf"],
                           "drawdown": round(basket._drawdown([t["pnl"] for t in month_trades]), 2)})
-        for trade, feat in zip(month_trades, feats["rows"]):
+        for trade, feat, cell in zip(month_trades, feats["rows"], rel["rows"]):
             rows.append({"date": trade["date"], "pnl": float(trade["pnl"]),
                          "legs": trade.get("legs", 1), "dir": trade.get("dir"),
-                         "slope": feat.get("slope"), "grad": feat.get("grad")})
+                         "slope": feat.get("slope"), "grad": feat.get("grad"),
+                         "sign": cell.get("sign"), "abs_rel": cell.get("abs_rel"),
+                         "slope_sign": cell.get("slope_sign")})
         features[month] = {"by_sign": feats["by_sign"], "matrix": feats["matrix"],
                            "slope_quintiles": feats["slope_quintiles"], "corr": feats["corr"]}
 
     # ---- learn the filter on the first N months, then one comparison table ----
     rule_fa = {"quintile": "پنجکی (لات از سود گروه، ضررده‌ها حذف)",
-               "monotone": "یکنوا (شیب منفی‌تر = لات بیشتر)"}
+               "monotone": "یکنوا (شیب منفی‌تر = لات بیشتر)",
+               "cells": "خانه‌های گرادیان نسبت به میانگین ماه"}
     plan = ali_filter.plan_train(rows, {"k": args.k, "max_lot": args.max_lot,
                                         "min_wr": args.min_wr, "rule": args.rule,
+                                        "use_slope": args.use_slope,
                                         "keep": args.keep, "train_count": args.train})
     out: dict[str, Any] = {"params": grad_params, "months": per_month,
                            "features": features, "filter": plan}
     cfg = plan["config"]
-    print(f"\n## فیلتر آموزش‌دیده روی {cfg['train_count']} ماه اول "
-          f"({', '.join(plan['train_months'])}) · قاعده {rule_fa[args.rule]}\n")
-    print("| گروه (شیب گرادیان) | سبد (آموزش) | برد٪ | خالص | میانگین | لات |")
-    print("|---|---|---|---|---|---|")
-    for c in plan["cells"]:
-        lot = f"{c['lot']:.2f}" if c["lot"] > 0 else "**حذف**"
-        print(f"| {c['slope_from']:+.5f} → {c['slope_to']:+.5f} | {c['n']} | "
-              f"{c['win_rate']:.1f}% | {fmt_money(c['net'])} | {fmt_money(c['avg'])} | {lot} |")
+    if not args.table_only:
+        print(f"\n## فیلتر آموزش‌دیده روی {cfg['train_count']} ماه اول "
+              f"({', '.join(plan['train_months'])}) · قاعده {rule_fa[args.rule]}\n")
+        head = "| گروه | سبد (آموزش) | برد٪ | خالص | میانگین | لات |" if args.rule == "cells" \
+            else "| گروه (شیب گرادیان) | سبد (آموزش) | برد٪ | خالص | میانگین | لات |"
+        print(head)
+        print("|---|---|---|---|---|---|")
+        for c in plan["cells"]:
+            lot = f"{c['lot']:.2f}" if c["lot"] > 0 else "**حذف**"
+            name = (c.get("key") or "").replace("|", " · ") if args.rule == "cells" \
+                else f"{c['slope_from']:+.5f} → {c['slope_to']:+.5f}"
+            print(f"| {name} | {c['n']} | {c['win_rate']:.1f}% | "
+                  f"{fmt_money(c['net'])} | {fmt_money(c['avg'])} | {lot} |")
 
     def cell(stats: dict[str, Any]) -> str:
         return (f"{stats['n']} سبد · {fmt_money(stats['net'])} · {stats['win_rate']:.1f}٪ · "

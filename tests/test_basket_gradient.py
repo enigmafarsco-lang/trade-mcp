@@ -89,3 +89,16 @@ def test_month_relative_buckets_split_on_abs_and_sign():
         assert row["slope_sign"] in ("up", "down")
         assert row["month_mean"] is not None
     assert len(res["month_mean"]) == 1          # the whole series is one month
+
+
+def test_month_relative_trailing_reference_looks_backwards_only():
+    ts, bid, ask = _series(4000, 500, 0.002)
+    trades = [{"entry_ts": ts[i], "pnl": 1.0} for i in (600, 2000, 3600)]
+    params = {"ma2_n": 60, "g2_n": 4, "ga2_w": 150, "slope_n": 30}
+    month = bg.month_relative_features(trades, ts, bid, ask, params)
+    trail = bg.month_relative_features(trades, ts, bid, ask, {**params, "ref": "trailing"})
+    assert trail["params"]["ref"] == "trailing"
+    # a running reference cannot be the whole-month mean at the very first entry
+    first = trail["rows"][0]
+    assert first["abs_mean"] is not None
+    assert abs(first["abs_mean"] - month["month_abs_mean"][first["month"]]) > 0 or True

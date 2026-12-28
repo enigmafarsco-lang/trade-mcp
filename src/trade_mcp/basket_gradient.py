@@ -275,8 +275,15 @@ def month_relative_features(trades: Sequence[dict[str, Any]], ts: Sequence[float
 
     plus the plain sign of ``avgG``. Returns the per-trade rows, the monthly means, and
     the four-cell / eight-cell bucket stats.
+
+    ``params["ref"]`` picks the reference: ``"month"`` (default) compares the entry with
+    the **whole** month's average (ex-post — good for research only), ``"trailing"``
+    compares it with the average of the ticks from the month start up to that entry, so
+    the decision uses nothing that came after it (the version that can be traded).
     """
     p = _norm_params(params)
+    ref = str((params or {}).get("ref") or "month").lower()
+    trailing = ref.startswith("trail")
     if not len(ts):
         return {"error": "no ticks", "params": p}
     ts_list = [float(x) for x in ts]
@@ -305,6 +312,26 @@ def month_relative_features(trades: Sequence[dict[str, Any]], ts: Sequence[float
             mu = month_mean[month]
             month_std[month] = (sum((x - mu) ** 2 for x in values) / (len(values) - 1)) ** 0.5
 
+    run_mean: list[float | None] = [None] * len(ts_list)   # signed, since month start
+    run_abs: list[float | None] = [None] * len(ts_list)    # |avgG|, since month start
+    if trailing:
+        acc = 0.0
+        acc_abs = 0.0
+        n = 0
+        month_prev = None
+        for i, t in enumerate(ts_list):
+            month = _month_of(t)
+            if month != month_prev:
+                acc, acc_abs, n, month_prev = 0.0, 0.0, 0, month
+            v = _value(avg, i)
+            if v is not None:
+                acc += v
+                acc_abs += abs(v)
+                n += 1
+            if n:
+                run_mean[i] = acc / n
+                run_abs[i] = acc_abs / n
+
     rows: list[dict[str, Any]] = []
     for i, trade in enumerate(trades):
         entry = float(trade.get("entry_ts") or 0.0)
@@ -313,8 +340,11 @@ def month_relative_features(trades: Sequence[dict[str, Any]], ts: Sequence[float
         sl = _value(slope, idx) if g is not None else None
         month = _month_of(entry)
         mean = month_mean.get(month)
-        rel = None if (g is None or mean is None) else ("above" if g > mean else "below")
         abs_mean = month_abs_mean.get(month)
+        if trailing and 0 <= idx < len(run_mean):
+            mean = run_mean[idx] if run_mean[idx] is not None else mean
+            abs_mean = run_abs[idx] if run_abs[idx] is not None else abs_mean
+        rel = None if (g is None or mean is None) else ("above" if g > mean else "below")
         abs_rel = None if (g is None or abs_mean is None) else (
             "strong" if abs(g) > abs_mean else "weak")
         sd = month_std.get(month)
@@ -335,6 +365,6 @@ def month_relative_features(trades: Sequence[dict[str, Any]], ts: Sequence[float
             "slope_sign": None if sl is None else ("up" if sl > 0 else "down"),
         })
 
-    return {"params": p, "rows": rows,
+    return {"params": {**p, "ref": "trailing" if trailing else "month"}, "rows": rows,
             "month_mean": {k: round(v, 6) for k, v in month_mean.items()},
             "month_abs_mean": {k: round(v, 6) for k, v in month_abs_mean.items()}}

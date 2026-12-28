@@ -40,6 +40,10 @@ DEFAULT_PLAN: dict[str, Any] = {
     "rule": "quintile",  # "quintile" = lot follows each group's average P&L,
                          # "monotone" = prior only: the more negative the slope, the bigger
                          #              the lot (1.0 → 0.2 of max_lot), no P&L in the weights
+                         # "cells"    = groups are (sign of avgG) × (|avgG| vs the month's
+                         #              own average |avgG|), optionally × slope direction;
+                         #              needs "sign"/"abs_rel"/"slope_sign" on every row
+    "use_slope": False,  # with rule "cells": also split by the slope direction (8 cells)
 }
 
 
@@ -55,7 +59,10 @@ def _cfg(params: dict[str, Any] | None) -> dict[str, Any]:
     cfg["min_wr"] = float(cfg["min_wr"])
     cfg["cost_per_leg"] = float(cfg["cost_per_leg"])
     cfg["mode"] = "walkforward" if str(cfg["mode"]).lower().startswith("walk") else "insample"
-    cfg["rule"] = "monotone" if str(cfg["rule"]).lower().startswith("mono") else "quintile"
+    rule = str(cfg["rule"]).lower()
+    cfg["rule"] = "cells" if rule.startswith("cell") else (
+        "monotone" if rule.startswith("mono") else "quintile")
+    cfg["use_slope"] = bool(cfg.get("use_slope"))
     cfg["keep"] = max(0, int(cfg.get("keep") or 0))
     return cfg
 
@@ -95,6 +102,28 @@ def _drawdown(pnls: Sequence[float]) -> float:
     return round(worst, 2)
 
 
+CELL_ORDER = ("neg|strong|down", "neg|strong|up", "neg|weak|down", "neg|weak|up",
+               "pos|strong|down", "pos|strong|up", "pos|weak|down", "pos|weak|up")
+
+
+def cell_key(row: dict[str, Any], use_slope: bool = False) -> str:
+    """Group name of a basket for the ``cells`` rule (``neg|strong`` / ``pos|weak|up`` …)."""
+    sign = str(row.get("sign") or ("pos" if float(row.get("grad") or 0.0) > 0 else "neg"))
+    strength = str(row.get("abs_rel") or "weak")
+    if not use_slope:
+        return f"{sign}|{strength}"
+    direction = str(row.get("slope_sign") or ("up" if float(row.get("slope") or 0.0) > 0 else "down"))
+    return f"{sign}|{strength}|{direction}"
+
+
+def _split_cells(rows: Sequence[dict[str, Any]], use_slope: bool) -> list[list[dict[str, Any]]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        groups.setdefault(cell_key(row, use_slope), []).append(row)
+    order = CELL_ORDER if use_slope else ("neg|strong", "neg|weak", "pos|strong", "pos|weak")
+    return [groups[k] for k in order if groups.get(k)]
+
+
 def _split(rows: Sequence[dict[str, Any]], k: int) -> list[list[dict[str, Any]]]:
     """Equal-count groups by ``slope`` (stable: original order kept inside a group)."""
     ordered = sorted(rows, key=lambda r: float(r.get("slope") or 0.0))
@@ -113,14 +142,18 @@ def _split(rows: Sequence[dict[str, Any]], k: int) -> list[list[dict[str, Any]]]
 def schedule(rows: Sequence[dict[str, Any]], params: dict[str, Any] | None = None) -> dict[str, Any]:
     """Group the baskets by slope and give every group a lot (0 = dropped)."""
     cfg = _cfg(params)
-    groups = _split(rows, cfg["k"])
+    cells_mode = cfg["rule"] == "cells"
+    groups = _split_cells(rows, cfg["use_slope"]) if cells_mode else _split(rows, cfg["k"])
     cells: list[dict[str, Any]] = []
     for g, group in enumerate(groups):
         pnls = [float(r["pnl"]) for r in group]
         st = _stats(pnls)
+        slopes = [float(r.get("slope") or 0.0) for r in group]
         st.update({"group": g + 1,
-                   "slope_from": round(float(group[0]["slope"]), 6),
-                   "slope_to": round(float(group[-1]["slope"]), 6)})
+                   "slope_from": round(slopes[0], 6),
+                   "slope_to": round(slopes[-1], 6)})
+        if cells_mode:
+            st["key"] = cell_key(group[0], cfg["use_slope"])
         cells.append(st)
     best = max((c["avg"] for c in cells), default=0.0)
     total = max(1, len(cells) - 1)
@@ -153,7 +186,12 @@ def schedule(rows: Sequence[dict[str, Any]], params: dict[str, Any] | None = Non
     return {"cells": cells, "config": cfg, "slope_cuts": [c["slope_from"] for c in cells]}
 
 
-def _lot_for(slope: float, cells: Sequence[dict[str, Any]]) -> float:
+def _lot_for(slope: float, cells: Sequence[dict[str, Any]], key: str | None = None) -> float:
+    if key is not None:
+        for c in cells:
+            if c.get("key") == key:
+                return float(c["lot"])
+        return 0.0            # a cell never seen in training is not traded
     for c in cells:
         if c["slope_from"] <= slope <= c["slope_to"]:
             return float(c["lot"])
@@ -219,7 +257,9 @@ def plan_train(rows: Sequence[dict[str, Any]], params: dict[str, Any] | None = N
     train_rows = [r for r in rows if str(r.get("date") or "")[:7] in train_months]
 
     sch = schedule(train_rows, cfg)
-    lots = [_lot_for(r["slope"], sch["cells"]) for r in rows]
+    cells_mode = cfg["rule"] == "cells"
+    lots = [_lot_for(r["slope"], sch["cells"],
+                     cell_key(r, cfg["use_slope"]) if cells_mode else None) for r in rows]
     kept = [(r, lot) for r, lot in zip(rows, lots) if lot > 0]
 
     def _stat(pnls: Sequence[float]) -> dict[str, Any]:
