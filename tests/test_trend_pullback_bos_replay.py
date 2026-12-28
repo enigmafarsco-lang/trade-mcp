@@ -122,3 +122,29 @@ def test_load_points_csv_aggregation_and_offset(tmp_path):
     # corrected = raw - offset: offset -3600 shifts stamps +1h, still in range
     ts2, _, _ = M.load_points_csv(csv_path, "2023-11-15", "2023-11-15", -3600)
     assert ts2[0] == exp0 + 3600
+
+
+def test_reverse_methods_modes_and_acc():
+    import importlib.util as _iu
+    from pathlib import Path as _P
+    spec = _iu.spec_from_file_location(
+        "rev_methods", _P(__file__).parent.parent / "scripts" / "reverse_methods_test.py")
+    rm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rm)
+    import numpy as _np
+    # acc_sum resets at sign changes
+    g = _np.array([1.0, 2.0, 3.0, -1.0, -2.0, 0.0, 5.0])
+    acc = rm.acc_sum(g)
+    assert _np.allclose(acc[:3], [1.0, 3.0, 6.0])
+    assert _np.allclose(acc[3:5], [-1.0, -3.0])
+    assert _np.isnan(acc[5])
+    assert acc[6] == 5.0
+    # mode logic on a synthetic event: cross=buy, gradsum negative -> oppose trade
+    ev = {"side_cross": 1, "gradsum": -10.0, "g_fast": 1.0, "g_slow": -1.0,
+          "pnl_buy": 5.0, "pnl_sell": -7.0}
+    assert rm.mode_pnl(ev, "none") == 5.0
+    assert rm.mode_pnl(ev, "align") is None
+    assert rm.mode_pnl(ev, "oppose") == 5.0
+    assert rm.mode_pnl(ev, "invert_all") == -7.0
+    assert rm.mode_pnl(ev, "invert_oppose_subset") == -7.0
+    assert rm.mode_pnl(ev, "studio_opp_grads") == 5.0  # g_fast>0, g_slow<0 -> buy
