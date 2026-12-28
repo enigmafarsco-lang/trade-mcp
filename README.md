@@ -263,7 +263,9 @@ opencode mcp list          # باید trade را connected ببینی
 | [docs/V5-STEP-TUNING-REPORT-FA.md](docs/V5-STEP-TUNING-REPORT-FA.md) | گزارش تصحیح‌شدهٔ V5 (Walk-forward، OOS month ۱۰–۱۲) |
 | [docs/V6-CONDITIONAL-BASKET-PREREG-FA.md](docs/V6-CONDITIONAL-BASKET-PREREG-FA.md) | پیش‌ثبت الگوی ورود + سبدسازی مشروط V6 |
 | [docs/V6-CONDITIONAL-BASKET-REPORT-FA.md](docs/V6-CONDITIONAL-BASKET-REPORT-FA.md) | اسکن ۱۳۰ الگوی علّی و آزمون سبد مشروط |
-| [docs/MONTHLY-COMPARISON-ALL-RESEARCH-FA.md](docs/MONTHLY-COMPARISON-ALL-RESEARCH-FA.md) | **جدول مقایسهٔ کامل ماه‌به‌ماه (ماه ۰۶–۱۲، دو بازو) برای همهٔ پژوهش‌های V3–V6** |
+| [docs/MONTHLY-COMPARISON-ALL-RESEARCH-FA.md](docs/MONTHLY-COMPARISON-ALL-RESEARCH-FA.md) | **جدول مقایسهٔ کامل ماه‌به‌ماه (ماه ۰۶–۱۲، دو بازو) برای پژوهش‌های V3–V6** |
+| [docs/V7-SLOPE-LADDER-PREREG-FA.md](docs/V7-SLOPE-LADDER-PREREG-FA.md) | پیش‌ثبت فرضیهٔ «شیب تند پیش از ترمز» (`b06701cb…`) |
+| [docs/V7-SLOPE-LADDER-REPORT-FA.md](docs/V7-SLOPE-LADDER-REPORT-FA.md) | بازتولید مورد `t1bask1.txt` + جدول کامل ماه‌به‌ماه ۱۳ پیکربندی، OOS Pass=False |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | پروتکل سوکت: دستورها و شکل پیام‌ها |
 
 > **قاعدهٔ همیشگی:** هر اجرا/پژوهش جدید باید **جدول مقایسهٔ ماه‌به‌ماه کامل** (همهٔ ماه‌ها، هر دو بازو، خالص/لگ/سبد/PF/شناور/>48s) برای مبنا و گزینهٔ جدید ارائه دهد — خلاصهٔ IS/OOS به‌تنهایی کافی نیست.
