@@ -156,6 +156,7 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
             fpnl = sum(((close[i] - e) if d > 0 else (e - close[i])) * LOT_DOLLAR
                        for e in state['legs']) - COST_PER_LEG * len(state['legs'])
             state['min_fpnl'] = min(state['min_fpnl'], fpnl)
+            state['max_fpnl'] = max(state['max_fpnl'], fpnl)
             exit_px = None
             reason = None
             if recover and state['min_fpnl'] <= recover_thr and fpnl >= 0:
@@ -186,7 +187,9 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
                                     sig0=state['sig0'], entry_z=state['entry_z'],
                                     depth_sig=state['depth_sig'],
                                     stretch_dur=state['stretch_dur'],
-                                    day_ret_against_sig=state['day_ret_against_sig']))
+                                    day_ret_against_sig=state['day_ret_against_sig'],
+                                    mae=state['min_fpnl'], mfe=state['max_fpnl'],
+                                    dur=i - state['start_i'], lots=0.1 * len(state['legs'])))
                 if reason == 'stop':
                     stopped_side_today[d] = True
                 state = None

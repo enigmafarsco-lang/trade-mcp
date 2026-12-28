@@ -163,6 +163,55 @@ def june_autopsy(D):
               f"depth=${b['depth_sig'] * b['sig0']:.1f}")
 
 
+def monthly_detail(D):
+    """Month-by-month P/L, gross, PF, win rate, floating loss and lot usage."""
+    bs = sorted(W.simulate_pattern(D, **FINAL_FULL), key=lambda b: (b['date'], b['hour']))
+    lots = np.array([b['lots'] for b in bs])
+    print("\n--- month-by-month detail, sec27 FINAL_FULL ---")
+    print(f"lot size: 0.1 per leg ($1 move = $10), max 6 legs = 0.6 lot; "
+          f"mean legs {lots.mean() / 0.1:.2f}, median {np.median(lots) / 0.1:.0f}, "
+          f"max {lots.max() / 0.1:.0f} legs, baskets at max legs "
+          f"{np.mean(np.isclose(lots, 0.6)) * 100:.0f}%")
+    print(f"  {'month':8s} {'n':>3s} {'WR':>4s} {'gross+':>7s} {'gross-':>7s} {'net':>7s} "
+          f"{'PF':>5s} {'margin':>6s} {'avgWin':>6s} {'avgLoss':>7s} "
+          f"{'worstMAE':>8s} {'avgMAE':>7s} {'worstDay':>8s} {'maxDD':>7s}")
+    rows = []
+    for m in MONTHS:
+        sub = [b for b in bs if b['date'][:7] == m]
+        pnl = np.array([b['pnl'] for b in sub])
+        gross_w, gross_l = pnl[pnl > 0].sum(), -pnl[pnl < 0].sum()
+        pf = min(gross_w / gross_l, 9.99) if gross_l else 9.99
+        mae = np.array([b['mae'] for b in sub])
+        by_day = {}
+        for b in sub:
+            by_day[b['date']] = by_day.get(b['date'], 0.0) + b['pnl']
+        eq = np.cumsum(pnl)
+        dd = float((eq - np.maximum.accumulate(eq)).min())
+        margin = pnl.sum() / gross_w * 100 if gross_w else 0.0
+        print(f"  {m:8s} {len(sub):3d} {(pnl > 0).mean() * 100:3.0f}% {gross_w:7.0f} {gross_l:7.0f} "
+              f"{pnl.sum():+7.0f} {pf:5.2f} {margin:5.0f}% {pnl[pnl > 0].mean():6.0f} "
+              f"{pnl[pnl <= 0].mean():7.0f} {mae.min():8.0f} {mae.mean():7.0f} "
+              f"{min(by_day.values()):+8.0f} {dd:+7.0f}")
+        rows += sub
+    pnl = np.array([b['pnl'] for b in rows])
+    gross_w, gross_l = pnl[pnl > 0].sum(), -pnl[pnl < 0].sum()
+    eq = np.cumsum(pnl)
+    mae = np.array([b['mae'] for b in rows])
+    print(f"  {'TOTAL':8s} {len(rows):3d} {(pnl > 0).mean() * 100:3.0f}% {gross_w:7.0f} {gross_l:7.0f} "
+          f"{pnl.sum():+7.0f} {gross_w / gross_l:5.2f} {pnl.sum() / gross_w * 100:5.0f}% "
+          f"{pnl[pnl > 0].mean():6.0f} {pnl[pnl <= 0].mean():7.0f} {mae.min():8.0f} "
+          f"{mae.mean():7.0f} {'':8s} {float((eq - np.maximum.accumulate(eq)).min()):+7.0f}")
+    print("  mean floating loss by leg count: "
+          + ", ".join(f"{k}leg ${np.mean([b['mae'] for b in rows if b['legs'] == k]):.0f}"
+                      f"(n={sum(1 for b in rows if b['legs'] == k)})" for k in range(1, 7)))
+    worst = sorted(rows, key=lambda b: b['mae'])[:5]
+    print("  worst floating loss baskets:")
+    for b in worst:
+        print(f"    {b['date']} {b['hour']:02d}h dir={b['dir']:+d} legs={b['legs']} "
+              f"MAE=${b['mae']:+.0f} MFE=${b['mfe']:+.0f} {b['reason']:8s} "
+              f"pnl=${b['pnl']:+.0f} {b['dur']}m")
+
+
 def main():
     print("loading full window 2026-06-01 .. 2026-12-20 ...")
     D = W.prepare('2026-06-01', '2026-12-20')
@@ -201,7 +250,9 @@ def main():
             print(f"  avg win ${np.mean(wins):.0f} / avg loss ${np.mean(losses):.0f} "
                   f"| expectancy ${np.mean([b['pnl'] for b in bs]):.0f}/basket")
 
-    if '--sweep' in sys.argv:
+    if '--monthly' in sys.argv or '--all' in sys.argv:
+        monthly_detail(D)
+    if '--sweep' in sys.argv or '--all' in sys.argv:
         sweep(D)
         june_autopsy(D)
 
