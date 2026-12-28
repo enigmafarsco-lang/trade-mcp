@@ -1,0 +1,61 @@
+import importlib.util
+from pathlib import Path
+
+import numpy as np
+
+_SPEC = importlib.util.spec_from_file_location(
+    "bos_replay", Path(__file__).parent.parent / "scripts" / "trend_pullback_bos_replay.py"
+)
+M = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(M)
+
+
+def test_minute_bars_high_low_and_gap():
+    ts = np.array([0, 10, 50, 180, 200], dtype=np.int64)  # minutes 0 and 3; gap at 1-2
+    mid = np.array([100.0, 110.0, 105.0, 90.0, 95.0])
+    m0, op, H, L, C = M.minute_bars(ts, mid)
+    assert m0 == 0
+    assert op[0] == 100.0 and C[0] == 105.0
+    assert H[0] == 110.0 and L[0] == 100.0
+    assert np.isnan(H[1]) and np.isnan(L[1]) and np.isnan(C[1])  # empty minute stays NaN
+    assert H[3] == 95.0 and L[3] == 90.0
+
+
+def test_swing_availability_delay():
+    H = np.array([1.0, 2.0, 5.0, 3.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0])
+    L = np.full_like(H, 0.5)
+    L[2] = 0.4
+    avH, avL = M.swing_availability(H, L, look=2)
+    assert avH[4] == 5.0        # peak at index 2 known only at bar 4
+    assert np.isnan(avH[3])     # not yet known one bar earlier
+
+
+def test_compute_ga_sign_on_trends():
+    up = 100.0 + np.arange(20000, dtype=np.float64) * 0.01
+    ga_up = M.compute_ga(up, 2500, 4, 1000)
+    assert ga_up[-1] > 0
+    ga_down = M.compute_ga(up[::-1].copy(), 2500, 4, 1000)
+    assert ga_down[-1] < 0
+
+
+def test_run_combo_short_episode_triggers():
+    # Downtrend on oriented (-price) bars must produce short episodes:
+    # guards the abs() denominator fix for oriented negative prices.
+    rng = np.random.default_rng(7)
+    n_min = 3000
+    price = 4000.0 - np.cumsum(np.abs(rng.normal(0, 0.6, n_min)) + 0.15) \
+        + np.cumsum(rng.normal(0, 0.4, n_min))
+    ts = []
+    mid = []
+    for i, p in enumerate(price):
+        ts += [i * 60, i * 60 + 30]
+        mid += [p, p + 0.3]
+    ts = np.array(ts, dtype=np.int64)
+    mid = np.array(mid)
+    bid = mid - 0.2
+    ask = mid + 0.2
+    bars = M.minute_bars(ts, mid)
+    ga_pt = np.full(n_min, -1.0)  # constant downtrend sign
+    eps = M.run_combo(ts, bid, ask, mid, bars, ga_pt, -1, min_leg_bp=5.0)
+    assert eps, "short run must find episodes in a downtrend"
+    assert all(e["sign"] == -1 for e in eps)

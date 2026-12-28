@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from cross_symbol_tick_candidates_check import analyse, load_candidate_1s
+from cross_symbol_tick_candidates_check import analyse, estimate_time_shift, load_candidate_1s
 
 
 def _write_csv(path: Path, rows: str) -> Path:
@@ -49,3 +49,19 @@ def test_synthetic_lead_is_detected():
     assert rep["goal1_confirmation"]["60"]["base"]["n"] > 100
     assert rep["early_pullback"]["early_confirmation"]["base_strong"]["fut1200"]["n"] > 50
     assert "cand_holds_trend" in rep["pullback_nonoverlap"]
+
+
+def test_alignment_scan_finds_shift():
+    # Candidate clock is +3600s ahead of gold (file_time = true + 3600);
+    # true_time = file_time - 3600, so best shift s = -3600.
+    import random as _r
+    rng = _r.Random(3)
+    base = 1_700_000_100 - (1_700_000_100 % 60)
+    price, gold = 4000.0, {}
+    for t in range(0, 60000, 60):
+        price *= 1.0 + rng.gauss(0, 0.001)
+        gold[base + t] = price
+    cand = {t + 3600: v * 0.9 for t, v in gold.items()}
+    ranked = estimate_time_shift(gold, cand, expected_sign=+1)
+    assert abs(ranked[0][0] - (-3600)) <= 300
+    assert ranked[0][1] is not None and ranked[0][1] > 0.9

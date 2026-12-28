@@ -126,6 +126,36 @@ def logret(series: dict[int, float], ts: int, horizon: int) -> float | None:
     return math.log(a / b) if a and b else None
 
 
+def _minute_closes(series: dict[int, float]) -> dict[int, float]:
+    """Last price at each minute boundary (sec % 60 == 0 keys present)."""
+    return {t: v for t, v in series.items() if t % 60 == 0}
+
+
+def estimate_time_shift(gold: dict[int, float], cand: dict[int, float],
+                        expected_sign: int = 1) -> list[tuple[int, float | None, int]]:
+    """Scan candidate clock shifts (seconds) maximizing contemporaneous
+    correlation of 60s returns. Shift s means true_time = file_time + s,
+    i.e. apply clock_offset_seconds = -s in load_candidate_1s.
+    Returns [(shift_seconds, corr, n), ...] sorted best-first (corr may be
+    None when a shift has too few common minutes)."""
+    g = _minute_closes(gold)
+    c = _minute_closes(cand)
+    gret = {t: logret(g, t, 60) for t in g}
+    results = []
+    for shift in range(-10800, 10801, 300):
+        xs, ys = [], []
+        for t, gr in gret.items():
+            if gr is None:
+                continue
+            cr = logret(c, t - shift, 60)
+            if cr is not None:
+                xs.append(gr)
+                ys.append(expected_sign * cr)
+        results.append((shift, pearson(xs, ys), len(xs)))
+    results.sort(key=lambda r: (r[1] is None, -(r[1] if r[1] is not None else -9)))
+    return results
+
+
 def _pct(values: list[float], q: float) -> float:
     s = sorted(values)
     return s[min(len(s) - 1, int(q * len(s)))]
@@ -307,12 +337,22 @@ def main() -> None:
     ap.add_argument("--clock-offset-seconds", type=int, default=0,
                     help="subtract from candidate timestamps (7200 for a UTC+2 file)")
     ap.add_argument("--label", default="CAND")
+    ap.add_argument("--alignment-scan", action="store_true",
+                    help="only scan clock shifts (best first) and exit; use the winner as --clock-offset-seconds=-shift")
     ap.add_argument("--json", dest="json_out", default="")
     args = ap.parse_args()
 
     gold = load_gold_1s(Path(args.gold_dir), args.date_from, args.date_to)
     cand = load_candidate_1s(Path(os.path.expanduser(args.candidate_csv)),
                              args.date_from, args.date_to, args.clock_offset_seconds)
+    if args.alignment_scan:
+        print(f"{args.label} clock-shift scan vs gold (shift s: true = file + s; "
+              f"apply --clock-offset-seconds={-0})")
+        ranked = estimate_time_shift(gold, cand, args.expected_sign)
+        for shift, corr, n in ranked[:7]:
+            print(f"  shift {shift:+6d}s corr={corr:+.3f} n={n:,} "
+                  f"-> --clock-offset-seconds {-shift:+d}")
+        return
     rep = analyse(gold, cand, args.expected_sign)
     rep.update({"label": args.label, "from": args.date_from, "to": args.date_to,
                 "expected_sign": args.expected_sign,
