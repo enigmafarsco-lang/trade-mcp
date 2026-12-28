@@ -254,7 +254,19 @@ opencode mcp list          # باید trade را connected ببینی
 | [docs/V2-48H-CAP-REPORT-FA.md](docs/V2-48H-CAP-REPORT-FA.md) | راه تضمین ≤۴۸ ساعت + جدول کامل قبل/بعد ۷ ماهه |
 | [docs/V3-48H-CAP-PREREG-FA.md](docs/V3-48H-CAP-PREREG-FA.md) | پیش‌ثبت رسمی موتور مستقل `V3-48H-CAP` (`d3739833…`) |
 | [docs/V3-48H-CAP-VALIDATION-FA.md](docs/V3-48H-CAP-VALIDATION-FA.md) | نتایج دو فوروارد مستقل V3 (No-Go برای پیپر) |
+| [docs/V3-48H-CAP-7M-COMPARISON-FA.md](docs/V3-48H-CAP-7M-COMPARISON-FA.md) | مقایسهٔ ماه‌به‌ماه ۷ ماههٔ پیوسته (`FROZEN_V2` ← `V3-48H-CAP`) |
+| [docs/V3-48H-CAP-STUDIO-FA.md](docs/V3-48H-CAP-STUDIO-FA.md) | ارتقای موتور فعال استودیو (`frozen_v2_gold`) به ≤۴۸ ساعت |
+| [docs/V3-48H-CAP-TIME-AUDIT-FA.md](docs/V3-48H-CAP-TIME-AUDIT-FA.md) | ممیزی ساعت UTC، تیکِ ثانیه و تبدیل کندل→تیک |
+| [docs/V4-BASKET-PREREG-FA.md](docs/V4-BASKET-PREREG-FA.md) | پیش‌ثبت پژوهش سبدسازی V4 |
+| [docs/V4-BASKET-RESEARCH-FA.md](docs/V4-BASKET-RESEARCH-FA.md) | نتیجهٔ V4 (عمق ↑ ولی OOS No-Go) |
+| [docs/V5-STEP-TUNING-PREREG-FA.md](docs/V5-STEP-TUNING-PREREG-FA.md) | پیش‌ثبت تنظیم تجربی فاصلهٔ پله V5 |
+| [docs/V5-STEP-TUNING-REPORT-FA.md](docs/V5-STEP-TUNING-REPORT-FA.md) | گزارش تصحیح‌شدهٔ V5 (Walk-forward، OOS month ۱۰–۱۲) |
+| [docs/V6-CONDITIONAL-BASKET-PREREG-FA.md](docs/V6-CONDITIONAL-BASKET-PREREG-FA.md) | پیش‌ثبت الگوی ورود + سبدسازی مشروط V6 |
+| [docs/V6-CONDITIONAL-BASKET-REPORT-FA.md](docs/V6-CONDITIONAL-BASKET-REPORT-FA.md) | اسکن ۱۳۰ الگوی علّی و آزمون سبد مشروط |
+| [docs/MONTHLY-COMPARISON-ALL-RESEARCH-FA.md](docs/MONTHLY-COMPARISON-ALL-RESEARCH-FA.md) | **جدول مقایسهٔ کامل ماه‌به‌ماه (ماه ۰۶–۱۲، دو بازو) برای همهٔ پژوهش‌های V3–V6** |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | پروتکل سوکت: دستورها و شکل پیام‌ها |
+
+> **قاعدهٔ همیشگی:** هر اجرا/پژوهش جدید باید **جدول مقایسهٔ ماه‌به‌ماه کامل** (همهٔ ماه‌ها، هر دو بازو، خالص/لگ/سبد/PF/شناور/>48s) برای مبنا و گزینهٔ جدید ارائه دهد — خلاصهٔ IS/OOS به‌تنهایی کافی نیست.
 
 ## وضعیت پروژه
 

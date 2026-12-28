@@ -38,4 +38,6 @@
 - **اما در month ۱۰–۱۲ شکست خورد:** Arm B با PF 0.69 و خالص −$781 و شناور −$1,958 افت کرد و ۱ سبد ۴۸س+۱٫۲s (کوانتیزاسیون ۱ ثانیه) داشت ⇒ **Pass Criteria پاس نشد**.
 - بنابراین **موتور اپ و قفل `d3739833…` تغییر نخواهند کرد**؛ `ORDERS=0` و **No-Go برای پیپر/لایو** پابرجاست. این پژوهش ثابت کرد که الگوی ورود لازم است، ولی الگوی فعلی هنوز برای سبدسازی عمیق در رژیم month ۱۰–۱۲ کافی نیست.
 
+**جدول مقایسهٔ کامل ماه‌به‌ماه (ماه ۰۶–۱۲، دو بازو، همهٔ پیکربندی‌ها):** `docs/MONTHLY-COMPARISON-ALL-RESEARCH-FA.md`
+
 اسکریپت‌ها: `scripts/v6_pattern_discovery.py`، `scripts/v6_pattern_scan.py`، `scripts/v6_conditional_experiment.py` · خروجی (gitignored): `forward_test/runs_v6_pattern/`، `forward_test/runs_v6_conditional/`.
