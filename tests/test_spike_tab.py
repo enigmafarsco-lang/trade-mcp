@@ -108,9 +108,10 @@ def test_spike_chart_dashed_lines_and_gradient_scroller():
     assert "let gradViews={ma1:{off:0,zoom:1},ma2:{off:0,zoom:1}};let gradView=gradViews.ma1;" in HTML
     # lines are anchored to the LEFT (average-gradient) axis, not price:
     # values are gradient units, drawn via gaAx.yga, labelled with fmtAvg
-    assert "if(spikeMode&&!spikeHLines)spikeHLines=[amax*0.55,-amax*0.55];" in HTML
-    assert "if(spikeMode&&showGa&&spikeHLines&&gaAx){" in HTML  # dashed follow MA1-grad checkbox
-    assert "const yy=gaAx.yga(pv);" in HTML
+    assert "if(spikeMode&&!spikeHLines)spikeHLines=[(showGa?amax:amax2)*0.55,-(showGa?amax:amax2)*0.55];" in HTML
+    # dashed lines ride the visible gradient scale: MA1's when shown, else MA2's
+    assert "if(spikeMode&&(showGa||showGa2)&&spikeHLines&&gaAx){" in HTML
+    assert "const yy=(showGa?gaAx.yga:(gaAx.yga2||gaAx.yga))(pv);" in HTML
     assert "x.fillText((pv>=0?'+':'')+fmtAvg(pv),L+6,yy-5)" in HTML
     assert "x.setLineDash([8,6])" in HTML
     assert "x.strokeStyle=i===0?'#facc15':'#fb923c'" in HTML
@@ -118,7 +119,7 @@ def test_spike_chart_dashed_lines_and_gradient_scroller():
     assert "spikeLineDrag=bi;redraw();return" in HTML  # mousedown grab (<=7px)
     # mousemove drag converts the pixel back through the gradient scale (m0.ga)
     assert "spikeHLines[spikeLineDrag]=_R*((m0.T+_ph/2-yy)/Math.max(1,_ph/2))-m0.ga.off;" in HTML
-    assert "pv.toFixed(2)" not in HTML.split("spikeHLines.forEach((pv,i)=>{const yy=gaAx.yga(pv)")[1].split("});")[0]
+    assert "pv.toFixed(2)" not in HTML.split("spikeHLines.forEach((pv,i)=>{const yy=(showGa?gaAx.yga:(gaAx.yga2||gaAx.yga))(pv);")[1].split("});")[0]
     # two independent left gradient scales (pink MA1, green MA2) instead of
     # one shared scroller: each series is normalised by its OWN amax so a
     # small series next to a big one stays readable
@@ -197,6 +198,24 @@ def test_spike_gradient_scale_sliders_map_up_zoom_in_down_zoom_out():
     pane = HTML[HTML.index('<div id="paneSpike"'):HTML.index('<div id="paneSame"')]
     assert "دو اسکیل (درجه‌بندی) کنار هم" in pane
     assert "هر کدام مقیاس و زوم مستقل خودش را دارد" in pane
+
+
+def test_spike_ma2_gradient_survives_ma1_hidden_and_dashed_switch_to_ma2_scale():
+    # regression: the outer gradient block must run for MA2 alone, otherwise
+    # unchecking MA1 average gradient also hid MA2's line (and reset-zoom
+    # appeared dead because every redraw skipped the same block)
+    assert "if(showVar||showSd||showGa||showMa4||showGa2){" in HTML
+    assert "if((showGa||showGa2)&&gaAx){const yga=gaAx.yga;if(showGa){" in HTML
+    # dashed lines move to the MA2 scale when MA1 average gradient is hidden:
+    # anchor conversion preserves their pixel position across the switch
+    assert "spikeDashAnchor=null" in HTML
+    assert "const _da=showGa?'ma1':(showGa2?'ma2':null);" in HTML
+    assert "spikeDashAnchor=_da" in HTML
+    assert "_dA.amax*_dA.zoom*((_v+_sA.off)/Math.max(1e-12,_sA.amax*_sA.zoom))-_dA.off" in HTML
+    # interaction map (grab/drag/cursor) follows the same active anchor
+    assert "tickMap.ga=spikeMode&&gaAx?(showGa?{amax:gaAx.amax,off:gradViews.ma1.off,zoom:gradViews.ma1.zoom}:(showGa2?{amax:gaAx.amax2,off:gradViews.ma2.off,zoom:gradViews.ma2.zoom}:null)):null" in HTML
+    # both gradients hidden -> no dashed lines, no active anchor
+    assert "if(spikeMode&&(showGa||showGa2)&&spikeHLines&&gaAx){" in HTML
 
 
 def test_spike_settings_are_collected_and_applied():
