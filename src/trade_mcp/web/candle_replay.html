@@ -437,6 +437,10 @@
         <option value="walkforward">فقط از ماه‌های قبل (بی‌نگاه به آینده)</option>
         <option value="insample">درون‌نمونه (بهینه روی همین داده)</option>
       </select></label>
+      <label class="field"><span>قاعدهٔ لات</span><select id="aliRule">
+        <option value="monotone">یکنوا: شیب منفی‌تر = لات بیشتر</option>
+        <option value="quintile">پنجکی: لات از سود هر گروه (ضررده‌ها حذف)</option>
+      </select></label>
     </div>
     <button id="aliRun" style="margin-top:8px">اجرای فیلتر علی (ماه‌به‌ماه)</button>
     <div id="aliSummary" class="subtle" style="margin-top:6px;line-height:1.9">آماده — دکمه را بزن.</div>
@@ -1236,10 +1240,13 @@ function renderAli(j){
   $('aliGroups').innerHTML=`<table><thead><tr><th>گروه (شیب گرادیان)</th><th>سبد</th><th>برد٪</th><th>خالص @۰٫۱</th><th>میانگین</th><th>لات</th></tr></thead><tbody>${grows||'<tr><td colspan="6">—</td></tr>'}</tbody></table>`;
   const mrows=(j.monthly||[]).map(m=>`<tr><td>${m.month}</td>${aliStatsCell(m.base)}<td class="${m.ali.net>=0?'positive':'negative'}"><b>${money(m.ali.net)}</b></td><td>${bkFmt(m.ali.win_rate,1)}٪</td><td>${aliPF(m.ali)}</td><td>${bkAbs(m.ali.drawdown)}</td><td>${m.ali.dropped}</td><td>${bkFmt(m.ali.avg_lot,2)}</td></tr>`).join('');
   $('aliMonthly').innerHTML=`<table><thead><tr><th>ماه</th><th>سبد پایه</th><th>برد٪ پایه</th><th>خالص پایه</th><th>PF پایه</th><th>افت پایه</th><th>خالص فیلتر علی</th><th>برد٪ علی</th><th>PF علی</th><th>افت علی</th><th>حذف‌شده</th><th>میانگین لات</th></tr></thead><tbody>${mrows}</tbody></table>`;
-  $('aliSummary').innerHTML=`حالت <b>${cfg.mode==='walkforward'?'بی‌نگاه به آینده':'درون‌نمونه'}</b> · لات پایه ۰٫۱ → سقف ${bkFmt(cfg.max_lot,2)} · میان‌گیری ${(j.grad_params||{}).ga2_w} تیک · `
+  const nrm=j.ali_norm||{};
+  $('aliSummary').innerHTML=`قاعده <b>${cfg.rule==='monotone'?'یکنوا':'پنجکی'}</b> · حالت <b>${cfg.mode==='walkforward'?'بی‌نگاه به آینده':'درون‌نمونه'}</b> · لات پایه ۰٫۱ → سقف ${bkFmt(cfg.max_lot,2)} · میان‌گیری ${(j.grad_params||{}).ga2_w} تیک · `
     +`سبد: ${a.n} از ${b.n} (${a.dropped} حذف) · برد <b>${bkFmt(a.win_rate,1)}٪</b> در برابر ${bkFmt(b.win_rate,1)}٪ · `
     +`خالص <b class="${a.net>=0?'positive':'negative'}">${money(a.net)}</b> در برابر ${money(b.net)} · PF ${aliPF(a)} در برابر ${bkFmt(b.profit_factor,2)} · `
-    +`افت ${bkAbs(a.drawdown)} در برابر ${bkAbs(b.drawdown)}`;
+    +`افت ${bkAbs(a.drawdown)} در برابر ${bkAbs(b.drawdown)}`
+    +(nrm.n?`<br>هم‌مقیاس (میانگین لات = ۰٫۱، ضریب ${bkFmt(nrm.lot_factor,2)}): خالص <b class="${nrm.net>=0?'positive':'negative'}">${money(nrm.net)}</b> در برابر ${money(b.net)} · PF ${aliPF(nrm)} در برابر ${aliPF(b)} · افت ${bkAbs(nrm.drawdown)}`:'')
+    +(cfg.mode==='walkforward'?'<br><span class="subtle">ماه اول تاریخ قبلی ندارد، پس با لات پایه اجرا می‌شود.</span>':'');
 }
 async function aliRun(){const btn=$('aliRun');btn.disabled=true;const _l=btn.textContent;btn.textContent='در حال اجرا…';
   try{
@@ -1247,7 +1254,8 @@ async function aliRun(){const btn=$('aliRun');btn.disabled=true;const _l=btn.tex
       source:$('bkSource')?$('bkSource').value:'auto',
       grad:{ma2_n:Number($('bkGradMa2').value)||1000,g2_n:Number($('bkGradG2').value)||4,
             ga2_w:Number($('aliAvgW').value)||5000,slope_n:Number($('bkGradSlope').value)||100},
-      ali:{k:Number($('aliK').value)||5,max_lot:Number($('aliMaxLot').value)||0.15,mode:$('aliMode').value}};
+      ali:{k:Number($('aliK').value)||5,max_lot:Number($('aliMaxLot').value)||0.15,
+           mode:$('aliMode').value,rule:$('aliRule').value}};
     delete body.settings.from;delete body.settings.to;
     const r=await fetch('/api/ali-filter',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),j=await r.json();
     if(!r.ok)throw Error(j.error||'اجرای فیلتر ناموفق بود');

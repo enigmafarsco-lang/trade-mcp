@@ -36,6 +36,9 @@ DEFAULT_PLAN: dict[str, Any] = {
     "min_wr": 0.0,      # extra guard: a group below this win rate is dropped too
     "cost_per_leg": 3.0,
     "mode": "insample",
+    "rule": "quintile",  # "quintile" = lot follows each group's average P&L,
+                         # "monotone" = prior only: the more negative the slope, the bigger
+                         #              the lot (1.0 → 0.2 of max_lot), no P&L in the weights
 }
 
 
@@ -51,6 +54,7 @@ def _cfg(params: dict[str, Any] | None) -> dict[str, Any]:
     cfg["min_wr"] = float(cfg["min_wr"])
     cfg["cost_per_leg"] = float(cfg["cost_per_leg"])
     cfg["mode"] = "walkforward" if str(cfg["mode"]).lower().startswith("walk") else "insample"
+    cfg["rule"] = "monotone" if str(cfg["rule"]).lower().startswith("mono") else "quintile"
     return cfg
 
 
@@ -117,7 +121,15 @@ def schedule(rows: Sequence[dict[str, Any]], params: dict[str, Any] | None = Non
                    "slope_to": round(float(group[-1]["slope"]), 6)})
         cells.append(st)
     best = max((c["avg"] for c in cells), default=0.0)
-    for c in cells:
+    total = max(1, len(cells) - 1)
+    for i, c in enumerate(cells):
+        if cfg["rule"] == "monotone":
+            # prior only: the most negative slope group gets 100% of max_lot, the most
+            # positive one 20%; nothing here is fitted to the P&L of the sample.
+            weight = 1.0 - 0.8 * (i / total)
+            c["lot"] = round(cfg["max_lot"] * weight, 2)
+            c["weight"] = round(weight, 3)
+            continue
         if best <= 0 or c["avg"] <= 0 or c["win_rate"] < cfg["min_wr"]:
             c["lot"] = 0.0
         else:
@@ -152,7 +164,14 @@ def _monthly(rows: Sequence[dict[str, Any]], lots: Sequence[float], cfg: dict[st
         ali["drawdown"] = _drawdown(scaled)
         ali["dropped"] = len(items) - len(kept)
         ali["avg_lot"] = round(sum(lot for _, lot in kept) / len(kept), 3) if kept else 0.0
-        out.append({"month": month, "base": base, "ali": ali})
+        # same exposure as the baseline: rescale this month's lots to the base lot
+        factor = (cfg["base_lot"] / ali["avg_lot"]) if ali["avg_lot"] > 0 else 1.0
+        normed = [scale_pnl(float(r["pnl"]), r.get("legs") or 1, lot * factor,
+                            cfg["base_lot"], cfg["cost_per_leg"]) for r, lot in kept]
+        ali_norm = _stats(normed)
+        ali_norm["drawdown"] = _drawdown(normed)
+        ali_norm["lot_factor"] = round(factor, 4)
+        out.append({"month": month, "base": base, "ali": ali, "ali_norm": ali_norm})
     return out
 
 
@@ -194,6 +213,16 @@ def plan(rows: Sequence[dict[str, Any]], params: dict[str, Any] | None = None) -
     base["drawdown"] = _drawdown(base_pnl)
     ali = _stats(ali_pnl)
     ali["drawdown"] = _drawdown(ali_pnl)
+    # Fair comparison: rescale the kept lots so the average lot equals the baseline
+    # lot, i.e. "same exposure, but distributed by the filter".
+    kept = [(r, lot) for r, lot in zip(rows, lots) if lot > 0]
+    avg_lot = sum(lot for _, lot in kept) / len(kept) if kept else cfg["base_lot"]
+    norm_factor = (cfg["base_lot"] / avg_lot) if avg_lot > 0 else 1.0
+    normed = [scale_pnl(float(r["pnl"]), r.get("legs") or 1, lot * norm_factor,
+                        cfg["base_lot"], cfg["cost_per_leg"]) for r, lot in kept]
+    ali_norm = _stats(normed)
+    ali_norm["drawdown"] = _drawdown(normed)
+    ali_norm["lot_factor"] = round(norm_factor, 4)
     ali["dropped"] = sum(1 for lot in lots if lot <= 0)
     ali["avg_lot"] = round(sum(lot for lot in lots if lot > 0) / max(1, sum(1 for lot in lots if lot > 0)), 3)
     return {
@@ -202,6 +231,7 @@ def plan(rows: Sequence[dict[str, Any]], params: dict[str, Any] | None = None) -
         "monthly": monthly,
         "base": base,
         "ali": ali,
+        "ali_norm": ali_norm,
         "rows": [{"date": r.get("date"), "pnl": r["pnl"], "slope": r["slope"], "lot": lot}
                  for r, lot in zip(rows, lots)],
     }
