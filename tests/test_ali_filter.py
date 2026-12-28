@@ -69,3 +69,50 @@ def test_config_is_clamped():
     cfg = af._cfg({"k": 0, "max_lot": 0.0, "mode": "walk"})
     assert cfg["k"] == 2 and cfg["max_lot"] == 0.01
     assert cfg["mode"] == "walkforward"
+
+
+def _two_month_rows():
+    rows = []
+    for month, base in (("2026-09", 100.0), ("2026-10", 80.0), ("2026-11", -40.0)):
+        for i in range(10):
+            rows.append({"date": f"{month}-01", "pnl": base + i, "legs": 6,
+                         "slope": -0.005 + 0.001 * i})
+    return rows
+
+
+def test_plan_train_learns_only_from_the_training_months():
+    rows = _two_month_rows()
+    plan = af.plan_train(rows, {"k": 2, "max_lot": 0.15, "keep": 1, "train_count": 2})
+    assert plan["train_months"] == ["2026-09", "2026-10"]
+    assert plan["test_months"] == ["2026-11"]
+    lots_before = [c["lot"] for c in plan["cells"]]
+
+    # wrecking the *test* month must not move the trained lots
+    for row in rows:
+        if row["date"].startswith("2026-11"):
+            row["pnl"] = -1000.0
+    again = af.plan_train(rows, {"k": 2, "max_lot": 0.15, "keep": 1, "train_count": 2})
+    assert [c["lot"] for c in again["cells"]] == lots_before
+
+
+def test_plan_train_three_variants_and_phases():
+    plan = af.plan_train(_two_month_rows(), {"k": 2, "max_lot": 0.15, "keep": 1, "train_count": 2})
+    months = {m["month"]: m for m in plan["monthly"]}
+    assert set(months) == {"2026-09", "2026-10", "2026-11"}
+    for m in plan["monthly"]:
+        assert m["fixed"]["n"] <= m["base"]["n"]                 # selection cuts baskets
+        assert m["fixed"]["n"] == m["var"]["n"]                  # same baskets, different lot
+        for stats in (m["base"], m["fixed"], m["var"]):
+            assert "avg" in stats and "drawdown" in stats
+    # the train/test phase totals must add up to the overall totals
+    for key in ("base", "fixed", "var"):
+        assert plan["phases"]["train"][key]["n"] + plan["phases"]["test"][key]["n"] \
+            == plan["total"][key]["n"]
+
+
+def test_plan_train_keeps_only_the_best_groups():
+    plan = af.plan_train(_two_month_rows(), {"k": 4, "max_lot": 0.15, "keep": 1, "train_count": 2})
+    kept = [c for c in plan["cells"] if c["lot"] > 0]
+    assert len(kept) == 1
+    assert kept[0]["avg"] == max(c["avg"] for c in plan["cells"])
+    assert kept[0]["lot"] == pytest.approx(0.15)

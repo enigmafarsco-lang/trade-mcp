@@ -816,6 +816,15 @@ class Handler(BaseHTTPRequestHandler):
                 tot = basket.summary(trades)
                 summary = {"baskets": tot["baskets"], "win_rate": tot["win_rate"],
                            "net": round(tot["net"], 2), "pf": tot["pf"]}
+                if ali.get("train") or ali.get("train_count"):
+                    cfg = dict(ali)
+                    cfg.pop("all", None)
+                    plan = ali_filter.plan_train(rows, cfg)
+                    plan["basket"] = summary
+                    plan["grad_params"] = feats["params"]
+                    plan["meta"] = ctx["meta"]
+                    self._json(200, plan)
+                    return
                 if ali.get("all"):
                     # one call, all four variants: quintile/monotone x walkforward/insample
                     plans = {}

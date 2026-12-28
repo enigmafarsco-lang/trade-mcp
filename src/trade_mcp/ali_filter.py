@@ -36,6 +36,7 @@ DEFAULT_PLAN: dict[str, Any] = {
     "min_wr": 0.0,      # extra guard: a group below this win rate is dropped too
     "cost_per_leg": 3.0,
     "mode": "insample",
+    "keep": 0,          # 0 = keep every group; N = keep only the N best groups (train)
     "rule": "quintile",  # "quintile" = lot follows each group's average P&L,
                          # "monotone" = prior only: the more negative the slope, the bigger
                          #              the lot (1.0 → 0.2 of max_lot), no P&L in the weights
@@ -55,6 +56,7 @@ def _cfg(params: dict[str, Any] | None) -> dict[str, Any]:
     cfg["cost_per_leg"] = float(cfg["cost_per_leg"])
     cfg["mode"] = "walkforward" if str(cfg["mode"]).lower().startswith("walk") else "insample"
     cfg["rule"] = "monotone" if str(cfg["rule"]).lower().startswith("mono") else "quintile"
+    cfg["keep"] = max(0, int(cfg.get("keep") or 0))
     return cfg
 
 
@@ -122,18 +124,32 @@ def schedule(rows: Sequence[dict[str, Any]], params: dict[str, Any] | None = Non
         cells.append(st)
     best = max((c["avg"] for c in cells), default=0.0)
     total = max(1, len(cells) - 1)
+    keep = int(cfg.get("keep") or 0)
+    if keep:
+        # which groups survive is decided on the training sample only
+        if cfg["rule"] == "monotone":
+            survivors = {id(c) for c in cells[:keep]}
+        else:
+            ranked = sorted(cells, key=lambda c: c["avg"], reverse=True)
+            survivors = {id(c) for c in ranked[:keep]}
+    else:
+        survivors = {id(c) for c in cells}
     for i, c in enumerate(cells):
         if cfg["rule"] == "monotone":
             # prior only: the most negative slope group gets 100% of max_lot, the most
             # positive one 20%; nothing here is fitted to the P&L of the sample.
             weight = 1.0 - 0.8 * (i / total)
-            c["lot"] = round(cfg["max_lot"] * weight, 2)
+            c["lot"] = round(cfg["max_lot"] * weight, 2) if id(c) in survivors else 0.0
             c["weight"] = round(weight, 3)
+            c["kept"] = id(c) in survivors
             continue
-        if best <= 0 or c["avg"] <= 0 or c["win_rate"] < cfg["min_wr"]:
+        if (best <= 0 or c["avg"] <= 0 or c["win_rate"] < cfg["min_wr"]
+                or id(c) not in survivors):
             c["lot"] = 0.0
+            c["kept"] = False
         else:
             c["lot"] = round(cfg["max_lot"] * min(1.0, c["avg"] / best), 2)
+            c["kept"] = True
     return {"cells": cells, "config": cfg, "slope_cuts": [c["slope_from"] for c in cells]}
 
 
@@ -173,6 +189,87 @@ def _monthly(rows: Sequence[dict[str, Any]], lots: Sequence[float], cfg: dict[st
         ali_norm["lot_factor"] = round(factor, 4)
         out.append({"month": month, "base": base, "ali": ali, "ali_norm": ali_norm})
     return out
+
+
+def plan_train(rows: Sequence[dict[str, Any]], params: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Train the filter on the first ``train_count`` months, then test it on the rest.
+
+    Three variants are reported month by month (all comparable, same lot base):
+
+    * ``base``  - the optimised model with no filter: every basket, flat 0.1 lot,
+    * ``fixed`` - only the baskets the filter keeps, still a flat 0.1 lot
+                  (this isolates the *selection* effect),
+    * ``var``   - the same baskets with the filter's own lots (selection + sizing).
+
+    Nothing is learnt from the test months: the slope groups and their lots come from
+    the training months only.
+    """
+    cfg = _cfg(params)
+    rows = [dict(r) for r in rows]
+    for r in rows:
+        r["pnl"] = float(r["pnl"])
+        r["slope"] = float(r.get("slope") or 0.0)
+    if not rows:
+        return {"error": "no baskets to filter", "config": cfg}
+    months = sorted({str(r.get("date") or "")[:7] for r in rows})
+    count = int(params.get("train_count") if isinstance(params, dict) and params.get("train_count")
+                else cfg.get("train_count") or 2)
+    count = max(1, min(len(months), count))
+    train_months = months[:count]
+    train_rows = [r for r in rows if str(r.get("date") or "")[:7] in train_months]
+
+    sch = schedule(train_rows, cfg)
+    lots = [_lot_for(r["slope"], sch["cells"]) for r in rows]
+    kept = [(r, lot) for r, lot in zip(rows, lots) if lot > 0]
+
+    def _stat(pnls: Sequence[float]) -> dict[str, Any]:
+        st = _stats(pnls)
+        st["drawdown"] = _drawdown(pnls)
+        st["avg"] = round(float(sum(pnls)) / len(pnls), 2) if pnls else 0.0
+        return st
+
+    by_month: dict[str, dict[str, list[float]]] = {}
+    for r in rows:
+        month = str(r.get("date") or "")[:7]
+        by_month.setdefault(month, {"base": [], "fixed": [], "var": []})["base"].append(r["pnl"])
+    for r, lot in kept:
+        month = str(r.get("date") or "")[:7]
+        by_month[month]["fixed"].append(r["pnl"])
+        by_month[month]["var"].append(scale_pnl(r["pnl"], r.get("legs") or 1, lot,
+                                                cfg["base_lot"], cfg["cost_per_leg"]))
+    monthly = []
+    for month in sorted(by_month):
+        bucket = by_month[month]
+        monthly.append({
+            "month": month,
+            "phase": "train" if month in train_months else "test",
+            "base": _stat(bucket["base"]),
+            "fixed": _stat(bucket["fixed"]),
+            "var": _stat(bucket["var"]),
+            "avg_lot": round(sum(lot for r, lot in kept if str(r.get("date") or "")[:7] == month)
+                             / max(1, sum(1 for r, lot in kept if str(r.get("date") or "")[:7] == month)), 2),
+        })
+    total = {
+        "base": _stat([r["pnl"] for r in rows]),
+        "fixed": _stat([r["pnl"] for r, _ in kept]),
+        "var": _stat([scale_pnl(r["pnl"], r.get("legs") or 1, lot, cfg["base_lot"], cfg["cost_per_leg"])
+                      for r, lot in kept]),
+    }
+    total["var"]["avg_lot"] = round(sum(lot for _, lot in kept) / max(1, len(kept)), 2)
+    total["var"]["dropped"] = len(rows) - len(kept)
+
+    def _phase(months_in: Sequence[str]) -> dict[str, Any]:
+        base = [r["pnl"] for r in rows if str(r.get("date") or "")[:7] in months_in]
+        kept_ph = [(r, lot) for r, lot in kept if str(r.get("date") or "")[:7] in months_in]
+        return {"base": _stat(base),
+                "fixed": _stat([r["pnl"] for r, _ in kept_ph]),
+                "var": _stat([scale_pnl(r["pnl"], r.get("legs") or 1, lot, cfg["base_lot"],
+                                        cfg["cost_per_leg"]) for r, lot in kept_ph])}
+
+    phases = {"train": _phase(train_months), "test": _phase(months[count:])}
+    return {"config": {**cfg, "train_count": count, "train_months": train_months},
+            "cells": sch["cells"], "monthly": monthly, "total": total, "phases": phases,
+            "train_months": train_months, "test_months": months[count:]}
 
 
 def plan(rows: Sequence[dict[str, Any]], params: dict[str, Any] | None = None) -> dict[str, Any]:
