@@ -75,21 +75,32 @@ def test_studio_html_tab_and_endpoint() -> None:
 
 
 def test_picker_ma1_gradient_params_are_draw_only() -> None:
-    """Three MA1/gradient controls live on the picker toolbar, drawing only (never trading)."""
+    """Three MA1/gradient controls sit under the arm field of frozen_v2_gold, drawing only."""
     html = (ROOT / "src" / "trade_mcp" / "web" / "candle_replay.html").read_text(encoding="utf-8")
-    for label, ident, default in (
+    defs = html[html.index("const MOTOR_DEFS=["):html.index("const DAY_GATE_FIELDS=")]
+    v2 = defs[defs.index("id:'frozen_v2_gold'"):defs.index("id:'phase10_amir_gs'")]
+    # placed right after the arm (بازو) field, before lot
+    arm_at = v2.index("'بازو (A=ICDF δ / B=۵۰ پیپ)'")
+    lot_at = v2.index("'لات'")
+    for label, key, default in (
         ("پنجرهٔ MA1 (میانگیرگیری)", "maNSpk", 20),
         ("تعداد نقاط برای گرادیان‌گیری MA1 (G)", "ctDirNSpk", 5),
         ("تعداد نقاط میانگیری (متوسط گرادیان MA1)", "gradAvgNSpk", 50),
     ):
-        assert label in html
-        assert f'id="{ident}"' in html
-        assert f'value="{default}"' in html
-        assert ident in html[html.index("function drawTickChart"):html.index("function drawSpeedChart")]
-    # drawing-only: never part of the trading settings payload
+        assert label in v2
+        assert f"['{key}'," in v2
+        assert f",{default},'disp']" in v2
+        assert arm_at < v2.index(f"['{key}',") < lot_at
+        # chart reads the motor-card input (mtr_frozen_v2_gold_<key>)
+        assert f"mtr_frozen_v2_gold_{key}" in html[
+            html.index("function drawTickChart"):html.index("function drawSpeedChart")
+        ]
+    # display-only: collectMotors skips 'disp' fields, so they never reach the engine
+    assert "if(kind==='disp')return;" in html
+    # and they are not part of the core trading settings payload either
     core = html[html.index("const core={"):html.index("core.speed_settings=")]
-    for ident in ("maNSpk", "ctDirNSpk", "gradAvgNSpk"):
-        assert ident not in core
+    for key in ("maNSpk", "ctDirNSpk", "gradAvgNSpk"):
+        assert key not in core
     assert "نمایش متوسط گرادیان MA1" in html
     studio = (ROOT / "scripts" / "candle_replay_studio.py").read_text(encoding="utf-8")
     assert 'path.path == "/api/v2-engine"' in studio
