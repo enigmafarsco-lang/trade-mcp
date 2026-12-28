@@ -174,3 +174,31 @@ def test_simulate_and_report_are_self_consistent_on_synthetic_bars():
     for trade in trades:
         assert trade["reason"] in {"target", "stop", "recover", "timeout"}
         assert trade["legs"] >= 1
+
+def test_csv_ticks_load_the_same_as_jsonl(tmp_path):
+    """history/*/ticks.csv.gz (Alpari) must build the same bars as JSONL ticks."""
+    day = "2026-11-03"
+    stamp = _ts(f"{day} 10:00:00")
+    rows = [(stamp, 3880.575, 3885.157), (stamp + 30, 3881.5, 3886.0),
+            (stamp + 61, 3882.25, 3886.75)]
+    csv_path = tmp_path / "ticks.csv.gz"
+    with gzip.open(csv_path, "wt", encoding="utf-8") as stream:
+        stream.write("ts,bid,ask\n")
+        for ts, bid, ask in rows:
+            stream.write(f"{ts}.94,{bid},{ask}\n")
+    json_path = tmp_path / f"XAUUSD_duka_{day}.jsonl.gz"
+    with gzip.open(json_path, "wt", encoding="utf-8") as stream:
+        for ts, bid, ask in rows:
+            stream.write(json.dumps({"ts": ts, "bid": bid, "ask": ask}) + "\n")
+
+    csv_ts, csv_bid, csv_ask = load_points([csv_path])
+    json_ts, json_bid, json_ask = load_points([json_path])
+    assert csv_ts.size == json_ts.size == 3
+    assert np.array_equal(csv_ts, json_ts)
+    assert np.allclose(csv_bid, json_bid) and np.allclose(csv_ask, json_ask)
+    from_csv = minute_bars(csv_ts, csv_bid, csv_ask)
+    from_json = minute_bars(json_ts, json_bid, json_ask)
+    assert np.allclose(from_csv["C"], from_json["C"], equal_nan=True)
+    # the CSV has no date in its name, so the window has to be applied on ticks
+    windowed = minute_bars(csv_ts, csv_bid, csv_ask, dfrom=day, dto=day)
+    assert np.allclose(windowed["C"], from_csv["C"], equal_nan=True)

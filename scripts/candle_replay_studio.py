@@ -20,8 +20,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-import numpy as np
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from trade_mcp.candle_replay import (  # noqa: E402
@@ -676,6 +674,12 @@ class Handler(BaseHTTPRequestHandler):
                                "seams": [{"ts": ts, "continuous": cont} for ts, cont in (State.seams or [])]})
                 self._json(200, result)
             elif path.path == "/api/basket":
+                try:
+                    import numpy as np
+                except ImportError:  # keep the rest of the studio usable without numpy
+                    self._json(500, {"error": "numpy is required for the basket tab "
+                                              "(install it or run the studio with .venv/bin/python)"})
+                    return
                 from trade_mcp import countertrend_basket as basket
 
                 payload = json.loads(raw_body or b"{}")

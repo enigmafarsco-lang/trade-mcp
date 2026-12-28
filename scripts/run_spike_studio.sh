@@ -23,7 +23,19 @@ elif command -v ss >/dev/null 2>&1; then
 fi
 sleep 1
 
-exec python3 scripts/candle_replay_studio.py --host 0.0.0.0 --port "$PORT" \
+# Prefer the repo virtualenv (it has numpy, which the basket tab needs); fall
+# back to python3 and warn when numpy is missing.
+PYTHON="python3"
+if [ -x .venv/bin/python ]; then
+  PYTHON=".venv/bin/python"
+fi
+if ! "$PYTHON" -c "import numpy" >/dev/null 2>&1; then
+  echo "⚠ $PYTHON ندارد numpy — تب «سبد خلاف‌روند» کار نمی‌کند. " \
+       "با .venv/bin/pip install numpy یا PYTHON=.venv/bin/python دوباره اجرا کن." >&2
+fi
+echo "Interpreter: $PYTHON · port $PORT"
+
+exec "$PYTHON" scripts/candle_replay_studio.py --host 0.0.0.0 --port "$PORT" \
   --symbol all \
   --tick-dir history/2026-11 \
   --tick-dir history/2026-12 \

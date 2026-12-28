@@ -23,6 +23,7 @@ exit, the 300-minute time-stop and no entries 00:00-05:59 / 12:00-13:59 UTC.
 
 from __future__ import annotations
 
+import csv
 import gzip
 import json
 import re
@@ -172,14 +173,87 @@ def minute_bars(
 _DAY_IN_NAME = re.compile(r"(\d{4}-\d{2}-\d{2})")
 
 
+def _read_rows(path: Path) -> Iterable[dict[str, Any]]:
+    """Yield tick rows from a JSONL/NDJSON or delimited (csv/txt) quote file.
+
+    Compressed files (``.gz``) are handled transparently. Delimited files use their
+    header when it names the columns; a headerless file is read as ``ts,bid,ask``.
+    """
+    opener = gzip.open if path.suffix.lower() == ".gz" else open
+    plain = path.name.lower().removesuffix(".gz")
+    with opener(path, "rt", encoding="utf-8-sig", errors="replace", newline="") as stream:
+        if plain.endswith((".jsonl", ".ndjson")):
+            for line in stream:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(row, dict):
+                    yield row
+            return
+        reader = csv.reader(stream)
+        header = next(reader, None)
+        if header is None:
+            return
+        names = [str(name).strip().lower() for name in header]
+        try:
+            [float(value) for value in header]
+        except ValueError:
+            pass
+        else:  # no header row: this was data already
+            names = ["ts", "bid", "ask"]
+            header = None
+        if header is not None:
+            def pick(*keys: str) -> int | None:
+                for key in keys:
+                    for index, name in enumerate(names):
+                        if key in name:
+                            return index
+                return None
+
+            stamp_col = pick("epoch", "timestamp", "time", "ts", "date")
+            bid_col = pick("bid")
+            ask_col = pick("ask")
+            stamp_col = 0 if stamp_col is None else stamp_col
+            bid_col = 1 if bid_col is None else bid_col
+            ask_col = 2 if ask_col is None else ask_col
+            need = max(stamp_col, bid_col, ask_col)
+            for row in reader:
+                if len(row) <= need:
+                    continue
+                yield {"ts": row[stamp_col], "bid": row[bid_col], "ask": row[ask_col]}
+            return
+        for row in (header, *reader):
+            if row is None:
+                continue
+            if len(row) < 3:
+                continue
+            yield {"ts": row[0], "bid": row[1], "ask": row[2]}
+
+
+def _stamp_seconds(value: Any) -> float:
+    """Epoch seconds from a numeric (s or ms) or ISO-8601 UTC string."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        text = str(value).strip().replace("T", " ")
+        parsed = datetime.fromisoformat(text).replace(tzinfo=None)
+        return (parsed - datetime(1970, 1, 1)).total_seconds()
+    return number / 1000.0 if number > 1e11 else number
+
+
 def load_points(paths: Iterable[Any], *, dfrom: str | None = None,
                 dto: str | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Read 1-second quote files (jsonl / jsonl.gz with ts, bid, ask).
+    """Read 1-second quote files (jsonl(.gz) or csv/tsv(.gz)) into arrays.
 
     Same rule as the research loader ``trend_pullback_bos_replay.load_points``:
     every observed quote, rows with a non-positive bid/ask dropped, stable sort
     by timestamp. Day files named with a ``YYYY-MM-DD`` stamp outside
-    ``dfrom``/``dto`` are skipped, so the window matches the lab run.
+    ``dfrom``/``dto`` are skipped, so the window matches the lab run; files
+    without a date in the name are filtered later by :func:`minute_bars`.
     """
     ts_l: list[int] = []
     bid_l: list[float] = []
@@ -189,21 +263,17 @@ def load_points(paths: Iterable[Any], *, dfrom: str | None = None,
         day = match.group(1) if match else None
         if day and ((dfrom and day < dfrom) or (dto and day > dto)):
             continue
-        opener = gzip.open if path.suffix.lower() == ".gz" else open
-        with opener(path, "rt", encoding="utf-8-sig", errors="replace") as stream:
-            for line in stream:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                    bid, ask, stamp = float(row["bid"]), float(row["ask"]), int(row["ts"])
-                except (ValueError, KeyError, TypeError):
-                    continue
-                if bid > 0 and ask > 0:
-                    ts_l.append(stamp)
-                    bid_l.append(bid)
-                    ask_l.append(ask)
+        for row in _read_rows(path):
+            try:
+                bid = float(row["bid"])
+                ask = float(row["ask"])
+                stamp = _stamp_seconds(row["ts"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if bid > 0 and ask > 0:
+                ts_l.append(int(stamp))
+                bid_l.append(bid)
+                ask_l.append(ask)
     ts = np.asarray(ts_l, dtype=np.int64)
     bid = np.asarray(bid_l, dtype=np.float64)
     ask = np.asarray(ask_l, dtype=np.float64)

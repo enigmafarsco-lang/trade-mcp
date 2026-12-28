@@ -382,8 +382,8 @@
   <div class="group" style="margin-bottom:8px">
     <div class="group-title">بازهٔ داده (UTC) و پول</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <label class="field"><span>از تاریخ</span><input id="bkFrom" type="date" value="2026-06-01"></label>
-      <label class="field"><span>تا تاریخ</span><input id="bkTo" type="date" value="2026-12-20"></label>
+      <label class="field"><span>از تاریخ (خالی = کل داده)</span><input id="bkFrom" type="date" value=""></label>
+      <label class="field"><span>تا تاریخ (خالی = کل داده)</span><input id="bkTo" type="date" value=""></label>
       <label class="field"><span>حجم هر لگ (لات)</span><input id="bkLot" type="number" step="0.01" value="0.1"></label>
       <label class="field"><span>هزینهٔ هر لگ ($)</span><input id="bkCost" type="number" step="0.5" value="3"></label>
     </div>
@@ -1081,7 +1081,7 @@ async function bkRun(){const btn=$('basketRun');btn.disabled=true;btn.textConten
   for(const t of trades){wh+=`<tr style="cursor:default"><td dir="ltr">${esc(t.date)}</td><td>${t.hour}</td><td>${Number(t.dir)>0?'خرید':'فروش'}</td><td>${t.legs}</td><td>${bkFmt(t.lots,1)}</td><td class="negative">${bkAbs(t.mae)}</td><td>${bkAbs(t.mfe)}</td><td>${esc(t.reason)}</td><td class="${Number(t.pnl)>=0?'positive':'negative'}">${bkMoney(t.pnl)}</td><td>${t.dur}m</td></tr>`}
   wh+='</tbody></table></div>';$('basketWorst').innerHTML=wh;
   $('basketMeta').textContent=`${j.bars.toLocaleString('en')} بار دقیقه‌ای (${j.minutes.toLocaleString('en')} دقیقهٔ پیوسته) · بازه ${j.from||'شروع'} تا ${j.to||'پایان'} · خروج‌ها ${JSON.stringify(j.exits)} · لگ‌ها ${JSON.stringify(j.legs)} · سفارش=۰`;
-  $('basketStatus').textContent='اجرا کامل شد؛ همین جدول با اعداد مرجع سند یکی است اگر بازه ۲۰۲۶-۰۶-۰۱..۲۰۲۶-۱۲-۲۰ باشد.';$('basketStatus').className='status state-ok';
+  $('basketStatus').textContent='اجرا کامل شد. برای هم‌سانی با جدول سند، بازه را ۲۰۲۶-۰۶-۰۱ تا ۲۰۲۶-۱۲-۲۰ بگذار؛ خالی = همهٔ دادهٔ لودشده.';$('basketStatus').className='status state-ok';
 }catch(e){$('basketStatus').textContent='خطا: '+e.message;$('basketStatus').className='status state-error'}finally{btn.disabled=false;btn.textContent='اجرای موتور سبد خلاف‌روند'}}
 setTimeout(bkLoadDefaults,600);
 if($('basketRun'))$('basketRun').onclick=bkRun;
