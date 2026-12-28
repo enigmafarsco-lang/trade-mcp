@@ -124,7 +124,7 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
                      step_mode='fixed', vol_step_c=0.5, leg_offsets=None,
                      stop_dollars=None, profit_add_thr=None,
                      pattern_any=True, max_sig0=6.0, max_depth_dollars=2.0,
-                     max_entry_z=1.8, wait_exit=None):
+                     max_entry_z=1.8, wait_exit=None, hedge=None):
     """Counter-trend basket with a winner-pattern entry gate and laddered legs.
 
     The gate accepts an entry when ANY of the three mined conditions holds
@@ -132,6 +132,13 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
     Ladders: ``fixed`` (constant ``step``), ``vol`` (step scaled by entry sigma)
     or ``icdf`` (offsets taken from ``leg_offsets``, measured beyond the extreme).
     ``profit_add_thr`` adds a leg each time open profit advances by that amount.
+
+    ``hedge`` (optional dict) overlays a cross-hedge in a correlated instrument:
+    keys are ``px`` (hedge price series aligned to the gold bars), ``h`` (rolling
+    minimum-variance ratio), ``spread_bps``, ``lam`` (fraction of h* to use),
+    ``min_legs`` (start hedging once the ladder reaches this many legs) and
+    ``leg_oz`` (ounces per gold leg). The hedge is always opposite to the basket
+    and is rebalanced on every leg fill, paying half the spread each time.
     """
     high, low, close = D['H'], D['L'], D['C']
     vwap, sigma = D['vwap'], D['sigma']
@@ -141,6 +148,15 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
     cur_day = None
     stretch = {1: None, -1: None}
     streak = {1: 0, -1: 0}
+    hret = np.zeros(len(close))
+    if hedge is not None:
+        px = hedge['px']
+        prev = np.nan
+        for k in range(len(close)):
+            cur = px[k]
+            if np.isfinite(cur) and np.isfinite(prev) and prev > 0:
+                hret[k] = cur / prev - 1.0
+            prev = cur if np.isfinite(cur) else prev
     for i in range(len(close)):
         if not np.isfinite(close[i]):
             continue
@@ -157,6 +173,10 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
                        for e in state['legs']) - COST_PER_LEG * len(state['legs'])
             state['min_fpnl'] = min(state['min_fpnl'], fpnl)
             state['max_fpnl'] = max(state['max_fpnl'], fpnl)
+            if hedge is not None:
+                state['hedge_pnl'] += -float(state['dir']) * state['hedge_notional'] * hret[i]
+                state['min_combined'] = min(state['min_combined'],
+                                            fpnl + state['hedge_pnl'] - state['hedge_cost'])
             exit_px = None
             reason = None
             if (wait_exit is not None and state['be_i'] is None
@@ -186,6 +206,12 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
             if exit_px is not None:
                 pnl = sum(((exit_px - e) if d > 0 else (e - exit_px)) * LOT_DOLLAR
                           for e in state['legs']) - COST_PER_LEG * len(state['legs'])
+                pnl_gold = pnl
+                hedge_cost = state['hedge_cost'] + (state['hedge_notional']
+                                                    * hedge['spread_bps'] / 1e4 / 2.0
+                                                    if hedge is not None else 0.0)
+                if hedge is not None:
+                    pnl = pnl_gold + state['hedge_pnl'] - hedge_cost
                 baskets.append(dict(pnl=pnl, legs=len(state['legs']), reason=reason,
                                     dir=d, hour=state['hour'], date=state['date'],
                                     sig0=state['sig0'], entry_z=state['entry_z'],
@@ -194,6 +220,8 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
                                     day_ret_against_sig=state['day_ret_against_sig'],
                                     mae=state['min_fpnl'], mfe=state['max_fpnl'],
                                     dur=i - state['start_i'], lots=0.1 * len(state['legs']),
+                                    pnl_gold=pnl_gold, hedge_pnl=state['hedge_pnl'],
+                                    hedge_cost=hedge_cost, min_combined=state['min_combined'],
                                     entry0=state['legs'][0], exit_px=float(exit_px),
                                     vwap0=state['vwap0'], tp_at_exit=float(tp_level),
                                     t_last_leg=state['last_leg_i'] - state['start_i'],
@@ -230,6 +258,16 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
                 state['legs_seen'] = len(state['legs'])
                 state['last_leg_i'] = i
                 state['be_i'] = None  # a fresh fill restarts the "wait for reversal" clock
+            if hedge is not None and len(state['legs']) >= hedge['min_legs']:
+                target = (hedge['lam'] * hedge['h'][i] * hedge['leg_oz']
+                          * float(close[i]) * len(state['legs']))
+                if not np.isfinite(target):
+                    target = state['hedge_notional']
+                delta = abs(target - state['hedge_notional'])
+                if delta > 0:
+                    state['hedge_cost'] += delta * hedge['spread_bps'] / 1e4 / 2.0
+                state['hedge_notional'] = target
+                state['hedge_on'] = True
             if state['be_i'] is None and i > state['last_leg_i']:
                 now = sum(((close[i] - e) if d > 0 else (e - close[i])) * LOT_DOLLAR
                           for e in state['legs']) - COST_PER_LEG * len(state['legs'])
@@ -264,7 +302,9 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
                     entry_z=float((close[i] - vwap[i]) / sigma[i]),
                     next_profit=(profit_add_thr if profit_add_thr else 10 ** 18),
                     day_ret_against_sig=float(-(1) * (close[i] - D['day_open'][i]) / sigma[i]),
-                    legs_seen=1, last_leg_i=i, be_i=None)
+                    legs_seen=1, last_leg_i=i, be_i=None,
+                    hedge_notional=0.0, hedge_pnl=0.0, hedge_cost=0.0,
+                    min_combined=0.0, hedge_on=False)
 
 
         # fade entries must still sit on the fade side of the VWAP: a reclaim
