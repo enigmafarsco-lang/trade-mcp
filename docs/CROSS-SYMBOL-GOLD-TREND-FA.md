@@ -267,11 +267,20 @@ Release در ریپوهای `esmaeil999/*` روی گیت‌هاب هست (در �
 مسدود بود؛ روی لپ‌تاپ با اینترنت عادی دانلود می‌شود). بعد از آن:
 
 ```
-python3 scripts/cross_symbol_tick_candidates_check.py \
-  --gold-dir data/xau_1s_2026-06_12/XAUUSD_duka --from 2026-08-01 --to 2026-08-31 \
-  --candidate-csv <gbpusd_ticks.csv> --expected-sign +1 --label GBPUSD
-# USDJPY/USDCAD/USDCHF/DXY: --expected-sign -1
+bash scripts/download_and_test_candidate_ticks.sh
+# دانلود Releaseها (~۶۰۰MB) + تست هر نماد؛ خروجی در ~/candidate_ticks_2026/results_2026-08.txt
+# فقط یک نماد:  SYMBOLS=GBPUSD bash scripts/download_and_test_candidate_ticks.sh
+# طلای اوت ۲۰۲۶ اگر نبود: python3 scripts/prepare_xau_1s.py --month 2026-08 --out-dir data/xau_1s_2026-06_12
 ```
+
+**نتیجهٔ COMEX در ادبیات (تست عددی ما نیست):** مطالعهٔ روی ۵۱٫۷میلیون مشاهدهٔ یک‌ثانیه‌ای
+(۱۹۹۷–۲۰۱۴) می‌گوید فیوچرز COMEX نیویورک با وجود حجم ~ده‌برابر کمتر از اسپات لندن، سهم
+کشف قیمت غالب دارد (information share پس از Globex در ۲۰۰۶ بالای ‎90%‎، leadership share
+حدود ‎70%‎). یعنی در آن دوره «اول فیوچرز، بعد اسپات» واقعیت بوده. اما دو هشدار: (۱) آن
+دوره بازار کندتر بود؛ در بازار مدرن لید واقعی میلی‌ثانیه‌ای است و روی شبکهٔ ۱ثانیه ترتیب
+لیدر/پیرو قابل شناسایی نیست. (۲) برای کاربرِ اسپات‌خورِ بروکر، سؤال عملی این است که فید
+بروکر چقدر عقب است — آن را فقط با تیک هم‌زمان GC (UTC) و فید خودتان می‌شود سنجید.
+در این محیط هیچ‌کدام در دسترس نبود، پس **عددِ تست‌شده‌ای برای COMEX نداریم**.
 
 > COMEX GC و بهرهٔ واقعی در این محیط دادهٔ هم‌زمان نداشتند؛ نتیجهٔ بالا دربارهٔ آن‌ها
 > ادعایی نمی‌کند. برای GC باید تیک صرافی (مثلاً CME/Databento) داشت و لید واقعی احتمالاً
