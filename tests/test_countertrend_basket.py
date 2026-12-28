@@ -202,3 +202,23 @@ def test_csv_ticks_load_the_same_as_jsonl(tmp_path):
     # the CSV has no date in its name, so the window has to be applied on ticks
     windowed = minute_bars(csv_ts, csv_bid, csv_ask, dfrom=day, dto=day)
     assert np.allclose(windowed["C"], from_csv["C"], equal_nan=True)
+
+def test_studio_day_bookmarks_are_readable(tmp_path):
+    """~/candle-replay-days/YYYY-MM-DD.json ({"ticks": [[ts, bid, ask], ...]})."""
+    day = "2026-06-08"
+    stamp = _ts(f"{day} 10:00:00")
+    blob = {
+        "date": day,
+        "source": "CandleReplayStudio",
+        "ticks": [[stamp, 4000.0, 4000.6], [stamp + 30, 4001.0, 4001.6],
+                  [stamp + 61, 3999.5, 4000.1]],
+        "candles": {"M1": []},
+    }
+    path = tmp_path / f"{day}.json"
+    path.write_text(json.dumps(blob), encoding="utf-8")
+    ts, bid, ask = load_points([path])
+    assert ts.size == 3
+    assert bid[1] == pytest.approx(4001.0)
+    bars = minute_bars(ts, bid, ask)
+    assert bars["day"][0] == day
+    assert len(bars["C"]) == 2

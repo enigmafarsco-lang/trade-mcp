@@ -386,7 +386,14 @@
       <label class="field"><span>تا تاریخ (خالی = کل داده)</span><input id="bkTo" type="date" value=""></label>
       <label class="field"><span>حجم هر لگ (لات)</span><input id="bkLot" type="number" step="0.01" value="0.1"></label>
       <label class="field"><span>هزینهٔ هر لگ ($)</span><input id="bkCost" type="number" step="0.5" value="3"></label>
+      <label class="field"><span>منبع داده</span>
+        <select id="bkSource">
+          <option value="auto">همان داده‌ای که لود کرده‌ام</option>
+          <option value="ticks">فقط تیک‌های لودشده (تاریخچه/دستی)</option>
+          <option value="files">همهٔ فایل‌های تیک روی دیسک (کامل)</option>
+        </select></label>
     </div>
+    <div class="subtle" style="margin-top:6px;line-height:1.8">«همان داده‌ای که لود کرده‌ام» = اگر از تب تاریخچه روزها را لود کرده باشی همان تیک‌ها، وگرنه فایل‌های تیک پیدا‌شده روی دیسک. برای بازتولید جدول سند (۲۰۳ روز) گزینهٔ آخر.</div>
   </div>
   <div class="group" style="margin-bottom:8px">
     <div class="group-title">باند و گیت ورود</div>
@@ -409,6 +416,7 @@
     </div>
   </div>
   <div id="basketStatus" class="status" style="margin:6px 0 8px">موتور آماده است — دکمهٔ اجرا را بزن.</div>
+  <div id="basketWarn" class="notice" style="display:none;margin:0 0 8px;line-height:1.9"></div>
   <div id="basketSummary" style="margin:0 0 8px;padding:8px 10px;border:1px solid #23314a;border-radius:8px;background:#0b1221;font-size:13px;line-height:1.9">—</div>
   <h3 style="margin:6px 0">جدول ماه‌به‌ماه</h3>
   <div id="basketMonthly" class="table-wrap"><div class="empty">هنوز اجرا نشده است.</div></div>
@@ -1066,10 +1074,17 @@ function bkReset(){const d=window.__bkDefaults;if(!d){bkLoadDefaults();return}fo
 function bkMoney(n){return money(Number(n||0))}
 function bkAbs(n){const v=Number(n||0);return (v<0?'\u2212':'')+'$'+fmt(Math.abs(v))}
 function bkFmt(n,d=2){return Number.isFinite(Number(n))?Number(n).toFixed(d):'—'}
+const BK_REF={from:'2026-06-01',to:'2026-12-20'};
+function bkDays(a,b){const ms=Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z');return Math.round(ms/86400000)+1}
+function bkCheckWindow(j){const el=$('basketWarn');if(!el)return;const first=j.first_day||'',last=j.last_day||'';const days=(first&&last)?bkDays(first,last):0;const full=first<=BK_REF.from&&last>=BK_REF.to;if(full){el.style.display='none';el.textContent='';return}
+  el.style.display='block';
+  el.innerHTML=`⚠ این اجرا فقط روی <b>${first}..${last}</b> (${days} روز، ${Number(j.ticks||0).toLocaleString('en')} تیک) است، نه کل بازهٔ مرجع <b>${BK_REF.from}..${BK_REF.to}</b> (۲۰۳ روز) — پس با جدول سند یکی نمی‌شود. برای همان اعداد: منبع داده را «همهٔ فایل‌های تیک روی دیسک (کامل)» بگذار، یا در تب تاریخچه همهٔ ماه‌های ۲۰۲۶-۰۶ تا ۲۰۲۶-۱۲ را لود کن.`}
 async function bkRun(){const btn=$('basketRun');btn.disabled=true;btn.textContent='در حال اجرا…';$('basketStatus').className='status';$('basketStatus').textContent='در حال ساخت بار دقیقه‌ای از تیک‌ها و اجرای موتور…';try{
   const body={settings:bkSettings(),from:$('bkFrom').value||null,to:$('bkTo').value||null};
   delete body.settings.from;delete body.settings.to;
+  body.source=$('bkSource')?$('bkSource').value:'auto';
   const r=await fetch('/api/basket',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error||'اجرا ناموفق بود');
+  bkCheckWindow(j);
   window.__bkResult=j;
   const s=j.summary||{};
   $('basketSummary').innerHTML=`<b>PF ${bkFmt(s.pf,2)}</b> · خالص <b class="${Number(s.net)>=0?'positive':'negative'}">${bkMoney(s.net)}</b> · ${s.baskets} سبد · برد ${bkFmt(s.win_rate,1)}% · سود ناخالص ${bkAbs(s.gross_win)} · ضرر ناخالص ${bkAbs(s.gross_loss)} · میانگین برد ${bkAbs(s.avg_win)} · میانگین ضرر ${bkAbs(s.avg_loss)} · بدترین شناور ${bkAbs(s.worst_mae)} · حداکثر افت ${bkAbs(s.max_drawdown)}`;
@@ -1080,7 +1095,8 @@ async function bkRun(){const btn=$('basketRun');btn.disabled=true;btn.textConten
   const trades=(j.trades||[]).slice().sort((a,b)=>Number(a.mae)-Number(b.mae)).slice(0,10);let wh='<div class="table-wrap" style="max-height:none"><table><thead><tr><th>تاریخ</th><th>ساعت</th><th>جهت</th><th>لگ</th><th>لات</th><th>شناور</th><th>بهترین شناور</th><th>خروج</th><th>خالص</th><th>مدت</th></tr></thead><tbody>';
   for(const t of trades){wh+=`<tr style="cursor:default"><td dir="ltr">${esc(t.date)}</td><td>${t.hour}</td><td>${Number(t.dir)>0?'خرید':'فروش'}</td><td>${t.legs}</td><td>${bkFmt(t.lots,1)}</td><td class="negative">${bkAbs(t.mae)}</td><td>${bkAbs(t.mfe)}</td><td>${esc(t.reason)}</td><td class="${Number(t.pnl)>=0?'positive':'negative'}">${bkMoney(t.pnl)}</td><td>${t.dur}m</td></tr>`}
   wh+='</tbody></table></div>';$('basketWorst').innerHTML=wh;
-  $('basketMeta').textContent=`${j.bars.toLocaleString('en')} بار دقیقه‌ای (${j.minutes.toLocaleString('en')} دقیقهٔ پیوسته) · بازه ${j.from||'شروع'} تا ${j.to||'پایان'} · خروج‌ها ${JSON.stringify(j.exits)} · لگ‌ها ${JSON.stringify(j.legs)} · سفارش=۰`;
+  const _src=j.source==='ticks'?'تیک‌های لودشده در استودیو ('+(j.ticks||0).toLocaleString('en')+' تیک)':(j.source_files||[]).length+' فایل تیک روی دیسک ('+(j.ticks||0).toLocaleString('en')+' تیک)';
+  $('basketMeta').textContent=`منبع: ${_src} · ${j.bars.toLocaleString('en')} کندل دقیقه‌ای (${j.minutes.toLocaleString('en')} دقیقهٔ پیوسته) · بازهٔ داده ${j.first_day}..${j.last_day} · خروج‌ها ${JSON.stringify(j.exits)} · لگ‌ها ${JSON.stringify(j.legs)} · سفارش=۰`;
   $('basketStatus').textContent='اجرا کامل شد. برای هم‌سانی با جدول سند، بازه را ۲۰۲۶-۰۶-۰۱ تا ۲۰۲۶-۱۲-۲۰ بگذار؛ خالی = همهٔ دادهٔ لودشده.';$('basketStatus').className='status state-ok';
 }catch(e){$('basketStatus').textContent='خطا: '+e.message;$('basketStatus').className='status state-error'}finally{btn.disabled=false;btn.textContent='اجرای موتور سبد خلاف‌روند'}}
 setTimeout(bkLoadDefaults,600);

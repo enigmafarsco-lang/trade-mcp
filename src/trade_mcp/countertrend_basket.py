@@ -181,6 +181,22 @@ def _read_rows(path: Path) -> Iterable[dict[str, Any]]:
     """
     opener = gzip.open if path.suffix.lower() == ".gz" else open
     plain = path.name.lower().removesuffix(".gz")
+    if plain.endswith((".json", ".candles.json")):
+        # studio day bookmarks (~/candle-replay-days/YYYY-MM-DD.json):
+        # {"date": ..., "ticks": [[ts, bid, ask], ...], "candles": {...}}
+        try:
+            blob = json.loads(path.read_text(encoding="utf-8-sig", errors="replace"))
+        except (OSError, ValueError):
+            return
+        rows = blob.get("ticks") if isinstance(blob, dict) else blob
+        if not isinstance(rows, list):
+            return
+        for row in rows:
+            if isinstance(row, dict):
+                yield row
+            elif isinstance(row, (list, tuple)) and len(row) >= 3:
+                yield {"ts": row[0], "bid": row[1], "ask": row[2]}
+        return
     with opener(path, "rt", encoding="utf-8-sig", errors="replace", newline="") as stream:
         if plain.endswith((".jsonl", ".ndjson")):
             for line in stream:

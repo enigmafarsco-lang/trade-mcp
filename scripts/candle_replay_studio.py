@@ -693,11 +693,25 @@ class Handler(BaseHTTPRequestHandler):
                 files = [str(item) for item in (State.tick_files or discover_local_tick_files(
                     home=State.home_dir, extra_dirs=State.tick_dirs or None,
                     only_extra_dirs=bool(State.tick_dirs)))]
-                mode = "files" if files else ("ticks" if State.ticks else "")
+                # "auto" = whatever the user is looking at: ticks loaded from the
+                # history tree / by hand win over the files found on disk, so the
+                # basket tab can never silently run on a different dataset than
+                # the chart above it.
+                source = str(payload.get("source") or "auto")
+                if source == "files":
+                    mode = "files" if files else ""
+                elif source == "ticks":
+                    mode = "ticks" if State.ticks else ""
+                else:
+                    mode = "ticks" if (State.manual_override and State.ticks) else (
+                        "files" if files else ("ticks" if State.ticks else ""))
                 if not mode:
-                    self._json(409, {"error": "no local tick files found for the basket engine"})
+                    self._json(409, {"error": "no ticks loaded in the studio and no tick files "
+                                              "found for the basket engine"})
                     return
-                key = (mode, tuple(files), dfrom, dto, len(State.ticks or ()))
+                key = (mode, tuple(files), dfrom, dto, len(State.ticks or ()),
+                       float(State.ticks[0].ts) if mode == "ticks" and State.ticks else 0.0,
+                       float(State.ticks[-1].ts) if mode == "ticks" and State.ticks else 0.0)
                 if basket_cache.get("key") != key:
                     if mode == "files":
                         b_ts, b_bid, b_ask = basket.load_points(files, dfrom=dfrom, dto=dto)
