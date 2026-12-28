@@ -26,13 +26,17 @@ from __future__ import annotations
 import csv
 import gzip
 import json
+import math
 import re
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import numpy as np
+try:  # numpy is optional: the studio has to work on a plain python3 as well
+    import numpy as np
+except ImportError:  # pragma: no cover - exercised on machines without numpy
+    np = None  # type: ignore[assignment]
 
 # 0.1 lot of gold is 10 oz, so a $1 move is $10; with lot = 0.1 the contract is
 # 100 oz per lot => $100 per $1 move per full lot.
@@ -80,7 +84,121 @@ def _settings(settings: dict[str, Any] | None) -> dict[str, Any]:
     return merged
 
 
+def _finite(value: float) -> bool:
+    try:
+        return math.isfinite(value)
+    except TypeError:
+        return False
+
+
+def _epoch_day(text: str) -> int:
+    """UTC epoch-day number of a ``YYYY-MM-DD`` string (for fast window filtering)."""
+    moment = datetime.fromisoformat(text)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return int(moment.timestamp() // 86400)
+
+
 def minute_bars(
+    ts: Sequence[float] | np.ndarray,
+    bid: Sequence[float] | np.ndarray,
+    ask: Sequence[float] | np.ndarray,
+    *,
+    dfrom: str | None = None,
+    dto: str | None = None,
+) -> dict[str, Any]:
+    """Dispatch to the numpy or the pure-python builder (same numbers, see tests)."""
+    if np is None:
+        return _minute_bars_py(ts, bid, ask, dfrom=dfrom, dto=dto)
+    return _minute_bars_np(ts, bid, ask, dfrom=dfrom, dto=dto)
+
+
+def _minute_bars_py(
+    ts: Sequence[float],
+    bid: Sequence[float],
+    ask: Sequence[float],
+    *,
+    dfrom: str | None = None,
+    dto: str | None = None,
+) -> dict[str, Any]:
+    """Pure-python equivalent of :func:`_minute_bars_np` (no numpy needed)."""
+    if len(ts) == 0:
+        raise ValueError("no ticks in the requested window")
+    pairs = list(zip([float(t) for t in ts], [float(b) for b in bid],
+                     [float(a) for a in ask], strict=False))
+    if dfrom or dto:
+        low = _epoch_day(dfrom) if dfrom else None
+        high = _epoch_day(dto) if dto else None
+        pairs = [row for row in pairs
+                 if (low is None or row[0] // 86400 >= low)
+                 and (high is None or row[0] // 86400 <= high)]
+        if not pairs:
+            raise ValueError("no ticks in the requested window")
+    order = sorted(range(len(pairs)), key=lambda k: pairs[k][0])
+    stamps = [pairs[k][0] for k in order]
+    mids = [(pairs[k][1] + pairs[k][2]) / 2.0 for k in order]
+
+    m0 = int(stamps[0] // 60)
+    n = int(stamps[-1] // 60) - m0 + 1
+    open_: list[float] = [math.nan] * n
+    close: list[float] = [math.nan] * n
+    high: list[float] = [math.nan] * n
+    low: list[float] = [math.nan] * n
+    count: list[int] = [0] * n
+    for stamp, mid in zip(stamps, mids, strict=True):
+        index = int(stamp // 60) - m0
+        if count[index] == 0:
+            open_[index] = high[index] = low[index] = mid
+        else:
+            if mid > high[index]:
+                high[index] = mid
+            if mid < low[index]:
+                low[index] = mid
+        close[index] = mid
+        count[index] += 1
+    typical = [(high[i] + low[i] + close[i]) / 3.0 if count[i] else math.nan
+               for i in range(n)]
+
+    vwap: list[float] = [math.nan] * n
+    sigma: list[float] = [math.nan] * n
+    hours: list[int] = [-1] * n
+    sess_min: list[int] = [-1] * n
+    day_open: list[float] = [math.nan] * n
+    day_names: list[str] = []
+    cur_day: str | None = None
+    s_n = s_p = s_p2 = 0.0
+    sm = 0
+    running_open = math.nan
+    for i in range(n):
+        stamp = datetime.fromtimestamp(int((m0 + i) * 60), tz=timezone.utc)
+        day = stamp.strftime("%Y-%m-%d")
+        day_names.append(day)
+        if not _finite(close[i]):
+            continue
+        if day != cur_day:
+            cur_day = day
+            s_n = s_p = s_p2 = 0.0
+            sm = 0
+            running_open = float(open_[i]) if _finite(open_[i]) else float(close[i])
+        hours[i] = stamp.hour
+        sess_min[i] = sm
+        day_open[i] = running_open
+        sm += 1
+        if s_n > 0:
+            value = s_p / s_n
+            vwap[i] = value
+            sigma[i] = float(math.sqrt(max(s_p2 / s_n - value * value, 0.0)))
+        if _finite(typical[i]) and count[i] > 0:
+            weight = count[i]
+            s_n += weight
+            s_p += typical[i] * weight
+            s_p2 += typical[i] * typical[i] * weight
+    return dict(m0=m0, O=open_, H=high, L=low, C=close, N=count, vwap=vwap,
+                sigma=sigma, hours=hours, sess_min=sess_min, day_open=day_open,
+                day=day_names)
+
+
+def _minute_bars_np(
     ts: Sequence[float] | np.ndarray,
     bid: Sequence[float] | np.ndarray,
     ask: Sequence[float] | np.ndarray,
@@ -100,13 +218,12 @@ def minute_bars(
     if ts.size == 0:
         raise ValueError("no ticks in the requested window")
     if dfrom or dto:
-        days = np.array([datetime.fromtimestamp(float(t), tz=timezone.utc).strftime("%Y-%m-%d")
-                         for t in ts])
+        days = (ts // 86400).astype(np.int64)
         keep = np.ones(ts.shape, dtype=bool)
         if dfrom:
-            keep &= days >= dfrom
+            keep &= days >= _epoch_day(dfrom)
         if dto:
-            keep &= days <= dto
+            keep &= days <= _epoch_day(dto)
         ts, bid, ask = ts[keep], bid[keep], ask[keep]
         if ts.size == 0:
             raise ValueError("no ticks in the requested window")
@@ -290,6 +407,14 @@ def load_points(paths: Iterable[Any], *, dfrom: str | None = None,
                 ts_l.append(int(stamp))
                 bid_l.append(bid)
                 ask_l.append(ask)
+    if np is None:
+        if len(ts_l) > 4_000_000:
+            raise ValueError(
+                f"{len(ts_l):,} ticks without numpy — install numpy (.venv/bin/pip install numpy) "
+                "or narrow the date window")
+        order = sorted(range(len(ts_l)), key=ts_l.__getitem__)
+        return ([ts_l[i] for i in order], [bid_l[i] for i in order],
+                [ask_l[i] for i in order])
     ts = np.asarray(ts_l, dtype=np.int64)
     bid = np.asarray(bid_l, dtype=np.float64)
     ask = np.asarray(ask_l, dtype=np.float64)
@@ -338,7 +463,7 @@ def simulate(bars: dict[str, Any], settings: dict[str, Any] | None = None) -> li
     stretch: dict[int, tuple[float, int] | None] = {1: None, -1: None}
     streak = {1: 0, -1: 0}
     for i in range(len(close)):
-        if not np.isfinite(close[i]):
+        if not _finite(close[i]):
             continue
         day = day_names[i]
         if day != cur_day:
@@ -412,7 +537,7 @@ def simulate(bars: dict[str, Any], settings: dict[str, Any] | None = None) -> li
                 if now >= 0:
                     state["be_i"] = i
             continue
-        if not (np.isfinite(vwap[i]) and np.isfinite(sigma[i]) and sigma[i] > 0):
+        if not (_finite(vwap[i]) and _finite(sigma[i]) and sigma[i] > 0):
             continue
         hour = int(hours[i])
         if cfg["night_skip"] and hour < 6:
@@ -465,12 +590,28 @@ def simulate(bars: dict[str, Any], settings: dict[str, Any] | None = None) -> li
     return baskets
 
 
-def _pf(values: np.ndarray) -> float:
-    gross_win = float(values[values > 0].sum())
-    gross_loss = float(-values[values < 0].sum())
+def _pf(values: Sequence[float]) -> float:
+    gross_win = sum(value for value in values if value > 0)
+    gross_loss = -sum(value for value in values if value < 0)
     if gross_loss <= 0:
         return 9.99 if gross_win > 0 else 0.0
     return gross_win / gross_loss
+
+
+def _drawdown(values: Sequence[float]) -> float:
+    peak = 0.0
+    equity = 0.0
+    worst = 0.0
+    for value in values:
+        equity += value
+        peak = max(peak, equity)
+        worst = min(worst, equity - peak)
+    return worst
+
+
+def count_bars(bars: dict[str, Any]) -> int:
+    """Number of bars that actually carry a close (gaps excluded)."""
+    return sum(1 for value in bars["C"] if _finite(value))
 
 
 def summary(trades: list[dict[str, Any]]) -> dict[str, Any]:
@@ -478,50 +619,52 @@ def summary(trades: list[dict[str, Any]]) -> dict[str, Any]:
         return dict(baskets=0, net=0.0, pf=0.0, win_rate=0.0, gross_win=0.0,
                     gross_loss=0.0, avg_win=0.0, avg_loss=0.0, worst=-0.0,
                     avg_mae=0.0, worst_mae=0.0, max_drawdown=0.0)
-    pnl = np.array([t["pnl"] for t in trades], dtype=float)
-    equity = np.cumsum(pnl)
-    drawdown = float((equity - np.maximum.accumulate(equity)).min())
-    mae = np.array([t["mae"] for t in trades], dtype=float)
+    pnl = [float(trade["pnl"]) for trade in trades]
+    wins = [value for value in pnl if value > 0]
+    losses = [value for value in pnl if value <= 0]
+    mae = [float(trade["mae"]) for trade in trades]
     return dict(
-        baskets=len(trades), net=float(pnl.sum()), pf=round(_pf(pnl), 3),
-        win_rate=round(float((pnl > 0).mean() * 100), 1),
-        gross_win=float(pnl[pnl > 0].sum()), gross_loss=float(-pnl[pnl < 0].sum()),
-        avg_win=float(pnl[pnl > 0].mean()) if (pnl > 0).any() else 0.0,
-        avg_loss=float(pnl[pnl <= 0].mean()) if (pnl <= 0).any() else 0.0,
-        worst=float(pnl.min()), avg_mae=float(mae.mean()), worst_mae=float(mae.min()),
-        max_drawdown=drawdown,
+        baskets=len(trades), net=sum(pnl), pf=round(_pf(pnl), 3),
+        win_rate=round(len(wins) / len(pnl) * 100, 1),
+        gross_win=sum(wins), gross_loss=-sum(losses),
+        avg_win=sum(wins) / len(wins) if wins else 0.0,
+        avg_loss=sum(losses) / len(losses) if losses else 0.0,
+        worst=min(pnl), avg_mae=sum(mae) / len(mae), worst_mae=min(mae),
+        max_drawdown=_drawdown(pnl),
     )
 
 
 def monthly_table(trades: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Month-by-month P/L table used by the studio UI (same columns as the doc)."""
     rows: list[dict[str, Any]] = []
-    months = sorted({t["date"][:7] for t in trades})
+    months = sorted({trade["date"][:7] for trade in trades})
     for month in months:
-        subset = [t for t in trades if t["date"][:7] == month]
-        pnl = np.array([t["pnl"] for t in subset], dtype=float)
-        gross_win = float(pnl[pnl > 0].sum())
-        gross_loss = float(-pnl[pnl < 0].sum())
-        mae = np.array([t["mae"] for t in subset], dtype=float)
+        subset = [trade for trade in trades if trade["date"][:7] == month]
+        pnl = [float(trade["pnl"]) for trade in subset]
+        wins = [value for value in pnl if value > 0]
+        losses = [value for value in pnl if value <= 0]
+        gross_win = sum(wins)
+        gross_loss = -sum(losses)
+        mae = [float(trade["mae"]) for trade in subset]
         by_day: dict[str, float] = {}
         for trade in subset:
             by_day[trade["date"]] = by_day.get(trade["date"], 0.0) + trade["pnl"]
-        equity = np.cumsum(pnl)
+        net = sum(pnl)
         rows.append(dict(
             month=month,
             baskets=len(subset),
-            win_rate=round(float((pnl > 0).mean() * 100), 1),
+            win_rate=round(len(wins) / len(pnl) * 100, 1),
             gross_win=gross_win,
             gross_loss=gross_loss,
-            net=float(pnl.sum()),
+            net=net,
             pf=round(_pf(pnl), 3),
-            margin=round(float(pnl.sum() / gross_win * 100), 1) if gross_win else 0.0,
-            avg_win=float(pnl[pnl > 0].mean()) if (pnl > 0).any() else 0.0,
-            avg_loss=float(pnl[pnl <= 0].mean()) if (pnl <= 0).any() else 0.0,
-            worst_mae=float(mae.min()) if mae.size else 0.0,
-            avg_mae=float(mae.mean()) if mae.size else 0.0,
-            worst_day=float(min(by_day.values())) if by_day else 0.0,
-            max_drawdown=float((equity - np.maximum.accumulate(equity)).min()),
+            margin=round(net / gross_win * 100, 1) if gross_win else 0.0,
+            avg_win=sum(wins) / len(wins) if wins else 0.0,
+            avg_loss=sum(losses) / len(losses) if losses else 0.0,
+            worst_mae=min(mae) if mae else 0.0,
+            avg_mae=sum(mae) / len(mae) if mae else 0.0,
+            worst_day=min(by_day.values()) if by_day else 0.0,
+            max_drawdown=_drawdown(pnl),
         ))
     return rows
 

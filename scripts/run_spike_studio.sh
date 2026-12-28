@@ -23,15 +23,11 @@ elif command -v ss >/dev/null 2>&1; then
 fi
 sleep 1
 
-# Prefer the repo virtualenv (it has numpy, which the basket tab needs); fall
-# back to python3 and warn when numpy is missing.
-PYTHON="python3"
-if [ -x .venv/bin/python ]; then
-  PYTHON=".venv/bin/python"
-fi
-if ! "$PYTHON" -c "import numpy" >/dev/null 2>&1; then
-  echo "⚠ $PYTHON ندارد numpy — تب «سبد خلاف‌روند» کار نمی‌کند. " \
-       "با .venv/bin/pip install numpy یا PYTHON=.venv/bin/python دوباره اجرا کن." >&2
+# Interpreter: $PYTHON if you set it, else the repo virtualenv (fastest), else
+# python3. numpy only speeds the basket tab up; without it the tab still works
+# through the pure-python fallback.
+if [ -z "${PYTHON:-}" ]; then
+  if [ -x .venv/bin/python ]; then PYTHON=".venv/bin/python"; else PYTHON="python3"; fi
 fi
 echo "Interpreter: $PYTHON · port $PORT"
 

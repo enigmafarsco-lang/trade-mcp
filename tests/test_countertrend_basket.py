@@ -222,3 +222,36 @@ def test_studio_day_bookmarks_are_readable(tmp_path):
     bars = minute_bars(ts, bid, ask)
     assert bars["day"][0] == day
     assert len(bars["C"]) == 2
+
+def test_pure_python_path_matches_numpy(monkeypatch):
+    """The optional numpy path and the fallback used by a plain python3 agree."""
+    np = pytest.importorskip("numpy")
+    from trade_mcp import countertrend_basket as mod
+
+    start = _ts("2026-09-01 07:00:00")
+    stamps, bids, asks = [], [], []
+    for minute in range(180):
+        for second in (0, 20, 40):
+            stamp = start + minute * 60 + second
+            drift = (minute % 37) * 0.35 - 6.0
+            stamps.append(stamp)
+            bids.append(2000.0 + drift)
+            asks.append(2000.0 + drift + 0.4)
+    with_np = mod.minute_bars(stamps, bids, asks)
+    monkeypatch.setattr(mod, "np", None)
+    without_np = mod.minute_bars(stamps, bids, asks)
+
+    for key in ("O", "H", "L", "C", "vwap", "sigma", "day_open"):
+        assert np.allclose(np.asarray(with_np[key], dtype=float),
+                           np.asarray(without_np[key], dtype=float), equal_nan=True), key
+    assert list(with_np["hours"]) == list(without_np["hours"])
+    assert list(with_np["sess_min"]) == list(without_np["sess_min"])
+    assert list(with_np["N"]) == list(without_np["N"])
+    assert with_np["day"] == without_np["day"]
+    assert with_np["m0"] == without_np["m0"]
+
+    left = mod.simulate(with_np, mod.DEFAULT_SETTINGS)
+    right = mod.simulate(without_np, mod.DEFAULT_SETTINGS)
+    assert [round(t["pnl"], 6) for t in left] == [round(t["pnl"], 6) for t in right]
+    assert mod.summary(left) == mod.summary(right)
+    assert mod.monthly_table(left) == mod.monthly_table(right)

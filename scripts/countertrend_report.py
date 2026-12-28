@@ -119,9 +119,9 @@ def main() -> int:
                               dfrom=None if dated else args.dfrom,
                               dto=None if dated else args.dto)
     load_seconds = time.time() - started
-    bars_with_data = int(sum(1 for value in bars["C"] if value == value))
+    bars_with_data = basket.count_bars(bars)
     if not args.quiet:
-        print(f"تیک: {ts.size:,} · کندل: {bars_with_data:,} از {len(bars['C']):,} دقیقهٔ پیوسته · "
+        print(f"تیک: {len(ts):,} · کندل: {bars_with_data:,} از {len(bars['C']):,} دقیقهٔ پیوسته · "
               f"بازه: {bars['day'][0]}..{bars['day'][-1]} · خواندن+بارسازی {load_seconds:.0f} ثانیه")
 
     runs: list[dict] = []
@@ -157,7 +157,7 @@ def main() -> int:
     print("سفارش=۰ · ORDERS=0 · ستینگ: بخش ۲۹ (بدون هج)")
 
     if args.json_path is not None:
-        payload = dict(report_data, ticks=int(ts.size), bars=bars_with_data,
+        payload = dict(report_data, ticks=int(len(ts)), bars=bars_with_data,
                        first_day=bars["day"][0], last_day=bars["day"][-1],
                        source_dir=where, source_files=len(files), trades=trades)
         args.json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2),

@@ -674,12 +674,7 @@ class Handler(BaseHTTPRequestHandler):
                                "seams": [{"ts": ts, "continuous": cont} for ts, cont in (State.seams or [])]})
                 self._json(200, result)
             elif path.path == "/api/basket":
-                try:
-                    import numpy as np
-                except ImportError:  # keep the rest of the studio usable without numpy
-                    self._json(500, {"error": "numpy is required for the basket tab "
-                                              "(install it or run the studio with .venv/bin/python)"})
-                    return
+                # works with or without numpy (pure-python fallback inside the module)
                 from trade_mcp import countertrend_basket as basket
 
                 payload = json.loads(raw_body or b"{}")
@@ -717,11 +712,11 @@ class Handler(BaseHTTPRequestHandler):
                         b_ts, b_bid, b_ask = basket.load_points(files, dfrom=dfrom, dto=dto)
                         dated = all(basket._DAY_IN_NAME.search(Path(item).name) for item in files)
                     else:  # ticks imported by hand in the UI (day files already filtered there)
-                        b_ts = np.asarray([float(t.ts) for t in State.ticks or ()], dtype=np.int64)
-                        b_bid = np.asarray([float(t.bid) for t in State.ticks or ()], dtype=np.float64)
-                        b_ask = np.asarray([float(t.ask) for t in State.ticks or ()], dtype=np.float64)
+                        b_ts = [float(t.ts) for t in State.ticks or ()]
+                        b_bid = [float(t.bid) for t in State.ticks or ()]
+                        b_ask = [float(t.ask) for t in State.ticks or ()]
                         dated = False
-                    if b_ts.size == 0:
+                    if len(b_ts) == 0:
                         self._json(409, {"error": "no ticks inside the requested window"})
                         return
                     basket_cache.clear()
@@ -740,9 +735,9 @@ class Handler(BaseHTTPRequestHandler):
                 result.update({
                     "from": dfrom,
                     "to": dto,
-                    "ticks": int(ts.size),
+                    "ticks": int(len(ts)),
                     "minutes": int(len(bars["C"])),
-                    "bars": int(np.isfinite(bars["C"]).sum()),
+                    "bars": int(basket.count_bars(bars)),
                     "first_bar": int(bars["m0"]),
                     "first_day": bars["day"][0],
                     "last_day": bars["day"][-1],
