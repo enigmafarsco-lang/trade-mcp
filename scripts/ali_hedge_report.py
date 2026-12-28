@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-"""Hedge instead of dropping: every basket the filter rejects gets a 0.01 opposite trade.
+"""Hedge the baskets the filter rejects: 0.01 lot **in the slope's direction**, exit on the
+change of the gradient *value*.
 
-The filter (MA2 200 · averaging 1000 · cell ``neg·strong``, learnt on the first two
-months) throws away most baskets. Here nothing is thrown away:
+The filter (cell ``neg·strong`` of the MA2-gradient, learnt on the first two months) rejects
+most baskets. Instead of dropping them:
 
-* the rejected basket itself is kept exactly as the engine produced it (previous stop,
-  base lot 0.1),
-* one second after that basket's entry a **hedge trade in the opposite direction** is
-  opened with a fixed **0.01 lot**, and it is closed at the first tick where the sign of
-  the average MA2-gradient slope changes (the same slope the filter reads).
+* the rejected basket stays exactly as the engine produced it (previous stop, base lot),
+* one second after its entry a **0.01-lot trade in the direction of the average-gradient
+  slope** is opened (slope > 0 → buy, slope < 0 → sell),
+* that hedge is closed when the **value of the average gradient changes**, according to a
+  rule that is *optimised on the training months only*:
 
-So a rejected basket becomes two trades in opposite directions: the original (old stop)
-and the 0.01 hedge (exit on the slope flip). The accepted baskets stay untouched.
+    ``grad_zero``     the average gradient crosses zero,
+    ``grad_reverse``  the average gradient comes back to its entry value (the move stalls),
+    ``grad_delta:K``  the average gradient moves by K × (the month's running mean |avgG|),
+    ``slope_flip``    the old rule: the slope changes sign (kept for comparison).
+
+The winner on the training months (by hedge net) is then applied unchanged to the unseen
+months, and only that test number counts.
 
     python scripts/ali_hedge_report.py \
         --tick-dir data/xau_1s_2026-06_12/XAUUSD_duka \
@@ -26,11 +32,13 @@ from bisect import bisect_right
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from trade_mcp import ali_filter, basket_gradient, chart_bars  # noqa: E402
+from trade_mcp import basket_gradient, chart_bars  # noqa: E402
 from trade_mcp import countertrend_basket as basket  # noqa: E402
 
 import ali_grid_report as grid  # noqa: E402
@@ -38,7 +46,16 @@ import ali_grid_report as grid  # noqa: E402
 OUNCES_PER_LOT = 100.0
 HEDGE_LOT = 0.01
 COST_PER_LEG = 3.0
-ALL_HEDGES: dict[str, list[dict[str, Any]]] = {}
+
+EXIT_RULES: list[tuple[str, dict[str, Any]]] = [
+    ("grad_zero", {}),
+    ("grad_reverse", {}),
+    ("grad_delta:0.5", {"k": 0.5}),
+    ("grad_delta:1", {"k": 1.0}),
+    ("grad_delta:2", {"k": 2.0}),
+    ("grad_delta:3", {"k": 3.0}),
+    ("slope_flip", {}),
+]
 
 
 def money(value: float | None) -> str:
@@ -65,47 +82,77 @@ def stats(pnls: list[float]) -> dict[str, Any]:
             "worst": round(min(pnls), 2) if pnls else 0.0}
 
 
-def cell_of(features_row: dict[str, Any], use_slope: bool = False) -> str:
-    sign = features_row.get("sign") or "pos"
-    strength = features_row.get("abs_rel") or "weak"
-    if not use_slope:
-        return f"{sign}|{strength}"
-    return f"{sign}|{strength}|{features_row.get('slope_sign') or 'up'}"
+def cell_of(row: dict[str, Any]) -> str:
+    return f"{row.get('sign') or 'pos'}|{row.get('abs_rel') or 'weak'}"
 
 
-def hedge_trades(trades: list[dict[str, Any]], ts, bid, ask, slope, month_end_px: float,
+def running_abs(avg) -> np.ndarray:
+    """Mean |avgG| since the start of the month, tick by tick (no look-ahead)."""
+    values = np.asarray([0.0 if v != v else abs(v) for v in avg], dtype=float)
+    n = len(values)
+    cum = np.cumsum(values)
+    idx = np.arange(1, n + 1)
+    return cum / idx
+
+
+def exit_index(rule: str, spec: dict[str, Any], avg, slope, i_in: int,
+               a0: float, s0: float, direction: int) -> int:
+    n = len(avg)
+    for j in range(i_in + 1, n):
+        aj = avg[j]
+        if aj != aj:                       # NaN while warming up
+            continue
+        if rule == "grad_zero":
+            if a0 and aj * a0 < 0:
+                return j
+        elif rule == "grad_reverse":
+            # the gradient value stops pushing in the hedge's direction
+            if (a0 is not None) and (aj <= a0 if direction > 0 else aj >= a0):
+                return j
+        elif rule.startswith("grad_delta"):
+            if (a0 is not None) and abs(aj - a0) >= spec["k"] * max(s0, 1e-9):
+                return j
+        elif rule == "slope_flip":
+            sj = slope[j]
+            if sj == sj and s0 is not None and (sj > 0) != (s0 > 0):
+                return j
+    return n - 1
+
+
+def slope_at(slope, j: int) -> float:
+    value = slope[j]
+    return 0.0 if value != value else float(value)
+
+
+def hedge_trades(trades, ts, bid, ask, avg, slope, run_abs, rule: str, spec: dict[str, Any],
                  lot: float = HEDGE_LOT) -> list[dict[str, Any]]:
-    """Opposite trade for every basket: entry one tick later, exit on the slope flip."""
+    """0.01 trade in the slope's direction, closed by ``rule`` on the gradient value."""
     ts_list = [float(x) for x in ts]
     out: list[dict[str, Any]] = []
     for trade in trades:
-        entry = int(trade["entry_ts"])
-        i0 = bisect_right(ts_list, entry) - 1
-        if i0 < 0:
+        i0 = bisect_right(ts_list, int(trade["entry_ts"])) - 1
+        if i0 < 0 or i0 + 1 >= len(ts_list):
             continue
-        i_in = min(i0 + 1, len(ts_list) - 1)          # one second after the basket
-        d = -int(trade["dir"])
+        i_in = i0 + 1
+        s0 = slope[i0]
+        direction = 1 if (s0 == s0 and s0 > 0) else -1      # the slope's own direction
+        a0 = avg[i0]
+        a0 = None if a0 != a0 else float(a0)
         px_in = (float(bid[i_in]) + float(ask[i_in])) / 2.0
-        slope_in = slope[i0]
-        px_out, reason, j_out = month_end_px, "month_end", len(ts_list) - 1
-        for j in range(i_in + 1, len(ts_list)):
-            if slope[j] is None or slope[j] != slope[j]:      # NaN
-                continue
-            if slope_in is not None and slope[j] != slope_in and (
-                    (slope[j] > 0) != (slope_in > 0)):
-                px_out, reason, j_out = (float(bid[j]) + float(ask[j])) / 2.0, "slope", j
-                break
-        pnl = d * (px_out - px_in) * lot * OUNCES_PER_LOT - COST_PER_LEG
-        out.append({"pnl": pnl, "dir": d, "date": trade["date"],
+        j_out = exit_index(rule, spec, avg, slope, i_in, a0, s0, direction)
+        px_out = (float(bid[j_out]) + float(ask[j_out])) / 2.0 if j_out < len(ts_list) - 1 \
+            else (float(bid[-1]) + float(ask[-1])) / 2.0
+        pnl = direction * (px_out - px_in) * lot * OUNCES_PER_LOT - COST_PER_LEG
+        out.append({"pnl": pnl, "dir": direction, "date": trade["date"],
                     "entry_ts": int(ts_list[i_in]), "exit_ts": int(ts_list[j_out]),
-                    "entry_px": px_in, "exit_px": px_out, "reason": reason,
-                    "lot": lot, "legs": 1, "kind": "hedge",
-                    "dur_min": round((int(ts_list[j_out]) - int(ts_list[i_in])) / 60.0, 1)})
+                    "entry_px": px_in, "exit_px": px_out, "lot": lot, "legs": 1,
+                    "dur_min": round((int(ts_list[j_out]) - int(ts_list[i_in])) / 60.0, 1),
+                    "closed_by_month_end": j_out == len(ts_list) - 1})
     return out
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Filter + 0.01 hedge on the rejected baskets")
+    ap = argparse.ArgumentParser(description="0.01 slope-direction hedge, exit optimised")
     ap.add_argument("--tick-dir", required=True)
     ap.add_argument("--months", nargs="+", required=True)
     ap.add_argument("--ma2", type=int, default=200)
@@ -116,102 +163,119 @@ def main() -> int:
     ap.add_argument("--lot", type=float, default=HEDGE_LOT)
     args = ap.parse_args()
 
-    tick_dir = Path(args.tick_dir)
     months = list(args.months)
-    month_data, rows_all = grid.load_months(tick_dir, months)
+    month_data, rows_all = grid.load_months(Path(args.tick_dir), months)
     all_bars = chart_bars.build_bars(rows_all)
     trades = basket.simulate(all_bars, {})
     print(f"… engine: {len(trades)} baskets", file=sys.stderr)
 
-    params = {"ma2_n": args.ma2, "g2_n": args.g2, "ga2_w": args.avg,
-              "slope_n": args.slope}
-    # the filter: which cell survives is decided on the training months only
+    params = {"ma2_n": args.ma2, "g2_n": args.g2, "ga2_w": args.avg, "slope_n": args.slope}
     feat_rows: dict[str, list[dict[str, Any]]] = {}
-    slopes: dict[str, Any] = {}
+    series: dict[str, dict[str, Any]] = {}
     for month in months:
         month_trades = [t for t in trades if str(t["date"])[:7] == month]
         ts, bid, ask = month_data[month]
         res = basket_gradient.month_relative_features(
             month_trades, ts, bid, ask, {**params, "ref": "trailing"})
         feat_rows[month] = res["rows"]
-        avg_series, slope_series = basket_gradient.gradient_series(bid, ask, params)
-        slopes[month] = (slope_series, (float(bid[-1]) + float(ask[-1])) / 2.0)
+        avg, slope = basket_gradient.gradient_series(bid, ask, params)
+        series[month] = {"avg": avg, "slope": slope, "run_abs": running_abs(avg)}
 
     train_months = months[:args.train]
-    train_keys = [cell_of(r) for m in train_months for r in feat_rows[m]]
+    test_months = months[args.train:]
+    # the filter cell is picked on the training months only
     scored: dict[str, float] = {}
     for m in train_months:
         for row in feat_rows[m]:
-            key = cell_of(row)
-            scored.setdefault(key, 0.0)
-            scored[key] += float(row["pnl"])
+            scored[cell_of(row)] = scored.get(cell_of(row), 0.0) + float(row["pnl"])
     keep_key = max(scored, key=scored.get)
-    counts = {k: train_keys.count(k) for k in scored}
-    print(f"… filter: kept cell {keep_key.replace('|', '·')} "
-          f"({counts[keep_key]} training baskets, {money(scored[keep_key])})", file=sys.stderr)
+    rejected = {m: [t for t, r in zip([x for x in trades if str(x["date"])[:7] == m],
+                                      feat_rows[m]) if cell_of(r) != keep_key]
+                for m in months}
+    print(f"… filter keeps {keep_key.replace('|', '·')} "
+          f"({money(scored[keep_key])} in training)", file=sys.stderr)
 
+    # ---- optimisation: only the training months decide the exit rule ----
+    leaderboard = []
+    for rule, spec in EXIT_RULES:
+        pnls: list[float] = []
+        held: list[float] = []
+        for m in train_months:
+            hedges = hedge_trades(rejected[m], *month_data[m], series[m]["avg"],
+                                  series[m]["slope"], series[m]["run_abs"], rule, spec, args.lot)
+            pnls += [h["pnl"] for h in hedges]
+            held += [h["dur_min"] for h in hedges]
+        st = stats(pnls)
+        st.update({"rule": rule, "median_min": sorted(held)[len(held) // 2] if held else 0.0})
+        leaderboard.append(st)
+    leaderboard.sort(key=lambda s: s["net"], reverse=True)
+    best = leaderboard[0]
+    print(f"\n## Optimisation on {', '.join(train_months)} only — 0.01 hedge in the "
+          f"slope's direction, exit on the gradient value\n")
+    print("| exit rule | hedges | win rate | net (train) | PF | median hold |")
+    print("|---|---|---|---|---|---|")
+    for st in leaderboard:
+        print(f"| {st['rule']}{' ✅' if st['rule'] == best['rule'] else ''} | {st['n']} | "
+              f"{st['win_rate']:.1f}% | {money(st['net'])} | {pf_text(st['pf'])} | "
+              f"{st['median_min']:.0f} min |")
+
+    # ---- the winner, unchanged, on the unseen months ----
+    spec = dict(next(s for r, s in EXIT_RULES if r == best["rule"]))
+    rule = best["rule"]
+    print(f"\n## Chosen on training: `{rule}` — applied unchanged to "
+          f"{', '.join(test_months)}\n")
+    print("| month | phase | no filter | filter (drop) | filter + hedge | of which hedges |")
+    print("|---|---|---|---|---|---|")
     pooled: dict[str, list[float]] = {"base": [], "filter": [], "hedge": [], "hedges": []}
-    lots: dict[str, float] = {"base": 0.0, "filter": 0.0, "hedge": 0.0}
-    per_month: list[dict[str, Any]] = []
-    for month in months:
-        month_trades = [t for t in trades if str(t["date"])[:7] == month]
-        rows = feat_rows[month]
-        slope_series, last_px = slopes[month]
-        dropped = [t for t, r in zip(month_trades, rows) if cell_of(r) != keep_key]
-        kept = [t for t, r in zip(month_trades, rows) if cell_of(r) == keep_key]
-        hedges = hedge_trades(dropped, *month_data[month], slope_series, last_px, args.lot)
-        ALL_HEDGES[month] = hedges
+    lots = {"base": 0.0, "filter": 0.0, "hedge": 0.0, "hedges": 0.0}
+    for m in months:
+        month_trades = [t for t in trades if str(t["date"])[:7] == m]
+        dropped = rejected[m]
+        kept = [t for t in month_trades if t not in dropped]
+        hedges = hedge_trades(dropped, *month_data[m], series[m]["avg"], series[m]["slope"],
+                              series[m]["run_abs"], rule, spec, args.lot)
         b = [float(t["pnl"]) for t in month_trades]
         k = [float(t["pnl"]) for t in kept]
-        # kept baskets + the rejected baskets at the old stop + their 0.01 hedges
-        hv = k + [float(t["pnl"]) for t in dropped] + [h["pnl"] for h in hedges]
-        hh = [h["pnl"] for h in hedges]
-        if month not in train_months:                  # the pooled table is test only
+        h = [float(t["pnl"]) for t in dropped] + [x["pnl"] for x in hedges]
+        if m in test_months:
             pooled["base"] += b
             pooled["filter"] += k
-            pooled["hedge"] += hv
-            pooled["hedges"] += hh
+            pooled["hedge"] += k + [float(t["pnl"]) for t in dropped] + [x["pnl"] for x in hedges]
+            pooled["hedges"] += [x["pnl"] for x in hedges]
             lots["base"] += len(b) * 0.1
             lots["filter"] += len(k) * 0.1
             lots["hedge"] += len(k) * 0.1 + len(dropped) * 0.1 + len(hedges) * args.lot
-        per_month.append({"month": month, "phase": "train" if month in train_months else "test",
-                          "base": stats(b), "filter": stats(k), "hedge": stats(hv),
-                          "hedges": stats(hh), "n_dropped": len(dropped),
-                          "n_hedges": len(hedges),
-                          "lot_base": round(len(b) * 0.1, 2),
-                          "lot_filter": round(len(k) * 0.1, 2),
-                          "lot_hedge": round(len(k) * 0.1 + len(dropped) * 0.1
-                                             + len(hedges) * args.lot, 2)})
+            lots["hedges"] += len(hedges) * args.lot
+        cell = lambda p: (f"{len(p)} · {stats(p)['win_rate']:.1f}% · "
+                          f"{money(stats(p)['net'])} · PF {pf_text(stats(p)['pf'])} · "
+                          f"loss {money(-stats(p)['gross_loss'])} · "
+                          f"worst {money(stats(p)['worst'])}")
+        print(f"| {m} | {'train' if m in train_months else '**test**'} | {cell(b)} | "
+              f"{cell(k)} | {cell(k + h)} | {cell([x['pnl'] for x in hedges])} |")
 
-    print(f"\n## Filter «{keep_key.replace('|', '·')}» (trained on "
-          f"{', '.join(train_months)}) — rejected baskets hedged with "
-          f"{args.lot:.2f} lot, exit on the slope flip\n")
-    print("| month | phase | no filter | filter (drop) | filter + hedge | of which hedges |")
-    print("|---|---|---|---|---|---|")
-    for m in per_month:
-        cell = lambda s: (f"{s['n']} · {s['win_rate']:.1f}% · {money(s['net'])} · "
-                          f"PF {pf_text(s['pf'])} · loss {money(-s['gross_loss'])} · "
-                          f"worst {money(s['worst'])}")
-        print(f"| {m['month']} | {'train' if m['phase'] == 'train' else '**test**'} | "
-              f"{cell(m['base'])} | {cell(m['filter'])} | {cell(m['hedge'])} | "
-              f"{m['n_hedges']} · {money(m['hedges']['net'])} |")
-    hedges_all = [h for m in months for h in ALL_HEDGES.get(m, [])]
-    if hedges_all:
-        durations = sorted(h["dur_min"] for h in hedges_all)
-        median = durations[len(durations) // 2]
-        print(f"\n… 0.01 hedges: {len(hedges_all)} trades · median hold {median:.0f} min · "
-              f"commission {money(-COST_PER_LEG * len(hedges_all))} · "
-              f"net {money(sum(h['pnl'] for h in hedges_all))}", file=sys.stderr)
-    print("\n### Test phase, all five months pooled\n")
+    print(f"\n### Test months pooled ({', '.join(test_months)})\n")
     print("| model | trades | win rate | margin | net | PF | total loss | worst | total lot |")
     print("|---|---|---|---|---|---|---|---|---|")
     for label, key in (("no filter", "base"), ("filter (drop)", "filter"),
                        ("filter + hedge", "hedge"), ("the 0.01 hedges alone", "hedges")):
-        pnls, lot_sum = pooled[key], lots.get(key, 0.0)
-        s = stats(pnls)
+        s = stats(pooled[key])
         print(f"| {label} | {s['n']} | {s['win_rate']:.1f}% | {money(s['avg'])} | "
               f"{money(s['net'])} | {pf_text(s['pf'])} | {money(-s['gross_loss'])} | "
-              f"{money(s['worst'])} | {lot_sum:.2f} |")
+              f"{money(s['worst'])} | {lots[key]:.2f} |")
+
+    # the exits do not depend on the lot, so an exact lot sweep needs no re-run:
+    # pnl(L) = (pnl + commission) * L / 0.01 - commission
+    print("\n### Same hedges at other lots (test months)\n")
+    print("| hedge lot | hedges | win rate | net | PF | worst | filter + hedge net | total lot |")
+    print("|---|---|---|---|---|---|---|---|")
+    base_net = sum(pooled["hedge"]) - sum(pooled["hedges"])
+    for lot in (0.01, 0.02, 0.03, 0.05, 0.10):
+        scaled = [(p + COST_PER_LEG) * (lot / HEDGE_LOT) - COST_PER_LEG
+                  for p in pooled["hedges"]]
+        s = stats(scaled)
+        print(f"| {lot:.2f} | {s['n']} | {s['win_rate']:.1f}% | {money(s['net'])} | "
+              f"{pf_text(s['pf'])} | {money(s['worst'])} | {money(base_net + s['net'])} | "
+              f"{lots['filter'] + (lots['hedge'] - lots['filter'] - lots['hedges']) + s['n'] * lot:.2f} |")
     return 0
 
 
