@@ -379,6 +379,10 @@
     <button id="basketRun" style="flex:1">اجرای موتور سبد خلاف‌روند</button>
     <button id="basketReset" style="flex:1">برگرداندن به ستینگ پیش‌فرض بهینه</button>
   </div>
+  <label style="display:flex;gap:8px;align-items:center;margin:0 0 10px;font-size:13px;color:#cfe0f7">
+    <input id="bkIsolate" type="checkbox" checked style="width:auto">
+    <span>فقط این موتور اجرا شود — بقیهٔ بخش‌های معامله (تیکی/سرعتی/هم‌جهت/کراس/CFAR) و موتورها غیرفعال شوند و اعداد و جدول‌ها مال همین موتور باشد</span>
+  </label>
   <div class="group" style="margin-bottom:8px">
     <div class="group-title">بازهٔ داده (UTC) و پول</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1075,6 +1079,43 @@ function bkMoney(n){return money(Number(n||0))}
 function bkAbs(n){const v=Number(n||0);return (v<0?'\u2212':'')+'$'+fmt(Math.abs(v))}
 function bkFmt(n,d=2){return Number.isFinite(Number(n))?Number(n).toFixed(d):'—'}
 const BK_REF={from:'2026-06-01',to:'2026-12-20'};
+function bkIsolateOn(){const el=$('bkIsolate');return !!(el&&el.checked)}
+function bkDisableOthers(){
+  let off=0;
+  for(const id of ['ctEnabled','ctEnabledSp','ctEnabledSm','ctEnabledCr','ctEnabledCf']){
+    const el=$(id);if(el&&el.checked){el.checked=false;if(el.onchange)el.onchange();off++}}
+  document.querySelectorAll('input[id^="mtr_"][id$="_on"]').forEach(el=>{
+    if(el.checked){el.checked=false;if(el.onchange)el.onchange();if(el.onclick)el.onclick();off++}});
+  if(off)$('basketStatus').textContent=`${off} بخش/موتور دیگر خاموش شد — فقط سبد خلاف‌روند اجرا می‌شود.`;
+  return off;
+}
+const BK_REASON_FA={target:'تارگت VWAP∓$1',stop:'استاپ ۶ گام',recover:'خروج بازیابی (بازگشت به سربه‌سر)',timeout:'تایم‌استاپ ۳۰۰ دقیقه'};
+function bkPublish(j){
+  const s=j.summary||{};
+  const okRef=(j.reference||[]).filter(r=>r.status!=='extra');
+  const matched=okRef.filter(r=>r.status==='match').length;
+  $('summaryStrip').innerHTML=`<b>سبد خلاف‌روند (بهینه)</b> · ${Number(s.baskets||0).toLocaleString('en')} سبد · برد <b>${bkFmt(s.win_rate,1)}%</b> · خالص <span class="${Number(s.net)>=0?'positive':'negative'}"><b>${money(s.net)}</b></span> · PF <b>${bkFmt(s.pf,2)}</b> · میانگین برد ${bkAbs(s.avg_win)} · میانگین ضرر ${bkAbs(s.avg_loss)} · افت ${bkAbs(s.max_drawdown)} · بدترین شناور ${bkAbs(s.worst_mae)} · داده ${j.first_day}..${j.last_day}${okRef.length?` · هم‌خوانی با سند ${matched}/${okRef.length}`:''}`;
+  const mapped=(j.trades||[]).map((t,i)=>({
+    idx:i, stream:'basket', side:Number(t.dir)>0?'buy':'sell',
+    entry_ts:Number(t.entry_ts), exit_ts:Number(t.exit_ts), candle_ts:Number(t.entry_ts),
+    entry:Number(t.entry_px), stop:Number(t.stop_px), exit:Number(t.exit_px),
+    net_usd:Number(t.pnl), r_multiple:null, legs:Number(t.legs),
+    reason:t.reason, date:t.date, hour:t.hour, dur:t.dur, mae:t.mae, mfe:t.mfe,
+  }));
+  chartTrades=mapped; tableTrades=mapped; selectedTrade=null;
+  if(resultData)resultData.streams=null;  // the shared table now belongs to the basket engine
+  renderTradeTable(mapped);
+  const rows=$('tradeTable').querySelectorAll('tbody tr');
+  rows.forEach((row,n)=>{row.onclick=()=>{
+    const t=mapped[n];if(!t)return;
+    $('tradeTable').querySelectorAll('tbody tr').forEach(r=>r.classList.toggle('selected',r===row));
+    $('inspector').textContent=`سبد #${n+1} · ${t.side==='buy'?'BUY':'SELL'} · لگ ${t.legs} · لات ${bkFmt((Number(t.legs)*0.1),1)} · ورود ${bkFmt(t.entry,2)} · استاپ ${bkFmt(t.stop,2)} · خروج ${bkFmt(t.exit,2)} · ${BK_REASON_FA[t.reason]||t.reason} · خالص ${money(t.net_usd)} · شناور ${bkAbs(t.mae)} / ${bkAbs(t.mfe)} · ${t.dur} دقیقه · ${utc(t.entry_ts,true)} → ${utc(t.exit_ts,true)}`}});
+  if(typeof renderReportStats==='function')renderReportStats();  // تب «آمار» از chartTrades ساخته می‌شود
+  $('tradeTable').querySelectorAll('th[data-k]').forEach(th=>{th.onclick=()=>{
+    const k=th.dataset.k;if(tradeSortCol===k)tradeSortAsc=!tradeSortAsc;else{tradeSortCol=k;tradeSortAsc=true}
+    const sorted=mapped.map((t,i)=>({t,i,n:t.idx}));renderTradeTable(mapped);
+    const r2=$('tradeTable').querySelectorAll('tbody tr');r2.forEach((row,n)=>{row.onclick=rows[n].onclick})}});
+}
 function bkRefMap(j){window.__bkRef={};for(const r of (j.reference||[]))window.__bkRef[r.month]=r}
 function bkRefCell(month){const r=(window.__bkRef||{})[month];if(!r)return '—';
   if(r.status==='match')return '<span style="color:var(--green)">✓ همان سند</span>';
@@ -1089,7 +1130,8 @@ function bkDays(a,b){const ms=Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00
 function bkCheckWindow(j){const el=$('basketWarn');if(!el)return;const first=j.first_day||'',last=j.last_day||'';const days=(first&&last)?bkDays(first,last):0;const full=first<=BK_REF.from&&last>=BK_REF.to;if(full){el.style.display='none';el.textContent='';return}
   el.style.display='block';
   el.innerHTML=`⚠ این اجرا فقط روی <b>${first}..${last}</b> (${days} روز، ${Number(j.ticks||0).toLocaleString('en')} تیک) است، نه کل بازهٔ مرجع <b>${BK_REF.from}..${BK_REF.to}</b> (۲۰۳ روز) — پس با جدول سند یکی نمی‌شود. برای همان اعداد: منبع داده را «همهٔ فایل‌های تیک روی دیسک (کامل)» بگذار، یا در تب تاریخچه همهٔ ماه‌های ۲۰۲۶-۰۶ تا ۲۰۲۶-۱۲ را لود کن.`}
-async function bkRun(){const btn=$('basketRun');btn.disabled=true;btn.textContent='در حال اجرا…';$('basketStatus').className='status';$('basketStatus').textContent='در حال ساخت بار دقیقه‌ای از تیک‌ها و اجرای موتور…';try{
+async function bkRun(){const btn=$('basketRun');if(bkIsolateOn())bkDisableOthers();
+  btn.disabled=true;const _label=btn.textContent;btn.textContent='در حال اجرا…';$('basketStatus').className='status';$('basketStatus').textContent='در حال ساخت بار دقیقه‌ای از تیک‌ها و اجرای موتور…';try{
   const body={settings:bkSettings(),from:$('bkFrom').value||null,to:$('bkTo').value||null};
   delete body.settings.from;delete body.settings.to;
   body.source=$('bkSource')?$('bkSource').value:'auto';
@@ -1109,8 +1151,9 @@ async function bkRun(){const btn=$('basketRun');btn.disabled=true;btn.textConten
   wh+='</tbody></table></div>';$('basketWorst').innerHTML=wh;
   const _src=j.source==='ticks'?'تیک‌های لودشده در استودیو ('+(j.ticks||0).toLocaleString('en')+' تیک)':(j.source_files||[]).length+' فایل تیک روی دیسک ('+(j.ticks||0).toLocaleString('en')+' تیک)';
   $('basketMeta').textContent=`منبع: ${_src} · ${j.bars.toLocaleString('en')} کندل دقیقه‌ای (${j.minutes.toLocaleString('en')} دقیقهٔ پیوسته) · بازهٔ داده ${j.first_day}..${j.last_day} · خروج‌ها ${JSON.stringify(j.exits)} · لگ‌ها ${JSON.stringify(j.legs)} · سفارش=۰`;
-  $('basketStatus').textContent='اجرا کامل شد. برای هم‌سانی با جدول سند، بازه را ۲۰۲۶-۰۶-۰۱ تا ۲۰۲۶-۱۲-۲۰ بگذار؛ خالی = همهٔ دادهٔ لودشده.';$('basketStatus').className='status state-ok';
-}catch(e){$('basketStatus').textContent='خطا: '+e.message;$('basketStatus').className='status state-error'}finally{btn.disabled=false;btn.textContent='اجرای موتور سبد خلاف‌روند'}}
+  bkPublish(j);
+  $('basketStatus').textContent='اجرا کامل شد — خلاصه در نوار بالای چارت و فهرست معامله‌ها هم مال همین موتور است. برای هم‌سانی با جدول سند، بازه را ۲۰۲۶-۰۶-۰۱ تا ۲۰۲۶-۱۲-۲۰ بگذار.';$('basketStatus').className='status state-ok';
+}catch(e){$('basketStatus').textContent='خطا: '+e.message;$('basketStatus').className='status state-error'}finally{btn.disabled=false;btn.textContent=_label||'اجرای موتور سبد خلاف‌روند'}}
 setTimeout(bkLoadDefaults,600);
 if($('basketRun'))$('basketRun').onclick=bkRun;
 if($('basketReset'))$('basketReset').onclick=bkReset;
@@ -1354,7 +1397,7 @@ function cfarDiagShow(j){
   const el=$('cfarDiag');el.innerHTML=L.join('<br>');el.style.display='block';
   $('cfarDiagApply').onclick=()=>{$('ctDiffEntry').value=sugE;$('ctDiffExit').value=sugX;cfarDiagClear();setStatus('آستانه‌های پیشنهادی اعمال شد — برای اجرا «معامله» را بزن','state-ok')};
 }
-$('run').onclick=async()=>{if(!statusData)return;if(document.querySelector('#paneMotors.active')){runMotors();legacyReplayForChart();return}if(!$('ctEnabled').checked&&!$('ctEnabledSp').checked&&!$('ctEnabledSm').checked&&!$('ctEnabledCr').checked&&!$('ctEnabledCf').checked){if(typeof MOTOR_DEFS!=='undefined'&&MOTOR_DEFS.some(m=>{const _e=$('mtr_'+m.id+'_on');return _e&&_e.checked})){runMotors();legacyReplayForChart();return}setStatus('اول یکی از بخش‌های معامله (تیکی / سرعتی / هم‌جهت / کراس / CFAR) را فعال کن تا معامله اجرا شود.','state-error');return}const btn=$('run');btn.disabled=true;btn.textContent='در حال انجام معامله…';cfarDiagClear();setStatus('در حال اجرای معامله روی جریان تیک ثانیه — همهٔ تیک‌ها، بدون محدودیت کندل/ساعت…');try{const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings())}),j=await r.json();if(!r.ok)throw Error(j.error);resultData=j;historySeams=j.seams||historySeams;refreshStaleNote();$('selectRange').disabled=false;$('pickCandle').disabled=false;setSelectionMode(false);activeVariant=j.variants[0]?.key||null;selectedTrade=null;if(!chartBars.length){view.start=0;view.count=Math.min(350,j.candles.length)}else{view.count=Math.max(20,Math.min(view.count,Math.max(20,j.candles.length)));view.start=Math.max(0,Math.min(view.start,Math.max(0,j.candles.length-view.count)))}try{await ensureDisplayBars()}catch(e){}render();if($('chartTf').value!==j.timeframe&&chartBars.length){view.start=Math.max(0,chartBars.length-view.count);render()}if(!j.cfar_tick_mode){setStatus('⚠ نسخهٔ سرور قدیمی است و حالت معامله روی تیک را نمی‌شناسد — سرور را با دستور جدید متوقف و دوباره اجرا کن، صفحه را تازه (Ctrl+F5) کن و دوباره «معامله روی تیک» را بزن.','state-error');return}const _stLabels=[['tick','تیک'],['speed','سرعتی'],['same','هم‌جهت'],['cross','کراس'],['cfar','CFAR']].filter(x=>j.streams&&j.streams[x[0]]).map(x=>x[1]);setStatus(`${j.filename} · ${j.candles.length.toLocaleString('en')} کندل · ${j.variants[0].trades.length.toLocaleString('en')} معامله (${_stLabels.join('، ')||'بخش‌های فعال'}) · سفارش=۰`,'state-ok');if(j.cfar_diag&&!j.variants.reduce((a,v)=>a+v.summary.trades,0)){cfarDiagShow(j)}refreshPickPanel();refreshSelectionDialog()}catch(e){setStatus(e.message,'state-error')}finally{btn.disabled=false;btn.textContent='معامله'}};
+$('run').onclick=async()=>{if(!statusData)return;if(document.querySelector('#paneBasket.active')){bkRun();return}if(document.querySelector('#paneMotors.active')){runMotors();legacyReplayForChart();return}if(!$('ctEnabled').checked&&!$('ctEnabledSp').checked&&!$('ctEnabledSm').checked&&!$('ctEnabledCr').checked&&!$('ctEnabledCf').checked){if(typeof MOTOR_DEFS!=='undefined'&&MOTOR_DEFS.some(m=>{const _e=$('mtr_'+m.id+'_on');return _e&&_e.checked})){runMotors();legacyReplayForChart();return}setStatus('اول یکی از بخش‌های معامله (تیکی / سرعتی / هم‌جهت / کراس / CFAR) را فعال کن تا معامله اجرا شود.','state-error');return}const btn=$('run');btn.disabled=true;btn.textContent='در حال انجام معامله…';cfarDiagClear();setStatus('در حال اجرای معامله روی جریان تیک ثانیه — همهٔ تیک‌ها، بدون محدودیت کندل/ساعت…');try{const r=await fetch('/api/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings())}),j=await r.json();if(!r.ok)throw Error(j.error);resultData=j;historySeams=j.seams||historySeams;refreshStaleNote();$('selectRange').disabled=false;$('pickCandle').disabled=false;setSelectionMode(false);activeVariant=j.variants[0]?.key||null;selectedTrade=null;if(!chartBars.length){view.start=0;view.count=Math.min(350,j.candles.length)}else{view.count=Math.max(20,Math.min(view.count,Math.max(20,j.candles.length)));view.start=Math.max(0,Math.min(view.start,Math.max(0,j.candles.length-view.count)))}try{await ensureDisplayBars()}catch(e){}render();if($('chartTf').value!==j.timeframe&&chartBars.length){view.start=Math.max(0,chartBars.length-view.count);render()}if(!j.cfar_tick_mode){setStatus('⚠ نسخهٔ سرور قدیمی است و حالت معامله روی تیک را نمی‌شناسد — سرور را با دستور جدید متوقف و دوباره اجرا کن، صفحه را تازه (Ctrl+F5) کن و دوباره «معامله روی تیک» را بزن.','state-error');return}const _stLabels=[['tick','تیک'],['speed','سرعتی'],['same','هم‌جهت'],['cross','کراس'],['cfar','CFAR']].filter(x=>j.streams&&j.streams[x[0]]).map(x=>x[1]);setStatus(`${j.filename} · ${j.candles.length.toLocaleString('en')} کندل · ${j.variants[0].trades.length.toLocaleString('en')} معامله (${_stLabels.join('، ')||'بخش‌های فعال'}) · سفارش=۰`,'state-ok');if(j.cfar_diag&&!j.variants.reduce((a,v)=>a+v.summary.trades,0)){cfarDiagShow(j)}refreshPickPanel();refreshSelectionDialog()}catch(e){setStatus(e.message,'state-error')}finally{btn.disabled=false;btn.textContent='معامله'}};
 $('timeframe').onchange=()=>{if(resultData)refreshStaleNote()}
 $('chartTf').onchange=async()=>{if(!resultData)return;try{await ensureDisplayBars();view.start=Math.max(0,Math.min(view.start,Math.max(0,chartBars.length-1)));render()}catch(e){setStatus(e.message,'state-error')}};$('resetZoom').onclick=()=>{if(!chartBars.length)return;view.count=Math.min(350,chartBars.length);view.start=Math.max(0,chartBars.length-view.count);draw()};
 let reportData=null,reportText='';

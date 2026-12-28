@@ -499,6 +499,7 @@ def simulate(bars: dict[str, Any], settings: dict[str, Any] | None = None) -> li
     high, low, close = bars["H"], bars["L"], bars["C"]
     vwap, sigma = bars["vwap"], bars["sigma"]
     hours, day_names = bars["hours"], bars["day"]
+    m0 = int(bars["m0"])
     step, delta, maxlegs = cfg["step"], cfg["delta"], cfg["maxlegs"]
     stop_wide = cfg["stop_steps"] * step
     baskets: list[dict[str, Any]] = []
@@ -551,6 +552,12 @@ def simulate(bars: dict[str, Any], settings: dict[str, Any] | None = None) -> li
                 baskets.append(dict(
                     pnl=pnl, legs=len(state["legs"]), reason=reason, dir=d,
                     hour=int(state["hour"]), date=state["date"],
+                    entry_ts=int((m0 + state["start_i"]) * 60),
+                    exit_ts=int((m0 + i) * 60),
+                    entry_px=float(state["legs"][0]),
+                    exit_px=float(exit_px),
+                    stop_px=float(state["stop_level"]),
+                    legs_px=[float(price) for price in state["legs"]],
                     sig0=state["sig0"], entry_z=state["entry_z"],
                     depth_sig=state["depth_sig"], stretch_dur=state["stretch_dur"],
                     mae=state["min_fpnl"], mfe=state["max_fpnl"],

@@ -746,7 +746,9 @@ class Handler(BaseHTTPRequestHandler):
                     "orders": 0,
                     "trades": [{k: t[k] for k in ("date", "hour", "dir", "legs", "lots",
                                                   "pnl", "reason", "mae", "mfe", "dur",
-                                                  "sig0", "depth_sig", "entry_z")}
+                                                  "sig0", "depth_sig", "entry_z",
+                                                  "entry_ts", "exit_ts", "entry_px",
+                                                  "exit_px", "stop_px", "legs_px")}
                                for t in trades],
                 })
                 self._json(200, result)
