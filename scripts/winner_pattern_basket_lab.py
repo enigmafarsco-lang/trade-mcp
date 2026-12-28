@@ -124,7 +124,7 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
                      step_mode='fixed', vol_step_c=0.5, leg_offsets=None,
                      stop_dollars=None, profit_add_thr=None,
                      pattern_any=True, max_sig0=6.0, max_depth_dollars=2.0,
-                     max_entry_z=1.8):
+                     max_entry_z=1.8, wait_exit=None):
     """Counter-trend basket with a winner-pattern entry gate and laddered legs.
 
     The gate accepts an entry when ANY of the three mined conditions holds
@@ -159,7 +159,11 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
             state['max_fpnl'] = max(state['max_fpnl'], fpnl)
             exit_px = None
             reason = None
-            if recover and state['min_fpnl'] <= recover_thr and fpnl >= 0:
+            if (wait_exit is not None and state['be_i'] is None
+                    and i - state['last_leg_i'] >= wait_exit and fpnl < 0):
+                exit_px = float(close[i])
+                reason = 'waitfail'
+            elif recover and state['min_fpnl'] <= recover_thr and fpnl >= 0:
                 exit_px = float(close[i])
                 reason = 'recover'
             elif d < 0:
@@ -189,7 +193,12 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
                                     stretch_dur=state['stretch_dur'],
                                     day_ret_against_sig=state['day_ret_against_sig'],
                                     mae=state['min_fpnl'], mfe=state['max_fpnl'],
-                                    dur=i - state['start_i'], lots=0.1 * len(state['legs'])))
+                                    dur=i - state['start_i'], lots=0.1 * len(state['legs']),
+                                    entry0=state['legs'][0], exit_px=float(exit_px),
+                                    vwap0=state['vwap0'], tp_at_exit=float(tp_level),
+                                    t_last_leg=state['last_leg_i'] - state['start_i'],
+                                    be_wait=(None if state['be_i'] is None
+                                             else state['be_i'] - state['last_leg_i'])))
                 if reason == 'stop':
                     stopped_side_today[d] = True
                 state = None
@@ -217,6 +226,15 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
                 while len(state['legs']) < maxlegs and fpnl >= state['next_profit']:
                     state['legs'].append(float(close[i]))
                     state['next_profit'] += profit_add_thr
+            if len(state['legs']) > state['legs_seen']:
+                state['legs_seen'] = len(state['legs'])
+                state['last_leg_i'] = i
+                state['be_i'] = None  # a fresh fill restarts the "wait for reversal" clock
+            if state['be_i'] is None and i > state['last_leg_i']:
+                now = sum(((close[i] - e) if d > 0 else (e - close[i])) * LOT_DOLLAR
+                          for e in state['legs']) - COST_PER_LEG * len(state['legs'])
+                if now >= 0:
+                    state['be_i'] = i
             continue
         if not (np.isfinite(vwap[i]) and np.isfinite(sigma[i]) and sigma[i] > 0):
             continue
@@ -245,11 +263,15 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
                     vwap0=float(vwap[i]), step_eff=step_eff, sig0=float(sigma[i]),
                     entry_z=float((close[i] - vwap[i]) / sigma[i]),
                     next_profit=(profit_add_thr if profit_add_thr else 10 ** 18),
-                    day_ret_against_sig=float(-(1) * (close[i] - D['day_open'][i]) / sigma[i]))
+                    day_ret_against_sig=float(-(1) * (close[i] - D['day_open'][i]) / sigma[i]),
+                    legs_seen=1, last_leg_i=i, be_i=None)
 
 
+        # fade entries must still sit on the fade side of the VWAP: a reclaim
+        # close that gapped THROUGH the anchor is no longer a counter-trend fade
+        # and would put the entry-VWAP target on the wrong side (instant loss).
         if (stretch[-1] is not None and streak[-1] >= 1 and close[i] < upper
-                and not stopped_side_today.get(-1, False)):
+                and close[i] > vwap[i] and not stopped_side_today.get(-1, False)):
             ext, s0 = stretch[-1]
             depth = ext - upper
             if pattern_gate(depth, -1, sigma[i], (close[i] - vwap[i]) / sigma[i],
@@ -260,7 +282,7 @@ def simulate_pattern(D, step=2.5, delta=1.0, maxlegs=6, stop_steps=6, k_sigma=2.
                              depth_sig=float(depth / sigma[i]), stretch_dur=i - s0)
                 stretch[-1] = None
         elif (stretch[1] is not None and streak[1] >= 1 and close[i] > lower
-                and not stopped_side_today.get(1, False)):
+                and close[i] < vwap[i] and not stopped_side_today.get(1, False)):
             ext, s0 = stretch[1]
             depth = lower - ext
             if pattern_gate(depth, 1, sigma[i], (vwap[i] - close[i]) / sigma[i],
