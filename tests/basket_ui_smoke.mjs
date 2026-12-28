@@ -12,6 +12,8 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 import fs from 'node:fs';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8766';
+const drawCalls = {};
+const perCanvas = {};
 const html = await (await fetch(BASE + '/')).text();
 const errors = [];
 const vc = new VirtualConsole();
@@ -25,8 +27,14 @@ const dom = new JSDOM(html, {
       const url = typeof input === 'string' && input.startsWith('/') ? BASE + input : input;
       return fetch(url, init);
     };
-    window.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, {
+    Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get() { return this.id === 'chart' ? 900 : 430; }, configurable: true });
+    Object.defineProperty(window.HTMLElement.prototype, 'clientHeight', { get() { return this.id === 'chart' ? 430 : 260; }, configurable: true });
+    window.Element.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 430, right: 900, bottom: 430, x: 0, y: 0 });
+    window.HTMLCanvasElement.prototype.getContext = function () {
+      const cid = this.id || 'noid';
+      return new Proxy({}, {
       get: (t, k) => {
+        if (typeof k === 'string') { drawCalls[k] = (drawCalls[k] || 0) + 1; perCanvas[cid] = perCanvas[cid] || {}; perCanvas[cid][k] = (perCanvas[cid][k] || 0) + 1; }
         if (k === 'canvas') return { width: 800, height: 400 };
         if (k === 'measureText') return () => ({ width: 10 });
         if (k === 'createLinearGradient') return () => ({ addColorStop() {} });
@@ -34,7 +42,8 @@ const dom = new JSDOM(html, {
         return () => {};
       },
       set: () => true,
-    });
+      });
+    };
     window.requestAnimationFrame = cb => setTimeout(() => cb(Date.now()), 0);
     const origDialog = window.HTMLDialogElement;
     if (origDialog) { origDialog.prototype.showModal = function () {}; origDialog.prototype.close = function () {}; }
@@ -82,5 +91,22 @@ if (firstRow) {
   firstRow.onclick();
   console.log('inspector:', ($('inspector').textContent || '').slice(0, 200));
 }
+// 3) the trades must also be on the charts
+await wait(2500);
+const q = e => { try { return window.eval(e); } catch (err) { return 'ERR ' + err.message; } };
+const dbg = window.__basketDebug ? window.__basketDebug() : {};
+console.log('chart bars:', dbg.bars, '| chart trades:', dbg.trades);
+console.log('candle view:', q('JSON.stringify({s:view.start,n:view.count})'), '| trades in view:', q('(()=>{const s=view.start,n=view.count;return chartTrades.filter(t=>{const i=barIndexFor(t.candle_ts);return i>=s&&i<s+n}).length})()'));
+console.log('canvas calls per canvas:', JSON.stringify(Object.fromEntries(Object.entries(perCanvas).map(([k, v]) => [k, { arc: v.arc || 0, fillRect: v.fillRect || 0, moveTo: v.moveTo || 0 }]))));
+// mini-map: one tick per basket, always visible; a click on a tick selects that basket
+console.log('minimap ticks drawn (chart fillRect count):', perCanvas.chart ? perCanvas.chart.fillRect || 0 : 0);
+const g = q('JSON.stringify({x:Math.round(miniGeom.L+((barIndexFor(chartTrades[30].candle_ts)+.5)/chartBars.length)*miniGeom.pw), y:Math.round((miniGeom.y0+miniGeom.y1)/2)})');
+try {
+  const { x, y } = JSON.parse(g);
+  $('chart').dispatchEvent(new window.MouseEvent('click', { clientX: x, clientY: y, bubbles: true }));
+  const after = window.__basketDebug();
+  console.log('minimap click → selected basket:', after.selected, '| view:', q('JSON.stringify({s:view.start,n:view.count})'));
+} catch (e) { console.log('minimap click failed:', e.message); }
+console.log('canvas arc() calls (trade markers):', drawCalls.arc || 0);
 console.log('JS errors:', errors.length ? errors.slice(0, 5) : 'none');
 process.exit(0);
