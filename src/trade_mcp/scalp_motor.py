@@ -373,12 +373,21 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                 if floor_thr > 0 and gap_now < floor_thr:
                     gate = False  # فاصلهٔ لحظه‌ای زیر کف عددی است: خط‌ها دوباره به هم چسبیده‌اند
                     long_pb = short_pb = False
+                entry_cut = False
                 if o.clear_bars > 0:
                     # «کندل‌ها خط‌ها را قطع نکنند»: چند کندل پشت‌سرهم کامل بالای خط آبی (خرید) یا زیر آن (فروش)
                     if col > 0 and clear_run(i, True) < o.clear_bars:
                         long_pb = False
                     if col < 0 and clear_run(i, False) < o.clear_bars:
                         short_pb = False
+                    # «شامل کندل ورود»: خودِ کندلی که در آن وارد می‌شویم (کندل بعد از سیگنال) هم نباید
+                    # سایه‌اش خط آبی را قطع کند؛ وگرنه روی نمودار به‌نظر می‌رسد که با خطِ قطع‌شده معامله شده.
+                    if i + 1 < n:
+                        nb, ns = bars[i + 1], es[i + 1]
+                        if ns is not None:
+                            entry_cut = (col > 0 and nb.low <= ns) or (col < 0 and nb.high >= ns)
+                            if entry_cut:
+                                long_pb = short_pb = False
                 # «کندل ورود نباید از خط‌ها دور باشد»: فاصلهٔ بسته‌شدن از EMA10 سقف دارد
                 dist_lim = max(o.max_dist_abs if o.max_dist_abs > 0 else 0.0,
                                o.max_dist_atr * a[i] if o.max_dist_atr > 0 else 0.0)
@@ -400,6 +409,8 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                     block[i] = "leg_done"
                 elif clear_run(i, col > 0) < o.clear_bars and o.clear_bars > 0:
                     block[i] = "cut_lines"
+                elif entry_cut:
+                    block[i] = "entry_cuts_lines"
                 elif too_far:
                     block[i] = "far_from_line"
                 elif not (long_pb or short_pb):
@@ -444,6 +455,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         t["dist_at_signal"] = round(abs(bars[i].close - ef[i]), 3) if ef[i] is not None else None
         t["bars_from_cross"] = from_cross[i]
         t["clear_bars_at_signal"] = clear_run(i, side > 0)
+        t["clear_bars_at_entry"] = clear_run(ent, side > 0)
         t["leg"] = leg_of[i]
         trades.append(t)
         i = t["exit_index"]
@@ -682,6 +694,7 @@ BLOCK_KEYS: list[str] = [
     "far_from_line",  # 9
     "signal",      # 10
     "gap_below_thr",  # 11 — فاصلهٔ همین کندل از «آن عدد» کمتر است
+    "entry_cuts_lines",  # 12 — کندل ورود سایه‌اش خط آبی را قطع می‌کند
 ]
 _BLOCK_CODE = {k: i for i, k in enumerate(BLOCK_KEYS)}
 
@@ -838,6 +851,7 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts) -> di
             "gap_atr": t.get("gap_atr_at_signal"),
             "bars_from_cross": t.get("bars_from_cross"),
             "clear_bars": t.get("clear_bars_at_signal"),
+            "clear_bars_entry": t.get("clear_bars_at_entry"),
         })
     return {
         "timeframe_seconds": opts.seconds,

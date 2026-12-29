@@ -388,7 +388,7 @@ def test_every_bar_carries_a_reason_for_being_blocked_or_not():
     reasons = set(r["block"])
     assert reasons <= {"", "signal", "not_armed", "gap_falling", "gap_small", "tangled",
                        "leg_done", "cut_lines", "no_pullback", "no_close", "far_from_line",
-                       "gap_below_thr"}
+                       "gap_below_thr", "entry_cuts_lines"}
     assert "not_armed" in reasons and "signal" in reasons
     # هر سیگنال دقیقاً روی کندلی است که دلیلش signal است
     for i, sig in enumerate(r["signals"]):
@@ -519,4 +519,21 @@ def test_trading_restarts_in_the_same_leg_after_the_previous_trade_closes():
     one_legs = [t["leg"] for t in one["trades"]]
     assert len(one_legs) == len(set(one_legs))
     assert len(one["trades"]) <= len(run["trades"])
+
+def test_the_entry_candle_itself_must_be_clean():
+    """«حداقل ۳ کندل پشت‌سرهم که خط آبی را قطع نکرده‌اند (شامل کندل ورود)»:
+    خودِ کندل ورود هم باید کامل بالای/زیر خط آبی باشد، نه فقط کندل سیگنال."""
+    ticks = _ticks(17)
+    run = sm.run_payload(ticks, {"count": 50, "clear_bars": 3}, {})
+    assert run["trades"]
+    bars = run["chart"]["bars"]
+    es = run["chart"]["ema_slow"]
+    idx = {b[0]: i for i, b in enumerate(bars)}
+    for t in run["trades"]:
+        i = idx[t["entry_ts"]]
+        if t["side"] == "long":
+            assert bars[i][3] > es[i], (t["entry_ts"], "سایهٔ کندل ورود خط آبی را قطع کرده")
+        else:
+            assert bars[i][2] < es[i], (t["entry_ts"], "سایهٔ کندل ورود خط آبی را قطع کرده")
+        assert t["clear_bars_at_entry"] >= 3
 

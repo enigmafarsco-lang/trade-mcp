@@ -92,7 +92,7 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span>کف فاصلهٔ لحظه‌ای در کندل ورود (دلار · 0 = خاموش) — زیر این عدد ورود نمی‌شود</span><input id="scMinGapAbs" type="number" min="0" step="0.1" value="1.0"></label>
           <label class="field"><span>فاصله «به طور متوسط» سنجیده شود روی چند کندل</span><input id="scGapAvg" type="number" min="1" step="1" value="5"></label>
           <label class="field field-chk"><span>فاصلهٔ لحظه‌ای باید از میانگینش بیشتر شده باشد («نسبت به میانگینش زیاد شد»)</span><input id="scGapUp" type="checkbox" checked></label>
-          <label class="field"><span>حداقل کندل‌های پشت‌سرهم که خط آبی را قطع نکرده‌اند (شامل کندل ورود)</span><input id="scClear" type="number" min="0" step="1" value="3"></label>
+          <label class="field"><span>حداقل کندل‌های پشت‌سرهم که خط آبی را قطع نکرده‌اند — شامل کندل سیگنال؛ خودِ کندل ورود (کندل بعدی) هم جداگانه باید پاک باشد</span><input id="scClear" type="number" min="0" step="1" value="3"></label>
           <label class="field field-chk"><span>فقط یک معامله در هر پای رنگی · <b>خاموش</b> — خاموش یعنی بعد از بسته‌شدن معامله، اگر شرط‌ها (کندل پاک + فاصله) دوباره برقرار شد، معاملهٔ تازه همان‌جا شروع می‌شود</span><input id="scOneLeg" type="checkbox"></label>
           <label class="field"><span>فیلتر درهم‌تنیدگی (× ATR)</span><input id="scTangle" type="number" min="0" step="0.01" value="0.1"></label>
           <label class="field"><span>پنجرهٔ تقاطع درهم‌تنیدگی (کندل)</span><input id="scTangleLb" type="number" min="2" step="1" value="10"></label>
@@ -2259,9 +2259,10 @@ function renderTables(d){
       `<span class="${t.r>=0?'positive':'negative'}">${sign(t.r)}</span>`,
       (t.gap_at_signal==null?'—':fmt(t.gap_at_signal,2)+' ('+fmt(t.gap_atr_at_signal,2)+'×)'),
       (t.dist_at_signal==null?'—':fmt(t.dist_at_signal,2)),
-      (t.bars_from_cross==null?'—':t.bars_from_cross),(t.clear_bars_at_signal==null?'—':t.clear_bars_at_signal),t.reason,t.bars]})).reverse();
+      (t.bars_from_cross==null?'—':t.bars_from_cross),(t.clear_bars_at_signal==null?'—':t.clear_bars_at_signal),
+      (t.clear_bars_at_entry==null?'—':t.clear_bars_at_entry),t.reason,t.bars]})).reverse();
   $sc('scTrades').innerHTML=rows.length?
-    '<table><thead><tr><th>#</th><th>سمت</th><th>ورود UTC</th><th>قیمت ورود</th><th>خروج UTC</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>فاصلهٔ کندل از خط قرمز ($)</th><th>کندل از تقاطع</th><th>کندل پاک</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
+    '<table><thead><tr><th>#</th><th>سمت</th><th>ورود UTC</th><th>قیمت ورود</th><th>خروج UTC</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>فاصلهٔ کندل از خط قرمز ($)</th><th>کندل از تقاطع</th><th>کندل پاک تا سیگنال</th><th>کندل پاک تا ورود</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
     rows.map(x=>`<tr data-idx="${x.idx}" class="${SC.sel===x.idx?'selected':''}"><td>${x.idx+1}</td>`+x.row.map(c=>`<td>${c}</td>`).join('')+'</tr>').join('')+'</tbody></table>'
     :'<div class="empty">هیچ معامله‌ای با این تنظیمات نیست.</div>';
   document.querySelectorAll('#scTrades tbody tr').forEach(tr=>tr.onclick=()=>{
@@ -2350,7 +2351,8 @@ function scReasonFa(k){
     gap_falling:'فاصله از میانگین خودش بیشتر نشده (در حال جمع‌شدن)',gap_small:'فاصلهٔ لحظه‌ای زیر کف عددی است',
     tangled:'خط‌ها در هم‌پیچیده‌اند',leg_done:'در این پای رنگی قبلاً معامله شده',
     cut_lines:'کندل‌های قبلی خط آبی را قطع کرده‌اند',no_pullback:'پولبک به خط قرمز نداشته',
-    no_close:'کندل در جهت روند بسته نشده',far_from_line:'کندل از خط قرمز دور است (ورود دیر)'}[k]||(k?'—':'مانعی نبود');
+    no_close:'کندل در جهت روند بسته نشده',far_from_line:'کندل از خط قرمز دور است (ورود دیر)',
+    entry_cuts_lines:'کندل ورود سایه‌اش خط آبی را قطع می‌کند (باید «کندل پاک» باشد)'}[k]||(k?'—':'مانعی نبود');
 }
 // علت دقیقِ نبودِ ورود در همین کندل، از خود موتور (نه محاسبهٔ دوباره در مرورگر)
 function scVerdict(idx,ctx){
@@ -2412,6 +2414,9 @@ function scalpGapHover(){
   const engineArmed=Array.isArray(C.armed)?!!C.armed[idx]:null;
   const armed=engineArmed!=null?engineArmed:((avg!=null&&avg>=thr)||gap>=thr);
   const entryHere=chartTrades.find(t=>Number(t.candle_ts)===Number(bar[0]));
+  // کندلِ بعدی (که نقطهٔ ورود است) خط آبی را قطع می‌کند؟ همان شرطی که موتور هم می‌سنجد
+  const nb2=chartBars[idx+1], ns2=C.ema_slow[idx+1];
+  const nextClean=!!nb2&&ns2!=null&&(up?nb2[3]>ns2:nb2[2]<ns2);
   const v=scVerdict(idx,{C,bar,gap,avg,avgN,thr,fl,clearNeed,clean,dist,maxDist,entryHere});
   const x=L+(idx-s0+.5)*pw/n;
   ctx.save();ctx.strokeStyle='#ffffff';ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(x,T);ctx.lineTo(x,H-B);ctx.stroke();ctx.setLineDash([]);
@@ -2419,7 +2424,7 @@ function scalpGapHover(){
     `EMA10−EMA20 (لحظه‌ای): ${gap.toFixed(3)}   ${up?'قرمز بالای آبی ← خرید':'قرمز زیر آبی ← فروش'}`,
     `آستانهٔ مسلح‌شدن: ${thr>0?'لحظه‌ای ≥ '+thr.toFixed(2)+'$':'خاموش'} · ${armed?'مسلح ✓':'مسلح نشده ✗'}   میانگین ${avgN} کندل: ${avg==null?'—':avg.toFixed(3)}`,
     `لحظه‌ای − میانگین: ${avg==null?'—':(gap-avg>=0?'+':'')+(gap-avg).toFixed(3)}   کف فاصله: ${fl>0?fl.toFixed(2)+'$':'خاموش'}${fl>0?(gap>=fl?' ✓':' ✗'):''}`,
-    `کندل پاک پشت‌سرهم: ${clean}${clearNeed?` (لازم ${clearNeed}${clean>=clearNeed?' ✓':' ✗'})`:''}   فاصلهٔ بسته‌شدن از خط قرمز: ${dist.toFixed(3)}${maxDist?` (سقف ${maxDist}${dist<=maxDist?' ✓':' ✗'})`:''}`,
+    `کندل پاک پشت‌سرهم (سایه بالای/زیر خط آبی): ${clean}${clearNeed?` (لازم ${clearNeed}${clean>=clearNeed?' ✓':' ✗'})`:''} · کندل بعدی ${nextClean?'پاک ✓':'خط آبی را قطع می‌کند ✗'}   فاصله از خط قرمز: ${dist.toFixed(3)}${maxDist?` (سقف ${maxDist}${dist<=maxDist?' ✓':' ✗'})`:''}`,
     `دلیل موتور: ${v.text}`,
   ];
   ctx.font='11px ui-monospace,monospace';ctx.direction='rtl';ctx.textAlign='right';
