@@ -60,6 +60,7 @@ class ScalpOpts:
     cross_lookback: int = 0  # قاعدهٔ تقاطع: اگر در این تعداد کندل حتی یک تقاطع بود، معامله نکن (0 = خاموش)
     widen_bars: int = 0  # قاعدهٔ باز شدن: فاصله باید نسبت به k کندل قبل زیاد شده باشد (0 = خاموش)
     widen_atr: float = 0.0  # حداقل افزایش فاصله در k کندل (× ATR)
+    widen_abs: float = 0.0  # آستانهٔ باز شدن به واحد قیمت (دلار)؛ اگر >0 به‌جای widen_atr استفاده می‌شود
     entry_mode: str = "pullback"  # "pullback": پولبک به EMA20 | "widen": ورود در اولین کندل باز شدن فاصله در جهت رنگ
     retreat_frac: float = 0.0  # قفل پولبک: اگر فاصله به این کسری از اوج همان پای برگشت، صبر کن تا دوباره باز شود (0 = خاموش)
 
@@ -228,9 +229,10 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         if locked:
             tangled = True
         if o.entry_mode == "widen":
-            wide = (o.widen_atr > 0 and o.widen_bars > 0 and i - o.widen_bars >= 0
+            thr = o.widen_abs if o.widen_abs > 0 else o.widen_atr * a[i]
+            wide = ((o.widen_atr > 0 or o.widen_abs > 0) and o.widen_bars > 0 and i - o.widen_bars >= 0
                     and ef[i - o.widen_bars] is not None and es[i - o.widen_bars] is not None
-                    and gap_now - abs(ef[i - o.widen_bars] - es[i - o.widen_bars]) >= o.widen_atr * a[i])
+                    and gap_now - abs(ef[i - o.widen_bars] - es[i - o.widen_bars]) >= thr)
             if not wide:
                 fired = False
             elif not fired and not tangled:
@@ -468,6 +470,7 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         widen_atr=num("widen_atr", d.widen_atr, 0.0, 5.0),
         retreat_frac=num("retreat_frac", d.retreat_frac, 0.0, 1.0),
         entry_mode=str(payload.get("entry_mode", d.entry_mode)),
+        widen_abs=num("widen_abs", d.widen_abs, 0.0, 50.0),
     )
 
 
