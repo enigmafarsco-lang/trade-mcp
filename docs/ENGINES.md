@@ -66,3 +66,36 @@ Headline results on the 3.5-month sample:
 - **Refinements:** EMA200(M15) bias improves vwap_ema PF to 1.25. Session 07-16 gives PF 1.24 with fewer trades. Stacking all three vwap filters lowers net to +70. The stop-entry for ema_scalp collapses its net to +14. Normalised momentum gives about 1,296 trades, not the 150-250 the proposal predicted. These variants were picked on the full sample, so they are subject to selection bias.
 
 Not validated: the proposed 1-pip slippage and "Sharpe-based WFE" are only approximations here. The walk-forward covers about 14 weeks, which is too short to support any live use.
+
+## Review round 2 (`scripts/validate_v2.py` -> `reports/validation_v2.md`)
+
+New options: `vwap_anchor_hour`, `momentum_trigger="cross"`, `spread_model="session"`,
+`block_rollover`. `session_spread()` is an ASSUMPTION from a review, not broker data.
+
+Checks added:
+- **MTF lookahead**: `htf_visible_index()` asserts an HTF bar is used only after it closes.
+  The existing EMA200 mapping was already causal (an M5 bar at 12:05 uses the 11:45 M15 bar).
+  Tests cover this, but the premise of the review's concern did not hold for this code.
+- **Second feed**: `datasets/feed_b_chart_1m_2026-09_12.csv.gz` (from branch
+  `arena/88d7b44a`, Sep-Dec 2026). Its prices are close to feed A but not identical
+  (mean close gap about 4.6). Do not merge the two feeds.
+
+Results (vwap_ema, M5):
+
+| variant | feed A PF | feed B PF | feed B unseen (Dec 5-20) PF |
+|---|---:|---:|---:|
+| A. plain (00:00 anchor, flat spread) | 1.19 | 1.14 | 0.88 |
+| B. anchor 22:00 UTC | 0.99 | 1.10 | 1.10 |
+| C. B + rollover block + session spread | 0.97 | 1.09 | 1.07 |
+| D. C + EMA200(M15) bias | 0.99 | 0.92 | 0.80 |
+
+- The review's gate (PF > 1.15 and stable out-of-sample in most windows) is **not met** by
+  the realistic configurations (B, C, D).
+- The EMA200(M15) improvement from the earlier round does not hold once the anchor and
+  spread are made realistic, so it looks like a selection effect.
+- Momentum with a crossover trigger gives 931 trades but a net of -330. The 1,296 count
+  was not stacked positions (the backtester allows one open trade), it was re-entries.
+- No 12-month dataset exists in this sandbox or in the repo branches. The two feeds cover
+  about 3.5 to 4 months. The requested 60/20 walk-forward has only 2 windows here.
+
+Conclusion: no live or demo approval for vwap_ema on this evidence.

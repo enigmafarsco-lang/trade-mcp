@@ -142,3 +142,45 @@ def test_sig_override_drives_trades():
     sig[30] = 1  # ATR(14) is undefined before bar 14
     res = backtest(bars, "momentum", "M5", sig_override=sig)
     assert len(res.trades) == 1 and res.trades[0].side == "long"
+
+
+def test_mtf_visibility_never_uses_incomplete_htf_bar():
+    from trade_mcp.engines import htf_visible_index, resample
+
+    # two hours of M1 bars starting at a 15-minute boundary
+    base = 1_700_000_100 // 900 * 900
+    m1 = _m1(180, start=base)
+    m5 = resample(m1, "M5")
+    m15 = resample(m1, "M15")
+    idx = htf_visible_index(m5, "M15", m15)
+    for b, k in zip(m5, idx, strict=True):
+        if k >= 0:
+            assert m15[k].ts + 900 <= b.ts
+    # M5 bar at 12:05 must see the 11:45 M15 bar, not the 12:00 one (still open)
+    t1205 = base + 300
+    assert t1205 % 900 == 300
+    one_bar = [Bar(t1205, 1, 1, 1, 1)]
+    htf = [Bar(base - 900, 1, 1, 1, 1), Bar(base, 1, 1, 1, 1)]  # 11:45 closed at 12:00; 12:00 still open
+    k = htf_visible_index(one_bar, "M15", htf)[0]
+    assert k == 0 and htf[k].ts == base - 900
+
+
+def test_rollover_block_skips_signals_in_window():
+    from trade_mcp.engines import in_rollover
+
+    assert in_rollover(1_700_000_000 // 86400 * 86400 + 21 * 3600 + 10 * 60)
+    assert not in_rollover(1_700_000_000 // 86400 * 86400 + 12 * 3600)
+
+
+def test_vwap_anchor_changes_session_reset():
+    from trade_mcp.engines import _daily_vwap
+
+    day0 = 1_700_006_400 // 86400 * 86400  # 00:00 UTC
+    # price varies by hour so VWAP depends on where the session starts
+    bars = [Bar(day0 + k * 300, 0, 0, 0, 10 + (k // 12) * 1.0) for k in range(0, 24 * 12 * 2)]
+    v0 = _daily_vwap(bars, 0)
+    v22 = _daily_vwap(bars, 22)
+    i_2300 = 23 * 12  # 23:00 UTC, inside the 22:00 session but after the 00:00 reset
+    assert v0[i_2300] != v22[i_2300]
+    b22 = bars[22 * 12]
+    assert v22[22 * 12] == pytest.approx((b22.high + b22.low + b22.close) / 3.0)  # fresh session

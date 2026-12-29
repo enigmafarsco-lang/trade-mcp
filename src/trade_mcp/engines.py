@@ -54,8 +54,11 @@ def load_m1_csv(path: str | Path) -> list[Bar]:
     fields (date, clock), so each data row has seven fields. ``ts`` is the authoritative
     epoch-second UTC timestamp; the display fields are ignored.
     """
+    import gzip
+
     bars: list[Bar] = []
-    with open(path, newline="", encoding="utf-8") as fh:
+    opener = gzip.open if str(path).endswith(".gz") else open
+    with opener(path, "rt", newline="", encoding="utf-8") as fh:
         reader = csv.reader(fh)
         next(reader)  # header
         for row in reader:
@@ -119,10 +122,31 @@ class Options:
     entry: str = "next_open"  # next_open | stop (buy above signal high / sell below low)
     delay_bars: int = 0  # extra bars of latency before the fill
     slippage: float = 0.0  # price units lost per side
+    vwap_anchor_hour: int = 0  # vwap_ema: VWAP session resets at this UTC hour (0 or 22)
+    momentum_trigger: str = "state"  # momentum: "state" (every bar above) | "cross" (first bar only)
+    spread_model: str = "flat"  # "flat" (spread arg) | "session" (ASSUMED session matrix below)
+    block_rollover: bool = False  # no new entries in 21:00-22:30 UTC
+
+
+# Session spread matrix USED ONLY WHEN spread_model="session". These are assumptions taken
+# from a review, not observed broker data. The CSV has no spread column.
+def session_spread(ts: int) -> float:
+    hour = datetime.fromtimestamp(ts, tz=timezone.utc).hour
+    if 7 <= hour < 17:
+        return 0.25
+    if 17 <= hour < 22:
+        return 0.30
+    return 0.50  # 22:00-07:00 UTC (Asia; rollover 21:00-22:30 is blocked separately)
+
+
+def in_rollover(ts: int) -> bool:
+    minute = datetime.fromtimestamp(ts, tz=timezone.utc)
+    mins = minute.hour * 60 + minute.minute
+    return 21 * 60 <= mins < 22 * 60 + 30
 
 
 # ---------------------------------------------------------------- indicators
-def _daily_vwap(bars: list[Bar]) -> list[float | None]:
+def _daily_vwap(bars: list[Bar], anchor_hour: int = 0) -> list[float | None]:
     """Session VWAP anchored at 00:00 UTC.
 
     The CSV has no volume, so each bar counts as volume 1 and VWAP is the running mean of
@@ -132,8 +156,9 @@ def _daily_vwap(bars: list[Bar]) -> list[float | None]:
     day = None
     pv = 0.0
     n = 0
+    shift = anchor_hour * 3600
     for b in bars:
-        d = b.ts // 86400
+        d = (b.ts - shift) // 86400
         if d != day:
             day, pv, n = d, 0.0, 0
         n += 1
@@ -168,19 +193,33 @@ def _cross_under(a: list[float | None], b: list[float | None], i: int) -> bool:
     )
 
 
+def htf_visible_index(tf_bars: list[Bar], htf: str, htf_bars: list[Bar]) -> list[int]:
+    """For each bar in ``tf_bars``, the index of the last HTF bar that is COMPLETE at its open.
+
+    An HTF bar starting at S is complete at S + step. A bar at time T may use it only if
+    S + step <= T. Returns -1 where no HTF bar is visible yet. Asserts the invariant.
+    """
+    step = TF_STEPS[htf.upper()]
+    ends = [b.ts + step for b in htf_bars]
+    out: list[int] = []
+    for b in tf_bars:
+        k = bisect.bisect_right(ends, b.ts) - 1
+        assert k < 0 or htf_bars[k].ts + step <= b.ts, "MTF lookahead"
+        out.append(k)
+    return out
+
+
 def _ema200_bias(m1: list[Bar], tf_bars: list[Bar], htf: str) -> list[int]:
     """+1 if the bar's close is above the EMA200 of the last COMPLETED ``htf`` bar, -1 below.
 
-    0 when the higher-timeframe EMA is not yet defined. Causal: an HTF bar only counts
-    once it has closed before the current bar opens.
+    0 when the higher-timeframe EMA is not yet defined.
     """
     h = resample(m1, htf)
-    step = TF_STEPS[htf.upper()]
     e = ind.ema([b.close for b in h], 200)
-    ends = [b.ts + step for b in h]
+    idx = htf_visible_index(tf_bars, htf, h)
     out = [0] * len(tf_bars)
     for i, b in enumerate(tf_bars):
-        k = bisect.bisect_right(ends, b.ts) - 1
+        k = idx[i]
         if k < 0 or e[k] is None:
             continue
         out[i] = 1 if b.close > e[k] else -1
@@ -234,7 +273,7 @@ def signals(
                 sig[i] = -1
 
     elif engine == "vwap_ema":
-        vwap = _daily_vwap(bars)
+        vwap = _daily_vwap(bars, opts.vwap_anchor_hour)
         e20 = ind.ema(closes, 20)
         for i in range(1, n):
             if e20[i] is None:
@@ -255,23 +294,35 @@ def signals(
 
     elif engine == "momentum":
         e20 = ind.ema(closes, 20)
+        raw_long = [False] * n
+        raw_short = [False] * n
         if opts.momentum_norm is not None:
             for i in range(roc_len, n):
                 if e20[i] is None or atr[i] is None or not atr[i]:
                     continue
                 mom = (closes[i] - closes[i - roc_len]) / atr[i]
-                if mom >= opts.momentum_norm and closes[i] > e20[i]:
-                    sig[i] = 1
-                elif mom <= -opts.momentum_norm and closes[i] < e20[i]:
-                    sig[i] = -1
+                raw_long[i] = mom >= opts.momentum_norm and closes[i] > e20[i]
+                raw_short[i] = mom <= -opts.momentum_norm and closes[i] < e20[i]
         else:
             roc = _roc_pct(closes, roc_len)
             for i in range(n):
                 if roc[i] is None or e20[i] is None:
                     continue
-                if roc[i] > roc_threshold and closes[i] > e20[i]:
+                raw_long[i] = roc[i] > roc_threshold and closes[i] > e20[i]
+                raw_short[i] = roc[i] < -roc_threshold and closes[i] < e20[i]
+        for i in range(n):
+            if opts.momentum_trigger == "cross":
+                # fire only on the bar where the condition first becomes true
+                prev_l = raw_long[i - 1] if i else False
+                prev_s = raw_short[i - 1] if i else False
+                if raw_long[i] and not prev_l:
                     sig[i] = 1
-                elif roc[i] < -roc_threshold and closes[i] < e20[i]:
+                elif raw_short[i] and not prev_s:
+                    sig[i] = -1
+            else:
+                if raw_long[i]:
+                    sig[i] = 1
+                elif raw_short[i]:
                     sig[i] = -1
     return sig
 
@@ -377,6 +428,9 @@ def backtest(
                 i += 1
                 continue
         sig_bar = tf_bars[i]
+        if (opts.block_rollover or opts.spread_model == "session") and in_rollover(sig_bar.ts):
+            i += 1
+            continue
         if opts.min_body_spread is not None and abs(sig_bar.close - sig_bar.open) < opts.min_body_spread * spread:
             i += 1
             continue
@@ -444,6 +498,7 @@ def backtest(
                     break
 
         gross = (exit_px - entry) if s > 0 else (entry - exit_px)
+        trade_spread = session_spread(tf_bars[j0].ts) if opts.spread_model == "session" else spread
         res.trades.append(
             Trade(
                 side="long" if s > 0 else "short",
@@ -452,7 +507,7 @@ def backtest(
                 exit_ts=tf_bars[j_exit].ts,
                 exit=round(exit_px, 2),
                 reason=reason,
-                pnl=round(gross - spread - 2 * opts.slippage, 4),
+                pnl=round(gross - trade_spread - 2 * opts.slippage, 4),
             )
         )
         i = j_exit + 1  # next signal only after this trade closes
