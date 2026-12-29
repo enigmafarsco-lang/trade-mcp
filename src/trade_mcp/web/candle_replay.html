@@ -7,6 +7,14 @@
 :root{color-scheme:dark;--bg:#0b1020;--panel:#111a2e;--panel2:#152039;--line:#263550;--muted:#92a3be;--text:#e5edf9;--green:#27d5a0;--red:#ff667f;--gold:#f5c451;--blue:#7aa2ff}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0,#182745 0,transparent 38%),var(--bg);color:var(--text);font-family:Tahoma,"Segoe UI",sans-serif;font-size:14px}button,input,select{font:inherit}button{border:1px solid var(--line);border-radius:9px;background:#1b2943;color:var(--text);padding:9px 13px;cursor:pointer}button:hover{border-color:var(--blue);background:#223453}button.primary{background:#3565d4;border-color:#4b7df4;font-weight:700}button:disabled{opacity:.5;cursor:wait}.wrap{max-width:1500px;margin:auto;padding:20px}.header{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:14px}.brand h1{font-size:22px;margin:0 0 5px}.brand p{margin:0;color:var(--muted)}.badge{display:inline-flex;gap:7px;align-items:center;padding:7px 10px;border:1px solid #713a42;background:#301b2b;color:#ffc3c8;border-radius:999px;font-size:12px;white-space:nowrap}.notice{padding:11px 14px;background:#2b2519;border:1px solid #6a5120;border-radius:10px;color:#f5d98f;margin-bottom:14px;line-height:1.8}.grid{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:14px;align-items:start}.panel{background:linear-gradient(160deg,rgba(20,31,53,.98),rgba(14,22,39,.98));border:1px solid var(--line);border-radius:13px;padding:15px;box-shadow:0 12px 30px #0002;min-width:0;overflow:hidden}.panel h2{font-size:15px;margin:0 0 13px}.controls{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;min-width:0}.workspace{align-content:start;min-width:0}.group{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.group:first-of-type{border-top:0;padding-top:0;margin-top:0}.group-title{font-size:12px;color:#b7c7e0;margin-bottom:8px;font-weight:700}.field{display:grid;grid-template-columns:1fr 115px;align-items:center;gap:9px;margin:8px 0;color:#c4d0e2}.field small{display:block;color:var(--muted);font-size:10px;margin-top:3px;line-height:1.5}.field input,.field select{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-pair{display:grid;grid-template-columns:1fr 108px 1fr 108px;align-items:center;gap:8px;margin:8px 0;color:#c4d0e2}.field-pair input{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-chk{grid-template-columns:auto 1fr 115px}.field-chk input[type=checkbox]{width:auto}.field-gate{grid-template-columns:auto 1fr 92px 1fr 92px}.filebox{border:1px dashed #46618d;border-radius:10px;padding:13px;background:#0e1729}.filebox input{width:100%;font-size:12px}.subtle{color:var(--muted);font-size:11px;line-height:1.7}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.status{margin-top:9px;font-size:12px;color:var(--muted);line-height:1.7}.state-error{color:#ff9aa8}.state-ok{color:var(--green)}.workspace{display:grid;gap:14px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.toolbar select{padding:8px;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:8px}.chart-wrap{height:460px;position:relative;border:1px solid #23314a;border-radius:10px;background:#0b1221;overflow:hidden;margin-top:12px}canvas{width:100%;height:100%;display:block}.readout{min-height:20px;color:#aec1df;font:12px ui-monospace,monospace;margin-top:7px;direction:ltr;text-align:left}.chart-help{font-size:10px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(5,minmax(100px,1fr));gap:9px;margin-top:12px}.card{background:#0c1425;border:1px solid #23314a;border-radius:9px;padding:10px}.card span{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}.card b{font:600 17px ui-monospace,monospace;direction:ltr;display:block;text-align:left}.table-wrap{overflow:auto;max-width:none;border:1px solid #23314a;border-radius:9px}
 .table-wrap>table{min-width:max-content}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;border-bottom:1px solid #22304a;white-space:nowrap;text-align:right}th{position:sticky;top:0;background:#16223b;color:#afc3e2;z-index:1}tbody tr{cursor:pointer}tbody tr:hover{background:#1b2942}.selected{background:#203252!important}.positive{color:var(--green)}.negative{color:var(--red)}.empty{padding:30px;text-align:center;color:var(--muted);line-height:1.8}.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}.trade-inspector{min-height:132px;white-space:pre-wrap;line-height:1.8;color:#c7d5e9;background:#0c1425;border-radius:9px;padding:12px;font:12px/1.9 ui-monospace,monospace;direction:ltr;text-align:left}.legend{display:flex;gap:15px;flex-wrap:wrap;color:#aebdd3;font-size:11px;margin-top:8px}.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:5px}.hourly{height:125px;display:grid;grid-template-columns:repeat(24,1fr);gap:5px;align-items:end;padding:10px 4px 0;border-bottom:1px solid var(--line);margin:8px 0}.hour-cell{height:100%;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:4px;min-width:0}.hour-cell b{font:10px ui-monospace,monospace;color:#bdcbe0}.hour-bar{width:min(22px,80%);min-height:2px;background:linear-gradient(0deg,#4168d0,#27d5a0);border-radius:4px 4px 0 0}.hour-cell small{color:var(--muted);font-size:9px;direction:ltr}@media(max-width:600px){.hourly{gap:2px}.hour-cell small{font-size:8px}}.footer{margin-top:14px;color:#71829d;font-size:10px;line-height:1.8}
+/* جدول‌های صفحهٔ اسکالپ: زیر نمودار، هر کدام اسکرول خودش (سرستون چسبان) */
+#scalpWs .table-wrap{max-height:min(46vh,420px);overflow:auto;overscroll-behavior:contain}
+#scalpWs #scTrades{max-height:min(52vh,460px)}
+#scalpWs #scReport{max-height:min(40vh,360px);overflow:auto}
+#scalpWs .cards{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}
+#scalpWs .split{align-items:start}
+#scalpWs thead th{position:sticky;top:0;z-index:3;box-shadow:inset 0 -1px 0 #22304a}
+
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 8px}.tab-btn{flex:1;padding:9px 4px;font-size:13px;font-weight:700}.tab-btn.active{background:#3565d4;border-color:#4b7df4}
 .tab-pane{display:none}.tab-pane.active{display:block}
 .big .field{grid-template-columns:1fr 118px;font-size:15px}.big .field-pair{grid-template-columns:1fr 112px 1fr 112px;font-size:14px}.big .field-chk{grid-template-columns:auto 1fr 112px}.big .field-gate{grid-template-columns:auto 1fr 96px 1fr 96px}.big .field small{font-size:12px}.big .field input,.big .field select{font-size:16px;padding:9px 8px}.big .group-title{font-size:14px}.big .subtle{font-size:13px}
@@ -83,7 +91,7 @@ body.scalp-mode .tab-pane:not(#paneScalp):not(#paneHelp){display:none!important}
           <label class="field"><span>فاصله «به طور متوسط» سنجیده شود روی چند کندل</span><input id="scGapAvg" type="number" min="1" step="1" value="5"></label>
           <label class="field field-chk"><span>فاصلهٔ لحظه‌ای باید از میانگینش بیشتر شده باشد («نسبت به میانگینش زیاد شد»)</span><input id="scGapUp" type="checkbox" checked></label>
           <label class="field"><span>حداقل کندل‌های پشت‌سرهم که خط آبی را قطع نکرده‌اند (شامل کندل ورود)</span><input id="scClear" type="number" min="0" step="1" value="3"></label>
-          <label class="field field-chk"><span>یک معامله در هر پای رنگی (تا تقاطع بعدی ورود جدید نباشد)</span><input id="scOneLeg" type="checkbox" checked></label>
+          <label class="field field-chk"><span>فقط یک معامله در هر پای رنگی · <b>خاموش</b> — خاموش یعنی بعد از بسته‌شدن معامله، اگر شرط‌ها (کندل پاک + فاصله) دوباره برقرار شد، معاملهٔ تازه همان‌جا شروع می‌شود</span><input id="scOneLeg" type="checkbox"></label>
           <label class="field"><span>فیلتر درهم‌تنیدگی (× ATR)</span><input id="scTangle" type="number" min="0" step="0.01" value="0.1"></label>
           <label class="field"><span>پنجرهٔ تقاطع درهم‌تنیدگی (کندل)</span><input id="scTangleLb" type="number" min="2" step="1" value="10"></label>
           <label class="field"><span>کف فاصلهٔ لحظه‌ای بر حسب ATR (۰ = خاموش)</span><input id="scMinGap" type="number" min="0" step="0.05" value="0"></label>
@@ -110,6 +118,7 @@ body.scalp-mode .tab-pane:not(#paneScalp):not(#paneHelp){display:none!important}
           <label class="field"><span>موقعیت (۰ ابتدا · ۱۰۰ انتها)</span><input id="scPos" type="range" min="0" max="100" value="100"></label>
           <div class="row" style="margin-top:10px"><button id="scRun" class="primary" type="button">اجرای موتور و معاملات</button></div>
           <div id="scStatus" class="status">—</div>
+          <div id="scParams" class="subtle" style="direction:rtl;text-align:right;line-height:1.9;color:#9fb3d1">پارامترهای همین اجرا: —</div>
         </div>
       </div>
       
@@ -496,21 +505,7 @@ body.scalp-mode .tab-pane:not(#paneScalp):not(#paneHelp){display:none!important}
       </div>
     </aside>
     <main class="workspace">
-      <section id="scalpWs" class="panel">
-        <h2>موتور اسکالپ EMA10 / EMA20 · M2 · نتایج، جدول‌ها و گزارش</h2>
-        <div id="scDataRange" class="subtle" style="direction:ltr;text-align:right;font-size:12px;margin:-6px 0 8px">دادهٔ همین اجرا: —</div>
-        <div id="scCards" class="cards"></div>
-        <h2 style="margin-top:12px">معامله‌ها · روی ردیف کلیک کن تا روی نمودار برود</h2>
-        <div id="scTrades" class="table-wrap"><div class="empty">—</div></div>
-        <div class="split" style="margin-top:12px">
-          <div><h2>گزارش و خلاصه</h2><div id="scReport" class="trade-inspector">—</div></div>
-          <div>
-            <h2>چرا در کندل‌ها ورود نشد (کل اجرا)</h2><div id="scBlock" class="table-wrap"><div class="empty">—</div></div>
-            <h2 style="margin-top:12px">ساعت UTC</h2><div id="scHour" class="table-wrap"><div class="empty">—</div></div>
-            <h2 style="margin-top:12px">دلیل خروج و سمت</h2><div id="scReason" class="table-wrap"><div class="empty">—</div></div>
-          </div>
-        </div>
-      </section>
+      
       <section class="panel" id="chartSec">
         <div class="toolbar"><div><div id="summaryStrip" style="margin:0 0 6px;padding:6px 10px;border:1px solid #23314a;border-radius:8px;background:#0b1221;font-size:15px;font-weight:600;color:#c9d8f0;white-space:nowrap;overflow-x:auto">در انتظار اجرا…</div><b>چارت قیمت و معاملات</b><div class="subtle">کندل‌های bid · ورود/خروج به قیمت اجرایی bid/ask</div></div><div class="row" style="max-width:350px;flex:0 1 auto"><label class="subtle">موتور</label><select id="timeframe"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><label class="subtle">نمایش</label><select id="chartTf"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><button id="selectRange" disabled>انتخاب بازه برای بررسی</button><button id="pickCandle" disabled>انتخاب کندل</button><button id="resetZoom">آخر داده</button></div></div>
         <div class="chart-wrap"><canvas id="chart"></canvas></div><div id="readout" class="readout">در انتظار داده…</div>
@@ -541,6 +536,21 @@ body.scalp-mode .tab-pane:not(#paneScalp):not(#paneHelp){display:none!important}
           <div id="pickTrades" style="margin-top:10px"></div>
         </div>
         <div class="legend"><span><i style="background:var(--green)"></i>خرید / برد</span><span><i style="background:var(--red)"></i>فروش / باخت</span><span>نقطهٔ پر: ورود · حلقه: خروج · خط‌چین: مسیر بین ورود و خروج</span></div>
+      </section>
+<section id="scalpWs" class="panel">
+        <h2>موتور اسکالپ EMA10 / EMA20 · M2 · نتایج، جدول‌ها و گزارش</h2>
+        <div id="scDataRange" class="subtle" style="direction:ltr;text-align:right;font-size:12px;margin:-6px 0 8px">دادهٔ همین اجرا: —</div>
+        <div id="scCards" class="cards"></div>
+        <h2 style="margin-top:12px">معامله‌ها · روی ردیف کلیک کن تا روی نمودار برود</h2>
+        <div id="scTrades" class="table-wrap"><div class="empty">—</div></div>
+        <div class="split" style="margin-top:12px">
+          <div><h2>گزارش و خلاصه</h2><div id="scReport" class="trade-inspector">—</div></div>
+          <div>
+            <h2>چرا در کندل‌ها ورود نشد (کل اجرا)</h2><div id="scBlock" class="table-wrap"><div class="empty">—</div></div>
+            <h2 style="margin-top:12px">ساعت UTC</h2><div id="scHour" class="table-wrap"><div class="empty">—</div></div>
+            <h2 style="margin-top:12px">دلیل خروج و سمت</h2><div id="scReason" class="table-wrap"><div class="empty">—</div></div>
+          </div>
+        </div>
       </section>
       <section class="panel"><h2>گزارش معامله روی تیک ثانیه · ۴ تایم‌فریم + جدول ساعت</h2>
         <div class="group" style="border-top:0;padding-top:0;margin-top:0">
@@ -2171,6 +2181,7 @@ async function scTickSync(focus){
 async function scRun(extra){
   if(!sVal('scEnabled')){$sc('scStatus').textContent='موتور اسکالپ خاموش است.';return}
   const btn=$sc('scRun');btn.disabled=true;
+  SC.n=(SC.n||0)+1;
   SC.count=parseInt(sVal('scCount'),10)||1000;
   let start=-1;
   if(extra&&extra.start!=null)start=extra.start;
@@ -2188,10 +2199,19 @@ async function scRun(extra){
     if(SC.timer){clearInterval(SC.timer);SC.timer=null}
     SC.data=j;SC.total=j.window.total;
     SC.sel=extra&&extra.focusTrade!=null?extra.focusTrade:null;
-    scRender();
+    const S=j.settings||{};
+    const onOff=v=>v?'روشن':'خاموش';
+    const pv=$sc('scParams');
+    if(pv)pv.textContent='پارامترهای همین اجرا: «آن عدد» '+(S.gap_abs>0?S.gap_abs+'$':'خاموش')
+      +' · باید از میانگین '+S.gap_avg_bars+' کندل بیشتر باشد: '+onOff(S.gap_above_avg)
+      +' · کف فاصله '+(S.min_gap_abs>0?S.min_gap_abs+'$':'خاموش')
+      +' · کندل پاک '+S.clear_bars+' · پولبک '+onOff(S.require_pullback)
+      +' · سقف فاصله '+(S.max_dist_abs>0?S.max_dist_abs+'$':'خاموش')
+      +' · یک معامله در هر پای رنگی: '+onOff(S.one_per_leg);
+    scRender(extra);
     scTickSync(SC.sel!=null?j.trades[SC.sel]:null);
     const rng=(j.data&&j.data.from&&j.data.to)?` · دادهٔ اجرا ${tUTC(j.data.from)} → ${tUTC(j.data.to)}`:'';
-    $sc('scStatus').textContent=`موتور ${j.data.seconds/60} دقیقه‌ای · ${j.data.bars.toLocaleString('en')} کندل${rng} · ${j.summary.trades} معامله · بازهٔ نمایش ${j.window.start}–${j.window.end}`;
+    $sc('scStatus').textContent=`اجرا #${SC.n} · ${new Date().toLocaleTimeString('en-GB')} · موتور ${j.data.seconds/60} دقیقه‌ای · ${j.data.bars.toLocaleString('en')} کندل${rng} · ${j.summary.trades} معامله · بازهٔ نمایش ${j.window.start}–${j.window.end}`;
     const dh=$sc('scDataRange');
     if(dh){const real=(j.data&&j.data.from&&j.data.to);
       dh.innerHTML=real?`دادهٔ همین اجرا: <b>${tUTC(j.data.from)}</b> تا <b>${tUTC(j.data.to)}</b> · ${j.data.bars.toLocaleString('en')} کندل M${j.data.seconds/60} · ${j.summary.trades} معامله`:'—';
@@ -2200,11 +2220,11 @@ async function scRun(extra){
   finally{btn.disabled=false}
 }
 
-function scRender(){
+function scRender(extra){
   const d=SC.data;if(!d)return;
   renderCards(d.summary);
   renderTables(d);
-  scalpToCandleChart(d);
+  scalpToCandleChart(d,{jump:!!(extra&&extra.focusTrade!=null)});
   $sc('scReport').textContent=d.report.join('\n');
 }
 
@@ -2250,8 +2270,13 @@ function renderTables(d){
 }
 
 /* ---- نمودار کندلی استودیو: داده و معاملات از موتور اسکالپ ---- */
-function scalpToCandleChart(d){
+function scalpToCandleChart(d,opt){
   const C=d.chart;if(!C||typeof chartBars==='undefined')return;
+  // اجرای دوباره نباید زوم/بازهٔ نمایش را به حالت پیش‌فرض برگرداند (فقط اگر داده عوض شده یا
+  // کاربر روی یک معامله کلیک کرد، بازه جابه‌جا می‌شود)
+  const prevLen=chartBars.length,prevFirst=prevLen?Number(chartBars[0][0]):null;
+  const sameSeries=prevLen>0&&prevLen===C.bars.length&&prevFirst===Number(C.bars[0][0]);
+  const jump=!!(opt&&opt.jump);
   chartBars=C.bars;
   displaySeconds=C.timeframe_seconds;
   $('selectRange').disabled=!chartBars.length;$('pickCandle').disabled=!chartBars.length;
@@ -2259,7 +2284,9 @@ function scalpToCandleChart(d){
   chartTrades=C.trades;
   childTrades=[];
   selectedTrade=SC.sel;
-  view.start=d.window.start;view.count=d.window.count;
+  if(jump||!sameSeries||!Number.isFinite(view.count)||!view.count){view.start=d.window.start;view.count=d.window.count}
+  else{view.count=Math.max(20,Math.min(chartBars.length,view.count));
+       view.start=Math.max(0,Math.min(chartBars.length-view.count,view.start))}
   const pk=$sc('pickSection');if(pk)pk.style.display='block';
   if(typeof resize==='function')resize();else draw();
 }
@@ -2342,6 +2369,8 @@ function scVerdict(idx,ctx){
   if(key==='gap_falling')return {key,tone:'#e5edf9',
     text:`فاصله از میانگین ${ctx.avgN} کندلِ خودش بیشتر نشده: ${ctx.gap.toFixed(2)} ≤ ${ctx.avg==null?'—':ctx.avg.toFixed(2)}`};
   if(key==='gap_small')return {key,tone:'#e5edf9',text:`فاصله زیر کف است: ${ctx.gap.toFixed(2)} < ${ctx.fl}`};
+  if(key==='gap_below_thr')return {key,tone:'#e5edf9',
+    text:`فاصلهٔ همین کندل از «آن عدد» کمتر است: ${ctx.gap.toFixed(2)} < ${ctx.thr}`};
   if(key==='cut_lines')return {key,tone:'#e5edf9',text:`کندل پاک کافی نیست: ${ctx.clean} < ${ctx.clearNeed}`};
   if(key==='far_from_line')return {key,tone:'#e5edf9',text:`کندل از خط قرمز دور است: ${ctx.dist.toFixed(2)} > ${ctx.maxDist}`};
   if(key===''||arr==null)return {key:'',tone:'#e5edf9',text:'هیچ شرطی مانع نبود'};
@@ -2466,12 +2495,19 @@ function scalpInvalidate(){
 }
 
 function bindUI(){
-  window.scalpRun=scRun;          // دکمهٔ «معامله» در حالت اسکالپ همین را صدا می‌زند
+  window.scalpRun=()=>{SC.pos=parseInt($sc('scPos').value,10);return scRun()};  // دکمهٔ «معامله» در حالت اسکالپ همین را صدا می‌زند
   window.scalpInvalidate=scalpInvalidate;  // بارگذاری دادهٔ جدید نتیجهٔ قبلی را پاک و دوباره اجرا می‌کند
   $sc('scRun').onclick=()=>{SC.pos=parseInt($sc('scPos').value,10);scRun()};
   $sc('scPos').onchange=()=>{SC.pos=parseInt($sc('scPos').value,10);scRun()};
   $sc('scCount').onchange=()=>{SC.pos=100;scRun({start:-1})};
   $sc('scSeconds').onchange=()=>{SC.pos=100;scRun({start:-1})};
+  // هر تغییر پارامتر ⇒ اجرای خودکار (با تأخیر کوتاه) تا جدول‌ها هیچ‌وقت عقب‌تر از تنظیمات نمانند
+  let scDebounce=null;
+  const scAutoRun=()=>{clearTimeout(scDebounce);scDebounce=setTimeout(()=>{if(scalpOn())scRun()},400)};
+  ['scGapAbs','scGapAtr','scMinGapAbs','scGapAvg','scGapUp','scClear','scPull','scOneLeg','scMaxDist',
+   'scTouch','scEntry','scPb','scEmaFast','scEmaSlow','scSl','scRr','scExit','scSpread','scFlat','scRoll',
+   'scTangle','scTangleLb','scMinGap','scCrossLb','scEnabled'].forEach(id=>{
+    const el=$sc(id);if(el)el.addEventListener('change',scAutoRun)});
   const tickMinEl=$sc('scTickMin');if(tickMinEl)tickMinEl.onchange=()=>scTickSync(SC.sel!=null&&SC.data?SC.data.trades[SC.sel]:null);
   document.querySelectorAll('.tab-btn').forEach(b=>b.addEventListener('click',()=>{
     document.body.classList.toggle('scalp-mode',b.dataset.tab==='paneScalp');

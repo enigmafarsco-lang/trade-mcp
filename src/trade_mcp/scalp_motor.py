@@ -9,7 +9,9 @@
      آستانه یا به دلار (gap_abs) است یا به ضریبی از ATR (gap_atr) — هر کدام ۰ = خاموش.
   4. ورود: بعد از مسلح‌شدن، کندل باید در جهت رنگ به EMA10 (یا EMA20) برگردد و بسته‌شدنش
      بالای هر دو خط باشد (برای فروش برعکس). ورود در باز کندل بعد.
-  5. یک معامله در هر پای رنگی (one_per_leg): بعد از ورود، تا تقاطع بعدی معاملهٔ جدید باز نمی‌شود؛
+  5. تکرار معامله در یک پای رنگی: با پیش‌فرض جدید (one_per_leg=False) بعد از بسته‌شدن هر معامله،
+     اگر دوباره «۳ کندل پاک + فاصلهٔ کافی» برقرار بود، معاملهٔ تازه همان پای رنگی شروع می‌شود؛
+     فقط هم‌زمانیِ دو معامله ممنوع است. با one_per_leg=True تا تقاطع بعدی ورود جدید نمی‌شود؛
      این همان چیزی است که ورودهای تکراری و اشتباه نسخهٔ قبل را حذف می‌کند.
   6. خروج: وقتی رنگ برمی‌گردد (EMA10 از طرف معامله رد می‌شود)، در باز کندل بعد بسته می‌شود.
      حد ضرر = ATR × sl_atr، هدف = حد ضرر × rr. اگر در یک کندل هر دو لمس شوند، حد ضرر اول.
@@ -80,7 +82,9 @@ class ScalpOpts:
     gap_atr: float = 0.0  # همان آستانه به ضریبی از ATR؛ اگر > 0 با gap_abs سنجیده می‌شود (max)
     min_gap_abs: float = 1.0  # کف فاصلهٔ لحظه‌ای در کندل ورود به دلار (0 = خاموش)
 
-    one_per_leg: bool = True  # یک معامله در هر پای رنگی؛ تا تقاطع بعدی ورود جدید نیست
+    # خاموش = وقتی معامله بسته شد، اگر شرط‌ها دوباره برقرار شد همان پای رنگی هم می‌تواند
+    # معاملهٔ تازه بگیرد (حتی از کندل بعدِ خروج). روشن = تا تقاطع بعدی فقط یک ورود.
+    one_per_leg: bool = False
     gap_avg_bars: int = 5  # فاصله به «طور متوسط» سنجیده می‌شود: میانگین فاصلهٔ این تعداد کندل (1 = بدون میانگین)
     gap_rising: bool = False  # (قدیمی) میانگین فاصله باید نسبت به gap_avg_bars کندل قبل بیشتر شده باشد
     gap_above_avg: bool = True  # قاعدهٔ کاربر: فاصلهٔ لحظه‌ای باید از میانگینِ خودش (gap_avg_bars) بیشتر شده باشد
@@ -359,6 +363,11 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                 gate = leg_armed and not (o.one_per_leg and leg_traded)
                 if not leg_armed:
                     long_pb = short_pb = False  # پولبک قبل از باز شدن فاصله شمرده نمی‌شود
+                if arm_thr > 0 and gap_now < arm_thr:
+                    # «آن عدد» روی خودِ کندل ورود هم سنجیده می‌شود؛ وگرنه پای رنگی که یک بار مسلح شده
+                    # تا آخر پای ورود می‌داد، حتی وقتی فاصله دوباره کم شده بود ⇒ تغییر آستانه بی‌اثر می‌شد.
+                    gate = False
+                    long_pb = short_pb = False
                 if not gap_up:
                     gate = False  # میانگین فاصله در حال زیاد شدن نیست: ورود نکن
                 if floor_thr > 0 and gap_now < floor_thr:
@@ -379,6 +388,8 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                 # دلیل نبودِ ورود در این کندل (برای بازبینی روی نمودار)
                 if not leg_armed:
                     block[i] = "not_armed"
+                elif arm_thr > 0 and gap_now < arm_thr:
+                    block[i] = "gap_below_thr"
                 elif not gap_up:
                     block[i] = "gap_falling"
                 elif floor_thr > 0 and gap_now < floor_thr:
@@ -670,6 +681,7 @@ BLOCK_KEYS: list[str] = [
     "no_close",    # 8
     "far_from_line",  # 9
     "signal",      # 10
+    "gap_below_thr",  # 11 — فاصلهٔ همین کندل از «آن عدد» کمتر است
 ]
 _BLOCK_CODE = {k: i for i, k in enumerate(BLOCK_KEYS)}
 

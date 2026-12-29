@@ -249,7 +249,8 @@ def test_entry_bar_is_a_real_pullback_to_the_line():
 
 def test_gap_pullback_is_the_default_entry_mode():
     assert sm.ScalpOpts().entry_mode == "gap_pullback"
-    assert sm.ScalpOpts().one_per_leg is True
+    # قاعدهٔ کاربر: بعد از بسته‌شدن معامله، اگر شرط‌ها دوباره برقرار شد همان پای رنگی هم معاملهٔ تازه می‌گیرد
+    assert sm.ScalpOpts().one_per_leg is False
     # «آن عدد» پیش‌فرض مطلق (دلاری) است، نه نسبی به ATR — تا در بازار آرام هم گیت کوچک نشود
     assert sm.ScalpOpts().gap_abs == 1.2 and sm.ScalpOpts().gap_atr == 0.0
     assert sm.ScalpOpts().min_gap_abs == 1.0 and sm.ScalpOpts().min_gap_atr == 0.0
@@ -310,7 +311,7 @@ def test_clear_bars_removes_cutting_entries():
 def test_gap_is_averaged_and_must_be_rising():
     bars = _walk(71)
     base = dict(seconds=120, gap_atr=0.4, gap_abs=0.0, min_gap_atr=0.0, min_gap_abs=0.0, tangle_atr=0.0,
-                block_rollover=False, gap_avg_bars=5, gap_rising=True)
+                block_rollover=False, gap_avg_bars=5, gap_rising=True, gap_above_avg=False)
     r = sm.run_scalp(bars, sm.ScalpOpts(**base))
     assert r["trades"]
     gs = r["gap_smooth"]
@@ -386,7 +387,8 @@ def test_every_bar_carries_a_reason_for_being_blocked_or_not():
     r = sm.run_scalp(bars, o)
     reasons = set(r["block"])
     assert reasons <= {"", "signal", "not_armed", "gap_falling", "gap_small", "tangled",
-                       "leg_done", "cut_lines", "no_pullback", "no_close", "far_from_line"}
+                       "leg_done", "cut_lines", "no_pullback", "no_close", "far_from_line",
+                       "gap_below_thr"}
     assert "not_armed" in reasons and "signal" in reasons
     # هر سیگنال دقیقاً روی کندلی است که دلیلش signal است
     for i, sig in enumerate(r["signals"]):
@@ -481,3 +483,40 @@ def test_gap_rule_is_measured_against_its_own_average():
         if r["gap_smooth"][i] is not None:
             assert r["gap"][i] > r["gap_smooth"][i], "فاصلهٔ لحظه‌ای باید از میانگینش بیشتر باشد"
     assert "gap_falling" in set(r["block"])
+
+def _ticks(seed, n=40_000):
+    rnd = random.Random(seed)
+    ticks, t, mid = [], 1_800_000_000.0, 3000.0
+    for _ in range(n):
+        mid += rnd.uniform(-0.15, 0.16)
+        t += rnd.uniform(0.2, 1.5)
+        ticks.append(Tick(ts=t, bid=mid, ask=mid + 0.25))
+    return ticks
+
+
+def test_the_gap_number_is_enforced_on_the_entry_candle_itself():
+    """«آن عدد» باید روی همان کندل ورود سنجیده شود؛ وگرنه پای رنگی که یک بار مسلح شده بود
+    تا آخر ورود می‌داد و تغییر آستانه روی تعداد معاملات اثری نداشت."""
+    ticks = _ticks(11)
+    loose = sm.run_payload(ticks, {"gap_abs": 1.2, "min_gap_abs": 0.0, "count": 50}, {})
+    tight = sm.run_payload(ticks, {"gap_abs": 3.0, "min_gap_abs": 0.0, "count": 50}, {})
+    assert tight["summary"]["trades"] < loose["summary"]["trades"]
+    for tr in tight["trades"]:
+        assert tr["gap_at_signal"] >= 3.0 - 1e-9, tr["gap_at_signal"]
+
+
+def test_trading_restarts_in_the_same_leg_after_the_previous_trade_closes():
+    """قاعدهٔ کاربر: وقتی معامله بسته شد، اگر «کندل پاک + فاصله» دوباره برقرار بود باید
+    معاملهٔ تازه شروع شود، حتی اگر هنوز تقاطع رنگی رخ نداده باشد."""
+    ticks = _ticks(13)
+    run = sm.run_payload(ticks, {"count": 50}, {})
+    legs = [t["leg"] for t in run["trades"]]
+    assert len(legs) > len(set(legs)), "باید در یک پای رنگی بیش از یک معامله ممکن باشد"
+    # هیچ معامله‌ای روی معاملهٔ باز قبلی سوار نمی‌شود: ورود هر معامله بعد از خروج قبلی
+    for a, b in zip(run["trades"], run["trades"][1:]):
+        assert b["entry_index"] > a["exit_index"], (a["entry_index"], a["exit_index"], b["entry_index"])
+    one = sm.run_payload(ticks, {"count": 50, "one_per_leg": True}, {})
+    one_legs = [t["leg"] for t in one["trades"]]
+    assert len(one_legs) == len(set(one_legs))
+    assert len(one["trades"]) <= len(run["trades"])
+

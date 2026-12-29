@@ -211,7 +211,7 @@ def test_trade_button_runs_the_scalp_engine_in_scalp_mode():
     assert "'run'" not in names, "دکمهٔ معامله نباید در فهرست قفل باشد"
     handler = HTML[HTML.index("$('run').onclick="):HTML.index("$('run').onclick=") + 400]
     assert "scalp-mode" in handler and "window.scalpRun(" in handler
-    assert "window.scalpRun=scRun" in HTML
+    assert "window.scalpRun=" in HTML and "scRun()" in HTML
     # این هندلر در بلاک اسکریپت دیگری است و به SC دسترسی ندارد
     assert "SC.pos=" not in handler
     assert "runBtn.textContent='اجرای موتور اسکالپ'" in HTML
@@ -231,7 +231,7 @@ def test_pullback_condition_is_a_switch_and_off_by_default():
 def test_workspace_shows_the_real_data_range_of_the_run():
     """تاریخ‌ها باید از خود تیک‌ها بیایند تا معلوم باشد «۱۲» از کجا آمده."""
     assert 'id="scDataRange"' in HTML and 'id="dataRangeLine"' in HTML
-    sc = HTML[HTML.index("async function scRun("):HTML.index("function scRender()")]
+    sc = HTML[HTML.index("async function scRun("):HTML.index("function scRender(")]
     assert "j.data.from" in sc and "j.data.to" in sc
     hist = HTML[HTML.index("async function loadHistorySelection("):HTML.index("$('historyLoad').onclick")]
     assert "mismatched_parts" in hist and "بازهٔ واقعی تیک‌ها" in hist
@@ -246,3 +246,21 @@ def test_loading_new_data_invalidates_the_old_scalp_run():
     inv = HTML[HTML.index("function scalpInvalidate("):HTML.index("function bindUI(")]
     assert "SC.data=null" in inv and "scRun(" in inv
     assert "chartTrades=[]" in inv
+
+def test_scalp_tables_sit_under_the_chart_and_scroll():
+    """جداول نتیجه باید بعد از نمودار بیایند و هرکدام اسکرول خودشان را داشته باشند."""
+    assert HTML.index('id="chartSec"') < HTML.index('id="scalpWs"')
+    assert "#scalpWs .table-wrap{max-height:min(46vh,420px);overflow:auto" in HTML
+    assert "#scalpWs #scTrades{max-height:min(52vh,460px)}" in HTML
+    assert "#scalpWs thead th{position:sticky;top:0" in HTML
+
+
+def test_rerun_keeps_the_user_zoom_and_autotuns_on_parameter_change():
+    """دکمهٔ اجرا نباید زوم را به پیش‌فرض برگرداند و هر تغییر پارامتر باید خودش اجرا کند."""
+    js = HTML[HTML.index("function scalpToCandleChart("):HTML.index("function scalpOverlay(")]
+    assert "sameSeries" in js and "jump||!sameSeries" in js
+    assert "scalpToCandleChart(d,{jump:!!(extra&&extra.focusTrade!=null)})" in HTML
+    assert "scAutoRun" in HTML and "addEventListener('change',scAutoRun)" in HTML
+    assert 'id="scParams"' in HTML and "پارامترهای همین اجرا" in HTML
+    assert 'id="scOneLeg" type="checkbox">' in HTML  # «یک معامله در هر پای رنگی» خاموش است
+
