@@ -1,12 +1,21 @@
 """موتور اسکالپ EMA10 / EMA20 (قانون رنگ‌بندی) — pure Python، بدون numpy.
 
 فلسفه (از سه تصویر afraz.trader):
-  1. جهت اول را پیدا کن: EMA10 (قرمز) بالای EMA20 (آبی) → فقط خرید؛ زیر آن → فقط فروش.
-  2. اگر خطوط در هم پیچیده‌اند (فاصلهٔ کم بر حسب ATR یا دو تقاطع در چند کندل اخیر) → معامله نکن.
-  3. ورود: کندل در جهت رنگ به EMA20 (یا EMA10) برمی‌گردد و بسته‌شدنش بالای هر دو خط است
-     (برای فروش برعکس). ورود در باز کندل بعد، همان قاعدهٔ پروژه.
-  4. خروج: وقتی رنگ برمی‌گردد (EMA10 از طرف معامله رد می‌شود)، در باز کندل بعد بسته می‌شود.
+  1. تنظیم چارت: تایم‌فریم M2، EMA10 (قرمز)، EMA20 (آبی).
+  2. جهت اول را پیدا کن: EMA10 قرمز بالای EMA20 آبی → فقط خرید؛ زیر آن → فقط فروش.
+     خط‌ها در هم پیچیده‌اند (تقاطع‌های پشت‌سرهم یا فاصلهٔ ناچیز) → معامله نکن.
+  3. فاصله را دائم اندازه بگیر: gap = |EMA10 − EMA20|. در هر پای رنگی (از یک تقاطع تا تقاطع بعد)
+     تا وقتی این فاصله از یک عدد بزرگ‌تر نشود، پای رنگی «مسلح» نیست؛ ورود ممنوع.
+     آستانه یا به دلار (gap_abs) است یا به ضریبی از ATR (gap_atr) — هر کدام ۰ = خاموش.
+  4. ورود: بعد از مسلح‌شدن، کندل باید در جهت رنگ به EMA10 (یا EMA20) برگردد و بسته‌شدنش
+     بالای هر دو خط باشد (برای فروش برعکس). ورود در باز کندل بعد.
+  5. یک معامله در هر پای رنگی (one_per_leg): بعد از ورود، تا تقاطع بعدی معاملهٔ جدید باز نمی‌شود؛
+     این همان چیزی است که ورودهای تکراری و اشتباه نسخهٔ قبل را حذف می‌کند.
+  6. خروج: وقتی رنگ برمی‌گردد (EMA10 از طرف معامله رد می‌شود)، در باز کندل بعد بسته می‌شود.
      حد ضرر = ATR × sl_atr، هدف = حد ضرر × rr. اگر در یک کندل هر دو لمس شوند، حد ضرر اول.
+
+حالت‌های قدیمی برای مقایسه باقی مانده‌اند: entry_mode = "pullback" (پولبک بدون قاعدهٔ فاصله) و
+entry_mode = "widen" (باز شدن فاصله بدون پولبک) — هر دو آگاهانه ساده‌تر و برای مقایسه‌اند.
 
 داده: کندل‌های bid از تیک‌های واقعی ساخته می‌شوند. اسپرد واقعی هر کندل (میانگین ask-bid) یا
 اسپرد ثابت استفاده می‌شود. خرید با ask (bid+spread) و فروش با bid باز می‌شود.
@@ -40,10 +49,10 @@ class Bar:
 
 @dataclass(frozen=True)
 class ScalpOpts:
-    seconds: int = 120  # M2
+    seconds: int = 120  # M2 (تصویر ۱)
     ema_fast: int = 10  # خط قرمز
     ema_slow: int = 20  # خط آبی
-    touch_mode: str = "slow"  # "slow": پولبک به EMA20 | "fast": پولبک به EMA10
+    touch_mode: str = "fast"  # "fast": پولبک به EMA10 (قرمز) | "slow": پولبک به EMA20 (آبی)
     pullbacks_needed: int = 1  # 2 = «High 2» (دومین پولبک در یک پای رنگی)
     tangle_atr: float = 0.10  # |EMA10-EMA20| کمتر از این × ATR = درهم‌تنیده
     tangle_lookback: int = 10  # دو تقاطع در این تعداد کندل = درهم‌تنیده
@@ -57,13 +66,19 @@ class ScalpOpts:
     grad_n: int = 3  # گرادیان = تغییر EMA در این تعداد کندل
     grad_avg_n: int = 50  # متوسط گرادیان روی این تعداد کندل
     grad_sum_n: int = 20  # جمع گرادیان روی این تعداد کندل
-    min_gap_atr: float = 0.0  # قاعدهٔ فاصله: معامله فقط وقتی |EMA10-EMA20| >= این × ATR (0 = خاموش)
+    min_gap_atr: float = 0.25  # کف فاصله در لحظهٔ ورود: |EMA10-EMA20| >= این × ATR (0 = خاموش)
     cross_lookback: int = 0  # قاعدهٔ تقاطع: اگر در این تعداد کندل حتی یک تقاطع بود، معامله نکن (0 = خاموش)
     widen_bars: int = 0  # قاعدهٔ باز شدن: فاصله باید نسبت به k کندل قبل زیاد شده باشد (0 = خاموش)
     widen_atr: float = 0.0  # حداقل افزایش فاصله در k کندل (× ATR)
     widen_abs: float = 0.0  # آستانهٔ باز شدن به واحد قیمت (دلار)؛ اگر >0 به‌جای widen_atr استفاده می‌شود
-    entry_mode: str = "pullback"  # "pullback": پولبک به EMA20 | "widen": ورود در اولین کندل باز شدن فاصله در جهت رنگ
-    retreat_frac: float = 0.0  # قفل پولبک: اگر فاصله به این کسری از اوج همان پای برگشت، صبر کن تا دوباره باز شود (0 = خاموش)
+    # "gap_pullback" = قانون تصاویر: فاصله بعد از تقاطع از یک عدد رد شود، بعد پولبک و ورود
+    # "pullback"     = نسخهٔ قدیمی: فقط پولبک، بدون قاعدهٔ فاصله
+    # "widen"        = نسخهٔ قدیمی: فقط باز شدن فاصله، بدون پولبک
+    entry_mode: str = "gap_pullback"
+    retreat_frac: float = 0.0  # محافظ جمع‌شدن: اگر فاصله به این کسری از اوج همان پای برگشت، ورود نکن (0 = خاموش)
+    gap_abs: float = 0.0  # آستانهٔ مسلح‌شدن پای رنگی به دلار: |EMA10-EMA20| باید از این عدد بیشتر شود (0 = خاموش)
+    gap_atr: float = 0.5  # همان آستانه به ضریبی از ATR (مقیاس‌ناپذیر بین نمادها)
+    one_per_leg: bool = True  # یک معامله در هر پای رنگی؛ تا تقاطع بعدی ورود جدید نیست
 
     def key(self) -> str:
         return json.dumps(asdict(self), sort_keys=True)
@@ -169,11 +184,17 @@ def _in_rollover(ts: int) -> bool:
 
 # ---------------------------------------------------------------- engine
 
+ENTRY_MODES = ("gap_pullback", "pullback", "widen")
+
+
 def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
+    """شبیه‌ساز کامل قواعد. خروجی: معاملات + آرایه‌های تشخیصی هر کندل."""
     if o.touch_mode not in ("slow", "fast"):
         raise ValueError("touch_mode must be slow or fast")
     if o.exit_mode not in ("colour", "ema20", "none"):
         raise ValueError("exit_mode must be colour, ema20 or none")
+    if o.entry_mode not in ENTRY_MODES:
+        raise ValueError(f"entry_mode must be one of {', '.join(ENTRY_MODES)}")
     n = len(bars)
     closes = [b.close for b in bars]
     ef = ema(closes, o.ema_fast)
@@ -183,10 +204,20 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
     sig = [0] * n
     ex_long = [False] * n
     ex_short = [False] * n
+    gap: list[float | None] = [None] * n          # |EMA10 - EMA20| هر کندل
+    armed = [False] * n                            # پای رنگی مسلح شده؟ (فاصله از آستانه رد شده)
+    leg_of = [0] * n                               # شمارهٔ پای رنگی (از یک تقاطع تا تقاطع بعد)
+    from_cross = [None] * n                        # چند کندل از شروع پای رنگی گذشته
+    tangled_at = [False] * n                       # خطوط در هم پیچیده / ورود ممنوع
 
-    leg, touches = 0, 0
     need = max(1, o.pullbacks_needed)
-    locked, peak = False, 0.0
+    prev_col = 0
+    leg = 0
+    bars_since = 0
+    gap_peak = 0.0
+    leg_armed = False
+    leg_traded = False
+    touches = 0
     fired = False
     for i in range(n):
         if ef[i] is None or es[i] is None or a[i] is None:
@@ -194,31 +225,42 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         b = bars[i]
         col = 1 if ef[i] > es[i] else -1
         colour[i] = col
-        if col != leg:  # پای رنگی جدید: شمارش پولبک‌ها از صفر
-            leg, touches = col, 0
-            locked, peak = False, 0.0
         gap_now = abs(ef[i] - es[i])
-        peak = max(peak, gap_now)
-        widening = True
-        if o.widen_bars > 0 and i - o.widen_bars >= 0 and ef[i - o.widen_bars] is not None and es[i - o.widen_bars] is not None:
-            widening = gap_now - abs(ef[i - o.widen_bars] - es[i - o.widen_bars]) >= o.widen_atr * a[i]
-        if o.retreat_frac > 0:
-            if locked and widening:
-                locked, peak = False, gap_now  # دوباره باز شد: قفل باز می‌شود
-            elif not locked and gap_now < o.retreat_frac * peak:
-                locked = True  # خطوط جمع شدند (پولبک/مرگ روند): صبر کن
+        gap[i] = gap_now
+        if col != prev_col:  # تقاطع رنگی: پای جدید، همه‌چیز از صفر
+            leg += 1
+            bars_since = 0
+            gap_peak = 0.0
+            leg_armed = False
+            leg_traded = False
+            touches = 0
+            fired = False
+        prev_col = col
+        bars_since += 1
+        gap_peak = max(gap_peak, gap_now)
+        leg_of[i] = leg
+        from_cross[i] = bars_since
+
+        # ---- مسلح‌شدن پای رنگی: فاصلهٔ دو خط باید از یک عدد رد شود
+        #      ("بعد از هر تقاطع وقتی این فاصله زیاد شد و از یک عددی بیشتر شد، معامله را شروع کن")
+        arm_thr = max(o.gap_abs if o.gap_abs > 0 else 0.0, o.gap_atr * a[i] if o.gap_atr > 0 else 0.0)
+        if not leg_armed and gap_now >= arm_thr:
+            leg_armed = True
+        armed[i] = leg_armed
+
+        # ---- درهم‌تنیدگی (تصویر ۲، ردیف سوم): فاصلهٔ ناچیز یا تقاطع‌های پشت‌سرهم ⇒ معامله نکن
         crosses = 0
         for j in range(max(1, i - o.tangle_lookback + 1), i + 1):
             pf, ps = ef[j - 1], es[j - 1]
             cf, cs = ef[j], es[j]
             if None not in (pf, ps, cf, cs) and (cf - cs) * (pf - ps) < 0:
                 crosses += 1
-        tangled = abs(ef[i] - es[i]) < o.tangle_atr * a[i] or crosses >= 2
-        if o.min_gap_atr > 0 and abs(ef[i] - es[i]) < o.min_gap_atr * a[i]:
-            tangled = True  # خطوط نزدیک‌اند: معامله نکن
+        tangled = gap_now < o.tangle_atr * a[i] or crosses >= 2
+        if o.min_gap_atr > 0 and gap_now < o.min_gap_atr * a[i]:
+            tangled = True
         if o.widen_bars > 0 and i - o.widen_bars >= 0 and ef[i - o.widen_bars] is not None and es[i - o.widen_bars] is not None:
             gap_then = abs(ef[i - o.widen_bars] - es[i - o.widen_bars])
-            if abs(ef[i] - es[i]) - gap_then < o.widen_atr * a[i]:
+            if gap_now - gap_then < o.widen_atr * a[i]:
                 tangled = True  # فاصله در حال باز شدن نیست: معامله نکن
         if o.cross_lookback > 0:
             for j in range(max(1, i - o.cross_lookback + 1), i + 1):
@@ -227,9 +269,12 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                 if None not in (pf, ps, cf, cs) and (cf - cs) * (pf - ps) < 0:
                     tangled = True  # تقاطع در بازهٔ اخیر: معامله نکن
                     break
-        if locked:
-            tangled = True
+        if o.retreat_frac > 0 and gap_now < o.retreat_frac * gap_peak:
+            tangled = True  # فاصله از اوج پای برگشته (خط‌ها جمع شده‌اند): صبر کن
+        tangled_at[i] = tangled
+
         if o.entry_mode == "widen":
+            # نسخهٔ قدیمی برای مقایسه: فقط باز شدن فاصله، بدون شرط پولبک
             thr = o.widen_abs if o.widen_abs > 0 else o.widen_atr * a[i]
             wide = ((o.widen_atr > 0 or o.widen_abs > 0) and o.widen_bars > 0 and i - o.widen_bars >= 0
                     and ef[i - o.widen_bars] is not None and es[i - o.widen_bars] is not None
@@ -244,17 +289,26 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                     sig[i] = -1
                     fired = True
         else:
+            # قانون تصاویر: کندل به خط برمی‌گردد (پولبک) و در جهت رنگ بالای/زیر هر دو خط بسته می‌شود
             touch = es[i] if o.touch_mode == "slow" else ef[i]
-            long_pb = (col > 0 and not tangled and b.low <= touch
+            long_pb = (col > 0 and b.low <= touch
                        and b.close > ef[i] and b.close > es[i] and b.close > b.open)
-            short_pb = (col < 0 and not tangled and b.high >= touch
+            short_pb = (col < 0 and b.high >= touch
                         and b.close < ef[i] and b.close < es[i] and b.close < b.open)
+            gate = True
+            if o.entry_mode == "gap_pullback":
+                # تا فاصله از آستانه رد نشود پای رنگی مسلح نیست؛ و در هر پای فقط یک معامله
+                gate = leg_armed and not (o.one_per_leg and leg_traded)
+                if not leg_armed:
+                    long_pb = short_pb = False  # پولبک قبل از باز شدن فاصله شمرده نمی‌شود
             if long_pb or short_pb:
                 touches += 1
-            if long_pb and touches >= need:
+            if long_pb and touches >= need and gate and not tangled:
                 sig[i] = 1
-            elif short_pb and touches >= need:
+                leg_traded = True
+            elif short_pb and touches >= need and gate and not tangled:
                 sig[i] = -1
+                leg_traded = True
         if o.exit_mode == "colour":
             ex_long[i] = col < 0
             ex_short[i] = col > 0
@@ -279,6 +333,10 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         t["signal_index"] = i
         t["signal_ts"] = bars[i].ts
         t["colour_at_signal"] = colour[i]
+        t["gap_at_signal"] = round(gap[i] or 0.0, 5)
+        t["gap_atr_at_signal"] = round((gap[i] or 0.0) / a[i], 3) if a[i] else None
+        t["bars_from_cross"] = from_cross[i]
+        t["leg"] = leg_of[i]
         trades.append(t)
         i = t["exit_index"]
 
@@ -289,6 +347,11 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         "atr": a,
         "colour": colour,
         "signals": sig,
+        "gap": gap,
+        "armed": armed,
+        "leg": leg_of,
+        "bars_from_cross": from_cross,
+        "tangled": tangled_at,
     }
 
 
@@ -428,6 +491,9 @@ def build_report(trades: Sequence[dict[str, Any]], summary: dict[str, Any]) -> l
              f"برد: {summary['wins']} · باخت: {summary['losses']} · نرخ برد: {summary['win_rate']}٪",
              f"خالص: {summary['net_points']} امتیاز · میانگین R: {summary['avg_r']}",
              f"ضریب سود (PF): {summary['profit_factor']} · بیشترین افت: {summary['max_drawdown_points']} امتیاز"]
+    if summary.get("legs"):
+        lines.append(f"پای رنگی: {summary['legs']} · معامله در هر پای: {summary['entries_per_leg']}"
+                     f" · میانگین فاصلهٔ خط‌ها در ورود: {summary.get('avg_gap_atr')} × ATR")
     if not trades:
         lines.append("هیچ معامله‌ای با این تنظیمات پیدا نشد.")
     return lines
@@ -476,6 +542,9 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         retreat_frac=num("retreat_frac", d.retreat_frac, 0.0, 1.0),
         entry_mode=str(payload.get("entry_mode", d.entry_mode)),
         widen_abs=num("widen_abs", d.widen_abs, 0.0, 50.0),
+        gap_abs=num("gap_abs", d.gap_abs, 0.0, 200.0),
+        gap_atr=num("gap_atr", d.gap_atr, 0.0, 10.0),
+        one_per_leg=bool(payload.get("one_per_leg", d.one_per_leg)),
     )
 
 
@@ -507,6 +576,11 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         })
         trades = res["trades"]
         summary = summarize(trades)
+        legs = max(res["leg"]) if res["leg"] else 0
+        summary["legs"] = legs
+        summary["entries_per_leg"] = round(len(trades) / legs, 3) if legs else 0.0
+        gaps = [t["gap_atr_at_signal"] for t in trades if t.get("gap_atr_at_signal") is not None]
+        summary["avg_gap_atr"] = round(sum(gaps) / len(gaps), 3) if gaps else None
         cache[run_key] = {
             "opts": opts, "res": res, "summary": summary,
             "by_hour": by_hour(trades), "by_reason": by_reason(trades), "by_side": by_side(trades),
@@ -558,8 +632,23 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         "sum_fast": win(res["sum_fast"]),
         "sum_slow": win(res["sum_slow"]),
         "signals": sig_rows,
+        "gap": win(res["gap"]),
+        "armed": [bool(v) for v in res["armed"][start:end]],
+        "crosses": [k - start for k in _crosses(res) if start <= k < end],
         "chart": _full_chart(bars, res, opts),
     }
+
+
+def _crosses(res: dict[str, Any]) -> list[int]:
+    """شمارهٔ کندل‌هایی که EMA10 و EMA20 در آن‌ها تقاطع کرده‌اند (مرز پای رنگی)."""
+    ef, es = res["ema_fast"], res["ema_slow"]
+    out: list[int] = []
+    for i in range(1, len(ef)):
+        a, b = ef[i - 1], es[i - 1]
+        c, d = ef[i], es[i]
+        if None not in (a, b, c, d) and (c - d) * (a - b) < 0:
+            out.append(i)
+    return out
 
 
 def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts) -> dict[str, Any]:
@@ -576,6 +665,11 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts) -> di
             "net_usd": t["points"],
             "reason": t["reason"],
             "r": t["r"],
+            "sl": t["sl"],
+            "tp": t["tp"],
+            "gap": t.get("gap_at_signal"),
+            "gap_atr": t.get("gap_atr_at_signal"),
+            "bars_from_cross": t.get("bars_from_cross"),
         })
     return {
         "timeframe_seconds": opts.seconds,
@@ -583,6 +677,9 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts) -> di
                  for b in bars],
         "ema_fast": [_r(v) for v in res["ema_fast"]],
         "ema_slow": [_r(v) for v in res["ema_slow"]],
+        "gap": [_r(v) for v in res["gap"]],
+        "armed": [bool(v) for v in res["armed"]],
+        "crosses": _crosses(res),
         "trades": trades,
     }
 

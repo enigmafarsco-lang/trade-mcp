@@ -38,14 +38,19 @@ def test_ema_and_gradient_basics():
     assert sm.rolling([1.0, 2.0, 3.0], 2, "sum") == [None, 3.0, 5.0]
 
 
-def test_signal_side_follows_colour_rule():
-    # noisy uptrend: pullbacks touch the slow EMA and some close back above both lines
-    rnd = random.Random(11)
+def _walk(seed, n=400, lo=-0.6, hi=0.75, wick=0.3):
+    rnd = random.Random(seed)
     closes = [100.0]
-    for _ in range(400):
-        closes.append(closes[-1] + rnd.uniform(-0.6, 0.75))
-    bars = _bars(closes, wick=0.3)
-    res = sm.run_scalp(bars, sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False))
+    for _ in range(n):
+        closes.append(closes[-1] + rnd.uniform(lo, hi))
+    return _bars(closes, wick=wick)
+
+
+def test_signal_side_follows_colour_rule():
+    # قاعدهٔ رنگ: خرید فقط وقتی EMA10 بالای EMA20 (قانون تصویر ۲). قاعدهٔ فاصله خاموش تا خود رنگ آزموده شود.
+    bars = _walk(11)
+    res = sm.run_scalp(bars, sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False,
+                                          gap_atr=0.0, gap_abs=0.0, min_gap_atr=0.0))
     longs = [i for i, s in enumerate(res["signals"]) if s > 0]
     shorts = [i for i, s in enumerate(res["signals"]) if s < 0]
     assert longs and shorts, "a noisy random walk should produce signals on both sides"
@@ -160,3 +165,85 @@ def test_scalp_payload_carries_full_chart_for_candle_panel():
         assert tr["side"] in ("buy", "sell") and tr["candle_ts"] == tr["entry_ts"]
     html = open(__file__.replace("tests/test_scalp_motor.py", "src/trade_mcp/web/candle_replay.html"), encoding="utf-8").read()
     assert "paneScalp" in html and 'id="chartSec"' in html and "scalpOverlay" in html
+
+
+def test_gap_rule_needs_separation_before_entry():
+    """بدون رد شدن فاصلهٔ دو خط از آستانه، پای رنگی مسلح نمی‌شود و ورودی رخ نمی‌دهد."""
+    bars = _walk(23)
+    off = sm.run_scalp(bars, sm.ScalpOpts(seconds=120, gap_atr=0.0, gap_abs=0.0, min_gap_atr=0.0,
+                                          tangle_atr=0.0, block_rollover=False))
+    assert off["trades"], "با خاموش‌بودن قاعده باید معامله باشد"
+    huge = sm.run_scalp(bars, sm.ScalpOpts(seconds=120, gap_atr=99.0, min_gap_atr=0.0,
+                                           tangle_atr=0.0, block_rollover=False))
+    assert huge["trades"] == [], "آستانهٔ دست‌نیافتنی نباید معامله بدهد"
+    # مسلح‌شدن فقط در پای رنگی رخ می‌دهد که فاصله‌اش از آستانه گذشته باشد
+    r = sm.run_scalp(bars, sm.ScalpOpts(seconds=120, gap_atr=0.4, min_gap_atr=0.0,
+                                        tangle_atr=0.0, block_rollover=False))
+    armed = r["armed"]
+    gaps = r["gap"]
+    for i, sig in enumerate(r["signals"]):
+        if sig:
+            assert armed[i], "سیگنال روی پای رنگی مسلح‌نشده ممنوع است"
+            assert gaps[i] is not None
+
+
+def test_gap_threshold_is_measured_in_dollars_or_atr():
+    bars = _walk(31)
+    # آستانهٔ دلاری خیلی بزرگ ⇒ هیچ ورودی
+    o = sm.ScalpOpts(seconds=120, gap_abs=999.0, gap_atr=0.0, tangle_atr=0.0, block_rollover=False)
+    assert sm.run_scalp(bars, o)["trades"] == []
+    # آستانهٔ دلاری کوچک = همان پای رنگی‌های مسلح‌شده
+    small = sm.ScalpOpts(seconds=120, gap_abs=0.5, gap_atr=0.0, tangle_atr=0.0, min_gap_atr=0.0,
+                         block_rollover=False)
+    r = sm.run_scalp(bars, small)
+    assert r["trades"]
+    for t in r["trades"]:
+        assert t["gap_at_signal"] >= 0.5 - 1e-9 or t["bars_from_cross"] > 0
+        assert t["gap_atr_at_signal"] is not None
+
+
+def test_one_trade_per_colour_leg():
+    bars = _walk(41)
+    o = sm.ScalpOpts(seconds=120, gap_atr=0.0, gap_abs=0.0, min_gap_atr=0.0, tangle_atr=0.0,
+                     block_rollover=False, one_per_leg=True)
+    r = sm.run_scalp(bars, o)
+    legs = [t["leg"] for t in r["trades"]]
+    assert r["trades"]
+    assert len(legs) == len(set(legs)), "در هر پای رنگی باید حداکثر یک معامله باشد"
+    # با خاموش‌کردن این قاعده، معامله‌های بیشتری در همان پای رنگی ممکن است
+    many = sm.run_scalp(bars, sm.ScalpOpts(seconds=120, gap_atr=0.0, gap_abs=0.0, min_gap_atr=0.0,
+                                           tangle_atr=0.0, block_rollover=False, one_per_leg=False))
+    assert len(many["trades"]) >= len(r["trades"])
+
+
+def test_entry_bar_is_a_real_pullback_to_the_line():
+    """ورود فقط وقتی: کندل به EMA پولبک زده و در جهت رنگ بالای/زیر هر دو خط بسته شده است."""
+    bars = _walk(53)
+    o = sm.ScalpOpts(seconds=120, gap_atr=0.3, min_gap_atr=0.0, tangle_atr=0.0, block_rollover=False)
+    r = sm.run_scalp(bars, o)
+    assert r["trades"]
+    ef, es = r["ema_fast"], r["ema_slow"]
+    for t in r["trades"]:
+        i = t["signal_index"]
+        b = bars[i]
+        if t["side"] == "long":
+            assert r["colour"][i] == 1
+            assert b.low <= ef[i] and b.close > ef[i] and b.close > es[i] and b.close > b.open
+        else:
+            assert r["colour"][i] == -1
+            assert b.high >= ef[i] and b.close < ef[i] and b.close < es[i] and b.close < b.open
+        assert t["entry_index"] == i + 1, "ورود در باز کندل بعد از کندل سیگنال"
+
+
+def test_gap_pullback_is_the_default_entry_mode():
+    assert sm.ScalpOpts().entry_mode == "gap_pullback"
+    assert sm.ScalpOpts().one_per_leg is True
+    assert sm.ScalpOpts().ema_fast == 10 and sm.ScalpOpts().ema_slow == 20
+    assert sm.ScalpOpts().seconds == 120, "تایم‌فریم M2 (تصویر ۱)"
+    assert sm.ScalpOpts().touch_mode == "fast", "پولبک به EMA10 قرمز (تصویر ۳)"
+
+
+def test_tangled_market_with_gap_rule_stays_out():
+    bars = _bars([100 + (0.03 if i % 2 else -0.03) for i in range(300)], wick=0.02)
+    o = sm.ScalpOpts(seconds=120, gap_atr=0.5, tangle_atr=0.5, tangle_lookback=10, block_rollover=False)
+    assert sm.run_scalp(bars, o)["trades"] == []

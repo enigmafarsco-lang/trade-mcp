@@ -60,16 +60,20 @@ body.scalp-mode main.workspace>section:not(#scalpWs):not(#chartSec){display:none
       <div id="paneScalp" class="tab-pane big active">
         <div class="group" style="border-top:0;padding-top:0;margin-top:0">
           <div class="group-title">موتور اسکالپ EMA10 / EMA20 · رنگ‌بندی M2 (پیش‌فرض روشن)</div>
-          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">قاعده: EMA10 بالای EMA20 ⇒ فقط خرید؛ زیر آن ⇒ فقط فروش؛ خطوط در هم‌پیچیده ⇒ معامله نکن. ورود با برگشت به EMA20 و بسته‌شدن بالای هر دو خط، خروج با برگشت رنگ.</div>
+          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">قاعده (سه تصویر مرجع): ۱) M2 با EMA10 قرمز و EMA20 آبی. ۲) قرمز بالای آبی ⇒ فقط خرید، زیر آن ⇒ فقط فروش، خطوط در هم‌پیچیده ⇒ معامله نکن. ۳) فاصلهٔ دو خط (|EMA10−EMA20|) در هر پای رنگی از یک عدد رد شود، بعد کندل به خط پولبک بزند و در جهت رنگ بالای/زیر هر دو خط بسته شود ⇒ ورود در باز کندل بعد. در هر پای رنگی فقط یک معامله.</div>
           <label class="field field-chk"><span>فعال‌سازی موتور اسکالپ</span><input id="scEnabled" type="checkbox" checked></label>
           <label class="field"><span>تایم‌فریم (ثانیه)</span><select id="scSeconds"><option value="60">M1 (۶۰)</option><option value="120" selected>M2 (۱۲۰)</option><option value="300">M5 (۳۰۰)</option></select></label>
-          <label class="field"><span>MA1 · EMA سریع (قرمز)</span><input id="scEmaFast" type="number" min="2" step="1" value="5"></label>
-          <label class="field"><span>MA2 · EMA کند (آبی)</span><input id="scEmaSlow" type="number" min="2" step="1" value="13"></label>
-          <label class="field"><span>لمس پولبک</span><select id="scTouch"><option value="slow" selected>به EMA20 (کند)</option><option value="fast">به EMA10 (سریع)</option></select></label>
+          <label class="field"><span>MA1 · EMA سریع (قرمز)</span><input id="scEmaFast" type="number" min="2" step="1" value="10"></label>
+          <label class="field"><span>MA2 · EMA کند (آبی)</span><input id="scEmaSlow" type="number" min="2" step="1" value="20"></label>
+          <label class="field"><span>روش ورود</span><select id="scEntry"><option value="gap_pullback" selected>فاصله + پولبک (قانون تصاویر)</option><option value="pullback">فقط پولبک (نسخهٔ قدیمی)</option><option value="widen">فقط باز شدن فاصله (نسخهٔ قدیمی)</option></select></label>
+          <label class="field"><span>لمس پولبک</span><select id="scTouch"><option value="fast" selected>به EMA10 (سریع · قرمز)</option><option value="slow">به EMA20 (کند · آبی)</option></select></label>
           <label class="field"><span>تعداد پولبک در هر پای (۲ = High 2)</span><input id="scPb" type="number" min="1" max="5" step="1" value="1"></label>
-          <label class="field"><span>فیلتر درهم‌تنیدگی (× ATR)</span><input id="scTangle" type="number" min="0" step="0.01" value="0"></label>
+          <label class="field"><span>قاعدهٔ فاصله: |EMA10−EMA20| بعد از تقاطع باید از این عدد (دلار) بیشتر شود (0 = خاموش · برای طلا ۱٫۲ ≈ ۰٫۴ ATR)</span><input id="scGapAbs" type="number" min="0" step="0.1" value="0"></label>
+          <label class="field"><span>همان آستانه به ضریبی از ATR (۰ = خاموش) — مقیاس‌ناپذیر بین نمادها</span><input id="scGapAtr" type="number" min="0" step="0.05" value="0.5"></label>
+          <label class="field field-chk"><span>یک معامله در هر پای رنگی (تا تقاطع بعدی ورود جدید نباشد)</span><input id="scOneLeg" type="checkbox" checked></label>
+          <label class="field"><span>فیلتر درهم‌تنیدگی (× ATR)</span><input id="scTangle" type="number" min="0" step="0.01" value="0.1"></label>
           <label class="field"><span>پنجرهٔ تقاطع درهم‌تنیدگی (کندل)</span><input id="scTangleLb" type="number" min="2" step="1" value="10"></label>
-          <label class="field"><span>قاعدهٔ فاصله: حداقل |EMA10−EMA20| (× ATR) — کمتر از این ⇒ معامله نکن</span><input id="scMinGap" type="number" min="0" step="0.05" value="0.5"></label>
+          <label class="field"><span>کف فاصله در لحظهٔ ورود: حداقل |EMA10−EMA20| (× ATR) — کمتر از این ⇒ معامله نکن</span><input id="scMinGap" type="number" min="0" step="0.05" value="0.25"></label>
           <label class="field"><span>قاعدهٔ تقاطع: اگر در این تعداد کندل حتی یک تقاطع بود ⇒ معامله نکن (0 = خاموش)</span><input id="scCrossLb" type="number" min="0" step="1" value="0"></label>
           <div class="group-title" style="margin-top:8px">حد ضرر · هدف · خروج · اسپرد</div>
           <label class="field"><span>حد ضرر (× ATR)</span><input id="scSl" type="number" min="0.05" step="0.05" value="2.0"></label>
@@ -2079,6 +2083,8 @@ function settingsPayload(){
     touch_mode:sVal('scTouch'), pullbacks_needed:num('scPb',1),
     tangle_atr:num('scTangle',0), tangle_lookback:num('scTangleLb',10),
     min_gap_atr:num('scMinGap',0), cross_lookback:num('scCrossLb',0),
+    entry_mode:sVal('scEntry'), gap_abs:num('scGapAbs',0), gap_atr:num('scGapAtr',0),
+    one_per_leg:Boolean(sVal('scOneLeg')),
     sl_atr:num('scSl',1), rr:num('scRr',2), exit_mode:sVal('scExit'),
     spread_mode:sVal('scSpread'), flat_spread:num('scFlat',0.25),
     block_rollover:sVal('scRoll'),
@@ -2125,7 +2131,9 @@ function renderCards(s){
   const pf=s.profit_factor==null?'—':fmt(s.profit_factor,3);
   const cards=[['معامله',s.trades],['نرخ برد',fmt(s.win_rate,1)+'٪'],['خالص (امتیاز)',sign(s.net_points),s.net_points],
     ['ضریب سود',pf],['میانگین R',sign(s.avg_r),s.avg_r],['بیشترین افت',fmt(s.max_drawdown_points,2)],
-    ['خرید / فروش',s.longs+' / '+s.shorts],['میانگین کندل',fmt(s.avg_bars,1)]];
+    ['خرید / فروش',s.longs+' / '+s.shorts],['میانگین کندل',fmt(s.avg_bars,1)],
+    ['پای رنگی',s.legs==null?'—':s.legs],['معامله در هر پای',fmt(s.entries_per_leg,2)],
+    ['فاصلهٔ خط‌ها در ورود (×ATR)',fmt(s.avg_gap_atr,2)]];
   $sc('scCards').innerHTML=cards.map(c=>`<div class="card"><span>${c[0]}</span><b class="${c[2]==null?'':(c[2]>=0?'positive':'negative')}">${c[1]}</b></div>`).join('');
 }
 
@@ -2138,9 +2146,11 @@ function renderTables(d){
   const rows=d.trades.map((t,idx)=>({idx,row:[
       t.side==='long'?'خرید':'فروش',tUTC(t.entry_ts),fmt(t.entry,3),tUTC(t.exit_ts),fmt(t.exit,3),
       `<span class="${t.points>=0?'positive':'negative'}">${sign(t.points)}</span>`,
-      `<span class="${t.r>=0?'positive':'negative'}">${sign(t.r)}</span>`,t.reason,t.bars]})).reverse();
+      `<span class="${t.r>=0?'positive':'negative'}">${sign(t.r)}</span>`,
+      (t.gap_at_signal==null?'—':fmt(t.gap_at_signal,2)+' ('+fmt(t.gap_atr_at_signal,2)+'×)'),
+      (t.bars_from_cross==null?'—':t.bars_from_cross),t.reason,t.bars]})).reverse();
   $sc('scTrades').innerHTML=rows.length?
-    '<table><thead><tr><th>#</th><th>سمت</th><th>ورود UTC</th><th>قیمت ورود</th><th>خروج UTC</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
+    '<table><thead><tr><th>#</th><th>سمت</th><th>ورود UTC</th><th>قیمت ورود</th><th>خروج UTC</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>کندل از تقاطع</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
     rows.map(x=>`<tr data-idx="${x.idx}" class="${SC.sel===x.idx?'selected':''}"><td>${x.idx+1}</td>`+x.row.map(c=>`<td>${c}</td>`).join('')+'</tr>').join('')+'</tbody></table>'
     :'<div class="empty">هیچ معامله‌ای با این تنظیمات نیست.</div>';
   document.querySelectorAll('#scTrades tbody tr').forEach(tr=>tr.onclick=()=>{
@@ -2185,6 +2195,33 @@ function scalpOverlay(){
     for(let i=s;i<s+n&&i<arr.length;i++){const v=arr[i];if(v==null){st=false;continue}
       if(!st){ctx.moveTo(x(i),y(v));st=true}else ctx.lineTo(x(i),y(v))}ctx.stroke();ctx.lineWidth=1};
   ctx.save();ctx.beginPath();ctx.rect(L,T,pw,ph);ctx.clip();
+  // ناحیهٔ بین دو خط = همان «فاصلهٔ دو نمودار قرمز و آبی» که موتور اندازه می‌گیرد
+  const fillGap=()=>{
+    let i=s;
+    while(i<s+n&&i<C.ema_fast.length){
+      if(C.ema_fast[i]==null||C.ema_slow[i]==null){i++;continue}
+      const run=[];let up=null;
+      while(i<s+n&&i<C.ema_fast.length&&C.ema_fast[i]!=null&&C.ema_slow[i]!=null){
+        const d=C.ema_fast[i]-C.ema_slow[i];
+        if(up==null)up=d>=0;
+        if((d>=0)!==up)break;
+        run.push(i);i++;
+      }
+      if(run.length>1){
+        ctx.beginPath();
+        run.forEach((k,j)=>{const x0=x(k),y0=y(C.ema_fast[k]);j?ctx.lineTo(x0,y0):ctx.moveTo(x0,y0)});
+        for(let j=run.length-1;j>=0;j--){const k=run[j];ctx.lineTo(x(k),y(C.ema_slow[k]))}
+        ctx.closePath();ctx.fillStyle=up?'rgba(255,59,59,0.10)':'rgba(59,130,246,0.10)';ctx.fill();
+      }
+    }
+  };
+  fillGap();
+  // تقاطع‌ها: خط‌چین کوتاه بالای نمودار، مرز پای رنگی
+  if(C.crosses)C.crosses.forEach(k=>{
+    if(k<s||k>=s+n)return;const xs=x(k);
+    ctx.save();ctx.strokeStyle='#ffd24a99';ctx.setLineDash([2,3]);ctx.beginPath();
+    ctx.moveTo(xs,T);ctx.lineTo(xs,T+7);ctx.stroke();ctx.restore();
+  });
   if($sc('ma1Show')&&$sc('ma1Show').checked)line(C.ema_fast,'#ff3b3b');
   if($sc('ma2Show')&&$sc('ma2Show').checked)line(C.ema_slow,'#3b82f6');
   ctx.restore();
@@ -2200,7 +2237,10 @@ function scalpGapHover(){
   const gapPrev=(ago!=null&&agoS!=null)?Math.abs(ago-agoS):null;
   const x=L+(idx-s+.5)*pw/n;
   ctx.save();ctx.strokeStyle='#ffffff';ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(x,T);ctx.lineTo(x,H-B);ctx.stroke();ctx.setLineDash([]);
-  const lines=[`EMA10−EMA20 (فاصله): ${Math.abs(gap).toFixed(3)}`,`جهت: ${gap>=0?'قرمز بالای آبی':'قرمز زیر آبی'}`,gapPrev!=null?`تغییر فاصله نسبت به ۵ کندل قبل: ${(Math.abs(gap)-gapPrev>=0?'+':'')+(Math.abs(gap)-gapPrev).toFixed(3)}`:''].filter(Boolean);
+  const armed=C.armed?C.armed[idx]:null;
+  const lines=[`EMA10−EMA20 (فاصله): ${Math.abs(gap).toFixed(3)}`,`جهت: ${gap>=0?'قرمز بالای آبی':'قرمز زیر آبی'}`,
+    gapPrev!=null?`تغییر فاصله نسبت به ۵ کندل قبل: ${(Math.abs(gap)-gapPrev>=0?'+':'')+(Math.abs(gap)-gapPrev).toFixed(3)}`:'',
+    armed==null?'':`پای رنگی: ${armed?'مسلح (فاصله از آستانه رد شده)':'مسلح نشده — ورود ممنوع'}`].filter(Boolean);
   ctx.font='11px ui-monospace,monospace';ctx.direction='ltr';ctx.textAlign='left';
   const w=Math.max(...lines.map(t=>ctx.measureText(t).width))+12,hh=lines.length*15+8;
   let bx0=x+10;if(bx0+w>W-R)bx0=x-w-10;
