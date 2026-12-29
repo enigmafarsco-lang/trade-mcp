@@ -1,0 +1,31 @@
+{
+  "id": "user4",
+  "name": "موتور CFAR کاربر — vc-jooon4 (ستینگ ذخیره‌شده)",
+  "type": "cfar_user",
+  "enabled": true,
+  "priority": 1,
+  "params": {
+    "ma1": 850,
+    "ma2": 5000,
+    "dir_lb": 4,
+    "exit_lb": 200,
+    "ma4": 20,
+    "gs_thr_on": true,
+    "gs_thr": 1300,
+    "gs_acc": true,
+    "gs_lb": 200,
+    "gs_avg": 4,
+    "gs_sum": 1000,
+    "gs4_thr": 250,
+    "gs4_lb": 20,
+    "gs4_avg": 4,
+    "gs4_sum": 1000,
+    "align": true,
+    "oppose": false,
+    "exit_mode": "xflip",
+    "arm_entry": false,
+    "lot": 0.1,
+    "commission": 0,
+    "twap_align": true
+  }
+}
