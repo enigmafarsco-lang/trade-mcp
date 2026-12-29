@@ -24,3 +24,31 @@ matrix that is an assumption. No 12-month or tick-level data is available in thi
 
 Measured on tick data (Nov 1 to Dec 20 2026, UTC): median bid-ask spread about 0.5 price
 units, not 0.25. Gradient-engine tests use 0.50.
+
+## 12-month data (2026, Dukascopy XAUUSD ticks)
+
+Source: repo `Touhid-HZ/xauusd-tick-data-2026` (52 weekly CSV.gz, 752 MB), fetched through the GitHub
+blobs API, the same way the `cc3aafdc` branch fetched its files. Coverage 2026-01-01 to 2026-12-27 UTC.
+Built by `scripts/build_tick_dataset.py` into `data/` (gitignored): 97,015,475 ticks (equal to the
+source's own count), 348,978 M1 mid bars, 12 monthly tick CSVs.
+
+Measured spread (median ask-bid, `scripts/spread_stats.py`, `reports/spread_stats_2026.md`):
+London 0.57, NY/overlap 0.61, Asia 0.71, rollover 0.74. The review's matrix (London/NY 0.20-0.30,
+Asia 0.45-0.60) is below these medians. Dukascopy quotes are not broker quotes, so real broker spread may differ.
+
+12-month walk-forward (`scripts/validate_12m.py`, `reports/validation_12m.md`, 60d IS / 20d OOS, 15 windows):
+
+| spread | engine | OOS net | windows PF > 1.15 | gate (> 60%) |
+|---|---|---:|---:|---|
+| flat 0.25 | ema_scalp M5 | -218.65 | 3/15 | FAIL |
+| flat 0.25 | rsi2 M15 | -189.20 | 5/15 | FAIL |
+| flat 0.25 | vwap_ema M5 | +297.65 | 3/15 | FAIL |
+| flat 0.25 | momentum M5 | +691.37 | 4/15 | FAIL |
+| flat 0.25 | gradient_engine M1 | -651.51 | 2/15 | FAIL |
+| measured | ema_scalp M5 | -1060.02 | 2/15 | FAIL |
+| measured | rsi2 M15 | -303.27 | 4/15 | FAIL |
+| measured | vwap_ema M5 | -125.78 | 2/15 | FAIL |
+| measured | momentum M5 | -289.06 | 1/15 | FAIL |
+| measured | gradient_engine M1 | -2006.01 | 0/15 | FAIL |
+
+No engine passes the live-demo gate on 12 months of data. This is research, not a profitability claim.
