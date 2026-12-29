@@ -2181,7 +2181,7 @@ const LOCK_BTNS=['run','runMotors','motorsAllOn','motorsAllOff','basketRun','bas
 function lockOthers(){
   if(!scalpOn())return;
   document.querySelectorAll('input[type=checkbox]').forEach(el=>{
-    if(el.closest('#paneScalp')||el.closest('#pickSection')||el.closest('#scalpWs'))return;
+    if(el.closest('#paneScalp')||el.closest('#pickSection')||el.closest('#scalpWs')||el.closest('#paneHistory')||el.closest('#historyTree'))return;
     if(el.checked)el.checked=false;
     el.disabled=true;
   });
