@@ -33,8 +33,8 @@ from typing import Any
 from . import indicators as ind
 
 TF_STEPS = {"M1": 60, "M2": 120, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400}
-ENGINES = ("ema_scalp", "rsi2", "vwap_ema", "momentum", "asian_sweep")
-DEFAULT_TF = {"ema_scalp": "M5", "rsi2": "M15", "vwap_ema": "M5", "momentum": "M5", "asian_sweep": "M15"}
+ENGINES = ("ema_scalp", "rsi2", "vwap_ema", "momentum", "asian_sweep", "gradient_engine")
+DEFAULT_TF = {"ema_scalp": "M5", "rsi2": "M15", "vwap_ema": "M5", "momentum": "M5", "asian_sweep": "M15", "gradient_engine": "M1"}
 
 
 # --------------------------------------------------------------------- data
@@ -132,6 +132,9 @@ class Options:
     grad_n2: int = 20  # SMA length on the gradient
     asian_end_hour: int = 6  # asian_sweep: range = bars with hour < this (UTC)
     london_hours: tuple[int, int] = (7, 12)  # asian_sweep: sweep may be reclaimed in this window
+    grad_q: float = 0.70  # gradient_engine: trailing quantile of |G| used as threshold
+    grad_win: int = 500  # gradient_engine: trailing window for that quantile (bars, excludes t)
+    grad_exit: bool = False  # any engine: exit at close when the raw smoothed gradient turns against
 
 
 # Session spread matrix USED ONLY WHEN spread_model="session". These are assumptions taken
@@ -238,6 +241,56 @@ def smoothed_gradient_norm(
     return out
 
 
+def raw_smoothed_gradient(closes: list[float], n1: int, g: int, n2: int) -> list[float | None]:
+    """SMA(n1) -> gradient over g bars -> SMA(n2) in price units (no ATR scaling). Causal."""
+    sma1 = ind.sma(closes, n1)
+    grad: list[float | None] = [None] * len(closes)
+    for i in range(g, len(closes)):
+        if sma1[i] is not None and sma1[i - g] is not None:
+            grad[i] = (sma1[i] - sma1[i - g]) / g  # type: ignore[operator]
+    out: list[float | None] = [None] * len(closes)
+    for i in range(n2 - 1, len(closes)):
+        window = grad[i - n2 + 1 : i + 1]
+        if any(w is None for w in window):
+            continue
+        out[i] = sum(window) / n2  # type: ignore[arg-type]
+    return out
+
+
+def _gradient_engine(bars: list[Bar], opts: Options) -> list[int]:
+    """Level cross of the smoothed gradient through a trailing threshold.
+
+    Threshold_t = Q(|G|, previous grad_win bars, q=grad_q), excluding bar t.
+    Long on the bar where G crosses from <= +thr to > +thr; short on the mirror cross
+    below -thr. (A zero-cross bar has |G| near 0, so testing |G| > thr there never fires.)
+    """
+    import bisect as _bis
+
+    closes = [b.close for b in bars]
+    g = raw_smoothed_gradient(closes, opts.grad_n1, opts.grad_g, opts.grad_n2)
+    n = len(bars)
+    sig = [0] * n
+    window: list[float] = []  # sorted |G| of the previous grad_win bars
+    recent: list[float] = []  # same values in arrival order
+    for i in range(n):
+        gi = g[i]
+        if gi is not None:
+            if len(window) >= 50 and i:
+                thr = window[min(len(window) - 1, int(opts.grad_q * len(window)))]
+                prev = g[i - 1]
+                if prev is not None:
+                    if prev <= thr < gi:
+                        sig[i] = 1
+                    elif prev >= -thr > gi:
+                        sig[i] = -1
+            recent.append(abs(gi))
+            _bis.insort(window, abs(gi))
+            if len(recent) > opts.grad_win:
+                old = recent.pop(0)
+                window.pop(_bis.bisect_left(window, old))
+    return sig
+
+
 def _asian_sweep(bars: list[Bar], opts: Options) -> list[int]:
     """Asian-range sweep and reclaim, one signal per side per UTC day.
 
@@ -303,6 +356,8 @@ def signals(
     opts = opts or Options()
     if engine == "asian_sweep":
         return _asian_sweep(bars, opts)
+    if engine == "gradient_engine":
+        return _gradient_engine(bars, opts)
     closes = [b.close for b in bars]
     highs = [b.high for b in bars]
     lows = [b.low for b in bars]
@@ -479,6 +534,9 @@ def backtest(
         sig = signals(tf_bars, engine, roc_len=roc_len, roc_threshold=roc_threshold, opts=opts, bias=bias)
     closes = [b.close for b in tf_bars]
     atr = ind.atr([b.high for b in tf_bars], [b.low for b in tf_bars], closes, atr_period)
+    gexit = None
+    if opts.grad_exit:
+        gexit = raw_smoothed_gradient(closes, opts.grad_n1, opts.grad_g, opts.grad_n2)
     rsi2 = sma5 = None
     if opts.rsi2_exit in ("level", "sma5") and engine == "rsi2":
         rsi2 = ind.rsi(closes, 2)
@@ -553,6 +611,11 @@ def backtest(
                 if b.low <= tp:
                     exit_px, reason, j_exit = tp, "target", j
                     break
+            if gexit is not None and gexit[j] is not None and (
+                (s > 0 and gexit[j] < 0) or (s < 0 and gexit[j] > 0)
+            ):
+                exit_px, reason, j_exit = b.close, "grad_exit", j
+                break
             if opts.rsi2_exit == "time" and j - j0 >= opts.time_stop_bars:
                 exit_px, reason, j_exit = b.close, "time_stop", j
                 break
