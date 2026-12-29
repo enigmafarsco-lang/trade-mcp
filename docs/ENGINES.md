@@ -162,3 +162,11 @@ Diagnostic (3-month file, one change per row, `reports/screenshot_engines_smoke.
 earlier settings on this sample. color_pullback flat-spread PF 0.90 (stop + EMA20 exit) vs 0.93 (next-open + EMA20) and 0.96
 (stop + colour exit). structure_bo PF 0.79 vs 0.89 (next-open) and 0.85 (colour exit). DB/DT, wedge, BCH and MM each change PF
 by at most 0.01. No variant reaches the gate. These are in-sample numbers, not validation.
+
+### Update: defaults reverted; corrections
+
+- Defaults are back to `entry_mode="next_open"` and `exit_mode="colour"` (project rule). `stop` and `ema20` remain as variants.
+- Correction: in the previous update, the `structure_bo` row labelled "colour-flip exit" was not a colour exit. The structure
+  engine had no colour exit, so that row was "no signal exit". The colour-flip exit is now implemented for `structure_bo`.
+  The earlier figure "stop + colour exit PF 0.85" for structure_bo is withdrawn.
+- Current diagnostic: `reports/screenshot_engine_diag.md` (3-month file, one change per row, in-sample).

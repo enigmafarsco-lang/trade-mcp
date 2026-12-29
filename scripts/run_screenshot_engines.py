@@ -16,19 +16,22 @@ from trade_mcp.screenshot_engine import ScreenOpts, run_screen_engine  # noqa: E
 
 # (engine, label, overrides). Each row changes one thing relative to the default.
 ROWS = [
-    ("color_pullback", "default (stop entry, EMA20 exit)", {}),
-    ("color_pullback", "next-open entry", {"entry_mode": "next_open"}),
-    ("color_pullback", "colour-flip exit", {"exit_mode": "colour"}),
+    ("color_pullback", "default (next-open, colour-flip exit)", {}),
+    ("color_pullback", "stop entry", {"entry_mode": "stop"}),
+    ("color_pullback", "EMA20 close exit", {"exit_mode": "ema20"}),
+    ("color_pullback", "stop + EMA20 exit (earlier default)", {"entry_mode": "stop", "exit_mode": "ema20"}),
+    ("color_pullback", "no signal exit (stop/target only)", {"exit_mode": "none"}),
     ("color_pullback", "High 2 (2nd pullback)", {"high2": True}),
     ("vwap_cross", "default (VWAP 22:00 anchor, close-through exit)", {}),
-    ("structure_bo", "default (stop entry, EMA20 exit, all patterns)", {}),
-    ("structure_bo", "next-open entry", {"entry_mode": "next_open"}),
+    ("structure_bo", "default (next-open, colour-flip exit, all patterns)", {}),
+    ("structure_bo", "stop entry", {"entry_mode": "stop"}),
+    ("structure_bo", "EMA20 close exit", {"exit_mode": "ema20"}),
+    ("structure_bo", "no signal exit (stop/target only)", {"exit_mode": "none"}),
     ("structure_bo", "no DB/DT", {"use_db": False}),
     ("structure_bo", "no wedge", {"use_wedge": False}),
     ("structure_bo", "no BCH filter", {"use_bch": False}),
     ("structure_bo", "no ioi", {"use_ioi": False}),
     ("structure_bo", "no measured-move target", {"use_mm": False}),
-    ("structure_bo", "colour-flip exit", {"exit_mode": "colour"}),
 ]
 SPREADS = (("measured 2026", "measured", 0.0), ("flat 0.25", "flat", 0.25))
 
@@ -57,7 +60,7 @@ def main() -> None:
                 f"| {eng} | {label} | {sp_label} | {s['trades']} | {s['win_rate']:.1f} | {pf:.2f} | "
                 f"{s['net_points']:.2f} | {s['max_drawdown_points']:.2f} | {exits} |"
             )
-    out = ROOT / "reports" / "screenshot_engines_smoke.md"
+    out = ROOT / "reports" / "screenshot_engine_diag.md"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 

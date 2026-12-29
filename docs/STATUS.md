@@ -97,3 +97,20 @@ Primary spread: 2025 session medians (declared before the run). Report: reports/
 Decision (user's rule: PF < 1.00 means archive): the four M5 models (ema_scalp, rsi2, vwap_ema, momentum) are
 ARCHIVED. Code is kept for history. None is approved for MT5 or demo. The gradient M1 engine was already rejected.
 The H2-2026 result for vwap_ema D+BE (PF 1.08) did not hold in 2025.
+
+## Screenshot engine (`src/trade_mcp/screenshot_engine.py`): status
+
+- Status: implemented and unit-tested (21 tests in tests/test_screenshot_engine.py). **Not validated.**
+  It does not pass any gate, and no out-of-sample test has been run on it.
+- Shapes implemented: EMA10/20 colour pullback (M2), VWAP+EMA cross, BO point and retest, inside-outside-inside, double
+  bottom/top, three-push wedge, breakout-channel filter, measured-move target, breakeven, EMA200 macro bias.
+- Not implemented: ch as a separate pattern, and the BCH "narrow channel" test. Labels BCH, MM, DB, w, ch, ioi and TR are
+  defined only in part by the screenshots; the rest are operational definitions and are listed in docs/ENGINES.md.
+- Diagnostic on the 3-month file (reports/screenshot_engine_diag.md), flat 0.25 spread:
+  - color_pullback default (next-open, colour exit): PF 0.97, net −92 (1324 trades).
+  - structure_bo default: PF 0.88, net −754 (3261 trades). Without a signal exit: PF 0.92.
+  - vwap_cross: PF 0.97, net −167.
+  - High 2 variant: PF 1.00, net +8. Found by looking at the results, so it is not evidence.
+- Not measured: the claim that the EMA20 exit gives back more than 60% of profit, and the claim that a stop fill is at the
+  worst price. Both are hypotheses. The stop-entry variant is worse on this sample (PF 0.96 vs 0.97 for color; 0.81 vs 0.88 for structure).
+- Next step needed before any further claim: agree a pre-registered test window with the user, and use data not yet seen.

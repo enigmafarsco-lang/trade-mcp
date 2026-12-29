@@ -195,9 +195,18 @@ def test_ioi_trigger_is_inside_bar_high():
     assert off.trigger[d] is None  # the inside-bar stop trigger is only set when use_ioi is on
 
 
-def test_defaults_are_stop_entry_and_ema20_exit():
+def test_defaults_are_next_open_entry_and_colour_exit():
     o = ScreenOpts()
-    assert o.entry_mode == "stop" and o.exit_mode == "ema20"
+    assert o.entry_mode == "next_open" and o.exit_mode == "colour"
+
+
+def test_structure_colour_exit_closes_at_next_open_when_colour_flips():
+    closes = [100 + 0.5 * i for i in range(60)] + [125 - 2.0 * k for k in range(1, 15)]
+    bars = bars_from_closes(closes)
+    o = base(engine="structure_bo", exit_mode="colour", bo_entry="retest", use_ioi=False, use_db=False, use_wedge=False, atr_period=14)
+    plan = build_plan(bars, o)[2]
+    assert any(plan.ex_long[i] for i in range(60, len(closes)))  # colour flips down during the fall
+    assert not any(plan.ex_long[i] for i in range(0, 60))  # no exit during the uptrend
 
 
 def _db_closes():

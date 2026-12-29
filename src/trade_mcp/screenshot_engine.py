@@ -11,11 +11,11 @@ Shapes covered:
             until it fails), measured-move target (MM), breakeven ("be"), EMA200 macro bias (red line).  -> structure_bo
   Labels with no usable definition (ch, TR as a label, ioi as a label): not implemented as separate engines.
 
-Entry (default, per the user's decision): "stop". A stop order is placed STOP_PAD above the signal high (sell: below the low)
+Entry (default, reverted to the project rule): "next_open". Variant: "stop". A stop order is placed STOP_PAD above the signal high (sell: below the low)
 and is valid for stop_valid_bars bars; it fills at the trigger, or at the open if the bar gaps through it. Reversal patterns
 (DB/DT, wedge) use REVERSAL_PAD = 1 point. "next_open" is the earlier project rule and remains available.
-Exit (default, per the user): "ema20" = a closed bar that closes through EMA20 against the trade, filled at the next open.
-"colour" = exit when the EMA10/EMA20 colour flips. "none" = stop/target only.
+Exit (default): "colour" = exit when the EMA10/EMA20 colour flips, filled at the next open. Variant "ema20" = a closed bar
+closes through EMA20 against the trade. "none" = stop/target only.
 
 Rules common to all: signals use closed bars only; the default fill is the next bar's open; spread is paid on entry and exit;
 one position at a time; entries are skipped in the 21:00-22:30 UTC rollover window.
@@ -50,7 +50,7 @@ class ScreenOpts:
     ema_fast: int = 10  # b2: red line
     ema_slow: int = 20  # b2: blue line
     touch_mode: str = "slow"  # "slow" = low touches EMA20; "fast" = low touches EMA10
-    exit_mode: str = "ema20"  # "ema20" | "colour" | "none"
+    exit_mode: str = "colour"  # "colour" (default) | "ema20" (variant) | "none"
     tangle_atr: float = 0.10  # |EMA10-EMA20| below this x ATR = interwoven
     tangle_lookback: int = 10  # EMA10/EMA20 crossing at least twice in N bars = interwoven
     vwap_ema: int = 20  # b1 gives no period; 20 is an assumption
@@ -67,7 +67,7 @@ class ScreenOpts:
     flat_spread: float = 0.25
     block_rollover: bool = True
     atr_period: int = 14
-    entry_mode: str = "stop"  # "stop" (default) | "next_open"
+    entry_mode: str = "next_open"  # "next_open" (default, project rule) | "stop" (variant)
     stop_valid_bars: int = 2  # a stop order not hit within this many bars is cancelled
     high2: bool = False  # color_pullback: enter only on the 2nd pullback of a colour leg ("High 2")
     use_ioi: bool = True  # structure_bo: inside-outside-inside stop trigger
@@ -329,6 +329,14 @@ def build_plan(m1: list[Bar], o: ScreenOpts) -> tuple[list[Bar], list[float | No
                 ):
                     plan.sig[i], plan.trigger[i] = side, trig(b, side, REVERSAL_PAD)
                     pending = None
+
+    if o.engine == "structure_bo" and o.exit_mode == "colour":  # EMA10/EMA20 colour flip, same as color_pullback
+        ef2 = ema(closes, o.ema_fast)
+        es2 = ema(closes, o.ema_slow)
+        for i in range(n):
+            if ef2[i] is not None and es2[i] is not None:
+                plan.ex_long[i] = ef2[i] < es2[i]
+                plan.ex_short[i] = ef2[i] > es2[i]
 
     if o.exit_mode == "ema20" and o.engine != "vwap_cross":
         es = ema(closes, o.ema_slow)
