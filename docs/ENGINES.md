@@ -99,3 +99,10 @@ Results (vwap_ema, M5):
   about 3.5 to 4 months. The requested 60/20 walk-forward has only 2 windows here.
 
 Conclusion: no live or demo approval for vwap_ema on this evidence.
+
+
+## Status (latest)
+
+All four classic M5/M15 models (ema_scalp, rsi2, vwap_ema, momentum) are **ARCHIVED**: blind 2025 out-of-sample PF
+was below 1.00 for every configuration (reports/validation_2025_OOS.md). Gradient M1 was rejected earlier.
+The code remains for reference. Do not use these engines for live or demo trading.

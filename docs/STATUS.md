@@ -76,3 +76,24 @@ with the review filters on vwap_ema (0.93 -> 1.08, in-sample on H2). A 12-bar co
 Win% counts only pnl > 0, so breakeven exits at 0 look like losses there; use PF and expectancy.
 2025 out-of-sample test (proposed by review, pre-registered thresholds: PF > 1.10 and > 50% profitable months to pass;
 PF < 1.00 to archive) is NOT run yet: it needs the 2025 tick data, and the user has not approved downloading it.
+
+## Blind out-of-sample 2025 (decision)
+
+Data: Dukascopy 2025 ticks (repo Touhid-HZ/xauusd-tick-data-2025, 53 weekly files, 71,403,972 ticks, matching the source),
+built to data/m1 and data/ticks (gitignored). Config frozen from H2-2026; no parameter changed.
+Primary spread: 2025 session medians (declared before the run). Report: reports/validation_2025_OOS.md.
+
+| engine | config | PF 2025 | net | positive months | verdict |
+|---|---|---:|---:|---:|---|
+| ema_scalp | A defaults | 0.91 | -1154 | 3/12 | ARCHIVE |
+| ema_scalp | D filters | 0.88 | -1027 | 1/12 | ARCHIVE |
+| ema_scalp | D + BE 1R | 0.79 | -1602 | 0/12 | ARCHIVE |
+| rsi2 | A defaults | 0.95 | -235 | 5/12 | ARCHIVE |
+| vwap_ema | A defaults | 0.88 | -562 | 4/12 | ARCHIVE |
+| vwap_ema | D filters | 0.80 | -400 | 4/12 | ARCHIVE |
+| vwap_ema | D + BE 1R | 0.82 | -291 | 1/12 | ARCHIVE |
+| momentum | A defaults | 0.87 | -2076 | 0/12 | ARCHIVE |
+
+Decision (user's rule: PF < 1.00 means archive): the four M5 models (ema_scalp, rsi2, vwap_ema, momentum) are
+ARCHIVED. Code is kept for history. None is approved for MT5 or demo. The gradient M1 engine was already rejected.
+The H2-2026 result for vwap_ema D+BE (PF 1.08) did not hold in 2025.

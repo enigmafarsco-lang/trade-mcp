@@ -23,10 +23,12 @@ SESSIONS = {
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--step", type=int, default=20)
-    ap.add_argument("--out", default=str(ROOT / "reports" / "spread_stats_2026.md"))
+    ap.add_argument("--year", type=int, default=2026)
+    ap.add_argument("--out", default="")
     args = ap.parse_args()
     buckets = {k: [] for k in SESSIONS}
-    for path in sorted(glob.glob(str(ROOT / "data" / "ticks" / "ticks_2026-*.csv"))):
+    out_path = pathlib.Path(args.out) if args.out else ROOT / "reports" / f"spread_stats_{args.year}.md"
+    for path in sorted(glob.glob(str(ROOT / "data" / "ticks" / f"ticks_{args.year}-*.csv"))):
         with open(path, encoding="utf-8") as fh:
             next(fh)
             for i, line in enumerate(fh):
@@ -40,7 +42,7 @@ def main() -> None:
                     if test(mins):
                         buckets[name].append(spread)
                         break
-    lines = [f"# Spread by session (2026 tick data, every {args.step}th tick)", "",
+    lines = [f"# Spread by session ({args.year} tick data, every {args.step}th tick)", "",
              "| session (UTC) | n | median | p90 | mean |", "|---|---:|---:|---:|---:|"]
     for name, vals in buckets.items():
         vals.sort()
@@ -49,9 +51,8 @@ def main() -> None:
         p90 = vals[int(n * 0.9)]
         mean = sum(vals) / n
         lines.append(f"| {name} | {n} | {med:.3f} | {p90:.3f} | {mean:.3f} |")
-    out = pathlib.Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 
 

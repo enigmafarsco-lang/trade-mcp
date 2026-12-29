@@ -124,7 +124,7 @@ class Options:
     slippage: float = 0.0  # price units lost per side
     vwap_anchor_hour: int = 0  # vwap_ema: VWAP session resets at this UTC hour (0 or 22)
     momentum_trigger: str = "state"  # momentum: "state" (every bar above) | "cross" (first bar only)
-    spread_model: str = "flat"  # "flat" (spread arg) | "session" (ASSUMED review matrix) | "measured" (2026 medians)
+    spread_model: str = "flat"  # "flat" | "session" (ASSUMED review matrix) | "measured" (2026 medians) | "measured25" (2025 medians)
     block_rollover: bool = False  # no new entries in 21:00-22:30 UTC
     grad_thr: float | None = None  # ema_scalp/momentum: require smoothed gradient / ATR beyond +-thr
     grad_n1: int = 20  # SMA length on price
@@ -152,19 +152,28 @@ def session_spread(ts: int) -> float:
     return 0.50  # 22:00-07:00 UTC (Asia; rollover 21:00-22:30 is blocked separately)
 
 
-def measured_spread(ts: int) -> float:
-    """Median ask-bid per session measured on the 2026 Dukascopy tick feed (scripts/spread_stats.py).
+# Median ask-bid per session from the Dukascopy tick feed (scripts/spread_stats.py), by year.
+MEASURED_SPREAD = {
+    2026: {"london": 0.57, "ny": 0.61, "rollover": 0.74, "asia": 0.71},
+    2025: {"london": 0.567, "ny": 0.567, "rollover": 0.65, "asia": 0.62},
+}
 
-    Used when spread_model="measured". Asia values are the 22:30-07:00 bucket.
+
+def measured_spread(ts: int, year: int = 2026) -> float:
+    """Median ask-bid per session measured on the Dukascopy tick feed for ``year``.
+
+    Used when spread_model="measured" (2026 table) or "measured25" (2025 table).
     """
-    hour = datetime.fromtimestamp(ts, tz=timezone.utc).hour
+    table = MEASURED_SPREAD[year]
+    dt_utc = datetime.fromtimestamp(ts, tz=timezone.utc)
+    hour = dt_utc.hour
     if 7 <= hour < 13:
-        return 0.57  # London
+        return table["london"]
     if 13 <= hour < 21:
-        return 0.61  # NY / overlap
-    if 21 <= hour < 22 or (hour == 22 and datetime.fromtimestamp(ts, tz=timezone.utc).minute >= 30):
-        return 0.74  # rollover (also blocked for entries)
-    return 0.71  # Asia
+        return table["ny"]
+    if 21 <= hour < 22 or (hour == 22 and dt_utc.minute >= 30):
+        return table["rollover"]  # also blocked for entries
+    return table["asia"]
 
 
 def _bar_spread(opts: Options, ts: int, flat: float) -> float:
@@ -172,7 +181,9 @@ def _bar_spread(opts: Options, ts: int, flat: float) -> float:
     if opts.spread_model == "session":
         return session_spread(ts)
     if opts.spread_model == "measured":
-        return measured_spread(ts)
+        return measured_spread(ts, 2026)
+    if opts.spread_model == "measured25":
+        return measured_spread(ts, 2025)
     return flat
 
 
@@ -598,7 +609,7 @@ def backtest(
                 i += 1
                 continue
         sig_bar = tf_bars[i]
-        if (opts.block_rollover or opts.spread_model in ("session", "measured")) and in_rollover(sig_bar.ts):
+        if (opts.block_rollover or opts.spread_model in ("session", "measured", "measured25")) and in_rollover(sig_bar.ts):
             i += 1
             continue
         if opts.min_body_spread is not None and abs(sig_bar.close - sig_bar.open) < opts.min_body_spread * _bar_spread(opts, sig_bar.ts, spread):
@@ -607,7 +618,7 @@ def backtest(
         j0 = i + 1 + opts.delay_bars
         if j0 >= n:
             break
-        if (opts.block_rollover or opts.spread_model in ("session", "measured")) and in_rollover(tf_bars[j0].ts):
+        if (opts.block_rollover or opts.spread_model in ("session", "measured", "measured25")) and in_rollover(tf_bars[j0].ts):
             i = j0  # the fill itself would land in the rollover window: no entry
             continue
         if opts.entry == "stop":
