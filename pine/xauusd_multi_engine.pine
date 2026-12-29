@@ -1,0 +1,69 @@
+//@version=5
+strategy("Gold (XAUUSD) Multi-Model Trading Engine", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=2)
+
+// ==========================================
+// 1. انتخاب استراتژی و تنظیمات عمومی
+// ==========================================
+strategy_type = input.string("1. EMA 10/20 Scalp (Al Brooks)", "انتخاب استراتژی",
+     options=["1. EMA 10/20 Scalp (Al Brooks)", "2. RSI(2) Connors Pullback", "3. VWAP + EMA Strategy", "4. Momentum (ROC) Breakout"])
+
+atr_len = input.int(14, "طول ATR")
+atr_val = ta.atr(atr_len)
+sl_multiplier = input.float(1.5, "ضریب حد ضرر (ATR Multiplier)")
+tp_multiplier = input.float(2.0, "ضریب حد سود (Risk/Reward Multiplier)")
+
+// ==========================================
+// 2. محاسبات اندیکاتورها
+// ==========================================
+ema10 = ta.ema(close, 10)
+ema20 = ta.ema(close, 20)
+plot(ema10, color=color.red, title="EMA 10", linewidth=2)
+plot(ema20, color=color.blue, title="EMA 20", linewidth=2)
+
+rsi2 = ta.rsi(close, 2)
+sma200 = ta.sma(close, 200)
+plot(sma200, color=color.orange, title="SMA 200", linewidth=2)
+
+vwap_val = ta.vwap(hlc3)
+plot(vwap_val, color=color.purple, title="VWAP", linewidth=2)
+
+roc_len = input.int(10, "طول دوره ممنتوم (K)")
+roc_threshold = input.float(0.15, "آستانه ممنتوم طلا (%)")
+momentum_val = ((close - close[roc_len]) / close[roc_len]) * 100
+
+// ==========================================
+// 3. شرایط ورود
+// ==========================================
+var bool long_condition = false
+var bool short_condition = false
+
+if strategy_type == "1. EMA 10/20 Scalp (Al Brooks)"
+    long_condition := (ema10 > ema20) and (low[1] <= ema10[1] or low <= ema10) and (close > ema10)
+    short_condition := (ema10 < ema20) and (high[1] >= ema10[1] or high >= ema10) and (close < ema10)
+
+else if strategy_type == "2. RSI(2) Connors Pullback"
+    long_condition := (close > sma200) and (rsi2 < 10)
+    short_condition := (close < sma200) and (rsi2 > 90)
+
+else if strategy_type == "3. VWAP + EMA Strategy"
+    long_condition := ta.crossover(close, vwap_val) and (close > ema20)
+    short_condition := ta.crossunder(close, vwap_val) and (close < ema20)
+
+else if strategy_type == "4. Momentum (ROC) Breakout"
+    long_condition := (momentum_val > roc_threshold) and (close > ema20)
+    short_condition := (momentum_val < -roc_threshold) and (close < ema20)
+
+// ==========================================
+// 4. اجرای معاملات و SL/TP بر پایه ATR
+// ==========================================
+if long_condition and strategy.position_size == 0
+    long_sl = close - (atr_val * sl_multiplier)
+    long_tp = close + (atr_val * sl_multiplier * tp_multiplier)
+    strategy.entry("Buy Entry", strategy.long)
+    strategy.exit("TP/SL Long", "Buy Entry", stop=long_sl, limit=long_tp)
+
+if short_condition and strategy.position_size == 0
+    short_sl = close + (atr_val * sl_multiplier)
+    short_tp = close - (atr_val * sl_multiplier * tp_multiplier)
+    strategy.entry("Sell Entry", strategy.short)
+    strategy.exit("TP/SL Short", "Sell Entry", stop=short_sl, limit=short_tp)
