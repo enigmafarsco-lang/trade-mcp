@@ -82,10 +82,11 @@ class ScalpOpts:
 
     one_per_leg: bool = True  # یک معامله در هر پای رنگی؛ تا تقاطع بعدی ورود جدید نیست
     gap_avg_bars: int = 5  # فاصله به «طور متوسط» سنجیده می‌شود: میانگین فاصلهٔ این تعداد کندل (1 = بدون میانگین)
-    gap_rising: bool = True  # میانگین فاصله در لحظهٔ ورود باید نسبت به gap_avg_bars کندل قبل بیشتر شده باشد
+    gap_rising: bool = False  # (قدیمی) میانگین فاصله باید نسبت به gap_avg_bars کندل قبل بیشتر شده باشد
+    gap_above_avg: bool = True  # قاعدهٔ کاربر: فاصلهٔ لحظه‌ای باید از میانگینِ خودش (gap_avg_bars) بیشتر شده باشد
     clear_bars: int = 3  # چند کندل پشت‌سرهم (شامل کندل سیگنال) باید خط آبی را قطع نکرده باشند (0 = خاموش)
     require_pullback: bool = False  # شرط «لمس خط قرمز»؛ خاموش = فقط بسته‌شدن کندل در جهت روند کافی است
-    max_dist_abs: float = 2.0  # حداکثر فاصلهٔ بسته‌شدن کندل از EMA10 به دلار («کندل از خط‌ها دور نباشد»؛ 0 = خاموش)
+    max_dist_abs: float = 0.0  # حداکثر فاصلهٔ بسته‌شدن کندل از EMA10 به دلار (0 = خاموش؛ پیش‌فرض خاموش)
     max_dist_atr: float = 0.0  # همان حد به ضریبی از ATR (0 = خاموش)
 
     def key(self) -> str:
@@ -287,12 +288,16 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         arm_thr_at[i] = round(arm_thr, 5)
         floor_at[i] = round(floor_thr, 5)
         gap_meas = gap_smooth[i] if gap_smooth[i] is not None else gap_now
-        if not leg_armed and gap_meas >= arm_thr:
+        # «آن عدد» روی خودِ فاصلهٔ لحظه‌ای سنجیده می‌شود (همان چیزی که روی نمودار دیده می‌شود)
+        if not leg_armed and (gap_now >= arm_thr or gap_meas >= arm_thr):
             leg_armed = True
         armed[i] = leg_armed
         # میانگین فاصله باید در حال زیاد شدن باشد (نه جمع‌شدن خط‌ها)
         gap_up = True
-        if o.gap_rising and o.gap_avg_bars > 1:
+        if o.gap_above_avg and o.gap_avg_bars > 1 and gap_smooth[i] is not None:
+            # قاعدهٔ کاربر: «وقتی فاصلهٔ دو خط نسبت به میانگینش زیاد شد» ⇒ فاصلهٔ لحظه‌ای > میانگین
+            gap_up = gap_now > gap_smooth[i]
+        elif o.gap_rising and o.gap_avg_bars > 1:
             back = i - o.gap_avg_bars
             gap_up = back >= 0 and gap_smooth[back] is not None and gap_meas > gap_smooth[back]
 
@@ -425,6 +430,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         t["gap_at_signal"] = round(gap[i] or 0.0, 5)
         t["gap_smooth_signal"] = round(gap_smooth[i] or 0.0, 5) if gap_smooth[i] is not None else None
         t["gap_atr_at_signal"] = round((gap[i] or 0.0) / a[i], 3) if a[i] else None
+        t["dist_at_signal"] = round(abs(bars[i].close - ef[i]), 3) if ef[i] is not None else None
         t["bars_from_cross"] = from_cross[i]
         t["clear_bars_at_signal"] = clear_run(i, side > 0)
         t["leg"] = leg_of[i]
@@ -645,9 +651,23 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         gap_rising=bool(payload.get("gap_rising", d.gap_rising)),
         clear_bars=int(num("clear_bars", d.clear_bars, 0, 50)),
         require_pullback=bool(payload.get("require_pullback", d.require_pullback)),
+        gap_above_avg=bool(payload.get("gap_above_avg", d.gap_above_avg)),
         max_dist_abs=num("max_dist_abs", d.max_dist_abs, 0.0, 200.0),
         max_dist_atr=num("max_dist_atr", d.max_dist_atr, 0.0, 20.0),
     )
+
+
+def _block_summary(block: Sequence[str]) -> list[dict[str, Any]]:
+    """چرا در کندل‌های این اجرا ورودی نیامد: شمارش دلیل‌ها (برای شفافیت، نه انتخاب پارامتر)."""
+    counts: dict[str, int] = {}
+    total = 0
+    for why in block:
+        if not why:
+            continue
+        counts[why] = counts.get(why, 0) + 1
+        total += 1
+    return [{"key": k, "bars": v, "share": round(v / total * 100, 1) if total else 0.0}
+            for k, v in sorted(counts.items(), key=lambda kv: -kv[1])]
 
 
 def _r(x: float | None, nd: int = 5) -> float | None:
@@ -739,6 +759,7 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         "sum_slow": win(res["sum_slow"]),
         "signals": sig_rows,
         "reason": res["block"][start:end],
+        "block_reasons": _block_summary(res["block"]),
         "arm_thr": [_r(v, 3) for v in res["arm_thr"][start:end]],
         "floor": [_r(v, 3) for v in res["floor"][start:end]],
         "gap": win(res["gap"]),
@@ -778,6 +799,7 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts) -> di
             "sl": t["sl"],
             "tp": t["tp"],
             "gap": t.get("gap_at_signal"),
+            "dist": t.get("dist_at_signal"),
             "gap_atr": t.get("gap_atr_at_signal"),
             "bars_from_cross": t.get("bars_from_cross"),
             "clear_bars": t.get("clear_bars_at_signal"),

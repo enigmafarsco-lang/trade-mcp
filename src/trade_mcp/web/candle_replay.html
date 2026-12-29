@@ -5,7 +5,8 @@
 <title>بازپخش آفلاین معاملات کندلی · طلا Alpari</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--panel:#111a2e;--panel2:#152039;--line:#263550;--muted:#92a3be;--text:#e5edf9;--green:#27d5a0;--red:#ff667f;--gold:#f5c451;--blue:#7aa2ff}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0,#182745 0,transparent 38%),var(--bg);color:var(--text);font-family:Tahoma,"Segoe UI",sans-serif;font-size:14px}button,input,select{font:inherit}button{border:1px solid var(--line);border-radius:9px;background:#1b2943;color:var(--text);padding:9px 13px;cursor:pointer}button:hover{border-color:var(--blue);background:#223453}button.primary{background:#3565d4;border-color:#4b7df4;font-weight:700}button:disabled{opacity:.5;cursor:wait}.wrap{max-width:1500px;margin:auto;padding:20px}.header{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:14px}.brand h1{font-size:22px;margin:0 0 5px}.brand p{margin:0;color:var(--muted)}.badge{display:inline-flex;gap:7px;align-items:center;padding:7px 10px;border:1px solid #713a42;background:#301b2b;color:#ffc3c8;border-radius:999px;font-size:12px;white-space:nowrap}.notice{padding:11px 14px;background:#2b2519;border:1px solid #6a5120;border-radius:10px;color:#f5d98f;margin-bottom:14px;line-height:1.8}.grid{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:14px;align-items:start}.panel{background:linear-gradient(160deg,rgba(20,31,53,.98),rgba(14,22,39,.98));border:1px solid var(--line);border-radius:13px;padding:15px;box-shadow:0 12px 30px #0002;min-width:0;overflow:hidden}.panel h2{font-size:15px;margin:0 0 13px}.controls{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;min-width:0}.workspace{align-content:start;min-width:0}.group{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.group:first-of-type{border-top:0;padding-top:0;margin-top:0}.group-title{font-size:12px;color:#b7c7e0;margin-bottom:8px;font-weight:700}.field{display:grid;grid-template-columns:1fr 115px;align-items:center;gap:9px;margin:8px 0;color:#c4d0e2}.field small{display:block;color:var(--muted);font-size:10px;margin-top:3px;line-height:1.5}.field input,.field select{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-pair{display:grid;grid-template-columns:1fr 108px 1fr 108px;align-items:center;gap:8px;margin:8px 0;color:#c4d0e2}.field-pair input{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-chk{grid-template-columns:auto 1fr 115px}.field-chk input[type=checkbox]{width:auto}.field-gate{grid-template-columns:auto 1fr 92px 1fr 92px}.filebox{border:1px dashed #46618d;border-radius:10px;padding:13px;background:#0e1729}.filebox input{width:100%;font-size:12px}.subtle{color:var(--muted);font-size:11px;line-height:1.7}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.status{margin-top:9px;font-size:12px;color:var(--muted);line-height:1.7}.state-error{color:#ff9aa8}.state-ok{color:var(--green)}.workspace{display:grid;gap:14px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.toolbar select{padding:8px;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:8px}.chart-wrap{height:460px;position:relative;border:1px solid #23314a;border-radius:10px;background:#0b1221;overflow:hidden;margin-top:12px}canvas{width:100%;height:100%;display:block}.readout{min-height:20px;color:#aec1df;font:12px ui-monospace,monospace;margin-top:7px;direction:ltr;text-align:left}.chart-help{font-size:10px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(5,minmax(100px,1fr));gap:9px;margin-top:12px}.card{background:#0c1425;border:1px solid #23314a;border-radius:9px;padding:10px}.card span{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}.card b{font:600 17px ui-monospace,monospace;direction:ltr;display:block;text-align:left}.table-wrap{overflow:auto;max-height:360px;border:1px solid #23314a;border-radius:9px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;border-bottom:1px solid #22304a;white-space:nowrap;text-align:right}th{position:sticky;top:0;background:#16223b;color:#afc3e2;z-index:1}tbody tr{cursor:pointer}tbody tr:hover{background:#1b2942}.selected{background:#203252!important}.positive{color:var(--green)}.negative{color:var(--red)}.empty{padding:30px;text-align:center;color:var(--muted);line-height:1.8}.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}.trade-inspector{min-height:132px;white-space:pre-wrap;line-height:1.8;color:#c7d5e9;background:#0c1425;border-radius:9px;padding:12px;font:12px/1.9 ui-monospace,monospace;direction:ltr;text-align:left}.legend{display:flex;gap:15px;flex-wrap:wrap;color:#aebdd3;font-size:11px;margin-top:8px}.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:5px}.hourly{height:125px;display:grid;grid-template-columns:repeat(24,1fr);gap:5px;align-items:end;padding:10px 4px 0;border-bottom:1px solid var(--line);margin:8px 0}.hour-cell{height:100%;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:4px;min-width:0}.hour-cell b{font:10px ui-monospace,monospace;color:#bdcbe0}.hour-bar{width:min(22px,80%);min-height:2px;background:linear-gradient(0deg,#4168d0,#27d5a0);border-radius:4px 4px 0 0}.hour-cell small{color:var(--muted);font-size:9px;direction:ltr}@media(max-width:600px){.hourly{gap:2px}.hour-cell small{font-size:8px}}.footer{margin-top:14px;color:#71829d;font-size:10px;line-height:1.8}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0,#182745 0,transparent 38%),var(--bg);color:var(--text);font-family:Tahoma,"Segoe UI",sans-serif;font-size:14px}button,input,select{font:inherit}button{border:1px solid var(--line);border-radius:9px;background:#1b2943;color:var(--text);padding:9px 13px;cursor:pointer}button:hover{border-color:var(--blue);background:#223453}button.primary{background:#3565d4;border-color:#4b7df4;font-weight:700}button:disabled{opacity:.5;cursor:wait}.wrap{max-width:1500px;margin:auto;padding:20px}.header{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:14px}.brand h1{font-size:22px;margin:0 0 5px}.brand p{margin:0;color:var(--muted)}.badge{display:inline-flex;gap:7px;align-items:center;padding:7px 10px;border:1px solid #713a42;background:#301b2b;color:#ffc3c8;border-radius:999px;font-size:12px;white-space:nowrap}.notice{padding:11px 14px;background:#2b2519;border:1px solid #6a5120;border-radius:10px;color:#f5d98f;margin-bottom:14px;line-height:1.8}.grid{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:14px;align-items:start}.panel{background:linear-gradient(160deg,rgba(20,31,53,.98),rgba(14,22,39,.98));border:1px solid var(--line);border-radius:13px;padding:15px;box-shadow:0 12px 30px #0002;min-width:0;overflow:hidden}.panel h2{font-size:15px;margin:0 0 13px}.controls{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;min-width:0}.workspace{align-content:start;min-width:0}.group{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.group:first-of-type{border-top:0;padding-top:0;margin-top:0}.group-title{font-size:12px;color:#b7c7e0;margin-bottom:8px;font-weight:700}.field{display:grid;grid-template-columns:1fr 115px;align-items:center;gap:9px;margin:8px 0;color:#c4d0e2}.field small{display:block;color:var(--muted);font-size:10px;margin-top:3px;line-height:1.5}.field input,.field select{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-pair{display:grid;grid-template-columns:1fr 108px 1fr 108px;align-items:center;gap:8px;margin:8px 0;color:#c4d0e2}.field-pair input{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-chk{grid-template-columns:auto 1fr 115px}.field-chk input[type=checkbox]{width:auto}.field-gate{grid-template-columns:auto 1fr 92px 1fr 92px}.filebox{border:1px dashed #46618d;border-radius:10px;padding:13px;background:#0e1729}.filebox input{width:100%;font-size:12px}.subtle{color:var(--muted);font-size:11px;line-height:1.7}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.status{margin-top:9px;font-size:12px;color:var(--muted);line-height:1.7}.state-error{color:#ff9aa8}.state-ok{color:var(--green)}.workspace{display:grid;gap:14px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.toolbar select{padding:8px;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:8px}.chart-wrap{height:460px;position:relative;border:1px solid #23314a;border-radius:10px;background:#0b1221;overflow:hidden;margin-top:12px}canvas{width:100%;height:100%;display:block}.readout{min-height:20px;color:#aec1df;font:12px ui-monospace,monospace;margin-top:7px;direction:ltr;text-align:left}.chart-help{font-size:10px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(5,minmax(100px,1fr));gap:9px;margin-top:12px}.card{background:#0c1425;border:1px solid #23314a;border-radius:9px;padding:10px}.card span{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}.card b{font:600 17px ui-monospace,monospace;direction:ltr;display:block;text-align:left}.table-wrap{overflow:auto;max-width:none;border:1px solid #23314a;border-radius:9px}
+.table-wrap>table{min-width:max-content}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;border-bottom:1px solid #22304a;white-space:nowrap;text-align:right}th{position:sticky;top:0;background:#16223b;color:#afc3e2;z-index:1}tbody tr{cursor:pointer}tbody tr:hover{background:#1b2942}.selected{background:#203252!important}.positive{color:var(--green)}.negative{color:var(--red)}.empty{padding:30px;text-align:center;color:var(--muted);line-height:1.8}.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}.trade-inspector{min-height:132px;white-space:pre-wrap;line-height:1.8;color:#c7d5e9;background:#0c1425;border-radius:9px;padding:12px;font:12px/1.9 ui-monospace,monospace;direction:ltr;text-align:left}.legend{display:flex;gap:15px;flex-wrap:wrap;color:#aebdd3;font-size:11px;margin-top:8px}.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:5px}.hourly{height:125px;display:grid;grid-template-columns:repeat(24,1fr);gap:5px;align-items:end;padding:10px 4px 0;border-bottom:1px solid var(--line);margin:8px 0}.hour-cell{height:100%;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:4px;min-width:0}.hour-cell b{font:10px ui-monospace,monospace;color:#bdcbe0}.hour-bar{width:min(22px,80%);min-height:2px;background:linear-gradient(0deg,#4168d0,#27d5a0);border-radius:4px 4px 0 0}.hour-cell small{color:var(--muted);font-size:9px;direction:ltr}@media(max-width:600px){.hourly{gap:2px}.hour-cell small{font-size:8px}}.footer{margin-top:14px;color:#71829d;font-size:10px;line-height:1.8}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 8px}.tab-btn{flex:1;padding:9px 4px;font-size:13px;font-weight:700}.tab-btn.active{background:#3565d4;border-color:#4b7df4}
 .tab-pane{display:none}.tab-pane.active{display:block}
 .big .field{grid-template-columns:1fr 118px;font-size:15px}.big .field-pair{grid-template-columns:1fr 112px 1fr 112px;font-size:14px}.big .field-chk{grid-template-columns:auto 1fr 112px}.big .field-gate{grid-template-columns:auto 1fr 96px 1fr 96px}.big .field small{font-size:12px}.big .field input,.big .field select{font-size:16px;padding:9px 8px}.big .group-title{font-size:14px}.big .subtle{font-size:13px}
@@ -32,7 +33,9 @@ body.scalp-mode main.workspace>section:not(#scalpWs):not(#chartSec){display:none
 /* در حالت اسکالپ فقط موتور اسکالپ زنده است: بقیهٔ تب‌ها و پنل‌ها پنهان می‌شوند */
 body.scalp-mode .tabs .tab-btn[data-tab]:not([data-tab="paneScalp"]):not([data-tab="paneHelp"]){display:none}
 body.scalp-mode .tab-pane:not(#paneScalp):not(#paneHelp){display:none!important}
-.sc-cards{grid-template-columns:repeat(8,minmax(90px,1fr))}
+.sc-cards{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+#scTrades td,#scTrades th{white-space:nowrap}
+#scTrades{overflow-x:auto}
 .sc-pos{color:#4ade80}.sc-neg{color:#ff6b7a}
 </style>
 </head>
@@ -71,14 +74,14 @@ body.scalp-mode .tab-pane:not(#paneScalp):not(#paneHelp){display:none!important}
           <label class="field"><span>MA2 · EMA کند (آبی)</span><input id="scEmaSlow" type="number" min="2" step="1" value="20"></label>
           <label class="field"><span>روش ورود</span><select id="scEntry"><option value="gap_pullback" selected>فاصله + پولبک (قانون تصاویر)</option><option value="pullback">فقط پولبک (نسخهٔ قدیمی)</option><option value="widen">فقط باز شدن فاصله (نسخهٔ قدیمی)</option></select></label>
           <label class="field"><span>لمس پولبک (با قاعدهٔ کندل‌های پاک فقط EMA10 معنا دارد)</span><select id="scTouch"><option value="fast" selected>به EMA10 (سریع · قرمز)</option><option value="slow">به EMA20 (کند · آبی)</option></select></label>
-          <label class="field"><span>حداکثر فاصلهٔ بسته‌شدن کندل از خط قرمز (دلار · ۰ = خاموش) — «کندل از خط‌ها دور نباشد»</span><input id="scMaxDist" type="number" min="0" step="0.1" value="2.0"></label>
+          <label class="field"><span>حداکثر فاصلهٔ بسته‌شدن کندل از خط قرمز (دلار · ۰ = خاموش) — فقط اگر بخواهید ورودهای خیلی دور از خط حذف شوند</span><input id="scMaxDist" type="number" min="0" step="0.1" value="0"></label>
           <label class="field field-chk"><span>شرط پولبک (لمس خط قرمز) · <b>فعلاً خاموش</b> — خاموش یعنی فقط بسته‌شدن کندل در جهت روند کافی است</span><input id="scPull" type="checkbox"></label>
           <label class="field"><span>تعداد پولبک در هر پای (۲ = High 2 · فقط وقتی شرط پولبک روشن است)</span><input id="scPb" type="number" min="1" max="5" step="1" value="1"></label>
           <label class="field"><span>«آن عدد»: میانگین فاصله بعد از تقاطع باید از این بیشتر شود (دلار · 0 = خاموش)</span><input id="scGapAbs" type="number" min="0" step="0.1" value="1.2"></label>
           <label class="field"><span>همان آستانه به ضریبی از ATR (۰ = خاموش؛ اگر روشن باشد سخت‌گیرانه‌ترش اعمال می‌شود)</span><input id="scGapAtr" type="number" min="0" step="0.05" value="0"></label>
           <label class="field"><span>کف فاصلهٔ لحظه‌ای در کندل ورود (دلار · 0 = خاموش) — زیر این عدد ورود نمی‌شود</span><input id="scMinGapAbs" type="number" min="0" step="0.1" value="1.0"></label>
           <label class="field"><span>فاصله «به طور متوسط» سنجیده شود روی چند کندل</span><input id="scGapAvg" type="number" min="1" step="1" value="5"></label>
-          <label class="field field-chk"><span>میانگین فاصله باید در لحظهٔ ورود زیاد شده باشد (نه در حال جمع‌شدن)</span><input id="scGapUp" type="checkbox" checked></label>
+          <label class="field field-chk"><span>فاصلهٔ لحظه‌ای باید از میانگینش بیشتر شده باشد («نسبت به میانگینش زیاد شد»)</span><input id="scGapUp" type="checkbox" checked></label>
           <label class="field"><span>حداقل کندل‌های پشت‌سرهم که خط آبی را قطع نکرده‌اند (شامل کندل ورود)</span><input id="scClear" type="number" min="0" step="1" value="3"></label>
           <label class="field field-chk"><span>یک معامله در هر پای رنگی (تا تقاطع بعدی ورود جدید نباشد)</span><input id="scOneLeg" type="checkbox" checked></label>
           <label class="field"><span>فیلتر درهم‌تنیدگی (× ATR)</span><input id="scTangle" type="number" min="0" step="0.01" value="0.1"></label>
@@ -497,11 +500,14 @@ body.scalp-mode .tab-pane:not(#paneScalp):not(#paneHelp){display:none!important}
         <h2>موتور اسکالپ EMA10 / EMA20 · M2 · نتایج، جدول‌ها و گزارش</h2>
         <div id="scDataRange" class="subtle" style="direction:ltr;text-align:right;font-size:12px;margin:-6px 0 8px">دادهٔ همین اجرا: —</div>
         <div id="scCards" class="cards"></div>
+        <h2 style="margin-top:12px">معامله‌ها · روی ردیف کلیک کن تا روی نمودار برود</h2>
+        <div id="scTrades" class="table-wrap"><div class="empty">—</div></div>
         <div class="split" style="margin-top:12px">
-          <div><h2>معامله‌ها · روی ردیف کلیک کن تا روی نمودار برود</h2><div id="scTrades" class="table-wrap" style="max-height:380px"><div class="empty">—</div></div></div>
-          <div><h2>گزارش و خلاصه</h2><div id="scReport" class="trade-inspector">—</div>
-            <h2 style="margin-top:12px">ساعت UTC</h2><div id="scHour" class="table-wrap" style="max-height:200px"><div class="empty">—</div></div>
-            <h2 style="margin-top:12px">دلیل خروج و سمت</h2><div id="scReason" class="table-wrap" style="max-height:160px"><div class="empty">—</div></div>
+          <div><h2>گزارش و خلاصه</h2><div id="scReport" class="trade-inspector">—</div></div>
+          <div>
+            <h2>چرا در کندل‌ها ورود نشد (کل اجرا)</h2><div id="scBlock" class="table-wrap"><div class="empty">—</div></div>
+            <h2 style="margin-top:12px">ساعت UTC</h2><div id="scHour" class="table-wrap"><div class="empty">—</div></div>
+            <h2 style="margin-top:12px">دلیل خروج و سمت</h2><div id="scReason" class="table-wrap"><div class="empty">—</div></div>
           </div>
         </div>
       </section>
@@ -1453,6 +1459,8 @@ async function loadHistorySelection(){
         + (Number(j.mismatched_parts||0)?` · <span style="color:#ff9aa8">${Number(j.mismatched_parts).toLocaleString('en')} فایل نامشان با محتوا نمی‌خواند</span>`:'')
       : '—';
     $('run').disabled=false;$('runReport').disabled=false;
+    // داده عوض شد: نتیجهٔ قبلی موتور اسکالپ (و مارکرهای IN/OUT) مال همین داده نبود
+    try{ if(typeof window.scalpInvalidate==='function') await window.scalpInvalidate(); }catch(_e){}
     try{await autoLoadTicks()}catch(_e){}
     const _rng=(j.from&&j.to)?(' · بازهٔ واقعی تیک‌ها: '+j.from+' تا '+j.to):'';
     const _bad=Number(j.mismatched_parts||0);
@@ -2117,9 +2125,9 @@ function settingsPayload(){
     tangle_atr:num('scTangle',0), tangle_lookback:num('scTangleLb',10),
     min_gap_atr:num('scMinGap',0), cross_lookback:num('scCrossLb',0),
     entry_mode:sVal('scEntry'), gap_abs:num('scGapAbs',1.2), gap_atr:num('scGapAtr',0),
-    min_gap_abs:num('scMinGapAbs',1), require_pullback:Boolean(sVal('scPull')), max_dist_abs:num('scMaxDist',2),
+    min_gap_abs:num('scMinGapAbs',1), require_pullback:Boolean(sVal('scPull')), max_dist_abs:num('scMaxDist',0),
     one_per_leg:Boolean(sVal('scOneLeg')),
-    gap_avg_bars:num('scGapAvg',5), gap_rising:Boolean(sVal('scGapUp')), clear_bars:num('scClear',3),
+    gap_avg_bars:num('scGapAvg',5), gap_above_avg:Boolean(sVal('scGapUp')), gap_rising:false, clear_bars:num('scClear',3),
     sl_atr:num('scSl',2), rr:num('scRr',2), exit_mode:sVal('scExit'),
     spread_mode:sVal('scSpread'), flat_spread:num('scFlat',0.25),
     block_rollover:sVal('scRoll'),
@@ -2222,9 +2230,10 @@ function renderTables(d){
       `<span class="${t.points>=0?'positive':'negative'}">${sign(t.points)}</span>`,
       `<span class="${t.r>=0?'positive':'negative'}">${sign(t.r)}</span>`,
       (t.gap_at_signal==null?'—':fmt(t.gap_at_signal,2)+' ('+fmt(t.gap_atr_at_signal,2)+'×)'),
+      (t.dist_at_signal==null?'—':fmt(t.dist_at_signal,2)),
       (t.bars_from_cross==null?'—':t.bars_from_cross),(t.clear_bars_at_signal==null?'—':t.clear_bars_at_signal),t.reason,t.bars]})).reverse();
   $sc('scTrades').innerHTML=rows.length?
-    '<table><thead><tr><th>#</th><th>سمت</th><th>ورود UTC</th><th>قیمت ورود</th><th>خروج UTC</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>کندل از تقاطع</th><th>کندل پاک</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
+    '<table><thead><tr><th>#</th><th>سمت</th><th>ورود UTC</th><th>قیمت ورود</th><th>خروج UTC</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>فاصلهٔ کندل از خط قرمز ($)</th><th>کندل از تقاطع</th><th>کندل پاک</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
     rows.map(x=>`<tr data-idx="${x.idx}" class="${SC.sel===x.idx?'selected':''}"><td>${x.idx+1}</td>`+x.row.map(c=>`<td>${c}</td>`).join('')+'</tr>').join('')+'</tbody></table>'
     :'<div class="empty">هیچ معامله‌ای با این تنظیمات نیست.</div>';
   document.querySelectorAll('#scTrades tbody tr').forEach(tr=>tr.onclick=()=>{
@@ -2310,35 +2319,57 @@ function scReasonFa(k){
 }
 function scalpGapHover(){
   const d=SC.data,C=d&&d.chart;if(!C||!scalpOn()||!hover||!chartBars.length)return;
-  const W=canvas.clientWidth,H=canvas.clientHeight,L=8,R=72,T=14,B=27,pw=W-L-R;
-  const s=view.start,n=view.count;const idx=Math.round(s+(hover.x-L)/pw*n-.5);
-  if(idx<s||idx>=s+n||idx>=chartBars.length)return;
+  const W=canvas.clientWidth,H=canvas.clientHeight,L=8,R=72,T=14,B=27,pw=Math.max(1,W-L-R);
+  const s0=view.start,n=view.count;
+  const idx=Math.round(s0+(hover.x-L)/pw*n-.5);
+  if(idx<s0||idx>=s0+n||idx>=chartBars.length)return;
   const f=C.ema_fast[idx],sl=C.ema_slow[idx];if(f==null||sl==null)return;
-  const k=idx-(d.window?d.window.start:0);
-  const at=(arr)=>Array.isArray(arr)&&k>=0&&k<arr.length?arr[k]:null;
-  const gap=Math.abs(f-sl),gapAvg=at(d.gap_smooth),armThr=at(d.arm_thr),floorThr=at(d.floor);
-  const armed=at(d.armed),reason=at(d.reason);
-  const avgN=(d.settings&&d.settings.gap_avg_bars)||5,clearNeed=(d.settings&&d.settings.clear_bars)||0;
+  const st=d.settings||{};
+  const avgN=Math.max(1,Math.round(Number(st.gap_avg_bars)||5));
+  const gap=Math.abs(f-sl);
+  // میانگین فاصله را از همان EMAهای همین نمودار حساب می‌کنیم (نه از آرایهٔ پنجره، تا هیچ‌وقت خالی نباشد)
+  const meanGap=(from,to)=>{let sum=0,cnt=0;for(let j=Math.max(0,from);j<=to;j++){const a=C.ema_fast[j],b2=C.ema_slow[j];
+    if(a!=null&&b2!=null){sum+=Math.abs(a-b2);cnt++}}return cnt?sum/cnt:null};
+  const avg=meanGap(idx-avgN+1,idx);
+  const prev=meanGap(idx-2*avgN+1,idx-avgN);
+  const thr=Math.max(0,Number(st.gap_abs)||0);
+  const fl=Math.max(0,Number(st.min_gap_abs)||0);
+  const maxDist=Math.max(0,Number(st.max_dist_abs)||0);
+  const clearNeed=Math.max(0,Math.round(Number(st.clear_bars)||0));
   const up=f>=sl;
-  let clean=0;for(let j=idx;j>=0&&j>idx-50;j--){const bb=chartBars[j],ss=C.ema_slow[j];if(ss==null)break;
+  let clean=0;for(let j=idx;j>=0&&j>idx-400;j--){const bb=chartBars[j],ss=C.ema_slow[j];if(ss==null)break;
     if(up?bb[3]>ss:bb[2]<ss)clean++;else break}
-  const x=L+(idx-s+.5)*pw/n;
+  const bar=chartBars[idx];
+  const dist=Math.abs(bar[4]-f);
+  const closeOK=up?(bar[4]>f&&bar[4]>sl&&bar[4]>bar[1]):(bar[4]<f&&bar[4]<sl&&bar[4]<bar[1]);
+  const armed=(avg!=null&&avg>=thr)||(Array.isArray(C.armed)?!!C.armed[idx]:false);
+  const rising=(prev!=null&&avg!=null&&avg>prev);
+  const entryHere=chartTrades.find(t=>Number(t.candle_ts)===Number(bar[0]));
+  // زنجیرهٔ شرط‌ها: اولین شرطی که رد می‌شود، دلیل نبودِ ورود در همین کندل است
+  let why,tone='#e5edf9';
+  if(entryHere){why='ورود همین کندل ثبت شده است ('+(entryHere.side==='buy'?'خرید':'فروش')+' · سیگنال در کندل قبل)';tone='#27d5a0'}
+  else if(avg==null){why='برای میانگین فاصله دادهٔ کافی نداریم'}
+  else if(thr>0&&avg<thr){why='میانگین فاصله به «آن عدد» نرسیده: '+avg.toFixed(2)+' < '+thr}
+  else if(st.gap_above_avg!==false&&avg!=null&&gap<=avg){why='فاصلهٔ لحظه‌ای از میانگینش بیشتر نشده: '+gap.toFixed(2)+' ≤ '+avg.toFixed(2)+' (میانگین '+avgN+' کندل)'}
+  else if(fl>0&&gap<fl){why='فاصلهٔ لحظه‌ای زیر کف است: '+gap.toFixed(2)+' < '+fl}
+  else if(clearNeed>0&&clean<clearNeed){why='کندل‌های پاک کافی نیست: '+clean+' از '+clearNeed}
+  else if(maxDist>0&&dist>maxDist){why='کندل از خط قرمز دور است: '+dist.toFixed(2)+' > '+maxDist}
+  else if(!closeOK){why='کندل در جهت روند بسته نشده (بدنه/بسته‌شدن برخلاف رنگ)'}
+  else {why='همهٔ شرط‌ها آماده است؛ اگر ورود نیامده چون در این پای رنگی قبلاً معامله شده یا کندل قبلی سیگنال بوده';tone='#f5c451'}
+  const x=L+(idx-s0+.5)*pw/n;
   ctx.save();ctx.strokeStyle='#ffffff';ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(x,T);ctx.lineTo(x,H-B);ctx.stroke();ctx.setLineDash([]);
-  const mom=(()=>{const b2=at(d.gap_smooth);const back=k-avgN;const arr=d.gap_smooth;
-    if(b2==null||!Array.isArray(arr)||back<0||arr[back]==null)return null;return b2-arr[back]})();
   const lines=[
-    `EMA10−EMA20 (لحظه‌ای): ${gap.toFixed(3)}`,
-    `میانگین فاصله (${avgN} کندل): ${gapAvg==null?'—':gapAvg.toFixed(3)}   آستانهٔ مسلح‌شدن: ${armThr==null?'—':armThr.toFixed(2)}`,
-    `کف فاصلهٔ ورود: ${floorThr==null?'—':floorThr.toFixed(2)}   => ${armed?'مسلح':'مسلح نشده'}`,
-    `جهت: ${up?'قرمز بالای آبی (خرید)':'قرمز زیر آبی (فروش)'}   تغییر میانگین: ${mom==null?'—':(mom>=0?'+':'')+mom.toFixed(3)}`,
-    `کندل‌های پاک پشت‌سرهم: ${clean}${clearNeed?` (لازم: ${clearNeed})`:''}`,
-    `وضعیت این کندل: ${scReasonFa(reason)}`,
-  ].filter(Boolean);
+    `EMA10−EMA20 (لحظه‌ای): ${gap.toFixed(3)}   (${up?'قرمز بالای آبی ⇒ خرید':'قرمز زیر آبی ⇒ فروش'})`,
+    `میانگین فاصله (${avgN} کندل): ${avg==null?'—':avg.toFixed(3)}   آستانه: ${thr>0?thr.toFixed(2):'خاموش'}${thr>0?(avg!=null&&avg>=thr?' ✓':' ✗'):''}`,
+    `کف فاصلهٔ ورود: ${fl>0?fl.toFixed(2):'خاموش'}${fl>0?(gap>=fl?' ✓':' ✗'):''}   لحظه‌ای − میانگین: ${avg==null?'—':(gap-avg>=0?'+':'')+(gap-avg).toFixed(3)}`,
+    `کندل‌های پاک پشت‌سرهم: ${clean}${clearNeed?` (لازم: ${clearNeed}${clean>=clearNeed?' ✓':' ✗'})`:''}   فاصلهٔ کندل از خط قرمز: ${dist.toFixed(3)}${maxDist?` (سقف ${maxDist}${dist<=maxDist?' ✓':' ✗'})`:''}`,
+    `وضعیت: ${armed?'مسلح':'مسلح نشده'}   دلیل: ${why}`,
+  ];
   ctx.font='11px ui-monospace,monospace';ctx.direction='rtl';ctx.textAlign='right';
   const w=Math.max(...lines.map(t=>ctx.measureText(t).width))+16,hh=lines.length*16+8;
   let bx0=x+10;if(bx0+w>W-R)bx0=x-w-10;if(bx0<L)bx0=L;
   ctx.fillStyle='#0b1526ee';ctx.strokeStyle='#ffffff55';ctx.fillRect(bx0,T+4,w,hh);ctx.strokeRect(bx0,T+4,w,hh);
-  ctx.fillStyle='#ffffff';lines.forEach((t,i)=>ctx.fillText(t,bx0+w-8,T+19+i*16));
+  lines.forEach((t,i)=>{ctx.fillStyle=i===lines.length-1?tone:'#ffffff';ctx.fillText(t,bx0+w-8,T+19+i*16)});
   ctx.direction='ltr';ctx.restore();
 }
 
@@ -2407,8 +2438,16 @@ function lockOthers(){
   const pk=$sc('pickSection');if(pk&&pk.style.display!=='block')pk.style.display='block';
 }
 
+function scalpInvalidate(){
+  SC.data=null;SC.total=0;SC.sel=null;
+  try{resultData=null;chartTrades=[];selectedTrade=null;if(typeof render==='function')render()}catch(_e){}
+  const st=$sc('scStatus');if(st)st.textContent='دادهٔ بارگذاری‌شده عوض شد — در حال اجرای موتور روی دادهٔ جدید…';
+  return scRun({start:-1}).catch(()=>{});
+}
+
 function bindUI(){
-  window.scalpRun=scRun;  // دکمهٔ «معامله» در حالت اسکالپ همین را صدا می‌زند
+  window.scalpRun=scRun;          // دکمهٔ «معامله» در حالت اسکالپ همین را صدا می‌زند
+  window.scalpInvalidate=scalpInvalidate;  // بارگذاری دادهٔ جدید نتیجهٔ قبلی را پاک و دوباره اجرا می‌کند
   $sc('scRun').onclick=()=>{SC.pos=parseInt($sc('scPos').value,10);scRun()};
   $sc('scPos').onchange=()=>{SC.pos=parseInt($sc('scPos').value,10);scRun()};
   $sc('scCount').onchange=()=>{SC.pos=100;scRun({start:-1})};

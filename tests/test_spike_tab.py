@@ -189,9 +189,11 @@ def test_scalp_gap_hover_explains_each_candle():
     """تولتیپ کندل باید فاصله، آستانه، کف و دلیل ورود/عدم‌ورود همان کندل را نشان دهد."""
     start = HTML.index("function scalpGapHover(")
     hover = HTML[start:HTML.index("function scalpTickOverlay(")]
-    for needle in ("d.gap_smooth", "d.arm_thr", "d.floor", "d.armed", "d.reason", "clearNeed",
-                   "scReasonFa(reason)", "ctx.direction='rtl'"):
+    # تولتیپ باید میانگین/آستانه/کف را از EMAهای همین نمودار حساب کند تا با پنجرهٔ کهنه «—» نشود
+    for needle in ("meanGap", "avgN", "clearNeed", "maxDist", "دلیل: ", "آستانه:", "کف فاصلهٔ ورود:",
+                   "ctx.direction='rtl'"):
         assert needle in hover, needle
+    assert "at(d.gap_smooth)" not in hover and "at(d.arm_thr)" not in hover and "at(d.floor)" not in hover
     reason_fn = HTML[HTML.index("function scReasonFa("):HTML.index("function scReasonFa(") + 900]
     for code in ("not_armed", "gap_falling", "gap_small", "tangled", "leg_done", "cut_lines",
                  "no_pullback", "signal"):
@@ -217,7 +219,7 @@ def test_pullback_condition_is_a_switch_and_off_by_default():
     assert "type=\"checkbox\"" in tag and "checked" not in tag
     payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 2500]
     assert "require_pullback:Boolean(sVal('scPull'))" in payload
-    assert 'id="scMaxDist"' in HTML and "max_dist_abs:num('scMaxDist',2)" in payload
+    assert 'id="scMaxDist"' in HTML and "max_dist_abs:num('scMaxDist',0)" in payload
     reason_fn = HTML[HTML.index("function scReasonFa("):HTML.index("function scReasonFa(") + 1200]
     assert "no_close" in reason_fn and "far_from_line" in reason_fn
 
@@ -230,3 +232,13 @@ def test_workspace_shows_the_real_data_range_of_the_run():
     hist = HTML[HTML.index("async function loadHistorySelection("):HTML.index("$('historyLoad').onclick")]
     assert "mismatched_parts" in hist and "بازهٔ واقعی تیک‌ها" in hist
     assert "_utcShort" in HTML
+
+
+def test_loading_new_data_invalidates_the_old_scalp_run():
+    """باگ: بعد از بارگذاری دادهٔ جدید، نتیجه و مارکرهای IN/OUT اجرای قبلی روی نمودار می‌ماند و تولتیپ خالی می‌شود."""
+    assert "window.scalpInvalidate=scalpInvalidate" in HTML
+    hist = HTML[HTML.index("async function loadHistorySelection("):HTML.index("$('historyLoad').onclick")]
+    assert "scalpInvalidate" in hist
+    inv = HTML[HTML.index("function scalpInvalidate("):HTML.index("function bindUI(")]
+    assert "SC.data=null" in inv and "scRun(" in inv
+    assert "chartTrades=[]" in inv

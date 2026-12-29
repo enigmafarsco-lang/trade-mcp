@@ -278,8 +278,9 @@ def test_entry_candles_never_cut_the_slow_line():
 def test_clear_bars_removes_cutting_entries():
     """بدون این قاعده ورودهایی هست که کندل سیگنالشان خط آبی را قطع کرده؛ با آن باید صفر شود."""
     bars = _walk(80)
-    base = dict(seconds=120, gap_atr=0.5, gap_abs=0.0, min_gap_atr=0.0, min_gap_abs=0.0,
-                tangle_atr=0.0, block_rollover=False, require_pullback=True)
+    base = dict(seconds=120, gap_atr=0.0, gap_abs=0.0, min_gap_atr=0.0, min_gap_abs=0.0,
+                tangle_atr=0.0, block_rollover=False, require_pullback=True,
+                gap_above_avg=False, gap_rising=False)
     off = sm.run_scalp(bars, sm.ScalpOpts(**base, clear_bars=0))
     es = off["ema_slow"]
     bad = [t for t in off["trades"]
@@ -391,7 +392,7 @@ def test_reason_marks_falling_average_even_with_wide_gap():
     bars = _walk(97)
     o = sm.ScalpOpts(seconds=120, gap_atr=0.0, gap_abs=0.4, min_gap_abs=0.3, min_gap_atr=0.0,
                      tangle_atr=0.0, block_rollover=False, clear_bars=0, gap_avg_bars=5,
-                     gap_rising=True)
+                     gap_rising=True, gap_above_avg=False)
     r = sm.run_scalp(bars, o)
     falling = [i for i, why in enumerate(r["block"]) if why == "gap_falling"]
     assert falling, "داده باید کندل با میانگین فاصلهٔ نزولی داشته باشد"
@@ -435,10 +436,11 @@ def test_reason_says_no_close_when_the_candle_does_not_close_in_trend_direction(
 
 def test_entry_candle_is_never_far_from_the_red_line():
     """«کندل ورود از خط‌ها دور نباشد»: فاصلهٔ بسته‌شدن کندل سیگنال از EMA10 سقف دارد."""
-    assert sm.ScalpOpts().max_dist_abs == 2.0
+    assert sm.ScalpOpts().max_dist_abs == 0.0  # پیش‌فرض خاموش؛ سقف اختیاری است
     bars = _walk(103)
-    o = sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=2,
-                     gap_abs=0.5, min_gap_abs=0.4, max_dist_abs=1.5)
+    o = sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=0,
+                     one_per_leg=False, gap_abs=0.0, min_gap_abs=0.0,
+                     gap_above_avg=False, gap_rising=False, max_dist_abs=1.5)
     r = sm.run_scalp(bars, o)
     ef = r["ema_fast"]
     assert r["trades"]
@@ -448,5 +450,23 @@ def test_entry_candle_is_never_far_from_the_red_line():
     assert "far_from_line" in set(r["block"])
     # با سقف خاموش، ورودهای دورتر هم مجاز می‌شوند
     loose = sm.run_scalp(bars, sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False,
-                                           clear_bars=2, gap_abs=0.5, min_gap_abs=0.4, max_dist_abs=0.0))
+                                           clear_bars=0, one_per_leg=False, gap_abs=0.0,
+                                           min_gap_abs=0.0, gap_above_avg=False,
+                                           gap_rising=False, max_dist_abs=0.0))
     assert max(abs(bars[t["signal_index"]].close - loose["ema_fast"][t["signal_index"]]) for t in loose["trades"]) > 1.5
+
+
+def test_gap_rule_is_measured_against_its_own_average():
+    """قاعدهٔ کاربر: «وقتی فاصلهٔ دو خط نسبت به میانگینش زیاد شد» ⇒ فاصلهٔ لحظه‌ای > میانگین ۵ کندل."""
+    assert sm.ScalpOpts().gap_above_avg is True and sm.ScalpOpts().gap_rising is False
+    bars = _walk(109)
+    o = sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=2,
+                     gap_abs=0.5, min_gap_abs=0.4)
+    r = sm.run_scalp(bars, o)
+    assert r["trades"]
+    for t in r["trades"]:
+        i = t["signal_index"]
+        assert r["gap"][i] >= 0.5 - 1e-9
+        if r["gap_smooth"][i] is not None:
+            assert r["gap"][i] > r["gap_smooth"][i], "فاصلهٔ لحظه‌ای باید از میانگینش بیشتر باشد"
+    assert "gap_falling" in set(r["block"])

@@ -89,6 +89,7 @@ def evaluator(bars: list[sm.Bar], opts: sm.ScalpOpts) -> dict[str, Any]:
         "gap_rising": opts.gap_rising,
         "clear_bars": opts.clear_bars,
         "require_pullback": opts.require_pullback,
+        "gap_above_avg": opts.gap_above_avg,
         "max_dist_abs": opts.max_dist_abs,
         "bad_cut_entries": bad_cut,
         "sl_atr": opts.sl_atr,
@@ -145,7 +146,7 @@ def _dedupe(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for r in rows:
         key = (r["month"], r["entry_mode"], r["gap_abs"], r["gap_atr"], r["min_gap_abs"],
                r["min_gap_atr"], r["touch_mode"], r["gap_avg_bars"], r["clear_bars"],
-               r["require_pullback"], r["max_dist_abs"])
+               r["require_pullback"], r["max_dist_abs"], r["gap_above_avg"])
         if key in seen:
             continue
         seen.add(key)
@@ -155,7 +156,7 @@ def _dedupe(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 PANEL = dict(entry_mode="gap_pullback", touch_mode="fast", gap_abs=1.2, gap_atr=0.0,
              min_gap_abs=1.0, min_gap_atr=0.0, gap_avg_bars=5, clear_bars=3,
-             require_pullback=False, max_dist_abs=2.0)
+             require_pullback=False, max_dist_abs=0.0, gap_above_avg=True)
 
 OLD = dict(entry_mode="pullback", touch_mode="slow", gap_abs=0.0, gap_atr=0.0,
            min_gap_abs=0.0, min_gap_atr=0.0, require_pullback=True)
@@ -210,8 +211,9 @@ def markdown(rows: list[dict[str, Any]], months: list[str], samples: dict[str, l
         "",
         "## ۲) پیش‌فرض پنل (قانون تصاویر) در برابر نسخهٔ قدیمی",
         "",
-        f"پیش‌فرض پنل: مسلح‌شدن با میانگین ۵ کندل ≥ **{PANEL['gap_abs']}$**، فاصلهٔ لحظهٔ ورود ≥ **{PANEL['min_gap_abs']}$**،",
-        f"کندل‌های پاک ≥ {PANEL['clear_bars']}، یک معامله در هر پای رنگی.",
+        f"پیش‌فرض پنل: فاصلهٔ دو خط ≥ **{PANEL['gap_abs']}$** («آن عدد»، همان چیزی که روی نمودار دیده می‌شود)",
+        f"و **بیشتر از میانگین {PANEL['gap_avg_bars']} کندلِ خودش**، کف لحظه‌ای {PANEL['min_gap_abs']}$،",
+        f"کندل‌های پاک ≥ {PANEL['clear_bars']}، بدون شرط پولبک، بدون سقف فاصله، یک معامله در هر پای رنگی.",
         "",
         "| ماه | حالت | ورود | پای رنگی | ورود در هر پای | برد٪ | خالص | PF | میانگین کندل | فاصله در ورود (دلار) | کمترین فاصله | ورود زیر کف |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -246,12 +248,14 @@ def markdown(rows: list[dict[str, Any]], months: list[str], samples: dict[str, l
             continue
         if (r["gap_abs"], r["min_gap_abs"], r["gap_avg_bars"], r["clear_bars"]) != (1.2, 1.0, 5, 3):
             continue
+        if r["max_dist_abs"] not in (0.0, 2.0) or not r["gap_above_avg"]:
+            continue
         lines.append(f"| {r['month']} | {r['max_dist_abs'] or 'خاموش'} | {r['trades']} | {r['win_rate']} | "
                      f"{r['net_points']} | {r['profit_factor']} | {r['dist_at_entry_p50']} |")
     lines += [
         "",
-        "سقف ۲ دلاری همان «کندل ورود از خط‌ها دور نباشد» است. با سقف خاموش، فاصلهٔ بسته‌شدن کندل سیگنال از "
-        "خط قرمز تا ~۳۰ دلار می‌رسد (همان ورود دیرهنگام عکس‌ها)؛ با سقف روشن می‌ماند در حدود ۲ دلار.",
+        "سقف فاصله **پیش‌فرض خاموش** است و فقط اگر بخواهید ورودهای خیلی دور از خط حذف شوند روشن می‌شود. "
+        "با سقف ۲ دلار ورودها نصف می‌شوند و دیرتر رخ می‌دهند (میانهٔ ۱۵+ کندل بعد از تقاطع به‌جای ~۷).",
         "",
         "شرط پولبک فعلاً خاموش است (خواستهٔ کاربر): ورود همان‌قدر که قاعدهٔ فاصله و بسته‌شدن کندل در جهت روند "
         "تأیید کند زودتر رخ می‌دهد؛ با روشن‌کردنش ورودها دیرتر (چند کندل بعد از تقاطع) و کمتر می‌شوند.",
@@ -337,8 +341,9 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     base = dict(entry_mode="gap_pullback", touch_mode="fast", tangle_atr=0.10, one_per_leg=True,
-                sl_atr=2.0, rr=2.0, gap_avg_bars=5, gap_rising=True, clear_bars=3,
-                gap_atr=0.0, min_gap_atr=0.0, require_pullback=False, max_dist_abs=2.0)
+                sl_atr=2.0, rr=2.0, gap_avg_bars=5, clear_bars=3,
+                gap_atr=0.0, min_gap_atr=0.0, require_pullback=False, max_dist_abs=0.0,
+                gap_above_avg=True, gap_rising=False)
 
     def opt(**kw):
         return sm.ScalpOpts(**{**base, **kw})
@@ -352,9 +357,11 @@ def main() -> int:
         # بدون قاعدهٔ فاصله (برای دیدن اثر خودِ گیت)
         opt(gap_abs=0.0, min_gap_abs=0.0),
         # با شرط پولبک (نسخهٔ قبل از خاموش‌کردن — برای مقایسه)
-        opt(gap_abs=1.2, min_gap_abs=1.0, require_pullback=True),
-        # بدون سقف فاصله از خط (برای دیدن اثر «کندل دور از خط»)
-        opt(gap_abs=1.2, min_gap_abs=1.0, max_dist_abs=0.0),
+        opt(require_pullback=True),
+        # با سقف فاصله از خط (اختیاری)
+        opt(max_dist_abs=2.0),
+        # قاعدهٔ قدیمی: میانگینِ در حال زیادشدن
+        opt(gap_above_avg=False, gap_rising=True),
     ]
     # نردبانِ «چند کندل خط آبی را قطع نکرده باشند» و «فاصله به طور متوسط»
     for avg in (1, 3, 5, 8):
@@ -362,7 +369,7 @@ def main() -> int:
             if (avg, clear) == (5, 3):
                 continue
             grid.append(opt(gap_abs=1.2, min_gap_abs=1.0, gap_avg_bars=avg,
-                            gap_rising=avg > 1, clear_bars=clear))
+                            gap_above_avg=True, clear_bars=clear))
     # شبکهٔ آستانه‌های مطلق
     for gap_abs, min_gap_abs in ((1.0, 1.0), (1.2, 0.0), (1.2, 0.8), (1.2, 1.2), (1.5, 1.2), (2.0, 1.5)):
         grid.append(opt(gap_abs=gap_abs, min_gap_abs=min_gap_abs))
