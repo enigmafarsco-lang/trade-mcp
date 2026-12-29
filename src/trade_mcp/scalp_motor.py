@@ -60,6 +60,7 @@ class ScalpOpts:
     cross_lookback: int = 0  # قاعدهٔ تقاطع: اگر در این تعداد کندل حتی یک تقاطع بود، معامله نکن (0 = خاموش)
     widen_bars: int = 5  # قاعدهٔ باز شدن: فاصله باید نسبت به k کندل قبل زیاد شده باشد (0 = خاموش)
     widen_atr: float = 0.0  # حداقل افزایش فاصله در k کندل (× ATR)
+    entry_mode: str = "pullback"  # "pullback": پولبک به EMA20 | "widen": ورود در اولین کندل باز شدن فاصله در جهت رنگ
     retreat_frac: float = 0.7  # قفل پولبک: اگر فاصله به این کسری از اوج همان پای برگشت، صبر کن تا دوباره باز شود (0 = خاموش)
 
     def key(self) -> str:
@@ -184,6 +185,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
     leg, touches = 0, 0
     need = max(1, o.pullbacks_needed)
     locked, peak = False, 0.0
+    fired = False
     for i in range(n):
         if ef[i] is None or es[i] is None or a[i] is None:
             continue
@@ -225,17 +227,31 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                     break
         if locked:
             tangled = True
-        touch = es[i] if o.touch_mode == "slow" else ef[i]
-        long_pb = (col > 0 and not tangled and b.low <= touch
-                   and b.close > ef[i] and b.close > es[i] and b.close > b.open)
-        short_pb = (col < 0 and not tangled and b.high >= touch
-                    and b.close < ef[i] and b.close < es[i] and b.close < b.open)
-        if long_pb or short_pb:
-            touches += 1
-        if long_pb and touches >= need:
-            sig[i] = 1
-        elif short_pb and touches >= need:
-            sig[i] = -1
+        if o.entry_mode == "widen":
+            wide = (o.widen_atr > 0 and o.widen_bars > 0 and i - o.widen_bars >= 0
+                    and ef[i - o.widen_bars] is not None and es[i - o.widen_bars] is not None
+                    and gap_now - abs(ef[i - o.widen_bars] - es[i - o.widen_bars]) >= o.widen_atr * a[i])
+            if not wide:
+                fired = False
+            elif not fired and not tangled:
+                if col > 0 and b.close > ef[i] and b.close > es[i] and b.close > b.open:
+                    sig[i] = 1
+                    fired = True
+                elif col < 0 and b.close < ef[i] and b.close < es[i] and b.close < b.open:
+                    sig[i] = -1
+                    fired = True
+        else:
+            touch = es[i] if o.touch_mode == "slow" else ef[i]
+            long_pb = (col > 0 and not tangled and b.low <= touch
+                       and b.close > ef[i] and b.close > es[i] and b.close > b.open)
+            short_pb = (col < 0 and not tangled and b.high >= touch
+                        and b.close < ef[i] and b.close < es[i] and b.close < b.open)
+            if long_pb or short_pb:
+                touches += 1
+            if long_pb and touches >= need:
+                sig[i] = 1
+            elif short_pb and touches >= need:
+                sig[i] = -1
         if o.exit_mode == "colour":
             ex_long[i] = col < 0
             ex_short[i] = col > 0
@@ -451,6 +467,7 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         widen_bars=int(num("widen_bars", d.widen_bars, 0, 500)),
         widen_atr=num("widen_atr", d.widen_atr, 0.0, 5.0),
         retreat_frac=num("retreat_frac", d.retreat_frac, 0.0, 1.0),
+        entry_mode=str(payload.get("entry_mode", d.entry_mode)),
     )
 
 

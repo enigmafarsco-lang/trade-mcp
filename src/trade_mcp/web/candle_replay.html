@@ -1441,15 +1441,19 @@ $('maSignalOn').checked=s.signal_source==='ma';const mgv=s.ma_grad_min!=null?s.m
 async function saveSettingsFile(){
   const note=t=>{$('saveNote').textContent=t};
   let blob;try{const sv=settings();if(!sv.speed_settings)sv.speed_settings=collectSpeed();if(!sv.same_settings)sv.same_settings=collectSame();if(!sv.cross_settings)sv.cross_settings=collectCross();if(!sv.cfar_settings)sv.cfar_settings=collectCfar();sv.speed_enabled=$('ctEnabledSp').checked;sv.same_enabled=$('ctEnabledSm').checked;sv.cross_enabled=$('ctEnabledCr').checked;sv.cfar_enabled=$('ctEnabledCf').checked;blob=new Blob([JSON.stringify({saved_at:Date.now()/1000,settings:sv},null,2)],{type:'application/json'})}catch(e){note('خطا: '+e.message);return}
+  let fname=(window.prompt('نام فایل ذخیره:','candle-replay-settings.json')||'').trim();
+  if(!fname){note('ذخیره لغو شد');return}
+  if(!/\.json$/i.test(fname))fname+='.json';
   if(window.showSaveFilePicker){
     try{
-      const handle=await showSaveFilePicker({suggestedName:'candle-replay-settings.json',types:[{description:'JSON',accept:{'application/json':['.json']}}]});
+      const handle=await showSaveFilePicker({suggestedName:fname,types:[{description:'JSON',accept:{'application/json':['.json']}}]});
       const w=await handle.createWritable();await w.write(blob);await w.close();
       note(`✓ ذخیره شد: ${handle.name} (مسیر را در پنجره انتخاب کردی)`);
-    }catch(e){if(e.name!=='AbortError'){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='candle-replay-settings.json';a.click();URL.revokeObjectURL(a.href);note('✓ ذخیره شد در پوشهٔ دانلود (پنجرهٔ ذخیره در این محیط باز نشد)')}}
+    }catch(e){if(e.name==='AbortError'){note('ذخیره لغو شد');return}
+      const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;a.click();URL.revokeObjectURL(a.href);note('✓ ذخیره شد با نام '+fname+' در پوشهٔ دانلود (پنجرهٔ ذخیره داخل پیش‌نمایش باز نمی‌شود؛ برنامه را در تب جدید باز کن)')}
   }else{
-    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='candle-replay-settings.json';a.click();URL.revokeObjectURL(a.href);
-    note('✓ ذخیره شد در پوشهٔ دانلود مرورگر (این مرورگر پنجرهٔ ذخیره ندارد)');
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;a.click();URL.revokeObjectURL(a.href);
+    note('✓ ذخیره شد با نام '+fname+' در پوشهٔ دانلود مرورگر (این مرورگر پنجرهٔ ذخیره ندارد)');
   }
 }
 $('saveSettings').onclick=saveSettingsFile;
@@ -2185,10 +2189,29 @@ function scalpOverlay(){
   if($sc('ma2Show')&&$sc('ma2Show').checked)line(C.ema_slow,'#3b82f6');
   ctx.restore();
 }
+// هاور روی نمودار کندلی در حالت اسکالپ: اختلاف EMA قرمز و آبی همان کندل زیر خط چین
+function scalpGapHover(){
+  const C=SC.data&&SC.data.chart;if(!C||!scalpOn()||!hover||!chartBars.length)return;
+  const W=canvas.clientWidth,H=canvas.clientHeight,L=8,R=72,T=14,B=27,pw=W-L-R;
+  const s=view.start,n=view.count;const idx=Math.round(s+(hover.x-L)/pw*n-.5);
+  if(idx<s||idx>=s+n||idx>=chartBars.length)return;
+  const f=C.ema_fast[idx],sl=C.ema_slow[idx];if(f==null||sl==null)return;
+  const gap=f-sl,ago=idx-5>=0?C.ema_fast[idx-5]:null,agoS=idx-5>=0?C.ema_slow[idx-5]:null;
+  const gapPrev=(ago!=null&&agoS!=null)?Math.abs(ago-agoS):null;
+  const x=L+(idx-s+.5)*pw/n;
+  ctx.save();ctx.strokeStyle='#ffffff';ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(x,T);ctx.lineTo(x,H-B);ctx.stroke();ctx.setLineDash([]);
+  const lines=[`EMA10−EMA20 (فاصله): ${Math.abs(gap).toFixed(3)}`,`جهت: ${gap>=0?'قرمز بالای آبی':'قرمز زیر آبی'}`,gapPrev!=null?`تغییر فاصله نسبت به ۵ کندل قبل: ${(Math.abs(gap)-gapPrev>=0?'+':'')+(Math.abs(gap)-gapPrev).toFixed(3)}`:''].filter(Boolean);
+  ctx.font='11px ui-monospace,monospace';ctx.direction='ltr';ctx.textAlign='left';
+  const w=Math.max(...lines.map(t=>ctx.measureText(t).width))+12,hh=lines.length*15+8;
+  let bx0=x+10;if(bx0+w>W-R)bx0=x-w-10;
+  ctx.fillStyle='#0b1526e6';ctx.strokeStyle='#ffffff55';ctx.fillRect(bx0,T+4,w,hh);ctx.strokeRect(bx0,T+4,w,hh);
+  ctx.fillStyle='#ffffff';lines.forEach((t,i)=>ctx.fillText(t,bx0+6,T+18+i*15));
+  ctx.restore();
+}
 // draw() اصلی را نگه می‌داریم؛ در حالت اسکالپ EMAها روی آن کشیده می‌شوند
 if(typeof draw==='function'){
   const _draw=draw;
-  draw=function(){_draw.apply(this,arguments);try{scalpOverlay()}catch(e){}};
+  draw=function(){_draw.apply(this,arguments);try{scalpOverlay()}catch(e){}try{scalpGapHover()}catch(e){}};
 }
 // کدهای اصلی که از نتیجهٔ موتور تیک (resultData) می‌خوانند، در حالت اسکالپ اجرا نمی‌شوند
 if(typeof applyChartBars==='function'){const _acb=applyChartBars;applyChartBars=function(){if(scalpOn()&&SC.data)return;return _acb.apply(this,arguments)}}
