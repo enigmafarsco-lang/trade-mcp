@@ -1713,6 +1713,23 @@ if(miniGeom&&chartBars.length&&(e.clientY-r.top)>=miniGeom.y0-6&&(e.clientY-r.to
   let mt=-1,md=Infinity;chartTrades.forEach((tr,i)=>{const ti=barIndexFor(tr.candle_ts);if(ti<0)return;const d=Math.abs(ti-bi);if(d<md){md=d;mt=i}});
   if(mt>=0){selectTrade(mt);return}
 }let best=-1,dist=Infinity;chartTrades.forEach((t,i)=>{const idx=barIndexFor(t.candle_ts);if(idx<s||idx>=s+n)return;const xx=L+(idx-s+.5)*pw/n, d=Math.abs(e.clientX-r.left-xx);if(d<dist){best=i;dist=d}});if(best>=0&&dist<Math.max(14,pw/n))selectTrade(best)}
+/* دابل-کلیک روی نمودار کندلی: نمودار تیک/سرعت روی همان کندل زوم می‌شود (بدون انتخاب معامله) */
+function zoomTickToCandle(idx){
+  if(idx<0||idx>=chartBars.length)return;
+  const bar=chartBars[idx],secs=Number(displaySeconds)||60;
+  hiLight={ts:Number(bar[0])};
+  zoomTickChartTo({entry_ts:Number(bar[0]),exit_ts:Number(bar[0])+secs,entry:Number(bar[3]),exit:Number(bar[2])});
+  draw();drawTickChart();
+  setStatus(`زوم نمودار تیک روی کندل ${utc(bar[0],true)} (${secs} ثانیه)`,'state-ok');
+}
+canvas.addEventListener('dblclick',e=>{
+  clearTimeout(_candleClickTimer);
+  if(!chartBars.length)return;
+  const r=canvas.getBoundingClientRect(),L=8,R=72,pw=canvas.clientWidth-L-R;
+  const frac=(e.clientX-r.left-L)/Math.max(1,pw);
+  const idx=view.start+Math.floor(frac*view.count);
+  zoomTickToCandle(idx);
+});
 /* ================= تب موتورها ================= */
 const MOTOR_DEFS=[
  {id:'phase10_amir_gs',name:'موتور بهینه فاز ۱۰ — GS=1075 + MA300/lb8 (خروج از سیستم امیر)',type:'phase10_amir_gs',priority:0,enabled:false,fields:[
