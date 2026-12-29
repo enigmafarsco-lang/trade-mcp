@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# موتور اسکالپ EMA10/EMA20 — Candle Replay Studio روی پورت 8766 با تیک‌های Nov+Dec 2026 داخل history/.
+# موتور اسکالپ EMA10/EMA20 — Candle Replay Studio روی پورت 8767 با تیک‌های Nov+Dec 2026 داخل history/.
 #
-#   bash scripts/run_scalp_studio.sh              # پورت 8766
-#   PORT=8767 bash scripts/run_scalp_studio.sh     # پورت دیگر
+#   bash scripts/run_scalp_studio.sh              # پورت 8767
+#   PORT=8766 bash scripts/run_scalp_studio.sh     # پورت دیگر
 #
-# مرورگر (همان ماشین): http://127.0.0.1:8766  ->  تب «موتور اسکالپ» (به‌صورت پیش‌فرض فعال)
+# مرورگر (همان ماشین): http://127.0.0.1:8767  ->  تب «موتور اسکالپ» (به‌صورت پیش‌فرض فعال)
 # --symbol all لازم است: history/*/ticks.csv.gz نام نماد ندارد.
 set -u
 cd "$(dirname "$0")/.." || exit 1
-PORT="${PORT:-8766}"
+PORT="${PORT:-8767}"
 
 if command -v fuser >/dev/null 2>&1; then
   fuser -k "${PORT}/tcp" 2>/dev/null || true
