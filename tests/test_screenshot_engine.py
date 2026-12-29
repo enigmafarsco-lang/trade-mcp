@@ -1,0 +1,141 @@
+from trade_mcp.engines import Bar
+from trade_mcp.screenshot_engine import (
+    Plan,
+    ScreenOpts,
+    atr,
+    build_plan,
+    ema,
+    run_screen_engine,
+    simulate,
+)
+
+START = 1786964400  # 2026-08-17 11:00 UTC, outside rollover for the short test sequences
+ROLLOVER = 1786998400  # 21:00 UTC
+
+
+def bars_from_closes(closes, start=START, wick=0.2, opens=None):
+    out = []
+    for i, c in enumerate(closes):
+        o = opens[i] if opens else (closes[i - 1] if i else c)
+        out.append(Bar(start + 60 * i, o, max(o, c) + wick, min(o, c) - wick, c))
+    return out
+
+
+def base(**kw):
+    d = dict(tf="M1", spread_model="flat", flat_spread=0.0, block_rollover=False, macro_ema=0)
+    d.update(kw)
+    return ScreenOpts(**d)
+
+
+def test_ema_and_atr_basic():
+    e = ema([1, 2, 3, 4, 5], 3)
+    assert e[:2] == [None, None] and e[2] == 2.0
+    bars = bars_from_closes([10, 11, 12, 13])
+    a = atr(bars, 2)
+    assert a[0] is None and a[1] is not None
+
+
+def test_color_pullback_long_fills_next_open_and_matches_colour():
+    closes = [100 + 0.5 * i for i in range(80)]
+    bars = bars_from_closes(closes)
+    es = ema(closes, 20)
+    ef = ema(closes, 10)
+    d = 60
+    # the candle dips to the slow EMA and closes back above both lines with a bullish body
+    bars[d] = Bar(bars[d].ts, closes[d] - 0.2, closes[d] + 0.2, es[d] - 0.01, closes[d])
+    o = base(engine="color_pullback", tangle_atr=0.0, macro_ema=0)
+    tf_bars, a, plan = build_plan(bars, o)
+    assert plan.sig[d] == 1
+    assert ef[d] > es[d]
+    trades = simulate(tf_bars, a, plan, o)
+    t = next(t for t in trades if t.sig_ts == bars[d].ts)
+    assert t.entry == tf_bars[d + 1].open  # no look-ahead: fill at next bar open, flat zero spread
+    assert t.side == "long"
+
+
+def test_interwoven_lines_block_every_signal():
+    closes = [100 + 0.5 * i for i in range(80)]
+    bars = bars_from_closes(closes)
+    es = ema(closes, 20)
+    d = 60
+    bars[d] = Bar(bars[d].ts, closes[d] - 0.2, closes[d] + 0.2, es[d] - 0.01, closes[d])
+    o_ok = base(engine="color_pullback", tangle_atr=0.0)
+    o_tangled = base(engine="color_pullback", tangle_atr=1e9)  # everything counts as interwoven
+    assert build_plan(bars, o_ok)[2].sig[d] == 1
+    assert all(s == 0 for s in build_plan(bars, o_tangled)[2].sig)
+
+
+def test_colour_exit_closes_long_at_next_open():
+    # uptrend (long entry forced at bar 60), then a fall that flips EMA10 below EMA20
+    closes = [100 + 0.5 * i for i in range(60)] + [125 - 2.0 * k for k in range(1, 15)]
+    bars = bars_from_closes(closes)
+    o = base(engine="color_pullback", tangle_atr=0.0, sl_atr=50.0, rr=50.0)
+    tf_bars, a, plan = build_plan(bars, o)
+    first_flip = next(i for i in range(60, len(closes)) if plan.ex_long[i])
+    forced = Plan(sig=[1 if i == 60 else 0 for i in range(len(bars))], ex_long=plan.ex_long, ex_short=plan.ex_short)
+    res = simulate(tf_bars, a, forced, o)
+    assert len(res) == 1 and res[0].reason == "signal_exit"
+    assert res[0].exit_ts == tf_bars[first_flip + 1].ts  # filled at the next bar's open
+
+
+def test_vwap_cross_short_once_and_exit_on_close_above_both():
+    closes = [100.0] * 30 + [99.0] * 30 + [110.0] * 5
+    bars = bars_from_closes(closes)
+    o = base(engine="vwap_cross", sl_atr=100.0, rr=100.0)
+    tf_bars, a, plan = build_plan(bars, o)
+    shorts = [i for i, s in enumerate(plan.sig) if s == -1]
+    assert shorts == [30]  # first close below VWAP and EMA only, not repeated
+    assert any(plan.ex_short[i] for i in range(60, len(closes)))
+    res = run_screen_engine(bars, o)
+    assert len(res.trades) == 1 and res.trades[0].side == "short"
+    assert res.trades[0].reason == "signal_exit"
+
+
+def test_structure_breakout_fires_only_after_pivot_is_confirmed():
+    closes = [100, 100.5, 101, 103, 101.5, 101, 100.5, 104]
+    bars = bars_from_closes(closes)
+    o = base(engine="structure_bo", pivot_k=3, bo_entry="break", atr_period=2)
+    plan = build_plan(bars, o)[2]
+    # pivot high at index 3 is only known after bar 6 closes; the breakout is bar 7
+    assert all(plan.sig[i] == 0 for i in range(0, 7))
+    assert plan.sig[7] == 1
+
+
+def test_breakeven_moves_stop_and_prevents_loss():
+    tf = bars_from_closes([100, 100, 100, 100], wick=0.0, opens=[100, 100, 100, 100])
+    tf[1] = Bar(tf[1].ts, 100.0, 101.1, 100.0, 101.0)  # +1.1 (> 1R) then stop would be at 99
+    tf[2] = Bar(tf[2].ts, 100.5, 100.6, 99.5, 100.0)  # dips to 99.5: stopped at 100 with BE, not at 99
+    plan = Plan(sig=[1, 0, 0, 0], ex_long=[False] * 4, ex_short=[False] * 4)
+    a = [1.0] * 4
+    with_be = simulate(tf, a, plan, base(sl_atr=1.0, rr=2.0, be_r=1.0))
+    no_be = simulate(tf, a, plan, base(sl_atr=1.0, rr=2.0, be_r=None))
+    assert len(with_be) == 1 and with_be[0].reason == "breakeven" and abs(with_be[0].pnl) < 1e-9
+    assert no_be == []  # without BE the trade is still open at the end of the test data
+
+
+def test_rollover_entries_are_blocked():
+    tf = [Bar(ROLLOVER + 60 * i, 100, 100.2, 99.8, 100) for i in range(5)]
+    tf[2] = Bar(tf[2].ts, 100, 101.0, 99.9, 100.9)  # hits the 1R target
+    plan = Plan(sig=[1, 0, 0, 0, 0], ex_long=[False] * 5, ex_short=[False] * 5)
+    assert simulate(tf, [1.0] * 5, plan, base(block_rollover=True)) == []
+    assert len(simulate(tf, [1.0] * 5, plan, base(block_rollover=False, sl_atr=0.5, rr=1.0))) == 1
+
+
+def test_macro_filter_blocks_until_warm_up_done():
+    closes = [100 + 0.5 * i for i in range(80)]
+    bars = bars_from_closes(closes)
+    es = ema(closes, 20)
+    d = 60
+    bars[d] = Bar(bars[d].ts, closes[d] - 0.2, closes[d] + 0.2, es[d] - 0.01, closes[d])
+    assert build_plan(bars, base(engine="color_pullback", tangle_atr=0.0, macro_ema=0))[2].sig[d] == 1
+    assert build_plan(bars, base(engine="color_pullback", tangle_atr=0.0, macro_ema=500))[2].sig[d] == 0
+
+
+def test_all_engines_run_on_m2_bars():
+    closes = [100 + 0.3 * i + (1.5 if i % 7 == 0 else -0.8 if i % 5 == 0 else 0) for i in range(400)]
+    bars = bars_from_closes(closes)
+    for eng in ("color_pullback", "vwap_cross", "structure_bo"):
+        res = run_screen_engine(bars, ScreenOpts(engine=eng, tf="M2", macro_ema=0, spread_model="flat", flat_spread=0.25))
+        assert res.timeframe == "M2"
+        for t in res.trades:
+            assert t.entry > 0 and t.reason in {"stop", "target", "breakeven", "signal_exit"}

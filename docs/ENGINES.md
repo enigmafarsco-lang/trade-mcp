@@ -106,3 +106,23 @@ Conclusion: no live or demo approval for vwap_ema on this evidence.
 All four classic M5/M15 models (ema_scalp, rsi2, vwap_ema, momentum) are **ARCHIVED**: blind 2025 out-of-sample PF
 was below 1.00 for every configuration (reports/validation_2025_OOS.md). Gradient M1 was rejected earlier.
 The code remains for reference. Do not use these engines for live or demo trading.
+
+## Screenshot engine (`src/trade_mcp/screenshot_engine.py`)
+
+Built from the four uploaded screenshots (afraz.trader M5 chart, investalogy VWAP+EMA, afraz.trader M2 EMA10/EMA20
+colour rule, buy-scalp slide). Three engines:
+
+- `color_pullback` (M2): only longs when EMA10 > EMA20, only shorts when below, no trade when the lines are interwoven
+  (|EMA10-EMA20| < 0.10 ATR, or two crosses in 10 bars). Entry: candle touches EMA20 and closes back above both lines.
+  Exit: colour flip, filled at the next open.
+- `vwap_cross` (M5 default): short when a bar closes below VWAP and EMA20; exit when it closes above both.
+  The long mirror is an extension (not drawn in the image). VWAP is the project's approximation (typical price, no volume).
+- `structure_bo` (M5 chart from a1): break of the last confirmed swing high/low (BO POINT), plus a second entry on
+  the retest of the broken level that holds ("2nd buy/sell").
+- Common: EMA200 macro bias on M5 (the red line in a1), optional breakeven ("be"), rollover block, next-bar-open fills.
+
+Not implemented: BCH, TR, MM, DB, w, ch, ioi (no definitions in the screenshots). The exit rules on slides 6-7 of the
+buy-scalp carousel were not uploaded; the colour-flip exit is an assumption.
+
+Status: unit tests in tests/test_screenshot_engine.py (10). Smoke run on datasets/3month.csv (defaults, not tuned): all three
+engines have PF < 1.0 under both measured and flat spreads (reports/screenshot_engines_smoke.md). Not validated.
