@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from typing import Any, Sequence
@@ -435,6 +436,10 @@ def build_report(trades: Sequence[dict[str, Any]], summary: dict[str, Any]) -> l
 # ---------------------------------------------------------------- payload
 
 def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
+    # SCALP_FORCE_JSON: تنظیم‌های اجباری برای یک اجرای جداگانه (مثلاً نسخهٔ تست روی پورت دیگر)؛ پنل را تغییر نمی‌دهد
+    force = os.environ.get("SCALP_FORCE_JSON", "")
+    if force:
+        payload = {**payload, **json.loads(force)}
     def num(name: str, default: float, lo: float, hi: float) -> float:
         v = payload.get(name, default)
         try:
