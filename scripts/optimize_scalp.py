@@ -120,7 +120,7 @@ def fmt(x, nd=2):
     return "—" if x is None else (f"{x:+.{nd}f}" if isinstance(x, float) else str(x))
 
 
-def main() -> None:
+def main() -> None:  # noqa
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
     ap.add_argument("--train", nargs="+", required=True)

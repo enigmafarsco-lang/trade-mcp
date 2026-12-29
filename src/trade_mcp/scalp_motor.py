@@ -56,6 +56,8 @@ class ScalpOpts:
     grad_n: int = 3  # گرادیان = تغییر EMA در این تعداد کندل
     grad_avg_n: int = 50  # متوسط گرادیان روی این تعداد کندل
     grad_sum_n: int = 20  # جمع گرادیان روی این تعداد کندل
+    min_gap_atr: float = 0.0  # قاعدهٔ فاصله: معامله فقط وقتی |EMA10-EMA20| >= این × ATR (0 = خاموش)
+    cross_lookback: int = 0  # قاعدهٔ تقاطع: اگر در این تعداد کندل حتی یک تقاطع بود، معامله نکن (0 = خاموش)
 
     def key(self) -> str:
         return json.dumps(asdict(self), sort_keys=True)
@@ -193,6 +195,15 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
             if None not in (pf, ps, cf, cs) and (cf - cs) * (pf - ps) < 0:
                 crosses += 1
         tangled = abs(ef[i] - es[i]) < o.tangle_atr * a[i] or crosses >= 2
+        if o.min_gap_atr > 0 and abs(ef[i] - es[i]) < o.min_gap_atr * a[i]:
+            tangled = True  # خطوط نزدیک‌اند: معامله نکن
+        if o.cross_lookback > 0:
+            for j in range(max(1, i - o.cross_lookback + 1), i + 1):
+                pf, ps = ef[j - 1], es[j - 1]
+                cf, cs = ef[j], es[j]
+                if None not in (pf, ps, cf, cs) and (cf - cs) * (pf - ps) < 0:
+                    tangled = True  # تقاطع در بازهٔ اخیر: معامله نکن
+                    break
         touch = es[i] if o.touch_mode == "slow" else ef[i]
         long_pb = (col > 0 and not tangled and b.low <= touch
                    and b.close > ef[i] and b.close > es[i] and b.close > b.open)
@@ -414,6 +425,8 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         grad_n=int(num("grad_n", d.grad_n, 1, 1000)),
         grad_avg_n=int(num("grad_avg_n", d.grad_avg_n, 1, 20000)),
         grad_sum_n=int(num("grad_sum_n", d.grad_sum_n, 1, 20000)),
+        min_gap_atr=num("min_gap_atr", d.min_gap_atr, 0.0, 5.0),
+        cross_lookback=int(num("cross_lookback", d.cross_lookback, 0, 500)),
     )
 
 
