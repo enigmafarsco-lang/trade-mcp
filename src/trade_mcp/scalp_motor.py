@@ -496,6 +496,32 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         "sum_fast": win(res["sum_fast"]),
         "sum_slow": win(res["sum_slow"]),
         "signals": sig_rows,
+        "chart": _full_chart(bars, res, opts),
+    }
+
+
+def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts) -> dict[str, Any]:
+    """داده‌های کامل برای نمودار کندلی استودیو: همان قالب /api/candles و معاملات با فیلدهای چارت."""
+    trades = []
+    for t in res["trades"]:
+        trades.append({
+            "candle_ts": t["entry_ts"],
+            "entry_ts": t["entry_ts"],
+            "exit_ts": t["exit_ts"],
+            "entry": t["entry"],
+            "exit": t["exit"],
+            "side": "buy" if t["side"] == "long" else "sell",
+            "net_usd": t["points"],
+            "reason": t["reason"],
+            "r": t["r"],
+        })
+    return {
+        "timeframe_seconds": opts.seconds,
+        "bars": [[b.ts, round(b.open, 5), round(b.high, 5), round(b.low, 5), round(b.close, 5), round(b.spread, 5)]
+                 for b in bars],
+        "ema_fast": [_r(v) for v in res["ema_fast"]],
+        "ema_slow": [_r(v) for v in res["ema_slow"]],
+        "trades": trades,
     }
 
 

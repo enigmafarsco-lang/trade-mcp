@@ -140,3 +140,23 @@ def test_bad_settings_are_rejected():
         except ValueError:
             continue
         raise AssertionError(f"accepted {bad}")
+
+
+def test_scalp_payload_carries_full_chart_for_candle_panel():
+    rnd = random.Random(5)
+    ticks = []
+    t = 1_800_000_000.0
+    mid = 3000.0
+    for _ in range(12_000):
+        mid += rnd.uniform(-0.15, 0.16)
+        t += rnd.uniform(0.2, 1.5)
+        ticks.append(Tick(ts=t, bid=mid, ask=mid + 0.25))
+    r = sm.run_payload(ticks, {"count": 100}, {})
+    c = r["chart"]
+    json.dumps(c)
+    assert len(c["bars"]) == r["data"]["bars"] == len(c["ema_fast"]) == len(c["ema_slow"])
+    assert len(c["trades"]) == r["summary"]["trades"]
+    for tr in c["trades"]:
+        assert tr["side"] in ("buy", "sell") and tr["candle_ts"] == tr["entry_ts"]
+    html = open(__file__.replace("tests/test_scalp_motor.py", "src/trade_mcp/web/candle_replay.html"), encoding="utf-8").read()
+    assert "paneScalp" in html and 'id="chartSec"' in html and "scalpOverlay" in html

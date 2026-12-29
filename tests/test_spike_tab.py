@@ -22,13 +22,15 @@ def test_spike_tab_button_right_after_tick_trade_tab():
 
 
 def test_spike_pane_has_cross_like_settings():
+    # ستینگ‌های MA/گرادیان تیک حالا در تب «موتور اسکالپ» هستند؛ تب اسپایک فقط یادداشت و قفل دارد
     pane = HTML[HTML.index('<div id="paneSpike"'):HTML.index('<div id="paneSame"')]
-    assert 'id="ctEnabledSpk"' in pane
-    assert 'id="maNSpk"' in pane  # MA1 averaging window
-    assert 'id="ctDirNSpk"' in pane  # gradient lookback points (G)
-    assert 'id="gradAvgNSpk"' in pane  # averaging points for average MA1 gradient
-    assert "پنجرهٔ MA1 (میانگیرگیری)" in pane
-    assert "فعال‌سازی موتور اسپایک" in pane
+    assert 'id="ctEnabledSpk"' in pane and "disabled" in pane
+    scalp = HTML[HTML.index('<div id="paneScalp"'):HTML.index('<div id="paneTrades"')]
+    assert 'id="maNSpk"' in scalp  # MA1 averaging window
+    assert 'id="ctDirNSpk"' in scalp  # gradient lookback points (G)
+    assert 'id="gradAvgNSpk"' in scalp  # averaging points for average MA1 gradient
+    assert "پنجرهٔ MA1 (میانگیرگیری)" in scalp
+    assert "فعال‌سازی موتور اسکالپ" in scalp
 
 
 def test_tick_toolbar_keeps_only_ma1_ma2_and_gradient_average_toggles():
