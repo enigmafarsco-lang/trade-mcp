@@ -66,7 +66,7 @@ class ScalpOpts:
     grad_n: int = 3  # گرادیان = تغییر EMA در این تعداد کندل
     grad_avg_n: int = 50  # متوسط گرادیان روی این تعداد کندل
     grad_sum_n: int = 20  # جمع گرادیان روی این تعداد کندل
-    min_gap_atr: float = 0.25  # کف فاصله در لحظهٔ ورود: |EMA10-EMA20| >= این × ATR (0 = خاموش)
+    min_gap_atr: float = 0.0  # کف فاصله در لحظهٔ ورود بر حسب ATR (0 = خاموش)
     cross_lookback: int = 0  # قاعدهٔ تقاطع: اگر در این تعداد کندل حتی یک تقاطع بود، معامله نکن (0 = خاموش)
     widen_bars: int = 0  # قاعدهٔ باز شدن: فاصله باید نسبت به k کندل قبل زیاد شده باشد (0 = خاموش)
     widen_atr: float = 0.0  # حداقل افزایش فاصله در k کندل (× ATR)
@@ -76,8 +76,10 @@ class ScalpOpts:
     # "widen"        = نسخهٔ قدیمی: فقط باز شدن فاصله، بدون پولبک
     entry_mode: str = "gap_pullback"
     retreat_frac: float = 0.0  # محافظ جمع‌شدن: اگر فاصله به این کسری از اوج همان پای برگشت، ورود نکن (0 = خاموش)
-    gap_abs: float = 0.0  # آستانهٔ مسلح‌شدن پای رنگی به دلار: |EMA10-EMA20| باید از این عدد بیشتر شود (0 = خاموش)
-    gap_atr: float = 0.5  # همان آستانه به ضریبی از ATR (مقیاس‌ناپذیر بین نمادها)
+    gap_abs: float = 1.2  # «آن عدد» به دلار: میانگین فاصله باید از این بیشتر شود (0 = خاموش)
+    gap_atr: float = 0.0  # همان آستانه به ضریبی از ATR؛ اگر > 0 با gap_abs سنجیده می‌شود (max)
+    min_gap_abs: float = 1.0  # کف فاصلهٔ لحظه‌ای در کندل ورود به دلار (0 = خاموش)
+
     one_per_leg: bool = True  # یک معامله در هر پای رنگی؛ تا تقاطع بعدی ورود جدید نیست
     gap_avg_bars: int = 5  # فاصله به «طور متوسط» سنجیده می‌شود: میانگین فاصلهٔ این تعداد کندل (1 = بدون میانگین)
     gap_rising: bool = True  # میانگین فاصله در لحظهٔ ورود باید نسبت به gap_avg_bars کندل قبل بیشتر شده باشد
@@ -217,6 +219,9 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
     leg_of = [0] * n                               # شمارهٔ پای رنگی (از یک تقاطع تا تقاطع بعد)
     from_cross = [None] * n                        # چند کندل از شروع پای رنگی گذشته
     tangled_at = [False] * n                       # خطوط در هم پیچیده / ورود ممنوع
+    block = [""] * n                               # چرا در این کندل ورود نبود ("" = مانعی نبود)
+    arm_thr_at = [None] * n                        # آستانهٔ مسلح‌شدن همان کندل (دلار)
+    floor_at = [None] * n                          # کف فاصلهٔ ورود همان کندل (دلار)
     for i in range(n):
         if ef[i] is not None and es[i] is not None:
             gap[i] = abs(ef[i] - es[i])
@@ -275,6 +280,9 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         # ---- مسلح‌شدن پای رنگی: میانگینِ فاصلهٔ دو خط باید از یک عدد رد شود
         #      ("بعد از هر تقاطع وقتی این فاصله زیاد شد و از یک عددی بیشتر شد، معامله را شروع کن")
         arm_thr = max(o.gap_abs if o.gap_abs > 0 else 0.0, o.gap_atr * a[i] if o.gap_atr > 0 else 0.0)
+        floor_thr = max(o.min_gap_abs if o.min_gap_abs > 0 else 0.0, o.min_gap_atr * a[i] if o.min_gap_atr > 0 else 0.0)
+        arm_thr_at[i] = round(arm_thr, 5)
+        floor_at[i] = round(floor_thr, 5)
         gap_meas = gap_smooth[i] if gap_smooth[i] is not None else gap_now
         if not leg_armed and gap_meas >= arm_thr:
             leg_armed = True
@@ -340,12 +348,32 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                     long_pb = short_pb = False  # پولبک قبل از باز شدن فاصله شمرده نمی‌شود
                 if not gap_up:
                     gate = False  # میانگین فاصله در حال زیاد شدن نیست: ورود نکن
+                if floor_thr > 0 and gap_now < floor_thr:
+                    gate = False  # فاصلهٔ لحظه‌ای زیر کف عددی است: خط‌ها دوباره به هم چسبیده‌اند
+                    long_pb = short_pb = False
                 if o.clear_bars > 0:
                     # «کندل‌ها خط‌ها را قطع نکنند»: چند کندل پشت‌سرهم کامل بالای خط آبی (خرید) یا زیر آن (فروش)
                     if col > 0 and clear_run(i, True) < o.clear_bars:
                         long_pb = False
                     if col < 0 and clear_run(i, False) < o.clear_bars:
                         short_pb = False
+                # دلیل نبودِ ورود در این کندل (برای بازبینی روی نمودار)
+                if not leg_armed:
+                    block[i] = "not_armed"
+                elif not gap_up:
+                    block[i] = "gap_falling"
+                elif floor_thr > 0 and gap_now < floor_thr:
+                    block[i] = "gap_small"
+                elif tangled:
+                    block[i] = "tangled"
+                elif o.one_per_leg and leg_traded:
+                    block[i] = "leg_done"
+                elif clear_run(i, col > 0) < o.clear_bars and o.clear_bars > 0:
+                    block[i] = "cut_lines"
+                elif not (long_pb or short_pb):
+                    block[i] = "no_pullback"
+                else:
+                    block[i] = "signal"
             if long_pb or short_pb:
                 touches += 1
             if long_pb and touches >= need and gate and not tangled:
@@ -400,6 +428,9 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         "leg": leg_of,
         "bars_from_cross": from_cross,
         "tangled": tangled_at,
+        "block": block,
+        "arm_thr": arm_thr_at,
+        "floor": floor_at,
     }
 
 
@@ -592,6 +623,7 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         widen_abs=num("widen_abs", d.widen_abs, 0.0, 50.0),
         gap_abs=num("gap_abs", d.gap_abs, 0.0, 200.0),
         gap_atr=num("gap_atr", d.gap_atr, 0.0, 10.0),
+        min_gap_abs=num("min_gap_abs", d.min_gap_abs, 0.0, 200.0),
         one_per_leg=bool(payload.get("one_per_leg", d.one_per_leg)),
         gap_avg_bars=int(num("gap_avg_bars", d.gap_avg_bars, 1, 200)),
         gap_rising=bool(payload.get("gap_rising", d.gap_rising)),
@@ -687,6 +719,9 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         "sum_fast": win(res["sum_fast"]),
         "sum_slow": win(res["sum_slow"]),
         "signals": sig_rows,
+        "reason": res["block"][start:end],
+        "arm_thr": [_r(v, 3) for v in res["arm_thr"][start:end]],
+        "floor": [_r(v, 3) for v in res["floor"][start:end]],
         "gap": win(res["gap"]),
         "gap_smooth": win(res["gap_smooth"]),
         "armed": [bool(v) for v in res["armed"][start:end]],

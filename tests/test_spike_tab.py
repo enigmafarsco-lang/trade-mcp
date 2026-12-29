@@ -171,3 +171,28 @@ def test_spike_settings_are_collected_and_applied():
         assert f"'{field_id}'" in HTML  # redraw-on-input listener list
     # switching any control tab redraws the tick chart (spike mode depends on it)
     assert "if(pickedData&&pickQuotes.length)drawTickChart();\n}});" in HTML
+
+
+def test_scalp_panel_sends_absolute_gap_thresholds():
+    """پنل باید آستانه‌های دلاریِ ثابت بفرستد؛ قبلاً 0.5×ATR / 0.25×ATR بود و گیت در بازار آرام کوچک می‌شد."""
+    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 2500]
+    assert "gap_abs:num('scGapAbs',1.2)" in payload
+    assert "gap_atr:num('scGapAtr',0)" in payload
+    assert "min_gap_abs:num('scMinGapAbs',1)" in payload
+    assert 'id="scGapAbs" type="number" min="0" step="0.1" value="1.2"' in HTML
+    assert 'id="scMinGapAbs" type="number" min="0" step="0.1" value="1.0"' in HTML
+    assert 'id="scGapAtr" type="number" min="0" step="0.05" value="0"' in HTML
+    assert 'id="scMinGap" type="number" min="0" step="0.05" value="0"' in HTML
+
+
+def test_scalp_gap_hover_explains_each_candle():
+    """تولتیپ کندل باید فاصله، آستانه، کف و دلیل ورود/عدم‌ورود همان کندل را نشان دهد."""
+    start = HTML.index("function scalpGapHover(")
+    hover = HTML[start:HTML.index("function scalpTickOverlay(")]
+    for needle in ("d.gap_smooth", "d.arm_thr", "d.floor", "d.armed", "d.reason", "clearNeed",
+                   "scReasonFa(reason)", "ctx.direction='rtl'"):
+        assert needle in hover, needle
+    reason_fn = HTML[HTML.index("function scReasonFa("):HTML.index("function scReasonFa(") + 900]
+    for code in ("not_armed", "gap_falling", "gap_small", "tangled", "leg_done", "cut_lines",
+                 "no_pullback", "signal"):
+        assert code in reason_fn, code
