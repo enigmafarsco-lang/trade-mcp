@@ -41,6 +41,8 @@ body.scalp-mode main.workspace>section:not(#scalpWs):not(#chartSec){display:none
 /* در حالت اسکالپ فقط موتور اسکالپ زنده است: بقیهٔ تب‌ها و پنل‌ها پنهان می‌شوند */
 body.scalp-mode .tabs .tab-btn[data-tab]:not([data-tab="paneScalp"]):not([data-tab="paneHelp"]){display:none}
 body.scalp-mode .tab-pane:not(#paneScalp):not(#paneHelp){display:none!important}
+/* در حالت اسکالپ نوار وضعیت موتورهای قدیمی (نماد/سود چندمیلیونی) نمایش داده نشود */
+body.scalp-mode #status{display:none!important}
 .sc-cards{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
 #scTrades td,#scTrades th{white-space:nowrap}
 #scTrades{overflow-x:auto}
@@ -2222,6 +2224,12 @@ async function scRun(extra){
 
 function scRender(extra){
   const d=SC.data;if(!d)return;
+  // نوار بالای نمودار باید فقط اعداد همین اجرای اسکالپ را نشان بدهد (نه خلاصهٔ موتور قدیمی)
+  const s0=d.summary,strip=$('summaryStrip');
+  if(strip)strip.innerHTML=`اسکالپ · ${s0.trades} معامله · برد ${fmt(s0.win_rate,1)}٪ · خالص ${sign(s0.net_points)} (امتیاز)`
+    +` · ضریب سود ${s0.profit_factor==null?'—':fmt(s0.profit_factor,2)} · میانگین R ${sign(s0.avg_r)}`
+    +` · پای رنگی ${s0.legs==null?'—':s0.legs} · ورود در هر پای ${fmt(s0.entries_per_leg,2)}`
+    +` · فاصلهٔ خط‌ها در ورود ${fmt(s0.avg_gap_signal,2)}$`;
   renderCards(d.summary);
   renderTables(d);
   scalpToCandleChart(d,{jump:!!(extra&&extra.focusTrade!=null)});

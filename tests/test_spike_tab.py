@@ -264,3 +264,9 @@ def test_rerun_keeps_the_user_zoom_and_autotuns_on_parameter_change():
     assert 'id="scParams"' in HTML and "پارامترهای همین اجرا" in HTML
     assert 'id="scOneLeg" type="checkbox">' in HTML  # «یک معامله در هر پای رنگی» خاموش است
 
+def test_scalp_mode_hides_the_old_engine_numbers():
+    """نوار وضعیت و خلاصهٔ موتور قدیمی (نماد: نامشخص / سود چندمیلیونی) نباید کنار نتایج اسکالپ بماند."""
+    assert "body.scalp-mode #status{display:none!important}" in HTML
+    js = HTML[HTML.index("function scRender("):HTML.index("function renderCards(")]
+    assert "$('summaryStrip')" in js and "اسکالپ ·" in js
+
