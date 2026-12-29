@@ -60,6 +60,7 @@ class ScalpOpts:
     cross_lookback: int = 0  # قاعدهٔ تقاطع: اگر در این تعداد کندل حتی یک تقاطع بود، معامله نکن (0 = خاموش)
     widen_bars: int = 0  # قاعدهٔ باز شدن: فاصله باید نسبت به k کندل قبل زیاد شده باشد (0 = خاموش)
     widen_atr: float = 0.0  # حداقل افزایش فاصله در k کندل (× ATR)
+    retreat_frac: float = 0.0  # قفل پولبک: اگر فاصله به این کسری از اوج همان پای برگشت، صبر کن تا دوباره باز شود (0 = خاموش)
 
     def key(self) -> str:
         return json.dumps(asdict(self), sort_keys=True)
@@ -182,6 +183,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
 
     leg, touches = 0, 0
     need = max(1, o.pullbacks_needed)
+    locked, peak = False, 0.0
     for i in range(n):
         if ef[i] is None or es[i] is None or a[i] is None:
             continue
@@ -190,6 +192,17 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         colour[i] = col
         if col != leg:  # پای رنگی جدید: شمارش پولبک‌ها از صفر
             leg, touches = col, 0
+            locked, peak = False, 0.0
+        gap_now = abs(ef[i] - es[i])
+        peak = max(peak, gap_now)
+        widening = True
+        if o.widen_bars > 0 and i - o.widen_bars >= 0 and ef[i - o.widen_bars] is not None and es[i - o.widen_bars] is not None:
+            widening = gap_now - abs(ef[i - o.widen_bars] - es[i - o.widen_bars]) >= o.widen_atr * a[i]
+        if o.retreat_frac > 0:
+            if locked and widening:
+                locked, peak = False, gap_now  # دوباره باز شد: قفل باز می‌شود
+            elif not locked and gap_now < o.retreat_frac * peak:
+                locked = True  # خطوط جمع شدند (پولبک/مرگ روند): صبر کن
         crosses = 0
         for j in range(max(1, i - o.tangle_lookback + 1), i + 1):
             pf, ps = ef[j - 1], es[j - 1]
@@ -210,6 +223,8 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                 if None not in (pf, ps, cf, cs) and (cf - cs) * (pf - ps) < 0:
                     tangled = True  # تقاطع در بازهٔ اخیر: معامله نکن
                     break
+        if locked:
+            tangled = True
         touch = es[i] if o.touch_mode == "slow" else ef[i]
         long_pb = (col > 0 and not tangled and b.low <= touch
                    and b.close > ef[i] and b.close > es[i] and b.close > b.open)
@@ -435,6 +450,7 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         cross_lookback=int(num("cross_lookback", d.cross_lookback, 0, 500)),
         widen_bars=int(num("widen_bars", d.widen_bars, 0, 500)),
         widen_atr=num("widen_atr", d.widen_atr, 0.0, 5.0),
+        retreat_frac=num("retreat_frac", d.retreat_frac, 0.0, 1.0),
     )
 
 
