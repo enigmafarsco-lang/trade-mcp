@@ -244,3 +244,51 @@ def test_body_filter_uses_measured_spread_not_zero():
     r_zero = backtest(bars, "momentum", "M1", sl_atr=1.5, rr=2.0, spread=0.0, sig_override=sig,
                       opts=Options(spread_model="measured", min_body_spread=1.5))
     assert len(r_zero.trades) == 0  # body 0.1 < 1.5 * ~0.6 measured spread: blocked
+
+
+def test_trailing_stop_follows_best_price_and_never_loosens():
+    """Long at 100, ATR 1, sl 1.5 (stop 98.5), target 103. Trail 1 ATR after +1R.
+
+    bar 30: high 101.6 -> trail stop 100.6 applies from bar 31.
+    bar 31: high 102.9 -> trail stop 101.9 applies from bar 32 (still below target 103).
+    bar 32: low 101.8 <= 101.9 -> exit at 101.9, gross 1.9, pnl 1.65 after 0.25 spread.
+    """
+    from trade_mcp.engines import Bar, Options, backtest
+
+    bars = _flat_bars(40)
+    bars[30] = Bar(ts=bars[30].ts, open=100.0, high=101.6, low=100.0, close=101.0)
+    bars[31] = Bar(ts=bars[31].ts, open=101.0, high=102.9, low=102.5, close=102.7)
+    bars[32] = Bar(ts=bars[32].ts, open=102.7, high=102.0, low=101.8, close=101.9)
+    sig = [0] * len(bars)
+    sig[29] = 1
+    r = backtest(bars, "momentum", "M1", sl_atr=1.5, rr=2.0, spread=0.25, sig_override=sig,
+                 opts=Options(spread_model="flat", trail_atr=1.0, trail_start_r=1.0))
+    t = r.trades[0]
+    assert t.reason == "stop_managed"
+    assert abs(t.exit - 101.9) < 1e-6
+    assert abs(t.pnl - 1.65) < 1e-6
+    assert t.sl == 98.5  # initial stop is preserved for diagnostics
+
+
+def test_be_cooldown_blocks_same_direction_after_breakeven_exit(monkeypatch):
+    """Trade 1 (sig 29) hits breakeven at bar 32. Trade 2 (sig 33) stops out at bar 34 (-1.75).
+    Trade 3 (sig 45) is after the cooldown window. Cooldown of 6 bars must block sig 33 only.
+    """
+    from trade_mcp.engines import Bar, Options, backtest
+
+    bars = _flat_bars(60)
+    bars[31] = Bar(ts=bars[31].ts, open=100.0, high=101.6, low=100.0, close=101.0)
+    bars[32] = Bar(ts=bars[32].ts, open=101.0, high=101.0, low=98.4, close=98.6)
+    bars[34] = Bar(ts=bars[34].ts, open=100.0, high=100.5, low=98.0, close=98.2)
+    sig = [0] * len(bars)
+    sig[29] = 1
+    sig[33] = 1
+    sig[45] = 1
+    base = backtest(bars, "momentum", "M1", sl_atr=1.5, rr=2.0, spread=0.25, sig_override=sig,
+                    opts=Options(spread_model="flat", breakeven_r=1.0))
+    cooled = backtest(bars, "momentum", "M1", sl_atr=1.5, rr=2.0, spread=0.25, sig_override=sig,
+                      opts=Options(spread_model="flat", breakeven_r=1.0, be_cooldown_bars=6))
+    assert len(base.trades) == 3
+    assert len(cooled.trades) == 2
+    assert cooled.trades[1].entry_ts == bars[46].ts
+    assert cooled.trades[0].reason == "stop_managed"

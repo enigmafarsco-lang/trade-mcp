@@ -45,11 +45,11 @@ Asia 0.45-0.60) is below these medians. Dukascopy quotes are not broker quotes, 
 | flat 0.25 | vwap_ema M5 | +297.65 | 3/15 | FAIL |
 | flat 0.25 | momentum M5 | +691.37 | 4/15 | FAIL |
 | flat 0.25 | gradient_engine M1 | -651.51 | 2/15 | FAIL |
-| measured | ema_scalp M5 | -1060.02 | 2/15 | FAIL |
-| measured | rsi2 M15 | -303.27 | 4/15 | FAIL |
-| measured | vwap_ema M5 | -125.78 | 2/15 | FAIL |
-| measured | momentum M5 | -289.06 | 1/15 | FAIL |
-| measured | gradient_engine M1 | -2006.01 | 0/15 | FAIL |
+| measured | ema_scalp M5 | -1037.98 | 3/15 | FAIL |
+| measured | rsi2 M15 | -389.67 | 4/15 | FAIL |
+| measured | vwap_ema M5 | -119.53 | 2/15 | FAIL |
+| measured | momentum M5 | -238.81 | 1/15 | FAIL |
+| measured | gradient_engine M1 | -2006.67 | 0/15 | FAIL |
 
 No engine passes the live-demo gate on 12 months of data. This is research, not a profitability claim.
 
@@ -67,3 +67,12 @@ rollover block also checks the entry bar, body filter uses the bar's spread unde
 (it used the flat arg, so it did nothing under measured before), `Trade.sl` keeps the initial stop.
 Gradient M1 excluded. Result: no variant passes the gate. Breakeven does not reproduce the review's EV claim.
 Variants were picked after seeing H2, so H2 is no longer clean out-of-sample.
+
+## Diagnostics v3 (fixed-population exit test, cooldown)
+
+`scripts/diagnose_v3_2026h2.py` -> `reports/diagnostics_v3.md`. Entries are fixed (asserted) when only the exit changes.
+Breakeven does not improve PF at fixed population for ema_scalp (0.99 -> 0.98) or rsi2 (0.85 -> 0.77); it helps only
+with the review filters on vwap_ema (0.93 -> 1.08, in-sample on H2). A 12-bar cooldown lifts ema_scalp PF to 1.00 but not vwap_ema.
+Win% counts only pnl > 0, so breakeven exits at 0 look like losses there; use PF and expectancy.
+2025 out-of-sample test (proposed by review, pre-registered thresholds: PF > 1.10 and > 50% profitable months to pass;
+PF < 1.00 to archive) is NOT run yet: it needs the 2025 tick data, and the user has not approved downloading it.

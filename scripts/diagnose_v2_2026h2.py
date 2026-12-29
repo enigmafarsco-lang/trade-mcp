@@ -97,6 +97,8 @@ def main() -> None:
         "Same data and spread as reports/diagnostics_2026H2.md (measured session medians). One change at a time, "
         "except D/E which apply the review's presets. sl 1.5 ATR, rr 2. Gradient M1 excluded.",
         "",
+        "Win% counts only pnl > 0, so a breakeven exit at 0 looks like a loss there. Judge breakeven by PF and expectancy.",
+        "",
         "Loss columns: stops that never reached +0.5R (`wrong from entry`), stops that reached +1R before reversing "
         "(`reversal after +1R`), and managed stops (breakeven/trailing exits, which should be about 0 pnl).",
         "",

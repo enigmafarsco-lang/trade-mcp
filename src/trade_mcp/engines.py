@@ -138,6 +138,7 @@ class Options:
     breakeven_r: float | None = None  # once MFE >= x*R, stop moves to entry + spread (risk-free after costs)
     trail_atr: float | None = None  # once MFE >= trail_start_r*R, stop trails the best price by x*ATR (never loosens)
     trail_start_r: float = 1.0
+    be_cooldown_bars: int = 0  # after a breakeven exit (pnl <= 0), block the same direction for N bars
 
 
 # Session spread matrix USED ONLY WHEN spread_model="session". These are assumptions taken
@@ -581,10 +582,14 @@ def backtest(
 
     res = Result(engine=engine, timeframe=timeframe.upper())
     i = 0
+    cool_side, cool_until = 0, 0
     while i < n - 1:
         s = sig[i]
         a = atr[i]
         if s == 0 or a is None:
+            i += 1
+            continue
+        if cool_side == s and i < cool_until:
             i += 1
             continue
         if opts.session_utc is not None:
@@ -708,6 +713,8 @@ def backtest(
                 bars_held=j_exit - j0 + 1,
             )
         )
+        if opts.be_cooldown_bars and reason == "stop_managed" and res.trades[-1].pnl <= 1e-9:
+            cool_side, cool_until = s, j_exit + opts.be_cooldown_bars
         i = j_exit + 1  # next signal only after this trade closes
     return res
 
