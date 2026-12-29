@@ -135,6 +135,9 @@ class Options:
     grad_q: float = 0.70  # gradient_engine: trailing quantile of |G| used as threshold
     grad_win: int = 500  # gradient_engine: trailing window for that quantile (bars, excludes t)
     grad_exit: bool = False  # any engine: exit at close when the raw smoothed gradient turns against
+    breakeven_r: float | None = None  # once MFE >= x*R, stop moves to entry + spread (risk-free after costs)
+    trail_atr: float | None = None  # once MFE >= trail_start_r*R, stop trails the best price by x*ATR (never loosens)
+    trail_start_r: float = 1.0
 
 
 # Session spread matrix USED ONLY WHEN spread_model="session". These are assumptions taken
@@ -161,6 +164,15 @@ def measured_spread(ts: int) -> float:
     if 21 <= hour < 22 or (hour == 22 and datetime.fromtimestamp(ts, tz=timezone.utc).minute >= 30):
         return 0.74  # rollover (also blocked for entries)
     return 0.71  # Asia
+
+
+def _bar_spread(opts: Options, ts: int, flat: float) -> float:
+    """Spread that applies at a bar under the chosen spread model."""
+    if opts.spread_model == "session":
+        return session_spread(ts)
+    if opts.spread_model == "measured":
+        return measured_spread(ts)
+    return flat
 
 
 def in_rollover(ts: int) -> bool:
@@ -584,12 +596,15 @@ def backtest(
         if (opts.block_rollover or opts.spread_model in ("session", "measured")) and in_rollover(sig_bar.ts):
             i += 1
             continue
-        if opts.min_body_spread is not None and abs(sig_bar.close - sig_bar.open) < opts.min_body_spread * spread:
+        if opts.min_body_spread is not None and abs(sig_bar.close - sig_bar.open) < opts.min_body_spread * _bar_spread(opts, sig_bar.ts, spread):
             i += 1
             continue
         j0 = i + 1 + opts.delay_bars
         if j0 >= n:
             break
+        if (opts.block_rollover or opts.spread_model in ("session", "measured")) and in_rollover(tf_bars[j0].ts):
+            i = j0  # the fill itself would land in the rollover window: no entry
+            continue
         if opts.entry == "stop":
             level = sig_bar.high if s > 0 else sig_bar.low
             b0 = tf_bars[j0]
@@ -619,23 +634,36 @@ def backtest(
         else:
             sl, tp = entry + sl_dist, entry - tp_dist
 
+        trade_spread = _bar_spread(opts, tf_bars[j0].ts, spread)
+        sl0 = sl
+        best = entry  # running extreme in the trade direction (bars already processed)
         exit_px, reason, j_exit = tf_bars[-1].close, "end_of_data", n - 1
         for j in range(j0, n):
             b = tf_bars[j]
             if s > 0:
                 if b.low <= sl:
-                    exit_px, reason, j_exit = sl, "stop", j
+                    exit_px, reason, j_exit = sl, ("stop" if sl == sl0 else "stop_managed"), j
                     break
                 if b.high >= tp:
                     exit_px, reason, j_exit = tp, "target", j
                     break
+                best = max(best, b.high)
+                mfe_r = (best - entry) / sl_dist
             else:
                 if b.high >= sl:
-                    exit_px, reason, j_exit = sl, "stop", j
+                    exit_px, reason, j_exit = sl, ("stop" if sl == sl0 else "stop_managed"), j
                     break
                 if b.low <= tp:
                     exit_px, reason, j_exit = tp, "target", j
                     break
+                best = min(best, b.low)
+                mfe_r = (entry - best) / sl_dist
+            # management uses this bar's extreme and applies from the NEXT bar (no intrabar lookahead)
+            if opts.breakeven_r is not None and mfe_r >= opts.breakeven_r:
+                sl = max(sl, entry + trade_spread) if s > 0 else min(sl, entry - trade_spread)
+            if opts.trail_atr is not None and mfe_r >= opts.trail_start_r:
+                cand = best - opts.trail_atr * a if s > 0 else best + opts.trail_atr * a
+                sl = max(sl, cand) if s > 0 else min(sl, cand)
             if gexit is not None and gexit[j] is not None and (
                 (s > 0 and gexit[j] < 0) or (s < 0 and gexit[j] > 0)
             ):
@@ -656,12 +684,6 @@ def backtest(
                     break
 
         gross = (exit_px - entry) if s > 0 else (entry - exit_px)
-        if opts.spread_model == "session":
-            trade_spread = session_spread(tf_bars[j0].ts)
-        elif opts.spread_model == "measured":
-            trade_spread = measured_spread(tf_bars[j0].ts)
-        else:
-            trade_spread = spread
         hi_w = max(tf_bars[k].high for k in range(j0, j_exit + 1))
         lo_w = min(tf_bars[k].low for k in range(j0, j_exit + 1))
         mfe = (hi_w - entry) if s > 0 else (entry - lo_w)
@@ -677,7 +699,7 @@ def backtest(
                 pnl=round(gross - trade_spread - 2 * opts.slippage, 4),
                 sig_ts=sig_bar.ts,
                 atr=round(a, 4),
-                sl=round(sl, 2),
+                sl=round(sl0, 2),
                 tp=round(tp, 2),
                 gross=round(gross, 4),
                 spread_cost=round(trade_spread + 2 * opts.slippage, 4),

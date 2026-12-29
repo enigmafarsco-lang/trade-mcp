@@ -121,7 +121,7 @@ KNOWN_PROBLEMS = """## 0. Known problems and limits per test (state at this run)
 - **vwap_ema**: the CSV has no volume, so VWAP is an unweighted typical-price mean. The review's fixed 22:00 UTC anchor, the 07-16 session, the stretch filter and EMA200 bias are options in code but NOT applied in these runs (default anchor 00:00). Results here are the plain engine.
 - **momentum**: default static ROC threshold. The adaptive 90th-percentile threshold and the Sortino comparison (15% rule) are NOT built yet, so no decision on that yet.
 - **gradient_engine**: no session filter, Q70 level-cross threshold. Trades are the most frequent (about 420 per month) and the spread is 0.33 of ATR on average, so it bleeds in every month.
-- **Common**: 6 walk-forward windows only (gate needs 4 of 6). The walk-forward runs on H2 only, so IS windows are 60 days inside H2 and warm-up for indicators is partial. The rollover block is applied at signal time, so a signal at 20:59 can still enter at 21:00 (seen as rollover-21h entries).
+- **Common**: 6 walk-forward windows only (gate needs 4 of 6). The walk-forward runs on H2 only, so IS windows are 60 days inside H2 and warm-up for indicators is partial. The rollover block now checks the entry bar as well as the signal bar (fixed in this run).
 - **Not built yet from the second request**: purged K-fold for rsi2, RSI exit-level plateau 65-80, permutation test p<0.01, WFE >= 0.5, friction test, MAE/Calmar for ema_scalp, adaptive vs static momentum by Sortino.
 """
 

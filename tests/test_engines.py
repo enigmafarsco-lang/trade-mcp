@@ -184,3 +184,63 @@ def test_vwap_anchor_changes_session_reset():
     assert v0[i_2300] != v22[i_2300]
     b22 = bars[22 * 12]
     assert v22[22 * 12] == pytest.approx((b22.high + b22.low + b22.close) / 3.0)  # fresh session
+
+
+def _flat_bars(n: int, price: float = 100.0):
+    from trade_mcp.engines import Bar
+
+    return [Bar(ts=1_800_000_000 + 60 * i, open=price, high=price + 0.5, low=price - 0.5, close=price) for i in range(n)]
+
+
+def test_breakeven_locks_risk_free_exit(monkeypatch):
+    """Long at 100 (ATR 1, sl 1.5 -> stop 98.5, target 103). Bar 31 reaches 101.6 (+1.07R), bar 32 dips to 98.4.
+
+    With breakeven_r=1.0 the stop moves to entry+spread=100.25 after bar 31, so bar 32 exits at 100.25:
+    gross 0.25, pnl 0.00 after the 0.25 spread. Without breakeven the same bar stops at 98.5 (pnl -1.75).
+    """
+    from trade_mcp.engines import Options, backtest
+
+    bars = _flat_bars(40)
+    bars[31] = bars[31].__class__(ts=bars[31].ts, open=100.0, high=101.6, low=100.0, close=101.0)
+    bars[32] = bars[32].__class__(ts=bars[32].ts, open=101.0, high=101.0, low=98.4, close=98.6)
+    n = len(bars)
+    sig = [0] * n
+    sig[29] = 1  # signal at bar 29, entry at bar 30 open
+    r_plain = backtest(bars, "momentum", "M1", sl_atr=1.5, rr=2.0, spread=0.25, sig_override=sig,
+                       opts=Options(spread_model="flat"))
+    r_be = backtest(bars, "momentum", "M1", sl_atr=1.5, rr=2.0, spread=0.25, sig_override=sig,
+                    opts=Options(spread_model="flat", breakeven_r=1.0))
+    assert len(r_plain.trades) == 1 and len(r_be.trades) == 1
+    t_plain, t_be = r_plain.trades[0], r_be.trades[0]
+    assert t_plain.reason == "stop" and abs(t_plain.pnl - (-1.75)) < 1e-6
+    assert t_be.reason == "stop_managed" and abs(t_be.pnl - 0.0) < 1e-6
+    assert t_be.sl == 98.5  # diagnostics keep the initial stop
+
+
+def test_breakeven_never_fires_on_same_bar_as_trigger():
+    """The bar that reaches +1R must not also move the stop for that bar (no intrabar lookahead)."""
+    from trade_mcp.engines import Options, backtest
+
+    bars = _flat_bars(40)
+    # bar 30 (entry bar) spikes to +1.6 and then falls to 98.4 in the same bar: stop 98.5 is hit on this bar
+    bars[30] = bars[30].__class__(ts=bars[30].ts, open=100.0, high=101.6, low=98.4, close=99.0)
+    n = len(bars)
+    sig = [0] * n
+    sig[29] = 1
+    r = backtest(bars, "momentum", "M1", sl_atr=1.5, rr=2.0, spread=0.25, sig_override=sig,
+                 opts=Options(spread_model="flat", breakeven_r=1.0))
+    assert r.trades[0].reason == "stop"
+    assert abs(r.trades[0].pnl - (-1.75)) < 1e-6
+
+
+def test_body_filter_uses_measured_spread_not_zero():
+    """Under spread_model='measured' the body filter must use the bar's spread, not the (ignored) flat arg."""
+    from trade_mcp.engines import Options, backtest
+
+    bars = _flat_bars(40)
+    bars[29] = bars[29].__class__(ts=bars[29].ts, open=100.0, high=100.2, low=99.9, close=100.1)  # body 0.1
+    sig = [0] * len(bars)
+    sig[29] = 1
+    r_zero = backtest(bars, "momentum", "M1", sl_atr=1.5, rr=2.0, spread=0.0, sig_override=sig,
+                      opts=Options(spread_model="measured", min_body_spread=1.5))
+    assert len(r_zero.trades) == 0  # body 0.1 < 1.5 * ~0.6 measured spread: blocked

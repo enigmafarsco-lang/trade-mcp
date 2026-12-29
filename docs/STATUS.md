@@ -58,3 +58,12 @@ No engine passes the live-demo gate on 12 months of data. This is research, not 
 `scripts/diagnose_2026h2.py` -> `reports/diagnostics_2026H2.md`: per-month stats, loss classes, win/luck tests,
 6-window walk-forward gate (measured and flat spread). Trade CSVs are in data/diag (gitignored).
 Result: no engine passes the gate on H2. Mean trade pnl is negative for all five; sign-flip p-values are 0.6 to 1.0.
+
+## Diagnostics v2 (exit management and entry filters), 2026 H2
+
+`scripts/diagnose_v2_2026h2.py` -> `reports/diagnostics_v2.md`. Engine changes: `Options.breakeven_r`,
+`Options.trail_atr`, `Options.trail_start_r` (managed stop uses the bar's extreme, applies from the next bar),
+rollover block also checks the entry bar, body filter uses the bar's spread under measured/session models
+(it used the flat arg, so it did nothing under measured before), `Trade.sl` keeps the initial stop.
+Gradient M1 excluded. Result: no variant passes the gate. Breakeven does not reproduce the review's EV claim.
+Variants were picked after seeing H2, so H2 is no longer clean out-of-sample.
