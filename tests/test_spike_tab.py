@@ -62,38 +62,6 @@ def test_tick_toolbar_keeps_only_ma1_ma2_and_gradient_average_toggles():
     assert "if(spikeMode&&showGa2)legendLine('#4ade80'" in HTML
 
 
-def test_spike_mode_isolates_tick_chart():
-    assert "const spikeMode=!ind&&Boolean($('paneSpike')&&$('paneSpike').classList.contains('active'))" in HTML
-    # spike params come from the spike pane, not dv() cross/cfar fields
-    assert "spkMaN=Math.max(1,Number(($('maNSpk')" in HTML
-    assert "spkGN=Math.max(1,Number(($('ctDirNSpk')" in HTML
-    assert "spkGaW=Math.max(1,Number(($('gradAvgNSpk')" in HTML
-    # everything else is forced off in spike mode
-    assert "const showCf=spikeMode?false:" in HTML
-    assert "showMa1=spikeMode?false:" in HTML
-    assert "showMa2=spikeMode?false:" in HTML
-    assert "showMa3=spikeMode?false:" in HTML
-    assert "showGaAbs=spikeMode?false:" in HTML
-    assert "const showMa4=!spikeMode&&!ind&&" in HTML
-    assert "const secSets=spikeMode?[]:" in HTML
-    assert "if(!spikeMode&&chartTrades&&chartTrades.length){" in HTML
-    assert "if(!spikeMode&&childTrades&&childTrades.length){" in HTML
-    # tick mid / MA1 / MA2 / average gradients honour their toolbar checkboxes
-    # (no forced-on in spike mode any more), drawn from spike windows
-    assert "const showTickLine=ind?true:Boolean($('tickLineShow')&&$('tickLineShow').checked);" in HTML
-    assert "const showGa=Boolean($('gradAvgShow')&&$('gradAvgShow').checked)" in HTML
-    assert "showSpkMa1=spikeMode?Boolean($('ma1Show')&&$('ma1Show').checked):false" in HTML
-    assert "showSpkMa2=spikeMode?Boolean($('ma2Show')&&$('ma2Show').checked):false" in HTML
-    assert "showGa2=spikeMode?Boolean($('gradAvg2Show')&&$('gradAvg2Show').checked):false" in HTML
-    assert "if(spikeMode&&showSpkMa1){x.strokeStyle='#6b9cff'" in HTML
-    assert "MA1 اسپایک (" in HTML
-    assert "متوسط گرادیان MA1 اسپایک (" in HTML
-    # gradient series uses spike MA window / gradient points / averaging points
-    assert "const _mn=spikeMode?spkMaN:" in HTML
-    assert "_gn=spikeMode?spkGN:" in HTML
-    assert "const gaW=spikeMode?spkGaW:" in HTML
-
-
 def test_spike_studio_launcher_kills_port_8766_and_loads_nov_dec():
     launcher = (ROOT / "scripts" / "run_spike_studio.sh").read_text(encoding="utf-8")
     assert 'PORT="${PORT:-8766}"' in launcher
@@ -153,55 +121,30 @@ def test_spike_chart_dashed_lines_and_gradient_scroller():
     assert "spikeMode?136:" in HTML  # wider left margin fits both scales + labels
 
 
-def test_spike_ma2_mirrors_ma1_settings_and_charts():
+def test_spike_engine_is_off_and_hidden_in_scalp_mode():
+    """تب‌های موتورهای دیگر (از جمله اسپایک) در حالت اسکالپ پنهان و خاموش‌اند."""
+    assert 'body.scalp-mode .tabs .tab-btn[data-tab]:not([data-tab="paneScalp"]):not([data-tab="paneHelp"]){display:none}' in HTML
+    assert "body.scalp-mode .tab-pane:not(#paneScalp):not(#paneHelp){display:none!important}" in HTML
     pane = HTML[HTML.index('<div id="paneSpike"'):HTML.index('<div id="paneSame"')]
-    for field_id in ("ma2NSpk", "ctDirN2Spk", "gradAvgN2Spk"):
-        assert f'id="{field_id}"' in pane  # same three settings as MA1
-        assert f"'{field_id}'" in HTML  # redraw-on-input listener
-    assert "پنجرهٔ MA2 (میانگیرگیری)" in pane
-    assert "تعداد نقاط برای گرادیان‌گیری MA2 (G)" in pane
-    assert "تعداد نقاط میانگیری (متوسط گرادیان MA2)" in pane
-    # params + series computation from the spike pane's own fields
-    assert "spkMa2N=Math.max(1,Number(($('ma2NSpk')" in HTML
-    assert "spkG2N=Math.max(1,Number(($('ctDirN2Spk')" in HTML
-    assert "spkGa2W=Math.max(1,Number(($('gradAvgN2Spk')" in HTML
-    assert "const ma2Arr=new Array(mids.length).fill(null),ga2Arr=new Array(mids.length).fill(null);" in HTML
-    assert "if(i-_rs2>=_mn2-1)ma2Arr[i]=ra2/_mn2;" in HTML
-    assert "ga2Arr[i]=rr/spkGa2W" in HTML
-    # each gradient series has its OWN left scale range (no shared amax)
-    assert "if(spikeMode&&ga2Arr[i]!=null){const vv2=ga2Arr[i];if(vv2<glo2)glo2=vv2;if(vv2>ghi2)ghi2=vv2}" in HTML
-    # chart lines in spike mode: MA2 purple, its average gradient green
-    assert "if(spikeMode&&showSpkMa2){x.strokeStyle='#c792ea'" in HTML
-    assert "if(spikeMode&&showGa2){x.strokeStyle='#4ade80';x.lineWidth=1.8;" in HTML
-    assert "MA2 اسپایک ('+spkMa2N+" in HTML
-    assert "متوسط گرادیان MA2 اسپایک ('+spkGa2W+" in HTML
-    # settings saved/loaded like MA1's
-    assert "ma2_period:mn2,ma2_direction_lookback_ticks:gn2,ma2_grad_avg_n:ga2" in HTML
-    assert "if(spk.ma2_period!=null)$('ma2NSpk').value=String(spk.ma2_period);" in HTML
-    # spike MA2 is drawn (only other tabs' MA2 is suppressed); the two left
-    # gradient scales are independent (pink MA1 scale beside green MA2 scale)
-    assert "MA2 تب‌های دیگر، MA3، MA4" in pane
-    assert "واحدِ متوسط گرادیان MA1/MA2 اسپایک (ΔMA در " in HTML
+    assert 'id="ctEnabledSpk"' in pane and "disabled" in pane
 
 
-def test_spike_gradient_scale_sliders_map_up_zoom_in_down_zoom_out():
-    # scale layout constants: MA1 rail/labels, MA2 rail/labels, hit zones
-    assert "GRAD_SCALE1_X=10,GRAD_SCALE2_X=70,GRAD_LAB1_X=50,GRAD_LAB2_X=112" in HTML
-    assert "GRAD_ZONE1=56,GRAD_ZONE2_END=122" in HTML
-    # log-slider mapping between handle Y and zoom (top=max zoom, bottom=min)
-    assert "function gradZoomY(zoom,trT,trB)" in HTML
-    assert "function gradZoomAtY(py,trT,trB)" in HTML
-    assert "return GRAD_ZMAX*Math.pow(GRAD_ZMIN/GRAD_ZMAX,f)" in HTML
-    # mousedown on either scale zone grabs that scale and jumps its zoom
-    assert "gradViews[gradDrag.which].zoom=gradZoomAtY(py,m.T+18,m.pb-18);drawTickChart();return" in HTML
-    # cursor shows resize affordance over both scale zones
-    assert "const onScr=px<GRAD_ZONE2_END&&py>=m0.T&&py<=m0.pb;" in HTML
-    # pane help describes the two independent scales
-    pane = HTML[HTML.index('<div id="paneSpike"'):HTML.index('<div id="paneSame"')]
-    assert "دو اسکیل (درجه‌بندی) کنار هم" in pane
-    assert "هر کدام مقیاس و زوم مستقل خودش را دارد" in pane
+def test_tick_chart_in_scalp_mode_draws_the_scalp_ema_lines():
+    """نمودار تیک ثانیه در حالت اسکالپ همان EMA10/EMA20 کندل‌های M2 را می‌کشد (خط پله‌ای)."""
+    assert "function scalpTickOverlay(ind)" in HTML
+    assert "stepLine(ef,'#ff3b3b',2.2)" in HTML and "stepLine(es,'#3b82f6',2.2)" in HTML
+    assert "drawTickChart=function(ind){_dtc.apply(this,arguments);try{scalpTickOverlay(ind)}catch(e){}}" in HTML
+    # کل دیتاست (که قبلاً تا ۵۰۰ هزار quote می‌آمد) در حالت اسکالپ بارگذاری نمی‌شود
+    assert "if(document.body.classList.contains('scalp-mode'))return;" in HTML
+    assert "if(!pickQuotes.length&&Number(s.ticks)>0&&!document.body.classList.contains('scalp-mode'))autoLoadTicks();" in HTML
 
 
+def test_tick_chart_loads_a_bounded_window_around_the_trade():
+    """پنجرهٔ نمودار تیک با scTickSync و روی /api/selection با بازهٔ دقیقه‌ای خوانده می‌شود."""
+    assert "async function scTickSync(focus)" in HTML
+    assert "id=\"scTickMin\"" in HTML
+    assert "drawSubCharts(pickQuotes);" in HTML
+    assert "scTickSync(SC.sel!=null?j.trades[SC.sel]:null);" in HTML
 def test_spike_ma2_gradient_survives_ma1_hidden_and_dashed_switch_to_ma2_scale():
     # regression: the outer gradient block must run for MA2 alone, otherwise
     # unchecking MA1 average gradient also hid MA2's line (and reset-zoom

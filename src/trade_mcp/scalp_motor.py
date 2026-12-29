@@ -79,6 +79,9 @@ class ScalpOpts:
     gap_abs: float = 0.0  # آستانهٔ مسلح‌شدن پای رنگی به دلار: |EMA10-EMA20| باید از این عدد بیشتر شود (0 = خاموش)
     gap_atr: float = 0.5  # همان آستانه به ضریبی از ATR (مقیاس‌ناپذیر بین نمادها)
     one_per_leg: bool = True  # یک معامله در هر پای رنگی؛ تا تقاطع بعدی ورود جدید نیست
+    gap_avg_bars: int = 5  # فاصله به «طور متوسط» سنجیده می‌شود: میانگین فاصلهٔ این تعداد کندل (1 = بدون میانگین)
+    gap_rising: bool = True  # میانگین فاصله در لحظهٔ ورود باید نسبت به gap_avg_bars کندل قبل بیشتر شده باشد
+    clear_bars: int = 3  # چند کندل پشت‌سرهم (شامل کندل سیگنال) باید خط آبی را قطع نکرده باشند (0 = خاموش)
 
     def key(self) -> str:
         return json.dumps(asdict(self), sort_keys=True)
@@ -195,6 +198,11 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         raise ValueError("exit_mode must be colour, ema20 or none")
     if o.entry_mode not in ENTRY_MODES:
         raise ValueError(f"entry_mode must be one of {', '.join(ENTRY_MODES)}")
+    if o.entry_mode == "gap_pullback" and o.clear_bars > 0 and o.touch_mode == "slow":
+        raise ValueError(
+            "touch_mode=slow با قاعدهٔ «کندل‌های پاک» جمع نمی‌شود: پولبک به EMA20 یعنی همان کندل خط آبی را "
+            "قطع می‌کند. برای این قاعده لمس باید به EMA10 (fast) باشد."
+        )
     n = len(bars)
     closes = [b.close for b in bars]
     ef = ema(closes, o.ema_fast)
@@ -205,10 +213,33 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
     ex_long = [False] * n
     ex_short = [False] * n
     gap: list[float | None] = [None] * n          # |EMA10 - EMA20| هر کندل
-    armed = [False] * n                            # پای رنگی مسلح شده؟ (فاصله از آستانه رد شده)
+    armed = [False] * n                            # پای رنگی مسلح شده؟ (میانگین فاصله از آستانه رد شده)
     leg_of = [0] * n                               # شمارهٔ پای رنگی (از یک تقاطع تا تقاطع بعد)
     from_cross = [None] * n                        # چند کندل از شروع پای رنگی گذشته
     tangled_at = [False] * n                       # خطوط در هم پیچیده / ورود ممنوع
+    for i in range(n):
+        if ef[i] is not None and es[i] is not None:
+            gap[i] = abs(ef[i] - es[i])
+    # میانگین فاصله روی gap_avg_bars کندل: «فاصله به طور متوسط»
+    gap_smooth: list[float | None] = rolling(gap, max(1, o.gap_avg_bars), "avg")
+    # کندلی که خط آبی (EMA کند) را قطع نکرده: در روند صعودی کل دامنه‌اش بالای آبی، در نزولی زیر آبی
+    clear_above = [False] * n
+    clear_below = [False] * n
+    for i in range(n):
+        if ef[i] is None or es[i] is None:
+            continue
+        clear_above[i] = bars[i].low > es[i]
+        clear_below[i] = bars[i].high < es[i]
+
+    def clear_run(idx: int, up: bool) -> int:
+        """چند کندل پشت‌سرهم (تا idx) خط آبی را قطع نکرده‌اند."""
+        flags = clear_above if up else clear_below
+        run = 0
+        j = idx
+        while j >= 0 and flags[j]:
+            run += 1
+            j -= 1
+        return run
 
     need = max(1, o.pullbacks_needed)
     prev_col = 0
@@ -241,12 +272,18 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         leg_of[i] = leg
         from_cross[i] = bars_since
 
-        # ---- مسلح‌شدن پای رنگی: فاصلهٔ دو خط باید از یک عدد رد شود
+        # ---- مسلح‌شدن پای رنگی: میانگینِ فاصلهٔ دو خط باید از یک عدد رد شود
         #      ("بعد از هر تقاطع وقتی این فاصله زیاد شد و از یک عددی بیشتر شد، معامله را شروع کن")
         arm_thr = max(o.gap_abs if o.gap_abs > 0 else 0.0, o.gap_atr * a[i] if o.gap_atr > 0 else 0.0)
-        if not leg_armed and gap_now >= arm_thr:
+        gap_meas = gap_smooth[i] if gap_smooth[i] is not None else gap_now
+        if not leg_armed and gap_meas >= arm_thr:
             leg_armed = True
         armed[i] = leg_armed
+        # میانگین فاصله باید در حال زیاد شدن باشد (نه جمع‌شدن خط‌ها)
+        gap_up = True
+        if o.gap_rising and o.gap_avg_bars > 1:
+            back = i - o.gap_avg_bars
+            gap_up = back >= 0 and gap_smooth[back] is not None and gap_meas > gap_smooth[back]
 
         # ---- درهم‌تنیدگی (تصویر ۲، ردیف سوم): فاصلهٔ ناچیز یا تقاطع‌های پشت‌سرهم ⇒ معامله نکن
         crosses = 0
@@ -301,6 +338,14 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                 gate = leg_armed and not (o.one_per_leg and leg_traded)
                 if not leg_armed:
                     long_pb = short_pb = False  # پولبک قبل از باز شدن فاصله شمرده نمی‌شود
+                if not gap_up:
+                    gate = False  # میانگین فاصله در حال زیاد شدن نیست: ورود نکن
+                if o.clear_bars > 0:
+                    # «کندل‌ها خط‌ها را قطع نکنند»: چند کندل پشت‌سرهم کامل بالای خط آبی (خرید) یا زیر آن (فروش)
+                    if col > 0 and clear_run(i, True) < o.clear_bars:
+                        long_pb = False
+                    if col < 0 and clear_run(i, False) < o.clear_bars:
+                        short_pb = False
             if long_pb or short_pb:
                 touches += 1
             if long_pb and touches >= need and gate and not tangled:
@@ -334,8 +379,10 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         t["signal_ts"] = bars[i].ts
         t["colour_at_signal"] = colour[i]
         t["gap_at_signal"] = round(gap[i] or 0.0, 5)
+        t["gap_smooth_signal"] = round(gap_smooth[i] or 0.0, 5) if gap_smooth[i] is not None else None
         t["gap_atr_at_signal"] = round((gap[i] or 0.0) / a[i], 3) if a[i] else None
         t["bars_from_cross"] = from_cross[i]
+        t["clear_bars_at_signal"] = clear_run(i, side > 0)
         t["leg"] = leg_of[i]
         trades.append(t)
         i = t["exit_index"]
@@ -348,6 +395,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         "colour": colour,
         "signals": sig,
         "gap": gap,
+        "gap_smooth": gap_smooth,
         "armed": armed,
         "leg": leg_of,
         "bars_from_cross": from_cross,
@@ -545,6 +593,9 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         gap_abs=num("gap_abs", d.gap_abs, 0.0, 200.0),
         gap_atr=num("gap_atr", d.gap_atr, 0.0, 10.0),
         one_per_leg=bool(payload.get("one_per_leg", d.one_per_leg)),
+        gap_avg_bars=int(num("gap_avg_bars", d.gap_avg_bars, 1, 200)),
+        gap_rising=bool(payload.get("gap_rising", d.gap_rising)),
+        clear_bars=int(num("clear_bars", d.clear_bars, 0, 50)),
     )
 
 
@@ -581,6 +632,10 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         summary["entries_per_leg"] = round(len(trades) / legs, 3) if legs else 0.0
         gaps = [t["gap_atr_at_signal"] for t in trades if t.get("gap_atr_at_signal") is not None]
         summary["avg_gap_atr"] = round(sum(gaps) / len(gaps), 3) if gaps else None
+        gs = [t["gap_at_signal"] for t in trades if t.get("gap_at_signal") is not None]
+        summary["avg_gap_signal"] = round(sum(gs) / len(gs), 3) if gs else None
+        cb = [t["clear_bars_at_signal"] for t in trades if t.get("clear_bars_at_signal") is not None]
+        summary["avg_clear_bars"] = round(sum(cb) / len(cb), 2) if cb else None
         cache[run_key] = {
             "opts": opts, "res": res, "summary": summary,
             "by_hour": by_hour(trades), "by_reason": by_reason(trades), "by_side": by_side(trades),
@@ -633,6 +688,7 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         "sum_slow": win(res["sum_slow"]),
         "signals": sig_rows,
         "gap": win(res["gap"]),
+        "gap_smooth": win(res["gap_smooth"]),
         "armed": [bool(v) for v in res["armed"][start:end]],
         "crosses": [k - start for k in _crosses(res) if start <= k < end],
         "chart": _full_chart(bars, res, opts),
@@ -670,6 +726,7 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts) -> di
             "gap": t.get("gap_at_signal"),
             "gap_atr": t.get("gap_atr_at_signal"),
             "bars_from_cross": t.get("bars_from_cross"),
+            "clear_bars": t.get("clear_bars_at_signal"),
         })
     return {
         "timeframe_seconds": opts.seconds,
@@ -678,6 +735,7 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts) -> di
         "ema_fast": [_r(v) for v in res["ema_fast"]],
         "ema_slow": [_r(v) for v in res["ema_slow"]],
         "gap": [_r(v) for v in res["gap"]],
+        "gap_smooth": [_r(v) for v in res["gap_smooth"]],
         "armed": [bool(v) for v in res["armed"]],
         "crosses": _crosses(res),
         "trades": trades,

@@ -62,6 +62,12 @@ def month_bars(dirs: list[pathlib.Path], month: str) -> list[sm.Bar]:
 def evaluator(bars: list[sm.Bar], opts: sm.ScalpOpts) -> dict[str, Any]:
     res = sm.run_scalp(bars, opts)
     trades = res["trades"]
+    es = res["ema_slow"]
+    bad_cut = sum(
+        1 for t in trades
+        if (t["side"] == "long" and not bars[t["signal_index"]].low > es[t["signal_index"]])
+        or (t["side"] == "short" and not bars[t["signal_index"]].high < es[t["signal_index"]])
+    )
     summary = sm.summarize(trades)
     legs = max(res["leg"]) if res["leg"] else 0
     gap = res["gap"]
@@ -77,6 +83,10 @@ def evaluator(bars: list[sm.Bar], opts: sm.ScalpOpts) -> dict[str, Any]:
         "gap_abs": opts.gap_abs,
         "min_gap_atr": opts.min_gap_atr,
         "one_per_leg": opts.one_per_leg,
+        "gap_avg_bars": opts.gap_avg_bars,
+        "gap_rising": opts.gap_rising,
+        "clear_bars": opts.clear_bars,
+        "bad_cut_entries": bad_cut,
         "sl_atr": opts.sl_atr,
         "rr": opts.rr,
         "bars": len(bars),
@@ -119,7 +129,8 @@ def _dedupe(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     seen: set = set()
     out: list[dict[str, Any]] = []
     for r in rows:
-        key = (r["month"], r["entry_mode"], r["gap_atr"], r["min_gap_atr"], r["touch_mode"])
+        key = (r["month"], r["entry_mode"], r["gap_atr"], r["min_gap_atr"], r["touch_mode"],
+               r["gap_avg_bars"], r["clear_bars"])
         if key in seen:
             continue
         seen.add(key)
@@ -141,7 +152,8 @@ def markdown(rows: list[dict[str, Any]], months: list[str], samples: dict[str, l
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for r in rows:
-        if r["entry_mode"] != "gap_pullback" or (r["gap_atr"], r["min_gap_atr"], r["touch_mode"]) != (0.5, 0.25, "fast"):
+        if r["entry_mode"] != "gap_pullback" or (r["gap_atr"], r["min_gap_atr"], r["touch_mode"],
+                                                 r["gap_avg_bars"], r["clear_bars"]) != (0.5, 0.25, "fast", 5, 3):
             continue
         lines.append(
             f"| {r['month']} | {r['bars']:,} | {r['legs']} | {r['armed_legs']} | {r['armed_bar_share']}٪ | "
@@ -156,7 +168,8 @@ def markdown(rows: list[dict[str, Any]], months: list[str], samples: dict[str, l
     ]
     for r in rows:
         kind = "قانون فاصله + پولبک (پیش‌فرض)" if r["entry_mode"] == "gap_pullback" else "قدیمی: فقط پولبک"
-        if r["entry_mode"] == "gap_pullback" and (r["gap_atr"], r["min_gap_atr"], r["touch_mode"]) != (0.5, 0.25, "fast"):
+        if r["entry_mode"] == "gap_pullback" and (r["gap_atr"], r["min_gap_atr"], r["touch_mode"],
+                                                  r["gap_avg_bars"], r["clear_bars"]) != (0.5, 0.25, "fast", 5, 3):
             continue
         lines.append(
             f"| {r['month']} | {kind} | {r['trades']} | {r['legs']} | {r['entries_per_leg']} | {r['win_rate']} | "
@@ -164,13 +177,35 @@ def markdown(rows: list[dict[str, Any]], months: list[str], samples: dict[str, l
         )
     lines += [
         "",
-        "## ۳) شبکهٔ آستانه‌ها (هیچ‌کدام انتخاب نشده؛ فقط برای دیدن رفتار)",
+        "## ۳) «چند کندل نباید خط آبی را قطع کرده باشند؟» (عددی که باید به دست می‌آمد)",
+        "",
+        "`clear_bars` = تعداد کندل‌های پشت‌سرهم تا کندل سیگنال که کل دامنه‌شان بالای EMA20 (خرید) یا زیر آن",
+        "(فروش) بوده است. `bad_cut_entries` = ورودهایی که کندل سیگنالشان خط آبی را قطع کرده — همان ورود",
+        "اشتباهی که در عکس‌ها دیده می‌شود و باید صفر شود.",
+        "",
+        "| میانگین فاصله (کندل) | clear_bars | ماه | ورود | برد٪ | خالص | PF | ورودِ خط‌بریده |",
+        "|---:|---:|---|---:|---:|---:|---:|---:|",
+    ]
+    ladder = [x for x in rows if x["entry_mode"] == "gap_pullback"
+              and (x["gap_atr"], x["min_gap_atr"], x["touch_mode"]) == (0.5, 0.25, "fast")]
+    for r in sorted(ladder, key=lambda x: (x["month"], x["gap_avg_bars"], x["clear_bars"])):
+        lines.append(
+            f"| {r['gap_avg_bars']} | {r['clear_bars']} | {r['month']} | {r['trades']} | {r['win_rate']} | "
+            f"{r['net_points']} | {r['profit_factor']} | {r['bad_cut_entries']} |")
+    lines += [
+        "",
+        "نتیجه: با `clear_bars = 0` بین ۴۸ تا ۶۶ ورود در هر ماه روی کندلی رخ می‌دهد که خط آبی را قطع کرده",
+        "(همان اشتباه عکس‌ها). از `clear_bars = 1` به بعد این عدد صفر می‌شود؛ پیش‌فرض روی **۳** گذاشته شد",
+        "(کندل سیگنال + دو کندل قبل) چون هم شرط «حداقل دو کندل» را برآورده می‌کند و هم در هر دو ماه",
+        "نرخ برد و خالص را بهتر از ۱ و ۲ می‌کند.",
+        "",
+        "## ۴) شبکهٔ آستانه‌ها (هیچ‌کدام انتخاب نشده؛ فقط برای دیدن رفتار)",
         "",
         "| ماه | آستانهٔ مسلح‌شدن | کف فاصله در ورود | لمس | ورود | برد٪ | خالص | PF | ورود در هر پای |",
         "|---|---:|---:|---|---:|---:|---:|---:|---:|",
     ]
     for r in rows:
-        if r["entry_mode"] != "gap_pullback":
+        if r["entry_mode"] != "gap_pullback" or r["gap_avg_bars"] != 5 or r["clear_bars"] != 3:
             continue
         if (r["gap_atr"], r["min_gap_atr"], r["touch_mode"]) == (0.5, 0.25, "fast"):
             continue
@@ -182,7 +217,7 @@ def markdown(rows: list[dict[str, Any]], months: list[str], samples: dict[str, l
         for month, trades in samples.items():
             lines += [
                 "",
-                f"## ۴) نمونهٔ ورودها — {month} (پیش‌فرض پنل)",
+                f"## ۵) نمونهٔ ورودها — {month} (پیش‌فرض پنل)",
                 "",
                 "| # | سمت | ورود UTC | قیمت ورود | فاصلهٔ خط‌ها ($) | فاصله (×ATR) | کندل از تقاطع | خروج | امتیاز |",
                 "|---:|---|---|---:|---:|---:|---:|---|---:|",
@@ -221,14 +256,25 @@ def main() -> int:
                      gap_atr=0.0, sl_atr=2.0, rr=2.0),
         # پیش‌فرض پنل: فاصله + پولبک به EMA10، یک معامله در هر پای رنگی
         sm.ScalpOpts(entry_mode="gap_pullback", touch_mode="fast", gap_atr=0.5, gap_abs=0.0,
-                     min_gap_atr=0.25, tangle_atr=0.10, one_per_leg=True, sl_atr=2.0, rr=2.0),
+                     min_gap_atr=0.25, tangle_atr=0.10, one_per_leg=True, sl_atr=2.0, rr=2.0,
+                     gap_avg_bars=5, gap_rising=True, clear_bars=3),
     ]
-    for gap_atr in (0.35, 0.5, 0.75, 1.0):
-        for floor in (0.0, 0.25, 0.4):
-            for touch in ("fast", "slow"):
-                grid.append(sm.ScalpOpts(entry_mode="gap_pullback", touch_mode=touch, gap_atr=gap_atr,
-                                         gap_abs=0.0, min_gap_atr=floor, tangle_atr=0.10,
-                                         one_per_leg=True, sl_atr=2.0, rr=2.0))
+    # نردبانِ «چند کندل خط آبی را قطع نکرده باشند» و «فاصله به طور متوسط»
+    for avg in (1, 3, 5, 8):
+        for clear in (0, 1, 2, 3, 4, 5):
+            grid.append(sm.ScalpOpts(entry_mode="gap_pullback", touch_mode="fast", gap_atr=0.5,
+                                     gap_abs=0.0, min_gap_atr=0.25, tangle_atr=0.10, one_per_leg=True,
+                                     sl_atr=2.0, rr=2.0, gap_avg_bars=avg, gap_rising=avg > 1,
+                                     clear_bars=clear))
+    for gap_atr in (0.35, 0.75, 1.0):
+        grid.append(sm.ScalpOpts(entry_mode="gap_pullback", touch_mode="fast", gap_atr=gap_atr,
+                                 gap_abs=0.0, min_gap_atr=0.25, tangle_atr=0.10,
+                                 one_per_leg=True, sl_atr=2.0, rr=2.0,
+                                 gap_avg_bars=5, gap_rising=True, clear_bars=3))
+    # پولبک به خط آبی (slow) با قاعدهٔ «کندل‌های پاک» جمع نمی‌شود؛ برای مقایسه با clear_bars=0 ثبت می‌شود
+    grid.append(sm.ScalpOpts(entry_mode="gap_pullback", touch_mode="slow", gap_atr=0.5,
+                             gap_abs=0.0, min_gap_atr=0.25, tangle_atr=0.10, one_per_leg=True,
+                             sl_atr=2.0, rr=2.0, gap_avg_bars=5, gap_rising=True, clear_bars=0))
 
     rows: list[dict[str, Any]] = []
     samples: dict[str, list[dict[str, Any]]] = {}

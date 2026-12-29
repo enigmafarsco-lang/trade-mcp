@@ -29,6 +29,9 @@
 @media(max-width:1000px){.sub-charts{grid-template-columns:1fr}}@media(max-width:1000px){.grid{grid-template-columns:1fr}.controls{position:static}.cards{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}.chart-wrap{height:380px}}@media(max-width:550px){.wrap{padding:10px}.header{align-items:flex-start;flex-direction:column}.field{grid-template-columns:1fr 105px}.chart-wrap{height:310px}}
 .selection-dialog{width:min(1000px,94vw);max-width:94vw;max-height:90vh;background:#101a2d;color:var(--text);border:1px solid #53698d;border-radius:14px;padding:18px;box-shadow:0 24px 90px #000b}.selection-dialog::backdrop{background:#050913d9;backdrop-filter:blur(3px)}.dialog-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.dialog-head h2{margin:0;font-size:17px}.selection-meta{color:#b9c8df;font-size:12px;line-height:1.8}.selection-json{max-height:62vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left;background:#080e19;border:1px solid #273651;border-radius:9px;padding:12px;font:11px/1.6 ui-monospace,monospace}.dialog-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}@media(max-width:600px){.selection-dialog{padding:12px}.selection-json{font-size:10px;max-height:58vh}}.selection-dialog .table-wrap{max-height:180px;margin:8px 0}
 body.scalp-mode main.workspace>section:not(#scalpWs):not(#chartSec){display:none}
+/* در حالت اسکالپ فقط موتور اسکالپ زنده است: بقیهٔ تب‌ها و پنل‌ها پنهان می‌شوند */
+body.scalp-mode .tabs .tab-btn[data-tab]:not([data-tab="paneScalp"]):not([data-tab="paneHelp"]){display:none}
+body.scalp-mode .tab-pane:not(#paneScalp):not(#paneHelp){display:none!important}
 .sc-cards{grid-template-columns:repeat(8,minmax(90px,1fr))}
 .sc-pos{color:#4ade80}.sc-neg{color:#ff6b7a}
 </style>
@@ -66,10 +69,13 @@ body.scalp-mode main.workspace>section:not(#scalpWs):not(#chartSec){display:none
           <label class="field"><span>MA1 · EMA سریع (قرمز)</span><input id="scEmaFast" type="number" min="2" step="1" value="10"></label>
           <label class="field"><span>MA2 · EMA کند (آبی)</span><input id="scEmaSlow" type="number" min="2" step="1" value="20"></label>
           <label class="field"><span>روش ورود</span><select id="scEntry"><option value="gap_pullback" selected>فاصله + پولبک (قانون تصاویر)</option><option value="pullback">فقط پولبک (نسخهٔ قدیمی)</option><option value="widen">فقط باز شدن فاصله (نسخهٔ قدیمی)</option></select></label>
-          <label class="field"><span>لمس پولبک</span><select id="scTouch"><option value="fast" selected>به EMA10 (سریع · قرمز)</option><option value="slow">به EMA20 (کند · آبی)</option></select></label>
+          <label class="field"><span>لمس پولبک (با قاعدهٔ کندل‌های پاک فقط EMA10 معنا دارد)</span><select id="scTouch"><option value="fast" selected>به EMA10 (سریع · قرمز)</option><option value="slow">به EMA20 (کند · آبی)</option></select></label>
           <label class="field"><span>تعداد پولبک در هر پای (۲ = High 2)</span><input id="scPb" type="number" min="1" max="5" step="1" value="1"></label>
           <label class="field"><span>قاعدهٔ فاصله: |EMA10−EMA20| بعد از تقاطع باید از این عدد (دلار) بیشتر شود (0 = خاموش · برای طلا ۱٫۲ ≈ ۰٫۴ ATR)</span><input id="scGapAbs" type="number" min="0" step="0.1" value="0"></label>
           <label class="field"><span>همان آستانه به ضریبی از ATR (۰ = خاموش) — مقیاس‌ناپذیر بین نمادها</span><input id="scGapAtr" type="number" min="0" step="0.05" value="0.5"></label>
+          <label class="field"><span>فاصله «به طور متوسط» سنجیده شود روی چند کندل</span><input id="scGapAvg" type="number" min="1" step="1" value="5"></label>
+          <label class="field field-chk"><span>میانگین فاصله باید در لحظهٔ ورود زیاد شده باشد (نه در حال جمع‌شدن)</span><input id="scGapUp" type="checkbox" checked></label>
+          <label class="field"><span>حداقل کندل‌های پشت‌سرهم که خط آبی را قطع نکرده‌اند (شامل کندل ورود)</span><input id="scClear" type="number" min="0" step="1" value="3"></label>
           <label class="field field-chk"><span>یک معامله در هر پای رنگی (تا تقاطع بعدی ورود جدید نباشد)</span><input id="scOneLeg" type="checkbox" checked></label>
           <label class="field"><span>فیلتر درهم‌تنیدگی (× ATR)</span><input id="scTangle" type="number" min="0" step="0.01" value="0.1"></label>
           <label class="field"><span>پنجرهٔ تقاطع درهم‌تنیدگی (کندل)</span><input id="scTangleLb" type="number" min="2" step="1" value="10"></label>
@@ -89,6 +95,9 @@ body.scalp-mode main.workspace>section:not(#scalpWs):not(#chartSec){display:none
           <label class="field"><span>پنجرهٔ MA2 (میانگیرگیری)</span><input id="ma2NSpk" type="number" min="1" step="1" value="1000"></label>
           <label class="field"><span>تعداد نقاط برای گرادیان‌گیری MA2 (G)</span><input id="ctDirN2Spk" type="number" min="1" step="1" value="4"></label>
           <label class="field"><span>تعداد نقاط میانگیری (متوسط گرادیان MA2 · ۱۰۰۰ تا ۵۰۰۰)</span><input id="gradAvgN2Spk" type="number" min="1" max="20000" step="100" value="1000"></label>
+          <div class="group-title" style="margin-top:8px">نمودار تیک ثانیه (همان کندل‌های همین موتور)</div>
+          <label class="field"><span>طول پنجرهٔ نمودار تیک (دقیقه)</span><input id="scTickMin" type="number" min="2" max="240" step="1" value="30"></label>
+          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">با هر اجرا و با کلیک روی هر ردیف جدول، نمودار تیک همان بازه (ورود تا خروج همان معامله) از تیک‌های ثانیه‌ای خوانده می‌شود — نه کل دیتاست.</div>
           <div class="group-title" style="margin-top:8px">بازهٔ نمایش کندل</div>
           <label class="field"><span>تعداد کندل نمایش</span><select id="scCount"><option value="300">۳۰۰</option><option value="1000" selected>۱۰۰۰</option><option value="3000">۳۰۰۰</option></select></label>
           <label class="field"><span>موقعیت (۰ ابتدا · ۱۰۰ انتها)</span><input id="scPos" type="range" min="0" max="100" value="100"></label>
@@ -565,7 +574,9 @@ function renderSelectedTrades(data){
 $('selectRange').onclick=()=>{if(!chartBars.length)return;setSelectionMode(!selectionMode);setStatus(selectionMode?'حالا روی چارت بکش و بازهٔ موردنظر را انتخاب کن.':'انتخاب بازه لغو شد.',selectionMode?'state-ok':'')};
 let pickMode=false,pickDrag=null,pickedData=null,pickQuotes=[],pickRange=null,lastSelectionRange=null;
 function lookbackTicks(){return Math.max(2,Number($('cfarWindow').value||50)+Number($('cfarGuard').value||0)+2,Number($('maN').value||20)+2,Number($('ctDirN').value||4)+2)}
-async function autoLoadTicks(){try{const r=await fetch('/api/selection',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({start_ts:0,end_ts:4102444800,lookback_ticks:lookbackTicks()})}),j=await r.json();if(!r.ok)return;pickedData=j;const qs=j.quotes||[];pickRange=qs.length?{start:qs[0].ts,end:qs[qs.length-1].ts}:null;$('pickSection').style.display='block';$('pickMeta').textContent='کل دادهٔ بارگذاری‌شده · '+Number(j.quote_count||0).toLocaleString('en')+' quote واقعی (بدون اجرای معامله)';drawSubCharts(qs);renderPickTrades(j)}catch(e){}}
+async function autoLoadTicks(){
+  if(document.body.classList.contains('scalp-mode'))return;  // در حالت اسکالپ پنجرهٔ نمودار تیک خودش مدیریت می‌شود
+  try{const r=await fetch('/api/selection',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({start_ts:0,end_ts:4102444800,lookback_ticks:lookbackTicks()})}),j=await r.json();if(!r.ok)return;pickedData=j;const qs=j.quotes||[];pickRange=qs.length?{start:qs[0].ts,end:qs[qs.length-1].ts}:null;$('pickSection').style.display='block';$('pickMeta').textContent='کل دادهٔ بارگذاری‌شده · '+Number(j.quote_count||0).toLocaleString('en')+' quote واقعی (بدون اجرای معامله)';drawSubCharts(qs);renderPickTrades(j)}catch(e){}}
 let _cfarCache={q:null,key:'',ser:null};
 function cfarSeriesFor(mids,q,RW,RG,RA){
   const key=RW+'|'+RG+'|'+RA+'|'+mids.length;
@@ -1317,7 +1328,7 @@ $('closeSelection').onclick=()=> $('selectionDialog').close();$('closeSelectionB
 $('copySelection').onclick=async()=>{if(!selectionData)return;const text=JSON.stringify(selectionData,null,2);try{await navigator.clipboard.writeText(text);setStatus('JSON بازه به کلیپ‌بورد کپی شد؛ همین‌جا بفرست.','state-ok')}catch(e){const area=document.createElement('textarea');area.value=text;document.body.appendChild(area);area.select();const ok=document.execCommand('copy');area.remove();setStatus(ok?'JSON بازه کپی شد؛ همین‌جا بفرست.':'کپی خودکار ناموفق بود؛ JSON پنجره را دستی انتخاب و کپی کن.',ok?'state-ok':'state-error')}};
 async function loadSelection(firstIndex,lastIndex){const a=Math.min(firstIndex,lastIndex),b=Math.max(firstIndex,lastIndex),seconds=chartSecs(),start=Number(chartBars[a][0]),end=Number(chartBars[b][0])+seconds;lastSelectionRange={start,end};selectionData=null;$('copySelection').disabled=true;$('selectionMeta').textContent='در حال خواندن کندل‌ها، quoteهای واقعی و معامله‌های همین بازه…';$('selectionJson').textContent='';$('selectionDialog').showModal();try{const r=await fetch('/api/selection',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({start_ts:start,end_ts:end,lookback_ticks:lookbackTicks()})}),j=await r.json();if(!r.ok)throw Error(j.error||'خواندن بازه ناموفق بود');selectionData=j;renderSelectedTrades(j);$('selectionMeta').textContent=`${j.candles.length} کندل · ${j.quote_count.toLocaleString('en')} quote واقعی · ${basketMode?(chartTrades.filter(t=>t.entry_ts>=lastSelectionRange.start&&t.entry_ts<=lastSelectionRange.end).length+' سبد در این بازه'):(resultData&&resultData.cfar_tick_mode)?(j.variants[0]&&j.variants[0].trades?j.variants[0].trades.length.toLocaleString('en'):'۰')+' معامله روی جریان تیک ثانیه':(j.variants||[]).reduce((n,v)=>n+(v.trades||[]).length,0).toLocaleString('en')+' معامله در ۴ ترکیب'}${j.quotes_truncated?' · فهرست quoteها در JSON به ۲۵٬۰۰۰ ردیف محدود شده':''}. برچسب زمان خام است و UTC تأیید نشده.`;$('selectionJson').textContent=JSON.stringify(j,null,2);$('copySelection').disabled=false}catch(e){$('selectionMeta').textContent='خطا: '+e.message;setStatus(e.message,'state-error')}}
 function showFileNames(names){const el=$('fileLabel');if(!el)return;const list=(names||[]).filter(Boolean);if(!list.length){el.textContent='—';return}el.textContent=list.length<=2?list.join('، '):list[0]+' و '+(list.length-1)+' فایل دیگر'}
-async function loadStatus(){try{const r=await fetch('/api/status'),s=await r.json();statusData=s;if(s.loading){setStatus('در حال بارگذاری دادهٔ محلی… '+(s.progress||''));setTimeout(loadStatus,1500);return}if(s.loaded){$('run').disabled=false;$('runReport').disabled=false;showFileNames((s.source_files||[]).map(p=>String(p).split(/[\\/]/).pop()).filter(Boolean).length?(s.source_files||[]).map(p=>String(p).split(/[\\/]/).pop()).filter(Boolean):[s.filename].filter(Boolean));if(!pickQuotes.length&&Number(s.ticks)>0)autoLoadTicks();const duplicates=(s.load_stats||[]).reduce((n,x)=>n+(x.duplicates||0),0),bad=(s.load_stats||[]).reduce((n,x)=>n+(x.bad_lines||0),0),failed=(s.load_stats||[]).filter(x=>x.error).length;setStatus(`${s.filename} · ${Number(s.ticks).toLocaleString('en')} quote یکتا · ${duplicates.toLocaleString('en')} هم‌پوشانی دقیق حذف‌شده · ${bad} خط خراب ردشده · ${failed} فایل خالی/غیرقابل‌استفاده`,'state-ok')}else if(s.idle_hint){setStatus(s.idle_hint)}else{setStatus((s.load_error||'فایل تیک محلیِ قابل‌استفاده‌ای پیدا نشد — جست‌وجوی خودکار ادامه دارد؛ هیچ دادهٔ ساختگی بارگذاری نشده.')+' مسیرهای جست‌وجو: '+((s.searched||[]).slice(0,4).join('، ')||'—'),'state-error');setTimeout(loadStatus,5000)}}catch(e){if(location.protocol==='file:'){setStatus('این صفحه مستقیم (فایل) باز شده و به سرور وصل نمی‌شود. سرور را اجرا کنید و صفحه را از http://127.0.0.1:8765 باز کنید.','state-error');return}setStatus('ارتباط با سرور محلی برقرار نشد ('+e.message+') — تلاش دوباره…','state-error');setTimeout(loadStatus,2500)}}
+async function loadStatus(){try{const r=await fetch('/api/status'),s=await r.json();statusData=s;if(s.loading){setStatus('در حال بارگذاری دادهٔ محلی… '+(s.progress||''));setTimeout(loadStatus,1500);return}if(s.loaded){$('run').disabled=false;$('runReport').disabled=false;showFileNames((s.source_files||[]).map(p=>String(p).split(/[\\/]/).pop()).filter(Boolean).length?(s.source_files||[]).map(p=>String(p).split(/[\\/]/).pop()).filter(Boolean):[s.filename].filter(Boolean));if(!pickQuotes.length&&Number(s.ticks)>0&&!document.body.classList.contains('scalp-mode'))autoLoadTicks();const duplicates=(s.load_stats||[]).reduce((n,x)=>n+(x.duplicates||0),0),bad=(s.load_stats||[]).reduce((n,x)=>n+(x.bad_lines||0),0),failed=(s.load_stats||[]).filter(x=>x.error).length;setStatus(`${s.filename} · ${Number(s.ticks).toLocaleString('en')} quote یکتا · ${duplicates.toLocaleString('en')} هم‌پوشانی دقیق حذف‌شده · ${bad} خط خراب ردشده · ${failed} فایل خالی/غیرقابل‌استفاده`,'state-ok')}else if(s.idle_hint){setStatus(s.idle_hint)}else{setStatus((s.load_error||'فایل تیک محلیِ قابل‌استفاده‌ای پیدا نشد — جست‌وجوی خودکار ادامه دارد؛ هیچ دادهٔ ساختگی بارگذاری نشده.')+' مسیرهای جست‌وجو: '+((s.searched||[]).slice(0,4).join('، ')||'—'),'state-error');setTimeout(loadStatus,5000)}}catch(e){if(location.protocol==='file:'){setStatus('این صفحه مستقیم (فایل) باز شده و به سرور وصل نمی‌شود. سرور را اجرا کنید و صفحه را از http://127.0.0.1:8765 باز کنید.','state-error');return}setStatus('ارتباط با سرور محلی برقرار نشد ('+e.message+') — تلاش دوباره…','state-error');setTimeout(loadStatus,2500)}}
 function dv(id){const scf=$('cfShow'),sc=$('crShow'),s2=$('sameShow'),s1=$('speedShow');return (scf&&scf.checked&&$(id+'Cf'))?$(id+'Cf'):(sc&&sc.checked&&$(id+'Cr'))?$(id+'Cr'):(s2&&s2.checked&&$(id+'Sm'))?$(id+'Sm'):(s1&&s1.checked&&$(id+'Sp'))?$(id+'Sp'):$(id)}
 function collectSpeed(){const P=id=>$(id+'Sp');const ce=Number(P('ctDiffEntry').value),cx=Number(P('ctDiffExit').value);if(!(ce>0))throw new Error('آستانهٔ شروع معامله (سرعتی) باید بزرگتر از صفر باشد');if(!(cx>0))throw new Error('آستانهٔ پایان معامله (سرعتی) باید بزرگتر از صفر باشد');if(!(cx<ce))throw new Error('آستانهٔ پایان معامله (سرعتی) باید کوچکتر از آستانهٔ شروع باشد');const dn=Number(P('ctDirN').value||4);if(!(Number.isInteger(dn)&&dn>=1))throw new Error('تعداد تیک گرادیان (سرعتی) باید عدد صحیح حداقل ۱ باشد');const cf=Number(P('ctConfirm').value||1);if(!(Number.isInteger(cf)&&cf>=1))throw new Error('تعداد تاییدیه (سرعتی) باید عدد صحیح حداقل ۱ باشد');const mp=Number(P('maN').value||20);if(!(Number.isInteger(mp)&&mp>=1))throw new Error('تعداد نقاط MA (سرعتی) باید عدد صحیح حداقل ۱ باشد');const mep=Number(P('maExitN').value||20);if(!(Number.isInteger(mep)&&mep>=1))throw new Error('تعداد نقاط MA اتمام (سرعتی) باید عدد صحیح حداقل ۱ باشد');const msmRaw=String(P('maGradMin').value||'').trim(),msm=msmRaw===''?null:Number(msmRaw);if(msm!==null&&(!Number.isFinite(msm)||msm<0))throw new Error('حداقل شیب MA (سرعتی) باید عدد ≥ ۰ باشد');const mgxRaw=String(P('maGradMax').value||'').trim(),mgx=mgxRaw===''?null:Number(mgxRaw);if(mgx!==null&&(!Number.isFinite(mgx)||mgx<0))throw new Error('آستانهٔ حداکثر گرادیان MA برای ورود (سرعتی) باید عدد ≥ ۰ باشد');const mcdRaw=String(P('maCfarMaxDiff').value||'').trim(),mcd=mcdRaw===''?null:Number(mcdRaw);if(mcd!==null&&(!Number.isFinite(mcd)||mcd<0))throw new Error('حداکثر اختلاف CFAR با MA برای ورود (سرعتی) باید عدد ≥ ۰ باشد');const mgeRaw=String(P('maGradExit').value||'').trim(),mge=mgeRaw===''?null:Number(mgeRaw);const megRaw=String(P('maExitGradMin').value||'').trim(),meg=megRaw===''?null:Number(megRaw);if(meg!==null&&(!Number.isFinite(meg)||meg<0))throw new Error('مقدار گرادیان MA اتمام برای ورود (سرعتی) باید عدد ≥ ۰ باشد');if(mge!==null&&(!Number.isFinite(mge)||mge<=0))throw new Error('آستانهٔ گرادیان MA برای خروج (سرعتی) باید بزرگتر از صفر باشد');if(mge!==null&&msm!==null&&!(mge<msm))throw new Error('آستانهٔ گرادیان MA برای خروج (سرعتی) باید کوچکتر از آستانهٔ ورود باشد');const mgnRaw=String(P('maExitGradN').value||'').trim();const mgn=mgnRaw===''?null:Math.round(Number(mgnRaw));if(mgn!==null&&(!Number.isFinite(mgn)||mgn<1))throw new Error('تعداد نقاط گرادیان‌گیری MA اتمام (سرعتی) باید عدد صحیح حداقل ۱ یا خالی باشد');const m2on=P('ma2CfarOn').checked;const m2mnRaw=String(P('ma2CfarMin').value||'').trim(),m2mn=m2on&&m2mnRaw!==''?Number(m2mnRaw):null;if(m2mn!==null&&(!Number.isFinite(m2mn)||m2mn<0))throw new Error('حداقل |CFAR − MA2| باید عدد ≥ ۰ باشد');const m2mxRaw=String(P('ma2CfarMax').value||'').trim(),m2mx=m2on&&m2mxRaw!==''?Number(m2mxRaw):null;if(m2mx!==null&&(!Number.isFinite(m2mx)||m2mx<0))throw new Error('حداکثر |CFAR − MA2| باید عدد ≥ ۰ باشد');if(m2mn!==null&&m2mx!==null&&!(m2mn<m2mx))throw new Error('حداقل |CFAR − MA2| باید کوچکتر از حداکثر باشد');const sttRaw=String(P('stopUsd').value||'').trim(),stt=sttRaw===''?null:Number(sttRaw);if(stt!==null&&(!Number.isFinite(stt)||stt<0))throw new Error('حد ضرر دلاری این بخش باید عدد ≥ ۰ باشد');return {ct_enabled:true,cfar_trade_enabled:true,cfar_diff_threshold:ce,cfar_exit_diff_threshold:cx,cfar_window:Number(P('cfarWindow').value||50),cfar_guard:Number(P('cfarGuard').value||5),cfar_alpha:Number(P('cfarAlpha').value||3),direction_lookback_ticks:dn,cfar_confirm_ticks:cf,slope_mode:(P('maTradeOn').checked?'ma':(P('gradTradeOn').checked?'gradient':'none')),ma_period:mp,ma_exit_period:mep,ma_exit_on:P('maExitOn').checked,ma_dir_align_entry:P('maDirAlign').checked,ma_exit_grad_min:meg,ma_exit_gate_on:P('maExitGateOn').checked,ma_grad_min:msm,ma_grad_max:mgx,ma_cfar_max_diff:mcd,ma2_cfar_diff_min:m2mn,ma2_cfar_diff_max:m2mx,stop_loss_usd:stt,ma_grad_exit:mge,ma_grad_exit_on:P('maGradExitOn').checked,signal_source:(P('maSignalOn').checked?'ma':'price'),ma_exit_grad_lookback:mgn,lot:Number(P('lot').value),usd_per_price_unit_per_lot:Number(P('contractValue').value),commission_round_turn_per_lot:Number(P('commission').value),invert_direction:P('invertDir').checked}}
 function collectSame(){const P=id=>$(id+'Sm');const ce=Number(P('ctDiffEntry').value),cx=Number(P('ctDiffExit').value);if(!(ce>0))throw new Error('آستانهٔ شروع معامله (هم‌جهت) باید بزرگتر از صفر باشد');if(!(cx>0))throw new Error('آستانهٔ پایان معامله (هم‌جهت) باید بزرگتر از صفر باشد');if(!(cx<ce))throw new Error('آستانهٔ پایان معامله (هم‌جهت) باید کوچکتر از آستانهٔ شروع باشد');const dn=Number(P('ctDirN').value||4);if(!(Number.isInteger(dn)&&dn>=1))throw new Error('تعداد تیک گرادیان (هم‌جهت) باید عدد صحیح حداقل ۱ باشد');const cf=Number(P('ctConfirm').value||1);if(!(Number.isInteger(cf)&&cf>=1))throw new Error('تعداد تاییدیه (هم‌جهت) باید عدد صحیح حداقل ۱ باشد');const mp=Number(P('maN').value||20);if(!(Number.isInteger(mp)&&mp>=1))throw new Error('تعداد نقاط MA (هم‌جهت) باید عدد صحیح حداقل ۱ باشد');const mep=Number(P('maExitN').value||20);if(!(Number.isInteger(mep)&&mep>=1))throw new Error('تعداد نقاط MA اتمام (هم‌جهت) باید عدد صحیح حداقل ۱ باشد');const msmRaw=String(P('maGradMin').value||'').trim(),msm=msmRaw===''?null:Number(msmRaw);if(msm!==null&&(!Number.isFinite(msm)||msm<0))throw new Error('حداقل شیب MA (هم‌جهت) باید عدد ≥ ۰ باشد');const mgxRaw=String(P('maGradMax').value||'').trim(),mgx=mgxRaw===''?null:Number(mgxRaw);if(mgx!==null&&(!Number.isFinite(mgx)||mgx<0))throw new Error('آستانهٔ حداکثر گرادیان MA برای ورود (هم‌جهت) باید عدد ≥ ۰ باشد');const mcdRaw=String(P('maCfarMaxDiff').value||'').trim(),mcd=mcdRaw===''?null:Number(mcdRaw);if(mcd!==null&&(!Number.isFinite(mcd)||mcd<0))throw new Error('حداکثر اختلاف CFAR با MA برای ورود (هم‌جهت) باید عدد ≥ ۰ باشد');const mgeRaw=String(P('maGradExit').value||'').trim(),mge=mgeRaw===''?null:Number(mgeRaw);const megRaw=String(P('maExitGradMin').value||'').trim(),meg=megRaw===''?null:Number(megRaw);if(meg!==null&&(!Number.isFinite(meg)||meg<0))throw new Error('مقدار گرادیان MA اتمام برای ورود (هم‌جهت) باید عدد ≥ ۰ باشد');if(mge!==null&&(!Number.isFinite(mge)||mge<=0))throw new Error('آستانهٔ گرادیان MA برای خروج (هم‌جهت) باید بزرگتر از صفر باشد');if(mge!==null&&msm!==null&&!(mge<msm))throw new Error('آستانهٔ گرادیان MA برای خروج (هم‌جهت) باید کوچکتر از آستانهٔ ورود باشد');const mgnRaw=String(P('maExitGradN').value||'').trim();const mgn=mgnRaw===''?null:Math.round(Number(mgnRaw));if(mgn!==null&&(!Number.isFinite(mgn)||mgn<1))throw new Error('تعداد نقاط گرادیان‌گیری MA اتمام (هم‌جهت) باید عدد صحیح حداقل ۱ یا خالی باشد');const m2on=P('ma2CfarOn').checked;const m2mnRaw=String(P('ma2CfarMin').value||'').trim(),m2mn=m2on&&m2mnRaw!==''?Number(m2mnRaw):null;if(m2mn!==null&&(!Number.isFinite(m2mn)||m2mn<0))throw new Error('حداقل |CFAR − MA2| باید عدد ≥ ۰ باشد');const m2mxRaw=String(P('ma2CfarMax').value||'').trim(),m2mx=m2on&&m2mxRaw!==''?Number(m2mxRaw):null;if(m2mx!==null&&(!Number.isFinite(m2mx)||m2mx<0))throw new Error('حداکثر |CFAR − MA2| باید عدد ≥ ۰ باشد');if(m2mn!==null&&m2mx!==null&&!(m2mn<m2mx))throw new Error('حداقل |CFAR − MA2| باید کوچکتر از حداکثر باشد');const sttRaw=String(P('stopUsd').value||'').trim(),stt=sttRaw===''?null:Number(sttRaw);if(stt!==null&&(!Number.isFinite(stt)||stt<0))throw new Error('حد ضرر دلاری این بخش باید عدد ≥ ۰ باشد');return {ct_enabled:true,cfar_trade_enabled:true,cfar_diff_threshold:ce,cfar_exit_diff_threshold:cx,cfar_window:Number(P('cfarWindow').value||50),cfar_guard:Number(P('cfarGuard').value||5),cfar_alpha:Number(P('cfarAlpha').value||3),direction_lookback_ticks:dn,cfar_confirm_ticks:cf,slope_mode:(P('maTradeOn').checked?'ma':(P('gradTradeOn').checked?'gradient':'none')),ma_period:mp,ma_exit_period:mep,ma_exit_on:P('maExitOn').checked,ma_dir_align_entry:P('maDirAlign').checked,ma_dir_oppose_entry:P('maDirOppose').checked,ma_exit_grad_min:meg,ma_exit_gate_on:P('maExitGateOn').checked,ma_grad_min:msm,ma_grad_max:mgx,ma_cfar_max_diff:mcd,ma2_cfar_diff_min:m2mn,ma2_cfar_diff_max:m2mx,stop_loss_usd:stt,ma_grad_exit:mge,ma_grad_exit_on:P('maGradExitOn').checked,signal_source:(P('maSignalOn').checked?'ma':'price'),ma_exit_grad_lookback:mgn,lot:Number(P('lot').value),usd_per_price_unit_per_lot:Number(P('contractValue').value),commission_round_turn_per_lot:Number(P('commission').value),invert_direction:P('invertDir').checked}}
@@ -2085,12 +2096,45 @@ function settingsPayload(){
     min_gap_atr:num('scMinGap',0), cross_lookback:num('scCrossLb',0),
     entry_mode:sVal('scEntry'), gap_abs:num('scGapAbs',0), gap_atr:num('scGapAtr',0),
     one_per_leg:Boolean(sVal('scOneLeg')),
+    gap_avg_bars:num('scGapAvg',5), gap_rising:Boolean(sVal('scGapUp')), clear_bars:num('scClear',3),
     sl_atr:num('scSl',1), rr:num('scRr',2), exit_mode:sVal('scExit'),
     spread_mode:sVal('scSpread'), flat_spread:num('scFlat',0.25),
     block_rollover:sVal('scRoll'),
     // گرادیان/MA تیک: از همین تب خوانده می‌شود (نمودار تیک در حالت اسکالپ)
     grad_n:num('ctDirNSpk',4), grad_avg_n:num('gradAvgNSpk',50), grad_sum_n:num('gradAvgNSpk',50),
   };
+}
+
+let scTickWin=null,scTickBusy=false;
+async function scTickSync(focus){
+  if(!scalpOn()||!SC.data||scTickBusy)return;
+  const C=SC.data.chart;if(!C||!C.bars.length)return;
+  const mins=Math.max(2,Math.min(240,num('scTickMin',30)));
+  const secs=C.timeframe_seconds||120;
+  let a,b;
+  if(focus&&focus.entry_ts!=null){
+    const t0=Math.min(focus.entry_ts,focus.exit_ts||focus.entry_ts);
+    const t1=Math.max(focus.entry_ts,focus.exit_ts||focus.entry_ts);
+    const pad=Math.max(120,mins*60/3);
+    a=t0-pad; b=t1+pad;
+  }else{
+    const endIdx=Math.max(0,Math.min(C.bars.length,SC.data.window?SC.data.window.end:C.bars.length)-1);
+    const lastTs=Number(C.bars[endIdx][0])+secs;
+    a=lastTs-mins*60; b=lastTs;
+  }
+  scTickBusy=true;
+  try{
+    const r=await fetch('/api/selection',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({start_ts:a,end_ts:b,timeframe_seconds:60})});
+    const j=await r.json();
+    if(!r.ok||!j.quotes||!j.quotes.length){return}
+    pickedData=j;pickQuotes=j.quotes;pickRange={start:a,end:b};scTickWin={start:a,end:b};
+    const pk=$sc('pickSection');if(pk)pk.style.display='block';
+    const pm=$sc('pickMeta');
+    if(pm)pm.textContent='نمودار تیک ثانیه · '+Number(j.quote_count||0).toLocaleString('en')+' quote واقعی · '
+      +Math.round((b-a)/60)+' دقیقه'+(focus?' · معاملهٔ انتخابی':' · انتهای بازهٔ نمایش');
+    drawSubCharts(pickQuotes);
+  }catch(e){}finally{scTickBusy=false}
 }
 
 async function scRun(extra){
@@ -2114,6 +2158,7 @@ async function scRun(extra){
     SC.data=j;SC.total=j.window.total;
     SC.sel=extra&&extra.focusTrade!=null?extra.focusTrade:null;
     scRender();
+    scTickSync(SC.sel!=null?j.trades[SC.sel]:null);
     $sc('scStatus').textContent=`موتور ${j.data.seconds/60} دقیقه‌ای · ${j.data.bars.toLocaleString('en')} کندل · ${j.summary.trades} معامله · بازهٔ نمایش ${j.window.start}–${j.window.end}`;
   }catch(e){$sc('scStatus').textContent='خطای شبکه: '+e}
   finally{btn.disabled=false}
@@ -2133,7 +2178,8 @@ function renderCards(s){
     ['ضریب سود',pf],['میانگین R',sign(s.avg_r),s.avg_r],['بیشترین افت',fmt(s.max_drawdown_points,2)],
     ['خرید / فروش',s.longs+' / '+s.shorts],['میانگین کندل',fmt(s.avg_bars,1)],
     ['پای رنگی',s.legs==null?'—':s.legs],['معامله در هر پای',fmt(s.entries_per_leg,2)],
-    ['فاصلهٔ خط‌ها در ورود (×ATR)',fmt(s.avg_gap_atr,2)]];
+    ['فاصلهٔ خط‌ها در ورود (×ATR)',fmt(s.avg_gap_atr,2)],
+    ['کندل‌های پاک تا ورود',fmt(s.avg_clear_bars,1)],['میانگین فاصله در ورود ($)',fmt(s.avg_gap_signal,2)]];
   $sc('scCards').innerHTML=cards.map(c=>`<div class="card"><span>${c[0]}</span><b class="${c[2]==null?'':(c[2]>=0?'positive':'negative')}">${c[1]}</b></div>`).join('');
 }
 
@@ -2148,9 +2194,9 @@ function renderTables(d){
       `<span class="${t.points>=0?'positive':'negative'}">${sign(t.points)}</span>`,
       `<span class="${t.r>=0?'positive':'negative'}">${sign(t.r)}</span>`,
       (t.gap_at_signal==null?'—':fmt(t.gap_at_signal,2)+' ('+fmt(t.gap_atr_at_signal,2)+'×)'),
-      (t.bars_from_cross==null?'—':t.bars_from_cross),t.reason,t.bars]})).reverse();
+      (t.bars_from_cross==null?'—':t.bars_from_cross),(t.clear_bars_at_signal==null?'—':t.clear_bars_at_signal),t.reason,t.bars]})).reverse();
   $sc('scTrades').innerHTML=rows.length?
-    '<table><thead><tr><th>#</th><th>سمت</th><th>ورود UTC</th><th>قیمت ورود</th><th>خروج UTC</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>کندل از تقاطع</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
+    '<table><thead><tr><th>#</th><th>سمت</th><th>ورود UTC</th><th>قیمت ورود</th><th>خروج UTC</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>کندل از تقاطع</th><th>کندل پاک</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
     rows.map(x=>`<tr data-idx="${x.idx}" class="${SC.sel===x.idx?'selected':''}"><td>${x.idx+1}</td>`+x.row.map(c=>`<td>${c}</td>`).join('')+'</tr>').join('')+'</tbody></table>'
     :'<div class="empty">هیچ معامله‌ای با این تنظیمات نیست.</div>';
   document.querySelectorAll('#scTrades tbody tr').forEach(tr=>tr.onclick=()=>{
@@ -2248,6 +2294,41 @@ function scalpGapHover(){
   ctx.fillStyle='#ffffff';lines.forEach((t,i)=>ctx.fillText(t,bx0+6,T+18+i*15));
   ctx.restore();
 }
+// نمودار تیک ثانیه: همان EMA10/EMA20 کندل‌های M2 روی محور تیک (خط پله‌ای) تا ورود در دقت ثانیه دیده شود
+function scalpTickOverlay(ind){
+  if(ind||!scalpOn())return;
+  const C=SC.data&&SC.data.chart,m=tickMap;
+  if(!C||!m||!pickQuotes.length)return;
+  const bars=C.bars,ef=C.ema_fast,es=C.ema_slow;
+  if(!bars||!ef||!es)return;
+  const cv=$sc('tickChart');if(!cv)return;
+  const x=cv.getContext('2d');
+  const a=Math.min(m.a,m.b),b=Math.max(m.a,m.b),L=m.L,w=m.w,R=m.R,T=m.T,pb=m.pb;
+  const pw=Math.max(1,w-L-R);
+  const X=ts=>L+(ts-a)/Math.max(1e-9,b-a)*pw;
+  const Y=p=>T+(m.hi-p)/Math.max(1e-12,m.hi-m.lo)*(pb-T);
+  const barAt=ts=>{let lo=0,hi=bars.length-1,r=-1;while(lo<=hi){const mid=(lo+hi)>>1;if(Number(bars[mid][0])<=ts){r=mid;lo=mid+1}else hi=mid-1}return r};
+  x.save();x.beginPath();x.rect(L,T,pw,pb-T);x.clip();
+  const stepLine=(arr,col,width)=>{
+    x.strokeStyle=col;x.lineWidth=width;x.beginPath();let started=false;
+    for(const t of pickQuotes){
+      if(t.ts<a-1||t.ts>b+1)continue;
+      const bi=barAt(t.ts);if(bi<0)continue;
+      const v=arr[bi];if(v==null)continue;
+      const xx=X(t.ts),yy=Y(v);
+      if(!started){x.moveTo(xx,yy);started=true}else x.lineTo(xx,yy);
+    }
+    x.stroke();x.lineWidth=1;
+  };
+  if($sc('ma1Show')&&$sc('ma1Show').checked)stepLine(ef,'#ff3b3b',2.2);
+  if($sc('ma2Show')&&$sc('ma2Show').checked)stepLine(es,'#3b82f6',2.2);
+  x.restore();
+}
+if(typeof drawTickChart==='function'){
+  const _dtc=drawTickChart;
+  drawTickChart=function(ind){_dtc.apply(this,arguments);try{scalpTickOverlay(ind)}catch(e){}};
+}
+
 // draw() اصلی را نگه می‌داریم؛ در حالت اسکالپ EMAها روی آن کشیده می‌شوند
 if(typeof draw==='function'){
   const _draw=draw;
@@ -2280,6 +2361,7 @@ function bindUI(){
   $sc('scPos').onchange=()=>{SC.pos=parseInt($sc('scPos').value,10);scRun()};
   $sc('scCount').onchange=()=>{SC.pos=100;scRun({start:-1})};
   $sc('scSeconds').onchange=()=>{SC.pos=100;scRun({start:-1})};
+  const tickMinEl=$sc('scTickMin');if(tickMinEl)tickMinEl.onchange=()=>scTickSync(SC.sel!=null&&SC.data?SC.data.trades[SC.sel]:null);
   document.querySelectorAll('.tab-btn').forEach(b=>b.addEventListener('click',()=>{
     document.body.classList.toggle('scalp-mode',b.dataset.tab==='paneScalp');
     if(scalpOn()&&SC.data)setTimeout(()=>{scalpToCandleChart(SC.data);if(typeof drawTickChart==='function')try{drawTickChart()}catch(e){}},0);

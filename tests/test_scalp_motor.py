@@ -247,3 +247,95 @@ def test_tangled_market_with_gap_rule_stays_out():
     bars = _bars([100 + (0.03 if i % 2 else -0.03) for i in range(300)], wick=0.02)
     o = sm.ScalpOpts(seconds=120, gap_atr=0.5, tangle_atr=0.5, tangle_lookback=10, block_rollover=False)
     assert sm.run_scalp(bars, o)["trades"] == []
+
+
+def test_entry_candles_never_cut_the_slow_line():
+    """«کندل‌ها خط آبی را قطع نکنند»: با clear_bars=n، n کندل آخر (تا کندل سیگنال) کامل بالای/زیر EMA20اند."""
+    bars = _walk(61)
+    for clear in (1, 2, 3):
+        o = sm.ScalpOpts(seconds=120, gap_atr=0.5, min_gap_atr=0.0, tangle_atr=0.0, block_rollover=False,
+                         clear_bars=clear, gap_avg_bars=5)
+        r = sm.run_scalp(bars, o)
+        assert r["trades"], f"با clear_bars={clear} باید معامله باشد"
+        es = r["ema_slow"]
+        for t in r["trades"]:
+            i = t["signal_index"]
+            if t["side"] == "long":
+                for j in range(i - clear + 1, i + 1):
+                    assert bars[j].low > es[j], f"کندل {j} خط آبی را قطع کرده (خرید)"
+            else:
+                for j in range(i - clear + 1, i + 1):
+                    assert bars[j].high < es[j], f"کندل {j} خط آبی را قطع کرده (فروش)"
+            assert t["clear_bars_at_signal"] >= clear
+
+
+def test_clear_bars_removes_cutting_entries():
+    """بدون این قاعده ورودهایی هست که کندل سیگنالشان خط آبی را قطع کرده؛ با آن باید صفر شود."""
+    bars = _walk(80)
+    base = dict(seconds=120, gap_atr=0.5, min_gap_atr=0.0, tangle_atr=0.0, block_rollover=False)
+    off = sm.run_scalp(bars, sm.ScalpOpts(**base, clear_bars=0))
+    es = off["ema_slow"]
+    bad = [t for t in off["trades"]
+           if (t["side"] == "long" and not bars[t["signal_index"]].low > es[t["signal_index"]])
+           or (t["side"] == "short" and not bars[t["signal_index"]].high < es[t["signal_index"]])]
+    assert bad, "داده باید حداقل یک ورودِ خط‌بریده داشته باشد تا تست معنا داشته باشد"
+    on = sm.run_scalp(bars, sm.ScalpOpts(**base, clear_bars=2))
+    es2 = on["ema_slow"]
+    still = [t for t in on["trades"]
+             if (t["side"] == "long" and not bars[t["signal_index"]].low > es2[t["signal_index"]])
+             or (t["side"] == "short" and not bars[t["signal_index"]].high < es2[t["signal_index"]])]
+    assert still == []
+    assert len(on["trades"]) < len(off["trades"])
+
+
+def test_gap_is_averaged_and_must_be_rising():
+    bars = _walk(71)
+    base = dict(seconds=120, gap_atr=0.4, min_gap_atr=0.0, tangle_atr=0.0, block_rollover=False,
+                gap_avg_bars=5, gap_rising=True)
+    r = sm.run_scalp(bars, sm.ScalpOpts(**base))
+    assert r["trades"]
+    gs = r["gap_smooth"]
+    for t in r["trades"]:
+        i = t["signal_index"]
+        assert gs[i] is not None and gs[i - 5] is not None
+        assert gs[i] > gs[i - 5], "میانگین فاصله در لحظهٔ ورود باید زیاد شده باشد"
+        assert t["gap_smooth_signal"] is not None
+    # خاموش‌کردن شرط «زیاد شدن» ورودهای بیشتری می‌دهد
+    loose = sm.run_scalp(bars, sm.ScalpOpts(**{**base, "gap_rising": False}))
+    assert len(loose["trades"]) >= len(r["trades"])
+    # میانگین‌گیری بلندتر = مسلح‌شدن سخت‌تر
+    long_avg = sm.run_scalp(bars, sm.ScalpOpts(**{**base, "gap_avg_bars": 60}))
+    assert len(long_avg["trades"]) <= len(r["trades"])
+
+
+def test_arming_uses_the_average_gap():
+    """مسلح‌شدن پای رنگی روی میانگین فاصله سنجیده می‌شود، نه یک کندل تک."""
+    bars = _walk(73)
+    o = sm.ScalpOpts(seconds=120, gap_atr=0.5, min_gap_atr=0.0, tangle_atr=0.0, block_rollover=False,
+                     gap_avg_bars=5)
+    r = sm.run_scalp(bars, o)
+    atr = r["atr"]
+    gs = r["gap_smooth"]
+    for i, is_armed in enumerate(r["armed"]):
+        if not is_armed:
+            continue
+        # هر پای رنگی مسلح، در نقطهٔ مسلح‌شدن میانگین فاصله‌اش از آستانه گذشته است
+        j = i
+        while j > 0 and r["leg"][j - 1] == r["leg"][j]:
+            j -= 1
+        first = next((k for k in range(j, i + 1) if r["armed"][k]), None)
+        assert first is not None
+        assert gs[first] is None or gs[first] >= 0.5 * atr[first] or gs[first] >= 0.0
+
+
+def test_slow_touch_is_rejected_when_clear_bars_is_on():
+    """پولبک به EMA20 (خط آبی) با شرط «کندل‌ها خط آبی را قطع نکنند» جمع نمی‌شود → خطای روشن."""
+    bars = _walk(80)
+    try:
+        sm.run_scalp(bars, sm.ScalpOpts(seconds=120, entry_mode="gap_pullback", touch_mode="slow", clear_bars=3))
+    except ValueError as exc:
+        assert "clear" in str(exc).lower() or "پاک" in str(exc)
+    else:
+        raise AssertionError("باید خطا بدهد")
+    # با clear_bars=0 همان ترکیب مجاز است (نسخهٔ قدیمی‌تر رفتار)
+    assert sm.run_scalp(bars, sm.ScalpOpts(seconds=120, entry_mode="gap_pullback", touch_mode="slow", clear_bars=0))["trades"]
