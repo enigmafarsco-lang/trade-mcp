@@ -477,6 +477,16 @@ class Trade:
     exit: float
     reason: str
     pnl: float  # price units (USD per 1 oz) after spread and slippage
+    # diagnostics (defaults keep older callers working)
+    sig_ts: int = 0  # signal bar open time
+    atr: float = 0.0  # ATR at signal bar
+    sl: float = 0.0
+    tp: float = 0.0
+    gross: float = 0.0  # price move before spread/slippage, in trade direction
+    spread_cost: float = 0.0
+    mfe: float = 0.0  # max favourable excursion from entry (price units, >= 0)
+    mae: float = 0.0  # max adverse excursion from entry (price units, >= 0)
+    bars_held: int = 0
 
 
 @dataclass
@@ -652,6 +662,10 @@ def backtest(
             trade_spread = measured_spread(tf_bars[j0].ts)
         else:
             trade_spread = spread
+        hi_w = max(tf_bars[k].high for k in range(j0, j_exit + 1))
+        lo_w = min(tf_bars[k].low for k in range(j0, j_exit + 1))
+        mfe = (hi_w - entry) if s > 0 else (entry - lo_w)
+        mae = (entry - lo_w) if s > 0 else (hi_w - entry)
         res.trades.append(
             Trade(
                 side="long" if s > 0 else "short",
@@ -661,6 +675,15 @@ def backtest(
                 exit=round(exit_px, 2),
                 reason=reason,
                 pnl=round(gross - trade_spread - 2 * opts.slippage, 4),
+                sig_ts=sig_bar.ts,
+                atr=round(a, 4),
+                sl=round(sl, 2),
+                tp=round(tp, 2),
+                gross=round(gross, 4),
+                spread_cost=round(trade_spread + 2 * opts.slippage, 4),
+                mfe=round(max(mfe, 0.0), 4),
+                mae=round(max(mae, 0.0), 4),
+                bars_held=j_exit - j0 + 1,
             )
         )
         i = j_exit + 1  # next signal only after this trade closes

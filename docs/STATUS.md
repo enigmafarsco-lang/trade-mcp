@@ -52,3 +52,9 @@ Asia 0.45-0.60) is below these medians. Dukascopy quotes are not broker quotes, 
 | measured | gradient_engine M1 | -2006.01 | 0/15 | FAIL |
 
 No engine passes the live-demo gate on 12 months of data. This is research, not a profitability claim.
+
+## Diagnostics, 2026-07-01 to 2026-12-27
+
+`scripts/diagnose_2026h2.py` -> `reports/diagnostics_2026H2.md`: per-month stats, loss classes, win/luck tests,
+6-window walk-forward gate (measured and flat spread). Trade CSVs are in data/diag (gitignored).
+Result: no engine passes the gate on H2. Mean trade pnl is negative for all five; sign-flip p-values are 0.6 to 1.0.
