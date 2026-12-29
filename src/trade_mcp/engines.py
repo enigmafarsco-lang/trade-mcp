@@ -33,8 +33,8 @@ from typing import Any
 from . import indicators as ind
 
 TF_STEPS = {"M1": 60, "M2": 120, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400}
-ENGINES = ("ema_scalp", "rsi2", "vwap_ema", "momentum")
-DEFAULT_TF = {"ema_scalp": "M5", "rsi2": "M15", "vwap_ema": "M5", "momentum": "M5"}
+ENGINES = ("ema_scalp", "rsi2", "vwap_ema", "momentum", "asian_sweep")
+DEFAULT_TF = {"ema_scalp": "M5", "rsi2": "M15", "vwap_ema": "M5", "momentum": "M5", "asian_sweep": "M15"}
 
 
 # --------------------------------------------------------------------- data
@@ -126,6 +126,12 @@ class Options:
     momentum_trigger: str = "state"  # momentum: "state" (every bar above) | "cross" (first bar only)
     spread_model: str = "flat"  # "flat" (spread arg) | "session" (ASSUMED session matrix below)
     block_rollover: bool = False  # no new entries in 21:00-22:30 UTC
+    grad_thr: float | None = None  # ema_scalp/momentum: require smoothed gradient / ATR beyond +-thr
+    grad_n1: int = 20  # SMA length on price
+    grad_g: int = 4  # gradient lookback (bars)
+    grad_n2: int = 20  # SMA length on the gradient
+    asian_end_hour: int = 6  # asian_sweep: range = bars with hour < this (UTC)
+    london_hours: tuple[int, int] = (7, 12)  # asian_sweep: sweep may be reclaimed in this window
 
 
 # Session spread matrix USED ONLY WHEN spread_model="session". These are assumptions taken
@@ -209,6 +215,62 @@ def htf_visible_index(tf_bars: list[Bar], htf: str, htf_bars: list[Bar]) -> list
     return out
 
 
+def smoothed_gradient_norm(
+    closes: list[float], highs: list[float], lows: list[float], n1: int, g: int, n2: int
+) -> list[float | None]:
+    """SMA(n1) -> gradient over g bars -> SMA(n2), divided by ATR(14). Trailing only (causal)."""
+    sma1 = ind.sma(closes, n1)
+    grad: list[float | None] = [None] * len(closes)
+    for i in range(len(closes)):
+        if i >= g and sma1[i] is not None and sma1[i - g] is not None:
+            grad[i] = (sma1[i] - sma1[i - g]) / g  # type: ignore[operator]
+    out: list[float | None] = [None] * len(closes)
+    atr = ind.atr(highs, lows, closes, 14)
+    for i in range(len(closes)):
+        if i < n2 - 1:
+            continue
+        window = grad[i - n2 + 1 : i + 1]
+        if any(w is None for w in window):
+            continue
+        smooth = sum(window) / n2  # type: ignore[arg-type]
+        a = atr[i]
+        out[i] = smooth / a if a else None
+    return out
+
+
+def _asian_sweep(bars: list[Bar], opts: Options) -> list[int]:
+    """Asian-range sweep and reclaim, one signal per side per UTC day.
+
+    Asian range = high/low of bars with hour < asian_end_hour (complete before London).
+    In the London window: a bar that trades above the Asian high but closes back below it
+    gives a short (fade); a bar that trades below the Asian low and closes back above gives
+    a long. Only uses bars already closed.
+    """
+    n = len(bars)
+    sig = [0] * n
+    hi: dict[int, float] = {}
+    lo: dict[int, float] = {}
+    for b in bars:
+        d = b.ts // 86400
+        h = datetime.fromtimestamp(b.ts, tz=timezone.utc).hour
+        if h < opts.asian_end_hour:
+            hi[d] = max(hi.get(d, b.high), b.high)
+            lo[d] = min(lo.get(d, b.low), b.low)
+    used: set[tuple[int, int]] = set()
+    for i, b in enumerate(bars):
+        d = b.ts // 86400
+        h = datetime.fromtimestamp(b.ts, tz=timezone.utc).hour
+        if not (opts.london_hours[0] <= h < opts.london_hours[1]) or d not in hi:
+            continue
+        if b.high > hi[d] and b.close < hi[d] and (d, -1) not in used:
+            sig[i] = -1
+            used.add((d, -1))
+        elif b.low < lo[d] and b.close > lo[d] and (d, 1) not in used:
+            sig[i] = 1
+            used.add((d, 1))
+    return sig
+
+
 def _ema200_bias(m1: list[Bar], tf_bars: list[Bar], htf: str) -> list[int]:
     """+1 if the bar's close is above the EMA200 of the last COMPLETED ``htf`` bar, -1 below.
 
@@ -239,6 +301,8 @@ def signals(
     if engine not in ENGINES:
         raise ValueError(f"unknown engine '{engine}'")
     opts = opts or Options()
+    if engine == "asian_sweep":
+        return _asian_sweep(bars, opts)
     closes = [b.close for b in bars]
     highs = [b.high for b in bars]
     lows = [b.low for b in bars]
@@ -324,6 +388,12 @@ def signals(
                     sig[i] = 1
                 elif raw_short[i]:
                     sig[i] = -1
+    if engine in ("ema_scalp", "momentum") and opts.grad_thr is not None:
+        gn = smoothed_gradient_norm(closes, highs, lows, opts.grad_n1, opts.grad_g, opts.grad_n2)
+        for i in range(n):
+            g = gn[i]
+            if sig[i] > 0 and (g is None or g <= opts.grad_thr) or sig[i] < 0 and (g is None or g >= -opts.grad_thr):
+                sig[i] = 0
     return sig
 
 
