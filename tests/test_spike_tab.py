@@ -206,6 +206,8 @@ def test_trade_button_runs_the_scalp_engine_in_scalp_mode():
     handler = HTML[HTML.index("$('run').onclick="):HTML.index("$('run').onclick=") + 400]
     assert "scalp-mode" in handler and "window.scalpRun(" in handler
     assert "window.scalpRun=scRun" in HTML
+    # این هندلر در بلاک اسکریپت دیگری است و به SC دسترسی ندارد
+    assert "SC.pos=" not in handler
     assert "runBtn.textContent='اجرای موتور اسکالپ'" in HTML
 
 

@@ -1580,7 +1580,7 @@ function cfarDiagShow(j){
 }
 $('run').onclick=async()=>{
   if(document.body.classList.contains('scalp-mode')){
-    const pos=document.getElementById('scPos');if(pos)SC.pos=parseInt(pos.value,10)||100;
+    // موقعیت اسلایدر در خودِ موتور اسکالپ (SC.pos) نگه داشته می‌شود؛ این‌جا فقط اجرا را صدا می‌زنیم
     if(typeof window.scalpRun==='function')await window.scalpRun({start:-1});
     return}
   if(!statusData)return;if(document.querySelector('#paneBasket.active')){bkRun();return}
