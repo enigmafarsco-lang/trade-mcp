@@ -63,6 +63,7 @@ def evaluator(bars: list[sm.Bar], opts: sm.ScalpOpts) -> dict[str, Any]:
     res = sm.run_scalp(bars, opts)
     trades = res["trades"]
     es = res["ema_slow"]
+    ef = res["ema_fast"]
     bad_cut = sum(
         1 for t in trades
         if (t["side"] == "long" and not bars[t["signal_index"]].low > es[t["signal_index"]])
@@ -87,6 +88,8 @@ def evaluator(bars: list[sm.Bar], opts: sm.ScalpOpts) -> dict[str, Any]:
         "gap_avg_bars": opts.gap_avg_bars,
         "gap_rising": opts.gap_rising,
         "clear_bars": opts.clear_bars,
+        "require_pullback": opts.require_pullback,
+        "max_dist_abs": opts.max_dist_abs,
         "bad_cut_entries": bad_cut,
         "sl_atr": opts.sl_atr,
         "rr": opts.rr,
@@ -111,6 +114,9 @@ def evaluator(bars: list[sm.Bar], opts: sm.ScalpOpts) -> dict[str, Any]:
         "gap_at_entry_atr_p50": _p50([t["gap_atr_at_signal"] for t in trades]),
         "gap_at_entry_p50": _p50([t["gap_at_signal"] for t in trades]),
         "gap_at_entry_min": min([t["gap_at_signal"] for t in trades]) if trades else None,
+        "dist_at_entry_p50": _p50([abs(bars[t["signal_index"]].close - ef[t["signal_index"]])
+                                   for t in trades if ef[t["signal_index"]] is not None])
+        if trades else None,
         "entries_below_floor": sum(1 for t in trades if t["gap_at_signal"] < opts.min_gap_abs)
         if opts.min_gap_abs > 0 else 0,
         "bars_from_cross_p50": _p50([t["bars_from_cross"] for t in trades]),
@@ -138,7 +144,8 @@ def _dedupe(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for r in rows:
         key = (r["month"], r["entry_mode"], r["gap_abs"], r["gap_atr"], r["min_gap_abs"],
-               r["min_gap_atr"], r["touch_mode"], r["gap_avg_bars"], r["clear_bars"])
+               r["min_gap_atr"], r["touch_mode"], r["gap_avg_bars"], r["clear_bars"],
+               r["require_pullback"], r["max_dist_abs"])
         if key in seen:
             continue
         seen.add(key)
@@ -147,10 +154,11 @@ def _dedupe(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 PANEL = dict(entry_mode="gap_pullback", touch_mode="fast", gap_abs=1.2, gap_atr=0.0,
-             min_gap_abs=1.0, min_gap_atr=0.0, gap_avg_bars=5, clear_bars=3)
+             min_gap_abs=1.0, min_gap_atr=0.0, gap_avg_bars=5, clear_bars=3,
+             require_pullback=False, max_dist_abs=2.0)
 
 OLD = dict(entry_mode="pullback", touch_mode="slow", gap_abs=0.0, gap_atr=0.0,
-           min_gap_abs=0.0, min_gap_atr=0.0)
+           min_gap_abs=0.0, min_gap_atr=0.0, require_pullback=True)
 
 
 def _is(r: dict[str, Any], want: dict[str, Any]) -> bool:
@@ -211,13 +219,42 @@ def markdown(rows: list[dict[str, Any]], months: list[str], samples: dict[str, l
     for r in rows:
         if not (_is(r, PANEL) or _is(r, OLD)):
             continue
-        kind = "قانون فاصله + پولبک (پیش‌فرض)" if r["entry_mode"] == "gap_pullback" else "قدیمی: فقط پولبک"
+        kind = ("قانون فاصله (بدون شرط پولبک · پیش‌فرض)" if r["entry_mode"] == "gap_pullback"
+                else "قدیمی: فقط پولبک")
         lines.append(
             f"| {r['month']} | {kind} | {r['trades']} | {r['legs']} | {r['entries_per_leg']} | {r['win_rate']} | "
             f"{r['net_points']} | {r['profit_factor']} | {r['avg_bars']} | {r['gap_at_entry_p50']} | "
             f"{r['gap_at_entry_min']} | {r['entries_below_floor']} |"
         )
     lines += [
+        "",
+        "| ماه | با شرط پولبک (لمس خط قرمز) | ورود | برد٪ | خالص | PF | میانهٔ کندل از تقاطع |",
+        "|---|---|---:|---:|---:|---:|---:|",
+    ]
+    for r in rows:
+        if not _is(r, {**PANEL, "require_pullback": True}):
+            continue
+        lines.append(f"| {r['month']} | بله | {r['trades']} | {r['win_rate']} | {r['net_points']} | "
+                     f"{r['profit_factor']} | {r['bars_from_cross_p50']} |")
+    lines += [
+        "",
+        "| ماه | سقف فاصلهٔ کندل از خط قرمز | ورود | برد٪ | خالص | PF | میانهٔ فاصلهٔ بسته‌شدن ($) |",
+        "|---|---|---:|---:|---:|---:|---:|",
+    ]
+    for r in rows:
+        if r["entry_mode"] != "gap_pullback" or r["require_pullback"]:
+            continue
+        if (r["gap_abs"], r["min_gap_abs"], r["gap_avg_bars"], r["clear_bars"]) != (1.2, 1.0, 5, 3):
+            continue
+        lines.append(f"| {r['month']} | {r['max_dist_abs'] or 'خاموش'} | {r['trades']} | {r['win_rate']} | "
+                     f"{r['net_points']} | {r['profit_factor']} | {r['dist_at_entry_p50']} |")
+    lines += [
+        "",
+        "سقف ۲ دلاری همان «کندل ورود از خط‌ها دور نباشد» است. با سقف خاموش، فاصلهٔ بسته‌شدن کندل سیگنال از "
+        "خط قرمز تا ~۳۰ دلار می‌رسد (همان ورود دیرهنگام عکس‌ها)؛ با سقف روشن می‌ماند در حدود ۲ دلار.",
+        "",
+        "شرط پولبک فعلاً خاموش است (خواستهٔ کاربر): ورود همان‌قدر که قاعدهٔ فاصله و بسته‌شدن کندل در جهت روند "
+        "تأیید کند زودتر رخ می‌دهد؛ با روشن‌کردنش ورودها دیرتر (چند کندل بعد از تقاطع) و کمتر می‌شوند.",
         "",
         "«ورود زیر کف» باید همیشه صفر باشد؛ تست `test_absolute_gap_floor_blocks_small_gap_entries` همین را تضمین می‌کند.",
         "",
@@ -301,7 +338,7 @@ def main() -> int:
 
     base = dict(entry_mode="gap_pullback", touch_mode="fast", tangle_atr=0.10, one_per_leg=True,
                 sl_atr=2.0, rr=2.0, gap_avg_bars=5, gap_rising=True, clear_bars=3,
-                gap_atr=0.0, min_gap_atr=0.0)
+                gap_atr=0.0, min_gap_atr=0.0, require_pullback=False, max_dist_abs=2.0)
 
     def opt(**kw):
         return sm.ScalpOpts(**{**base, **kw})
@@ -314,6 +351,10 @@ def main() -> int:
         opt(gap_abs=1.2, min_gap_abs=1.0),
         # بدون قاعدهٔ فاصله (برای دیدن اثر خودِ گیت)
         opt(gap_abs=0.0, min_gap_abs=0.0),
+        # با شرط پولبک (نسخهٔ قبل از خاموش‌کردن — برای مقایسه)
+        opt(gap_abs=1.2, min_gap_abs=1.0, require_pullback=True),
+        # بدون سقف فاصله از خط (برای دیدن اثر «کندل دور از خط»)
+        opt(gap_abs=1.2, min_gap_abs=1.0, max_dist_abs=0.0),
     ]
     # نردبانِ «چند کندل خط آبی را قطع نکرده باشند» و «فاصله به طور متوسط»
     for avg in (1, 3, 5, 8):

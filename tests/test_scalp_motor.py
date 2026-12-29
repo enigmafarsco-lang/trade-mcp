@@ -220,7 +220,7 @@ def test_entry_bar_is_a_real_pullback_to_the_line():
     """ورود فقط وقتی: کندل به EMA پولبک زده و در جهت رنگ بالای/زیر هر دو خط بسته شده است."""
     bars = _walk(53)
     o = sm.ScalpOpts(seconds=120, gap_atr=0.3, gap_abs=0.0, min_gap_atr=0.0, min_gap_abs=0.0,
-                     tangle_atr=0.0, block_rollover=False)
+                     tangle_atr=0.0, block_rollover=False, require_pullback=True)
     r = sm.run_scalp(bars, o)
     assert r["trades"]
     ef, es = r["ema_fast"], r["ema_slow"]
@@ -279,7 +279,7 @@ def test_clear_bars_removes_cutting_entries():
     """بدون این قاعده ورودهایی هست که کندل سیگنالشان خط آبی را قطع کرده؛ با آن باید صفر شود."""
     bars = _walk(80)
     base = dict(seconds=120, gap_atr=0.5, gap_abs=0.0, min_gap_atr=0.0, min_gap_abs=0.0,
-                tangle_atr=0.0, block_rollover=False)
+                tangle_atr=0.0, block_rollover=False, require_pullback=True)
     off = sm.run_scalp(bars, sm.ScalpOpts(**base, clear_bars=0))
     es = off["ema_slow"]
     bad = [t for t in off["trades"]
@@ -339,14 +339,16 @@ def test_slow_touch_is_rejected_when_clear_bars_is_on():
     """پولبک به EMA20 (خط آبی) با شرط «کندل‌ها خط آبی را قطع نکنند» جمع نمی‌شود → خطای روشن."""
     bars = _walk(80)
     try:
-        sm.run_scalp(bars, sm.ScalpOpts(seconds=120, entry_mode="gap_pullback", touch_mode="slow", clear_bars=3))
+        sm.run_scalp(bars, sm.ScalpOpts(seconds=120, entry_mode="gap_pullback", touch_mode="slow",
+                                        clear_bars=3, require_pullback=True))
     except ValueError as exc:
         assert "clear" in str(exc).lower() or "پاک" in str(exc)
     else:
         raise AssertionError("باید خطا بدهد")
     # با clear_bars=0 همان ترکیب مجاز است (نسخهٔ قدیمی‌تر رفتار)
     assert sm.run_scalp(bars, sm.ScalpOpts(seconds=120, entry_mode="gap_pullback", touch_mode="slow",
-                                          clear_bars=0, gap_abs=0.0, min_gap_abs=0.0))["trades"]
+                                          clear_bars=0, gap_abs=0.0, min_gap_abs=0.0,
+                                          require_pullback=True))["trades"]
 
 
 def test_absolute_gap_floor_blocks_small_gap_entries():
@@ -372,7 +374,7 @@ def test_every_bar_carries_a_reason_for_being_blocked_or_not():
     r = sm.run_scalp(bars, o)
     reasons = set(r["block"])
     assert reasons <= {"", "signal", "not_armed", "gap_falling", "gap_small", "tangled",
-                       "leg_done", "cut_lines", "no_pullback"}
+                       "leg_done", "cut_lines", "no_pullback", "no_close", "far_from_line"}
     assert "not_armed" in reasons and "signal" in reasons
     # هر سیگنال دقیقاً روی کندلی است که دلیلش signal است
     for i, sig in enumerate(r["signals"]):
@@ -397,3 +399,54 @@ def test_reason_marks_falling_average_even_with_wide_gap():
         assert r["gap_smooth"][i] is not None and r["gap_smooth"][i - 5] is not None
         assert r["gap_smooth"][i] <= r["gap_smooth"][i - 5]
         assert r["signals"][i] == 0
+
+
+def test_pullback_condition_is_off_by_default_and_reaches_more_starts():
+    """شرط پولبک فعلاً خاموش است: ورود با همان قاعدهٔ فاصله + بسته‌شدن در جهت روند، و زودتر از حالت پولبک."""
+    assert sm.ScalpOpts().require_pullback is False
+    bars = _walk(101)
+    base = dict(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=2,
+                gap_abs=0.5, min_gap_abs=0.4)
+    off = sm.run_scalp(bars, sm.ScalpOpts(**base, require_pullback=False))
+    on = sm.run_scalp(bars, sm.ScalpOpts(**base, require_pullback=True))
+    assert off["trades"], "با شرط پولبک خاموش باید ورود داشته باشیم"
+    assert len(off["trades"]) >= len(on["trades"])
+    ef, es = off["ema_fast"], off["ema_slow"]
+    for t in off["trades"]:
+        i = t["signal_index"]
+        b = bars[i]
+        if t["side"] == "long":
+            assert b.close > ef[i] and b.close > es[i] and b.close > b.open
+        else:
+            assert b.close < ef[i] and b.close < es[i] and b.close < b.open
+    assert any((t["side"] == "long" and bars[t["signal_index"]].low > ef[t["signal_index"]])
+               or (t["side"] == "short" and bars[t["signal_index"]].high < ef[t["signal_index"]])
+               for t in off["trades"])
+
+
+def test_reason_says_no_close_when_the_candle_does_not_close_in_trend_direction():
+    bars = _walk(107)
+    o = sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=0,
+                     gap_abs=0.5, min_gap_abs=0.4, require_pullback=False)
+    r = sm.run_scalp(bars, o)
+    assert "no_close" in set(r["block"])
+    assert "no_pullback" not in set(r["block"])
+
+
+def test_entry_candle_is_never_far_from_the_red_line():
+    """«کندل ورود از خط‌ها دور نباشد»: فاصلهٔ بسته‌شدن کندل سیگنال از EMA10 سقف دارد."""
+    assert sm.ScalpOpts().max_dist_abs == 2.0
+    bars = _walk(103)
+    o = sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=2,
+                     gap_abs=0.5, min_gap_abs=0.4, max_dist_abs=1.5)
+    r = sm.run_scalp(bars, o)
+    ef = r["ema_fast"]
+    assert r["trades"]
+    for t in r["trades"]:
+        i = t["signal_index"]
+        assert abs(bars[i].close - ef[i]) <= 1.5 + 1e-9
+    assert "far_from_line" in set(r["block"])
+    # با سقف خاموش، ورودهای دورتر هم مجاز می‌شوند
+    loose = sm.run_scalp(bars, sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False,
+                                           clear_bars=2, gap_abs=0.5, min_gap_abs=0.4, max_dist_abs=0.0))
+    assert max(abs(bars[t["signal_index"]].close - loose["ema_fast"][t["signal_index"]]) for t in loose["trades"]) > 1.5

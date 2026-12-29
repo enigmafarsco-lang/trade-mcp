@@ -1123,8 +1123,27 @@ class Handler(BaseHTTPRequestHandler):
                 State.manual_override = True
                 State.loading = False
                 State.idle_hint = ""
+                # بازهٔ واقعیِ محتوای هر بخش: نام فایل ممکن است با تاریخ تیک‌های داخلش یکی نباشد
+                parts_detail = []
+                for _t0, ticks_d, label in picked:
+                    name_day = _valid_day_from_name(Path(label).name) or ""
+                    content_from = datetime.fromtimestamp(ticks_d[0].ts, timezone.utc).strftime("%Y-%m-%d")
+                    content_to = datetime.fromtimestamp(ticks_d[-1].ts, timezone.utc).strftime("%Y-%m-%d")
+                    parts_detail.append({
+                        "name": label, "ticks": len(ticks_d),
+                        "name_day": name_day, "from": content_from, "to": content_to,
+                        "mismatch": bool(name_day) and content_from[:7] != name_day[:7],
+                    })
                 self._json(200, {
                     "ticks": len(deduped), "parts": State.source_files,
+                    "parts_detail": parts_detail,
+                    "first_ts": deduped[0].ts if deduped else None,
+                    "last_ts": deduped[-1].ts if deduped else None,
+                    "from": (datetime.fromtimestamp(deduped[0].ts, timezone.utc).strftime("%Y-%m-%d")
+                             if deduped else ""),
+                    "to": (datetime.fromtimestamp(deduped[-1].ts, timezone.utc).strftime("%Y-%m-%d")
+                           if deduped else ""),
+                    "mismatched_parts": sum(1 for p in parts_detail if p["mismatch"]),
                     "seams": [{"ts": ts, "continuous": cont} for ts, cont in seams],
                     "seam_max_gap_s": max_gap,
                 })

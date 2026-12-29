@@ -84,6 +84,9 @@ class ScalpOpts:
     gap_avg_bars: int = 5  # فاصله به «طور متوسط» سنجیده می‌شود: میانگین فاصلهٔ این تعداد کندل (1 = بدون میانگین)
     gap_rising: bool = True  # میانگین فاصله در لحظهٔ ورود باید نسبت به gap_avg_bars کندل قبل بیشتر شده باشد
     clear_bars: int = 3  # چند کندل پشت‌سرهم (شامل کندل سیگنال) باید خط آبی را قطع نکرده باشند (0 = خاموش)
+    require_pullback: bool = False  # شرط «لمس خط قرمز»؛ خاموش = فقط بسته‌شدن کندل در جهت روند کافی است
+    max_dist_abs: float = 2.0  # حداکثر فاصلهٔ بسته‌شدن کندل از EMA10 به دلار («کندل از خط‌ها دور نباشد»؛ 0 = خاموش)
+    max_dist_atr: float = 0.0  # همان حد به ضریبی از ATR (0 = خاموش)
 
     def key(self) -> str:
         return json.dumps(asdict(self), sort_keys=True)
@@ -200,7 +203,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         raise ValueError("exit_mode must be colour, ema20 or none")
     if o.entry_mode not in ENTRY_MODES:
         raise ValueError(f"entry_mode must be one of {', '.join(ENTRY_MODES)}")
-    if o.entry_mode == "gap_pullback" and o.clear_bars > 0 and o.touch_mode == "slow":
+    if o.entry_mode == "gap_pullback" and o.require_pullback and o.clear_bars > 0 and o.touch_mode == "slow":
         raise ValueError(
             "touch_mode=slow با قاعدهٔ «کندل‌های پاک» جمع نمی‌شود: پولبک به EMA20 یعنی همان کندل خط آبی را "
             "قطع می‌کند. برای این قاعده لمس باید به EMA10 (fast) باشد."
@@ -334,12 +337,17 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                     sig[i] = -1
                     fired = True
         else:
-            # قانون تصاویر: کندل به خط برمی‌گردد (پولبک) و در جهت رنگ بالای/زیر هر دو خط بسته می‌شود
+            # قانون تصاویر: کندل در جهت رنگ بالای/زیر هر دو خط بسته می‌شود؛
+            # اگر require_pullback روشن باشد، باید قبلاً به خط هم برگشته باشد (لمس خط قرمز/آبی)
             touch = es[i] if o.touch_mode == "slow" else ef[i]
-            long_pb = (col > 0 and b.low <= touch
-                       and b.close > ef[i] and b.close > es[i] and b.close > b.open)
-            short_pb = (col < 0 and b.high >= touch
-                        and b.close < ef[i] and b.close < es[i] and b.close < b.open)
+            close_long = (col > 0 and b.close > ef[i] and b.close > es[i] and b.close > b.open)
+            close_short = (col < 0 and b.close < ef[i] and b.close < es[i] and b.close < b.open)
+            if o.require_pullback:
+                long_pb = close_long and b.low <= touch
+                short_pb = close_short and b.high >= touch
+            else:
+                long_pb = close_long
+                short_pb = close_short
             gate = True
             if o.entry_mode == "gap_pullback":
                 # تا فاصله از آستانه رد نشود پای رنگی مسلح نیست؛ و در هر پای فقط یک معامله
@@ -357,6 +365,12 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                         long_pb = False
                     if col < 0 and clear_run(i, False) < o.clear_bars:
                         short_pb = False
+                # «کندل ورود نباید از خط‌ها دور باشد»: فاصلهٔ بسته‌شدن از EMA10 سقف دارد
+                dist_lim = max(o.max_dist_abs if o.max_dist_abs > 0 else 0.0,
+                               o.max_dist_atr * a[i] if o.max_dist_atr > 0 else 0.0)
+                too_far = dist_lim > 0 and abs(b.close - ef[i]) > dist_lim
+                if too_far:
+                    long_pb = short_pb = False
                 # دلیل نبودِ ورود در این کندل (برای بازبینی روی نمودار)
                 if not leg_armed:
                     block[i] = "not_armed"
@@ -370,8 +384,10 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                     block[i] = "leg_done"
                 elif clear_run(i, col > 0) < o.clear_bars and o.clear_bars > 0:
                     block[i] = "cut_lines"
+                elif too_far:
+                    block[i] = "far_from_line"
                 elif not (long_pb or short_pb):
-                    block[i] = "no_pullback"
+                    block[i] = "no_pullback" if o.require_pullback else "no_close"
                 else:
                     block[i] = "signal"
             if long_pb or short_pb:
@@ -628,6 +644,9 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         gap_avg_bars=int(num("gap_avg_bars", d.gap_avg_bars, 1, 200)),
         gap_rising=bool(payload.get("gap_rising", d.gap_rising)),
         clear_bars=int(num("clear_bars", d.clear_bars, 0, 50)),
+        require_pullback=bool(payload.get("require_pullback", d.require_pullback)),
+        max_dist_abs=num("max_dist_abs", d.max_dist_abs, 0.0, 200.0),
+        max_dist_atr=num("max_dist_atr", d.max_dist_atr, 0.0, 20.0),
     )
 
 

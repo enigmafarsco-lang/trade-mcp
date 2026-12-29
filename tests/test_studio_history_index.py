@@ -221,3 +221,33 @@ def test_idle_hint_reported_when_history_months_are_ready(hist_env):
     req = urllib.request.Request(base + "/api/status")
     st = json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8"))
     assert st["loading"] is False and st["loaded"] is False and st["idle_hint"] == "فهرست آماده است" and st["orders"] == 0
+
+
+def test_history_load_reports_real_content_range_and_name_mismatch(hist_env):
+    """تاریخ باید از محتوای تیک‌ها خوانده شود، نه از نام فایل: «برج ۱۰ انتخاب کردم، ۱۲ از کجا آمد؟»."""
+    mod, base, home, files, t_oct1, _t2 = hist_env
+    oct_f = files[0].parent
+    t_nov4 = 1793491200 + 3 * 86400  # 2026-11-04
+    _write_day(oct_f, "XAUUSD_duka_2026-10-05.jsonl.gz", t_nov4, 7)
+    code, j = _post(base, "/api/history", {})
+    assert code == 200
+    by_date = {e["date"]: e for e in j["entries"] if e.get("ext")}
+    code, res = _post(base, "/api/history/load",
+                      {"items": [{"file": by_date["2026-10-05"]["file"], "doc": 0}]})
+    assert code == 200, res
+    # نام فایل ۲۰۲۶-۱۰-۰۵ است ولی محتوا نوامبر است:
+    assert res["from"] == "2026-11-04" and res["to"] == "2026-11-04"
+    assert res["mismatched_parts"] == 1
+    detail = res["parts_detail"][0]
+    assert detail["name_day"] == "2026-10-05"
+    assert detail["from"] == "2026-11-04" and detail["mismatch"] is True
+    assert res["first_ts"] == t_nov4 and res["last_ts"] == t_nov4 + 6
+
+    # فایلِ درست‌نام: بدون هشدار
+    code, res2 = _post(base, "/api/history/load",
+                       {"items": [{"file": by_date["2026-10-01"]["file"], "doc": 0}]})
+    assert code == 200 and res2["mismatched_parts"] == 0
+    import datetime as _dt
+    _oct1 = _dt.datetime.fromtimestamp(t_oct1, _dt.timezone.utc).strftime("%Y-%m-%d")
+    assert res2["from"] == _oct1
+    assert res2["parts_detail"][0]["mismatch"] is False

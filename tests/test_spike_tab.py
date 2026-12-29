@@ -196,3 +196,35 @@ def test_scalp_gap_hover_explains_each_candle():
     for code in ("not_armed", "gap_falling", "gap_small", "tangled", "leg_done", "cut_lines",
                  "no_pullback", "signal"):
         assert code in reason_fn, code
+
+
+def test_trade_button_runs_the_scalp_engine_in_scalp_mode():
+    """باگ: دکمهٔ «معامله» در حالت اسکالپ قفل و بی‌اثر بود، در حالی که خودِ راهنما می‌گفت «برای اجرا معامله را بزن»."""
+    lock = HTML[HTML.index("const LOCK_BTNS="):HTML.index("const LOCK_BTNS=") + 300]
+    names = lock.split("];", 1)[0]
+    assert "'run'" not in names, "دکمهٔ معامله نباید در فهرست قفل باشد"
+    handler = HTML[HTML.index("$('run').onclick="):HTML.index("$('run').onclick=") + 400]
+    assert "scalp-mode" in handler and "window.scalpRun(" in handler
+    assert "window.scalpRun=scRun" in HTML
+    assert "runBtn.textContent='اجرای موتور اسکالپ'" in HTML
+
+
+def test_pullback_condition_is_a_switch_and_off_by_default():
+    """کاربر گفت: اگر ورود معیوب به‌خاطر شرط پولبک است، فعلاً خاموشش کن."""
+    tag = HTML[HTML.index('id="scPull"'):HTML.index('id="scPull"') + 90]
+    assert "type=\"checkbox\"" in tag and "checked" not in tag
+    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 2500]
+    assert "require_pullback:Boolean(sVal('scPull'))" in payload
+    assert 'id="scMaxDist"' in HTML and "max_dist_abs:num('scMaxDist',2)" in payload
+    reason_fn = HTML[HTML.index("function scReasonFa("):HTML.index("function scReasonFa(") + 1200]
+    assert "no_close" in reason_fn and "far_from_line" in reason_fn
+
+
+def test_workspace_shows_the_real_data_range_of_the_run():
+    """تاریخ‌ها باید از خود تیک‌ها بیایند تا معلوم باشد «۱۲» از کجا آمده."""
+    assert 'id="scDataRange"' in HTML and 'id="dataRangeLine"' in HTML
+    sc = HTML[HTML.index("async function scRun("):HTML.index("function scRender()")]
+    assert "j.data.from" in sc and "j.data.to" in sc
+    hist = HTML[HTML.index("async function loadHistorySelection("):HTML.index("$('historyLoad').onclick")]
+    assert "mismatched_parts" in hist and "بازهٔ واقعی تیک‌ها" in hist
+    assert "_utcShort" in HTML
