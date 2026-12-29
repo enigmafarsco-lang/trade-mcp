@@ -657,6 +657,28 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
     )
 
 
+# کلیدهای دلیلِ «چرا در این کندل ورود نشد» — همان رشته‌های block، برای ارسال به نمودار به‌صورت کد عددی
+BLOCK_KEYS: list[str] = [
+    "",            # 0: مانعی نبود
+    "not_armed",   # 1
+    "gap_falling",  # 2
+    "gap_small",   # 3
+    "tangled",     # 4
+    "leg_done",    # 5
+    "cut_lines",   # 6
+    "no_pullback",  # 7
+    "no_close",    # 8
+    "far_from_line",  # 9
+    "signal",      # 10
+]
+_BLOCK_CODE = {k: i for i, k in enumerate(BLOCK_KEYS)}
+
+
+def block_code(why: str) -> int:
+    """رشتهٔ دلیل موتور ⇒ کد عددی برای نمودار."""
+    return _BLOCK_CODE.get(why, 0)
+
+
 def _block_summary(block: Sequence[str]) -> list[dict[str, Any]]:
     """چرا در کندل‌های این اجرا ورودی نیامد: شمارش دلیل‌ها (برای شفافیت، نه انتخاب پارامتر)."""
     counts: dict[str, int] = {}
@@ -788,6 +810,7 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts) -> di
     for t in res["trades"]:
         trades.append({
             "candle_ts": t["entry_ts"],
+            "signal_ts": t["entry_ts"] if t.get("signal_ts") is None else t["signal_ts"],
             "entry_ts": t["entry_ts"],
             "exit_ts": t["exit_ts"],
             "entry": t["entry"],
@@ -814,6 +837,8 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts) -> di
         "gap_smooth": [_r(v) for v in res["gap_smooth"]],
         "armed": [bool(v) for v in res["armed"]],
         "crosses": _crosses(res),
+        "reason": [block_code(v) for v in res["block"]],
+        "block_keys": BLOCK_KEYS,
         "trades": trades,
     }
 

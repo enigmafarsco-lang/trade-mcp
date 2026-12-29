@@ -163,8 +163,19 @@ def test_scalp_payload_carries_full_chart_for_candle_panel():
     assert len(c["trades"]) == r["summary"]["trades"]
     for tr in c["trades"]:
         assert tr["side"] in ("buy", "sell") and tr["candle_ts"] == tr["entry_ts"]
+        assert tr["signal_ts"] is not None and tr["signal_ts"] < tr["entry_ts"]
+    # هر کندل تصمیم خودِ موتور را با خودش دارد: دلیل نبودِ ورود در همان کندل
+    keys = c["block_keys"]
+    assert keys[0] == "" and "signal" in keys and "leg_done" in keys
+    assert len(c["reason"]) == len(c["bars"]) and all(isinstance(v, int) for v in c["reason"])
+    idx_by_ts = {b[0]: i for i, b in enumerate(c["bars"])}
+    for tr in c["trades"]:
+        assert keys[c["reason"][idx_by_ts[tr["signal_ts"]]]] == "signal"
     html = open(__file__.replace("tests/test_scalp_motor.py", "src/trade_mcp/web/candle_replay.html"), encoding="utf-8").read()
     assert "paneScalp" in html and 'id="chartSec"' in html and "scalpOverlay" in html
+    # تولتیپ باید حکم موتور را بخواند، نه اینکه دوباره و با قاعدهٔ قدیمی حساب کند
+    assert "function scVerdict" in html and "C.block_keys" in html and "دلیل موتور:" in html
+    assert "اگر ورود نیامده چون" not in html
 
 
 def test_gap_rule_needs_separation_before_entry():

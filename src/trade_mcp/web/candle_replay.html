@@ -2311,11 +2311,41 @@ function scalpOverlay(){
 }
 // هاور روی نمودار کندلی در حالت اسکالپ: اختلاف EMA قرمز و آبی همان کندل زیر خط چین
 function scReasonFa(k){
-  return {signal:'همین کندل سیگنال ورود است',not_armed:'میانگین فاصله هنوز به آستانه نرسیده',
-    gap_falling:'میانگین فاصله در حال کم‌شدن است (ورود ممنوع)',gap_small:'فاصلهٔ لحظه‌ای زیر کف عددی است',
+  return {signal:'همین کندل سیگنال ورود است',not_armed:'فاصلهٔ دو خط به «آن عدد» نرسیده',
+    gap_falling:'فاصله از میانگین خودش بیشتر نشده (در حال جمع‌شدن)',gap_small:'فاصلهٔ لحظه‌ای زیر کف عددی است',
     tangled:'خط‌ها در هم‌پیچیده‌اند',leg_done:'در این پای رنگی قبلاً معامله شده',
     cut_lines:'کندل‌های قبلی خط آبی را قطع کرده‌اند',no_pullback:'پولبک به خط قرمز نداشته',
     no_close:'کندل در جهت روند بسته نشده',far_from_line:'کندل از خط قرمز دور است (ورود دیر)'}[k]||(k?'—':'مانعی نبود');
+}
+// علت دقیقِ نبودِ ورود در همین کندل، از خود موتور (نه محاسبهٔ دوباره در مرورگر)
+function scVerdict(idx,ctx){
+  const C=ctx.C,bar=ctx.bar,codes=C.block_keys||[],arr=Array.isArray(C.reason)?C.reason:null;
+  const key=arr&&arr[idx]!=null?(codes[arr[idx]]||''):'';
+  const tsOf=bar2=>bar2?Number(bar2[0]):NaN;
+  const fmtT=ts=>utc(Number(ts),true).slice(11,16);  // فقط ساعت کندل ورود
+  const trades=chartTrades||[];
+  if(ctx.entryHere)return {key:'entry',tone:'#27d5a0',
+    text:`ورود همین کندل ثبت شده (${ctx.entryHere.side==='buy'?'خرید':'فروش'} · سیگنال در کندل قبل)`};
+  if(key==='signal'){
+    const t=trades.find(x=>Number(x.candle_ts)===tsOf(chartBars[idx+1]));
+    return {key,tone:'#7dd3fc',text:'همین کندل سیگنال است؛ ورود در کندل بعد ثبت می‌شود'+(t?' ('+fmtT(t.candle_ts)+')':'')};
+  }
+  if(key==='leg_done'){
+    const prevWasSignal=trades.some(t=>Number(t.signal_ts)===tsOf(chartBars[idx-1]));
+    const last=trades.filter(t=>Number(t.candle_ts)<Number(bar[0])).pop();
+    if(prevWasSignal)return {key,tone:'#f5c451',text:'کندل قبلی سیگنال بود؛ نقطهٔ ورود همین کندل است'};
+    return {key,tone:'#f5c451',text:'در این پای رنگی قبلاً معامله شده'
+      +(last?` — ورود ${fmtT(last.candle_ts)} (${last.side==='buy'?'خرید':'فروش'})`:'')+' · یک معامله در هر پای'};
+  }
+  if(key==='not_armed')return {key,tone:'#e5edf9',
+    text:`فاصلهٔ دو خط به «آن عدد» نرسیده: لحظه‌ای ${ctx.gap.toFixed(2)} · میانگین ${ctx.avg==null?'—':ctx.avg.toFixed(2)} < ${ctx.thr}`};
+  if(key==='gap_falling')return {key,tone:'#e5edf9',
+    text:`فاصله از میانگین ${ctx.avgN} کندلِ خودش بیشتر نشده: ${ctx.gap.toFixed(2)} ≤ ${ctx.avg==null?'—':ctx.avg.toFixed(2)}`};
+  if(key==='gap_small')return {key,tone:'#e5edf9',text:`فاصله زیر کف است: ${ctx.gap.toFixed(2)} < ${ctx.fl}`};
+  if(key==='cut_lines')return {key,tone:'#e5edf9',text:`کندل پاک کافی نیست: ${ctx.clean} < ${ctx.clearNeed}`};
+  if(key==='far_from_line')return {key,tone:'#e5edf9',text:`کندل از خط قرمز دور است: ${ctx.dist.toFixed(2)} > ${ctx.maxDist}`};
+  if(key===''||arr==null)return {key:'',tone:'#e5edf9',text:'هیچ شرطی مانع نبود'};
+  return {key,tone:'#e5edf9',text:scReasonFa(key)};
 }
 function scalpGapHover(){
   const d=SC.data,C=d&&d.chart;if(!C||!scalpOn()||!hover||!chartBars.length)return;
@@ -2342,34 +2372,24 @@ function scalpGapHover(){
   const bar=chartBars[idx];
   const dist=Math.abs(bar[4]-f);
   const closeOK=up?(bar[4]>f&&bar[4]>sl&&bar[4]>bar[1]):(bar[4]<f&&bar[4]<sl&&bar[4]<bar[1]);
-  const armed=(avg!=null&&avg>=thr)||(Array.isArray(C.armed)?!!C.armed[idx]:false);
-  const rising=(prev!=null&&avg!=null&&avg>prev);
+  const engineArmed=Array.isArray(C.armed)?!!C.armed[idx]:null;
+  const armed=engineArmed!=null?engineArmed:((avg!=null&&avg>=thr)||gap>=thr);
   const entryHere=chartTrades.find(t=>Number(t.candle_ts)===Number(bar[0]));
-  // زنجیرهٔ شرط‌ها: اولین شرطی که رد می‌شود، دلیل نبودِ ورود در همین کندل است
-  let why,tone='#e5edf9';
-  if(entryHere){why='ورود همین کندل ثبت شده است ('+(entryHere.side==='buy'?'خرید':'فروش')+' · سیگنال در کندل قبل)';tone='#27d5a0'}
-  else if(avg==null){why='برای میانگین فاصله دادهٔ کافی نداریم'}
-  else if(thr>0&&avg<thr){why='میانگین فاصله به «آن عدد» نرسیده: '+avg.toFixed(2)+' < '+thr}
-  else if(st.gap_above_avg!==false&&avg!=null&&gap<=avg){why='فاصلهٔ لحظه‌ای از میانگینش بیشتر نشده: '+gap.toFixed(2)+' ≤ '+avg.toFixed(2)+' (میانگین '+avgN+' کندل)'}
-  else if(fl>0&&gap<fl){why='فاصلهٔ لحظه‌ای زیر کف است: '+gap.toFixed(2)+' < '+fl}
-  else if(clearNeed>0&&clean<clearNeed){why='کندل‌های پاک کافی نیست: '+clean+' از '+clearNeed}
-  else if(maxDist>0&&dist>maxDist){why='کندل از خط قرمز دور است: '+dist.toFixed(2)+' > '+maxDist}
-  else if(!closeOK){why='کندل در جهت روند بسته نشده (بدنه/بسته‌شدن برخلاف رنگ)'}
-  else {why='همهٔ شرط‌ها آماده است؛ اگر ورود نیامده چون در این پای رنگی قبلاً معامله شده یا کندل قبلی سیگنال بوده';tone='#f5c451'}
+  const v=scVerdict(idx,{C,bar,gap,avg,avgN,thr,fl,clearNeed,clean,dist,maxDist,entryHere});
   const x=L+(idx-s0+.5)*pw/n;
   ctx.save();ctx.strokeStyle='#ffffff';ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(x,T);ctx.lineTo(x,H-B);ctx.stroke();ctx.setLineDash([]);
   const lines=[
-    `EMA10−EMA20 (لحظه‌ای): ${gap.toFixed(3)}   (${up?'قرمز بالای آبی ⇒ خرید':'قرمز زیر آبی ⇒ فروش'})`,
-    `میانگین فاصله (${avgN} کندل): ${avg==null?'—':avg.toFixed(3)}   آستانه: ${thr>0?thr.toFixed(2):'خاموش'}${thr>0?(avg!=null&&avg>=thr?' ✓':' ✗'):''}`,
-    `کف فاصلهٔ ورود: ${fl>0?fl.toFixed(2):'خاموش'}${fl>0?(gap>=fl?' ✓':' ✗'):''}   لحظه‌ای − میانگین: ${avg==null?'—':(gap-avg>=0?'+':'')+(gap-avg).toFixed(3)}`,
-    `کندل‌های پاک پشت‌سرهم: ${clean}${clearNeed?` (لازم: ${clearNeed}${clean>=clearNeed?' ✓':' ✗'})`:''}   فاصلهٔ کندل از خط قرمز: ${dist.toFixed(3)}${maxDist?` (سقف ${maxDist}${dist<=maxDist?' ✓':' ✗'})`:''}`,
-    `وضعیت: ${armed?'مسلح':'مسلح نشده'}   دلیل: ${why}`,
+    `EMA10−EMA20 (لحظه‌ای): ${gap.toFixed(3)}   ${up?'قرمز بالای آبی ← خرید':'قرمز زیر آبی ← فروش'}`,
+    `آستانهٔ مسلح‌شدن: ${thr>0?'لحظه‌ای ≥ '+thr.toFixed(2)+'$':'خاموش'} · ${armed?'مسلح ✓':'مسلح نشده ✗'}   میانگین ${avgN} کندل: ${avg==null?'—':avg.toFixed(3)}`,
+    `لحظه‌ای − میانگین: ${avg==null?'—':(gap-avg>=0?'+':'')+(gap-avg).toFixed(3)}   کف فاصله: ${fl>0?fl.toFixed(2)+'$':'خاموش'}${fl>0?(gap>=fl?' ✓':' ✗'):''}`,
+    `کندل پاک پشت‌سرهم: ${clean}${clearNeed?` (لازم ${clearNeed}${clean>=clearNeed?' ✓':' ✗'})`:''}   فاصلهٔ بسته‌شدن از خط قرمز: ${dist.toFixed(3)}${maxDist?` (سقف ${maxDist}${dist<=maxDist?' ✓':' ✗'})`:''}`,
+    `دلیل موتور: ${v.text}`,
   ];
   ctx.font='11px ui-monospace,monospace';ctx.direction='rtl';ctx.textAlign='right';
   const w=Math.max(...lines.map(t=>ctx.measureText(t).width))+16,hh=lines.length*16+8;
   let bx0=x+10;if(bx0+w>W-R)bx0=x-w-10;if(bx0<L)bx0=L;
   ctx.fillStyle='#0b1526ee';ctx.strokeStyle='#ffffff55';ctx.fillRect(bx0,T+4,w,hh);ctx.strokeRect(bx0,T+4,w,hh);
-  lines.forEach((t,i)=>{ctx.fillStyle=i===lines.length-1?tone:'#ffffff';ctx.fillText(t,bx0+w-8,T+19+i*16)});
+  lines.forEach((t,i)=>{ctx.fillStyle=i===lines.length-1?v.tone:'#ffffff';ctx.fillText(t,bx0+w-8,T+19+i*16)});
   ctx.direction='ltr';ctx.restore();
 }
 

@@ -190,9 +190,13 @@ def test_scalp_gap_hover_explains_each_candle():
     start = HTML.index("function scalpGapHover(")
     hover = HTML[start:HTML.index("function scalpTickOverlay(")]
     # تولتیپ باید میانگین/آستانه/کف را از EMAهای همین نمودار حساب کند تا با پنجرهٔ کهنه «—» نشود
-    for needle in ("meanGap", "avgN", "clearNeed", "maxDist", "دلیل: ", "آستانه:", "کف فاصلهٔ ورود:",
-                   "ctx.direction='rtl'"):
+    for needle in ("meanGap", "avgN", "clearNeed", "maxDist", "scVerdict", "دلیل موتور:", "آستانهٔ مسلح‌شدن:",
+                   "کف فاصله:", "ctx.direction='rtl'"):
         assert needle in hover, needle
+    # حکمِ هر کندل باید از خود موتور خوانده شود؛ جملهٔ مبهم قبلی نباید برگردد
+    verdict = HTML[HTML.index("function scVerdict("):HTML.index("function scalpGapHover(")]
+    assert "C.block_keys" in verdict and "Array.isArray(C.reason)" in verdict and "leg_done" in verdict
+    assert "اگر ورود نیامده چون" not in HTML
     assert "at(d.gap_smooth)" not in hover and "at(d.arm_thr)" not in hover and "at(d.floor)" not in hover
     reason_fn = HTML[HTML.index("function scReasonFa("):HTML.index("function scReasonFa(") + 900]
     for code in ("not_armed", "gap_falling", "gap_small", "tangled", "leg_done", "cut_lines",
