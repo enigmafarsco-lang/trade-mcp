@@ -100,7 +100,7 @@ The H2-2026 result for vwap_ema D+BE (PF 1.08) did not hold in 2025.
 
 ## Screenshot engine (`src/trade_mcp/screenshot_engine.py`): status
 
-- Status: implemented and unit-tested (21 tests in tests/test_screenshot_engine.py). **Not validated.**
+- Status: implemented and unit-tested (0 tests in tests/test_screenshot_engine.py). **Not validated.**
   It does not pass any gate, and no out-of-sample test has been run on it.
 - Shapes implemented: EMA10/20 colour pullback (M2), VWAP+EMA cross, BO point and retest, inside-outside-inside, double
   bottom/top, three-push wedge, breakout-channel filter, measured-move target, breakeven, EMA200 macro bias.
