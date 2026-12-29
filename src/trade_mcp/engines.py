@@ -1,28 +1,31 @@
 """Four rule-based gold (XAUUSD) engines + an offline bar backtester.
 
-Mirrors the Pine Script v5 "Multi-Model Trading Engine" discussed in chat:
+Mirrors the Pine Script v5 "Multi-Model Trading Engine":
 
-1. ``ema_scalp``  - EMA10/EMA20 trend + pullback to EMA10 with close back above/below.
+1. ``ema_scalp``  - EMA10/EMA20 trend + pullback to EMA10 with close back on the trend side.
 2. ``rsi2``       - Connors RSI(2) pullback filtered by SMA200.
-3. ``vwap_ema``   - close crossing VWAP while on the right side of EMA20.
-4. ``momentum``   - ROC(10) breakout in % with EMA20 side filter.
+3. ``vwap_ema``   - close crossing a session VWAP while on the right side of EMA20.
+4. ``momentum``   - ROC(10) breakout with EMA20 side filter.
 
-Design rules (see AGENTS.md):
-- Indicators come from ``indicators.py``; nothing here is a new formula for the server.
-- No lookahead: a signal computed on bar ``i`` (closed) fills at the OPEN of bar ``i+1``.
-- Stop and target are ATR based, same as the Pine script (SL = 1.5 ATR, TP = 2 x SL).
-- If stop and target are both touched inside one bar, the stop is assumed first
-  (pessimistic).
-- A flat spread cost is charged per round trip. The CSV has no spread column.
-- Offline only. Output is research, not a trading recommendation.
+Optional refinements live in :class:`Options` and are all OFF by default, so the
+default behaviour is the original Pine logic.
+
+Execution rules (see AGENTS.md / docs/ENGINES.md):
+- A signal on closed bar ``i`` fills at the OPEN of bar ``i+1`` (plus ``delay_bars``),
+  or, with ``entry="stop"``, at the signal bar's high/low if price trades through it.
+- Stop = ``sl_atr`` x ATR(14); target = ``rr`` x stop distance. One position at a time.
+- If stop and target are both touched in one bar, the stop is assumed first.
+- Spread is charged per round trip; ``slippage`` is charged per side on top.
+- Offline research only. Not financial advice.
 """
 
 from __future__ import annotations
 
+import bisect
 import csv
 import math
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -31,6 +34,7 @@ from . import indicators as ind
 
 TF_STEPS = {"M1": 60, "M2": 120, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400}
 ENGINES = ("ema_scalp", "rsi2", "vwap_ema", "momentum")
+DEFAULT_TF = {"ema_scalp": "M5", "rsi2": "M15", "vwap_ema": "M5", "momentum": "M5"}
 
 
 # --------------------------------------------------------------------- data
@@ -46,16 +50,15 @@ class Bar:
 def load_m1_csv(path: str | Path) -> list[Bar]:
     """Load the ``split_datetime_export`` M1 CSV used in ``datasets/``.
 
-    Header: ``ts,datetime,open,high,low,close,`` where the ``datetime`` column is really
-    two display fields (date, clock) so each row has seven fields. ``ts`` is the
-    authoritative epoch-second UTC timestamp; the display date/time fields are ignored.
+    Header ``ts,datetime,open,high,low,close,``; the ``datetime`` column is two display
+    fields (date, clock), so each data row has seven fields. ``ts`` is the authoritative
+    epoch-second UTC timestamp; the display fields are ignored.
     """
     bars: list[Bar] = []
     with open(path, newline="", encoding="utf-8") as fh:
         reader = csv.reader(fh)
         next(reader)  # header
         for row in reader:
-            # ts,date,time,open,high,low,close  (date and time are display-only)
             if len(row) < 7 or not row[0].strip():
                 continue
             bars.append(
@@ -99,13 +102,31 @@ def resample(m1: list[Bar], timeframe: str) -> list[Bar]:
     return out
 
 
+# ------------------------------------------------------------------- options
+@dataclass(frozen=True)
+class Options:
+    """Optional refinements. Defaults reproduce the plain Pine logic."""
+
+    session_utc: tuple[int, int] | None = None  # signal bar hour must be in [start, end)
+    max_vwap_stretch_atr: float | None = None  # vwap_ema: block if |close-VWAP| > x*ATR
+    ema200_tf: str | None = None  # vwap_ema: long only above EMA200 of this HTF, short below
+    min_ema_gap_atr: float | None = None  # ema_scalp: block if |EMA10-EMA20| <= x*ATR
+    min_body_spread: float | None = None  # all: trigger-bar body must be >= x*spread
+    rsi2_exit: str = "none"  # rsi2: none | level | sma5 | time
+    rsi2_exit_level: float = 70.0  # level mode: exit long above, short below 100-level
+    time_stop_bars: int = 8  # time mode (any engine): exit at close after N bars
+    momentum_norm: float | None = None  # momentum: use (close-close[k])/ATR >= x
+    entry: str = "next_open"  # next_open | stop (buy above signal high / sell below low)
+    delay_bars: int = 0  # extra bars of latency before the fill
+    slippage: float = 0.0  # price units lost per side
+
+
 # ---------------------------------------------------------------- indicators
 def _daily_vwap(bars: list[Bar]) -> list[float | None]:
     """Session VWAP anchored at 00:00 UTC.
 
-    The CSV has no volume, so each bar counts as volume 1 and VWAP is the running mean
-    of the typical price (H+L+C)/3 within the UTC day. Pine's ``ta.vwap`` uses real
-    volume when present, so treat this as an approximation.
+    The CSV has no volume, so each bar counts as volume 1 and VWAP is the running mean of
+    the typical price (H+L+C)/3 within the UTC day. This is an approximation of real VWAP.
     """
     out: list[float | None] = []
     day = None
@@ -147,22 +168,54 @@ def _cross_under(a: list[float | None], b: list[float | None], i: int) -> bool:
     )
 
 
+def _ema200_bias(m1: list[Bar], tf_bars: list[Bar], htf: str) -> list[int]:
+    """+1 if the bar's close is above the EMA200 of the last COMPLETED ``htf`` bar, -1 below.
+
+    0 when the higher-timeframe EMA is not yet defined. Causal: an HTF bar only counts
+    once it has closed before the current bar opens.
+    """
+    h = resample(m1, htf)
+    step = TF_STEPS[htf.upper()]
+    e = ind.ema([b.close for b in h], 200)
+    ends = [b.ts + step for b in h]
+    out = [0] * len(tf_bars)
+    for i, b in enumerate(tf_bars):
+        k = bisect.bisect_right(ends, b.ts) - 1
+        if k < 0 or e[k] is None:
+            continue
+        out[i] = 1 if b.close > e[k] else -1
+    return out
+
+
 # ------------------------------------------------------------------- signals
-def signals(bars: list[Bar], engine: str, roc_len: int = 10, roc_threshold: float = 0.15) -> list[int]:
-    """Return a per-bar signal list: +1 long, -1 short, 0 none. Causal by construction."""
+def signals(
+    bars: list[Bar],
+    engine: str,
+    roc_len: int = 10,
+    roc_threshold: float = 0.15,
+    opts: Options | None = None,
+    bias: list[int] | None = None,
+) -> list[int]:
+    """Per-bar signal list: +1 long, -1 short, 0 none. Causal by construction."""
     if engine not in ENGINES:
         raise ValueError(f"unknown engine '{engine}'")
+    opts = opts or Options()
     closes = [b.close for b in bars]
     highs = [b.high for b in bars]
     lows = [b.low for b in bars]
     n = len(bars)
     sig = [0] * n
+    atr = ind.atr(highs, lows, closes, 14)
 
     if engine == "ema_scalp":
         e10 = ind.ema(closes, 10)
         e20 = ind.ema(closes, 20)
         for i in range(1, n):
             if None in (e10[i], e20[i], e10[i - 1]):
+                continue
+            if opts.min_ema_gap_atr is not None and (
+                atr[i] is None or abs(e10[i] - e20[i]) <= opts.min_ema_gap_atr * atr[i]
+            ):
                 continue
             if e10[i] > e20[i] and (lows[i - 1] <= e10[i - 1] or lows[i] <= e10[i]) and closes[i] > e10[i]:
                 sig[i] = 1
@@ -186,21 +239,40 @@ def signals(bars: list[Bar], engine: str, roc_len: int = 10, roc_threshold: floa
         for i in range(1, n):
             if e20[i] is None:
                 continue
-            if _cross_over(closes, vwap, i) and closes[i] > e20[i]:
+            long_ok = _cross_over(closes, vwap, i) and closes[i] > e20[i]
+            short_ok = _cross_under(closes, vwap, i) and closes[i] < e20[i]
+            if opts.max_vwap_stretch_atr is not None and (
+                atr[i] is None or abs(closes[i] - vwap[i]) > opts.max_vwap_stretch_atr * atr[i]
+            ):
+                long_ok = short_ok = False
+            if bias is not None:
+                long_ok = long_ok and bias[i] == 1
+                short_ok = short_ok and bias[i] == -1
+            if long_ok:
                 sig[i] = 1
-            elif _cross_under(closes, vwap, i) and closes[i] < e20[i]:
+            elif short_ok:
                 sig[i] = -1
 
     elif engine == "momentum":
-        roc = _roc_pct(closes, roc_len)
         e20 = ind.ema(closes, 20)
-        for i in range(n):
-            if roc[i] is None or e20[i] is None:
-                continue
-            if roc[i] > roc_threshold and closes[i] > e20[i]:
-                sig[i] = 1
-            elif roc[i] < -roc_threshold and closes[i] < e20[i]:
-                sig[i] = -1
+        if opts.momentum_norm is not None:
+            for i in range(roc_len, n):
+                if e20[i] is None or atr[i] is None or not atr[i]:
+                    continue
+                mom = (closes[i] - closes[i - roc_len]) / atr[i]
+                if mom >= opts.momentum_norm and closes[i] > e20[i]:
+                    sig[i] = 1
+                elif mom <= -opts.momentum_norm and closes[i] < e20[i]:
+                    sig[i] = -1
+        else:
+            roc = _roc_pct(closes, roc_len)
+            for i in range(n):
+                if roc[i] is None or e20[i] is None:
+                    continue
+                if roc[i] > roc_threshold and closes[i] > e20[i]:
+                    sig[i] = 1
+                elif roc[i] < -roc_threshold and closes[i] < e20[i]:
+                    sig[i] = -1
     return sig
 
 
@@ -213,7 +285,7 @@ class Trade:
     exit_ts: int
     exit: float
     reason: str
-    pnl: float  # price units (USD per 1 oz), spread already deducted
+    pnl: float  # price units (USD per 1 oz) after spread and slippage
 
 
 @dataclass
@@ -243,7 +315,6 @@ class Result:
             "avg_points": round(sum(pnls) / n, 3) if n else 0.0,
             "profit_factor": round(gross_win / gross_loss, 3) if gross_loss else (math.inf if gross_win else 0.0),
             "max_drawdown_points": round(max_dd, 2),
-            "usd_per_0.01lot_net": round(sum(pnls), 2),  # 0.01 lot = 1 oz on XAUUSD
         }
 
     def by_month(self) -> dict[str, dict[str, Any]]:
@@ -271,13 +342,28 @@ def backtest(
     session_utc: tuple[int, int] | None = None,
     roc_len: int = 10,
     roc_threshold: float = 0.15,
+    opts: Options | None = None,
+    sig_override: list[int] | None = None,
 ) -> Result:
     """Simulate one engine on ``timeframe`` bars. One position at a time, like the Pine script."""
+    opts = opts or Options()
+    if session_utc is not None:
+        opts = replace(opts, session_utc=session_utc)
     tf_bars = resample(bars, timeframe)
-    sig = signals(tf_bars, engine, roc_len=roc_len, roc_threshold=roc_threshold)
-    atr = ind.atr([b.high for b in tf_bars], [b.low for b in tf_bars], [b.close for b in tf_bars], atr_period)
-    res = Result(engine=engine, timeframe=timeframe.upper())
     n = len(tf_bars)
+    bias = _ema200_bias(bars, tf_bars, opts.ema200_tf) if opts.ema200_tf else None
+    if sig_override is not None:
+        sig = list(sig_override)
+    else:
+        sig = signals(tf_bars, engine, roc_len=roc_len, roc_threshold=roc_threshold, opts=opts, bias=bias)
+    closes = [b.close for b in tf_bars]
+    atr = ind.atr([b.high for b in tf_bars], [b.low for b in tf_bars], closes, atr_period)
+    rsi2 = sma5 = None
+    if opts.rsi2_exit in ("level", "sma5") and engine == "rsi2":
+        rsi2 = ind.rsi(closes, 2)
+        sma5 = ind.sma(closes, 5)
+
+    res = Result(engine=engine, timeframe=timeframe.upper())
     i = 0
     while i < n - 1:
         s = sig[i]
@@ -285,19 +371,47 @@ def backtest(
         if s == 0 or a is None:
             i += 1
             continue
-        if session_utc is not None:
+        if opts.session_utc is not None:
             hour = datetime.fromtimestamp(tf_bars[i].ts, tz=timezone.utc).hour
-            if not (session_utc[0] <= hour < session_utc[1]):
+            if not (opts.session_utc[0] <= hour < opts.session_utc[1]):
                 i += 1
                 continue
-        j0 = i + 1
-        entry = tf_bars[j0].open
+        sig_bar = tf_bars[i]
+        if opts.min_body_spread is not None and abs(sig_bar.close - sig_bar.open) < opts.min_body_spread * spread:
+            i += 1
+            continue
+        j0 = i + 1 + opts.delay_bars
+        if j0 >= n:
+            break
+        if opts.entry == "stop":
+            level = sig_bar.high if s > 0 else sig_bar.low
+            b0 = tf_bars[j0]
+            if s > 0:
+                if b0.open >= level:
+                    entry = b0.open
+                elif b0.high >= level:
+                    entry = level
+                else:
+                    i = j0  # not triggered: the stop order expires, keep scanning
+                    continue
+            else:
+                if b0.open <= level:
+                    entry = b0.open
+                elif b0.low <= level:
+                    entry = level
+                else:
+                    i = j0
+                    continue
+        else:
+            entry = tf_bars[j0].open
+
         sl_dist = sl_atr * a
         tp_dist = sl_dist * rr
         if s > 0:
             sl, tp = entry - sl_dist, entry + tp_dist
         else:
             sl, tp = entry + sl_dist, entry - tp_dist
+
         exit_px, reason, j_exit = tf_bars[-1].close, "end_of_data", n - 1
         for j in range(j0, n):
             b = tf_bars[j]
@@ -315,6 +429,20 @@ def backtest(
                 if b.low <= tp:
                     exit_px, reason, j_exit = tp, "target", j
                     break
+            if opts.rsi2_exit == "time" and j - j0 >= opts.time_stop_bars:
+                exit_px, reason, j_exit = b.close, "time_stop", j
+                break
+            if rsi2 is not None and rsi2[j] is not None:
+                if opts.rsi2_exit == "level":
+                    if (s > 0 and rsi2[j] > opts.rsi2_exit_level) or (s < 0 and rsi2[j] < 100 - opts.rsi2_exit_level):
+                        exit_px, reason, j_exit = b.close, "rsi_exit", j
+                        break
+                elif opts.rsi2_exit == "sma5" and sma5[j] is not None and (
+                    (s > 0 and b.close >= sma5[j]) or (s < 0 and b.close <= sma5[j])
+                ):
+                    exit_px, reason, j_exit = b.close, "sma5_exit", j
+                    break
+
         gross = (exit_px - entry) if s > 0 else (entry - exit_px)
         res.trades.append(
             Trade(
@@ -324,24 +452,14 @@ def backtest(
                 exit_ts=tf_bars[j_exit].ts,
                 exit=round(exit_px, 2),
                 reason=reason,
-                pnl=round(gross - spread, 4),
+                pnl=round(gross - spread - 2 * opts.slippage, 4),
             )
         )
         i = j_exit + 1  # next signal only after this trade closes
     return res
 
 
-def run_all(
-    bars: list[Bar],
-    timeframes: dict[str, str] | None = None,
-    **kwargs: Any,
-) -> list[dict[str, Any]]:
-    """Run every engine on its default timeframe (see ``DEFAULT_TF``) and return summaries."""
+def run_all(bars: list[Bar], timeframes: dict[str, str] | None = None, **kwargs: Any) -> list[dict[str, Any]]:
+    """Run every engine on its default timeframe and return summaries."""
     tfs = timeframes or DEFAULT_TF
-    out = []
-    for eng in ENGINES:
-        out.append(backtest(bars, eng, tfs[eng], **kwargs).summary())
-    return out
-
-
-DEFAULT_TF = {"ema_scalp": "M5", "rsi2": "M15", "vwap_ema": "M5", "momentum": "M5"}
+    return [backtest(bars, eng, tfs[eng], **kwargs).summary() for eng in ENGINES]

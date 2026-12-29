@@ -93,3 +93,52 @@ def test_backtest_runs_all_engines_on_real_data():
         s = backtest(bars, eng, "M5").summary()
         assert s["trades"] >= 0
         assert 0.0 <= s["win_rate"] <= 100.0
+
+
+def test_default_options_match_plain_backtest():
+    from trade_mcp.engines import Options
+
+    bars = _m1(3000, price=lambda i: 2000 + (i % 53) * 0.3 + i * 0.02)
+    for eng in ENGINES:
+        a = backtest(bars, eng, "M5")
+        b = backtest(bars, eng, "M5", opts=Options())
+        assert [t.pnl for t in a.trades] == [t.pnl for t in b.trades], eng
+
+
+def test_stretch_filter_zero_blocks_vwap_signals():
+    from trade_mcp.engines import Options
+
+    bars = _m1(4000, price=lambda i: 2000 + (i % 61) * 0.5 + i * 0.03)
+    base = backtest(bars, "vwap_ema", "M5")
+    none = backtest(bars, "vwap_ema", "M5", opts=Options(max_vwap_stretch_atr=0.0))
+    assert len(none.trades) == 0
+    assert len(base.trades) >= 0
+
+
+def test_time_stop_caps_trade_duration():
+    from trade_mcp.engines import Options
+
+    if not DATA.exists():
+        pytest.skip("datasets/3month.csv not present")
+    bars = load_m1_csv(DATA)[:30000]
+    res = backtest(bars, "rsi2", "M5", opts=Options(rsi2_exit="time", time_stop_bars=3))
+    from trade_mcp.engines import resample
+
+    tf = resample(bars, "M5")
+    index = {b.ts: k for k, b in enumerate(tf)}
+    assert res.trades
+    for t in res.trades:
+        # count bars, not seconds: the data has weekend gaps
+        assert index[t.exit_ts] - index[t.entry_ts] <= 3
+
+
+def test_sig_override_drives_trades():
+    bars = _m1(2000, price=lambda i: 2000 + (i % 41) * 0.4 + i * 0.05)
+    from trade_mcp.engines import resample
+
+    n = len(resample(bars, "M5"))
+    assert backtest(bars, "momentum", "M5", sig_override=[0] * n).trades == []
+    sig = [0] * n
+    sig[30] = 1  # ATR(14) is undefined before bar 14
+    res = backtest(bars, "momentum", "M5", sig_override=sig)
+    assert len(res.trades) == 1 and res.trades[0].side == "long"

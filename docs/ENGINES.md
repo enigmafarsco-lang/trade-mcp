@@ -38,3 +38,31 @@ Four rule-based engines, offline backtester, and the Pine Script version.
 - Pine and Python fill differently: Pine enters on the signal bar's close. Expect differences.
 - Not tested in TradingView (no access from the sandbox). Compile it there before use.
 - Not financial advice. Test on a demo account first.
+
+## Refinements (`Options`, all OFF by default)
+
+| option | engine | effect |
+|---|---|---|
+| `session_utc=(7,16)` | all | signal bar must be in the window |
+| `max_vwap_stretch_atr` | vwap_ema | block if \|close - VWAP\| > x ATR |
+| `ema200_tf="M15"/"H1"` | vwap_ema | long only above, short only below the EMA200 of the last completed HTF bar |
+| `min_ema_gap_atr` | ema_scalp | block if \|EMA10 - EMA20\| <= x ATR |
+| `min_body_spread` | all | trigger body must be >= x spread |
+| `entry="stop"` | all | fill at signal bar high (long) / low (short) if touched next bar |
+| `rsi2_exit` = level / sma5 / time | rsi2 | discretionary exits instead of the static target |
+| `momentum_norm` | momentum | threshold on (close - close[k]) / ATR instead of % ROC |
+| `delay_bars`, `slippage` | all | execution friction stress |
+
+## Validation (`scripts/validate_engines.py` -> `reports/validation.md`)
+
+Run it with `.venv/bin/python scripts/validate_engines.py` (about one minute, offline).
+
+Headline results on the 3.5-month sample:
+
+- **Walk-forward** (28d train / 14d test, 5 windows): only `vwap_ema` has positive pooled OOS (+256 over 230 trades, 3 of 5 windows positive). `ema_scalp` is negative OOS (-188). `rsi2` and `momentum` are positive but their in-sample to out-of-sample efficiency is near zero, so the OOS result looks like noise.
+- **Falsification:** no engine reaches p < 0.01 against random timing. `vwap_ema` is closest (p = 0.05). Sign-flipped `vwap_ema` has PF 0.83, so its edge is directional. `rsi2` flipped still has PF 1.16, which suggests its edge is not directional.
+- **Friction** (1 bar delay + 0.10 slippage per side): `vwap_ema` PF 1.19 -> 1.06. `momentum` falls to 0.97 and `ema_scalp` to 1.00.
+- **rsi2 exits:** the static 2R target beats every alternative tested (time stop, SMA5, RSI level 65 to 80). The RSI-level sweep is not a plateau (70 gives -144, 65 gives +0.4), so it is not a robust parameter region.
+- **Refinements:** EMA200(M15) bias improves vwap_ema PF to 1.25. Session 07-16 gives PF 1.24 with fewer trades. Stacking all three vwap filters lowers net to +70. The stop-entry for ema_scalp collapses its net to +14. Normalised momentum gives about 1,296 trades, not the 150-250 the proposal predicted. These variants were picked on the full sample, so they are subject to selection bias.
+
+Not validated: the proposed 1-pip slippage and "Sharpe-based WFE" are only approximations here. The walk-forward covers about 14 weeks, which is too short to support any live use.
