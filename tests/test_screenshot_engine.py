@@ -22,7 +22,8 @@ def bars_from_closes(closes, start=START, wick=0.2, opens=None):
 
 
 def base(**kw):
-    d = dict(tf="M1", spread_model="flat", flat_spread=0.0, block_rollover=False, macro_ema=0)
+    # old tests describe next-open fills and colour exits explicitly; the defaults are stop entry and EMA20 exit
+    d = dict(tf="M1", spread_model="flat", flat_spread=0.0, block_rollover=False, macro_ema=0, entry_mode="next_open", exit_mode="colour")
     d.update(kw)
     return ScreenOpts(**d)
 
@@ -188,7 +189,60 @@ def test_ioi_trigger_is_inside_bar_high():
     bars[d - 2] = Bar(base_b.ts, base_b.open, 110.0, 105.0, base_b.close)
     bars[d - 1] = Bar(outside.ts, outside.open, 112.0, 104.0, outside.close)
     bars[d] = Bar(inside.ts, inside.open, 111.0, 106.0, inside.close)
-    plan = build_plan(bars, base(engine="structure_bo", bo_entry="retest", use_ioi=True, pivot_k=3, atr_period=14))[2]
-    assert plan.sig[d] == 1 and plan.trigger[d] == 111.0
-    off = build_plan(bars, base(engine="structure_bo", bo_entry="retest", use_ioi=False, pivot_k=3, atr_period=14))[2]
+    plan = build_plan(bars, base(engine="structure_bo", bo_entry="retest", use_ioi=True, pivot_k=3, atr_period=14, entry_mode="stop"))[2]
+    assert plan.sig[d] == 1 and abs(plan.trigger[d] - 111.05) < 1e-9  # stop 0.05 above the inside bar high
+    off = build_plan(bars, base(engine="structure_bo", bo_entry="retest", use_ioi=False, pivot_k=3, atr_period=14, entry_mode="next_open"))[2]
     assert off.trigger[d] is None  # the inside-bar stop trigger is only set when use_ioi is on
+
+
+def test_defaults_are_stop_entry_and_ema20_exit():
+    o = ScreenOpts()
+    assert o.entry_mode == "stop" and o.exit_mode == "ema20"
+
+
+def _db_closes():
+    # low 1 at idx 10 (98.0), low 2 at idx 15 (98.1); the pattern is confirmed at idx 18 (k=3)
+    key = {0: 100.0, 10: 98.0, 13: 100.0, 15: 98.1, 18: 99.5, 19: 99.2, 20: 99.9}
+    ks = sorted(key)
+    out = []
+    for i in range(21):
+        lo = max(k for k in ks if k <= i)
+        hi = min(k for k in ks if k >= i)
+        out.append(key[lo] if lo == hi else key[lo] + (key[hi] - key[lo]) * (i - lo) / (hi - lo))
+    return out
+
+
+def test_double_bottom_stop_one_point_above_first_bull_bar_after_second_low():
+    closes = _db_closes()
+    bars = bars_from_closes(closes)
+    kw = dict(engine="structure_bo", bo_entry="retest", use_ioi=False, use_mm=False, use_wedge=False, pivot_k=3, atr_period=14)
+    plan = build_plan(bars, base(entry_mode="stop", **kw))[2]
+    assert all(plan.sig[i] == 0 for i in range(0, 18))  # nothing before the second low is confirmed
+    assert plan.sig[18] == 1 and abs(plan.trigger[18] - (bars[18].high + 1.0)) < 1e-9
+    off = build_plan(bars, base(entry_mode="stop", use_db=False, **kw))[2]
+    assert off.sig[18] == 0
+
+
+def _wedge_closes():
+    # three pushes down: lows 100 -> 99 -> 98.5 with shrinking legs (5.4, 4.4, 1.4); bull bar at 33 after the 3rd low.
+    key = {0: 100.0, 5: 105.0, 10: 100.0, 15: 103.0, 20: 99.0, 25: 99.5, 30: 98.5, 34: 99.5}
+    ks = sorted(key)
+    out = []
+    for i in range(35):
+        lo = max(k for k in ks if k <= i)
+        hi = min(k for k in ks if k >= i)
+        out.append(key[lo] if lo == hi else key[lo] + (key[hi] - key[lo]) * (i - lo) / (hi - lo))
+    return out
+
+
+def test_three_push_wedge_arms_stop_after_third_low():
+    bars = bars_from_closes(_wedge_closes())
+    kw = dict(engine="structure_bo", bo_entry="retest", use_ioi=False, use_mm=False, use_db=False, pivot_k=3, atr_period=14)
+    plan = build_plan(bars, base(entry_mode="stop", use_bch=False, **kw))[2]
+    assert plan.sig[33] == 1 and abs(plan.trigger[33] - (bars[33].high + 1.0)) < 1e-9
+    off = build_plan(bars, base(entry_mode="stop", use_bch=False, use_wedge=False, **kw))[2]
+    assert off.sig[33] == 0
+    # with BCH on: the later breakdown (bar 29, level 98.8) fails when bar 33 closes back above it, so the channel is over
+    # and the reversal is allowed. (The blocking branch of BCH is not covered by a dedicated unit test yet.)
+    with_bch = build_plan(bars, base(entry_mode="stop", use_bch=True, **kw))[2]
+    assert with_bch.sig[33] == 1

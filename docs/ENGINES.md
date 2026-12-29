@@ -141,3 +141,24 @@ engines have PF < 1.0 under both measured and flat spreads (reports/screenshot_e
 - Still not implemented: DB/DT (the screenshot has no entry rule, only the 0.5 ATR pattern), BCH, TR-as-label, w, ch.
   Breakeven (be) is in the simulator for all engines via `be_r`.
 - Test status: the 10 earlier tests plus 5 new ones (High 2, stop fill, stop expiry, measured-move target, ioi trigger) pass.
+
+### Update: stop entry and EMA20 exit as default; DB/DT, wedge, BCH
+
+Defaults changed on the user's instruction: `entry_mode="stop"` (stop 0.05 beyond the signal bar; reversal patterns 1 point),
+`exit_mode="ema20"` (closed bar through EMA20 against the trade, filled at the next open). Earlier settings are still available
+as `entry_mode="next_open"` and `exit_mode="colour"`.
+
+- DB/DT (`structure_bo`): two confirmed pivot lows (highs) within 0.5 ATR. The first bull (bear) signal bar within
+  `reversal_window` (5) bars after the second pivot is confirmed gets a stop 1 point above its high (below its low).
+- Wedge (`structure_bo`): three confirmed pivot lows (highs) with the price stepping monotonically and shrinking legs
+  (leg = previous pivot high minus the low). Same entry as DB. This leg definition is my reading of "decreasing momentum".
+- BCH (`structure_bo`): after a breakout, counter-trend entries are blocked until the price closes back through the breakout
+  level. Operational definition only; the "narrow channel" test from the screenshots is not coded. Blocking is not covered by a
+  dedicated unit test.
+- Pivot fix: a tie gives one pivot (strict on the left, non-strict on the right). Pivots are now also recorded during the
+  ATR warm-up.
+
+Diagnostic (3-month file, one change per row, `reports/screenshot_engines_smoke.md`): the new defaults are worse than the
+earlier settings on this sample. color_pullback flat-spread PF 0.90 (stop + EMA20 exit) vs 0.93 (next-open + EMA20) and 0.96
+(stop + colour exit). structure_bo PF 0.79 vs 0.89 (next-open) and 0.85 (colour exit). DB/DT, wedge, BCH and MM each change PF
+by at most 0.01. No variant reaches the gate. These are in-sample numbers, not validation.

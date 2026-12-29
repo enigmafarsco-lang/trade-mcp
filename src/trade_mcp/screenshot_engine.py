@@ -1,22 +1,24 @@
-"""XAUUSD engine built from the four screenshot strategies (pure Python, no pandas/numpy).
+"""XAUUSD engine built from the uploaded screenshot strategies (pure Python, no pandas/numpy).
 
-Shapes covered (from the uploaded screenshots):
-  b2/b3/b4  EMA10 (red) / EMA20 (blue) colour rule on M2: only longs when EMA10 > EMA20,
-            only shorts when EMA10 < EMA20, no trade when the lines are interwoven.
-            Pullback entry: candle touches the slow (or fast) EMA and closes back above both
-            lines (a "خرید اسکلپ" candle). Exit when the colour flips.                 -> color_pullback
-  b1        VWAP + EMA: short when a bar closes below VWAP and EMA; exit when it closes above
-            both. The long mirror is implied by the chart but is not drawn; it is included and
-            flagged as an extension.                                                    -> vwap_cross
-  a1        M5 chart: BO POINT (close beyond the last confirmed swing high/low), the second
-            entry after the break ("2nd buy"/"2nd sell" retest), breakeven ("be") and the red
-            long-term MA as a macro bias filter.                                       -> structure_bo
-  Not implemented (labels with no definition in the screenshots): BCH, TR, MM, DB, w, ch, ioi.
+Shapes covered:
+  b2/b3/b4  EMA10/EMA20 colour rule on M2: longs only when EMA10 > EMA20, shorts only below, no trade when the lines
+            are interwoven. Pullback: candle touches EMA20 (or EMA10) and closes back above both lines.   -> color_pullback
+  b1        VWAP+EMA: short when a bar closes below VWAP and EMA20; exit when it closes above both.
+            The long mirror is an extension (not drawn). VWAP is approximate (no volume in the data).      -> vwap_cross
+  a1        M5 chart: BO POINT (close beyond the last confirmed swing high/low), 2nd entry on the retest ("2nd buy/sell"),
+            inside-outside-inside (ioi), double bottom/top (DB/DT, 2nd low/high within 0.5 ATR, entry on the first bull/bear
+            signal bar), three-push wedge (w), breakout-channel filter (BCH: no counter-trend entries after a breakout
+            until it fails), measured-move target (MM), breakeven ("be"), EMA200 macro bias (red line).  -> structure_bo
+  Labels with no usable definition (ch, TR as a label, ioi as a label): not implemented as separate engines.
 
-Rules (same as the rest of the project): signals use closed bars only; an entry fills at the OPEN of
-the next bar; spread is paid on entry and exit; one position at a time; entries are skipped in the
-21:00-22:30 UTC rollover window. Exits: stop-loss, take-profit at rr x risk, optional breakeven, and
-an optional signal exit (colour flip / close back through both lines) filled at the next bar's open.
+Entry (default, per the user's decision): "stop". A stop order is placed STOP_PAD above the signal high (sell: below the low)
+and is valid for stop_valid_bars bars; it fills at the trigger, or at the open if the bar gaps through it. Reversal patterns
+(DB/DT, wedge) use REVERSAL_PAD = 1 point. "next_open" is the earlier project rule and remains available.
+Exit (default, per the user): "ema20" = a closed bar that closes through EMA20 against the trade, filled at the next open.
+"colour" = exit when the EMA10/EMA20 colour flips. "none" = stop/target only.
+
+Rules common to all: signals use closed bars only; the default fill is the next bar's open; spread is paid on entry and exit;
+one position at a time; entries are skipped in the 21:00-22:30 UTC rollover window.
 """
 
 from __future__ import annotations
@@ -37,7 +39,8 @@ from trade_mcp.engines import (
 )
 
 ENGINES = ("color_pullback", "vwap_cross", "structure_bo")
-STOP_PAD = 0.05  # buy stop placed this far above the signal high (sell stop below the low)
+STOP_PAD = 0.05  # stop placed this far beyond the signal bar's high (buy) or low (sell)
+REVERSAL_PAD = 1.0  # DB/DT and wedge: stop placed 1 point beyond the signal bar
 
 
 @dataclass(frozen=True)
@@ -47,13 +50,13 @@ class ScreenOpts:
     ema_fast: int = 10  # b2: red line
     ema_slow: int = 20  # b2: blue line
     touch_mode: str = "slow"  # "slow" = low touches EMA20; "fast" = low touches EMA10
-    exit_mode: str = "colour"  # "colour" = exit when EMA10/EMA20 colour flips; "none" = SL/TP only
+    exit_mode: str = "ema20"  # "ema20" | "colour" | "none"
     tangle_atr: float = 0.10  # |EMA10-EMA20| below this x ATR = interwoven
     tangle_lookback: int = 10  # EMA10/EMA20 crossing at least twice in N bars = interwoven
     vwap_ema: int = 20  # b1 gives no period; 20 is an assumption
     vwap_anchor_hour: int = 22  # fixed VWAP anchor (project decision)
-    pivot_k: int = 3  # swing fractal half-width for BO POINT (a1)
-    bo_entry: str = "both"  # "break" | "retest" | "both" (a1: BO POINT and 2nd entry)
+    pivot_k: int = 3  # swing fractal half-width
+    bo_entry: str = "both"  # "break" | "retest" | "both"
     retest_tol_atr: float = 0.20
     macro_tf: str = "M5"  # a1: red line on M5
     macro_ema: int = 200  # 0 disables the macro bias filter
@@ -64,11 +67,16 @@ class ScreenOpts:
     flat_spread: float = 0.25
     block_rollover: bool = True
     atr_period: int = 14
-    entry_mode: str = "next_open"  # "next_open" (project rule) | "stop" (variant: buy stop above signal high)
-    stop_valid_bars: int = 2  # a stop order that is not hit within this many bars is cancelled
+    entry_mode: str = "stop"  # "stop" (default) | "next_open"
+    stop_valid_bars: int = 2  # a stop order not hit within this many bars is cancelled
     high2: bool = False  # color_pullback: enter only on the 2nd pullback of a colour leg ("High 2")
-    use_ioi: bool = True  # structure_bo: inside-outside-inside trigger
+    use_ioi: bool = True  # structure_bo: inside-outside-inside stop trigger
     use_mm: bool = True  # structure_bo: measured-move target for BO breakouts
+    use_db: bool = True  # structure_bo: double bottom / top
+    use_wedge: bool = True  # structure_bo: three-push wedge reversal
+    use_bch: bool = True  # structure_bo: no counter-trend entries while a breakout channel is active
+    db_tol_atr: float = 0.5  # two pivots within this x ATR form a double bottom/top
+    reversal_window: int = 5  # bars after the pattern's last pivot in which the bull/bear signal bar may print
 
 
 def ema(values: list[float], n: int) -> list[float | None]:
@@ -110,6 +118,17 @@ def _macro_index(tf_bars: list[Bar], macro_bars: list[Bar], macro_tf: str) -> li
     return [bisect.bisect_right(ends, b.ts) - 1 for b in tf_bars]
 
 
+def _stop(b: Bar, side: int, pad: float) -> float:
+    return b.high + pad if side > 0 else b.low - pad
+
+
+def _last_before(piv: list[tuple[int, float]], idx: int) -> float | None:
+    for q, v in reversed(piv):
+        if q < idx:
+            return v
+    return None
+
+
 @dataclass
 class Plan:
     sig: list[int] = field(default_factory=list)  # +1 long, -1 short, 0 none (decided on closed bar i)
@@ -127,6 +146,10 @@ def build_plan(m1: list[Bar], o: ScreenOpts) -> tuple[list[Bar], list[float | No
     closes = [b.close for b in tf_bars]
     a = atr(tf_bars, o.atr_period)
     plan = Plan([0] * n, [False] * n, [False] * n, [None] * n, [None] * n)
+    stop_mode = o.entry_mode == "stop"
+
+    def trig(b: Bar, side: int, pad: float) -> float | None:
+        return _stop(b, side, pad) if stop_mode else None
 
     macro = None
     if o.macro_ema:
@@ -155,7 +178,6 @@ def build_plan(m1: list[Bar], o: ScreenOpts) -> tuple[list[Bar], list[float | No
             colour = 1 if ef[i] > es[i] else -1
             if colour != leg:  # a new colour leg starts; pullbacks are counted per leg
                 leg, touches = colour, 0
-            # interwoven: lines nearly on top of each other, or crossed twice recently
             crosses = 0
             for j in range(max(1, i - o.tangle_lookback + 1), i + 1):
                 if None not in (ef[j], es[j], ef[j - 1], es[j - 1]) and (ef[j] - es[j]) * (ef[j - 1] - es[j - 1]) < 0:
@@ -167,11 +189,9 @@ def build_plan(m1: list[Bar], o: ScreenOpts) -> tuple[list[Bar], list[float | No
             if long_pb or short_pb:
                 touches += 1
             if long_pb and touches >= need and macro_ok(i, 1):
-                plan.sig[i] = 1
-                plan.trigger[i] = b.high + STOP_PAD if o.entry_mode == "stop" else None
+                plan.sig[i], plan.trigger[i] = 1, trig(b, 1, STOP_PAD)
             elif short_pb and touches >= need and macro_ok(i, -1):
-                plan.sig[i] = -1
-                plan.trigger[i] = b.low - STOP_PAD if o.entry_mode == "stop" else None
+                plan.sig[i], plan.trigger[i] = -1, trig(b, -1, STOP_PAD)
             if o.exit_mode == "colour":
                 plan.ex_long[i] = colour < 0
                 plan.ex_short[i] = colour > 0
@@ -198,63 +218,124 @@ def build_plan(m1: list[Bar], o: ScreenOpts) -> tuple[list[Bar], list[float | No
         last_hi = last_lo = None
         broken_hi = broken_lo = True
         bo_dir, bo_level, retest_open = 0, 0.0, False
+        bch_dir = 0
+        piv_hi: list[tuple[int, float]] = []
+        piv_lo: list[tuple[int, float]] = []
+        pending: tuple[int, int] | None = None  # (side, last bar on which the signal bar may print)
+
+        def allow(side: int) -> bool:
+            # BCH: after a breakout, counter-trend entries are blocked until the breakout level fails
+            return not (o.use_bch and bch_dir == -side)
+
         for i in range(n):
             b = tf_bars[i]
-            if a[i] is None:
-                continue
+            new_hi = new_lo = False
             # a pivot at p = i-k is confirmed only once bar i has closed (no look-ahead)
             p = i - k
             if p - k >= 0:
-                win = tf_bars[p - k : p + k + 1]
-                if tf_bars[p].high == max(x.high for x in win):
-                    last_hi, broken_hi = tf_bars[p].high, False
-                if tf_bars[p].low == min(x.low for x in win):
-                    last_lo, broken_lo = tf_bars[p].low, False
+                # strict on the left, non-strict on the right: a tie gives one pivot (the first bar), not two
+                hp = tf_bars[p].high
+                if hp > max(x.high for x in tf_bars[p - k : p]) and hp >= max(x.high for x in tf_bars[p + 1 : p + k + 1]):
+                    last_hi, broken_hi = hp, False
+                    piv_hi.append((p, hp))
+                    new_hi = True
+                lp = tf_bars[p].low
+                if lp < min(x.low for x in tf_bars[p - k : p]) and lp <= min(x.low for x in tf_bars[p + 1 : p + k + 1]):
+                    last_lo, broken_lo = lp, False
+                    piv_lo.append((p, lp))
+                    new_lo = True
+            if a[i] is None:  # pivots above are still recorded during ATR warm-up
+                continue
             tol = o.retest_tol_atr * a[i]
+            if (bch_dir > 0 and b.close < bo_level) or (bch_dir < 0 and b.close > bo_level):
+                bch_dir = 0  # the breakout failed: the channel is over
+
             # breakouts (BO POINT)
             if last_hi is not None and not broken_hi and b.close > last_hi:
                 broken_hi = True
-                bo_dir, bo_level, retest_open = 1, last_hi, True
-                if o.bo_entry in ("break", "both") and macro_ok(i, 1):
-                    plan.sig[i] = 1
+                bo_dir, bo_level, retest_open, bch_dir = 1, last_hi, True, 1
+                if o.bo_entry in ("break", "both") and macro_ok(i, 1) and allow(1):
+                    plan.sig[i], plan.trigger[i] = 1, trig(b, 1, STOP_PAD)
                     if o.use_mm and last_lo is not None:
                         plan.tp_override[i] = last_hi + (last_hi - last_lo)  # measured move: breakout + leg 1
                     continue
             if last_lo is not None and not broken_lo and b.close < last_lo:
                 broken_lo = True
-                bo_dir, bo_level, retest_open = -1, last_lo, True
-                if o.bo_entry in ("break", "both") and macro_ok(i, -1):
-                    plan.sig[i] = -1
+                bo_dir, bo_level, retest_open, bch_dir = -1, last_lo, True, -1
+                if o.bo_entry in ("break", "both") and macro_ok(i, -1) and allow(-1):
+                    plan.sig[i], plan.trigger[i] = -1, trig(b, -1, STOP_PAD)
                     if o.use_mm and last_hi is not None:
                         plan.tp_override[i] = last_lo - (last_hi - last_lo)
                     continue
-            # inside-outside-inside (a1): outside bar at i-1 engulfs base i-2, inside bar i sits in i-1.
-            # Stop order beyond the inside bar, in the direction of the EMA colour.
+
+            # inside-outside-inside (a1): outside bar i-1 engulfs base bar i-2; inside bar i sits inside i-1.
+            # Stop order beyond the inside bar, in the direction of the EMA colour (ioi always uses a stop).
             if o.use_ioi and plan.sig[i] == 0 and i >= 2 and ef[i] is not None and es[i] is not None:
                 p1, p2 = tf_bars[i - 1], tf_bars[i - 2]
-                outside = p1.high > p2.high and p1.low < p2.low
-                inside = b.high < p1.high and b.low > p1.low
-                if outside and inside:
+                if p1.high > p2.high and p1.low < p2.low and b.high < p1.high and b.low > p1.low:
                     colour = 1 if ef[i] > es[i] else -1
-                    if colour > 0 and macro_ok(i, 1):
-                        plan.sig[i], plan.trigger[i] = 1, b.high
-                    elif colour < 0 and macro_ok(i, -1):
-                        plan.sig[i], plan.trigger[i] = -1, b.low
+                    if colour > 0 and macro_ok(i, 1) and allow(1):
+                        plan.sig[i], plan.trigger[i] = 1, _stop(b, 1, STOP_PAD)
+                    elif colour < 0 and macro_ok(i, -1) and allow(-1):
+                        plan.sig[i], plan.trigger[i] = -1, _stop(b, -1, STOP_PAD)
+
             # second entry: retest of the broken level that holds ("2nd buy" / "2nd sell")
             if retest_open and o.bo_entry in ("retest", "both"):
                 if bo_dir > 0:
                     if b.close < bo_level - tol:
-                        retest_open = False  # failed break
-                    elif b.low <= bo_level + tol and b.close > bo_level and b.close > b.open and macro_ok(i, 1):
-                        plan.sig[i] = 1
+                        retest_open = False
+                    elif b.low <= bo_level + tol and b.close > bo_level and b.close > b.open and macro_ok(i, 1) and allow(1):
+                        plan.sig[i], plan.trigger[i] = 1, trig(b, 1, STOP_PAD)
                         retest_open = False
                 else:
                     if b.close > bo_level + tol:
                         retest_open = False
-                    elif b.high >= bo_level - tol and b.close < bo_level and b.close < b.open and macro_ok(i, -1):
-                        plan.sig[i] = -1
+                    elif b.high >= bo_level - tol and b.close < bo_level and b.close < b.open and macro_ok(i, -1) and allow(-1):
+                        plan.sig[i], plan.trigger[i] = -1, trig(b, -1, STOP_PAD)
                         retest_open = False
 
+            # reversal patterns, armed when their last pivot is confirmed
+            if new_lo and o.use_db and len(piv_lo) >= 2:
+                (_, l1), (_, l2) = piv_lo[-2], piv_lo[-1]
+                if abs(l2 - l1) < o.db_tol_atr * a[i]:
+                    pending = (1, i + o.reversal_window)  # double bottom
+            if new_lo and o.use_wedge and len(piv_lo) >= 3:
+                (q1, l1), (q2, l2), (q3, l3) = piv_lo[-3:]
+                if l1 > l2 > l3:
+                    legs = [(None if _last_before(piv_hi, q) is None else _last_before(piv_hi, q) - lo) for q, lo in ((q1, l1), (q2, l2), (q3, l3))]
+                    if None not in legs and legs[1] < legs[0] and legs[2] < legs[1]:  # shrinking pushes
+                        pending = (1, i + o.reversal_window)
+            if new_hi and o.use_db and len(piv_hi) >= 2:
+                (_, h1), (_, h2) = piv_hi[-2], piv_hi[-1]
+                if abs(h2 - h1) < o.db_tol_atr * a[i]:
+                    pending = (-1, i + o.reversal_window)  # double top
+            if new_hi and o.use_wedge and len(piv_hi) >= 3:
+                (q1, h1), (q2, h2), (q3, h3) = piv_hi[-3:]
+                if h1 < h2 < h3:
+                    legs = [(None if _last_before(piv_lo, q) is None else h - _last_before(piv_lo, q)) for q, h in ((q1, h1), (q2, h2), (q3, h3))]
+                    if None not in legs and legs[1] < legs[0] and legs[2] < legs[1]:
+                        pending = (-1, i + o.reversal_window)
+
+            # the first bull (bear) signal bar after the pattern's last pivot gets the stop entry
+            if pending is not None:
+                side, until = pending
+                if i > until:
+                    pending = None
+                elif (
+                    plan.sig[i] == 0
+                    and ((side > 0 and b.close > b.open) or (side < 0 and b.close < b.open))
+                    and macro_ok(i, side)
+                    and allow(side)
+                ):
+                    plan.sig[i], plan.trigger[i] = side, trig(b, side, REVERSAL_PAD)
+                    pending = None
+
+    if o.exit_mode == "ema20" and o.engine != "vwap_cross":
+        es = ema(closes, o.ema_slow)
+        for i in range(n):
+            if es[i] is not None:
+                plan.ex_long[i] = closes[i] < es[i]
+                plan.ex_short[i] = closes[i] > es[i]
     return tf_bars, a, plan
 
 
@@ -264,11 +345,10 @@ def simulate(tf_bars: list[Bar], a: list[float | None], plan: Plan, o: ScreenOpt
     n = len(tf_bars)
     i = 0
     while i < n - 1:
-        s = plan.sig[i]
-        if s == 0 or a[i] is None:
+        side = plan.sig[i]
+        if side == 0 or a[i] is None:
             i += 1
             continue
-        side = s
         trig = plan.trigger[i] if plan.trigger else None
         if trig is None:
             ent = i + 1
@@ -295,17 +375,17 @@ def simulate(tf_bars: list[Bar], a: list[float | None], plan: Plan, o: ScreenOpt
         sl = e - side * risk
         tp = e + side * o.rr * risk
         tp_ov = plan.tp_override[i] if plan.tp_override else None
-        if tp_ov is not None and (tp_ov - e) * side > 0:  # explicit target only if it is on the right side
+        if tp_ov is not None and (tp_ov - e) * side > 0:  # explicit target only if on the right side
             tp = tp_ov
         mfe = mae = 0.0
         be_done = False
-        pending = False
+        pending_exit = False
         exit_px = None
         reason = ""
         j = ent
         while j < n:
             b = tf_bars[j]
-            if pending:
+            if pending_exit:
                 exit_px = b.open - side * sp / 2
                 reason = "signal_exit"
                 break
@@ -326,7 +406,7 @@ def simulate(tf_bars: list[Bar], a: list[float | None], plan: Plan, o: ScreenOpt
                 sl = e
                 be_done = True
             if (side > 0 and plan.ex_long[j]) or (side < 0 and plan.ex_short[j]):
-                pending = True
+                pending_exit = True
             j += 1
         if exit_px is None:  # still open at the end of data
             break

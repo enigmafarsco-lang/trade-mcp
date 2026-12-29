@@ -1,4 +1,4 @@
-"""Run the screenshot engines on a local M1 CSV. Smoke/diagnostic only; no tuning here.
+"""Diagnostic runs of the screenshot engines on a local M1 CSV: default plus one-change ablations. No tuning here.
 
     .venv/bin/python scripts/run_screenshot_engines.py datasets/3month.csv
 """
@@ -12,26 +12,51 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from trade_mcp.engines import load_m1_csv  # noqa: E402
-from trade_mcp.screenshot_engine import ENGINES, ScreenOpts, run_screen_engine  # noqa: E402
+from trade_mcp.screenshot_engine import ScreenOpts, run_screen_engine  # noqa: E402
+
+# (engine, label, overrides). Each row changes one thing relative to the default.
+ROWS = [
+    ("color_pullback", "default (stop entry, EMA20 exit)", {}),
+    ("color_pullback", "next-open entry", {"entry_mode": "next_open"}),
+    ("color_pullback", "colour-flip exit", {"exit_mode": "colour"}),
+    ("color_pullback", "High 2 (2nd pullback)", {"high2": True}),
+    ("vwap_cross", "default (VWAP 22:00 anchor, close-through exit)", {}),
+    ("structure_bo", "default (stop entry, EMA20 exit, all patterns)", {}),
+    ("structure_bo", "next-open entry", {"entry_mode": "next_open"}),
+    ("structure_bo", "no DB/DT", {"use_db": False}),
+    ("structure_bo", "no wedge", {"use_wedge": False}),
+    ("structure_bo", "no BCH filter", {"use_bch": False}),
+    ("structure_bo", "no ioi", {"use_ioi": False}),
+    ("structure_bo", "no measured-move target", {"use_mm": False}),
+    ("structure_bo", "colour-flip exit", {"exit_mode": "colour"}),
+]
+SPREADS = (("measured 2026", "measured", 0.0), ("flat 0.25", "flat", 0.25))
 
 
 def main() -> None:
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "datasets" / "3month.csv"
     m1 = load_m1_csv(path)
-    lines = [f"# Screenshot engines, default options, {path.name} ({len(m1)} M1 bars)", "",
-             "Smoke/diagnostic run. Not an out-of-sample validation. Defaults are not tuned.", "",
-             "| engine | spread | trades | win% | PF | net | max DD | exits |", "|---|---|---:|---:|---:|---:|---:|---|"]
-    for eng in ENGINES:
-        for label, model, flat in (("measured (2026)", "measured", 0.0), ("flat 0.25", "flat", 0.25)):
-            res = run_screen_engine(m1, ScreenOpts(engine=eng, spread_model=model, flat_spread=flat))
+    lines = [
+        f"# Screenshot engines, {path.name} ({len(m1)} M1 bars)",
+        "",
+        "Diagnostic runs, not an out-of-sample validation. Each row changes one setting from the default.",
+        "",
+        "| engine | variant | spread | trades | win% | PF | net | max DD | exits |",
+        "|---|---|---|---:|---:|---:|---:|---:|---|",
+    ]
+    for eng, label, extra in ROWS:
+        for sp_label, model, flat in SPREADS:
+            res = run_screen_engine(m1, ScreenOpts(engine=eng, spread_model=model, flat_spread=flat, **extra))
             s = res.summary()
-            reasons = {}
+            reasons: dict[str, int] = {}
             for t in res.trades:
                 reasons[t.reason] = reasons.get(t.reason, 0) + 1
             exits = ", ".join(f"{k} {v}" for k, v in sorted(reasons.items()))
             pf = s["profit_factor"]
-            lines.append(f"| {eng} | {label} | {s['trades']} | {s['win_rate']:.1f} | {pf:.2f} | {s['net_points']:.2f} | "
-                         f"{s['max_drawdown_points']:.2f} | {exits} |")
+            lines.append(
+                f"| {eng} | {label} | {sp_label} | {s['trades']} | {s['win_rate']:.1f} | {pf:.2f} | "
+                f"{s['net_points']:.2f} | {s['max_drawdown_points']:.2f} | {exits} |"
+            )
     out = ROOT / "reports" / "screenshot_engines_smoke.md"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
