@@ -2210,4 +2210,68 @@ function bindUI(){
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bindUI);else bindUI();
 })();
 </script>
+<script>
+/* مرتب‌سازی با کلیک روی سرستون: روی همهٔ جدول‌های استودیو (جدول‌های دارای data-k خودِ جدول معامله را دست نمی‌زنیم) */
+(function(){
+  const MEMO=new Map();
+  const FA='۰۱۲۳۴۵۶۷۸۹', AR='٠١٢٣٤٥٦٧٨٩';
+  function keyOf(txt){
+    let s=String(txt||'').replace(/[\u200c\u200e\u200f\s]+/g,' ').trim();
+    s=s.replace(/[۰-۹]/g,d=>FA.indexOf(d)).replace(/[٠-٩]/g,d=>AR.indexOf(d)).replace(/٫/g,'.').replace(/[٬,]/g,'').replace(/[٪%$]/g,'').replace(/−/g,'-').trim();
+    if(s===''||s==='—'||s==='-')return {e:true,s:'',n:null};
+    if(/^[+-]?\d+(\.\d+)?$/.test(s))return {e:false,s,n:parseFloat(s)};
+    return {e:false,s,n:null};
+  }
+  function sortTable(table,col,dir){
+    const tb=table.tBodies[0];if(!tb)return;
+    const items=[...tb.rows].map((r,i)=>({r,i,k:keyOf(r.cells[col]?r.cells[col].textContent:'')}));
+    items.sort((x,y)=>{
+      const a=x.k,b=y.k;
+      if(a.e!==b.e)return a.e?1:-1;           // خانه‌های خالی همیشه آخر
+      if(a.e)return x.i-y.i;
+      let c;
+      if(a.n!=null&&b.n!=null)c=a.n-b.n;
+      else if(a.n!=null)c=-1;
+      else if(b.n!=null)c=1;
+      else c=a.s.localeCompare(b.s,'fa');
+      if(c===0)c=x.i-y.i;
+      return dir*c;
+    });
+    items.forEach(x=>tb.appendChild(x.r));
+  }
+  function markHeaders(table,col,dir){
+    const ths=table.tHead?table.tHead.rows[0].cells:[];
+    [...ths].forEach((th,i)=>{
+      const base=th.dataset.label||th.textContent.replace(/\s[▲▼]$/,'');
+      th.dataset.label=base;
+      th.textContent=base+(i===col?(dir>0?' ▲':' ▼'):'');
+    });
+  }
+  function enhance(table){
+    if(table.dataset.sortable||!table.tHead||!table.tBodies[0])return;
+    const ths=table.tHead.rows[0]?table.tHead.rows[0].cells:[];
+    if(!ths.length)return;
+    table.dataset.sortable='1';
+    const host=table.parentElement;
+    const sig=(host&&host.id?host.id:'')+'|'+[...ths].map(t=>t.textContent.replace(/\s[▲▼]$/,'')).join('|');
+    [...ths].forEach((th,col)=>{
+      if(th.hasAttribute('data-k'))return;   // جدول معامله‌ها خودش مرتب‌سازی دارد
+      th.style.cursor='pointer';th.title='برای مرتب‌سازی کلیک کن';
+      th.addEventListener('click',()=>{
+        const prev=MEMO.get(sig);
+        const dir=prev&&prev.col===col?-prev.dir:1;
+        MEMO.set(sig,{col,dir});
+        sortTable(table,col,dir);markHeaders(table,col,dir);
+      });
+    });
+    const m=MEMO.get(sig);
+    if(m&&m.col<ths.length){sortTable(table,m.col,m.dir);markHeaders(table,m.col,m.dir)}
+  }
+  function scan(){document.querySelectorAll('table').forEach(enhance)}
+  const obs=new MutationObserver(scan);
+  function start(){scan();obs.observe(document.body,{childList:true,subtree:true})}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
+})();
+</script>
+
 </body></html>
