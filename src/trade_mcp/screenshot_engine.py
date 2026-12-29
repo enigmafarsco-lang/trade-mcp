@@ -37,6 +37,7 @@ from trade_mcp.engines import (
 )
 
 ENGINES = ("color_pullback", "vwap_cross", "structure_bo")
+STOP_PAD = 0.05  # buy stop placed this far above the signal high (sell stop below the low)
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,11 @@ class ScreenOpts:
     flat_spread: float = 0.25
     block_rollover: bool = True
     atr_period: int = 14
+    entry_mode: str = "next_open"  # "next_open" (project rule) | "stop" (variant: buy stop above signal high)
+    stop_valid_bars: int = 2  # a stop order that is not hit within this many bars is cancelled
+    high2: bool = False  # color_pullback: enter only on the 2nd pullback of a colour leg ("High 2")
+    use_ioi: bool = True  # structure_bo: inside-outside-inside trigger
+    use_mm: bool = True  # structure_bo: measured-move target for BO breakouts
 
 
 def ema(values: list[float], n: int) -> list[float | None]:
@@ -109,6 +115,8 @@ class Plan:
     sig: list[int] = field(default_factory=list)  # +1 long, -1 short, 0 none (decided on closed bar i)
     ex_long: list[bool] = field(default_factory=list)  # exit a long at next bar open
     ex_short: list[bool] = field(default_factory=list)
+    trigger: list[float | None] = field(default_factory=list)  # stop-entry price; None = next bar open
+    tp_override: list[float | None] = field(default_factory=list)  # explicit target (e.g. measured move)
 
 
 def build_plan(m1: list[Bar], o: ScreenOpts) -> tuple[list[Bar], list[float | None], Plan]:
@@ -118,7 +126,7 @@ def build_plan(m1: list[Bar], o: ScreenOpts) -> tuple[list[Bar], list[float | No
     n = len(tf_bars)
     closes = [b.close for b in tf_bars]
     a = atr(tf_bars, o.atr_period)
-    plan = Plan([0] * n, [False] * n, [False] * n)
+    plan = Plan([0] * n, [False] * n, [False] * n, [None] * n, [None] * n)
 
     macro = None
     if o.macro_ema:
@@ -138,11 +146,15 @@ def build_plan(m1: list[Bar], o: ScreenOpts) -> tuple[list[Bar], list[float | No
     if o.engine == "color_pullback":
         ef = ema(closes, o.ema_fast)
         es = ema(closes, o.ema_slow)
+        leg, touches = 0, 0
+        need = 2 if o.high2 else 1
         for i in range(n):
             if ef[i] is None or es[i] is None or a[i] is None:
                 continue
             b = tf_bars[i]
             colour = 1 if ef[i] > es[i] else -1
+            if colour != leg:  # a new colour leg starts; pullbacks are counted per leg
+                leg, touches = colour, 0
             # interwoven: lines nearly on top of each other, or crossed twice recently
             crosses = 0
             for j in range(max(1, i - o.tangle_lookback + 1), i + 1):
@@ -152,10 +164,14 @@ def build_plan(m1: list[Bar], o: ScreenOpts) -> tuple[list[Bar], list[float | No
             touch = es[i] if o.touch_mode == "slow" else ef[i]
             long_pb = colour > 0 and not tangled and b.low <= touch and b.close > ef[i] and b.close > es[i] and b.close > b.open
             short_pb = colour < 0 and not tangled and b.high >= touch and b.close < ef[i] and b.close < es[i] and b.close < b.open
-            if long_pb and macro_ok(i, 1):
+            if long_pb or short_pb:
+                touches += 1
+            if long_pb and touches >= need and macro_ok(i, 1):
                 plan.sig[i] = 1
-            elif short_pb and macro_ok(i, -1):
+                plan.trigger[i] = b.high + STOP_PAD if o.entry_mode == "stop" else None
+            elif short_pb and touches >= need and macro_ok(i, -1):
                 plan.sig[i] = -1
+                plan.trigger[i] = b.low - STOP_PAD if o.entry_mode == "stop" else None
             if o.exit_mode == "colour":
                 plan.ex_long[i] = colour < 0
                 plan.ex_short[i] = colour > 0
@@ -176,6 +192,8 @@ def build_plan(m1: list[Bar], o: ScreenOpts) -> tuple[list[Bar], list[float | No
             plan.ex_long[i] = bool(below[i])
 
     else:  # structure_bo
+        ef = ema(closes, o.ema_fast)
+        es = ema(closes, o.ema_slow)
         k = o.pivot_k
         last_hi = last_lo = None
         broken_hi = broken_lo = True
@@ -199,13 +217,29 @@ def build_plan(m1: list[Bar], o: ScreenOpts) -> tuple[list[Bar], list[float | No
                 bo_dir, bo_level, retest_open = 1, last_hi, True
                 if o.bo_entry in ("break", "both") and macro_ok(i, 1):
                     plan.sig[i] = 1
+                    if o.use_mm and last_lo is not None:
+                        plan.tp_override[i] = last_hi + (last_hi - last_lo)  # measured move: breakout + leg 1
                     continue
             if last_lo is not None and not broken_lo and b.close < last_lo:
                 broken_lo = True
                 bo_dir, bo_level, retest_open = -1, last_lo, True
                 if o.bo_entry in ("break", "both") and macro_ok(i, -1):
                     plan.sig[i] = -1
+                    if o.use_mm and last_hi is not None:
+                        plan.tp_override[i] = last_lo - (last_hi - last_lo)
                     continue
+            # inside-outside-inside (a1): outside bar at i-1 engulfs base i-2, inside bar i sits in i-1.
+            # Stop order beyond the inside bar, in the direction of the EMA colour.
+            if o.use_ioi and plan.sig[i] == 0 and i >= 2 and ef[i] is not None and es[i] is not None:
+                p1, p2 = tf_bars[i - 1], tf_bars[i - 2]
+                outside = p1.high > p2.high and p1.low < p2.low
+                inside = b.high < p1.high and b.low > p1.low
+                if outside and inside:
+                    colour = 1 if ef[i] > es[i] else -1
+                    if colour > 0 and macro_ok(i, 1):
+                        plan.sig[i], plan.trigger[i] = 1, b.high
+                    elif colour < 0 and macro_ok(i, -1):
+                        plan.sig[i], plan.trigger[i] = -1, b.low
             # second entry: retest of the broken level that holds ("2nd buy" / "2nd sell")
             if retest_open and o.bo_entry in ("retest", "both"):
                 if bo_dir > 0:
@@ -234,16 +268,35 @@ def simulate(tf_bars: list[Bar], a: list[float | None], plan: Plan, o: ScreenOpt
         if s == 0 or a[i] is None:
             i += 1
             continue
-        ent = i + 1
+        side = s
+        trig = plan.trigger[i] if plan.trigger else None
+        if trig is None:
+            ent = i + 1
+            raw = tf_bars[ent].open
+        else:  # stop order: filled at the trigger (or the open if it gapped through) within the valid window
+            ent, raw = None, 0.0
+            for j in range(i + 1, min(n, i + 1 + o.stop_valid_bars)):
+                b = tf_bars[j]
+                if side > 0 and b.high >= trig:
+                    ent, raw = j, max(b.open, trig)
+                    break
+                if side < 0 and b.low <= trig:
+                    ent, raw = j, min(b.open, trig)
+                    break
+            if ent is None:
+                i += 1
+                continue
         if o.block_rollover and in_rollover(tf_bars[ent].ts):
             i += 1
             continue
         sp = _bar_spread(opts, tf_bars[ent].ts, o.flat_spread)
-        side = s
-        e = tf_bars[ent].open + side * sp / 2  # ask on buys, bid on sells
+        e = raw + side * sp / 2  # ask on buys, bid on sells
         risk = o.sl_atr * a[i]
         sl = e - side * risk
         tp = e + side * o.rr * risk
+        tp_ov = plan.tp_override[i] if plan.tp_override else None
+        if tp_ov is not None and (tp_ov - e) * side > 0:  # explicit target only if it is on the right side
+            tp = tp_ov
         mfe = mae = 0.0
         be_done = False
         pending = False

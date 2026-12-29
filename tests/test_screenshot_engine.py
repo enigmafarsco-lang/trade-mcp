@@ -139,3 +139,56 @@ def test_all_engines_run_on_m2_bars():
         assert res.timeframe == "M2"
         for t in res.trades:
             assert t.entry > 0 and t.reason in {"stop", "target", "breakeven", "signal_exit"}
+
+
+def test_high2_enters_only_on_second_pullback():
+    closes = [100 + 0.5 * i for i in range(80)]
+    bars = bars_from_closes(closes)
+    es = ema(closes, 20)
+    first, second = 60, 65
+    for d in (first, second):
+        bars[d] = Bar(bars[d].ts, closes[d] - 0.2, closes[d] + 0.2, es[d] - 0.01, closes[d])
+    one = build_plan(bars, base(engine="color_pullback", tangle_atr=0.0, high2=False))[2]
+    two = build_plan(bars, base(engine="color_pullback", tangle_atr=0.0, high2=True))[2]
+    assert one.sig[first] == 1
+    assert two.sig[first] == 0 and two.sig[second] == 1
+
+
+def test_stop_entry_fills_at_trigger_not_at_open():
+    tf = [Bar(START + 60 * i, 100, 100.2, 99.8, 100) for i in range(4)]
+    tf[1] = Bar(tf[1].ts, 100.0, 100.9, 99.9, 100.6)  # trades through 100.5
+    tf[2] = Bar(tf[2].ts, 100.6, 101.2, 100.5, 101.1)  # target 101.5 not hit; keep open-only check
+    plan2 = Plan(sig=[1, 0, 0, 0], ex_long=[False] * 4, ex_short=[False] * 4, trigger=[100.5, None, None, None], tp_override=[101.0, None, None, None])
+    t2 = simulate(tf, [1.0] * 4, plan2, base(sl_atr=1.0, rr=1.0))
+    assert len(t2) == 1 and t2[0].entry == 100.5 and t2[0].reason == "target" and abs(t2[0].pnl - 0.5) < 1e-9
+
+
+def test_stop_entry_is_cancelled_if_not_reached():
+    tf = [Bar(START + 60 * i, 100, 100.2, 99.8, 100) for i in range(6)]  # never reaches 100.5
+    plan = Plan(sig=[1] + [0] * 5, ex_long=[False] * 6, ex_short=[False] * 6, trigger=[100.5] + [None] * 5, tp_override=[None] * 6)
+    assert simulate(tf, [1.0] * 6, plan, base(stop_valid_bars=2)) == []
+
+
+def test_measured_move_target_is_used_only_when_beyond_entry():
+    tf = [Bar(START + 60 * i, 100, 100.2, 99.8, 100) for i in range(4)]
+    tf[1] = Bar(tf[1].ts, 100.0, 111.0, 99.9, 110.5)  # reaches 110 and 111
+    plan = Plan(sig=[1, 0, 0, 0], ex_long=[False] * 4, ex_short=[False] * 4, trigger=[None] * 4, tp_override=[110.0, None, None, None])
+    t = simulate(tf, [1.0] * 4, plan, base(sl_atr=1.0, rr=2.0))
+    assert len(t) == 1 and t[0].reason == "target" and abs(t[0].exit - 110.0) < 1e-9
+    behind = Plan(sig=[1, 0, 0, 0], ex_long=[False] * 4, ex_short=[False] * 4, trigger=[None] * 4, tp_override=[99.0, None, None, None])
+    t2 = simulate(tf, [1.0] * 4, behind, base(sl_atr=1.0, rr=2.0))
+    assert len(t2) == 1 and abs(t2[0].exit - 102.0) < 1e-9  # falls back to rr=2 (entry 100 + 2 x 1.0)
+
+
+def test_ioi_trigger_is_inside_bar_high():
+    closes = [100 + 0.5 * i for i in range(60)]
+    bars = bars_from_closes(closes)
+    d = 50  # inside bar; d-1 outside bar; d-2 base bar
+    base_b, outside, inside = bars[d - 2], bars[d - 1], bars[d]
+    bars[d - 2] = Bar(base_b.ts, base_b.open, 110.0, 105.0, base_b.close)
+    bars[d - 1] = Bar(outside.ts, outside.open, 112.0, 104.0, outside.close)
+    bars[d] = Bar(inside.ts, inside.open, 111.0, 106.0, inside.close)
+    plan = build_plan(bars, base(engine="structure_bo", bo_entry="retest", use_ioi=True, pivot_k=3, atr_period=14))[2]
+    assert plan.sig[d] == 1 and plan.trigger[d] == 111.0
+    off = build_plan(bars, base(engine="structure_bo", bo_entry="retest", use_ioi=False, pivot_k=3, atr_period=14))[2]
+    assert off.trigger[d] is None  # the inside-bar stop trigger is only set when use_ioi is on

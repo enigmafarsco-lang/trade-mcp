@@ -126,3 +126,18 @@ buy-scalp carousel were not uploaded; the colour-flip exit is an assumption.
 
 Status: unit tests in tests/test_screenshot_engine.py (10). Smoke run on datasets/3month.csv (defaults, not tuned): all three
 engines have PF < 1.0 under both measured and flat spreads (reports/screenshot_engines_smoke.md). Not validated.
+
+### Update: ioi, High 2, measured move, stop entry
+
+- `structure_bo`: inside-outside-inside (outside bar i-1 engulfs base i-2; inside bar i sits in i-1). Stop order at the inside
+  bar's high (long, EMA colour up) or low (short, colour down). `use_ioi`.
+- `structure_bo`: measured-move target for BO breakouts = breakout level + (leg 1 = last swing high - last swing low).
+  Used only if it lies beyond the entry; otherwise the rr target applies. `use_mm`. Leg 1 is approximated by the last
+  confirmed swing pivots, not the full impulse.
+- `color_pullback`: `high2=True` enters only on the 2nd pullback within a colour leg ("High 2"); default enters on every
+  qualifying pullback (unchanged).
+- `entry_mode="stop"` (variant): stop order at signal high + 0.05 (sell: low - 0.05), valid `stop_valid_bars` bars,
+  filled at the trigger or the open if it gaps through. Default stays next-bar-open (project rule).
+- Still not implemented: DB/DT (the screenshot has no entry rule, only the 0.5 ATR pattern), BCH, TR-as-label, w, ch.
+  Breakeven (be) is in the simulator for all engines via `be_r`.
+- Test status: the 10 earlier tests plus 5 new ones (High 2, stop fill, stop expiry, measured-move target, ioi trigger) pass.
