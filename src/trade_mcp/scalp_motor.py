@@ -661,6 +661,13 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
                     tangled = True  # تقاطع در بازهٔ اخیر: معامله نکن
                     cross_found = True
                     print(f"DEBUG cross_lookback={o.cross_lookback}, i={i}, تقاطع در j={j}: ef[{j-1}]={pf:.2f}, es[{j-1}]={ps:.2f}, ef[{j}]={cf:.2f}, es[{j}]={cs:.2f}")
+                    # ریست کردن سیگنال‌های اخیر که قبل از تقاطع صادر شده‌اند
+                    for k in range(max(0, i - o.cross_lookback), i):
+                        if sig[k] != 0:
+                            print(f"DEBUG cross_lookback: ریست سیگنال sig[{k}]={sig[k]} به خاطر تقاطع در j={j}")
+                            sig[k] = 0
+                            # leg_traded را هم ریست کن تا اجازه صدور سیگنال جدید بدهد
+                            leg_traded = False
                     break
             if not cross_found and sig[i] != 0:
                 print(f"DEBUG cross_lookback={o.cross_lookback}, i={i}, کندل سیگنال ولی بدون تقاطع در بازه {max(1, i - o.cross_lookback + 1)} تا {i}")
