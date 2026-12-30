@@ -545,3 +545,14 @@ def test_reentry_lock_switch_exists_in_scalp_panel():
     assert "reentry_wait_bars:num('scReentryWait',2)" in HTML
     assert "put('scReentryLock',sc.reentry_lock)" in HTML
     assert "قفل ورود مجدد" in HTML and "reentry_lock" in HTML
+
+
+def test_scalp_panel_has_lot_size_and_three_dollar_preset():
+    """«حجم لات» باید در پنل تنظیمشدنی باشد و هدف ۳$ یک انتخاب سریع داشته باشد."""
+    assert 'id="scLot" type="number" min="0.01" max="100" step="0.01" value="0.01"' in HTML
+    assert 'id="scLotUsd"' in HTML
+    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 4500]
+    assert "lot:num('scLot',0.01)" in payload
+    assert 'data-tpusd="3"' in HTML and 'data-tpusd="1"' in HTML and 'data-tpusd="20"' in HTML
+    assert "scSyncLot" in HTML and "sc-tp-preset" in HTML
+    assert 'id="scUsdPerUnit" type="number" min="0.01" step="0.01" value="1" readonly' in HTML

@@ -1308,3 +1308,31 @@ def test_ladder_counts_the_exit_spread_on_a_short():
     ticks0 = _ticks_in(bars, [(1, seq)], spread=0.0)
     t0 = sm._simulate(bars, 1.0, -1, 1, o0, [False] * 4, [False] * 4, ticks=ticks0)
     assert t0["reason"] == "profit_ladder"
+
+
+# ---------------------------------------------------------------- حجم لات و هدف ۳ دلاری
+
+def test_lot_sets_the_dollar_value_of_a_price_move():
+    """۱ لات XAU = ۱۰۰ اونس ⇒ ۰.۰۱ لات = ۱ اونس ⇒ هر ۱$ حرکت = ۱$. با ۰.۰۳ لات هر ۱$ = ۳$."""
+    assert sm.parse_opts({"lot": 0.01}).usd_per_price_unit == 1.0
+    assert sm.parse_opts({"lot": 0.03}).usd_per_price_unit == 3.0
+    assert sm.parse_opts({"lot": 0.05}).usd_per_price_unit == 5.0
+    assert sm.parse_opts({"lot": 0.02, "contract_size": 50}).usd_per_price_unit == 1.0
+    # سازگاری: اگر lot نیاید، همان usd_per_price_unit قبلی معتبر است
+    assert sm.parse_opts({"usd_per_price_unit": 2.5}).usd_per_price_unit == 2.5
+    assert sm.ScalpOpts().lot == 0.01
+
+
+def test_three_dollar_target_needs_three_times_less_price_move_with_a_bigger_lot():
+    """هدف ۳$ با ۰.۰۱ لات = ۳ دلار حرکت قیمت؛ با ۰.۰۳ لات = ۱ دلار حرکت."""
+    bars = [sm.Bar(0, 100, 100.2, 99.8, 100, 0.0),
+            sm.Bar(120, 100, 101.2, 99.8, 100.2, 0.0)]
+    for lot, want in ((0.01, 3.0), (0.03, 1.0)):
+        o = sm.parse_opts({"lot": lot, "tp_usd": 3.0, "sl_atr": 6.0, "rr": 20.0,
+                           "block_rollover": False, "seconds": 120})
+        t = sm._simulate(bars, 1.0, 1, 1, o, [False] * 2, [False] * 2)
+        if want == 1.0:
+            assert t is not None and t["reason"] == "target_usd"
+            assert abs(t["exit"] - 101.0) < 1e-9 and abs(t["net_usd"] - 3.0) < 1e-9
+        else:
+            assert t is None      # با ۰.۰۱ لات هدف ۳$ نیاز به ۳ دلار حرکت دارد و نمیرسد

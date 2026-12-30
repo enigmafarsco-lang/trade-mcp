@@ -143,6 +143,8 @@ class ScalpOpts:
     fstop_r: float = 0.0
     fstop_usd: float = 0.0
     usd_per_price_unit: float = 1.0   # ارزش یک واحد قیمت برای حجم معامله (XAU ۰.۰۱ لات ⇒ ۱ دلار)
+    lot: float = 0.01                 # «حجم لات» — قابل تنظیم؛ با آن ارزش هر ۱ دلار حرکت قیمت
+    contract_size: float = 100.0      # اونس در هر لات (XAU استاندارد = ۱۰۰ اونس)
     brake_sec: int = 0
     brake_min_bars: int = 1    # ترمز فقط بعد از این تعداد کندل باز بودن معامله فعال شود
     max_hold_min: float = 0.0
@@ -1558,7 +1560,13 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         # شرط‌های خروجِ کامیت مرجع
         fstop_r=num("fstop_r", d.fstop_r, 0.0, 20.0),
         fstop_usd=num("fstop_usd", d.fstop_usd, 0.0, 100_000.0),
-        usd_per_price_unit=num("usd_per_price_unit", d.usd_per_price_unit, 0.01, 10_000.0),
+        # «حجم لات» تعیین‌کنندهٔ ارزش هر واحد قیمت است: ۰.۰۱ لات XAU = ۱ اونس ⇒ هر ۱$ حرکت = ۱$ سود.
+        # اگر `lot` در پیام باشد همان مبنا است؛ وگرنه مقدار صریح usd_per_price_unit (سازگاری با اسکریپت‌ها).
+        usd_per_price_unit=(num("lot", d.lot, 0.01, 1000.0) * num("contract_size", d.contract_size, 1.0, 10_000.0)
+                            if "lot" in payload
+                            else num("usd_per_price_unit", d.usd_per_price_unit, 0.01, 10_000.0)),
+        lot=num("lot", d.lot, 0.01, 1000.0),
+        contract_size=num("contract_size", d.contract_size, 1.0, 10_000.0),
         brake_sec=int(num("brake_sec", d.brake_sec, 0, 86_400)),
         brake_min_bars=int(num("brake_min_bars", d.brake_min_bars, 0, 500)),
         max_hold_min=num("max_hold_min", d.max_hold_min, 0.0, 20_000.0),
