@@ -101,7 +101,15 @@ body.scalp-mode #status{display:none!important}
           <div class="group-title" style="margin-top:8px">حد ضرر · هدف · خروج · اسپرد</div>
           <label class="field"><span>حد ضرر (× ATR)</span><input id="scSl" type="number" min="0.05" step="0.05" value="2.0"></label>
           <label class="field"><span>نسبت سود به ریسک (R:R)</span><input id="scRr" type="number" min="0.1" step="0.1" value="2.0"></label>
-          <label class="field"><span>خروج</span><select id="scExit"><option value="colour" selected>برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="ema20">بسته‌شدن کندل از EMA20</option><option value="none">فقط حد ضرر / هدف</option></select></label>
+          <div class="group-title" style="margin-top:10px">شرط‌های خروج · هر کدام اول رخ داد، معامله بسته می‌شود (چندتایی)</div>
+          <label class="field field-chk"><span>۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</span><input id="scExitColour" type="checkbox" checked></label>
+          <label class="field field-chk"><span>۲ · بسته‌شدن کندل از EMA20 (آبی)</span><input id="scExitClose" type="checkbox"></label>
+          <label class="field field-chk"><span>۳ · حد ضرر (× ATR — همیشه آخرین سنگر؛ خاموش = بدون حد ضرر)</span><input id="scExitStop" type="checkbox" checked></label>
+          <label class="field field-chk"><span>۴ · تغییر جهت شیب «نمودار گرادیان متوسط MA1» (قرمز)</span><input id="scExitGrad1Flip" type="checkbox"></label>
+          <label class="field field-chk"><span>۵ · تغییر جهت شیب «نمودار گرادیان متوسط MA2» (آبی)</span><input id="scExitGrad2Flip" type="checkbox"></label>
+          <label class="field field-chk"><span>۶ · تغییر علامت (+/−) نمودار گرادیان متوسط MA1 — خلاف جهت معامله</span><input id="scExitGrad1Sign" type="checkbox"></label>
+          <label class="field field-chk"><span>۷ · تقاطع MA1 و MA2 (در این موتور همان EMA10/EMA20 — عملاً با برگشت رنگ یکی است)</span><input id="scExitMaCross" type="checkbox"></label>
+          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">پنجرهٔ MA1/MA2 و متوسط گرادیان از ستینگ‌های پایین همین صفحه خوانده می‌شود (تعداد نقاط گرادیان و تعداد نقاط میان‌گیری). شرط‌های ۴–۶ روی EMAهای همین نمودار اسکالپ حساب می‌شوند و زودتر از برگشت رنگ معامله را می‌بندند.</div>
           <label class="field"><span>اسپرد</span><select id="scSpread"><option value="measured" selected>واقعی از تیک</option><option value="flat">ثابت</option></select></label>
           <label class="field"><span>اسپرد ثابت (امتیاز)</span><input id="scFlat" type="number" min="0" step="0.01" value="0.25"></label>
           <label class="field field-chk"><span>مسدودسازی ۲۱:۰۰–۲۲:۳۰ UTC</span><input id="scRoll" type="checkbox" checked></label>
@@ -2140,7 +2148,13 @@ function settingsPayload(){
     min_gap_abs:num('scMinGapAbs',1), require_pullback:Boolean(sVal('scPull')), max_dist_abs:num('scMaxDist',0),
     one_per_leg:Boolean(sVal('scOneLeg')),
     gap_avg_bars:num('scGapAvg',5), gap_above_avg:Boolean(sVal('scGapUp')), gap_rising:false, clear_bars:num('scClear',3),
-    sl_atr:num('scSl',2), rr:num('scRr',2), exit_mode:sVal('scExit'),
+    sl_atr:num('scSl',2), rr:num('scRr',2), exit_mode:'colour',
+    exit_modes:(()=>{const m=['scExitColour','scExitClose','scExitStop','scExitGrad1Flip','scExitGrad2Flip',
+                'scExitGrad1Sign','scExitMaCross']
+      .map(id=>[id,({scExitColour:'colour',scExitClose:'close',scExitStop:'stop',scExitGrad1Flip:'grad1_flip',
+                      scExitGrad2Flip:'grad2_flip',scExitGrad1Sign:'grad1_sign',scExitMaCross:'ma_cross'})[id]])
+      .filter(([id])=>Boolean(sVal(id))).map(([,k])=>k);
+      return m.length?m:['stop']})(),   // هیچ سوییچی روشن نباشد ⇒ فقط حد ضرر/هدف
     spread_mode:sVal('scSpread'), flat_spread:num('scFlat',0.25),
     block_rollover:sVal('scRoll'),
     // گرادیان/MA تیک: از همین تب خوانده می‌شود (نمودار تیک در حالت اسکالپ)
@@ -2209,7 +2223,8 @@ async function scRun(extra){
       +' · کف فاصله '+(S.min_gap_abs>0?S.min_gap_abs+'$':'خاموش')
       +' · کندل پاک '+S.clear_bars+' · پولبک '+onOff(S.require_pullback)
       +' · سقف فاصله '+(S.max_dist_abs>0?S.max_dist_abs+'$':'خاموش')
-      +' · یک معامله در هر پای رنگی: '+onOff(S.one_per_leg);
+      +' · یک معامله در هر پای رنگی: '+onOff(S.one_per_leg)
+      +' · خروج: '+((S.exit_modes&&S.exit_modes.length)?S.exit_modes.map(EXIT_FA).join(' + '):'—');
     scRender(extra);
     scTickSync(SC.sel!=null?j.trades[SC.sel]:null);
     const rng=(j.data&&j.data.from&&j.data.to)?` · دادهٔ اجرا ${tUTC(j.data.from)} → ${tUTC(j.data.to)}`:'';
@@ -2260,7 +2275,7 @@ function renderTables(d){
       (t.gap_at_signal==null?'—':fmt(t.gap_at_signal,2)+' ('+fmt(t.gap_atr_at_signal,2)+'×)'),
       (t.dist_at_signal==null?'—':fmt(t.dist_at_signal,2)),
       (t.bars_from_cross==null?'—':t.bars_from_cross),(t.clear_bars_at_signal==null?'—':t.clear_bars_at_signal),
-      (t.clear_bars_at_entry==null?'—':t.clear_bars_at_entry),t.reason,t.bars]})).reverse();
+      (t.clear_bars_at_entry==null?'—':t.clear_bars_at_entry),EXIT_FA(t.reason),t.bars]})).reverse();
   $sc('scTrades').innerHTML=rows.length?
     '<table><thead><tr><th>#</th><th>سمت</th><th>ورود UTC</th><th>قیمت ورود</th><th>خروج UTC</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>فاصلهٔ کندل از خط قرمز ($)</th><th>کندل از تقاطع</th><th>کندل پاک تا سیگنال</th><th>کندل پاک تا ورود</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
     rows.map(x=>`<tr data-idx="${x.idx}" class="${SC.sel===x.idx?'selected':''}"><td>${x.idx+1}</td>`+x.row.map(c=>`<td>${c}</td>`).join('')+'</tr>').join('')+'</tbody></table>'
@@ -2274,7 +2289,7 @@ function renderTables(d){
   $sc('scHour').innerHTML=tableHTML(['ساعت UTC','معامله','برد','باخت','نرخ برد %','خالص','میانگین R'],
     d.by_hour.map(h=>[String(h.key).padStart(2,'0'),h.trades,h.wins,h.losses,fmt(h.win_rate,1),pn(h.net_points),sign(h.avg_r)]));
   $sc('scReason').innerHTML=tableHTML(['گروه','کلید','معامله','برد','باخت','خالص','میانگین R'],
-    d.by_reason.map(r=>['دلیل خروج',r.key,r.trades,r.wins,r.losses,pn(r.net_points),sign(r.avg_r)])
+    d.by_reason.map(r=>['دلیل خروج',EXIT_FA(r.key),r.trades,r.wins,r.losses,pn(r.net_points),sign(r.avg_r)])
     .concat(d.by_side.map(r=>['سمت',r.key==='long'?'خرید':'فروش',r.trades,r.wins,r.losses,pn(r.net_points),sign(r.avg_r)])));
 }
 
@@ -2346,6 +2361,14 @@ function scalpOverlay(){
   ctx.restore();
 }
 // هاور روی نمودار کندلی در حالت اسکالپ: اختلاف EMA قرمز و آبی همان کندل زیر خط چین
+const EXIT_FA=k=>({colour:'برگشت رنگ',close:'بسته‌شدن کندل از EMA20',stop:'حد ضرر',target:'هدف',
+  ma_cross:'تقاطع MA1/MA2',grad1_flip:'برگشت شیب گرادیان متوسط MA1',grad1_sign:'تغییر علامت گرادیان MA1',
+  grad2_flip:'برگشت شیب گرادیان متوسط MA2',
+  colour_exit:'برگشت رنگ',close_exit:'بسته‌شدن کندل از EMA20',ma_cross_exit:'تقاطع MA1/MA2',
+  grad1_flip_exit:'برگشت شیب گرادیان متوسط MA1',grad1_sign_exit:'تغییر علامت گرادیان MA1',
+  grad2_flip_exit:'برگشت شیب گرادیان متوسط MA2',stop_exit:'حد ضرر',target_exit:'هدف',
+  rule_exit:'قاعدهٔ خروج'}[k]||k);
+
 function scReasonFa(k){
   return {signal:'همین کندل سیگنال ورود است',not_armed:'فاصلهٔ دو خط به «آن عدد» نرسیده',
     gap_falling:'فاصله از میانگین خودش بیشتر نشده (در حال جمع‌شدن)',gap_small:'فاصلهٔ لحظه‌ای زیر کف عددی است',
@@ -2519,7 +2542,8 @@ function bindUI(){
   const scAutoRun=()=>{clearTimeout(scDebounce);scDebounce=setTimeout(()=>{if(scalpOn())scRun()},400)};
   ['scGapAbs','scGapAtr','scMinGapAbs','scGapAvg','scGapUp','scClear','scPull','scOneLeg','scMaxDist',
    'scTouch','scEntry','scPb','scEmaFast','scEmaSlow','scSl','scRr','scExit','scSpread','scFlat','scRoll',
-   'scTangle','scTangleLb','scMinGap','scCrossLb','scEnabled'].forEach(id=>{
+   'scTangle','scTangleLb','scMinGap','scCrossLb','scEnabled','scExitColour','scExitClose','scExitStop',
+   'scExitGrad1Flip','scExitGrad2Flip','scExitGrad1Sign','scExitMaCross'].forEach(id=>{
     const el=$sc(id);if(el)el.addEventListener('change',scAutoRun)});
   const tickMinEl=$sc('scTickMin');if(tickMinEl)tickMinEl.onchange=()=>scTickSync(SC.sel!=null&&SC.data?SC.data.trades[SC.sel]:null);
   document.querySelectorAll('.tab-btn').forEach(b=>b.addEventListener('click',()=>{

@@ -270,3 +270,12 @@ def test_scalp_mode_hides_the_old_engine_numbers():
     js = HTML[HTML.index("function scRender("):HTML.index("function renderCards(")]
     assert "$('summaryStrip')" in js and "اسکالپ ·" in js
 
+def test_scalp_panel_offers_seven_exit_rules():
+    for el in ("scExitColour", "scExitClose", "scExitStop", "scExitGrad1Flip", "scExitGrad2Flip",
+               "scExitGrad1Sign", "scExitMaCross"):
+        assert f'id="{el}"' in HTML, el
+    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 3000]
+    assert "exit_modes:" in payload and "grad1_flip" in payload and "ma_cross" in payload
+    assert "return m.length?m:['stop']" in payload  # هیچ سوییچی روشن نباشد ⇒ فقط حد ضرر/هدف
+    assert "EXIT_FA" in HTML
+

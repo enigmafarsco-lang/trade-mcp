@@ -60,7 +60,16 @@ class ScalpOpts:
     tangle_lookback: int = 10  # دو تقاطع در این تعداد کندل = درهم‌تنیده
     sl_atr: float = 1.0
     rr: float = 2.0
-    exit_mode: str = "colour"  # "colour" | "ema20" | "none"
+    exit_mode: str = "colour"  # سازگاری با نسخهٔ قبل: "colour" | "ema20" | "none"
+    # شرط‌های خروج (هر تعداد که روشن باشد، هر کدام اول رخ داد معامله را می‌بندد):
+    #   colour         برگشت رنگ (EMA10 از طرف معامله رد شود)
+    #   close          بسته‌شدن کندل از EMA20
+    #   ma_cross       تقاطع MA1 و MA2 (همان EMA10/EMA20)
+    #   grad1_flip     تغییر جهت شیب «نمودار گرادیان متوسط MA1»
+    #   grad1_sign     تغییر علامت (+/−) نمودار گرادیان متوسط MA1 (خلاف جهت معامله)
+    #   grad2_flip     تغییر جهت شیب «نمودار گرادیان متوسط MA2»
+    #   stop           حد ضرر (× ATR)
+    exit_modes: tuple[str, ...] = ()  # خالی = از exit_mode قدیمی خوانده می‌شود
     spread_mode: str = "measured"  # "measured" (اسپرد واقعی تیک) | "flat"
     flat_spread: float = 0.25
     block_rollover: bool = True
@@ -198,6 +207,55 @@ def _in_rollover(ts: int) -> bool:
 # ---------------------------------------------------------------- engine
 
 ENTRY_MODES = ("gap_pullback", "pullback", "widen")
+EXIT_MODES = ("colour", "close", "ma_cross", "grad1_flip", "grad1_sign", "grad2_flip", "stop")
+_LEGACY_EXIT = {"colour": ("colour", "stop"), "ema20": ("close", "stop"), "none": ("stop",)}
+
+
+def exit_modes_of(o: "ScalpOpts") -> tuple[str, ...]:
+    """شرط‌های خروجِ فعال. اگر لیست تازه خالی باشد، مقدار قدیمی exit_mode به کار می‌رود."""
+    modes = tuple(m for m in (o.exit_modes or ()) if m in EXIT_MODES)
+    if modes:
+        return modes
+    return _LEGACY_EXIT.get(o.exit_mode, ("colour",))
+
+
+EXIT_LABELS = {
+    "colour": "برگشت رنگ",
+    "close": "بسته‌شدن کندل از EMA20",
+    "ma_cross": "تقاطع MA1/MA2",
+    "grad1_flip": "برگشت شیب گرادیان متوسط MA1",
+    "grad1_sign": "تغییر علامت گرادیان متوسط MA1",
+    "grad2_flip": "برگشت شیب گرادیان متوسط MA2",
+    "stop": "حد ضرر",
+}
+
+
+def exit_reason(modes: Sequence[str], side: int, colour: int, ef: float | None, es: float | None,
+                close: float, a1: Sequence[float | None], a2: Sequence[float | None], i: int) -> str:
+    """اولین قاعدهٔ خروجی که در کندل i برای این سمت برقرار است ("" = هیچ).
+
+    side=+1 خرید، −1 فروش. a1/a2 = «نمودار گرادیان متوسط» MA1 (EMA سریع) و MA2 (EMA کند) در هر کندل.
+    قاعده‌های گرادیان فقط وقتی خروج می‌دهند که حرکت **خلاف جهت معامله** برگردد.
+    """
+    long_side = side > 0
+    if ef is None or es is None:
+        return ""
+    if "colour" in modes and ((colour < 0) if long_side else (colour > 0)):
+        return "colour_exit"
+    if "ma_cross" in modes and ((ef < es) if long_side else (ef > es)):
+        return "ma_cross_exit"
+    if "close" in modes and ((close < es) if long_side else (close > es)):
+        return "close_exit"
+    if "grad1_sign" in modes and i >= 1 and a1[i] is not None and a1[i - 1] is not None:
+        if (a1[i] < 0 <= a1[i - 1]) if long_side else (a1[i] > 0 >= a1[i - 1]):
+            return "grad1_sign_exit"
+    for mode, arr, tag in (("grad1_flip", a1, "grad1_flip_exit"), ("grad2_flip", a2, "grad2_flip_exit")):
+        if mode in modes and i >= 2 and None not in (arr[i], arr[i - 1], arr[i - 2]):
+            turned_down = arr[i] < arr[i - 1] and arr[i - 1] >= arr[i - 2]
+            turned_up = arr[i] > arr[i - 1] and arr[i - 1] <= arr[i - 2]
+            if (turned_down if long_side else turned_up):
+                return tag
+    return ""
 
 
 def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
@@ -206,6 +264,10 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         raise ValueError("touch_mode must be slow or fast")
     if o.exit_mode not in ("colour", "ema20", "none"):
         raise ValueError("exit_mode must be colour, ema20 or none")
+    modes = exit_modes_of(o)
+    for m in (o.exit_modes or ()):
+        if m not in EXIT_MODES:
+            raise ValueError(f"exit mode must be one of {', '.join(EXIT_MODES)}")
     if o.entry_mode not in ENTRY_MODES:
         raise ValueError(f"entry_mode must be one of {', '.join(ENTRY_MODES)}")
     if o.entry_mode == "gap_pullback" and o.require_pullback and o.clear_bars > 0 and o.touch_mode == "slow":
@@ -228,6 +290,8 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
     from_cross = [None] * n                        # چند کندل از شروع پای رنگی گذشته
     tangled_at = [False] * n                       # خطوط در هم پیچیده / ورود ممنوع
     block = [""] * n                               # چرا در این کندل ورود نبود ("" = مانعی نبود)
+    rx_long = [""] * n                             # دلیل خروج برای معاملهٔ خرید در این کندل ("": نه)
+    rx_short = [""] * n                            # دلیل خروج برای معاملهٔ فروش در این کندل
     arm_thr_at = [None] * n                        # آستانهٔ مسلح‌شدن همان کندل (دلار)
     floor_at = [None] * n                          # کف فاصلهٔ ورود همان کندل (دلار)
     for i in range(n):
@@ -235,6 +299,13 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
             gap[i] = abs(ef[i] - es[i])
     # میانگین فاصله روی gap_avg_bars کندل: «فاصله به طور متوسط»
     gap_smooth: list[float | None] = rolling(gap, max(1, o.gap_avg_bars), "avg")
+    modes = exit_modes_of(o)
+    # «نمودار گرادیان متوسط MA1/MA2»: گرادیان EMA (دلار بر کندل) و میانگین متحرک همان گرادیان
+    need_grad = bool({"grad1_flip", "grad1_sign", "grad2_flip"} & set(modes))
+    g1 = gradient(ef, max(1, o.grad_n)) if need_grad else [None] * n
+    g2 = gradient(es, max(1, o.grad_n)) if need_grad else [None] * n
+    a1 = rolling(g1, max(1, o.grad_avg_n), "avg") if need_grad else [None] * n
+    a2 = rolling(g2, max(1, o.grad_avg_n), "avg") if need_grad else [None] * n
     # کندلی که خط آبی (EMA کند) را قطع نکرده: در روند صعودی کل دامنه‌اش بالای آبی، در نزولی زیر آبی
     clear_above = [False] * n
     clear_below = [False] * n
@@ -425,12 +496,12 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
             elif short_pb and touches >= need and gate and not tangled:
                 sig[i] = -1
                 leg_traded = True
-        if o.exit_mode == "colour":
-            ex_long[i] = col < 0
-            ex_short[i] = col > 0
-        elif o.exit_mode == "ema20":
-            ex_long[i] = b.close < es[i]
-            ex_short[i] = b.close > es[i]
+        # ---- شرط‌های خروج: اولین قاعده‌ای که در این کندل برقرار شود، دلیل خروج همان معامله است
+        if col != 0:
+            rx_long[i] = exit_reason(modes, 1, col, ef[i], es[i], b.close, a1, a2, i)
+            rx_short[i] = exit_reason(modes, -1, col, ef[i], es[i], b.close, a1, a2, i)
+        ex_long[i] = bool(rx_long[i])
+        ex_short[i] = bool(rx_short[i])
 
     trades: list[dict[str, Any]] = []
     i = 0
@@ -443,7 +514,8 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         if o.block_rollover and _in_rollover(bars[ent].ts):
             i += 1
             continue
-        t = _simulate(bars, a[i], side, ent, o, ex_long, ex_short)
+        t = _simulate(bars, a[i], side, ent, o, ex_long, ex_short, rx_long, rx_short,
+                      use_stop=("stop" in modes))
         if t is None:
             break  # معامله تا آخر داده باز مانده
         t["signal_index"] = i
@@ -474,13 +546,17 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         "bars_from_cross": from_cross,
         "tangled": tangled_at,
         "block": block,
+        "exit_long": rx_long,
+        "exit_short": rx_short,
         "arm_thr": arm_thr_at,
         "floor": floor_at,
     }
 
 
 def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: ScalpOpts,
-              ex_long: list[bool], ex_short: list[bool]) -> dict[str, Any] | None:
+              ex_long: list[bool], ex_short: list[bool],
+              rx_long: Sequence[str] | None = None, rx_short: Sequence[str] | None = None,
+              use_stop: bool = True) -> dict[str, Any] | None:
     n = len(bars)
     eb = bars[ent]
     sp_e = eb.spread if o.spread_mode == "measured" else o.flat_spread
@@ -492,6 +568,7 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
     tp = entry + o.rr * risk if side > 0 else entry - o.rr * risk
     mfe = mae = 0.0
     pending = False
+    pending_reason = ""
     exit_bid: float | None = None
     exit_idx = ent
     reason = ""
@@ -500,7 +577,7 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
         b = bars[j]
         if pending:
             exit_bid = b.open
-            reason = "colour_exit" if o.exit_mode == "colour" else "ema20_exit"
+            reason = pending_reason or "rule_exit"
             exit_idx = j
             break
         # سطوح را در فضای bid می‌سنجیم
@@ -515,7 +592,7 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
             hit_sl = b.high >= sl_b
             hit_tp = b.low <= tp_b
         mfe, mae = max(mfe, fav), max(mae, adv)
-        if hit_sl:  # حد ضرر اول وقتی هر دو در یک کندل
+        if use_stop and hit_sl:  # حد ضرر اول وقتی هر دو در یک کندل
             exit_bid, reason, exit_idx = sl_b, "stop", j
             break
         if hit_tp:
@@ -523,6 +600,7 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
             break
         if (side > 0 and ex_long[j]) or (side < 0 and ex_short[j]):
             pending = True
+            pending_reason = (rx_long[j] if side > 0 else rx_short[j]) if (rx_long if side > 0 else rx_short) else ""
         j += 1
     if exit_bid is None:
         return None
@@ -625,6 +703,17 @@ def build_report(trades: Sequence[dict[str, Any]], summary: dict[str, Any]) -> l
 
 # ---------------------------------------------------------------- payload
 
+def _modes_from(v: Any) -> tuple[str, ...]:
+    """لیست شرط‌های خروج را از JSON (لیست یا رشتهٔ با کاما) می‌خواند."""
+    if v is None:
+        return ()
+    if isinstance(v, str):
+        parts = [x.strip() for x in v.split(",")]
+    else:
+        parts = [str(x).strip() for x in v]
+    return tuple(x for x in parts if x)
+
+
 def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
     # SCALP_FORCE_JSON: تنظیم‌های اجباری برای یک اجرای جداگانه (مثلاً نسخهٔ تست روی پورت دیگر)؛ پنل را تغییر نمی‌دهد
     force = os.environ.get("SCALP_FORCE_JSON", "")
@@ -652,6 +741,7 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         sl_atr=num("sl_atr", d.sl_atr, 0.05, 20.0),
         rr=num("rr", d.rr, 0.1, 20.0),
         exit_mode=str(payload.get("exit_mode", d.exit_mode)),
+        exit_modes=_modes_from(payload.get("exit_modes", d.exit_modes)),
         spread_mode=str(payload.get("spread_mode", d.spread_mode)),
         flat_spread=num("flat_spread", d.flat_spread, 0.0, 50.0),
         block_rollover=bool(payload.get("block_rollover", d.block_rollover)),

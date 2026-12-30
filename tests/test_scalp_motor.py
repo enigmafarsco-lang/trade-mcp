@@ -537,3 +537,62 @@ def test_the_entry_candle_itself_must_be_clean():
             assert bars[i][2] < es[i], (t["entry_ts"], "سایهٔ کندل ورود خط آبی را قطع کرده")
         assert t["clear_bars_at_entry"] >= 3
 
+def test_every_exit_rule_is_selectable_and_has_its_own_reason():
+    """هفت شرط خروج: رنگ، بسته‌شدن کندل، حد ضرر، شیب گرادیان متوسط MA1/MA2، علامت گرادیان MA1، تقاطع MA1/MA2."""
+    assert set(sm.EXIT_MODES) == {"colour", "close", "ma_cross", "grad1_flip", "grad1_sign",
+                                  "grad2_flip", "stop"}
+    # a1/a2: «نمودار گرادیان متوسط»؛ مقدار مثبت = شیب صعودی
+    flat = [None] * 6
+    up_then_down = [0.5, 0.8, 1.1, 0.9]        # شیب صعودی که برمی‌گردد (خرید باید ببندد)
+    down_then_up = [-0.5, -0.8, -1.1, -0.9]    # شیب نزولی که برمی‌گردد (فروش باید ببندد)
+    pos_to_neg = [0.4, 0.2, -0.3]              # تغییر علامت + به −
+    neg_to_pos = [-0.4, -0.2, 0.3]
+    ex = sm.exit_reason
+    # ۱ برگشت رنگ
+    assert ex(["colour"], 1, -1, 10.0, 10.5, 10.4, flat, flat, 5) == "colour_exit"
+    assert ex(["colour"], -1, -1, 10.0, 9.5, 9.6, flat, flat, 5) == ""
+    # ۲ بسته‌شدن کندل از EMA20
+    assert ex(["close"], 1, 1, 10.6, 10.5, 10.4, flat, flat, 5) == "close_exit"
+    assert ex(["close"], -1, -1, 9.4, 9.5, 9.6, flat, flat, 5) == "close_exit"
+    # ۴ برگشت شیب گرادیان متوسط MA1 (خرید) و MA2 (فروش)
+    assert ex(["grad1_flip"], 1, 1, 10.6, 10.5, 10.6, up_then_down, flat, 3) == "grad1_flip_exit"
+    assert ex(["grad2_flip"], -1, -1, 9.4, 9.5, 9.4, flat, down_then_up, 3) == "grad2_flip_exit"
+    assert ex(["grad1_flip"], 1, 1, 10.6, 10.5, 10.6, up_then_down[:3] + [1.2], flat, 3) == ""
+    # ۶ تغییر علامت (+/−) گرادیان متوسط MA1
+    assert ex(["grad1_sign"], 1, 1, 10.6, 10.5, 10.6, pos_to_neg, flat, 2) == "grad1_sign_exit"
+    assert ex(["grad1_sign"], -1, -1, 9.4, 9.5, 9.4, neg_to_pos, flat, 2) == "grad1_sign_exit"
+    assert ex(["grad1_sign"], 1, 1, 10.6, 10.5, 10.6, [-0.4, -0.2, 0.3], flat, 2) == ""
+    # ۷ تقاطع MA1 و MA2
+    assert ex(["ma_cross"], 1, 1, 10.4, 10.5, 10.6, flat, flat, 5) == "ma_cross_exit"
+    # هیچ شرطی روشن نیست
+    assert ex([], 1, -1, 10.0, 10.5, 10.4, flat, flat, 5) == ""
+
+    modes_sets = [["colour", "stop"], ["close", "stop"], ["grad1_flip", "stop"], ["grad1_sign", "stop"],
+                  ["grad2_flip", "stop"], ["ma_cross", "stop"], ["stop"],
+                  ["colour", "close", "grad1_flip", "grad1_sign", "grad2_flip", "ma_cross", "stop"]]
+    for modes in modes_sets:
+        run = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": modes}, {})
+        assert run["trades"], modes
+        assert set(t["reason"] for t in run["trades"]) <= {"stop", "target", "colour_exit", "close_exit",
+                                                           "ma_cross_exit", "grad1_flip_exit",
+                                                           "grad1_sign_exit", "grad2_flip_exit"}
+
+
+def test_stop_is_a_switch_and_several_exits_can_be_combined():
+    off = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "grad1_flip"]}, {})
+    assert off["trades"] and all(t["reason"] != "stop" for t in off["trades"]), \
+        "با خاموش‌کردن حد ضرر نباید خروجِ حد ضرر داشته باشیم"
+    on = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "grad1_flip", "stop"]}, {})
+    assert any(t["reason"] == "stop" for t in on["trades"])
+    try:
+        sm.run_payload(_ticks(23), {"count": 20, "exit_modes": ["nope"]}, {})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown exit mode must be rejected")
+
+
+def test_default_exits_are_colour_plus_stop():
+    assert sm.exit_modes_of(sm.ScalpOpts()) == ("colour", "stop")
+    assert sm.exit_modes_of(sm.ScalpOpts(exit_mode="ema20")) == ("close", "stop")
+
