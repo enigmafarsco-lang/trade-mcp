@@ -2273,6 +2273,20 @@ async function scRun(extra){
   finally{btn.disabled=false}
 }
 
+function scSelectTrade(idx){
+  // فقط انتخاب معامله — بدون اجرای دوبارهٔ موتور و بدون تغییر زوم نمودار تیک
+  if(!SC.data||!SC.data.trades[idx])return;
+  SC.sel=idx;
+  const t=SC.data.trades[idx];
+  // هایلایت ردیف
+  document.querySelectorAll('#scTrades tbody tr').forEach(r=>r.classList.toggle('selected',Number(r.dataset.idx)===idx));
+  // به‌روزرسانی اینسپکتور
+  const insp=$sc('inspector');
+  if(insp)insp.textContent=`معامله #${idx+1} · ${t.side==='long'?'خرید':'فروش'} · ورود: ${fmt(t.entry,3)} @ ${tUTC(t.entry_ts)} · خروج: ${fmt(t.exit,3)} @ ${tUTC(t.exit_ts)} · امتیاز: ${sign(t.points)} · R: ${sign(t.r)} · دلیل: ${EXIT_FA(t.reason)}`;
+  // هایلایت روی نمودار کندلی (بدون تغییر زوم/پوزیشن)
+  selectedTrade=idx;
+  if(typeof draw==='function')try{draw()}catch(e){}
+}
 function scRender(extra){
   const d=SC.data;if(!d)return;
   // نوار بالای نمودار باید فقط اعداد همین اجرای اسکالپ را نشان بدهد (نه خلاصهٔ موتور قدیمی)
@@ -2316,10 +2330,18 @@ function renderTables(d){
     '<table><thead><tr><th>#</th><th>سمت</th><th>ورود UTC</th><th>قیمت ورود</th><th>خروج UTC</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>فاصلهٔ کندل از خط قرمز ($)</th><th>کندل از تقاطع</th><th>کندل پاک تا سیگنال</th><th>کندل پاک تا ورود</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
     rows.map(x=>`<tr data-idx="${x.idx}" class="${SC.sel===x.idx?'selected':''}"><td>${x.idx+1}</td>`+x.row.map(c=>`<td>${c}</td>`).join('')+'</tr>').join('')+'</tbody></table>'
     :'<div class="empty">هیچ معامله‌ای با این تنظیمات نیست.</div>';
-  document.querySelectorAll('#scTrades tbody tr').forEach(tr=>tr.onclick=()=>{
-    const idx=parseInt(tr.dataset.idx,10);const t=SC.data.trades[idx];
-    const start=Math.max(0,t.entry_index-Math.floor(SC.count/2));
-    scRun({start,focusTrade:idx});
+  document.querySelectorAll('#scTrades tbody tr').forEach(tr=>{
+    tr.onclick=()=>{
+      // کلیک ساده = فقط انتخاب (بدون تغییر زوم)
+      const idx=parseInt(tr.dataset.idx,10);
+      scSelectTrade(idx);
+    };
+    tr.ondblclick=()=>{
+      // دابل‌کلیک = انتخاب + زوم روی معامله
+      const idx=parseInt(tr.dataset.idx,10);const t=SC.data.trades[idx];
+      const start=Math.max(0,t.entry_index-Math.floor(SC.count/2));
+      scRun({start,focusTrade:idx});
+    };
   });
   const pn=v=>`<span class="${v>=0?'positive':'negative'}">${sign(v)}</span>`;
   $sc('scHour').innerHTML=tableHTML(['ساعت UTC','معامله','برد','باخت','نرخ برد %','خالص','میانگین R'],
