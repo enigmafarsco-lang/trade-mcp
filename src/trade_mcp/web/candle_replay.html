@@ -2262,19 +2262,17 @@ async function scRun(extra){
       +' · یک معامله در هر پای رنگی: '+onOff(S.one_per_leg)
       +' · خروج: '+((S.exit_modes&&S.exit_modes.length)?S.exit_modes.map(EXIT_FA).join(' + '):'—');
     scRender(extra);
-    const prevWindow=SC.prevWindow;
-    const curWindow=j.window;
-    const windowChanged=!prevWindow||prevWindow.start!==curWindow.start||prevWindow.end!==curWindow.end||prevWindow.count!==curWindow.count;
-    SC.prevWindow={start:curWindow.start,end:curWindow.end,count:curWindow.count};
+    const needsReload=(extra&&extra.fromPosition)||(extra&&extra.start!=null)||!SC.prevWindow;
     if(SC.sel!=null&&j.trades[SC.sel]){
       // دابل‌کلیک روی معامله: زوم به معامله
       scTickSync(j.trades[SC.sel]);
-    }else if(!windowChanged&&tickView&&pickQuotes&&pickQuotes.length){
-      // فقط تنظیمات عوض شده (پنجره داده ثابته): رسم دوباره بدون تغییر زوم یا لود داده
-      try{drawTickChart()}catch(e){}
-    }else{
-      // پوزیشن عوض شده یا اولین اجرا: لود داده‌های تیک برای پنجره جدید
+    }else if(needsReload){
+      // تغییر پوزیشن، تغییر تعداد/زمان، یا اولین اجرا: لود داده‌های تیک (زوم حفظ می‌شود)
       scTickSync(null);
+      SC.prevWindow={start:j.window.start,end:j.window.end,count:j.window.count};
+    }else{
+      // فقط تنظیمات عوض شده: رسم دوباره بدون هیچ تغییری در نمودار تیک
+      try{drawTickChart()}catch(e){}
     }
     const rng=(j.data&&j.data.from&&j.data.to)?` · دادهٔ اجرا ${tUTC(j.data.from)} → ${tUTC(j.data.to)}`:'';
     $sc('scStatus').textContent=`اجرا #${SC.n} · ${new Date().toLocaleTimeString('en-GB')} · موتور ${j.data.seconds/60} دقیقه‌ای · ${j.data.bars.toLocaleString('en')} کندل${rng} · ${j.summary.trades} معامله · بازهٔ نمایش ${j.window.start}–${j.window.end}`;
@@ -2639,7 +2637,7 @@ function bindUI(){
   window.scalpRun=()=>{SC.pos=parseInt($sc('scPos').value,10);return scRun()};  // دکمهٔ «معامله» در حالت اسکالپ همین را صدا می‌زند
   window.scalpInvalidate=scalpInvalidate;  // بارگذاری دادهٔ جدید نتیجهٔ قبلی را پاک و دوباره اجرا می‌کند
   $sc('scRun').onclick=()=>{SC.pos=parseInt($sc('scPos').value,10);scRun()};
-  $sc('scPos').onchange=()=>{SC.pos=parseInt($sc('scPos').value,10);scRun()};
+  $sc('scPos').onchange=()=>{SC.pos=parseInt($sc('scPos').value,10);scRun({fromPosition:true})};
   $sc('scCount').onchange=()=>{SC.pos=100;scRun({start:-1})};
   $sc('scSeconds').onchange=()=>{SC.pos=100;scRun({start:-1})};
   // هر تغییر پارامتر ⇒ اجرای خودکار (با تأخیر کوتاه) تا جدول‌ها هیچ‌وقت عقب‌تر از تنظیمات نمانند
