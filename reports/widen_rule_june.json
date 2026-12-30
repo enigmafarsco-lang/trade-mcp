@@ -1,0 +1,184 @@
+{
+ "train": "2026-06",
+ "selected": {
+  "seconds": 120,
+  "pair": [
+   5,
+   13
+  ],
+  "min_gap_atr": 0.5,
+  "widen_bars": 10,
+  "widen_atr": 0.0,
+  "sl_atr": 2.0,
+  "trades": 100,
+  "net": 190.1462,
+  "pf": 1.641,
+  "win": 36.0
+ },
+ "top8": [
+  {
+   "seconds": 120,
+   "pair": [
+    5,
+    13
+   ],
+   "min_gap_atr": 0.5,
+   "widen_bars": 10,
+   "widen_atr": 0.0,
+   "sl_atr": 2.0,
+   "trades": 100,
+   "net": 190.1462,
+   "pf": 1.641,
+   "win": 36.0
+  },
+  {
+   "seconds": 120,
+   "pair": [
+    5,
+    13
+   ],
+   "min_gap_atr": 0.5,
+   "widen_bars": 0,
+   "widen_atr": 0.0,
+   "sl_atr": 2.0,
+   "trades": 127,
+   "net": 138.6245,
+   "pf": 1.343,
+   "win": 35.43
+  },
+  {
+   "seconds": 60,
+   "pair": [
+    5,
+    13
+   ],
+   "min_gap_atr": 0.5,
+   "widen_bars": 10,
+   "widen_atr": 0.0,
+   "sl_atr": 2.0,
+   "trades": 194,
+   "net": 71.0397,
+   "pf": 1.145,
+   "win": 34.02
+  },
+  {
+   "seconds": 60,
+   "pair": [
+    5,
+    13
+   ],
+   "min_gap_atr": 0.5,
+   "widen_bars": 10,
+   "widen_atr": 0.1,
+   "sl_atr": 2.0,
+   "trades": 178,
+   "net": 46.1075,
+   "pf": 1.101,
+   "win": 33.15
+  },
+  {
+   "seconds": 60,
+   "pair": [
+    5,
+    13
+   ],
+   "min_gap_atr": 0.5,
+   "widen_bars": 10,
+   "widen_atr": 0.2,
+   "sl_atr": 2.0,
+   "trades": 152,
+   "net": 44.213,
+   "pf": 1.114,
+   "win": 33.55
+  },
+  {
+   "seconds": 120,
+   "pair": [
+    5,
+    13
+   ],
+   "min_gap_atr": 0.5,
+   "widen_bars": 0,
+   "widen_atr": 0.0,
+   "sl_atr": 1.0,
+   "trades": 143,
+   "net": 11.061,
+   "pf": 1.033,
+   "win": 31.47
+  },
+  {
+   "seconds": 120,
+   "pair": [
+    5,
+    13
+   ],
+   "min_gap_atr": 0.5,
+   "widen_bars": 10,
+   "widen_atr": 0.0,
+   "sl_atr": 1.0,
+   "trades": 109,
+   "net": 9.6158,
+   "pf": 1.04,
+   "win": 31.19
+  },
+  {
+   "seconds": 60,
+   "pair": [
+    5,
+    13
+   ],
+   "min_gap_atr": 0.5,
+   "widen_bars": 0,
+   "widen_atr": 0.0,
+   "sl_atr": 2.0,
+   "trades": 291,
+   "net": 3.2763,
+   "pf": 1.004,
+   "win": 31.62
+  }
+ ],
+ "reference_all_months": {
+  "2026-06": {
+   "trades": 100,
+   "net_points": 190.1462,
+   "profit_factor": 1.641,
+   "win_rate": 36.0
+  },
+  "2026-07": {
+   "trades": 114,
+   "net_points": -48.249,
+   "profit_factor": 0.858,
+   "win_rate": 28.95
+  },
+  "2026-08": {
+   "trades": 91,
+   "net_points": 12.6272,
+   "profit_factor": 1.046,
+   "win_rate": 35.16
+  },
+  "2026-09": {
+   "trades": 93,
+   "net_points": -4.2344,
+   "profit_factor": 0.985,
+   "win_rate": 36.56
+  },
+  "2026-10": {
+   "trades": 79,
+   "net_points": -176.9989,
+   "profit_factor": 0.288,
+   "win_rate": 21.52
+  },
+  "2026-11": {
+   "trades": 92,
+   "net_points": -114.2489,
+   "profit_factor": 0.644,
+   "win_rate": 27.17
+  },
+  "2026-12": {
+   "trades": 73,
+   "net_points": 47.9713,
+   "profit_factor": 1.243,
+   "win_rate": 41.1
+  }
+ }
+}

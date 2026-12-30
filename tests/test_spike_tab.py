@@ -1,0 +1,287 @@
+"""Spike motor tab: pane placement, spike settings, and tick-chart isolation.
+
+When the «موتور اسپایک» tab is active, the tick chart
+(«نمودار تیک (mid قیمت) · بازهٔ انتخاب‌شده زوم») must show only:
+the mid tick line, MA1 (with the spike tab's averaging window) and the
+average gradient of MA1 (with the spike tab's gradient/averaging points).
+Lines from other tabs/motors must not be drawn in spike mode.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HTML = (ROOT / "src" / "trade_mcp" / "web" / "candle_replay.html").read_text(encoding="utf-8")
+
+
+def test_spike_tab_button_right_after_tick_trade_tab():
+    trades_btn = HTML.index('data-tab="paneTrades">معامله روی تیک')
+    spike_btn = HTML.index('data-tab="paneSpike">موتور اسپایک')
+    speed_btn = HTML.index('data-tab="paneSpeed">معاملات سرعتی')
+    assert trades_btn < spike_btn < speed_btn
+
+
+def test_spike_pane_has_cross_like_settings():
+    # ستینگ‌های MA/گرادیان تیک حالا در تب «موتور اسکالپ» هستند؛ تب اسپایک فقط یادداشت و قفل دارد
+    pane = HTML[HTML.index('<div id="paneSpike"'):HTML.index('<div id="paneSame"')]
+    assert 'id="ctEnabledSpk"' in pane and "disabled" in pane
+    scalp = HTML[HTML.index('<div id="paneScalp"'):HTML.index('<div id="paneTrades"')]
+    assert 'id="maNSpk"' in scalp  # MA1 averaging window
+    assert 'id="ctDirNSpk"' in scalp  # gradient lookback points (G)
+    assert 'id="gradAvgNSpk"' in scalp  # averaging points for average MA1 gradient
+    assert "پنجرهٔ MA1 (میانگیرگیری)" in scalp
+    assert "فعال‌سازی موتور اسکالپ" in scalp
+
+
+def test_tick_toolbar_keeps_only_ma1_ma2_and_gradient_average_toggles():
+    bar = HTML[HTML.index('<span id="pickMeta">'):HTML.index('<div id="staleNote"')]
+    # kept: MA1, MA2, average gradient of MA1 and of MA2
+    for kept in ("ma1Show", "ma2Show", "gradAvgShow", "gradAvg2Show"):
+        assert f'id="{kept}"' in bar
+    assert "نمایش متوسط گرادیان MA1" in bar
+    assert "نمایش متوسط گرادیان MA2" in bar
+    # removed from the toolbar: MA3, CFAR1, CFAR2, absolute average gradient
+    for removed in ("ma3Show", "cfarShow", "cfar2Show", "gradAbsShow"):
+        assert f'id="{removed}"' not in HTML
+    assert "> MA3<" not in bar and "CFAR1" not in bar and "CFAR2" not in bar
+    assert "قدرمطلق میانگین گرادیان MA1" not in bar
+    # no unguarded references remain that would throw on the missing elements
+    assert "$('cfarShow').onchange" not in HTML
+    assert "if($('ma3Show'))$('ma3Show').checked=s.ma3_show!==false;" in HTML
+    assert "if($('gradAbsShow'))$('gradAbsShow').checked=s.grad_abs_show===true;" in HTML
+    # toggles redraw the tick chart in spike mode (input + onchange listeners)
+    assert "'gradAvg2Show'" in HTML
+    assert "['tickLineShow','ma1Show','ma2Show','gradAvg2Show','tkMa1Show','tkMa2Show']" in HTML
+    # «MA1 تیک / MA2 تیک» جدا از EMA10/EMA20 است تا هیچ‌وقت با خطوط EMA اشتباه نشود
+    assert 'id="tkMa1Show"' in HTML and 'id="tkMa2Show"' in HTML
+    assert "> EMA10</label>" in HTML and "> EMA20</label>" in HTML
+    # gradient lines/scales/legends are gated independently per checkbox, so
+    # hiding MA1 average gradient does not hide MA2's (and vice versa)
+    assert "if((showGa||showGa2)&&gaAx){const yga=gaAx.yga;if(showGa){" in HTML
+    assert "if(showGa)drawGradScale(GRAD_SCALE1_X,gv1.zoom,'#ff4fa3');" in HTML
+    assert "if(showGa2&&isFinite(glo2))drawGradScale(GRAD_SCALE2_X,gv2.zoom,'#4ade80')" in HTML
+    assert "if(spikeMode&&showSpkMa1)legendLine('#6b9cff'" in HTML
+    assert "if(spikeMode&&showSpkMa2)legendLine('#c792ea'" in HTML
+    assert "if(spikeMode&&showGa2)legendLine('#4ade80'" in HTML
+
+
+def test_spike_studio_launcher_kills_port_8766_and_loads_nov_dec():
+    launcher = (ROOT / "scripts" / "run_spike_studio.sh").read_text(encoding="utf-8")
+    assert 'PORT="${PORT:-8766}"' in launcher
+    assert 'fuser -k "${PORT}/tcp"' in launcher
+    assert "--symbol all" in launcher
+    assert "--tick-dir history/2026-11" in launcher
+    assert "--tick-dir history/2026-12" in launcher
+    assert "--max-ticks 10000000" in launcher
+    assert "scripts/candle_replay_studio.py" in launcher
+
+
+def test_spike_chart_dashed_lines_and_gradient_scroller():
+    # two full-width dashed horizontal lines, draggable with the mouse
+    assert "let gradViews={ma1:{off:0,zoom:1},ma2:{off:0,zoom:1}};let gradView=gradViews.ma1;" in HTML
+    # lines are anchored to the LEFT (average-gradient) axis, not price:
+    # values are gradient units, drawn via gaAx.yga, labelled with fmtAvg
+    assert "if(spikeMode&&!spikeHLines)spikeHLines=[(showGa?amax:amax2)*0.55,-(showGa?amax:amax2)*0.55];" in HTML
+    # dashed lines ride the visible gradient scale: MA1's when shown, else MA2's
+    assert "if(spikeMode&&(showGa||showGa2)&&spikeHLines&&gaAx){" in HTML
+    assert "const yy=(showGa?gaAx.yga:(gaAx.yga2||gaAx.yga))(pv);" in HTML
+    assert "x.fillText((pv>=0?'+':'')+fmtAvg(pv),L+6,yy-5)" in HTML
+    assert "x.setLineDash([8,6])" in HTML
+    assert "x.strokeStyle=i===0?'#facc15':'#fb923c'" in HTML
+    assert "x.moveTo(L,yy);x.lineTo(L+pw,yy)" in HTML  # across the whole plot
+    assert "spikeLineDrag=bi;redraw();return" in HTML  # mousedown grab (<=7px)
+    # mousemove drag converts the pixel back through the gradient scale (m0.ga)
+    assert "spikeHLines[spikeLineDrag]=_R*((m0.T+_ph/2-yy)/Math.max(1,_ph/2))-m0.ga.off;" in HTML
+    assert "pv.toFixed(2)" not in HTML.split("spikeHLines.forEach((pv,i)=>{const yy=(showGa?gaAx.yga:(gaAx.yga2||gaAx.yga))(pv);")[1].split("});")[0]
+    # two independent left gradient scales (pink MA1, green MA2) instead of
+    # one shared scroller: each series is normalised by its OWN amax so a
+    # small series next to a big one stays readable
+    assert "const amax2=spikeMode?(isFinite(glo2)?Math.max(Math.abs(glo2),Math.abs(ghi2))||1:1):amax;" in HTML
+    assert "gaAx={yga,amax,yga2,amax2};" in HTML
+    assert "yy=(gaAx.yga2||yga)(vv);" in HTML  # MA2 gradient on its own scale
+    assert "drawGradScale(GRAD_SCALE1_X,gv1.zoom,'#ff4fa3')" in HTML
+    assert "drawGradScale(GRAD_SCALE2_X,gv2.zoom,'#4ade80')" in HTML
+    assert "const hy=gradZoomY(zoom,trT,trB);" in HTML  # handle position = zoom level
+    assert "x.fillStyle='#ff4fa3';for(let k=0;k<=4;k++)" in HTML  # MA1 scale numbers
+    assert "x.fillStyle='#4ade80';for(let k=0;k<=4;k++)" in HTML  # MA2 scale numbers
+    assert "x.fillText(fmtAvg(vv),GRAD_LAB1_X,yga(vv)+3)" in HTML
+    assert "x.fillText(fmtAvg(vv2),GRAD_LAB2_X,yga2(vv2)+3)" in HTML
+    assert "const gaLabCol=spikeMode?'#ffb020':'#ff8c1a';" in HTML  # non-spike axis numbers/title
+    # drag a scale handle up = zoom in, down = zoom out (absolute slider),
+    # wheel over a scale zone zooms that series only
+    assert "gradDrag={which:px<GRAD_ZONE1?'ma1':'ma2',y0:py}" in HTML
+    assert "gradViews[gradDrag.which].zoom=gradZoomAtY(py,m0.T+18,m0.pb-18)" in HTML
+    assert "_wv.zoom=Math.max(GRAD_ZMIN,Math.min(GRAD_ZMAX,_wv.zoom*(e.deltaY>0?0.85:1.18)))" in HTML
+    assert "gradViews[_wpx<GRAD_ZONE1?'ma1':'ma2']" in HTML
+    assert "spikeMode?T+ph/2-(((v+gv1.off)/(amax*1.1*gv1.zoom))*(ph/2)):" in HTML
+    assert "spikeMode?T+ph/2-(((v+gv2.off)/(amax2*1.1*gv2.zoom))*(ph/2)):yga(v)" in HTML
+    # average-gradient line is pink in spike mode
+    assert "x.strokeStyle=spikeMode?'#ff4fa3':'#ff8c1a';x.lineWidth=1.8" in HTML
+    assert "legendLine(spikeMode?'#ff4fa3':'#ff8c1a',spikeMode?'متوسط گرادیان MA1 اسپایک" in HTML
+    # double-click on a scale resets only that scale; new selection resets both
+    assert "px<GRAD_ZONE2_END){const _gw=px<GRAD_ZONE1?'ma1':'ma2';gradViews[_gw].off=0;gradViews[_gw].zoom=1;drawTickChart();return}" in HTML
+    assert "gradViews={ma1:{off:0,zoom:1},ma2:{off:0,zoom:1}};gradView=gradViews.ma1}" in HTML
+    assert "spikeMode?136:" in HTML  # wider left margin fits both scales + labels
+
+
+def test_spike_engine_is_off_and_hidden_in_scalp_mode():
+    """تب‌های موتورهای دیگر (از جمله اسپایک) در حالت اسکالپ پنهان و خاموش‌اند."""
+    assert 'body.scalp-mode .tabs .tab-btn[data-tab]:not([data-tab="paneScalp"]):not([data-tab="paneHelp"]){display:none}' in HTML
+    assert "body.scalp-mode .tab-pane:not(#paneScalp):not(#paneHelp){display:none!important}" in HTML
+    pane = HTML[HTML.index('<div id="paneSpike"'):HTML.index('<div id="paneSame"')]
+    assert 'id="ctEnabledSpk"' in pane and "disabled" in pane
+
+
+def test_tick_chart_in_scalp_mode_draws_the_scalp_ema_lines():
+    """نمودار تیک ثانیه در حالت اسکالپ همان EMA10/EMA20 کندل‌های M2 را می‌کشد (خط پله‌ای)."""
+    assert "function scalpTickOverlay(ind)" in HTML
+    assert "stepLine(ef,'#ff3b3b',2.2)" in HTML and "stepLine(es,'#3b82f6',2.2)" in HTML
+    assert "drawTickChart=function(ind){_dtc.apply(this,arguments);try{scalpTickOverlay(ind)}catch(e){}}" in HTML
+    # کل دیتاست (که قبلاً تا ۵۰۰ هزار quote می‌آمد) در حالت اسکالپ بارگذاری نمی‌شود
+    assert "if(document.body.classList.contains('scalp-mode'))return;" in HTML
+    assert "if(!pickQuotes.length&&Number(s.ticks)>0&&!document.body.classList.contains('scalp-mode'))autoLoadTicks();" in HTML
+
+
+def test_tick_chart_loads_a_bounded_window_around_the_trade():
+    """پنجرهٔ نمودار تیک با scTickSync و روی /api/selection با بازهٔ دقیقه‌ای خوانده می‌شود."""
+    assert "async function scTickSync(focus)" in HTML
+    assert "id=\"scTickMin\"" in HTML
+    assert "drawSubCharts(pickQuotes);" in HTML
+    assert "scTickSync(SC.sel!=null?j.trades[SC.sel]:null);" in HTML
+def test_spike_ma2_gradient_survives_ma1_hidden_and_dashed_switch_to_ma2_scale():
+    # regression: the outer gradient block must run for MA2 alone, otherwise
+    # unchecking MA1 average gradient also hid MA2's line (and reset-zoom
+    # appeared dead because every redraw skipped the same block)
+    assert "if(showVar||showSd||showGa||showMa4||showGa2){" in HTML
+    assert "if((showGa||showGa2)&&gaAx){const yga=gaAx.yga;if(showGa){" in HTML
+    # dashed lines move to the MA2 scale when MA1 average gradient is hidden:
+    # anchor conversion preserves their pixel position across the switch
+    assert "spikeDashAnchor=null" in HTML
+    assert "const _da=showGa?'ma1':(showGa2?'ma2':null);" in HTML
+    assert "spikeDashAnchor=_da" in HTML
+    assert "_dA.amax*_dA.zoom*((_v+_sA.off)/Math.max(1e-12,_sA.amax*_sA.zoom))-_dA.off" in HTML
+    # interaction map (grab/drag/cursor) follows the same active anchor
+    assert "tickMap.ga=spikeMode&&gaAx?(showGa?{amax:gaAx.amax,off:gradViews.ma1.off,zoom:gradViews.ma1.zoom}:(showGa2?{amax:gaAx.amax2,off:gradViews.ma2.off,zoom:gradViews.ma2.zoom}:null)):null" in HTML
+    # both gradients hidden -> no dashed lines, no active anchor
+    assert "if(spikeMode&&(showGa||showGa2)&&spikeHLines&&gaAx){" in HTML
+
+
+def test_spike_settings_are_collected_and_applied():
+    assert "function collectSpike(){" in HTML
+    assert "core.spike_settings=collectSpike();" in HTML
+    assert "const spk=s.spike_settings||null;" in HTML
+    for field_id in ("maNSpk", "ctDirNSpk", "gradAvgNSpk", "ctEnabledSpk"):
+        assert f"'{field_id}'" in HTML  # redraw-on-input listener list
+    # switching any control tab redraws the tick chart (spike mode depends on it)
+    assert "if(pickedData&&pickQuotes.length)drawTickChart();\n}});" in HTML
+
+
+def test_scalp_panel_sends_absolute_gap_thresholds():
+    """پنل باید آستانه‌های دلاریِ ثابت بفرستد؛ قبلاً 0.5×ATR / 0.25×ATR بود و گیت در بازار آرام کوچک می‌شد."""
+    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 2500]
+    assert "gap_abs:num('scGapAbs',0.6)" in payload
+    assert "gap_atr:num('scGapAtr',0)" in payload
+    assert "min_gap_abs:num('scMinGapAbs',0.5)" in payload
+    assert 'id="scGapAbs" type="number" min="0" step="0.1" value="0.6"' in HTML
+    assert 'id="scMinGapAbs" type="number" min="0" step="0.1" value="0.5"' in HTML
+    assert 'id="scGapAtr" type="number" min="0" step="0.05" value="0"' in HTML
+    assert 'id="scMinGap" type="number" min="0" step="0.05" value="0"' in HTML
+
+
+def test_scalp_gap_hover_explains_each_candle():
+    """تولتیپ کندل باید فاصله، آستانه، کف و دلیل ورود/عدم‌ورود همان کندل را نشان دهد."""
+    start = HTML.index("function scalpGapHover(")
+    hover = HTML[start:HTML.index("function scalpTickOverlay(")]
+    # تولتیپ باید میانگین/آستانه/کف را از EMAهای همین نمودار حساب کند تا با پنجرهٔ کهنه «—» نشود
+    for needle in ("meanGap", "avgN", "clearNeed", "maxDist", "scVerdict", "دلیل موتور:", "آستانهٔ مسلح‌شدن:",
+                   "کف فاصله:", "ctx.direction='rtl'"):
+        assert needle in hover, needle
+    # حکمِ هر کندل باید از خود موتور خوانده شود؛ جملهٔ مبهم قبلی نباید برگردد
+    verdict = HTML[HTML.index("function scVerdict("):HTML.index("function scalpGapHover(")]
+    assert "C.block_keys" in verdict and "Array.isArray(C.reason)" in verdict and "leg_done" in verdict
+    assert "اگر ورود نیامده چون" not in HTML
+    assert "at(d.gap_smooth)" not in hover and "at(d.arm_thr)" not in hover and "at(d.floor)" not in hover
+    reason_fn = HTML[HTML.index("function scReasonFa("):HTML.index("function scReasonFa(") + 900]
+    for code in ("not_armed", "gap_falling", "gap_small", "tangled", "leg_done", "cut_lines",
+                 "no_pullback", "signal"):
+        assert code in reason_fn, code
+
+
+def test_trade_button_runs_the_scalp_engine_in_scalp_mode():
+    """باگ: دکمهٔ «معامله» در حالت اسکالپ قفل و بی‌اثر بود، در حالی که خودِ راهنما می‌گفت «برای اجرا معامله را بزن»."""
+    lock = HTML[HTML.index("const LOCK_BTNS="):HTML.index("const LOCK_BTNS=") + 300]
+    names = lock.split("];", 1)[0]
+    assert "'run'" not in names, "دکمهٔ معامله نباید در فهرست قفل باشد"
+    handler = HTML[HTML.index("$('run').onclick="):HTML.index("$('run').onclick=") + 400]
+    assert "scalp-mode" in handler and "window.scalpRun(" in handler
+    assert "window.scalpRun=" in HTML and "scRun()" in HTML
+    # این هندلر در بلاک اسکریپت دیگری است و به SC دسترسی ندارد
+    assert "SC.pos=" not in handler
+    assert "runBtn.textContent='اجرای موتور اسکالپ'" in HTML
+
+
+def test_pullback_condition_is_a_switch_and_off_by_default():
+    """کاربر گفت: اگر ورود معیوب به‌خاطر شرط پولبک است، فعلاً خاموشش کن."""
+    tag = HTML[HTML.index('id="scPull"'):HTML.index('id="scPull"') + 90]
+    assert "type=\"checkbox\"" in tag and "checked" not in tag
+    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 2500]
+    assert "require_pullback:Boolean(sVal('scPull'))" in payload
+    assert 'id="scMaxDist"' in HTML and "max_dist_abs:num('scMaxDist',4)" in payload
+    reason_fn = HTML[HTML.index("function scReasonFa("):HTML.index("function scReasonFa(") + 1200]
+    assert "no_close" in reason_fn and "far_from_line" in reason_fn
+
+
+def test_workspace_shows_the_real_data_range_of_the_run():
+    """تاریخ‌ها باید از خود تیک‌ها بیایند تا معلوم باشد «۱۲» از کجا آمده."""
+    assert 'id="scDataRange"' in HTML and 'id="dataRangeLine"' in HTML
+    sc = HTML[HTML.index("async function scRun("):HTML.index("function scRender(")]
+    assert "j.data.from" in sc and "j.data.to" in sc
+    hist = HTML[HTML.index("async function loadHistorySelection("):HTML.index("$('historyLoad').onclick")]
+    assert "mismatched_parts" in hist and "بازهٔ واقعی تیک‌ها" in hist
+    assert "_utcShort" in HTML
+
+
+def test_loading_new_data_invalidates_the_old_scalp_run():
+    """باگ: بعد از بارگذاری دادهٔ جدید، نتیجه و مارکرهای IN/OUT اجرای قبلی روی نمودار می‌ماند و تولتیپ خالی می‌شود."""
+    assert "window.scalpInvalidate=scalpInvalidate" in HTML
+    hist = HTML[HTML.index("async function loadHistorySelection("):HTML.index("$('historyLoad').onclick")]
+    assert "scalpInvalidate" in hist
+    inv = HTML[HTML.index("function scalpInvalidate("):HTML.index("function bindUI(")]
+    assert "SC.data=null" in inv and "scRun(" in inv
+    assert "chartTrades=[]" in inv
+
+def test_scalp_tables_sit_under_the_chart_and_scroll():
+    """جداول نتیجه باید بعد از نمودار بیایند و هرکدام اسکرول خودشان را داشته باشند."""
+    assert HTML.index('id="chartSec"') < HTML.index('id="scalpWs"')
+    assert "#scalpWs .table-wrap{max-height:min(46vh,420px);overflow:auto" in HTML
+    assert "#scalpWs #scTrades{max-height:min(52vh,460px)}" in HTML
+    assert "#scalpWs thead th{position:sticky;top:0" in HTML
+
+
+def test_rerun_keeps_the_user_zoom_and_autotuns_on_parameter_change():
+    """دکمهٔ اجرا نباید زوم را به پیش‌فرض برگرداند و هر تغییر پارامتر باید خودش اجرا کند."""
+    js = HTML[HTML.index("function scalpToCandleChart("):HTML.index("function scalpOverlay(")]
+    assert "sameSeries" in js and "jump||!sameSeries" in js
+    assert "scalpToCandleChart(d,{jump:!!(extra&&extra.focusTrade!=null)})" in HTML
+    assert "scAutoRun" in HTML and "addEventListener('change',scAutoRun)" in HTML
+    assert 'id="scParams"' in HTML and "پارامترهای همین اجرا" in HTML
+    assert 'id="scOneLeg" type="checkbox">' in HTML  # «یک معامله در هر پای رنگی» خاموش است
+
+def test_scalp_mode_hides_the_old_engine_numbers():
+    """نوار وضعیت و خلاصهٔ موتور قدیمی (نماد: نامشخص / سود چندمیلیونی) نباید کنار نتایج اسکالپ بماند."""
+    assert "body.scalp-mode #status{display:none!important}" in HTML
+    js = HTML[HTML.index("function scRender("):HTML.index("function renderCards(")]
+    assert "$('summaryStrip')" in js and "اسکالپ ·" in js
+
+def test_scalp_panel_offers_seven_exit_rules():
+    for el in ("scExitColour", "scExitClose", "scExitStop",
+               "scExitTickG1Flip", "scExitTickG2Flip", "scExitTickG1Sign", "scExitTickCross",
+               "scExitEmaG1Flip", "scExitEmaG2Flip", "scExitEmaG1Sign", "scExitEmaCross",
+               "scExitEma1Turn", "scExitEma2Turn", "scExitTickM1Turn", "scExitTickM2Turn"):
+        assert f'id="{el}"' in HTML, el
+    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 3000]
+    assert "exit_modes:[" in payload and "tick_grad1_flip" in payload and "ema_grad1_flip" in payload
+    assert "tick_ma1_n:num('maNSpk',20)" in payload and "tick_ma2_n:num('ma2NSpk',1000)" in payload
+    assert "m.length?m:['stop']" not in payload  # فقط سوییچ‌های تیک‌خورده شرط خروج‌اند
+    assert "EXIT_FA" in HTML
+
