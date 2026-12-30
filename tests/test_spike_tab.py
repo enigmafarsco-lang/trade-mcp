@@ -147,7 +147,10 @@ def test_tick_chart_loads_a_bounded_window_around_the_trade():
     assert "async function scTickSync(focus)" in HTML
     assert "id=\"scTickMin\"" in HTML
     assert "drawSubCharts(pickQuotes);" in HTML
-    assert "scTickSync(SC.sel!=null?j.trades[SC.sel]:null);" in HTML
+    # سه نقطهٔ فراخوانی فعلی: انتخاب معامله، حالت بدون انتخاب، و تغییر دقیقهٔ پنجره
+    assert "scTickSync(j.trades[SC.sel]);" in HTML
+    assert "scTickSync(null);" in HTML
+    assert "scTickSync(SC.sel!=null&&SC.data?SC.data.trades[SC.sel]:null)" in HTML
 def test_spike_ma2_gradient_survives_ma1_hidden_and_dashed_switch_to_ma2_scale():
     # regression: the outer gradient block must run for MA2 alone, otherwise
     # unchecking MA1 average gradient also hid MA2's line (and reset-zoom
