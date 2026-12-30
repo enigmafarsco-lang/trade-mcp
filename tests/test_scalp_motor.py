@@ -1147,3 +1147,84 @@ def test_reentry_lock_does_not_change_a_colour_only_run():
     assert [(t["entry_index"], t["exit_index"], t["reason"]) for t in a["trades"]] == \
         [(t["entry_index"], t["exit_index"], t["reason"]) for t in b["trades"]]
     assert "reentry_lock" in sm.BLOCK_KEYS
+
+
+# ---------------------------------------------------------------- خروج روی تیک ثانیه
+
+def _ticks_in(bars, marks, *, spread=0.0, per=120):
+    """تیک‌های مصنوعی داخل کندل‌ها: `marks` = [(کندل, [(ثانیه, bid), ...]), ...]."""
+    out = []
+    for idx, seq in marks:
+        base = bars[idx].ts
+        for sec, bid in seq:
+            out.append(Tick(ts=float(base + sec), bid=float(bid), ask=float(bid) + spread))
+    return out
+
+
+def test_tick_exit_resolves_stop_and_target_by_real_order_not_by_candle():
+    """داخل یک کندل اول هدف خورده و بعد حد ضرر. کندلی «حد ضرر اول» می‌دهد (محافظه‌کارانه)،
+    تیکی باید هدف را بدهد چون واقعاً اول خورده است."""
+    bars = [
+        sm.Bar(0, 100, 100.5, 99.5, 100, 0.0),
+        sm.Bar(120, 100, 102.5, 98.4, 100, 0.0),
+        sm.Bar(240, 100, 100.5, 99.5, 100, 0.0),
+    ]
+    # ورود در باز کندل ۱ با ۱۰۰، حد ضرر ۹۹، هدف ۱۰۲ (risk=1, rr=2)
+    ticks = _ticks_in(bars, [(1, [(5, 100.4), (20, 101.0), (40, 102.1), (60, 101.0), (80, 98.9)])])
+    o = sm.ScalpOpts(seconds=120, sl_atr=1.0, rr=2.0, block_rollover=False, exit_mode="none")
+    bar_t = sm._simulate(bars, 1.0, 1, 1, o, [False] * 3, [False] * 3)
+    tick_t = sm._simulate(bars, 1.0, 1, 1, o, [False] * 3, [False] * 3, ticks=ticks)
+    assert bar_t["reason"] == "stop" and bar_t["points"] == -1.0
+    assert tick_t["reason"] == "target" and tick_t["points"] == 2.0
+    assert tick_t["exit_index"] == 1
+
+
+def test_tick_exit_uses_the_spread_of_the_exit_tick_for_a_short():
+    """فروش با ask بسته می‌شود؛ در حالت تیک اسپرد همان تیک (نه میانگین کندل) به‌کار می‌رود."""
+    bars = [sm.Bar(0, 100, 100.2, 99.8, 100, 0.2), sm.Bar(120, 100, 100.2, 99.8, 100, 0.2),
+            sm.Bar(240, 100, 100.2, 99.8, 100, 0.2)]
+    ticks = _ticks_in(bars, [(1, [(5, 100.0), (30, 99.4), (60, 99.2)])], spread=0.4)
+    o = sm.ScalpOpts(seconds=120, sl_atr=1.0, rr=1.0, block_rollover=False, exit_mode="none")
+    t = sm._simulate(bars, 1.0, -1, 1, o, [False] * 3, [False] * 3, ticks=ticks)
+    # هدف در فضای ask = ۹۹ ⇒ bid = ۹۹ − ۰٫۴ = ۹۸٫۶ ؛ در ۹۹٫۴ هنوز نرسیده، در ۹۹٫۲ نه
+    assert t is None or t["reason"] != "target"
+    ticks2 = _ticks_in(bars, [(1, [(5, 100.0), (30, 98.6)])], spread=0.4)
+    t2 = sm._simulate(bars, 1.0, -1, 1, o, [False] * 3, [False] * 3, ticks=ticks2)
+    assert t2["reason"] == "target" and t2["exit"] == 99.0 and t2["points"] == 1.0
+
+
+def test_tick_ladder_samples_every_second_inside_the_bar():
+    """نردبان سود در حالت کندلی فقط بستهٔ کندل را می‌بیند (این‌جا هرگز فعال نمی‌شود)؛
+    در حالت تیکی همان ثانیه‌ای که میانگین افت کرد می‌بندد."""
+    bars = [sm.Bar(0, 100, 100.5, 99.5, 100, 0.0),
+            sm.Bar(120, 100, 106.0, 100.4, 105.0, 0.0),
+            sm.Bar(240, 105, 105.5, 104.5, 105.0, 0.0)]
+    seq = [(k, 100.5 + k * 0.55) for k in range(10)]          # ۱۰ ثانیه صعود تا ۱۰۵٫۴۵
+    seq += [(20, 106.0)]                                      # اوج ۶$
+    seq += [(k, 102.2) for k in range(30, 61)]                # افت به ۲٫۲$
+    seq += [(k, 105.0) for k in range(61, 120)]               # بازگشت
+    ticks = _ticks_in(bars, [(1, seq)])
+    o = sm.ScalpOpts(seconds=120, block_rollover=False, exit_mode="none",
+                     tp_ladder_step=3.0, tp_ladder_avg_bars=1)
+    assert sm._simulate(bars, 1.0, 1, 1, o, [False] * 3, [False] * 3) is None
+    t = sm._simulate(bars, 1.0, 1, 1, o, [False] * 3, [False] * 3, ticks=ticks)
+    assert t["reason"] == "profit_ladder" and t["exit_index"] == 1
+    assert 102.0 <= t["exit"] <= 102.5      # همان ثانیهٔ افت، نه بستهٔ کندل (۱۰۵)
+
+
+def test_tick_exits_do_not_change_a_colour_only_run():
+    """ستون فقرات خروج (برگشت رنگ) قاعدهٔ کندلی است و نباید با حالت تیک عوض شود."""
+    ticks = _ramp_ticks(_walk_mids(41))
+    bars = sm.build_bars(ticks, 120)
+    a = sm.run_scalp(bars, sm.ScalpOpts(exit_modes=("colour",), **_EXIT_BASE))
+    b = sm.run_scalp(bars, sm.ScalpOpts(exit_modes=("colour",), tick_exits=True, **_EXIT_BASE),
+                     ticks=ticks)
+    key = lambda r: [(t["entry_index"], t["exit_index"], t["reason"], t["points"]) for t in r["trades"]]
+    assert a["trades"] and key(a) == key(b)
+
+
+def test_tick_exits_option_defaults_off_and_round_trips():
+    assert sm.ScalpOpts().tick_exits is False
+    assert sm.parse_opts({}).tick_exits is False
+    assert sm.parse_opts({"tick_exits": True}).tick_exits is True
+    assert sm.parse_opts({"tick_exits": 1}).tick_exits is True

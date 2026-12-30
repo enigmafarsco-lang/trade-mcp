@@ -13,6 +13,7 @@
 اجرا:
   python3 scripts/scalp_exit_optimize.py --out /tmp/exit_opt.json
   python3 scripts/scalp_exit_optimize.py --family combo --out /tmp/exit_opt_combo.json
+  python3 scripts/scalp_exit_optimize.py --family tp_usd ladder --tick --out /tmp/exit_opt_tick.json
   python3 scripts/scalp_exit_optimize.py --months 2026-06 2026-07 --family tp_usd
 """
 from __future__ import annotations
@@ -110,10 +111,10 @@ FAMILIES = ["tp_usd", "ladder", "brake", "fstop", "timecap", "fri", "rr", "stop"
 
 
 # ---------------------------------------------------------------- run
-def run_config(month: str, base: dict, patch: dict, ticks, bars) -> dict:
-    opts = sm.parse_opts({**base, **patch})
+def run_config(month: str, base: dict, patch: dict, ticks, bars, tick_exits: bool = False) -> dict:
+    opts = sm.parse_opts({**base, **patch, "tick_exits": tick_exits})
     brk = sm.tick_reversal(ticks, bars, opts.seconds, opts.brake_sec) if opts.brake_sec > 0 else None
-    res = sm.run_scalp(bars, opts, None, None, brk)
+    res = sm.run_scalp(bars, opts, None, None, brk, ticks if tick_exits else None)
     tr = res["trades"]
     pts = [t["points"] for t in tr]
     wins = [p for p in pts if p > 0]
@@ -129,6 +130,8 @@ def main() -> int:
     ap.add_argument("--months", nargs="*", default=None)
     ap.add_argument("--family", nargs="*", default=None)
     ap.add_argument("--out", default="/tmp/exit_opt.json")
+    ap.add_argument("--tick", action="store_true",
+                    help="خروج روی تیک ثانیه (مسیر واقعی قیمت داخل کندل) به‌جای سقف/کف و بستهٔ کندل")
     args = ap.parse_args()
     months = args.months or MONTHS
     fams = args.family or FAMILIES
@@ -140,17 +143,18 @@ def main() -> int:
         data[m] = (t, sm.build_bars(t, int(base.get("seconds", 120))))
         print(f"[data] {m}: {len(t):,} ticks · {len(data[m][1]):,} bars", flush=True)
 
+    tick = bool(args.tick)
     base_row = {}
     for m in months:
         t, b = data[m]
-        base_row[m] = run_config(m, base, {}, t, b)
+        base_row[m] = run_config(m, base, {}, t, b, tick)
     rows: list[dict] = []
     for fam in fams:
         for label, patch in family_grid(fam):
             per = {}
             for m in months:
                 t, b = data[m]
-                per[m] = run_config(m, base, patch, t, b)
+                per[m] = run_config(m, base, patch, t, b, tick)
             is_net = sum(per[m]["net"] for m in months if m in IS_MONTHS)
             oos_net = sum(per[m]["net"] for m in months if m in OOS_MONTHS)
             row = {
@@ -176,7 +180,8 @@ def main() -> int:
         "trades": sum(base_row[m]["trades"] for m in months),
         "per_month": {m: base_row[m]["net"] for m in months},
     }
-    out = {"months": months, "is": IS_MONTHS, "oos": OOS_MONTHS, "base": base_agg, "rows": rows}
+    out = {"months": months, "is": IS_MONTHS, "oos": OOS_MONTHS, "base": base_agg,
+           "tick_exits": tick, "rows": rows}
     Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1))
 
     print("\n=== مبنا ===")

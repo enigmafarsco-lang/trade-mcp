@@ -158,6 +158,12 @@ class ScalpOpts:
     tp_ladder_step: float = 0.0
     tp_ladder_avg_bars: int = 1
 
+    # «خروج روی تیک ثانیه»: شرط‌های خروج روی مسیر واقعی قیمت (هر تیک یک‌ثانیه‌ای) سنجیده شوند،
+    # نه فقط روی سقف/کف و بستهٔ کندل M2. خاموش = رفتار قبلی (کندلی). روشن = اولویت لمس‌ها به ترتیب
+    # واقعیِ تیک‌ها حل می‌شود، نردبان سود هر ثانیه نمونه می‌گیرد و پنجرهٔ میانگینش به ثانیه تبدیل
+    # می‌شود (`tp_ladder_avg_bars × seconds`)، و پر شدن سفارش در همان تیک با اسپرد همان تیک است.
+    tick_exits: bool = False
+
     # «قفل ورود مجدد»: اگر معامله با یک قاعدهٔ سود/زمان (نه برگشت رنگ) بسته شد و رنگ هنوز هم‌جهت
     # معامله بود ⇒ همان روند ادامه دارد و نباید بلافاصله معاملهٔ تازه باز شود. تا «پولبک تازه» به
     # خط ورود و گذشتِ `reentry_wait_bars` کندل از کندل خروج، ورود در همان پای رنگی ممنوع است.
@@ -698,7 +704,8 @@ def h1_direction(bars: Sequence[Bar], ema_n: int = 20, slope_bars: int = 3) -> l
 
 def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]] | None = None,
               ma1_dir: Sequence[int] | None = None,
-              brake_dir: Sequence[int] | None = None) -> dict[str, Any]:
+              brake_dir: Sequence[int] | None = None,
+              ticks: Sequence[Tick] | None = None) -> dict[str, Any]:
     """شبیه‌ساز کامل قواعد. خروجی: معاملات + آرایه‌های تشخیصی هر کندل."""
     if o.touch_mode not in ("slow", "fast"):
         raise ValueError("touch_mode must be slow or fast")
@@ -1031,7 +1038,8 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
             i += 1
             continue
         t = _simulate(bars, a[i], side, ent, o, ex_long, ex_short, rx_long, rx_short,
-                      use_stop=("stop" in modes), use_target=("target" in modes))
+                      use_stop=("stop" in modes), use_target=("target" in modes),
+                      ticks=ticks if o.tick_exits else None)
         if t is None:
             open_signal = i   # معامله تا آخر داده باز مانده
             break
@@ -1109,10 +1117,26 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
     }
 
 
+_TICK_CACHE: dict[tuple[int, int], tuple[list[float], list[float], list[float]]] = {}
+
+
+def _tick_arrays(ticks: Sequence[Tick]) -> tuple[list[float], list[float], list[float]]:
+    """(ts, bid, ask) به‌صورت لیست برای حلقهٔ تیک؛ یک‌بار برای هر مجموعهٔ تیک ساخته می‌شود."""
+    key = (id(ticks), len(ticks))
+    got = _TICK_CACHE.get(key)
+    if got is None:
+        if len(_TICK_CACHE) >= CACHE_LIMIT:
+            _TICK_CACHE.clear()
+        got = ([t.ts for t in ticks], [t.bid for t in ticks], [t.ask for t in ticks])
+        _TICK_CACHE[key] = got
+    return got
+
+
 def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: ScalpOpts,
               ex_long: list[bool], ex_short: list[bool],
               rx_long: Sequence[str] | None = None, rx_short: Sequence[str] | None = None,
-              use_stop: bool = True, use_target: bool = True) -> dict[str, Any] | None:
+              use_stop: bool = True, use_target: bool = True,
+              ticks: Sequence[Tick] | None = None) -> dict[str, Any] | None:
     n = len(bars)
     eb = bars[ent]
     sp_e = eb.spread if o.spread_mode == "measured" else o.flat_spread
@@ -1142,10 +1166,20 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
     # افتِ «میانگین سود» به (k−۱)×گام ⇒ خروج (سود را پله‌پله نگه می‌دارد)
     ladder_step = o.tp_ladder_step if o.tp_ladder_step > 0 else 0.0
     ladder_n = max(1, o.tp_ladder_avg_bars)
+    # «خروج روی تیک ثانیه»: مسیر واقعی قیمت داخل هر کندل (هر تیک ≈ یک ثانیه) به‌جای
+    # فقط سقف/کف و بستهٔ کندل. با روشن بودن این گزینه اولویت لمس‌ها با ترتیب واقعی تیک‌ها
+    # حل می‌شود (قبلاً «حد ضرر اول» بود، حتی اگر هدف ثانیه‌ها جلوتر خورده بود)، پر شدن سفارش
+    # در همان تیک با اسپرد همان تیک است، و نردبان سود هر ثانیه نمونه می‌گیرد.
+    tt = tb = ta = None
+    if ticks is not None and len(ticks) > 0:
+        tt, tb, ta = _tick_arrays(ticks)
+    ladder_win = max(1, ladder_n * (o.seconds if tt is not None else 1))
+    measured = o.spread_mode == "measured"
     close_profits: list[float] = []
     peak_usd = 0.0
     mfe = mae = 0.0
     exit_bid: float | None = None
+    exit_sp: float | None = None
     exit_idx = ent
     reason = ""
     j = ent
@@ -1162,41 +1196,121 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
             fav, adv = entry - b.low, b.high - entry
             hit_sl = b.high >= sl_b
             hit_tp = b.low <= tp_b
-        mfe, mae = max(mfe, fav), max(mae, adv)
-        if o.fri_flat_hour >= 0 and _in_fri_flat(b.ts, o.fri_flat_hour):
-            # WEEKEND_FLATTEN: بستن اجباری در پنجرهٔ جمعه، حتی اگر هدف/حد ضرر لمس نشده باشد
-            exit_bid, reason, exit_idx = b.close, "fri_flat", j
-            break
-        if use_stop and hit_sl:  # حد ضرر اول وقتی هر دو در یک کندل
-            exit_bid, reason, exit_idx = sl_b, "stop", j
-            break
-        if fstop_dist > 0:
-            fs_b = fs if side > 0 else fs - b.spread
-            hit_fs = (b.low <= fs_b) if side > 0 else (b.high >= fs_b)
-            if hit_fs:
-                exit_bid, reason, exit_idx = fs_b, "float_stop", j
+        mfe, mae = max(mfe, fav), max(mae, adv)   # سقف/کف کندل خودش از همین تیک‌هاست
+        if tt is None:
+            # ---------------- مسیر کندلی (رفتار قبلی، بدون تغییر)
+            if o.fri_flat_hour >= 0 and _in_fri_flat(b.ts, o.fri_flat_hour):
+                # WEEKEND_FLATTEN: بستن اجباری در پنجرهٔ جمعه، حتی اگر هدف/حد ضرر لمس نشده باشد
+                exit_bid, reason, exit_idx = b.close, "fri_flat", j
                 break
-        if tp_usd_dist > 0:
-            tpu_b = tpu if side > 0 else tpu - b.spread
-            hit_tpu = (b.high >= tpu_b) if side > 0 else (b.low <= tpu_b)
-            if hit_tpu:   # هدف دلاری دقیقاً روی همان سطح بسته می‌شود
-                exit_bid, reason, exit_idx = tpu_b, "target_usd", j
+            if use_stop and hit_sl:  # حد ضرر اول وقتی هر دو در یک کندل
+                exit_bid, reason, exit_idx = sl_b, "stop", j
                 break
-        if use_target and hit_tp:
-            exit_bid, reason, exit_idx = tp_b, "target", j
-            break
-        if ladder_step:
-            prof_now = fav * usd_pt
-            peak_usd = max(peak_usd, prof_now)
-            close_profits.append(side * (b.close - entry) * usd_pt)
-            if len(close_profits) > ladder_n:
-                del close_profits[0]
-            steps_done = int(peak_usd // ladder_step)
-            if steps_done >= 1:
-                avg_profit = sum(close_profits) / len(close_profits)
-                if avg_profit <= (steps_done - 1) * ladder_step:
-                    exit_bid, reason, exit_idx = b.close, "profit_ladder", j
+            if fstop_dist > 0:
+                fs_b = fs if side > 0 else fs - b.spread
+                hit_fs = (b.low <= fs_b) if side > 0 else (b.high >= fs_b)
+                if hit_fs:
+                    exit_bid, reason, exit_idx = fs_b, "float_stop", j
                     break
+            if tp_usd_dist > 0:
+                tpu_b = tpu if side > 0 else tpu - b.spread
+                hit_tpu = (b.high >= tpu_b) if side > 0 else (b.low <= tpu_b)
+                if hit_tpu:   # هدف دلاری دقیقاً روی همان سطح بسته می‌شود
+                    exit_bid, reason, exit_idx = tpu_b, "target_usd", j
+                    break
+            if use_target and hit_tp:
+                exit_bid, reason, exit_idx = tp_b, "target", j
+                break
+            if ladder_step:
+                prof_now = fav * usd_pt
+                peak_usd = max(peak_usd, prof_now)
+                close_profits.append(side * (b.close - entry) * usd_pt)
+                if len(close_profits) > ladder_win:
+                    del close_profits[0]
+                steps_done = int(peak_usd // ladder_step)
+                if steps_done >= 1:
+                    avg_profit = sum(close_profits) / len(close_profits)
+                    if avg_profit <= (steps_done - 1) * ladder_step:
+                        exit_bid, reason, exit_idx = b.close, "profit_ladder", j
+                        break
+        else:
+            # ---------------- مسیر تیک ثانیه (به ترتیب زمان داخل همین کندل)
+            k0 = bisect_left(tt, b.ts)
+            k1 = bisect_left(tt, b.ts + o.seconds)
+            if side > 0:
+                for k in range(k0, k1):
+                    bid_k = tb[k]
+                    sp_k = (ta[k] - bid_k) if measured else o.flat_spread
+                    if bid_k > entry:
+                        if bid_k - entry > mfe:
+                            mfe = bid_k - entry
+                    elif entry - bid_k > mae:
+                        mae = entry - bid_k
+                    if o.fri_flat_hour >= 0 and _in_fri_flat(tt[k], o.fri_flat_hour):
+                        exit_bid, exit_sp, reason, exit_idx = bid_k, sp_k, "fri_flat", j
+                        break
+                    if use_stop and bid_k <= sl:
+                        exit_bid, exit_sp, reason, exit_idx = sl, sp_k, "stop", j
+                        break
+                    if fstop_dist > 0 and bid_k <= fs:
+                        exit_bid, exit_sp, reason, exit_idx = fs, sp_k, "float_stop", j
+                        break
+                    if tp_usd_dist > 0 and bid_k >= tpu:
+                        exit_bid, exit_sp, reason, exit_idx = tpu, sp_k, "target_usd", j
+                        break
+                    if use_target and bid_k >= tp:
+                        exit_bid, exit_sp, reason, exit_idx = tp, sp_k, "target", j
+                        break
+                    if ladder_step:
+                        prof_now = (bid_k - entry) * usd_pt
+                        if prof_now > peak_usd:
+                            peak_usd = prof_now
+                        close_profits.append(prof_now)
+                        if len(close_profits) > ladder_win:
+                            del close_profits[0]
+                        steps_done = int(peak_usd // ladder_step)
+                        if steps_done >= 1 and \
+                                sum(close_profits) / len(close_profits) <= (steps_done - 1) * ladder_step:
+                            exit_bid, exit_sp, reason, exit_idx = bid_k, sp_k, "profit_ladder", j
+                            break
+            else:
+                for k in range(k0, k1):
+                    bid_k = tb[k]
+                    sp_k = (ta[k] - bid_k) if measured else o.flat_spread
+                    if bid_k < entry:
+                        if entry - bid_k > mfe:
+                            mfe = entry - bid_k
+                    elif bid_k - entry > mae:
+                        mae = bid_k - entry
+                    if o.fri_flat_hour >= 0 and _in_fri_flat(tt[k], o.fri_flat_hour):
+                        exit_bid, exit_sp, reason, exit_idx = bid_k, sp_k, "fri_flat", j
+                        break
+                    if use_stop and bid_k >= sl - sp_k:
+                        exit_bid, exit_sp, reason, exit_idx = sl - sp_k, sp_k, "stop", j
+                        break
+                    if fstop_dist > 0 and bid_k >= fs - sp_k:
+                        exit_bid, exit_sp, reason, exit_idx = fs - sp_k, sp_k, "float_stop", j
+                        break
+                    if tp_usd_dist > 0 and bid_k <= tpu - sp_k:
+                        exit_bid, exit_sp, reason, exit_idx = tpu - sp_k, sp_k, "target_usd", j
+                        break
+                    if use_target and bid_k <= tp - sp_k:
+                        exit_bid, exit_sp, reason, exit_idx = tp - sp_k, sp_k, "target", j
+                        break
+                    if ladder_step:
+                        prof_now = (entry - bid_k) * usd_pt
+                        if prof_now > peak_usd:
+                            peak_usd = prof_now
+                        close_profits.append(prof_now)
+                        if len(close_profits) > ladder_win:
+                            del close_profits[0]
+                        steps_done = int(peak_usd // ladder_step)
+                        if steps_done >= 1 and \
+                                sum(close_profits) / len(close_profits) <= (steps_done - 1) * ladder_step:
+                            exit_bid, exit_sp, reason, exit_idx = bid_k, sp_k, "profit_ladder", j
+                            break
+            if exit_bid is not None:
+                break
         if (side > 0 and ex_long[j]) or (side < 0 and ex_short[j]):
             # خروج در همان کندلی که قاعده در آن برقرار شده (بستهٔ همان کندل)، نه کندل بعد:
             # وگرنه علامتِ خروج یک کندل بعد از تقاطع/برگشتی می‌افتد که در نمودار دیده می‌شود.
@@ -1217,6 +1331,8 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
     if exit_bid is None:
         return None
     x_sp = bars[exit_idx].spread if o.spread_mode == "measured" else o.flat_spread
+    if exit_sp is not None:
+        x_sp = exit_sp   # در حالت تیک، اسپرد همان تیکِ خروج
     exit_px = exit_bid if side > 0 else exit_bid + x_sp  # بستن خرید با bid، بستن فروش با ask
     pts = (exit_px - entry) if side > 0 else (entry - exit_px)
     r = pts / risk if risk > 0 else 0.0
@@ -1398,6 +1514,7 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         tp_usd=num("tp_usd", d.tp_usd, 0.0, 100_000.0),
         tp_ladder_step=num("tp_ladder_step", d.tp_ladder_step, 0.0, 100_000.0),
         tp_ladder_avg_bars=int(num("tp_ladder_avg_bars", d.tp_ladder_avg_bars, 1, 1000)),
+        tick_exits=bool(payload.get("tick_exits", d.tick_exits)),
         reentry_lock=bool(payload.get("reentry_lock", d.reentry_lock)),
         reentry_wait_bars=int(num("reentry_wait_bars", d.reentry_wait_bars, 0, 500)),
         colour_min_atr=num("colour_min_atr", d.colour_min_atr, 0.0, 5.0),
@@ -1489,7 +1606,7 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
                 _evict(cache)
                 cache[brk_key] = tick_reversal(ticks, bars, opts.seconds, opts.brake_sec)
             _brk = cache[brk_key]
-        res = run_scalp(bars, opts, tick_feat, _ma1, _brk)
+        res = run_scalp(bars, opts, tick_feat, _ma1, _brk, ticks if opts.tick_exits else None)
         ef, es = res["ema_fast"], res["ema_slow"]
         gf = gradient(ef, opts.grad_n)
         gs = gradient(es, opts.grad_n)
