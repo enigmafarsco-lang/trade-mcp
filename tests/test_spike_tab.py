@@ -273,7 +273,8 @@ def test_scalp_mode_hides_the_old_engine_numbers():
 def test_scalp_panel_offers_seven_exit_rules():
     for el in ("scExitColour", "scExitClose", "scExitStop",
                "scExitTickG1Flip", "scExitTickG2Flip", "scExitTickG1Sign", "scExitTickCross",
-               "scExitEmaG1Flip", "scExitEmaG2Flip", "scExitEmaG1Sign", "scExitEmaCross"):
+               "scExitEmaG1Flip", "scExitEmaG2Flip", "scExitEmaG1Sign", "scExitEmaCross",
+               "scExitEma1Turn", "scExitEma2Turn"):
         assert f'id="{el}"' in HTML, el
     payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 3000]
     assert "exit_modes:[" in payload and "tick_grad1_flip" in payload and "ema_grad1_flip" in payload

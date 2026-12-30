@@ -541,7 +541,8 @@ def test_every_exit_rule_is_selectable_and_has_its_own_reason():
     """۱۱ شرط خروج: ۳ قیمتی + ۴ روی MA1/MA2 تیک (نمودارهای جدا) + ۴ روی مدل EMA10/EMA20."""
     assert set(sm.EXIT_MODES) == {"colour", "close", "stop",
                                   "tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross",
-                                  "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross"}
+                                  "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross",
+                                  "ema1_turn", "ema2_turn"}
     flat = [None] * 6
     up_then_down = [0.5, 0.8, 1.1, 0.9]        # شیب صعودی که برمی‌گردد (خرید باید ببندد)
     down_then_up = [-0.5, -0.8, -1.1, -0.9]    # شیب نزولی که برمی‌گردد (فروش باید ببندد)
@@ -574,6 +575,12 @@ def test_every_exit_rule_is_selectable_and_has_its_own_reason():
               pos_to_neg, flat, flat, flat) == "tick_grad1_sign_exit"
     assert ex(["tick_ma_cross"], 1, 1, 10.6, 10.5, 10.6, flat, flat, 5,
               flat, flat, [100.0, 99.0, 98.0, 97.0, 96.0, 95.0], [100.0] * 6) == "tick_ma_cross_exit"
+    # ۱۲ و ۱۳ تغییر جهت خودِ خط EMA (نه گرادیان متوسط)
+    ef_dn = [10.0, 10.2, 10.4, 10.3]      # EMA10 سقف زده
+    es_up = [9.0, 8.9, 8.8, 8.9]          # EMA20 کف زده
+    assert ex(["ema1_turn"], 1, 1, 10.3, 8.9, 10.3, flat, flat, 3, efs=ef_dn, ess=es_up) == "ema1_turn_exit"
+    assert ex(["ema2_turn"], -1, -1, 10.3, 8.9, 10.3, flat, flat, 3, efs=ef_dn, ess=es_up) == "ema2_turn_exit"
+    assert ex(["ema1_turn"], -1, -1, 10.3, 8.9, 10.3, flat, flat, 3, efs=ef_dn, ess=es_up) == ""
     # نام‌های قدیمی به مدل EMA نگاشت می‌شوند
     assert sm.exit_modes_of(sm.ScalpOpts(exit_modes=("grad1_flip",))) == ("ema_grad1_flip",)
     assert ex([], 1, -1, 10.0, 10.5, 10.4, flat, flat, 5) == ""

@@ -73,6 +73,8 @@ class ScalpOpts:
     #   ema_grad2_flip   تغییر جهت شیب گرادیان متوسط EMA20 (مدل EMA)
     #   ema_grad1_sign   تغییر علامت (+/−) گرادیان متوسط EMA10 (مدل EMA)
     #   ema_cross        تقاطع EMA10 و EMA20
+    #   ema1_turn        تغییر جهت خودِ خط EMA10 (سقف/کف زدن خط، نه گرادیان متوسطش)
+    #   ema2_turn        تغییر جهت خودِ خط EMA20
     # None = از exit_mode قدیمی خوانده می‌شود · () = هیچ قاعدهٔ خروجی روشن نیست (فقط هدف)
     exit_modes: tuple[str, ...] | None = None
     # MA تیک (همان نمودارهای MA1/MA2 استودیو، بر حسب «تعداد تیک»)
@@ -221,7 +223,8 @@ def _in_rollover(ts: int) -> bool:
 ENTRY_MODES = ("gap_pullback", "pullback", "widen")
 EXIT_MODES = ("colour", "close", "stop",
               "tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross",
-              "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross")
+              "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross",
+              "ema1_turn", "ema2_turn")
 # نام‌های قدیمی = مدل EMA
 _EXIT_ALIAS = {"grad1_flip": "ema_grad1_flip", "grad2_flip": "ema_grad2_flip",
                "grad1_sign": "ema_grad1_sign", "ma_cross": "ema_cross"}
@@ -249,6 +252,8 @@ EXIT_LABELS = {
     "ema_grad2_flip": "برگشت شیب گرادیان متوسط EMA20",
     "ema_grad1_sign": "تغییر علامت گرادیان متوسط EMA10",
     "ema_cross": "تقاطع EMA10/EMA20",
+    "ema1_turn": "تغییر جهت خط EMA10",
+    "ema2_turn": "تغییر جهت خط EMA20",
 }
 
 
@@ -265,7 +270,9 @@ def exit_reason(modes: Sequence[str], side: int, colour: int, ef: float | None, 
                 close: float, a1: Sequence[float | None], a2: Sequence[float | None], i: int,
                 tg1: Sequence[float | None] | None = None, tg2: Sequence[float | None] | None = None,
                 tm1: Sequence[float | None] | None = None,
-                tm2: Sequence[float | None] | None = None) -> str:
+                tm2: Sequence[float | None] | None = None,
+                efs: Sequence[float | None] | None = None,
+                ess: Sequence[float | None] | None = None) -> str:
     """اولین قاعدهٔ خروجی که در کندل i برای این سمت برقرار است ("" = هیچ).
 
     side=+1 خرید، −1 فروش. a1/a2 = «نمودار گرادیان متوسط» EMA10/EMA20 (مدل EMA).
@@ -288,6 +295,10 @@ def exit_reason(modes: Sequence[str], side: int, colour: int, ef: float | None, 
         return "ema_grad1_flip_exit"
     if "ema_grad2_flip" in modes and _turned(a2, i, long_side):
         return "ema_grad2_flip_exit"
+    if "ema1_turn" in modes and efs is not None and _turned(efs, i, long_side):
+        return "ema1_turn_exit"
+    if "ema2_turn" in modes and ess is not None and _turned(ess, i, long_side):
+        return "ema2_turn_exit"
     if tg1 is not None:
         if "tick_grad1_sign" in modes and i >= 1 and tg1[i] is not None and tg1[i - 1] is not None:
             if (tg1[i] < 0 <= tg1[i - 1]) if long_side else (tg1[i] > 0 >= tg1[i - 1]):
@@ -623,9 +634,9 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         # ---- شرط‌های خروج: اولین قاعده‌ای که در این کندل برقرار شود، دلیل خروج همان معامله است
         if col != 0:
             rx_long[i] = exit_reason(modes, 1, col, ef[i], es[i], b.close, a1, a2, i,
-                                     tg1, tg2, tm1, tm2)
+                                     tg1, tg2, tm1, tm2, ef, es)
             rx_short[i] = exit_reason(modes, -1, col, ef[i], es[i], b.close, a1, a2, i,
-                                      tg1, tg2, tm1, tm2)
+                                      tg1, tg2, tm1, tm2, ef, es)
         ex_long[i] = bool(rx_long[i])
         ex_short[i] = bool(rx_short[i])
 
