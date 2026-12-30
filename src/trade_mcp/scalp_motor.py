@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import os
+from bisect import bisect_left
 from dataclasses import asdict, dataclass
 from itertools import accumulate
 from datetime import datetime, timezone
@@ -133,6 +134,20 @@ class ScalpOpts:
     h1_ema: int = 20           # EMA روی کندل‌های H1
     h1_slope_bars: int = 3     # شیب EMA20 روی این تعداد کندل H1
 
+    # «شرط خروج»های برگرفته از کامیت مرجع (V8-SLOPE-EXIT / V3-48H-CAP / V10-PRO-LADDER):
+    #   fstop_r / fstop_usd  = BASKET_FLOAT_STOP — بستن وقتی زیان شناور از آستانه رد شود
+    #                          (آستانه‌های خودِ کامیت −۱۰۰/−۲۰۰/−۳۰۰ دلار ⇒ fstop_usd)
+    #   brake_sec            = BRAKE_EXIT — بستن وقتی mid در `brake_sec` ثانیهٔ اخیر خلاف جهت معامله بگردد
+    #   max_hold_min         = TIME_CAP_48H — سقف زمان نگه‌داری (نسخهٔ اسکالپ: دقیقه)
+    #   fri_flat_hour        = WEEKEND_FLATTEN — جمعه از این ساعت UTC ببند و ورود نکن (−۱ = خاموش)
+    fstop_r: float = 0.0
+    fstop_usd: float = 0.0
+    usd_per_price_unit: float = 1.0   # ارزش یک واحد قیمت برای حجم معامله (XAU ۰.۰۱ لات ⇒ ۱ دلار)
+    brake_sec: int = 0
+    brake_min_bars: int = 1    # ترمز فقط بعد از این تعداد کندل باز بودن معامله فعال شود
+    max_hold_min: float = 0.0
+    fri_flat_hour: int = -1
+
     def key(self) -> str:
         return json.dumps(asdict(self), sort_keys=True)
 
@@ -235,10 +250,16 @@ def _in_rollover(ts: int) -> bool:
     return ROLLOVER_START_S <= sod < ROLLOVER_END_S
 
 
+def _in_fri_flat(ts: int, hour_utc: int) -> bool:
+    """WEEKEND_FLATTEN کامیت مرجع: جمعه از این ساعت UTC به بعد (بستن اجباری + ورود ممنوع)."""
+    dt = datetime.fromtimestamp(ts, tz=timezone.utc)
+    return dt.weekday() == 4 and dt.hour >= hour_utc
+
+
 # ---------------------------------------------------------------- engine
 
 ENTRY_MODES = ("gap_pullback", "pullback", "widen")
-EXIT_MODES = ("colour", "colour_gap", "close", "stop", "target",
+EXIT_MODES = ("colour", "colour_gap", "close", "stop", "target", "brake",
               "tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross",
               "tick_ma1_turn", "tick_ma2_turn",
               "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross",
@@ -267,6 +288,7 @@ EXIT_LABELS = {
     "target": "هدف R:R (بستن با نسبت سود/ریسک)",
     "close": "بسته‌شدن کندل از EMA20",
     "stop": "حد ضرر",
+    "brake": "ترمز برگشت (شیب خلاف جهت در N ثانیهٔ اخیر)",
     "tick_grad1_flip": "برگشت شیب گرادیان متوسط MA1 (تیک)",
     "tick_grad2_flip": "برگشت شیب گرادیان متوسط MA2 (تیک)",
     "tick_grad1_sign": "تغییر علامت گرادیان متوسط MA1 (تیک)",
@@ -300,7 +322,8 @@ def exit_reason(modes: Sequence[str], side: int, colour: int, ef: float | None, 
                 ess: Sequence[float | None] | None = None,
                 te: dict[str, Any] | None = None,
                 atr: float | None = None,
-                colour_min_atr: float = 0.5) -> str:
+                colour_min_atr: float = 0.5,
+                brake: Sequence[int] | None = None) -> str:
     """اولین قاعدهٔ خروجی که در کندل i برای این سمت برقرار است ("" = هیچ).
 
     side=+1 خرید، −1 فروش. a1/a2 = «نمودار گرادیان متوسط» EMA10/EMA20 (مدل EMA).
@@ -320,6 +343,10 @@ def exit_reason(modes: Sequence[str], side: int, colour: int, ef: float | None, 
         return "ema_cross_exit"
     if "close" in modes and ((close < es) if long_side else (close > es)):
         return "close_exit"
+    if "brake" in modes and brake is not None and 0 <= i < len(brake):
+        # BRAKE_EXIT (کامیت مرجع): اگر شیب `brake_sec` ثانیهٔ اخیر خلاف جهت معامله باشد، ببند
+        if (brake[i] < 0) if long_side else (brake[i] > 0):
+            return "brake_exit"
     if "ema_grad1_sign" in modes and i >= 1 and a1[i] is not None and a1[i - 1] is not None:
         if (a1[i] < 0 <= a1[i - 1]) if long_side else (a1[i] > 0 >= a1[i - 1]):
             return "ema_grad1_sign_exit"
@@ -581,6 +608,30 @@ def tick_ma_direction(ticks: Sequence[Tick], bars: Sequence[Bar], seconds: int,
     return out
 
 
+def tick_reversal(ticks: Sequence[Tick], bars: Sequence[Bar], seconds: int,
+                  lookback_sec: int) -> list[int]:
+    """جهت mid در بستهٔ هر کندل نسبت به `lookback_sec` ثانیه قبل: +1/−1/0 (علّی).
+
+    همان چیزی که قاعدهٔ خروج «ترمز» (BRAKE_EXIT) کامیت مرجع می‌سنجد:
+    `sign * (mid[t] − mid[t − lookback_sec]) < 0` یعنی شیب کوتاه‌مدت خلاف جهت معامله شده است.
+    فقط تیک‌های داخل همان کندل و `lookback_sec` ثانیه قبلش خوانده می‌شوند (بدون نگاه به آینده).
+    """
+    m, nb = len(ticks), len(bars)
+    if m == 0 or nb == 0:
+        return []
+    tses = [t.ts for t in ticks]
+    out: list[int] = [0] * nb
+    for k, b in enumerate(bars):
+        now_cut = b.ts + seconds
+        j = bisect_left(tses, now_cut) - 1
+        k2 = bisect_left(tses, now_cut - lookback_sec) - 1
+        if j <= k2 or k2 < 0:
+            continue
+        d = (0.5 * (ticks[j].bid + ticks[j].ask)) - (0.5 * (ticks[k2].bid + ticks[k2].ask))
+        out[k] = 1 if d > 0 else (-1 if d < 0 else 0)
+    return out
+
+
 def h1_direction(bars: Sequence[Bar], ema_n: int = 20, slope_bars: int = 3) -> list[int]:
     """جهت H1 برای هر کندل، فقط از کندل‌های **بستهٔ** H1 (بدون نگاه به آینده).
 
@@ -628,7 +679,8 @@ def h1_direction(bars: Sequence[Bar], ema_n: int = 20, slope_bars: int = 3) -> l
 
 
 def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]] | None = None,
-              ma1_dir: Sequence[int] | None = None) -> dict[str, Any]:
+              ma1_dir: Sequence[int] | None = None,
+              brake_dir: Sequence[int] | None = None) -> dict[str, Any]:
     """شبیه‌ساز کامل قواعد. خروجی: معاملات + آرایه‌های تشخیصی هر کندل."""
     if o.touch_mode not in ("slow", "fast"):
         raise ValueError("touch_mode must be slow or fast")
@@ -664,6 +716,8 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
     rx_short = [""] * n                            # دلیل خروج برای معاملهٔ فروش در این کندل
     h1_dir = h1_direction(bars, o.h1_ema, o.h1_slope_bars) if o.h1_filter else [0] * n
     ma1v = list(ma1_dir) if (o.ma1_filter and ma1_dir is not None) else [0] * n
+    # «ترمز» (BRAKE_EXIT): جهت mid در `brake_sec` ثانیهٔ اخیر، در بستهٔ هر کندل
+    brk = list(brake_dir) if (o.brake_sec > 0 and brake_dir is not None) else None
     arm_thr_at = [None] * n                        # آستانهٔ مسلح‌شدن همان کندل (دلار)
     floor_at = [None] * n                          # کف فاصلهٔ ورود همان کندل (دلار)
     for i in range(n):
@@ -909,10 +963,10 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         if col != 0:
             rx_long[i] = exit_reason(modes, 1, col, ef[i], es[i], b.close, a1, a2, i,
                                      tg1, tg2, tm1, tm2, ef, es, te,
-                                     atr=a[i], colour_min_atr=o.colour_min_atr)
+                                     atr=a[i], colour_min_atr=o.colour_min_atr, brake=brk)
             rx_short[i] = exit_reason(modes, -1, col, ef[i], es[i], b.close, a1, a2, i,
                                       tg1, tg2, tm1, tm2, ef, es, te,
-                                      atr=a[i], colour_min_atr=o.colour_min_atr)
+                                      atr=a[i], colour_min_atr=o.colour_min_atr, brake=brk)
         ex_long[i] = bool(rx_long[i])
         ex_short[i] = bool(rx_short[i])
 
@@ -926,6 +980,10 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
             continue
         ent = i + 1
         if o.block_rollover and _in_rollover(bars[ent].ts):
+            i += 1
+            continue
+        if o.fri_flat_hour >= 0 and _in_fri_flat(bars[ent].ts, o.fri_flat_hour):
+            block[i] = "fri_flat"   # WEEKEND_FLATTEN: در پنجرهٔ بستن جمعه ورود نمی‌کنیم
             i += 1
             continue
         t = _simulate(bars, a[i], side, ent, o, ex_long, ex_short, rx_long, rx_short,
@@ -995,6 +1053,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         "floor": floor_at,
         "h1_dir": h1_dir,
         "ma1_dir": ma1v,
+        "brake": brk if brk is not None else [0] * n,
     }
 
 
@@ -1011,6 +1070,18 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
     risk = o.sl_abs if o.sl_abs > 0 else o.sl_atr * risk_atr
     sl = entry - risk if side > 0 else entry + risk
     tp = entry + o.rr * risk if side > 0 else entry - o.rr * risk
+    # «حد ضرر شناور» (BASKET_FLOAT_STOP کامیت مرجع): بر حسب R و/یا دلار؛ هر کدام کوچک‌تر بود
+    fstop_dist = 0.0
+    if o.fstop_r > 0:
+        fstop_dist = o.fstop_r * risk
+    if o.fstop_usd > 0:
+        d_usd = o.fstop_usd / (o.usd_per_price_unit if o.usd_per_price_unit > 0 else 1.0)
+        fstop_dist = min(fstop_dist, d_usd) if fstop_dist > 0 else d_usd
+    fs = entry - fstop_dist if side > 0 else entry + fstop_dist
+    # «سقف زمان» (TIME_CAP_48H کامیت مرجع) بر حسب کندل همین تایم‌فریم
+    hold_cap_bars = 0
+    if o.max_hold_min > 0:
+        hold_cap_bars = max(1, int(-(-o.max_hold_min * 60 // o.seconds)))
     mfe = mae = 0.0
     exit_bid: float | None = None
     exit_idx = ent
@@ -1030,19 +1101,37 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
             hit_sl = b.high >= sl_b
             hit_tp = b.low <= tp_b
         mfe, mae = max(mfe, fav), max(mae, adv)
+        if o.fri_flat_hour >= 0 and _in_fri_flat(b.ts, o.fri_flat_hour):
+            # WEEKEND_FLATTEN: بستن اجباری در پنجرهٔ جمعه، حتی اگر هدف/حد ضرر لمس نشده باشد
+            exit_bid, reason, exit_idx = b.close, "fri_flat", j
+            break
         if use_stop and hit_sl:  # حد ضرر اول وقتی هر دو در یک کندل
             exit_bid, reason, exit_idx = sl_b, "stop", j
             break
+        if fstop_dist > 0:
+            fs_b = fs if side > 0 else fs - b.spread
+            hit_fs = (b.low <= fs_b) if side > 0 else (b.high >= fs_b)
+            if hit_fs:
+                exit_bid, reason, exit_idx = fs_b, "float_stop", j
+                break
         if use_target and hit_tp:
             exit_bid, reason, exit_idx = tp_b, "target", j
             break
         if (side > 0 and ex_long[j]) or (side < 0 and ex_short[j]):
             # خروج در همان کندلی که قاعده در آن برقرار شده (بستهٔ همان کندل)، نه کندل بعد:
             # وگرنه علامتِ خروج یک کندل بعد از تقاطع/برگشتی می‌افتد که در نمودار دیده می‌شود.
+            why = (rx_long[j] if side > 0 else rx_short[j]) if (rx_long if side > 0 else rx_short) else ""
+            why = why or "rule_exit"
+            if why == "brake_exit" and (j - ent) < max(0, o.brake_min_bars):
+                j += 1
+                continue   # ترمز قبل از «باز شدن» معامله اعمال نمی‌شود
             exit_bid = b.close
-            reason = (rx_long[j] if side > 0 else rx_short[j]) if (rx_long if side > 0 else rx_short) else ""
-            reason = reason or "rule_exit"
+            reason = why
             exit_idx = j
+            break
+        if hold_cap_bars and j - ent >= hold_cap_bars:
+            # TIME_CAP: بعد از سقف زمان با بستهٔ همین کندل بسته می‌شود
+            exit_bid, reason, exit_idx = b.close, "time_cap", j
             break
         j += 1
     if exit_bid is None:
@@ -1218,6 +1307,14 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         h1_mode=str(payload.get("h1_mode", d.h1_mode)),
         h1_ema=int(num("h1_ema", d.h1_ema, 2, 500)),
         h1_slope_bars=int(num("h1_slope_bars", d.h1_slope_bars, 1, 100)),
+        # شرط‌های خروجِ کامیت مرجع
+        fstop_r=num("fstop_r", d.fstop_r, 0.0, 20.0),
+        fstop_usd=num("fstop_usd", d.fstop_usd, 0.0, 100_000.0),
+        usd_per_price_unit=num("usd_per_price_unit", d.usd_per_price_unit, 0.01, 10_000.0),
+        brake_sec=int(num("brake_sec", d.brake_sec, 0, 86_400)),
+        brake_min_bars=int(num("brake_min_bars", d.brake_min_bars, 0, 500)),
+        max_hold_min=num("max_hold_min", d.max_hold_min, 0.0, 20_000.0),
+        fri_flat_hour=int(num("fri_flat_hour", d.fri_flat_hour, -1, 23)),
         colour_min_atr=num("colour_min_atr", d.colour_min_atr, 0.0, 5.0),
         # پنجره‌های «MA1/MA2 تیک» — همیشه از پنل می‌آمدند ولی اینجا نادیده گرفته می‌شدند،
         # پس قاعده‌های تیک روی ۲۰/۱۰۰۰ اجرا می‌شدند در حالی که نمودار ۸۶۰/۲۵۰۰ می‌کشید.
@@ -1249,6 +1346,7 @@ BLOCK_KEYS: list[str] = [
     "h1_neutral",   # 14 — فیلتر H1: H1 خنثی / تاریخچهٔ کافی نیست
     "ma1_counter",  # 15 — فیلتر MA1: شیب MA1 خلاف جهت معامله است
     "ma1_neutral",  # 16 — فیلتر MA1: شیب MA1 صفر / تاریخچهٔ کافی نیست
+    "fri_flat",     # 17 — WEEKEND_FLATTEN: داخل پنجرهٔ بستن جمعه ورود نمی‌کنیم
 ]
 _BLOCK_CODE = {k: i for i, k in enumerate(BLOCK_KEYS)}
 
@@ -1298,7 +1396,14 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         _evict(cache)
         _ma1 = (tick_ma_direction(ticks, bars, opts.seconds, opts.ma1_n, opts.ma1_slope_bars)
                 if opts.ma1_filter else None)
-        res = run_scalp(bars, opts, tick_feat, _ma1)
+        _brk = None
+        if opts.brake_sec > 0:
+            brk_key = ("brake", id(ticks), len(ticks), opts.seconds, opts.brake_sec)
+            if brk_key not in cache:
+                _evict(cache)
+                cache[brk_key] = tick_reversal(ticks, bars, opts.seconds, opts.brake_sec)
+            _brk = cache[brk_key]
+        res = run_scalp(bars, opts, tick_feat, _ma1, _brk)
         ef, es = res["ema_fast"], res["ema_slow"]
         gf = gradient(ef, opts.grad_n)
         gs = gradient(es, opts.grad_n)

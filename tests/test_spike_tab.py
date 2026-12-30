@@ -510,3 +510,17 @@ def test_ma1_filter_switch_exists_in_scalp_panel():
     assert "ma1_n:num('scMa1N',2000)" in HTML
     assert "put('scMa1',sc.ma1_filter);put('scMa1N',sc.ma1_n)" in HTML
     assert "فیلتر MA1:" in HTML and "ma1_counter" in HTML
+
+
+def test_reference_commit_exit_switches_exist_in_scalp_panel():
+    """چهار شرط خروج کامیت مرجع (FSTOP · BRAKE · TIME_CAP · WEEKEND_FLATTEN) در پنل واقعی‌اند."""
+    for eid in ('id="scExitBrake"', 'id="scBrakeSec"', 'id="scBrakeMinBars"',
+                'id="scFstopR"', 'id="scFstopUsd"', 'id="scHoldMin"',
+                'id="scFriFlat"', 'id="scFriHour"'):
+        assert eid in HTML, eid
+    assert "brake_sec:num('scBrakeSec',60)" in HTML
+    assert "fstop_r:num('scFstopR',0)" in HTML
+    assert "max_hold_min:num('scHoldMin',0)" in HTML
+    assert "scExitBrake:'brake'" in HTML
+    assert "put('scFstopR',sc.fstop_r)" in HTML
+    assert "float_stop" in HTML and "time_cap" in HTML and "fri_flat" in HTML

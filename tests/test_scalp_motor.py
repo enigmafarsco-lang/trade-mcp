@@ -638,7 +638,7 @@ def test_the_entry_candle_itself_must_be_clean():
 
 def test_every_exit_rule_is_selectable_and_has_its_own_reason():
     """۱۱ شرط خروج: ۳ قیمتی + ۴ روی MA1/MA2 تیک (نمودارهای جدا) + ۴ روی مدل EMA10/EMA20."""
-    assert set(sm.EXIT_MODES) == {"colour", "colour_gap", "target", "close", "stop",
+    assert set(sm.EXIT_MODES) == {"colour", "colour_gap", "target", "close", "stop", "brake",
                                   "tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross",
                                   "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross",
                                   "ema1_turn", "ema2_turn", "tick_ma1_turn", "tick_ma2_turn"}
@@ -654,6 +654,12 @@ def test_every_exit_rule_is_selectable_and_has_its_own_reason():
     # ۲ بسته‌شدن کندل از EMA20
     assert ex(["close"], 1, 1, 10.6, 10.5, 10.4, flat, flat, 5) == "close_exit"
     assert ex(["close"], -1, -1, 9.4, 9.5, 9.6, flat, flat, 5) == "close_exit"
+    # ۱۸ ترمز برگشت (BRAKE_EXIT): شیب خلاف جهت ⇒ بستن، هم‌جهت ⇒ باز ماندن
+    brake_dn, brake_up = [1, 1, 1, 1, 1, -1], [1, 1, 1, 1, 1, 1]
+    assert ex(["brake"], 1, 1, 10.6, 10.5, 10.6, flat, flat, 5, brake=brake_dn) == "brake_exit"
+    assert ex(["brake"], 1, 1, 10.6, 10.5, 10.6, flat, flat, 5, brake=brake_up) == ""
+    assert ex(["brake"], -1, -1, 9.4, 9.5, 9.4, flat, flat, 5, brake=brake_up) == "brake_exit"
+    assert ex(["brake"], -1, -1, 9.4, 9.5, 9.4, flat, flat, 5, brake=brake_dn) == ""
     # ۸–۱۱ مدل EMA
     assert ex(["ema_grad1_flip"], 1, 1, 10.6, 10.5, 10.6, up_then_down, flat, 3) == "ema_grad1_flip_exit"
     assert ex(["ema_grad2_flip"], -1, -1, 9.4, 9.5, 9.4, flat, down_then_up, 3) == "ema_grad2_flip_exit"
@@ -969,3 +975,87 @@ def test_ma1_filter_follows_the_slope_of_the_tick_ma():
     for i, sg in enumerate(res_off["signals"]):
         if sg and d[i] != (1 if sg > 0 else -1):
             assert res["signals"][i] == 0, "سیگنالِ خلاف MA1 باید با فیلتر بسته شود"
+
+
+def _walk_mids(seed, n=600, up_drift=0.25, down_drift=-0.35, flip=0.6):
+    """مسیر mid با روند صعودی و بعد نزولی (برای آزمون قاعده‌های خروجِ زمان‌محور)."""
+    rnd = random.Random(seed)
+    mids = [4000.0]
+    for k in range(n):
+        drift = up_drift if k < n * flip else down_drift
+        mids.append(mids[-1] + drift + rnd.uniform(-0.5, 0.5))
+    return mids
+
+
+_EXIT_BASE = dict(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=0, one_per_leg=False,
+                  gap_abs=0.2, min_gap_abs=0.1, gap_above_avg=False, gap_rising=False, max_dist_abs=0.0)
+
+
+def test_brake_exit_closes_only_when_the_short_term_slope_turns_against_the_trade():
+    """ترمز (BRAKE_EXIT) کامیت مرجع: بستن وقتی شیب `brake_sec` ثانیهٔ اخیر خلاف جهت معامله بگردد."""
+    ticks = _ramp_ticks(_walk_mids(7))
+    bars = sm.build_bars(ticks, 120)
+    rev = sm.tick_reversal(ticks, bars, 120, 60)
+    assert len(rev) == len(bars)
+    assert set(rev) <= {-1, 0, 1}
+    half = len(rev) // 2
+    assert sum(v for v in rev[:half] if v) > 0        # نیمهٔ صعودی: شیب مثبت
+    assert sum(v for v in rev[half + 2:] if v) < 0    # نیمهٔ نزولی: شیب منفی
+    # علّی: بریدن آینده مقدار گذشته را عوض نمی‌کند
+    cut = len(bars) // 2
+    assert sm.tick_reversal(ticks[: cut * 8], bars[:cut], 120, 60) == rev[:cut]
+
+    res = sm.run_scalp(bars, sm.ScalpOpts(exit_modes=("stop", "brake"), brake_sec=60, **_EXIT_BASE),
+                       None, None, rev)
+    hits = [t for t in res["trades"] if t["reason"] == "brake_exit"]
+    assert hits, "با برگشت شیب باید حداقل یک معامله با ترمز بسته شود"
+    for t in hits:  # ترمز فقط در جهت خلاف معامله شلیک می‌کند
+        assert (rev[t["exit_index"]] < 0) if t["side"] == "long" else (rev[t["exit_index"]] > 0)
+    # سوییچ خاموش ⇒ هیچ خروجی با دلیل ترمز
+    off = sm.run_scalp(bars, sm.ScalpOpts(exit_modes=("colour", "stop"), **_EXIT_BASE))
+    assert all(t["reason"] != "brake_exit" for t in off["trades"])
+    # BRAKE در فهرست قاعده‌های واقعی موتور است و سوییچ پنل هم به آن وصل است
+    assert "brake" in sm.EXIT_MODES and "brake" in sm.EXIT_LABELS
+
+
+def test_float_stop_and_time_cap_are_real_switches():
+    """FSTOP (حد ضرر شناور) و TIME_CAP (سقف زمان) باید واقعاً معامله را ببندند."""
+    ticks = _ramp_ticks(_walk_mids(11))
+    bars = sm.build_bars(ticks, 120)
+    base = sm.run_scalp(bars, sm.ScalpOpts(**_EXIT_BASE))
+    assert all(t["reason"] != "float_stop" for t in base["trades"])
+
+    fs = sm.run_scalp(bars, sm.ScalpOpts(fstop_r=0.25, **_EXIT_BASE))
+    hits = [t for t in fs["trades"] if t["reason"] == "float_stop"]
+    assert hits and all(t["r"] <= -0.2 for t in hits)   # همان سطح ۰.۲۵R
+
+    tc = sm.run_scalp(bars, sm.ScalpOpts(max_hold_min=10, **_EXIT_BASE))  # ۱۰ دقیقه = ۵ کندل M2
+    caps = [t for t in tc["trades"] if t["reason"] == "time_cap"]
+    assert caps and all(t["bars"] >= 5 for t in caps)
+
+    # آستانه‌های دلاری خودِ کامیت (−۱۰۰) روی یک لگ ۰.۰۱ لات عملاً هرگز فعال نمی‌شوند
+    usd = sm.run_scalp(bars, sm.ScalpOpts(fstop_usd=100.0, usd_per_price_unit=1.0, **_EXIT_BASE))
+    assert [t["reason"] for t in usd["trades"]] == [t["reason"] for t in base["trades"]]
+
+
+def test_weekend_flatten_closes_on_friday_and_blocks_new_entries():
+    """WEEKEND_FLATTEN کامیت مرجع: جمعه از ۱۶:۰۰ UTC بستن اجباری + ورود ممنوع."""
+    from datetime import datetime, timezone
+
+    start = int(datetime(2026, 7, 3, 14, 0, tzinfo=timezone.utc).timestamp())  # جمعه
+    closes = [4000 + (i % 11) * 0.3 + i * 0.05 for i in range(90)]
+    bars = _bars(closes, start=start)
+    for b in bars:  # ۳ ساعت کندل M2 ⇒ قطعاً از ۱۶:۰۰ UTC می‌گذرد
+        assert b.ts < start + 3 * 3600 + 1
+    res = sm.run_scalp(bars, sm.ScalpOpts(fri_flat_hour=16, **_EXIT_BASE))
+    reasons = {t["reason"] for t in res["trades"]}
+    assert "fri_flat" in reasons
+    for t in res["trades"]:
+        hour = datetime.fromtimestamp(t["entry_ts"], tz=timezone.utc).hour
+        assert hour < 16, "داخل پنجرهٔ بستن جمعه ورود نکرده‌ایم"
+        if t["reason"] == "fri_flat":
+            assert datetime.fromtimestamp(t["exit_ts"], tz=timezone.utc).hour >= 16
+    # خاموش ⇒ ورود در پنجره آزاد است و خروجی با دلیل fri_flat وجود ندارد
+    off = sm.run_scalp(bars, sm.ScalpOpts(**_EXIT_BASE))
+    assert all(t["reason"] != "fri_flat" for t in off["trades"])
+    assert "fri_flat" in sm.BLOCK_KEYS
