@@ -243,3 +243,74 @@ def test_settings_save_rejects_path_traversal_and_missing_files(studio_server, t
     with pytest.raises(urllib.error.HTTPError) as err2:
         _post(base + "/api/settings/load", {"name": "nope.json"})
     assert err2.value.code == 404
+
+
+def test_native_dialog_command_prefers_zenity_then_kdialog(monkeypatch):
+    mod = _load_studio()
+    only = {"zenity": "/usr/bin/zenity"}
+    monkeypatch.setattr(mod.shutil, "which", lambda name: only.get(name))
+    save_cmd, how = mod._dialog_command("save", Path("/home/u/s.json"))
+    assert how == "zenity" and "--save" in save_cmd and "/home/u/s.json" in " ".join(save_cmd)
+    open_cmd, how2 = mod._dialog_command("open", Path("/home/u/s.json"))
+    assert how2 == "zenity" and "--file-filter=JSON | *.json" in open_cmd
+
+    monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/kdialog" if name == "kdialog" else None)
+    save_cmd2, how3 = mod._dialog_command("save", Path("/home/u/s.json"))
+    assert how3 == "kdialog" and save_cmd2[:2] == ["kdialog", "--getsavefilename"]
+    open_cmd2, how4 = mod._dialog_command("open", Path("/home/u/s.json"))
+    assert how4 == "kdialog" and open_cmd2[1] == "--getopenfilename"
+
+    monkeypatch.setattr(mod.shutil, "which", lambda name: None)
+    monkeypatch.setitem(mod.sys.modules, "tkinter", None)  # Tk نصب نیست
+    assert mod._dialog_command("save", Path("/home/u/s.json")) == (None, "none")
+
+
+def test_dialog_is_not_attempted_without_a_gui(monkeypatch):
+    mod = _load_studio()
+    for var in ("DISPLAY", "WAYLAND_DISPLAY", "CANDLE_DIALOG"):
+        monkeypatch.delenv(var, raising=False)
+    if mod.sys.platform in ("win32", "darwin"):
+        pytest.skip("desktop platform opens its own dialog")
+    out = mod._native_file_dialog("save", Path("/tmp/x.json"))
+    assert out["ok"] is False and out["error"] == "no-dialog"
+
+
+def test_save_dialog_writes_the_exact_file_the_window_picked(studio_server, tmp_path, monkeypatch):
+    mod, base = studio_server
+    mod.State.settings_dir = tmp_path / "settings"
+    picked = tmp_path / "Desktop" / "my-settings.json"
+    monkeypatch.setattr(mod, "_native_file_dialog",
+                        lambda kind, suggested: {"ok": True, "how": "zenity", "path": str(picked)})
+    status, res = _post(base + "/api/settings/save-dialog",
+                        {"settings": {"engine": "scalp", "scalp": {"tick_ma2_n": 2500}}})
+    assert status == 200 and res["ok"] and res["how"] == "zenity"
+    assert Path(res["path"]) == picked and picked.is_file()
+    saved = json.loads(picked.read_text(encoding="utf-8"))
+    assert saved["engine"] == "scalp" and saved["scalp"]["tick_ma2_n"] == 2500
+
+    # بدون پسوند json هم اضافه می‌شود
+    monkeypatch.setattr(mod, "_native_file_dialog",
+                        lambda kind, suggested: {"ok": True, "how": "tk", "path": str(tmp_path / "plain")})
+    status2, res2 = _post(base + "/api/settings/save-dialog", {"settings": {"a": 1}})
+    assert status2 == 200 and res2["path"].endswith("plain.json")
+
+
+def test_open_dialog_returns_what_the_user_picked(studio_server, tmp_path, monkeypatch):
+    mod, base = studio_server
+    target = tmp_path / "Documents" / "test2.json"
+    target.parent.mkdir(parents=True)
+    target.write_text(json.dumps({"settings": {"engine": "scalp", "scalp": {"tick_ma1_n": 860}}}),
+                      encoding="utf-8")
+    monkeypatch.setattr(mod, "_native_file_dialog",
+                        lambda kind, suggested: {"ok": True, "how": "zenity", "path": str(target)})
+    status, res = _post(base + "/api/settings/open-dialog", {})
+    assert status == 200 and res["ok"] and res["path"] == str(target)
+    assert res["settings"]["settings"]["scalp"]["tick_ma1_n"] == 860
+
+
+def test_cancelled_dialog_is_reported_as_cancelled_not_as_an_error(studio_server, monkeypatch):
+    mod, base = studio_server
+    monkeypatch.setattr(mod, "_native_file_dialog",
+                        lambda kind, suggested: {"ok": False, "how": "zenity", "cancelled": True})
+    status, res = _post(base + "/api/settings/save-dialog", {"settings": {"a": 1}})
+    assert status == 200 and res["ok"] is False and res["cancelled"] is True

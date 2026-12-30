@@ -308,3 +308,14 @@ def test_save_and_restore_carry_the_scalp_settings():
     for eid in ('id="settingsList"', 'id="settingsLoad"', 'id="settingsRefresh"'):
         assert eid in HTML
     assert "/api/settings/list" in HTML and "/api/settings/load" in HTML
+
+
+def test_save_and_restore_ask_the_server_for_a_real_os_window_first():
+    """پنجرهٔ ذخیره/باز کردن باید اول از سرورِ روی همان رایانه خواسته شود (داخل iframe هم باز می‌شود)."""
+    save = HTML[HTML.index("async function saveSettingsFile()"):HTML.index("$('exportDays')")]
+    assert "/api/settings/save-dialog" in save
+    assert save.index("/api/settings/save-dialog") < save.index("showSaveFilePicker")
+    restore = HTML[HTML.index("$('restoreSettings').onclick"):HTML.index("$('restoreFile').onchange")]
+    assert "/api/settings/open-dialog" in restore
+    assert restore.index("/api/settings/open-dialog") < restore.index("showOpenFilePicker")
+    assert "no-dialog" in save

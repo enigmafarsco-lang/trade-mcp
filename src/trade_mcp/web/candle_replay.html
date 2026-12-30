@@ -1572,6 +1572,20 @@ async function saveSettingsFile(){
   let blob;try{blob=new Blob([JSON.stringify(settingsBundle(),null,2)],{type:'application/json'})}
   catch(e){note('خطا: '+e.message);return}
   const fname=settingsStampName();
+  // ۰) پنجرهٔ واقعیِ سیستم روی همان رایانه‌ای که سرور را اجرا کرده‌ای
+  //    (داخل iframe یا مرورگر بدون File System Access هم باز می‌شود)
+  note('در حال باز کردن پنجرهٔ ذخیره…');
+  let dialogWhy='';
+  try{
+    const r=await fetch('/api/settings/save-dialog',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:fname,settings:settingsBundle()})});
+    const j=await r.json();
+    if(r.ok&&j&&j.ok){note(`✓ در پنجره ذخیره شد: ${j.path}`);try{refreshSettingsList()}catch(e){}return}
+    if(r.ok&&j&&j.cancelled){note('ذخیره لغو شد');return}
+    if(r.ok&&j&&j.error==='no-dialog')
+      dialogWhy=' · پنجرهٔ سیستم روی سرور باز نشد (DISPLAY/WAYLAND خالی است یا zenity/kdialog/Tk نصب نیست)';
+    // no-dialog/no-gui → مسیرهای بعدی
+  }catch(e){/* سرور قدیمی یا بدون دسترسی → بعدی */}
   // ۱) پنجرهٔ ذخیرهٔ سیستم (Chrome/Edge): خودت مسیر و نام را انتخاب می‌کنی
   if(window.showSaveFilePicker){
     try{
@@ -1589,10 +1603,10 @@ async function saveSettingsFile(){
       body:JSON.stringify({name:fname,settings:settingsBundle()})});
     const j=await r.json();
     if(!r.ok)throw Error(j.error||('HTTP '+r.status));
-    note(`✓ ذخیره شد در دیسک: ${j.path}`);try{refreshSettingsList()}catch(e){}return;
+    note(`✓ ذخیره شد در دیسک: ${j.path}${dialogWhy}`);try{refreshSettingsList()}catch(e){}return;
   }catch(e){/* آخرین راه: دانلود مرورگر */}
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;a.click();URL.revokeObjectURL(a.href);
-  note('✓ ذخیره شد در پوشهٔ دانلود مرورگر: '+fname);
+  note('✓ ذخیره شد در پوشهٔ دانلود مرورگر: '+fname+dialogWhy);
 }
 async function refreshSettingsList(){
   const sel=$('settingsList');if(!sel)return;
@@ -1631,6 +1645,14 @@ if($('settingsLoad'))$('settingsLoad').onclick=async()=>{
 };
 setTimeout(()=>{try{refreshSettingsList()}catch(e){}},1500);
 $('restoreSettings').onclick=async()=>{
+  const note=t=>{const el=$('saveNote');if(el)el.textContent=t};
+  note('در حال باز کردن پنجرهٔ فایل…');
+  try{
+    const r=await fetch('/api/settings/open-dialog',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const j=await r.json();
+    if(r.ok&&j&&j.ok){await restoreSettingsFromText(JSON.stringify(j.settings),j.path);return}
+    if(r.ok&&j&&j.cancelled){note('بارگذاری لغو شد');return}
+  }catch(e){/* → پنجرهٔ مرورگر */}
   if(window.showOpenFilePicker){
     try{
       const [h]=await showOpenFilePicker({multiple:false,

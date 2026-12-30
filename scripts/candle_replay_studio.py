@@ -11,6 +11,8 @@ import json
 import math
 import os
 import re
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -532,6 +534,72 @@ class _BasketError(Exception):
         self.message = message
 
 
+# ─── پنجرهٔ بومی فایل برای ذخیره/باز کردن ستینگ ───────────────────────────────
+# مرورگر داخل iframe (یا مرورگری که File System Access ندارد) نمی‌تواند پنجرهٔ فایل باز کند.
+# سرور روی همین رایانهٔ دسکتاپ بالا آمده، پس خودش یک پنجرهٔ واقعی GTK/KDE/Tk باز می‌کند و
+# همان فایل را می‌نویسد یا می‌خواند؛ نتیجه (مسیر کامل) به مرورگر برگردانده می‌شود.
+
+
+def _dialog_env_ok() -> bool:
+    forced = os.environ.get("CANDLE_DIALOG", "").strip().lower()
+    if forced in ("0", "off", "no", "false"):
+        return False
+    if forced in ("1", "on", "yes", "true"):
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY") or sys.platform in ("win32", "darwin"))
+
+
+def _dialog_command(kind: str, suggested: Path) -> tuple[list[str] | None, str]:
+    """فرمانِ پنجرهٔ بومی؛ kind='save' یا 'open'."""
+    title = "ذخیرهٔ ستینگ اسکالپ" if kind == "save" else "باز کردن ستینگ اسکالپ"
+    if shutil.which("zenity"):
+        if kind == "save":
+            return (["zenity", "--file-selection", "--save", "--confirm-overwrite",
+                     f"--title={title}", f"--filename={suggested}"], "zenity")
+        return (["zenity", "--file-selection", f"--title={title}",
+                 f"--filename={suggested.parent}", "--file-filter=JSON | *.json"], "zenity")
+    if shutil.which("kdialog"):
+        if kind == "save":
+            return (["kdialog", "--getsavefilename", str(suggested), "*.json"], "kdialog")
+        return (["kdialog", "--getopenfilename", str(suggested.parent), "*.json"], "kdialog")
+    tk_script = (
+        "import sys\n"
+        "import tkinter as tk\n"
+        "from tkinter import filedialog\n"
+        "root = tk.Tk(); root.withdraw(); root.attributes('-topmost', True)\n"
+        "p = filedialog.%s(%s)\n"
+        "print(p or '')\n"
+    ) % (
+        "asksaveasfilename" if kind == "save" else "askopenfilename",
+        ("initialdir=%r, initialfile=%r, defaultextension='.json', filetypes=[('JSON', '*.json')]"
+         % (str(suggested.parent), suggested.name)) if kind == "save"
+        else ("initialdir=%r, filetypes=[('JSON', '*.json')]" % str(suggested.parent)),
+    )
+    try:
+        import tkinter  # noqa: F401  (فقط برای اینکه بدانیم Tk نصب است)
+    except Exception:
+        return None, "none"
+    return ([sys.executable, "-c", tk_script], "tk")
+
+
+def _native_file_dialog(kind: str, suggested: Path) -> dict:
+    """پنجرهٔ بومی را باز می‌کند و {ok, path|error|cancelled, how} برمی‌گرداند."""
+    if not _dialog_env_ok():
+        return {"ok": False, "how": "no-gui", "error": "no-dialog"}
+    cmd, how = _dialog_command(kind, suggested)
+    if not cmd:
+        return {"ok": False, "how": "none", "error": "no-dialog"}
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"ok": False, "how": how, "error": f"dialog failed: {exc}"}
+    lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+    picked = lines[-1] if lines else ""
+    if proc.returncode != 0 or not picked:
+        return {"ok": False, "how": how, "cancelled": True}
+    return {"ok": True, "how": how, "path": picked}
+
+
 class Handler(BaseHTTPRequestHandler):
     def _basket_context(self, payload: dict) -> dict:
         """Ticks + minute bars for the basket engine, cached per data window.
@@ -675,6 +743,16 @@ class Handler(BaseHTTPRequestHandler):
                 "timeframe": timeframe,
                 "timeframe_seconds": TIMEFRAMES[timeframe],
                 "candles": [bar.payload() for bar in bars],
+            })
+        elif path == "/api/settings/dialog-status":
+            _, tool = _dialog_command("save", Path.home() / "x.json")
+            self._json(200, {
+                "gui": _dialog_env_ok(),
+                "display": os.environ.get("DISPLAY", ""),
+                "wayland": os.environ.get("WAYLAND_DISPLAY", ""),
+                "tool": tool,
+                "forced": os.environ.get("CANDLE_DIALOG", ""),
+                "settings_dir": str((State.settings_dir or (Path.home() / "candle-replay-settings")).resolve()),
             })
         elif path == "/api/settings/list":
             root = (State.settings_dir or (Path.home() / "candle-replay-settings")).resolve()
@@ -1060,6 +1138,46 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {"dir": str(root), "entries": entries, "moved": moved,
                                  "other_dir": str(other), "other_files": other_files,
                                  "indexed_roots": used_roots})
+            elif path.path == "/api/settings/save-dialog":
+                # پنجرهٔ ذخیرهٔ واقعیِ سیستم (همان رایانه‌ای که سرور رویش است) + نوشتن فایل
+                payload = json.loads(raw_body or b"{}")
+                blob = payload.get("settings")
+                if not isinstance(blob, dict):
+                    raise ValueError("settings must be an object")
+                root = (State.settings_dir or (Path.home() / "candle-replay-settings")).resolve()
+                root.mkdir(parents=True, exist_ok=True)
+                default_name = str(payload.get("name") or "").strip() or datetime.now(timezone.utc).strftime(
+                    "candle-settings-%Y-%m-%d-%H%M%S.json")
+                if "/" in default_name or ".." in default_name:
+                    raise ValueError("invalid file name")
+                res = _native_file_dialog("save", root / default_name)
+                if not res.get("ok"):
+                    self._json(200, res)  # no-dialog / cancelled → مرورگر راه دیگری را امتحان می‌کند
+                    return
+                target = Path(res["path"]).expanduser()
+                if target.suffix.lower() != ".json":
+                    target = target.with_suffix(".json")
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(json.dumps(blob, ensure_ascii=False, indent=2), encoding="utf-8")
+                except OSError as exc:
+                    raise ValueError(f"cannot write settings: {exc}") from exc
+                self._json(200, {"ok": True, "how": res["how"], "path": str(target), "name": target.name})
+            elif path.path == "/api/settings/open-dialog":
+                # پنجرهٔ باز کردن فایل واقعی + خواندن همان فایل
+                payload = json.loads(raw_body or b"{}")
+                root = (State.settings_dir or (Path.home() / "candle-replay-settings")).resolve()
+                root.mkdir(parents=True, exist_ok=True)
+                res = _native_file_dialog("open", root)
+                if not res.get("ok"):
+                    self._json(200, res)
+                    return
+                target = Path(res["path"]).expanduser()
+                try:
+                    data = json.loads(target.read_text(encoding="utf-8"))
+                except (OSError, ValueError) as exc:
+                    raise ValueError(f"cannot read settings: {exc}") from exc
+                self._json(200, {"ok": True, "how": res["how"], "path": str(target), "settings": data})
             elif path.path == "/api/settings/load":
                 payload = json.loads(raw_body or b"{}")
                 name = str(payload.get("name") or "").strip()
