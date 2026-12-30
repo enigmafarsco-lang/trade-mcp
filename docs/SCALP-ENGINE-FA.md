@@ -505,3 +505,19 @@ curl -s -X POST -H 'Content-Type: application/json' \
 | ۲$ | ۲۸۷ | ۱٫۶۴$ | ۲٫۲۷$ | ۲٫۵۱$ | ۰٫۶۸ |
 | ۱٫۵$ | ۱۷۴ | ۱٫۳۱$ | ۱٫۷۷$ | ۲٫۰۵$ | ۰٫۵۶ |
 | ۰٫۵×ATR | ۱۲۸ | ۱٫۲۲$ | ۲٫۱۸$ | ۳٫۴۸$ | ۰٫۴۳ |
+
+## بازبینی نقطه‌به‌نقطه: «سیگنال بود ولی معامله نشد»
+
+`run_scalp` حالا برای هر سیگنالی که به معامله تبدیل نشده، یک ردیف `skipped_signals` برمی‌گرداند:
+`{index, ts, side, why, open_trade}` و `why` یکی از این‌هاست:
+`trade_open` (معاملهٔ دیگری باز است — قانون «هم‌زمانی ممنوع»)، `tangled`، `not_armed`،
+`gap_below_thr`، `gap_falling`، `gap_small`، `cut_lines`، `entry_cuts_lines`،
+`far_from_line`، `entry_far_from_line`، `no_close`، `no_pullback`، `leg_done`.
+
+قاعدهٔ ناوردا (تست هم دارد): هر کندلی که `signals[i] ≠ 0` است، یا در `trades` هست یا در
+`skipped_signals` — هیچ سیگنالی بی‌دلیل گم نمی‌شود.
+
+در تب اسکالپ یک دکمهٔ **«دانلود تشخیص (JSON)»** اضافه شد: همهٔ کندل‌های اجرا با
+`ema_fast/ema_slow/atr/gap/gap_smooth/arm_thr/floor/armed/tangled/colour/reason/crosses`،
+لیست `signals`، `skipped_signals` و همهٔ معامله‌ها با فیلدهای کامل. با این فایل می‌شود
+اجرای کاربر را بدون داشتن تیک‌ها بیتبه‌بیت بازتولید و با اعداد خودش مقایسه کرد.

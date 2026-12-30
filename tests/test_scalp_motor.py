@@ -850,3 +850,25 @@ def test_distance_cap_is_measured_on_the_real_entry_price():
     capped = max(abs(bars[t["signal_index"] + 1].open - ef[t["signal_index"]]) for t in r["trades"])
     assert capped <= 1.0 + 1e-9 < max(
         abs(bars[t["signal_index"] + 1].open - loose["ema_fast"][t["signal_index"]]) for t in loose["trades"])
+
+
+def test_every_signal_is_either_a_trade_or_reported_as_skipped():
+    """«سه کندل شرط ورود داشتند ولی معامله زده نشد»: هر سیگنال باید یا معامله شود یا دلیل ردش ثبت شود."""
+    bars = _walk(103)
+    o = sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=0,
+                     one_per_leg=False, gap_abs=0.0, min_gap_abs=0.0,
+                     gap_above_avg=False, gap_rising=False, max_dist_abs=0.0)
+    r = sm.run_scalp(bars, o)
+    assert "skipped_signals" in r
+    used = {t["signal_index"] for t in r["trades"]}
+    sigs = {i for i, v in enumerate(r["signals"]) if v}
+    skipped = {s["index"] for s in r["skipped_signals"]}
+    assert used | skipped == sigs, "هر سیگنال یا معامله شده یا با دلیل رد شده"
+    assert not (used & skipped)
+    for s in r["skipped_signals"]:
+        assert s["why"] and s["side"] in ("long", "short") and s["ts"]
+    # سیگنالی که وسط یک معاملهٔ باز افتاده باید دلیل «معاملهٔ باز» بگیرد
+    open_inside = [s for s in r["skipped_signals"] if s["why"] == "trade_open"]
+    if open_inside:
+        s = open_inside[0]
+        assert any(t["entry_index"] <= s["index"] <= t["exit_index"] for t in r["trades"])

@@ -477,3 +477,13 @@ def test_chart_dates_are_persian_jalali_not_iso_slices():
     assert "(زمان خام)" not in HTML
     # ابزار شمسی واقعاً خروجی درست می‌دهد (با پایتون شبیه‌سازی نشده؛ فقط وجود منطق ارقام فارسی)
     assert "_faNum(" in HTML and "۰۱۲۳۴۵۶۷۸۹" in HTML
+
+
+def test_scalp_diagnostics_can_be_downloaded_as_one_json():
+    """برای بازبینی نقطه‌به‌نقطهٔ اجرای کاربر: همهٔ کندل‌ها + EMA/فاصله/درهم‌تنیدگی/دلیل رد + معامله‌ها."""
+    assert 'id="scDiag"' in HTML and "دانلود تشخیص" in HTML
+    assert "function scDiagDownload(" in HTML and "$sc('scDiag').onclick=scDiagDownload" in HTML
+    for key in ("ema_fast", "ema_slow", "atr", "gap", "gap_smooth", "armed", "tangled",
+                "colour", "signals", "reason", "crosses", "skipped_signals", "trades"):
+        assert key in HTML[HTML.index("function scDiagDownload("):HTML.index("async function scRun(")], key
+    assert 'id="scSkip"' in HTML and "function scSkipText(" in HTML

@@ -788,6 +788,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         ex_short[i] = bool(rx_short[i])
 
     trades: list[dict[str, Any]] = []
+    open_signal: int | None = None   # سیگنالی که معامله‌اش تا آخر داده بسته نشد
     i = 0
     while i < n - 1:
         side = sig[i]
@@ -801,7 +802,8 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         t = _simulate(bars, a[i], side, ent, o, ex_long, ex_short, rx_long, rx_short,
                       use_stop=("stop" in modes), use_target=("target" in modes))
         if t is None:
-            break  # معامله تا آخر داده باز مانده
+            open_signal = i   # معامله تا آخر داده باز مانده
+            break
         t["signal_index"] = i
         t["signal_ts"] = bars[i].ts
         t["colour_at_signal"] = colour[i]
@@ -820,8 +822,29 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         trades.append(t)
         i = t["exit_index"]
 
+    # سیگنال‌هایی که به معامله تبدیل نشدند و دلیلشان (برای بازبینی نقطه‌به‌نقطه)
+    used = {t["signal_index"] for t in trades}
+    in_trade: dict[int, int] = {}
+    for k, t in enumerate(trades):
+        for j in range(t["entry_index"], t["exit_index"] + 1):
+            in_trade.setdefault(j, k)
+    skipped: list[dict[str, Any]] = []
+    for k in range(n):
+        if not sig[k] or k in used:
+            continue
+        if k in in_trade or (open_signal is not None and k > open_signal):
+            why = "trade_open"
+        elif tangled_at[k]:
+            why = "tangled"
+        else:
+            why = block[k] or "no_entry"
+        skipped.append({"index": k, "ts": bars[k].ts,
+                        "side": "long" if sig[k] > 0 else "short", "why": why,
+                        "open_trade": in_trade.get(k)})
+
     return {
         "trades": trades,
+        "skipped_signals": skipped,
         "ema_fast": ef,
         "ema_slow": es,
         "atr": a,
@@ -1259,6 +1282,13 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts,
         "gap": [_r(v) for v in res["gap"]],
         "gap_smooth": [_r(v) for v in res["gap_smooth"]],
         "armed": [bool(v) for v in res["armed"]],
+        "tangled": [bool(v) for v in res["tangled"]],
+        "colour": list(res["colour"]),
+        "atr": [_r(v) for v in res["atr"]],
+        "signals": list(res["signals"]),
+        "arm_thr": [_r(v, 3) for v in res["arm_thr"]],
+        "floor": [_r(v, 3) for v in res["floor"]],
+        "skipped_signals": res.get("skipped_signals") or [],
         "crosses": _crosses(res),
         "reason": [block_code(v) for v in res["block"]],
         "block_keys": BLOCK_KEYS,

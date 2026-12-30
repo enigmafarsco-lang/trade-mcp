@@ -140,8 +140,9 @@ body.scalp-mode #status{display:none!important}
           <div class="group-title" style="margin-top:8px">بازهٔ نمایش کندل</div>
           <label class="field"><span>تعداد کندل نمایش</span><select id="scCount"><option value="300">۳۰۰</option><option value="1000" selected>۱۰۰۰</option><option value="3000">۳۰۰۰</option></select></label>
           <label class="field"><span>موقعیت (۰ ابتدا · ۱۰۰ انتها)</span><input id="scPos" type="range" min="0" max="100" value="100"></label>
-          <div class="row" style="margin-top:10px"><button id="scRun" class="primary" type="button">اجرای موتور و معاملات</button></div>
+          <div class="row" style="margin-top:10px"><button id="scRun" class="primary" type="button">اجرای موتور و معاملات</button><button id="scDiag" type="button" title="همهٔ کندل‌ها با EMA/فاصله/درهم‌تنیدگی/دلیل ورود یا رد + معامله‌ها را در یک فایل JSON ذخیره می‌کند">دانلود تشخیص (JSON)</button></div>
           <div id="scStatus" class="status">—</div>
+          <div id="scSkip"></div>
           <div id="scParams" class="subtle" style="direction:rtl;text-align:right;line-height:1.9;color:#9fb3d1">پارامترهای همین اجرا: —</div>
         </div>
       </div>
@@ -2343,6 +2344,39 @@ async function scTickSync(focus){
   }catch(e){}finally{scTickBusy=false}
 }
 
+function scSkipText(j){
+  const k=(j.chart&&j.chart.skipped_signals)||[];
+  if(!k.length)return '';
+  const by={};k.forEach(x=>{by[x.why]=(by[x.why]||0)+1});
+  const fa={trade_open:'معاملهٔ باز',tangled:'درهم‌تنیده/تقاطع نزدیک',not_armed:'مسلح نشده',
+            gap_below_thr:'فاصله زیر آستانه',gap_falling:'فاصله در حال کم‌شدن',gap_small:'فاصلهٔ کوچک',
+            cut_lines:'کندل خط را قطع کرده',entry_cuts_lines:'کندل ورود خط را قطع می‌کند',
+            far_from_line:'دور از خط',entry_far_from_line:'ورود دور از خط',no_close:'بسته‌شدن در جهت رنگ نیست',
+            no_pullback:'پولبک ندارد',leg_done:'پای تمام‌شده'};
+  const parts=Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([w,c])=>(fa[w]||w)+': '+c);
+  return `سیگنال‌هایی که به معامله تبدیل نشدند: <b>${k.length}</b> — ${parts.join(' · ')}`;
+}
+function scDiagDownload(){
+  if(!SC.data){$sc('scStatus').textContent='اول موتور را اجرا کن، بعد تشخیص را دانلود کن.';return}
+  const d=SC.data;
+  const out={app:'candle-replay-studio',engine:'scalp',exported_at:Math.floor(Date.now()/1000),
+             source:statusData?{files:statusData.source_files,first_ts:statusData.first_ts,last_ts:statusData.last_ts,ticks:statusData.ticks}:null,
+             settings:d.settings,data:d.data,summary:d.summary,block_keys:(d.chart&&d.chart.block_keys)||null,
+             bars:(d.chart&&d.chart.bars)||[],ema_fast:(d.chart&&d.chart.ema_fast)||[],ema_slow:(d.chart&&d.chart.ema_slow)||[],
+             atr:(d.chart&&d.chart.atr)||[],gap:(d.chart&&d.chart.gap)||[],gap_smooth:(d.chart&&d.chart.gap_smooth)||[],
+             arm_thr:(d.chart&&d.chart.arm_thr)||[],floor:(d.chart&&d.chart.floor)||[],
+             armed:(d.chart&&d.chart.armed)||[],tangled:(d.chart&&d.chart.tangled)||[],
+             colour:(d.chart&&d.chart.colour)||[],signals:(d.chart&&d.chart.signals)||[],
+             reason:(d.chart&&d.chart.reason)||[],crosses:(d.chart&&d.chart.crosses)||[],
+             skipped_signals:(d.chart&&d.chart.skipped_signals)||[],
+             trades:(d.chart&&d.chart.trades)||d.trades||[]};
+  const stamp=new Date(),p=n=>String(n).padStart(2,'0');
+  const name=`scalp-diag-${stamp.getFullYear()}-${p(stamp.getMonth()+1)}-${p(stamp.getDate())}-${p(stamp.getHours())}${p(stamp.getMinutes())}.json`;
+  const blob=new Blob([JSON.stringify(out)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
+  $sc('scStatus').textContent='فایل تشخیص ساخته شد: '+name;
+}
 async function scRun(extra){
   if(!sVal('scEnabled')){$sc('scStatus').textContent='موتور اسکالپ خاموش است.';return}
   const btn=$sc('scRun');btn.disabled=true;
@@ -2374,6 +2408,8 @@ async function scRun(extra){
       +' · سقف فاصله '+(S.max_dist_abs>0?S.max_dist_abs+'$':'خاموش')
       +' · یک معامله در هر پای رنگی: '+onOff(S.one_per_leg)
       +' · خروج: '+((S.exit_modes&&S.exit_modes.length)?S.exit_modes.map(EXIT_FA).join(' + '):'—');
+    const sk=$sc('scSkip');
+    if(sk){const tx=scSkipText(j);sk.innerHTML=tx?`<div class="subtle" style="direction:rtl;text-align:right;font-size:12px;line-height:1.9;color:#f0b46a">${tx}</div>`:''}
     scRender(extra);
     scTickSync(SC.sel!=null?j.trades[SC.sel]:null);
     const rng=(j.data&&j.data.from&&j.data.to)?` · دادهٔ اجرا ${tUTC(j.data.from)} → ${tUTC(j.data.to)}`:'';
@@ -2718,6 +2754,7 @@ function bindUI(){
   window.scalpRun=()=>{SC.pos=parseInt($sc('scPos').value,10);return scRun()};  // دکمهٔ «معامله» در حالت اسکالپ همین را صدا می‌زند
   window.scalpInvalidate=scalpInvalidate;  // بارگذاری دادهٔ جدید نتیجهٔ قبلی را پاک و دوباره اجرا می‌کند
   $sc('scRun').onclick=()=>{SC.pos=parseInt($sc('scPos').value,10);scRun()};
+  $sc('scDiag').onclick=scDiagDownload;
   $sc('scPos').onchange=()=>{SC.pos=parseInt($sc('scPos').value,10);scRun()};
   $sc('scCount').onchange=()=>{SC.pos=100;scRun({start:-1})};
   $sc('scSeconds').onchange=()=>{SC.pos=100;scRun({start:-1})};
