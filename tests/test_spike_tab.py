@@ -451,3 +451,13 @@ def test_restore_helper_exists_and_is_used_by_the_open_button():
     assert "async function restoreSettingsFromText(" in HTML
     open_fn = HTML[HTML.index("async function systemDialogOpen()"):HTML.index("async function loadBuildNote()")]
     assert "restoreSettingsFromText(JSON.stringify(j.settings),j.path)" in open_fn
+
+
+def test_panel_has_the_target_and_real_colour_exit_switches():
+    for eid in ('id="scExitTarget"', 'id="scExitColourGap"', 'id="scColorMinAtr"'):
+        assert eid in HTML
+    assert 'id="scExitTarget" type="checkbox" checked' in HTML, "هدف پیش‌فرض روشن بماند"
+    assert "scExitTarget:'target'" in HTML and "scExitColourGap:'colour_gap'" in HTML
+    assert "colour_min_atr:num('scColorMinAtr',0.5)" in HTML
+    assert "put('scColorMinAtr',sc.colour_min_atr)" in HTML
+    assert "هدف R:R خودش سوییچ ۱۶ است" in HTML

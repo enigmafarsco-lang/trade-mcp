@@ -120,7 +120,10 @@ body.scalp-mode #status{display:none!important}
           <label class="field field-chk"><span>۱۱ · تقاطع EMA10 و EMA20 (عملاً با برگشت رنگ یکی است)</span><input id="scExitEmaCross" type="checkbox"></label>
           <label class="field field-chk"><span>۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف زدن خط)</span><input id="scExitEma1Turn" type="checkbox"></label>
           <label class="field field-chk"><span>۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف زدن خط)</span><input id="scExitEma2Turn" type="checkbox"></label>
-          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">۴–۷ و ۱۴–۱۵ روی «نمودارهای MA1/MA2 تیک» حساب می‌شوند — ۵ و ۱۴ خودِ خط MA را می‌سنجند و ۴ و ۱۵ «نمودار گرادیان متوسط» (همان خط سبز با خط‌چین صفر)؛ (پنجرهٔ MA1/MA2 و نقاط گرادیان/میانگیری از ستینگ‌های پایین همین صفحه، بر حسب تیک). ۸–۱۱ روی EMAهای همین نمودار اسکالپ. اگر هیچ سوییچی روشن نباشد فقط هدف (R:R) معامله را می‌بندد.</div>
+          <label class="field field-chk"><span>۱۶ · هدف R:R — بستن با نسبت سود/ریسک بالا (تیک‌خورده = هدف هم یک شرط خروج است؛ برداشتن تیک یعنی هیچ هدفی معامله را نبندد)</span><input id="scExitTarget" type="checkbox" checked></label>
+          <label class="field field-chk"><span>۱۷ · برگشت رنگ «واقعی» — فقط وقتی دو خط از هم جدا باشند (نه بوسهٔ خطوط)</span><input id="scExitColourGap" type="checkbox"></label>
+          <label class="field"><span>حداقل فاصلهٔ دو خط برای سوییچ ۱۷ (× ATR)</span><input id="scColorMinAtr" type="number" min="0" step="0.05" value="0.5"></label>
+          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">۴–۷ و ۱۴–۱۵ روی «نمودارهای MA1/MA2 تیک» حساب می‌شوند — ۵ و ۱۴ خودِ خط MA را می‌سنجند و ۴ و ۱۵ «نمودار گرادیان متوسط» (همان خط سبز با خط‌چین صفر)؛ (پنجرهٔ MA1/MA2 و نقاط گرادیان/میانگیری از ستینگ‌های پایین همین صفحه، بر حسب تیک). ۸–۱۱ روی EMAهای همین نمودار اسکالپ. هدف R:R خودش سوییچ ۱۶ است؛ اگر تیکش را برداری هیچ هدفی معامله را نمی‌بندد (فقط سوییچ‌های تیک‌خورده).</div>
           <label class="field"><span>اسپرد</span><select id="scSpread"><option value="measured" selected>واقعی از تیک</option><option value="flat">ثابت</option></select></label>
           <label class="field"><span>اسپرد ثابت (امتیاز)</span><input id="scFlat" type="number" min="0" step="0.01" value="0.25"></label>
           <label class="field field-chk"><span>مسدودسازی ۲۱:۰۰–۲۲:۳۰ UTC</span><input id="scRoll" type="checkbox" checked></label>
@@ -1551,6 +1554,7 @@ function applyScalpSettings(sc){
   put('scOneLeg',sc.one_per_leg);put('scGapAvg',sc.gap_avg_bars);put('scGapUp',sc.gap_above_avg);
   put('scClear',sc.clear_bars);put('scSl',sc.sl_atr);put('scSlAbs',sc.sl_abs);put('scRr',sc.rr);
   put('scSpread',sc.spread_mode);put('scFlat',sc.flat_spread);put('scRoll',sc.block_rollover);
+  put('scColorMinAtr',sc.colour_min_atr);
   put('maNSpk',sc.tick_ma1_n);put('ctDirNSpk',sc.tick_g1_n);put('gradAvgNSpk',sc.tick_g1_avg_n);
   put('ma2NSpk',sc.tick_ma2_n);put('ctDirN2Spk',sc.tick_g2_n);put('gradAvgN2Spk',sc.tick_g2_avg_n);
   const MODE_ID={colour:'scExitColour',close:'scExitClose',stop:'scExitStop',
@@ -1559,7 +1563,8 @@ function applyScalpSettings(sc){
     ema_grad1_flip:'scExitEmaG1Flip',ema_grad2_flip:'scExitEmaG2Flip',
     ema_grad1_sign:'scExitEmaG1Sign',ema_cross:'scExitEmaCross',
     ema1_turn:'scExitEma1Turn',ema2_turn:'scExitEma2Turn',
-    tick_ma1_turn:'scExitTickM1Turn',tick_ma2_turn:'scExitTickM2Turn'};
+    tick_ma1_turn:'scExitTickM1Turn',tick_ma2_turn:'scExitTickM2Turn',
+    target:'scExitTarget',colour_gap:'scExitColourGap'};
   if(Array.isArray(sc.exit_modes)){
     Object.values(MODE_ID).forEach(id=>{const e2=el(id);if(e2)e2.checked=false});
     sc.exit_modes.forEach(k=>{const e2=el(MODE_ID[k]);if(e2)e2.checked=true});
@@ -2264,17 +2269,20 @@ function settingsPayload(){
     exit_modes:['scExitColour','scExitClose','scExitStop','scExitTickG1Flip','scExitTickG2Flip',
                 'scExitTickG1Sign','scExitTickCross','scExitEmaG1Flip','scExitEmaG2Flip',
                 'scExitEmaG1Sign','scExitEmaCross','scExitEma1Turn','scExitEma2Turn',
-                'scExitTickM1Turn','scExitTickM2Turn']
+                'scExitTickM1Turn','scExitTickM2Turn',
+                'scExitTarget','scExitColourGap']
       .map(id=>[id,({scExitColour:'colour',scExitClose:'close',scExitStop:'stop',
                      scExitTickG1Flip:'tick_grad1_flip',scExitTickG2Flip:'tick_grad2_flip',
                      scExitTickG1Sign:'tick_grad1_sign',scExitTickCross:'tick_ma_cross',
                      scExitEmaG1Flip:'ema_grad1_flip',scExitEmaG2Flip:'ema_grad2_flip',
                      scExitEmaG1Sign:'ema_grad1_sign',scExitEmaCross:'ema_cross',
                      scExitEma1Turn:'ema1_turn',scExitEma2Turn:'ema2_turn',
-                     scExitTickM1Turn:'tick_ma1_turn',scExitTickM2Turn:'tick_ma2_turn'})[id]])
+                     scExitTickM1Turn:'tick_ma1_turn',scExitTickM2Turn:'tick_ma2_turn',
+                     scExitTarget:'target',scExitColourGap:'colour_gap'})[id]])
       .filter(([id])=>Boolean(sVal(id))).map(([,k])=>k),  // فقط سوییچ‌های تیک‌خورده = شرط خروج
     tick_ma1_n:num('maNSpk',20), tick_g1_n:num('ctDirNSpk',4), tick_g1_avg_n:num('gradAvgNSpk',50),
     tick_ma2_n:num('ma2NSpk',1000), tick_g2_n:num('ctDirN2Spk',4), tick_g2_avg_n:num('gradAvgN2Spk',1000),
+    colour_min_atr:num('scColorMinAtr',0.5),
     spread_mode:sVal('scSpread'), flat_spread:num('scFlat',0.25),
     block_rollover:sVal('scRoll'),
     // گرادیان/MA تیک: از همین تب خوانده می‌شود (نمودار تیک در حالت اسکالپ)

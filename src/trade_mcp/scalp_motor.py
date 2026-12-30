@@ -63,6 +63,7 @@ class ScalpOpts:
     sl_abs: float = 0.0  # حد ضرر ثابت به دلار؛ اگر > 0 بر sl_atr اولویت دارد
     rr: float = 2.0
     exit_mode: str = "colour"  # سازگاری با نسخهٔ قبل: "colour" | "ema20" | "none"
+    colour_min_atr: float = 0.5  # برای سوییچ «برگشت رنگ با فاصله»: |EMA10−EMA20| ≥ این × ATR
     # شرط‌های خروج (هر تعداد که روشن باشد، هر کدام اول رخ داد معامله را می‌بندد):
     #   colour           برگشت رنگ (EMA10 از طرف معامله رد شود)
     #   close            بسته‌شدن کندل از EMA20
@@ -225,7 +226,7 @@ def _in_rollover(ts: int) -> bool:
 # ---------------------------------------------------------------- engine
 
 ENTRY_MODES = ("gap_pullback", "pullback", "widen")
-EXIT_MODES = ("colour", "close", "stop",
+EXIT_MODES = ("colour", "colour_gap", "close", "stop", "target",
               "tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross",
               "tick_ma1_turn", "tick_ma2_turn",
               "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross",
@@ -235,7 +236,9 @@ _EXIT_ALIAS = {"grad1_flip": "ema_grad1_flip", "grad2_flip": "ema_grad2_flip",
                "grad1_sign": "ema_grad1_sign", "ma_cross": "ema_cross"}
 TICK_EXITS = ("tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross",
               "tick_ma1_turn", "tick_ma2_turn")
-_LEGACY_EXIT = {"colour": ("colour", "stop"), "ema20": ("close", "stop"), "none": ("stop",)}
+# سازگاری با نسخهٔ قدیمی (وقتی لیست سوییچ‌ها فرستاده نمی‌شود): همان رفتار قبلی، شامل هدف R:R
+_LEGACY_EXIT = {"colour": ("colour", "stop", "target"), "ema20": ("close", "stop", "target"),
+                "none": ("stop", "target")}
 
 
 def exit_modes_of(o: "ScalpOpts") -> tuple[str, ...]:
@@ -248,6 +251,8 @@ def exit_modes_of(o: "ScalpOpts") -> tuple[str, ...]:
 
 EXIT_LABELS = {
     "colour": "برگشت رنگ",
+    "colour_gap": "برگشت رنگ با فاصله (|EMA10−EMA20| ≥ آستانه×ATR)",
+    "target": "هدف R:R (بستن با نسبت سود/ریسک)",
     "close": "بسته‌شدن کندل از EMA20",
     "stop": "حد ضرر",
     "tick_grad1_flip": "برگشت شیب گرادیان متوسط MA1 (تیک)",
@@ -281,7 +286,9 @@ def exit_reason(modes: Sequence[str], side: int, colour: int, ef: float | None, 
                 tm2: Sequence[float | None] | None = None,
                 efs: Sequence[float | None] | None = None,
                 ess: Sequence[float | None] | None = None,
-                te: dict[str, Any] | None = None) -> str:
+                te: dict[str, Any] | None = None,
+                atr: float | None = None,
+                colour_min_atr: float = 0.5) -> str:
     """اولین قاعدهٔ خروجی که در کندل i برای این سمت برقرار است ("" = هیچ).
 
     side=+1 خرید، −1 فروش. a1/a2 = «نمودار گرادیان متوسط» EMA10/EMA20 (مدل EMA).
@@ -291,6 +298,10 @@ def exit_reason(modes: Sequence[str], side: int, colour: int, ef: float | None, 
     long_side = side > 0
     if ef is None or es is None:
         return ""
+    if "colour_gap" in modes and ((colour < 0) if long_side else (colour > 0)):
+        # «برگشت واقعی»: فقط وقتی دو خط از هم جدا شده‌اند (نه بوسهٔ خطوط)
+        if atr and abs(ef - es) >= colour_min_atr * atr:
+            return "colour_gap_exit"
     if "colour" in modes and ((colour < 0) if long_side else (colour > 0)):
         return "colour_exit"
     if "ema_cross" in modes and ((ef < es) if long_side else (ef > es)):
@@ -761,9 +772,11 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         # ---- شرط‌های خروج: اولین قاعده‌ای که در این کندل برقرار شود، دلیل خروج همان معامله است
         if col != 0:
             rx_long[i] = exit_reason(modes, 1, col, ef[i], es[i], b.close, a1, a2, i,
-                                     tg1, tg2, tm1, tm2, ef, es, te)
+                                     tg1, tg2, tm1, tm2, ef, es, te,
+                                     atr=a[i], colour_min_atr=o.colour_min_atr)
             rx_short[i] = exit_reason(modes, -1, col, ef[i], es[i], b.close, a1, a2, i,
-                                      tg1, tg2, tm1, tm2, ef, es, te)
+                                      tg1, tg2, tm1, tm2, ef, es, te,
+                                      atr=a[i], colour_min_atr=o.colour_min_atr)
         ex_long[i] = bool(rx_long[i])
         ex_short[i] = bool(rx_short[i])
 
@@ -779,7 +792,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
             i += 1
             continue
         t = _simulate(bars, a[i], side, ent, o, ex_long, ex_short, rx_long, rx_short,
-                      use_stop=("stop" in modes))
+                      use_stop=("stop" in modes), use_target=("target" in modes))
         if t is None:
             break  # معامله تا آخر داده باز مانده
         t["signal_index"] = i
@@ -820,7 +833,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
 def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: ScalpOpts,
               ex_long: list[bool], ex_short: list[bool],
               rx_long: Sequence[str] | None = None, rx_short: Sequence[str] | None = None,
-              use_stop: bool = True) -> dict[str, Any] | None:
+              use_stop: bool = True, use_target: bool = True) -> dict[str, Any] | None:
     n = len(bars)
     eb = bars[ent]
     sp_e = eb.spread if o.spread_mode == "measured" else o.flat_spread
@@ -852,7 +865,7 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
         if use_stop and hit_sl:  # حد ضرر اول وقتی هر دو در یک کندل
             exit_bid, reason, exit_idx = sl_b, "stop", j
             break
-        if hit_tp:
+        if use_target and hit_tp:
             exit_bid, reason, exit_idx = tp_b, "target", j
             break
         if (side > 0 and ex_long[j]) or (side < 0 and ex_short[j]):
@@ -1030,6 +1043,7 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         gap_above_avg=bool(payload.get("gap_above_avg", d.gap_above_avg)),
         max_dist_abs=num("max_dist_abs", d.max_dist_abs, 0.0, 200.0),
         max_dist_atr=num("max_dist_atr", d.max_dist_atr, 0.0, 20.0),
+        colour_min_atr=num("colour_min_atr", d.colour_min_atr, 0.0, 5.0),
         # پنجره‌های «MA1/MA2 تیک» — همیشه از پنل می‌آمدند ولی اینجا نادیده گرفته می‌شدند،
         # پس قاعده‌های تیک روی ۲۰/۱۰۰۰ اجرا می‌شدند در حالی که نمودار ۸۶۰/۲۵۰۰ می‌کشید.
         tick_ma1_n=int(num("tick_ma1_n", d.tick_ma1_n, 2, 100_000)),

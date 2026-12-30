@@ -638,7 +638,7 @@ def test_the_entry_candle_itself_must_be_clean():
 
 def test_every_exit_rule_is_selectable_and_has_its_own_reason():
     """۱۱ شرط خروج: ۳ قیمتی + ۴ روی MA1/MA2 تیک (نمودارهای جدا) + ۴ روی مدل EMA10/EMA20."""
-    assert set(sm.EXIT_MODES) == {"colour", "close", "stop",
+    assert set(sm.EXIT_MODES) == {"colour", "colour_gap", "target", "close", "stop",
                                   "tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross",
                                   "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross",
                                   "ema1_turn", "ema2_turn", "tick_ma1_turn", "tick_ma2_turn"}
@@ -716,10 +716,10 @@ def test_tick_ma_exits_run_on_the_studio_ma1_ma2_series():
 
 
 def test_stop_is_a_switch_and_several_exits_can_be_combined():
-    off = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "ema_grad1_flip"]}, {})
+    off = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "ema_grad1_flip", "target"]}, {})
     assert off["trades"] and all(t["reason"] != "stop" for t in off["trades"]), \
         "با خاموش‌کردن حد ضرر نباید خروجِ حد ضرر داشته باشیم"
-    on = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "ema_grad1_flip", "stop"],
+    on = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "ema_grad1_flip", "stop", "target"],
                                      "sl_atr": 0.3}, {})
     assert any(t["reason"] == "stop" for t in on["trades"])
     try:
@@ -734,14 +734,14 @@ def test_stop_default_is_wide_so_the_rules_close_the_trade():
     """کاربر: حد ضرر نباید عامل خروج باشد؛ ۵–۶ برابر نویز یعنی ۶×ATR (اندازه‌گیری‌شده)."""
     d = sm.ScalpOpts()
     assert d.sl_atr == 6.0 and d.sl_abs == 0.0
-    res = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "stop"]}, {})
+    res = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "stop", "target"]}, {})
     reasons = [t["reason"] for t in res["trades"]]
     assert reasons and reasons.count("stop") / len(reasons) < 0.10
 
 
 def test_fixed_dollar_stop_overrides_the_atr_stop():
     """حد ضرر ثابت دلاری (sl_abs) بر ضریب ATR اولویت دارد — برای وقتی نویز را می‌دانیم."""
-    res = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "stop"], "sl_abs": 3.0}, {})
+    res = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "stop", "target"], "sl_abs": 3.0}, {})
     assert res["trades"]
     for t in res["trades"]:
         width = abs(t["entry"] - t["sl"])
@@ -749,8 +749,8 @@ def test_fixed_dollar_stop_overrides_the_atr_stop():
 
 
 def test_default_exits_are_colour_plus_stop():
-    assert sm.exit_modes_of(sm.ScalpOpts()) == ("colour", "stop")
-    assert sm.exit_modes_of(sm.ScalpOpts(exit_mode="ema20")) == ("close", "stop")
+    assert sm.exit_modes_of(sm.ScalpOpts()) == ("colour", "stop", "target")
+    assert sm.exit_modes_of(sm.ScalpOpts(exit_mode="ema20")) == ("close", "stop", "target")
 
 
 
@@ -768,3 +768,53 @@ def test_rule_exit_fills_on_the_candle_where_the_rule_fires():
     assert t["reason"] == "colour_exit" and t["bars"] == 1
 
 
+
+
+def test_rr_target_is_a_switch_not_an_implicit_exit():
+    """«هدف» سوییچ ۱۶ است: برداشتن تیکش هیچ معامله‌ای را با هدف نمی‌بندد."""
+    mids = ([3000 + i * 0.6 for i in range(90)] + [3054 - i * 0.6 for i in range(90)]
+            + [3000 + i * 0.6 for i in range(90)])
+    ticks = _ramp_ticks(mids)
+    base = {"count": 300, "tangle_atr": 0, "clear_bars": 1, "gap_abs": 0.1,
+            "min_gap_abs": 0.1, "max_dist_abs": 100, "rr": 2.0}
+    without = sm.run_payload(ticks, {**base, "exit_modes": ["colour"]}, {})
+    assert without["trades"], "بدون هدف هم باید معامله بسته شود (با برگشت رنگ)"
+    assert all(t["reason"] != "target" for t in without["trades"])
+
+    # در سطح معامله: با خاموش بودن سوییچ هدف، رسیدن به TP اثری ندارد
+    bars = [sm.Bar(i * 120, 100, 100.4, 99.6, 100, 0.0) for i in range(5)]
+    bars[2] = sm.Bar(240, 100, 103, 99.5, 102, 0.0)
+    o = sm.ScalpOpts(seconds=120, block_rollover=False, exit_mode="none", sl_atr=1.0, rr=2.0)
+    assert sm._simulate(bars, 1.0, 1, 1, o, [False] * 5, [False] * 5,
+                        use_stop=False, use_target=False) is None
+    hit = sm._simulate(bars, 1.0, 1, 1, o, [False] * 5, [False] * 5,
+                       use_stop=False, use_target=True)
+    assert hit and hit["reason"] == "target" and hit["exit_index"] == 2
+
+
+def test_colour_gap_switch_needs_a_real_separation():
+    """«برگشت رنگ واقعی»: برگشتِ رنگِ چسبیده به هم خروج نمی‌دهد."""
+    ex = sm.exit_reason
+    flat = [None] * 4
+    # فاصلهٔ دو خط ۱.۰ دلار با ATR=۲ → ۰.۵×ATR ⇒ قبول
+    assert ex(["colour_gap"], 1, -1, 101.0, 100.0, 100.5, flat, flat, 2,
+              atr=2.0, colour_min_atr=0.5) == "colour_gap_exit"
+    # فاصلهٔ ۰.۰۵ دلار ⇒ بوسهٔ خطوط، خروج نمی‌دهد
+    assert ex(["colour_gap"], 1, -1, 100.05, 100.0, 100.5, flat, flat, 2,
+              atr=2.0, colour_min_atr=0.5) == ""
+    # همان برگشت با سوییچ سادهٔ رنگ، خروج می‌دهد (تفاوت دو سوییچ)
+    assert ex(["colour"], 1, -1, 100.05, 100.0, 100.5, flat, flat, 2) == "colour_exit"
+    # فروش هم متقارن
+    assert ex(["colour_gap"], -1, 1, 100.0, 101.0, 100.5, flat, flat, 2,
+              atr=2.0, colour_min_atr=0.5) == "colour_gap_exit"
+
+
+def test_colour_gap_threshold_and_validation():
+    o = sm.parse_opts({"exit_modes": ["colour_gap"], "colour_min_atr": 0.75})
+    assert o.colour_min_atr == 0.75 and o.exit_modes == ("colour_gap",)
+    try:
+        sm.parse_opts({"colour_min_atr": 9})
+    except ValueError as exc:
+        assert "colour_min_atr" in str(exc)
+    else:
+        raise AssertionError("colour_min_atr out of range must be rejected")
