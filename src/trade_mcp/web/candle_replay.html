@@ -2190,6 +2190,10 @@ async function scTickSync(focus){
   const mins=Math.max(2,Math.min(240,num('scTickMin',30)));
   const secs=C.timeframe_seconds||120;
   let a,b;
+  // Preserve current zoom span so navigation keeps the user's zoom level
+  const hadView=!!tickView;
+  const savedTimeSpan=hadView?Math.abs(tickView.b-tickView.a):0;
+  const savedPriceSpan=hadView?Math.abs(tickView.hi-tickView.lo):0;
   if(focus&&focus.entry_ts!=null){
     const t0=Math.min(focus.entry_ts,focus.exit_ts||focus.entry_ts);
     const t1=Math.max(focus.entry_ts,focus.exit_ts||focus.entry_ts);
@@ -2211,7 +2215,18 @@ async function scTickSync(focus){
     const pm=$sc('pickMeta');
     if(pm)pm.textContent='نمودار تیک ثانیه · '+Number(j.quote_count||0).toLocaleString('en')+' quote واقعی · '
       +Math.round((b-a)/60)+' دقیقه'+(focus?' · معاملهٔ انتخابی':' · انتهای بازهٔ نمایش');
-    drawSubCharts(pickQuotes);
+    if(!focus&&hadView&&savedTimeSpan>0){
+      // Restore zoom level: same span, centered on new data
+      const center=(a+b)/2;
+      let pLo=Infinity,pHi=-Infinity;
+      for(let i=0;i<pickQuotes.length;i++){const mid=(pickQuotes[i].bid+pickQuotes[i].ask)/2;if(mid<pLo)pLo=mid;if(mid>pHi)pHi=mid}
+      if(!isFinite(pLo)){pLo=0;pHi=1}
+      const pCenter=(pLo+pHi)/2;
+      tickView={a:center-savedTimeSpan/2,b:center+savedTimeSpan/2,lo:pCenter-savedPriceSpan/2,hi:pCenter+savedPriceSpan/2};
+      drawSubCharts(pickQuotes,true);
+    }else{
+      drawSubCharts(pickQuotes);
+    }
   }catch(e){}finally{scTickBusy=false}
 }
 
