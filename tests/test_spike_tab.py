@@ -271,11 +271,13 @@ def test_scalp_mode_hides_the_old_engine_numbers():
     assert "$('summaryStrip')" in js and "اسکالپ ·" in js
 
 def test_scalp_panel_offers_seven_exit_rules():
-    for el in ("scExitColour", "scExitClose", "scExitStop", "scExitGrad1Flip", "scExitGrad2Flip",
-               "scExitGrad1Sign", "scExitMaCross"):
+    for el in ("scExitColour", "scExitClose", "scExitStop",
+               "scExitTickG1Flip", "scExitTickG2Flip", "scExitTickG1Sign", "scExitTickCross",
+               "scExitEmaG1Flip", "scExitEmaG2Flip", "scExitEmaG1Sign", "scExitEmaCross"):
         assert f'id="{el}"' in HTML, el
     payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 3000]
-    assert "exit_modes:" in payload and "grad1_flip" in payload and "ma_cross" in payload
-    assert "return m.length?m:['stop']" in payload  # هیچ سوییچی روشن نباشد ⇒ فقط حد ضرر/هدف
+    assert "exit_modes:[" in payload and "tick_grad1_flip" in payload and "ema_grad1_flip" in payload
+    assert "tick_ma1_n:num('maNSpk',20)" in payload and "tick_ma2_n:num('ma2NSpk',1000)" in payload
+    assert "m.length?m:['stop']" not in payload  # فقط سوییچ‌های تیک‌خورده شرط خروج‌اند
     assert "EXIT_FA" in HTML
 

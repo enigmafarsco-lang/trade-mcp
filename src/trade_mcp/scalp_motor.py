@@ -62,14 +62,26 @@ class ScalpOpts:
     rr: float = 2.0
     exit_mode: str = "colour"  # سازگاری با نسخهٔ قبل: "colour" | "ema20" | "none"
     # شرط‌های خروج (هر تعداد که روشن باشد، هر کدام اول رخ داد معامله را می‌بندد):
-    #   colour         برگشت رنگ (EMA10 از طرف معامله رد شود)
-    #   close          بسته‌شدن کندل از EMA20
-    #   ma_cross       تقاطع MA1 و MA2 (همان EMA10/EMA20)
-    #   grad1_flip     تغییر جهت شیب «نمودار گرادیان متوسط MA1»
-    #   grad1_sign     تغییر علامت (+/−) نمودار گرادیان متوسط MA1 (خلاف جهت معامله)
-    #   grad2_flip     تغییر جهت شیب «نمودار گرادیان متوسط MA2»
-    #   stop           حد ضرر (× ATR)
-    exit_modes: tuple[str, ...] = ()  # خالی = از exit_mode قدیمی خوانده می‌شود
+    #   colour           برگشت رنگ (EMA10 از طرف معامله رد شود)
+    #   close            بسته‌شدن کندل از EMA20
+    #   stop             حد ضرر (× ATR)
+    #   tick_grad1_flip  تغییر جهت شیب «نمودار گرادیان متوسط MA1» (MA تیک)
+    #   tick_grad2_flip  تغییر جهت شیب «نمودار گرادیان متوسط MA2» (MA تیک)
+    #   tick_grad1_sign  تغییر علامت (+/−) گرادیان متوسط MA1 (MA تیک)
+    #   tick_ma_cross    تقاطع MA1 و MA2 (MA تیک)
+    #   ema_grad1_flip   تغییر جهت شیب گرادیان متوسط EMA10 (مدل EMA)
+    #   ema_grad2_flip   تغییر جهت شیب گرادیان متوسط EMA20 (مدل EMA)
+    #   ema_grad1_sign   تغییر علامت (+/−) گرادیان متوسط EMA10 (مدل EMA)
+    #   ema_cross        تقاطع EMA10 و EMA20
+    # None = از exit_mode قدیمی خوانده می‌شود · () = هیچ قاعدهٔ خروجی روشن نیست (فقط هدف)
+    exit_modes: tuple[str, ...] | None = None
+    # MA تیک (همان نمودارهای MA1/MA2 استودیو، بر حسب «تعداد تیک»)
+    tick_ma1_n: int = 20
+    tick_g1_n: int = 4
+    tick_g1_avg_n: int = 50
+    tick_ma2_n: int = 1000
+    tick_g2_n: int = 4
+    tick_g2_avg_n: int = 50
     spread_mode: str = "measured"  # "measured" (اسپرد واقعی تیک) | "flat"
     flat_spread: float = 0.25
     block_rollover: bool = True
@@ -207,58 +219,164 @@ def _in_rollover(ts: int) -> bool:
 # ---------------------------------------------------------------- engine
 
 ENTRY_MODES = ("gap_pullback", "pullback", "widen")
-EXIT_MODES = ("colour", "close", "ma_cross", "grad1_flip", "grad1_sign", "grad2_flip", "stop")
+EXIT_MODES = ("colour", "close", "stop",
+              "tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross",
+              "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross")
+# نام‌های قدیمی = مدل EMA
+_EXIT_ALIAS = {"grad1_flip": "ema_grad1_flip", "grad2_flip": "ema_grad2_flip",
+               "grad1_sign": "ema_grad1_sign", "ma_cross": "ema_cross"}
+TICK_EXITS = ("tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross")
 _LEGACY_EXIT = {"colour": ("colour", "stop"), "ema20": ("close", "stop"), "none": ("stop",)}
 
 
 def exit_modes_of(o: "ScalpOpts") -> tuple[str, ...]:
     """شرط‌های خروجِ فعال. اگر لیست تازه خالی باشد، مقدار قدیمی exit_mode به کار می‌رود."""
-    modes = tuple(m for m in (o.exit_modes or ()) if m in EXIT_MODES)
-    if modes:
-        return modes
-    return _LEGACY_EXIT.get(o.exit_mode, ("colour",))
+    if o.exit_modes is None:
+        return _LEGACY_EXIT.get(o.exit_mode, ("colour",))
+    modes = tuple(_EXIT_ALIAS.get(m, m) for m in o.exit_modes)
+    return tuple(m for m in modes if m in EXIT_MODES)
 
 
 EXIT_LABELS = {
     "colour": "برگشت رنگ",
     "close": "بسته‌شدن کندل از EMA20",
-    "ma_cross": "تقاطع MA1/MA2",
-    "grad1_flip": "برگشت شیب گرادیان متوسط MA1",
-    "grad1_sign": "تغییر علامت گرادیان متوسط MA1",
-    "grad2_flip": "برگشت شیب گرادیان متوسط MA2",
     "stop": "حد ضرر",
+    "tick_grad1_flip": "برگشت شیب گرادیان متوسط MA1 (تیک)",
+    "tick_grad2_flip": "برگشت شیب گرادیان متوسط MA2 (تیک)",
+    "tick_grad1_sign": "تغییر علامت گرادیان متوسط MA1 (تیک)",
+    "tick_ma_cross": "تقاطع MA1/MA2 (تیک)",
+    "ema_grad1_flip": "برگشت شیب گرادیان متوسط EMA10",
+    "ema_grad2_flip": "برگشت شیب گرادیان متوسط EMA20",
+    "ema_grad1_sign": "تغییر علامت گرادیان متوسط EMA10",
+    "ema_cross": "تقاطع EMA10/EMA20",
 }
 
 
+def _turned(arr: Sequence[float | None], i: int, long_side: bool) -> bool:
+    """آیا «نمودار» در کندل i برمی‌گردد؟ (خرید: سقف زده؛ فروش: کف زده)"""
+    if i < 2 or None in (arr[i], arr[i - 1], arr[i - 2]):
+        return False
+    down = arr[i] < arr[i - 1] and arr[i - 1] >= arr[i - 2]
+    up = arr[i] > arr[i - 1] and arr[i - 1] <= arr[i - 2]
+    return down if long_side else up
+
+
 def exit_reason(modes: Sequence[str], side: int, colour: int, ef: float | None, es: float | None,
-                close: float, a1: Sequence[float | None], a2: Sequence[float | None], i: int) -> str:
+                close: float, a1: Sequence[float | None], a2: Sequence[float | None], i: int,
+                tg1: Sequence[float | None] | None = None, tg2: Sequence[float | None] | None = None,
+                tm1: Sequence[float | None] | None = None,
+                tm2: Sequence[float | None] | None = None) -> str:
     """اولین قاعدهٔ خروجی که در کندل i برای این سمت برقرار است ("" = هیچ).
 
-    side=+1 خرید، −1 فروش. a1/a2 = «نمودار گرادیان متوسط» MA1 (EMA سریع) و MA2 (EMA کند) در هر کندل.
-    قاعده‌های گرادیان فقط وقتی خروج می‌دهند که حرکت **خلاف جهت معامله** برگردد.
+    side=+1 خرید، −1 فروش. a1/a2 = «نمودار گرادیان متوسط» EMA10/EMA20 (مدل EMA).
+    tg1/tg2 = «نمودار گرادیان متوسط» MA1/MA2 تیک، tm1/tm2 = خودِ خطوط MA1/MA2 تیک.
+    همهچیز با بستهٔ کندل سنجیده می‌شود و فقط وقتی خروج می‌دهد که حرکت خلاف جهت معامله برگردد.
     """
     long_side = side > 0
     if ef is None or es is None:
         return ""
     if "colour" in modes and ((colour < 0) if long_side else (colour > 0)):
         return "colour_exit"
-    if "ma_cross" in modes and ((ef < es) if long_side else (ef > es)):
-        return "ma_cross_exit"
+    if "ema_cross" in modes and ((ef < es) if long_side else (ef > es)):
+        return "ema_cross_exit"
     if "close" in modes and ((close < es) if long_side else (close > es)):
         return "close_exit"
-    if "grad1_sign" in modes and i >= 1 and a1[i] is not None and a1[i - 1] is not None:
+    if "ema_grad1_sign" in modes and i >= 1 and a1[i] is not None and a1[i - 1] is not None:
         if (a1[i] < 0 <= a1[i - 1]) if long_side else (a1[i] > 0 >= a1[i - 1]):
-            return "grad1_sign_exit"
-    for mode, arr, tag in (("grad1_flip", a1, "grad1_flip_exit"), ("grad2_flip", a2, "grad2_flip_exit")):
-        if mode in modes and i >= 2 and None not in (arr[i], arr[i - 1], arr[i - 2]):
-            turned_down = arr[i] < arr[i - 1] and arr[i - 1] >= arr[i - 2]
-            turned_up = arr[i] > arr[i - 1] and arr[i - 1] <= arr[i - 2]
-            if (turned_down if long_side else turned_up):
-                return tag
+            return "ema_grad1_sign_exit"
+    if "ema_grad1_flip" in modes and _turned(a1, i, long_side):
+        return "ema_grad1_flip_exit"
+    if "ema_grad2_flip" in modes and _turned(a2, i, long_side):
+        return "ema_grad2_flip_exit"
+    if tg1 is not None:
+        if "tick_grad1_sign" in modes and i >= 1 and tg1[i] is not None and tg1[i - 1] is not None:
+            if (tg1[i] < 0 <= tg1[i - 1]) if long_side else (tg1[i] > 0 >= tg1[i - 1]):
+                return "tick_grad1_sign_exit"
+        if "tick_grad1_flip" in modes and _turned(tg1, i, long_side):
+            return "tick_grad1_flip_exit"
+        if "tick_grad2_flip" in modes and tg2 is not None and _turned(tg2, i, long_side):
+            return "tick_grad2_flip_exit"
+        if "tick_ma_cross" in modes and tm1 is not None and tm2 is not None \
+                and tm1[i] is not None and tm2[i] is not None:
+            if (tm1[i] < tm2[i]) if long_side else (tm1[i] > tm2[i]):
+                return "tick_ma_cross_exit"
     return ""
 
 
-def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
+def tick_exit_features(ticks: Sequence[Tick], bars: Sequence[Bar], o: "ScalpOpts") -> dict[str, list[Any]]:
+    """MA1/MA2 تیک (همان نمودارهای استودیو) و «گرادیان متوسط»شان، نمونه‌برداری‌شده در بستهٔ هر کندل.
+
+    MA1 = میانگین متحرک سادهٔ mid روی `tick_ma1_n` تیک؛ گرادیان = MA1[i] − MA1[i−G]؛
+    «گرادیان متوسط» = میانگین همان گرادیان روی `tick_g1_avg_n` تیک (و همین برای MA2).
+    خروجی: آرایه‌های هم‌طول با bars: ma1, ma2, grad1, grad2 (آخرین تیکِ هر کندل).
+    """
+    n = len(ticks)
+    out: dict[str, list[Any]] = {"ma1": [None] * len(bars), "ma2": [None] * len(bars),
+                                 "grad1": [None] * len(bars), "grad2": [None] * len(bars)}
+    if not n or not bars:
+        return out
+    mids = [(t.bid + t.ask) / 2.0 for t in ticks]
+    ts = [t.ts for t in ticks]
+
+    def sma_and_prefix(window: int) -> tuple[list[float | None], list[float]]:
+        """میانگین متحرک ساده + مجموع تجمعی آن (برای میانگین گرادیان در O(1))."""
+        w = max(1, window)
+        vals: list[float | None] = [None] * n
+        pref = [0.0] * (n + 1)
+        run = 0.0
+        acc = 0.0
+        for i, m in enumerate(mids):
+            run += m
+            if i >= w:
+                run -= mids[i - w]
+            if i >= w - 1:
+                vals[i] = run / w
+                acc += vals[i]
+            pref[i + 1] = acc
+        return vals, pref
+
+    def grad_avg(vals: list[float | None], pref: list[float], g: int, w: int) -> list[float | None]:
+        """میانگین متحرکِ (MA[i] − MA[i−g]) روی w تیک، در هر تیک."""
+        g, w = max(1, g), max(1, w)
+        res: list[float | None] = [None] * n
+        for i in range(n):
+            if i - g - w + 1 < 0:
+                continue
+            if vals[i] is None or vals[i - g] is None:
+                continue
+            # میانگین MA روی [i-w+1, i] منهای همان بازه به اندازهٔ g عقب‌تر
+            s_now = pref[i + 1] - pref[i - w + 1] if i + 1 <= n else None
+            j = i - g
+            s_old = pref[j + 1] - pref[j - w + 1] if j - w + 1 >= 0 else None
+            if s_now is None or s_old is None:
+                continue
+            res[i] = (s_now - s_old) / w
+        return res
+
+    ma1, pref1 = sma_and_prefix(o.tick_ma1_n)
+    ma2, pref2 = sma_and_prefix(o.tick_ma2_n)
+    g1 = grad_avg(ma1, pref1, o.tick_g1_n, o.tick_g1_avg_n)
+    g2 = grad_avg(ma2, pref2, o.tick_g2_n, o.tick_g2_avg_n)
+
+    # آخرین تیکِ داخل هر کندل: نمونهٔ وضعیت در «بستهٔ کندل» (نه اولش)
+    step = (bars[1].ts - bars[0].ts) if len(bars) > 1 else 60
+    j = 0
+    for bi, b in enumerate(bars):
+        end = b.ts + step
+        if bi + 1 < len(bars) and bars[bi + 1].ts > b.ts:
+            end = bars[bi + 1].ts
+        while j + 1 < n and ts[j + 1] < end:
+            j += 1
+        if j >= n or ts[j] < b.ts:
+            continue
+        out["ma1"][bi] = _r(ma1[j], 6)
+        out["ma2"][bi] = _r(ma2[j], 6) if ma2[j] is not None else None
+        out["grad1"][bi] = _r(g1[j], 8) if g1[j] is not None else None
+        out["grad2"][bi] = _r(g2[j], 8) if g2[j] is not None else None
+    return out
+
+
+def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]] | None = None) -> dict[str, Any]:
     """شبیه‌ساز کامل قواعد. خروجی: معاملات + آرایه‌های تشخیصی هر کندل."""
     if o.touch_mode not in ("slow", "fast"):
         raise ValueError("touch_mode must be slow or fast")
@@ -266,7 +384,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
         raise ValueError("exit_mode must be colour, ema20 or none")
     modes = exit_modes_of(o)
     for m in (o.exit_modes or ()):
-        if m not in EXIT_MODES:
+        if _EXIT_ALIAS.get(m, m) not in EXIT_MODES:
             raise ValueError(f"exit mode must be one of {', '.join(EXIT_MODES)}")
     if o.entry_mode not in ENTRY_MODES:
         raise ValueError(f"entry_mode must be one of {', '.join(ENTRY_MODES)}")
@@ -306,6 +424,12 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
     g2 = gradient(es, max(1, o.grad_n)) if need_grad else [None] * n
     a1 = rolling(g1, max(1, o.grad_avg_n), "avg") if need_grad else [None] * n
     a2 = rolling(g2, max(1, o.grad_avg_n), "avg") if need_grad else [None] * n
+    # «MA1/MA2 تیک» (نمودارهای جدا) برای شرط‌های خروج تیک: نمونه‌برداری در بستهٔ هر کندل
+    if set(TICK_EXITS) & set(modes) and tick_feat:
+        tg1, tg2 = tick_feat.get("grad1"), tick_feat.get("grad2")
+        tm1, tm2 = tick_feat.get("ma1"), tick_feat.get("ma2")
+    else:
+        tg1 = tg2 = tm1 = tm2 = None
     # کندلی که خط آبی (EMA کند) را قطع نکرده: در روند صعودی کل دامنه‌اش بالای آبی، در نزولی زیر آبی
     clear_above = [False] * n
     clear_below = [False] * n
@@ -498,8 +622,10 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts) -> dict[str, Any]:
                 leg_traded = True
         # ---- شرط‌های خروج: اولین قاعده‌ای که در این کندل برقرار شود، دلیل خروج همان معامله است
         if col != 0:
-            rx_long[i] = exit_reason(modes, 1, col, ef[i], es[i], b.close, a1, a2, i)
-            rx_short[i] = exit_reason(modes, -1, col, ef[i], es[i], b.close, a1, a2, i)
+            rx_long[i] = exit_reason(modes, 1, col, ef[i], es[i], b.close, a1, a2, i,
+                                     tg1, tg2, tm1, tm2)
+            rx_short[i] = exit_reason(modes, -1, col, ef[i], es[i], b.close, a1, a2, i,
+                                      tg1, tg2, tm1, tm2)
         ex_long[i] = bool(rx_long[i])
         ex_short[i] = bool(rx_short[i])
 
@@ -741,7 +867,7 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         sl_atr=num("sl_atr", d.sl_atr, 0.05, 20.0),
         rr=num("rr", d.rr, 0.1, 20.0),
         exit_mode=str(payload.get("exit_mode", d.exit_mode)),
-        exit_modes=_modes_from(payload.get("exit_modes", d.exit_modes)),
+        exit_modes=(None if "exit_modes" not in payload else _modes_from(payload.get("exit_modes"))),
         spread_mode=str(payload.get("spread_mode", d.spread_mode)),
         flat_spread=num("flat_spread", d.flat_spread, 0.0, 50.0),
         block_rollover=bool(payload.get("block_rollover", d.block_rollover)),
@@ -821,10 +947,18 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         _evict(cache)
         cache[bars_key] = build_bars(ticks, opts.seconds)
     bars = cache[bars_key]
+    feat_key = ("tickfeat", id(ticks), opts.tick_ma1_n, opts.tick_g1_n, opts.tick_g1_avg_n,
+                opts.tick_ma2_n, opts.tick_g2_n, opts.tick_g2_avg_n)
+    tick_feat = None
+    if set(TICK_EXITS) & set(exit_modes_of(opts)):
+        if feat_key not in cache:
+            _evict(cache)
+            cache[feat_key] = tick_exit_features(ticks, bars, opts)
+        tick_feat = cache[feat_key]
     run_key = ("run", id(ticks), opts.key())
     if run_key not in cache:
         _evict(cache)
-        res = run_scalp(bars, opts)
+        res = run_scalp(bars, opts, tick_feat)
         ef, es = res["ema_fast"], res["ema_slow"]
         gf = gradient(ef, opts.grad_n)
         gs = gradient(es, opts.grad_n)

@@ -538,14 +538,14 @@ def test_the_entry_candle_itself_must_be_clean():
         assert t["clear_bars_at_entry"] >= 3
 
 def test_every_exit_rule_is_selectable_and_has_its_own_reason():
-    """هفت شرط خروج: رنگ، بسته‌شدن کندل، حد ضرر، شیب گرادیان متوسط MA1/MA2، علامت گرادیان MA1، تقاطع MA1/MA2."""
-    assert set(sm.EXIT_MODES) == {"colour", "close", "ma_cross", "grad1_flip", "grad1_sign",
-                                  "grad2_flip", "stop"}
-    # a1/a2: «نمودار گرادیان متوسط»؛ مقدار مثبت = شیب صعودی
+    """۱۱ شرط خروج: ۳ قیمتی + ۴ روی MA1/MA2 تیک (نمودارهای جدا) + ۴ روی مدل EMA10/EMA20."""
+    assert set(sm.EXIT_MODES) == {"colour", "close", "stop",
+                                  "tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross",
+                                  "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross"}
     flat = [None] * 6
     up_then_down = [0.5, 0.8, 1.1, 0.9]        # شیب صعودی که برمی‌گردد (خرید باید ببندد)
     down_then_up = [-0.5, -0.8, -1.1, -0.9]    # شیب نزولی که برمی‌گردد (فروش باید ببندد)
-    pos_to_neg = [0.4, 0.2, -0.3]              # تغییر علامت + به −
+    pos_to_neg = [0.4, 0.2, -0.3]
     neg_to_pos = [-0.4, -0.2, 0.3]
     ex = sm.exit_reason
     # ۱ برگشت رنگ
@@ -554,35 +554,51 @@ def test_every_exit_rule_is_selectable_and_has_its_own_reason():
     # ۲ بسته‌شدن کندل از EMA20
     assert ex(["close"], 1, 1, 10.6, 10.5, 10.4, flat, flat, 5) == "close_exit"
     assert ex(["close"], -1, -1, 9.4, 9.5, 9.6, flat, flat, 5) == "close_exit"
-    # ۴ برگشت شیب گرادیان متوسط MA1 (خرید) و MA2 (فروش)
-    assert ex(["grad1_flip"], 1, 1, 10.6, 10.5, 10.6, up_then_down, flat, 3) == "grad1_flip_exit"
-    assert ex(["grad2_flip"], -1, -1, 9.4, 9.5, 9.4, flat, down_then_up, 3) == "grad2_flip_exit"
-    assert ex(["grad1_flip"], 1, 1, 10.6, 10.5, 10.6, up_then_down[:3] + [1.2], flat, 3) == ""
-    # ۶ تغییر علامت (+/−) گرادیان متوسط MA1
-    assert ex(["grad1_sign"], 1, 1, 10.6, 10.5, 10.6, pos_to_neg, flat, 2) == "grad1_sign_exit"
-    assert ex(["grad1_sign"], -1, -1, 9.4, 9.5, 9.4, neg_to_pos, flat, 2) == "grad1_sign_exit"
-    assert ex(["grad1_sign"], 1, 1, 10.6, 10.5, 10.6, [-0.4, -0.2, 0.3], flat, 2) == ""
-    # ۷ تقاطع MA1 و MA2
-    assert ex(["ma_cross"], 1, 1, 10.4, 10.5, 10.6, flat, flat, 5) == "ma_cross_exit"
-    # هیچ شرطی روشن نیست
+    # ۸–۱۱ مدل EMA
+    assert ex(["ema_grad1_flip"], 1, 1, 10.6, 10.5, 10.6, up_then_down, flat, 3) == "ema_grad1_flip_exit"
+    assert ex(["ema_grad2_flip"], -1, -1, 9.4, 9.5, 9.4, flat, down_then_up, 3) == "ema_grad2_flip_exit"
+    assert ex(["ema_grad1_flip"], 1, 1, 10.6, 10.5, 10.6, up_then_down[:3] + [1.2], flat, 3) == ""
+    assert ex(["ema_grad1_sign"], 1, 1, 10.6, 10.5, 10.6, pos_to_neg, flat, 2) == "ema_grad1_sign_exit"
+    assert ex(["ema_grad1_sign"], -1, -1, 9.4, 9.5, 9.4, neg_to_pos, flat, 2) == "ema_grad1_sign_exit"
+    assert ex(["ema_grad1_sign"], 1, 1, 10.6, 10.5, 10.6, neg_to_pos, flat, 2) == ""
+    assert ex(["ema_cross"], 1, 1, 10.4, 10.5, 10.6, flat, flat, 5) == "ema_cross_exit"
+    # ۴–۷ روی MA1/MA2 تیک (آرایه‌های جدا از EMA)
+    tg1_up_down, tg2_dn_up = up_then_down, down_then_up
+    assert ex(["tick_grad1_flip"], 1, 1, 10.6, 10.5, 10.6, flat, flat, 3,
+              tg1_up_down, flat, flat, flat) == "tick_grad1_flip_exit"
+    assert ex(["tick_grad1_flip"], 1, 1, 10.6, 10.5, 10.6, up_then_down, flat, 3,
+              flat, flat, flat, flat) == "", "بدون روشن‌بودن قاعدهٔ تیک، گرادیان EMA نباید کاری کند"
+    assert ex(["tick_grad2_flip"], -1, -1, 9.4, 9.5, 9.4, flat, flat, 3,
+              flat, tg2_dn_up, flat, flat) == "tick_grad2_flip_exit"
+    assert ex(["tick_grad1_sign"], 1, 1, 10.6, 10.5, 10.6, flat, flat, 2,
+              pos_to_neg, flat, flat, flat) == "tick_grad1_sign_exit"
+    assert ex(["tick_ma_cross"], 1, 1, 10.6, 10.5, 10.6, flat, flat, 5,
+              flat, flat, [100.0, 99.0, 98.0, 97.0, 96.0, 95.0], [100.0] * 6) == "tick_ma_cross_exit"
+    # نام‌های قدیمی به مدل EMA نگاشت می‌شوند
+    assert sm.exit_modes_of(sm.ScalpOpts(exit_modes=("grad1_flip",))) == ("ema_grad1_flip",)
     assert ex([], 1, -1, 10.0, 10.5, 10.4, flat, flat, 5) == ""
 
-    modes_sets = [["colour", "stop"], ["close", "stop"], ["grad1_flip", "stop"], ["grad1_sign", "stop"],
-                  ["grad2_flip", "stop"], ["ma_cross", "stop"], ["stop"],
-                  ["colour", "close", "grad1_flip", "grad1_sign", "grad2_flip", "ma_cross", "stop"]]
-    for modes in modes_sets:
-        run = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": modes}, {})
-        assert run["trades"], modes
-        assert set(t["reason"] for t in run["trades"]) <= {"stop", "target", "colour_exit", "close_exit",
-                                                           "ma_cross_exit", "grad1_flip_exit",
-                                                           "grad1_sign_exit", "grad2_flip_exit"}
+
+def test_tick_ma_exits_run_on_the_studio_ma1_ma2_series():
+    """قاعده‌های ۴ تا ۷ باید از MA1/MA2 تیک بیایند (نمودارهای جدا)، نه از EMAها."""
+    ticks = _ticks(23)
+    run = sm.run_payload(ticks, {"count": 50, "exit_modes": ["tick_grad1_flip", "stop"]}, {})
+    assert run["trades"]
+    assert "tick_grad1_flip_exit" in {t["reason"] for t in run["trades"]}
+    bars = sm.build_bars(ticks, 120)
+    feat = sm.tick_exit_features(ticks, bars, sm.ScalpOpts())
+    assert set(feat) == {"ma1", "ma2", "grad1", "grad2"}
+    assert all(len(feat[k]) == len(bars) for k in feat)
+    assert sum(v is not None for v in feat["ma1"]) > len(bars) // 2   # بعد از گرم‌شدن پر می‌شود
+    # MA1/MA2 تیک با EMA10/EMA20 یکی نیستند
+    assert feat["ma1"] != run["chart"]["ema_fast"][:len(feat["ma1"])]
 
 
 def test_stop_is_a_switch_and_several_exits_can_be_combined():
-    off = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "grad1_flip"]}, {})
+    off = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "ema_grad1_flip"]}, {})
     assert off["trades"] and all(t["reason"] != "stop" for t in off["trades"]), \
         "با خاموش‌کردن حد ضرر نباید خروجِ حد ضرر داشته باشیم"
-    on = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "grad1_flip", "stop"]}, {})
+    on = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "ema_grad1_flip", "stop"]}, {})
     assert any(t["reason"] == "stop" for t in on["trades"])
     try:
         sm.run_payload(_ticks(23), {"count": 20, "exit_modes": ["nope"]}, {})

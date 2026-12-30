@@ -101,15 +101,21 @@ body.scalp-mode #status{display:none!important}
           <div class="group-title" style="margin-top:8px">حد ضرر · هدف · خروج · اسپرد</div>
           <label class="field"><span>حد ضرر (× ATR)</span><input id="scSl" type="number" min="0.05" step="0.05" value="2.0"></label>
           <label class="field"><span>نسبت سود به ریسک (R:R)</span><input id="scRr" type="number" min="0.1" step="0.1" value="2.0"></label>
-          <div class="group-title" style="margin-top:10px">شرط‌های خروج · هر کدام اول رخ داد، معامله بسته می‌شود (چندتایی)</div>
+          <div class="group-title" style="margin-top:10px">شرط‌های خروج · فقط همان‌هایی که تیک می‌زنی خروج می‌دهند (چندتایی · هرکدام اول رخ داد)</div>
           <label class="field field-chk"><span>۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</span><input id="scExitColour" type="checkbox" checked></label>
           <label class="field field-chk"><span>۲ · بسته‌شدن کندل از EMA20 (آبی)</span><input id="scExitClose" type="checkbox"></label>
-          <label class="field field-chk"><span>۳ · حد ضرر (× ATR — همیشه آخرین سنگر؛ خاموش = بدون حد ضرر)</span><input id="scExitStop" type="checkbox" checked></label>
-          <label class="field field-chk"><span>۴ · تغییر جهت شیب «نمودار گرادیان متوسط MA1» (قرمز)</span><input id="scExitGrad1Flip" type="checkbox"></label>
-          <label class="field field-chk"><span>۵ · تغییر جهت شیب «نمودار گرادیان متوسط MA2» (آبی)</span><input id="scExitGrad2Flip" type="checkbox"></label>
-          <label class="field field-chk"><span>۶ · تغییر علامت (+/−) نمودار گرادیان متوسط MA1 — خلاف جهت معامله</span><input id="scExitGrad1Sign" type="checkbox"></label>
-          <label class="field field-chk"><span>۷ · تقاطع MA1 و MA2 (در این موتور همان EMA10/EMA20 — عملاً با برگشت رنگ یکی است)</span><input id="scExitMaCross" type="checkbox"></label>
-          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">پنجرهٔ MA1/MA2 و متوسط گرادیان از ستینگ‌های پایین همین صفحه خوانده می‌شود (تعداد نقاط گرادیان و تعداد نقاط میان‌گیری). شرط‌های ۴–۶ روی EMAهای همین نمودار اسکالپ حساب می‌شوند و زودتر از برگشت رنگ معامله را می‌بندند.</div>
+          <label class="field field-chk"><span>۳ · حد ضرر (× ATR) — خاموش یعنی بدون حد ضرر</span><input id="scExitStop" type="checkbox" checked></label>
+          <div class="subtle" style="font-size:11px;line-height:1.8;margin:4px 0;color:#8fd7c0">MA1 / MA2 تیک (همان دو نمودار جدای پایین · پنجره بر حسب تعداد تیک):</div>
+          <label class="field field-chk"><span>۴ · برگشت شیب گرادیان متوسط MA1 (تیک)</span><input id="scExitTickG1Flip" type="checkbox"></label>
+          <label class="field field-chk"><span>۵ · برگشت شیب گرادیان متوسط MA2 (تیک)</span><input id="scExitTickG2Flip" type="checkbox"></label>
+          <label class="field field-chk"><span>۶ · تغییر علامت (+/−) گرادیان متوسط MA1 (تیک)</span><input id="scExitTickG1Sign" type="checkbox"></label>
+          <label class="field field-chk"><span>۷ · تقاطع MA1 و MA2 (تیک)</span><input id="scExitTickCross" type="checkbox"></label>
+          <div class="subtle" style="font-size:11px;line-height:1.8;margin:4px 0;color:#f0b27a">مدل EMA10/EMA20 (روی همان کندل‌های اسکالپ):</div>
+          <label class="field field-chk"><span>۸ · برگشت شیب گرادیان متوسط EMA10</span><input id="scExitEmaG1Flip" type="checkbox"></label>
+          <label class="field field-chk"><span>۹ · برگشت شیب گرادیان متوسط EMA20</span><input id="scExitEmaG2Flip" type="checkbox"></label>
+          <label class="field field-chk"><span>۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</span><input id="scExitEmaG1Sign" type="checkbox"></label>
+          <label class="field field-chk"><span>۱۱ · تقاطع EMA10 و EMA20 (عملاً با برگشت رنگ یکی است)</span><input id="scExitEmaCross" type="checkbox"></label>
+          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">۴–۷ روی «نمودارهای MA1/MA2 تیک» حساب می‌شوند (پنجرهٔ MA1/MA2 و نقاط گرادیان/میانگیری از ستینگ‌های پایین همین صفحه، بر حسب تیک). ۸–۱۱ روی EMAهای همین نمودار اسکالپ. اگر هیچ سوییچی روشن نباشد فقط هدف (R:R) معامله را می‌بندد.</div>
           <label class="field"><span>اسپرد</span><select id="scSpread"><option value="measured" selected>واقعی از تیک</option><option value="flat">ثابت</option></select></label>
           <label class="field"><span>اسپرد ثابت (امتیاز)</span><input id="scFlat" type="number" min="0" step="0.01" value="0.25"></label>
           <label class="field field-chk"><span>مسدودسازی ۲۱:۰۰–۲۲:۳۰ UTC</span><input id="scRoll" type="checkbox" checked></label>
@@ -2149,12 +2155,17 @@ function settingsPayload(){
     one_per_leg:Boolean(sVal('scOneLeg')),
     gap_avg_bars:num('scGapAvg',5), gap_above_avg:Boolean(sVal('scGapUp')), gap_rising:false, clear_bars:num('scClear',3),
     sl_atr:num('scSl',2), rr:num('scRr',2), exit_mode:'colour',
-    exit_modes:(()=>{const m=['scExitColour','scExitClose','scExitStop','scExitGrad1Flip','scExitGrad2Flip',
-                'scExitGrad1Sign','scExitMaCross']
-      .map(id=>[id,({scExitColour:'colour',scExitClose:'close',scExitStop:'stop',scExitGrad1Flip:'grad1_flip',
-                      scExitGrad2Flip:'grad2_flip',scExitGrad1Sign:'grad1_sign',scExitMaCross:'ma_cross'})[id]])
-      .filter(([id])=>Boolean(sVal(id))).map(([,k])=>k);
-      return m.length?m:['stop']})(),   // هیچ سوییچی روشن نباشد ⇒ فقط حد ضرر/هدف
+    exit_modes:['scExitColour','scExitClose','scExitStop','scExitTickG1Flip','scExitTickG2Flip',
+                'scExitTickG1Sign','scExitTickCross','scExitEmaG1Flip','scExitEmaG2Flip',
+                'scExitEmaG1Sign','scExitEmaCross']
+      .map(id=>[id,({scExitColour:'colour',scExitClose:'close',scExitStop:'stop',
+                     scExitTickG1Flip:'tick_grad1_flip',scExitTickG2Flip:'tick_grad2_flip',
+                     scExitTickG1Sign:'tick_grad1_sign',scExitTickCross:'tick_ma_cross',
+                     scExitEmaG1Flip:'ema_grad1_flip',scExitEmaG2Flip:'ema_grad2_flip',
+                     scExitEmaG1Sign:'ema_grad1_sign',scExitEmaCross:'ema_cross'})[id]])
+      .filter(([id])=>Boolean(sVal(id))).map(([,k])=>k),  // فقط سوییچ‌های تیک‌خورده = شرط خروج
+    tick_ma1_n:num('maNSpk',20), tick_g1_n:num('ctDirNSpk',4), tick_g1_avg_n:num('gradAvgNSpk',50),
+    tick_ma2_n:num('ma2NSpk',1000), tick_g2_n:num('ctDirN2Spk',4), tick_g2_avg_n:num('gradAvgN2Spk',1000),
     spread_mode:sVal('scSpread'), flat_spread:num('scFlat',0.25),
     block_rollover:sVal('scRoll'),
     // گرادیان/MA تیک: از همین تب خوانده می‌شود (نمودار تیک در حالت اسکالپ)
@@ -2362,12 +2373,16 @@ function scalpOverlay(){
 }
 // هاور روی نمودار کندلی در حالت اسکالپ: اختلاف EMA قرمز و آبی همان کندل زیر خط چین
 const EXIT_FA=k=>({colour:'برگشت رنگ',close:'بسته‌شدن کندل از EMA20',stop:'حد ضرر',target:'هدف',
-  ma_cross:'تقاطع MA1/MA2',grad1_flip:'برگشت شیب گرادیان متوسط MA1',grad1_sign:'تغییر علامت گرادیان MA1',
-  grad2_flip:'برگشت شیب گرادیان متوسط MA2',
-  colour_exit:'برگشت رنگ',close_exit:'بسته‌شدن کندل از EMA20',ma_cross_exit:'تقاطع MA1/MA2',
-  grad1_flip_exit:'برگشت شیب گرادیان متوسط MA1',grad1_sign_exit:'تغییر علامت گرادیان MA1',
-  grad2_flip_exit:'برگشت شیب گرادیان متوسط MA2',stop_exit:'حد ضرر',target_exit:'هدف',
-  rule_exit:'قاعدهٔ خروج'}[k]||k);
+  ema_cross:'تقاطع EMA10/EMA20',ema_grad1_flip:'برگشت شیب گرادیان متوسط EMA10',
+  ema_grad1_sign:'تغییر علامت گرادیان متوسط EMA10',ema_grad2_flip:'برگشت شیب گرادیان متوسط EMA20',
+  tick_ma_cross:'تقاطع MA1/MA2 (تیک)',tick_grad1_flip:'برگشت شیب گرادیان متوسط MA1 (تیک)',
+  tick_grad2_flip:'برگشت شیب گرادیان متوسط MA2 (تیک)',tick_grad1_sign:'تغییر علامت گرادیان MA1 (تیک)',
+  colour_exit:'برگشت رنگ',close_exit:'بسته‌شدن کندل از EMA20',stop_exit:'حد ضرر',target_exit:'هدف',
+  ema_cross_exit:'تقاطع EMA10/EMA20',ema_grad1_flip_exit:'برگشت شیب گرادیان متوسط EMA10',
+  ema_grad1_sign_exit:'تغییر علامت گرادیان متوسط EMA10',ema_grad2_flip_exit:'برگشت شیب گرادیان متوسط EMA20',
+  tick_ma_cross_exit:'تقاطع MA1/MA2 (تیک)',tick_grad1_flip_exit:'برگشت شیب گرادیان متوسط MA1 (تیک)',
+  tick_grad2_flip_exit:'برگشت شیب گرادیان متوسط MA2 (تیک)',
+  tick_grad1_sign_exit:'تغییر علامت گرادیان MA1 (تیک)',rule_exit:'قاعدهٔ خروج'}[k]||k);
 
 function scReasonFa(k){
   return {signal:'همین کندل سیگنال ورود است',not_armed:'فاصلهٔ دو خط به «آن عدد» نرسیده',
@@ -2543,7 +2558,9 @@ function bindUI(){
   ['scGapAbs','scGapAtr','scMinGapAbs','scGapAvg','scGapUp','scClear','scPull','scOneLeg','scMaxDist',
    'scTouch','scEntry','scPb','scEmaFast','scEmaSlow','scSl','scRr','scExit','scSpread','scFlat','scRoll',
    'scTangle','scTangleLb','scMinGap','scCrossLb','scEnabled','scExitColour','scExitClose','scExitStop',
-   'scExitGrad1Flip','scExitGrad2Flip','scExitGrad1Sign','scExitMaCross'].forEach(id=>{
+   'scExitTickG1Flip','scExitTickG2Flip','scExitTickG1Sign','scExitTickCross',
+   'scExitEmaG1Flip','scExitEmaG2Flip','scExitEmaG1Sign','scExitEmaCross',
+   'maNSpk','ctDirNSpk','gradAvgNSpk','ma2NSpk','ctDirN2Spk','gradAvgN2Spk'].forEach(id=>{
     const el=$sc(id);if(el)el.addEventListener('change',scAutoRun)});
   const tickMinEl=$sc('scTickMin');if(tickMinEl)tickMinEl.onchange=()=>scTickSync(SC.sel!=null&&SC.data?SC.data.trades[SC.sel]:null);
   document.querySelectorAll('.tab-btn').forEach(b=>b.addEventListener('click',()=>{
