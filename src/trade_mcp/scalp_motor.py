@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import asdict, dataclass
+from itertools import accumulate
 from datetime import datetime, timezone
 from typing import Any, Sequence
 
@@ -279,7 +280,8 @@ def exit_reason(modes: Sequence[str], side: int, colour: int, ef: float | None, 
                 tm1: Sequence[float | None] | None = None,
                 tm2: Sequence[float | None] | None = None,
                 efs: Sequence[float | None] | None = None,
-                ess: Sequence[float | None] | None = None) -> str:
+                ess: Sequence[float | None] | None = None,
+                te: dict[str, Any] | None = None) -> str:
     """اولین قاعدهٔ خروجی که در کندل i برای این سمت برقرار است ("" = هیچ).
 
     side=+1 خرید، −1 فروش. a1/a2 = «نمودار گرادیان متوسط» EMA10/EMA20 (مدل EMA).
@@ -306,7 +308,24 @@ def exit_reason(modes: Sequence[str], side: int, colour: int, ef: float | None, 
         return "ema1_turn_exit"
     if "ema2_turn" in modes and ess is not None and _turned(ess, i, long_side):
         return "ema2_turn_exit"
-    if tg1 is not None:
+    if te is not None:
+        # قاعده‌های تیک روی «رخدادِ همان کندل»: همان چیزی که در نمودار دیده می‌شود
+        def hit(key: str) -> bool:
+            arr = te.get(key)
+            return bool(arr[i]) if arr is not None and 0 <= i < len(arr) else False
+        if "tick_grad1_sign" in modes and hit("grad1_dn" if long_side else "grad1_up"):
+            return "tick_grad1_sign_exit"
+        if "tick_grad1_flip" in modes and hit("grad1_peak" if long_side else "grad1_trough"):
+            return "tick_grad1_flip_exit"
+        if "tick_grad2_flip" in modes and hit("grad2_peak" if long_side else "grad2_trough"):
+            return "tick_grad2_flip_exit"
+        if "tick_ma_cross" in modes and hit("cross_dn" if long_side else "cross_up"):
+            return "tick_ma_cross_exit"
+        if "tick_ma1_turn" in modes and hit("ma1_peak" if long_side else "ma1_trough"):
+            return "tick_ma1_turn_exit"
+        if "tick_ma2_turn" in modes and hit("ma2_peak" if long_side else "ma2_trough"):
+            return "tick_ma2_turn_exit"
+    elif tg1 is not None:
         if "tick_grad1_sign" in modes and i >= 1 and tg1[i] is not None and tg1[i - 1] is not None:
             if (tg1[i] < 0 <= tg1[i - 1]) if long_side else (tg1[i] > 0 >= tg1[i - 1]):
                 return "tick_grad1_sign_exit"
@@ -326,76 +345,171 @@ def exit_reason(modes: Sequence[str], side: int, colour: int, ef: float | None, 
     return ""
 
 
-def tick_exit_features(ticks: Sequence[Tick], bars: Sequence[Bar], o: "ScalpOpts") -> dict[str, list[Any]]:
-    """MA1/MA2 تیک (همان نمودارهای استودیو) و «گرادیان متوسط»شان، نمونه‌برداری‌شده در بستهٔ هر کندل.
+def _sma_full(mids: Sequence[float], w: int) -> list[float | None]:
+    """میانگین متحرک ساده روی همهٔ تیک‌ها (O(n) با مجموع تجمعی)."""
+    n = len(mids)
+    w = max(1, w)
+    if n == 0:
+        return []
+    c = list(accumulate(mids, initial=0.0))
+    return [None] * (w - 1) + [(c[i + 1] - c[i - w + 1]) / w for i in range(w - 1, n)]
+
+
+def _diff_full(x: Sequence[float | None], g: int) -> list[float | None]:
+    """x[i] − x[i−g] در هر تیک."""
+    n = len(x)
+    g = max(1, g)
+    if g >= n:
+        return [None] * n
+    return [None] * g + [(None if (a is None or b is None) else a - b) for a, b in zip(x[g:], x)]
+
+
+def _roll_full(x: Sequence[float | None], w: int) -> list[float | None]:
+    """میانگین متحرک w مقدار آخر (فقط جایی که حداقل یک مقدار معتبر هست)."""
+    n = len(x)
+    w = max(1, w)
+    if not n:
+        return []
+    vals = [0.0 if v is None else v for v in x]
+    nums = [0 if v is None else 1 for v in x]
+    cv = list(accumulate(vals, initial=0.0))
+    cn = list(accumulate(nums, initial=0))
+    out: list[float | None] = [None] * n
+    for i in range(w - 1, n):
+        k = cn[i + 1] - cn[i - w + 1]
+        if k:
+            out[i] = (cv[i + 1] - cv[i - w + 1]) / k
+    return out
+
+
+def _tick_events(*arrays: Sequence[float | None]) -> tuple[list[list[int]], list[list[int]]]:
+    """سقف/کف محلی و عبور از صفر برای هر آرایه، در **دقت تیک** (نه فقط بستهٔ کندل)."""
+    peaks: list[list[int]] = []
+    troughs: list[list[int]] = []
+    for arr in arrays:
+        pk: list[int] = []
+        tr: list[int] = []
+        prev: float | None = arr[0] if arr else None
+        prev_sgn = 0
+        for i in range(1, len(arr)):
+            cur = arr[i]
+            sgn = 0
+            if cur is not None and prev is not None:
+                d = cur - prev
+                sgn = 1 if d > 0 else (-1 if d < 0 else 0)
+            if sgn and prev_sgn and sgn != prev_sgn:
+                if prev_sgn > 0:
+                    pk.append(i - 1)      # سقف همان تیک قبلی است که صعود تمام شد
+                else:
+                    tr.append(i - 1)
+            if sgn:
+                prev_sgn = sgn
+            prev = cur
+        peaks.append(pk)
+        troughs.append(tr)
+    return peaks, troughs
+
+
+def _zero_crosses(arr: Sequence[float | None]) -> tuple[list[int], list[int]]:
+    """عبور گرادیان از صفر: (مثبت→منفی، منفی→مثبت) در دقت تیک."""
+    dn: list[int] = []
+    up: list[int] = []
+    prev = 0
+    for i, v in enumerate(arr):
+        if v is None or v == 0:
+            continue
+        sgn = 1 if v > 0 else -1
+        if prev and sgn != prev:
+            (dn if sgn < 0 else up).append(i)
+        prev = sgn
+    return dn, up
+
+
+def tick_exit_features(ticks: Sequence[Tick], bars: Sequence[Bar], o: "ScalpOpts") -> dict[str, Any]:
+    """MA1/MA2 تیک (همان نمودارهای استودیو) + «گرادیان متوسط»شان + **رخداد هر کندل**.
 
     MA1 = میانگین متحرک سادهٔ mid روی `tick_ma1_n` تیک؛ گرادیان = MA1[i] − MA1[i−G]؛
     «گرادیان متوسط» = میانگین همان گرادیان روی `tick_g1_avg_n` تیک (و همین برای MA2).
-    خروجی: آرایه‌های هم‌طول با bars: ma1, ma2, grad1, grad2 (آخرین تیکِ هر کندل).
+
+    خروجی:
+      * ma1 / ma2 / grad1 / grad2 — مقدار در **آخرین تیک هر کندل** (برای نمایش و تولتیپ).
+      * events — برای هر کندل، آیا در **داخل همان کندل** سقف/کف خط یا عبور از صفر رخ داده است.
+        تشخیص در دقت تیک انجام می‌شود، پس خروج روی همان کندلی می‌افتد که در نمودار دیده می‌شود
+        (قبلاً فقط بستهٔ کندل نمونه‌برداری می‌شد و رخدادهای داخل کندل گم می‌شدند).
     """
+    ev_keys = ("ma1_peak", "ma1_trough", "ma2_peak", "ma2_trough",
+               "grad1_peak", "grad1_trough", "grad2_peak", "grad2_trough",
+               "cross_dn", "cross_up", "grad1_dn", "grad1_up")
+    out: dict[str, Any] = {"ma1": [None] * len(bars), "ma2": [None] * len(bars),
+                           "grad1": [None] * len(bars), "grad2": [None] * len(bars),
+                           "events": {k: [False] * len(bars) for k in ev_keys}}
     n = len(ticks)
-    out: dict[str, list[Any]] = {"ma1": [None] * len(bars), "ma2": [None] * len(bars),
-                                 "grad1": [None] * len(bars), "grad2": [None] * len(bars)}
     if not n or not bars:
         return out
     mids = [(t.bid + t.ask) / 2.0 for t in ticks]
     ts = [t.ts for t in ticks]
-
-    def sma_and_prefix(window: int) -> tuple[list[float | None], list[float]]:
-        """میانگین متحرک ساده + مجموع تجمعی آن (برای میانگین گرادیان در O(1))."""
-        w = max(1, window)
-        vals: list[float | None] = [None] * n
-        pref = [0.0] * (n + 1)
-        run = 0.0
-        acc = 0.0
-        for i, m in enumerate(mids):
-            run += m
-            if i >= w:
-                run -= mids[i - w]
-            if i >= w - 1:
-                vals[i] = run / w
-                acc += vals[i]
-            pref[i + 1] = acc
-        return vals, pref
-
-    def grad_avg(vals: list[float | None], pref: list[float], g: int, w: int) -> list[float | None]:
-        """میانگین متحرکِ (MA[i] − MA[i−g]) روی w تیک، در هر تیک."""
-        g, w = max(1, g), max(1, w)
-        res: list[float | None] = [None] * n
-        for i in range(n):
-            if i - g - w + 1 < 0:
-                continue
-            if vals[i] is None or vals[i - g] is None:
-                continue
-            # میانگین MA روی [i-w+1, i] منهای همان بازه به اندازهٔ g عقب‌تر
-            s_now = pref[i + 1] - pref[i - w + 1] if i + 1 <= n else None
-            j = i - g
-            s_old = pref[j + 1] - pref[j - w + 1] if j - w + 1 >= 0 else None
-            if s_now is None or s_old is None:
-                continue
-            res[i] = (s_now - s_old) / w
-        return res
-
-    ma1, pref1 = sma_and_prefix(o.tick_ma1_n)
-    ma2, pref2 = sma_and_prefix(o.tick_ma2_n)
-    g1 = grad_avg(ma1, pref1, o.tick_g1_n, o.tick_g1_avg_n)
-    g2 = grad_avg(ma2, pref2, o.tick_g2_n, o.tick_g2_avg_n)
-
-    # آخرین تیکِ داخل هر کندل: نمونهٔ وضعیت در «بستهٔ کندل» (نه اولش)
-    step = (bars[1].ts - bars[0].ts) if len(bars) > 1 else 60
+    ma1 = _sma_full(mids, o.tick_ma1_n)
+    ma2 = _sma_full(mids, o.tick_ma2_n)
+    g1 = _diff_full(ma1, o.tick_g1_n)
+    g2 = _diff_full(ma2, o.tick_g2_n)
+    a1 = _roll_full(g1, o.tick_g1_avg_n)
+    a2 = _roll_full(g2, o.tick_g2_avg_n)
+    (p_ma1, p_ma2, p_a1, p_a2), (t_ma1, t_ma2, t_a1, t_a2) = _tick_events(ma1, ma2, a1, a2)
+    g1dn, g1up = _zero_crosses(a1)
+    # نگاشت تیک → کندل: هر رخداد به کندلی که در آن اتفاق افتاده نسبت داده می‌شود
+    bar_ts = [b.ts for b in bars]
+    nb = len(bars)
+    bar_of = [0] * n
     j = 0
-    for bi, b in enumerate(bars):
-        end = b.ts + step
-        if bi + 1 < len(bars) and bars[bi + 1].ts > b.ts:
-            end = bars[bi + 1].ts
-        while j + 1 < n and ts[j + 1] < end:
+    for i, t in enumerate(ts):
+        while j + 1 < nb and bar_ts[j + 1] <= t:
             j += 1
-        if j >= n or ts[j] < b.ts:
+        bar_of[i] = j
+
+    def mark(key: str, idxs: Sequence[int]) -> None:
+        flags = out["events"][key]
+        for k in idxs:
+            if 0 <= k < n:
+                flags[bar_of[k]] = True
+
+    mark("ma1_peak", p_ma1)
+    mark("ma1_trough", t_ma1)
+    mark("ma2_peak", p_ma2)
+    mark("ma2_trough", t_ma2)
+    mark("grad1_peak", p_a1)
+    mark("grad1_trough", t_a1)
+    mark("grad2_peak", p_a2)
+    mark("grad2_trough", t_a2)
+    mark("grad1_dn", g1dn)
+    mark("grad1_up", g1up)
+
+    # مقدار در بستهٔ هر کندل (آخرین تیک قبل از شروع کندل بعد)
+    step = (bars[1].ts - bars[0].ts) if len(bars) > 1 else 60
+    ends = [bars[i + 1].ts if i + 1 < nb else bars[i].ts + step for i in range(nb)]
+    k = 0
+    for bi in range(nb):
+        end = ends[bi]
+        while k + 1 < n and ts[k + 1] < end:
+            k += 1
+        if k >= n or ts[k] < bars[bi].ts:
             continue
-        out["ma1"][bi] = _r(ma1[j], 6)
-        out["ma2"][bi] = _r(ma2[j], 6) if ma2[j] is not None else None
-        out["grad1"][bi] = _r(g1[j], 8) if g1[j] is not None else None
-        out["grad2"][bi] = _r(g2[j], 8) if g2[j] is not None else None
+        out["ma1"][bi] = _r(ma1[k], 6)
+        out["ma2"][bi] = _r(ma2[k], 6)
+        out["grad1"][bi] = _r(a1[k], 8)
+        out["grad2"][bi] = _r(a2[k], 8)
+    # تقاطع MA1/MA2: تغییر علامت بین دو بستهٔ پشت‌سرهم — همان چیزی که در نمودار پله‌ای دیده می‌شود.
+    # (تشخیص در دقت تیک باعث می‌شد تقاطع‌های ریزِ داخل کندل که تا بستهٔ کندل برمی‌گردند هم خروج بدهند،
+    #  در حالی که روی نمودار هیچ تقاطعی دیده نمی‌شود.)
+    m1b, m2b = out["ma1"], out["ma2"]
+    for bi in range(1, len(bars)):
+        a0, b0, a1v, b1v = m1b[bi - 1], m2b[bi - 1], m1b[bi], m2b[bi]
+        if None in (a0, b0, a1v, b1v):
+            continue
+        d0, d1 = a0 - b0, a1v - b1v
+        if d0 >= 0 and d1 < 0:
+            out["events"]["cross_dn"][bi] = True
+        elif d0 <= 0 and d1 > 0:
+            out["events"]["cross_up"][bi] = True
     return out
 
 
@@ -453,6 +567,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         tm1, tm2 = tick_feat.get("ma1"), tick_feat.get("ma2")
     else:
         tg1 = tg2 = tm1 = tm2 = None
+    te = tick_feat.get("events") if (tick_feat and set(TICK_EXITS) & set(modes)) else None
     # کندلی که خط آبی (EMA کند) را قطع نکرده: در روند صعودی کل دامنه‌اش بالای آبی، در نزولی زیر آبی
     clear_above = [False] * n
     clear_below = [False] * n
@@ -646,9 +761,9 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         # ---- شرط‌های خروج: اولین قاعده‌ای که در این کندل برقرار شود، دلیل خروج همان معامله است
         if col != 0:
             rx_long[i] = exit_reason(modes, 1, col, ef[i], es[i], b.close, a1, a2, i,
-                                     tg1, tg2, tm1, tm2, ef, es)
+                                     tg1, tg2, tm1, tm2, ef, es, te)
             rx_short[i] = exit_reason(modes, -1, col, ef[i], es[i], b.close, a1, a2, i,
-                                      tg1, tg2, tm1, tm2, ef, es)
+                                      tg1, tg2, tm1, tm2, ef, es, te)
         ex_long[i] = bool(rx_long[i])
         ex_short[i] = bool(rx_short[i])
 
@@ -917,6 +1032,14 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         gap_above_avg=bool(payload.get("gap_above_avg", d.gap_above_avg)),
         max_dist_abs=num("max_dist_abs", d.max_dist_abs, 0.0, 200.0),
         max_dist_atr=num("max_dist_atr", d.max_dist_atr, 0.0, 20.0),
+        # پنجره‌های «MA1/MA2 تیک» — همیشه از پنل می‌آمدند ولی اینجا نادیده گرفته می‌شدند،
+        # پس قاعده‌های تیک روی ۲۰/۱۰۰۰ اجرا می‌شدند در حالی که نمودار ۸۶۰/۲۵۰۰ می‌کشید.
+        tick_ma1_n=int(num("tick_ma1_n", d.tick_ma1_n, 2, 100_000)),
+        tick_g1_n=int(num("tick_g1_n", d.tick_g1_n, 1, 10_000)),
+        tick_g1_avg_n=int(num("tick_g1_avg_n", d.tick_g1_avg_n, 1, 100_000)),
+        tick_ma2_n=int(num("tick_ma2_n", d.tick_ma2_n, 2, 200_000)),
+        tick_g2_n=int(num("tick_g2_n", d.tick_g2_n, 1, 10_000)),
+        tick_g2_avg_n=int(num("tick_g2_avg_n", d.tick_g2_avg_n, 1, 100_000)),
     )
 
 
@@ -1061,7 +1184,7 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         "gap_smooth": win(res["gap_smooth"]),
         "armed": [bool(v) for v in res["armed"][start:end]],
         "crosses": [k - start for k in _crosses(res) if start <= k < end],
-        "chart": _full_chart(bars, res, opts),
+        "chart": _full_chart(bars, res, opts, tick_feat),
     }
 
 
@@ -1077,7 +1200,8 @@ def _crosses(res: dict[str, Any]) -> list[int]:
     return out
 
 
-def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts) -> dict[str, Any]:
+def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts,
+                tick_feat: dict[str, Any] | None = None) -> dict[str, Any]:
     """داده‌های کامل برای نمودار کندلی استودیو: همان قالب /api/candles و معاملات با فیلدهای چارت."""
     trades = []
     for t in res["trades"]:
@@ -1114,6 +1238,13 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts) -> di
         "reason": [block_code(v) for v in res["block"]],
         "block_keys": BLOCK_KEYS,
         "trades": trades,
+        # «نمودار MA1/MA2 تیک» و رخدادهای داخل هر کندل — همان چیزی که قاعده‌های خروج تیک می‌بینند
+        "tick_ma1": ([_r(v, 6) for v in tick_feat["ma1"]] if tick_feat else None),
+        "tick_ma2": ([_r(v, 6) for v in tick_feat["ma2"]] if tick_feat else None),
+        "tick_grad1": ([_r(v, 8) for v in tick_feat["grad1"]] if tick_feat else None),
+        "tick_grad2": ([_r(v, 8) for v in tick_feat["grad2"]] if tick_feat else None),
+        "tick_events": ({k: [bool(x) for x in v] for k, v in tick_feat["events"].items()}
+                        if tick_feat else None),
     }
 
 

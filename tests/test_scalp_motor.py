@@ -498,6 +498,101 @@ def _ticks(seed, n=40_000):
     return ticks
 
 
+def _ramp_ticks(mids, *, per_bar=8, step=15.0, start=1_800_000_000.0):
+    """تیک‌های مصنوعی از یک مسیر mid؛ هر کندل ۱۲۰ ثانیه = per_bar تیک."""
+    ticks = []
+    for k, m in enumerate(mids):
+        ticks.append(Tick(ts=start + k * step, bid=m, ask=m + 0.2))
+    return ticks
+
+
+def test_tick_ma_cross_is_an_event_inside_the_bar_not_a_state():
+    """قاعدهٔ «تقاطع MA1/MA2» باید فقط وقتی خروج بدهد که تقاطع **واقعاً در همان کندل** رخ دهد.
+
+    باگ قبلی: شرط فقط «MA1 زیر MA2 باشد» بود (حالت، نه تقاطع)؛ پس هر معامله‌ای که MA1 از قبل
+    زیر MA2 بود، بی‌آنکه هیچ تقاطعی دیده شود بسته می‌شد.
+    """
+    mids = [100.0 + 0.10 * k for k in range(120)] + [112.0 - 0.10 * k for k in range(120)]
+    ticks = _ramp_ticks(mids)
+    bars = sm.build_bars(ticks, 120)
+    o = sm.ScalpOpts(tick_ma1_n=10, tick_ma2_n=40, tick_g1_n=4, tick_g2_n=4,
+                     tick_g1_avg_n=20, tick_g2_avg_n=20, exit_modes=("tick_ma_cross",))
+    f = sm.tick_exit_features(ticks, bars, o)
+    m1, m2, ev = f["ma1"], f["ma2"], f["events"]
+    below = [i for i in range(len(bars)) if m1[i] is not None and m2[i] is not None and m1[i] < m2[i]]
+    crosses = [i for i in range(len(bars)) if ev["cross_dn"][i]]
+    assert crosses, "بعد از سقف، MA1 باید یک بار از بالا به پایین MA2 رد شود"
+    assert len(crosses) == 1
+    assert below, "بعد از تقاطع، MA1 زیر MA2 می‌ماند"
+    # خروج با قاعدهٔ جدید فقط روی همان کندلِ تقاطع
+    late = [i for i in below if not ev["cross_dn"][i]]
+    assert late and all(not ev["cross_dn"][i] for i in late), "«زیر بودن» به‌تنهایی خروج نیست"
+    reason = sm.exit_reason(("tick_ma_cross",), 1, 1, 1.0, 0.9, 100.0,
+                            [None] * len(bars), [None] * len(bars), late[-1],
+                            None, None, m1, m2, None, None, ev)
+    assert reason == ""
+    assert sm.exit_reason(("tick_ma_cross",), 1, 1, 1.0, 0.9, 100.0,
+                          [None] * len(bars), [None] * len(bars), crosses[0],
+                          None, None, m1, m2, None, None, ev) == "tick_ma_cross_exit"
+
+
+def test_tick_events_are_detected_inside_the_bar_not_only_at_its_close():
+    """«یکم عقب‌تر یا جلوتر»: چرخشی که **داخل** کندل رخ می‌دهد و تا بستهٔ کندل برمی‌گردد
+    باید باز هم در همان کندل شمرده شود؛ نمونه‌برداری از بستهٔ کندل آن را گم می‌کرد.
+    """
+    per_bar = 8
+    mids = []
+    for k in range(24):
+        mids.append(100.0 + 0.2 * k)          # صعود تا ۱۰۴٫۶
+    mids.append(104.6)                        # نخستین تیک کندل ۳ = سقف
+    for k in range(1, 40):
+        mids.append(104.6 - 0.5 * k)          # ریزش تند؛ بستهٔ کندل ۳ خیلی پایین‌تر است
+    ticks = _ramp_ticks(mids, per_bar=per_bar)
+    bars = sm.build_bars(ticks, 120)
+    o = sm.ScalpOpts(tick_ma1_n=4, tick_ma2_n=30, tick_g1_n=2, tick_g2_n=2,
+                     tick_g1_avg_n=5, tick_g2_avg_n=5, exit_modes=("tick_ma1_turn",))
+    f = sm.tick_exit_features(ticks, bars, o)
+    peaks = [i for i in range(len(bars)) if f["events"]["ma1_peak"][i]]
+    assert peaks, "چرخش باید دیده شود"
+    assert peaks[0] == 3, peaks      # همان کندلی که سقف داخلش است
+    ma1 = f["ma1"]
+    # سقف واقعی همان خط (روی همهٔ تیک‌ها) در کدام کندل است؟
+    w = 4
+    sma_tick = [None] * w + [sum(mids[i - w + 1:i + 1]) / w for i in range(w - 1, len(mids))]
+    truth = max(range(len(sma_tick)), key=lambda i: sma_tick[i] if sma_tick[i] is not None else -1e9)
+    assert truth // per_bar == peaks[0] == 3
+    # روش قدیمی: سقفِ همین سری اما فقط با نمونه‌های بستهٔ کندل → کندل دیگری
+    sampled = max(range(len(ma1)), key=lambda i: ma1[i] if ma1[i] is not None else -1e9)
+    assert sampled != peaks[0], "نمونه‌برداری بستهٔ کندل این سقف را یک کندل جابه‌جا نشان می‌داد"
+    assert sm.exit_reason(("tick_ma1_turn",), 1, 1, 1.0, 0.9, 100.0,
+                          [None] * len(bars), [None] * len(bars), peaks[0],
+                          None, None, ma1, f["ma2"], None, None,
+                          f["events"]) == "tick_ma1_turn_exit"
+    assert sm.exit_reason(("tick_ma1_turn",), -1, -1, 1.0, 0.9, 100.0,
+                          [None] * len(bars), [None] * len(bars), peaks[0],
+                          None, None, ma1, f["ma2"], None, None,
+                          f["events"]) == ""
+
+
+def test_tick_windows_from_the_panel_reach_the_engine():
+    """پنجره‌های MA1/MA2/گرادیان از پنل باید واقعاً به موتور برسند.
+
+    قبلاً `parse_opts` این کلیدها را نمی‌خواند: نمودار ۸۶۰/۲۵۰۰ می‌کشید ولی قاعده‌های خروج
+    روی ۲۰/۱۰۰۰ اجرا می‌شدند — یعنی خروج‌ها هیچ‌وقت با نمودار یکی نبودند.
+    """
+    o = sm.parse_opts({"tick_ma1_n": 860, "tick_ma2_n": 2500, "tick_g1_n": 7,
+                       "tick_g1_avg_n": 120, "tick_g2_n": 9, "tick_g2_avg_n": 1000})
+    assert (o.tick_ma1_n, o.tick_ma2_n) == (860, 2500)
+    assert (o.tick_g1_n, o.tick_g1_avg_n) == (7, 120)
+    assert (o.tick_g2_n, o.tick_g2_avg_n) == (9, 1000)
+    # و واقعاً در سری اثر می‌گذارد
+    ticks = _ticks(31, n=6_000)
+    bars = sm.build_bars(ticks, 120)
+    a = sm.tick_exit_features(ticks, bars, sm.ScalpOpts(tick_ma1_n=20, tick_ma2_n=1000))
+    b = sm.tick_exit_features(ticks, bars, sm.ScalpOpts(tick_ma1_n=860, tick_ma2_n=2500))
+    assert a["ma1"] != b["ma1"] and a["ma2"] != b["ma2"]
+
+
 def test_the_gap_number_is_enforced_on_the_entry_candle_itself():
     """«آن عدد» باید روی همان کندل ورود سنجیده شود؛ وگرنه پای رنگی که یک بار مسلح شده بود
     تا آخر ورود می‌داد و تغییر آستانه روی تعداد معاملات اثری نداشت."""
@@ -612,8 +707,9 @@ def test_tick_ma_exits_run_on_the_studio_ma1_ma2_series():
     assert "tick_grad1_flip_exit" in {t["reason"] for t in run["trades"]}
     bars = sm.build_bars(ticks, 120)
     feat = sm.tick_exit_features(ticks, bars, sm.ScalpOpts())
-    assert set(feat) == {"ma1", "ma2", "grad1", "grad2"}
-    assert all(len(feat[k]) == len(bars) for k in feat)
+    assert {"ma1", "ma2", "grad1", "grad2", "events"} <= set(feat)
+    assert all(len(feat[k]) == len(bars) for k in ("ma1", "ma2", "grad1", "grad2"))
+    assert all(len(v) == len(bars) for v in feat["events"].values())
     assert sum(v is not None for v in feat["ma1"]) > len(bars) // 2   # بعد از گرم‌شدن پر می‌شود
     # MA1/MA2 تیک با EMA10/EMA20 یکی نیستند
     assert feat["ma1"] != run["chart"]["ema_fast"][:len(feat["ma1"])]

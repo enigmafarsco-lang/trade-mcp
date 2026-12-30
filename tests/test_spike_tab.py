@@ -51,7 +51,10 @@ def test_tick_toolbar_keeps_only_ma1_ma2_and_gradient_average_toggles():
     assert "if($('gradAbsShow'))$('gradAbsShow').checked=s.grad_abs_show===true;" in HTML
     # toggles redraw the tick chart in spike mode (input + onchange listeners)
     assert "'gradAvg2Show'" in HTML
-    assert "['tickLineShow','ma1Show','ma2Show','gradAvg2Show']" in HTML
+    assert "['tickLineShow','ma1Show','ma2Show','gradAvg2Show','tkMa1Show','tkMa2Show']" in HTML
+    # «MA1 تیک / MA2 تیک» جدا از EMA10/EMA20 است تا هیچ‌وقت با خطوط EMA اشتباه نشود
+    assert 'id="tkMa1Show"' in HTML and 'id="tkMa2Show"' in HTML
+    assert "> EMA10</label>" in HTML and "> EMA20</label>" in HTML
     # gradient lines/scales/legends are gated independently per checkbox, so
     # hiding MA1 average gradient does not hide MA2's (and vice versa)
     assert "if((showGa||showGa2)&&gaAx){const yga=gaAx.yga;if(showGa){" in HTML
