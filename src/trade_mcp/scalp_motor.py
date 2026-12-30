@@ -123,6 +123,11 @@ class ScalpOpts:
 
     # «فیلتر H1 / F1»: معامله فقط هم‌جهت با کندل‌های بستهٔ H1
     #   صعودی = close > EMA20(H1) و شیب EMA20 مثبت ؛ نزولی = برعکس ؛ وگرنه خنثی (ورود ممنوع)
+    # «MA1» (خط تیک): معامله فقط هم‌جهت با شیب همین خط
+    ma1_filter: bool = False
+    ma1_n: int = 2000          # پنجرهٔ MA1 روی تیک‌ها (تعداد تیک)
+    ma1_slope_bars: int = 1    # شیب MA1 روی این تعداد کندل M2 سنجیده شود
+
     h1_filter: bool = False
     h1_mode: str = "aligned"   # "aligned": فقط هم‌جهت (فلتر درخواستی کاربر) | "counter": فقط خلاف جهت (F1 اعتبارسنجی‌شدهٔ پروژه)
     h1_ema: int = 20           # EMA روی کندل‌های H1
@@ -531,6 +536,51 @@ def tick_exit_features(ticks: Sequence[Tick], bars: Sequence[Bar], o: "ScalpOpts
     return out
 
 
+def tick_ma_direction(ticks: Sequence[Tick], bars: Sequence[Bar], seconds: int,
+                      n: int, slope_bars: int = 1) -> list[int]:
+    """جهت «MA1» (میانگین متحرک mid روی تیک‌ها با پنجرهٔ n) در بستهٔ هر کندل.
+
+    +1 صعودی، -1 نزولی، 0 ناشناخته. علّی: فقط تیک‌های تا پایان همان کندل، و شیب با
+    مقدار MA1 در `slope_bars` کندل قبل سنجیده می‌شود. با مجموع تجمعی، هر کندل O(1) است.
+    """
+    m = len(ticks)
+    nb = len(bars)
+    if m == 0 or nb == 0:
+        return []
+    pref = [0.0] * (m + 1)
+    acc = 0.0
+    for i, t in enumerate(ticks):
+        acc += 0.5 * (t.bid + t.ask)
+        pref[i + 1] = acc
+
+    def ma_at(end: int) -> float | None:      # end = شمارهٔ تیک بعد از آخرین تیک کندل
+        if end < n or n <= 0:
+            return None
+        return (pref[end] - pref[end - n]) / n
+
+    ends: list[int] = []
+    j = 0
+    for b in bars:
+        stop = b.ts + seconds
+        while j < m and ticks[j].ts < stop:
+            j += 1
+        ends.append(j)
+    vals = [ma_at(e) for e in ends]
+    out: list[int] = []
+    for k in range(nb):
+        cur = vals[k]
+        prev = vals[k - slope_bars] if k >= slope_bars else None
+        if cur is None or prev is None:
+            out.append(0)
+        elif cur > prev:
+            out.append(1)
+        elif cur < prev:
+            out.append(-1)
+        else:
+            out.append(0)
+    return out
+
+
 def h1_direction(bars: Sequence[Bar], ema_n: int = 20, slope_bars: int = 3) -> list[int]:
     """جهت H1 برای هر کندل، فقط از کندل‌های **بستهٔ** H1 (بدون نگاه به آینده).
 
@@ -577,7 +627,8 @@ def h1_direction(bars: Sequence[Bar], ema_n: int = 20, slope_bars: int = 3) -> l
     return dirs
 
 
-def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]] | None = None) -> dict[str, Any]:
+def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]] | None = None,
+              ma1_dir: Sequence[int] | None = None) -> dict[str, Any]:
     """شبیه‌ساز کامل قواعد. خروجی: معاملات + آرایه‌های تشخیصی هر کندل."""
     if o.touch_mode not in ("slow", "fast"):
         raise ValueError("touch_mode must be slow or fast")
@@ -612,6 +663,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
     rx_long = [""] * n                             # دلیل خروج برای معاملهٔ خرید در این کندل ("": نه)
     rx_short = [""] * n                            # دلیل خروج برای معاملهٔ فروش در این کندل
     h1_dir = h1_direction(bars, o.h1_ema, o.h1_slope_bars) if o.h1_filter else [0] * n
+    ma1v = list(ma1_dir) if (o.ma1_filter and ma1_dir is not None) else [0] * n
     arm_thr_at = [None] * n                        # آستانهٔ مسلح‌شدن همان کندل (دلار)
     floor_at = [None] * n                          # کف فاصلهٔ ورود همان کندل (دلار)
     for i in range(n):
@@ -727,6 +779,12 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         if o.retreat_frac > 0 and gap_now < o.retreat_frac * gap_peak:
             tangled = True  # فاصله از اوج پای برگشته (خط‌ها جمع شده‌اند): صبر کن
         # ---- فیلتر H1 (F1): فقط هم‌جهت با کندل‌های بستهٔ H1
+        # ---- فیلتر «MA1»: معامله فقط هم‌جهت با شیب خط MA1 (تیک)
+        ma1_block = ""
+        if o.ma1_filter:
+            if ma1v[i] != col:
+                tangled = True
+                ma1_block = "ma1_counter" if ma1v[i] != 0 else "ma1_neutral"
         h1_block = ""
         if o.h1_filter:
             if o.h1_mode == "counter":
@@ -811,7 +869,9 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
                 if too_far or far_entry:
                     long_pb = short_pb = False
                 # دلیل نبودِ ورود در این کندل (برای بازبینی روی نمودار)
-                if h1_block:
+                if ma1_block:
+                    block[i] = ma1_block
+                elif h1_block:
                     block[i] = h1_block
                 elif not leg_armed:
                     block[i] = "not_armed"
@@ -883,6 +943,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         # فاصلهٔ واقعیِ قیمت ورود از خط قرمز (همان چیزی که روی نمودار دیده می‌شود)
         _d_ent = abs(t["entry"] - ef[i]) if ef[i] is not None else None
         t["h1_dir"] = h1_dir[i]
+        t["ma1_dir"] = ma1v[i]
         t["h1_mode"] = o.h1_mode if o.h1_filter else None
         t["dist_at_entry"] = round(_d_ent, 3) if _d_ent is not None else None
         t["dist_atr_at_entry"] = round(_d_ent / a[i], 3) if (_d_ent is not None and a[i]) else None
@@ -933,6 +994,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         "arm_thr": arm_thr_at,
         "floor": floor_at,
         "h1_dir": h1_dir,
+        "ma1_dir": ma1v,
     }
 
 
@@ -1149,6 +1211,9 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         gap_above_avg=bool(payload.get("gap_above_avg", d.gap_above_avg)),
         max_dist_abs=num("max_dist_abs", d.max_dist_abs, 0.0, 200.0),
         max_dist_atr=num("max_dist_atr", d.max_dist_atr, 0.0, 20.0),
+        ma1_filter=bool(payload.get("ma1_filter", d.ma1_filter)),
+        ma1_n=int(num("ma1_n", d.ma1_n, 2, 200_000)),
+        ma1_slope_bars=int(num("ma1_slope_bars", d.ma1_slope_bars, 1, 100)),
         h1_filter=bool(payload.get("h1_filter", d.h1_filter)),
         h1_mode=str(payload.get("h1_mode", d.h1_mode)),
         h1_ema=int(num("h1_ema", d.h1_ema, 2, 500)),
@@ -1182,6 +1247,8 @@ BLOCK_KEYS: list[str] = [
     "entry_cuts_lines",  # 12 — کندل ورود سایه‌اش خط آبی را قطع می‌کند
     "h1_counter",   # 13 — فیلتر H1: H1 بسته خلاف جهت معامله است
     "h1_neutral",   # 14 — فیلتر H1: H1 خنثی / تاریخچهٔ کافی نیست
+    "ma1_counter",  # 15 — فیلتر MA1: شیب MA1 خلاف جهت معامله است
+    "ma1_neutral",  # 16 — فیلتر MA1: شیب MA1 صفر / تاریخچهٔ کافی نیست
 ]
 _BLOCK_CODE = {k: i for i, k in enumerate(BLOCK_KEYS)}
 
@@ -1229,7 +1296,9 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
     run_key = ("run", id(ticks), opts.key())
     if run_key not in cache:
         _evict(cache)
-        res = run_scalp(bars, opts, tick_feat)
+        _ma1 = (tick_ma_direction(ticks, bars, opts.seconds, opts.ma1_n, opts.ma1_slope_bars)
+                if opts.ma1_filter else None)
+        res = run_scalp(bars, opts, tick_feat, _ma1)
         ef, es = res["ema_fast"], res["ema_slow"]
         gf = gradient(ef, opts.grad_n)
         gs = gradient(es, opts.grad_n)
@@ -1347,6 +1416,7 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts,
             "dist_entry": t.get("dist_at_entry"),
             "dist_atr_entry": t.get("dist_atr_at_entry"),
             "h1_dir": t.get("h1_dir"),
+            "ma1_dir": t.get("ma1_dir"),
             "gap_atr": t.get("gap_atr_at_signal"),
             "bars_from_cross": t.get("bars_from_cross"),
             "clear_bars": t.get("clear_bars_at_signal"),
@@ -1364,6 +1434,7 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts,
         "tangled": [bool(v) for v in res["tangled"]],
         "colour": list(res["colour"]),
         "h1_dir": list(res.get("h1_dir") or []),
+        "ma1_dir": list(res.get("ma1_dir") or []),
         "atr": [_r(v) for v in res["atr"]],
         "signals": list(res["signals"]),
         "arm_thr": [_r(v, 3) for v in res["arm_thr"]],

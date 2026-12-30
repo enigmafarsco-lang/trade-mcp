@@ -499,3 +499,14 @@ def test_h1_filter_switch_exists_in_scalp_panel():
     assert "put('scH1',sc.h1_filter);put('scH1Mode',sc.h1_mode)" in HTML
     # تولتیپ هم وضعیت H1 همان کندل را نشان می‌دهد
     assert "فیلتر H1/F1:" in HTML and "scH1Fa(" in HTML
+
+
+def test_ma1_filter_switch_exists_in_scalp_panel():
+    """سوییچ «فیلتر MA1» + پنجره (۲۰۰۰–۶۰۰۰) + شیب، و توضیح وضعیت MA1 در تولتیپ."""
+    for eid in ('id="scMa1"', 'id="scMa1N"', 'id="scMa1Slope"'):
+        assert eid in HTML, eid
+    assert 'فیلتر <b>MA1</b>' in HTML
+    assert "ma1_filter:Boolean(sVal('scMa1'))" in HTML
+    assert "ma1_n:num('scMa1N',2000)" in HTML
+    assert "put('scMa1',sc.ma1_filter);put('scMa1N',sc.ma1_n)" in HTML
+    assert "فیلتر MA1:" in HTML and "ma1_counter" in HTML

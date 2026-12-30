@@ -939,3 +939,33 @@ def test_h1_counter_mode_allows_neutral_but_blocks_aligned():
     assert len(r_ct["trades"]) >= len(r_al["trades"])
     for t in r_al["trades"]:
         assert t["h1_dir"] == (1 if t["side"] == "long" else -1)
+
+
+def test_ma1_filter_follows_the_slope_of_the_tick_ma():
+    """فیلتر MA1: ورود فقط هم‌جهت با شیب خط MA1 تیک؛ صفر/خلاف = ورود ممنوع (علّی)."""
+    ticks = _ramp_ticks([4000 + i * 0.5 for i in range(400)])
+    bars = sm.build_bars(ticks, 120)
+    d = sm.tick_ma_direction(ticks, bars, 120, n=20, slope_bars=1)
+    assert len(d) == len(bars)
+    assert d[0] == 0                      # پنجرهٔ MA1 هنوز پر نشده
+    assert d[-1] == 1                     # روند صعودی
+    d_dn = sm.tick_ma_direction(_ramp_ticks([4000 - i * 0.5 for i in range(400)]), bars, 120, 20, 1)
+    assert d_dn[-1] == -1
+    # علّی: بریدن آینده مقدار گذشته را عوض نمی‌کند
+    assert sm.tick_ma_direction(ticks[:300], bars[:len(bars) // 2], 120, 20, 1)[-1] == 1
+    base = dict(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=0, one_per_leg=False,
+                gap_abs=0.2, min_gap_abs=0.1, gap_above_avg=False, gap_rising=False, max_dist_abs=0.0)
+    res = sm.run_scalp(bars, sm.ScalpOpts(ma1_filter=True, ma1_n=20, **base), None, d)
+    for t in res["trades"]:
+        assert t["ma1_dir"] == (1 if t["side"] == "long" else -1)
+    # ناوردا: هر جا سیگنال صادر شده، شیب MA1 هم‌جهت بوده است
+    for i, sg in enumerate(res["signals"]):
+        if sg:
+            assert d[i] == (1 if sg > 0 else -1)
+    assert {"ma1_counter", "ma1_neutral"} <= set(sm.BLOCK_KEYS)
+    # و با خاموش‌کردن فیلتر، همان کندل‌های سیگنال آزادند
+    res_off = sm.run_scalp(bars, sm.ScalpOpts(**base), None, None)
+    assert len(res_off["signals"]) == len(res["signals"])
+    for i, sg in enumerate(res_off["signals"]):
+        if sg and d[i] != (1 if sg > 0 else -1):
+            assert res["signals"][i] == 0, "سیگنالِ خلاف MA1 باید با فیلتر بسته شود"

@@ -85,6 +85,9 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span>روش ورود</span><select id="scEntry"><option value="gap_pullback" selected>فاصله + پولبک (قانون تصاویر)</option><option value="pullback">فقط پولبک (نسخهٔ قدیمی)</option><option value="widen">فقط باز شدن فاصله (نسخهٔ قدیمی)</option></select></label>
           <label class="field"><span>لمس پولبک (با قاعدهٔ کندل‌های پاک فقط EMA10 معنا دارد)</span><select id="scTouch"><option value="fast" selected>به EMA10 (سریع · قرمز)</option><option value="slow">به EMA20 (کند · آبی)</option></select></label>
           <label class="field"><span>حداکثر فاصلهٔ بسته‌شدن کندل از خط قرمز (دلار · ۰ = خاموش) — فقط اگر بخواهید ورودهای خیلی دور از خط حذف شوند</span><input id="scMaxDist" type="number" min="0" step="0.1" value="4"></label>
+          <label class="field field-chk"><span>فیلتر <b>MA1</b> (خط تیک) — ورود فقط هم‌جهت با <b>شیب MA1</b>؛ شیب صفر/خلاف = ورود ممنوع</span><input id="scMa1" type="checkbox"></label>
+          <label class="field"><span>پنجرهٔ MA1 (تعداد تیک · ۲۰۰۰–۶۰۰۰)</span><input id="scMa1N" type="number" min="2" max="200000" step="5" value="2000"></label>
+          <label class="field"><span>شیب MA1 روی چند کندل سنجیده شود</span><input id="scMa1Slope" type="number" min="1" max="100" step="1" value="1"></label>
           <label class="field field-chk"><span>فیلتر H1 / F1 · <b>هم‌جهتی با H1</b> — معامله فقط اگر آخرین کندل <b>بستهٔ</b> H1 هم‌جهت باشد (close بالای/زیر EMA20 H1 و شیب EMA20 هم‌جهت)، وگرنه ورود ممنوع (H1 خنثی = ورود ممنوع)</span><input id="scH1" type="checkbox" checked></label>
           <label class="field"><span>جهت مجاز نسبت به H1</span><select id="scH1Mode"><option value="aligned" selected>هم‌جهت با H1 (H1 صعودی ⇒ فقط خرید)</option><option value="counter">خلاف جهت H1 (F1 اعتبارسنجی‌شدهٔ پروژه)</option></select></label>
           <label class="field"><span>EMA فیلتر H1 (کندل H1)</span><input id="scH1Ema" type="number" min="2" max="500" step="1" value="20"></label>
@@ -1563,6 +1566,7 @@ function applyScalpSettings(sc){
   put('scCrossLb',sc.cross_lookback);put('scGapAbs',sc.gap_abs);put('scGapAtr',sc.gap_atr);
   put('scMinGapAbs',sc.min_gap_abs);put('scPull',sc.require_pullback);put('scMaxDist',sc.max_dist_abs);
   put('scH1',sc.h1_filter);put('scH1Mode',sc.h1_mode);put('scH1Ema',sc.h1_ema);put('scH1Slope',sc.h1_slope_bars);
+  put('scMa1',sc.ma1_filter);put('scMa1N',sc.ma1_n);put('scMa1Slope',sc.ma1_slope_bars);
   put('scOneLeg',sc.one_per_leg);put('scGapAvg',sc.gap_avg_bars);put('scGapUp',sc.gap_above_avg);
   put('scClear',sc.clear_bars);put('scSl',sc.sl_atr);put('scSlAbs',sc.sl_abs);put('scRr',sc.rr);
   put('scSpread',sc.spread_mode);put('scFlat',sc.flat_spread);put('scRoll',sc.block_rollover);
@@ -2275,6 +2279,7 @@ function settingsPayload(){
     min_gap_atr:num('scMinGap',0), cross_lookback:num('scCrossLb',0),
     entry_mode:sVal('scEntry'), gap_abs:num('scGapAbs',0.6), gap_atr:num('scGapAtr',0),
     min_gap_abs:num('scMinGapAbs',0.5), require_pullback:Boolean(sVal('scPull')), max_dist_abs:num('scMaxDist',4),
+    ma1_filter:Boolean(sVal('scMa1')), ma1_n:num('scMa1N',2000), ma1_slope_bars:num('scMa1Slope',1),
     h1_filter:Boolean(sVal('scH1')), h1_mode:String(sVal('scH1Mode')||'aligned'), h1_ema:num('scH1Ema',20), h1_slope_bars:num('scH1Slope',3),
     one_per_leg:Boolean(sVal('scOneLeg')),
     gap_avg_bars:num('scGapAvg',5), gap_above_avg:Boolean(sVal('scGapUp')), gap_rising:false, clear_bars:num('scClear',3),
@@ -2413,6 +2418,7 @@ async function scRun(extra){
       +' · کندل پاک '+S.clear_bars+' · پولبک '+onOff(S.require_pullback)
       +' · سقف فاصله '+(S.max_dist_abs>0?S.max_dist_abs+'$':'خاموش')
       +' · فیلتر H1 '+(S.h1_filter?('روشن · '+(S.h1_mode==='counter'?'خلاف جهت':'هم‌جهت')+' · EMA'+S.h1_ema+' شیب '+S.h1_slope_bars):'خاموش')
+      +' · فیلتر MA1 '+(S.ma1_filter?('روشن · پنجره '+S.ma1_n+' تیک · شیب '+S.ma1_slope_bars+' کندل'):'خاموش')
       +' · یک معامله در هر پای رنگی: '+onOff(S.one_per_leg)
       +' · خروج: '+((S.exit_modes&&S.exit_modes.length)?S.exit_modes.map(EXIT_FA).join(' + '):'—');
     const sk=$sc('scSkip');
@@ -2592,7 +2598,9 @@ function scReasonFa(k){
     no_close:'کندل در جهت روند بسته نشده',far_from_line:'کندل از خط قرمز دور است (ورود دیر)',
     entry_cuts_lines:'کندل ورود سایه‌اش خط آبی را قطع می‌کند (باید «کندل پاک» باشد)',
     h1_counter:'فیلتر H1: آخرین کندل بستهٔ H1 خلاف جهت این معامله است',
-    h1_neutral:'فیلتر H1: H1 خنثی است یا تاریخچهٔ H1 کافی نیست'}[k]||(k?'—':'مانعی نبود');
+    h1_neutral:'فیلتر H1: H1 خنثی است یا تاریخچهٔ H1 کافی نیست',
+    ma1_counter:'فیلتر MA1: شیب MA1 خلاف جهت این معامله است',
+    ma1_neutral:'فیلتر MA1: شیب MA1 صفر است یا پنجرهٔ MA1 هنوز پر نشده'}[k]||(k?'—':'مانعی نبود');
 }
 // علت دقیقِ نبودِ ورود در همین کندل، از خود موتور (نه محاسبهٔ دوباره در مرورگر)
 function scH1Fa(v){return v>0?'صعودی (هم‌جهت با خرید)':v<0?'نزولی (هم‌جهت با فروش)':'خنثی (ورود ممنوع)'}
@@ -2666,6 +2674,8 @@ function scalpGapHover(){
   const lines=[
     `EMA10−EMA20 (لحظه‌ای): ${gap.toFixed(3)}   ${up?'قرمز بالای آبی ← خرید':'قرمز زیر آبی ← فروش'}`,
     `فیلتر H1/F1: ${h1On?'روشن':'خاموش'}${h1v==null?'':' · آخرین کندل بستهٔ H1: '+scH1Fa(h1v)}${h1On&&h1v!=null?(h1v===0?' ✗':((h1v>0)===up?' ✓ هم‌جهت':' ✗ خلاف جهت')):''}`,
+    (()=>{const m=(Array.isArray(C.ma1_dir)&&C.ma1_dir[idx]!=null)?C.ma1_dir[idx]:null;const on=!!st.ma1_filter;
+      return `فیلتر MA1: ${on?'روشن (پنجره '+st.ma1_n+')':'خاموش'}${m==null?'':' · شیب MA1: '+(m>0?'صعودی':m<0?'نزولی':'صفر')}${on&&m!=null?(m===0?' ✗':((m>0)===up?' ✓ هم‌جهت':' ✗ خلاف جهت')):''}`})(),
     `آستانهٔ مسلح‌شدن: ${thr>0?'لحظه‌ای ≥ '+thr.toFixed(2)+'$':'خاموش'} · ${armed?'مسلح ✓':'مسلح نشده ✗'}   میانگین ${avgN} کندل: ${avg==null?'—':avg.toFixed(3)}`,
     `لحظه‌ای − میانگین: ${avg==null?'—':(gap-avg>=0?'+':'')+(gap-avg).toFixed(3)}   کف فاصله: ${fl>0?fl.toFixed(2)+'$':'خاموش'}${fl>0?(gap>=fl?' ✓':' ✗'):''}`,
     `کندل پاک پشت‌سرهم (سایه بالای/زیر خط آبی): ${clean}${clearNeed?` (لازم ${clearNeed}${clean>=clearNeed?' ✓':' ✗'})`:''} · کندل بعدی ${nextClean?'پاک ✓':'خط آبی را قطع می‌کند ✗'}   فاصله از خط قرمز: ${dist.toFixed(3)}${maxDist?` (سقف ${maxDist}${dist<=maxDist?' ✓':' ✗'})`:''}`,
@@ -2774,7 +2784,7 @@ function bindUI(){
   // هر تغییر پارامتر ⇒ اجرای خودکار (با تأخیر کوتاه) تا جدول‌ها هیچ‌وقت عقب‌تر از تنظیمات نمانند
   let scDebounce=null;
   const scAutoRun=()=>{clearTimeout(scDebounce);scDebounce=setTimeout(()=>{if(scalpOn())scRun()},400)};
-  ['scH1','scH1Mode','scH1Ema','scH1Slope','scGapAbs','scGapAtr','scMinGapAbs','scGapAvg','scGapUp','scClear','scPull','scOneLeg','scMaxDist',
+  ['scMa1','scMa1N','scMa1Slope','scH1','scH1Mode','scH1Ema','scH1Slope','scGapAbs','scGapAtr','scMinGapAbs','scGapAvg','scGapUp','scClear','scPull','scOneLeg','scMaxDist',
    'scTouch','scEntry','scPb','scEmaFast','scEmaSlow','scSl','scSlAbs','scRr','scExit','scSpread','scFlat','scRoll',
    'scTangle','scTangleLb','scMinGap','scCrossLb','scEnabled','scExitColour','scExitClose','scExitStop','tkMa1Show','tkMa2Show',
    'scExitTickG1Flip','scExitTickG2Flip','scExitTickG1Sign','scExitTickCross',
