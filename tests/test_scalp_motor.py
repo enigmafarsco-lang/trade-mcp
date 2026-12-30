@@ -1228,3 +1228,83 @@ def test_tick_exits_option_defaults_off_and_round_trips():
     assert sm.parse_opts({}).tick_exits is False
     assert sm.parse_opts({"tick_exits": True}).tick_exits is True
     assert sm.parse_opts({"tick_exits": 1}).tick_exits is True
+
+
+# ---------------------------------------------------------------- هزینهٔ اسپرد و هدف‌های هزینه‌محور
+
+def _flat_bars(n=4, px=100.0, spread=0.0, hi=None, lo=None):
+    hi = px + 0.4 if hi is None else hi
+    lo = px - 0.4 if lo is None else lo
+    out = [sm.Bar(i * 120, px, hi, lo, px, spread) for i in range(n)]
+    return out
+
+
+def test_round_trip_spread_is_charged_once_per_trade():
+    """خرید با ask باز می‌شود و با bid بسته می‌شود ⇒ یک اسپرد کامل در هر معامله."""
+    o = sm.ScalpOpts(seconds=120, sl_atr=1.0, rr=50.0, block_rollover=False,
+                     spread_mode="measured", max_hold_min=2)
+    bars = [sm.Bar(0, 100, 100.4, 99.9, 100, 0.4),
+            sm.Bar(120, 100, 101.0, 99.9, 100.6, 0.4),
+            sm.Bar(240, 100.6, 100.9, 99.9, 100.6, 0.4)]   # سقف زمان ⇒ بستن با بستهٔ همین کندل
+    t = sm._simulate(bars, 1.0, 1, 1, o, [False] * 3, [False] * 3)
+    assert t["reason"] == "time_cap"
+    assert t["entry"] == 100.4                    # خرید با ask = bid 100 + 0.4
+    assert abs(t["points"] - 0.2) < 1e-9          # خروج روی bid 100.6
+    assert t["spread_paid"] == 0.4 and t["cost_usd"] == 0.4
+    # با اسپرد دو برابر، همان کندل‌ها یک اسپرد بیشتر هزینه می‌دهند (۰٫۸ در برابر ۰٫۴)
+    bars2 = [sm.Bar(b.ts, b.open, b.high, b.low, b.close, 0.8) for b in bars]
+    t2 = sm._simulate(bars2, 1.0, 1, 1, o, [False] * 3, [False] * 3)
+    assert t2["cost_usd"] == 0.8
+    assert abs((t["points"] - t2["points"]) - 0.4) < 1e-9
+
+
+def test_tp_net_target_is_the_money_that_reaches_the_account():
+    """هدف خالص ۱$ با اسپرد ۰٫۴ و کمیسیون ۰٫۱ ⇒ خروج دقیقاً ۱$ سود خالص می‌دهد."""
+    o = sm.ScalpOpts(seconds=120, sl_atr=1.0, rr=50.0, block_rollover=False,
+                     spread_mode="measured", tp_net_usd=1.0, commission_usd=0.1)
+    bars = [sm.Bar(0, 100, 100.4, 99.6, 100, 0.4),
+            sm.Bar(120, 100, 101.5, 99.6, 100.6, 0.4)]
+    t = sm._simulate(bars, 1.0, 1, 1, o, [False] * 2, [False] * 2)
+    assert t["reason"] == "tp_net"
+    assert abs(t["points"] - 1.1) < 1e-9        # حرکت لازم = هدف + کمیسیون
+    assert t["net_usd"] == 1.0                  # چیزی که به حساب می‌نشیند
+    assert t["cost_usd"] == 0.5                 # اسپرد ۰٫۴ + کمیسیون ۰٫۱
+
+
+def test_tp_move_target_pays_the_spread_out_of_the_move():
+    """هدف حرکت خام ۱$ ⇒ همان ۱$ حرکت را می‌گیری، ولی اسپرد از آن کم می‌شود (خالص ۰٫۶$)."""
+    o = sm.ScalpOpts(seconds=120, sl_atr=1.0, rr=50.0, block_rollover=False,
+                     spread_mode="measured", tp_move_usd=1.0)
+    up = [sm.Bar(0, 100, 100.4, 99.6, 100, 0.4),
+          sm.Bar(120, 100, 101.5, 99.6, 100.6, 0.4)]
+    t = sm._simulate(up, 1.0, 1, 1, o, [False] * 2, [False] * 2)
+    assert t["reason"] == "tp_move"
+    assert abs(t["exit"] - 101.0) < 1e-9        # bid از ۱۰۰ (bidِ ورود) یک دلار بالا
+    assert abs(t["points"] - 0.6) < 1e-9        # خالص = حرکت − اسپرد
+    down = [sm.Bar(0, 100, 100.4, 99.6, 100, 0.4),
+            sm.Bar(120, 100, 100.4, 98.5, 99.0, 0.4)]
+    t2 = sm._simulate(down, 1.0, -1, 1, o, [False] * 2, [False] * 2)
+    assert t2["reason"] == "tp_move" and abs(t2["points"] - 0.6) < 1e-9
+
+
+def test_ladder_counts_the_exit_spread_on_a_short():
+    """نردبان برای فروش سود را «خالص» می‌شمارد: ۱$ حرکت با ۰٫۵ اسپرد فقط ۰٫۵$ سود است،
+    پس با گام ۱$ نباید پله‌ای ببندد (قبلاً ناخالص حساب می‌شد)."""
+    bars = [sm.Bar(0, 100, 100.9, 99.8, 100, 0.5),
+            sm.Bar(120, 100, 100.9, 98.8, 100.4, 0.5),
+            sm.Bar(240, 100.4, 100.9, 99.8, 100.4, 0.5),
+            sm.Bar(360, 100.4, 100.9, 99.8, 100.4, 0.5)]
+    # ۱۰ ثانیه سقوط تا ۹۹٫۰ (سود ناخالص ۱$ / خالص ۰٫۵$) و بعد برگشت به بالای ورود
+    seq = [(k, 100.0 - k * 0.1) for k in range(11)] + [(k, 100.6) for k in range(11, 120)]
+    ticks = _ticks_in(bars, [(1, seq)], spread=0.5)
+    o = sm.ScalpOpts(seconds=120, sl_atr=1.0, rr=50.0, block_rollover=False, spread_mode="flat",
+                     flat_spread=0.5, tp_ladder_step=1.0, tp_ladder_avg_bars=1, max_hold_min=2)
+    t = sm._simulate(bars, 1.0, -1, 1, o, [False] * 4, [False] * 4, ticks=ticks)
+    assert t["reason"] != "profit_ladder"       # سود خالص از ۱$ پله رد نشد
+    assert abs(t["mfe_net"] - (t["mfe"] - 0.5)) < 1e-6
+    # با اسپرد صفر همان مسیر، پله را رد می‌کند ⇒ قاعده واقعاً اسپرد را می‌بیند
+    o0 = sm.ScalpOpts(seconds=120, sl_atr=1.0, rr=50.0, block_rollover=False, spread_mode="flat",
+                      flat_spread=0.0, tp_ladder_step=1.0, tp_ladder_avg_bars=1, max_hold_min=2)
+    ticks0 = _ticks_in(bars, [(1, seq)], spread=0.0)
+    t0 = sm._simulate(bars, 1.0, -1, 1, o0, [False] * 4, [False] * 4, ticks=ticks0)
+    assert t0["reason"] == "profit_ladder"

@@ -146,6 +146,11 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span><b>حد سود دلاری</b> (۰ = خاموش · مثلاً ۱ تا ۱۰)</span><input id="scTpUsd" type="number" min="0" step="1" value="0"></label>
           <label class="field"><span><b>نردبان پله‌ای افت سود</b> — گام (دلار · ۰ = خاموش): سود به پله‌ها تقسیم شود و با یک پله افتِ میانگین سود ببندد</span><input id="scTpLadderStep" type="number" min="0" step="1" value="0"></label>
           <label class="field"><span>میانگین سود روی چند کندل بسته سنجیده شود (۱ = لحظه‌ای) — با «خروج روی تیک» این عدد × ۱۲۰ ثانیه می‌شود</span><input id="scTpLadderAvg" type="number" min="1" step="1" value="1"></label>
+          <div class="group-title" style="margin-top:10px">هدف هزینه‌محور (اسپرد از سود کم می‌شود)</div>
+          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 6px;color:#8fd7c0">با لات ۰.۰۱ هر ۱ دلار حرکت قیمت = ۱ دلار سود، و هر رفت‌وبرگشت یک اسپرد کامل هزینه دارد (میانگین اسپرد این داده‌ها ≈ ۰.۶۸ دلار). پس «سود خالص» و «حرکت روی چارت» دو چیز متفاوت‌اند: برای سود خالص X$ باید قیمت X + اسپرد حرکت کند.</div>
+          <label class="field"><span><b>هدف سود خالص</b> پس از کسر هزینه (اسپرد + کمیسیون) — ۰ = خاموش · حرکت لازم = هدف + هزینه</span><input id="scTpNetUsd" type="number" min="0" step="0.5" value="0"></label>
+          <label class="field"><span><b>هدف حرکت خام قیمت</b> (همان‌قدر که روی چارت می‌بینی) — سود خالص = حرکت − اسپرد · ۰ = خاموش</span><input id="scTpMoveUsd" type="number" min="0" step="0.5" value="0"></label>
+          <label class="field"><span>کمیسیون هر رفت‌وبرگشت (دلار · ۰ = فقط اسپرد)</span><input id="scCommission" type="number" min="0" step="0.05" value="0"></label>
           <label class="field field-chk"><span><b>خروج روی تیک ثانیه</b> — شرط‌های خروج روی مسیر واقعی قیمت (هر تیک ≈ ۱ ثانیه) سنجیده شوند، نه روی سقف/کف و بستهٔ کندل M2: اولویت لمس‌ها با ترتیب واقعی، پر شدن در همان تیک با اسپرد همان تیک، و نردبان سود هر ثانیه نمونه می‌گیرد</span><input id="scTickExits" type="checkbox"></label>
           <label class="field field-chk"><span><b>قفل ورود مجدد</b> — اگر معامله با قاعدهٔ سود/زمان بسته شد و رنگ هنوز هم‌جهت بود (روند ادامه دارد)، تا «پولبک تازه» به خط ورود و گذشتِ چند کندل، ورود تازه در همان پای رنگی ممنوع</span><input id="scReentryLock" type="checkbox" checked></label>
           <label class="field"><span>حداقل فاصلهٔ ورود مجدد از کندل خروج (کندل)</span><input id="scReentryWait" type="number" min="0" max="500" step="1" value="2"></label>
@@ -1596,6 +1601,7 @@ function applyScalpSettings(sc){
   put('scHoldMin',sc.max_hold_min);put('scFriFlat',sc.fri_flat_hour>=0);put('scFriHour',sc.fri_flat_hour>=0?sc.fri_flat_hour:16);
   put('scTpUsd',sc.tp_usd);put('scTpLadderStep',sc.tp_ladder_step);put('scTpLadderAvg',sc.tp_ladder_avg_bars);
   put('scTickExits',sc.tick_exits);
+  put('scTpNetUsd',sc.tp_net_usd);put('scTpMoveUsd',sc.tp_move_usd);put('scCommission',sc.commission_usd);
   put('scReentryLock',sc.reentry_lock);put('scReentryWait',sc.reentry_wait_bars);
   put('maNSpk',sc.tick_ma1_n);put('ctDirNSpk',sc.tick_g1_n);put('gradAvgNSpk',sc.tick_g1_avg_n);
   put('ma2NSpk',sc.tick_ma2_n);put('ctDirN2Spk',sc.tick_g2_n);put('gradAvgN2Spk',sc.tick_g2_avg_n);
@@ -2315,6 +2321,7 @@ function settingsPayload(){
     max_hold_min:num('scHoldMin',0), fri_flat_hour:Boolean(sVal('scFriFlat'))?num('scFriHour',16):-1,
     tp_usd:num('scTpUsd',0), tp_ladder_step:num('scTpLadderStep',0), tp_ladder_avg_bars:num('scTpLadderAvg',1),
     tick_exits:Boolean(sVal('scTickExits')),
+    tp_net_usd:num('scTpNetUsd',0), tp_move_usd:num('scTpMoveUsd',0), commission_usd:num('scCommission',0),
     reentry_lock:Boolean(sVal('scReentryLock')), reentry_wait_bars:num('scReentryWait',2),
     exit_modes:['scExitColour','scExitClose','scExitStop','scExitTickG1Flip','scExitTickG2Flip',
                 'scExitTickG1Sign','scExitTickCross','scExitEmaG1Flip','scExitEmaG2Flip',
@@ -2833,7 +2840,8 @@ function bindUI(){
    'scTouch','scEntry','scPb','scEmaFast','scEmaSlow','scSl','scSlAbs','scRr','scExit','scSpread','scFlat','scRoll',
    'scTangle','scTangleLb','scMinGap','scCrossLb','scEnabled','scExitColour','scExitClose','scExitStop','tkMa1Show','tkMa2Show',
    'scExitBrake','scBrakeSec','scBrakeMinBars','scFstopR','scFstopUsd','scUsdPerUnit','scHoldMin','scFriFlat','scFriHour',
-   'scTpUsd','scTpLadderStep','scTpLadderAvg','scTickExits','scReentryLock','scReentryWait',
+   'scTpUsd','scTpLadderStep','scTpLadderAvg','scTickExits','scTpNetUsd','scTpMoveUsd','scCommission',
+   'scReentryLock','scReentryWait',
    'scExitTickG1Flip','scExitTickG2Flip','scExitTickG1Sign','scExitTickCross',
    'scExitEmaG1Flip','scExitEmaG2Flip','scExitEmaG1Sign','scExitEmaCross',
    'scExitEma1Turn','scExitEma2Turn','scExitTickM1Turn','scExitTickM2Turn',

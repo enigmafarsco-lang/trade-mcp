@@ -181,7 +181,7 @@ def test_spike_settings_are_collected_and_applied():
 
 def test_scalp_panel_sends_absolute_gap_thresholds():
     """پنل باید آستانه‌های دلاریِ ثابت بفرستد؛ قبلاً 0.5×ATR / 0.25×ATR بود و گیت در بازار آرام کوچک می‌شد."""
-    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 2500]
+    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 4500]
     assert "gap_abs:num('scGapAbs',0.6)" in payload
     assert "gap_atr:num('scGapAtr',0)" in payload
     assert "min_gap_abs:num('scMinGapAbs',0.5)" in payload
@@ -227,7 +227,7 @@ def test_pullback_condition_is_a_switch_and_off_by_default():
     """کاربر گفت: اگر ورود معیوب به‌خاطر شرط پولبک است، فعلاً خاموشش کن."""
     tag = HTML[HTML.index('id="scPull"'):HTML.index('id="scPull"') + 90]
     assert "type=\"checkbox\"" in tag and "checked" not in tag
-    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 2500]
+    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 4500]
     assert "require_pullback:Boolean(sVal('scPull'))" in payload
     assert 'id="scMaxDist"' in HTML and "max_dist_abs:num('scMaxDist',4)" in payload
     reason_fn = HTML[HTML.index("function scReasonFa("):HTML.index("function scReasonFa(") + 1200]
@@ -282,7 +282,7 @@ def test_scalp_panel_offers_seven_exit_rules():
                "scExitEmaG1Flip", "scExitEmaG2Flip", "scExitEmaG1Sign", "scExitEmaCross",
                "scExitEma1Turn", "scExitEma2Turn", "scExitTickM1Turn", "scExitTickM2Turn"):
         assert f'id="{el}"' in HTML, el
-    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 3000]
+    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 4500]
     assert "exit_modes:[" in payload and "tick_grad1_flip" in payload and "ema_grad1_flip" in payload
     assert "tick_ma1_n:num('maNSpk',20)" in payload and "tick_ma2_n:num('ma2NSpk',1000)" in payload
     assert "m.length?m:['stop']" not in payload  # فقط سوییچ‌های تیک‌خورده شرط خروج‌اند

@@ -87,6 +87,12 @@ def family_grid(family: str) -> list[tuple[str, dict]]:
     elif family == "stop":
         for v in (0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 6.0, 8.0, 10.0):
             g.append((f"sl={v}×ATR" if v != 6.0 else "sl=6×ATR (پیش‌فرض)", {"sl_atr": v}))
+    elif family in ("tp_net", "tp_move"):
+        # هدف هزینه‌محور: خالص (پس از اسپرد+کمیسیون) و حرکت خام (اسپرد از آن کم می‌شود)
+        key = "tp_net_usd" if family == "tp_net" else "tp_move_usd"
+        g.append(("خاموش", {key: 0.0}))
+        for v in (0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0, 20.0):
+            g.append((f"{v}$", {key: float(v)}))
     elif family == "combo":
         g.append(("مبنا", {}))
         for tp in (15.0, 20.0, 30.0):

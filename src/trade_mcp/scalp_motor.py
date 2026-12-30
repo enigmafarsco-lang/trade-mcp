@@ -164,6 +164,16 @@ class ScalpOpts:
     # می‌شود (`tp_ladder_avg_bars × seconds`)، و پر شدن سفارش در همان تیک با اسپرد همان تیک است.
     tick_exits: bool = False
 
+    # شرط‌های خروج «هزینه‌محور» (درخواست کاربر: با لات ۰.۰۱ اسپرد بخش بزرگی از حرکت را می‌خورد)
+    #   tp_net_usd   = هدف سود **خالص** پس از کسر هزینهٔ رفت‌وبرگشت (اسپرد + کمیسیون)
+    #                  یعنی حرکت لازم = هدف + هزینه؛ ۰ = خاموش
+    #   tp_move_usd  = هدف روی **حرکت خام قیمت** (همان چیزی که روی چارت می‌بینی)؛ سود خالص
+    #                  می‌شود «حرکت − اسپرد»؛ ۰ = خاموش
+    #   commission_usd = کمیسیون هر رفت‌وبرگشت به دلار (۰ = فقط اسپرد)
+    tp_net_usd: float = 0.0
+    tp_move_usd: float = 0.0
+    commission_usd: float = 0.0
+
     # «قفل ورود مجدد»: اگر معامله با یک قاعدهٔ سود/زمان (نه برگشت رنگ) بسته شد و رنگ هنوز هم‌جهت
     # معامله بود ⇒ همان روند ادامه دارد و نباید بلافاصله معاملهٔ تازه باز شود. تا «پولبک تازه» به
     # خط ورود و گذشتِ `reentry_wait_bars` کندل از کندل خروج، ورود در همان پای رنگی ممنوع است.
@@ -749,7 +759,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
     # قاعده‌هایی که «زودهنگام» می‌بندند (نه به‌خاطر برگشت رنگ) ⇒ اگر رنگ هم‌جهت مانده باشد،
     # روند ادامه دارد و ورود فوری مجدد در همان پای رنگی یعنی دوبار سوار شدن روی یک حرکت.
     early_exits = {"target_usd", "target", "profit_ladder", "time_cap", "float_stop",
-                   "brake_exit", "fri_flat", "stop"}
+                   "brake_exit", "fri_flat", "stop", "tp_net", "tp_move"}
     arm_thr_at = [None] * n                        # آستانهٔ مسلح‌شدن همان کندل (دلار)
     floor_at = [None] * n                          # کف فاصلهٔ ورود همان کندل (دلار)
     for i in range(n):
@@ -1162,6 +1172,18 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
     usd_pt = o.usd_per_price_unit if o.usd_per_price_unit > 0 else 1.0
     tp_usd_dist = (o.tp_usd / usd_pt) if o.tp_usd > 0 else 0.0
     tpu = entry + tp_usd_dist if side > 0 else entry - tp_usd_dist
+    # هزینهٔ رفت‌وبرگشت به دلار: اسپرد همان لحظه + کمیسیون. اسپرد در قیمتِ ورود/خروج
+    # خودش حساب شده است؛ `comm` فقط کمیسیون است تا هدف «خالص» بی‌کم‌وکاست همان چیزی باشد
+    # که به حساب می‌نشیند.
+    comm = o.commission_usd if o.commission_usd > 0 else 0.0
+    # هدف سود خالص: حرکت لازم = هدف + کمیسیون (اسپرد از قبل در دو طرف معامله است)
+    tp_net_dist = ((o.tp_net_usd + comm) / usd_pt) if o.tp_net_usd > 0 else 0.0
+    tpn = entry + tp_net_dist if side > 0 else entry - tp_net_dist
+    # هدف حرکت خام: حرکتِ **دیده‌شده روی چارت** از قیمت bidِ لحظهٔ ورود سنجیده می‌شود
+    # (خرید با ask وارد می‌شود، پس bidِ ورود = entry − اسپرد). نتیجه: سود خالص = حرکت − اسپرد.
+    tp_move_dist = (o.tp_move_usd / usd_pt) if o.tp_move_usd > 0 else 0.0
+    entry_bid0 = entry - sp_e if side > 0 else entry
+    tpm = entry_bid0 + tp_move_dist if side > 0 else entry_bid0 - tp_move_dist
     # «نردبان پله‌ای سود»: سود به پله‌های `step` دلاری تقسیم می‌شود؛ وقتی سود به پلهٔ k رسید،
     # افتِ «میانگین سود» به (k−۱)×گام ⇒ خروج (سود را پله‌پله نگه می‌دارد)
     ladder_step = o.tp_ladder_step if o.tp_ladder_step > 0 else 0.0
@@ -1212,6 +1234,17 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
                 if hit_fs:
                     exit_bid, reason, exit_idx = fs_b, "float_stop", j
                     break
+            if tp_net_dist > 0:
+                tpn_b = tpn if side > 0 else tpn - b.spread
+                hit_tpn = (b.high >= tpn_b) if side > 0 else (b.low <= tpn_b)
+                if hit_tpn:   # هدف خالص (پس از اسپرد و کمیسیون)
+                    exit_bid, reason, exit_idx = tpn_b, "tp_net", j
+                    break
+            if tp_move_dist > 0:
+                hit_tpm = (b.high >= tpm) if side > 0 else (b.low <= tpm)
+                if hit_tpm:   # هدف حرکت خام (اسپرد از سود آن کم می‌شود)
+                    exit_bid, reason, exit_idx = tpm, "tp_move", j
+                    break
             if tp_usd_dist > 0:
                 tpu_b = tpu if side > 0 else tpu - b.spread
                 hit_tpu = (b.high >= tpu_b) if side > 0 else (b.low <= tpu_b)
@@ -1222,9 +1255,10 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
                 exit_bid, reason, exit_idx = tp_b, "target", j
                 break
             if ladder_step:
-                prof_now = fav * usd_pt
+                # سود «خالص» هر لحظه: برای فروش، اسپرد بستن (خرید به ask) کم می‌شود
+                prof_now = (fav if side > 0 else fav - b.spread) * usd_pt
                 peak_usd = max(peak_usd, prof_now)
-                close_profits.append(side * (b.close - entry) * usd_pt)
+                close_profits.append((side * (b.close - entry) - (0.0 if side > 0 else b.spread)) * usd_pt)
                 if len(close_profits) > ladder_win:
                     del close_profits[0]
                 steps_done = int(peak_usd // ladder_step)
@@ -1255,6 +1289,12 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
                     if fstop_dist > 0 and bid_k <= fs:
                         exit_bid, exit_sp, reason, exit_idx = fs, sp_k, "float_stop", j
                         break
+                    if tp_net_dist > 0 and bid_k >= tpn:
+                        exit_bid, exit_sp, reason, exit_idx = tpn, sp_k, "tp_net", j
+                        break
+                    if tp_move_dist > 0 and bid_k >= tpm:
+                        exit_bid, exit_sp, reason, exit_idx = tpm, sp_k, "tp_move", j
+                        break
                     if tp_usd_dist > 0 and bid_k >= tpu:
                         exit_bid, exit_sp, reason, exit_idx = tpu, sp_k, "target_usd", j
                         break
@@ -1262,7 +1302,7 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
                         exit_bid, exit_sp, reason, exit_idx = tp, sp_k, "target", j
                         break
                     if ladder_step:
-                        prof_now = (bid_k - entry) * usd_pt
+                        prof_now = (bid_k - entry) * usd_pt   # خرید: ورود ask، خروج bid ⇒ اسپرد داخل عدد است
                         if prof_now > peak_usd:
                             peak_usd = prof_now
                         close_profits.append(prof_now)
@@ -1291,6 +1331,12 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
                     if fstop_dist > 0 and bid_k >= fs - sp_k:
                         exit_bid, exit_sp, reason, exit_idx = fs - sp_k, sp_k, "float_stop", j
                         break
+                    if tp_net_dist > 0 and bid_k <= tpn - sp_k:
+                        exit_bid, exit_sp, reason, exit_idx = tpn - sp_k, sp_k, "tp_net", j
+                        break
+                    if tp_move_dist > 0 and bid_k <= tpm:
+                        exit_bid, exit_sp, reason, exit_idx = tpm, sp_k, "tp_move", j
+                        break
                     if tp_usd_dist > 0 and bid_k <= tpu - sp_k:
                         exit_bid, exit_sp, reason, exit_idx = tpu - sp_k, sp_k, "target_usd", j
                         break
@@ -1298,7 +1344,8 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
                         exit_bid, exit_sp, reason, exit_idx = tp - sp_k, sp_k, "target", j
                         break
                     if ladder_step:
-                        prof_now = (entry - bid_k) * usd_pt
+                        # فروش: بستن با ask ⇒ سود خالص = حرکت − اسپرد همان تیک
+                        prof_now = (entry - bid_k - sp_k) * usd_pt
                         if prof_now > peak_usd:
                             peak_usd = prof_now
                         close_profits.append(prof_now)
@@ -1351,7 +1398,12 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
         "r": round(r, 4),
         "bars": exit_idx - ent,
         "mfe": round(mfe, 5),
+        "mfe_net": round(mfe - (0.0 if side > 0 else x_sp), 5),
         "mae": round(mae, 5),
+        # هزینهٔ واقعیِ رفت‌وبرگشت این معامله: اسپرد (ورود برای خرید، خروج برای فروش) + کمیسیون
+        "spread_paid": round(sp_e if side > 0 else x_sp, 5),
+        "cost_usd": round((sp_e if side > 0 else x_sp) * usd_pt + comm, 2),
+        "net_usd": round(pts * usd_pt - comm, 2),
         "spread": round(sp_e, 5),
         "hour_utc": datetime.fromtimestamp(eb.ts, tz=timezone.utc).hour,
     }
@@ -1515,6 +1567,9 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         tp_ladder_step=num("tp_ladder_step", d.tp_ladder_step, 0.0, 100_000.0),
         tp_ladder_avg_bars=int(num("tp_ladder_avg_bars", d.tp_ladder_avg_bars, 1, 1000)),
         tick_exits=bool(payload.get("tick_exits", d.tick_exits)),
+        tp_net_usd=num("tp_net_usd", d.tp_net_usd, 0.0, 100_000.0),
+        tp_move_usd=num("tp_move_usd", d.tp_move_usd, 0.0, 100_000.0),
+        commission_usd=num("commission_usd", d.commission_usd, 0.0, 1_000.0),
         reentry_lock=bool(payload.get("reentry_lock", d.reentry_lock)),
         reentry_wait_bars=int(num("reentry_wait_bars", d.reentry_wait_bars, 0, 500)),
         colour_min_atr=num("colour_min_atr", d.colour_min_atr, 0.0, 5.0),
