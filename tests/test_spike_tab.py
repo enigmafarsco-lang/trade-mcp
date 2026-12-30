@@ -302,32 +302,21 @@ def test_save_and_restore_carry_the_scalp_settings():
     assert "scalp:settingsPayload()" in HTML
     assert "restoreSettingsFromText" in HTML
     assert "settingsStampName" in HTML
-    assert "/api/settings/list" in HTML and "/api/settings/load" in HTML
-    assert "/api/settings/save'" in HTML
+    assert "/api/settings/save-dialog" in HTML and "/api/settings/open-dialog" in HTML
 
 
-def test_save_and_restore_open_the_native_os_window_directly():
-    """کلیک روی ذخیره/بارگذاری باید همان پنجرهٔ GTK سیستم را باز کند (مثل دکمهٔ بازیابی)."""
+def test_save_and_restore_are_the_native_save_open_windows():
+    """فقط متد استاندارد save/open سیستم؛ هیچ پنجرهٔ اختراعیِ داخلی."""
     assert "$('saveSettings').onclick=systemDialogSave;" in HTML
     assert "$('restoreSettings').onclick=systemDialogOpen;" in HTML
     save_fn = HTML[HTML.index("async function systemDialogSave()"):HTML.index("async function systemDialogOpen()")]
     assert "/api/settings/save-dialog" in save_fn and "settingsBundle()" in save_fn
     open_fn = HTML[HTML.index("async function systemDialogOpen()"):HTML.index("$('saveSettings').onclick")]
     assert "/api/settings/open-dialog" in open_fn and "restoreSettingsFromText" in open_fn
-    # پنجرهٔ داخلی فقط جایگزینِ وقتی است که پنجرهٔ سیستم باز نشود، با نمایش علت
-    assert save_fn.index("/api/settings/save-dialog") < save_fn.index("fmOpen('save')")
-    assert open_fn.index("/api/settings/open-dialog") < open_fn.index("fmOpen('open')")
+    # علت شکست پنجره هم نمایش داده می‌شود، ولی هیچ پنل جایگزینی ساخته نمی‌شود
     assert "j.detail||j.error" in save_fn and "j.detail||j.error" in open_fn
-
-
-def test_in_page_window_stays_as_a_working_fallback():
-    for eid in ('id="fileModal"', 'id="fmName"', 'id="fmSave"', 'id="fmList"',
-                'id="fmSystem"', 'id="fmDownload"', 'id="fmMsg"'):
-        assert eid in HTML
-    save_fn = HTML[HTML.index("async function fmDoSave()"):HTML.index("async function fmLoad(name)")]
-    assert "/api/settings/save" in save_fn and "settingsBundle()" in save_fn
-    load_fn = HTML[HTML.index("async function fmLoad(name)"):HTML.index("async function fmSystem()")]
-    assert "/api/settings/load" in load_fn and "restoreSettingsFromText" in load_fn
+    for invented in ('id="fileModal"', "fmOpen(", "fmDoSave(", "fmList", "restoreFile"):
+        assert invented not in HTML, f"پنجرهٔ دست‌ساز باید حذف شده باشد: {invented}"
 
 
 def test_page_reports_which_build_and_dialog_tool_it_runs():

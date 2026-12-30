@@ -518,7 +518,6 @@ body.scalp-mode #status{display:none!important}
 <div id="paneHelp" class="tab-pane big">
         <div style="display:flex;gap:8px"><button id="saveSettings" style="flex:1">ذخیرهٔ ستینگ</button><button id="restoreSettings" style="flex:1">بارگذاری ستینگ از فایل</button></div>
       <div id="buildNote" class="subtle" style="font-size:11px;margin-top:6px;line-height:1.7"></div>
-      <input type="file" id="restoreFile" accept=".json,application/json" style="display:none">
       <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button id="exportDays" style="flex:1 1 100%">ذخیرهٔ روزانهٔ داده</button><button id="importHistory" style="flex:1">باز کردن پوشهٔ تاریخچه</button><button id="pickFiles" style="flex:1">انتخاب فایل (چند روز)</button></div>
       <input type="file" id="historyFiles" accept=".json,.jsonl,.ndjson,.csv,.tsv,.txt,.gz" multiple style="display:none">
       <div id="saveNote" class="subtle" style="margin-top:6px;margin-bottom:8px;min-height:16px"></div>
@@ -1567,87 +1566,28 @@ function restoreSettingsBundle(data){
   try{if(typeof refreshStaleNote==='function')refreshStaleNote()}catch(e){}
   return ok;
 }
-// ─── پنجرهٔ داخلی ذخیره/بارگذاری ستینگ ───────────────────────────────────────
-// این پنجره همیشه باز می‌شود (به DISPLAY، zenity و File System Access مرورگر وابسته نیست).
-let fmMode='save', fmBusy=false;
-function fmMsg(t,ok){const el=$('fmMsg');if(!el)return;el.textContent=t||'';el.style.color=ok?'#8ee6a8':''}
-function fmSetMode(mode){
-  fmMode=mode;
-  $('fmTitle').textContent=mode==='save'?'ذخیرهٔ ستینگ موتور اسکالپ':'بارگذاری ستینگ';
-  $('fmSaveRow').style.display=mode==='save'?'flex':'none';
-  $('fmSystem').textContent=mode==='save'?'پنجرهٔ سیستم (ذخیره)…':'پنجرهٔ سیستم (باز کردن)…';
-  $('fmName').value=mode==='save'?settingsStampName():'';
-  fmMsg('');
-}
-function fmOpen(mode){fmSetMode(mode);$('fileModal').style.display='flex';fmRefreshList()}
-function fmClose(){$('fileModal').style.display='none'}
-async function fmRefreshList(){
-  const box=$('fmList');
+async function systemDialogSave(){
+  const note=t=>{const el=$('saveNote');if(el)el.textContent=t};
+  note('پنجرهٔ ذخیره باز شد — اگر پشت مرورگر است از نوار وظیفه بیاورش…');
   try{
-    const r=await fetch('/api/settings/list');const j=await r.json();
-    if(!r.ok)throw Error(j.error||('HTTP '+r.status));
-    $('fmDir').textContent=j.dir||'';
-    box.innerHTML='';
-    const files=j.files||[];
-    if(!files.length){box.innerHTML='<div class="subtle" style="padding:10px">هنوز فایلی در این پوشه ذخیره نشده است.</div>';return}
-    files.forEach(f=>{
-      const row=document.createElement('div');
-      row.className='fm-row';
-      const nm=document.createElement('span');nm.className='fm-nm';nm.textContent=f.name;
-      const meta=document.createElement('span');meta.className='subtle';meta.style.fontSize='11px';
-      const d=new Date((f.saved_at||0)*1000);
-      meta.textContent=`${(f.bytes/1024).toFixed(1)} KB · ${d.toLocaleString()}`;
-      row.appendChild(nm);row.appendChild(meta);
-      row.title=fmMode==='save'?'برای استفادهٔ همین نام کلیک کن':'برای بارگذاری کلیک کن';
-      row.onclick=()=>{if(fmMode==='save'){$('fmName').value=f.name;fmMsg('نام انتخاب شد: '+f.name)}else fmLoad(f.name)};
-      box.appendChild(row);
-    });
-  }catch(e){box.innerHTML='';fmMsg('فهرست پوشه خوانده نشد: '+e.message)}
-}
-async function fmDoSave(){
-  if(fmBusy)return;
-  let name=$('fmName').value.trim();
-  if(!name){fmMsg('یک نام برای فایل بنویس (مثلاً candle-settings-1.json)');return}
-  if(!/\.json$/i.test(name))name+='.json';
-  fmBusy=true;fmMsg('در حال ذخیره…');
-  try{
-    const r=await fetch('/api/settings/save',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({name,settings:settingsBundle()})});
+    const r=await fetch('/api/settings/save-dialog',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:settingsStampName(),settings:settingsBundle()})});
     const j=await r.json();
-    if(!r.ok)throw Error(j.error||('HTTP '+r.status));
-    fmMsg('✓ ذخیره شد: '+j.path,true);
-    $('saveNote').textContent='✓ ذخیره شد: '+j.path;
-    fmRefreshList();
-  }catch(e){fmMsg('خطا در ذخیره: '+e.message)}finally{fmBusy=false}
+    if(r.ok&&j&&j.ok){note(`✓ ذخیره شد: ${j.path}`);return}
+    if(j&&j.cancelled){note('ذخیره لغو شد (پنجره بسته شد)');return}
+    note('پنجرهٔ ذخیره باز نشد: '+(((j&&(j.detail||j.error))||'نامعلوم'))+' — خط [settings-dialog] در ترمینال سرور علت کامل را دارد');
+  }catch(e){note('خطای شبکه: '+e.message)}
 }
-async function fmLoad(name){
-  if(fmBusy)return;
-  fmBusy=true;fmMsg('در حال خواندن '+name+'…');
+async function systemDialogOpen(){
+  const note=t=>{const el=$('saveNote');if(el)el.textContent=t};
+  note('پنجرهٔ باز کردن فایل باز شد — اگر پشت مرورگر است از نوار وظیفه بیاورش…');
   try{
-    const r=await fetch('/api/settings/load',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({name})});
+    const r=await fetch('/api/settings/open-dialog',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     const j=await r.json();
-    if(!r.ok)throw Error(j.error||('HTTP '+r.status));
-    await restoreSettingsFromText(JSON.stringify(j.settings),name);
-    fmClose();
-  }catch(e){fmMsg('خطا در بارگذاری: '+e.message)}finally{fmBusy=false}
-}
-async function fmSystem(){
-  if(fmBusy)return;
-  fmBusy=true;fmMsg('در حال باز کردن پنجرهٔ سیستم… (اگر پنجره پشت مرورگر است، از نوار وظیفه بیاورش)');
-  try{
-    const url=fmMode==='save'?'/api/settings/save-dialog':'/api/settings/open-dialog';
-    const body=fmMode==='save'?JSON.stringify({name:$('fmName').value.trim()||settingsStampName(),settings:settingsBundle()}):'{}';
-    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body});
-    const j=await r.json();
-    if(r.ok&&j&&j.ok){
-      if(fmMode==='save'){fmMsg('✓ در پنجرهٔ سیستم ذخیره شد: '+j.path,true);$('saveNote').textContent='✓ ذخیره شد: '+j.path;fmRefreshList()}
-      else{await restoreSettingsFromText(JSON.stringify(j.settings),j.path);fmClose()}
-      return;
-    }
-    if(j&&j.cancelled){fmMsg('لغو شد');return}
-    fmMsg('پنجرهٔ سیستم باز نشد (علت: '+((j&&(j.detail||j.error))||'نامعلوم')+'). از همین پنجره ذخیره/بارگذاری کن.');
-  }catch(e){fmMsg('پنجرهٔ سیستم در دسترس نیست: '+e.message)}finally{fmBusy=false}
+    if(r.ok&&j&&j.ok){await restoreSettingsFromText(JSON.stringify(j.settings),j.path);note('✓ بارگذاری شد: '+j.path);return}
+    if(j&&j.cancelled){note('بارگذاری لغو شد (پنجره بسته شد)');return}
+    note('پنجرهٔ باز کردن باز نشد: '+(((j&&(j.detail||j.error))||'نامعلوم'))+' — خط [settings-dialog] در ترمینال سرور علت کامل را دارد');
+  }catch(e){note('خطای شبکه: '+e.message)}
 }
 async function loadBuildNote(){
   const el=$('buildNote');if(!el)return;
@@ -1660,53 +1600,8 @@ async function loadBuildNote(){
   }catch(e){el.textContent='وضعیت سرور خوانده نشد: '+e.message}
 }
 $('buildNote')&&setTimeout(()=>{try{loadBuildNote()}catch(e){}},800);
-async function systemDialogSave(){
-  const note=t=>{const el=$('saveNote');if(el)el.textContent=t};
-  note('پنجرهٔ ذخیره باز شد — اگر پشت مرورگر است از نوار وظیفه بیاورش…');
-  try{
-    const r=await fetch('/api/settings/save-dialog',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({name:settingsStampName(),settings:settingsBundle()})});
-    const j=await r.json();
-    if(r.ok&&j&&j.ok){note(`✓ ذخیره شد: ${j.path}`);return}
-    if(j&&j.cancelled){note('ذخیره لغو شد (پنجره بسته شد)');return}
-    const why=(j&&(j.detail||j.error))||'نامعلوم';
-    note('پنجرهٔ سیستم باز نشد: '+why);
-    fmSetMode('save');fmMsg('پنجرهٔ سیستم باز نشد: '+why);fmOpen('save');
-  }catch(e){note('خطای شبکه: '+e.message);fmMsg('خطای شبکه: '+e.message);fmOpen('save')}
-}
-async function systemDialogOpen(){
-  const note=t=>{const el=$('saveNote');if(el)el.textContent=t};
-  note('پنجرهٔ باز کردن فایل باز شد — اگر پشت مرورگر است از نوار وظیفه بیاورش…');
-  try{
-    const r=await fetch('/api/settings/open-dialog',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-    const j=await r.json();
-    if(r.ok&&j&&j.ok){await restoreSettingsFromText(JSON.stringify(j.settings),j.path);note('✓ بارگذاری شد: '+j.path);return}
-    if(j&&j.cancelled){note('بارگذاری لغو شد (پنجره بسته شد)');return}
-    const why=(j&&(j.detail||j.error))||'نامعلوم';
-    note('پنجرهٔ سیستم باز نشد: '+why);
-    fmSetMode('open');fmMsg('پنجرهٔ سیستم باز نشد: '+why);fmOpen('open');
-  }catch(e){note('خطای شبکه: '+e.message);fmMsg('خطای شبکه: '+e.message);fmOpen('open')}
-}
 $('saveSettings').onclick=systemDialogSave;
 $('restoreSettings').onclick=systemDialogOpen;
-$('restoreSettings').onclick=()=>fmOpen('open');
-$('fmClose').onclick=fmClose;
-$('fmSave').onclick=fmDoSave;
-$('fmSystem').onclick=fmSystem;
-$('fmOther').onclick=()=>$('restoreFile').click();
-$('fmDownload').onclick=()=>{
-  const name=($('fmName').value.trim()||settingsStampName()).replace(/[^\w.\-]/g,'_');
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([JSON.stringify(settingsBundle(),null,2)],{type:'application/json'}));
-  a.download=/\.json$/i.test(name)?name:name+'.json';a.click();URL.revokeObjectURL(a.href);
-  fmMsg('✓ در پوشهٔ دانلود مرورگر ذخیره شد: '+a.download,true);
-};
-$('fileModal').addEventListener('click',e=>{if(e.target&&e.target.id==='fileModal')fmClose()});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('fileModal').style.display==='flex')fmClose()});
-$('restoreFile').onchange=async e=>{
-  const f=e.target.files&&e.target.files[0];if(!f)return;
-  try{await restoreSettingsFromText(await f.text(),f.name);fmClose()}finally{e.target.value=''}
-};
 $('exportDays').onclick=async()=>{const btn=$('exportDays');btn.disabled=true;$('saveNote').textContent='در حال ذخیرهٔ روزها…';try{const r=await fetch('/api/export-days',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const j=await r.json();if(!r.ok)throw Error(j.error);const names=(j.days||[]).map(d=>d.file);$('saveNote').textContent=`✓ ${j.days.length} روز در ${j.dir} ذخیره شد — دانلود ${names.length} فایل…`;for(const n of names){const a=document.createElement('a');a.href='/api/export-days/'+n;a.download=n;document.body.appendChild(a);a.click();a.remove()}setTimeout(()=>{$('saveNote').textContent=`✓ ${j.days.length} روز (${j.total_ticks.toLocaleString('en')} تیک) ذخیره و دانلود شد · ${j.dir}`},2500)}catch(e){$('saveNote').textContent='خطا: '+e.message}finally{btn.disabled=false}};
 async function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('candle-replay',1);r.onupgradeneeded=()=>{r.result.createObjectStore('picker')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 async function idbGet(key){try{const db=await idbOpen();return await new Promise((res,rej)=>{const q=db.transaction('picker','readonly').objectStore('picker').get(key);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}catch(e){return null}}
@@ -2861,35 +2756,4 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 })();
 </script>
 
-
-<style>
-#fileModal{position:fixed;inset:0;background:rgba(3,7,13,.74);display:none;align-items:center;justify-content:center;z-index:9999;padding:16px}
-#fileModal .fm-box{width:min(700px,94vw);max-height:86vh;display:flex;flex-direction:column;gap:10px;background:#0e1725;border:1px solid #26405c;border-radius:14px;box-shadow:0 26px 70px rgba(0,0,0,.65);padding:14px;color:#dce8f8;font-family:inherit}
-#fileModal input{background:#0a1220;border:1px solid #26405c;border-radius:8px;color:#e6f0ff;padding:8px;direction:ltr;text-align:left;font-size:13px}
-#fileModal button{background:#17253a;border:1px solid #2c4562;color:#dce8f8;border-radius:8px;padding:8px 12px;cursor:pointer}
-#fileModal button:hover{background:#1f3350}
-#fileModal .fm-row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px solid #16243a;cursor:pointer;direction:ltr}
-#fileModal .fm-row:hover{background:#152337}
-#fileModal .fm-nm{color:#cfe0f7;font-weight:600;word-break:break-all;text-align:left}
-</style>
-<div id="fileModal" role="dialog" aria-modal="true" aria-labelledby="fmTitle">
-  <div class="fm-box">
-    <div style="display:flex;align-items:center;gap:8px">
-      <b id="fmTitle" style="flex:1">ذخیرهٔ ستینگ</b>
-      <button id="fmClose" title="بستن (Esc)">✕</button>
-    </div>
-    <div class="subtle" style="font-size:12px">پوشه: <b id="fmDir">…</b></div>
-    <div id="fmSaveRow" style="display:flex;gap:8px;flex-wrap:wrap">
-      <input id="fmName" spellcheck="false" style="flex:1;min-width:220px" placeholder="candle-settings-....json">
-      <button id="fmSave">ذخیره</button>
-      <button id="fmDownload" title="همین محتوا را در پوشهٔ دانلود مرورگر بگیر">دانلود</button>
-    </div>
-    <div id="fmList" style="overflow:auto;flex:1;min-height:140px;max-height:46vh;border:1px solid #1e2f45;border-radius:10px"></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button id="fmSystem" style="flex:1 1 200px">پنجرهٔ سیستم…</button>
-      <button id="fmOther" style="flex:1 1 160px">از فایل دیگر…</button>
-    </div>
-    <div id="fmMsg" class="subtle" style="font-size:12px;min-height:18px;line-height:1.8"></div>
-  </div>
-</div>
 </body></html>
