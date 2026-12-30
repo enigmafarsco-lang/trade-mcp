@@ -653,24 +653,12 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
             if gap_now - gap_then < o.widen_atr * a[i]:
                 tangled = True  # فاصله در حال باز شدن نیست: معامله نکن
         if o.cross_lookback > 0:
-            cross_found = False
             for j in range(max(1, i - o.cross_lookback + 1), i + 1):
                 pf, ps = ef[j - 1], es[j - 1]
                 cf, cs = ef[j], es[j]
                 if None not in (pf, ps, cf, cs) and (cf - cs) * (pf - ps) < 0:
                     tangled = True  # تقاطع در بازهٔ اخیر: معامله نکن
-                    cross_found = True
-                    print(f"DEBUG cross_lookback={o.cross_lookback}, i={i}, تقاطع در j={j}: ef[{j-1}]={pf:.2f}, es[{j-1}]={ps:.2f}, ef[{j}]={cf:.2f}, es[{j}]={cs:.2f}")
-                    # ریست کردن سیگنال‌های اخیر که قبل از تقاطع صادر شده‌اند
-                    for k in range(max(0, i - o.cross_lookback), i):
-                        if sig[k] != 0:
-                            print(f"DEBUG cross_lookback: ریست سیگنال sig[{k}]={sig[k]} به خاطر تقاطع در j={j}")
-                            sig[k] = 0
-                            # leg_traded را هم ریست کن تا اجازه صدور سیگنال جدید بدهد
-                            leg_traded = False
                     break
-            if not cross_found and sig[i] != 0:
-                print(f"DEBUG cross_lookback={o.cross_lookback}, i={i}, کندل سیگنال ولی بدون تقاطع در بازه {max(1, i - o.cross_lookback + 1)} تا {i}")
         if o.retreat_frac > 0 and gap_now < o.retreat_frac * gap_peak:
             tangled = True  # فاصله از اوج پای برگشته (خط‌ها جمع شده‌اند): صبر کن
         tangled_at[i] = tangled
@@ -767,11 +755,9 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
             if long_pb and touches >= need and gate and not tangled:
                 sig[i] = 1
                 leg_traded = True
-                print(f"DEBUG SIG i={i} BUY close={b.close:.2f} ef={ef[i]:.2f} es={es[i]:.2f}")
             elif short_pb and touches >= need and gate and not tangled:
                 sig[i] = -1
                 leg_traded = True
-                print(f"DEBUG SIG i={i} SELL close={b.close:.2f} ef={ef[i]:.2f} es={es[i]:.2f}")
         # ---- شرط‌های خروج: اولین قاعده‌ای که در این کندل برقرار شود، دلیل خروج همان معامله است
         if col != 0:
             rx_long[i] = exit_reason(modes, 1, col, ef[i], es[i], b.close, a1, a2, i,
@@ -780,6 +766,22 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
                                       tg1, tg2, tm1, tm2, ef, es, te)
         ex_long[i] = bool(rx_long[i])
         ex_short[i] = bool(rx_short[i])
+
+    # ---- پس‌پردازش cross_lookback: هر سیگنالی که در فاصلهٔ cross_lookback از تقاطع است را ریست کن
+    if o.cross_lookback > 0:
+        for i in range(n):
+            if sig[i] == 0:
+                continue
+            # بررسی تقاطع در بازه [i-cross_lookback, i+cross_lookback]
+            j_lo = max(1, i - o.cross_lookback)
+            j_hi = min(n, i + o.cross_lookback + 1)
+            for j in range(j_lo, j_hi):
+                pf, ps = ef[j - 1], es[j - 1]
+                cf, cs = ef[j], es[j]
+                if None not in (pf, ps, cf, cs) and (cf - cs) * (pf - ps) < 0:
+                    print(f"DEBUG cross_lookback post: ریست sig[{i}]={sig[i]} — تقاطع در j={j} (فاصله {abs(i-j)})")
+                    sig[i] = 0
+                    break
 
     trades: list[dict[str, Any]] = []
     i = 0
