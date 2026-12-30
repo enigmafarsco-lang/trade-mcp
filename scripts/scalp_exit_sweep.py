@@ -95,6 +95,15 @@ def variants(axis: str) -> list[dict]:
                         "patch": {"max_hold_min": m}})
     if axis in ("all", "fri", "best"):
         out.append({"axis": "fri", "name": "fri_flat_16utc", "patch": {"fri_flat_hour": 16}})
+    if axis in ("all", "tp", "best"):
+        # «حد سود دلاری» ۱$ تا ۱۰$ — سوییچ مستقل، با «برگشت رنگ» به‌عنوان خروج پشتیبان
+        for usd in range(1, 11):
+            out.append({"axis": "tp", "name": f"tp_usd_{usd}", "patch": {"tp_usd": float(usd)}})
+        # «نردبان پله‌ای افت سود»: گام ۱..۵ دلار × میانگین روی ۱/۳/۵ کندل
+        for step in (1, 2, 3, 5):
+            for avg in (1, 3, 5):
+                out.append({"axis": "tp_ladder", "name": f"ladder_step{step}_avg{avg}",
+                            "patch": {"tp_ladder_step": float(step), "tp_ladder_avg_bars": avg}})
     if axis in ("all", "rr", "best"):
         for rr in (1.0, 1.5, 3.0, 4.0):
             out.append({"axis": "rr", "name": f"rr_{rr}", "patch": {"rr": rr}})
@@ -142,7 +151,7 @@ def main() -> int:
     ap.add_argument("--month", default="2026-07")
     ap.add_argument("--months", nargs="*", default=None)
     ap.add_argument("--axis", default="all",
-                    choices=["all", "brake", "fstop", "timecap", "fri", "rr", "equiv", "best"])
+                    choices=["all", "brake", "fstop", "timecap", "fri", "rr", "equiv", "tp", "best"])
     ap.add_argument("--out", default="/tmp/scalp_exit_sweep.json")
     args = ap.parse_args()
 

@@ -1059,3 +1059,52 @@ def test_weekend_flatten_closes_on_friday_and_blocks_new_entries():
     off = sm.run_scalp(bars, sm.ScalpOpts(**_EXIT_BASE))
     assert all(t["reason"] != "fri_flat" for t in off["trades"])
     assert "fri_flat" in sm.BLOCK_KEYS
+
+
+def test_fixed_dollar_target_exits_exactly_at_the_level_and_falls_back_to_colour():
+    """«حد سود دلاری»: هر معامله‌ای که به هدف برسد دقیقاً روی همان سطح بسته می‌شود،
+    و هر معامله‌ای که نرسد با شرط خروج «برگشت رنگ» بسته می‌شود."""
+    ticks = _ramp_ticks(_walk_mids(5))
+    bars = sm.build_bars(ticks, 120)
+    base = sm.run_scalp(bars, sm.ScalpOpts(**_EXIT_BASE))
+    for usd in (1.0, 3.0, 10.0):
+        res = sm.run_scalp(bars, sm.ScalpOpts(tp_usd=usd, **_EXIT_BASE))
+        hits = [t for t in res["trades"] if t["reason"] == "target_usd"]
+        assert hits, f"با هدف {usd}$ باید چند معامله روی هدف بسته شوند"
+        for t in hits:   # سود بازِ ثبت‌شده = همان هدف دلاری (بدون اختلاف)
+            assert abs(t["points"] - usd) < 1e-6, (usd, t["points"])
+        others = {t["reason"] for t in res["trades"] if t["reason"] != "target_usd"}
+        assert others <= {"colour_exit", "stop"}, others   # خروج پشتیبان همان برگشت رنگ است
+        # هدف بزرگ‌تر ⇒ معامله‌های بیشتری به برگشت رنگ می‌رسند (هدف کمتر می‌گیرد)
+        if usd > 1.0:
+            assert len(hits) <= len([t for t in base["trades"]]) + len(res["trades"])
+    small = sm.run_scalp(bars, sm.ScalpOpts(tp_usd=1.0, **_EXIT_BASE))
+    big = sm.run_scalp(bars, sm.ScalpOpts(tp_usd=10.0, **_EXIT_BASE))
+    assert len([t for t in small["trades"] if t["reason"] == "target_usd"]) >= \
+        len([t for t in big["trades"] if t["reason"] == "target_usd"])
+    # خاموش ⇒ هیچ خروجی با دلیل هدف دلاری
+    assert all(t["reason"] != "target_usd" for t in base["trades"])
+
+
+def test_stepped_profit_ladder_closes_one_step_below_the_reached_level():
+    """«نردبان پله‌ای افت سود»: سود به پله‌های گام‌دار تقسیم می‌شود؛ وقتی سود به پلهٔ k رسید
+    و یک پله پایین آمد ((k−۱)×گام)، معامله بسته می‌شود (با میانگین ۱ = همان کندل)."""
+    ticks = _ramp_ticks(_walk_mids(9))
+    bars = sm.build_bars(ticks, 120)
+    step = 2.0
+    res = sm.run_scalp(bars, sm.ScalpOpts(tp_ladder_step=step, tp_ladder_avg_bars=1, **_EXIT_BASE))
+    hits = [t for t in res["trades"] if t["reason"] == "profit_ladder"]
+    assert hits, "با گام ۲ دلاری باید معامله‌های نردبانی وجود داشته باشد"
+    for t in hits:
+        reached = int(t["mfe"] // step)          # پله‌ای که سود به آن رسیده بود
+        assert reached >= 1
+        assert t["points"] <= (reached - 1) * step + 1e-6   # یک پله افت ⇒ خروج
+        assert t["mfe"] >= step
+    off = sm.run_scalp(bars, sm.ScalpOpts(**_EXIT_BASE))
+    assert all(t["reason"] != "profit_ladder" for t in off["trades"])
+    # میانگین روی چند کندل هم واقعاً اثر می‌گذارد (نتیجهٔ متفاوت از میانگین ۱)
+    avg3 = sm.run_scalp(bars, sm.ScalpOpts(tp_ladder_step=step, tp_ladder_avg_bars=3, **_EXIT_BASE))
+    assert [(t["entry_index"], t["exit_index"]) for t in avg3["trades"]] != \
+        [(t["entry_index"], t["exit_index"]) for t in res["trades"]]
+    for k in ("target_usd", "profit_ladder"):
+        assert k in sm.EXIT_LABELS

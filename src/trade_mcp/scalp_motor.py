@@ -148,6 +148,16 @@ class ScalpOpts:
     max_hold_min: float = 0.0
     fri_flat_hour: int = -1
 
+    # «حد سود دلاری» + «نردبان پله‌ای افت سود» (درخواست کاربر: هدف ۱$ تا ۱۰$ و بعد نسخهٔ پله‌ای)
+    #   tp_usd           = هدف سود ثابت به دلار؛ همان لحظه که سود باز به این عدد برسد ببند (۰ = خاموش)
+    #                      مثال: tp_usd=1 ⇒ اولین دلار سود ⇒ خروج؛ اگر هرگز نرسید، «برگشت رنگ» می‌بندد
+    #   tp_ladder_step   = گام نردبان سود به دلار: وقتی سود به پلهٔ k رسید، اگر «میانگین سود»
+    #                      یک پله پایین بیاید (به (k−۱)×گام) ببند (۰ = خاموش)
+    #   tp_ladder_avg_bars = میانگین سود روی چند کندل بسته سنجیده شود (۱ = خودِ سود لحظه‌ای)
+    tp_usd: float = 0.0
+    tp_ladder_step: float = 0.0
+    tp_ladder_avg_bars: int = 1
+
     def key(self) -> str:
         return json.dumps(asdict(self), sort_keys=True)
 
@@ -289,6 +299,8 @@ EXIT_LABELS = {
     "close": "بسته‌شدن کندل از EMA20",
     "stop": "حد ضرر",
     "brake": "ترمز برگشت (شیب خلاف جهت در N ثانیهٔ اخیر)",
+    "target_usd": "حد سود دلاری (tp_usd)",
+    "profit_ladder": "نردبان پله‌ای افت سود (میانگین سود یک پله افت کرد)",
     "tick_grad1_flip": "برگشت شیب گرادیان متوسط MA1 (تیک)",
     "tick_grad2_flip": "برگشت شیب گرادیان متوسط MA2 (تیک)",
     "tick_grad1_sign": "تغییر علامت گرادیان متوسط MA1 (تیک)",
@@ -1082,6 +1094,16 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
     hold_cap_bars = 0
     if o.max_hold_min > 0:
         hold_cap_bars = max(1, int(-(-o.max_hold_min * 60 // o.seconds)))
+    # «حد سود دلاری»: ۱$ … ۱۰$ (درخواست کاربر). سود باز به دلار = حرکت قیمت × ارزش هر واحد
+    usd_pt = o.usd_per_price_unit if o.usd_per_price_unit > 0 else 1.0
+    tp_usd_dist = (o.tp_usd / usd_pt) if o.tp_usd > 0 else 0.0
+    tpu = entry + tp_usd_dist if side > 0 else entry - tp_usd_dist
+    # «نردبان پله‌ای سود»: سود به پله‌های `step` دلاری تقسیم می‌شود؛ وقتی سود به پلهٔ k رسید،
+    # افتِ «میانگین سود» به (k−۱)×گام ⇒ خروج (سود را پله‌پله نگه می‌دارد)
+    ladder_step = o.tp_ladder_step if o.tp_ladder_step > 0 else 0.0
+    ladder_n = max(1, o.tp_ladder_avg_bars)
+    close_profits: list[float] = []
+    peak_usd = 0.0
     mfe = mae = 0.0
     exit_bid: float | None = None
     exit_idx = ent
@@ -1114,9 +1136,27 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
             if hit_fs:
                 exit_bid, reason, exit_idx = fs_b, "float_stop", j
                 break
+        if tp_usd_dist > 0:
+            tpu_b = tpu if side > 0 else tpu - b.spread
+            hit_tpu = (b.high >= tpu_b) if side > 0 else (b.low <= tpu_b)
+            if hit_tpu:   # هدف دلاری دقیقاً روی همان سطح بسته می‌شود
+                exit_bid, reason, exit_idx = tpu_b, "target_usd", j
+                break
         if use_target and hit_tp:
             exit_bid, reason, exit_idx = tp_b, "target", j
             break
+        if ladder_step:
+            prof_now = fav * usd_pt
+            peak_usd = max(peak_usd, prof_now)
+            close_profits.append(side * (b.close - entry) * usd_pt)
+            if len(close_profits) > ladder_n:
+                del close_profits[0]
+            steps_done = int(peak_usd // ladder_step)
+            if steps_done >= 1:
+                avg_profit = sum(close_profits) / len(close_profits)
+                if avg_profit <= (steps_done - 1) * ladder_step:
+                    exit_bid, reason, exit_idx = b.close, "profit_ladder", j
+                    break
         if (side > 0 and ex_long[j]) or (side < 0 and ex_short[j]):
             # خروج در همان کندلی که قاعده در آن برقرار شده (بستهٔ همان کندل)، نه کندل بعد:
             # وگرنه علامتِ خروج یک کندل بعد از تقاطع/برگشتی می‌افتد که در نمودار دیده می‌شود.
@@ -1315,6 +1355,9 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         brake_min_bars=int(num("brake_min_bars", d.brake_min_bars, 0, 500)),
         max_hold_min=num("max_hold_min", d.max_hold_min, 0.0, 20_000.0),
         fri_flat_hour=int(num("fri_flat_hour", d.fri_flat_hour, -1, 23)),
+        tp_usd=num("tp_usd", d.tp_usd, 0.0, 100_000.0),
+        tp_ladder_step=num("tp_ladder_step", d.tp_ladder_step, 0.0, 100_000.0),
+        tp_ladder_avg_bars=int(num("tp_ladder_avg_bars", d.tp_ladder_avg_bars, 1, 1000)),
         colour_min_atr=num("colour_min_atr", d.colour_min_atr, 0.0, 5.0),
         # پنجره‌های «MA1/MA2 تیک» — همیشه از پنل می‌آمدند ولی اینجا نادیده گرفته می‌شدند،
         # پس قاعده‌های تیک روی ۲۰/۱۰۰۰ اجرا می‌شدند در حالی که نمودار ۸۶۰/۲۵۰۰ می‌کشید.

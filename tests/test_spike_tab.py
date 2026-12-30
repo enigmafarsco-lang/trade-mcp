@@ -524,3 +524,14 @@ def test_reference_commit_exit_switches_exist_in_scalp_panel():
     assert "scExitBrake:'brake'" in HTML
     assert "put('scFstopR',sc.fstop_r)" in HTML
     assert "float_stop" in HTML and "time_cap" in HTML and "fri_flat" in HTML
+
+
+def test_dollar_target_and_profit_ladder_switches_exist_in_scalp_panel():
+    """«حد سود دلاری ۱$…۱۰$» و «نردبان پله‌ای افت سود» در پنل واقعی‌اند و به موتور وصل‌اند."""
+    for eid in ('id="scTpUsd"', 'id="scTpLadderStep"', 'id="scTpLadderAvg"'):
+        assert eid in HTML, eid
+    assert "tp_usd:num('scTpUsd',0)" in HTML
+    assert "tp_ladder_step:num('scTpLadderStep',0)" in HTML
+    assert "tp_ladder_avg_bars:num('scTpLadderAvg',1)" in HTML
+    assert "put('scTpUsd',sc.tp_usd)" in HTML
+    assert "حد سود دلاری" in HTML and "نردبان پله‌ای" in HTML
