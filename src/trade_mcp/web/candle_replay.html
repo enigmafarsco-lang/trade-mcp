@@ -518,6 +518,10 @@ body.scalp-mode #status{display:none!important}
 <div id="paneHelp" class="tab-pane big">
         <div style="display:flex;gap:8px"><button id="saveSettings" style="flex:1">ذخیرهٔ ستینگ</button><button id="restoreSettings" style="flex:1">بارگذاری ستینگ</button></div>
       <input type="file" id="restoreFile" accept=".json,application/json" style="display:none">
+      <details style="margin-top:6px"><summary style="font-size:12px;cursor:pointer;color:#8db3ff">پیست دستی ستینگ (اگر بارگذاری کار نکرد)</summary>
+        <textarea id="pasteSettings" rows="4" style="width:100%;font-size:11px;font-family:monospace;margin-top:4px" placeholder="محتوای فایل JSON ستینگ را اینجا پیست کن..."></textarea>
+        <button id="applyPasted" style="margin-top:4px;width:100%">اعمال ستینگ پیست‌شده</button>
+      </details>
       <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button id="exportDays" style="flex:1 1 100%">ذخیرهٔ روزانهٔ داده</button><button id="importHistory" style="flex:1">باز کردن پوشهٔ تاریخچه</button><button id="pickFiles" style="flex:1">انتخاب فایل (چند روز)</button></div>
       <input type="file" id="historyFiles" accept=".json,.jsonl,.ndjson,.csv,.tsv,.txt,.gz" multiple style="display:none">
       <div id="saveNote" class="subtle" style="margin-top:6px;margin-bottom:8px;min-height:16px"></div>
@@ -1568,6 +1572,16 @@ $('restoreFile').onchange=async e=>{
     $('saveNote').textContent=`✓ بارگذاری شد: ${f.name}`;
   }catch(err){$('saveNote').textContent='خطا در خواندن فایل: '+err.message}
   finally{e.target.value=''}
+};
+$('applyPasted').onclick=()=>{
+  try{
+    const txt=$('pasteSettings').value.trim();if(!txt)return;
+    const data=JSON.parse(txt);
+    const s=(data&&typeof data.settings==='object')?data.settings:data;
+    applySettings(s); if(Array.isArray(s.motors))applyMotors(s.motors);
+    $('saveNote').textContent='✓ ستینگ پیست‌شده اعمال شد';
+    $('pasteSettings').value='';
+  }catch(err){$('saveNote').textContent='خطا در پیست: '+err.message}
 };
 $('exportDays').onclick=async()=>{const btn=$('exportDays');btn.disabled=true;$('saveNote').textContent='در حال ذخیرهٔ روزها…';try{const r=await fetch('/api/export-days',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const j=await r.json();if(!r.ok)throw Error(j.error);const names=(j.days||[]).map(d=>d.file);$('saveNote').textContent=`✓ ${j.days.length} روز در ${j.dir} ذخیره شد — دانلود ${names.length} فایل…`;for(const n of names){const a=document.createElement('a');a.href='/api/export-days/'+n;a.download=n;document.body.appendChild(a);a.click();a.remove()}setTimeout(()=>{$('saveNote').textContent=`✓ ${j.days.length} روز (${j.total_ticks.toLocaleString('en')} تیک) ذخیره و دانلود شد · ${j.dir}`},2500)}catch(e){$('saveNote').textContent='خطا: '+e.message}finally{btn.disabled=false}};
 async function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('candle-replay',1);r.onupgradeneeded=()=>{r.result.createObjectStore('picker')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
