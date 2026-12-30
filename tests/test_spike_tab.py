@@ -461,3 +461,19 @@ def test_panel_has_the_target_and_real_colour_exit_switches():
     assert "colour_min_atr:num('scColorMinAtr',0.5)" in HTML
     assert "put('scColorMinAtr',sc.colour_min_atr)" in HTML
     assert "هدف R:R خودش سوییچ ۱۶ است" in HTML
+
+def test_chart_dates_are_persian_jalali_not_iso_slices():
+    """تاریخ محور نمودار و جدول‌ها باید شمسی باشد؛ نه MM-DD میلادی."""
+    assert "function jalaliYMD(" in HTML and "function utcFA(" in HTML and "function utcFAShort(" in HTML
+    assert "Intl.DateTimeFormat('en-u-ca-persian'" in HTML
+    # برچسب محور X از مبدل شمسی می‌آید و از لبهٔ چپ/راست بیرون نمی‌زند
+    assert "utcFAShort(chartBars[i][0])" in HTML
+    assert "utc(chartBars[i][0]).slice(5,16)" not in HTML
+    assert "Math.max(L,Math.min(W-R-68,x(i)-30))" in HTML
+    # بازهٔ داده، تولتیپ کندل و جدول معامله‌ها هم شمسی
+    assert "const _utcShort=ts=>utcFA(ts)" in HTML
+    assert "utcFA(c[0],true)" in HTML
+    assert "<th>ورود (شمسی)</th>" in HTML
+    assert "(زمان خام)" not in HTML
+    # ابزار شمسی واقعاً خروجی درست می‌دهد (با پایتون شبیه‌سازی نشده؛ فقط وجود منطق ارقام فارسی)
+    assert "_faNum(" in HTML and "۰۱۲۳۴۵۶۷۸۹" in HTML

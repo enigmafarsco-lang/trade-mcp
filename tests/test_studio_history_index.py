@@ -251,3 +251,28 @@ def test_history_load_reports_real_content_range_and_name_mismatch(hist_env):
     _oct1 = _dt.datetime.fromtimestamp(t_oct1, _dt.timezone.utc).strftime("%Y-%m-%d")
     assert res2["from"] == _oct1
     assert res2["parts_detail"][0]["mismatch"] is False
+
+
+def test_ohlc_candle_csv_is_refused_instead_of_read_as_ticks():
+    """باگ: chart_1m.csv.gz (open/high/low/close) به‌جای تیک خوانده می‌شد ⇒ bid=open، ask=high."""
+    mod = _load_studio()
+    text = (
+        "minute_ts,open,high,low,close,ticks,gs_close,ma1_close,ma2_close\n"
+        "1788220800,4452.715,4454.285,4446.58,4446.915,58,0.0,0.0,0.0\n"
+    )
+    with pytest.raises(ValueError) as exc:
+        mod._parse_history_text(text, "chart_1m.csv.gz", max_ticks=1000)
+    msg = str(exc.value)
+    assert "OHLC" in msg and "ticks.csv.gz" in msg
+
+
+def test_real_tick_csv_formats_still_import():
+    mod = _load_studio()
+    mt5 = (
+        "<DATE>\t<TIME>\t<BID>\t<ASK>\n"
+        "2026.11.02\t02:50:01\t4000.10\t4000.40\n"
+        "2026.11.02\t02:50:02\t4000.12\t4000.42\n"
+    )
+    flat = "ts,bid,ask\n1793574001,4000.1,4000.4\n1793574002,4000.2,4000.5\n"
+    assert len(mod._parse_history_text(mt5, "ticks.csv", max_ticks=100)[0]) == 2
+    assert len(mod._parse_history_text(flat, "t.csv", max_ticks=100)[0]) == 2

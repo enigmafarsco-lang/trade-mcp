@@ -262,6 +262,19 @@ def _parse_history_text(text: str, name: str, max_ticks: int = MAX_LOCAL_TICKS) 
             f"{name} فایل OHLC کندل است و تیک ندارد — فایل تیک همان روز "
             f"({sibling}) یا پوشهٔ تاریخچه را انتخاب کن"
         )
+    _head = text[:800].lower()
+    _sep = any(ch in _head for ch in (",", "\t", ";"))
+    if (
+        _sep
+        and not re.search(r"\bbid\b|\bask\b", _head)
+        and re.search(r"(^|[,;\t])[\s\"']*(open|high|low|close)[\s\"']*([,;\t]|$)", _head)
+    ):
+        raise ValueError(
+            f"{name} فایل کندل OHLC است (ستون‌های open/high/low/close) و تیک bid/ask ندارد — "
+            "اگر آن را به‌جای تیک بارگذاری کنی، open به‌جای bid و high به‌جای ask خوانده می‌شود و "
+            "کندل‌ها/اسپرد/رنگ‌ها و معامله‌های اسکالپ همه اشتباه می‌شوند؛ "
+            "فایل تیک همان ماه (ticks.csv.gz یا .jsonl.gz با ts/bid/ask) را بارگذاری کن"
+        )
     clean = name.lower().removesuffix(".gz")
     if clean.endswith((".jsonl", ".ndjson")):
         try:
