@@ -760,9 +760,11 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
             if long_pb and touches >= need and gate and not tangled:
                 sig[i] = 1
                 leg_traded = True
+                print(f"DEBUG SIG i={i} BUY close={b.close:.2f} ef={ef[i]:.2f} es={es[i]:.2f}")
             elif short_pb and touches >= need and gate and not tangled:
                 sig[i] = -1
                 leg_traded = True
+                print(f"DEBUG SIG i={i} SELL close={b.close:.2f} ef={ef[i]:.2f} es={es[i]:.2f}")
         # ---- شرط‌های خروج: اولین قاعده‌ای که در این کندل برقرار شود، دلیل خروج همان معامله است
         if col != 0:
             rx_long[i] = exit_reason(modes, 1, col, ef[i], es[i], b.close, a1, a2, i,
