@@ -2393,6 +2393,7 @@ function scalpOverlay(){
   let lo=Math.min(...vis.map(c=>c[3])),hi=Math.max(...vis.map(c=>c[2]));
   if(selectedTrade!=null&&selectedTrade>=0&&selectedTrade<chartTrades.length){const t=chartTrades[selectedTrade];lo=Math.min(lo,t.entry,t.exit);hi=Math.max(hi,t.entry,t.exit)}
   const pad=(hi-lo)*.08||.5;lo-=pad;hi+=pad;
+  if(view.vLo!=null&&view.vHi!=null&&view.vLo<view.vHi){lo=view.vLo;hi=view.vHi}
   const L=8,R=72,T=14,B=27,pw=W-L-R,ph=H-T-B;
   const x=i=>L+(i-s+.5)*pw/n,y=p=>T+(hi-p)*ph/(hi-lo);
   const line=(arr,col)=>{ctx.strokeStyle=col;ctx.lineWidth=1.4;ctx.beginPath();let st=false;
