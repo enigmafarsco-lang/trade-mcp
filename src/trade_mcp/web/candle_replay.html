@@ -1573,7 +1573,13 @@ $('restoreFile').onchange=async e=>{
   }catch(err){$('saveNote').textContent='خطا در خواندن فایل: '+err.message}
   finally{e.target.value=''}
 };
-// applyPasted handler moved to bindUI to ensure element exists
+// Manual paste settings restore - bound here to ensure element exists
+const _pasteBtn=$('applyPasted');if(_pasteBtn)_pasteBtn.onclick=()=>{
+  try{const txt=$('pasteSettings').value.trim();if(!txt)return;
+    const data=JSON.parse(txt);const s=(data&&typeof data.settings==='object')?data.settings:data;
+    applySettings(s);if(Array.isArray(s.motors))applyMotors(s.motors);
+    $('saveNote').textContent='✓ ستینگ پیست‌شده اعمال شد';$('pasteSettings').value=''}
+  catch(err){$('saveNote').textContent='خطا در پیست: '+err.message}};
 $('exportDays').onclick=async()=>{const btn=$('exportDays');btn.disabled=true;$('saveNote').textContent='در حال ذخیرهٔ روزها…';try{const r=await fetch('/api/export-days',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const j=await r.json();if(!r.ok)throw Error(j.error);const names=(j.days||[]).map(d=>d.file);$('saveNote').textContent=`✓ ${j.days.length} روز در ${j.dir} ذخیره شد — دانلود ${names.length} فایل…`;for(const n of names){const a=document.createElement('a');a.href='/api/export-days/'+n;a.download=n;document.body.appendChild(a);a.click();a.remove()}setTimeout(()=>{$('saveNote').textContent=`✓ ${j.days.length} روز (${j.total_ticks.toLocaleString('en')} تیک) ذخیره و دانلود شد · ${j.dir}`},2500)}catch(e){$('saveNote').textContent='خطا: '+e.message}finally{btn.disabled=false}};
 async function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('candle-replay',1);r.onupgradeneeded=()=>{r.result.createObjectStore('picker')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 async function idbGet(key){try{const db=await idbOpen();return await new Promise((res,rej)=>{const q=db.transaction('picker','readonly').objectStore('picker').get(key);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}catch(e){return null}}
@@ -2740,13 +2746,7 @@ function bindUI(){
   $sc('scPos').onchange=()=>{SC.pos=parseInt($sc('scPos').value,10);scRun({fromPosition:true})};
   $sc('scCount').onchange=()=>{SC.pos=100;scRun({start:-1})};
   $sc('scSeconds').onchange=()=>{SC.pos=100;scRun({start:-1})};
-  // Manual paste settings restore
-  const pasteBtn=$('applyPasted');if(pasteBtn)pasteBtn.onclick=()=>{
-    try{const txt=$('pasteSettings').value.trim();if(!txt)return;
-      const data=JSON.parse(txt);const s=(data&&typeof data.settings==='object')?data.settings:data;
-      applySettings(s);if(Array.isArray(s.motors))applyMotors(s.motors);
-      $('saveNote').textContent='✓ ستینگ پیست‌شده اعمال شد';$('pasteSettings').value=''}
-    catch(err){$('saveNote').textContent='خطا در پیست: '+err.message}};
+
   // هر تغییر پارامتر ⇒ اجرای خودکار (با تأخیر کوتاه) تا جدول‌ها هیچ‌وقت عقب‌تر از تنظیمات نمانند
   let scDebounce=null;
   const scAutoRun=()=>{clearTimeout(scDebounce);scDebounce=setTimeout(()=>{if(scalpOn())scRun()},400)};
