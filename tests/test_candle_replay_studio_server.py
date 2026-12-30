@@ -341,3 +341,54 @@ def test_dialog_failure_reports_the_reason_to_the_page(monkeypatch):
     monkeypatch.setenv("CANDLE_DIALOG", "1")
     out2 = mod._native_file_dialog("save", Path("/tmp/x.json"))
     assert out2["error"] == "no-dialog" and "zenity" in out2["detail"]
+
+
+def test_zenity_save_retries_without_optional_flags_instead_of_giving_up(monkeypatch):
+    """اگر نسخهٔ zenity گزینه‌ای را نپذیرفت، پنجره باید باز بماند (نسخهٔ ساده‌تر) نه سقوط بی‌صدا."""
+    mod = _load_studio()
+    monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/zenity" if name == "zenity" else None)
+    attempts = mod._dialog_attempts("save", Path("/home/u/candle-settings-x.json"))
+    assert len(attempts) >= 3
+    assert attempts[0][0][:4] == ["zenity", "--file-selection", "--save", "--confirm-overwrite"]
+    assert "--confirm-overwrite" not in attempts[1][0]
+    assert "--save" not in attempts[2][0]
+    assert all(how == "zenity" for _, how in attempts)
+
+
+def test_save_dialog_falls_back_to_the_next_zenity_variant(studio_server, tmp_path, monkeypatch):
+    mod, base = studio_server
+    mod.State.settings_dir = tmp_path / "settings"
+    calls = []
+
+    class _Proc:
+        def __init__(self, code, out, err):
+            self.returncode, self.stdout, self.stderr = code, out, err
+
+    picked = tmp_path / "chosen" / "candle-settings-1.json"
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        if "--confirm-overwrite" in cmd:  # نسخهٔ اول با خطای گزینه
+            return _Proc(1, "", "unknown option --confirm-overwrite")
+        return _Proc(0, str(picked) + "\n", "")
+
+    monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/zenity" if name == "zenity" else None)
+    monkeypatch.setattr(mod, "_dialog_env_ok", lambda: True)
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    status, res = _post(base + "/api/settings/save-dialog", {"settings": {"scalp": {"tick_ma1_n": 860}}})
+    assert status == 200 and res["ok"] and res["how"] == "zenity"
+    assert len(calls) == 2 and Path(res["path"]) == picked
+    assert json.loads(picked.read_text(encoding="utf-8"))["scalp"]["tick_ma1_n"] == 860
+
+
+def test_a_window_the_user_closes_is_cancelled_not_an_error(studio_server, monkeypatch):
+    mod, base = studio_server
+
+    class _Proc:
+        returncode, stdout, stderr = 1, "", ""
+
+    monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/zenity" if name == "zenity" else None)
+    monkeypatch.setattr(mod, "_dialog_env_ok", lambda: True)
+    monkeypatch.setattr(mod.subprocess, "run", lambda cmd, **kw: _Proc())
+    status, res = _post(base + "/api/settings/save-dialog", {"settings": {"a": 1}})
+    assert status == 200 and res["cancelled"] is True and res["ok"] is False

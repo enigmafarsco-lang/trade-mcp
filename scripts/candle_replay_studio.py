@@ -551,19 +551,7 @@ def _dialog_env_ok() -> bool:
     return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY") or sys.platform in ("win32", "darwin"))
 
 
-def _dialog_command(kind: str, suggested: Path) -> tuple[list[str] | None, str]:
-    """فرمانِ پنجرهٔ بومی؛ kind='save' یا 'open'."""
-    title = "ذخیرهٔ ستینگ اسکالپ" if kind == "save" else "باز کردن ستینگ اسکالپ"
-    if shutil.which("zenity"):
-        if kind == "save":
-            return (["zenity", "--file-selection", "--save", "--confirm-overwrite",
-                     f"--title={title}", f"--filename={suggested}"], "zenity")
-        return (["zenity", "--file-selection", f"--title={title}",
-                 f"--filename={suggested.parent}", "--file-filter=JSON | *.json"], "zenity")
-    if shutil.which("kdialog"):
-        if kind == "save":
-            return (["kdialog", "--getsavefilename", str(suggested), "*.json"], "kdialog")
-        return (["kdialog", "--getopenfilename", str(suggested.parent), "*.json"], "kdialog")
+def _tk_command(kind: str, suggested: Path) -> list[str] | None:
     tk_script = (
         "import sys\n"
         "import tkinter as tk\n"
@@ -580,8 +568,50 @@ def _dialog_command(kind: str, suggested: Path) -> tuple[list[str] | None, str]:
     try:
         import tkinter  # noqa: F401  (فقط برای اینکه بدانیم Tk نصب است)
     except Exception:
+        return None
+    return [sys.executable, "-c", tk_script]
+
+
+def _dialog_attempts(kind: str, suggested: Path) -> list[tuple[list[str], str]]:
+    """همهٔ تلاش‌ها به ترتیب؛ اولین پنجره‌ای که کاربر تأیید کند برنده است.
+
+    برای ذخیره، اگر نسخهٔ zenity گزینه‌ای را نپذیرفت، همان پنجره بدون آن گزینه باز می‌شود
+    (به‌جای اینکه صامت به «ذخیره روی دیسک» سقوط کند).
+    """
+    title = "ذخیرهٔ ستینگ اسکالپ" if kind == "save" else "باز کردن ستینگ اسکالپ"
+    out: list[tuple[list[str], str]] = []
+    if shutil.which("zenity"):
+        if kind == "save":
+            out += [
+                (["zenity", "--file-selection", "--save", "--confirm-overwrite",
+                  f"--title={title}", f"--filename={suggested}"], "zenity"),
+                (["zenity", "--file-selection", "--save",
+                  f"--title={title}", f"--filename={suggested}"], "zenity"),
+                (["zenity", "--file-selection",
+                  f"--title={title}", f"--filename={suggested.parent}"], "zenity"),
+            ]
+        else:
+            out.append((["zenity", "--file-selection", f"--title={title}",
+                         f"--filename={suggested.parent}", "--file-filter=JSON | *.json"], "zenity"))
+        return out
+    if shutil.which("kdialog"):
+        if kind == "save":
+            out.append((["kdialog", "--getsavefilename", str(suggested), "*.json"], "kdialog"))
+        else:
+            out.append((["kdialog", "--getopenfilename", str(suggested.parent), "*.json"], "kdialog"))
+        return out
+    cmd = _tk_command(kind, suggested)
+    if cmd:
+        out.append((cmd, "tk"))
+    return out
+
+
+def _dialog_command(kind: str, suggested: Path) -> tuple[list[str] | None, str]:
+    """فرمان اولِ پنجرهٔ بومی (برای نمایش وضعیت در UI)."""
+    attempts = _dialog_attempts(kind, suggested)
+    if not attempts:
         return None, "none"
-    return ([sys.executable, "-c", tk_script], "tk")
+    return attempts[0]
 
 
 def _dialog_log(msg: str) -> None:
@@ -594,30 +624,32 @@ def _native_file_dialog(kind: str, suggested: Path) -> dict:
         _dialog_log(f"{kind}: skipped (no DISPLAY/WAYLAND and CANDLE_DIALOG not forcing)")
         return {"ok": False, "how": "no-gui", "error": "no-dialog",
                 "detail": "DISPLAY/WAYLAND خالی است؛ سرور را از ترمینال دسکتاپ اجرا کن"}
-    cmd, how = _dialog_command(kind, suggested)
-    if not cmd:
+    attempts = _dialog_attempts(kind, suggested)
+    if not attempts:
         _dialog_log(f"{kind}: no dialog tool (zenity/kdialog/tk all missing)")
         return {"ok": False, "how": "none", "error": "no-dialog",
                 "detail": "zenity/kdialog/Tk هیچ‌کدام نصب نیست (sudo apt install zenity)"}
-    _dialog_log(f"{kind}: {' '.join(cmd[:3])} …")
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
-    except (OSError, subprocess.SubprocessError) as exc:
-        _dialog_log(f"{kind}: failed to run {how}: {exc}")
-        return {"ok": False, "how": how, "error": f"dialog failed: {exc}", "detail": str(exc)}
-    err = (proc.stderr or "").strip().splitlines()
-    detail = err[-1][:300] if err else ""
-    lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
-    picked = lines[-1] if lines else ""
-    _dialog_log(f"{kind}: exit={proc.returncode} path={picked!r} stderr={detail!r}")
-    if proc.returncode != 0 or not picked:
-        out = {"ok": False, "how": how, "detail": detail}
-        if proc.returncode == 0 or (proc.returncode == 1 and not detail):
-            out["cancelled"] = True
-        else:
-            out["error"] = f"{how} exit {proc.returncode}"
-        return out
-    return {"ok": True, "how": how, "path": picked}
+    last: dict = {"ok": False, "how": attempts[0][1], "error": "no-dialog", "detail": ""}
+    for cmd, how in attempts:
+        _dialog_log(f"{kind}: {' '.join(cmd[:4])} …")
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+        except (OSError, subprocess.SubprocessError) as exc:
+            _dialog_log(f"{kind}: failed to run {how}: {exc}")
+            last = {"ok": False, "how": how, "error": f"dialog failed: {exc}", "detail": str(exc)}
+            continue
+        err = (proc.stderr or "").strip().splitlines()
+        detail = err[-1][:300] if err else ""
+        lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+        picked = lines[-1] if lines else ""
+        _dialog_log(f"{kind}: exit={proc.returncode} path={picked!r} stderr={detail!r}")
+        if proc.returncode == 0 and picked:
+            return {"ok": True, "how": how, "path": picked}
+        if proc.returncode == 1 and not detail:
+            # کاربر خودش پنجره را بست
+            return {"ok": False, "how": how, "cancelled": True}
+        last = {"ok": False, "how": how, "error": f"{how} exit {proc.returncode}", "detail": detail}
+    return last
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1184,6 +1216,9 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(200, res)  # no-dialog / cancelled → مرورگر راه دیگری را امتحان می‌کند
                     return
                 target = Path(res["path"]).expanduser()
+                if target.is_dir():
+                    # پنجرهٔ ساده فقط پوشه برگرداند → همان نام پیشنهادی داخلش
+                    target = target / default_name
                 if target.suffix.lower() != ".json":
                     target = target.with_suffix(".json")
                 try:

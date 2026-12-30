@@ -306,22 +306,28 @@ def test_save_and_restore_carry_the_scalp_settings():
     assert "/api/settings/save'" in HTML
 
 
-def test_saving_settings_always_opens_a_window():
-    """دکمهٔ ذخیره باید پنجره باز کند؛ نه promote مرورگر و نه zenity لازم باشد."""
+def test_save_and_restore_open_the_native_os_window_directly():
+    """کلیک روی ذخیره/بارگذاری باید همان پنجرهٔ GTK سیستم را باز کند (مثل دکمهٔ بازیابی)."""
+    assert "$('saveSettings').onclick=systemDialogSave;" in HTML
+    assert "$('restoreSettings').onclick=systemDialogOpen;" in HTML
+    save_fn = HTML[HTML.index("async function systemDialogSave()"):HTML.index("async function systemDialogOpen()")]
+    assert "/api/settings/save-dialog" in save_fn and "settingsBundle()" in save_fn
+    open_fn = HTML[HTML.index("async function systemDialogOpen()"):HTML.index("$('saveSettings').onclick")]
+    assert "/api/settings/open-dialog" in open_fn and "restoreSettingsFromText" in open_fn
+    # پنجرهٔ داخلی فقط جایگزینِ وقتی است که پنجرهٔ سیستم باز نشود، با نمایش علت
+    assert save_fn.index("/api/settings/save-dialog") < save_fn.index("fmOpen('save')")
+    assert open_fn.index("/api/settings/open-dialog") < open_fn.index("fmOpen('open')")
+    assert "j.detail||j.error" in save_fn and "j.detail||j.error" in open_fn
+
+
+def test_in_page_window_stays_as_a_working_fallback():
     for eid in ('id="fileModal"', 'id="fmName"', 'id="fmSave"', 'id="fmList"',
                 'id="fmSystem"', 'id="fmDownload"', 'id="fmMsg"'):
         assert eid in HTML
-    assert "$('saveSettings').onclick=()=>fmOpen('save');" in HTML
-    assert "$('restoreSettings').onclick=()=>fmOpen('open');" in HTML
-    # ذخیرهٔ واقعی از داخل پنجره، بدون وابستگی به picker مرورگر
     save_fn = HTML[HTML.index("async function fmDoSave()"):HTML.index("async function fmLoad(name)")]
     assert "/api/settings/save" in save_fn and "settingsBundle()" in save_fn
     load_fn = HTML[HTML.index("async function fmLoad(name)"):HTML.index("async function fmSystem()")]
     assert "/api/settings/load" in load_fn and "restoreSettingsFromText" in load_fn
-    # پنجرهٔ سیستم به‌عنوان گزینهٔ اضافه، با نمایش علت شکست
-    sys_fn = HTML[HTML.index("async function fmSystem()"):HTML.index("$('saveSettings').onclick")]
-    assert "/api/settings/save-dialog" in sys_fn and "/api/settings/open-dialog" in sys_fn
-    assert "j.detail||j.error" in sys_fn
 
 
 def test_page_reports_which_build_and_dialog_tool_it_runs():
