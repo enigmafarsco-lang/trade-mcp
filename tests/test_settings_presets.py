@@ -108,4 +108,4 @@ def test_html_stats_summary_and_settings_load_fixes_present():
     assert "s.tick_enabled!=null" in html
     assert "}const cr=s.cross_settings||null;" in html
     assert "if(sm){$('maExitOnSm')" in html
-    assert ">بارگذاری ستینگ</button>" in html
+    assert ">بارگذاری ستینگ از فایل</button>" in html

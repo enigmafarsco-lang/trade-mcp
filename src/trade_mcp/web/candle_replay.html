@@ -516,7 +516,8 @@ body.scalp-mode #status{display:none!important}
   <div id="basketMeta" class="subtle" style="margin-top:8px;line-height:1.9"></div>
 </div>
 <div id="paneHelp" class="tab-pane big">
-        <div style="display:flex;gap:8px"><button id="saveSettings" style="flex:1">ذخیرهٔ ستینگ</button><button id="restoreSettings" style="flex:1">بارگذاری ستینگ</button></div>
+        <div style="display:flex;gap:8px"><button id="saveSettings" style="flex:1">ذخیرهٔ ستینگ</button><button id="restoreSettings" style="flex:1">بارگذاری ستینگ از فایل</button></div>
+      <div style="display:flex;gap:8px;margin-top:6px"><select id="settingsList" style="flex:1"><option value="">ذخیره‌شده‌های روی دیسک…</option></select><button id="settingsLoad" style="flex:0 0 auto">بازیابی</button><button id="settingsRefresh" style="flex:0 0 auto">↻</button></div>
       <input type="file" id="restoreFile" accept=".json,application/json" style="display:none">
       <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button id="exportDays" style="flex:1 1 100%">ذخیرهٔ روزانهٔ داده</button><button id="importHistory" style="flex:1">باز کردن پوشهٔ تاریخچه</button><button id="pickFiles" style="flex:1">انتخاب فایل (چند روز)</button></div>
       <input type="file" id="historyFiles" accept=".json,.jsonl,.ndjson,.csv,.tsv,.txt,.gz" multiple style="display:none">
@@ -1509,35 +1510,140 @@ function settings(){const ce=Number($('ctDiffEntry').value),cx=Number($('ctDiffE
 function applySettings(s){if(!s||typeof s!=='object')return;const set=(id,v)=>{const el=$(id);if(!el||v===undefined||v===null)return;if(el.type==='checkbox')el.checked=Boolean(v);else el.value=String(v)};set('timeframe',s.timeframe);set('lot',s.lot);if(s.tick_enabled!=null){$('ctEnabled').checked=Boolean(s.tick_enabled);toggleCtFields()}set('contractValue',s.usd_per_price_unit_per_lot);set('commission',s.commission_round_turn_per_lot);set('ctDiffEntry',s.cfar_diff_threshold);set('ctDiffExit',s.cfar_exit_diff_threshold!=null?s.cfar_exit_diff_threshold:Math.max(0.001,Number(s.cfar_diff_threshold||0.5)/2));set('cfarWindow',s.cfar_window);set('cfarGuard',s.cfar_guard);set('cfarAlpha',s.cfar_alpha);set('ctDirN',s.direction_lookback_ticks!=null?s.direction_lookback_ticks:4);set('ctConfirm',s.cfar_confirm_ticks!=null?s.cfar_confirm_ticks:1);set('maN',s.ma_period!=null?s.ma_period:20);$('gradTradeOn').checked=s.slope_mode?s.slope_mode==='gradient':true;$('maTradeOn').checked=s.slope_mode==='ma';$('invertDir').checked=Boolean(s.invert_direction);
 $('maSignalOn').checked=s.signal_source==='ma';const mgv=s.ma_grad_min!=null?s.ma_grad_min:s.ma_slope_min;if(mgv!=null){set('maGradMin',mgv)}if(s.ma_grad_exit!=null){set('maGradExit',s.ma_grad_exit)}set('maGradExitOn',s.ma_grad_exit_on===true||(s.ma_grad_exit_on==null&&s.ma_grad_exit!=null));set('maExitN',s.ma_exit_period!=null?s.ma_exit_period:(s.ma_period!=null?s.ma_period:20));set('maExitOn',s.ma_exit_on!==false);set('maDirAlign',s.ma_dir_align_entry===true);set('maDirOppose',s.ma_dir_oppose_entry===true);$('stopUsd').value=s.stop_loss_usd!=null?String(s.stop_loss_usd):'';$('ma2CfarOn').checked=s.ma2_cfar_diff_min!=null||s.ma2_cfar_diff_max!=null;$('ma2CfarMin').value=s.ma2_cfar_diff_min!=null?String(s.ma2_cfar_diff_min):'';$('ma2CfarMax').value=s.ma2_cfar_diff_max!=null?String(s.ma2_cfar_diff_max):'';if(s.ma_exit_grad_min!=null){set('maExitGradMin',s.ma_exit_grad_min)};set('maExitGateOn',s.ma_exit_gate_on===true);set('maExitGradN',s.ma_exit_grad_lookback!=null?s.ma_exit_grad_lookback:'');set('indWindow',s.ind_window!=null?s.ind_window:100);set('indShort',s.ind_sigma_short!=null?s.ind_sigma_short:20);set('indAdx',s.ind_adx_period!=null?s.ind_adx_period:14);set('ma3N',s.ma3_period!=null?s.ma3_period:20);if($('ma3VarN'))set('ma3VarN',s.ma3_var_period!=null?s.ma3_var_period:20);if($('ma3Show'))$('ma3Show').checked=s.ma3_show!==false;if($('varShow'))$('varShow').checked=s.var_show!==false;if($('sdShow'))$('sdShow').checked=s.sd_show!==false;$('gradAvgShow').checked=s.grad_avg_show!==false;if($('gradAbsShow'))$('gradAbsShow').checked=s.grad_abs_show===true;if(s.grad_avg_n!=null)set('gradAvgN',s.grad_avg_n);$('childShowCr').checked=s.child_chart_show!==false;if(pickedData&&pickQuotes.length)drawIndicators();if(s.ma_grad_max!=null)set('maGradMax',s.ma_grad_max);else{const mgxEl=$('maGradMax');if(mgxEl)mgxEl.value=''};if(s.ma_cfar_max_diff!=null)set('maCfarMaxDiff',s.ma_cfar_max_diff);else{const mcdEl=$('maCfarMaxDiff');if(mcdEl)mcdEl.value=''}const sp=s.speed_settings||null;$('ctEnabledSp').checked=s.speed_enabled!=null?Boolean(s.speed_enabled):!!sp;if(sp){const spMap={ctDiffEntrySp:'cfar_diff_threshold',ctDiffExitSp:'cfar_exit_diff_threshold',ctConfirmSp:'cfar_confirm_ticks',ctDirNSp:'direction_lookback_ticks',maNSp:'ma_period',maGradMinSp:'ma_grad_min',maGradMaxSp:'ma_grad_max',maCfarMaxDiffSp:'ma_cfar_max_diff',maExitGradMinSp:'ma_exit_grad_min',maExitNSp:'ma_exit_period',maGradExitSp:'ma_grad_exit',maExitGradNSp:'ma_exit_grad_lookback',cfarWindowSp:'cfar_window',cfarGuardSp:'cfar_guard',cfarAlphaSp:'cfar_alpha',lotSp:'lot',contractValueSp:'usd_per_price_unit_per_lot',commissionSp:'commission_round_turn_per_lot'};Object.keys(spMap).forEach(id=>{const v=sp[spMap[id]];if(v!=null)set(id,v)});$('maSignalOnSp').checked=sp.signal_source==='ma';$('invertDirSp').checked=Boolean(sp.invert_direction);$('stopUsdSp').value=sp.stop_loss_usd!=null?String(sp.stop_loss_usd):'';$('ma2CfarOnSp').checked=sp.ma2_cfar_diff_min!=null||sp.ma2_cfar_diff_max!=null;$('ma2CfarMinSp').value=sp.ma2_cfar_diff_min!=null?String(sp.ma2_cfar_diff_min):'';$('ma2CfarMaxSp').value=sp.ma2_cfar_diff_max!=null?String(sp.ma2_cfar_diff_max):'';$('maExitOnSp').checked=sp.ma_exit_on!==false;$('maDirAlignSp').checked=sp.ma_dir_align_entry===true;$('maExitGateOnSp').checked=sp.ma_exit_gate_on===true;$('maGradExitOnSp').checked=sp.ma_grad_exit_on===true;$('gradTradeOnSp').checked=sp.slope_mode==='gradient';$('maTradeOnSp').checked=sp.slope_mode==='ma';toggleCtFieldsSp()}
   const sm=s.same_settings||null;$('ctEnabledSm').checked=s.same_enabled!=null?Boolean(s.same_enabled):!!sm;if(sm){const smMap={ctDiffEntrySm:'cfar_diff_threshold',ctDiffExitSm:'cfar_exit_diff_threshold',ctConfirmSm:'cfar_confirm_ticks',ctDirNSm:'direction_lookback_ticks',maNSm:'ma_period',maGradMinSm:'ma_grad_min',maGradMaxSm:'ma_grad_max',maCfarMaxDiffSm:'ma_cfar_max_diff',maExitGradMinSm:'ma_exit_grad_min',maExitNSm:'ma_exit_period',maGradExitSm:'ma_grad_exit',maExitGradNSm:'ma_exit_grad_lookback',cfarWindowSm:'cfar_window',cfarGuardSm:'cfar_guard',cfarAlphaSm:'cfar_alpha',lotSm:'lot',contractValueSm:'usd_per_price_unit_per_lot',commissionSm:'commission_round_turn_per_lot'};Object.keys(smMap).forEach(id=>{const v=sm[smMap[id]];if(v!=null)set(id,v)});$('maSignalOnSm').checked=sm.signal_source==='ma';$('invertDirSm').checked=Boolean(sm.invert_direction);$('stopUsdSm').value=sm.stop_loss_usd!=null?String(sm.stop_loss_usd):'';$('ma2CfarOnSm').checked=sm.ma2_cfar_diff_min!=null||sm.ma2_cfar_diff_max!=null;$('ma2CfarMinSm').value=sm.ma2_cfar_diff_min!=null?String(sm.ma2_cfar_diff_min):'';$('ma2CfarMaxSm').value=sm.ma2_cfar_diff_max!=null?String(sm.ma2_cfar_diff_max):''}const cr=s.cross_settings||null;$('ctEnabledCr').checked=s.cross_enabled!=null?Boolean(s.cross_enabled):!!cr;if(cr){$('maNCr').value=String(cr.ma_period!=null?cr.ma_period:20);$('maExitNCr').value=cr.ma_exit_period!=null?String(cr.ma_exit_period):'';$('maDiffMinCr').value=cr.ma_diff_min!=null?String(cr.ma_diff_min):'';$('maDiffExitMinCr').value=cr.ma_diff_exit_min!=null?String(cr.ma_diff_exit_min):'';$('maFlipNCr').value=cr.ma_grad_flip_ticks!=null?String(cr.ma_grad_flip_ticks):'';$('maFlipReOnCr').checked=cr.ma_grad_flip_reentry_on===true;$('maFlipReMCr').value=cr.ma_grad_flip_reentry_points!=null?String(cr.ma_grad_flip_reentry_points):'';$('ma3Ma1ExitOnCr').checked=cr.ma3_ma1_exit_on===true;$('ma3Ma1ExitKCr').value=cr.ma3_ma1_exit_k!=null?String(cr.ma3_ma1_exit_k):'';$('childOnCr').checked=cr.child_trade_on===true;$('maFlipEntryCr').checked=cr.ma_flip_entry===true;$('noCrEntryOnCr').checked=cr.nocross_entry_on===true;$('noCrEntryP32Cr').value=cr.nocross_entry_ma3_ma2_ticks!=null?String(cr.nocross_entry_ma3_ma2_ticks):'5';$('noCrEntryQ31Cr').value=cr.nocross_entry_ma3_ma1_ticks!=null?String(cr.nocross_entry_ma3_ma1_ticks):'5';$('noCrStartOnCr').checked=cr.nocross_start_on===true;$('noCrStartP32Cr').value=cr.nocross_start_ma3_ma2_ticks!=null?String(cr.nocross_start_ma3_ma2_ticks):'5';$('noCrStartQ31Cr').value=cr.nocross_start_ma3_ma1_ticks!=null?String(cr.nocross_start_ma3_ma1_ticks):'5';const gsp=(cr.grad_sum_points!=null?cr.grad_sum_points:s.grad_sum_points);const gst=(cr.grad_sum_threshold!=null?cr.grad_sum_threshold:s.grad_sum_threshold);$('gradSumOnCr').checked=gst!=null;$('gradSumN').value=gsp!=null?String(gsp):'20';$('gradSumMin').value=gst!=null?String(gst):'';$('gradSumAccOnCr').checked=cr.grad_sum_acc_on===true;const gsd=(cr.grad_sum_delay_points!=null?cr.grad_sum_delay_points:s.grad_sum_delay_points);const gsy=(cr.grad_sum_delay_pct!=null?cr.grad_sum_delay_pct:s.grad_sum_delay_pct);$('gradSumDelayN').value=gsd!=null?String(gsd):'';$('gradSumDelayPct').value=gsy!=null?String(gsy):'';$('childTicksCr').value=cr.child_profit_ticks!=null?String(cr.child_profit_ticks):'';$('childProfitCr').value=cr.child_profit_usd!=null?String(cr.child_profit_usd):'';$('ctDirNCr').value=String(cr.direction_lookback_ticks!=null?cr.direction_lookback_ticks:4);$('maExitGradNCr').value=cr.ma_exit_grad_lookback!=null?String(cr.ma_exit_grad_lookback):'';$('xGradMinOnCr').checked=cr.ma_grad_min!=null;$('xGradMinCr').value=cr.ma_grad_min!=null?String(cr.ma_grad_min):'';$('xGradMaxOnCr').checked=cr.ma_grad_max!=null;$('xGradMaxCr').value=cr.ma_grad_max!=null?String(cr.ma_grad_max):'';$('xGrad2OnCr').checked=cr.ma_exit_gate_on===true&&cr.ma_exit_grad_min!=null;$('xGrad2Cr').value=cr.ma_exit_grad_min!=null?String(cr.ma_exit_grad_min):'';$('maDirAlignCr').checked=cr.ma_dir_align_entry===true;$('maDirOpposeCr').checked=cr.ma_dir_oppose_entry===true;$('lotCr').value=String(cr.lot!=null?cr.lot:0.01);$('contractValueCr').value=String(cr.usd_per_price_unit_per_lot!=null?cr.usd_per_price_unit_per_lot:100);$('commissionCr').value=String(cr.commission_round_turn_per_lot!=null?cr.commission_round_turn_per_lot:0);$('stopUsdCr').value=cr.stop_loss_usd!=null?String(cr.stop_loss_usd):''}toggleCtFieldsCr();if(sm){$('maExitOnSm').checked=sm.ma_exit_on!==false;$('maDirAlignSm').checked=sm.ma_dir_align_entry===true;$('maDirOpposeSm').checked=sm.ma_dir_oppose_entry===true;$('maExitGateOnSm').checked=sm.ma_exit_gate_on===true;$('maGradExitOnSm').checked=sm.ma_grad_exit_on===true;$('gradTradeOnSm').checked=sm.slope_mode==='gradient';$('maTradeOnSm').checked=sm.slope_mode==='ma';toggleCtFieldsSm()}const cf=s.cfar_settings||null;$('ctEnabledCf').checked=s.cfar_enabled!=null?Boolean(s.cfar_enabled):!!cf;if(cf){$('maNCf').value=String(cf.ma_period!=null?cf.ma_period:20);$('maExitNCf').value=cf.ma_exit_period!=null?String(cf.ma_exit_period):'';$('ctDirNCf').value=String(cf.direction_lookback_ticks!=null?cf.direction_lookback_ticks:4);$('maExitGradNCf').value=cf.ma_exit_grad_lookback!=null?String(cf.ma_exit_grad_lookback):'';$('ma4NCf').value=String(cf.ma4_period!=null?cf.ma4_period:20);$('gradSumOnCf').checked=cf.grad_sum_threshold!=null;$('gradAvgNCf').value=String(cf.grad_avg_n!=null?cf.grad_avg_n:50);$('gradSumNCf').value=cf.grad_sum_points!=null?String(cf.grad_sum_points):'20';$('gradSumMinCf').value=cf.grad_sum_threshold!=null?String(cf.grad_sum_threshold):'';$('grad4SumOnCf').checked=cf.grad4_threshold!=null;$('grad4AvgNCf').value=String(cf.grad4_avg_n!=null?cf.grad4_avg_n:50);$('grad4SumNCf').value=cf.grad4_sum_points!=null?String(cf.grad4_sum_points):'20';$('grad4SumMinCf').value=cf.grad4_threshold!=null?String(cf.grad4_threshold):'';$('maDirAlignCf').checked=cf.ma_dir_align_entry===true;$('maDirOpposeCf').checked=cf.ma_dir_oppose_entry===true;$('cfar1OnCf').checked=cf.cfar1_on!==false;$('cfar1WindowCf').value=String(cf.cfar1_window!=null?cf.cfar1_window:50);$('cfar1GuardCf').value=String(cf.cfar1_guard!=null?cf.cfar1_guard:5);$('cfar1AlphaCf').value=String(cf.cfar1_alpha!=null?cf.cfar1_alpha:3);$('cfar2OnCf').checked=cf.cfar2_on===true;$('cfar2WindowCf').value=String(cf.cfar2_window!=null?cf.cfar2_window:50);$('cfar2GuardCf').value=String(cf.cfar2_guard!=null?cf.cfar2_guard:5);$('cfar2AlphaCf').value=String(cf.cfar2_alpha!=null?cf.cfar2_alpha:3);$('cfShow').checked=cf.ma4_show===true;$('stopUsdCf').value=cf.stop_loss_usd!=null?String(cf.stop_loss_usd):'';cfar1ToggleCf();cfar2ToggleCf()}toggleCtFieldsCf();const spk=s.spike_settings||null;if(spk){if(spk.ma_period!=null)$('maNSpk').value=String(spk.ma_period);if(spk.direction_lookback_ticks!=null)$('ctDirNSpk').value=String(spk.direction_lookback_ticks);if(spk.grad_avg_n!=null)$('gradAvgNSpk').value=String(spk.grad_avg_n);if(spk.ma2_period!=null)$('ma2NSpk').value=String(spk.ma2_period);if(spk.ma2_direction_lookback_ticks!=null)$('ctDirN2Spk').value=String(spk.ma2_direction_lookback_ticks);if(spk.ma2_grad_avg_n!=null)$('gradAvgN2Spk').value=String(spk.ma2_grad_avg_n);if(spk.enabled!=null)$('ctEnabledSpk').checked=Boolean(spk.enabled)}toggleCtFieldsSpk()}
+function settingsStampName(){
+  const d=new Date(),p=n=>String(n).padStart(2,'0');
+  return `candle-settings-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.json`;
+}
+function settingsBundle(){
+  const sv=settings();
+  if(!sv.speed_settings)sv.speed_settings=collectSpeed();
+  if(!sv.same_settings)sv.same_settings=collectSame();
+  if(!sv.cross_settings)sv.cross_settings=collectCross();
+  if(!sv.cfar_settings)sv.cfar_settings=collectCfar();
+  sv.speed_enabled=$('ctEnabledSp').checked;sv.same_enabled=$('ctEnabledSm').checked;
+  sv.cross_enabled=$('ctEnabledCr').checked;sv.cfar_enabled=$('ctEnabledCf').checked;
+  // کلید اصلی: ستینگ خودِ موتور اسکالپ (همان بدنه‌ای که به /api/scalp می‌رود)
+  return {saved_at:Date.now()/1000,app:'candle-replay-studio',engine:'scalp',
+          scalp_enabled:scalpOn(),scalp:settingsPayload(),settings:sv};
+}
+function applyScalpSettings(sc){
+  if(!sc||typeof sc!=='object')return false;
+  const el=id=>document.getElementById(id);
+  const put=(id,v)=>{const e2=el(id);if(!e2||v===undefined||v===null)return;
+    if(e2.type==='checkbox')e2.checked=Boolean(v);else e2.value=String(v)};
+  put('scSeconds',sc.seconds);put('scEmaFast',sc.ema_fast);put('scEmaSlow',sc.ema_slow);
+  put('scTouch',sc.touch_mode);put('scEntry',sc.entry_mode);put('scPb',sc.pullbacks_needed);
+  put('scTangle',sc.tangle_atr);put('scTangleLb',sc.tangle_lookback);put('scMinGap',sc.min_gap_atr);
+  put('scCrossLb',sc.cross_lookback);put('scGapAbs',sc.gap_abs);put('scGapAtr',sc.gap_atr);
+  put('scMinGapAbs',sc.min_gap_abs);put('scPull',sc.require_pullback);put('scMaxDist',sc.max_dist_abs);
+  put('scOneLeg',sc.one_per_leg);put('scGapAvg',sc.gap_avg_bars);put('scGapUp',sc.gap_above_avg);
+  put('scClear',sc.clear_bars);put('scSl',sc.sl_atr);put('scSlAbs',sc.sl_abs);put('scRr',sc.rr);
+  put('scSpread',sc.spread_mode);put('scFlat',sc.flat_spread);put('scRoll',sc.block_rollover);
+  put('maNSpk',sc.tick_ma1_n);put('ctDirNSpk',sc.tick_g1_n);put('gradAvgNSpk',sc.tick_g1_avg_n);
+  put('ma2NSpk',sc.tick_ma2_n);put('ctDirN2Spk',sc.tick_g2_n);put('gradAvgN2Spk',sc.tick_g2_avg_n);
+  const MODE_ID={colour:'scExitColour',close:'scExitClose',stop:'scExitStop',
+    tick_grad1_flip:'scExitTickG1Flip',tick_grad2_flip:'scExitTickG2Flip',
+    tick_grad1_sign:'scExitTickG1Sign',tick_ma_cross:'scExitTickCross',
+    ema_grad1_flip:'scExitEmaG1Flip',ema_grad2_flip:'scExitEmaG2Flip',
+    ema_grad1_sign:'scExitEmaG1Sign',ema_cross:'scExitEmaCross',
+    ema1_turn:'scExitEma1Turn',ema2_turn:'scExitEma2Turn',
+    tick_ma1_turn:'scExitTickM1Turn',tick_ma2_turn:'scExitTickM2Turn'};
+  if(Array.isArray(sc.exit_modes)){
+    Object.values(MODE_ID).forEach(id=>{const e2=el(id);if(e2)e2.checked=false});
+    sc.exit_modes.forEach(k=>{const e2=el(MODE_ID[k]);if(e2)e2.checked=true});
+  }
+  // بعد از بازگردانی، موتور با همین ستینگ‌ها دوباره اجرا می‌شود (زوم نمودار ثانیه هم دست‌نخورده می‌ماند)
+  if(typeof window.scalpRun==='function'&&scalpOn()){try{window.scalpRun()}catch(e){}}
+  return true;
+}
+function restoreSettingsBundle(data){
+  const root=(data&&typeof data==='object')?data:{};
+  const inner=(root.settings&&typeof root.settings==='object')?root.settings:root;
+  const sc=(root.scalp&&typeof root.scalp==='object')?root.scalp
+          :((inner.scalp&&typeof inner.scalp==='object')?inner.scalp:null);
+  try{applySettings(inner)}catch(e){}
+  if(Array.isArray(inner.motors)){try{applyMotors(inner.motors)}catch(e){}}
+  const ok=sc?applyScalpSettings(sc):false;
+  try{if(typeof refreshStaleNote==='function')refreshStaleNote()}catch(e){}
+  return ok;
+}
 async function saveSettingsFile(){
-  const note=t=>{$('saveNote').textContent=t};
-  let blob;try{const sv=settings();if(!sv.speed_settings)sv.speed_settings=collectSpeed();if(!sv.same_settings)sv.same_settings=collectSame();if(!sv.cross_settings)sv.cross_settings=collectCross();if(!sv.cfar_settings)sv.cfar_settings=collectCfar();sv.speed_enabled=$('ctEnabledSp').checked;sv.same_enabled=$('ctEnabledSm').checked;sv.cross_enabled=$('ctEnabledCr').checked;sv.cfar_enabled=$('ctEnabledCf').checked;blob=new Blob([JSON.stringify({saved_at:Date.now()/1000,settings:sv},null,2)],{type:'application/json'})}catch(e){note('خطا: '+e.message);return}
-  let fname=(window.prompt('نام فایل ذخیره:','candle-replay-settings.json')||'').trim();
-  if(!fname){note('ذخیره لغو شد');return}
-  if(!/\.json$/i.test(fname))fname+='.json';
+  const note=t=>{const el=$('saveNote');if(el)el.textContent=t};
+  let blob;try{blob=new Blob([JSON.stringify(settingsBundle(),null,2)],{type:'application/json'})}
+  catch(e){note('خطا: '+e.message);return}
+  const fname=settingsStampName();
+  // ۱) پنجرهٔ ذخیرهٔ سیستم (Chrome/Edge): خودت مسیر و نام را انتخاب می‌کنی
   if(window.showSaveFilePicker){
     try{
-      const handle=await showSaveFilePicker({suggestedName:fname,types:[{description:'JSON',accept:{'application/json':['.json']}}]});
+      const handle=await showSaveFilePicker({suggestedName:fname,
+        types:[{description:'JSON',accept:{'application/json':['.json']}}]});
       const w=await handle.createWritable();await w.write(blob);await w.close();
-      note(`✓ ذخیره شد: ${handle.name} (مسیر را در پنجره انتخاب کردی)`);
-    }catch(e){if(e.name==='AbortError'){note('ذخیره لغو شد');return}
-      const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;a.click();URL.revokeObjectURL(a.href);note('✓ ذخیره شد با نام '+fname+' در پوشهٔ دانلود (پنجرهٔ ذخیره داخل پیش‌نمایش باز نمی‌شود؛ برنامه را در تب جدید باز کن)')}
-  }else{
-    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;a.click();URL.revokeObjectURL(a.href);
-    note('✓ ذخیره شد با نام '+fname+' در پوشهٔ دانلود مرورگر (این مرورگر پنجرهٔ ذخیره ندارد)');
+      note(`✓ ذخیره شد: ${handle.name} — همان مسیری که انتخاب کردی`);return;
+    }catch(e){
+      if(e&&e.name==='AbortError'){note('ذخیره لغو شد');return}
+      // پنجره اجازه نداشت (iframe یا مرورگر بدون File System Access) → پوشهٔ دیسک همان سرور
+    }
   }
+  try{
+    const r=await fetch('/api/settings/save',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:fname,settings:settingsBundle()})});
+    const j=await r.json();
+    if(!r.ok)throw Error(j.error||('HTTP '+r.status));
+    note(`✓ ذخیره شد در دیسک: ${j.path}`);try{refreshSettingsList()}catch(e){}return;
+  }catch(e){/* آخرین راه: دانلود مرورگر */}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;a.click();URL.revokeObjectURL(a.href);
+  note('✓ ذخیره شد در پوشهٔ دانلود مرورگر: '+fname);
+}
+async function refreshSettingsList(){
+  const sel=$('settingsList');if(!sel)return;
+  try{
+    const r=await fetch('/api/settings/list');const j=await r.json();
+    if(!r.ok)throw Error(j.error||r.status);
+    const keep=sel.value;
+    sel.innerHTML='<option value="">ذخیره‌شده‌های روی دیسک…</option>';
+    (j.files||[]).forEach(f=>{const o=document.createElement('option');o.value=f.name;
+      o.textContent=f.name+(f.bytes?` · ${(f.bytes/1024).toFixed(1)}KB`:'');sel.appendChild(o)});
+    if(keep)sel.value=keep;
+    sel.title=j.dir||'';
+  }catch(e){/* دکمه‌های فایل هم هستند */}
+}
+async function restoreSettingsFromText(txt,label){
+  const note=t=>{const el=$('saveNote');if(el)el.textContent=t};
+  try{
+    const data=JSON.parse(txt);
+    const ok=restoreSettingsBundle(data);
+    note(ok?`✓ بارگذاری شد: ${label} — ستینگ موتور اسکالپ هم بازگردانده و اجرا شد`
+           :`✓ بارگذاری شد: ${label} — ولی این فایل ستینگ موتور اسکالپ ندارد (فایل قدیمی است)`);
+  }catch(err){note('خطا در خواندن فایل: '+err.message)}
 }
 $('saveSettings').onclick=saveSettingsFile;
-$('restoreSettings').onclick=()=>$('restoreFile').click();
+if($('settingsRefresh'))$('settingsRefresh').onclick=refreshSettingsList;
+if($('settingsLoad'))$('settingsLoad').onclick=async()=>{
+  const name=$('settingsList').value;
+  if(!name){const el=$('saveNote');if(el)el.textContent='اول یک فایل ذخیره‌شده را از فهرست انتخاب کن';return}
+  try{
+    const r=await fetch('/api/settings/load',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name})});
+    const j=await r.json();
+    if(!r.ok)throw Error(j.error||r.status);
+    await restoreSettingsFromText(JSON.stringify(j.settings),name);
+  }catch(e){const el=$('saveNote');if(el)el.textContent='خطا در بازیابی: '+e.message}
+};
+setTimeout(()=>{try{refreshSettingsList()}catch(e){}},1500);
+$('restoreSettings').onclick=async()=>{
+  if(window.showOpenFilePicker){
+    try{
+      const [h]=await showOpenFilePicker({multiple:false,
+        types:[{description:'JSON',accept:{'application/json':['.json']}}]});
+      const f=await h.getFile();
+      await restoreSettingsFromText(await f.text(),f.name);return;
+    }catch(e){if(e&&e.name==='AbortError')return}
+  }
+  $('restoreFile').click();
+};
 $('restoreFile').onchange=async e=>{
   const f=e.target.files&&e.target.files[0];if(!f)return;
-  try{
-    const data=JSON.parse(await f.text());
-    const s=(data&&typeof data.settings==='object')?data.settings:data;
-    applySettings(s); if(Array.isArray(s.motors))applyMotors(s.motors);
-    $('saveNote').textContent=`✓ بارگذاری شد: ${f.name}`;
-  }catch(err){$('saveNote').textContent='خطا در خواندن فایل: '+err.message}
-  finally{e.target.value=''}
+  try{await restoreSettingsFromText(await f.text(),f.name)}finally{e.target.value=''}
 };
 $('exportDays').onclick=async()=>{const btn=$('exportDays');btn.disabled=true;$('saveNote').textContent='در حال ذخیرهٔ روزها…';try{const r=await fetch('/api/export-days',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const j=await r.json();if(!r.ok)throw Error(j.error);const names=(j.days||[]).map(d=>d.file);$('saveNote').textContent=`✓ ${j.days.length} روز در ${j.dir} ذخیره شد — دانلود ${names.length} فایل…`;for(const n of names){const a=document.createElement('a');a.href='/api/export-days/'+n;a.download=n;document.body.appendChild(a);a.click();a.remove()}setTimeout(()=>{$('saveNote').textContent=`✓ ${j.days.length} روز (${j.total_ticks.toLocaleString('en')} تیک) ذخیره و دانلود شد · ${j.dir}`},2500)}catch(e){$('saveNote').textContent='خطا: '+e.message}finally{btn.disabled=false}};
 async function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('candle-replay',1);r.onupgradeneeded=()=>{r.result.createObjectStore('picker')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
@@ -2206,12 +2312,24 @@ async function scTickSync(focus){
       body:JSON.stringify({start_ts:a,end_ts:b,timeframe_seconds:60})});
     const j=await r.json();
     if(!r.ok||!j.quotes||!j.quotes.length){return}
+    // «زوم نمودار ثانیه با معامله و با تغییر ستینگ عوض نمی شود»:
+    // طول پنجرهٔ فعلی (و زوم عمودی) نگه داشته می شود؛ فقط اگر بازهٔ لازم بیرونش افتاده باشد جابه جا می شود.
+    const _span=tickView?(tickView.b-tickView.a):0,_pz=tickView?(tickView.hi-tickView.lo):0;
     pickedData=j;pickQuotes=j.quotes;pickRange={start:a,end:b};scTickWin={start:a,end:b};
     const pk=$sc('pickSection');if(pk)pk.style.display='block';
     const pm=$sc('pickMeta');
     if(pm)pm.textContent='نمودار تیک ثانیه · '+Number(j.quote_count||0).toLocaleString('en')+' quote واقعی · '
       +Math.round((b-a)/60)+' دقیقه'+(focus?' · معاملهٔ انتخابی':' · انتهای بازهٔ نمایش');
-    drawSubCharts(pickQuotes);
+    drawSubCharts(pickQuotes,true);
+    if(_span>0&&tickView){
+      const covers=tickView.a<=a&&tickView.b>=b;
+      if(!covers){
+        const c=(a+b)/2;
+        tickView.a=c-_span/2;tickView.b=c+_span/2;
+        if(_pz>0){const pc=(tickView.lo+tickView.hi)/2;tickView.lo=pc-_pz/2;tickView.hi=pc+_pz/2}
+        drawTickChart();drawSpeedChart();
+      }
+    }
   }catch(e){}finally{scTickBusy=false}
 }
 

@@ -146,7 +146,7 @@ def test_tick_chart_loads_a_bounded_window_around_the_trade():
     """پنجرهٔ نمودار تیک با scTickSync و روی /api/selection با بازهٔ دقیقه‌ای خوانده می‌شود."""
     assert "async function scTickSync(focus)" in HTML
     assert "id=\"scTickMin\"" in HTML
-    assert "drawSubCharts(pickQuotes);" in HTML
+    assert "drawSubCharts(pickQuotes,true);" in HTML, "پنجرهٔ تیک اسکالپ دوباره از صفر ساخته نمی‌شود"
     assert "scTickSync(SC.sel!=null?j.trades[SC.sel]:null);" in HTML
 def test_spike_ma2_gradient_survives_ma1_hidden_and_dashed_switch_to_ma2_scale():
     # regression: the outer gradient block must run for MA2 alone, otherwise
@@ -285,3 +285,26 @@ def test_scalp_panel_offers_seven_exit_rules():
     assert "m.length?m:['stop']" not in payload  # فقط سوییچ‌های تیک‌خورده شرط خروج‌اند
     assert "EXIT_FA" in HTML
 
+
+
+def test_scalp_run_never_resets_the_tick_chart_zoom():
+    """«زوم نمودار ثانیه با معامله زدن و با تغییر ستینگ نباید عوض شود»."""
+    body = HTML[HTML.index("async function scTickSync"):HTML.index("async function scTickSync") + 2600]
+    assert "drawSubCharts(pickQuotes,true)" in body, "بازکشیدن اسکالپ نباید ویو را صفر کند"
+    assert "drawSubCharts(pickQuotes);" not in body
+    # طول پنجره (زوم) نگه داشته می‌شود؛ فقط اگر بازه بیرون افتاده باشد جابه‌جا می‌شود
+    assert "_span" in body and "covers" in body and "drawTickChart();drawSpeedChart();" in body
+
+
+def test_save_and_restore_carry_the_scalp_settings():
+    """ذخیره/بازیابی باید ستینگ همین موتور اسکالپ را ببرد و برگرداند."""
+    assert "function applyScalpSettings" in HTML
+    assert "scalp:settingsPayload()" in HTML
+    assert "restoreSettingsFromText" in HTML
+    save = HTML[HTML.index("async function saveSettingsFile()"):HTML.index("async function saveSettingsFile()") + 3000]
+    assert "showSaveFilePicker" in save, "اول باید پنجرهٔ ذخیرهٔ سیستم باز شود"
+    assert "/api/settings/save" in save, "اگر پنجره اجازه نداشت، فایل روی دیسک سرور ذخیره شود"
+    assert "settingsStampName" in HTML
+    for eid in ('id="settingsList"', 'id="settingsLoad"', 'id="settingsRefresh"'):
+        assert eid in HTML
+    assert "/api/settings/list" in HTML and "/api/settings/load" in HTML

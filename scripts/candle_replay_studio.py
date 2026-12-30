@@ -505,6 +505,7 @@ class State:
     last_seconds = 0
     loaded_at = 0.0
     days_dir: Path | None = None
+    settings_dir: Path | None = None
     seams: list[tuple[float, bool]] = []
     history_index: dict[str, object] | None = None
     loading = True
@@ -674,6 +675,14 @@ class Handler(BaseHTTPRequestHandler):
                 "timeframe": timeframe,
                 "timeframe_seconds": TIMEFRAMES[timeframe],
                 "candles": [bar.payload() for bar in bars],
+            })
+        elif path == "/api/settings/list":
+            root = (State.settings_dir or (Path.home() / "candle-replay-settings")).resolve()
+            files = sorted(root.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True) if root.is_dir() else []
+            self._json(200, {
+                "dir": str(root),
+                "files": [{"name": f.name, "bytes": f.stat().st_size,
+                           "saved_at": f.stat().st_mtime} for f in files if f.is_file()],
             })
         elif path == "/api/export-days":
             root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
@@ -1051,6 +1060,41 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {"dir": str(root), "entries": entries, "moved": moved,
                                  "other_dir": str(other), "other_files": other_files,
                                  "indexed_roots": used_roots})
+            elif path.path == "/api/settings/load":
+                payload = json.loads(raw_body or b"{}")
+                name = str(payload.get("name") or "").strip()
+                if not name or "/" in name or "\\" in name or ".." in name or not name.endswith(".json"):
+                    raise ValueError("invalid file name")
+                root = (State.settings_dir or (Path.home() / "candle-replay-settings")).resolve()
+                target = (root / name).resolve()
+                if target.parent != root or not target.is_file():
+                    self._json(404, {"error": "settings file not found"})
+                    return
+                try:
+                    data = json.loads(target.read_text(encoding="utf-8"))
+                except (OSError, ValueError) as exc:
+                    raise ValueError(f"cannot read settings: {exc}") from exc
+                self._json(200, {"ok": True, "name": name, "settings": data})
+            elif path.path == "/api/settings/save":
+                # «ذخیرهٔ ستینگ»: همان فایل JSON روی دیسک همین سرور، تا مرورگرِ داخل iframe هم بتواند ذخیره کند
+                payload = json.loads(raw_body or b"{}")
+                blob = payload.get("settings")
+                if not isinstance(blob, dict):
+                    raise ValueError("settings must be an object")
+                name = str(payload.get("name") or "").strip()
+                if not name:
+                    name = datetime.now(timezone.utc).strftime("candle-settings-%Y-%m-%d-%H%M%S.json")
+                if not name.endswith(".json"):
+                    name += ".json"
+                if "/" in name or "\\" in name or ".." in name or name.startswith("."):
+                    raise ValueError("invalid file name")
+                root = (State.settings_dir or (Path.home() / "candle-replay-settings")).resolve()
+                root.mkdir(parents=True, exist_ok=True)
+                target = (root / name).resolve()
+                if target.parent != root:
+                    raise ValueError("invalid file name")
+                target.write_text(json.dumps(blob, ensure_ascii=False, indent=2), encoding="utf-8")
+                self._json(200, {"ok": True, "path": str(target), "name": target.name, "dir": str(root)})
             elif path.path == "/api/history/load":
                 root = (State.days_dir or (Path.home() / "candle-replay-days")).resolve()
                 payload = json.loads(raw_body or b"{}")
@@ -1243,6 +1287,8 @@ def main() -> int:
     if args.max_ticks <= 0:
         parser.error("--max-ticks must be positive")
     State.days_dir = args.home / "candle-replay-days"
+    State.settings_dir = Path(os.environ.get("CANDLE_SETTINGS_DIR")
+                              or (args.home / "candle-replay-settings"))
     State.home_dir = args.home.expanduser()
     State.tick_dirs = list(args.tick_dirs or [])
     State.max_ticks = args.max_ticks

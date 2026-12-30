@@ -205,3 +205,41 @@ def test_combined_max_ticks_raises_instead_of_silently_dropping_days(tmp_path):
         paths.append(fp)
     with pytest.raises(ValueError, match="safety limit"):
         load_local_tick_files(paths, max_ticks=100)
+
+
+def test_settings_save_list_load_roundtrip(studio_server, tmp_path):
+    """«ذخیرهٔ ستینگ» و «بازیابی»: فایل روی دیسک سرور ذخیره و دوباره خوانده می‌شود."""
+    mod, base = studio_server
+    mod.State.settings_dir = tmp_path / "settings"
+    bundle = {
+        "saved_at": 1.0,
+        "engine": "scalp",
+        "scalp": {"gap_abs": 0.6, "min_gap_abs": 0.5, "clear_bars": 3,
+                  "exit_modes": ["tick_ma2_turn", "stop"],
+                  "tick_ma1_n": 860, "tick_ma2_n": 2500, "sl_atr": 6.0},
+        "settings": {"timeframe": "M1"},
+    }
+    status, saved = _post(base + "/api/settings/save",
+                          {"name": "candle-settings-2026-12-30-101112.json", "settings": bundle})
+    assert status == 200 and saved["ok"]
+    assert Path(saved["path"]).is_file()
+    assert Path(saved["path"]).parent == (tmp_path / "settings").resolve()
+
+    listed = json.loads(urllib.request.urlopen(base + "/api/settings/list", timeout=20).read())
+    assert [f["name"] for f in listed["files"]] == ["candle-settings-2026-12-30-101112.json"]
+
+    status, loaded = _post(base + "/api/settings/load", {"name": "candle-settings-2026-12-30-101112.json"})
+    assert status == 200
+    assert loaded["settings"]["scalp"]["tick_ma1_n"] == 860
+    assert loaded["settings"]["scalp"]["exit_modes"] == ["tick_ma2_turn", "stop"]
+
+
+def test_settings_save_rejects_path_traversal_and_missing_files(studio_server, tmp_path):
+    mod, base = studio_server
+    mod.State.settings_dir = tmp_path / "settings"
+    with pytest.raises(urllib.error.HTTPError) as err:
+        _post(base + "/api/settings/save", {"name": "../evil.json", "settings": {"a": 1}})
+    assert err.value.code == 400
+    with pytest.raises(urllib.error.HTTPError) as err2:
+        _post(base + "/api/settings/load", {"name": "nope.json"})
+    assert err2.value.code == 404
