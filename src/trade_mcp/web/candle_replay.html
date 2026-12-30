@@ -2262,7 +2262,20 @@ async function scRun(extra){
       +' · یک معامله در هر پای رنگی: '+onOff(S.one_per_leg)
       +' · خروج: '+((S.exit_modes&&S.exit_modes.length)?S.exit_modes.map(EXIT_FA).join(' + '):'—');
     scRender(extra);
-    scTickSync(SC.sel!=null?j.trades[SC.sel]:null);
+    const prevWindow=SC.prevWindow;
+    const curWindow=j.window;
+    const windowChanged=!prevWindow||prevWindow.start!==curWindow.start||prevWindow.end!==curWindow.end||prevWindow.count!==curWindow.count;
+    SC.prevWindow={start:curWindow.start,end:curWindow.end,count:curWindow.count};
+    if(SC.sel!=null&&j.trades[SC.sel]){
+      // دابل‌کلیک روی معامله: زوم به معامله
+      scTickSync(j.trades[SC.sel]);
+    }else if(!windowChanged&&tickView&&pickQuotes&&pickQuotes.length){
+      // فقط تنظیمات عوض شده (پنجره داده ثابته): رسم دوباره بدون تغییر زوم یا لود داده
+      try{drawTickChart()}catch(e){}
+    }else{
+      // پوزیشن عوض شده یا اولین اجرا: لود داده‌های تیک برای پنجره جدید
+      scTickSync(null);
+    }
     const rng=(j.data&&j.data.from&&j.data.to)?` · دادهٔ اجرا ${tUTC(j.data.from)} → ${tUTC(j.data.to)}`:'';
     $sc('scStatus').textContent=`اجرا #${SC.n} · ${new Date().toLocaleTimeString('en-GB')} · موتور ${j.data.seconds/60} دقیقه‌ای · ${j.data.bars.toLocaleString('en')} کندل${rng} · ${j.summary.trades} معامله · بازهٔ نمایش ${j.window.start}–${j.window.end}`;
     const dh=$sc('scDataRange');
