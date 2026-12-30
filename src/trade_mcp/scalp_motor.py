@@ -158,6 +158,12 @@ class ScalpOpts:
     tp_ladder_step: float = 0.0
     tp_ladder_avg_bars: int = 1
 
+    # «قفل ورود مجدد»: اگر معامله با یک قاعدهٔ سود/زمان (نه برگشت رنگ) بسته شد و رنگ هنوز هم‌جهت
+    # معامله بود ⇒ همان روند ادامه دارد و نباید بلافاصله معاملهٔ تازه باز شود. تا «پولبک تازه» به
+    # خط ورود و گذشتِ `reentry_wait_bars` کندل از کندل خروج، ورود در همان پای رنگی ممنوع است.
+    reentry_lock: bool = True
+    reentry_wait_bars: int = 2
+
     def key(self) -> str:
         return json.dumps(asdict(self), sort_keys=True)
 
@@ -730,6 +736,13 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
     ma1v = list(ma1_dir) if (o.ma1_filter and ma1_dir is not None) else [0] * n
     # «ترمز» (BRAKE_EXIT): جهت mid در `brake_sec` ثانیهٔ اخیر، در بستهٔ هر کندل
     brk = list(brake_dir) if (o.brake_sec > 0 and brake_dir is not None) else None
+    # «پولبک به خط ورود» در هر کندل (مستقل از این‌که شرط پولبک روشن باشد یا نه) — برای قفل ورود مجدد
+    touch_long = [False] * n
+    touch_short = [False] * n
+    # قاعده‌هایی که «زودهنگام» می‌بندند (نه به‌خاطر برگشت رنگ) ⇒ اگر رنگ هم‌جهت مانده باشد،
+    # روند ادامه دارد و ورود فوری مجدد در همان پای رنگی یعنی دوبار سوار شدن روی یک حرکت.
+    early_exits = {"target_usd", "target", "profit_ladder", "time_cap", "float_stop",
+                   "brake_exit", "fri_flat", "stop"}
     arm_thr_at = [None] * n                        # آستانهٔ مسلح‌شدن همان کندل (دلار)
     floor_at = [None] * n                          # کف فاصلهٔ ورود همان کندل (دلار)
     for i in range(n):
@@ -884,6 +897,8 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
             # قانون تصاویر: کندل در جهت رنگ بالای/زیر هر دو خط بسته می‌شود؛
             # اگر require_pullback روشن باشد، باید قبلاً به خط هم برگشته باشد (لمس خط قرمز/آبی)
             touch = es[i] if o.touch_mode == "slow" else ef[i]
+            touch_long[i] = b.low <= touch     # کندل به خط ورود برگشته (پولبک واقعی)
+            touch_short[i] = b.high >= touch
             close_long = (col > 0 and b.close > ef[i] and b.close > es[i] and b.close > b.open)
             close_short = (col < 0 and b.close < ef[i] and b.close < es[i] and b.close < b.open)
             if o.require_pullback:
@@ -984,10 +999,27 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
 
     trades: list[dict[str, Any]] = []
     open_signal: int | None = None   # سیگنالی که معامله‌اش تا آخر داده بسته نشد
+    lock_leg = -1                    # پای رنگیِ قفل‌شده (بعد از خروج زودهنگام در ادامهٔ روند)
+    lock_side = 0
+    lock_exit = -1
+    fresh_pb = False                 # بعد از آن خروج، پولبک تازه رخ داده؟
+    wait = max(0, o.reentry_wait_bars)
     i = 0
     while i < n - 1:
+        # ---- به‌روزرسانی قفل ورود مجدد روی همین کندل
+        if lock_exit >= 0:
+            if leg_of[i] != lock_leg or colour[i] == -lock_side:
+                lock_exit, fresh_pb = -1, False           # پای رنگی عوض شد یا رنگ برگشت ⇒ قفل باز
+            elif i > lock_exit and ((lock_side > 0 and touch_long[i]) or (lock_side < 0 and touch_short[i])):
+                fresh_pb = True                           # پولبک تازه به خط ورود ⇒ ستاپ جدید
         side = sig[i]
         if side == 0 or a[i] is None:
+            i += 1
+            continue
+        if o.reentry_lock and lock_exit >= 0 and side == lock_side \
+                and (not fresh_pb or i - lock_exit < wait):
+            # همان روند ادامه دارد و هنوز ستاپ تازه نداشته‌ایم ⇒ ورود نکن (باگ قبلی: زنجیرهٔ ورود فوری)
+            block[i] = "reentry_lock"
             i += 1
             continue
         ent = i + 1
@@ -1021,7 +1053,15 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         t["clear_bars_at_signal"] = clear_run(i, side > 0)
         t["clear_bars_at_entry"] = clear_run(ent, side > 0)
         t["leg"] = leg_of[i]
+        t["reentry_locked"] = False
         trades.append(t)
+        # قفل: خروج زودهنگام + رنگِ هم‌جهت (شرایط ادامهٔ معامله برقرار) ⇒ ورود مجدد ممنوع تا ستاپ تازه
+        if o.reentry_lock and t["reason"] in early_exits \
+                and colour[t["exit_index"]] == (1 if side > 0 else -1):
+            lock_leg, lock_side, lock_exit, fresh_pb = leg_of[t["exit_index"]], side, t["exit_index"], False
+            t["reentry_locked"] = True
+        else:
+            lock_leg, lock_side, lock_exit, fresh_pb = -1, 0, -1, False
         i = t["exit_index"]
 
     # سیگنال‌هایی که به معامله تبدیل نشدند و دلیلشان (برای بازبینی نقطه‌به‌نقطه)
@@ -1358,6 +1398,8 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         tp_usd=num("tp_usd", d.tp_usd, 0.0, 100_000.0),
         tp_ladder_step=num("tp_ladder_step", d.tp_ladder_step, 0.0, 100_000.0),
         tp_ladder_avg_bars=int(num("tp_ladder_avg_bars", d.tp_ladder_avg_bars, 1, 1000)),
+        reentry_lock=bool(payload.get("reentry_lock", d.reentry_lock)),
+        reentry_wait_bars=int(num("reentry_wait_bars", d.reentry_wait_bars, 0, 500)),
         colour_min_atr=num("colour_min_atr", d.colour_min_atr, 0.0, 5.0),
         # پنجره‌های «MA1/MA2 تیک» — همیشه از پنل می‌آمدند ولی اینجا نادیده گرفته می‌شدند،
         # پس قاعده‌های تیک روی ۲۰/۱۰۰۰ اجرا می‌شدند در حالی که نمودار ۸۶۰/۲۵۰۰ می‌کشید.
@@ -1390,6 +1432,7 @@ BLOCK_KEYS: list[str] = [
     "ma1_counter",  # 15 — فیلتر MA1: شیب MA1 خلاف جهت معامله است
     "ma1_neutral",  # 16 — فیلتر MA1: شیب MA1 صفر / تاریخچهٔ کافی نیست
     "fri_flat",     # 17 — WEEKEND_FLATTEN: داخل پنجرهٔ بستن جمعه ورود نمی‌کنیم
+    "reentry_lock",  # 18 — بعد از خروج سود در حال ادامهٔ روند: منتظر پولبک تازه بمان
 ]
 _BLOCK_CODE = {k: i for i, k in enumerate(BLOCK_KEYS)}
 

@@ -389,12 +389,12 @@ def test_every_bar_carries_a_reason_for_being_blocked_or_not():
     reasons = set(r["block"])
     assert reasons <= {"", "signal", "not_armed", "gap_falling", "gap_small", "tangled",
                        "leg_done", "cut_lines", "no_pullback", "no_close", "far_from_line",
-                       "gap_below_thr", "entry_cuts_lines"}
+                       "gap_below_thr", "entry_cuts_lines", "reentry_lock"}
     assert "not_armed" in reasons and "signal" in reasons
     # هر سیگنال دقیقاً روی کندلی است که دلیلش signal است
     for i, sig in enumerate(r["signals"]):
-        if sig:
-            assert r["block"][i] == "signal"
+        if sig:  # سیگنال یا آزاد است یا «قفل ورود مجدد» جلویش را گرفته
+            assert r["block"][i] in ("signal", "reentry_lock")
     # آستانه و کف برای هر کندلِ دارای داده عدد دارند (کندل‌های گرم‌کردن None می‌مانند)
     assert any(isinstance(v, float) for v in r["arm_thr"])
     assert any(isinstance(v, float) for v in r["floor"])
@@ -455,7 +455,7 @@ def test_entry_candle_is_never_far_from_the_red_line():
     bars = _walk(103)
     o = sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=0,
                      one_per_leg=False, gap_abs=0.0, min_gap_abs=0.0,
-                     gap_above_avg=False, gap_rising=False, max_dist_abs=0.8)
+                     gap_above_avg=False, gap_rising=False, max_dist_abs=0.8, reentry_lock=False)
     r = sm.run_scalp(bars, o)
     ef = r["ema_fast"]
     assert r["trades"]
@@ -467,7 +467,7 @@ def test_entry_candle_is_never_far_from_the_red_line():
     loose = sm.run_scalp(bars, sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False,
                                            clear_bars=0, one_per_leg=False, gap_abs=0.0,
                                            min_gap_abs=0.0, gap_above_avg=False,
-                                           gap_rising=False, max_dist_abs=0.0))
+                                           gap_rising=False, max_dist_abs=0.0, reentry_lock=False))
     loose_max = max(abs(bars[t["signal_index"]].close - loose["ema_fast"][t["signal_index"]]) for t in loose["trades"])
     capped_max = max(abs(bars[t["signal_index"]].close - ef[t["signal_index"]]) for t in r["trades"])
     assert loose_max > capped_max and loose_max > 1.2, "با سقف خاموش ورودهای دورتر هم مجازند"
@@ -1022,19 +1022,19 @@ def test_float_stop_and_time_cap_are_real_switches():
     """FSTOP (حد ضرر شناور) و TIME_CAP (سقف زمان) باید واقعاً معامله را ببندند."""
     ticks = _ramp_ticks(_walk_mids(11))
     bars = sm.build_bars(ticks, 120)
-    base = sm.run_scalp(bars, sm.ScalpOpts(**_EXIT_BASE))
+    base = sm.run_scalp(bars, sm.ScalpOpts(reentry_lock=False, **_EXIT_BASE))
     assert all(t["reason"] != "float_stop" for t in base["trades"])
 
-    fs = sm.run_scalp(bars, sm.ScalpOpts(fstop_r=0.25, **_EXIT_BASE))
+    fs = sm.run_scalp(bars, sm.ScalpOpts(fstop_r=0.25, reentry_lock=False, **_EXIT_BASE))
     hits = [t for t in fs["trades"] if t["reason"] == "float_stop"]
     assert hits and all(t["r"] <= -0.2 for t in hits)   # همان سطح ۰.۲۵R
 
-    tc = sm.run_scalp(bars, sm.ScalpOpts(max_hold_min=10, **_EXIT_BASE))  # ۱۰ دقیقه = ۵ کندل M2
+    tc = sm.run_scalp(bars, sm.ScalpOpts(max_hold_min=10, reentry_lock=False, **_EXIT_BASE))  # ۱۰ دقیقه = ۵ کندل M2
     caps = [t for t in tc["trades"] if t["reason"] == "time_cap"]
     assert caps and all(t["bars"] >= 5 for t in caps)
 
     # آستانه‌های دلاری خودِ کامیت (−۱۰۰) روی یک لگ ۰.۰۱ لات عملاً هرگز فعال نمی‌شوند
-    usd = sm.run_scalp(bars, sm.ScalpOpts(fstop_usd=100.0, usd_per_price_unit=1.0, **_EXIT_BASE))
+    usd = sm.run_scalp(bars, sm.ScalpOpts(fstop_usd=100.0, usd_per_price_unit=1.0, reentry_lock=False, **_EXIT_BASE))
     assert [t["reason"] for t in usd["trades"]] == [t["reason"] for t in base["trades"]]
 
 
@@ -1068,7 +1068,7 @@ def test_fixed_dollar_target_exits_exactly_at_the_level_and_falls_back_to_colour
     bars = sm.build_bars(ticks, 120)
     base = sm.run_scalp(bars, sm.ScalpOpts(**_EXIT_BASE))
     for usd in (1.0, 3.0, 10.0):
-        res = sm.run_scalp(bars, sm.ScalpOpts(tp_usd=usd, **_EXIT_BASE))
+        res = sm.run_scalp(bars, sm.ScalpOpts(tp_usd=usd, reentry_lock=False, **_EXIT_BASE))
         hits = [t for t in res["trades"] if t["reason"] == "target_usd"]
         assert hits, f"با هدف {usd}$ باید چند معامله روی هدف بسته شوند"
         for t in hits:   # سود بازِ ثبت‌شده = همان هدف دلاری (بدون اختلاف)
@@ -1078,8 +1078,8 @@ def test_fixed_dollar_target_exits_exactly_at_the_level_and_falls_back_to_colour
         # هدف بزرگ‌تر ⇒ معامله‌های بیشتری به برگشت رنگ می‌رسند (هدف کمتر می‌گیرد)
         if usd > 1.0:
             assert len(hits) <= len([t for t in base["trades"]]) + len(res["trades"])
-    small = sm.run_scalp(bars, sm.ScalpOpts(tp_usd=1.0, **_EXIT_BASE))
-    big = sm.run_scalp(bars, sm.ScalpOpts(tp_usd=10.0, **_EXIT_BASE))
+    small = sm.run_scalp(bars, sm.ScalpOpts(tp_usd=1.0, reentry_lock=False, **_EXIT_BASE))
+    big = sm.run_scalp(bars, sm.ScalpOpts(tp_usd=10.0, reentry_lock=False, **_EXIT_BASE))
     assert len([t for t in small["trades"] if t["reason"] == "target_usd"]) >= \
         len([t for t in big["trades"] if t["reason"] == "target_usd"])
     # خاموش ⇒ هیچ خروجی با دلیل هدف دلاری
@@ -1092,7 +1092,7 @@ def test_stepped_profit_ladder_closes_one_step_below_the_reached_level():
     ticks = _ramp_ticks(_walk_mids(9))
     bars = sm.build_bars(ticks, 120)
     step = 2.0
-    res = sm.run_scalp(bars, sm.ScalpOpts(tp_ladder_step=step, tp_ladder_avg_bars=1, **_EXIT_BASE))
+    res = sm.run_scalp(bars, sm.ScalpOpts(tp_ladder_step=step, tp_ladder_avg_bars=1, reentry_lock=False, **_EXIT_BASE))
     hits = [t for t in res["trades"] if t["reason"] == "profit_ladder"]
     assert hits, "با گام ۲ دلاری باید معامله‌های نردبانی وجود داشته باشد"
     for t in hits:
@@ -1103,8 +1103,47 @@ def test_stepped_profit_ladder_closes_one_step_below_the_reached_level():
     off = sm.run_scalp(bars, sm.ScalpOpts(**_EXIT_BASE))
     assert all(t["reason"] != "profit_ladder" for t in off["trades"])
     # میانگین روی چند کندل هم واقعاً اثر می‌گذارد (نتیجهٔ متفاوت از میانگین ۱)
-    avg3 = sm.run_scalp(bars, sm.ScalpOpts(tp_ladder_step=step, tp_ladder_avg_bars=3, **_EXIT_BASE))
+    avg3 = sm.run_scalp(bars, sm.ScalpOpts(tp_ladder_step=step, tp_ladder_avg_bars=3, reentry_lock=False, **_EXIT_BASE))
     assert [(t["entry_index"], t["exit_index"]) for t in avg3["trades"]] != \
         [(t["entry_index"], t["exit_index"]) for t in res["trades"]]
     for k in ("target_usd", "profit_ladder"):
         assert k in sm.EXIT_LABELS
+
+
+def test_profit_exit_does_not_chain_a_new_trade_in_the_same_trend():
+    """باگ: خروج با «حد سود دلاری» وسط روند، بلافاصله (حتی روی همان کندل) معاملهٔ تازه باز می‌کرد
+    و تعداد معامله‌ها چند برابر می‌شد. با «قفل ورود مجدد» این زنجیره نباید وجود داشته باشد."""
+    ticks = _ramp_ticks(_walk_mids(21))
+    bars = sm.build_bars(ticks, 120)
+    on = sm.run_scalp(bars, sm.ScalpOpts(tp_usd=1.0, reentry_lock=True, **_EXIT_BASE))
+    off = sm.run_scalp(bars, sm.ScalpOpts(tp_usd=1.0, reentry_lock=False, **_EXIT_BASE))
+
+    def chains(res):
+        """ورود تازه در همان پای رنگی، در همان کندلِ خروج یا قبل از آن (زنجیره)."""
+        return sum(1 for a, b in zip(res["trades"], res["trades"][1:])
+                   if a["leg"] == b["leg"] and b["signal_index"] - a["exit_index"] <= 0)
+
+    assert chains(off) > 0, "بدون قفل باید زنجیرهٔ ورود فوری دیده شود (همان باگ)"
+    assert chains(on) == 0
+    assert len(on["trades"]) < len(off["trades"])
+    # هر معامله‌ای که با هدف دلاری بسته شده و رنگ هنوز هم‌جهت بوده، باید قفل کرده باشد
+    for t in on["trades"]:
+        if t["reason"] == "target_usd":
+            assert t["reentry_locked"] is True
+    # و ورود بعدی در همان پای رنگی حداقل `reentry_wait_bars` کندل بعد از خروج است
+    wait = sm.ScalpOpts().reentry_wait_bars
+    for a, b in zip(on["trades"], on["trades"][1:]):
+        if a["leg"] == b["leg"] and a["reentry_locked"]:
+            assert b["signal_index"] - a["exit_index"] >= wait
+
+
+def test_reentry_lock_does_not_change_a_colour_only_run():
+    """قفل فقط بعد از خروج‌های زودهنگام (سود/زمان) عمل می‌کند؛ اجرایی که فقط با «برگشت رنگ»
+    بسته می‌شود نباید هیچ تغییری بکند (پایهٔ اجرای واقعی set1 هم همین است)."""
+    ticks = _ramp_ticks(_walk_mids(23))
+    bars = sm.build_bars(ticks, 120)
+    a = sm.run_scalp(bars, sm.ScalpOpts(exit_modes=("colour",), reentry_lock=True, **_EXIT_BASE))
+    b = sm.run_scalp(bars, sm.ScalpOpts(exit_modes=("colour",), reentry_lock=False, **_EXIT_BASE))
+    assert [(t["entry_index"], t["exit_index"], t["reason"]) for t in a["trades"]] == \
+        [(t["entry_index"], t["exit_index"], t["reason"]) for t in b["trades"]]
+    assert "reentry_lock" in sm.BLOCK_KEYS

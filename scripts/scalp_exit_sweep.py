@@ -104,6 +104,13 @@ def variants(axis: str) -> list[dict]:
             for avg in (1, 3, 5):
                 out.append({"axis": "tp_ladder", "name": f"ladder_step{step}_avg{avg}",
                             "patch": {"tp_ladder_step": float(step), "tp_ladder_avg_bars": avg}})
+    if axis == "tp_nolock":
+        # همان پیکربندی‌ها با «قفل ورود مجدد» خاموش ⇒ عددهای آلودهٔ قبلی (زنجیرهٔ ورود فوری) برای مقایسه
+        for usd in (1.0, 3.0, 5.0, 10.0):
+            out.append({"axis": "tp_nolock", "name": f"tp_usd_{int(usd)}_nolock",
+                        "patch": {"tp_usd": usd, "reentry_lock": False}})
+        out.append({"axis": "tp_nolock", "name": "ladder_step5_avg1_nolock",
+                    "patch": {"tp_ladder_step": 5.0, "tp_ladder_avg_bars": 1, "reentry_lock": False}})
     if axis in ("all", "rr", "best"):
         for rr in (1.0, 1.5, 3.0, 4.0):
             out.append({"axis": "rr", "name": f"rr_{rr}", "patch": {"rr": rr}})
@@ -151,7 +158,7 @@ def main() -> int:
     ap.add_argument("--month", default="2026-07")
     ap.add_argument("--months", nargs="*", default=None)
     ap.add_argument("--axis", default="all",
-                    choices=["all", "brake", "fstop", "timecap", "fri", "rr", "equiv", "tp", "best"])
+                    choices=["all", "brake", "fstop", "timecap", "fri", "rr", "equiv", "tp", "tp_nolock", "best"])
     ap.add_argument("--out", default="/tmp/scalp_exit_sweep.json")
     args = ap.parse_args()
 

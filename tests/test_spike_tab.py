@@ -535,3 +535,13 @@ def test_dollar_target_and_profit_ladder_switches_exist_in_scalp_panel():
     assert "tp_ladder_avg_bars:num('scTpLadderAvg',1)" in HTML
     assert "put('scTpUsd',sc.tp_usd)" in HTML
     assert "حد سود دلاری" in HTML and "نردبان پله‌ای" in HTML
+
+
+def test_reentry_lock_switch_exists_in_scalp_panel():
+    """سوییچ «قفل ورود مجدد» + حداقل فاصله، و دلیل ورود ممنوع در تولتیپ."""
+    for eid in ('id="scReentryLock"', 'id="scReentryWait"'):
+        assert eid in HTML, eid
+    assert "reentry_lock:Boolean(sVal('scReentryLock'))" in HTML
+    assert "reentry_wait_bars:num('scReentryWait',2)" in HTML
+    assert "put('scReentryLock',sc.reentry_lock)" in HTML
+    assert "قفل ورود مجدد" in HTML and "reentry_lock" in HTML

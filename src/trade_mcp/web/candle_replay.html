@@ -146,6 +146,8 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span><b>حد سود دلاری</b> (۰ = خاموش · مثلاً ۱ تا ۱۰)</span><input id="scTpUsd" type="number" min="0" step="1" value="0"></label>
           <label class="field"><span><b>نردبان پله‌ای افت سود</b> — گام (دلار · ۰ = خاموش): سود به پله‌ها تقسیم شود و با یک پله افتِ میانگین سود ببندد</span><input id="scTpLadderStep" type="number" min="0" step="1" value="0"></label>
           <label class="field"><span>میانگین سود روی چند کندل بسته سنجیده شود (۱ = لحظه‌ای)</span><input id="scTpLadderAvg" type="number" min="1" step="1" value="1"></label>
+          <label class="field field-chk"><span><b>قفل ورود مجدد</b> — اگر معامله با قاعدهٔ سود/زمان بسته شد و رنگ هنوز هم‌جهت بود (روند ادامه دارد)، تا «پولبک تازه» به خط ورود و گذشتِ چند کندل، ورود تازه در همان پای رنگی ممنوع</span><input id="scReentryLock" type="checkbox" checked></label>
+          <label class="field"><span>حداقل فاصلهٔ ورود مجدد از کندل خروج (کندل)</span><input id="scReentryWait" type="number" min="0" max="500" step="1" value="2"></label>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">۴–۷ و ۱۴–۱۵ روی «نمودارهای MA1/MA2 تیک» حساب می‌شوند — ۵ و ۱۴ خودِ خط MA را می‌سنجند و ۴ و ۱۵ «نمودار گرادیان متوسط» (همان خط سبز با خط‌چین صفر)؛ (پنجرهٔ MA1/MA2 و نقاط گرادیان/میانگیری از ستینگ‌های پایین همین صفحه، بر حسب تیک). ۸–۱۱ روی EMAهای همین نمودار اسکالپ. هدف R:R خودش سوییچ ۱۶ است؛ اگر تیکش را برداری هیچ هدفی معامله را نمی‌بندد (فقط سوییچ‌های تیک‌خورده).</div>
           <label class="field"><span>اسپرد</span><select id="scSpread"><option value="measured" selected>واقعی از تیک</option><option value="flat">ثابت</option></select></label>
           <label class="field"><span>اسپرد ثابت (امتیاز)</span><input id="scFlat" type="number" min="0" step="0.01" value="0.25"></label>
@@ -1592,6 +1594,7 @@ function applyScalpSettings(sc){
   put('scFstopR',sc.fstop_r);put('scFstopUsd',sc.fstop_usd);put('scUsdPerUnit',sc.usd_per_price_unit);
   put('scHoldMin',sc.max_hold_min);put('scFriFlat',sc.fri_flat_hour>=0);put('scFriHour',sc.fri_flat_hour>=0?sc.fri_flat_hour:16);
   put('scTpUsd',sc.tp_usd);put('scTpLadderStep',sc.tp_ladder_step);put('scTpLadderAvg',sc.tp_ladder_avg_bars);
+  put('scReentryLock',sc.reentry_lock);put('scReentryWait',sc.reentry_wait_bars);
   put('maNSpk',sc.tick_ma1_n);put('ctDirNSpk',sc.tick_g1_n);put('gradAvgNSpk',sc.tick_g1_avg_n);
   put('ma2NSpk',sc.tick_ma2_n);put('ctDirN2Spk',sc.tick_g2_n);put('gradAvgN2Spk',sc.tick_g2_avg_n);
   const MODE_ID={colour:'scExitColour',close:'scExitClose',stop:'scExitStop',
@@ -2309,6 +2312,7 @@ function settingsPayload(){
     fstop_r:num('scFstopR',0), fstop_usd:num('scFstopUsd',0), usd_per_price_unit:num('scUsdPerUnit',1),
     max_hold_min:num('scHoldMin',0), fri_flat_hour:Boolean(sVal('scFriFlat'))?num('scFriHour',16):-1,
     tp_usd:num('scTpUsd',0), tp_ladder_step:num('scTpLadderStep',0), tp_ladder_avg_bars:num('scTpLadderAvg',1),
+    reentry_lock:Boolean(sVal('scReentryLock')), reentry_wait_bars:num('scReentryWait',2),
     exit_modes:['scExitColour','scExitClose','scExitStop','scExitTickG1Flip','scExitTickG2Flip',
                 'scExitTickG1Sign','scExitTickCross','scExitEmaG1Flip','scExitEmaG2Flip',
                 'scExitEmaG1Sign','scExitEmaCross','scExitEma1Turn','scExitEma2Turn',
@@ -2450,6 +2454,7 @@ async function scRun(extra){
       +' · بستن جمعه '+(S.fri_flat_hour>=0?('روشن · از '+S.fri_flat_hour+':۰۰ UTC'):'خاموش')
       +' · حد سود دلاری '+(S.tp_usd>0?(S.tp_usd+'$'):'خاموش')
       +' · نردبان پله‌ای سود '+(S.tp_ladder_step>0?('روشن · گام '+S.tp_ladder_step+'$ · میانگین '+S.tp_ladder_avg_bars+' کندل'):'خاموش')
+      +' · قفل ورود مجدد '+(S.reentry_lock?('روشن · حداقل '+S.reentry_wait_bars+' کندل + پولبک تازه'):'خاموش')
       +' · یک معامله در هر پای رنگی: '+onOff(S.one_per_leg)
       +' · خروج: '+((S.exit_modes&&S.exit_modes.length)?S.exit_modes.map(EXIT_FA).join(' + '):'—');
     const sk=$sc('scSkip');
@@ -2635,7 +2640,9 @@ function scReasonFa(k){
     h1_counter:'فیلتر H1: آخرین کندل بستهٔ H1 خلاف جهت این معامله است',
     h1_neutral:'فیلتر H1: H1 خنثی است یا تاریخچهٔ H1 کافی نیست',
     ma1_counter:'فیلتر MA1: شیب MA1 خلاف جهت این معامله است',
-    ma1_neutral:'فیلتر MA1: شیب MA1 صفر است یا پنجرهٔ MA1 هنوز پر نشده'}[k]||(k?'—':'مانعی نبود');
+    ma1_neutral:'فیلتر MA1: شیب MA1 صفر است یا پنجرهٔ MA1 هنوز پر نشده',
+    fri_flat:'پنجرهٔ بستن جمعه (WEEKEND_FLATTEN): ورود ممنوع',
+    reentry_lock:'معاملهٔ قبلی با قاعدهٔ سود/زمان بسته شد و روند ادامه دارد؛ منتظر پولبک تازه به خط ورود'}[k]||(k?'—':'مانعی نبود');
 }
 // علت دقیقِ نبودِ ورود در همین کندل، از خود موتور (نه محاسبهٔ دوباره در مرورگر)
 function scH1Fa(v){return v>0?'صعودی (هم‌جهت با خرید)':v<0?'نزولی (هم‌جهت با فروش)':'خنثی (ورود ممنوع)'}
@@ -2823,7 +2830,7 @@ function bindUI(){
    'scTouch','scEntry','scPb','scEmaFast','scEmaSlow','scSl','scSlAbs','scRr','scExit','scSpread','scFlat','scRoll',
    'scTangle','scTangleLb','scMinGap','scCrossLb','scEnabled','scExitColour','scExitClose','scExitStop','tkMa1Show','tkMa2Show',
    'scExitBrake','scBrakeSec','scBrakeMinBars','scFstopR','scFstopUsd','scUsdPerUnit','scHoldMin','scFriFlat','scFriHour',
-   'scTpUsd','scTpLadderStep','scTpLadderAvg',
+   'scTpUsd','scTpLadderStep','scTpLadderAvg','scReentryLock','scReentryWait',
    'scExitTickG1Flip','scExitTickG2Flip','scExitTickG1Sign','scExitTickCross',
    'scExitEmaG1Flip','scExitEmaG2Flip','scExitEmaG1Sign','scExitEmaCross',
    'scExitEma1Turn','scExitEma2Turn','scExitTickM1Turn','scExitTickM2Turn',
