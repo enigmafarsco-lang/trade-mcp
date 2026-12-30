@@ -47,10 +47,35 @@ def test_fit_button_and_last_data_button_reset_all_charts():
 
 
 def test_vertical_price_zoom_is_bounded_so_candles_cannot_look_wrecked():
-    # چارت: زوم عمودیِ خارج از ۲۵٪..۴۰۰٪ بازهٔ خودکار نادیده گرفته می‌شود (حالت خرابِ قبلی خودش درمان می‌شود)
-    assert "if(_vs>=_as*0.25&&_vs<=_as*4){lo=view.vLo;hi=view.vHi}else{view.vLo=null;view.vHi=null}" in HTML
-    # چرخ ماوس با Ctrl: بیرون از همان محدوده هیچ زومی اعمال نمی‌شود
-    assert "if(!(_newSpan>=_autoSpan*0.25&&_newSpan<=_autoSpan*4)){return}" in HTML
+    # زوم عمودی فقط «زوم این» است: بازهٔ محور هرگز از بازهٔ خودکار بزرگ‌تر نمی‌شود
+    # (یعنی هیچ‌وقت کندل‌ها به گوشهٔ چارت رانده نمی‌شوند) و حداکثر ۴ برابر زوم این می‌شود.
+    assert "if(_vs>=_as*0.25&&_vs<=_as*1.06){lo=view.vLo;hi=view.vHi}else{view.vLo=null;view.vHi=null}" in HTML
+    assert "if(!(_newSpan>=_autoSpan*0.25&&_newSpan<=_autoSpan*1.02)){return}" in HTML
+
+
+def test_price_scale_is_robust_against_outlier_bars():
+    # بازهٔ خودکار از صدک‌های ۰٫۲٪/۹۹٫۸٪ ساخته می‌شود و برای هر (start,count) کش می‌شود
+    assert "function chartBarsScale(s,n){" in HTML
+    assert "let lo=q(lows,0.002),hi=q(highs,0.998);" in HTML
+    assert "const _sc=chartBarsScale(s,n);let lo=_sc.lo,hi=_sc.hi;" in HTML
+    # خطوط روی کندل (اورلی اسکالپ) هم باید از همان مقیاس استفاده کنند وگرنه از کندل جدا می‌افتند
+    assert "const _osc=chartBarsScale(s,n);let lo=_osc.lo,hi=_osc.hi;" in HTML
+
+
+def test_dense_candles_are_downsampled_per_pixel_column():
+    # زیر ۱٫۲۵ پیکسل برای هر کندل، هر ستون پیکسل یک کندل تجمیعی می‌شود (بدون دیوارِ رنگی)
+    assert "if(slot<1.25){const cols=new Map();" in HTML
+    assert "for(const [px,g] of cols){ctx.strokeStyle=g.col;" in HTML
+
+
+def test_candles_are_clipped_to_the_plot_area():
+    assert "ctx.save();ctx.beginPath();ctx.rect(L,T,pw,ph);ctx.clip();" in HTML
+
+
+def test_data_seams_are_discreet_not_bright_full_height_lines():
+    # درزهای داده (شکاف بین فایل‌های روزانه) دیگر خطِ قرمزِ ضخیم تمام‌قد نیستند
+    assert "ctx.strokeStyle='rgba(255,45,61,.28)'" in HTML
+    assert "ctx.strokeStyle='#ff2d3d'" not in HTML
 
 
 def test_resize_uses_live_device_pixel_ratio():
