@@ -653,12 +653,17 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
             if gap_now - gap_then < o.widen_atr * a[i]:
                 tangled = True  # فاصله در حال باز شدن نیست: معامله نکن
         if o.cross_lookback > 0:
+            cross_found = False
             for j in range(max(1, i - o.cross_lookback + 1), i + 1):
                 pf, ps = ef[j - 1], es[j - 1]
                 cf, cs = ef[j], es[j]
                 if None not in (pf, ps, cf, cs) and (cf - cs) * (pf - ps) < 0:
                     tangled = True  # تقاطع در بازهٔ اخیر: معامله نکن
+                    cross_found = True
+                    print(f"DEBUG cross_lookback={o.cross_lookback}, i={i}, تقاطع در j={j}: ef[{j-1}]={pf:.2f}, es[{j-1}]={ps:.2f}, ef[{j}]={cf:.2f}, es[{j}]={cs:.2f}")
                     break
+            if not cross_found and sig[i] != 0:
+                print(f"DEBUG cross_lookback={o.cross_lookback}, i={i}, کندل سیگنال ولی بدون تقاطع در بازه {max(1, i - o.cross_lookback + 1)} تا {i}")
         if o.retreat_frac > 0 and gap_now < o.retreat_frac * gap_peak:
             tangled = True  # فاصله از اوج پای برگشته (خط‌ها جمع شده‌اند): صبر کن
         tangled_at[i] = tangled
