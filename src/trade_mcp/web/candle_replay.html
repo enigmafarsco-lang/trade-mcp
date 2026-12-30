@@ -2423,10 +2423,11 @@ function renderTables(d){
       `<span class="${t.r>=0?'positive':'negative'}">${sign(t.r)}</span>`,
       (t.gap_at_signal==null?'—':fmt(t.gap_at_signal,2)+' ('+fmt(t.gap_atr_at_signal,2)+'×)'),
       (t.dist_at_signal==null?'—':fmt(t.dist_at_signal,2)),
+      ((t.dist_entry==null?'—':fmt(t.dist_entry,2))+(t.dist_atr_entry==null?'':' ('+fmt(t.dist_atr_entry,2)+'×)')),
       (t.bars_from_cross==null?'—':t.bars_from_cross),(t.clear_bars_at_signal==null?'—':t.clear_bars_at_signal),
       (t.clear_bars_at_entry==null?'—':t.clear_bars_at_entry),EXIT_FA(t.reason),t.bars]})).reverse();
   $sc('scTrades').innerHTML=rows.length?
-    '<table><thead><tr><th>#</th><th>سمت</th><th>ورود UTC</th><th>قیمت ورود</th><th>خروج UTC</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>فاصلهٔ کندل از خط قرمز ($)</th><th>کندل از تقاطع</th><th>کندل پاک تا سیگنال</th><th>کندل پاک تا ورود</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
+    '<table><thead><tr><th>#</th><th>سمت</th><th>ورود (شمسی)</th><th>قیمت ورود</th><th>خروج (شمسی)</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>فاصلهٔ کندل سیگنال از خط قرمز ($)</th><th>فاصلهٔ ورود واقعی ($ و ×ATR)</th><th>کندل از تقاطع</th><th>کندل پاک تا سیگنال</th><th>کندل پاک تا ورود</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
     rows.map(x=>`<tr data-idx="${x.idx}" class="${SC.sel===x.idx?'selected':''}"><td>${x.idx+1}</td>`+x.row.map(c=>`<td>${c}</td>`).join('')+'</tr>').join('')+'</tbody></table>'
     :'<div class="empty">هیچ معامله‌ای با این تنظیمات نیست.</div>';
   document.querySelectorAll('#scTrades tbody tr').forEach(tr=>tr.onclick=()=>{

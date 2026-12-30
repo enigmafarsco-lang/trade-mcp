@@ -818,3 +818,35 @@ def test_colour_gap_threshold_and_validation():
         assert "colour_min_atr" in str(exc)
     else:
         raise AssertionError("colour_min_atr out of range must be rejected")
+
+
+def test_distance_cap_is_measured_on_the_real_entry_price():
+    """سقف «ورود دور از خط» باید روی بازِ کندلِ ورود (قیمت واقعی) هم سنجیده شود، نه فقط بستهٔ سیگنال.
+
+    باگ: کندل سیگنال نزدیک خط بود ولی معامله در کندل بعد چند دلار دورتر باز می‌شد
+    (روی دادهٔ واقعی تا ۱۴٫۸۷$ با سقف ۸$).
+    """
+    bars = _walk(103)
+    o = sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=0,
+                     one_per_leg=False, gap_abs=0.0, min_gap_abs=0.0,
+                     gap_above_avg=False, gap_rising=False, max_dist_abs=1.0)
+    r = sm.run_scalp(bars, o)
+    ef = r["ema_fast"]
+    assert r["trades"]
+    for t in r["trades"]:
+        i = t["signal_index"]
+        ent = i + 1
+        assert abs(bars[ent].open - ef[i]) <= 1.0 + 1e-9
+        assert t["dist_at_entry"] is not None
+        assert abs(t["dist_at_entry"] - abs(t["entry"] - ef[i])) < 5e-3
+        assert t["dist_atr_at_entry"] is not None
+    loose = sm.run_scalp(bars, sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False,
+                                           clear_bars=0, one_per_leg=False, gap_abs=0.0,
+                                           min_gap_abs=0.0, gap_above_avg=False, gap_rising=False,
+                                           max_dist_abs=0.0))
+    far = [t for t in loose["trades"]
+           if abs(bars[t["signal_index"] + 1].open - loose["ema_fast"][t["signal_index"]]) > 1.0]
+    assert far, "بدون سقف باید ورودهای دور از خط هم وجود داشته باشند"
+    capped = max(abs(bars[t["signal_index"] + 1].open - ef[t["signal_index"]]) for t in r["trades"])
+    assert capped <= 1.0 + 1e-9 < max(
+        abs(bars[t["signal_index"] + 1].open - loose["ema_fast"][t["signal_index"]]) for t in loose["trades"])

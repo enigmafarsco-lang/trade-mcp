@@ -736,7 +736,12 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
                 dist_lim = max(o.max_dist_abs if o.max_dist_abs > 0 else 0.0,
                                o.max_dist_atr * a[i] if o.max_dist_atr > 0 else 0.0)
                 too_far = dist_lim > 0 and abs(b.close - ef[i]) > dist_lim
-                if too_far:
+                # سقف فاصله باید روی «قیمت واقعیِ ورود» (بازِ کندل بعد) هم سنجیده شود؛
+                # وگرنه کندل سیگنال نزدیک خط است ولی معامله چند دلار دورتر باز می‌شود.
+                far_entry = (
+                    dist_lim > 0 and i + 1 < n and abs(bars[i + 1].open - ef[i]) > dist_lim
+                )
+                if too_far or far_entry:
                     long_pb = short_pb = False
                 # دلیل نبودِ ورود در این کندل (برای بازبینی روی نمودار)
                 if not leg_armed:
@@ -757,6 +762,8 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
                     block[i] = "entry_cuts_lines"
                 elif too_far:
                     block[i] = "far_from_line"
+                elif far_entry:
+                    block[i] = "entry_far_from_line"
                 elif not (long_pb or short_pb):
                     block[i] = "no_pullback" if o.require_pullback else "no_close"
                 else:
@@ -802,6 +809,10 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         t["gap_smooth_signal"] = round(gap_smooth[i] or 0.0, 5) if gap_smooth[i] is not None else None
         t["gap_atr_at_signal"] = round((gap[i] or 0.0) / a[i], 3) if a[i] else None
         t["dist_at_signal"] = round(abs(bars[i].close - ef[i]), 3) if ef[i] is not None else None
+        # فاصلهٔ واقعیِ قیمت ورود از خط قرمز (همان چیزی که روی نمودار دیده می‌شود)
+        _d_ent = abs(t["entry"] - ef[i]) if ef[i] is not None else None
+        t["dist_at_entry"] = round(_d_ent, 3) if _d_ent is not None else None
+        t["dist_atr_at_entry"] = round(_d_ent / a[i], 3) if (_d_ent is not None and a[i]) else None
         t["bars_from_cross"] = from_cross[i]
         t["clear_bars_at_signal"] = clear_run(i, side > 0)
         t["clear_bars_at_entry"] = clear_run(ent, side > 0)
@@ -1232,6 +1243,8 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts,
             "tp": t["tp"],
             "gap": t.get("gap_at_signal"),
             "dist": t.get("dist_at_signal"),
+            "dist_entry": t.get("dist_at_entry"),
+            "dist_atr_entry": t.get("dist_atr_at_entry"),
             "gap_atr": t.get("gap_atr_at_signal"),
             "bars_from_cross": t.get("bars_from_cross"),
             "clear_bars": t.get("clear_bars_at_signal"),
