@@ -19,6 +19,7 @@ from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -531,6 +532,58 @@ class _BasketError(Exception):
         self.message = message
 
 
+SETTINGS_MAX_BYTES = 4 * 1024 * 1024
+SETTINGS_DEFAULT_NAME = "scalp-settings.json"
+
+
+def settings_base_dir() -> Path:
+    """پوشهٔ پیش‌فرض فایل‌های ستینگ: presets/ در ریشهٔ مخزن (همان جای presetهای موجود)."""
+    return ROOT / "presets"
+
+
+def resolve_settings_path(raw: object) -> Path:
+    """مسیر کاربر را مطلق و نرمال می‌کند: ~ باز می‌شود و مسیر نسبی به ریشهٔ مخزن بسته می‌شود."""
+    text = str(raw or "").strip()
+    if not text:
+        return settings_base_dir()
+    path = Path(text).expanduser()
+    if not path.is_absolute():
+        path = ROOT / path
+    return path.resolve()
+
+
+def settings_file_name(raw: object) -> str:
+    """فقط نام فایل را نگه می‌دارد (بدون مسیر) و پسوند .json را تضمین می‌کند."""
+    name = Path(str(raw or "").strip().replace("\\", "/")).name.strip()
+    if not name:
+        name = SETTINGS_DEFAULT_NAME
+    if not name.lower().endswith(".json"):
+        name += ".json"
+    return name
+
+
+def read_settings_text(raw: object) -> tuple[str, str]:
+    """محتوای فایل ستینگ را از مسیر محلی یا آدرس http(s) می‌خواند و (متن، مسیر نمایشی) برمی‌گرداند."""
+    text = str(raw or "").strip()
+    if not text:
+        raise ValueError("مسیر یا آدرس فایل ستینگ لازم است")
+    if text.startswith(("http://", "https://")):
+        request = Request(text, headers={"User-Agent": "candle-replay-studio"})
+        with urlopen(request, timeout=10) as response:  # noqa: S310 - آدرس را خود کاربر می‌دهد
+            blob = response.read(SETTINGS_MAX_BYTES + 1)
+        if len(blob) > SETTINGS_MAX_BYTES:
+            raise ValueError("فایل ستینگ بزرگ‌تر از حد مجاز (۴ مگابایت) است")
+        return blob.decode("utf-8", "replace"), text
+    target = resolve_settings_path(text)
+    if target.is_dir():
+        target = target / SETTINGS_DEFAULT_NAME
+    if not target.is_file():
+        raise FileNotFoundError(str(target))
+    if target.stat().st_size > SETTINGS_MAX_BYTES:
+        raise ValueError("فایل ستینگ بزرگ‌تر از حد مجاز (۴ مگابایت) است")
+    return target.read_text(encoding="utf-8", errors="replace"), str(target)
+
+
 class Handler(BaseHTTPRequestHandler):
     def _basket_context(self, payload: dict) -> dict:
         """Ticks + minute bars for the basket engine, cached per data window.
@@ -715,6 +768,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
             limit = 64 * 1024 * 1024 if path.path == "/api/import-history" else 64 * 1024
+            if path.path == "/api/settings/save":
+                limit = 2 * 1024 * 1024
             if length < 0:
                 raise ValueError("invalid Content-Length")
             raw_body = self._read_body(min(length, limit))
@@ -980,6 +1035,50 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 data["seams"] = [{"ts": ts, "continuous": cont} for ts, cont in (State.seams or [])]
                 self._json(200, data)
+            elif path.path == "/api/settings/save":
+                # ذخیرهٔ ستینگ (اسکالپ یا تب تیک) در مسیر/نامی که کاربر در پنجره می‌دهد
+                payload = json.loads(raw_body or b"{}")
+                if not isinstance(payload, dict) or not isinstance(payload.get("payload"), dict):
+                    raise ValueError("body must be {path, name, payload}")
+                folder = resolve_settings_path(payload.get("path") or "")
+                target = folder / settings_file_name(payload.get("name") or SETTINGS_DEFAULT_NAME)
+                if target.exists() and payload.get("overwrite") is False:
+                    self._json(409, {"ok": False, "error": f"فایل از قبل هست: {target}", "path": str(target)})
+                    return
+                text = json.dumps(payload["payload"], ensure_ascii=False, indent=2) + "\n"
+                folder.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+                self._json(200, {
+                    "ok": True,
+                    "path": str(target),
+                    "dir": str(folder),
+                    "bytes": len(text.encode("utf-8")),
+                })
+            elif path.path == "/api/settings/load":
+                # خواندن ستینگ از مسیر محلی یا آدرس http(s) — همان پنجرهٔ «بازیابی»
+                payload = json.loads(raw_body or b"{}")
+                try:
+                    text, shown = read_settings_text(payload.get("path") or payload.get("url") or "")
+                except FileNotFoundError as exc:
+                    self._json(404, {"ok": False, "error": f"فایل پیدا نشد: {exc}"})
+                    return
+                parsed = json.loads(text)
+                if not isinstance(parsed, dict):
+                    raise ValueError("محتوای فایل ستینگ باید یک آبجکت JSON باشد")
+                self._json(200, {"ok": True, "path": shown, "payload": parsed, "bytes": len(text)})
+            elif path.path == "/api/settings/list":
+                # فهرست فایل‌های ستینگ یک پوشه، برای انتخاب در پنجره
+                payload = json.loads(raw_body or b"{}")
+                folder = resolve_settings_path(payload.get("path") or "")
+                files = []
+                if folder.is_dir():
+                    for item in sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:200]:
+                        try:
+                            stat = item.stat()
+                        except OSError:
+                            continue
+                        files.append({"name": item.name, "path": str(item), "size": stat.st_size, "mtime": stat.st_mtime})
+                self._json(200, {"ok": True, "dir": str(folder), "exists": folder.is_dir(), "files": files})
             elif path.path == "/api/export-days":
                 if not State.ticks:
                     self._json(409, {"error": "no local Alpari bid/ask ticks discovered"})
