@@ -542,7 +542,7 @@ def test_every_exit_rule_is_selectable_and_has_its_own_reason():
     assert set(sm.EXIT_MODES) == {"colour", "close", "stop",
                                   "tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross",
                                   "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross",
-                                  "ema1_turn", "ema2_turn"}
+                                  "ema1_turn", "ema2_turn", "tick_ma1_turn", "tick_ma2_turn"}
     flat = [None] * 6
     up_then_down = [0.5, 0.8, 1.1, 0.9]        # شیب صعودی که برمی‌گردد (خرید باید ببندد)
     down_then_up = [-0.5, -0.8, -1.1, -0.9]    # شیب نزولی که برمی‌گردد (فروش باید ببندد)
@@ -575,6 +575,20 @@ def test_every_exit_rule_is_selectable_and_has_its_own_reason():
               pos_to_neg, flat, flat, flat) == "tick_grad1_sign_exit"
     assert ex(["tick_ma_cross"], 1, 1, 10.6, 10.5, 10.6, flat, flat, 5,
               flat, flat, [100.0, 99.0, 98.0, 97.0, 96.0, 95.0], [100.0] * 6) == "tick_ma_cross_exit"
+    # ۵ و ۱۴: «برگشت شیب نمودار MA1/MA2» = خودِ خط MA (بنفش) سقف/کف می‌زند، نه گرادیانش
+    ma2_dn = [100.0, 100.5, 101.0, 100.6]
+    ma2_up = [100.0, 99.5, 99.0, 99.4]
+    assert ex(["tick_ma2_turn"], 1, 1, 10.6, 10.5, 10.6, flat, flat, 3,
+              flat, flat, flat, ma2_dn) == "tick_ma2_turn_exit"
+    assert ex(["tick_ma2_turn"], -1, -1, 10.4, 10.5, 10.4, flat, flat, 3,
+              flat, flat, flat, ma2_up) == "tick_ma2_turn_exit"
+    assert ex(["tick_ma1_turn"], 1, 1, 10.6, 10.5, 10.6, flat, flat, 3,
+              flat, flat, ma2_dn, flat) == "tick_ma1_turn_exit"
+    assert ex(["tick_ma2_turn"], 1, 1, 10.6, 10.5, 10.6, up_then_down, flat, 3,
+              flat, flat, flat, ma2_dn) == "tick_ma2_turn_exit", "خط MA2 مستقل از گرادیان است"
+    # ۱۵: گرادیان متوسط MA2 (نمودار سبز) — قاعده‌ای جدا از خودِ خط
+    assert ex(["tick_grad2_flip"], 1, 1, 10.6, 10.5, 10.6, flat, flat, 3,
+              flat, up_then_down, flat, flat) == "tick_grad2_flip_exit"
     # ۱۲ و ۱۳ تغییر جهت خودِ خط EMA (نه گرادیان متوسط)
     ef_dn = [10.0, 10.2, 10.4, 10.3]      # EMA10 سقف زده
     es_up = [9.0, 8.9, 8.8, 8.9]          # EMA20 کف زده

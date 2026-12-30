@@ -69,6 +69,8 @@ class ScalpOpts:
     #   tick_grad2_flip  تغییر جهت شیب «نمودار گرادیان متوسط MA2» (MA تیک)
     #   tick_grad1_sign  تغییر علامت (+/−) گرادیان متوسط MA1 (MA تیک)
     #   tick_ma_cross    تقاطع MA1 و MA2 (MA تیک)
+    #   tick_ma1_turn    برگشت شیب «نمودار خودِ MA1 تیک» (خط، نه گرادیانش)
+    #   tick_ma2_turn    برگشت شیب «نمودار خودِ MA2 تیک» (خط، نه گرادیانش)
     #   ema_grad1_flip   تغییر جهت شیب گرادیان متوسط EMA10 (مدل EMA)
     #   ema_grad2_flip   تغییر جهت شیب گرادیان متوسط EMA20 (مدل EMA)
     #   ema_grad1_sign   تغییر علامت (+/−) گرادیان متوسط EMA10 (مدل EMA)
@@ -223,12 +225,14 @@ def _in_rollover(ts: int) -> bool:
 ENTRY_MODES = ("gap_pullback", "pullback", "widen")
 EXIT_MODES = ("colour", "close", "stop",
               "tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross",
+              "tick_ma1_turn", "tick_ma2_turn",
               "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross",
               "ema1_turn", "ema2_turn")
 # نام‌های قدیمی = مدل EMA
 _EXIT_ALIAS = {"grad1_flip": "ema_grad1_flip", "grad2_flip": "ema_grad2_flip",
                "grad1_sign": "ema_grad1_sign", "ma_cross": "ema_cross"}
-TICK_EXITS = ("tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross")
+TICK_EXITS = ("tick_grad1_flip", "tick_grad2_flip", "tick_grad1_sign", "tick_ma_cross",
+              "tick_ma1_turn", "tick_ma2_turn")
 _LEGACY_EXIT = {"colour": ("colour", "stop"), "ema20": ("close", "stop"), "none": ("stop",)}
 
 
@@ -248,6 +252,8 @@ EXIT_LABELS = {
     "tick_grad2_flip": "برگشت شیب گرادیان متوسط MA2 (تیک)",
     "tick_grad1_sign": "تغییر علامت گرادیان متوسط MA1 (تیک)",
     "tick_ma_cross": "تقاطع MA1/MA2 (تیک)",
+    "tick_ma1_turn": "برگشت شیب نمودار MA1 (تیک)",
+    "tick_ma2_turn": "برگشت شیب نمودار MA2 (تیک)",
     "ema_grad1_flip": "برگشت شیب گرادیان متوسط EMA10",
     "ema_grad2_flip": "برگشت شیب گرادیان متوسط EMA20",
     "ema_grad1_sign": "تغییر علامت گرادیان متوسط EMA10",
@@ -311,6 +317,11 @@ def exit_reason(modes: Sequence[str], side: int, colour: int, ef: float | None, 
                 and tm1[i] is not None and tm2[i] is not None:
             if (tm1[i] < tm2[i]) if long_side else (tm1[i] > tm2[i]):
                 return "tick_ma_cross_exit"
+        # «برگشت شیب نمودار MA1/MA2» = سقف/کف زدن خودِ خط MA (خط بنفش)، نه گرادیانش
+        if "tick_ma1_turn" in modes and tm1 is not None and _turned(tm1, i, long_side):
+            return "tick_ma1_turn_exit"
+        if "tick_ma2_turn" in modes and tm2 is not None and _turned(tm2, i, long_side):
+            return "tick_ma2_turn_exit"
     return ""
 
 
