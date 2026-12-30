@@ -1513,17 +1513,30 @@ function settingsStampName(){
   const d=new Date(),p=n=>String(n).padStart(2,'0');
   return `candle-settings-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.json`;
 }
+function scalpSnapshot(){
+  try{
+    const api=window.scalpApi;
+    if(api&&typeof api.payload==='function')
+      return {on:Boolean(api.on&&api.on()),payload:api.payload()};
+  }catch(e){}
+  return {on:false,payload:null};
+}
 function settingsBundle(){
-  const sv=settings();
-  if(!sv.speed_settings)sv.speed_settings=collectSpeed();
-  if(!sv.same_settings)sv.same_settings=collectSame();
-  if(!sv.cross_settings)sv.cross_settings=collectCross();
-  if(!sv.cfar_settings)sv.cfar_settings=collectCfar();
-  sv.speed_enabled=$('ctEnabledSp').checked;sv.same_enabled=$('ctEnabledSm').checked;
-  sv.cross_enabled=$('ctEnabledCr').checked;sv.cfar_enabled=$('ctEnabledCf').checked;
-  // کلید اصلی: ستینگ خودِ موتور اسکالپ (همان بدنه‌ای که به /api/scalp می‌رود)
+  // ستینگ تب‌های دیگر ممکن است در حالت اسکالپ کامل/معتبر نباشد؛ ذخیره نباید به‌خاطر آن شکست بخورد
+  let sv={};
+  try{sv=settings()||{}}
+  catch(e){sv={_error:String((e&&e.message)||e)}}
+  try{if(!sv.speed_settings&&$('ctEnabledSp').checked)sv.speed_settings=collectSpeed()}catch(e){}
+  try{if(!sv.same_settings&&$('ctEnabledSm').checked)sv.same_settings=collectSame()}catch(e){}
+  try{if(!sv.cross_settings&&$('ctEnabledCr').checked)sv.cross_settings=collectCross()}catch(e){}
+  try{if(!sv.cfar_settings&&$('ctEnabledCf').checked)sv.cfar_settings=collectCfar()}catch(e){}
+  try{
+    sv.speed_enabled=$('ctEnabledSp').checked;sv.same_enabled=$('ctEnabledSm').checked;
+    sv.cross_enabled=$('ctEnabledCr').checked;sv.cfar_enabled=$('ctEnabledCf').checked;
+  }catch(e){}
+  const sc=scalpSnapshot();
   return {saved_at:Date.now()/1000,app:'candle-replay-studio',engine:'scalp',
-          scalp_enabled:scalpOn(),scalp:settingsPayload(),settings:sv};
+          scalp_enabled:sc.on,scalp:sc.payload,settings:sv};
 }
 function applyScalpSettings(sc){
   if(!sc||typeof sc!=='object')return false;
@@ -1552,7 +1565,10 @@ function applyScalpSettings(sc){
     sc.exit_modes.forEach(k=>{const e2=el(MODE_ID[k]);if(e2)e2.checked=true});
   }
   // بعد از بازگردانی، موتور با همین ستینگ‌ها دوباره اجرا می‌شود (زوم نمودار ثانیه هم دست‌نخورده می‌ماند)
-  if(typeof window.scalpRun==='function'&&scalpOn()){try{window.scalpRun()}catch(e){}}
+  let scOn=false;
+  try{scOn=Boolean(window.scalpApi&&window.scalpApi.on&&window.scalpApi.on())}catch(e){}
+  const run=window.scalpApi&&window.scalpApi.run||window.scalpRun;
+  if(typeof run==='function'&&scOn){try{run()}catch(e){}}
   return true;
 }
 function restoreSettingsBundle(data){
@@ -1568,10 +1584,13 @@ function restoreSettingsBundle(data){
 }
 async function systemDialogSave(){
   const note=t=>{const el=$('saveNote');if(el)el.textContent=t};
+  let body;
+  try{body=JSON.stringify({name:settingsStampName(),settings:settingsBundle()})}
+  catch(e){note('ستینگ خوانده نشد: '+((e&&e.message)||e));return}
   note('پنجرهٔ ذخیره باز شد — اگر پشت مرورگر است از نوار وظیفه بیاورش…');
   try{
     const r=await fetch('/api/settings/save-dialog',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({name:settingsStampName(),settings:settingsBundle()})});
+      body});
     const j=await r.json();
     if(r.ok&&j&&j.ok){note(`✓ ذخیره شد: ${j.path}`);return}
     if(j&&j.cancelled){note('ذخیره لغو شد (پنجره بسته شد)');return}
@@ -2246,6 +2265,9 @@ function settingsPayload(){
   };
 }
 
+// پل بین این کلوزر و پنل ستینگ (اسکریپت دیگر): بدون این، دکمهٔ ذخیره به scalpOn نمی‌رسید
+window.scalpApi={on:()=>scalpOn(),payload:()=>settingsPayload(),
+                 run:(opts)=>scRun(opts)};
 let scTickWin=null,scTickBusy=false;
 async function scTickSync(focus){
   if(!scalpOn()||!SC.data||scTickBusy)return;

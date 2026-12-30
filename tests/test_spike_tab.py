@@ -8,7 +8,10 @@ Lines from other tabs/motors must not be drawn in spike mode.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 HTML = (ROOT / "src" / "trade_mcp" / "web" / "candle_replay.html").read_text(encoding="utf-8")
@@ -299,7 +302,7 @@ def test_scalp_run_never_resets_the_tick_chart_zoom():
 def test_save_and_restore_carry_the_scalp_settings():
     """ذخیره/بازیابی باید ستینگ همین موتور اسکالپ را ببرد و برگرداند."""
     assert "function applyScalpSettings" in HTML
-    assert "scalp:settingsPayload()" in HTML
+    assert "window.scalpApi" in HTML and "scalpSnapshot()" in HTML
     assert "restoreSettingsFromText" in HTML
     assert "settingsStampName" in HTML
     assert "/api/settings/save-dialog" in HTML and "/api/settings/open-dialog" in HTML
@@ -323,3 +326,64 @@ def test_page_reports_which_build_and_dialog_tool_it_runs():
     """تا معلوم شود همین کدِ تازه در حال اجراست و پنجرهٔ سیستم در دسترس هست یا نه."""
     assert "/api/version" in HTML and 'id="buildNote"' in HTML
     assert "loadBuildNote" in HTML
+
+
+def _js_block(html: str, start_marker: str) -> str:
+    """تابع را با شمارش آکولاد از HTML برمی‌دارد (برای اجرای واقعی در node)."""
+    i = html.index(start_marker)
+    depth, j = 0, i
+    while True:
+        if html[j] == "{":
+            depth += 1
+        elif html[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return html[i:j + 1]
+        j += 1
+
+
+def test_settings_bundle_never_calls_into_the_scalp_closure_directly():
+    """باگ واقعی: «scalpOn is not defined» — پنل ستینگ در اسکریپت دیگری است و به کلوزر اسکالپ دسترسی ندارد."""
+    assert "window.scalpApi={" in HTML
+    assert "api.payload" in HTML and "window.scalpApi" in HTML
+    bundle = _js_block(HTML, "function settingsBundle(){")
+    assert "scalpOn(" not in bundle and "settingsPayload(" not in bundle
+    assert "scalpSnapshot()" in bundle
+
+
+def test_settings_bundle_runs_in_node_with_and_without_the_scalp_bridge(tmp_path):
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("node not installed")
+    js = """
+const window = {};
+const document = {getElementById: () => ({checked: false, value: ''})};
+const $ = (id) => document.getElementById(id);
+let settingsImpl = () => ({timeframe: 'M1'});
+const settings = () => settingsImpl();
+const collectSpeed = () => ({s: 1}); const collectSame = () => ({m: 1});
+const collectCross = () => ({c: 1}); const collectCfar = () => ({f: 1});
+""" + _js_block(HTML, "function scalpSnapshot(){") + "\n" + _js_block(HTML, "function settingsBundle(){") + """
+const a = settingsBundle();
+console.log(JSON.stringify({case: 'no-bridge', scalp: a.scalp, on: a.scalp_enabled, tf: a.settings.timeframe}));
+window.scalpApi = {on: () => true, payload: () => ({tick_ma1_n: 860, exit_modes: ['stop']})};
+const b = settingsBundle();
+console.log(JSON.stringify({case: 'bridge', scalp: b.scalp, on: b.scalp_enabled}));
+window.scalpApi = {on: () => { throw new Error('boom'); }, payload: () => { throw new Error('boom'); }};
+const c = settingsBundle();
+console.log(JSON.stringify({case: 'broken-bridge', scalp: c.scalp, on: c.scalp_enabled}));
+settingsImpl = () => { throw new Error('آستانهٔ شروع معامله باید بزرگتر از صفر باشد'); };
+const d = settingsBundle();
+console.log(JSON.stringify({case: 'core-invalid', scalp: d.scalp, err: d.settings._error ? 1 : 0}));
+"""
+    path = tmp_path / "bundle.js"
+    path.write_text(js, encoding="utf-8")
+    out = subprocess.run(["node", str(path)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    rows = [json.loads(line) for line in out.stdout.strip().splitlines()]
+    assert rows[0]["case"] == "no-bridge" and rows[0]["scalp"] is None and rows[0]["tf"] == "M1"
+    assert rows[1]["on"] is True and rows[1]["scalp"]["tick_ma1_n"] == 860
+    assert rows[2]["scalp"] is None and rows[2]["on"] is False
+    assert rows[3]["err"] == 1, "خرابی ستینگ تب‌های دیگر نباید ذخیرهٔ اسکالپ را بشکند"
