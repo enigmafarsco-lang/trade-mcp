@@ -831,19 +831,12 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
     sl = entry - risk if side > 0 else entry + risk
     tp = entry + o.rr * risk if side > 0 else entry - o.rr * risk
     mfe = mae = 0.0
-    pending = False
-    pending_reason = ""
     exit_bid: float | None = None
     exit_idx = ent
     reason = ""
     j = ent
     while j < n:
         b = bars[j]
-        if pending:
-            exit_bid = b.open
-            reason = pending_reason or "rule_exit"
-            exit_idx = j
-            break
         # سطوح را در فضای bid می‌سنجیم
         sl_b = sl if side > 0 else sl - b.spread
         tp_b = tp if side > 0 else tp - b.spread
@@ -863,8 +856,13 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
             exit_bid, reason, exit_idx = tp_b, "target", j
             break
         if (side > 0 and ex_long[j]) or (side < 0 and ex_short[j]):
-            pending = True
-            pending_reason = (rx_long[j] if side > 0 else rx_short[j]) if (rx_long if side > 0 else rx_short) else ""
+            # خروج در همان کندلی که قاعده در آن برقرار شده (بستهٔ همان کندل)، نه کندل بعد:
+            # وگرنه علامتِ خروج یک کندل بعد از تقاطع/برگشتی می‌افتد که در نمودار دیده می‌شود.
+            exit_bid = b.close
+            reason = (rx_long[j] if side > 0 else rx_short[j]) if (rx_long if side > 0 else rx_short) else ""
+            reason = reason or "rule_exit"
+            exit_idx = j
+            break
         j += 1
     if exit_bid is None:
         return None

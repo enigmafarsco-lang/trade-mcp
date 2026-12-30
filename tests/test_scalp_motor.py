@@ -752,3 +752,19 @@ def test_default_exits_are_colour_plus_stop():
     assert sm.exit_modes_of(sm.ScalpOpts()) == ("colour", "stop")
     assert sm.exit_modes_of(sm.ScalpOpts(exit_mode="ema20")) == ("close", "stop")
 
+
+
+def test_rule_exit_fills_on_the_candle_where_the_rule_fires():
+    """علامت خروج باید روی همان کندلی باشد که قاعده در آن برقرار شده (نه کندل بعد)."""
+    bars = [sm.Bar(i * 120, 100, 100.4, 99.6, 100, 0.0) for i in range(4)]
+    bars[2] = sm.Bar(240, 100, 100.6, 99.4, 100.3, 0.0)
+    ex_long = [False, False, True, False]
+    o = sm.ScalpOpts(seconds=120, block_rollover=False, exit_mode="none")
+    t = sm._simulate(bars, 1.0, 1, 1, o, ex_long, [False] * 4,
+                     ["", "", "colour_exit", ""], [""] * 4)
+    assert t is not None
+    assert t["exit_index"] == 2, "خروج نباید یک کندل عقب‌تر بیفتد"
+    assert t["exit"] == 100.3, "خروج با بستهٔ همان کندل"
+    assert t["reason"] == "colour_exit" and t["bars"] == 1
+
+
