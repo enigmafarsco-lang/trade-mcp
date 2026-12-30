@@ -38,6 +38,32 @@
 @media(max-width:1000px){.sub-charts{grid-template-columns:1fr}}@media(max-width:1000px){.grid{grid-template-columns:1fr}.controls{position:static}.cards{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}.chart-wrap{height:380px}}@media(max-width:550px){.wrap{padding:10px}.header{align-items:flex-start;flex-direction:column}.field{grid-template-columns:1fr 105px}.chart-wrap{height:310px}}
 .selection-dialog{width:min(1000px,94vw);max-width:94vw;max-height:90vh;background:#101a2d;color:var(--text);border:1px solid #53698d;border-radius:14px;padding:18px;box-shadow:0 24px 90px #000b}.selection-dialog::backdrop{background:#050913d9;backdrop-filter:blur(3px)}.dialog-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.dialog-head h2{margin:0;font-size:17px}.selection-meta{color:#b9c8df;font-size:12px;line-height:1.8}.selection-json{max-height:62vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left;background:#080e19;border:1px solid #273651;border-radius:9px;padding:12px;font:11px/1.6 ui-monospace,monospace}.dialog-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}@media(max-width:600px){.selection-dialog{padding:12px}.selection-json{font-size:10px;max-height:58vh}}.selection-dialog .table-wrap{max-height:180px;margin:8px 0}
 .settings-dialog{width:min(760px,95vw)}.settings-grid{display:grid;gap:8px}.settings-row{display:grid;gap:4px;font-size:12px;color:#b9c8df}.settings-row input{background:#080e19;border:1px solid #273651;border-radius:8px;color:var(--text,#e6eefc);padding:8px 10px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}.settings-row input:focus{outline:1px solid #4a7ec0;border-color:#4a7ec0}.settings-files{display:grid;gap:6px;max-height:190px;overflow:auto;margin-top:8px}.settings-files .settings-file{display:flex;justify-content:space-between;gap:10px;align-items:center;text-align:start;background:#0b1221;border:1px solid #23314a;border-radius:8px;color:#cfe0f7;padding:7px 10px;font-size:12px;cursor:pointer}.settings-files .settings-file:hover{border-color:#4a7ec0;background:#101c33}.settings-files .settings-file span{color:#8fa4c4;font-size:11px}.settings-file-note{font-size:11px;color:#8fa4c4}.settings-dialog code{background:#080e19;border:1px solid #273651;border-radius:5px;padding:1px 5px;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:#cfe0f7}
+.settings-dialog{display:flex;flex-direction:column;gap:0;overflow:auto}
+.fm-tag{font-size:11px;color:#8fa4c4;border:1px solid #273651;border-radius:999px;padding:2px 8px}
+.fm-bar{display:flex;gap:6px;align-items:center;margin:2px 0 6px}
+.fm-bar input[type=text]{flex:1;background:#080e19;border:1px solid #273651;border-radius:8px;color:var(--text,#e6eefc);padding:7px 10px;font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
+.fm-check{display:flex;gap:4px;align-items:center;font-size:11px;color:#9fb2cf;white-space:nowrap}
+.fm-crumbs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 8px;font-size:11px}
+.fm-crumbs button{background:#0b1221;border:1px solid #23314a;border-radius:6px;color:#9fb2cf;padding:2px 7px;font:11px ui-monospace,monospace;cursor:pointer}
+.fm-crumbs button:hover{border-color:#4a7ec0;color:#cfe0f7}
+.fm-crumbs button.here{border-color:#4a7ec0;color:#e6eefc;background:#16233b}
+.fm-body{display:grid;grid-template-columns:190px 1fr;gap:10px;min-height:250px}
+.fm-side{background:#0b1221;border:1px solid #23314a;border-radius:10px;padding:8px;overflow:auto;max-height:300px}
+.fm-side-title{font-size:11px;color:#7f93b3;margin:0 0 6px;letter-spacing:.02em}
+.fm-side button{display:block;width:100%;text-align:start;background:transparent;border:1px solid transparent;border-radius:7px;color:#cfe0f7;padding:5px 7px;font-size:12px;cursor:pointer}
+.fm-side button:hover{background:#101c33;border-color:#23314a}
+.fm-side button small{display:block;color:#7f93b3;font-size:10px;direction:ltr;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fm-main{border:1px solid #23314a;border-radius:10px;background:#0b1221;overflow:auto;max-height:300px}
+.fm-list{display:flex;flex-direction:column;padding:4px}
+.fm-row{display:flex;align-items:center;gap:8px;width:100%;text-align:start;background:transparent;border:1px solid transparent;border-radius:7px;color:#cfe0f7;padding:6px 8px;font-size:12px;cursor:pointer}
+.fm-row:hover{background:#101c33;border-color:#23314a}
+.fm-row.selected{background:#16233b;border-color:#4a7ec0}
+.fm-row .fm-ico{width:16px;text-align:center;flex:0 0 auto}
+.fm-row .fm-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fm-row .fm-meta{color:#7f93b3;font-size:10px;white-space:nowrap}
+.fm-foot{margin-top:8px}
+.fm-selinfo{font-size:11px;color:#7f93b3;margin-top:2px;direction:ltr;text-align:start;min-height:14px;overflow-wrap:anywhere}
+@media(max-width:640px){.fm-body{grid-template-columns:1fr}.fm-side{max-height:120px}}
 body.scalp-mode main.workspace>section:not(#scalpWs):not(#chartSec){display:none}
 /* در حالت اسکالپ فقط موتور اسکالپ زنده است: بقیهٔ تب‌ها و پنل‌ها پنهان می‌شوند */
 body.scalp-mode .tabs .tab-btn[data-tab]:not([data-tab="paneScalp"]):not([data-tab="paneHelp"]){display:none}
@@ -604,22 +630,46 @@ body.scalp-mode #status{display:none!important}
   <div class="dialog-actions"><button id="copySelection" class="primary" disabled>کپی JSON این بازه</button><button id="closeSelectionBottom">بستن پنجره</button></div>
 </dialog>
 <dialog id="settingsDialog" class="selection-dialog settings-dialog">
-  <div class="dialog-head"><h2 id="setTitle">ذخیرهٔ ستینگ</h2><button id="setClose" type="button">بستن</button></div>
-  <div id="setEngineBadge" class="selection-meta" style="margin:8px 0 10px"></div>
-  <div class="settings-grid">
-    <label class="settings-row"><span id="setPathLabel">مسیر ذخیره (پوشه)</span>
-      <input id="setPath" type="text" spellcheck="false" dir="ltr" autocomplete="off" placeholder="presets"></label>
+  <div class="dialog-head">
+    <h2 id="setTitle">ذخیرهٔ ستینگ</h2>
+    <div style="display:flex;gap:8px;align-items:center">
+      <span id="setModeTag" class="fm-tag">فایل‌گشتی</span>
+      <button id="setClose" type="button">بستن</button>
+    </div>
+  </div>
+  <div id="setEngineBadge" class="selection-meta" style="margin:6px 0 8px"></div>
+
+  <div class="fm-bar">
+    <button id="setUp" type="button" title="پوشهٔ بالاتر">↑ بالا</button>
+    <button id="setReload" type="button" title="تازه‌سازی فهرست">↻</button>
+    <input id="setPath" type="text" spellcheck="false" dir="ltr" autocomplete="off" placeholder="presets  یا  ~/settings  یا  https://…/set.json">
+    <button id="setGo" type="button">برو</button>
+    <label class="fm-check" title="فایل‌های غیر JSON هم نشان داده شوند"><input id="setAllFiles" type="checkbox"> همهٔ فایل‌ها</label>
+  </div>
+  <div id="setCrumbs" class="fm-crumbs" dir="ltr"></div>
+
+  <div class="fm-body">
+    <div class="fm-side">
+      <div class="fm-side-title">مکان‌های سریع</div>
+      <div id="setPlaces"></div>
+      <div class="fm-side-title" style="margin-top:10px">آخرین فایل‌ها</div>
+      <div id="setRecent"></div>
+    </div>
+    <div class="fm-main">
+      <div class="fm-list" id="setFiles"><div class="empty">در حال خواندن…</div></div>
+    </div>
+  </div>
+
+  <div class="fm-foot">
     <label class="settings-row" id="setNameRow"><span>نام فایل</span>
       <input id="setName" type="text" spellcheck="false" dir="ltr" autocomplete="off" placeholder="scalp-settings.json"></label>
+    <div id="setSelInfo" class="fm-selinfo"></div>
   </div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-    <button id="setListBtn" type="button">فهرست فایل‌های این مسیر</button>
-    <button id="setFilePick" type="button">انتخاب فایل از سیستم…</button>
-    <span class="subtle" style="align-self:center">مسیر نسبی به ریشهٔ مخزن بسته می‌شود؛ <code dir="ltr">~</code> هم باز می‌شود و آدرس <code dir="ltr">http(s)://</code> هم پذیرفته است.</span>
-  </div>
-  <div id="setFiles" class="table-wrap settings-files"></div>
+
   <div class="dialog-actions">
-    <button id="setPrimary" class="primary" type="button">ذخیره در این مسیر</button>
+    <button id="setPrimary" class="primary" type="button">ذخیره</button>
+    <button id="setNative" type="button">پنجرهٔ سیستم…</button>
+    <button id="setFilePick" type="button">انتخاب فایل از سیستم…</button>
     <button id="setDownload" type="button">دانلود در مرورگر</button>
     <button id="setCancel" type="button">انصراف</button>
   </div>
@@ -1605,76 +1655,141 @@ function settingsRestoreDone(res,label){
   }
 }
 
-/* پنجرهٔ ذخیره/بازیابی */
-let settingsDialogMode='save';
+/* ================= پنجرهٔ ذخیره / باز کردن (فایل‌گشتی واقعی) ================= */
+let settingsDialogMode='save', settingsSel=null, settingsBrowseToken=0, settingsPendingOverwrite=null;
+const SETTINGS_RECENT_KEY='candleReplaySettingsRecent';
+const on=(id,ev,fn)=>{const el=$(id);if(el&&el[ev]!==undefined)el[ev]=fn};
 function settingsDialogNote(text,isError){
   const el=$('setNote');if(!el)return;
   el.textContent=text||'';
   el.style.color=isError?'#ff9d9d':'#8fd18f';
 }
-function settingsDialogShow(mode){
-  settingsDialogMode=mode;
-  const dlg=$('settingsDialog');if(!dlg)return;
-  $('setTitle').textContent=mode==='save'?'ذخیرهٔ ستینگ':'بارگذاری ستینگ';
-  $('setPathLabel').textContent=mode==='save'?'مسیر ذخیره (پوشه)':'مسیر یا آدرس فایل';
-  $('setPath').placeholder=mode==='save'?'presets':'presets/scalp-settings.json یا https://…';
-  $('setNameRow').style.display=mode==='save'?'':'none';
-  $('setPrimary').textContent=mode==='save'?'ذخیره در این مسیر':'بارگذاری از این مسیر';
-  $('setDownload').style.display=mode==='save'?'':'none';
-  $('setFilePick').style.display=mode==='save'?'none':'';
-  $('setFiles').innerHTML='';
-  settingsDialogNote('');
-  const badge=$('setEngineBadge');
-  if(badge){
-    badge.innerHTML=inScalpMode()
-      ? 'موتور فعال: <b>اسکالپ EMA10/EMA20</b> — ستینگِ همین پنل ذخیره/بازیابی می‌شود (ستینگ تب تیک هم به‌عنوان پشتیبان کنارش می‌رود).'
-      : 'موتور فعال: <b>معاملهٔ کندلی / تیک</b> — ستینگ تب تیک ذخیره/بازیابی می‌شود (ستینگ موتور اسکالپ هم کنارش می‌رود).';
-  }
-  if(mode==='save'){
-    const now=new Date(),pad=n=>String(n).padStart(2,'0');
-    const base=`${inScalpMode()?'scalp':'candle'}-settings-${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
-    if(!$('setName').value)$('setName').value=base+'.json';
-    settingsDialogNote('نام فایل پیشنهادی بالا نوشته شده؛ اگر همان فایل هست، بازنویسی می‌شود.');
-  }
-  if(!$('setPath').value)$('setPath').value='presets';
-  try{if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','')}catch(e){dlg.setAttribute('open','')}
-  refreshSettingsFileList();
+function fmtBytes(n){
+  if(!isFinite(n))return '—';
+  return n>=1048576?(n/1048576).toFixed(1)+' MB':n>=1024?(n/1024).toFixed(1)+' KB':n+' B';
 }
-async function refreshSettingsFileList(){
-  const box=$('setFiles');if(!box)return;
-  const path=($('setPath').value||'').trim()||'presets';
-  box.innerHTML='<div class="empty">در حال خواندن فهرست…</div>';
+function fmtWhen(ts){try{return new Date(ts*1000).toLocaleString('en-GB',{year:'2-digit',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}catch(e){return ''}}
+function settingsRecentList(){try{const raw=localStorage.getItem(SETTINGS_RECENT_KEY);const arr=raw?JSON.parse(raw):[];return Array.isArray(arr)?arr.filter(x=>x&&x.path).slice(0,10):[]}catch(e){return []}}
+function settingsRemember(path){
   try{
-    const r=await fetch('/api/settings/list',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path})});
-    const j=await r.json();if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
-    if(!j.files||!j.files.length){
-      box.innerHTML=`<div class="empty">در <span dir="ltr">${esc(j.dir)}</span> فایل .json نیست${j.exists?'':' (پوشه وجود ندارد)'}</div>`;
-      return;
-    }
-    box.innerHTML=j.files.map(f=>`<button type="button" class="settings-file" data-path="${esc(f.path)}" data-name="${esc(f.name)}">`
-      +`<b dir="ltr">${esc(f.name)}</b><span>${(f.size/1024).toFixed(1)} KB · ${new Date(f.mtime*1000).toLocaleString('en-GB')}</span></button>`).join('');
-    box.querySelectorAll('.settings-file').forEach(btn=>{
-      btn.onclick=()=>{
-        if(settingsDialogMode==='save'){$('setName').value=btn.dataset.name;settingsDialogNote('این فایل بازنویسی می‌شود: '+btn.dataset.name)}
-        else{$('setPath').value=btn.dataset.path;settingsLoadFromPath()}
-      };
-    });
-  }catch(e){box.innerHTML=`<div class="empty">فهرست خوانده نشد: ${esc(e.message)}</div>`}
+    const list=settingsRecentList().filter(x=>x.path!==path);
+    list.unshift({path,at:Date.now(),mode:settingsDialogMode});
+    localStorage.setItem(SETTINGS_RECENT_KEY,JSON.stringify(list.slice(0,10)));
+    renderSettingsRecent();
+  }catch(e){}
 }
-async function settingsSaveToDisk(){
+function settingsCurrentDir(){return ($('setPath').value||'').trim()||'presets'}
+function settingsPickName(name){
+  const el=$('setName');if(!el)return;
+  el.value=name;
+  settingsPendingOverwrite=null;
+  settingsDialogNote(`نام فایل: ${name} — برای ذخیره «${settingsDialogMode==='save'?'ذخیره':'بارگذاری'}» را بزن.`);
+}
+
+/* ---- فهرست پوشه/فایل از سرور ---- */
+async function settingsBrowse(path,opts){
+  const box=$('setFiles');if(!box)return;
+  const token=++settingsBrowseToken;
+  box.innerHTML='<div class="empty">در حال خواندن…</div>';
+  try{
+    const body={path:path!=null?path:settingsCurrentDir(),all:Boolean($('setAllFiles')&&$('setAllFiles').checked)};
+    const r=await fetch('/api/settings/browse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j=await r.json().catch(()=>({}));
+    if(token!==settingsBrowseToken)return;
+    if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+    $('setPath').value=j.path;
+    settingsSel=null;
+    renderSettingsPlaces(j.places||[]);
+    renderSettingsCrumbs(j.path);
+    renderSettingsFiles(j);
+    $('setSelInfo').textContent=(opts&&opts.keepNote)?$('setSelInfo').textContent:j.path;
+  }catch(e){
+    if(token===settingsBrowseToken){box.innerHTML=`<div class="empty">فهرست خوانده نشد: ${esc(e.message)}</div>`}
+  }
+}
+function renderSettingsPlaces(places){
+  const box=$('setPlaces');if(!box)return;
+  box.innerHTML=places.map(p=>`<button type="button" data-path="${esc(p.path)}"${p.exists?'':' style="opacity:.45"'}>${esc(p.label)}<small>${esc(p.path)}</small></button>`).join('')||'<div class="empty">—</div>';
+  box.querySelectorAll('button').forEach(b=>{b.onclick=()=>settingsBrowse(b.dataset.path)});
+}
+function renderSettingsRecent(){
+  const box=$('setRecent');if(!box)return;
+  const list=settingsRecentList();
+  if(!list.length){box.innerHTML='<div class="fm-side-title" style="opacity:.6">هنوز چیزی ذخیره/باز نکردی</div>';return}
+  box.innerHTML=list.map(x=>`<button type="button" data-path="${esc(x.path)}">${esc(x.path.split('/').pop())}<small>${esc(x.path)}</small></button>`).join('');
+  box.querySelectorAll('button').forEach(b=>{b.onclick=()=>{
+    const full=b.dataset.path;
+    const dir=full.slice(0,full.lastIndexOf('/'))||'/';
+    $('setPath').value=dir;
+    settingsPickName(full.split('/').pop());
+    settingsBrowse(dir,{keepNote:true}).then(()=>{settingsSel={path:full,name:full.split('/').pop(),dir:false};markSettingsSelection()});
+  }});
+}
+function renderSettingsCrumbs(path){
+  const box=$('setCrumbs');if(!box)return;
+  const parts=String(path||'').split('/').filter(Boolean);
+  let acc='';
+  const chips=[`<button type="button" data-path="/" class="${parts.length?'':'here'}">/</button>`];
+  parts.forEach((part,idx)=>{
+    acc+='/'+part;
+    chips.push(`<button type="button" data-path="${esc(acc)}" class="${idx===parts.length-1?'here':''}">${esc(part)}</button>`);
+  });
+  box.innerHTML=chips.join('<span style="color:#4a5d7d">›</span>');
+  box.querySelectorAll('button').forEach(b=>{b.onclick=()=>settingsBrowse(b.dataset.path)});
+}
+function markSettingsSelection(){
+  document.querySelectorAll('#setFiles .fm-row').forEach(row=>{
+    row.classList.toggle('selected',Boolean(settingsSel)&&row.dataset.path===settingsSel.path);
+  });
+  const info=$('setSelInfo');
+  if(info&&settingsSel)info.textContent=`انتخاب: ${settingsSel.path}`;
+}
+function renderSettingsFiles(j){
+  const box=$('setFiles');if(!box)return;
+  const rows=[];
+  if(j.parent)rows.push(`<button type="button" class="fm-row" data-path="${esc(j.parent)}" data-dir="1"><span class="fm-ico">↰</span><span class="fm-name">.. (پوشهٔ بالاتر)</span></button>`);
+  (j.dirs||[]).forEach(d=>rows.push(`<button type="button" class="fm-row" data-path="${esc(d.path)}" data-dir="1" data-name="${esc(d.name)}"><span class="fm-ico">📁</span><span class="fm-name" dir="ltr">${esc(d.name)}</span><span class="fm-meta">پوشه</span></button>`));
+  (j.files||[]).forEach(f=>rows.push(`<button type="button" class="fm-row" data-path="${esc(f.path)}" data-dir="0" data-name="${esc(f.name)}"><span class="fm-ico">📄</span><span class="fm-name" dir="ltr">${esc(f.name)}</span><span class="fm-meta">${fmtBytes(f.size)} · ${fmtWhen(f.mtime)}</span></button>`));
+  if(!rows.length){box.innerHTML=`<div class="empty">${esc(j.error||'این پوشه خالی است')}</div>`;return}
+  box.innerHTML=rows.join('');
+  box.querySelectorAll('.fm-row').forEach(row=>{
+    row.onclick=()=>{
+      if(row.dataset.dir==='1'){settingsBrowse(row.dataset.path);return}
+      settingsSel={path:row.dataset.path,name:row.dataset.name||row.dataset.path.split('/').pop(),dir:false};
+      if(settingsDialogMode==='save')settingsPickName(settingsSel.name);
+      markSettingsSelection();
+    };
+    row.ondblclick=()=>{
+      if(row.dataset.dir==='1'){settingsBrowse(row.dataset.path);return}
+      if(settingsDialogMode==='load')settingsLoadSelection();
+      else{settingsPickName(row.dataset.name||'');settingsSaveToDisk()}
+    };
+  });
+}
+
+/* ---- ذخیره ---- */
+async function settingsSaveToDisk(force){
   const {payload,warnings}=buildSettingsFile();
-  const path=($('setPath').value||'').trim()||'presets';
+  const path=settingsCurrentDir();
   const name=($('setName').value||'').trim()||'scalp-settings.json';
+  const target=(path.endsWith('/')?path:path)+'/'+name;
+  if(!force&&settingsPendingOverwrite!==target){
+    settingsPendingOverwrite=target;
+    settingsDialogNote(`اگر «${name}» در این پوشه باشد بازنویسی می‌شود — برای تأیید دوباره «ذخیره» را بزن.`);
+    return;
+  }
+  settingsPendingOverwrite=null;
   settingsDialogNote('در حال ذخیره…');
   try{
     const r=await fetch('/api/settings/save',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({path,name,payload})});
+      body:JSON.stringify({path,name,payload,overwrite:true})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
     const extra=warnings.length?' · ⚠ '+warnings.join(' · '):'';
-    settingsDialogNote(`✓ ذخیره شد: ${j.path} (${(j.bytes/1024).toFixed(1)} کیلوبایت)${extra}`);
-    $('saveNote').textContent=`✓ ستینگ ذخیره شد: ${j.path}`;
-    refreshSettingsFileList();
+    settingsDialogNote(`✓ ذخیره شد: ${j.path} (${fmtBytes(j.bytes)})${extra}`);
+    const note=$('saveNote');if(note)note.textContent=`✓ ستینگ ذخیره شد: ${j.path}`;
+    settingsRemember(j.path);
+    settingsBrowse(j.dir,{keepNote:true});
   }catch(e){settingsDialogNote('خطا در ذخیره: '+e.message,true)}
 }
 function settingsDownloadBrowser(){
@@ -1685,37 +1800,117 @@ function settingsDownloadBrowser(){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();URL.revokeObjectURL(a.href);
   settingsDialogNote('✓ در پوشهٔ دانلود مرورگر ذخیره شد: '+name);
 }
-async function settingsLoadFromPath(){
-  const raw=($('setPath').value||'').trim();
-  if(!raw){settingsDialogNote('مسیر یا آدرس فایل را بنویس',true);return}
+
+/* ---- باز کردن ---- */
+async function settingsLoadTarget(raw){
+  if(!raw){settingsDialogNote('یک فایل را از فهرست انتخاب کن یا مسیر/آدرس را بنویس',true);return}
   settingsDialogNote('در حال خواندن…');
   try{
     const r=await fetch('/api/settings/load',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:raw})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+    settingsRemember(j.path);
     settingsRestoreDone(applySettingsFile(j.payload),j.path);
   }catch(e){settingsDialogNote('خطا در بارگذاری: '+e.message,true)}
 }
-$('saveSettings').onclick=()=>settingsDialogShow('save');
-$('restoreSettings').onclick=()=>settingsDialogShow('load');
-$('setClose').onclick=()=>$('settingsDialog').close();
-$('setCancel').onclick=()=>$('settingsDialog').close();
-$('setPrimary').onclick=()=>{settingsDialogMode==='save'?settingsSaveToDisk():settingsLoadFromPath()};
-$('setDownload').onclick=settingsDownloadBrowser;
-$('setListBtn').onclick=()=>refreshSettingsFileList();
-$('setFilePick').onclick=()=>$('restoreFile').click();
-$('setPath').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();settingsDialogMode==='save'?settingsSaveToDisk():settingsLoadFromPath()}};
-$('setName').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();settingsSaveToDisk()}};
-$('restoreFile').onchange=async e=>{
+function settingsLoadSelection(){
+  if(settingsSel&&!settingsSel.dir){settingsLoadTarget(settingsSel.path);return}
+  settingsLoadTarget(settingsCurrentDir());
+}
+
+/* ---- پنجرهٔ سیستمی (File System Access API؛ داخل iframe پیش‌نمایش ممکن است بسته باشد) ---- */
+async function settingsNativeSave(){
+  const {payload}=buildSettingsFile();
+  let name=($('setName').value||'scalp-settings.json').trim()||'scalp-settings.json';
+  if(!/\.json$/i.test(name))name+='.json';
+  if(typeof window.showSaveFilePicker!=='function'){settingsDialogNote('این مرورگر پنجرهٔ ذخیرهٔ سیستم را ندارد — «ذخیره» یا «دانلود در مرورگر» را بزن.',true);return}
+  try{
+    const handle=await window.showSaveFilePicker({suggestedName:name,types:[{description:'JSON',accept:{'application/json':['.json']}}]});
+    const w=await handle.createWritable();
+    await w.write(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
+    await w.close();
+    settingsDialogNote('✓ با پنجرهٔ سیستم ذخیره شد: '+handle.name);
+  }catch(e){
+    if(e&&e.name==='AbortError'){settingsDialogNote('ذخیره لغو شد');return}
+    settingsDialogNote(`پنجرهٔ سیستم باز نشد (${(e&&e.name)||e}) — داخل پیش‌نمایش iframe اجازه ندارد؛ «ذخیره» یا «دانلود» یا تب جدید را امتحان کن.`,true);
+  }
+}
+async function settingsNativeOpen(){
+  if(typeof window.showOpenFilePicker!=='function'){$('restoreFile').click();return}
+  try{
+    const [handle]=await window.showOpenFilePicker({multiple:false,types:[{description:'JSON',accept:{'application/json':['.json']}}]});
+    const file=await handle.getFile();
+    settingsRestoreDone(applySettingsFile(JSON.parse(await file.text())),file.name);
+  }catch(e){
+    if(e&&e.name==='AbortError'){settingsDialogNote('باز کردن لغو شد');return}
+    settingsDialogNote(`پنجرهٔ سیستم باز نشد (${(e&&e.name)||e}) — از «انتخاب فایل از سیستم…» استفاده کن.`,true);
+  }
+}
+
+/* ---- باز/بسته کردن پنجره ---- */
+function settingsDialogShow(mode){
+  settingsDialogMode=mode;
+  settingsPendingOverwrite=null;
+  settingsSel=null;
+  const dlg=$('settingsDialog');if(!dlg)return;
+  $('setTitle').textContent=mode==='save'?'ذخیرهٔ ستینگ — ذخیره با نام':'ستینگ — باز کردن فایل';
+  $('setModeTag').textContent=mode==='save'?'حالت ذخیره':'حالت باز کردن';
+  $('setNameRow').style.display=mode==='save'?'':'none';
+  $('setPrimary').textContent=mode==='save'?'ذخیره':'باز کردن';
+  $('setDownload').style.display=mode==='save'?'':'none';
+  $('setNative').style.display=mode==='save'?'':'none';
+  $('setFilePick').style.display=mode==='save'?'none':'';
+  $('setFiles').innerHTML='<div class="empty">در حال خواندن…</div>';
+  settingsDialogNote('');
+  const badge=$('setEngineBadge');
+  if(badge){
+    badge.innerHTML=inScalpMode()
+      ? 'موتور فعال: <b>اسکالپ EMA10/EMA20</b> — ستینگِ همین پنل ذخیره/باز می‌شود (ستینگ تب تیک هم به‌عنوان پشتیبان کنارش می‌رود).'
+      : 'موتور فعال: <b>معاملهٔ کندلی / تیک</b> — ستینگ تب تیک ذخیره/باز می‌شود (ستینگ موتور اسکالپ هم کنارش می‌رود).';
+  }
+  if(mode==='save'){
+    const now=new Date(),pad=n=>String(n).padStart(2,'0');
+    if(!$('setName').value||!/\.json$/i.test($('setName').value)){
+      $('setName').value=`${inScalpMode()?'scalp':'candle'}-settings-${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}.json`;
+    }
+  }
+  if(!$('setPath').value)$('setPath').value='presets';
+  renderSettingsRecent();
+  try{if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','')}catch(e){try{dlg.setAttribute('open','')}catch(_e){}}
+  settingsBrowse($('setPath').value);
+}
+
+/* ---- سیم‌کشی (هر عنصر تکی، تا نبودِ یک عنصر کل اسکریپت را نشکند) ---- */
+on('saveSettings','onclick',()=>settingsDialogShow('save'));
+on('restoreSettings','onclick',()=>settingsDialogShow('load'));
+on('setClose','onclick',()=>$('settingsDialog').close());
+on('setCancel','onclick',()=>$('settingsDialog').close());
+on('setPrimary','onclick',()=>settingsDialogMode==='save'?settingsSaveToDisk():settingsLoadSelection());
+on('setNative','onclick',settingsNativeSave);
+on('setDownload','onclick',settingsDownloadBrowser);
+on('setFilePick','onclick',settingsNativeOpen);
+on('setUp','onclick',()=>{
+  const up=$('setPath').value.replace(/\/+$/,'').replace(/\/[^/]*$/,'')||'/';
+  $('setPath').value=up;
+  settingsBrowse(up);
+});
+on('setReload','onclick',()=>settingsBrowse(settingsCurrentDir()));
+on('setGo','onclick',()=>settingsBrowse(settingsCurrentDir()));
+on('setAllFiles','onchange',()=>settingsBrowse(settingsCurrentDir()));
+on('setPath','onkeydown',e=>{if(e.key==='Enter'){e.preventDefault();settingsBrowse(settingsCurrentDir())}});
+on('setName','onkeydown',e=>{if(e.key==='Enter'){e.preventDefault();if(settingsDialogMode==='save')settingsSaveToDisk()}});
+on('settingsDialog','keydown',e=>{if(e.key==='Escape'){$('settingsDialog').close()}});
+on('restoreFile','onchange',async e=>{
   const f=e.target.files&&e.target.files[0];if(!f)return;
   try{
     const data=JSON.parse(await f.text());
+    settingsRemember(f.name);
     settingsRestoreDone(applySettingsFile(data),f.name);
   }catch(err){
-    $('saveNote').textContent='خطا در خواندن فایل: '+err.message;
+    const note=$('saveNote');if(note)note.textContent='خطا در خواندن فایل: '+err.message;
     settingsDialogNote('خطا در خواندن فایل: '+err.message,true);
   }finally{e.target.value=''}
-};
+});
 $('exportDays').onclick=async()=>{const btn=$('exportDays');btn.disabled=true;$('saveNote').textContent='در حال ذخیرهٔ روزها…';try{const r=await fetch('/api/export-days',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const j=await r.json();if(!r.ok)throw Error(j.error);const names=(j.days||[]).map(d=>d.file);$('saveNote').textContent=`✓ ${j.days.length} روز در ${j.dir} ذخیره شد — دانلود ${names.length} فایل…`;for(const n of names){const a=document.createElement('a');a.href='/api/export-days/'+n;a.download=n;document.body.appendChild(a);a.click();a.remove()}setTimeout(()=>{$('saveNote').textContent=`✓ ${j.days.length} روز (${j.total_ticks.toLocaleString('en')} تیک) ذخیره و دانلود شد · ${j.dir}`},2500)}catch(e){$('saveNote').textContent='خطا: '+e.message}finally{btn.disabled=false}};
 async function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('candle-replay',1);r.onupgradeneeded=()=>{r.result.createObjectStore('picker')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 async function idbGet(key){try{const db=await idbOpen();return await new Promise((res,rej)=>{const q=db.transaction('picker','readonly').objectStore('picker').get(key);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}catch(e){return null}}

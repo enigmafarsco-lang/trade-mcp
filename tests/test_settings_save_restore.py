@@ -194,15 +194,25 @@ def _html() -> str:
     return HTML.read_text(encoding="utf-8")
 
 
-def test_page_has_a_path_and_file_dialog_for_save_and_restore():
+def test_page_has_a_file_manager_dialog_for_save_and_open():
+    """پنجرهٔ ستینگ باید مثل منوی File هر برنامه باشد: مکان‌های سریع، breadcrumb،
+    فهرست پوشه/فایل، تازه‌سازی و بالا/پایین رفتن — نه یک فیلد متنی خالی."""
     html = _html()
     for marker in ('id="settingsDialog"', 'id="setPath"', 'id="setName"', 'id="setPrimary"',
-                   'id="setDownload"', 'id="setFilePick"', 'id="setNote"'):
+                   'id="setDownload"', 'id="setFilePick"', 'id="setNote"',
+                   'id="setUp"', 'id="setReload"', 'id="setGo"', 'id="setAllFiles"',
+                   'id="setCrumbs"', 'id="setPlaces"', 'id="setRecent"', 'id="setFiles"',
+                   'id="setNative"', 'id="setSelInfo"'):
         assert marker in html, marker
     # هر دو دکمهٔ تب «توضیحات» همین پنجره را باز می‌کنند (نه prompt و نه input مخفی مستقیم)
-    assert "$('saveSettings').onclick=()=>settingsDialogShow('save')" in html
-    assert "$('restoreSettings').onclick=()=>settingsDialogShow('load')" in html
-    assert "/api/settings/save" in html and "/api/settings/load" in html and "/api/settings/list" in html
+    assert "on('saveSettings','onclick',()=>settingsDialogShow('save'))" in html
+    assert "on('restoreSettings','onclick',()=>settingsDialogShow('load'))" in html
+    for api in ("/api/settings/browse", "/api/settings/save", "/api/settings/load"):
+        assert api in html, api
+    # فایل‌گشتی واقعی: پوشه‌ها هم لیست می‌شوند و دابل‌کلیک باز/ذخیره می‌کند
+    assert "data-dir=\"1\"" in html and "folder click navigates" not in html
+    assert "پنجرهٔ سیستم" in html  # showSaveFilePicker/showOpenFilePicker
+    assert "showSaveFilePicker" in html and "showOpenFilePicker" in html
 
 
 def test_scalp_panel_is_saved_through_its_own_bridge():
@@ -235,3 +245,44 @@ def test_spike_toggle_survives_the_missing_ctFieldsSpk_container():
     assert "$('ctFieldsSpk').style" not in body
     assert "if(sw&&box)" in body
     assert 'id="ctFieldsSpk"' not in html  # هنوز در HTML نیست؛ تابع باید تحملش کند
+
+
+# ---------------------------------------------------------------- folder browser
+
+
+def test_browse_lists_folders_files_and_quick_places(tmp_path):
+    mod = _load_studio()
+    (tmp_path / "older").mkdir()
+    (tmp_path / "sub dir").mkdir()
+    (tmp_path / "b.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "a.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
+
+    res = mod.browse_settings_dir(str(tmp_path))
+    assert res["ok"] is True and res["exists"] is True
+    assert [d["name"] for d in res["dirs"]] == ["older", "sub dir"]      # پوشه‌ها اول و مرتب
+    assert {f["name"] for f in res["files"]} == {"a.json", "b.json"}     # فقط JSON
+    assert res["parent"] == str(tmp_path.parent)
+    assert any(p["label"].startswith("ستینگ‌های مخزن") for p in res["places"])
+
+    everything = mod.browse_settings_dir(str(tmp_path), show_all=True)
+    assert "notes.txt" in {f["name"] for f in everything["files"]}
+
+    missing = mod.browse_settings_dir(str(tmp_path / "ghost"))
+    assert missing["ok"] is True and missing["exists"] is False and missing["error"]
+
+
+def test_browse_endpoint_serves_the_dialog_and_save_drops_into_it(studio_server, tmp_path):
+    _, base = studio_server
+    code, listed = _post(base + "/api/settings/browse", {"path": str(tmp_path)})
+    assert code == 200 and listed["path"] == str(tmp_path)
+
+    code, saved = _post(base + "/api/settings/save",
+                        {"path": str(tmp_path), "name": "browse-me", "payload": {"scalp": {"enabled": True}}})
+    assert code == 200
+    code, again = _post(base + "/api/settings/browse", {"path": str(tmp_path)})
+    assert [f["name"] for f in again["files"]] == ["browse-me.json"]
+
+    # مسیر فایل هم پذیرفته می‌شود و به پوشهٔ خودش باز می‌شود (رفتار فایل‌گشتی)
+    code, as_file = _post(base + "/api/settings/browse", {"path": str(tmp_path / "browse-me.json")})
+    assert code == 200 and as_file["path"] == str(tmp_path)

@@ -562,6 +562,67 @@ def settings_file_name(raw: object) -> str:
     return name
 
 
+def settings_places() -> list[dict]:
+    """مکان‌های سریع ستون کنار فایل‌گشتی پنجرهٔ ستینگ."""
+    home = Path.home()
+    candidates = (
+        ("ستینگ‌های مخزن (presets)", ROOT / "presets"),
+        ("ریشهٔ مخزن", ROOT),
+        ("خانه", home),
+        ("دانلودها", home / "Downloads"),
+        ("دادهٔ تیک شش‌ماهه", ROOT / "data" / "duka_1s" / "XAUUSD_duka"),
+        ("/tmp", Path("/tmp")),
+    )
+    places = []
+    for label, folder in candidates:
+        try:
+            places.append({"label": label, "path": str(folder), "exists": folder.is_dir()})
+        except OSError:
+            continue
+    return places
+
+
+def browse_settings_dir(raw: object, show_all: bool = False) -> dict:
+    """فهرست پوشه‌ها و فایل‌های یک مسیر برای فایل‌گشتی داخلی (فقط خواندن)."""
+    folder = resolve_settings_path(raw)
+    if folder.is_file():
+        folder = folder.parent
+    dirs: list[dict] = []
+    files: list[dict] = []
+    error = ""
+    if folder.is_dir():
+        try:
+            entries = list(folder.iterdir())
+        except OSError as exc:
+            entries, error = [], str(exc)
+        for item in entries:
+            try:
+                if item.is_dir():
+                    if item.name.startswith(".") and not show_all:
+                        continue
+                    dirs.append({"name": item.name, "path": str(item)})
+                elif item.suffix.lower() == ".json" or show_all:
+                    stat = item.stat()
+                    files.append({"name": item.name, "path": str(item), "size": stat.st_size, "mtime": stat.st_mtime})
+            except OSError:
+                continue
+    else:
+        error = "این مسیر پوشه نیست" if folder.exists() else "پوشه پیدا نشد"
+    dirs.sort(key=lambda d: d["name"].lower())
+    files.sort(key=lambda f: f["mtime"], reverse=True)
+    return {
+        "ok": True,
+        "path": str(folder),
+        "exists": folder.is_dir(),
+        "parent": str(folder.parent) if folder.parent != folder else None,
+        "dirs": dirs[:400],
+        "files": files[:400],
+        "places": settings_places(),
+        "all": show_all,
+        "error": error,
+    }
+
+
 def read_settings_text(raw: object) -> tuple[str, str]:
     """محتوای فایل ستینگ را از مسیر محلی یا آدرس http(s) می‌خواند و (متن، مسیر نمایشی) برمی‌گرداند."""
     text = str(raw or "").strip()
@@ -1066,6 +1127,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(parsed, dict):
                     raise ValueError("محتوای فایل ستینگ باید یک آبجکت JSON باشد")
                 self._json(200, {"ok": True, "path": shown, "payload": parsed, "bytes": len(text)})
+            elif path.path == "/api/settings/browse":
+                # فایل‌گشتی پنجرهٔ «ذخیره/باز کردن»: پوشه‌ها + فایل‌ها + مکان‌های سریع
+                payload = json.loads(raw_body or b"{}")
+                self._json(200, browse_settings_dir(payload.get("path") or "", bool(payload.get("all"))))
             elif path.path == "/api/settings/list":
                 # فهرست فایل‌های ستینگ یک پوشه، برای انتخاب در پنجره
                 payload = json.loads(raw_body or b"{}")
