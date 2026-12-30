@@ -2148,7 +2148,20 @@ function chartBarsScale(s,n){const last=Math.min(chartBars.length-1,s+Math.max(1
   _scaleCache={key:key,lo:lo,hi:hi};
   return _scaleCache}
 function resize(){const _d=Math.max(1,window.devicePixelRatio||1);const r=canvas.getBoundingClientRect();canvas.width=Math.max(1,Math.round(r.width*_d));canvas.height=Math.max(1,Math.round(r.height*_d));ctx.setTransform(_d,0,0,_d,0,0);draw()}window.addEventListener('resize',resize);
-function draw(){const W=canvas.clientWidth,H=canvas.clientHeight;ctx.clearRect(0,0,W,H);if(!chartBars.length){ctx.fillStyle='#8394ae';ctx.font='14px Tahoma';ctx.textAlign='center';ctx.fillText('تیک محلی یافت نشد؛ تشخیص داده و سرور را روی رایانهٔ دارای فایل اجرا کن',W/2,H/2);return}view.count=Math.max(20,Math.min(chartBars.length,view.count||300));view.start=Math.max(0,Math.min(chartBars.length-view.count,view.start));const s=view.start,n=view.count,vis=chartBars.slice(s,s+n);const _sc=chartBarsScale(s,n);let lo=_sc.lo,hi=_sc.hi;if(selectedTrade!=null&&selectedTrade>=0&&selectedTrade<chartTrades.length){const tst=chartTrades[selectedTrade];lo=Math.min(lo,tst.entry,tst.exit);hi=Math.max(hi,tst.entry,tst.exit)}const pad=(hi-lo)*.08||.5;lo-=pad;hi+=pad;if(view.vLo!=null&&view.vHi!=null&&view.vLo<view.vHi){const _as=hi-lo,_vs=view.vHi-view.vLo;if(_vs>=_as*0.25&&_vs<=_as*1.06){lo=view.vLo;hi=view.vHi}else{view.vLo=null;view.vHi=null}}const L=8,R=72,T=14,B=27,pw=W-L-R,ph=H-T-B,x=i=>L+(i-s+.5)*pw/n,y=p=>T+(hi-p)*ph/(hi-lo);ctx.font='10px ui-monospace,monospace';ctx.textAlign='left';ctx.fillStyle='#94a6c2';ctx.strokeStyle='#25344e';for(let g=0;g<=5;g++){const p=lo+(hi-lo)*g/5,yy=y(p);ctx.beginPath();ctx.moveTo(L,yy);ctx.lineTo(W-R,yy);ctx.stroke();ctx.fillText(p.toFixed(2),W-R+6,yy+3)}const step=Math.max(1,Math.floor(n/7));for(let i=s;i<s+n;i+=step){ctx.fillStyle='#8294af';ctx.fillText(utc(chartBars[i][0]).slice(5,16),x(i)-30,H-7)}const slot=pw/n;ctx.save();ctx.beginPath();ctx.rect(L,T,pw,ph);ctx.clip();if(slot<1.25){const cols=new Map();for(let i=s;i<s+n;i++){const c=chartBars[i],col=c[4]>=c[1]?'#27d5a0':'#ff667f',px=Math.round(x(i));const g=cols.get(px);if(!g)cols.set(px,{lo:c[3],hi:c[2],col:col});else{g.lo=Math.min(g.lo,c[3]);g.hi=Math.max(g.hi,c[2]);g.col=col}}for(const [px,g] of cols){ctx.strokeStyle=g.col;ctx.beginPath();ctx.moveTo(px+.5,y(g.hi));ctx.lineTo(px+.5,y(g.lo)+0.6);ctx.stroke()}}else{const cw=Math.max(1,slot*.64);for(let i=s;i<s+n;i++){const c=chartBars[i],up=c[4]>=c[1],col=up?'#27d5a0':'#ff667f',xx=x(i);ctx.strokeStyle=col;ctx.beginPath();ctx.moveTo(xx,y(c[2]));ctx.lineTo(xx,y(c[3]));ctx.stroke();ctx.fillStyle=col;const y1=y(c[1]),y2=y(c[4]);ctx.fillRect(xx-cw/2,Math.min(y1,y2),cw,Math.max(1,Math.abs(y2-y1)))}}ctx.restore();{const bandH=9,by0=T+ph-bandH-2,by1=by0+bandH,bx=i=>L+((i+.5)/chartBars.length)*pw;
+function draw(){const W=canvas.clientWidth,H=canvas.clientHeight;ctx.clearRect(0,0,W,H);if(!chartBars.length){ctx.fillStyle='#8394ae';ctx.font='14px Tahoma';ctx.textAlign='center';ctx.fillText('تیک محلی یافت نشد؛ تشخیص داده و سرور را روی رایانهٔ دارای فایل اجرا کن',W/2,H/2);return}view.count=Math.max(20,Math.min(chartBars.length,view.count||300));view.start=Math.max(0,Math.min(chartBars.length-view.count,view.start));const s=view.start,n=view.count,vis=chartBars.slice(s,s+n);const _sc=chartBarsScale(s,n);let lo=_sc.lo,hi=_sc.hi;if(selectedTrade!=null&&selectedTrade>=0&&selectedTrade<chartTrades.length){const tst=chartTrades[selectedTrade];lo=Math.min(lo,tst.entry,tst.exit);hi=Math.max(hi,tst.entry,tst.exit)}const pad=(hi-lo)*.08||.5;lo-=pad;hi+=pad;if(view.vLo!=null&&view.vHi!=null&&view.vLo<view.vHi){const _as=hi-lo,_vs=view.vHi-view.vLo;if(_vs>=_as*0.25&&_vs<=_as*1.06){lo=view.vLo;hi=view.vHi}else{view.vLo=null;view.vHi=null}}const L=8,R=72,T=14,B=27,pw=W-L-R,ph=H-T-B,x=i=>L+(i-s+.5)*pw/n,y=p=>T+(hi-p)*ph/(hi-lo);ctx.font='10px ui-monospace,monospace';ctx.textAlign='left';ctx.fillStyle='#94a6c2';ctx.strokeStyle='#25344e';for(let g=0;g<=5;g++){const p=lo+(hi-lo)*g/5,yy=y(p);ctx.beginPath();ctx.moveTo(L,yy);ctx.lineTo(W-R,yy);ctx.stroke();ctx.fillText(p.toFixed(2),W-R+6,yy+3)}const step=Math.max(1,Math.floor(n/7));for(let i=s;i<s+n;i+=step){ctx.fillStyle='#8294af';ctx.fillText(utc(chartBars[i][0]).slice(5,16),x(i)-30,H-7)}const slot=pw/n;ctx.save();ctx.beginPath();ctx.rect(L,T,pw,ph);ctx.clip();if(slot<2.2){/* چگالی بالا (هر کندل زیر ~۲ پیکسل): کندل قابل دیدن نیست، پس مثل همهٔ پلتفرم‌ها
+   نوارِ کم‌رنگِ بیشترین/کمینه + خطِ بسته‌شدن رسم می‌شود؛ نتیجه خواناست، نه دیوارِ رنگی. */
+const cols=new Map();
+for(let i=s;i<s+n;i++){const c=chartBars[i],px=Math.round(x(i));const g=cols.get(px);
+  if(!g)cols.set(px,{hi:c[2],lo:c[3],close:c[4]});else{g.hi=Math.max(g.hi,c[2]);g.lo=Math.min(g.lo,c[3]);g.close=c[4]}}
+const pxk=[...cols.keys()].sort((a,b)=>a-b);
+ctx.fillStyle='rgba(122,162,255,0.15)';ctx.beginPath();
+for(let k=0;k<pxk.length;k++){const g=cols.get(pxk[k]),yy=y(g.hi);k?ctx.lineTo(pxk[k]+.5,yy):ctx.moveTo(pxk[k]+.5,yy)}
+for(let k=pxk.length-1;k>=0;k--){const g=cols.get(pxk[k]);ctx.lineTo(pxk[k]+.5,y(g.lo))}
+ctx.closePath();ctx.fill();
+ctx.strokeStyle='#a9c4ec';ctx.lineWidth=1.1;ctx.beginPath();
+for(let k=0;k<pxk.length;k++){const g=cols.get(pxk[k]),yy=y(g.close);k?ctx.lineTo(pxk[k]+.5,yy):ctx.moveTo(pxk[k]+.5,yy)}
+ctx.stroke();ctx.lineWidth=1;
+}else{const cw=Math.max(1,slot*.64);for(let i=s;i<s+n;i++){const c=chartBars[i],up=c[4]>=c[1],col=up?'#27d5a0':'#ff667f',xx=x(i);ctx.strokeStyle=col;ctx.beginPath();ctx.moveTo(xx,y(c[2]));ctx.lineTo(xx,y(c[3]));ctx.stroke();ctx.fillStyle=col;const y1=y(c[1]),y2=y(c[4]);ctx.fillRect(xx-cw/2,Math.min(y1,y2),cw,Math.max(1,Math.abs(y2-y1)))}}ctx.restore();{const bandH=9,by0=T+ph-bandH-2,by1=by0+bandH,bx=i=>L+((i+.5)/chartBars.length)*pw;
   ctx.fillStyle='#0b1526cc';ctx.fillRect(L,by0,pw,bandH);
   ctx.fillStyle='#2b3a55';ctx.fillRect(Math.max(L,bx(s)),by0,Math.max(2,pw*n/chartBars.length),bandH);
   for(let i=0;i<chartTrades.length;i++){const ti=barIndexFor(chartTrades[i].candle_ts);if(ti<0)continue;
@@ -3254,6 +3267,7 @@ async function ensureQuotesWindow(a,b){
 }
 /* f<1 = زوم این (کندل کمتر/بازهٔ کوتاه‌تر)، f>1 = زوم اوت. frac = نسبت افقی نقطهٔ لنگر (0..1) */
 async function zoomAllCharts(f,frac){
+  _defaultViewApplied=true;
   if(typeof chartBars==='undefined'||!chartBars||!chartBars.length)return;
   const w=candleTimeWindow();if(!w)return;
   const fr=Math.max(0,Math.min(1,Number.isFinite(frac)?frac:0.5));
@@ -3281,12 +3295,20 @@ async function zoomAllCharts(f,frac){
   if(q&&a>=q.a-5&&b<=q.b+5){applySubChartsWindow(Math.floor(a),Math.ceil(b));return}
   if(await ensureQuotesWindow(a,b))applySubChartsWindow(Math.floor(a),Math.ceil(b));
 }
+let _defaultViewApplied=false;
+function applyDefaultViewOnce(){
+  if(_defaultViewApplied||typeof chartBars==='undefined'||!chartBars.length)return;
+  _defaultViewApplied=true;
+  const target=Math.min(300,chartBars.length);
+  if(view.count>target){view.start=Math.max(0,(view.start||0)+(view.count-target));view.count=target;draw();updateZoomInfo()}
+}
 function resetSubChartZoom(){
   if(typeof pickQuotes==='undefined'||!pickQuotes||!pickQuotes.length)return;
   tickView=null;speedView=null;
   drawTickChart();drawTickChart(true);drawSpeedChart();
 }
 function resetAllChartZoom(){
+  _defaultViewApplied=true;
   if(typeof chartBars==='undefined'||!chartBars||!chartBars.length)return;
   view.count=Math.max(20,Math.min(350,chartBars.length));
   view.start=Math.max(0,chartBars.length-view.count);
@@ -3336,8 +3358,8 @@ window.addEventListener('keydown',e=>{
   else if(e.key==='-'||e.key==='_'){e.preventDefault();zoomAllCharts(1.25)}
   else if(e.key==='0'){e.preventDefault();resetAllChartZoom()}
 });
-setInterval(()=>{try{updateZoomInfo()}catch(err){}},1000);
-window.addEventListener('load',()=>{try{updateZoomInfo()}catch(err){}});
+setInterval(()=>{try{updateZoomInfo();applyDefaultViewOnce()}catch(err){}},500);
+window.addEventListener('load',()=>{try{updateZoomInfo();applyDefaultViewOnce()}catch(err){}});
 window.zoomAllCharts=zoomAllCharts;window.resetAllChartZoom=resetAllChartZoom;
 window.resetSubChartZoom=resetSubChartZoom;window.syncCandleChartToWindow=syncCandleChartToWindow;
 </script>

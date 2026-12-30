@@ -62,10 +62,19 @@ def test_price_scale_is_robust_against_outlier_bars():
     assert "const _osc=chartBarsScale(s,n);let lo=_osc.lo,hi=_osc.hi;" in HTML
 
 
-def test_dense_candles_are_downsampled_per_pixel_column():
-    # زیر ۱٫۲۵ پیکسل برای هر کندل، هر ستون پیکسل یک کندل تجمیعی می‌شود (بدون دیوارِ رنگی)
-    assert "if(slot<1.25){const cols=new Map();" in HTML
-    assert "for(const [px,g] of cols){ctx.strokeStyle=g.col;" in HTML
+def test_dense_view_switches_to_close_line_plus_high_low_band():
+    # وقتی هر کندل زیر ~۲ پیکسل عرض دارد، کندل قابل دیدن نیست؛ نوارِ بیشترین/کمینه + خط بسته‌شدن
+    assert "if(slot<2.2){" in HTML
+    assert "ctx.fillStyle='rgba(122,162,255,0.15)';" in HTML
+    assert "ctx.strokeStyle='#a9c4ec';ctx.lineWidth=1.1;" in HTML
+    # در چگالی پایین‌تر همان کندل‌های واقعی رسم می‌شوند (بدنه + سایه)
+    assert "}else{const cw=Math.max(1,slot*.64);" in HTML
+
+
+def test_first_view_opens_with_real_candles_not_subpixel_ones():
+    assert "function applyDefaultViewOnce(){" in HTML
+    assert "const target=Math.min(300,chartBars.length);" in HTML
+    assert "setInterval(()=>{try{updateZoomInfo();applyDefaultViewOnce()}catch(err){}},500);" in HTML
 
 
 def test_candles_are_clipped_to_the_plot_area():
