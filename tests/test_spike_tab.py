@@ -387,3 +387,67 @@ console.log(JSON.stringify({case: 'core-invalid', scalp: d.scalp, err: d.setting
     assert rows[1]["on"] is True and rows[1]["scalp"]["tick_ma1_n"] == 860
     assert rows[2]["scalp"] is None and rows[2]["on"] is False
     assert rows[3]["err"] == 1, "خرابی ستینگ تب‌های دیگر نباید ذخیرهٔ اسکالپ را بشکند"
+
+
+def test_loading_a_saved_file_really_puts_the_scalp_values_back(tmp_path):
+    """باگ واقعی: بعد از بارگذاری، «حداکثر فاصله» روی ۸ نمی‌رفت (restoreSettingsFromText حذف شده بود)."""
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("node not installed")
+    harness = """
+const fields = {};
+const document = {getElementById: id => fields[id] || (fields[id] = {id, value: '', checked: false, type: 'text'})};
+const window = {};
+const $ = id => document.getElementById(id);
+const applySettings = () => {};            // تب‌های دیگر
+const applyMotors = () => {};
+const refreshStaleNote = () => {};
+""" + _js_block(HTML, "function applyScalpSettings(sc){") + "\n" \
+    + _js_block(HTML, "function restoreSettingsBundle(data){") + """
+['scExitColour','scExitClose','scExitStop','scExitTickG1Flip','scExitTickG2Flip','scExitTickG1Sign',
+ 'scExitTickCross','scExitEmaG1Flip','scExitEmaG2Flip','scExitEmaG1Sign','scExitEmaCross',
+ 'scExitEma1Turn','scExitEma2Turn','scExitTickM1Turn','scExitTickM2Turn',
+ 'scPull','scOneLeg','scGapUp','scRoll'].forEach(id => { fields[id] = {id, checked: false, type: 'checkbox'}; });
+fields['scExitStop'].checked = true;      // از قبل تیک‌خورده: باید ریست شود اگر در فایل نیست
+
+const saved = {"saved_at": 1, "app": "candle-replay-studio", "engine": "scalp", "scalp_enabled": true,
+  "scalp": {"seconds": 60, "ema_fast": 10, "ema_slow": 20, "gap_abs": 0.6, "min_gap_abs": 0.5,
+            "max_dist_abs": 8, "clear_bars": 3, "sl_atr": 6, "sl_abs": 0, "rr": 2,
+            "require_pullback": false, "one_per_leg": false, "gap_avg_bars": 5, "gap_above_avg": false,
+            "tick_ma1_n": 860, "tick_ma2_n": 2500, "tick_g1_n": 4, "tick_g1_avg_n": 50,
+            "tick_g2_n": 4, "tick_g2_avg_n": 1000, "spread_mode": "fixed", "flat_spread": 0.25,
+            "block_rollover": "off", "exit_modes": ["colour", "stop"]},
+  "settings": {"timeframe": "M1"}};
+const ok = restoreSettingsBundle(saved);
+console.log(JSON.stringify({ok,
+  maxDist: fields['scMaxDist'] && fields['scMaxDist'].value,
+  clear: fields['scClear'] && fields['scClear'].value,
+  gapAbs: fields['scGapAbs'] && fields['scGapAbs'].value,
+  ma1: fields['maNSpk'] && fields['maNSpk'].value,
+  ma2: fields['ma2NSpk'] && fields['ma2NSpk'].value,
+  colour: fields['scExitColour'].checked, stop: fields['scExitStop'].checked,
+  close: fields['scExitClose'].checked, turns: fields['scExitEma1Turn'].checked}));
+// فایل قدیمیِ بدون بلوک اسکالپ نباید چیزی را خراب کند
+const okOld = restoreSettingsBundle({"saved_at": 1, "settings": {"timeframe": "M1"}});
+console.log(JSON.stringify({old: okOld}));
+"""
+    path = tmp_path / "restore.js"
+    path.write_text(harness, encoding="utf-8")
+    out = subprocess.run(["node", str(path)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    first, second = [json.loads(x) for x in out.stdout.strip().splitlines()]
+    assert first["ok"] is True
+    assert first["maxDist"] == "8", "«حداکثر فاصله» باید از فایل برگردد"
+    assert first["clear"] == "3" and first["gapAbs"] == "0.6"
+    assert first["ma1"] == "860" and first["ma2"] == "2500"
+    assert first["colour"] is True and first["stop"] is True
+    assert first["turns"] is False, "سوییچ‌هایی که در فایل نیستند باید خاموش شوند"
+    assert second["old"] is False, "فایل قدیمی باید صریحاً «بلوک اسکالپ ندارد» گزارش شود"
+
+
+def test_restore_helper_exists_and_is_used_by_the_open_button():
+    assert "async function restoreSettingsFromText(" in HTML
+    open_fn = HTML[HTML.index("async function systemDialogOpen()"):HTML.index("async function loadBuildNote()")]
+    assert "restoreSettingsFromText(JSON.stringify(j.settings),j.path)" in open_fn

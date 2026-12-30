@@ -1571,6 +1571,23 @@ function applyScalpSettings(sc){
   if(typeof run==='function'&&scOn){try{run()}catch(e){}}
   return true;
 }
+async function restoreSettingsFromText(txt,label){
+  const note=t=>{const el=$('saveNote');if(el)el.textContent=t};
+  let data;
+  try{data=JSON.parse(txt)}catch(err){note('فایل JSON معتبر نیست: '+(err&&err.message||err));return false}
+  const ok=restoreSettingsBundle(data);
+  const sc=(data&&data.scalp)||(data&&data.settings&&data.settings.scalp)||null;
+  if(ok&&sc){
+    const bits=[];
+    if(sc.max_dist_abs!=null)bits.push('حداکثر فاصله: '+sc.max_dist_abs);
+    if(sc.clear_bars!=null)bits.push('کندل پاک: '+sc.clear_bars);
+    if(Array.isArray(sc.exit_modes))bits.push('سوییچ خروج: '+sc.exit_modes.length);
+    note(`✓ بارگذاری شد: ${label} — ستینگ موتور اسکالپ بازگردانده شد`+(bits.length?' ('+bits.join(' · ')+')':''));
+  }else{
+    note(`✓ بارگذاری شد: ${label} — ولی این فایل بلوک ستینگ موتور اسکالپ ندارد (فایل قدیمی است)`);
+  }
+  return ok;
+}
 function restoreSettingsBundle(data){
   const root=(data&&typeof data==='object')?data:{};
   const inner=(root.settings&&typeof root.settings==='object')?root.settings:root;
