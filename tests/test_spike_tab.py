@@ -176,11 +176,11 @@ def test_spike_settings_are_collected_and_applied():
 def test_scalp_panel_sends_absolute_gap_thresholds():
     """پنل باید آستانه‌های دلاریِ ثابت بفرستد؛ قبلاً 0.5×ATR / 0.25×ATR بود و گیت در بازار آرام کوچک می‌شد."""
     payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 2500]
-    assert "gap_abs:num('scGapAbs',1.2)" in payload
+    assert "gap_abs:num('scGapAbs',0.6)" in payload
     assert "gap_atr:num('scGapAtr',0)" in payload
-    assert "min_gap_abs:num('scMinGapAbs',1)" in payload
-    assert 'id="scGapAbs" type="number" min="0" step="0.1" value="1.2"' in HTML
-    assert 'id="scMinGapAbs" type="number" min="0" step="0.1" value="1.0"' in HTML
+    assert "min_gap_abs:num('scMinGapAbs',0.5)" in payload
+    assert 'id="scGapAbs" type="number" min="0" step="0.1" value="0.6"' in HTML
+    assert 'id="scMinGapAbs" type="number" min="0" step="0.1" value="0.5"' in HTML
     assert 'id="scGapAtr" type="number" min="0" step="0.05" value="0"' in HTML
     assert 'id="scMinGap" type="number" min="0" step="0.05" value="0"' in HTML
 
@@ -223,7 +223,7 @@ def test_pullback_condition_is_a_switch_and_off_by_default():
     assert "type=\"checkbox\"" in tag and "checked" not in tag
     payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 2500]
     assert "require_pullback:Boolean(sVal('scPull'))" in payload
-    assert 'id="scMaxDist"' in HTML and "max_dist_abs:num('scMaxDist',0)" in payload
+    assert 'id="scMaxDist"' in HTML and "max_dist_abs:num('scMaxDist',4)" in payload
     reason_fn = HTML[HTML.index("function scReasonFa("):HTML.index("function scReasonFa(") + 1200]
     assert "no_close" in reason_fn and "far_from_line" in reason_fn
 

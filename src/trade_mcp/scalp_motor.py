@@ -58,7 +58,8 @@ class ScalpOpts:
     pullbacks_needed: int = 1  # 2 = «High 2» (دومین پولبک در یک پای رنگی)
     tangle_atr: float = 0.10  # |EMA10-EMA20| کمتر از این × ATR = درهم‌تنیده
     tangle_lookback: int = 10  # دو تقاطع در این تعداد کندل = درهم‌تنیده
-    sl_atr: float = 1.0
+    sl_atr: float = 6.0  # حد ضرر = ۵–۶ برابر نویز اندازه‌گیری‌شده (ATR)؛ عمداً بزرگ
+    sl_abs: float = 0.0  # حد ضرر ثابت به دلار؛ اگر > 0 بر sl_atr اولویت دارد
     rr: float = 2.0
     exit_mode: str = "colour"  # سازگاری با نسخهٔ قبل: "colour" | "ema20" | "none"
     # شرط‌های خروج (هر تعداد که روشن باشد، هر کدام اول رخ داد معامله را می‌بندد):
@@ -103,9 +104,9 @@ class ScalpOpts:
     # "widen"        = نسخهٔ قدیمی: فقط باز شدن فاصله، بدون پولبک
     entry_mode: str = "gap_pullback"
     retreat_frac: float = 0.0  # محافظ جمع‌شدن: اگر فاصله به این کسری از اوج همان پای برگشت، ورود نکن (0 = خاموش)
-    gap_abs: float = 1.2  # «آن عدد» به دلار: میانگین فاصله باید از این بیشتر شود (0 = خاموش)
+    gap_abs: float = 0.6  # «آن عدد» به دلار: میانگین فاصله باید از این بیشتر شود (0 = خاموش)
     gap_atr: float = 0.0  # همان آستانه به ضریبی از ATR؛ اگر > 0 با gap_abs سنجیده می‌شود (max)
-    min_gap_abs: float = 1.0  # کف فاصلهٔ لحظه‌ای در کندل ورود به دلار (0 = خاموش)
+    min_gap_abs: float = 0.5  # کف فاصلهٔ لحظه‌ای در کندل ورود به دلار (0 = خاموش)
 
     # خاموش = وقتی معامله بسته شد، اگر شرط‌ها دوباره برقرار شد همان پای رنگی هم می‌تواند
     # معاملهٔ تازه بگیرد (حتی از کندل بعدِ خروج). روشن = تا تقاطع بعدی فقط یک ورود.
@@ -115,7 +116,7 @@ class ScalpOpts:
     gap_above_avg: bool = True  # قاعدهٔ کاربر: فاصلهٔ لحظه‌ای باید از میانگینِ خودش (gap_avg_bars) بیشتر شده باشد
     clear_bars: int = 3  # چند کندل پشت‌سرهم (شامل کندل سیگنال) باید خط آبی را قطع نکرده باشند (0 = خاموش)
     require_pullback: bool = False  # شرط «لمس خط قرمز»؛ خاموش = فقط بسته‌شدن کندل در جهت روند کافی است
-    max_dist_abs: float = 0.0  # حداکثر فاصلهٔ بسته‌شدن کندل از EMA10 به دلار (0 = خاموش؛ پیش‌فرض خاموش)
+    max_dist_abs: float = 4.0  # حداکثر فاصلهٔ بسته‌شدن کندل از EMA10 به دلار (≈۱×ATR؛ 0 = خاموش)
     max_dist_atr: float = 0.0  # همان حد به ضریبی از ATR (0 = خاموش)
 
     def key(self) -> str:
@@ -711,7 +712,7 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
     raw = eb.open
     # خرید با ask، فروش با bid
     entry = raw + sp_e if side > 0 else raw
-    risk = o.sl_atr * risk_atr
+    risk = o.sl_abs if o.sl_abs > 0 else o.sl_atr * risk_atr
     sl = entry - risk if side > 0 else entry + risk
     tp = entry + o.rr * risk if side > 0 else entry - o.rr * risk
     mfe = mae = 0.0
@@ -886,7 +887,8 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         pullbacks_needed=int(num("pullbacks_needed", d.pullbacks_needed, 1, 5)),
         tangle_atr=num("tangle_atr", d.tangle_atr, 0.0, 5.0),
         tangle_lookback=int(num("tangle_lookback", d.tangle_lookback, 2, 200)),
-        sl_atr=num("sl_atr", d.sl_atr, 0.05, 20.0),
+        sl_atr=num("sl_atr", d.sl_atr, 0.05, 50.0),
+        sl_abs=num("sl_abs", d.sl_abs, 0.0, 200.0),
         rr=num("rr", d.rr, 0.1, 20.0),
         exit_mode=str(payload.get("exit_mode", d.exit_mode)),
         exit_modes=(None if "exit_modes" not in payload else _modes_from(payload.get("exit_modes"))),

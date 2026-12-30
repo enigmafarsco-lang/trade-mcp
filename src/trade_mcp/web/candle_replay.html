@@ -84,12 +84,12 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span>MA2 · EMA کند (آبی)</span><input id="scEmaSlow" type="number" min="2" step="1" value="20"></label>
           <label class="field"><span>روش ورود</span><select id="scEntry"><option value="gap_pullback" selected>فاصله + پولبک (قانون تصاویر)</option><option value="pullback">فقط پولبک (نسخهٔ قدیمی)</option><option value="widen">فقط باز شدن فاصله (نسخهٔ قدیمی)</option></select></label>
           <label class="field"><span>لمس پولبک (با قاعدهٔ کندل‌های پاک فقط EMA10 معنا دارد)</span><select id="scTouch"><option value="fast" selected>به EMA10 (سریع · قرمز)</option><option value="slow">به EMA20 (کند · آبی)</option></select></label>
-          <label class="field"><span>حداکثر فاصلهٔ بسته‌شدن کندل از خط قرمز (دلار · ۰ = خاموش) — فقط اگر بخواهید ورودهای خیلی دور از خط حذف شوند</span><input id="scMaxDist" type="number" min="0" step="0.1" value="0"></label>
+          <label class="field"><span>حداکثر فاصلهٔ بسته‌شدن کندل از خط قرمز (دلار · ۰ = خاموش) — فقط اگر بخواهید ورودهای خیلی دور از خط حذف شوند</span><input id="scMaxDist" type="number" min="0" step="0.1" value="4"></label>
           <label class="field field-chk"><span>شرط پولبک (لمس خط قرمز) · <b>فعلاً خاموش</b> — خاموش یعنی فقط بسته‌شدن کندل در جهت روند کافی است</span><input id="scPull" type="checkbox"></label>
           <label class="field"><span>تعداد پولبک در هر پای (۲ = High 2 · فقط وقتی شرط پولبک روشن است)</span><input id="scPb" type="number" min="1" max="5" step="1" value="1"></label>
-          <label class="field"><span>«آن عدد»: میانگین فاصله بعد از تقاطع باید از این بیشتر شود (دلار · 0 = خاموش)</span><input id="scGapAbs" type="number" min="0" step="0.1" value="1.2"></label>
+          <label class="field"><span>«آن عدد»: میانگین فاصله بعد از تقاطع باید از این بیشتر شود (دلار · 0 = خاموش)</span><input id="scGapAbs" type="number" min="0" step="0.1" value="0.6"></label>
           <label class="field"><span>همان آستانه به ضریبی از ATR (۰ = خاموش؛ اگر روشن باشد سخت‌گیرانه‌ترش اعمال می‌شود)</span><input id="scGapAtr" type="number" min="0" step="0.05" value="0"></label>
-          <label class="field"><span>کف فاصلهٔ لحظه‌ای در کندل ورود (دلار · 0 = خاموش) — زیر این عدد ورود نمی‌شود</span><input id="scMinGapAbs" type="number" min="0" step="0.1" value="1.0"></label>
+          <label class="field"><span>کف فاصلهٔ لحظه‌ای در کندل ورود (دلار · 0 = خاموش) — زیر این عدد ورود نمی‌شود</span><input id="scMinGapAbs" type="number" min="0" step="0.1" value="0.5"></label>
           <label class="field"><span>فاصله «به طور متوسط» سنجیده شود روی چند کندل</span><input id="scGapAvg" type="number" min="1" step="1" value="5"></label>
           <label class="field field-chk"><span>فاصلهٔ لحظه‌ای باید از میانگینش بیشتر شده باشد («نسبت به میانگینش زیاد شد»)</span><input id="scGapUp" type="checkbox" checked></label>
           <label class="field"><span>حداقل کندل‌های پشت‌سرهم که خط آبی را قطع نکرده‌اند — شامل کندل سیگنال؛ خودِ کندل ورود (کندل بعدی) هم جداگانه باید پاک باشد</span><input id="scClear" type="number" min="0" step="1" value="3"></label>
@@ -99,7 +99,8 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span>کف فاصلهٔ لحظه‌ای بر حسب ATR (۰ = خاموش)</span><input id="scMinGap" type="number" min="0" step="0.05" value="0"></label>
           <label class="field"><span>قاعدهٔ تقاطع: اگر در این تعداد کندل حتی یک تقاطع بود ⇒ معامله نکن (0 = خاموش)</span><input id="scCrossLb" type="number" min="0" step="1" value="0"></label>
           <div class="group-title" style="margin-top:8px">حد ضرر · هدف · خروج · اسپرد</div>
-          <label class="field"><span>حد ضرر (× ATR)</span><input id="scSl" type="number" min="0.05" step="0.05" value="2.0"></label>
+          <label class="field"><span>حد ضرر (× ATR) — پیش‌فرض ۶ ≈ ۵–۶ برابر نویز</span><input id="scSl" type="number" min="0.05" step="0.05" value="6.0"></label>
+          <label class="field"><span>حد ضرر ثابت (دلار) — ۰ = از ATR</span><input id="scSlAbs" type="number" min="0" step="0.5" value="0"></label>
           <label class="field"><span>نسبت سود به ریسک (R:R)</span><input id="scRr" type="number" min="0.1" step="0.1" value="2.0"></label>
           <div class="group-title" style="margin-top:10px">شرط‌های خروج · فقط همان‌هایی که تیک می‌زنی خروج می‌دهند (چندتایی · هرکدام اول رخ داد)</div>
           <label class="field field-chk"><span>۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</span><input id="scExitColour" type="checkbox" checked></label>
@@ -2154,11 +2155,11 @@ function settingsPayload(){
     touch_mode:sVal('scTouch'), pullbacks_needed:num('scPb',1),
     tangle_atr:num('scTangle',0), tangle_lookback:num('scTangleLb',10),
     min_gap_atr:num('scMinGap',0), cross_lookback:num('scCrossLb',0),
-    entry_mode:sVal('scEntry'), gap_abs:num('scGapAbs',1.2), gap_atr:num('scGapAtr',0),
-    min_gap_abs:num('scMinGapAbs',1), require_pullback:Boolean(sVal('scPull')), max_dist_abs:num('scMaxDist',0),
+    entry_mode:sVal('scEntry'), gap_abs:num('scGapAbs',0.6), gap_atr:num('scGapAtr',0),
+    min_gap_abs:num('scMinGapAbs',0.5), require_pullback:Boolean(sVal('scPull')), max_dist_abs:num('scMaxDist',4),
     one_per_leg:Boolean(sVal('scOneLeg')),
     gap_avg_bars:num('scGapAvg',5), gap_above_avg:Boolean(sVal('scGapUp')), gap_rising:false, clear_bars:num('scClear',3),
-    sl_atr:num('scSl',2), rr:num('scRr',2), exit_mode:'colour',
+    sl_atr:num('scSl',6), sl_abs:num('scSlAbs',0), rr:num('scRr',2), exit_mode:'colour',
     exit_modes:['scExitColour','scExitClose','scExitStop','scExitTickG1Flip','scExitTickG2Flip',
                 'scExitTickG1Sign','scExitTickCross','scExitEmaG1Flip','scExitEmaG2Flip',
                 'scExitEmaG1Sign','scExitEmaCross','scExitEma1Turn','scExitEma2Turn',
@@ -2567,7 +2568,7 @@ function bindUI(){
   let scDebounce=null;
   const scAutoRun=()=>{clearTimeout(scDebounce);scDebounce=setTimeout(()=>{if(scalpOn())scRun()},400)};
   ['scGapAbs','scGapAtr','scMinGapAbs','scGapAvg','scGapUp','scClear','scPull','scOneLeg','scMaxDist',
-   'scTouch','scEntry','scPb','scEmaFast','scEmaSlow','scSl','scRr','scExit','scSpread','scFlat','scRoll',
+   'scTouch','scEntry','scPb','scEmaFast','scEmaSlow','scSl','scSlAbs','scRr','scExit','scSpread','scFlat','scRoll',
    'scTangle','scTangleLb','scMinGap','scCrossLb','scEnabled','scExitColour','scExitClose','scExitStop',
    'scExitTickG1Flip','scExitTickG2Flip','scExitTickG1Sign','scExitTickCross',
    'scExitEmaG1Flip','scExitEmaG2Flip','scExitEmaG1Sign','scExitEmaCross',

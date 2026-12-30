@@ -252,8 +252,9 @@ def test_gap_pullback_is_the_default_entry_mode():
     # قاعدهٔ کاربر: بعد از بسته‌شدن معامله، اگر شرط‌ها دوباره برقرار شد همان پای رنگی هم معاملهٔ تازه می‌گیرد
     assert sm.ScalpOpts().one_per_leg is False
     # «آن عدد» پیش‌فرض مطلق (دلاری) است، نه نسبی به ATR — تا در بازار آرام هم گیت کوچک نشود
-    assert sm.ScalpOpts().gap_abs == 1.2 and sm.ScalpOpts().gap_atr == 0.0
-    assert sm.ScalpOpts().min_gap_abs == 1.0 and sm.ScalpOpts().min_gap_atr == 0.0
+    # ۰٫۶ / ۰٫۵ از اندازه‌گیری زمان ورود آمد (reports/scalp_entry_stop.md): ورود زودتر، همان تعداد پا
+    assert sm.ScalpOpts().gap_abs == 0.6 and sm.ScalpOpts().gap_atr == 0.0
+    assert sm.ScalpOpts().min_gap_abs == 0.5 and sm.ScalpOpts().min_gap_atr == 0.0
     assert sm.ScalpOpts().clear_bars == 3 and sm.ScalpOpts().gap_avg_bars == 5
     assert sm.ScalpOpts().ema_fast == 10 and sm.ScalpOpts().ema_slow == 20
     assert sm.ScalpOpts().seconds == 120, "تایم‌فریم M2 (تصویر ۱)"
@@ -449,11 +450,12 @@ def test_reason_says_no_close_when_the_candle_does_not_close_in_trend_direction(
 
 def test_entry_candle_is_never_far_from_the_red_line():
     """«کندل ورود از خط‌ها دور نباشد»: فاصلهٔ بسته‌شدن کندل سیگنال از EMA10 سقف دارد."""
-    assert sm.ScalpOpts().max_dist_abs == 0.0  # پیش‌فرض خاموش؛ سقف اختیاری است
+    # پیش‌فرض روشن است (≈۱×ATR = ۴$): اندازه‌گیری نشان داد ۸۰٪ ورودها دورتر از ۱×ATR بودند
+    assert sm.ScalpOpts().max_dist_abs == 4.0
     bars = _walk(103)
     o = sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=0,
                      one_per_leg=False, gap_abs=0.0, min_gap_abs=0.0,
-                     gap_above_avg=False, gap_rising=False, max_dist_abs=1.5)
+                     gap_above_avg=False, gap_rising=False, max_dist_abs=0.8)
     r = sm.run_scalp(bars, o)
     ef = r["ema_fast"]
     assert r["trades"]
@@ -466,7 +468,9 @@ def test_entry_candle_is_never_far_from_the_red_line():
                                            clear_bars=0, one_per_leg=False, gap_abs=0.0,
                                            min_gap_abs=0.0, gap_above_avg=False,
                                            gap_rising=False, max_dist_abs=0.0))
-    assert max(abs(bars[t["signal_index"]].close - loose["ema_fast"][t["signal_index"]]) for t in loose["trades"]) > 1.5
+    loose_max = max(abs(bars[t["signal_index"]].close - loose["ema_fast"][t["signal_index"]]) for t in loose["trades"])
+    capped_max = max(abs(bars[t["signal_index"]].close - ef[t["signal_index"]]) for t in r["trades"])
+    assert loose_max > capped_max and loose_max > 1.2, "با سقف خاموش ورودهای دورتر هم مجازند"
 
 
 def test_gap_rule_is_measured_against_its_own_average():
@@ -619,7 +623,8 @@ def test_stop_is_a_switch_and_several_exits_can_be_combined():
     off = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "ema_grad1_flip"]}, {})
     assert off["trades"] and all(t["reason"] != "stop" for t in off["trades"]), \
         "با خاموش‌کردن حد ضرر نباید خروجِ حد ضرر داشته باشیم"
-    on = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "ema_grad1_flip", "stop"]}, {})
+    on = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "ema_grad1_flip", "stop"],
+                                     "sl_atr": 0.3}, {})
     assert any(t["reason"] == "stop" for t in on["trades"])
     try:
         sm.run_payload(_ticks(23), {"count": 20, "exit_modes": ["nope"]}, {})
@@ -627,6 +632,24 @@ def test_stop_is_a_switch_and_several_exits_can_be_combined():
         pass
     else:
         raise AssertionError("unknown exit mode must be rejected")
+
+
+def test_stop_default_is_wide_so_the_rules_close_the_trade():
+    """کاربر: حد ضرر نباید عامل خروج باشد؛ ۵–۶ برابر نویز یعنی ۶×ATR (اندازه‌گیری‌شده)."""
+    d = sm.ScalpOpts()
+    assert d.sl_atr == 6.0 and d.sl_abs == 0.0
+    res = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "stop"]}, {})
+    reasons = [t["reason"] for t in res["trades"]]
+    assert reasons and reasons.count("stop") / len(reasons) < 0.10
+
+
+def test_fixed_dollar_stop_overrides_the_atr_stop():
+    """حد ضرر ثابت دلاری (sl_abs) بر ضریب ATR اولویت دارد — برای وقتی نویز را می‌دانیم."""
+    res = sm.run_payload(_ticks(23), {"count": 50, "exit_modes": ["colour", "stop"], "sl_abs": 3.0}, {})
+    assert res["trades"]
+    for t in res["trades"]:
+        width = abs(t["entry"] - t["sl"])
+        assert abs(width - 3.0) < 1.0, width     # ۳$ ثابت (اختلاف اسپرد در فضای bid/ask)
 
 
 def test_default_exits_are_colour_plus_stop():
