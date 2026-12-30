@@ -314,3 +314,30 @@ def test_cancelled_dialog_is_reported_as_cancelled_not_as_an_error(studio_server
                         lambda kind, suggested: {"ok": False, "how": "zenity", "cancelled": True})
     status, res = _post(base + "/api/settings/save-dialog", {"settings": {"a": 1}})
     assert status == 200 and res["ok"] is False and res["cancelled"] is True
+
+
+def test_version_endpoint_reports_commit_and_dialog_tool(studio_server, monkeypatch):
+    mod, base = studio_server
+    mod.State.commit = "abc1234"
+    monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/zenity" if name == "zenity" else None)
+    got = json.loads(urllib.request.urlopen(base + "/api/version", timeout=20).read())
+    assert got["commit"] == "abc1234"
+    assert got["dialog_tool"] == "zenity"
+    assert got["settings_dir"].endswith("candle-replay-settings")
+
+
+def test_dialog_failure_reports_the_reason_to_the_page(monkeypatch):
+    """اگر پنجرهٔ سیستم باز نشد، صفحه باید علت را ببیند (نه سکوت)."""
+    mod = _load_studio()
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.delenv("CANDLE_DIALOG", raising=False)
+    if mod.sys.platform in ("win32", "darwin"):
+        pytest.skip("desktop platform opens its own dialog")
+    out = mod._native_file_dialog("save", Path("/tmp/x.json"))
+    assert out["detail"], "علت نبودن پنجره باید برگردد"
+    monkeypatch.setitem(mod.sys.modules, "tkinter", None)
+    monkeypatch.setattr(mod.shutil, "which", lambda name: None)
+    monkeypatch.setenv("CANDLE_DIALOG", "1")
+    out2 = mod._native_file_dialog("save", Path("/tmp/x.json"))
+    assert out2["error"] == "no-dialog" and "zenity" in out2["detail"]

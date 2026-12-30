@@ -301,21 +301,30 @@ def test_save_and_restore_carry_the_scalp_settings():
     assert "function applyScalpSettings" in HTML
     assert "scalp:settingsPayload()" in HTML
     assert "restoreSettingsFromText" in HTML
-    save = HTML[HTML.index("async function saveSettingsFile()"):HTML.index("async function saveSettingsFile()") + 3000]
-    assert "showSaveFilePicker" in save, "اول باید پنجرهٔ ذخیرهٔ سیستم باز شود"
-    assert "/api/settings/save" in save, "اگر پنجره اجازه نداشت، فایل روی دیسک سرور ذخیره شود"
     assert "settingsStampName" in HTML
-    for eid in ('id="settingsList"', 'id="settingsLoad"', 'id="settingsRefresh"'):
-        assert eid in HTML
     assert "/api/settings/list" in HTML and "/api/settings/load" in HTML
+    assert "/api/settings/save'" in HTML
 
 
-def test_save_and_restore_ask_the_server_for_a_real_os_window_first():
-    """پنجرهٔ ذخیره/باز کردن باید اول از سرورِ روی همان رایانه خواسته شود (داخل iframe هم باز می‌شود)."""
-    save = HTML[HTML.index("async function saveSettingsFile()"):HTML.index("$('exportDays')")]
-    assert "/api/settings/save-dialog" in save
-    assert save.index("/api/settings/save-dialog") < save.index("showSaveFilePicker")
-    restore = HTML[HTML.index("$('restoreSettings').onclick"):HTML.index("$('restoreFile').onchange")]
-    assert "/api/settings/open-dialog" in restore
-    assert restore.index("/api/settings/open-dialog") < restore.index("showOpenFilePicker")
-    assert "no-dialog" in save
+def test_saving_settings_always_opens_a_window():
+    """دکمهٔ ذخیره باید پنجره باز کند؛ نه promote مرورگر و نه zenity لازم باشد."""
+    for eid in ('id="fileModal"', 'id="fmName"', 'id="fmSave"', 'id="fmList"',
+                'id="fmSystem"', 'id="fmDownload"', 'id="fmMsg"'):
+        assert eid in HTML
+    assert "$('saveSettings').onclick=()=>fmOpen('save');" in HTML
+    assert "$('restoreSettings').onclick=()=>fmOpen('open');" in HTML
+    # ذخیرهٔ واقعی از داخل پنجره، بدون وابستگی به picker مرورگر
+    save_fn = HTML[HTML.index("async function fmDoSave()"):HTML.index("async function fmLoad(name)")]
+    assert "/api/settings/save" in save_fn and "settingsBundle()" in save_fn
+    load_fn = HTML[HTML.index("async function fmLoad(name)"):HTML.index("async function fmSystem()")]
+    assert "/api/settings/load" in load_fn and "restoreSettingsFromText" in load_fn
+    # پنجرهٔ سیستم به‌عنوان گزینهٔ اضافه، با نمایش علت شکست
+    sys_fn = HTML[HTML.index("async function fmSystem()"):HTML.index("$('saveSettings').onclick")]
+    assert "/api/settings/save-dialog" in sys_fn and "/api/settings/open-dialog" in sys_fn
+    assert "j.detail||j.error" in sys_fn
+
+
+def test_page_reports_which_build_and_dialog_tool_it_runs():
+    """تا معلوم شود همین کدِ تازه در حال اجراست و پنجرهٔ سیستم در دسترس هست یا نه."""
+    assert "/api/version" in HTML and 'id="buildNote"' in HTML
+    assert "loadBuildNote" in HTML

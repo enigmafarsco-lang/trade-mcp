@@ -508,6 +508,8 @@ class State:
     loaded_at = 0.0
     days_dir: Path | None = None
     settings_dir: Path | None = None
+    commit: str = ""
+    started_at: float = 0.0
     seams: list[tuple[float, bool]] = []
     history_index: dict[str, object] | None = None
     loading = True
@@ -582,21 +584,39 @@ def _dialog_command(kind: str, suggested: Path) -> tuple[list[str] | None, str]:
     return ([sys.executable, "-c", tk_script], "tk")
 
 
+def _dialog_log(msg: str) -> None:
+    print(f"[settings-dialog] {msg}", flush=True)
+
+
 def _native_file_dialog(kind: str, suggested: Path) -> dict:
-    """پنجرهٔ بومی را باز می‌کند و {ok, path|error|cancelled, how} برمی‌گرداند."""
+    """پنجرهٔ بومی را باز می‌کند و {ok, path|error|cancelled, how, detail} برمی‌گرداند."""
     if not _dialog_env_ok():
-        return {"ok": False, "how": "no-gui", "error": "no-dialog"}
+        _dialog_log(f"{kind}: skipped (no DISPLAY/WAYLAND and CANDLE_DIALOG not forcing)")
+        return {"ok": False, "how": "no-gui", "error": "no-dialog",
+                "detail": "DISPLAY/WAYLAND خالی است؛ سرور را از ترمینال دسکتاپ اجرا کن"}
     cmd, how = _dialog_command(kind, suggested)
     if not cmd:
-        return {"ok": False, "how": "none", "error": "no-dialog"}
+        _dialog_log(f"{kind}: no dialog tool (zenity/kdialog/tk all missing)")
+        return {"ok": False, "how": "none", "error": "no-dialog",
+                "detail": "zenity/kdialog/Tk هیچ‌کدام نصب نیست (sudo apt install zenity)"}
+    _dialog_log(f"{kind}: {' '.join(cmd[:3])} …")
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
     except (OSError, subprocess.SubprocessError) as exc:
-        return {"ok": False, "how": how, "error": f"dialog failed: {exc}"}
+        _dialog_log(f"{kind}: failed to run {how}: {exc}")
+        return {"ok": False, "how": how, "error": f"dialog failed: {exc}", "detail": str(exc)}
+    err = (proc.stderr or "").strip().splitlines()
+    detail = err[-1][:300] if err else ""
     lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
     picked = lines[-1] if lines else ""
+    _dialog_log(f"{kind}: exit={proc.returncode} path={picked!r} stderr={detail!r}")
     if proc.returncode != 0 or not picked:
-        return {"ok": False, "how": how, "cancelled": True}
+        out = {"ok": False, "how": how, "detail": detail}
+        if proc.returncode == 0 or (proc.returncode == 1 and not detail):
+            out["cancelled"] = True
+        else:
+            out["error"] = f"{how} exit {proc.returncode}"
+        return out
     return {"ok": True, "how": how, "path": picked}
 
 
@@ -743,6 +763,15 @@ class Handler(BaseHTTPRequestHandler):
                 "timeframe": timeframe,
                 "timeframe_seconds": TIMEFRAMES[timeframe],
                 "candles": [bar.payload() for bar in bars],
+            })
+        elif path == "/api/version":
+            _, tool = _dialog_command("save", Path.home() / "x.json")
+            self._json(200, {
+                "commit": State.commit,
+                "started_at": State.started_at,
+                "settings_dir": str((State.settings_dir or (Path.home() / "candle-replay-settings")).resolve()),
+                "dialog_tool": tool,
+                "display": os.environ.get("DISPLAY", ""),
             })
         elif path == "/api/settings/dialog-status":
             _, tool = _dialog_command("save", Path.home() / "x.json")
@@ -1407,6 +1436,15 @@ def main() -> int:
     State.days_dir = args.home / "candle-replay-days"
     State.settings_dir = Path(os.environ.get("CANDLE_SETTINGS_DIR")
                               or (args.home / "candle-replay-settings"))
+    State.started_at = time.time()
+    try:
+        State.commit = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(Path(__file__).resolve().parents[1]),
+            capture_output=True, text=True, timeout=10,
+        ).stdout.strip() or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        State.commit = "unknown"
     State.home_dir = args.home.expanduser()
     State.tick_dirs = list(args.tick_dirs or [])
     State.max_ticks = args.max_ticks
