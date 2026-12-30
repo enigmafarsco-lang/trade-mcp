@@ -872,3 +872,70 @@ def test_every_signal_is_either_a_trade_or_reported_as_skipped():
     if open_inside:
         s = open_inside[0]
         assert any(t["entry_index"] <= s["index"] <= t["exit_index"] for t in r["trades"])
+
+
+def _h1_series(hours, step, per_hour=30, base=1_800_000_000.0, start_px=4000.0):
+    """کندل‌های M2 در چند ساعت کامل؛ ۳۰ کندل ۲ دقیقه‌ای = یک ساعت."""
+    ts0 = base - (base % 3600) + 3600  # از ابتدای یک ساعت
+    bars = []
+    for k in range(hours * per_hour):
+        px = start_px + step * k
+        bars.append(sm.Bar(ts=int(ts0 + k * 120), open=px, high=px + 0.2, low=px - 0.2,
+                           close=px, spread=0.4))
+    return bars
+
+
+def test_h1_direction_uses_only_closed_h1_bars():
+    up = _h1_series(30, +0.05)
+    down = _h1_series(30, -0.05)
+    d_up = sm.h1_direction(up, 20, 3)
+    d_dn = sm.h1_direction(down, 20, 3)
+    # ساعت جاری هیچ‌وقت استفاده نمی‌شود: کندل‌های ساعت اول خنثی‌اند
+    assert d_up[0] == 0 and d_dn[0] == 0
+    # بعد از warm-up (۲۰ کندل بستهٔ H1) جهت درست است
+    assert d_up[-1] == 1 and d_dn[-1] == -1
+    late = 25 * 30
+    assert all(v == 1 for v in d_up[late:]) and all(v == -1 for v in d_dn[late:])
+    # بدون نگاه به آینده: بریدن داده نباید مقدار قبلی را عوض کند
+    assert sm.h1_direction(up[: late + 10], 20, 3)[late + 9] == d_up[late + 9]
+
+
+def test_h1_filter_blocks_counter_direction_entries():
+    """فیلتر H1/F1: معامله فقط هم‌جهت با کندل بستهٔ H1؛ خلاف/خنثی ⇒ نه."""
+    bars = _h1_series(40, +0.02)
+    o = sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=0,
+                     one_per_leg=False, gap_abs=0.2, min_gap_abs=0.1, gap_above_avg=False,
+                     gap_rising=False, max_dist_abs=0.0, h1_filter=True)
+    r = sm.run_scalp(bars, o)
+    for t in r["trades"]:
+        assert t["h1_dir"] == (1 if t["side"] == "long" else -1), "خلاف H1 نباید معامله شود"
+    # وقتی H1 هنوز خنثی است (بدون ۲۰ کندل بسته)، ورود ممنوع و دلیلش ثبت می‌شود
+    assert "h1_neutral" in set(r["block"]) or "h1_counter" in set(r["block"])
+    codes = {code for code in r["block"] if code}
+    assert codes <= set(sm.BLOCK_KEYS)
+    # با خاموش‌کردن فیلتر، تعداد معامله‌ها کم نمی‌شود
+    o_off = sm.ScalpOpts(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=0,
+                         one_per_leg=False, gap_abs=0.2, min_gap_abs=0.1, gap_above_avg=False,
+                         gap_rising=False, max_dist_abs=0.0, h1_filter=False)
+    r_off = sm.run_scalp(bars, o_off)
+    assert len(r_off["trades"]) >= len(r["trades"])
+    assert all(t["h1_dir"] == 0 for t in r_off["trades"])
+
+
+def test_h1_counter_mode_allows_neutral_but_blocks_aligned():
+    """حالت «خلاف جهت» (F1 اعتبارسنجی‌شدهٔ پروژه): فقط H1ِ هم‌جهت ورود را می‌بندد؛ H1 خنثی مجاز است."""
+    bars = _h1_series(40, +0.02)
+    base = dict(seconds=120, tangle_atr=0.0, block_rollover=False, clear_bars=0,
+                one_per_leg=False, gap_abs=0.2, min_gap_abs=0.1, gap_above_avg=False,
+                gap_rising=False, max_dist_abs=0.0, h1_filter=True)
+    r_al = sm.run_scalp(bars, sm.ScalpOpts(h1_mode="aligned", **base))
+    r_ct = sm.run_scalp(bars, sm.ScalpOpts(h1_mode="counter", **base))
+    # در روند صعودی، حالت «خلاف جهت» نباید هیچ خریدِ هم‌جهت با H1 اجازه دهد
+    for t in r_ct["trades"]:
+        assert t["h1_dir"] != (1 if t["side"] == "long" else -1), "خلاف جهت: H1ِ هم‌جهت باید ببندد"
+        assert t["h1_mode"] == "counter"
+    # H1 خنثی (بدون ۲۰ کندل بسته) در حالت aligned ممنوع است ولی در counter مجاز
+    assert "h1_neutral" in set(r_al["block"])
+    assert len(r_ct["trades"]) >= len(r_al["trades"])
+    for t in r_al["trades"]:
+        assert t["h1_dir"] == (1 if t["side"] == "long" else -1)

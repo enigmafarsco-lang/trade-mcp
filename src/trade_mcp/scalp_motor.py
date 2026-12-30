@@ -121,6 +121,13 @@ class ScalpOpts:
     max_dist_abs: float = 4.0  # حداکثر فاصلهٔ بسته‌شدن کندل از EMA10 به دلار (≈۱×ATR؛ 0 = خاموش)
     max_dist_atr: float = 0.0  # همان حد به ضریبی از ATR (0 = خاموش)
 
+    # «فیلتر H1 / F1»: معامله فقط هم‌جهت با کندل‌های بستهٔ H1
+    #   صعودی = close > EMA20(H1) و شیب EMA20 مثبت ؛ نزولی = برعکس ؛ وگرنه خنثی (ورود ممنوع)
+    h1_filter: bool = False
+    h1_mode: str = "aligned"   # "aligned": فقط هم‌جهت (فلتر درخواستی کاربر) | "counter": فقط خلاف جهت (F1 اعتبارسنجی‌شدهٔ پروژه)
+    h1_ema: int = 20           # EMA روی کندل‌های H1
+    h1_slope_bars: int = 3     # شیب EMA20 روی این تعداد کندل H1
+
     def key(self) -> str:
         return json.dumps(asdict(self), sort_keys=True)
 
@@ -524,6 +531,52 @@ def tick_exit_features(ticks: Sequence[Tick], bars: Sequence[Bar], o: "ScalpOpts
     return out
 
 
+def h1_direction(bars: Sequence[Bar], ema_n: int = 20, slope_bars: int = 3) -> list[int]:
+    """جهت H1 برای هر کندل، فقط از کندل‌های **بستهٔ** H1 (بدون نگاه به آینده).
+
+    کندل‌های هر ساعت (ts // 3600) با هم جمع می‌شوند؛ برای کندلی که در ساعت h است،
+    آخرین ساعتِ کامل‌شده h-1 است. جهت: +1 صعودی (close > EMA20 و شیب مثبت)،
+    -1 نزولی (close < EMA20 و شیب منفی)، 0 خنثی/بدون تاریخچهٔ کافی.
+    """
+    n = len(bars)
+    if n == 0:
+        return []
+    hour_of = [b.ts // 3600 for b in bars]
+    closes: dict[int, float] = {}
+    order: list[int] = []
+    for b, h in zip(bars, hour_of):
+        if h not in closes:
+            order.append(h)
+        closes[h] = b.close          # آخرین close هر ساعت
+    ema_by_hour: dict[int, float] = {}
+    emas: list[float] = []
+    k = 2.0 / (ema_n + 1.0)
+    e: float | None = None
+    for h in order:
+        c = closes[h]
+        e = c if e is None else e + k * (c - e)
+        emas.append(e)
+        ema_by_hour[h] = e
+    idx_of = {h: i for i, h in enumerate(order)}
+    dirs: list[int] = []
+    for h in hour_of:
+        i = idx_of.get(h - 1)
+        if i is None or i < max(ema_n, slope_bars):
+            dirs.append(0)
+            continue
+        prev_h = order[i]
+        close_prev = closes[prev_h]
+        ema_prev = ema_by_hour[prev_h]
+        slope = ema_prev - ema_by_hour.get(order[i - slope_bars], ema_prev)
+        if close_prev > ema_prev and slope > 0:
+            dirs.append(1)
+        elif close_prev < ema_prev and slope < 0:
+            dirs.append(-1)
+        else:
+            dirs.append(0)
+    return dirs
+
+
 def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]] | None = None) -> dict[str, Any]:
     """شبیه‌ساز کامل قواعد. خروجی: معاملات + آرایه‌های تشخیصی هر کندل."""
     if o.touch_mode not in ("slow", "fast"):
@@ -558,6 +611,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
     block = [""] * n                               # چرا در این کندل ورود نبود ("" = مانعی نبود)
     rx_long = [""] * n                             # دلیل خروج برای معاملهٔ خرید در این کندل ("": نه)
     rx_short = [""] * n                            # دلیل خروج برای معاملهٔ فروش در این کندل
+    h1_dir = h1_direction(bars, o.h1_ema, o.h1_slope_bars) if o.h1_filter else [0] * n
     arm_thr_at = [None] * n                        # آستانهٔ مسلح‌شدن همان کندل (دلار)
     floor_at = [None] * n                          # کف فاصلهٔ ورود همان کندل (دلار)
     for i in range(n):
@@ -672,6 +726,19 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
                     break
         if o.retreat_frac > 0 and gap_now < o.retreat_frac * gap_peak:
             tangled = True  # فاصله از اوج پای برگشته (خط‌ها جمع شده‌اند): صبر کن
+        # ---- فیلتر H1 (F1): فقط هم‌جهت با کندل‌های بستهٔ H1
+        h1_block = ""
+        if o.h1_filter:
+            if o.h1_mode == "counter":
+                # F1 اعتبارسنجی‌شدهٔ پروژه: فقط وقتی H1 هم‌جهت است ورود ممنوع (خنثی مجاز است)
+                if h1_dir[i] == col:
+                    tangled = True
+                    h1_block = "h1_counter"
+            else:
+                # هم‌جهتی سخت‌گیرانه (درخواست کاربر): خنثی هم ورود ممنوع
+                if h1_dir[i] != col:
+                    tangled = True
+                    h1_block = "h1_counter" if h1_dir[i] != 0 else "h1_neutral"
         tangled_at[i] = tangled
 
         if o.entry_mode == "widen":
@@ -744,7 +811,9 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
                 if too_far or far_entry:
                     long_pb = short_pb = False
                 # دلیل نبودِ ورود در این کندل (برای بازبینی روی نمودار)
-                if not leg_armed:
+                if h1_block:
+                    block[i] = h1_block
+                elif not leg_armed:
                     block[i] = "not_armed"
                 elif arm_thr > 0 and gap_now < arm_thr:
                     block[i] = "gap_below_thr"
@@ -813,6 +882,8 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         t["dist_at_signal"] = round(abs(bars[i].close - ef[i]), 3) if ef[i] is not None else None
         # فاصلهٔ واقعیِ قیمت ورود از خط قرمز (همان چیزی که روی نمودار دیده می‌شود)
         _d_ent = abs(t["entry"] - ef[i]) if ef[i] is not None else None
+        t["h1_dir"] = h1_dir[i]
+        t["h1_mode"] = o.h1_mode if o.h1_filter else None
         t["dist_at_entry"] = round(_d_ent, 3) if _d_ent is not None else None
         t["dist_atr_at_entry"] = round(_d_ent / a[i], 3) if (_d_ent is not None and a[i]) else None
         t["bars_from_cross"] = from_cross[i]
@@ -861,6 +932,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         "exit_short": rx_short,
         "arm_thr": arm_thr_at,
         "floor": floor_at,
+        "h1_dir": h1_dir,
     }
 
 
@@ -1077,6 +1149,10 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         gap_above_avg=bool(payload.get("gap_above_avg", d.gap_above_avg)),
         max_dist_abs=num("max_dist_abs", d.max_dist_abs, 0.0, 200.0),
         max_dist_atr=num("max_dist_atr", d.max_dist_atr, 0.0, 20.0),
+        h1_filter=bool(payload.get("h1_filter", d.h1_filter)),
+        h1_mode=str(payload.get("h1_mode", d.h1_mode)),
+        h1_ema=int(num("h1_ema", d.h1_ema, 2, 500)),
+        h1_slope_bars=int(num("h1_slope_bars", d.h1_slope_bars, 1, 100)),
         colour_min_atr=num("colour_min_atr", d.colour_min_atr, 0.0, 5.0),
         # پنجره‌های «MA1/MA2 تیک» — همیشه از پنل می‌آمدند ولی اینجا نادیده گرفته می‌شدند،
         # پس قاعده‌های تیک روی ۲۰/۱۰۰۰ اجرا می‌شدند در حالی که نمودار ۸۶۰/۲۵۰۰ می‌کشید.
@@ -1104,6 +1180,8 @@ BLOCK_KEYS: list[str] = [
     "signal",      # 10
     "gap_below_thr",  # 11 — فاصلهٔ همین کندل از «آن عدد» کمتر است
     "entry_cuts_lines",  # 12 — کندل ورود سایه‌اش خط آبی را قطع می‌کند
+    "h1_counter",   # 13 — فیلتر H1: H1 بسته خلاف جهت معامله است
+    "h1_neutral",   # 14 — فیلتر H1: H1 خنثی / تاریخچهٔ کافی نیست
 ]
 _BLOCK_CODE = {k: i for i, k in enumerate(BLOCK_KEYS)}
 
@@ -1268,6 +1346,7 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts,
             "dist": t.get("dist_at_signal"),
             "dist_entry": t.get("dist_at_entry"),
             "dist_atr_entry": t.get("dist_atr_at_entry"),
+            "h1_dir": t.get("h1_dir"),
             "gap_atr": t.get("gap_atr_at_signal"),
             "bars_from_cross": t.get("bars_from_cross"),
             "clear_bars": t.get("clear_bars_at_signal"),
@@ -1284,6 +1363,7 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts,
         "armed": [bool(v) for v in res["armed"]],
         "tangled": [bool(v) for v in res["tangled"]],
         "colour": list(res["colour"]),
+        "h1_dir": list(res.get("h1_dir") or []),
         "atr": [_r(v) for v in res["atr"]],
         "signals": list(res["signals"]),
         "arm_thr": [_r(v, 3) for v in res["arm_thr"]],

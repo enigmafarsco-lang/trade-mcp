@@ -487,3 +487,15 @@ def test_scalp_diagnostics_can_be_downloaded_as_one_json():
                 "colour", "signals", "reason", "crosses", "skipped_signals", "trades"):
         assert key in HTML[HTML.index("function scDiagDownload("):HTML.index("async function scRun(")], key
     assert 'id="scSkip"' in HTML and "function scSkipText(" in HTML
+
+
+def test_h1_filter_switch_exists_in_scalp_panel():
+    """سوییچ «فیلتر H1 / F1» + انتخاب جهت (هم‌جهت/خلاف جهت) + EMA و شیب."""
+    for eid in ('id="scH1"', 'id="scH1Mode"', 'id="scH1Ema"', 'id="scH1Slope"'):
+        assert eid in HTML, eid
+    assert 'فیلتر H1 / F1' in HTML
+    assert "h1_filter:Boolean(sVal('scH1'))" in HTML
+    assert "h1_mode:String(sVal('scH1Mode')||'aligned')" in HTML
+    assert "put('scH1',sc.h1_filter);put('scH1Mode',sc.h1_mode)" in HTML
+    # تولتیپ هم وضعیت H1 همان کندل را نشان می‌دهد
+    assert "فیلتر H1/F1:" in HTML and "scH1Fa(" in HTML
