@@ -1372,8 +1372,8 @@ def test_r37_ema_exit_modes_fire_on_planted_gradient():
 
 
 def test_server_default_exits_are_the_measured_r38_set():
-    """R39: نبودِ لیست خروج در پیلود ⇒ همان پیش‌فرض اندازه‌گیری‌شده (۱۰)، نه رنگ+حد ضرر+هدف قدیمی."""
-    assert sm.with_default_exits({})["exit_modes"] == ["ema_grad1_sign"]
+    """R50: نبودِ لیست خروج در پیلود ⇒ همان پیش‌فرض اندازه‌گیری‌شدهٔ ستینگ مرجع (حد ضرر + هدف)."""
+    assert sm.with_default_exits({})["exit_modes"] == ["stop", "target"]
     keep = {"exit_modes": ["colour"]}
     assert sm.with_default_exits(keep) is keep
-    assert sm.BUILD == "R39"
+    assert sm.BUILD == "R50"

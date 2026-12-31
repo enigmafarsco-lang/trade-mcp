@@ -552,7 +552,7 @@ def test_reentry_lock_switch_exists_in_scalp_panel():
 
 def test_scalp_panel_has_lot_size_and_three_dollar_preset():
     """«حجم لات» باید در پنل تنظیمشدنی باشد و هدف ۳$ یک انتخاب سریع داشته باشد."""
-    assert 'id="scLot" type="number" min="0.01" max="100" step="0.01" value="0.01"' in HTML
+    assert 'id="scLot" type="number" min="0.01" max="100" step="0.01" value="0.02"' in HTML
     assert 'id="scLotUsd"' in HTML
     payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 4500]
     assert "lot:num('scLot',0.01)" in payload
@@ -562,18 +562,18 @@ def test_scalp_panel_has_lot_size_and_three_dollar_preset():
 
 
 def test_r34_operator_defaults_are_baked_into_the_panel():
-    """ستینگ اعلام‌شدهٔ کارفرما باید همان پیش‌فرض پنل باشد: پاک=۲، تقاطع=۲،
-    فاصلهٔ ورود مجدد=۰، درهم‌تنیدگی=۱۲، «آن عدد»=۰.۶، کف فاصله=۰.۵، H1/MA1 خاموش."""
-    for frag in ('id="scClear" type="number" min="0" step="1" value="2"',
-                 'id="scCrossLb" type="number" min="0" step="1" value="2"',
+    """R50: پیش‌فرض پنل همان ستینگ اندازه‌گیری‌شدهٔ مرجع است — پاک=۰ (R50)،
+    تقاطع=۶، درهم‌تنیدگی=۷، «آن عدد»=۰.۶، کف فاصله=۰.۵، H1/MA1 روشن."""
+    for frag in ('id="scClear" type="number" min="0" step="1" value="0"',
+                 'id="scCrossLb" type="number" min="0" step="1" value="6"',
                  'id="scReentryWait" type="number" min="0" max="500" step="1" value="0"',
-                 'id="scTangleLb" type="number" min="2" step="1" value="12"',
+                 'id="scTangleLb" type="number" min="2" step="1" value="7"',
                  'id="scGapAbs" type="number" min="0" step="0.1" value="0.6"',
                  'id="scMinGapAbs" type="number" min="0" step="0.1" value="0.5"'):
         assert frag in HTML, frag
     h1 = HTML[HTML.index('id="scH1"'):HTML.index('id="scH1"') + 60]
     ma1 = HTML[HTML.index('id="scMa1"'):HTML.index('id="scMa1"') + 60]
-    assert "checked" not in h1 and "checked" not in ma1
+    assert "checked" in h1 and "checked" in ma1
     payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 4500]
     assert "clear_bars:num('scClear',2)" in payload
     assert "cross_lookback:num('scCrossLb',2)" in payload
@@ -595,21 +595,21 @@ def test_r34_stepped_basket_panel_defaults():
 
 
 def test_r35_panel_entry_settings_are_the_operators_saved_run():
-    """تنظیم‌های ورود همان set۳ کارفرماست؛ فقط خروج از R38 به قاعدهٔ سودده تغییر کرده."""
+    """تنظیم‌های ورود همان ستینگ مرجع کارفرماست و خروج پیش‌فرض = حد ضرر + هدف (R50)."""
     checked = lambda eid: 'checked' in HTML[HTML.index(f'id="{eid}"'):HTML.index(f'id="{eid}"') + 60]
-    assert not checked('scExitColour') and not checked('scExitStop') and not checked('scExitTarget')
+    assert not checked('scExitColour') and checked('scExitStop') and checked('scExitTarget')
     for eid in ('scExitClose', 'scExitColourGap', 'scExitEmaCross',
                 'scExitEma1Turn', 'scExitEma2Turn', 'scExitTickG1Flip', 'scExitTickG2Flip',
                 'scExitTickG1Sign', 'scExitTickM1Turn', 'scExitTickM2Turn', 'scExitTickCross',
                 'scExitEmaG1Flip', 'scExitEmaG2Flip'):
         assert not checked(eid), eid
-    assert checked('scExitEmaG1Sign'), "قاعدهٔ ۱۰ پیش‌فرض خروج است (R38)"
-    assert 'id="scRr" type="number" min="0.1" step="0.1" value="2"' in HTML
-    assert 'id="scSl" type="number" min="0.05" step="0.05" value="6"' in HTML
+    assert not checked('scExitEmaG1Sign'), "R50: خروج پیش‌فرض حد ضرر + هدف است، نه برگشت علامت گرادیان"
+    assert 'id="scRr" type="number" min="0.1" step="0.1" value="0.2"' in HTML
+    assert 'id="scSl" type="number" min="0.05" step="0.05" value="8.4"' in HTML
     assert 'id="scTangle" type="number" min="0" step="0.01" value="0.1"' in HTML
-    assert 'id="scCrossLb" type="number" min="0" step="1" value="2"' in HTML
+    assert 'id="scCrossLb" type="number" min="0" step="1" value="6"' in HTML
     assert 'id="scGapAvg" type="number" min="1" step="1" value="5"' in HTML
-    assert checked('scGapUp') and checked('scRoll') and checked('scReentryLock')
+    assert checked('scGapUp') and checked('scRoll') and not checked('scReentryLock')
     assert not checked('scOneLeg') and not checked('scTickExits')   # R44: scFriFlat حذف شد
     assert '<option value="measured" selected>' in HTML
     assert '<option value="120" selected>' in HTML
@@ -659,10 +659,11 @@ def test_r37_tick_chart_and_tables_carry_basket_legs():
 
 
 def test_r38_defaults_are_the_best_measured_exits():
-    """پیش‌فرض اپ = سودده‌ترین ترکیب اندازه‌گیری‌شده: موتور فقط با قاعدهٔ ۱۰، سبد هم با قاعدهٔ ۱۰."""
+    """پیش‌فرض اپ = سودده‌ترین ترکیب اندازه‌گیری‌شده. از R50 این ترکیب «حد ضرر + هدف» است
+    (ستینگ مرجع کارفرما)، نه قاعدهٔ ۱۰ که R38 انتخاب کرده بود."""
     checked = lambda eid: 'checked' in HTML[HTML.index(f'id="{eid}"'):HTML.index(f'id="{eid}"') + 60]
-    assert checked('scExitEmaG1Sign')
-    for eid in ('scExitColour', 'scExitStop', 'scExitTarget', 'scExitClose', 'scExitEmaCross',
+    assert checked('scExitStop') and checked('scExitTarget')
+    for eid in ('scExitColour', 'scExitEmaG1Sign', 'scExitClose', 'scExitEmaCross',
                 'scExitEmaG1Flip', 'scExitEmaG2Flip', 'scExitEma1Turn', 'scExitEma2Turn'):
         assert not checked(eid), eid
     js = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 4500]
@@ -701,7 +702,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R39';" in HTML
+    assert "const PAGE_BUILD='R50';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
@@ -749,7 +750,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R39';" in HTML
+    assert "const PAGE_BUILD='R50';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
@@ -896,7 +897,7 @@ def test_tail_pair_ui_is_in_single_chart_section_with_checkbox():
     assert "زوج دم" in HTML
     assert 'id="scTailPair" type="checkbox"' in HTML
     assert 'id="scTailLotAdd"' in HTML
-    assert 'value="0.015"' in HTML
+    assert 'id="scTailLotAdd" type="number" min="0.001" max="1" step="0.001" value="0.1"' in HTML
     # پیلود اجرا آن را می‌فرستد
     assert "tail_pair:{on:Boolean(sVal('scTailPair'))" in HTML
     # نمایش در بخش نتایج موتور
