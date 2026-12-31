@@ -33,7 +33,9 @@ def test_spike_pane_has_cross_like_settings():
     assert 'id="ctDirNSpk"' in scalp  # gradient lookback points (G)
     assert 'id="gradAvgNSpk"' in scalp  # averaging points for average MA1 gradient
     assert "پنجرهٔ MA1 (میانگیرگیری)" in scalp
-    assert "فعال‌سازی موتور اسکالپ" in scalp
+    # R42: چک‌باکس «فعال‌سازی موتور اسکالپ» حذف شد؛ فعال/غیرفعال با تیک تب‌های «تکی»/«سبدی» است
+    assert "فعال‌سازی موتور اسکالپ" not in scalp
+    assert 'id="scOnSingle"' in scalp and 'id="scOnBasket"' in scalp
 
 
 def test_tick_toolbar_keeps_only_ma1_ma2_and_gradient_average_toggles():
@@ -785,3 +787,35 @@ def test_basket_table_labels_reason_and_market_gap():
     assert "bkExitName(b.reason)" in HTML
     assert "شکاف بازار" in HTML
     assert "${_faNum(_gapH)} ساعت" in HTML
+
+
+def test_hover_toggle_draws_on_chart_and_never_writes_under_it():
+    """R42: اطلاعات هاور فقط کادر شناور روی خودِ نمودار است و با تیک «هاور روی نمودار» خاموش می‌شود."""
+    assert 'id="hoverOn"' in HTML
+    assert 'id="scHoverInfo"' not in HTML          # جعبهٔ زیر نمودار حذف شد
+    assert "if(window.__hoverOn!==false && hover)" in HTML
+    assert "ctx.rect(_bx,_by,_w,_h)" in HTML       # کادر شناور روی نمودار
+    assert "window.__hoverOn" in HTML
+
+
+def test_single_and_basket_switches_are_independent():
+    """R42: تکی و سبدی مستقل‌اند؛ سبدی تنها هم کار می‌کند و «فعال‌سازی موتور» با تکی قفل نشده است."""
+    assert 'id="scEnabled"' not in HTML
+    assert "const scSingleOn=()=>" in HTML and "const scBasketOn=()=>" in HTML
+    assert "if(!scSingleOn()&&!scBasketOn())" in HTML
+    js = HTML[HTML.index("function basketPayload()"):HTML.index("function basketPayload()") + 1400]
+    assert "const on=scBasketOn()&&chk('scBkOn')" in js
+    assert "fixed_on:fixed, fixed_lot:num('scBkFixedLot',0.07)" in js
+    assert "ladder_on:chk('scBkLadOn'), ladder_step:num('scBkLadStep',1)" in js
+
+
+def test_save_and_restore_cover_every_scalp_and_basket_field():
+    """R42: ذخیره/بازیابی باید همهٔ ستینگ‌ها را ببرد و بیاورد — از جمله سبد، خروج ۱/۲، سبد ثابت/پله‌ای و تیک تب‌ها."""
+    assert "basket:(typeof api.basket==='function'?api.basket():null)" in HTML
+    assert "tabs:(typeof api.tabs==='function'?api.tabs():null)" in HTML
+    assert "scalp_basket:sc.basket,scalp_tabs:sc.tabs" in HTML
+    assert "function scApplyBasketPayload(b)" in HTML
+    assert "put('scBkExit1On',b.close_on_last_negative)" in HTML
+    assert "put('scBkExit2Guard'," in HTML
+    assert "api.applyTabs(sc.tabs||{single:sc.tab_single,basket:sc.tab_basket})" in HTML
+    assert "applyBasket:(b)=>scApplyBasketPayload(b)" in HTML
