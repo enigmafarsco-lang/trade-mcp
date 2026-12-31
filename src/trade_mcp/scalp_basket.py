@@ -307,8 +307,11 @@ def parse_basket(payload: dict[str, Any]) -> BasketOpts:
     )
 
 
-def basket_block(res: dict[str, Any], b: BasketOpts, limit: int = 600) -> dict[str, Any]:
-    """خلاصهٔ سبد + ردیف‌های سبد (برای جدول اپ). هر لایه با ورود/خروج/لات/دلار."""
+def basket_block(res: dict[str, Any], b: BasketOpts, limit: int | None = None) -> dict[str, Any]:
+    """خلاصهٔ سبد + ردیف‌های سبد (برای جدول اپ). هر لایه با ورود/خروج/لات/دلار.
+
+    limit=None یعنی همهٔ سبدها برگردند؛ جدول اپ هیچ سبدی را پنهان نمی‌کند.
+    """
     bs = res["baskets"]
     rows = []
     for x in bs[:limit]:

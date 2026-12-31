@@ -666,3 +666,24 @@ def test_r38_defaults_are_the_best_measured_exits():
     assert "exit_modes:['scExitColour'" in js
     sel = HTML[HTML.index('id="scBkExitMode"'):HTML.index('id="scBkExitMode"') + 1400]
     assert 'value="ema_grad1_sign" selected' in sel
+
+
+def test_tables_do_not_hide_rows():
+    """R39: جدول سبد و جدول معاملات هیچ ردیفی را بی‌خبر حذف نمی‌کنند."""
+    assert "slice(0,120)" not in HTML
+    assert "۱۲۰ سبد اول" not in HTML
+    assert "v.trades.slice(0,2000)" not in HTML
+    # جدول سبد: پیش‌فرض همه، و دکمهٔ «همه را نشان بده» برای اجراهای بزرگ
+    assert "_cap=_all?1e9:400" in HTML
+    assert "scBkShowAll" in HTML
+    assert "همهٔ ${_faNum(bk.total)} سبد و ${_faNum(S.legs)} لایه نشان داده شد." in HTML
+    # جدول معاملات: بدون سقف، با شمارش کامل
+    assert "const rows=v.trades.map(t=>`<tr>" in HTML
+    assert "معامله نشان داده شد.</div>" in HTML
+
+
+def test_basket_table_labels_reason_and_market_gap():
+    """R39: دلیل خروج سبد فارسی است و لایه‌های بعد از تعطیلی بازار برچسب «شکاف بازار» می‌گیرند."""
+    assert "bkExitName(b.reason)" in HTML
+    assert "شکاف بازار" in HTML
+    assert "${_faNum(_gapH)} ساعت" in HTML

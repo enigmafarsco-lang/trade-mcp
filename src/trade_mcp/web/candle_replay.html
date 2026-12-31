@@ -1265,8 +1265,8 @@ function renderPickTrades(j){
   const v=(j.variants||[]).find(x=>x.key===activeVariant)||(j.variants||[])[0];
   const el=$('pickTrades');
   if(!v||!v.trades||!v.trades.length){el.innerHTML=``;return}
-  const rows=v.trades.slice(0,2000).map(t=>`<tr><td>${utcFA(tickMode?t.entry_ts:t.candle_ts,true)}</td><td>${t.side==='buy'?'خرید':'فروش'}</td><td>${fmt(t.entry,3)}</td><td>${fmt(t.exit,3)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${t.reason==='stop'?'استاپ':t.reason==='data_end'?'پایان داده':t.reason==='line_cross'?'عبور از خط':t.reason==='gradient_flip'?'برگشت گرادیان':t.reason==='ma_flip'?'برگشت جهت MA':t.reason==='ma_grad_exit'?'افت گرادیان MA':t.reason==='ma_cross'?'تقاطع MA':t.reason==='ma_diff_exit'?'کاهش اختلاف MA':t.reason==='ma_grad_flip'?'تغییر جهت گرادیان MA1':t.reason==='ma3_ma1_cross'?'تقاطع MA3 با MA1':'بستهٔ کندل'}</td><td>${t.entry_tick_index!=null?'تیک '+(t.entry_tick_index+1):'—'}${t.entry_instant_speed!=null?' · سرعت '+fmt(t.entry_instant_speed,3):''}${t.entry_avg_speed!=null?' · متوسط '+fmt(t.entry_avg_speed,3):''}</td></tr>`).join('');
-  el.innerHTML=`<div class="table-wrap"><table><thead><tr><th>${tickMode?'زمان ورود':'شروع کندل'}</th><th>جهت</th><th>ورود</th><th>خروج</th><th>خالص</th><th>نحوهٔ خروج</th><th>تیک ورود</th></tr></thead><tbody>${rows}</tbody></table></div>${v.trades.length>2000?`<div class="empty">نمایش ۲۰۰۰ معاملهٔ اول از ${v.trades.length.toLocaleString('en')} معامله</div>`:''}`;
+  const rows=v.trades.map(t=>`<tr><td>${utcFA(tickMode?t.entry_ts:t.candle_ts,true)}</td><td>${t.side==='buy'?'خرید':'فروش'}</td><td>${fmt(t.entry,3)}</td><td>${fmt(t.exit,3)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${t.reason==='stop'?'استاپ':t.reason==='data_end'?'پایان داده':t.reason==='line_cross'?'عبور از خط':t.reason==='gradient_flip'?'برگشت گرادیان':t.reason==='ma_flip'?'برگشت جهت MA':t.reason==='ma_grad_exit'?'افت گرادیان MA':t.reason==='ma_cross'?'تقاطع MA':t.reason==='ma_diff_exit'?'کاهش اختلاف MA':t.reason==='ma_grad_flip'?'تغییر جهت گرادیان MA1':t.reason==='ma3_ma1_cross'?'تقاطع MA3 با MA1':'بستهٔ کندل'}</td><td>${t.entry_tick_index!=null?'تیک '+(t.entry_tick_index+1):'—'}${t.entry_instant_speed!=null?' · سرعت '+fmt(t.entry_instant_speed,3):''}${t.entry_avg_speed!=null?' · متوسط '+fmt(t.entry_avg_speed,3):''}</td></tr>`).join('');
+  el.innerHTML=`<div class="table-wrap"><table><thead><tr><th>${tickMode?'زمان ورود':'شروع کندل'}</th><th>جهت</th><th>ورود</th><th>خروج</th><th>خالص</th><th>نحوهٔ خروج</th><th>تیک ورود</th></tr></thead><tbody>${rows}</tbody></table></div><div class=\"empty\">همهٔ ${v.trades.length.toLocaleString('en')} معامله نشان داده شد.</div>`;
 }
 $('showAvg').onchange=drawSpeedChart;
 $('showBars').onchange=()=>{if(pickedData)drawSpeedChart()};
@@ -2438,13 +2438,16 @@ function scBkRender(bk){
     +`\nدلایل بستن سبد: ${rsn||'—'}`;
   const rows=[];
   const side=s=>s==='long'?'خرید':'فروش';
-  (bk.baskets||[]).slice(0,120).forEach((b,ix)=>{
+  const _all=!!window.__bkShowAll,_cap=_all?1e9:400;
+  (bk.baskets||[]).slice(0,_cap).forEach((b,ix)=>{
     rows.push(`<tr data-bk="${ix+1}" style="border-top:1px solid #2a3a52;cursor:pointer"><td>${_faNum(ix+1)}</td><td>${utcFAShort(b.entry_ts)}</td><td>${side(b.side)}</td>`
       +`<td>${_faNum(b.n_legs)}</td><td>${fmt(b.lots_total,2)}</td>`
       +`<td style="color:${b.usd>=0?'#37d67a':'#ff6b6b'}">${fmt(b.usd,2)}$</td><td>${fmt(b.spread_usd,2)}$</td>`
-      +`<td>${b.reason}</td><td>${_faNum(b.bars)}</td><td>${utcFAShort(b.exit_ts)}</td></tr>`);
+      +`<td>${bkExitName(b.reason)}</td><td>${_faNum(b.bars)}</td><td>${utcFAShort(b.exit_ts)}</td></tr>`);
     (b.legs||[]).forEach((lg,k)=>{
-      rows.push(`<tr style="color:#8fa4c2"><td></td><td>لایه ${_faNum(k+1)} · ${utcFAShort(lg.ts)}</td><td>${fmt(lg.lot,2)}لات</td>`
+      const _gapH=k>0?Math.round((lg.ts-(b.legs[k-1].ts||lg.ts))/3600):0;
+      rows.push(`<tr style="color:#8fa4c2"><td></td><td>لایه ${_faNum(k+1)} · ${utcFAShort(lg.ts)}`
+        +(_gapH>2?` · شکاف بازار ${_faNum(_gapH)} ساعت (کادنس بر پایهٔ کندل حفظ شده)`:'')+`</td><td>${fmt(lg.lot,2)}لات</td>`
         +`<td colspan="2">ورود ${fmt(lg.entry,2)} → خروج ${fmt(lg.exit,2)}</td>`
         +`<td style="color:${lg.usd>=0?'#37d67a':'#ff6b6b'}">${fmt(lg.usd,2)}$</td><td colspan="4">${fmt(lg.pts,2)}$ حرکت</td></tr>`);
     });
@@ -2452,7 +2455,11 @@ function scBkRender(bk){
   tbl.innerHTML=`<table style="width:100%;border-collapse:collapse"><thead><tr style="color:#9fb3d1">`
     +`<th>#</th><th>ورود</th><th>جهت</th><th>لایه</th><th>حجم</th><th>خالص</th><th>اسپرد</th><th>دلیل</th><th>کندل</th><th>خروج</th>`
     +`</tr></thead><tbody>${rows.join('')}</tbody></table>`
-    +(bk.total>120?`<div class="subtle" style="margin-top:6px">${_faNum(bk.total)} سبد — ${_faNum(120)} سبد اول نشان داده شد.</div>`:'');
+    +(_all||bk.total<=_cap
+        ? `<div class=\"subtle\" style=\"margin-top:6px\">همهٔ ${_faNum(bk.total)} سبد و ${_faNum(S.legs)} لایه نشان داده شد.</div>`
+        : `<div class=\"subtle\" style=\"margin-top:6px\">${_faNum(_cap)} سبد از ${_faNum(bk.total)} نشان داده شد (برای سرعت) — <button id=\"scBkShowAll\" style=\"cursor:pointer\">همهٔ ${_faNum(bk.total)} سبد را نشان بده</button></div>`);
+  const _sa=$('scBkShowAll');
+  if(_sa)_sa.onclick=()=>{window.__bkShowAll=true;scBkRender(bk)};
   // کلیک روی سبد → نمودار تیک روی همان سبد زوم می‌کند و لایه‌هایش دیده می‌شوند (R37)
   tbl.querySelectorAll('tbody tr[data-bk]').forEach(tr=>{
     tr.onclick=()=>{

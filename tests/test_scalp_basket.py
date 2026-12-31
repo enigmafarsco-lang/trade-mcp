@@ -264,3 +264,24 @@ def test_safety_colour_exit_closes_a_slope_basket_when_colour_flips():
                       close_on_colour=True)
     bk = sb.run_basket(bars, opts(), b, run=run)["baskets"][0]
     assert bk["reason"] == "colour" and bk["exit_index"] == 9
+
+
+def test_basket_block_returns_every_basket_by_default():
+    """R39: هیچ سبدی در پاسخ سرور پنهان نمی‌شود — limit پیش‌فرض None است."""
+    n = 14
+    bars = mk_bars([4000.0 + i for i in range(n)])
+    run = mk_run(n, signals={2: 1}, colour=[1] * 10 + [-1] * 4)
+    b = sb.BasketOpts(lots=(0.07, 0.06, 0.05), add_every=2, max_legs=4)
+    res = sb.run_basket(bars, opts(), b, run=run)
+    one = res["baskets"][0]
+    many = []
+    for k in range(650):                      # بیشتر از سقف قدیمی ۶۰۰
+        row = dict(one)
+        row["entry_ts"] = one["entry_ts"] + k * 240
+        row["exit_ts"] = one["exit_ts"] + k * 240
+        many.append(row)
+    res["baskets"] = many
+    block = sb.basket_block(res, b)
+    assert block["total"] == 650
+    assert block["shown"] == 650
+    assert len(block["baskets"]) == 650
