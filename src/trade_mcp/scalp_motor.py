@@ -1776,6 +1776,10 @@ def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
     used: set[int] = set()
     extra: list[dict[str, Any]] = []
     for pair in tp_pair.get("pairs", []):
+        # زوجی که تا پایان دادهٔ انتخاب‌شده بسته نشده، «محقق» نیست ⇒ نه لگ اصلش عوض می‌شود نه لگ زوجش
+        # حساب می‌شود (وگرنه با بریدن بازه در آخر ماه، زیانِ شناور به‌غلط در همان ماه ثبت می‌شد).
+        if pair.get("reason") == "open_end":
+            continue
         for leg in pair["legs"]:
             usd = float(leg.get("usd") or 0.0)
             if leg.get("role") == "اصل" and leg.get("trade_index") in by_index:
@@ -1824,6 +1828,10 @@ def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
     summary["net_usd"] = round(summary["net_points"] * ppu, 2)
     summary["engine_trades"] = len(rows)
     summary["tail_pair_trades"] = len(merged) - len(rows)
+    _open = [p for p in tp_pair.get("pairs", []) if p.get("reason") == "open_end"]
+    summary["tail_pairs_open"] = len(_open)
+    summary["tail_pairs_closed"] = len(tp_pair.get("pairs", [])) - len(_open)
+    summary["tail_pairs_open_usd_not_counted"] = round(sum(p.get("usd") or 0.0 for p in _open), 2)
     return {"trades": merged, "summary": summary,
             "by_hour": by_hour(merged), "by_reason": by_reason(merged), "by_side": by_side(merged),
             "report": build_report(merged, summary), "ppu": ppu}

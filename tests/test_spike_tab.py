@@ -950,3 +950,28 @@ def test_tail_pair_is_merged_into_the_main_total():
     assert '"trades": view["trades"][-5000:]' in body
     assert '_full_chart(bars, res_view, opts, tick_feat)' in body
     assert '"engine_summary": run["summary"]' in body
+
+
+def test_unclosed_tail_pairs_are_not_booked_in_the_month_total():
+    """R44d: زوجی که تا پایان داده بسته نشده، در جمع حساب نمی‌شود (نه زیانِ ساختگی آخر ماه)."""
+    from trade_mcp.scalp_motor import ScalpOpts, merge_tail_pairs
+    trades = [{"points": 1.0, "lot": 0.05, "exit": 1.0, "exit_ts": 2, "entry_ts": 1,
+               "side": "long", "entry": 0.0, "r": 0.1, "bars": 3, "hour_utc": 1, "reason": "target"}]
+    res = {"trades": trades, "leg": [0]}
+    closed = {"pairs": [{"bar": 1, "reason": "pair_profit", "usd": 50.0,
+                         "legs": [{"role": "اصل", "trade_index": 0, "lot": 0.05,
+                                   "exit": 2.0, "exit_ts": 9},
+                                  {"role": "زوج", "side": "short", "entry": 2.0, "exit": 1.0,
+                                   "entry_ts": 5, "exit_ts": 9, "lot": 0.065, "usd": 65.0}]}]}
+    opened = {"pairs": [{"bar": 1, "reason": "open_end", "usd": -900.0,
+                         "legs": [{"role": "اصل", "trade_index": 0, "lot": 0.05, "exit": 2.0, "exit_ts": 9},
+                                  {"role": "زوج", "side": "short", "entry": 2.0, "exit": 1.0,
+                                   "entry_ts": 5, "exit_ts": 9, "lot": 0.065, "usd": -900.0}]}]}
+    o = ScalpOpts(lot=0.05)
+    m_open = merge_tail_pairs(res, opened, o)
+    assert m_open["summary"]["trades"] == 1                 # لگ زوج اضافه نشد
+    assert m_open["summary"]["tail_pairs_open"] == 1
+    assert m_open["trades"][0]["points"] == 1.0              # معاملهٔ اصل دست‌نخورده
+    m_closed = merge_tail_pairs(res, closed, o)
+    assert m_closed["summary"]["trades"] == 2
+    assert m_closed["summary"]["tail_pairs_closed"] == 1
