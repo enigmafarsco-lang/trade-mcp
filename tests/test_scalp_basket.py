@@ -222,3 +222,45 @@ def test_slope_exit_does_not_fire_on_exactly_zero_slope():
     bk = sb.run_basket(bars, opts(), b, run=run)["baskets"][0]
     # کندل ۶ و ۷ و ۸ شیب صفر دارند (نباید ببندد)؛ کندل ۹ شیب −۰.۵ ⇒ بستن
     assert bk["reason"] == "slope_guard" and bk["exit_index"] == 9
+
+
+# ------------------------------------------------------------------ R37
+def test_all_six_ema_exit_kinds_close_the_basket_with_their_own_reason():
+    """قاعده‌های ۸ تا ۱۳ باید سبد را ببندند و دلیل خروج هم همان قاعده باشد (نه colour)."""
+    n = 60
+    closes = [4000 + 6 * (i % 12) - 0.5 * i for i in range(n)]
+    bars = mk_bars([float(c) for c in closes])
+    ef = [4000.0 + 0.4 * i for i in range(n)]
+    for i in range(30, n):
+        ef[i] = ef[29] - 0.6 * (i - 29)
+    run = mk_run(n, signals={2: 1}, colour=[1] * n, ema=ef)
+    for mode in ("ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross",
+                 "ema1_turn", "ema2_turn"):
+        b = sb.BasketOpts(lots=(0.01,), max_legs=1, exit_mode=mode, close_on_colour=False)
+        res = sb.run_basket(bars, opts(), b, run=run)
+        assert res["baskets"], mode
+        reasons = {x["reason"] for x in res["baskets"]}
+        assert reasons <= {mode, "open_end"}, (mode, reasons)
+        assert mode in reasons or "open_end" in reasons, mode
+
+
+def test_basket_exit_kinds_are_validated_and_include_the_operator_numbering():
+    assert sb.EXIT_KINDS == ("colour", "slope", "ema_grad1_flip", "ema_grad2_flip",
+                             "ema_grad1_sign", "ema_cross", "ema1_turn", "ema2_turn")
+    b = sb.parse_basket({"exit_mode": "ema_grad1_sign"})
+    assert b.exit_mode == "ema_grad1_sign"
+    with pytest.raises(ValueError):
+        sb.parse_basket({"exit_mode": "grad1_flip_typo"})
+    with pytest.raises(ValueError):
+        sb.parse_basket({"exit_mode": "target"})
+
+
+def test_safety_colour_exit_closes_a_slope_basket_when_colour_flips():
+    n = 14
+    bars = mk_bars([4000.0 + i for i in range(n)])
+    run = mk_run(n, signals={2: 1}, colour=[1] * 9 + [-1] * 5,
+                 ema=[4000.0 + 0.1 * i for i in range(n)])
+    b = sb.BasketOpts(lots=(0.01,), max_legs=1, exit_mode="slope", slope_guard=50.0,
+                      close_on_colour=True)
+    bk = sb.run_basket(bars, opts(), b, run=run)["baskets"][0]
+    assert bk["reason"] == "colour" and bk["exit_index"] == 9

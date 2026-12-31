@@ -624,3 +624,31 @@ def test_r36_default_basket_is_mode_two_with_guard_one_dollar():
     assert "checked" not in avg
     src = HTML[HTML.index('id="scBkSrc"'):HTML.index('id="scBkSrc"') + 200]
     assert 'value="ema10"' in src and 'value="ema10" selected' in src
+
+
+def test_r37_basket_exit_select_offers_the_operators_own_eight_modes():
+    """نوع اتمام سبد باید هر هشت گزینه را با شماره‌های خودِ اپراتور داشته باشد."""
+    sel = HTML[HTML.index('id="scBkExitMode"'):HTML.index('id="scBkExitMode"') + 1400]
+    for v in ("colour", "slope", "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign",
+              "ema_cross", "ema1_turn", "ema2_turn"):
+        assert f'value="{v}"' in sel, v
+    for num in ("۸ ·", "۹ ·", "۱۰ ·", "۱۱ ·", "۱۲ ·", "۱۳ ·"):
+        assert num in sel, num
+    assert 'value="slope" selected' in sel
+
+
+def test_r37_trades_are_drawn_on_the_candle_chart():
+    """چارت کندلی در حالت اسکالپ باید خودش معامله‌ها و لایه‌های نردبان را بکشد."""
+    assert "function scTradeMarks(x,y,s,n,L,T,pw,ph)" in HTML
+    assert "scTradeMarks(x,y,s,n,L,T,pw,ph);" in HTML, "باید از داخل scalpOverlay صدا زده شود"
+    assert "for(const lg of legs){" in HTML and "if(t.basket)continue;" in HTML
+
+
+def test_r37_tick_chart_and_tables_carry_basket_legs():
+    """نمودار تیک، نوار مینی و جدول‌ها هم لایه‌های سبد را نشان می‌دهند."""
+    assert "chartTrades=chartTrades.concat(extra);" in HTML
+    assert "window.__basketMarks=BK.baskets.map" in HTML
+    assert "(window.__basketMarks||[]).forEach" in HTML, "نوار مینی: علامت سبدها"
+    assert "for(const row of rows){const t=row.trade" in HTML or "renderMotorTradeTable" in HTML
+    # جدول سبد هر لایه را با حجم و سود همان لایه نشان می‌دهد
+    assert "(b.legs||[]).forEach((lg,k)=>{" in HTML

@@ -25,6 +25,9 @@ from trade_mcp import scalp_motor as sm
 
 # نردبان پیش‌فرض: ۰.۰۷ تا ۰.۰۱ و بعد از آن تا بی‌نهایت ۰.۰۱
 LADDER = (0.07, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01)
+# نوع اتمام سبد: برگشت رنگ، شیب EMA با گارد، و شش قاعدهٔ ۸ تا ۱۳ که در موتور تک‌کندلی هم هست
+EXIT_KINDS = ("colour", "slope", "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign",
+              "ema_cross", "ema1_turn", "ema2_turn")
 
 
 @dataclass(frozen=True)
@@ -33,7 +36,8 @@ class BasketOpts:
     add_every: int = 2                 # هر چند کندل یک لایهٔ تازه
     max_legs: int = 0                  # ۰ = بدون سقف لایه
     contract_size: float = 100.0       # اونس در هر لات (XAU)
-    exit_mode: str = "colour"          # colour | slope
+    # colour | slope | ema_grad1_flip | ema_grad2_flip | ema_grad1_sign | ema_cross | ema1_turn | ema2_turn
+    exit_mode: str = "colour"
     close_on_colour: bool = True       # در حالت slope هم اگر رنگ برگشت ببندد (پیش‌فرض روشن)
     slope_guard: float = 0.0           # گارد شیب ($ حرکت در هر کندل)؛ ۰ = هر برگشتی کافی است
     slope_src: str = "ema10"           # ema10 | ema20
@@ -81,6 +85,12 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
 
     slope_src = ef if b.slope_src == "ema10" else es
     k = max(1, b.slope_bars)
+    # آرایه‌های گرادیان متوسط، فقط اگر حالت خروج به آن‌ها نیاز داشته باشد (مثل موتور اصلی)
+    need_grad = b.exit_mode in ("ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign")
+    g1 = sm.gradient(ef, max(1, o.grad_n)) if need_grad else [None] * n
+    g2 = sm.gradient(es, max(1, o.grad_n)) if need_grad else [None] * n
+    a1 = sm.rolling(g1, max(1, o.grad_avg_n), "avg") if need_grad else [None] * n
+    a2 = sm.rolling(g2, max(1, o.grad_avg_n), "avg") if need_grad else [None] * n
     guard = abs(b.slope_guard)
 
     leg_of = [0] * n
@@ -139,17 +149,31 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
                 if (side > 0 and ref <= anchor - risk) or (side < 0 and ref >= anchor + risk):
                     exit_reason, close_bar = "stop", j
                     break
-            # ---- ۲) خروج اصلی: برگشت رنگ (EMA10 از طرف معامله رد شود)
-            if b.close_on_colour and colour[j] == -side:
-                exit_reason, close_bar = "colour", j
-                break
-            # ---- ۳) خروج با گارد شیب (حالت دوم)
-            if b.slope_guard >= 0 and (b.exit_mode == "slope" or b.slope_guard > 0):
+            # ---- ۲) خروج اصلی: نوعِ انتخاب‌شدهٔ کاربر (برگشت رنگ یا هر یک از قاعده‌های ۸ تا ۱۳)
+            if b.exit_mode == "slope":
                 if j >= k and slope_src[j] is not None and slope_src[j - k] is not None:
                     slope = slope_src[j] - slope_src[j - k]
                     if slope * side < -guard:      # شیب صفر بستن نیست
                         exit_reason, close_bar = "slope_guard", j
                         break
+            elif b.exit_mode == "colour":
+                if b.close_on_colour and colour[j] == -side:
+                    exit_reason, close_bar = "colour", j
+                    break
+            else:
+                # همان موتور خروجِ معاملهٔ تک‌کندلی، فقط برای «سبد»: برگشت شیب گرادیان متوسط
+                # EMA10/EMA20، تغییر علامت گرادیان متوسط، تقاطع EMA10/EMA20، تغییر جهت خط
+                # EMA10/EMA20 — با همان تابع exit_reason موتور تا معنی دقیقاً یکی باشد.
+                why = sm.exit_reason((b.exit_mode,), side, colour[j], ef[j], es[j], ref,
+                                     a1, a2, j, efs=ef, ess=es, atr=atr[j],
+                                     colour_min_atr=o.colour_min_atr)
+                if why:
+                    exit_reason, close_bar = (why[:-5] if why.endswith("_exit") else why), j
+                    break
+            # ---- ۳) اگر با نوع اصلی پیدا نشد، برگشت رنگ به‌عنوان تورِ ایمنی (پیش‌فرض روشن)
+            if b.exit_mode != "colour" and b.close_on_colour and colour[j] == -side:
+                exit_reason, close_bar = "colour", j
+                break
             # ---- ۴) قاعده‌های قدیمی (پیش‌فرض خاموش)
             if b.close_on_avg_drop and len(legs) >= 2 and j > ent + max(1, b.avg_window):
                 if prev_avg is not None and avg < prev_avg - 1e-9:
@@ -260,8 +284,8 @@ def parse_basket(payload: dict[str, Any]) -> BasketOpts:
     if src not in ("ema10", "ema20"):
         raise ValueError("slope_src must be ema10 or ema20")
     mode = str(payload.get("exit_mode", "colour"))
-    if mode not in ("colour", "slope"):
-        raise ValueError("exit_mode must be colour or slope")
+    if mode not in EXIT_KINDS:
+        raise ValueError(f"exit_mode must be one of {', '.join(EXIT_KINDS)}")
     return BasketOpts(
         lots=tuple(lots),
         add_every=int(_f(payload, "add_every", 2, 1, 100)),

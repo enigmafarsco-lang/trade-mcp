@@ -771,7 +771,8 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
     gap_smooth: list[float | None] = rolling(gap, max(1, o.gap_avg_bars), "avg")
     modes = exit_modes_of(o)
     # «نمودار گرادیان متوسط MA1/MA2»: گرادیان EMA (دلار بر کندل) و میانگین متحرک همان گرادیان
-    need_grad = bool({"grad1_flip", "grad1_sign", "grad2_flip"} & set(modes))
+    need_grad = bool({"grad1_flip", "grad1_sign", "grad2_flip",
+                      "ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign"} & set(modes))
     g1 = gradient(ef, max(1, o.grad_n)) if need_grad else [None] * n
     g2 = gradient(es, max(1, o.grad_n)) if need_grad else [None] * n
     a1 = rolling(g1, max(1, o.grad_avg_n), "avg") if need_grad else [None] * n

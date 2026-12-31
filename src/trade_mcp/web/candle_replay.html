@@ -196,7 +196,7 @@ body.scalp-mode #status{display:none!important}
           </div>
           <label class="field"><span>نردبان حجم لایه‌ها (لات، با کاما) — آخرین پله تا بی‌نهایت تکرار می‌شود</span><input id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"></label>
           <div class="field-pair"><span>هر چند کندل یک لایهٔ تازه (بدون پیش‌شرط)</span><input id="scBkAddEvery" type="number" min="1" max="100" step="1" value="2"><span>سقف لایه‌ها — ۰ = بدون سقف</span><input id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"></div>
-          <div class="field-pair"><span>نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour">۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope" selected>۲ · تغییر شیب EMA با گارد</option></select><span>قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto"></div>
+          <div class="field-pair"><span>نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour">۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope" selected>۲ · تغییر شیب EMA با گارد</option><option value="ema_grad1_flip">۸ · برگشت شیب گرادیان متوسط EMA10</option><option value="ema_grad2_flip">۹ · برگشت شیب گرادیان متوسط EMA20</option><option value="ema_grad1_sign">۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</option><option value="ema_cross">۱۱ · تقاطع EMA10 و EMA20</option><option value="ema1_turn">۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف)</option><option value="ema2_turn">۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف)</option></select><span>قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto"></div>
           <div class="field-pair"><span>راه‌کار ۱ — آخرین لایه اگر بعد از این کندل منفی ماند: همه بسته شود</span><input id="scBkLastNegBars" type="number" min="0" max="50" step="1" value="0"></div>
           <label class="field"><span>راه‌کار ۲ — گارد شیب ($ در هر کندل؛ ۰ = خاموش)</span><input id="scBkGuard" type="number" min="0" max="100" step="0.05" value="1"></label>
           <div class="field-pair"><span>منبع شیب</span><select id="scBkSrc"><option value="ema10" selected>EMA10</option><option value="ema20">EMA20</option></select><span>شیب روی چند کندل</span><input id="scBkSlopeBars" type="number" min="1" max="50" step="1" value="1"></div>
@@ -1080,6 +1080,9 @@ function drawTickChart(ind){
   }
   if(!ind&&$('paneInds')&&$('paneInds').classList.contains('active'))drawTickChart(true);
 }
+
+// نمودار تیک خودش همهٔ chartTrades را می‌کشد (بلوک «نشانگر معامله»)؛
+// لایه‌های سبد هم چون به chartTrades اضافه می‌شوند همان‌جا دیده می‌شوند (R37).
 function drawSpeedChart(){
   const cv=$('speedChart');const {x,w,h}=subChartSetup(cv);x.clearRect(0,0,w,h);
   const q=pickQuotes;const speeds=[];
@@ -1969,6 +1972,8 @@ function draw(){const W=canvas.clientWidth,H=canvas.clientHeight;ctx.clearRect(0
   for(let i=0;i<chartTrades.length;i++){const ti=barIndexFor(chartTrades[i].candle_ts);if(ti<0)continue;
     ctx.fillStyle=i===selectedTrade?'#f5c451':(chartTrades[i].net_usd>=0?'#27d5a0':'#ff667f');
     ctx.fillRect(bx(ti)-(i===selectedTrade?2:1),by0+1,i===selectedTrade?4:2,bandH-2)}
+  (window.__basketMarks||[]).forEach(b=>{const ti=barIndexFor(b.entry_ts);if(ti<0)return;
+    ctx.fillStyle=b.usd>=0?'#f5c451':'#ff667f';ctx.fillRect(bx(ti)-1,by0+1,3,bandH-2)})
   ctx.strokeStyle='#25344e';ctx.strokeRect(L,by0,pw,bandH);miniGeom={y0:by0,y1:by1,L,pw}}
 if(hiLight){const bi=barIndexFor(hiLight.ts);if(bi>=s&&bi<s+n){const hx=x(bi),hw=Math.max(4,pw/n*.92);ctx.fillStyle='rgba(245,196,81,.25)';ctx.fillRect(hx-hw/2,T,hw,H-T-B);ctx.strokeStyle='#f5c451';ctx.lineWidth=2;ctx.strokeRect(hx-hw/2,T,hw,H-T-B);ctx.lineWidth=1}}if(historySeams&&historySeams.length){ctx.strokeStyle='#ff2d3d';ctx.lineWidth=1.6;for(const sm of historySeams){const bi=barIndexFor(sm.ts);if(bi>=s&&bi<s+n){const xx=x(bi);ctx.beginPath();ctx.moveTo(xx,T);ctx.lineTo(xx,H-B);ctx.stroke()}}ctx.lineWidth=1}const placedPills=[];const visTr=[];for(let i=0;i<chartTrades.length;i++){const idx=barIndexFor(chartTrades[i].candle_ts);if(idx>=s&&idx<s+n)visTr.push(i)}const dense=visTr.length>32;for(const i of visTr){const t=chartTrades[i],idx=barIndexFor(t.candle_ts);if(dense&&i!==selectedTrade){ctx.fillStyle=t.side==='buy'?'#22c55e':'#ef4444';ctx.beginPath();ctx.arc(xForTime(t.entry_ts,idx,L,s,n,pw),y(t.entry),2,0,Math.PI*2);ctx.fill();continue}const entryX=xForTime(t.entry_ts,idx,L,s,n,pw),exitX=xForTime(t.exit_ts,idx,L,s,n,pw),entryY=y(t.entry),exitY=y(t.exit),col=t.net_usd>=0?'#27d5a0':'#ff667f';ctx.save();ctx.strokeStyle=col;ctx.lineWidth=i===selectedTrade?2.4:1.4;ctx.setLineDash([4,3]);ctx.beginPath();ctx.moveTo(entryX,entryY);ctx.lineTo(exitX,exitY);ctx.stroke();ctx.setLineDash([]);{const _ml=t._motor||t.motor||t.stream||'';if(_ml){const _mx=(entryX+exitX)/2,_my=(entryY+exitY)/2-6;ctx.font='bold 9px Tahoma';const _mw=ctx.measureText(_ml).width+6;ctx.fillStyle='#0c1425cc';ctx.fillRect(_mx-_mw/2,_my-9,_mw,12);ctx.fillStyle='#f5d98f';ctx.fillText(_ml,_mx-_mw/2+3,_my+1)}}ctx.fillStyle=col;ctx.beginPath();ctx.arc(entryX,entryY,i===selectedTrade?5:3.5,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(exitX,exitY,i===selectedTrade?5:3.5,0,Math.PI*2);ctx.stroke();ctx.strokeStyle='#f5c451';ctx.setLineDash([2,2]);ctx.beginPath();ctx.moveTo(entryX,y(t.stop));ctx.lineTo(exitX,y(t.stop));ctx.stroke();ctx.setLineDash([]);ctx.font='bold 9px ui-monospace,monospace';ctx.fillStyle='#eaf1ff';ctx.direction='ltr';ctx.fillText('IN',Math.max(L,entryX-6),Math.max(T+10,entryY-8));ctx.fillText('OUT',Math.max(L,exitX-10),Math.min(H-B-2,exitY+13));const pnl=money(t.net_usd),labelW=ctx.measureText(pnl).width+8,labelX=Math.max(L,Math.min(W-R-labelW,exitX+5));let labelY=Math.max(T+2,Math.min(H-B-17,exitY-20));for(const off of[0,18,36,54,-18,-36,-54]){const yy=Math.max(T+2,Math.min(H-B-17,exitY-20+off));if(!placedPills.some(b=>labelX<b.x+b.w&&labelX+labelW>b.x&&yy<b.y+b.h&&yy+16>b.y)){labelY=yy;break}}placedPills.push({x:labelX,y:labelY,w:labelW,h:16});ctx.fillStyle=t.net_usd>=0?'#12372f':'#401f2b';ctx.fillRect(labelX,labelY,labelW,16);ctx.fillStyle=col;ctx.font='bold 10px ui-monospace,monospace';ctx.fillText(pnl,labelX+4,labelY+11);ctx.restore()}
   if(selectedChildTrade>=0&&childTrades&&childTrades[selectedChildTrade]){
@@ -2413,6 +2418,11 @@ function basketPayload(){
           one_per_leg:false};
 }
 // خلاصه + جدول سبد: هر ردیف یک سبد، و لایه‌های همان سبد زیرش
+const BK_EXIT_NAMES={colour:'۱ · برگشت رنگ',slope:'۲ · تغییر شیب EMA با گارد',
+  ema_grad1_flip:'۸ · برگشت شیب گرادیان متوسط EMA10',ema_grad2_flip:'۹ · برگشت شیب گرادیان متوسط EMA20',
+  ema_grad1_sign:'۱۰ · تغییر علامت گرادیان متوسط EMA10',ema_cross:'۱۱ · تقاطع EMA10/EMA20',
+  ema1_turn:'۱۲ · تغییر جهت خط EMA10',ema2_turn:'۱۳ · تغییر جهت خط EMA20'};
+function bkExitName(m){return BK_EXIT_NAMES[m]||m||'—'}
 function scBkRender(bk){
   const out=$sc('scBkSummary'), tbl=$sc('scBkTable');
   if(!out||!tbl)return;
@@ -2420,8 +2430,8 @@ function scBkRender(bk){
   const S=bk.summary,O=bk.opts||{};
   const rsn=Object.entries(S.by_reason||{}).map(([k,v])=>`${k}:${_faNum(v)}`).join(' · ');
   out.innerHTML=`<b>سبد — نردبان ${O.lots} لات · هر ${_faNum(O.add_every)} کندل · سقف ${_faNum(O.max_legs)} لایه`
-    +` · نوع اتمام: ${O.exit_mode==='slope'?'شیب EMA با گارد':'برگشت رنگ'}`
-    +` · گارد شیب ${fmt(O.slope_guard,2)}$ روی ${O.slope_src} (هر ${_faNum(O.slope_bars)} کندل)</b>`
+    +` · نوع اتمام: ${bkExitName(O.exit_mode)}`
+    +`${O.exit_mode==='slope'?` · گارد شیب ${fmt(O.slope_guard,2)}$ روی ${O.slope_src} (هر ${_faNum(O.slope_bars)} کندل)`:''}</b>`
     +`\nسبدها ${_faNum(S.baskets)} · لایه‌ها ${_faNum(S.legs)} (میانگین ${fmt(S.avg_legs,2)} لایه · حجم میانگین ${fmt(S.lots_total_avg,3)} لات)`
     +`\n<b style="color:${S.net_usd>=0?'#37d67a':'#ff6b6b'}">خالص ${fmt(S.net_usd,2)}$</b> = سود قیمتی ${fmt(S.gross_usd,2)}$ − اسپرد ${fmt(S.spread_usd,2)}$`
     +` · برد ${_faNum(S.wins)} / باخت ${_faNum(S.losses)} · PF ${fmt(S.pf,2)} · میانگین ${fmt(S.avg_usd,2)}$ · ${fmt(S.avg_bars,1)} کندل`
@@ -2429,7 +2439,7 @@ function scBkRender(bk){
   const rows=[];
   const side=s=>s==='long'?'خرید':'فروش';
   (bk.baskets||[]).slice(0,120).forEach((b,ix)=>{
-    rows.push(`<tr style="border-top:1px solid #2a3a52"><td>${_faNum(ix+1)}</td><td>${utcFAShort(b.entry_ts)}</td><td>${side(b.side)}</td>`
+    rows.push(`<tr data-bk="${ix+1}" style="border-top:1px solid #2a3a52;cursor:pointer"><td>${_faNum(ix+1)}</td><td>${utcFAShort(b.entry_ts)}</td><td>${side(b.side)}</td>`
       +`<td>${_faNum(b.n_legs)}</td><td>${fmt(b.lots_total,2)}</td>`
       +`<td style="color:${b.usd>=0?'#37d67a':'#ff6b6b'}">${fmt(b.usd,2)}$</td><td>${fmt(b.spread_usd,2)}$</td>`
       +`<td>${b.reason}</td><td>${_faNum(b.bars)}</td><td>${utcFAShort(b.exit_ts)}</td></tr>`);
@@ -2443,6 +2453,15 @@ function scBkRender(bk){
     +`<th>#</th><th>ورود</th><th>جهت</th><th>لایه</th><th>حجم</th><th>خالص</th><th>اسپرد</th><th>دلیل</th><th>کندل</th><th>خروج</th>`
     +`</tr></thead><tbody>${rows.join('')}</tbody></table>`
     +(bk.total>120?`<div class="subtle" style="margin-top:6px">${_faNum(bk.total)} سبد — ${_faNum(120)} سبد اول نشان داده شد.</div>`:'');
+  // کلیک روی سبد → نمودار تیک روی همان سبد زوم می‌کند و لایه‌هایش دیده می‌شوند (R37)
+  tbl.querySelectorAll('tbody tr[data-bk]').forEach(tr=>{
+    tr.onclick=()=>{
+      const no=Number(tr.dataset.bk);
+      const k=(chartTrades||[]).findIndex(t=>t.basket&&t.basket_no===no);
+      if(k>=0&&typeof selectTrade==='function'){selectTrade(k);}
+      else if(typeof drawTickChart==='function'){try{drawTickChart()}catch(e){}}
+    };
+  });
 }
 window.scalpApi={on:()=>scalpOn(),payload:()=>settingsPayload(),
                  basket:()=>basketPayload(),
@@ -2649,6 +2668,28 @@ function scalpToCandleChart(d,opt){
   $('selectRange').disabled=!chartBars.length;$('pickCandle').disabled=!chartBars.length;
   barIndexByTs=new Map(chartBars.map((c,i)=>[c[0],i]));
   chartTrades=C.trades;
+  // لایه‌های سبد هم روی همین چارت کندلی و در همین فهرست معامله‌ها می‌آیند (R37)
+  try{
+    window.__basketLegs=[];window.__basketMarks=[];
+    const BK=d.basket;
+    if(BK&&BK.baskets&&BK.baskets.length){
+      const extra=[];
+      BK.baskets.forEach((b,bi)=>{
+        (b.legs||[]).forEach((lg,k)=>{
+          const leg={candle_ts:lg.ts,entry_ts:lg.ts,exit_ts:b.exit_ts,entry:lg.entry,exit:lg.exit,
+            stop:lg.exit,side:b.side==='long'?'buy':'sell',net_usd:lg.usd,reason:'basket',
+            basket:1,basket_no:bi+1,leg_no:k+1,lot:lg.lot,
+            _motor:(Number(lg.lot)||0).toFixed(2)+'L'};
+          extra.push(leg);window.__basketLegs.push(leg);
+        });
+      });
+      chartTrades=chartTrades.concat(extra);
+      window.__basketMarks=BK.baskets.map((b,bi)=>{const lg=b.legs||[];
+        return {entry_ts:b.entry_ts,exit_ts:b.exit_ts,side:b.side,usd:b.usd,n:b.n_legs,
+          lot:b.lots_total,no:bi+1,reason:b.reason,
+          entry:lg.length?lg[0].entry:null,exit_px:lg.length?lg[lg.length-1].exit:null};});
+    }
+  }catch(e){}
   childTrades=[];
   selectedTrade=SC.sel;
   if(jump||!sameSeries||!Number.isFinite(view.count)||!view.count){view.start=d.window.start;view.count=d.window.count}
@@ -2716,7 +2757,70 @@ function scalpOverlay(){
   if($sc('tkMa1Show')&&$sc('tkMa1Show').checked)stepDash(C.tick_ma1,'#a855f7');
   if($sc('tkMa2Show')&&$sc('tkMa2Show').checked)stepDash(C.tick_ma2,'#14b8a6');
   ctx.restore();
+  scTradeMarks(x,y,s,n,L,T,pw,ph);
 }
+
+// ---- نشانگر معامله‌ها و لایه‌های نردبان روی چارت کندلی (R37)
+function scTradeMarks(x,y,s,n,L,T,pw,ph){
+  const legs=window.__basketLegs||[],bms=window.__basketMarks||[];
+  const trades=(chartTrades||[]).filter(t=>!t.basket);  // فقط برای شمارش
+  const inView=i=>i>=s&&i<s+n;
+  const nLegsInView=legs.reduce((k,lg)=>{const i=barIndexFor(lg.entry_ts);return k+(inView(i)?1:0)},0);
+  ctx.save();ctx.beginPath();ctx.rect(L,T,pw,ph);ctx.clip();
+  // ۱) لایه‌های نردبان: نقطهٔ ورود هر لایه (اندازه بر اساس حجم) و دایرهٔ خروجِ مشترک
+  if(legs.length){
+    if(nLegsInView<=400){
+      for(const lg of legs){
+        const i=barIndexFor(lg.entry_ts);if(!inView(i))continue;
+        const px=x(i),py=y(lg.entry),r=Math.max(1.5,Math.min(3.4,1.0+lg.lot*22));
+        ctx.fillStyle=lg.lot>=0.065?'#f5c451':'#7dd3fc';
+        ctx.beginPath();ctx.arc(px,py,r,0,Math.PI*2);ctx.fill();
+      }
+    }
+    for(const b of bms){
+      const i0=barIndexFor(b.entry_ts),i1=barIndexFor(b.exit_ts);
+      if(!inView(i0)&&!inView(i1))continue;
+      const col=b.usd>=0?'#27d5a0':'#ff667f';
+      if(b.entry!=null&&b.exit_px!=null){
+        const x0=x(Math.max(s,Math.min(s+n-1,i0))),x1=x(Math.max(s,Math.min(s+n-1,i1)));
+        ctx.strokeStyle=col;ctx.lineWidth=1.2;ctx.setLineDash([4,3]);
+        ctx.beginPath();ctx.moveTo(x0,y(b.entry));ctx.lineTo(x1,y(b.exit_px));ctx.stroke();ctx.setLineDash([]);
+        ctx.fillStyle='#f5c451';ctx.beginPath();ctx.arc(x0,y(b.entry),3.2,0,Math.PI*2);ctx.fill();
+      }
+      if(inView(i1)){
+        const ex=x(i1),ey=(b.exit_px!=null?y(b.exit_px):y(0));
+        ctx.fillStyle=col;ctx.beginPath();ctx.arc(ex,ey,4,0,Math.PI*2);ctx.fill();
+        ctx.font='10px ui-monospace,monospace';ctx.textAlign='center';ctx.direction='ltr';ctx.fillStyle=col;
+        ctx.fillText((b.usd>=0?'+':'')+fmt(b.usd,2),ex,ey-7);ctx.direction='inherit';
+      }
+    }
+  }
+  // ۲) معامله‌های موتور: فلش ورود + نقطهٔ خروج + سود خالص
+  const all=chartTrades||[];
+  for(let k=0;k<all.length;k++){
+    const t=all[k];if(t.basket)continue;
+    const i0=barIndexFor(t.candle_ts!=null?t.candle_ts:t.entry_ts),i1=barIndexFor(t.exit_ts);
+    if(!inView(i0)&&!inView(i1))continue;
+    const sideCol=t.side==='buy'?'#22c55e':'#ef4444',pnlCol=t.net_usd>=0?'#22c55e':'#ef4444';
+    if(inView(i0)){const px=x(i0),py=y(t.entry);
+      ctx.strokeStyle=pnlCol;ctx.lineWidth=1.1;ctx.setLineDash([4,3]);ctx.beginPath();
+      ctx.moveTo(px,py);ctx.lineTo(x(Math.max(i0,Math.min(s+n-1,i1))),y(t.exit));ctx.stroke();ctx.setLineDash([]);
+      ctx.fillStyle=sideCol;ctx.beginPath();
+      if(t.side==='buy'){ctx.moveTo(px,py+3);ctx.lineTo(px-4,py+11);ctx.lineTo(px+4,py+11)}
+      else{ctx.moveTo(px,py-3);ctx.lineTo(px-4,py-11);ctx.lineTo(px+4,py-11)}
+      ctx.closePath();ctx.fill();}
+    if(inView(i1)){ctx.fillStyle=pnlCol;ctx.beginPath();ctx.arc(x(i1),y(t.exit),2.6,0,Math.PI*2);ctx.fill();
+      if(selectedTrade===k){ctx.font='bold 10px ui-monospace,monospace';ctx.textAlign='center';ctx.direction='ltr';
+        ctx.fillText((t.net_usd>=0?'+':'')+fmt(t.net_usd,2),x(i1),y(t.exit)-8);ctx.direction='inherit';}}
+  }
+  ctx.restore();
+  if(legs.length||trades.length){
+    ctx.save();ctx.font='10px Tahoma';ctx.textAlign='left';ctx.fillStyle='#9fb3d1';
+    ctx.fillText(`معامله ${trades.length} · لایه‌های سبد ${legs.length}${bms.length?' در '+bms.length+' سبد':''}`,L+6,T+ph-4);
+    ctx.restore();
+  }
+}
+
 // هاور روی نمودار کندلی در حالت اسکالپ: اختلاف EMA قرمز و آبی همان کندل زیر خط چین
 const EXIT_FA=k=>({colour:'برگشت رنگ',close:'بسته‌شدن کندل از EMA20',stop:'حد ضرر',target:'هدف',
   ema_cross:'تقاطع EMA10/EMA20',ema_grad1_flip:'برگشت شیب گرادیان متوسط EMA10',

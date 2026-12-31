@@ -1336,3 +1336,36 @@ def test_three_dollar_target_needs_three_times_less_price_move_with_a_bigger_lot
             assert abs(t["exit"] - 101.0) < 1e-9 and abs(t["net_usd"] - 3.0) < 1e-9
         else:
             assert t is None      # با ۰.۰۱ لات هدف ۳$ نیاز به ۳ دلار حرکت دارد و نمیرسد
+
+
+def test_r37_ema_gradient_exit_modes_are_not_dead():
+    """باگ need_grad: با نام‌های تازهٔ EMA، گرادیان متوسط (a1/a2) ساخته نمی‌شد و
+    قاعده‌های ۸/۹/۱۰ هرگز خروج نمی‌دادند. حالا هر سه باید در اجرای واقعی خروج بدهند."""
+    bars = _walk(41, n=3000)
+    for mode in ("ema_grad1_flip", "ema_grad2_flip", "ema_grad1_sign", "ema_cross",
+                 "ema1_turn", "ema2_turn"):
+        o = sm.ScalpOpts(seconds=120, gap_atr=0.0, gap_abs=0.0, min_gap_atr=0.0, min_gap_abs=0.0,
+                         tangle_atr=0.0, block_rollover=False, one_per_leg=False, exit_modes=(mode,))
+        r = sm.run_scalp(bars, o)
+        reasons = [t["reason"] for t in r["trades"]]
+        assert reasons, mode
+        assert any(x.startswith(mode) for x in reasons), (mode, set(reasons))
+
+
+def test_r37_ema_exit_modes_fire_on_planted_gradient():
+    """قاعده‌های ۸ تا ۱۳ روی آرایه‌های دستی: بدل‌شدن علامت/جهت باید خروج بدهد."""
+    a1 = [1.0, 1.0, -0.5, -0.5]
+    a2 = [1.0, 1.0, -0.5, -0.5]
+    efs = [1.0, 1.0, -0.5, -0.5]
+    ess = [1.0, 1.0, -0.5, -0.5]
+    kw = dict(side=1, colour=1, ef=10.0, es=9.0, close=11.0, a1=a1, a2=a2, i=2,
+              efs=efs, ess=ess)
+    for mode, want in (("ema_grad1_flip", "ema_grad1_flip_exit"),
+                       ("ema_grad2_flip", "ema_grad2_flip_exit"),
+                       ("ema_grad1_sign", "ema_grad1_sign_exit"),
+                       ("ema1_turn", "ema1_turn_exit"),
+                       ("ema2_turn", "ema2_turn_exit")):
+        got = sm.exit_reason((mode,), **kw)
+        assert got == want, (mode, got)
+    # تقاطع EMA: خط تند زیر خط کند (سمت خرید) = قطع‌شدن
+    assert sm.exit_reason(("ema_cross",), **{**kw, "ef": 9.0, "es": 10.0}) == "ema_cross_exit"
