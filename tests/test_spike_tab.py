@@ -922,7 +922,7 @@ def test_results_are_money_first_not_points():
     """R44 (دستور کارفرما): سود خالص دلاری در نوار/کارت‌ها/جدول‌ها، نه «امتیاز»."""
     assert "function usdNum(" in HTML and "function usdTxt(" in HTML and "function scPPU(" in HTML
     assert "['خالص ($)'" in HTML                          # کارت اصلی
-    assert "'سود ($)','امتیاز','R'" in HTML               # ستون‌های جدول معاملات (SC_TRADE_HEAD)
+    assert "'سود ($)','امتیاز (معادل لات پایه)','R'" in HTML   # ستون‌های جدول معاملات (SC_TRADE_HEAD)
     assert "'خالص ($)'" in HTML and "pn(usdNum(h.net_points))" in HTML     # جدول ساعت
     assert "pn(usdNum(r.net_points))" in HTML             # جدول دلیل/سمت
 

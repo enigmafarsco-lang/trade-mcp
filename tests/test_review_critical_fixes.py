@@ -89,8 +89,9 @@ def test_cache_keys_carry_a_tick_fingerprint_not_only_id():
     from trade_mcp import scalp_motor as sm
     from trade_mcp.candle_replay import Tick
     ticks = [Tick(ts=1_800_000_000 + i, bid=4000 + i * 0.1, ask=4000.25 + i * 0.1) for i in range(10)]
-    assert sm._ticks_fingerprint(ticks) == (10, 1_800_000_000.0, 1_800_000_009.0)
-    assert sm._ticks_fingerprint([]) == (0, 0.0, 0.0)
+    fp = sm._ticks_fingerprint(ticks)
+    assert fp[0] == 10 and fp[1] == 1_800_000_000.0 and fp[2] == 1_800_000_009.0
+    assert sm._ticks_fingerprint([])[0] == 0
     cache: dict = {}
     sm.run_payload(_ticks(), _payload(seconds=120), cache)
     assert all(len(k) >= 3 and k[0] in ("bars", "tickfeat", "run") for k in cache)

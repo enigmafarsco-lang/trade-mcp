@@ -266,6 +266,25 @@ def _f(payload: dict[str, Any], key: str, default: float, lo: float, hi: float) 
     return v
 
 
+def _flag(payload: dict, name: str, default: bool) -> bool:
+    """فلگ بولی از JSON: رشتهٔ "false"/"0"/"no"/"off" نباید True شود."""
+    if name not in payload:
+        return default
+    v = payload[name]
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return bool(v)
+    if isinstance(v, str):
+        t = v.strip().lower()
+        if t in ("false", "0", "no", "off", ""):
+            return False
+        if t in ("true", "1", "yes", "on"):
+            return True
+        raise ValueError(f"{name} must be a boolean")
+    return bool(v)
+
+
 def parse_basket(payload: dict[str, Any]) -> BasketOpts:
     """تنظیمات سبد از بدنهٔ درخواست اپ (با اعتبارسنجی، مثل parse_opts موتور)."""
     lots_raw = payload.get("lots", ",".join(f"{x:g}" for x in LADDER))
@@ -292,18 +311,18 @@ def parse_basket(payload: dict[str, Any]) -> BasketOpts:
         max_legs=int(_f(payload, "max_legs", 0, 0, 500)),
         contract_size=_f(payload, "contract_size", 100.0, 1.0, 10000.0),
         exit_mode=mode,
-        close_on_colour=bool(payload.get("close_on_colour", True)),
+        close_on_colour=_flag(payload, "close_on_colour", True),
         slope_guard=_f(payload, "slope_guard", 0.0, 0.0, 100.0),
         slope_src=src,
         slope_bars=int(_f(payload, "slope_bars", 1, 1, 100)),
-        close_on_avg_drop=bool(payload.get("close_on_avg_drop", False)),
+        close_on_avg_drop=_flag(payload, "close_on_avg_drop", False),
         avg_window=int(_f(payload, "avg_window", 1, 1, 100)),
-        close_on_last_negative=bool(payload.get("close_on_last_negative", False)),
+        close_on_last_negative=_flag(payload, "close_on_last_negative", False),
         last_neg_bars=int(_f(payload, "last_neg_bars", 2, 1, 100)),
         sl_atr=_f(payload, "sl_atr", 6.0, 0.0, 50.0),
-        use_stop=bool(payload.get("use_stop", False)),
-        use_tick=bool(payload.get("use_tick", False)),
-        one_per_leg=bool(payload.get("one_per_leg", False)),
+        use_stop=_flag(payload, "use_stop", False),
+        use_tick=_flag(payload, "use_tick", False),
+        one_per_leg=_flag(payload, "one_per_leg", False),
     )
 
 

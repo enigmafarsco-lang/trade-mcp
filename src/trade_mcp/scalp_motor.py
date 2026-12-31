@@ -722,6 +722,10 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
     """شبیه‌ساز کامل قواعد. خروجی: معاملات + آرایه‌های تشخیصی هر کندل."""
     if o.touch_mode not in ("slow", "fast"):
         raise ValueError("touch_mode must be slow or fast")
+    if o.spread_mode not in ("measured", "flat"):
+        raise ValueError("spread_mode must be measured or flat")
+    if o.h1_mode not in ("aligned", "counter", "off"):
+        raise ValueError("h1_mode must be aligned, counter or off")
     if o.exit_mode not in ("colour", "ema20", "none"):
         raise ValueError("exit_mode must be colour, ema20 or none")
     modes = exit_modes_of(o)
@@ -1110,6 +1114,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
 
     return {
         "trades": trades,
+        "open_signal": open_signal,          # معاملهٔ بازِ پایان داده (در هیچ جمعی نیست)
         "skipped_signals": skipped,
         "ema_fast": ef,
         "ema_slow": es,
@@ -1138,7 +1143,7 @@ _TICK_CACHE: dict[tuple[int, int], tuple[list[float], list[float], list[float]]]
 
 def _tick_arrays(ticks: Sequence[Tick]) -> tuple[list[float], list[float], list[float]]:
     """(ts, bid, ask) به‌صورت لیست برای حلقهٔ تیک؛ یک‌بار برای هر مجموعهٔ تیک ساخته می‌شود."""
-    key = (id(ticks), len(ticks))
+    key = (id(ticks), len(ticks), _ticks_fingerprint(ticks))
     got = _TICK_CACHE.get(key)
     if got is None:
         if len(_TICK_CACHE) >= CACHE_LIMIT:
@@ -1427,7 +1432,7 @@ def summarize(trades: Sequence[dict[str, Any]]) -> dict[str, Any]:
         cum += p
         peak = max(peak, cum)
         dd = max(dd, peak - cum)
-    rs = [t["r"] for t in trades]
+    rs = [t["r"] for t in trades if t.get("r") is not None]   # لگ زوج دم R ندارد
     return {
         "trades": len(trades),
         "wins": len(wins),
@@ -1439,6 +1444,7 @@ def summarize(trades: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "profit_factor": round(gp / gl, 3) if gl > 0 else None,  # None = بدون باخت
         "avg_points": round(sum(pts) / len(pts), 4) if pts else 0.0,
         "avg_r": round(sum(rs) / len(rs), 4) if rs else 0.0,
+        "r_n": len(rs),                       # چند معامله R واقعی دارند (بقیه لگ زوج‌اند)
         "max_drawdown_points": round(dd, 4),
         "avg_bars": round(sum(t["bars"] for t in trades) / len(trades), 2) if trades else 0.0,
         "longs": sum(1 for t in trades if t["side"] == "long"),
@@ -1505,6 +1511,13 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
     force = os.environ.get("SCALP_FORCE_JSON", "")
     if force:
         payload = {**payload, **json.loads(force)}
+    def choice(name: str, default: str, allowed: tuple[str, ...]) -> str:
+        """رشتهٔ حالت‌دار: مقدار نامعتبر باید خطا بدهد، نه بی‌صدا به شاخهٔ دیگر بیفتد."""
+        v = str(payload.get(name, default))
+        if v not in allowed:
+            raise ValueError(f"{name} must be one of {', '.join(allowed)}")
+        return v
+
     def flag(name: str, default: bool) -> bool:
         """فلگ‌های بولی از JSON: رشتهٔ "false"/"0"/"no" نباید True شود (باگ bool(\"false\"))."""
         if name not in payload:
@@ -1538,7 +1551,7 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         seconds=int(num("seconds", d.seconds, 10, 3600)),
         ema_fast=int(num("ema_fast", d.ema_fast, 2, 500)),
         ema_slow=int(num("ema_slow", d.ema_slow, 2, 1000)),
-        touch_mode=str(payload.get("touch_mode", d.touch_mode)),
+        touch_mode=choice("touch_mode", d.touch_mode, ("slow", "fast")),
         pullbacks_needed=int(num("pullbacks_needed", d.pullbacks_needed, 1, 5)),
         tangle_atr=num("tangle_atr", d.tangle_atr, 0.0, 5.0),
         tangle_lookback=int(num("tangle_lookback", d.tangle_lookback, 2, 200)),
@@ -1547,7 +1560,7 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         rr=num("rr", d.rr, 0.1, 20.0),
         exit_mode=str(payload.get("exit_mode", d.exit_mode)),
         exit_modes=(None if "exit_modes" not in payload else _modes_from(payload.get("exit_modes"))),
-        spread_mode=str(payload.get("spread_mode", d.spread_mode)),
+        spread_mode=choice("spread_mode", d.spread_mode, ("measured", "flat")),
         flat_spread=num("flat_spread", d.flat_spread, 0.0, 50.0),
         block_rollover=flag("block_rollover", d.block_rollover),
         atr_period=int(num("atr_period", d.atr_period, 2, 200)),
@@ -1576,7 +1589,7 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         ma1_n=int(num("ma1_n", d.ma1_n, 2, 200_000)),
         ma1_slope_bars=int(num("ma1_slope_bars", d.ma1_slope_bars, 1, 100)),
         h1_filter=flag("h1_filter", d.h1_filter),
-        h1_mode=str(payload.get("h1_mode", d.h1_mode)),
+        h1_mode=choice("h1_mode", d.h1_mode, ("aligned", "counter", "off")),
         h1_ema=int(num("h1_ema", d.h1_ema, 2, 500)),
         h1_slope_bars=int(num("h1_slope_bars", d.h1_slope_bars, 1, 100)),
         # شرط‌های خروجِ کامیت مرجع
@@ -1815,6 +1828,8 @@ def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
                 t["lot"] = leg["lot"]
                 t["reason"] = "tail_pair"
                 t["tail_pair_role"] = "اصل"
+                t["r_engine"] = t.get("r")     # R اصلیِ موتور (با خروج واقعی خودش)
+                t["r"] = None                  # بعد از بازنویسی خروج، R دیگر معنا ندارد
                 by_index[k] = t
                 used.add(k)
                 continue
@@ -1825,7 +1840,7 @@ def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
                 "entry": leg["entry"], "exit": leg["exit"],
                 "side": leg["side"], "lot": leg["lot"],
                 "points": round(usd / ppu, 4), "price_points": round(price_pts, 3),
-                "usd": round(usd, 2), "r": 0.0,
+                "usd": round(usd, 2), "r": None,      # هج ریسک تعریف‌شده ندارد ⇒ R ندارد
                 "bars": max(1, int(round((x_ts - e_ts) / max(1, opts.seconds)))),
                 "hour_utc": int((e_ts // 3600) % 24),
                 "reason": "tail_pair", "tail_pair_role": "زوج",
@@ -1842,6 +1857,7 @@ def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
     legs = max(res["leg"]) if res.get("leg") else 0
     summary["legs"] = legs
     summary["entries_per_leg"] = round(len(merged) / legs, 3) if legs else 0.0
+    summary["open_position"] = res.get("open_signal") is not None
     gaps = [t["gap_at_signal"] for t in merged if t.get("gap_at_signal") is not None]
     summary["avg_gap_signal"] = round(sum(gaps) / len(gaps), 3) if gaps else None
     gsa = [t["gap_atr_at_signal"] for t in merged if t.get("gap_atr_at_signal") is not None]
@@ -1905,6 +1921,7 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         legs = max(res["leg"]) if res["leg"] else 0
         summary["legs"] = legs
         summary["entries_per_leg"] = round(len(trades) / legs, 3) if legs else 0.0
+        summary["open_position"] = res.get("open_signal") is not None
         gaps = [t["gap_atr_at_signal"] for t in trades if t.get("gap_atr_at_signal") is not None]
         summary["avg_gap_atr"] = round(sum(gaps) / len(gaps), 3) if gaps else None
         gs = [t["gap_at_signal"] for t in trades if t.get("gap_at_signal") is not None]
@@ -2097,15 +2114,35 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts,
     }
 
 
-def _ticks_fingerprint(ticks: Sequence[Tick]) -> tuple[int, float, float]:
-    """اثر انگشت ارزانِ دادهٔ تیک: تعداد + زمان اولین و آخرین تیک.
+_FP_MEMO: dict[tuple[int, int], tuple[Any, ...]] = {}
+
+
+def _ticks_fingerprint(ticks: Sequence[Tick]) -> tuple[Any, ...]:
+    """اثر انگشتِ محتواییِ دادهٔ تیک — نه فقط ``id`` و نه چند اندیس نمونه.
 
     کش قبلاً فقط با ``id(ticks)`` کلید می‌خورد؛ اگر پایتون همان شناسه را برای لیست تازه
-    بازاستفاده می‌کرد (پس از آزادشدنِ لیست قبلی)، نتیجهٔ کهنه به دادهٔ نو نسبت داده می‌شد.
+    بازاستفاده می‌کرد، نتیجهٔ کهنه به دادهٔ نو نسبت داده می‌شد. نمونه‌برداری چند اندیس هم
+    کافی نیست (دو جریان هم‌طول با تفاوت در اندیس‌های میانی کلید یکسان می‌گرفتند). اینجا
+    مجموعِ bid/ask روی **همهٔ** تیک‌ها با تعداد و زمان سر و ته ترکیب می‌شود: هر تغییرِ یک تیک
+    (۰٫۰۱ دلار) مجموع را عوض می‌کند. یک‌بار برای هر مجموعه حساب و در ``_FP_MEMO`` نگه داشته
+    می‌شود تا هر درخواست هزینهٔ O(n) ندهد.
     """
+    key = (id(ticks), len(ticks))
+    got = _FP_MEMO.get(key)
+    if got is not None:
+        return got
     if not ticks:
-        return (0, 0.0, 0.0)
-    return (len(ticks), float(ticks[0].ts), float(ticks[-1].ts))
+        return (0, 0.0, 0.0, 0.0, 0.0)
+    sb = sa = 0.0
+    for t in ticks:
+        sb += t.bid
+        sa += t.ask
+    got = (len(ticks), float(ticks[0].ts), float(ticks[-1].ts),
+           round(sb, 4), round(sa, 4))
+    if len(_FP_MEMO) >= 16:
+        _FP_MEMO.clear()
+    _FP_MEMO[key] = got
+    return got
 
 
 def _evict(cache: dict[str, Any]) -> None:

@@ -2913,6 +2913,7 @@ function scRender(extra){
     +` · فاصلهٔ خط‌ها در ورود ${fmt(s0.avg_gap_signal,2)}$`
     +` · <span style="opacity:.9">لات هر معامله ${fmt((d.settings||{}).lot,2)} · ارزش هر واحد قیمت ${fmt(ppu,2)}$`
       +(tpOn&&tp.lot_add!=null?` · اختلاف لات زوج ${fmt(tp.lot_add,3)}`:'' )+`</span>`
+    +(s0.open_position?` · <span style="color:#f5c451">۱ معاملهٔ باز در پایان داده — در هیچ جمعی حساب نشد</span>`:'')
     +(tpOn?` · <b style="color:#8fd7c0">${_faNum(s0.trades)} معامله = ${_faNum(s0.engine_trades)} موتور + ${_faNum(s0.tail_pair_trades)} لگ زوج دم`
       +` (${_faNum(s0.tail_pairs_closed)} زوج بسته‌شده حساب شد${s0.tail_pairs_open?` · ${_faNum(s0.tail_pairs_open)} زوج باز تا پایان داده، حساب نشد`:''})</b>`:'');
   renderCards(d.summary);
@@ -2927,7 +2928,8 @@ function renderCards(s){
   const cards=[['معامله',s.trades],['نرخ برد',fmt(s.win_rate,1)+'٪'],
     ['خالص ($)',(netU>=0?'+':'-')+fmt(Math.abs(netU),2)+'$',netU],
     ['خالص (امتیاز)',sign(s.net_points),s.net_points],
-    ['ضریب سود',pf],['میانگین R',sign(s.avg_r),s.avg_r],['بیشترین افت',fmt(s.max_drawdown_points,2)],
+    ['ضریب سود',pf],['میانگین R',sign(s.avg_r)+(s.r_n!=null?` · ${_faNum(s.r_n)} معامله`:'')],
+    ['بیشترین افت ($)',_scUsdNum(s.max_drawdown_points)],
     ['خرید / فروش',s.longs+' / '+s.shorts],['میانگین کندل',fmt(s.avg_bars,1)],
     ['پای رنگی',s.legs==null?'—':s.legs],['معامله در هر پای',fmt(s.entries_per_leg,2)],
     ['فاصلهٔ خط‌ها در ورود (×ATR)',fmt(s.avg_gap_atr,2)],
@@ -2942,7 +2944,7 @@ function tableHTML(head,rows){
     rows.map(r=>'<tr>'+r.map(c=>`<td>${c}</td>`).join('')+'</tr>').join('')+'</tbody></table>';
 }
 
-const SC_TRADE_HEAD=['#','سمت','نقش','لات','ورود (شمسی)','قیمت ورود','خروج (شمسی)','قیمت خروج','سود ($)','امتیاز','R','فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)','فاصلهٔ کندل سیگنال از خط قرمز ($)','فاصلهٔ ورود واقعی ($ و ×ATR)','کندل از تقاطع','کندل پاک تا سیگنال','کندل پاک تا ورود','دلیل','کندل'];
+const SC_TRADE_HEAD=['#','سمت','نقش','لات','ورود (شمسی)','قیمت ورود','خروج (شمسی)','قیمت خروج','سود ($)','امتیاز (معادل لات پایه)','R','فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)','فاصلهٔ کندل سیگنال از خط قرمز ($)','فاصلهٔ ورود واقعی ($ و ×ATR)','کندل از تقاطع','کندل پاک تا سیگنال','کندل پاک تا ورود','دلیل','کندل'];
 function scTradeCells(t){return [
       t.side==='long'?'خرید':'فروش',(t.tail_pair_role==='اصل'?'اصل زوج دم':(t.tail_pair_role==='زوج'?'زوج دم':'موتور')),
       (t.lot==null?'—':fmt(t.lot,3)),tUTC(t.entry_ts),fmt(t.entry,3),tUTC(t.exit_ts),fmt(t.exit,3),
