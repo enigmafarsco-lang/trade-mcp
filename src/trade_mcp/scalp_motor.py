@@ -1505,6 +1505,24 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
     force = os.environ.get("SCALP_FORCE_JSON", "")
     if force:
         payload = {**payload, **json.loads(force)}
+    def flag(name: str, default: bool) -> bool:
+        """فلگ‌های بولی از JSON: رشتهٔ "false"/"0"/"no" نباید True شود (باگ bool(\"false\"))."""
+        if name not in payload:
+            return default
+        v = payload[name]
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, (int, float)):
+            return bool(v)
+        if isinstance(v, str):
+            t = v.strip().lower()
+            if t in ("false", "0", "no", "off", ""):
+                return False
+            if t in ("true", "1", "yes", "on"):
+                return True
+            raise ValueError(f"{name} must be a boolean")
+        return bool(v)
+
     def num(name: str, default: float, lo: float, hi: float) -> float:
         v = payload.get(name, default)
         try:
@@ -1531,7 +1549,7 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         exit_modes=(None if "exit_modes" not in payload else _modes_from(payload.get("exit_modes"))),
         spread_mode=str(payload.get("spread_mode", d.spread_mode)),
         flat_spread=num("flat_spread", d.flat_spread, 0.0, 50.0),
-        block_rollover=bool(payload.get("block_rollover", d.block_rollover)),
+        block_rollover=flag("block_rollover", d.block_rollover),
         atr_period=int(num("atr_period", d.atr_period, 2, 200)),
         grad_n=int(num("grad_n", d.grad_n, 1, 1000)),
         grad_avg_n=int(num("grad_avg_n", d.grad_avg_n, 1, 20000)),
@@ -1546,18 +1564,18 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         gap_abs=num("gap_abs", d.gap_abs, 0.0, 200.0),
         gap_atr=num("gap_atr", d.gap_atr, 0.0, 10.0),
         min_gap_abs=num("min_gap_abs", d.min_gap_abs, 0.0, 200.0),
-        one_per_leg=bool(payload.get("one_per_leg", d.one_per_leg)),
+        one_per_leg=flag("one_per_leg", d.one_per_leg),
         gap_avg_bars=int(num("gap_avg_bars", d.gap_avg_bars, 1, 200)),
-        gap_rising=bool(payload.get("gap_rising", d.gap_rising)),
+        gap_rising=flag("gap_rising", d.gap_rising),
         clear_bars=int(num("clear_bars", d.clear_bars, 0, 50)),
-        require_pullback=bool(payload.get("require_pullback", d.require_pullback)),
-        gap_above_avg=bool(payload.get("gap_above_avg", d.gap_above_avg)),
+        require_pullback=flag("require_pullback", d.require_pullback),
+        gap_above_avg=flag("gap_above_avg", d.gap_above_avg),
         max_dist_abs=num("max_dist_abs", d.max_dist_abs, 0.0, 200.0),
         max_dist_atr=num("max_dist_atr", d.max_dist_atr, 0.0, 20.0),
-        ma1_filter=bool(payload.get("ma1_filter", d.ma1_filter)),
+        ma1_filter=flag("ma1_filter", d.ma1_filter),
         ma1_n=int(num("ma1_n", d.ma1_n, 2, 200_000)),
         ma1_slope_bars=int(num("ma1_slope_bars", d.ma1_slope_bars, 1, 100)),
-        h1_filter=bool(payload.get("h1_filter", d.h1_filter)),
+        h1_filter=flag("h1_filter", d.h1_filter),
         h1_mode=str(payload.get("h1_mode", d.h1_mode)),
         h1_ema=int(num("h1_ema", d.h1_ema, 2, 500)),
         h1_slope_bars=int(num("h1_slope_bars", d.h1_slope_bars, 1, 100)),
@@ -1578,11 +1596,11 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         tp_usd=num("tp_usd", d.tp_usd, 0.0, 100_000.0),
         tp_ladder_step=num("tp_ladder_step", d.tp_ladder_step, 0.0, 100_000.0),
         tp_ladder_avg_bars=int(num("tp_ladder_avg_bars", d.tp_ladder_avg_bars, 1, 1000)),
-        tick_exits=bool(payload.get("tick_exits", d.tick_exits)),
+        tick_exits=flag("tick_exits", d.tick_exits),
         tp_net_usd=num("tp_net_usd", d.tp_net_usd, 0.0, 100_000.0),
         tp_move_usd=num("tp_move_usd", d.tp_move_usd, 0.0, 100_000.0),
         commission_usd=num("commission_usd", d.commission_usd, 0.0, 1_000.0),
-        reentry_lock=bool(payload.get("reentry_lock", d.reentry_lock)),
+        reentry_lock=flag("reentry_lock", d.reentry_lock),
         reentry_wait_bars=int(num("reentry_wait_bars", d.reentry_wait_bars, 0, 500)),
         colour_min_atr=num("colour_min_atr", d.colour_min_atr, 0.0, 5.0),
         # پنجره‌های «MA1/MA2 تیک» — همیشه از پنل می‌آمدند ولی اینجا نادیده گرفته می‌شدند،
@@ -1719,6 +1737,11 @@ def tail_pair(bars: Sequence[Bar], res: dict[str, Any], opts: Any,
                 break
         if last_t is None or last_k in used:
             continue
+        # فیکس B-1: معامله‌ای که تا این تقاطع **بسته شده** دیگر «وضعیت باز» ندارد؛
+        # زوج‌گرفتن با آن یعنی بازنویسی خروجِ واقعیِ یک معاملهٔ تمام‌شده (نگاه به آینده در حساب).
+        _real_exit = last_t.get("exit_ts")
+        if _real_exit is None or float(_real_exit) <= bars[ci].ts:
+            continue
         d = 1.0 if last_t["side"] == "long" else -1.0
         if (px - last_t["entry"]) * d >= 0:
             continue
@@ -1842,13 +1865,14 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
     opts = parse_opts(payload)
     if not ticks:
         raise LookupError("no ticks")
-    bars_key = ("bars", id(ticks), len(ticks), opts.seconds)
+    _fp = _ticks_fingerprint(ticks)          # id() تنها کافی نیست (بازاستفادهٔ id پس از GC)
+    bars_key = ("bars", _fp, id(ticks), len(ticks), opts.seconds)
     if bars_key not in cache:
         _evict(cache)
         cache[bars_key] = build_bars(ticks, opts.seconds)
     bars = cache[bars_key]
-    feat_key = ("tickfeat", id(ticks), opts.tick_ma1_n, opts.tick_g1_n, opts.tick_g1_avg_n,
-                opts.tick_ma2_n, opts.tick_g2_n, opts.tick_g2_avg_n)
+    feat_key = ("tickfeat", _fp, id(ticks), opts.seconds, opts.tick_ma1_n, opts.tick_g1_n,
+                opts.tick_g1_avg_n, opts.tick_ma2_n, opts.tick_g2_n, opts.tick_g2_avg_n)
     tick_feat = None
     if set(TICK_EXITS) & set(exit_modes_of(opts)):
         if feat_key not in cache:
@@ -1862,7 +1886,7 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
             _evict(cache)
             cache[brk_key] = tick_reversal(ticks, bars, opts.seconds, opts.brake_sec)
         _brk = cache[brk_key]
-    run_key = ("run", id(ticks), opts.key())
+    run_key = ("run", _fp, id(ticks), opts.key())
     if run_key not in cache:
         _evict(cache)
         _ma1 = (tick_ma_direction(ticks, bars, opts.seconds, opts.ma1_n, opts.ma1_slope_bars)
@@ -2071,6 +2095,17 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts,
         "tick_events": ({k: [bool(x) for x in v] for k, v in tick_feat["events"].items()}
                         if tick_feat else None),
     }
+
+
+def _ticks_fingerprint(ticks: Sequence[Tick]) -> tuple[int, float, float]:
+    """اثر انگشت ارزانِ دادهٔ تیک: تعداد + زمان اولین و آخرین تیک.
+
+    کش قبلاً فقط با ``id(ticks)`` کلید می‌خورد؛ اگر پایتون همان شناسه را برای لیست تازه
+    بازاستفاده می‌کرد (پس از آزادشدنِ لیست قبلی)، نتیجهٔ کهنه به دادهٔ نو نسبت داده می‌شد.
+    """
+    if not ticks:
+        return (0, 0.0, 0.0)
+    return (len(ticks), float(ticks[0].ts), float(ticks[-1].ts))
 
 
 def _evict(cache: dict[str, Any]) -> None:
