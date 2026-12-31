@@ -34,3 +34,4 @@ logs/
 # Optional root-level paper simulation journal
 /trades_log.json
 /trades_log.json.lock
+.cache/

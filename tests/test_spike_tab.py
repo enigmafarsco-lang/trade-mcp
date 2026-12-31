@@ -922,7 +922,7 @@ def test_results_are_money_first_not_points():
     """R44 (دستور کارفرما): سود خالص دلاری در نوار/کارت‌ها/جدول‌ها، نه «امتیاز»."""
     assert "function usdNum(" in HTML and "function usdTxt(" in HTML and "function scPPU(" in HTML
     assert "['خالص ($)'" in HTML                          # کارت اصلی
-    assert "<th>سود ($)</th>" in HTML                     # ستون جدول معاملات
+    assert "'سود ($)','امتیاز','R'" in HTML               # ستون‌های جدول معاملات (SC_TRADE_HEAD)
     assert "'خالص ($)'" in HTML and "pn(usdNum(h.net_points))" in HTML     # جدول ساعت
     assert "pn(usdNum(r.net_points))" in HTML             # جدول دلیل/سمت
 
@@ -991,7 +991,7 @@ def test_lot_setting_is_at_the_top_of_the_panel_and_visible():
 
 def test_merged_table_shows_the_lot_role_of_each_row():
     """سطرهای ۰٫۱۵۰ لگ «زوج» و سطرهای ۰٫۰۵۰ لگ «اصل» هستند — ستون نقش همین را می‌گوید."""
-    assert "<th>نقش</th><th>لات</th>" in HTML
+    assert "'سمت','نقش','لات'" in HTML                    # سرستون‌های SC_TRADE_HEAD
     assert "t.tail_pair_role==='اصل'?'اصل زوج دم'" in HTML
     assert "t.tail_pair_role==='زوج'?'زوج دم':'موتور'" in HTML
     assert "اختلاف لات زوج ${fmt(tp.lot_add,3)}" in HTML
