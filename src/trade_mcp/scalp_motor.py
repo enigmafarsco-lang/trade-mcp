@@ -1696,6 +1696,17 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         }
     run = cache[run_key]
     res = run["res"]
+    # ---- سبد چندلایه (R33): اگر اپ بخواهد، همان ورودی‌ها با نردبان حجم و خروج گروهی هم اجرا می‌شود
+    basket = None
+    bp = payload.get("basket")
+    if isinstance(bp, dict) and bp.get("on", True):
+        from trade_mcp import scalp_basket as _sb
+        bk_key = ("basket", id(ticks), opts.key(), json.dumps(bp, sort_keys=True, default=str))
+        if bk_key not in cache:
+            _evict(cache)
+            bopts = _sb.parse_basket(bp)
+            cache[bk_key] = _sb.basket_block(_sb.run_basket(bars, opts, bopts, run=res), bopts)
+        basket = cache[bk_key]
     n = len(bars)
 
     count = int(payload.get("count", 1000) or 1000)
@@ -1728,6 +1739,7 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         "by_side": run["by_side"],
         "by_reason": run["by_reason"],
         "report": run["report"],
+        "basket": basket,
         "trades": res["trades"][-5000:],
         "window": {"start": start, "end": end, "count": end - start, "total": n},
         "bars": window_bars,

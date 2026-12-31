@@ -186,6 +186,23 @@ body.scalp-mode #status{display:none!important}
           <div id="scStatus" class="status">—</div>
           <div id="scSkip"></div>
           <div id="scParams" class="subtle" style="direction:rtl;text-align:right;line-height:1.9;color:#9fb3d1">پارامترهای همین اجرا: —</div>
+
+          <div class="group-title" style="margin-top:14px">سبد چندلایه — چند ورود در یک روند، خروج گروهی (R33)</div>
+          <div class="subtle" style="font-size:11px;line-height:1.9;margin:2px 0 8px;color:#b9c8df">
+            فرض: ۱ لات XAU = ۱۰۰ اونس ⇒ سود هر لایه = حرکت قیمت × لات × ۱۰۰.
+            لایهٔ اول در کندلِ ورود، لایه‌های بعد هر <b>N</b> کندل با حجم بعدی نردبان؛ همه با هم بسته می‌شوند.
+            <br>فرمول شیب (راه‌کار ۲): <b>slope(j) = EMA(j) − EMA(j − bars)</b> ·
+            بستن وقتی <b>slope × جهتِ سبد ≤ −گارد</b> (شیب صفر بستن نیست).
+          </div>
+          <label class="field"><span>نردبان حجم لایه‌ها (لات، با کاما)</span><input id="scBkLots" type="text" value="0.07,0.6,0.05"></label>
+          <div class="field-pair"><span>هر چند کندل یک لایهٔ تازه</span><input id="scBkAddEvery" type="number" min="1" max="50" step="1" value="2"><span>سقف لایه‌ها</span><input id="scBkMaxLegs" type="number" min="1" max="12" step="1" value="6"></div>
+          <label class="field"><span>راه‌کار ۱ — خروج با افت شیب میانگین سود سبد</span><input id="scBkAvgDrop" type="checkbox" checked style="width:auto"></label>
+          <div class="field-pair"><span>راه‌کار ۱ — آخرین لایه اگر بعد از این کندل منفی ماند: همه بسته شود</span><input id="scBkLastNegBars" type="number" min="1" max="50" step="1" value="2"></div>
+          <label class="field"><span>راه‌کار ۲ — گارد شیب ($ در هر کندل؛ ۰ = خاموش)</span><input id="scBkGuard" type="number" min="0" max="100" step="0.05" value="0"></label>
+          <div class="field-pair"><span>منبع شیب</span><select id="scBkSrc"><option value="ema10">EMA10</option><option value="ema20">EMA20</option></select><span>شیب روی چند کندل</span><input id="scBkSlopeBars" type="number" min="1" max="50" step="1" value="1"></div>
+          <label class="field"><span>حد ضرر سبد بر حسب ATR (از ورود لایهٔ اول؛ ۰ = خاموش)</span><input id="scBkSlAtr" type="number" min="0" max="50" step="0.5" value="6"></label>
+          <div id="scBkSummary" class="readout" style="white-space:pre-wrap;text-align:right;direction:rtl;line-height:1.85;margin-top:6px">سبد اجرا نشده — دکمهٔ «اجرای موتور و معاملات» را بزنید.</div>
+          <div id="scBkTable" style="max-height:300px;overflow:auto;direction:rtl;text-align:right;font-size:11.5px;margin-top:6px"></div>
         </div>
       </div>
       
@@ -576,6 +593,8 @@ body.scalp-mode #status{display:none!important}
       <section class="panel" id="chartSec">
         <div class="toolbar"><div><div id="summaryStrip" style="margin:0 0 6px;padding:6px 10px;border:1px solid #23314a;border-radius:8px;background:#0b1221;font-size:15px;font-weight:600;color:#c9d8f0;white-space:nowrap;overflow-x:auto">در انتظار اجرا…</div><b>چارت قیمت و معاملات</b><div class="subtle">کندل‌های bid · ورود/خروج به قیمت اجرایی bid/ask</div></div><div class="row" style="max-width:350px;flex:0 1 auto"><label class="subtle">موتور</label><select id="timeframe"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><label class="subtle">نمایش</label><select id="chartTf"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><button id="selectRange" disabled>انتخاب بازه برای بررسی</button><button id="pickCandle" disabled>انتخاب کندل</button><button id="resetZoom">آخر داده</button></div></div>
         <div class="chart-wrap"><canvas id="chart"></canvas></div><div id="readout" class="readout">در انتظار داده…</div>
+        <div id="scHoverInfo" class="readout" style="white-space:pre-wrap;text-align:right;direction:rtl;max-height:168px;overflow:auto;line-height:1.75;margin-top:4px"></div>
+        <div class="chart-help">زوم هم‌زمان سه نمودار: <b>Ctrl + چرخ ماوس</b> روی هر کدام از نمودارها (کندل، تیک، شاخص‌ها)</div>
         <div id="pickSection" style="display:none">
           <div class="pick-head"><span id="pickMeta">—</span><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label><input type="checkbox" id="showAvg"> نمایش نمودار سرعت متوسط</label><label><input type="checkbox" id="showBars"> میلههای سرعت لحظهای</label><label><input type="checkbox" id="gridTicks"> grid عمودی تیکها</label><label><input type="checkbox" id="tickLineShow" checked> نمودار تیک</label><label><input type="checkbox" id="ma1Show" checked> EMA10</label><label><input type="checkbox" id="ma2Show" checked> EMA20</label><label><input type="checkbox" id="tkMa1Show" checked> MA1 تیک</label><label><input type="checkbox" id="tkMa2Show" checked> MA2 تیک</label><label><input type="checkbox" id="gradAvgShow" checked> نمایش متوسط گرادیان MA1</label><label><input type="checkbox" id="gradAvg2Show" checked> نمایش متوسط گرادیان MA2</label><button id="resetSubZoom" style="padding:4px 10px;font-size:12px">بازنشانی زوم نمودارها</button></div></div><div id="staleNote" style="display:none;margin:6px 0 0;padding:6px 8px;border:1px solid #b45309;border-radius:6px;background:rgba(180,83,9,.12);color:#f8b04c;font-size:12px"></div>
           <div class="tabbar"><button type="button" class="tabbtn active" data-target="paneCharts">نمودارها</button><button type="button" class="tabbtn" data-target="paneInds">شاخص‌های تحلیل</button></div>
@@ -737,6 +756,24 @@ async function refreshSelectionDialog(){
   }catch(e){}
 }
 function subChartSetup(cv){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=Math.max(1,Math.round(r.width*d));cv.height=Math.max(1,Math.round(r.height*d));const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);return {x,w:r.width,h:r.height}}
+// «زوم هم‌زمان سه نمودار»: کندل + تیک + سرعت + شاخص‌ها با یک Ctrl+چرخ ماوس
+// f = ضریب تعداد کندل (بزرگ‌تر از ۱ = زوم اوت)
+function syncZoomAll(f){
+  if(!(f>0))return;
+  if(chartBars.length){
+    const old=view.count||300;
+    view.count=Math.max(20,Math.min(chartBars.length,Math.round(old*f)));
+    view.start=Math.max(0,Math.min(Math.max(0,chartBars.length-view.count),Math.round((view.start||0)+(old-view.count)/2)));
+    draw();
+  }
+  const zoomT=(v)=>{if(!v||v.a==null||v.b==null)return v;const c=(v.a+v.b)/2,span=Math.max(1,(v.b-v.a)*f);
+    return {...v,a:c-span/2,b:c+span/2}};
+  tickView=zoomT(tickView);speedView=zoomT(speedView);
+  if(indSel&&indZoom[indSel]!=null)indZoom[indSel]=Math.max(0.05,Math.min(60,indZoom[indSel]/f));
+  if(typeof drawTickChart==='function')drawTickChart(true);
+  if(typeof drawSpeedChart==='function')drawSpeedChart();
+  if(typeof drawIndicators==='function')drawIndicators();
+}
 function drawSubCharts(quotes,keepViews){pickQuotes=quotes;if(!keepViews){tickView=null;speedView=null;spikeHLines=null;spikeLineDrag=null;gradDrag=null;spikeDashAnchor=null;gradViews={ma1:{off:0,zoom:1},ma2:{off:0,zoom:1}};gradView=gradViews.ma1}tickDrag=null;speedDrag=null;hiLight=null;tickHover=null;if(chartBars.length)draw();drawTickChart();drawSpeedChart();drawIndicators()}
 let tickView=null,speedView=null,tickDrag=null,speedDrag=null,tickMap=null,speedMap=null,hiLight=null,tickHover=null;let zoomDragMode=false;
 let spikeHLines=null,spikeLineDrag=null,gradDrag=null,spikeDashAnchor=null;
@@ -1106,7 +1143,7 @@ function subInteract(cv,which){
     const py2=py=>m.hi-(Math.max(m.T,Math.min(m.pb,py))-m.T)/Math.max(1,m.pb-m.T)*(m.hi-m.lo);
     setV({a:px2(Math.min(d.x0,d.x1)),b:px2(Math.max(d.x0,d.x1)),lo:py2(Math.max(d.y0,d.y1)),hi:py2(Math.min(d.y0,d.y1))});redraw()});
   cv.addEventListener('dblclick',e=>{clearTimeout(_candleClickTimer);const m=getM();if(!m)return;const r=cv.getBoundingClientRect(),px=e.clientX-r.left;if(which==='tick'&&cv===$('tickChart')&&isSpike()&&px<GRAD_ZONE2_END){const _gw=px<GRAD_ZONE1?'ma1':'ma2';gradViews[_gw].off=0;gradViews[_gw].zoom=1;drawTickChart();return}const ts=m.a+(Math.max(m.L,Math.min(m.w-m.R,px))-m.L)/Math.max(1,m.w-m.R-m.L)*(m.b-m.a);highlightCandleAt(ts)});
-  cv.addEventListener('wheel',e=>{e.preventDefault();if(which==='tick'&&cv===$('indChart')&&indSel&&indZoom[indSel]!=null){indZoom[indSel]*=(e.deltaY>0?0.8:1.25);indZoom[indSel]=Math.max(0.05,Math.min(60,indZoom[indSel]));drawTickChart(true);return}const m=getM();if(!m)return;if(which==='tick'&&cv===$('tickChart')&&isSpike()&&m.ga){const r=cv.getBoundingClientRect();const _wpx=e.clientX-r.left;if(_wpx<GRAD_ZONE2_END){const _wv=gradViews[_wpx<GRAD_ZONE1?'ma1':'ma2'];_wv.zoom=Math.max(GRAD_ZMIN,Math.min(GRAD_ZMAX,_wv.zoom*(e.deltaY>0?0.85:1.18)));drawTickChart();return}}let v=getV()||{a:m.a,b:m.b,lo:m.lo,hi:m.hi};const f=e.deltaY>0?1.25:.8;if(e.ctrlKey){const r=cv.getBoundingClientRect(),frac=Math.max(0,Math.min(1,(e.clientX-r.left)/Math.max(1,r.width))),span=Math.max(1,(v.b-v.a)*f),anchor=v.a+frac*(v.b-v.a);let na=anchor-frac*span,nb=na+span;if(m.minA!=null&&na<m.minA){na=m.minA;nb=na+span}if(m.maxB!=null&&nb>m.maxB){nb=m.maxB;na=nb-span}setV({a:na,b:nb,lo:v.lo,hi:v.hi})}else{const cy=(v.lo+v.hi)/2;setV({a:v.a,b:v.b,lo:cy+(v.lo-cy)*f,hi:cy+(v.hi-cy)*f})}redraw()},{passive:false});
+  cv.addEventListener('wheel',e=>{e.preventDefault();if(which==='tick'&&cv===$('indChart')&&indSel&&indZoom[indSel]!=null){indZoom[indSel]*=(e.deltaY>0?0.8:1.25);indZoom[indSel]=Math.max(0.05,Math.min(60,indZoom[indSel]));drawTickChart(true);return}const m=getM();if(!m)return;if(which==='tick'&&cv===$('tickChart')&&isSpike()&&m.ga){const r=cv.getBoundingClientRect();const _wpx=e.clientX-r.left;if(_wpx<GRAD_ZONE2_END){const _wv=gradViews[_wpx<GRAD_ZONE1?'ma1':'ma2'];_wv.zoom=Math.max(GRAD_ZMIN,Math.min(GRAD_ZMAX,_wv.zoom*(e.deltaY>0?0.85:1.18)));drawTickChart();return}}let v=getV()||{a:m.a,b:m.b,lo:m.lo,hi:m.hi};const f=e.deltaY>0?1.25:.8;if(e.ctrlKey||e.metaKey){syncZoomAll(f);return}else{const cy=(v.lo+v.hi)/2;setV({a:v.a,b:v.b,lo:cy+(v.lo-cy)*f,hi:cy+(v.hi-cy)*f})}redraw()},{passive:false});
 }
 subInteract($('tickChart'),'tick');subInteract($('speedChart'),'speed');subInteract($('indChart'),'tick');
 $('indChart').addEventListener('click',e=>{
@@ -1952,7 +1989,7 @@ if(hiLight){const bi=barIndexFor(hiLight.ts);if(bi>=s&&bi<s+n){const hx=x(bi),hw
     }
   }
   const pd=selectionDrag||pickDrag;if(pd){const x1=Math.max(L,Math.min(W-R,pd.startX)),x2=Math.max(L,Math.min(W-R,pd.currentX));ctx.fillStyle='#6b9cff33';ctx.fillRect(Math.min(x1,x2),T,Math.abs(x2-x1),H-T-B);ctx.strokeStyle='#8db3ff';ctx.setLineDash([5,3]);ctx.strokeRect(Math.min(x1,x2),T,Math.abs(x2-x1),H-T-B);ctx.setLineDash([])}if(hover){const idx=Math.round(s+(hover.x-L)/pw*n-.5);if(idx>=s&&idx<s+n){const c=chartBars[idx],yy=hover.y;ctx.strokeStyle='#a9bad4';ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(hover.x,T);ctx.lineTo(hover.x,H-B);ctx.stroke();ctx.setLineDash([]);let ro=`${utcFA(c[0],true)} (شمسی) · O ${fmt(c[1],2)} H ${fmt(c[2],2)} L ${fmt(c[3],2)} C ${fmt(c[4],2)} · spread(last) ${fmt(c[5],2)}`;if(chartTrades&&chartTrades.length){let bt=null,bd=14;for(let ti=0;ti<chartTrades.length;ti++){const t=chartTrades[ti];const ei=barIndexFor(t.candle_ts);if(ei<s||ei>=s+n)continue;for(const pair of[[t.entry_ts,true],[t.exit_ts,false]]){const px2=xForTime(pair[0],ei,L,s,n,pw),py2=y(pair[1]?t.entry:t.exit);const dd=Math.hypot(px2-hover.x,py2-hover.y);if(dd<bd){bd=dd;bt=[t,ti+1,pair[1]]}}}if(bt){const t=bt[0],tnum=bt[1],isEnt=bt[2];const gsr2=gaSumAtTs(isEnt?t.entry_ts:t.exit_ts);ro=`معامله #${tnum} · ${isEnt?'شروع':'پایان'} · ${t.side==='buy'?'خرید':'فروش'} · ${t.net_usd>=0?'سود':'ضرر'} ${money(t.net_usd)} · جمع متوسط گرادیان: ${gsr2==null?'—':((gsr2>=0?'+':'')+fmtAvg(gsr2))}`}}$('readout').textContent=ro}}}
-canvas.addEventListener('mousemove',e=>{const r=canvas.getBoundingClientRect();if(selectionDrag){selectionDrag.currentX=e.clientX-r.left;draw();return}if(pickDrag){pickDrag.currentX=e.clientX-r.left;draw();return}if(drag){const dx=e.clientX-drag.x;view.start=drag.start-Math.round(dx/Math.max(1,canvas.clientWidth/view.count));draw()}else{hover={x:e.clientX-r.left,y:e.clientY-r.top};draw()}});canvas.addEventListener('mouseleave',()=>{hover=null;$('readout').textContent='';draw()});canvas.addEventListener('mousedown',e=>{if(pickMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;pickDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}if(selectionMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;selectionDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}drag={x:e.clientX,start:view.start}});window.addEventListener('mouseup',e=>{if(pickDrag){const pd=pickDrag;pickDrag=null;setPickMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-pd.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));finishPick(toIndex(pd.startX),toIndex(endX));draw();return}if(selectionDrag){const selection=selectionDrag;selectionDrag=null;setSelectionMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-selection.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));loadSelection(toIndex(selection.startX),toIndex(endX));draw();return}drag=null});canvas.addEventListener('wheel',e=>{if(!chartBars.length)return;e.preventDefault();const old=view.count,frac=(e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth;const anchor=view.start+frac*old;view.count=Math.round(old*(e.deltaY>0?1.25:.8));view.count=Math.max(20,Math.min(chartBars.length,view.count));view.start=Math.round(anchor-frac*view.count);draw()},{passive:false});canvas.addEventListener('click',e=>{if(e.detail>1)return;clearTimeout(_candleClickTimer);_candleClickTimer=setTimeout(()=>candleClickSelect(e),260)});
+canvas.addEventListener('mousemove',e=>{const r=canvas.getBoundingClientRect();if(selectionDrag){selectionDrag.currentX=e.clientX-r.left;draw();return}if(pickDrag){pickDrag.currentX=e.clientX-r.left;draw();return}if(drag){const dx=e.clientX-drag.x;view.start=drag.start-Math.round(dx/Math.max(1,canvas.clientWidth/view.count));draw()}else{hover={x:e.clientX-r.left,y:e.clientY-r.top};draw()}});canvas.addEventListener('mouseleave',()=>{hover=null;$('readout').textContent='';const _i=$('scHoverInfo');if(_i)_i.textContent='';draw()});canvas.addEventListener('mousedown',e=>{if(pickMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;pickDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}if(selectionMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;selectionDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}drag={x:e.clientX,start:view.start}});window.addEventListener('mouseup',e=>{if(pickDrag){const pd=pickDrag;pickDrag=null;setPickMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-pd.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));finishPick(toIndex(pd.startX),toIndex(endX));draw();return}if(selectionDrag){const selection=selectionDrag;selectionDrag=null;setSelectionMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-selection.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));loadSelection(toIndex(selection.startX),toIndex(endX));draw();return}drag=null});canvas.addEventListener('wheel',e=>{if(!chartBars.length)return;e.preventDefault();if(e.ctrlKey||e.metaKey){syncZoomAll(e.deltaY>0?1.25:0.8);return}const old=view.count,frac=(e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth;const anchor=view.start+frac*old;view.count=Math.round(old*(e.deltaY>0?1.25:.8));view.count=Math.max(20,Math.min(chartBars.length,view.count));view.start=Math.round(anchor-frac*view.count);draw()},{passive:false});canvas.addEventListener('click',e=>{if(e.detail>1)return;clearTimeout(_candleClickTimer);_candleClickTimer=setTimeout(()=>candleClickSelect(e),260)});
 let _candleClickTimer=0;
 function candleClickSelect(e){if(ignoreNextCanvasClick){ignoreNextCanvasClick=false;return}if(!chartTrades.length)return;const r=canvas.getBoundingClientRect(),s=view.start,n=view.count,L=8,R=72,pw=canvas.clientWidth-L-R;
 if(miniGeom&&chartBars.length&&(e.clientY-r.top)>=miniGeom.y0-6&&(e.clientY-r.top)<=miniGeom.y1+6){
@@ -2362,7 +2399,50 @@ function settingsPayload(){
 }
 
 // پل بین این کلوزر و پنل ستینگ (اسکریپت دیگر): بدون این، دکمهٔ ذخیره به scalpOn نمی‌رسید
+function basketPayload(){
+  return {on:true, lots:sVal('scBkLots')||'0.07,0.6,0.05',
+          add_every:num('scBkAddEvery',2), max_legs:num('scBkMaxLegs',6),
+          close_on_avg_drop:Boolean(sVal('scBkAvgDrop')),
+          close_on_last_negative:num('scBkLastNegBars',2)>0,
+          last_neg_bars:Math.max(1,num('scBkLastNegBars',2)),
+          slope_guard:num('scBkGuard',0), slope_src:String(sVal('scBkSrc')||'ema10'),
+          slope_bars:Math.max(1,num('scBkSlopeBars',1)), sl_atr:num('scBkSlAtr',6),
+          one_per_leg:true};
+}
+// خلاصه + جدول سبد: هر ردیف یک سبد، و لایه‌های همان سبد زیرش
+function scBkRender(bk){
+  const out=$sc('scBkSummary'), tbl=$sc('scBkTable');
+  if(!out||!tbl)return;
+  if(!bk||!bk.summary){out.textContent='سبدی برنگشت.';tbl.innerHTML='';return}
+  const S=bk.summary,O=bk.opts||{};
+  const rsn=Object.entries(S.by_reason||{}).map(([k,v])=>`${k}:${_faNum(v)}`).join(' · ');
+  out.innerHTML=`<b>سبد — نردبان ${O.lots} لات · هر ${_faNum(O.add_every)} کندل · سقف ${_faNum(O.max_legs)} لایه`
+    +` · راه‌کار ۱ ${O.close_on_avg_drop?'روشن':'خاموش'}/آخرین‌لایه ${_faNum(O.last_neg_bars)} کندل`
+    +` · گارد شیب ${fmt(O.slope_guard,2)}$ روی ${O.slope_src} (هر ${_faNum(O.slope_bars)} کندل)</b>`
+    +`\nسبدها ${_faNum(S.baskets)} · لایه‌ها ${_faNum(S.legs)} (میانگین ${fmt(S.avg_legs,2)} لایه · حجم میانگین ${fmt(S.lots_total_avg,3)} لات)`
+    +`\n<b style="color:${S.net_usd>=0?'#37d67a':'#ff6b6b'}">خالص ${fmt(S.net_usd,2)}$</b> = سود قیمتی ${fmt(S.gross_usd,2)}$ − اسپرد ${fmt(S.spread_usd,2)}$`
+    +` · برد ${_faNum(S.wins)} / باخت ${_faNum(S.losses)} · PF ${fmt(S.pf,2)} · میانگین ${fmt(S.avg_usd,2)}$ · ${fmt(S.avg_bars,1)} کندل`
+    +`\nدلایل بستن سبد: ${rsn||'—'}`;
+  const rows=[];
+  const side=s=>s==='long'?'خرید':'فروش';
+  (bk.baskets||[]).slice(0,120).forEach((b,ix)=>{
+    rows.push(`<tr style="border-top:1px solid #2a3a52"><td>${_faNum(ix+1)}</td><td>${utcFAShort(b.entry_ts)}</td><td>${side(b.side)}</td>`
+      +`<td>${_faNum(b.n_legs)}</td><td>${fmt(b.lots_total,2)}</td>`
+      +`<td style="color:${b.usd>=0?'#37d67a':'#ff6b6b'}">${fmt(b.usd,2)}$</td><td>${fmt(b.spread_usd,2)}$</td>`
+      +`<td>${b.reason}</td><td>${_faNum(b.bars)}</td><td>${utcFAShort(b.exit_ts)}</td></tr>`);
+    (b.legs||[]).forEach((lg,k)=>{
+      rows.push(`<tr style="color:#8fa4c2"><td></td><td>لایه ${_faNum(k+1)} · ${utcFAShort(lg.ts)}</td><td>${fmt(lg.lot,2)}لات</td>`
+        +`<td colspan="2">ورود ${fmt(lg.entry,2)} → خروج ${fmt(lg.exit,2)}</td>`
+        +`<td style="color:${lg.usd>=0?'#37d67a':'#ff6b6b'}">${fmt(lg.usd,2)}$</td><td colspan="4">${fmt(lg.pts,2)}$ حرکت</td></tr>`);
+    });
+  });
+  tbl.innerHTML=`<table style="width:100%;border-collapse:collapse"><thead><tr style="color:#9fb3d1">`
+    +`<th>#</th><th>ورود</th><th>جهت</th><th>لایه</th><th>حجم</th><th>خالص</th><th>اسپرد</th><th>دلیل</th><th>کندل</th><th>خروج</th>`
+    +`</tr></thead><tbody>${rows.join('')}</tbody></table>`
+    +(bk.total>120?`<div class="subtle" style="margin-top:6px">${_faNum(bk.total)} سبد — ${_faNum(120)} سبد اول نشان داده شد.</div>`:'');
+}
 window.scalpApi={on:()=>scalpOn(),payload:()=>settingsPayload(),
+                 basket:()=>basketPayload(),
                  run:(opts)=>scRun(opts)};
 let scTickWin=null,scTickBusy=false;
 async function scTickSync(focus){
@@ -2449,7 +2529,7 @@ async function scRun(extra){
   let start=-1;
   if(extra&&extra.start!=null)start=extra.start;
   else if(SC.total>0&&SC.pos<100)start=Math.round(SC.pos/100*Math.max(0,SC.total-SC.count));
-  const body=Object.assign(settingsPayload(),{start,count:SC.count});
+  const body=Object.assign(settingsPayload(),{start,count:SC.count,basket:basketPayload()});
   $sc('scStatus').textContent='در حال اجرای موتور روی تیک‌ها…';
   try{
     const r=await fetch('/api/scalp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -2461,6 +2541,7 @@ async function scRun(extra){
     }
     if(SC.timer){clearInterval(SC.timer);SC.timer=null}
     SC.data=j;SC.total=j.window.total;
+    try{scBkRender(j.basket)}catch(e){const o=$sc('scBkSummary');if(o)o.textContent='خطای نمایش سبد: '+e.message}
     SC.sel=extra&&extra.focusTrade!=null?extra.focusTrade:null;
     const S=j.settings||{};
     const onOff=v=>v?'روشن':'خاموش';
@@ -2759,11 +2840,21 @@ function scalpGapHover(){
       return 'رخداد این کندل: '+(on.length?on.map(k=>F[k]).join(' + '):'هیچ (هیچ قاعدهٔ تیک همین‌جا برقرار نیست)')})(),
     `دلیل موتور: ${v.text}`,
   ];
-  ctx.font='11px ui-monospace,monospace';ctx.direction='rtl';ctx.textAlign='right';
-  const w=Math.max(...lines.map(t=>ctx.measureText(t).width))+16,hh=lines.length*16+8;
-  let bx0=x+10;if(bx0+w>W-R)bx0=x-w-10;if(bx0<L)bx0=L;
-  ctx.fillStyle='#0b1526ee';ctx.strokeStyle='#ffffff55';ctx.fillRect(bx0,T+4,w,hh);ctx.strokeRect(bx0,T+4,w,hh);
-  lines.forEach((t,i)=>{ctx.fillStyle=i===lines.length-1?v.tone:'#ffffff';ctx.fillText(t,bx0+w-8,T+19+i*16)});
+  // اطلاعات هاور زیر نمودار نوشته می‌شود (قبلاً یک کادر روی کندل‌ها بود و چارت را می‌پوشاند)
+  const info=$('scHoverInfo');
+  if(info){
+    info.textContent=lines.join('\n');
+    info.style.color='#dbe6f5';
+    const head=info.firstChild;
+    if(head&&head.nodeType===3){
+      // خط آخر (دلیل موتور) با رنگ همان حکم
+      info.innerHTML='';
+      lines.forEach((t,i)=>{const d=document.createElement('div');
+        d.textContent=t;d.style.color=(i===lines.length-1?v.tone:'#dbe6f5');info.appendChild(d)});
+    }
+  }
+  ctx.font='10px ui-monospace,monospace';ctx.direction='rtl';ctx.textAlign='right';
+  ctx.fillStyle='#ffffffaa';ctx.fillText(`کندل ${idx}`,x-6,H-B-6);
   ctx.direction='ltr';ctx.restore();
 }
 
