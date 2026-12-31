@@ -1657,18 +1657,18 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
             _evict(cache)
             cache[feat_key] = tick_exit_features(ticks, bars, opts)
         tick_feat = cache[feat_key]
+    _brk = None
+    if opts.brake_sec > 0:
+        brk_key = ("brake", id(ticks), len(ticks), opts.seconds, opts.brake_sec)
+        if brk_key not in cache:
+            _evict(cache)
+            cache[brk_key] = tick_reversal(ticks, bars, opts.seconds, opts.brake_sec)
+        _brk = cache[brk_key]
     run_key = ("run", id(ticks), opts.key())
     if run_key not in cache:
         _evict(cache)
         _ma1 = (tick_ma_direction(ticks, bars, opts.seconds, opts.ma1_n, opts.ma1_slope_bars)
                 if opts.ma1_filter else None)
-        _brk = None
-        if opts.brake_sec > 0:
-            brk_key = ("brake", id(ticks), len(ticks), opts.seconds, opts.brake_sec)
-            if brk_key not in cache:
-                _evict(cache)
-                cache[brk_key] = tick_reversal(ticks, bars, opts.seconds, opts.brake_sec)
-            _brk = cache[brk_key]
         res = run_scalp(bars, opts, tick_feat, _ma1, _brk, ticks if opts.tick_exits else None)
         ef, es = res["ema_fast"], res["ema_slow"]
         gf = gradient(ef, opts.grad_n)
@@ -1700,12 +1700,26 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
     basket = None
     bp = payload.get("basket")
     if isinstance(bp, dict) and bp.get("on", True):
+        from dataclasses import replace as _replace
         from trade_mcp import scalp_basket as _sb
         bk_key = ("basket", id(ticks), opts.key(), json.dumps(bp, sort_keys=True, default=str))
         if bk_key not in cache:
             _evict(cache)
             bopts = _sb.parse_basket(bp)
-            cache[bk_key] = _sb.basket_block(_sb.run_basket(bars, opts, bopts, run=res), bopts)
+            # قاعدهٔ کاربر: بعد از خروجِ سبد، اگر شرط ورود هنوز برقرار بود سبد از اول تکرار می‌شود
+            # ⇒ قفل ورود مجدد روی سبد اعمال نمی‌شود (فقط برای همین اجرای سبد).
+            run_b = res
+            if not bopts.one_per_leg and opts.reentry_lock:
+                nl_key = ("run_nolock", id(ticks), opts.key())
+                if nl_key not in cache:
+                    _evict(cache)
+                    _ma1b = (tick_ma_direction(ticks, bars, opts.seconds, opts.ma1_n,
+                                               opts.ma1_slope_bars) if opts.ma1_filter else None)
+                    cache[nl_key] = run_scalp(bars, _replace(opts, reentry_lock=False),
+                                              tick_feat, _ma1b, _brk,
+                                              ticks if opts.tick_exits else None)
+                run_b = cache[nl_key]
+            cache[bk_key] = _sb.basket_block(_sb.run_basket(bars, opts, bopts, run=run_b), bopts)
         basket = cache[bk_key]
     n = len(bars)
 

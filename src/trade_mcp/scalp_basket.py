@@ -1,14 +1,20 @@
-"""سبد مقیاس‌پذیر اسکالپ — همان ورودهای موتور EMA10/EMA20، ولی چند لایه با حجم پله‌ای
-و بستنِ **همهٔ لایه‌ها با هم** (یک سبد) بر اساس یکی از این دو قاعده:
+"""سبد پله‌ای اسکالپ (R33/R34) — چند ورود در یک روند، همه با هم بسته می‌شوند.
 
-  ۱) «افت شیب میانگین سود» (راه‌کار ۱ کاربر): هر `add_every` کندل یک لایهٔ تازه با حجم بعدی
-     نردبان باز می‌شود؛ وقتی میانگین سود هر معاملهٔ سبد پایین آمد (شیبش منفی شد) یا آخرین
-     معامله بعد از دو کندل منفی ماند، همهٔ لایه‌ها با هم بسته می‌شوند.
-  ۲) «تغییر جهت شیب EMA10/EMA20» (راه‌کار ۲): با یک **گارد** — شیب باید به اندازهٔ `slope_guard`
-     خلاف سبد برود، نه همین که صفر شد. (رفع ایراد قبلی: شیب در اپ بود ولی فرمول و گارد نداشت.)
+قواعد دقیق (همان که کاربر گفت):
 
-همهٔ اعداد دلاری با `usd_per_price_unit = lot × contract_size` حساب می‌شوند
-(`lot` هر لایه از نردبان می‌آید)، و اسپرد مثل موتور اصلی در قیمت ورود/خروج لحاظ می‌شود.
+  * لایهٔ اول وقتی شرط ورود موتور برقرار شد: لات **۰.۰۷**.
+  * هر **۲ کندل** بعد، **بدون هیچ پیش‌شرطی**، لایهٔ بعد با لات نزولی: ۰.۰۶ → ۰.۰۵ → ۰.۰۴ →
+    ۰.۰۳ → ۰.۰۲ → ۰.۰۱.
+  * سبد **سقف لایه ندارد**؛ بعد از رسیدن به ۰.۰۱ بقیهٔ لایه‌ها هم با ۰.۰۱ باز می‌شوند.
+  * خروج (همهٔ لایه‌ها با هم، یک قیمت) — نوعش قابل انتخاب است:
+      ۱) `colour` : برگشت رنگ — EMA10 از طرف معامله رد شود (تقاطع).
+      ۲) `slope`  : تغییر جهت شیب EMA10/EMA20 با **گارد**؛ `slope(j) = EMA(j) − EMA(j−bars)`
+                    و بستن وقتی `slope × جهت سبد < −|گارد|` (شیب صفر بستن نیست).
+  * وقتی سبد بسته شد و در کندل بعد شرط ورود هنوز برقرار بود، سبد **از اول** (لات ۰.۰۷)
+    دوباره شروع می‌شود؛ پس قفل ورود مجدد روی سبد اعمال نمی‌شود.
+
+هر دلار = حرکت قیمت × لات × ۱۰۰ (۱ لات XAU = ۱۰۰ اونس). ورود خرید روی ask و فروش روی bid
+ثبت می‌شود تا اسپرد هر لایه یک‌بار پرداخت شود؛ خروج گروهی یک قیمت واحد برای همهٔ لایه‌ها دارد.
 """
 from __future__ import annotations
 
@@ -17,28 +23,38 @@ from typing import Any, Sequence
 
 from trade_mcp import scalp_motor as sm
 
+# نردبان پیش‌فرض: ۰.۰۷ تا ۰.۰۱ و بعد از آن تا بی‌نهایت ۰.۰۱
+LADDER = (0.07, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01)
+
 
 @dataclass(frozen=True)
 class BasketOpts:
-    lots: tuple[float, ...] = (0.07, 0.6, 0.05)   # نردبان حجم هر لایه (لات)
-    add_every: int = 2            # هر چند کندل یک لایهٔ تازه
-    max_legs: int = 6             # سقف تعداد لایه‌ها
-    contract_size: float = 100.0  # اونس در هر لات (XAU)
-    close_on_colour: bool = True  # خروج پایه: برگشت رنگ
-    close_on_avg_drop: bool = True     # راه‌کار ۱: افت میانگین سود
-    avg_window: int = 1                # شیب میانگین روی این تعداد کندل سنجیده شود
-    close_on_last_negative: bool = True  # راه‌کار ۱: آخرین لایه بعد از این تعداد کندل منفی بماند
+    lots: tuple[float, ...] = LADDER   # پله‌های حجم؛ آخرین عدد تا بی‌نهایت تکرار می‌شود
+    add_every: int = 2                 # هر چند کندل یک لایهٔ تازه
+    max_legs: int = 0                  # ۰ = بدون سقف لایه
+    contract_size: float = 100.0       # اونس در هر لات (XAU)
+    exit_mode: str = "colour"          # colour | slope
+    close_on_colour: bool = True       # در حالت slope هم اگر رنگ برگشت ببندد (پیش‌فرض روشن)
+    slope_guard: float = 0.0           # گارد شیب ($ حرکت در هر کندل)؛ ۰ = هر برگشتی کافی است
+    slope_src: str = "ema10"           # ema10 | ema20
+    slope_bars: int = 1                # شیب = تغییر EMA در این تعداد کندل
+    close_on_avg_drop: bool = False    # قاعدهٔ قدیمی (غیرفعال؛ فقط برای مقایسه)
+    avg_window: int = 1
+    close_on_last_negative: bool = False
     last_neg_bars: int = 2
-    slope_guard: float = 0.0      # راه‌کار ۲: گارد شیب (دلار حرکت در هر کندل)؛ ۰ = خاموش
-    slope_src: str = "ema10"      # ema10 | ema20
-    slope_bars: int = 1           # شیب = تغییر EMA در این تعداد کندل
-    sl_atr: float = 6.0           # حد ضرر سبد بر حسب ATR (از قیمت اولین لایه)
-    use_stop: bool = True
-    use_tick: bool = False        # محاسبهٔ سود هر کندل روی تیک (دقیق‌تر، کندتر)
-    one_per_leg: bool = True      # در هر پای رنگی فقط یک سبد (همان قفل ورود مجدد R28)
+    sl_atr: float = 6.0                # حد ضرر سبد بر حسب ATR از ورود لایهٔ اول
+    use_stop: bool = False             # پیش‌فرض خاموش (قواعد کاربر حد ضرر ندارد)
+    use_tick: bool = False             # سنجش سود هر کندل روی تیک
+    one_per_leg: bool = False          # پیش‌فرض خاموش: بعد از خروج، سبد از اول تکرار می‌شود
 
     def key(self) -> str:
         return str(asdict(self))
+
+    def lot_at(self, idx: int) -> float:
+        """حجم لایهٔ شمارهٔ idx (۰ = لایهٔ اول). بعد از آخرین پله، آخرین پله تکرار می‌شود."""
+        if idx < len(self.lots):
+            return self.lots[idx]
+        return self.lots[-1] if self.lots else 0.01
 
 
 def _usd(pts: float, lot: float, contract: float) -> float:
@@ -49,7 +65,10 @@ def _usd(pts: float, lot: float, contract: float) -> float:
 def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
                run: dict[str, Any] | None = None,
                ticks: Sequence[Any] | None = None) -> dict[str, Any]:
-    """یک ماه را با سبد پله‌ای اجرا می‌کند. `run` = خروجی run_scalp برای همان bars (سیگنال‌ها)."""
+    """یک ماه را با سبد پله‌ای اجرا می‌کند. `run` = خروجی run_scalp همان bars.
+
+    برای رفتار «بعد از خروج دوباره از اول»، `run` را با `reentry_lock=False` بسازید.
+    """
     if run is None:
         run = sm.run_scalp(bars, o, None, None, None, ticks if b.use_tick else None)
     sig = run["signals"]
@@ -58,13 +77,12 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
     atr = run["atr"]
     n = len(bars)
     eb = o.flat_spread if o.spread_mode != "measured" else None
-    tx = None
-    if b.use_tick and ticks:
-        tx = sm._tick_arrays(ticks)
+    tx = sm._tick_arrays(ticks) if (b.use_tick and ticks) else None
 
     slope_src = ef if b.slope_src == "ema10" else es
     k = max(1, b.slope_bars)
-    # شمارهٔ پای رنگی هر کندل (تقاطع = پای تازه) — برای قفل «یک سبد در هر پای»
+    guard = abs(b.slope_guard)
+
     leg_of = [0] * n
     _leg = 0
     for _i in range(1, n):
@@ -83,89 +101,78 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
         if b.one_per_leg and baskets and leg_of[ent] == baskets[-1]["leg"]:
             i += 1
             continue
-        _sp0 = eb if eb is not None else bars[ent].spread
-        _px0 = (bars[ent].open + _sp0) if side > 0 else bars[ent].open
-        # لایهٔ اول همان کندلِ ورود باز می‌شود؛ لایه‌های بعدی هر `add_every` کندل
-        legs: list[dict[str, Any]] = [{"bar": ent, "ts": bars[ent].ts, "lot": b.lots[0],
-                                       "entry": _px0, "pts": 0.0, "usd": 0.0, "spread": _sp0}]
-        lot_idx = 1
+
+        sp0 = eb if eb is not None else bars[ent].spread
+        px0 = (bars[ent].open + sp0) if side > 0 else bars[ent].open
+        legs: list[dict[str, Any]] = [
+            {"bar": ent, "ts": bars[ent].ts, "lot": b.lot_at(0), "entry": px0,
+             "pts": 0.0, "usd": 0.0, "spread": sp0}]
+        nxt = 1
+        anchor = px0
+        risk = b.sl_atr * (atr[i] or 0.0)
         exit_reason = ""
         close_bar = ent
         prev_avg: float | None = None
-        avg_hist: list[float] = []
-        risk = b.sl_atr * atr[i]
-        anchor = None
+
         j = ent
         while j < n:
             bar = bars[j]
             sp = eb if eb is not None else bar.spread
-            if anchor is None:
-                anchor = (bar.open + sp) if side > 0 else bar.open
-            # قیمت مرجع برای سنجش سود: بستهٔ کندل (یا تیک آخر همان کندل)
             ref = bar.close
             if tx is not None:
-                tts, tb, ta = tx
                 from bisect import bisect_left
+                tts, tb, _ta = tx
                 k0 = bisect_left(tts, bar.ts)
                 k1 = bisect_left(tts, bar.ts + o.seconds)
                 if k1 > k0:
                     ref = tb[k1 - 1]
-            # سود دلاری هر لایه در همین کندل
             total = 0.0
             for lg in legs:
                 pts = (ref - lg["entry"]) if side > 0 else (lg["entry"] - ref)
                 lg["pts"] = pts
                 lg["usd"] = _usd(pts, lg["lot"], b.contract_size)
                 total += lg["usd"]
-            n_legs = max(1, len(legs))
-            avg = total / n_legs
-            # ---- ۱) حد ضرر سبد
+            avg = total / max(1, len(legs))
+
+            # ---- ۱) حد ضرر سبد (پیش‌فرض خاموش)
             if b.use_stop and risk > 0:
                 if (side > 0 and ref <= anchor - risk) or (side < 0 and ref >= anchor + risk):
-                    exit_reason = "stop"
-                    close_bar = j
+                    exit_reason, close_bar = "stop", j
                     break
-            # ---- ۲) برگشت رنگ (قاعدهٔ پایه)
+            # ---- ۲) خروج اصلی: برگشت رنگ (EMA10 از طرف معامله رد شود)
             if b.close_on_colour and colour[j] == -side:
-                exit_reason = "colour"
-                close_bar = j
+                exit_reason, close_bar = "colour", j
                 break
-            # ---- ۳) گارد شیب EMA (راه‌کار ۲)
-            if b.slope_guard > 0 and j >= k and slope_src[j] is not None and slope_src[j - k] is not None:
-                slope = slope_src[j] - slope_src[j - k]
-                if slope * side <= -abs(b.slope_guard):
-                    exit_reason = "slope_guard"
-                    close_bar = j
-                    break
-            # ---- ۴) افت شیب میانگین سود (راه‌کار ۱)
+            # ---- ۳) خروج با گارد شیب (حالت دوم)
+            if b.slope_guard >= 0 and (b.exit_mode == "slope" or b.slope_guard > 0):
+                if j >= k and slope_src[j] is not None and slope_src[j - k] is not None:
+                    slope = slope_src[j] - slope_src[j - k]
+                    if slope * side < -guard:      # شیب صفر بستن نیست
+                        exit_reason, close_bar = "slope_guard", j
+                        break
+            # ---- ۴) قاعده‌های قدیمی (پیش‌فرض خاموش)
             if b.close_on_avg_drop and len(legs) >= 2 and j > ent + max(1, b.avg_window):
                 if prev_avg is not None and avg < prev_avg - 1e-9:
-                    exit_reason = "avg_drop"
-                    close_bar = j
+                    exit_reason, close_bar = "avg_drop", j
                     break
-            # ---- ۵) آخرین لایه منفی ماند (راه‌کار ۱)
-            if b.close_on_last_negative and legs:
-                last = legs[-1]
-                if (j - last["bar"]) >= max(1, b.last_neg_bars) and last["pts"] < 0:
-                    exit_reason = "last_negative"
-                    close_bar = j
-                    break
+            if b.close_on_last_negative and legs and (j - legs[-1]["bar"]) >= max(1, b.last_neg_bars) \
+                    and legs[-1]["pts"] < 0:
+                exit_reason, close_bar = "last_negative", j
+                break
             prev_avg = avg
-            avg_hist.append(avg)
-            # ---- لایهٔ تازه هر `add_every` کندل، تا وقتی رنگ هم‌جهت است
-            if (len(legs) < b.max_legs and b.lots and (j - ent) >= max(1, b.add_every)
-                    and (j - ent) % max(1, b.add_every) == 0 and colour[j] == side):
-                lot = b.lots[min(lot_idx, len(b.lots) - 1)]
-                lot_idx += 1
-                entry = (bar.close + sp) if side > 0 else bar.close
-                legs.append({"bar": j, "ts": bar.ts, "lot": lot, "entry": entry, "pts": 0.0,
-                             "usd": 0.0, "spread": sp})
-                prev_avg = None          # میانگین با لایهٔ تازه از نو حساب می‌شود
+
+            # ---- لایهٔ تازه: هر `add_every` کندل، بدون پیش‌شرط
+            if (j - ent) >= max(1, b.add_every) and (j - ent) % max(1, b.add_every) == 0 \
+                    and (b.max_legs == 0 or len(legs) < b.max_legs):
+                lot = b.lot_at(nxt)
+                nxt += 1
+                entry_px = (bar.close + sp) if side > 0 else bar.close
+                legs.append({"bar": j, "ts": bar.ts, "lot": lot, "entry": entry_px,
+                             "pts": 0.0, "usd": 0.0, "spread": sp})
+                prev_avg = None
             j += 1
-        if not legs:
-            i = ent
-            continue
-        if not exit_reason:          # داده تمام شد و سبد باز ماند
+
+        if not exit_reason:                    # داده تمام شد و سبد باز ماند
             close_bar = min(n - 1, j)
             exit_reason = "open_end"
         xbar = bars[close_bar]
@@ -191,7 +198,9 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
             "usd": round(gross, 2), "reason": exit_reason,
             "bars": close_bar - ent,
         })
-        i = close_bar
+        # بعد از خروج: اسکن از کندل خروج ادامه می‌یابد؛ اگر شرط ورود در کندل بعد برقرار بود،
+        # سبد تازه از لات اول شروع می‌شود.
+        i = max(close_bar, i + 1)
     return {"baskets": baskets, "run": run}
 
 
@@ -206,6 +215,7 @@ def basket_summary(res: dict[str, Any]) -> dict[str, Any]:
         "baskets": len(bs),
         "legs": legs,
         "avg_legs": round(legs / len(bs), 2) if bs else 0.0,
+        "max_legs": max((x["n_legs"] for x in bs), default=0),
         "net_usd": round(sum(usd), 2),
         "wins": len(wins),
         "losses": len(loss),
@@ -233,39 +243,43 @@ def _f(payload: dict[str, Any], key: str, default: float, lo: float, hi: float) 
 
 
 def parse_basket(payload: dict[str, Any]) -> BasketOpts:
-    """تنظیمات سبد از بدنهٔ درخواست اپ (همه با اعتبارسنجی، مثل parse_opts موتور)."""
-    lots_raw = payload.get("lots", "0.07,0.6,0.05")
+    """تنظیمات سبد از بدنهٔ درخواست اپ (با اعتبارسنجی، مثل parse_opts موتور)."""
+    lots_raw = payload.get("lots", ",".join(f"{x:g}" for x in LADDER))
     if isinstance(lots_raw, (list, tuple)):
         lots = [float(x) for x in lots_raw]
     else:
         lots = [float(x) for x in str(lots_raw).replace("،", ",").split(",") if str(x).strip()]
     if not lots:
         raise ValueError("lots is empty")
-    if len(lots) > 12:
-        raise ValueError("lots: at most 12 legs")
+    if len(lots) > 60:
+        raise ValueError("lots: at most 60 steps")
     for v in lots:
         if not (0.001 <= v <= 100):
             raise ValueError(f"lot out of range [0.001, 100]: {v}")
     src = str(payload.get("slope_src", "ema10"))
     if src not in ("ema10", "ema20"):
         raise ValueError("slope_src must be ema10 or ema20")
+    mode = str(payload.get("exit_mode", "colour"))
+    if mode not in ("colour", "slope"):
+        raise ValueError("exit_mode must be colour or slope")
     return BasketOpts(
         lots=tuple(lots),
-        add_every=int(_f(payload, "add_every", 2, 1, 50)),
-        max_legs=int(_f(payload, "max_legs", 6, 1, 12)),
+        add_every=int(_f(payload, "add_every", 2, 1, 100)),
+        max_legs=int(_f(payload, "max_legs", 0, 0, 500)),
         contract_size=_f(payload, "contract_size", 100.0, 1.0, 10000.0),
+        exit_mode=mode,
         close_on_colour=bool(payload.get("close_on_colour", True)),
-        close_on_avg_drop=bool(payload.get("close_on_avg_drop", True)),
-        avg_window=int(_f(payload, "avg_window", 1, 1, 50)),
-        close_on_last_negative=bool(payload.get("close_on_last_negative", True)),
-        last_neg_bars=int(_f(payload, "last_neg_bars", 2, 1, 50)),
         slope_guard=_f(payload, "slope_guard", 0.0, 0.0, 100.0),
         slope_src=src,
-        slope_bars=int(_f(payload, "slope_bars", 1, 1, 50)),
+        slope_bars=int(_f(payload, "slope_bars", 1, 1, 100)),
+        close_on_avg_drop=bool(payload.get("close_on_avg_drop", False)),
+        avg_window=int(_f(payload, "avg_window", 1, 1, 100)),
+        close_on_last_negative=bool(payload.get("close_on_last_negative", False)),
+        last_neg_bars=int(_f(payload, "last_neg_bars", 2, 1, 100)),
         sl_atr=_f(payload, "sl_atr", 6.0, 0.0, 50.0),
-        use_stop=bool(payload.get("use_stop", True)),
+        use_stop=bool(payload.get("use_stop", False)),
         use_tick=bool(payload.get("use_tick", False)),
-        one_per_leg=bool(payload.get("one_per_leg", True)),
+        one_per_leg=bool(payload.get("one_per_leg", False)),
     )
 
 
@@ -284,6 +298,6 @@ def basket_block(res: dict[str, Any], b: BasketOpts, limit: int = 600) -> dict[s
                       "usd": round(lg["usd"], 2)} for lg in x["legs"]],
         })
     opt_d = asdict(b)
-    opt_d["lots"] = list(b.lots)          # برای JSON اپ: لیست، نه تاپل
+    opt_d["lots"] = list(b.lots)
     return {"opts": opt_d, "summary": basket_summary(res), "baskets": rows,
             "shown": len(rows), "total": len(bs)}

@@ -34,25 +34,37 @@ def opts(**kw):
 OFF = dict(close_on_avg_drop=False, close_on_last_negative=False, use_stop=False)
 
 
-def test_ladder_opens_first_leg_on_entry_bar_then_every_two_bars():
-    n = 20
-    bars = mk_bars([4000 + i for i in range(n)])
-    run = mk_run(n, signals={5: 1}, colour=[1] * 15 + [-1] * 5)
-    b = sb.BasketOpts(lots=(0.07, 0.6, 0.05), add_every=2, max_legs=6, **OFF)
+def test_ladder_starts_007_then_steps_down_every_two_bars_without_cap():
+    n = 40
+    bars = mk_bars([4000 + i * 0.5 for i in range(n)])
+    run = mk_run(n, signals={5: 1}, colour=[1] * 35 + [-1] * 5)
+    b = sb.BasketOpts()                       # پیش‌فرض: ۰.۰۷ → ۰.۰۱، بدون سقف لایه
     res = sb.run_basket(bars, opts(), b, run=run)
     assert len(res["baskets"]) == 1
     bk = res["baskets"][0]
-    # لایهٔ اول در همان کندلِ ورود (۶) و بعدی‌ها ۸، ۱۰، ۱۲، ۱۴
-    assert [lg["bar"] for lg in bk["legs"]] == [6, 8, 10, 12, 14]
-    assert [lg["lot"] for lg in bk["legs"]] == [0.07, 0.6, 0.05, 0.05, 0.05]
-    assert bk["n_legs"] == 5 and bk["reason"] == "colour"
+    # لایهٔ اول در کندل ۶، بعدی‌ها هر ۲ کندل: ۸، ۱۰، ۱۲، …، ۳۴
+    assert [lg["bar"] for lg in bk["legs"]] == list(range(6, 36, 2))
+    # ۰.۰۷ → ۰.۰۱ و بعد از آن تا بی‌نهایت ۰.۰۱
+    assert [lg["lot"] for lg in bk["legs"]] == [0.07, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01,
+                                                0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01]
+    assert bk["reason"] == "colour"
+    # حجم کل سبد = ۰.۲۸ برای هفت پلهٔ اول + ۰.۰۱ برای هر پلهٔ بعدی
+    assert bk["lots_total"] == pytest.approx(0.28 + 8 * 0.01, abs=1e-6)
+
+
+def test_cap_override_limits_legs_when_asked():
+    n = 30
+    bars = mk_bars([4000 + i * 0.5 for i in range(n)])
+    run = mk_run(n, signals={2: 1}, colour=[1] * n)
+    bk = sb.run_basket(bars, opts(), sb.BasketOpts(max_legs=3), run=run)["baskets"][0]
+    assert [lg["lot"] for lg in bk["legs"]] == [0.07, 0.06, 0.05]
 
 
 def test_first_leg_enters_at_ask_so_spread_is_paid_once_per_leg():
     n = 12
     bars = mk_bars([4000.0] * n, spread=0.8)
     run = mk_run(n, signals={3: 1}, colour=[1] * n)
-    b = sb.BasketOpts(lots=(0.6,), max_legs=1, **OFF)
+    b = sb.BasketOpts(lots=(0.6,), max_legs=1)
     res = sb.run_basket(bars, opts(), b, run=run)
     bk = res["baskets"][0]
     assert bk["legs"][0]["entry"] == pytest.approx(4000.8)          # خرید روی ask
@@ -64,7 +76,7 @@ def test_exit_and_entry_of_a_losing_short_use_the_right_side_of_the_quote():
     n = 10
     bars = mk_bars([4000.0] * n, spread=0.5)
     run = mk_run(n, signals={2: -1}, colour=[-1] * 5 + [1] * 5)
-    b = sb.BasketOpts(lots=(0.01,), max_legs=1, **OFF)
+    b = sb.BasketOpts(lots=(0.01,), max_legs=1)
     bk = sb.run_basket(bars, opts(), b, run=run)["baskets"][0]
     assert bk["side"] == "short"
     assert bk["legs"][0]["entry"] == pytest.approx(4000.0)           # فروش روی bid
@@ -79,13 +91,15 @@ def test_slope_guard_does_not_close_on_flat_slope_but_does_on_reversal_beyond_gu
     ema = [4000.0] * 8 + [4000.0 - 1.5 * (i - 7) for i in range(8, n)]
     run = mk_run(n, signals={2: 1}, colour=[1] * n, ema=ema)
     closed_flat = sb.run_basket(bars, opts(), sb.BasketOpts(lots=(0.01,), max_legs=1,
-                                                            slope_guard=1.0, **OFF), run=run)
+                                                            exit_mode="slope", close_on_colour=False,
+                                                            slope_guard=1.0), run=run)
     bk = closed_flat["baskets"][0]
     assert bk["reason"] == "slope_guard"
     assert bk["exit_index"] == 8           # اولین کندلی که شیب ۱.۵$ خلاف سبد شد
     # با گارد بزرگ‌تر از کل حرکت، هیچ‌وقت با گارد بسته نمی‌شود
     big = sb.run_basket(bars, opts(), sb.BasketOpts(lots=(0.01,), max_legs=1,
-                                                    slope_guard=50.0, **OFF), run=run)
+                                                    exit_mode="slope", close_on_colour=False,
+                                                    slope_guard=50.0), run=run)
     assert big["baskets"][0]["reason"] != "slope_guard"
 
 
@@ -94,7 +108,7 @@ def test_guard_zero_is_off_and_slope_source_ema20_is_supported():
     bars = mk_bars([4000.0] * n)
     run = mk_run(n, signals={2: 1}, colour=[1] * n,
                  ema=[4000.0] * 8 + [3990.0] * 4)
-    b = sb.BasketOpts(lots=(0.01,), max_legs=1, slope_guard=0.0, slope_src="ema20", **OFF)
+    b = sb.BasketOpts(lots=(0.01,), max_legs=1, slope_guard=0.0, slope_src="ema20")
     bk = sb.run_basket(bars, opts(), b, run=run)["baskets"][0]
     assert bk["reason"] != "slope_guard"      # گارد ۰ = خاموش
 
@@ -105,8 +119,7 @@ def test_avg_profit_drop_closes_whole_basket_and_keeps_all_legs():
     closes = [4000, 4000, 4001, 4002, 4003, 4004, 4004.5, 4004, 4003, 4002, 4001, 4000, 3999, 3998]
     bars = mk_bars([float(c) for c in closes])
     run = mk_run(n, signals={1: 1}, colour=[1] * n)
-    b = sb.BasketOpts(lots=(0.07, 0.6, 0.05), add_every=2, max_legs=6,
-                      close_on_colour=False, close_on_last_negative=False, use_stop=False)
+    b = sb.BasketOpts(add_every=2, close_on_colour=False, close_on_avg_drop=True)
     res = sb.run_basket(bars, opts(), b, run=run)
     bk = res["baskets"][0]
     assert bk["reason"] == "avg_drop"
@@ -119,8 +132,8 @@ def test_last_negative_leg_closes_after_the_configured_bars():
     closes = [4000, 4000, 4001, 4002, 4003, 4004, 4004, 4003.5, 4003, 4002.5, 4002, 4001.5, 4001, 4000.5]
     bars = mk_bars([float(c) for c in closes])
     run = mk_run(n, signals={1: 1}, colour=[1] * n)
-    b = sb.BasketOpts(lots=(0.07, 0.6, 0.05), add_every=2, max_legs=6, last_neg_bars=2,
-                      close_on_avg_drop=False, close_on_last_negative=True, use_stop=False)
+    b = sb.BasketOpts(add_every=2, last_neg_bars=2, close_on_colour=False,
+                      close_on_last_negative=True)
     bk = sb.run_basket(bars, opts(), b, run=run)["baskets"][0]
     assert bk["reason"] == "last_negative"
     assert bk["bars"] >= 2
@@ -131,21 +144,22 @@ def test_one_basket_per_colour_leg_lock():
     bars = mk_bars([4000.0 + 0.5 * i for i in range(n)])
     # دو سیگنال در یک پای رنگی: فقط اولی سبد باز می‌کند
     run = mk_run(n, signals={2: 1, 4: 1}, colour=[1] * n)
-    b = sb.BasketOpts(lots=(0.01,), max_legs=1, one_per_leg=True, **OFF)
+    b = sb.BasketOpts(lots=(0.01,), max_legs=1, one_per_leg=True)
     res = sb.run_basket(bars, opts(), b, run=run)
     assert len(res["baskets"]) == 1
     free = sb.run_basket(bars, opts(), sb.BasketOpts(lots=(0.01,), max_legs=1,
-                                                     one_per_leg=False, **OFF), run=run)
+                                                     one_per_leg=False), run=run)
     assert len(free["baskets"]) >= 1
 
 
 def test_parse_basket_reads_the_panel_payload_and_rejects_bad_values():
-    b = sb.parse_basket({"lots": "0.07،0.6،0.05", "add_every": 2, "max_legs": 6,
-                         "slope_guard": 1.5, "slope_src": "ema20", "slope_bars": 2,
-                         "close_on_avg_drop": False, "last_neg_bars": 3})
-    assert b.lots == (0.07, 0.6, 0.05)
-    assert (b.slope_guard, b.slope_src, b.slope_bars, b.close_on_avg_drop) == (1.5, "ema20", 2, False)
-    assert sb.parse_basket({}).lots == (0.07, 0.6, 0.05)
+    b = sb.parse_basket({"lots": "0.07،0.06،0.05", "add_every": 2, "max_legs": 0,
+                         "exit_mode": "slope", "slope_guard": 1.5, "slope_src": "ema20",
+                         "slope_bars": 2, "close_on_avg_drop": False, "last_neg_bars": 3})
+    assert b.lots == (0.07, 0.06, 0.05)
+    assert (b.exit_mode, b.slope_guard, b.slope_src, b.slope_bars) == ("slope", 1.5, "ema20", 2)
+    assert (b.max_legs, b.close_on_avg_drop, b.use_stop, b.one_per_leg) == (0, False, False, False)
+    assert sb.parse_basket({}).lots == sb.LADDER
     with pytest.raises(ValueError):
         sb.parse_basket({"lots": "0.07,abc"})
     with pytest.raises(ValueError):
@@ -160,7 +174,7 @@ def test_basket_block_rows_carry_legs_and_totals_add_up():
     n = 14
     bars = mk_bars([4000.0 + i for i in range(n)])
     run = mk_run(n, signals={2: 1}, colour=[1] * 10 + [-1] * 4)
-    b = sb.BasketOpts(lots=(0.07, 0.6, 0.05), add_every=2, max_legs=4, **OFF)
+    b = sb.BasketOpts(lots=(0.07, 0.06, 0.05), add_every=2, max_legs=4)
     res = sb.run_basket(bars, opts(), b, run=run)
     block = sb.basket_block(res, b)
     assert block["total"] == block["shown"] == 1
@@ -170,15 +184,41 @@ def test_basket_block_rows_carry_legs_and_totals_add_up():
     totals = sum(x["usd"] for x in row["legs"])
     assert row["usd"] == pytest.approx(totals, abs=0.05)
     assert block["summary"]["net_usd"] == pytest.approx(row["usd"], abs=0.02)
-    assert block["opts"]["lots"] == [0.07, 0.6, 0.05]
+    assert block["opts"]["lots"] == [0.07, 0.06, 0.05]
 
 
 def test_dollar_scale_is_linear_in_lot():
     n = 12
     bars = mk_bars([4000.0 + i for i in range(n)])
     run = mk_run(n, signals={2: 1}, colour=[1] * 9 + [-1] * 3)
-    small = sb.run_basket(bars, opts(), sb.BasketOpts(lots=(0.01,), max_legs=1, **OFF), run=run)
-    big = sb.run_basket(bars, opts(), sb.BasketOpts(lots=(0.30,), max_legs=1, **OFF), run=run)
+    small = sb.run_basket(bars, opts(), sb.BasketOpts(lots=(0.01,), max_legs=1), run=run)
+    big = sb.run_basket(bars, opts(), sb.BasketOpts(lots=(0.30,), max_legs=1), run=run)
     a = small["baskets"][0]["usd"]
     b = big["baskets"][0]["usd"]
     assert b == pytest.approx(a * 30, rel=0.02)     # ۰.۳ لات = ۳۰ برابر ۰.۰۱ لات
+
+
+def test_after_exit_new_basket_restarts_from_the_first_lot():
+    n = 24
+    bars = mk_bars([4000.0 + (i % 6) for i in range(n)])
+    # دو سیگنال هم‌جهت در دو پای رنگی جدا (رنگ در کندل ۱۲ عوض و برمی‌گردد)
+    colour = [1] * 12 + [-1] * 12
+    run = mk_run(n, signals={2: 1, 13: 1}, colour=colour)
+    res = sb.run_basket(bars, opts(), sb.BasketOpts(), run=run)
+    assert len(res["baskets"]) == 2
+    first, second = res["baskets"]
+    assert first["legs"][0]["lot"] == 0.07 and second["legs"][0]["lot"] == 0.07
+    assert second["entry_index"] == 14
+
+
+def test_slope_exit_does_not_fire_on_exactly_zero_slope():
+    n = 14
+    bars = mk_bars([4000.0] * n)
+    ema = [4000.0, 4000.5, 4001.0, 4001.5, 4002.0, 4002.5, 4002.5, 4002.5, 4002.5,
+           4002.0, 4001.5, 4001.0, 4000.5, 4000.0]
+    run = mk_run(n, signals={1: 1}, colour=[1] * n, ema=ema)
+    b = sb.BasketOpts(lots=(0.01,), max_legs=1, exit_mode="slope", close_on_colour=False,
+                      slope_guard=0.0)
+    bk = sb.run_basket(bars, opts(), b, run=run)["baskets"][0]
+    # کندل ۶ و ۷ و ۸ شیب صفر دارند (نباید ببندد)؛ کندل ۹ شیب −۰.۵ ⇒ بستن
+    assert bk["reason"] == "slope_guard" and bk["exit_index"] == 9
