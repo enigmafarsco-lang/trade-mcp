@@ -79,6 +79,14 @@ body.scalp-mode #status{display:none!important}
       </div>
       <div id="paneScalp" class="tab-pane big active">
         <div class="group" style="border-top:0;padding-top:0;margin-top:0">
+          <div class="group-title" style="margin-top:0">۱) حجم معامله (لات) و ارزش هر واحد قیمت — همین‌جا لات هر معامله را تنظیم کن</div>
+                    
+          
+          
+          
+          
+          <label class="field"><span><b>حجم لات</b> — ۰.۰۱ لات XAU = ۱ اونس ⇒ هر ۱$ حرکت قیمت = <b id="scLotUsd">۱</b>$ سود. هدف‌های دلاری با همین لات حساب می‌شوند.</span><input id="scLot" type="number" min="0.01" max="100" step="0.01" value="0.01"></label>
+          <label class="field"><span>ارزش هر ۱ دلار حرکت قیمت (از لات بالا — دستی تغییرش نده)</span><input id="scUsdPerUnit" type="number" min="0.01" step="0.01" value="1" readonly></label>
           <div class="group-title">موتور اسکالپ EMA10 / EMA20 · رنگ‌بندی M2 (پیش‌فرض روشن)</div>
           <div id="scModeBar" style="margin:4px 0 10px;padding:6px 8px;border:1px solid #2a3a52;border-radius:8px;background:#0b1221;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <button type="button" id="scTabSingle" class="tabbtn active" style="padding:5px 14px">تکی</button>
@@ -144,14 +152,6 @@ body.scalp-mode #status{display:none!important}
           <label class="field field-chk"><span>۱۶ · هدف R:R — بستن با نسبت سود/ریسک بالا (تیک‌خورده = هدف هم یک شرط خروج است؛ برداشتن تیک یعنی هیچ هدفی معامله را نبندد)</span><input id="scExitTarget" type="checkbox"></label>
           <label class="field field-chk"><span>۱۷ · برگشت رنگ «واقعی» — فقط وقتی دو خط از هم جدا باشند (نه بوسهٔ خطوط)</span><input id="scExitColourGap" type="checkbox"></label>
           <label class="field"><span>حداقل فاصلهٔ دو خط برای سوییچ ۱۷ (× ATR)</span><input id="scColorMinAtr" type="number" min="0" step="0.05" value="0.5"></label>
-          <div class="group-title" style="margin-top:10px">حجم معامله (لات) و ارزش هر واحد قیمت</div>
-                    
-          
-          
-          
-          
-          <label class="field"><span><b>حجم لات</b> — ۰.۰۱ لات XAU = ۱ اونس ⇒ هر ۱$ حرکت قیمت = <b id="scLotUsd">۱</b>$ سود. هدف‌های دلاری با همین لات حساب می‌شوند.</span><input id="scLot" type="number" min="0.01" max="100" step="0.01" value="0.01"></label>
-          <label class="field"><span>ارزش هر ۱ دلار حرکت قیمت (از لات بالا — دستی تغییرش نده)</span><input id="scUsdPerUnit" type="number" min="0.01" step="0.01" value="1" readonly></label>
           
           
           
@@ -194,7 +194,7 @@ body.scalp-mode #status{display:none!important}
           <div class="group-title" style="margin-top:8px">زوج دم (فقط حالت تکی)</div>
           <label class="field field-chk"><span><b>زوج دم فعال</b> — در هر تقاطع EMA10/EMA20 اگر آخرین معامله در ضرر باشد، معاملهٔ عکس با لات = لات آن معامله + اختلاف زیر باز می‌شود؛ زوج فقط در تقاطع بعدی و تنها وقتی مجموع سود دو لگ مثبت شد بسته می‌شود (بدون استاپ/هدف/زمان)</span><input id="scTailPair" type="checkbox"></label>
           <label class="field"><span>اختلاف لات زوج با لات معاملهٔ قبلی</span><input id="scTailLotAdd" type="number" min="0.001" max="1" step="0.001" value="0.015"></label>
-          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">مثال: معاملهٔ ۱ فروش با لات ۰٫۰۵ ⇒ در اولین تقاطعِ پس از آن (اگر در ضرر باشد) معاملهٔ ۲ خرید با لات ۰٫۰۶۵ باز می‌شود؛ هر دو فقط با هم و فقط با شرط مجموع مثبت بسته می‌شوند.</div>
+          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">مثال: معاملهٔ ۱ فروش با لات ۰٫۰۵ ⇒ در اولین تقاطعِ پس از آن (اگر در ضرر باشد) معاملهٔ ۲ خرید با لات <b>۰٫۰۶۵</b> باز می‌شود (۰٫۰۵ + ۰٫۰۱۵). اگر همین اختلاف را ۰٫۱ بگذاری، لات زوج <b>۰٫۱۵</b> می‌شود. این عدد هیچ ربطی به R:R ندارد؛ فقط جمع لات معاملهٔ قبلی با همین اختلاف است. هر دو لگ فقط با هم و فقط با شرط مجموع مثبت بسته می‌شوند.</div>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">با هر اجرا و با کلیک روی هر ردیف جدول، نمودار تیک همان بازه (ورود تا خروج همان معامله) از تیک‌های ثانیه‌ای خوانده می‌شود — نه کل دیتاست.</div>
           <div class="group-title" style="margin-top:8px">بازهٔ نمایش کندل</div>
           <label class="field"><span>تعداد کندل نمایش</span><select id="scCount"><option value="300">۳۰۰</option><option value="1000" selected>۱۰۰۰</option><option value="3000">۳۰۰۰</option></select></label>
@@ -2827,6 +2827,8 @@ function scRender(extra){
     +` · ضریب سود ${s0.profit_factor==null?'—':fmt(s0.profit_factor,2)} · میانگین R ${sign(s0.avg_r)}`
     +` · پای رنگی ${s0.legs==null?'—':s0.legs} · ورود در هر پای ${fmt(s0.entries_per_leg,2)}`
     +` · فاصلهٔ خط‌ها در ورود ${fmt(s0.avg_gap_signal,2)}$`
+    +` · <span style="opacity:.9">لات هر معامله ${fmt((d.settings||{}).lot,2)} · ارزش هر واحد قیمت ${fmt(ppu,2)}$`
+      +(tpOn&&tp.lot_add!=null?` · اختلاف لات زوج ${fmt(tp.lot_add,3)}`:'' )+`</span>`
     +(tpOn?` · <b style="color:#8fd7c0">${_faNum(s0.trades)} معامله = ${_faNum(s0.engine_trades)} موتور + ${_faNum(s0.tail_pair_trades)} لگ زوج دم`
       +` (${_faNum(s0.tail_pairs_closed)} زوج بسته‌شده حساب شد${s0.tail_pairs_open?` · ${_faNum(s0.tail_pairs_open)} زوج باز تا پایان داده، حساب نشد`:''})</b>`:'');
   renderCards(d.summary);
@@ -2845,7 +2847,9 @@ function renderCards(s){
     ['خرید / فروش',s.longs+' / '+s.shorts],['میانگین کندل',fmt(s.avg_bars,1)],
     ['پای رنگی',s.legs==null?'—':s.legs],['معامله در هر پای',fmt(s.entries_per_leg,2)],
     ['فاصلهٔ خط‌ها در ورود (×ATR)',fmt(s.avg_gap_atr,2)],
-    ['کندل‌های پاک تا ورود',fmt(s.avg_clear_bars,1)],['میانگین فاصله در ورود ($)',fmt(s.avg_gap_signal,2)]];
+    ['کندل‌های پاک تا ورود',fmt(s.avg_clear_bars,1)],['میانگین فاصله در ورود ($)',fmt(s.avg_gap_signal,2)],
+    ['لات هر معامله',fmt((SC.data&&SC.data.settings||{}).lot,2)],
+    ['ارزش هر واحد قیمت ($)',fmt(scPPU(),2)]];
   $sc('scCards').innerHTML=cards.map(c=>`<div class="card"><span>${c[0]}</span><b class="${c[2]==null?'':(c[2]>=0?'positive':'negative')}">${c[1]}</b></div>`).join('');
 }
 
@@ -2856,7 +2860,8 @@ function tableHTML(head,rows){
 
 function renderTables(d){
   const rows=d.trades.map((t,idx)=>({idx,row:[
-      t.side==='long'?'خرید':'فروش',(t.lot==null?'—':fmt(t.lot,3)),tUTC(t.entry_ts),fmt(t.entry,3),tUTC(t.exit_ts),fmt(t.exit,3),
+      t.side==='long'?'خرید':'فروش',(t.tail_pair_role==='اصل'?'اصل زوج دم':(t.tail_pair_role==='زوج'?'زوج دم':'موتور')),
+      (t.lot==null?'—':fmt(t.lot,3)),tUTC(t.entry_ts),fmt(t.entry,3),tUTC(t.exit_ts),fmt(t.exit,3),
       `<span class="${t.points>=0?'positive':'negative'}">${usdTxt(t.points)}</span>`,
       `<span class="${t.points>=0?'positive':'negative'}">${sign(t.points)}</span>`,
       `<span class="${t.r>=0?'positive':'negative'}">${sign(t.r)}</span>`,
@@ -2866,7 +2871,7 @@ function renderTables(d){
       (t.bars_from_cross==null?'—':t.bars_from_cross),(t.clear_bars_at_signal==null?'—':t.clear_bars_at_signal),
       (t.clear_bars_at_entry==null?'—':t.clear_bars_at_entry),EXIT_FA(t.reason),t.bars]})).reverse();
   $sc('scTrades').innerHTML=rows.length?
-    '<table><thead><tr><th>#</th><th>سمت</th><th>لات</th><th>ورود (شمسی)</th><th>قیمت ورود</th><th>خروج (شمسی)</th><th>قیمت خروج</th><th>سود ($)</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>فاصلهٔ کندل سیگنال از خط قرمز ($)</th><th>فاصلهٔ ورود واقعی ($ و ×ATR)</th><th>کندل از تقاطع</th><th>کندل پاک تا سیگنال</th><th>کندل پاک تا ورود</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
+    '<table><thead><tr><th>#</th><th>سمت</th><th>نقش</th><th>لات</th><th>ورود (شمسی)</th><th>قیمت ورود</th><th>خروج (شمسی)</th><th>قیمت خروج</th><th>سود ($)</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>فاصلهٔ کندل سیگنال از خط قرمز ($)</th><th>فاصلهٔ ورود واقعی ($ و ×ATR)</th><th>کندل از تقاطع</th><th>کندل پاک تا سیگنال</th><th>کندل پاک تا ورود</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
     rows.map(x=>`<tr data-idx="${x.idx}" class="${SC.sel===x.idx?'selected':''}"><td>${x.idx+1}</td>`+x.row.map(c=>`<td>${c}</td>`).join('')+'</tr>').join('')+'</tbody></table>'
     :'<div class="empty">هیچ معامله‌ای با این تنظیمات نیست.</div>';
   document.querySelectorAll('#scTrades tbody tr').forEach(tr=>tr.onclick=()=>{
@@ -3051,7 +3056,7 @@ function scTradeMarks(x,y,s,n,L,T,pw,ph){
 
 // هاور روی نمودار کندلی در حالت اسکالپ: اختلاف EMA قرمز و آبی همان کندل زیر خط چین
 const EXIT_FA=k=>({colour:'برگشت رنگ',close:'بسته‌شدن کندل از EMA20',stop:'حد ضرر',target:'هدف',
-  tail_pair:'زوج دم',
+  tail_pair:'زوج دم',open_end:'باز تا پایان داده — حساب نشد',pair_profit:'سود زوج',
   ema_cross:'تقاطع EMA10/EMA20',ema_grad1_flip:'برگشت شیب گرادیان متوسط EMA10',
   ema_grad1_sign:'تغییر علامت گرادیان متوسط EMA10',ema_grad2_flip:'برگشت شیب گرادیان متوسط EMA20',
   tick_ma_cross:'تقاطع MA1/MA2 (تیک)',tick_grad1_flip:'برگشت شیب گرادیان متوسط MA1 (تیک)',

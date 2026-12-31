@@ -1666,7 +1666,7 @@ def tail_pair(bars: Sequence[Bar], res: dict[str, Any], opts: Any,
     """
     n = len(bars)
     if n < 3 or not res.get("trades"):
-        return {"on": True, "summary": {"pairs": 0, "closed": 0, "wins": 0, "losses": 0,
+        return {"on": True, "lot_add": lot_add, "summary": {"pairs": 0, "closed": 0, "wins": 0, "losses": 0,
                                         "points": 0.0, "usd": 0.0, "usd_closed": 0.0,
                                         "usd_open": 0.0, "avg_lot": 0.0,
                                         "max_lot": 0.0, "avg_bars": 0.0, "open_end": 0},
@@ -1744,7 +1744,7 @@ def tail_pair(bars: Sequence[Bar], res: dict[str, Any], opts: Any,
     usd = sum(p["usd"] for p in pairs)
     usd_closed = sum(p["usd"] for p in closed)
     lots = [l["lot"] for p in pairs for l in p["legs"]]
-    return {"on": True,
+    return {"on": True, "lot_add": lot_add,
             "summary": {"pairs": len(pairs), "closed": len(closed),
                         "wins": sum(1 for p in pairs if p["usd"] > 0),
                         "losses": sum(1 for p in pairs if p["usd"] <= 0),

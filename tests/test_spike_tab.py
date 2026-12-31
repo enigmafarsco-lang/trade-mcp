@@ -975,3 +975,46 @@ def test_unclosed_tail_pairs_are_not_booked_in_the_month_total():
     m_closed = merge_tail_pairs(res, closed, o)
     assert m_closed["summary"]["trades"] == 2
     assert m_closed["summary"]["tail_pairs_closed"] == 1
+
+
+def test_lot_setting_is_at_the_top_of_the_panel_and_visible():
+    """R44e: تنظیم لات هر معامله باید همان اول پنل دیده شود (کارفرما پیدایش نمی‌کرد)."""
+    lot_title = HTML.index("۱) حجم معامله (لات) و ارزش هر واحد قیمت")
+    engine_title = HTML.index("موتور اسکالپ EMA10 / EMA20 · رنگ‌بندی M2")
+    assert lot_title < engine_title                       # بالای پنل، قبل از گروه موتور
+    assert 'id="scLot" type="number"' in HTML             # فیلد لات
+    assert 'id="scUsdPerUnit"' in HTML and "readonly" in HTML[HTML.index('id="scUsdPerUnit"'):HTML.index('id="scUsdPerUnit"') + 200]
+    # لات و ارزش واحد در نوار نتایج و کارت‌ها هم دیده می‌شود
+    assert "لات هر معامله ${fmt((d.settings||{}).lot,2)}" in HTML
+    assert "['لات هر معامله'" in HTML and "['ارزش هر واحد قیمت ($)'" in HTML
+
+
+def test_merged_table_shows_the_lot_role_of_each_row():
+    """سطرهای ۰٫۱۵۰ لگ «زوج» و سطرهای ۰٫۰۵۰ لگ «اصل» هستند — ستون نقش همین را می‌گوید."""
+    assert "<th>نقش</th><th>لات</th>" in HTML
+    assert "t.tail_pair_role==='اصل'?'اصل زوج دم'" in HTML
+    assert "t.tail_pair_role==='زوج'?'زوج دم':'موتور'" in HTML
+    assert "اختلاف لات زوج ${fmt(tp.lot_add,3)}" in HTML
+
+
+def test_hedge_lot_is_base_lot_plus_the_configured_gap():
+    """اختلاف ۰٫۱ با لات ۰٫۰۵ ⇒ لات زوج ۰٫۱۵ — همان چیزی که در جدول دیده می‌شود."""
+    from trade_mcp.scalp_motor import ScalpOpts, tail_pair
+    prices = [100, 100, 95, 90, 85, 70]
+    bars = _tp_bars(prices)
+    res = {"colour": [1, 1, -1, -1, 1, -1], "ema_fast": [None] * 6, "ema_slow": [None] * 6,
+           "trades": [{"side": "long", "entry": 100.0, "entry_ts": bars[0].ts,
+                       "exit_ts": bars[3].ts, "lot": 0.05}]}
+    out = tail_pair(bars, res, ScalpOpts(lot=0.05), lot_add=0.1)
+    hedge = out["pairs"][0]["legs"][1]
+    assert hedge["lot"] == pytest.approx(0.15)
+    assert out["lot_add"] == pytest.approx(0.1)
+
+
+def test_pair_lot_gap_field_is_visible_and_has_no_rr_link():
+    """اختلاف لات زوج دم یک فیلد قابل‌تنظیم است، نه یک ثابت پنهان، و به R:R ربطی ندارد."""
+    assert 'id="scTailLotAdd" type="number"' in HTML
+    assert "put('scTailLotAdd',sc.tail_pair&&sc.tail_pair.lot_add)" in HTML
+    assert "lot_add:num('scTailLotAdd',0.015)" in HTML
+    i = HTML.index('اختلاف لات زوج با لات معاملهٔ قبلی')
+    assert '۰٫۱۵' in HTML[i:i + 2200] and 'ربطی به R:R ندارد' in HTML[i:i + 2200]
