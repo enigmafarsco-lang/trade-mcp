@@ -229,7 +229,7 @@ def test_pullback_condition_is_a_switch_and_off_by_default():
     assert "type=\"checkbox\"" in tag and "checked" not in tag
     payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 4500]
     assert "require_pullback:Boolean(sVal('scPull'))" in payload
-    assert 'id="scMaxDist"' in HTML and "max_dist_abs:num('scMaxDist',4)" in payload
+    assert 'id="scMaxDist"' in HTML and "max_dist_abs:num('scMaxDist',0)" in payload
     reason_fn = HTML[HTML.index("function scReasonFa("):HTML.index("function scReasonFa(") + 1200]
     assert "no_close" in reason_fn and "far_from_line" in reason_fn
 
@@ -542,7 +542,7 @@ def test_reentry_lock_switch_exists_in_scalp_panel():
     for eid in ('id="scReentryLock"', 'id="scReentryWait"'):
         assert eid in HTML, eid
     assert "reentry_lock:Boolean(sVal('scReentryLock'))" in HTML
-    assert "reentry_wait_bars:num('scReentryWait',2)" in HTML
+    assert "reentry_wait_bars:num('scReentryWait',0)" in HTML
     assert "put('scReentryLock',sc.reentry_lock)" in HTML
     assert "قفل ورود مجدد" in HTML and "reentry_lock" in HTML
 
@@ -556,3 +556,34 @@ def test_scalp_panel_has_lot_size_and_three_dollar_preset():
     assert 'data-tpusd="3"' in HTML and 'data-tpusd="1"' in HTML and 'data-tpusd="20"' in HTML
     assert "scSyncLot" in HTML and "sc-tp-preset" in HTML
     assert 'id="scUsdPerUnit" type="number" min="0.01" step="0.01" value="1" readonly' in HTML
+
+
+def test_r34_operator_defaults_are_baked_into_the_panel():
+    """ستینگ اعلام‌شدهٔ کارفرما باید همان پیش‌فرض پنل باشد: پاک=۲، تقاطع=۲،
+    فاصلهٔ ورود مجدد=۰، درهم‌تنیدگی=۱۲، «آن عدد»=۰.۶، کف فاصله=۰.۵، H1/MA1 خاموش."""
+    for frag in ('id="scClear" type="number" min="0" step="1" value="2"',
+                 'id="scCrossLb" type="number" min="0" step="1" value="2"',
+                 'id="scReentryWait" type="number" min="0" max="500" step="1" value="0"',
+                 'id="scTangleLb" type="number" min="2" step="1" value="12"',
+                 'id="scGapAbs" type="number" min="0" step="0.1" value="0.6"',
+                 'id="scMinGapAbs" type="number" min="0" step="0.1" value="0.5"'):
+        assert frag in HTML, frag
+    h1 = HTML[HTML.index('id="scH1"'):HTML.index('id="scH1"') + 60]
+    ma1 = HTML[HTML.index('id="scMa1"'):HTML.index('id="scMa1"') + 60]
+    assert "checked" not in h1 and "checked" not in ma1
+    payload = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 4500]
+    assert "clear_bars:num('scClear',2)" in payload
+    assert "cross_lookback:num('scCrossLb',2)" in payload
+    assert "tangle_lookback:num('scTangleLb',12)" in payload
+
+
+def test_r34_stepped_basket_panel_defaults():
+    """نردبان ۰.۰۷→۰.۰۱، بدون سقف لایه، انتخاب نوع اتمام سبد و گارد ۰.۷۵ پیش‌فرض."""
+    assert 'id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"' in HTML
+    assert 'id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"' in HTML
+    assert 'id="scBkExitMode"' in HTML and 'value="colour" selected' in HTML and 'value="slope"' in HTML
+    assert 'id="scBkGuard" type="number" min="0" max="100" step="0.05" value="0.75"' in HTML
+    js = HTML[HTML.index("function basketPayload()"):HTML.index("function basketPayload()") + 900]
+    assert "exit_mode:String(sVal('scBkExitMode')||'colour')" in js
+    assert "max_legs:Math.max(0,num('scBkMaxLegs',0))" in js
+    assert "one_per_leg:false" in js
