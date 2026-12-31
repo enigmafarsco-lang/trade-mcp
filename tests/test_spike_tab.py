@@ -278,7 +278,7 @@ def test_scalp_mode_hides_the_old_engine_numbers():
     """نوار وضعیت و خلاصهٔ موتور قدیمی (نماد: نامشخص / سود چندمیلیونی) نباید کنار نتایج اسکالپ بماند."""
     assert "body.scalp-mode #status{display:none!important}" in HTML
     js = HTML[HTML.index("function scRender("):HTML.index("function renderCards(")]
-    assert "$('summaryStrip')" in js and "اسکالپ ·" in js
+    assert "$('summaryStrip')" in js and "اسکالپ (امتیاز موتور) ·" in js
 
 def test_scalp_panel_offers_seven_exit_rules():
     for el in ("scExitColour", "scExitClose", "scExitStop",
@@ -819,3 +819,21 @@ def test_save_and_restore_cover_every_scalp_and_basket_field():
     assert "put('scBkExit2Guard'," in HTML
     assert "api.applyTabs(sc.tabs||{single:sc.tab_single,basket:sc.tab_basket})" in HTML
     assert "applyBasket:(b)=>scApplyBasketPayload(b)" in HTML
+
+
+def test_only_enabled_mode_results_are_shown():
+    """R43: با خاموش‌بودن «تکی»، نتایج موتور پنهان می‌شود؛ سبد جدا و برچسب واحدها روشن است."""
+    assert 'id="scEngineRes"' in HTML and 'id="scEngineOff"' in HTML
+    js = HTML[HTML.index("const sOn=scSingleOn(), bOn=scBasketOn();"):HTML.index("const sOn=scSingleOn(), bOn=scBasketOn();") + 420]
+    assert "er.style.display=sOn?'':'none'" in js
+    assert "ms.style.display=sOn?'':'none'" in js
+    assert "bt.style.display=bOn?'':'none'" in js
+    assert "اسکالپ (امتیاز موتور)" in HTML
+    assert "<b>سبد (دلار)</b>" in HTML
+
+
+def test_ctrl_wheel_zooms_the_chart_under_the_pointer():
+    """R43: چرخ+Ctrl روی نمودار تیک، خودِ نمودار تیک را زوم می‌کند نه کندلی؛ و syncZoomAll هر دو بوم را می‌کشد."""
+    assert "if(cv===$('tickChart')||cv===$('speedChart')||cv===$('indChart')){" in HTML
+    assert "setV({...v2,a:t0-(t0-v2.a)*f,b:t0+(v2.b-t0)*f});" in HTML
+    assert "if(typeof drawTickChart==='function'){drawTickChart();drawTickChart(true)}" in HTML

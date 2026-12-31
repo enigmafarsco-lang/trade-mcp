@@ -656,6 +656,8 @@ body.scalp-mode #status{display:none!important}
 <section id="scalpWs" class="panel">
         <h2>موتور اسکالپ EMA10 / EMA20 · M2 · نتایج، جدول‌ها و گزارش</h2>
         <div id="scDataRange" class="subtle" style="direction:ltr;text-align:right;font-size:12px;margin:-6px 0 8px">دادهٔ همین اجرا: —</div>
+        <div id="scEngineOff" class="subtle" style="display:none;padding:8px 10px;border:1px solid #2a3a52;border-radius:8px;background:#0b1221;margin:6px 0">تب «تکی» خاموش است — نتایج موتور نمایش داده نمی‌شود؛ فقط نتایج سبد (اگر روشن باشد) دیده می‌شود.</div>
+        <div id="scEngineRes">
         <div id="scCards" class="cards"></div>
         <h2 style="margin-top:12px">معامله‌ها · روی ردیف کلیک کن تا روی نمودار برود</h2>
         <div id="scTrades" class="table-wrap"><div class="empty">—</div></div>
@@ -667,6 +669,7 @@ body.scalp-mode #status{display:none!important}
             <h2 style="margin-top:12px">دلیل خروج و سمت</h2><div id="scReason" class="table-wrap"><div class="empty">—</div></div>
           </div>
         </div>
+        </div><!-- /scEngineRes -->
       </section>
       <section class="panel"><h2>گزارش معامله روی تیک ثانیه · ۴ تایم‌فریم + جدول ساعت</h2>
         <div class="group" style="border-top:0;padding-top:0;margin-top:0">
@@ -800,7 +803,7 @@ function syncZoomAll(f){
     return {...v,a:c-span/2,b:c+span/2}};
   tickView=zoomT(tickView);speedView=zoomT(speedView);
   if(indSel&&indZoom[indSel]!=null)indZoom[indSel]=Math.max(0.05,Math.min(60,indZoom[indSel]/f));
-  if(typeof drawTickChart==='function')drawTickChart(true);
+  if(typeof drawTickChart==='function'){drawTickChart();drawTickChart(true)}
   if(typeof drawSpeedChart==='function')drawSpeedChart();
   if(typeof drawIndicators==='function')drawIndicators();
 }
@@ -1176,7 +1179,18 @@ function subInteract(cv,which){
     const py2=py=>m.hi-(Math.max(m.T,Math.min(m.pb,py))-m.T)/Math.max(1,m.pb-m.T)*(m.hi-m.lo);
     setV({a:px2(Math.min(d.x0,d.x1)),b:px2(Math.max(d.x0,d.x1)),lo:py2(Math.max(d.y0,d.y1)),hi:py2(Math.min(d.y0,d.y1))});redraw()});
   cv.addEventListener('dblclick',e=>{clearTimeout(_candleClickTimer);const m=getM();if(!m)return;const r=cv.getBoundingClientRect(),px=e.clientX-r.left;if(which==='tick'&&cv===$('tickChart')&&isSpike()&&px<GRAD_ZONE2_END){const _gw=px<GRAD_ZONE1?'ma1':'ma2';gradViews[_gw].off=0;gradViews[_gw].zoom=1;drawTickChart();return}const ts=m.a+(Math.max(m.L,Math.min(m.w-m.R,px))-m.L)/Math.max(1,m.w-m.R-m.L)*(m.b-m.a);highlightCandleAt(ts)});
-  cv.addEventListener('wheel',e=>{e.preventDefault();if(which==='tick'&&cv===$('indChart')&&indSel&&indZoom[indSel]!=null){indZoom[indSel]*=(e.deltaY>0?0.8:1.25);indZoom[indSel]=Math.max(0.05,Math.min(60,indZoom[indSel]));drawTickChart(true);return}const m=getM();if(!m)return;if(which==='tick'&&cv===$('tickChart')&&isSpike()&&m.ga){const r=cv.getBoundingClientRect();const _wpx=e.clientX-r.left;if(_wpx<GRAD_ZONE2_END){const _wv=gradViews[_wpx<GRAD_ZONE1?'ma1':'ma2'];_wv.zoom=Math.max(GRAD_ZMIN,Math.min(GRAD_ZMAX,_wv.zoom*(e.deltaY>0?0.85:1.18)));drawTickChart();return}}let v=getV()||{a:m.a,b:m.b,lo:m.lo,hi:m.hi};const f=e.deltaY>0?1.25:.8;if(e.ctrlKey||e.metaKey){syncZoomAll(f);return}else{const cy=(v.lo+v.hi)/2;setV({a:v.a,b:v.b,lo:cy+(v.lo-cy)*f,hi:cy+(v.hi-cy)*f})}redraw()},{passive:false});
+  cv.addEventListener('wheel',e=>{e.preventDefault();if(which==='tick'&&cv===$('indChart')&&indSel&&indZoom[indSel]!=null){indZoom[indSel]*=(e.deltaY>0?0.8:1.25);indZoom[indSel]=Math.max(0.05,Math.min(60,indZoom[indSel]));drawTickChart(true);return}const m=getM();if(!m)return;if(which==='tick'&&cv===$('tickChart')&&isSpike()&&m.ga){const r=cv.getBoundingClientRect();const _wpx=e.clientX-r.left;if(_wpx<GRAD_ZONE2_END){const _wv=gradViews[_wpx<GRAD_ZONE1?'ma1':'ma2'];_wv.zoom=Math.max(GRAD_ZMIN,Math.min(GRAD_ZMAX,_wv.zoom*(e.deltaY>0?0.85:1.18)));drawTickChart();return}}let v=getV()||{a:m.a,b:m.b,lo:m.lo,hi:m.hi};const f=e.deltaY>0?1.25:.8;if(e.ctrlKey||e.metaKey){
+    if(cv===$('tickChart')||cv===$('speedChart')||cv===$('indChart')){
+      const v2=getV()||{a:m.a,b:m.b,lo:m.lo,hi:m.hi};
+      const r2=cv.getBoundingClientRect(),px2=e.clientX-r2.left;
+      const frac2=Math.max(0,Math.min(1,(px2-m.L)/Math.max(1,m.w-m.R-m.L)));
+      const t0=v2.a+frac2*(v2.b-v2.a);
+      setV({...v2,a:t0-(t0-v2.a)*f,b:t0+(v2.b-t0)*f});
+      if(cv===$('speedChart')&&typeof drawSpeedChart==='function')drawSpeedChart();
+      else drawTickChart(cv===$('indChart'));
+      return;
+    }
+    syncZoomAll(f);return}else{const cy=(v.lo+v.hi)/2;setV({a:v.a,b:v.b,lo:cy+(v.lo-cy)*f,hi:cy+(v.hi-cy)*f})}redraw()},{passive:false});
 }
 subInteract($('tickChart'),'tick');subInteract($('speedChart'),'speed');subInteract($('indChart'),'tick');
 $('indChart').addEventListener('click',e=>{
@@ -2545,7 +2559,7 @@ function scBkRender(bk){
   out.innerHTML=`<b>سبد — نردبان ${O.lots} لات · هر ${_faNum(O.add_every)} کندل · سقف ${_faNum(O.max_legs)} لایه`
     +` · نوع اتمام: ${bkExitName(O.exit_mode)}`
     +`${O.exit_mode==='slope'?` · گارد شیب ${fmt(O.slope_guard,2)}$ روی ${O.slope_src} (هر ${_faNum(O.slope_bars)} کندل)`:''}</b>`
-    +`\nسبدها ${_faNum(S.baskets)} · لایه‌ها ${_faNum(S.legs)} (میانگین ${fmt(S.avg_legs,2)} لایه · حجم میانگین ${fmt(S.lots_total_avg,3)} لات)`
+    +`\n<b>سبد (دلار)</b> — سبدها ${_faNum(S.baskets)} · لایه‌ها ${_faNum(S.legs)} (میانگین ${fmt(S.avg_legs,2)} لایه · حجم میانگین ${fmt(S.lots_total_avg,3)} لات)`
     +`\n<b style="color:${S.net_usd>=0?'#37d67a':'#ff6b6b'}">خالص ${fmt(S.net_usd,2)}$</b> = سود قیمتی ${fmt(S.gross_usd,2)}$ − اسپرد ${fmt(S.spread_usd,2)}$`
     +` · برد ${_faNum(S.wins)} / باخت ${_faNum(S.losses)} · PF ${fmt(S.pf,2)} · میانگین ${fmt(S.avg_usd,2)}$ · ${fmt(S.avg_bars,1)} کندل`
     +`\nدلایل بستن سبد: ${rsn||'—'}`;
@@ -2712,6 +2726,13 @@ async function scRun(extra){
     if(SC.timer){clearInterval(SC.timer);SC.timer=null}
     SC.data=j;SC.total=j.window.total;
     try{scR38State(j)}catch(e){}
+    try{
+      const sOn=scSingleOn(), bOn=scBasketOn();
+      const er=$('scEngineRes'); if(er)er.style.display=sOn?'':'none';
+      const eo=$('scEngineOff'); if(eo)eo.style.display=sOn?'none':'';
+      const ms=$('summaryStrip'); if(ms)ms.style.display=sOn?'':'none';
+      const bt=$('scBkSummaryTop'); if(bt)bt.style.display=bOn?'':'none';
+    }catch(e){}
     try{scBkRender(j.basket)}catch(e){const o=$sc('scBkSummary');if(o)o.textContent='خطای نمایش سبد: '+e.message}
     SC.sel=extra&&extra.focusTrade!=null?extra.focusTrade:null;
     const S=j.settings||{};
@@ -2751,7 +2772,7 @@ function scRender(extra){
   const d=SC.data;if(!d)return;
   // نوار بالای نمودار باید فقط اعداد همین اجرای اسکالپ را نشان بدهد (نه خلاصهٔ موتور قدیمی)
   const s0=d.summary,strip=$('summaryStrip');
-  if(strip)strip.innerHTML=`اسکالپ · ${s0.trades} معامله · برد ${fmt(s0.win_rate,1)}٪ · خالص ${sign(s0.net_points)} (امتیاز)`
+  if(strip)strip.innerHTML=`اسکالپ (امتیاز موتور) · ${s0.trades} معامله · برد ${fmt(s0.win_rate,1)}٪ · خالص ${sign(s0.net_points)} امتیاز`
     +` · ضریب سود ${s0.profit_factor==null?'—':fmt(s0.profit_factor,2)} · میانگین R ${sign(s0.avg_r)}`
     +` · پای رنگی ${s0.legs==null?'—':s0.legs} · ورود در هر پای ${fmt(s0.entries_per_leg,2)}`
     +` · فاصلهٔ خط‌ها در ورود ${fmt(s0.avg_gap_signal,2)}$`;
