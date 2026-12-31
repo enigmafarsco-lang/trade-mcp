@@ -921,7 +921,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 try:
                     payload = json.loads(raw_body or b"{}")
-                    result = scalp_motor.run_payload(State.ticks, payload, State.scalp_cache)
+                    result = scalp_motor.run_payload(State.ticks, scalp_motor.with_default_exits(payload), State.scalp_cache)
                 except (ValueError, TypeError) as exc:
                     self._json(400, {"error": str(exc)})
                     return

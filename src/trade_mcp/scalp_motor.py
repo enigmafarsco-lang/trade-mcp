@@ -39,6 +39,7 @@ from trade_mcp.candle_replay import Tick
 ROLLOVER_START_S = 21 * 3600  # 21:00 UTC
 ROLLOVER_END_S = 22 * 3600 + 1800  # 22:30 UTC
 CACHE_LIMIT = 8
+BUILD = "R39"   # نسخهٔ موتور؛ در /api/scalp برگردانده می‌شود تا صفحهٔ کهنه از سرور کهنه تشخیص داده شود
 
 
 @dataclass(frozen=True, slots=True)
@@ -1640,6 +1641,18 @@ def _r(x: float | None, nd: int = 5) -> float | None:
     return None if x is None else round(x, nd)
 
 
+def with_default_exits(payload: dict[str, Any]) -> dict[str, Any]:
+    """R39: پیش‌فرض سرور همان پیش‌فرض اندازه‌گیری‌شدهٔ اپ است (R38).
+
+    اگر کلاینت اصلاً لیست شرط‌های خروج را نفرستد، ترکیب قدیمی «رنگ + حد ضرر + هدف» اجرا می‌شد
+    که آگوست ۲۰۲۶ را ۳۷۰ معامله / −۲۰۴٫۸۵ می‌داد. پیش‌فرض تازه «۱۰ · تغییر علامت گرادیان EMA10»
+    است: ۱۸۸ معامله / +۱۸۲٫۵۹.
+    """
+    if "exit_modes" in payload:
+        return payload
+    return {**payload, "exit_modes": ["ema_grad1_sign"]}
+
+
 def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str, Any]) -> dict[str, Any]:
     """کل پاسخ /api/scalp: نتیجهٔ کامل موتور + پنجرهٔ نمودار. cache روی تیک‌ها و تنظیمات."""
     opts = parse_opts(payload)
@@ -1745,6 +1758,7 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
                 for k in range(start, end) if res["signals"][k] != 0]
     return {
         "ok": True,
+        "build": BUILD,
         "engine": "scalp_ema_colour",
         "settings": {k: v for k, v in opts.__dict__.items()},
         "data": {"bars": n, "seconds": opts.seconds,

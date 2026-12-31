@@ -1369,3 +1369,11 @@ def test_r37_ema_exit_modes_fire_on_planted_gradient():
         assert got == want, (mode, got)
     # تقاطع EMA: خط تند زیر خط کند (سمت خرید) = قطع‌شدن
     assert sm.exit_reason(("ema_cross",), **{**kw, "ef": 9.0, "es": 10.0}) == "ema_cross_exit"
+
+
+def test_server_default_exits_are_the_measured_r38_set():
+    """R39: نبودِ لیست خروج در پیلود ⇒ همان پیش‌فرض اندازه‌گیری‌شده (۱۰)، نه رنگ+حد ضرر+هدف قدیمی."""
+    assert sm.with_default_exits({})["exit_modes"] == ["ema_grad1_sign"]
+    keep = {"exit_modes": ["colour"]}
+    assert sm.with_default_exits(keep) is keep
+    assert sm.BUILD == "R39"

@@ -77,6 +77,13 @@ body.scalp-mode #status{display:none!important}
       <div id="paneScalp" class="tab-pane big active">
         <div class="group" style="border-top:0;padding-top:0;margin-top:0">
           <div class="group-title">موتور اسکالپ EMA10 / EMA20 · رنگ‌بندی M2 (پیش‌فرض روشن)</div>
+          <div id="scPresetBar" style="margin:4px 0 8px;padding:6px 10px;border:1px solid #2a3a52;border-radius:8px;background:#0b1221;font-size:12px;line-height:1.9;color:#b9c8df">
+            <b style="color:#e0f2fe">پیش‌فرض اندازه‌گیری‌شده (R38):</b> خروج موتور فقط «۱۰ · تغییر علامت گرادیان متوسط EMA10» و خروج سبد «۱۰» —
+            با دادهٔ آگوست ۲۰۲۶: ۱۸۸ معامله · +۱۸۲٫۵۹ · برد ۳۶٫۱۷٪ · سبد ۱۸۹ · +۷٬۷۸۵٫۴۷ · ۶٬۴۷۲ لایه · پای رنگی ۶۴۰
+            <button type="button" id="scR38" style="margin-inline-start:8px;cursor:pointer">اعمال پیش‌فرض R38 و اجرا</button>
+            <span id="scR38State" style="margin-inline-start:8px"></span>
+            <span class="subtle" style="display:block;margin-top:2px">نسخهٔ صفحه: R39 — اگر این خط را نمی‌بینی، صفحه از کش مرورگر آمده؛ Ctrl+Shift+R.</span>
+          </div>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">قاعده (سه تصویر مرجع): ۱) M2 با EMA10 قرمز و EMA20 آبی. ۲) قرمز بالای آبی ⇒ فقط خرید، زیر آن ⇒ فقط فروش، خطوط در هم‌پیچیده ⇒ معامله نکن. ۳) فاصلهٔ دو خط (|EMA10−EMA20|) در هر پای رنگی از یک عدد رد شود، بعد کندل به خط پولبک بزند و در جهت رنگ بالای/زیر هر دو خط بسته شود ⇒ ورود در باز کندل بعد. در هر پای رنگی فقط یک معامله.</div>
           <label class="field field-chk"><span>فعال‌سازی موتور اسکالپ</span><input id="scEnabled" type="checkbox" checked></label>
           <label class="field"><span>تایم‌فریم (ثانیه)</span><select id="scSeconds"><option value="60">M1 (۶۰)</option><option value="120" selected>M2 (۱۲۰)</option><option value="300">M5 (۳۰۰)</option></select></label>
@@ -2357,6 +2364,26 @@ const sVal=id=>{const el=$sc(id);if(!el)return null;return el.type==='checkbox'?
 const num=(id,d)=>{const v=parseFloat($sc(id).value);return isFinite(v)?v:d};
 const scalpOn=()=>document.body.classList.contains('scalp-mode');
 
+const PAGE_BUILD='R39';
+const SC_R38={exit:'scExitEmaG1Sign',bk:'ema_grad1_sign'};
+function scR38Apply(){
+  document.querySelectorAll('#paneScalp input[id^="scExit"]').forEach(el=>{el.checked=(el.id===SC_R38.exit)});
+  const m=$sc('scBkExitMode'); if(m)m.value=SC_R38.bk;
+}
+function scR38State(j){
+  const el=$sc('scR38State'); if(!el)return;
+  const S=(j&&j.settings)||{}; const act=(S.exit_modes||[]).slice();
+  const bm=j&&j.basket&&j.basket.opts?j.basket.opts.exit_mode:null;
+  const ok=act.length===1&&act[0]==='ema_grad1_sign'&&bm==='ema_grad1_sign';
+  if(j&&j.build&&j.build!==PAGE_BUILD){
+    el.innerHTML='<span style="color:#ff6b6b">سرور نسخهٔ '+j.build+' است و صفحه '+PAGE_BUILD
+      +' — یعنی سرورِ در حال اجرا از این کد نیست؛ ری‌استارتش کن و صفحه را با Ctrl+Shift+R باز کن.</span>';
+    return;
+  }
+  el.innerHTML=ok?'<span style="color:#37d67a">الان با پیش‌فرض R38 اجرا شد.</span>'
+    :'<span style="color:#f0b46a">این اجرا پیش‌فرض R38 نیست — خروج فعال: '+(act.length?act.map(EXIT_FA).join(' + '):'—')
+     +' · خروج سبد: '+bkExitName(bm)+'</span>';
+}
 function settingsPayload(){
   return {
     seconds:parseInt(sVal('scSeconds'),10),
@@ -2570,6 +2597,7 @@ async function scRun(extra){
     }
     if(SC.timer){clearInterval(SC.timer);SC.timer=null}
     SC.data=j;SC.total=j.window.total;
+    try{scR38State(j)}catch(e){}
     try{scBkRender(j.basket)}catch(e){const o=$sc('scBkSummary');if(o)o.textContent='خطای نمایش سبد: '+e.message}
     SC.sel=extra&&extra.focusTrade!=null?extra.focusTrade:null;
     const S=j.settings||{};
@@ -2596,7 +2624,7 @@ async function scRun(extra){
     scRender(extra);
     scTickSync(SC.sel!=null?j.trades[SC.sel]:null);
     const rng=(j.data&&j.data.from&&j.data.to)?` · دادهٔ اجرا ${tUTC(j.data.from)} → ${tUTC(j.data.to)}`:'';
-    $sc('scStatus').textContent=`اجرا #${SC.n} · ${new Date().toLocaleTimeString('en-GB')} · موتور ${j.data.seconds/60} دقیقه‌ای · ${j.data.bars.toLocaleString('en')} کندل${rng} · ${j.summary.trades} معامله · بازهٔ نمایش ${j.window.start}–${j.window.end}`;
+    $sc('scStatus').textContent=`اجرا #${SC.n} · ${new Date().toLocaleTimeString('en-GB')} · موتور ${j.data.seconds/60} دقیقه‌ای · ${j.data.bars.toLocaleString('en')} کندل${rng} · ${j.summary.trades} معامله · سرور ${j.build||'؟'} · بازهٔ نمایش ${j.window.start}–${j.window.end}`;
     const dh=$sc('scDataRange');
     if(dh){const real=(j.data&&j.data.from&&j.data.to);
       dh.innerHTML=real?`دادهٔ همین اجرا: <b>${tUTC(j.data.from)}</b> تا <b>${tUTC(j.data.to)}</b> · ${j.data.bars.toLocaleString('en')} کندل M${j.data.seconds/60} · ${j.summary.trades} معامله`:'—';
@@ -3086,6 +3114,8 @@ function bindUI(){
     if(scalpOn()&&SC.data)setTimeout(()=>{scalpToCandleChart(SC.data);if(typeof drawTickChart==='function')try{drawTickChart()}catch(e){}},0);
     lockOthers();
   }));
+  const r38btn=$sc('scR38'); if(r38btn)r38btn.onclick=()=>{scR38Apply();scRun()};
+  try{scR38Apply()}catch(e){}
   document.body.classList.add('scalp-mode');
   setInterval(lockOthers,1500);
   lockOthers();

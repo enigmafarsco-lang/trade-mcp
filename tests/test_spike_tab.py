@@ -687,3 +687,19 @@ def test_basket_table_labels_reason_and_market_gap():
     assert "bkExitName(b.reason)" in HTML
     assert "شکاف بازار" in HTML
     assert "${_faNum(_gapH)} ساعت" in HTML
+
+
+def test_app_shows_measured_default_preset_and_build_stamp():
+    """R40: پنل پیش‌فرض اندازه‌گیری‌شده را نشان می‌دهد، خودش اعمالش می‌کند و نسخهٔ صفحه/سرور را چک می‌کند."""
+    assert "scPresetBar" in HTML
+    assert "آگوست ۲۰۲۶: ۱۸۸ معامله · +۱۸۲٫۵۹" in HTML.replace("٬", "٬")
+    assert "اعمال پیش‌فرض R38 و اجرا" in HTML
+    assert "function scR38Apply()" in HTML and "scR38Apply()" in HTML
+    assert "const PAGE_BUILD='R39';" in HTML
+    assert "سرور نسخهٔ " in HTML
+
+
+def test_preset_bar_names_the_month_and_leg_count():
+    """R40: لنگر اندازه‌گیری (آگوست) با شمار لایه/پای رنگی کنار دکمه نوشته شده تا مقایسه ممکن باشد."""
+    assert "با دادهٔ آگوست ۲۰۲۶: ۱۸۸ معامله · +۱۸۲٫۵۹" in HTML
+    assert "پای رنگی ۶۴۰" in HTML
