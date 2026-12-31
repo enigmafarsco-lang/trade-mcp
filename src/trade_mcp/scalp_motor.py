@@ -1667,7 +1667,8 @@ def tail_pair(bars: Sequence[Bar], res: dict[str, Any], opts: Any,
     n = len(bars)
     if n < 3 or not res.get("trades"):
         return {"on": True, "summary": {"pairs": 0, "closed": 0, "wins": 0, "losses": 0,
-                                        "points": 0.0, "usd": 0.0, "avg_lot": 0.0,
+                                        "points": 0.0, "usd": 0.0, "usd_closed": 0.0,
+                                        "usd_open": 0.0, "avg_lot": 0.0,
                                         "max_lot": 0.0, "avg_bars": 0.0, "open_end": 0},
                 "pairs": []}
     colour = list(res.get("colour") or [])
@@ -1697,8 +1698,8 @@ def tail_pair(bars: Sequence[Bar], res: dict[str, Any], opts: Any,
         pair["exit_ts"] = bars[ci].ts
         pair["exit"] = round(px, 3)
         pair["usd"] = round(tot, 2)
-        pair["points"] = round(sum((l["exit"] - l["entry"]) * (1 if l["side"] == "long" else -1)
-                                   for l in pair["legs"]), 3)
+        # «امتیاز» معادلِ لات‌وزن‌شده: دلار ÷ ارزش هر ۱ واحد قیمت برای ۱ لات کامل
+        pair["points"] = round(tot / contract, 3)
         pair["bars"] = ci - pair["bar"]
         pair["reason"] = reason
         pairs.append(pair)
@@ -1741,6 +1742,7 @@ def tail_pair(bars: Sequence[Bar], res: dict[str, Any], opts: Any,
 
     closed = [p for p in pairs if p["reason"] != "open_end"]
     usd = sum(p["usd"] for p in pairs)
+    usd_closed = sum(p["usd"] for p in closed)
     lots = [l["lot"] for p in pairs for l in p["legs"]]
     return {"on": True,
             "summary": {"pairs": len(pairs), "closed": len(closed),
@@ -1748,6 +1750,8 @@ def tail_pair(bars: Sequence[Bar], res: dict[str, Any], opts: Any,
                         "losses": sum(1 for p in pairs if p["usd"] <= 0),
                         "points": round(sum(p["points"] for p in pairs), 2),
                         "usd": round(usd, 2),
+                        "usd_closed": round(usd_closed, 2),
+                        "usd_open": round(usd - usd_closed, 2),
                         "avg_lot": round(sum(lots) / len(lots), 3) if lots else 0.0,
                         "max_lot": round(max(lots), 3) if lots else 0.0,
                         "avg_bars": round(sum(p["bars"] for p in pairs) / len(pairs), 1) if pairs else 0.0,

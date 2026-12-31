@@ -278,7 +278,7 @@ def test_scalp_mode_hides_the_old_engine_numbers():
     """نوار وضعیت و خلاصهٔ موتور قدیمی (نماد: نامشخص / سود چندمیلیونی) نباید کنار نتایج اسکالپ بماند."""
     assert "body.scalp-mode #status{display:none!important}" in HTML
     js = HTML[HTML.index("function scRender("):HTML.index("function renderCards(")]
-    assert "$('summaryStrip')" in js and "اسکالپ (امتیاز موتور) ·" in js
+    assert "$('summaryStrip')" in js and "اسکالپ (سود خالص) ·" in js
 
 def test_scalp_panel_offers_seven_exit_rules():
     for el in ("scExitColour", "scExitClose", "scExitStop",
@@ -827,7 +827,7 @@ def test_only_enabled_mode_results_are_shown():
     assert "er.style.display=sOn?'':'none'" in js
     assert "ms.style.display=sOn?'':'none'" in js
     assert "bt.style.display=bOn?'':'none'" in js
-    assert "اسکالپ (امتیاز موتور)" in HTML
+    assert "اسکالپ (سود خالص)" in HTML
     assert "<b>سبد (دلار)</b>" in HTML
 
 
@@ -916,3 +916,22 @@ def test_reference_commit_exit_conditions_block_is_gone():
                   'id="scFstopR"', 'id="scHoldMin"', 'id="scFriFlat"'):
         assert token not in HTML, token
     assert "حجم معامله (لات) و ارزش هر واحد قیمت" in HTML
+
+
+def test_results_are_money_first_not_points():
+    """R44 (دستور کارفرما): سود خالص دلاری در نوار/کارت‌ها/جدول‌ها، نه «امتیاز»."""
+    assert "function usdNum(" in HTML and "function usdTxt(" in HTML and "function scPPU(" in HTML
+    assert "['خالص ($)'" in HTML                          # کارت اصلی
+    assert "<th>سود ($)</th>" in HTML                     # ستون جدول معاملات
+    assert "'خالص ($)'" in HTML and "pn(usdNum(h.net_points))" in HTML     # جدول ساعت
+    assert "pn(usdNum(r.net_points))" in HTML             # جدول دلیل/سمت
+
+
+def test_tail_pair_toggle_reruns_and_never_stays_silent():
+    # تیک‌زدن «زوج دم» خودش اجرا را تازه می‌کند
+    assert "tpChk.onchange=()=>{" in HTML and "if(SC.data&&!scTickBusy){scRun({});return}" in HTML
+    # اگر سرور داده نفرستد، پیام صریح می‌دهد (نه سکوت)
+    assert "سرور برای این اجرا داده‌ای نفرستاد" in HTML
+    assert "هیچ زوجی" in HTML
+    # شمارش زوج دم در نوار نتایج
+    assert "زوج دم: ${_faNum(tp.pairs)} زوج" in HTML
