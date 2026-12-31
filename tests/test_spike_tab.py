@@ -257,7 +257,9 @@ def test_scalp_tables_sit_under_the_chart_and_scroll():
     """جداول نتیجه باید بعد از نمودار بیایند و هرکدام اسکرول خودشان را داشته باشند."""
     assert HTML.index('id="chartSec"') < HTML.index('id="scalpWs"')
     assert "#scalpWs .table-wrap{max-height:min(46vh,420px);overflow:auto" in HTML
-    assert "#scalpWs #scTrades{max-height:min(52vh,460px)}" in HTML
+    assert "#scalpWs #scTrades{max-height:20vh" in HTML
+    assert "#chartSec #pickTrades .table-wrap{max-height:20vh" in HTML
+    assert "#selectionTrades{max-height:20vh" in HTML
     assert "#scalpWs thead th{position:sticky;top:0" in HTML
 
 
@@ -513,15 +515,15 @@ def test_ma1_filter_switch_exists_in_scalp_panel():
 
 
 def test_reference_commit_exit_switches_exist_in_scalp_panel():
-    """چهار شرط خروج کامیت مرجع (FSTOP · BRAKE · TIME_CAP · WEEKEND_FLATTEN) در پنل واقعی‌اند."""
-    for eid in ('id="scExitBrake"', 'id="scBrakeSec"', 'id="scBrakeMinBars"',
-                'id="scFstopR"', 'id="scFstopUsd"', 'id="scHoldMin"',
+    """شرط‌های خروج کامیت مرجع (FSTOP · TIME_CAP · WEEKEND_FLATTEN) در پنل‌اند؛ BRAKE به دستور کارفرما حذف شد."""
+    for eid in ('id="scFstopR"', 'id="scFstopUsd"', 'id="scHoldMin"',
                 'id="scFriFlat"', 'id="scFriHour"'):
         assert eid in HTML, eid
-    assert "brake_sec:num('scBrakeSec',60)" in HTML
+    # R41 (دستور کارفرما): «ترمز برگشت» از پنل حذف شد
+    assert 'id="scExitBrake"' not in HTML and 'id="scBrakeSec"' not in HTML
+    assert 'id="scBrakeMinBars"' not in HTML
     assert "fstop_r:num('scFstopR',0)" in HTML
     assert "max_hold_min:num('scHoldMin',0)" in HTML
-    assert "scExitBrake:'brake'" in HTML
     assert "put('scFstopR',sc.fstop_r)" in HTML
     assert "float_stop" in HTML and "time_cap" in HTML and "fri_flat" in HTML
 
@@ -582,10 +584,10 @@ def test_r34_stepped_basket_panel_defaults():
     assert 'id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"' in HTML
     assert 'id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"' in HTML
     assert 'id="scBkExitMode"' in HTML and 'value="ema_grad1_sign" selected' in HTML and 'value="colour"' in HTML
-    assert 'id="scBkGuard" type="number" min="0" max="100" step="0.05" value="1"' in HTML
-    js = HTML[HTML.index("function basketPayload()"):HTML.index("function basketPayload()") + 900]
+    assert 'id="scBkExit2Guard" type="number" min="0" max="100" step="0.05" value="1"' in HTML
+    js = HTML[HTML.index("function basketPayload()"):HTML.index("function basketPayload()") + 1400]
     assert "exit_mode:String(sVal('scBkExitMode')||'slope')" in js
-    assert "slope_guard:num('scBkGuard',1)" in js
+    assert "slope_guard:x2?num('scBkExit2Guard',1):0" in js
     assert "close_on_colour:String(sVal('scBkExitMode')||'slope')==='colour'" in js
     assert "max_legs:Math.max(0,num('scBkMaxLegs',0))" in js
     assert "one_per_leg:false" in js
@@ -595,7 +597,7 @@ def test_r35_panel_entry_settings_are_the_operators_saved_run():
     """تنظیم‌های ورود همان set۳ کارفرماست؛ فقط خروج از R38 به قاعدهٔ سودده تغییر کرده."""
     checked = lambda eid: 'checked' in HTML[HTML.index(f'id="{eid}"'):HTML.index(f'id="{eid}"') + 60]
     assert not checked('scExitColour') and not checked('scExitStop') and not checked('scExitTarget')
-    for eid in ('scExitClose', 'scExitBrake', 'scExitColourGap', 'scExitEmaCross',
+    for eid in ('scExitClose', 'scExitColourGap', 'scExitEmaCross',
                 'scExitEma1Turn', 'scExitEma2Turn', 'scExitTickG1Flip', 'scExitTickG2Flip',
                 'scExitTickG1Sign', 'scExitTickM1Turn', 'scExitTickM2Turn', 'scExitTickCross',
                 'scExitEmaG1Flip', 'scExitEmaG2Flip'):
@@ -617,7 +619,7 @@ def test_r38_default_basket_exit_is_the_best_measured_rule():
     """پیش‌فرض = قاعده‌ای که بیشترین سود را داد: ۱۰ · تغییر علامت گرادیان متوسط EMA10
     (آگوست +7,785.47 · هفت ماه +20,614.71). نردبان و بی‌سقفی و بدون حد ضرر سبد همان R34."""
     assert 'value="ema_grad1_sign" selected' in HTML
-    assert 'id="scBkGuard" type="number" min="0" max="100" step="0.05" value="1"' in HTML
+    assert 'id="scBkExit2Guard" type="number" min="0" max="100" step="0.05" value="1"' in HTML
     assert 'id="scBkSlAtr" type="number" min="0" max="50" step="0.5" value="0"' in HTML
     assert 'id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"' in HTML
     assert 'id="scBkAddEvery" type="number" min="1" max="100" step="1" value="2"' in HTML
@@ -689,17 +691,97 @@ def test_basket_table_labels_reason_and_market_gap():
     assert "${_faNum(_gapH)} ساعت" in HTML
 
 
-def test_app_shows_measured_default_preset_and_build_stamp():
-    """R40: پنل پیش‌فرض اندازه‌گیری‌شده را نشان می‌دهد، خودش اعمالش می‌کند و نسخهٔ صفحه/سرور را چک می‌کند."""
-    assert "scPresetBar" in HTML
-    assert "آگوست ۲۰۲۶: ۱۸۸ معامله · +۱۸۲٫۵۹" in HTML.replace("٬", "٬")
-    assert "اعمال پیش‌فرض R38 و اجرا" in HTML
-    assert "function scR38Apply()" in HTML and "scR38Apply()" in HTML
+def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
+    """R41: پنل دو تب دارد — «تکی» و «سبدی» — هر کدام تیک فعال/غیرفعال و دکمهٔ کوچک اعمال پیش‌فرض."""
+    for eid in ('id="scTabSingle"', 'id="scTabBasket"', 'id="scOnSingle"', 'id="scOnBasket"',
+                'id="scDefSingle"', 'id="scDefBasket"', 'id="scPaneSingle"', 'id="scPaneBasket"',
+                'id="scSharedCfg"', 'id="scBasketCfg"'):
+        assert eid in HTML, eid
+    assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
+    assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
+    assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
     assert "const PAGE_BUILD='R39';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
-def test_preset_bar_names_the_month_and_leg_count():
-    """R40: لنگر اندازه‌گیری (آگوست) با شمار لایه/پای رنگی کنار دکمه نوشته شده تا مقایسه ممکن باشد."""
-    assert "با دادهٔ آگوست ۲۰۲۶: ۱۸۸ معامله · +۱۸۲٫۵۹" in HTML
-    assert "پای رنگی ۶۴۰" in HTML
+def test_basket_summary_is_on_top_and_exits_have_real_checkboxes():
+    """R41: خلاصهٔ سبد بالای صفحه (زیر نوار خلاصهٔ موتور) و خروج ۱/۲ با تیک واقعی."""
+    assert 'id="scBkSummaryTop"' in HTML
+    assert HTML.index('id="scBkSummaryTop"') < HTML.index('id="chart"')
+    assert 'id="scBkExit1On" type="checkbox"' in HTML
+    assert 'id="scBkExit2On" type="checkbox" checked' in HTML
+    assert 'id="scBkFixedOn" type="checkbox"' in HTML
+    assert 'id="scBkLadOn" type="checkbox"' in HTML
+    assert 'id="scBkOn" type="checkbox" checked' in HTML
+    assert "close_on_last_negative:x1" in HTML
+    js = HTML[HTML.index("function basketPayload()"):HTML.index("function basketPayload()") + 1400]
+    assert "close_on_last_negative:x1" in js and "slope_guard:x2?num('scBkExit2Guard',1):0" in js
+
+
+def test_tables_do_not_hide_rows():
+    """R39: جدول سبد و جدول معاملات هیچ ردیفی را بی‌خبر حذف نمی‌کنند."""
+    assert "slice(0,120)" not in HTML
+    assert "۱۲۰ سبد اول" not in HTML
+    assert "v.trades.slice(0,2000)" not in HTML
+    # جدول سبد: پیش‌فرض همه، و دکمهٔ «همه را نشان بده» برای اجراهای بزرگ
+    assert "_cap=_all?1e9:400" in HTML
+    assert "scBkShowAll" in HTML
+    assert "همهٔ ${_faNum(bk.total)} سبد و ${_faNum(S.legs)} لایه نشان داده شد." in HTML
+    # جدول معاملات: بدون سقف، با شمارش کامل
+    assert "const rows=v.trades.map(t=>`<tr>" in HTML
+    assert "معامله نشان داده شد.</div>" in HTML
+
+
+def test_basket_table_labels_reason_and_market_gap():
+    """R39: دلیل خروج سبد فارسی است و لایه‌های بعد از تعطیلی بازار برچسب «شکاف بازار» می‌گیرند."""
+    assert "bkExitName(b.reason)" in HTML
+    assert "شکاف بازار" in HTML
+    assert "${_faNum(_gapH)} ساعت" in HTML
+
+
+def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
+    """R41: پنل دو تب دارد — «تکی» و «سبدی» — هر کدام تیک فعال/غیرفعال و دکمهٔ کوچک اعمال پیش‌فرض."""
+    for eid in ('id="scTabSingle"', 'id="scTabBasket"', 'id="scOnSingle"', 'id="scOnBasket"',
+                'id="scDefSingle"', 'id="scDefBasket"', 'id="scPaneSingle"', 'id="scPaneBasket"',
+                'id="scSharedCfg"', 'id="scBasketCfg"'):
+        assert eid in HTML, eid
+    assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
+    assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
+    assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
+    assert "const PAGE_BUILD='R39';" in HTML
+    assert "سرور نسخهٔ " in HTML
+
+
+def test_basket_summary_is_on_top_and_exits_have_real_checkboxes():
+    """R41: خلاصهٔ سبد بالای صفحه (زیر نوار خلاصهٔ موتور) و خروج ۱/۲ با تیک واقعی."""
+    assert 'id="scBkSummaryTop"' in HTML
+    assert HTML.index('id="scBkSummaryTop"') < HTML.index('id="chart"')
+    assert 'id="scBkExit1On" type="checkbox"' in HTML
+    assert 'id="scBkExit2On" type="checkbox" checked' in HTML
+    assert 'id="scBkFixedOn" type="checkbox"' in HTML
+    assert 'id="scBkLadOn" type="checkbox"' in HTML
+    assert 'id="scBkOn" type="checkbox" checked' in HTML
+    assert "close_on_last_negative:x1" in HTML
+    js = HTML[HTML.index("function basketPayload()"):HTML.index("function basketPayload()") + 1400]
+    assert "close_on_last_negative:x1" in js and "slope_guard:x2?num('scBkExit2Guard',1):0" in js
+
+
+def test_tables_do_not_hide_rows():
+    """R39: جدول سبد و جدول معاملات هیچ ردیفی را بی‌خبر حذف نمی‌کنند."""
+    assert "slice(0,120)" not in HTML
+    assert "۱۲۰ سبد اول" not in HTML
+    assert "v.trades.slice(0,2000)" not in HTML
+    # جدول سبد: پیش‌فرض همه، و دکمهٔ «همه را نشان بده» برای اجراهای بزرگ
+    assert "_cap=_all?1e9:400" in HTML
+    assert "scBkShowAll" in HTML
+    assert "همهٔ ${_faNum(bk.total)} سبد و ${_faNum(S.legs)} لایه نشان داده شد." in HTML
+    # جدول معاملات: بدون سقف، با شمارش کامل
+    assert "const rows=v.trades.map(t=>`<tr>" in HTML
+    assert "معامله نشان داده شد.</div>" in HTML
+
+
+def test_basket_table_labels_reason_and_market_gap():
+    """R39: دلیل خروج سبد فارسی است و لایه‌های بعد از تعطیلی بازار برچسب «شکاف بازار» می‌گیرند."""
+    assert "bkExitName(b.reason)" in HTML
+    assert "شکاف بازار" in HTML
+    assert "${_faNum(_gapH)} ساعت" in HTML

@@ -9,7 +9,10 @@
 .table-wrap>table{min-width:max-content}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;border-bottom:1px solid #22304a;white-space:nowrap;text-align:right}th{position:sticky;top:0;background:#16223b;color:#afc3e2;z-index:1}tbody tr{cursor:pointer}tbody tr:hover{background:#1b2942}.selected{background:#203252!important}.positive{color:var(--green)}.negative{color:var(--red)}.empty{padding:30px;text-align:center;color:var(--muted);line-height:1.8}.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}.trade-inspector{min-height:132px;white-space:pre-wrap;line-height:1.8;color:#c7d5e9;background:#0c1425;border-radius:9px;padding:12px;font:12px/1.9 ui-monospace,monospace;direction:ltr;text-align:left}.legend{display:flex;gap:15px;flex-wrap:wrap;color:#aebdd3;font-size:11px;margin-top:8px}.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:5px}.hourly{height:125px;display:grid;grid-template-columns:repeat(24,1fr);gap:5px;align-items:end;padding:10px 4px 0;border-bottom:1px solid var(--line);margin:8px 0}.hour-cell{height:100%;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:4px;min-width:0}.hour-cell b{font:10px ui-monospace,monospace;color:#bdcbe0}.hour-bar{width:min(22px,80%);min-height:2px;background:linear-gradient(0deg,#4168d0,#27d5a0);border-radius:4px 4px 0 0}.hour-cell small{color:var(--muted);font-size:9px;direction:ltr}@media(max-width:600px){.hourly{gap:2px}.hour-cell small{font-size:8px}}.footer{margin-top:14px;color:#71829d;font-size:10px;line-height:1.8}
 /* جدول‌های صفحهٔ اسکالپ: زیر نمودار، هر کدام اسکرول خودش (سرستون چسبان) */
 #scalpWs .table-wrap{max-height:min(46vh,420px);overflow:auto;overscroll-behavior:contain}
-#scalpWs #scTrades{max-height:min(52vh,460px)}
+#scalpWs #scTrades{max-height:20vh;min-height:110px;overflow:auto}
+#chartSec #pickTrades .table-wrap{max-height:20vh;overflow:auto;overscroll-behavior:contain}
+#selectionTrades{max-height:20vh;overflow:auto}
+#scalpWs #scBkTable{max-height:20vh;overflow:auto}
 #scalpWs #scReport{max-height:min(40vh,360px);overflow:auto}
 #scalpWs .cards{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}
 #scalpWs .split{align-items:start}
@@ -54,7 +57,7 @@ body.scalp-mode #status{display:none!important}
   <header class="header"><div class="brand"><h1>استودیوی بازپخش کندلی · طلا Alpari</h1><p>دیدن ورود، حد ضرر و خروج تک‌کندلی روی دادهٔ تاریخی</p></div><span class="badge">فقط پژوهش آفلاین · سفارش = صفر</span></header>
   <div class="grid">
     <aside class="panel controls">
-      <h2>داده و معامله روی جریان تیک ثانیه (CFAR)</h2>
+      <h2>تنظیمات (اینجا نتیجه نوشته نمی‌شود — آمار و جدول‌ها بالای صفحه و در بخش «نتایج» هستند)</h2>
       <button id="run" class="primary" style="width:100%;margin-bottom:8px" disabled title="اجرای معاملات بخش‌های فعال (معامله روی تیک، معاملات سرعتی و معاملات هم‌جهت)">معامله</button>
       <div id="status" class="status" style="margin:0 0 8px;font-size:12px;line-height:1.75">در حال جست‌وجوی خودکار فایل‌های محلی XAUUSD_i…</div>
       <div id="dataRangeLine" class="subtle" style="font-size:11px;line-height:1.7;margin:-4px 0 8px">بازهٔ دادهٔ بارگذاری‌شده: —</div>
@@ -77,15 +80,20 @@ body.scalp-mode #status{display:none!important}
       <div id="paneScalp" class="tab-pane big active">
         <div class="group" style="border-top:0;padding-top:0;margin-top:0">
           <div class="group-title">موتور اسکالپ EMA10 / EMA20 · رنگ‌بندی M2 (پیش‌فرض روشن)</div>
-          <div id="scPresetBar" style="margin:4px 0 8px;padding:6px 10px;border:1px solid #2a3a52;border-radius:8px;background:#0b1221;font-size:12px;line-height:1.9;color:#b9c8df">
-            <b style="color:#e0f2fe">پیش‌فرض اندازه‌گیری‌شده (R38):</b> خروج موتور فقط «۱۰ · تغییر علامت گرادیان متوسط EMA10» و خروج سبد «۱۰» —
-            با دادهٔ آگوست ۲۰۲۶: ۱۸۸ معامله · +۱۸۲٫۵۹ · برد ۳۶٫۱۷٪ · سبد ۱۸۹ · +۷٬۷۸۵٫۴۷ · ۶٬۴۷۲ لایه · پای رنگی ۶۴۰
-            <button type="button" id="scR38" style="margin-inline-start:8px;cursor:pointer">اعمال پیش‌فرض R38 و اجرا</button>
-            <span id="scR38State" style="margin-inline-start:8px"></span>
-            <span class="subtle" style="display:block;margin-top:2px">نسخهٔ صفحه: R39 — اگر این خط را نمی‌بینی، صفحه از کش مرورگر آمده؛ Ctrl+Shift+R.</span>
+          <div id="scModeBar" style="margin:4px 0 10px;padding:6px 8px;border:1px solid #2a3a52;border-radius:8px;background:#0b1221;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" id="scTabSingle" class="tabbtn active" style="padding:5px 14px">تکی</button>
+            <button type="button" id="scTabBasket" class="tabbtn" style="padding:5px 14px">سبدی</button>
+            <label class="subtle" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="scOnSingle" checked> تکی فعال</label>
+            <label class="subtle" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="scOnBasket" checked> سبدی فعال</label>
+            <button type="button" id="scDefSingle" style="padding:3px 8px;font-size:11px">اعمال پیش‌فرض تکی</button>
+            <button type="button" id="scDefBasket" style="padding:3px 8px;font-size:11px">اعمال پیش‌فرض سبدی</button>
+            <span id="scR38State" class="subtle"></span>
           </div>
+          <div id="scPaneSingle"></div>
+          <div id="scPaneBasket" style="display:none"></div>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">قاعده (سه تصویر مرجع): ۱) M2 با EMA10 قرمز و EMA20 آبی. ۲) قرمز بالای آبی ⇒ فقط خرید، زیر آن ⇒ فقط فروش، خطوط در هم‌پیچیده ⇒ معامله نکن. ۳) فاصلهٔ دو خط (|EMA10−EMA20|) در هر پای رنگی از یک عدد رد شود، بعد کندل به خط پولبک بزند و در جهت رنگ بالای/زیر هر دو خط بسته شود ⇒ ورود در باز کندل بعد. در هر پای رنگی فقط یک معامله.</div>
-          <label class="field field-chk"><span>فعال‌سازی موتور اسکالپ</span><input id="scEnabled" type="checkbox" checked></label>
+          <div id="scSharedCfg">
+<label class="field field-chk"><span>فعال‌سازی موتور اسکالپ</span><input id="scEnabled" type="checkbox" checked></label>
           <label class="field"><span>تایم‌فریم (ثانیه)</span><select id="scSeconds"><option value="60">M1 (۶۰)</option><option value="120" selected>M2 (۱۲۰)</option><option value="300">M5 (۳۰۰)</option></select></label>
           <label class="field"><span>MA1 · EMA سریع (قرمز)</span><input id="scEmaFast" type="number" min="2" step="1" value="10"></label>
           <label class="field"><span>MA2 · EMA کند (آبی)</span><input id="scEmaSlow" type="number" min="2" step="1" value="20"></label>
@@ -139,9 +147,9 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span>حداقل فاصلهٔ دو خط برای سوییچ ۱۷ (× ATR)</span><input id="scColorMinAtr" type="number" min="0" step="0.05" value="0.5"></label>
           <div class="group-title" style="margin-top:10px">شرط‌های خروج/بستن کامیت مرجع (V8-SLOPE-EXIT · V3-48H-CAP · V10-PRO-LADDER)</div>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 6px;color:#f5c451">همان چهار قاعدهٔ خروجِ آن کامیت، اینجا روی موتور اسکالپ: <b>FSTOP</b> (حد ضرر شناور) · <b>BRAKE_EXIT</b> (ترمز برگشت) · <b>TIME_CAP</b> (سقف زمان) · <b>WEEKEND_FLATTEN</b> (بستن جمعه). ۱۸ = ترمز.</div>
-          <label class="field field-chk"><span>۱۸ · <b>ترمز برگشت</b> (BRAKE_EXIT) — اگر شیب N ثانیهٔ اخیر خلاف جهت معامله برگردد، همان کندل ببند</span><input id="scExitBrake" type="checkbox"></label>
-          <label class="field"><span>پنجرهٔ ترمز (ثانیه · خودِ کامیت ۶۰)</span><input id="scBrakeSec" type="number" min="0" max="86400" step="10" value="60"></label>
-          <label class="field"><span>ترمز قبل از این تعداد کندل باز بودن اعمال نشود</span><input id="scBrakeMinBars" type="number" min="0" max="500" step="1" value="1"></label>
+          
+          
+          
           <label class="field"><span><b>حد ضرر شناور</b> بر حسب R (۰ = خاموش · ۱R = همان حد ضرر)</span><input id="scFstopR" type="number" min="0" step="0.25" value="0"></label>
           <label class="field"><span><b>حد ضرر شناور</b> به دلار (۰ = خاموش · آستانه‌های خودِ کامیت: ۱۰۰/۲۰۰/۳۰۰)</span><input id="scFstopUsd" type="number" min="0" step="50" value="0"></label>
           <label class="field"><span><b>حجم لات</b> — ۰.۰۱ لات XAU = ۱ اونس ⇒ هر ۱$ حرکت قیمت = <b id="scLotUsd">۱</b>$ سود. هدف‌های دلاری با همین لات حساب می‌شوند.</span><input id="scLot" type="number" min="0.01" max="100" step="0.01" value="0.01"></label>
@@ -194,6 +202,17 @@ body.scalp-mode #status{display:none!important}
           <div id="scSkip"></div>
           <div id="scParams" class="subtle" style="direction:rtl;text-align:right;line-height:1.9;color:#9fb3d1">پارامترهای همین اجرا: —</div>
 
+          </div><!-- /scSharedCfg -->
+          <div id="scBasketCfg">
+
+          <div class="group-title" style="margin-top:10px">سبد ثابت — حجم ثابت برای همهٔ لایه‌ها (بدون نردبان)</div>
+          <label class="field field-chk"><span>سبد ثابت فعال (به‌جای نردبان)</span><input id="scBkFixedOn" type="checkbox"></label>
+          <label class="field"><span>حجم ثابت هر لایه (لات)</span><input id="scBkFixedLot" type="number" min="0.01" max="100" step="0.01" value="0.07"></label>
+          <div class="group-title" style="margin-top:10px">سبد پله‌ای افت سود — بستن با افت یک پله از سود</div>
+          <label class="field field-chk"><span>سبد پله‌ای فعال</span><input id="scBkLadOn" type="checkbox"></label>
+          <label class="field"><span>گام پله (دلار · ۰ = خاموش)</span><input id="scBkLadStep" type="number" min="0" step="0.05" value="1"></label>
+          <div class="group-title" style="margin-top:10px">سبد چندلایه</div>
+          <label class="field field-chk"><span>سبد چندلایه فعال (همان اجرای سبدی بالا)</span><input id="scBkOn" type="checkbox" checked></label>
           <div class="group-title" style="margin-top:14px">سبد چندلایه — چند ورود در یک روند، خروج گروهی (R33)</div>
           <div class="subtle" style="font-size:11px;line-height:1.9;margin:2px 0 8px;color:#b9c8df">
             فرض: ۱ لات XAU = ۱۰۰ اونس ⇒ سود هر لایه = حرکت قیمت × لات × ۱۰۰.
@@ -204,12 +223,18 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span>نردبان حجم لایه‌ها (لات، با کاما) — آخرین پله تا بی‌نهایت تکرار می‌شود</span><input id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"></label>
           <div class="field-pair"><span>هر چند کندل یک لایهٔ تازه (بدون پیش‌شرط)</span><input id="scBkAddEvery" type="number" min="1" max="100" step="1" value="2"><span>سقف لایه‌ها — ۰ = بدون سقف</span><input id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"></div>
           <div class="field-pair"><span>نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour">۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope">۲ · تغییر شیب EMA با گارد</option><option value="ema_grad1_flip">۸ · برگشت شیب گرادیان متوسط EMA10</option><option value="ema_grad2_flip">۹ · برگشت شیب گرادیان متوسط EMA20</option><option value="ema_grad1_sign" selected>۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</option><option value="ema_cross">۱۱ · تقاطع EMA10 و EMA20</option><option value="ema1_turn">۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف)</option><option value="ema2_turn">۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف)</option></select><span>قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto"></div>
-          <div class="field-pair"><span>راه‌کار ۱ — آخرین لایه اگر بعد از این کندل منفی ماند: همه بسته شود</span><input id="scBkLastNegBars" type="number" min="0" max="50" step="1" value="0"></div>
-          <label class="field"><span>راه‌کار ۲ — گارد شیب ($ در هر کندل؛ ۰ = خاموش)</span><input id="scBkGuard" type="number" min="0" max="100" step="0.05" value="1"></label>
+          
+          
           <div class="field-pair"><span>منبع شیب</span><select id="scBkSrc"><option value="ema10" selected>EMA10</option><option value="ema20">EMA20</option></select><span>شیب روی چند کندل</span><input id="scBkSlopeBars" type="number" min="1" max="50" step="1" value="1"></div>
           <label class="field"><span>حد ضرر سبد بر حسب ATR (از ورود لایهٔ اول؛ ۰ = خاموش)</span><input id="scBkSlAtr" type="number" min="0" max="50" step="0.5" value="0"></label>
           <div id="scBkSummary" class="readout" style="white-space:pre-wrap;text-align:right;direction:rtl;line-height:1.85;margin-top:6px">سبد اجرا نشده — دکمهٔ «اجرای موتور و معاملات» را بزنید.</div>
-          <div id="scBkTable" style="max-height:300px;overflow:auto;direction:rtl;text-align:right;font-size:11.5px;margin-top:6px"></div>
+          <div id="scBkTable" style="max-height:300px;overflow:auto;direction:rtl;text-align:right;font-size:11.5px;margin-top:6px"></div><div class="group-title" style="margin-top:12px">خروج ۱ — آخرین لایه منفی بماند (جدید · با تیک فعال/غیرفعال)</div>
+          <label class="field field-chk"><span>خروج ۱ فعال</span><input id="scBkExit1On" type="checkbox"></label>
+          <label class="field"><span>اگر آخرین لایه بعد از این تعداد کندل منفی ماند، همه بسته شود</span><input id="scBkExit1Bars" type="number" min="1" max="50" step="1" value="2"></label>
+          <div class="group-title" style="margin-top:10px">خروج ۲ — گارد شیب (جدید · با تیک فعال/غیرفعال)</div>
+          <label class="field field-chk"><span>خروج ۲ فعال</span><input id="scBkExit2On" type="checkbox" checked></label>
+          <label class="field"><span>گارد شیب ($ در هر کندل · زیر منفی این عدد همه بسته شود)</span><input id="scBkExit2Guard" type="number" min="0" max="100" step="0.05" value="1"></label>
+          </div><!-- /scBasketCfg -->
         </div>
       </div>
       
@@ -598,7 +623,7 @@ body.scalp-mode #status{display:none!important}
     <main class="workspace">
       
       <section class="panel" id="chartSec">
-        <div class="toolbar"><div><div id="summaryStrip" style="margin:0 0 6px;padding:6px 10px;border:1px solid #23314a;border-radius:8px;background:#0b1221;font-size:15px;font-weight:600;color:#c9d8f0;white-space:nowrap;overflow-x:auto">در انتظار اجرا…</div><b>چارت قیمت و معاملات</b><div class="subtle">کندل‌های bid · ورود/خروج به قیمت اجرایی bid/ask</div></div><div class="row" style="max-width:350px;flex:0 1 auto"><label class="subtle">موتور</label><select id="timeframe"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><label class="subtle">نمایش</label><select id="chartTf"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><button id="selectRange" disabled>انتخاب بازه برای بررسی</button><button id="pickCandle" disabled>انتخاب کندل</button><button id="resetZoom">آخر داده</button></div></div>
+        <div class="toolbar"><div><div id="summaryStrip" style="margin:0 0 6px;padding:6px 10px;border:1px solid #23314a;border-radius:8px;background:#0b1221;font-size:15px;font-weight:600;color:#c9d8f0;white-space:nowrap;overflow-x:auto">در انتظار اجرا…</div><div id="scBkSummaryTop" style="margin:0 0 6px;padding:5px 10px;border:1px solid #23314a;border-radius:8px;background:#0b1221;font-size:13px;font-weight:600;color:#c9d8f0;white-space:pre-wrap;line-height:1.9">سبد: در انتظار اجرا…</div><b>چارت قیمت و معاملات</b><div class="subtle">کندل‌های bid · ورود/خروج به قیمت اجرایی bid/ask</div></div><div class="row" style="max-width:350px;flex:0 1 auto"><label class="subtle">موتور</label><select id="timeframe"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><label class="subtle">نمایش</label><select id="chartTf"><option>M1</option><option>M5</option><option>M15</option><option>M30</option></select><button id="selectRange" disabled>انتخاب بازه برای بررسی</button><button id="pickCandle" disabled>انتخاب کندل</button><button id="resetZoom">آخر داده</button><label class="subtle" style="display:flex;align-items:center;gap:5px;white-space:nowrap"><input type="checkbox" id="hoverOn" checked> هاور روی نمودار</label></div></div>
         <div class="chart-wrap"><canvas id="chart"></canvas></div><div id="readout" class="readout">در انتظار داده…</div>
         <div id="scHoverInfo" class="readout" style="white-space:pre-wrap;text-align:right;direction:rtl;max-height:168px;overflow:auto;line-height:1.75;margin-top:4px"></div>
         <div class="chart-help">زوم هم‌زمان سه نمودار: <b>Ctrl + چرخ ماوس</b> روی هر کدام از نمودارها (کندل، تیک، شاخص‌ها)</div>
@@ -1653,8 +1678,6 @@ function applyScalpSettings(sc){
   put('scClear',sc.clear_bars);put('scSl',sc.sl_atr);put('scSlAbs',sc.sl_abs);put('scRr',sc.rr);
   put('scSpread',sc.spread_mode);put('scFlat',sc.flat_spread);put('scRoll',sc.block_rollover);
   put('scColorMinAtr',sc.colour_min_atr);
-  put('scExitBrake',(Array.isArray(sc.exit_modes)&&sc.exit_modes.indexOf('brake')>=0)||sc.brake_sec>0);
-  put('scBrakeSec',sc.brake_sec);put('scBrakeMinBars',sc.brake_min_bars);
   put('scFstopR',sc.fstop_r);put('scFstopUsd',sc.fstop_usd);put('scUsdPerUnit',sc.usd_per_price_unit);
   put('scLot', sc.lot !== undefined ? sc.lot
             : (sc.usd_per_price_unit ? Math.round(sc.usd_per_price_unit / 100 * 10000) / 10000 : 0.01));
@@ -1672,7 +1695,7 @@ function applyScalpSettings(sc){
     ema_grad1_sign:'scExitEmaG1Sign',ema_cross:'scExitEmaCross',
     ema1_turn:'scExitEma1Turn',ema2_turn:'scExitEma2Turn',
     tick_ma1_turn:'scExitTickM1Turn',tick_ma2_turn:'scExitTickM2Turn',
-    target:'scExitTarget',colour_gap:'scExitColourGap',brake:'scExitBrake'};
+    target:'scExitTarget',colour_gap:'scExitColourGap'};
   if(Array.isArray(sc.exit_modes)){
     Object.values(MODE_ID).forEach(id=>{const e2=el(id);if(e2)e2.checked=false});
     sc.exit_modes.forEach(k=>{const e2=el(MODE_ID[k]);if(e2)e2.checked=true});
@@ -2001,7 +2024,14 @@ if(hiLight){const bi=barIndexFor(hiLight.ts);if(bi>=s&&bi<s+n){const hx=x(bi),hw
     }
   }
   const pd=selectionDrag||pickDrag;if(pd){const x1=Math.max(L,Math.min(W-R,pd.startX)),x2=Math.max(L,Math.min(W-R,pd.currentX));ctx.fillStyle='#6b9cff33';ctx.fillRect(Math.min(x1,x2),T,Math.abs(x2-x1),H-T-B);ctx.strokeStyle='#8db3ff';ctx.setLineDash([5,3]);ctx.strokeRect(Math.min(x1,x2),T,Math.abs(x2-x1),H-T-B);ctx.setLineDash([])}if(hover){const idx=Math.round(s+(hover.x-L)/pw*n-.5);if(idx>=s&&idx<s+n){const c=chartBars[idx],yy=hover.y;ctx.strokeStyle='#a9bad4';ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(hover.x,T);ctx.lineTo(hover.x,H-B);ctx.stroke();ctx.setLineDash([]);let ro=`${utcFA(c[0],true)} (شمسی) · O ${fmt(c[1],2)} H ${fmt(c[2],2)} L ${fmt(c[3],2)} C ${fmt(c[4],2)} · spread(last) ${fmt(c[5],2)}`;if(chartTrades&&chartTrades.length){let bt=null,bd=14;for(let ti=0;ti<chartTrades.length;ti++){const t=chartTrades[ti];const ei=barIndexFor(t.candle_ts);if(ei<s||ei>=s+n)continue;for(const pair of[[t.entry_ts,true],[t.exit_ts,false]]){const px2=xForTime(pair[0],ei,L,s,n,pw),py2=y(pair[1]?t.entry:t.exit);const dd=Math.hypot(px2-hover.x,py2-hover.y);if(dd<bd){bd=dd;bt=[t,ti+1,pair[1]]}}}if(bt){const t=bt[0],tnum=bt[1],isEnt=bt[2];const gsr2=gaSumAtTs(isEnt?t.entry_ts:t.exit_ts);ro=`معامله #${tnum} · ${isEnt?'شروع':'پایان'} · ${t.side==='buy'?'خرید':'فروش'} · ${t.net_usd>=0?'سود':'ضرر'} ${money(t.net_usd)} · جمع متوسط گرادیان: ${gsr2==null?'—':((gsr2>=0?'+':'')+fmtAvg(gsr2))}`}}$('readout').textContent=ro}}}
-canvas.addEventListener('mousemove',e=>{const r=canvas.getBoundingClientRect();if(selectionDrag){selectionDrag.currentX=e.clientX-r.left;draw();return}if(pickDrag){pickDrag.currentX=e.clientX-r.left;draw();return}if(drag){const dx=e.clientX-drag.x;view.start=drag.start-Math.round(dx/Math.max(1,canvas.clientWidth/view.count));draw()}else{hover={x:e.clientX-r.left,y:e.clientY-r.top};draw()}});canvas.addEventListener('mouseleave',()=>{hover=null;$('readout').textContent='';const _i=$('scHoverInfo');if(_i)_i.textContent='';draw()});canvas.addEventListener('mousedown',e=>{if(pickMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;pickDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}if(selectionMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;selectionDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}drag={x:e.clientX,start:view.start}});window.addEventListener('mouseup',e=>{if(pickDrag){const pd=pickDrag;pickDrag=null;setPickMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-pd.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));finishPick(toIndex(pd.startX),toIndex(endX));draw();return}if(selectionDrag){const selection=selectionDrag;selectionDrag=null;setSelectionMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-selection.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));loadSelection(toIndex(selection.startX),toIndex(endX));draw();return}drag=null});canvas.addEventListener('wheel',e=>{if(!chartBars.length)return;e.preventDefault();if(e.ctrlKey||e.metaKey){syncZoomAll(e.deltaY>0?1.25:0.8);return}const old=view.count,frac=(e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth;const anchor=view.start+frac*old;view.count=Math.round(old*(e.deltaY>0?1.25:.8));view.count=Math.max(20,Math.min(chartBars.length,view.count));view.start=Math.round(anchor-frac*view.count);draw()},{passive:false});canvas.addEventListener('click',e=>{if(e.detail>1)return;clearTimeout(_candleClickTimer);_candleClickTimer=setTimeout(()=>candleClickSelect(e),260)});
+canvas.addEventListener('mousemove',e=>{const r=canvas.getBoundingClientRect();if(selectionDrag){selectionDrag.currentX=e.clientX-r.left;draw();return}if(pickDrag){pickDrag.currentX=e.clientX-r.left;draw();return}if(drag){const dx=e.clientX-drag.x;view.start=drag.start-Math.round(dx/Math.max(1,canvas.clientWidth/view.count));draw()}else{if(window.__hoverOn===false){if(hover){hover=null;draw()}return}hover={x:e.clientX-r.left,y:e.clientY-r.top};draw()}});/* R41: تیک «هاور روی نمودار» — خاموش یعنی هیچ کادر/داده‌ای روی موس نشان داده نمی‌شود */
+const _hovBox=document.getElementById('hoverOn');
+window.__hoverOn=true;
+function _hovApply(){window.__hoverOn=!(_hovBox&&_hovBox.checked===false);
+  if(!window.__hoverOn){hover=null;const _i=document.getElementById('scHoverInfo');if(_i)_i.textContent='';
+    const _r=document.getElementById('readout');if(_r)_r.textContent='';draw()}}
+if(_hovBox){_hovBox.onchange=_hovApply;_hovApply()}
+canvas.addEventListener('mouseleave',()=>{hover=null;$('readout').textContent='';const _i=$('scHoverInfo');if(_i)_i.textContent='';draw()});canvas.addEventListener('mousedown',e=>{if(pickMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;pickDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}if(selectionMode){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left;selectionDrag={startX:x,currentX:x};ignoreNextCanvasClick=true;draw();return}drag={x:e.clientX,start:view.start}});window.addEventListener('mouseup',e=>{if(pickDrag){const pd=pickDrag;pickDrag=null;setPickMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-pd.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));finishPick(toIndex(pd.startX),toIndex(endX));draw();return}if(selectionDrag){const selection=selectionDrag;selectionDrag=null;setSelectionMode(false);const r=canvas.getBoundingClientRect(),endX=e.clientX-r.left;if(Math.abs(endX-selection.startX)<8){setStatus('بازه خیلی کوچک بود؛ دوباره روی چارت بکش.','state-error');draw();return}const plotWidth=Math.max(1,canvas.clientWidth-80),toIndex=x=>Math.max(view.start,Math.min(chartBars.length-1,Math.round(view.start+((x-8)/plotWidth)*view.count-.5)));loadSelection(toIndex(selection.startX),toIndex(endX));draw();return}drag=null});canvas.addEventListener('wheel',e=>{if(!chartBars.length)return;e.preventDefault();if(e.ctrlKey||e.metaKey){syncZoomAll(e.deltaY>0?1.25:0.8);return}const old=view.count,frac=(e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth;const anchor=view.start+frac*old;view.count=Math.round(old*(e.deltaY>0?1.25:.8));view.count=Math.max(20,Math.min(chartBars.length,view.count));view.start=Math.round(anchor-frac*view.count);draw()},{passive:false});canvas.addEventListener('click',e=>{if(e.detail>1)return;clearTimeout(_candleClickTimer);_candleClickTimer=setTimeout(()=>candleClickSelect(e),260)});
 let _candleClickTimer=0;
 function candleClickSelect(e){if(ignoreNextCanvasClick){ignoreNextCanvasClick=false;return}if(!chartTrades.length)return;const r=canvas.getBoundingClientRect(),s=view.start,n=view.count,L=8,R=72,pw=canvas.clientWidth-L-R;
 if(miniGeom&&chartBars.length&&(e.clientY-r.top)>=miniGeom.y0-6&&(e.clientY-r.top)<=miniGeom.y1+6){
@@ -2384,6 +2414,41 @@ function scR38State(j){
     :'<span style="color:#f0b46a">این اجرا پیش‌فرض R38 نیست — خروج فعال: '+(act.length?act.map(EXIT_FA).join(' + '):'—')
      +' · خروج سبد: '+bkExitName(bm)+'</span>';
 }
+/* R41: دو تب — «تکی» و «سبدی». بستهٔ تنظیمات مشترک (ورود/خروج) داخل هر تبی که باز است نشان داده می‌شود */
+function scTabShow(mode){
+  const sp=$sc('scPaneSingle'), bp=$sc('scPaneBasket'), sh=$sc('scSharedCfg'), bc=$sc('scBasketCfg');
+  if(!sp||!bp||!sh||!bc)return;
+  if(mode==='basket'){bp.appendChild(sh);bp.appendChild(bc);bp.style.display='';sp.style.display='none'}
+  else{sp.appendChild(sh);sp.style.display='';bp.style.display='none'}
+  const a=$sc('scTabSingle'),b=$sc('scTabBasket');
+  if(a)a.classList.toggle('active',mode!=='basket');
+  if(b)b.classList.toggle('active',mode==='basket');
+}
+function scDefaultSingle(){scR38Apply()}
+function scDefaultBasket(){
+  const set=(id,v)=>{const el=$sc(id);if(!el)return;if(el.type==='checkbox')el.checked=!!v;else el.value=String(v)};
+  set('scOnBasket',true); set('scBkOn',true);
+  set('scBkLots','0.07,0.06,0.05,0.04,0.03,0.02,0.01');
+  set('scBkAddEvery',2); set('scBkMaxLegs',0);
+  set('scBkFixedOn',false); set('scBkLadOn',false);
+  set('scBkExit1On',false); set('scBkExit2On',true); set('scBkExit2Guard',1);
+  set('scBkSlAtr',0); set('scBkAvgDrop',false);
+  const m=$sc('scBkExitMode'); if(m)m.value=SC_R38.bk;
+}
+function scWireTabs(){
+  const ts=$sc('scTabSingle'), tb=$sc('scTabBasket');
+  if(ts)ts.onclick=()=>scTabShow('single');
+  if(tb)tb.onclick=()=>scTabShow('basket');
+  const ds=$sc('scDefSingle'); if(ds)ds.onclick=()=>{scDefaultSingle();scRun()};
+  const db=$sc('scDefBasket'); if(db)db.onclick=()=>{scDefaultBasket();scRun()};
+  const os=$sc('scOnSingle'), en=$sc('scEnabled');
+  if(os&&en){os.checked=en.checked;os.onchange=()=>{en.checked=os.checked};en.addEventListener('change',()=>{os.checked=en.checked})}
+  const lad=$sc('scBkLadOn'), step=$sc('scBkLadStep'), tp=$sc('scTpLadderStep');
+  const syncLad=()=>{if(!tp)return;tp.value=(lad&&lad.checked)?String(num('scBkLadStep',1)):'0'};
+  if(lad)lad.onchange=()=>{syncLad();scRun()};
+  if(step)step.onchange=()=>{syncLad();scRun()};
+  scTabShow('single');
+}
 function settingsPayload(){
   return {
     seconds:parseInt(sVal('scSeconds'),10),
@@ -2398,7 +2463,6 @@ function settingsPayload(){
     one_per_leg:Boolean(sVal('scOneLeg')),
     gap_avg_bars:num('scGapAvg',5), gap_above_avg:Boolean(sVal('scGapUp')), gap_rising:false, clear_bars:num('scClear',2),
     sl_atr:num('scSl',6), sl_abs:num('scSlAbs',0), rr:num('scRr',2), exit_mode:'colour',
-    brake_sec:num('scBrakeSec',60), brake_min_bars:num('scBrakeMinBars',1),
     fstop_r:num('scFstopR',0), fstop_usd:num('scFstopUsd',0),
     lot:num('scLot',0.01), usd_per_price_unit:num('scUsdPerUnit',1),
     max_hold_min:num('scHoldMin',0), fri_flat_hour:Boolean(sVal('scFriFlat'))?num('scFriHour',16):-1,
@@ -2410,8 +2474,8 @@ function settingsPayload(){
                 'scExitTickG1Sign','scExitTickCross','scExitEmaG1Flip','scExitEmaG2Flip',
                 'scExitEmaG1Sign','scExitEmaCross','scExitEma1Turn','scExitEma2Turn',
                 'scExitTickM1Turn','scExitTickM2Turn',
-                'scExitTarget','scExitColourGap','scExitBrake']
-      .map(id=>[id,({scExitColour:'colour',scExitClose:'close',scExitStop:'stop',scExitBrake:'brake',
+                'scExitTarget','scExitColourGap']
+      .map(id=>[id,({scExitColour:'colour',scExitClose:'close',scExitStop:'stop',
                      scExitTickG1Flip:'tick_grad1_flip',scExitTickG2Flip:'tick_grad2_flip',
                      scExitTickG1Sign:'tick_grad1_sign',scExitTickCross:'tick_ma_cross',
                      scExitEmaG1Flip:'ema_grad1_flip',scExitEmaG2Flip:'ema_grad2_flip',
@@ -2432,14 +2496,20 @@ function settingsPayload(){
 
 // پل بین این کلوزر و پنل ستینگ (اسکریپت دیگر): بدون این، دکمهٔ ذخیره به scalpOn نمی‌رسید
 function basketPayload(){
-  return {on:true, lots:sVal('scBkLots')||'0.07,0.06,0.05,0.04,0.03,0.02,0.01',
+  const chk=id=>{const el=$sc(id);return !!(el&&el.checked)};
+  const on=chk('scOnBasket')&&chk('scBkOn');
+  const fixed=chk('scBkFixedOn');
+  const lots=fixed?String(num('scBkFixedLot',0.07)):(sVal('scBkLots')||'0.07,0.06,0.05,0.04,0.03,0.02,0.01');
+  const x1=chk('scBkExit1On'), x2=chk('scBkExit2On');
+  return {on, lots,
           add_every:num('scBkAddEvery',2), max_legs:Math.max(0,num('scBkMaxLegs',0)),
           exit_mode:String(sVal('scBkExitMode')||'slope'),
           close_on_colour:String(sVal('scBkExitMode')||'slope')==='colour',
-          close_on_avg_drop:Boolean(sVal('scBkAvgDrop')),
-          close_on_last_negative:num('scBkLastNegBars',0)>0,
-          last_neg_bars:Math.max(1,num('scBkLastNegBars',0)||1),
-          slope_guard:num('scBkGuard',1), slope_src:String(sVal('scBkSrc')||'ema10'),
+          close_on_avg_drop:chk('scBkAvgDrop'),
+          close_on_last_negative:x1,
+          last_neg_bars:Math.max(1,num('scBkExit1Bars',2)||2),
+          slope_guard:x2?num('scBkExit2Guard',1):0,
+          slope_src:String(sVal('scBkSrc')||'ema10'),
           slope_bars:Math.max(1,num('scBkSlopeBars',1)),
           sl_atr:num('scBkSlAtr',0), use_stop:num('scBkSlAtr',0)>0,
           one_per_leg:false};
@@ -2451,9 +2521,10 @@ const BK_EXIT_NAMES={colour:'۱ · برگشت رنگ',slope:'۲ · تغییر ش
   ema1_turn:'۱۲ · تغییر جهت خط EMA10',ema2_turn:'۱۳ · تغییر جهت خط EMA20'};
 function bkExitName(m){return BK_EXIT_NAMES[m]||m||'—'}
 function scBkRender(bk){
-  const out=$sc('scBkSummary'), tbl=$sc('scBkTable');
+  const out=$sc('scBkSummaryTop')||$sc('scBkSummary'), tbl=$sc('scBkTable');
+  const _old=$sc('scBkSummary'); if(_old)_old.style.display='none';
   if(!out||!tbl)return;
-  if(!bk||!bk.summary){out.textContent='سبدی برنگشت.';tbl.innerHTML='';return}
+  if(!bk||!bk.summary){out.textContent='سبدی برنگشت — تیک «سبدی فعال» (بالای پنل) و «سبد چندلایه فعال» را بزن.';tbl.innerHTML='';return}
   const S=bk.summary,O=bk.opts||{};
   const rsn=Object.entries(S.by_reason||{}).map(([k,v])=>`${k}:${_faNum(v)}`).join(' · ');
   out.innerHTML=`<b>سبد — نردبان ${O.lots} لات · هر ${_faNum(O.add_every)} کندل · سقف ${_faNum(O.max_legs)} لایه`
@@ -3100,7 +3171,7 @@ function bindUI(){
   ['scMa1','scMa1N','scMa1Slope','scH1','scH1Mode','scH1Ema','scH1Slope','scGapAbs','scGapAtr','scMinGapAbs','scGapAvg','scGapUp','scClear','scPull','scOneLeg','scMaxDist',
    'scTouch','scEntry','scPb','scEmaFast','scEmaSlow','scSl','scSlAbs','scRr','scExit','scSpread','scFlat','scRoll',
    'scTangle','scTangleLb','scMinGap','scCrossLb','scEnabled','scExitColour','scExitClose','scExitStop','tkMa1Show','tkMa2Show',
-   'scExitBrake','scBrakeSec','scBrakeMinBars','scFstopR','scFstopUsd','scLot','scUsdPerUnit','scHoldMin','scFriFlat','scFriHour',
+   'scFstopR','scFstopUsd','scLot','scUsdPerUnit','scHoldMin','scFriFlat','scFriHour',
    'scTpUsd','scTpLadderStep','scTpLadderAvg','scTickExits','scTpNetUsd','scTpMoveUsd','scCommission',
    'scReentryLock','scReentryWait',
    'scExitTickG1Flip','scExitTickG2Flip','scExitTickG1Sign','scExitTickCross',
@@ -3114,8 +3185,8 @@ function bindUI(){
     if(scalpOn()&&SC.data)setTimeout(()=>{scalpToCandleChart(SC.data);if(typeof drawTickChart==='function')try{drawTickChart()}catch(e){}},0);
     lockOthers();
   }));
-  const r38btn=$sc('scR38'); if(r38btn)r38btn.onclick=()=>{scR38Apply();scRun()};
   try{scR38Apply()}catch(e){}
+  try{scWireTabs()}catch(e){}
   document.body.classList.add('scalp-mode');
   setInterval(lockOthers,1500);
   lockOthers();
