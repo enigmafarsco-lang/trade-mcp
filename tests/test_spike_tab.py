@@ -587,3 +587,24 @@ def test_r34_stepped_basket_panel_defaults():
     assert "exit_mode:String(sVal('scBkExitMode')||'colour')" in js
     assert "max_legs:Math.max(0,num('scBkMaxLegs',0))" in js
     assert "one_per_leg:false" in js
+
+
+def test_r35_panel_defaults_reproduce_the_operators_saved_run():
+    """پیش‌فرض پنل باید همان set۳ کارفرما باشد که نتیجهٔ 370 معامله / −204.85 می‌دهد."""
+    checked = lambda eid: 'checked' in HTML[HTML.index(f'id="{eid}"'):HTML.index(f'id="{eid}"') + 60]
+    assert checked('scExitColour') and checked('scExitStop') and checked('scExitTarget')
+    for eid in ('scExitClose', 'scExitBrake', 'scExitColourGap', 'scExitEmaCross',
+                'scExitEma1Turn', 'scExitEma2Turn', 'scExitTickG1Flip', 'scExitTickG2Flip',
+                'scExitTickG1Sign', 'scExitTickM1Turn', 'scExitTickM2Turn', 'scExitTickCross',
+                'scExitEmaG1Flip', 'scExitEmaG2Flip', 'scExitEmaG1Sign'):
+        assert not checked(eid), eid
+    assert 'id="scRr" type="number" min="0.1" step="0.1" value="2"' in HTML
+    assert 'id="scSl" type="number" min="0.05" step="0.05" value="6"' in HTML
+    assert 'id="scTangle" type="number" min="0" step="0.01" value="0.1"' in HTML
+    assert 'id="scCrossLb" type="number" min="0" step="1" value="2"' in HTML
+    assert 'id="scGapAvg" type="number" min="1" step="1" value="5"' in HTML
+    assert checked('scGapUp') and checked('scRoll') and checked('scReentryLock')
+    assert not checked('scOneLeg') and not checked('scFriFlat') and not checked('scTickExits')
+    assert '<option value="measured" selected>' in HTML
+    assert '<option value="120" selected>' in HTML
+    assert '<option value="fast" selected>' in HTML

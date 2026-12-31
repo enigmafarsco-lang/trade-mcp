@@ -106,9 +106,9 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span>کف فاصلهٔ لحظه‌ای بر حسب ATR (۰ = خاموش)</span><input id="scMinGap" type="number" min="0" step="0.05" value="0"></label>
           <label class="field"><span>قاعدهٔ تقاطع: اگر در این تعداد کندل حتی یک تقاطع بود ⇒ معامله نکن (0 = خاموش)</span><input id="scCrossLb" type="number" min="0" step="1" value="2"></label>
           <div class="group-title" style="margin-top:8px">حد ضرر · هدف · خروج · اسپرد</div>
-          <label class="field"><span>حد ضرر (× ATR) — پیش‌فرض ۶ ≈ ۵–۶ برابر نویز</span><input id="scSl" type="number" min="0.05" step="0.05" value="6.0"></label>
+          <label class="field"><span>حد ضرر (× ATR) — پیش‌فرض ۶ ≈ ۵–۶ برابر نویز</span><input id="scSl" type="number" min="0.05" step="0.05" value="6"></label>
           <label class="field"><span>حد ضرر ثابت (دلار) — ۰ = از ATR</span><input id="scSlAbs" type="number" min="0" step="0.5" value="0"></label>
-          <label class="field"><span>نسبت سود به ریسک (R:R)</span><input id="scRr" type="number" min="0.1" step="0.1" value="2.0"></label>
+          <label class="field"><span>نسبت سود به ریسک (R:R)</span><input id="scRr" type="number" min="0.1" step="0.1" value="2"></label>
           <div class="group-title" style="margin-top:10px">شرط‌های خروج · فقط همان‌هایی که تیک می‌زنی خروج می‌دهند (چندتایی · هرکدام اول رخ داد)</div>
           <label class="field field-chk"><span>۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</span><input id="scExitColour" type="checkbox" checked></label>
           <label class="field field-chk"><span>۲ · بسته‌شدن کندل از EMA20 (آبی)</span><input id="scExitClose" type="checkbox"></label>
@@ -2357,7 +2357,7 @@ function settingsPayload(){
     seconds:parseInt(sVal('scSeconds'),10),
     ema_fast:num('scEmaFast',10), ema_slow:num('scEmaSlow',20),
     touch_mode:sVal('scTouch'), pullbacks_needed:num('scPb',1),
-    tangle_atr:num('scTangle',0), tangle_lookback:num('scTangleLb',12),
+    tangle_atr:num('scTangle',0.1), tangle_lookback:num('scTangleLb',12),
     min_gap_atr:num('scMinGap',0), cross_lookback:num('scCrossLb',2),
     entry_mode:sVal('scEntry'), gap_abs:num('scGapAbs',0.6), gap_atr:num('scGapAtr',0),
     min_gap_abs:num('scMinGapAbs',0.5), require_pullback:Boolean(sVal('scPull')), max_dist_abs:num('scMaxDist',0),
