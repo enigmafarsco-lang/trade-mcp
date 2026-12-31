@@ -456,7 +456,7 @@ def test_restore_helper_exists_and_is_used_by_the_open_button():
 def test_panel_has_the_target_and_real_colour_exit_switches():
     for eid in ('id="scExitTarget"', 'id="scExitColourGap"', 'id="scColorMinAtr"'):
         assert eid in HTML
-    assert 'id="scExitTarget" type="checkbox" checked' in HTML, "هدف پیش‌فرض روشن بماند"
+    assert 'id="scExitTarget" type="checkbox"' in HTML, "هدف هست ولی پیش‌فرض خاموش است (R38)"
     assert "scExitTarget:'target'" in HTML and "scExitColourGap:'colour_gap'" in HTML
     assert "colour_min_atr:num('scColorMinAtr',0.5)" in HTML
     assert "put('scColorMinAtr',sc.colour_min_atr)" in HTML
@@ -581,7 +581,7 @@ def test_r34_stepped_basket_panel_defaults():
     """نردبان ۰.۰۷→۰.۰۱، بدون سقف لایه، انتخاب نوع اتمام سبد و گارد ۰.۷۵ پیش‌فرض."""
     assert 'id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"' in HTML
     assert 'id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"' in HTML
-    assert 'id="scBkExitMode"' in HTML and 'value="slope" selected' in HTML and 'value="colour"' in HTML
+    assert 'id="scBkExitMode"' in HTML and 'value="ema_grad1_sign" selected' in HTML and 'value="colour"' in HTML
     assert 'id="scBkGuard" type="number" min="0" max="100" step="0.05" value="1"' in HTML
     js = HTML[HTML.index("function basketPayload()"):HTML.index("function basketPayload()") + 900]
     assert "exit_mode:String(sVal('scBkExitMode')||'slope')" in js
@@ -591,15 +591,16 @@ def test_r34_stepped_basket_panel_defaults():
     assert "one_per_leg:false" in js
 
 
-def test_r35_panel_defaults_reproduce_the_operators_saved_run():
-    """پیش‌فرض پنل باید همان set۳ کارفرما باشد که نتیجهٔ 370 معامله / −204.85 می‌دهد."""
+def test_r35_panel_entry_settings_are_the_operators_saved_run():
+    """تنظیم‌های ورود همان set۳ کارفرماست؛ فقط خروج از R38 به قاعدهٔ سودده تغییر کرده."""
     checked = lambda eid: 'checked' in HTML[HTML.index(f'id="{eid}"'):HTML.index(f'id="{eid}"') + 60]
-    assert checked('scExitColour') and checked('scExitStop') and checked('scExitTarget')
+    assert not checked('scExitColour') and not checked('scExitStop') and not checked('scExitTarget')
     for eid in ('scExitClose', 'scExitBrake', 'scExitColourGap', 'scExitEmaCross',
                 'scExitEma1Turn', 'scExitEma2Turn', 'scExitTickG1Flip', 'scExitTickG2Flip',
                 'scExitTickG1Sign', 'scExitTickM1Turn', 'scExitTickM2Turn', 'scExitTickCross',
-                'scExitEmaG1Flip', 'scExitEmaG2Flip', 'scExitEmaG1Sign'):
+                'scExitEmaG1Flip', 'scExitEmaG2Flip'):
         assert not checked(eid), eid
+    assert checked('scExitEmaG1Sign'), "قاعدهٔ ۱۰ پیش‌فرض خروج است (R38)"
     assert 'id="scRr" type="number" min="0.1" step="0.1" value="2"' in HTML
     assert 'id="scSl" type="number" min="0.05" step="0.05" value="6"' in HTML
     assert 'id="scTangle" type="number" min="0" step="0.01" value="0.1"' in HTML
@@ -612,10 +613,10 @@ def test_r35_panel_defaults_reproduce_the_operators_saved_run():
     assert '<option value="fast" selected>' in HTML
 
 
-def test_r36_default_basket_is_mode_two_with_guard_one_dollar():
-    """پیش‌فرض پنل باید همان ردیف «حالت ۲ · گارد ۱.۰$» را بدهد: شیب EMA10، گارد ۱، بی‌سقف،
-    بدون حد ضرر سبد، بدون خروج رنگ، بدون قاعدهٔ قدیمی افت میانگین."""
-    assert 'value="slope" selected' in HTML
+def test_r38_default_basket_exit_is_the_best_measured_rule():
+    """پیش‌فرض = قاعده‌ای که بیشترین سود را داد: ۱۰ · تغییر علامت گرادیان متوسط EMA10
+    (آگوست +7,785.47 · هفت ماه +20,614.71). نردبان و بی‌سقفی و بدون حد ضرر سبد همان R34."""
+    assert 'value="ema_grad1_sign" selected' in HTML
     assert 'id="scBkGuard" type="number" min="0" max="100" step="0.05" value="1"' in HTML
     assert 'id="scBkSlAtr" type="number" min="0" max="50" step="0.5" value="0"' in HTML
     assert 'id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"' in HTML
@@ -634,7 +635,7 @@ def test_r37_basket_exit_select_offers_the_operators_own_eight_modes():
         assert f'value="{v}"' in sel, v
     for num in ("۸ ·", "۹ ·", "۱۰ ·", "۱۱ ·", "۱۲ ·", "۱۳ ·"):
         assert num in sel, num
-    assert 'value="slope" selected' in sel
+    assert 'value="ema_grad1_sign" selected' in sel
 
 
 def test_r37_trades_are_drawn_on_the_candle_chart():
@@ -652,3 +653,16 @@ def test_r37_tick_chart_and_tables_carry_basket_legs():
     assert "for(const row of rows){const t=row.trade" in HTML or "renderMotorTradeTable" in HTML
     # جدول سبد هر لایه را با حجم و سود همان لایه نشان می‌دهد
     assert "(b.legs||[]).forEach((lg,k)=>{" in HTML
+
+
+def test_r38_defaults_are_the_best_measured_exits():
+    """پیش‌فرض اپ = سودده‌ترین ترکیب اندازه‌گیری‌شده: موتور فقط با قاعدهٔ ۱۰، سبد هم با قاعدهٔ ۱۰."""
+    checked = lambda eid: 'checked' in HTML[HTML.index(f'id="{eid}"'):HTML.index(f'id="{eid}"') + 60]
+    assert checked('scExitEmaG1Sign')
+    for eid in ('scExitColour', 'scExitStop', 'scExitTarget', 'scExitClose', 'scExitEmaCross',
+                'scExitEmaG1Flip', 'scExitEmaG2Flip', 'scExitEma1Turn', 'scExitEma2Turn'):
+        assert not checked(eid), eid
+    js = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 4500]
+    assert "exit_modes:['scExitColour'" in js
+    sel = HTML[HTML.index('id="scBkExitMode"'):HTML.index('id="scBkExitMode"') + 1400]
+    assert 'value="ema_grad1_sign" selected' in sel

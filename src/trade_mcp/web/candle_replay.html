@@ -110,9 +110,9 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span>حد ضرر ثابت (دلار) — ۰ = از ATR</span><input id="scSlAbs" type="number" min="0" step="0.5" value="0"></label>
           <label class="field"><span>نسبت سود به ریسک (R:R)</span><input id="scRr" type="number" min="0.1" step="0.1" value="2"></label>
           <div class="group-title" style="margin-top:10px">شرط‌های خروج · فقط همان‌هایی که تیک می‌زنی خروج می‌دهند (چندتایی · هرکدام اول رخ داد)</div>
-          <label class="field field-chk"><span>۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</span><input id="scExitColour" type="checkbox" checked></label>
+          <label class="field field-chk"><span>۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</span><input id="scExitColour" type="checkbox"></label>
           <label class="field field-chk"><span>۲ · بسته‌شدن کندل از EMA20 (آبی)</span><input id="scExitClose" type="checkbox"></label>
-          <label class="field field-chk"><span>۳ · حد ضرر (× ATR) — خاموش یعنی بدون حد ضرر</span><input id="scExitStop" type="checkbox" checked></label>
+          <label class="field field-chk"><span>۳ · حد ضرر (× ATR) — خاموش یعنی بدون حد ضرر</span><input id="scExitStop" type="checkbox"></label>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:4px 0;color:#8fd7c0">MA1 / MA2 تیک (همان دو نمودار جدای پایین · پنجره بر حسب تعداد تیک):</div>
           <label class="field field-chk"><span>۴ · برگشت شیب گرادیان متوسط MA1 (تیک)</span><input id="scExitTickG1Flip" type="checkbox"></label>
           <label class="field field-chk"><span>۵ · برگشت شیب نمودار MA2 — خودِ خط MA2 تیک (بنفش)، نه گرادیانش</span><input id="scExitTickM2Turn" type="checkbox"></label>
@@ -123,11 +123,11 @@ body.scalp-mode #status{display:none!important}
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:4px 0;color:#f0b27a">مدل EMA10/EMA20 (روی همان کندل‌های اسکالپ):</div>
           <label class="field field-chk"><span>۸ · برگشت شیب گرادیان متوسط EMA10</span><input id="scExitEmaG1Flip" type="checkbox"></label>
           <label class="field field-chk"><span>۹ · برگشت شیب گرادیان متوسط EMA20</span><input id="scExitEmaG2Flip" type="checkbox"></label>
-          <label class="field field-chk"><span>۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</span><input id="scExitEmaG1Sign" type="checkbox"></label>
+          <label class="field field-chk"><span>۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</span><input id="scExitEmaG1Sign" type="checkbox" checked></label>
           <label class="field field-chk"><span>۱۱ · تقاطع EMA10 و EMA20 (عملاً با برگشت رنگ یکی است)</span><input id="scExitEmaCross" type="checkbox"></label>
           <label class="field field-chk"><span>۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف زدن خط)</span><input id="scExitEma1Turn" type="checkbox"></label>
           <label class="field field-chk"><span>۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف زدن خط)</span><input id="scExitEma2Turn" type="checkbox"></label>
-          <label class="field field-chk"><span>۱۶ · هدف R:R — بستن با نسبت سود/ریسک بالا (تیک‌خورده = هدف هم یک شرط خروج است؛ برداشتن تیک یعنی هیچ هدفی معامله را نبندد)</span><input id="scExitTarget" type="checkbox" checked></label>
+          <label class="field field-chk"><span>۱۶ · هدف R:R — بستن با نسبت سود/ریسک بالا (تیک‌خورده = هدف هم یک شرط خروج است؛ برداشتن تیک یعنی هیچ هدفی معامله را نبندد)</span><input id="scExitTarget" type="checkbox"></label>
           <label class="field field-chk"><span>۱۷ · برگشت رنگ «واقعی» — فقط وقتی دو خط از هم جدا باشند (نه بوسهٔ خطوط)</span><input id="scExitColourGap" type="checkbox"></label>
           <label class="field"><span>حداقل فاصلهٔ دو خط برای سوییچ ۱۷ (× ATR)</span><input id="scColorMinAtr" type="number" min="0" step="0.05" value="0.5"></label>
           <div class="group-title" style="margin-top:10px">شرط‌های خروج/بستن کامیت مرجع (V8-SLOPE-EXIT · V3-48H-CAP · V10-PRO-LADDER)</div>
@@ -196,7 +196,7 @@ body.scalp-mode #status{display:none!important}
           </div>
           <label class="field"><span>نردبان حجم لایه‌ها (لات، با کاما) — آخرین پله تا بی‌نهایت تکرار می‌شود</span><input id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"></label>
           <div class="field-pair"><span>هر چند کندل یک لایهٔ تازه (بدون پیش‌شرط)</span><input id="scBkAddEvery" type="number" min="1" max="100" step="1" value="2"><span>سقف لایه‌ها — ۰ = بدون سقف</span><input id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"></div>
-          <div class="field-pair"><span>نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour">۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope" selected>۲ · تغییر شیب EMA با گارد</option><option value="ema_grad1_flip">۸ · برگشت شیب گرادیان متوسط EMA10</option><option value="ema_grad2_flip">۹ · برگشت شیب گرادیان متوسط EMA20</option><option value="ema_grad1_sign">۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</option><option value="ema_cross">۱۱ · تقاطع EMA10 و EMA20</option><option value="ema1_turn">۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف)</option><option value="ema2_turn">۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف)</option></select><span>قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto"></div>
+          <div class="field-pair"><span>نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour">۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope">۲ · تغییر شیب EMA با گارد</option><option value="ema_grad1_flip">۸ · برگشت شیب گرادیان متوسط EMA10</option><option value="ema_grad2_flip">۹ · برگشت شیب گرادیان متوسط EMA20</option><option value="ema_grad1_sign" selected>۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</option><option value="ema_cross">۱۱ · تقاطع EMA10 و EMA20</option><option value="ema1_turn">۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف)</option><option value="ema2_turn">۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف)</option></select><span>قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto"></div>
           <div class="field-pair"><span>راه‌کار ۱ — آخرین لایه اگر بعد از این کندل منفی ماند: همه بسته شود</span><input id="scBkLastNegBars" type="number" min="0" max="50" step="1" value="0"></div>
           <label class="field"><span>راه‌کار ۲ — گارد شیب ($ در هر کندل؛ ۰ = خاموش)</span><input id="scBkGuard" type="number" min="0" max="100" step="0.05" value="1"></label>
           <div class="field-pair"><span>منبع شیب</span><select id="scBkSrc"><option value="ema10" selected>EMA10</option><option value="ema20">EMA20</option></select><span>شیب روی چند کندل</span><input id="scBkSlopeBars" type="number" min="1" max="50" step="1" value="1"></div>
