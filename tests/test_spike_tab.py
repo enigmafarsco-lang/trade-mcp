@@ -581,10 +581,12 @@ def test_r34_stepped_basket_panel_defaults():
     """نردبان ۰.۰۷→۰.۰۱، بدون سقف لایه، انتخاب نوع اتمام سبد و گارد ۰.۷۵ پیش‌فرض."""
     assert 'id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"' in HTML
     assert 'id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"' in HTML
-    assert 'id="scBkExitMode"' in HTML and 'value="colour" selected' in HTML and 'value="slope"' in HTML
-    assert 'id="scBkGuard" type="number" min="0" max="100" step="0.05" value="0.75"' in HTML
+    assert 'id="scBkExitMode"' in HTML and 'value="slope" selected' in HTML and 'value="colour"' in HTML
+    assert 'id="scBkGuard" type="number" min="0" max="100" step="0.05" value="1"' in HTML
     js = HTML[HTML.index("function basketPayload()"):HTML.index("function basketPayload()") + 900]
-    assert "exit_mode:String(sVal('scBkExitMode')||'colour')" in js
+    assert "exit_mode:String(sVal('scBkExitMode')||'slope')" in js
+    assert "slope_guard:num('scBkGuard',1)" in js
+    assert "close_on_colour:String(sVal('scBkExitMode')||'slope')==='colour'" in js
     assert "max_legs:Math.max(0,num('scBkMaxLegs',0))" in js
     assert "one_per_leg:false" in js
 
@@ -608,3 +610,17 @@ def test_r35_panel_defaults_reproduce_the_operators_saved_run():
     assert '<option value="measured" selected>' in HTML
     assert '<option value="120" selected>' in HTML
     assert '<option value="fast" selected>' in HTML
+
+
+def test_r36_default_basket_is_mode_two_with_guard_one_dollar():
+    """پیش‌فرض پنل باید همان ردیف «حالت ۲ · گارد ۱.۰$» را بدهد: شیب EMA10، گارد ۱، بی‌سقف،
+    بدون حد ضرر سبد، بدون خروج رنگ، بدون قاعدهٔ قدیمی افت میانگین."""
+    assert 'value="slope" selected' in HTML
+    assert 'id="scBkGuard" type="number" min="0" max="100" step="0.05" value="1"' in HTML
+    assert 'id="scBkSlAtr" type="number" min="0" max="50" step="0.5" value="0"' in HTML
+    assert 'id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"' in HTML
+    assert 'id="scBkAddEvery" type="number" min="1" max="100" step="1" value="2"' in HTML
+    avg = HTML[HTML.index('id="scBkAvgDrop"'):HTML.index('id="scBkAvgDrop"') + 60]
+    assert "checked" not in avg
+    src = HTML[HTML.index('id="scBkSrc"'):HTML.index('id="scBkSrc"') + 200]
+    assert 'value="ema10"' in src and 'value="ema10" selected' in src

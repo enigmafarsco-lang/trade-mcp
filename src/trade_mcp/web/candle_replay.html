@@ -196,10 +196,10 @@ body.scalp-mode #status{display:none!important}
           </div>
           <label class="field"><span>نردبان حجم لایه‌ها (لات، با کاما) — آخرین پله تا بی‌نهایت تکرار می‌شود</span><input id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"></label>
           <div class="field-pair"><span>هر چند کندل یک لایهٔ تازه (بدون پیش‌شرط)</span><input id="scBkAddEvery" type="number" min="1" max="100" step="1" value="2"><span>سقف لایه‌ها — ۰ = بدون سقف</span><input id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"></div>
-          <div class="field-pair"><span>نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour" selected>۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope">۲ · تغییر شیب EMA با گارد</option></select><span>قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto"></div>
+          <div class="field-pair"><span>نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour">۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope" selected>۲ · تغییر شیب EMA با گارد</option></select><span>قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto"></div>
           <div class="field-pair"><span>راه‌کار ۱ — آخرین لایه اگر بعد از این کندل منفی ماند: همه بسته شود</span><input id="scBkLastNegBars" type="number" min="0" max="50" step="1" value="0"></div>
-          <label class="field"><span>راه‌کار ۲ — گارد شیب ($ در هر کندل؛ ۰ = خاموش)</span><input id="scBkGuard" type="number" min="0" max="100" step="0.05" value="0.75"></label>
-          <div class="field-pair"><span>منبع شیب</span><select id="scBkSrc"><option value="ema10">EMA10</option><option value="ema20">EMA20</option></select><span>شیب روی چند کندل</span><input id="scBkSlopeBars" type="number" min="1" max="50" step="1" value="1"></div>
+          <label class="field"><span>راه‌کار ۲ — گارد شیب ($ در هر کندل؛ ۰ = خاموش)</span><input id="scBkGuard" type="number" min="0" max="100" step="0.05" value="1"></label>
+          <div class="field-pair"><span>منبع شیب</span><select id="scBkSrc"><option value="ema10" selected>EMA10</option><option value="ema20">EMA20</option></select><span>شیب روی چند کندل</span><input id="scBkSlopeBars" type="number" min="1" max="50" step="1" value="1"></div>
           <label class="field"><span>حد ضرر سبد بر حسب ATR (از ورود لایهٔ اول؛ ۰ = خاموش)</span><input id="scBkSlAtr" type="number" min="0" max="50" step="0.5" value="0"></label>
           <div id="scBkSummary" class="readout" style="white-space:pre-wrap;text-align:right;direction:rtl;line-height:1.85;margin-top:6px">سبد اجرا نشده — دکمهٔ «اجرای موتور و معاملات» را بزنید.</div>
           <div id="scBkTable" style="max-height:300px;overflow:auto;direction:rtl;text-align:right;font-size:11.5px;margin-top:6px"></div>
@@ -2402,12 +2402,12 @@ function settingsPayload(){
 function basketPayload(){
   return {on:true, lots:sVal('scBkLots')||'0.07,0.06,0.05,0.04,0.03,0.02,0.01',
           add_every:num('scBkAddEvery',2), max_legs:Math.max(0,num('scBkMaxLegs',0)),
-          exit_mode:String(sVal('scBkExitMode')||'colour'),
-          close_on_colour:true,
+          exit_mode:String(sVal('scBkExitMode')||'slope'),
+          close_on_colour:String(sVal('scBkExitMode')||'slope')==='colour',
           close_on_avg_drop:Boolean(sVal('scBkAvgDrop')),
           close_on_last_negative:num('scBkLastNegBars',0)>0,
           last_neg_bars:Math.max(1,num('scBkLastNegBars',0)||1),
-          slope_guard:num('scBkGuard',0), slope_src:String(sVal('scBkSrc')||'ema10'),
+          slope_guard:num('scBkGuard',1), slope_src:String(sVal('scBkSrc')||'ema10'),
           slope_bars:Math.max(1,num('scBkSlopeBars',1)),
           sl_atr:num('scBkSlAtr',0), use_stop:num('scBkSlAtr',0)>0,
           one_per_leg:false};
