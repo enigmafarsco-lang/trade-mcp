@@ -124,7 +124,7 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span>کف فاصلهٔ لحظه‌ای در کندل ورود (دلار · 0 = خاموش) — زیر این عدد ورود نمی‌شود</span><input id="scMinGapAbs" type="number" min="0" step="0.1" value="0.5"></label>
           <label class="field"><span>فاصله «به طور متوسط» سنجیده شود روی چند کندل</span><input id="scGapAvg" type="number" min="1" step="1" value="5"></label>
           <label class="field field-chk"><span>فاصلهٔ لحظه‌ای باید از میانگینش بیشتر شده باشد («نسبت به میانگینش زیاد شد»)</span><input id="scGapUp" type="checkbox" checked></label>
-          <label class="field"><span>حداقل کندل‌های پشت‌سرهم که خط آبی را قطع نکرده‌اند — شامل کندل سیگنال؛ خودِ کندل ورود (کندل بعدی) هم جداگانه باید پاک باشد</span><input id="scClear" type="number" min="0" step="1" value="2"></label>
+          <label class="field"><span>حداقل کندل‌های پشت‌سرهم که خط آبی را قطع نکرده‌اند — فقط کندل‌های <b>بستهٔ</b> تا کندل سیگنال (R49: شرطِ «کندل ورود هم پاک باشد» که از high/low کندل بعدی استفاده می‌کرد و نگاه به آینده داشت حذف شد)</span><input id="scClear" type="number" min="0" step="1" value="2"></label>
           <label class="field field-chk"><span>فقط یک معامله در هر پای رنگی · <b>خاموش</b> — خاموش یعنی بعد از بسته‌شدن معامله، اگر شرط‌ها (کندل پاک + فاصله) دوباره برقرار شد، معاملهٔ تازه همان‌جا شروع می‌شود</span><input id="scOneLeg" type="checkbox"></label>
           <label class="field"><span>فیلتر درهم‌تنیدگی (× ATR)</span><input id="scTangle" type="number" min="0" step="0.01" value="0.1"></label>
           <label class="field"><span>پنجرهٔ تقاطع درهم‌تنیدگی (کندل)</span><input id="scTangleLb" type="number" min="2" step="1" value="12"></label>
@@ -197,6 +197,7 @@ body.scalp-mode #status{display:none!important}
           <div class="group-title" style="margin-top:8px">زوج دم (فقط حالت تکی)</div>
           <label class="field field-chk"><span><b>زوج دم فعال</b> — در هر تقاطع EMA10/EMA20 اگر آخرین معامله در ضرر باشد، معاملهٔ عکس با لات = لات آن معامله + اختلاف زیر باز می‌شود؛ زوج فقط در تقاطع بعدی و تنها وقتی مجموع سود دو لگ مثبت شد بسته می‌شود (بدون استاپ/هدف/زمان)</span><input id="scTailPair" type="checkbox"></label>
           <label class="field"><span>اختلاف لات زوج با لات معاملهٔ قبلی</span><input id="scTailLotAdd" type="number" min="0.001" max="1" step="0.001" value="0.015"></label>
+          <label class="field field-chk"><span><b>خروج موتور حفظ شود</b> — لگ اول با خروج واقعی خودِ موتور بسته می‌شود و زوج دم فقط لگ دوم را اضافه می‌کند (بدون بازنویسی خروج). با تنظیم ۱۴۰۵/۱۰/۱۱ روی دادهٔ ۰۶+۰۷ این حالت بیشتر می‌دهد: ۲۰٬۴۳۸٫۵۸$ در برابر ۱۷٬۱۱۲٫۸۳$.</span><input id="scTailKeepExit" type="checkbox" checked></label>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">مثال: معاملهٔ ۱ فروش با لات ۰٫۰۵ ⇒ در اولین تقاطعِ پس از آن (اگر در ضرر باشد) معاملهٔ ۲ خرید با لات <b>۰٫۰۶۵</b> باز می‌شود (۰٫۰۵ + ۰٫۰۱۵). اگر همین اختلاف را ۰٫۱ بگذاری، لات زوج <b>۰٫۱۵</b> می‌شود. این عدد هیچ ربطی به R:R ندارد؛ فقط جمع لات معاملهٔ قبلی با همین اختلاف است. هر دو لگ فقط با هم و فقط با شرط مجموع مثبت بسته می‌شوند.</div>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">با هر اجرا و با کلیک روی هر ردیف جدول، نمودار تیک همان بازه (ورود تا خروج همان معامله) از تیک‌های ثانیه‌ای خوانده می‌شود — نه کل دیتاست.</div>
           <div class="group-title" style="margin-top:8px">بازهٔ نمایش کندل</div>
@@ -667,6 +668,7 @@ body.scalp-mode #status{display:none!important}
         <div id="scCards" class="cards"></div>
         <div id="scTailWrap" style="display:none;margin-top:12px">
           <h2>زوج دم (لات قبلی + اختلاف · خروج فقط با تقاطع بعدی و مجموع مثبت)</h2>
+          <div class="subtle" style="font-size:11px;line-height:1.8;margin:-2px 0 6px">اگر «خروج موتور حفظ شود» تیک باشد، لگ اول با خروج واقعی موتور بسته می‌شود و فقط لگ دوم (زوج) به فهرست و جمع اضافه می‌شود؛ عدد USD همین جدول برای هر زوج، مجموع دو لگ با قیمت تقاطع است و با مبلغی که به جمع کل اضافه شده یکی نیست.</div>
           <div id="scTailSummaryTop" class="readout" style="white-space:pre-wrap;line-height:1.85"></div>
           <div id="scTailTable" class="table-wrap" style="max-height:20vh;overflow:auto;margin-top:6px"></div>
         </div>
@@ -1762,6 +1764,7 @@ function applyScalpSettings(sc){
   put('scLot', sc.lot !== undefined ? sc.lot
             : (sc.usd_per_price_unit ? Math.round(sc.usd_per_price_unit / 100 * 10000) / 10000 : 0.01));
   put('scTailPair',sc.tail_pair&&sc.tail_pair.on);put('scTailLotAdd',sc.tail_pair&&sc.tail_pair.lot_add);
+  put('scTailKeepExit',sc.tail_pair&&sc.tail_pair.keep_engine_exit);
   put('scTpUsd',sc.tp_usd);put('scTpLadderStep',sc.tp_ladder_step);put('scTpLadderAvg',sc.tp_ladder_avg_bars);
   put('scTickExits',sc.tick_exits);
   put('scTpNetUsd',sc.tp_net_usd);put('scTpMoveUsd',sc.tp_move_usd);put('scCommission',sc.commission_usd);
@@ -2606,7 +2609,7 @@ function settingsPayload(){
     colour_min_atr:num('scColorMinAtr',0.5),
     spread_mode:sVal('scSpread'), flat_spread:num('scFlat',0.25),
     block_rollover:sVal('scRoll'),
-    tail_pair:{on:Boolean(sVal('scTailPair')), lot_add:num('scTailLotAdd',0.015)},
+    tail_pair:{on:Boolean(sVal('scTailPair')), lot_add:num('scTailLotAdd',0.015), keep_engine_exit:(sVal('scTailKeepExit')==null?true:Boolean(sVal('scTailKeepExit')))},
     // گرادیان/MA تیک: از همین تب خوانده می‌شود (نمودار تیک در حالت اسکالپ)
     grad_n:num('ctDirNSpk',4), grad_avg_n:num('gradAvgNSpk',50), grad_sum_n:num('gradAvgNSpk',50),
   };

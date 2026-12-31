@@ -150,6 +150,8 @@ class ScalpOpts:
     brake_min_bars: int = 1    # ترمز فقط بعد از این تعداد کندل باز بودن معامله فعال شود
     max_hold_min: float = 0.0
     fri_flat_hour: int = -1
+    # R49: اگر True باشد، در یک کندل که هم حد ضرر و هم پنجرهٔ جمعه را دارد، **حد ضرر** اول می‌شود.
+    fri_flat_after_stop: bool = True
 
     # «حد سود دلاری» + «نردبان پله‌ای افت سود» (درخواست کاربر: هدف ۱$ تا ۱۰$ و بعد نسخهٔ پله‌ای)
     #   tp_usd           = هدف سود ثابت به دلار؛ همان لحظه که سود باز به این عدد برسد ببند (۰ = خاموش)
@@ -948,21 +950,14 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
                 if floor_thr > 0 and gap_now < floor_thr:
                     gate = False  # فاصلهٔ لحظه‌ای زیر کف عددی است: خط‌ها دوباره به هم چسبیده‌اند
                     long_pb = short_pb = False
-                entry_cut = False
+                entry_cut = False       # R49: این فیلتر حذف شد (نگاه به آینده داشت — پایین توضیح داده شده)
                 if o.clear_bars > 0:
                     # «کندل‌ها خط‌ها را قطع نکنند»: چند کندل پشت‌سرهم کامل بالای خط آبی (خرید) یا زیر آن (فروش)
+                    # فقط از کندل‌های **بستهٔ** تا i استفاده می‌شود؛ هیچ داده‌ای از کندل ورود خوانده نمی‌شود.
                     if col > 0 and clear_run(i, True) < o.clear_bars:
                         long_pb = False
                     if col < 0 and clear_run(i, False) < o.clear_bars:
                         short_pb = False
-                    # «شامل کندل ورود»: خودِ کندلی که در آن وارد می‌شویم (کندل بعد از سیگنال) هم نباید
-                    # سایه‌اش خط آبی را قطع کند؛ وگرنه روی نمودار به‌نظر می‌رسد که با خطِ قطع‌شده معامله شده.
-                    if i + 1 < n:
-                        nb, ns = bars[i + 1], es[i + 1]
-                        if ns is not None:
-                            entry_cut = (col > 0 and nb.low <= ns) or (col < 0 and nb.high >= ns)
-                            if entry_cut:
-                                long_pb = short_pb = False
                 # «کندل ورود نباید از خط‌ها دور باشد»: فاصلهٔ بسته‌شدن از EMA10 سقف دارد
                 dist_lim = max(o.max_dist_abs if o.max_dist_abs > 0 else 0.0,
                                o.max_dist_atr * a[i] if o.max_dist_atr > 0 else 0.0)
@@ -994,7 +989,7 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
                 elif clear_run(i, col > 0) < o.clear_bars and o.clear_bars > 0:
                     block[i] = "cut_lines"
                 elif entry_cut:
-                    block[i] = "entry_cuts_lines"
+                    block[i] = "entry_cut_removed"
                 elif too_far:
                     block[i] = "far_from_line"
                 elif far_entry:
@@ -1232,8 +1227,9 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
         mfe, mae = max(mfe, fav), max(mae, adv)   # سقف/کف کندل خودش از همین تیک‌هاست
         if tt is None:
             # ---------------- مسیر کندلی (رفتار قبلی، بدون تغییر)
-            if o.fri_flat_hour >= 0 and _in_fri_flat(b.ts, o.fri_flat_hour):
-                # WEEKEND_FLATTEN: بستن اجباری در پنجرهٔ جمعه، حتی اگر هدف/حد ضرر لمس نشده باشد
+            _fri_hit = o.fri_flat_hour >= 0 and _in_fri_flat(b.ts, o.fri_flat_hour)
+            if _fri_hit and not o.fri_flat_after_stop:
+                # WEEKEND_FLATTEN: بستن اجباری در پنجرهٔ جمعه (ترتیب قدیمی: قبل از حد ضرر)
                 exit_bid, reason, exit_idx = b.close, "fri_flat", j
                 break
             if use_stop and hit_sl:  # حد ضرر اول وقتی هر دو در یک کندل
@@ -1278,6 +1274,10 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
                     if avg_profit <= (steps_done - 1) * ladder_step:
                         exit_bid, reason, exit_idx = b.close, "profit_ladder", j
                         break
+            if _fri_hit:
+                # R49: حد ضرر/هدف اول بررسی شد؛ اگر هیچ‌کدام نبود، فرار جمعه در پایان کندل
+                exit_bid, reason, exit_idx = b.close, "fri_flat", j
+                break
         else:
             # ---------------- مسیر تیک ثانیه (به ترتیب زمان داخل همین کندل)
             k0 = bisect_left(tt, b.ts)
@@ -1291,7 +1291,8 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
                             mfe = bid_k - entry
                     elif entry - bid_k > mae:
                         mae = entry - bid_k
-                    if o.fri_flat_hour >= 0 and _in_fri_flat(tt[k], o.fri_flat_hour):
+                    _fri_k = o.fri_flat_hour >= 0 and _in_fri_flat(tt[k], o.fri_flat_hour)
+                    if _fri_k and not o.fri_flat_after_stop:
                         exit_bid, exit_sp, reason, exit_idx = bid_k, sp_k, "fri_flat", j
                         break
                     if use_stop and bid_k <= sl:
@@ -1324,6 +1325,10 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
                                 sum(close_profits) / len(close_profits) <= (steps_done - 1) * ladder_step:
                             exit_bid, exit_sp, reason, exit_idx = bid_k, sp_k, "profit_ladder", j
                             break
+                    if _fri_k:
+                        # R49: حد ضرر/هدف اول؛ اگر هیچ‌کدام نبود، فرار جمعه
+                        exit_bid, exit_sp, reason, exit_idx = bid_k, sp_k, "fri_flat", j
+                        break
             else:
                 for k in range(k0, k1):
                     bid_k = tb[k]
@@ -1333,7 +1338,8 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
                             mfe = entry - bid_k
                     elif bid_k - entry > mae:
                         mae = bid_k - entry
-                    if o.fri_flat_hour >= 0 and _in_fri_flat(tt[k], o.fri_flat_hour):
+                    _fri_k2 = o.fri_flat_hour >= 0 and _in_fri_flat(tt[k], o.fri_flat_hour)
+                    if _fri_k2 and not o.fri_flat_after_stop:
                         exit_bid, exit_sp, reason, exit_idx = bid_k, sp_k, "fri_flat", j
                         break
                     if use_stop and bid_k >= sl - sp_k:
@@ -1367,6 +1373,9 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
                                 sum(close_profits) / len(close_profits) <= (steps_done - 1) * ladder_step:
                             exit_bid, exit_sp, reason, exit_idx = bid_k, sp_k, "profit_ladder", j
                             break
+                    if _fri_k2:
+                        exit_bid, exit_sp, reason, exit_idx = bid_k, sp_k, "fri_flat", j
+                        break
             if exit_bid is not None:
                 break
         if (side > 0 and ex_long[j]) or (side < 0 and ex_short[j]):
@@ -1606,6 +1615,7 @@ def parse_opts(payload: dict[str, Any]) -> ScalpOpts:
         brake_min_bars=int(num("brake_min_bars", d.brake_min_bars, 0, 500)),
         max_hold_min=num("max_hold_min", d.max_hold_min, 0.0, 20_000.0),
         fri_flat_hour=int(num("fri_flat_hour", d.fri_flat_hour, -1, 23)),
+        fri_flat_after_stop=flag("fri_flat_after_stop", d.fri_flat_after_stop),
         tp_usd=num("tp_usd", d.tp_usd, 0.0, 100_000.0),
         tp_ladder_step=num("tp_ladder_step", d.tp_ladder_step, 0.0, 100_000.0),
         tp_ladder_avg_bars=int(num("tp_ladder_avg_bars", d.tp_ladder_avg_bars, 1, 1000)),
@@ -1641,7 +1651,7 @@ BLOCK_KEYS: list[str] = [
     "far_from_line",  # 9
     "signal",      # 10
     "gap_below_thr",  # 11 — فاصلهٔ همین کندل از «آن عدد» کمتر است
-    "entry_cuts_lines",  # 12 — کندل ورود سایه‌اش خط آبی را قطع می‌کند
+    "entry_cut_removed",  # 12 — (R49) این شرط حذف شد: نگاه به آینده داشت
     "h1_counter",   # 13 — فیلتر H1: H1 بسته خلاف جهت معامله است
     "h1_neutral",   # 14 — فیلتر H1: H1 خنثی / تاریخچهٔ کافی نیست
     "ma1_counter",  # 15 — فیلتر MA1: شیب MA1 خلاف جهت معامله است
@@ -1796,7 +1806,7 @@ def tail_pair(bars: Sequence[Bar], res: dict[str, Any], opts: Any,
 
 
 def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
-                     contract: float = 100.0) -> dict[str, Any]:
+                     contract: float = 100.0, keep_engine_exit: bool = True) -> dict[str, Any]:
     """R44c: «زوج دم» معاملهٔ جدا نیست — لگ‌هایش داخل همان فهرست معاملات موتور و همان جمع کل می‌آیند.
 
     - لگ «اصل» همان معاملهٔ موتور است، ولی خروجش با خروج زوج جایگزین می‌شود (دلیل: ``tail_pair``).
@@ -1818,6 +1828,16 @@ def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
             continue
         for leg in pair["legs"]:
             usd = float(leg.get("usd") or 0.0)
+            if keep_engine_exit and leg.get("role") == "اصل":
+                # R49: خروج واقعی موتور حفظ می‌شود؛ زوج فقط لگ دوم را اضافه می‌کند.
+                # ردیف «اصل» دست‌نخورده می‌ماند (خروج/سود/زیان/دلیل/R واقعی خودش) و فقط برچسب نقش می‌گیرد.
+                if leg.get("trade_index") in by_index:
+                    t = dict(by_index[leg["trade_index"]])
+                    t["tail_pair_role"] = "اصل"
+                    t["pair_lot_add"] = round(float(leg.get("lot") or 0) - float(t.get("lot") or 0), 3)
+                    by_index[leg["trade_index"]] = t
+                    used.add(leg["trade_index"])
+                continue
             if leg.get("role") == "اصل" and leg.get("trade_index") in by_index:
                 k = leg["trade_index"]
                 t = dict(by_index[k])
@@ -1938,9 +1958,11 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
     # ---- سبد چندلایه (R33): اگر اپ بخواهد، همان ورودی‌ها با نردبان حجم و خروج گروهی هم اجرا می‌شود
     # ---- زوج دم (R44): اختیاری، با تنظیم‌های همین اجرا
     tp_pair = None
+    _keep = False
     _tpc = payload.get("tail_pair")
     if isinstance(_tpc, dict) and _tpc.get("on"):
         _add = _tpc.get("lot_add", 0.015)
+        _keep = bool(_tpc.get("keep_engine_exit", True))   # R49: پیش‌فرض = حفظ خروج واقعی موتور
         try:
             _add = max(0.001, min(1.0, float(_add)))
         except (TypeError, ValueError):
@@ -1949,7 +1971,7 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
 
     merged = None
     if tp_pair and tp_pair.get("pairs"):
-        merged = merge_tail_pairs(res, tp_pair, opts)
+        merged = merge_tail_pairs(res, tp_pair, opts, keep_engine_exit=_keep)
 
     basket = None
     bp = payload.get("basket")

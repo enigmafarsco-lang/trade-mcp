@@ -945,7 +945,7 @@ def test_tail_pair_is_merged_into_the_main_total():
     assert 'merged.sort(' in src and 'summary = summarize(merged)' in src
     assert '"engine_trades"' in src and '"tail_pair_trades"' in src
     body = inspect.getsource(sm.run_payload)
-    assert 'merged = merge_tail_pairs(res, tp_pair, opts)' in body
+    assert 'merged = merge_tail_pairs(res, tp_pair, opts, keep_engine_exit=_keep)' in body
     assert 'view = merged or' in body and '"summary": view["summary"]' in body
     assert '"trades": view["trades"][-5000:]' in body
     assert '_full_chart(bars, res_view, opts, tick_feat)' in body

@@ -55,7 +55,7 @@ def test_merged_pair_rows_carry_no_r_and_keep_the_engine_r():
     opts = ScalpOpts(lot=0.05, usd_per_price_unit=5.0)
     from trade_mcp.scalp_motor import tail_pair
     tp = tail_pair(bars, res, opts)
-    merged = merge_tail_pairs(res, tp, opts)
+    merged = merge_tail_pairs(res, tp, opts, keep_engine_exit=False)   # حالت بازنویسی خروج
     base = [t for t in merged["trades"] if t.get("tail_pair_role") == "اصل"][0]
     hedge = [t for t in merged["trades"] if t.get("tail_pair_role") == "زوج"][0]
     assert base["r"] is None and base["r_engine"] == 1.25
