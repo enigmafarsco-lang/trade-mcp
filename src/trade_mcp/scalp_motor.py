@@ -1075,6 +1075,8 @@ def run_scalp(bars: Sequence[Bar], o: ScalpOpts, tick_feat: dict[str, list[Any]]
         t["clear_bars_at_signal"] = clear_run(i, side > 0)
         t["clear_bars_at_entry"] = clear_run(ent, side > 0)
         t["leg"] = leg_of[i]
+        t["lot"] = o.lot                      # R44: لات هر معامله (برای جدول‌ها و «زوج دم»)
+        t["usd_per_unit"] = o.usd_per_price_unit
         t["reentry_locked"] = False
         trades.append(t)
         # قفل: خروج زودهنگام + رنگِ هم‌جهت (شرایط ادامهٔ معامله برقرار) ⇒ ورود مجدد ممنوع تا ستاپ تازه
@@ -1653,6 +1655,106 @@ def with_default_exits(payload: dict[str, Any]) -> dict[str, Any]:
     return {**payload, "exit_modes": ["ema_grad1_sign"]}
 
 
+# ---------------------------------------------------------------- زوج دم (hedge pair)
+def tail_pair(bars: Sequence[Bar], res: dict[str, Any], opts: Any,
+              lot_add: float = 0.015, contract: float = 100.0) -> dict[str, Any]:
+    """«زوج دم»: در هر تقاطع EMA10/EMA20 اگر آخرین معاملهٔ موتور در همان لحظه در ضرر باشد،
+    یک معاملهٔ عکس با لات = لات آن معامله + ``lot_add`` باز می‌شود و هر دو با هم یک زوج‌اند.
+
+    خروج زوج فقط یک شرط دارد: در هر تقاطع بعدی، اگر مجموع سود/زیان دو لگ مثبت بود، هر دو بسته می‌شوند.
+    هیچ حد ضرر/هدف/زمانی برای زوج اعمال نمی‌شود.
+    """
+    n = len(bars)
+    if n < 3 or not res.get("trades"):
+        return {"on": True, "summary": {"pairs": 0, "closed": 0, "wins": 0, "losses": 0,
+                                        "points": 0.0, "usd": 0.0, "avg_lot": 0.0,
+                                        "max_lot": 0.0, "avg_bars": 0.0, "open_end": 0},
+                "pairs": []}
+    colour = list(res.get("colour") or [])
+    if len(colour) < n:                      # رنگ از خود موتور؛ اگر نبود از EMAها
+        ef, es = res["ema_fast"], res["ema_slow"]
+        colour = [(1 if ef[i] >= es[i] else -1) if (ef[i] is not None and es[i] is not None) else 0
+                  for i in range(n)]
+    crosses = [i for i in range(1, n) if colour[i] and colour[i - 1] and colour[i] != colour[i - 1]]
+    trades = res["trades"]
+    used: set[int] = set()
+    pairs: list[dict[str, Any]] = []
+    open_pairs: list[dict[str, Any]] = []
+
+    def _pnl(price: float, leg: dict[str, Any]) -> float:
+        d = 1.0 if leg["side"] == "long" else -1.0
+        return (price - leg["entry"]) * d * leg["lot"] * contract
+
+    def _close(pair: dict[str, Any], ci: int, reason: str) -> None:
+        px = bars[ci].close
+        tot = 0.0
+        for leg in pair["legs"]:
+            leg["exit"] = round(px, 3)
+            leg["exit_ts"] = bars[ci].ts
+            leg["exit_bar"] = ci
+            leg["usd"] = round(_pnl(px, leg), 2)
+            tot += leg["usd"]
+        pair["exit_ts"] = bars[ci].ts
+        pair["exit"] = round(px, 3)
+        pair["usd"] = round(tot, 2)
+        pair["points"] = round(sum((l["exit"] - l["entry"]) * (1 if l["side"] == "long" else -1)
+                                   for l in pair["legs"]), 3)
+        pair["bars"] = ci - pair["bar"]
+        pair["reason"] = reason
+        pairs.append(pair)
+
+    for ci in crosses:
+        px = bars[ci].close
+        # ۱) خروج: هر زوجِ باز، در این تقاطع، اگر مجموع دو لگ مثبت شد بسته می‌شود (تنها شرط خروج)
+        for pair in list(open_pairs):
+            if sum(_pnl(px, leg) for leg in pair["legs"]) > 0:
+                _close(pair, ci, "pair_profit")
+                open_pairs.remove(pair)
+        # ۲) ورود: آخرین معاملهٔ موتور تا این تقاطع، اگر در ضرر باشد و قبلاً جفت نشده باشد
+        last_k, last_t = -1, None
+        for k in range(len(trades) - 1, -1, -1):
+            if trades[k]["entry_ts"] <= bars[ci].ts:
+                last_k, last_t = k, trades[k]
+                break
+        if last_t is None or last_k in used:
+            continue
+        d = 1.0 if last_t["side"] == "long" else -1.0
+        if (px - last_t["entry"]) * d >= 0:
+            continue
+        used.add(last_k)
+        base_lot = float(last_t.get("lot") or opts.lot)
+        hedge_side = "short" if last_t["side"] == "long" else "long"
+        open_pairs.append({
+            "bar": ci, "entry_ts": bars[ci].ts, "entry": round(px, 3), "side": hedge_side,
+            "legs": [
+                {"role": "اصل", "side": last_t["side"], "entry": last_t["entry"],
+                 "entry_ts": last_t["entry_ts"], "lot": round(base_lot, 3),
+                 "trade_index": last_k},
+                {"role": "زوج", "side": hedge_side, "entry": round(px, 3),
+                 "entry_ts": bars[ci].ts, "lot": round(base_lot + lot_add, 3)},
+            ],
+        })
+    for pair in list(open_pairs):
+        if n:
+            _close(pair, n - 1, "open_end")
+    pairs.sort(key=lambda p: p["bar"])
+
+    closed = [p for p in pairs if p["reason"] != "open_end"]
+    usd = sum(p["usd"] for p in pairs)
+    lots = [l["lot"] for p in pairs for l in p["legs"]]
+    return {"on": True,
+            "summary": {"pairs": len(pairs), "closed": len(closed),
+                        "wins": sum(1 for p in pairs if p["usd"] > 0),
+                        "losses": sum(1 for p in pairs if p["usd"] <= 0),
+                        "points": round(sum(p["points"] for p in pairs), 2),
+                        "usd": round(usd, 2),
+                        "avg_lot": round(sum(lots) / len(lots), 3) if lots else 0.0,
+                        "max_lot": round(max(lots), 3) if lots else 0.0,
+                        "avg_bars": round(sum(p["bars"] for p in pairs) / len(pairs), 1) if pairs else 0.0,
+                        "open_end": sum(1 for p in pairs if p["reason"] == "open_end")},
+            "pairs": pairs}
+
+
 def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str, Any]) -> dict[str, Any]:
     """کل پاسخ /api/scalp: نتیجهٔ کامل موتور + پنجرهٔ نمودار. cache روی تیک‌ها و تنظیمات."""
     opts = parse_opts(payload)
@@ -1711,6 +1813,17 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
     run = cache[run_key]
     res = run["res"]
     # ---- سبد چندلایه (R33): اگر اپ بخواهد، همان ورودی‌ها با نردبان حجم و خروج گروهی هم اجرا می‌شود
+    # ---- زوج دم (R44): اختیاری، با تنظیم‌های همین اجرا
+    tp_pair = None
+    _tpc = payload.get("tail_pair")
+    if isinstance(_tpc, dict) and _tpc.get("on"):
+        _add = _tpc.get("lot_add", 0.015)
+        try:
+            _add = max(0.001, min(1.0, float(_add)))
+        except (TypeError, ValueError):
+            _add = 0.015
+        tp_pair = tail_pair(bars, res, opts, lot_add=_add)
+
     basket = None
     bp = payload.get("basket")
     if isinstance(bp, dict) and bp.get("on", True):
@@ -1764,6 +1877,7 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         "data": {"bars": n, "seconds": opts.seconds,
                  "from": bars[0].ts if bars else None, "to": bars[-1].ts if bars else None},
         "summary": run["summary"],
+        "tail_pair": tp_pair,
         "by_hour": run["by_hour"],
         "by_side": run["by_side"],
         "by_reason": run["by_reason"],
@@ -1819,6 +1933,7 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts,
             "exit": t["exit"],
             "side": "buy" if t["side"] == "long" else "sell",
             "net_usd": t["points"],
+            "lot": round(float(t.get("lot") or opts.lot), 3),
             "reason": t["reason"],
             "r": t["r"],
             "sl": t["sl"],

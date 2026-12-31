@@ -144,18 +144,17 @@ body.scalp-mode #status{display:none!important}
           <label class="field field-chk"><span>۱۶ · هدف R:R — بستن با نسبت سود/ریسک بالا (تیک‌خورده = هدف هم یک شرط خروج است؛ برداشتن تیک یعنی هیچ هدفی معامله را نبندد)</span><input id="scExitTarget" type="checkbox"></label>
           <label class="field field-chk"><span>۱۷ · برگشت رنگ «واقعی» — فقط وقتی دو خط از هم جدا باشند (نه بوسهٔ خطوط)</span><input id="scExitColourGap" type="checkbox"></label>
           <label class="field"><span>حداقل فاصلهٔ دو خط برای سوییچ ۱۷ (× ATR)</span><input id="scColorMinAtr" type="number" min="0" step="0.05" value="0.5"></label>
-          <div class="group-title" style="margin-top:10px">شرط‌های خروج/بستن کامیت مرجع (V8-SLOPE-EXIT · V3-48H-CAP · V10-PRO-LADDER)</div>
-          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 6px;color:#f5c451">همان چهار قاعدهٔ خروجِ آن کامیت، اینجا روی موتور اسکالپ: <b>FSTOP</b> (حد ضرر شناور) · <b>BRAKE_EXIT</b> (ترمز برگشت) · <b>TIME_CAP</b> (سقف زمان) · <b>WEEKEND_FLATTEN</b> (بستن جمعه). ۱۸ = ترمز.</div>
+          <div class="group-title" style="margin-top:10px">حجم معامله (لات) و ارزش هر واحد قیمت</div>
+                    
           
           
           
-          <label class="field"><span><b>حد ضرر شناور</b> بر حسب R (۰ = خاموش · ۱R = همان حد ضرر)</span><input id="scFstopR" type="number" min="0" step="0.25" value="0"></label>
-          <label class="field"><span><b>حد ضرر شناور</b> به دلار (۰ = خاموش · آستانه‌های خودِ کامیت: ۱۰۰/۲۰۰/۳۰۰)</span><input id="scFstopUsd" type="number" min="0" step="50" value="0"></label>
+          
           <label class="field"><span><b>حجم لات</b> — ۰.۰۱ لات XAU = ۱ اونس ⇒ هر ۱$ حرکت قیمت = <b id="scLotUsd">۱</b>$ سود. هدف‌های دلاری با همین لات حساب می‌شوند.</span><input id="scLot" type="number" min="0.01" max="100" step="0.01" value="0.01"></label>
           <label class="field"><span>ارزش هر ۱ دلار حرکت قیمت (از لات بالا — دستی تغییرش نده)</span><input id="scUsdPerUnit" type="number" min="0.01" step="0.01" value="1" readonly></label>
-          <label class="field"><span><b>سقف زمان نگه‌داری</b> (دقیقه · ۰ = خاموش) — TIME_CAP</span><input id="scHoldMin" type="number" min="0" step="10" value="0"></label>
-          <label class="field field-chk"><span><b>بستن جمعه</b> (WEEKEND_FLATTEN) — از این ساعت UTC جمعه معامله بسته می‌شود و ورود ممنوع است</span><input id="scFriFlat" type="checkbox"></label>
-          <label class="field"><span>ساعت شروع بستن جمعه (UTC)</span><input id="scFriHour" type="number" min="0" max="23" step="1" value="16"></label>
+          
+          
+          
           <div class="group-title" style="margin-top:10px">حد سود دلاری + نردبان پله‌ای سود (خروج پشتیبان همان «برگشت رنگ»)</div>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 6px;color:#8fd7c0">هدف دلاری = سود باز معامله به دلار (لات ۰.۰۱ ⇒ هر ۱ دلار حرکت قیمت = ۱ دلار). مثال: عدد ۱ ⇒ اولین دلاری که سود شد خروج؛ اگر معامله هرگز به آن نرسید، «برگشت رنگ» می‌بندد.</div>
           <label class="field"><span><b>حد سود دلاری</b> (۰ = خاموش · به دلار، با لات بالا حساب می‌شود)</span><input id="scTpUsd" type="number" min="0" step="0.5" value="0"></label>
@@ -192,6 +191,10 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span>تعداد نقاط میانگیری (متوسط گرادیان MA2 · ۱۰۰۰ تا ۵۰۰۰)</span><input id="gradAvgN2Spk" type="number" min="1" max="20000" step="100" value="1000"></label>
           <div class="group-title" style="margin-top:8px">نمودار تیک ثانیه (همان کندل‌های همین موتور)</div>
           <label class="field"><span>طول پنجرهٔ نمودار تیک (دقیقه)</span><input id="scTickMin" type="number" min="2" max="240" step="1" value="30"></label>
+          <div class="group-title" style="margin-top:8px">زوج دم (فقط حالت تکی)</div>
+          <label class="field field-chk"><span><b>زوج دم فعال</b> — در هر تقاطع EMA10/EMA20 اگر آخرین معامله در ضرر باشد، معاملهٔ عکس با لات = لات آن معامله + اختلاف زیر باز می‌شود؛ زوج فقط در تقاطع بعدی و تنها وقتی مجموع سود دو لگ مثبت شد بسته می‌شود (بدون استاپ/هدف/زمان)</span><input id="scTailPair" type="checkbox"></label>
+          <label class="field"><span>اختلاف لات زوج با لات معاملهٔ قبلی</span><input id="scTailLotAdd" type="number" min="0.001" max="1" step="0.001" value="0.015"></label>
+          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">مثال: معاملهٔ ۱ فروش با لات ۰٫۰۵ ⇒ در اولین تقاطعِ پس از آن (اگر در ضرر باشد) معاملهٔ ۲ خرید با لات ۰٫۰۶۵ باز می‌شود؛ هر دو فقط با هم و فقط با شرط مجموع مثبت بسته می‌شوند.</div>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">با هر اجرا و با کلیک روی هر ردیف جدول، نمودار تیک همان بازه (ورود تا خروج همان معامله) از تیک‌های ثانیه‌ای خوانده می‌شود — نه کل دیتاست.</div>
           <div class="group-title" style="margin-top:8px">بازهٔ نمایش کندل</div>
           <label class="field"><span>تعداد کندل نمایش</span><select id="scCount"><option value="300">۳۰۰</option><option value="1000" selected>۱۰۰۰</option><option value="3000">۳۰۰۰</option></select></label>
@@ -659,6 +662,11 @@ body.scalp-mode #status{display:none!important}
         <div id="scEngineOff" class="subtle" style="display:none;padding:8px 10px;border:1px solid #2a3a52;border-radius:8px;background:#0b1221;margin:6px 0">تب «تکی» خاموش است — نتایج موتور نمایش داده نمی‌شود؛ فقط نتایج سبد (اگر روشن باشد) دیده می‌شود.</div>
         <div id="scEngineRes">
         <div id="scCards" class="cards"></div>
+        <div id="scTailWrap" style="display:none;margin-top:12px">
+          <h2>زوج دم (لات قبلی + اختلاف · خروج فقط با تقاطع بعدی و مجموع مثبت)</h2>
+          <div id="scTailSummaryTop" class="readout" style="white-space:pre-wrap;line-height:1.85"></div>
+          <div id="scTailTable" class="table-wrap" style="max-height:20vh;overflow:auto;margin-top:6px"></div>
+        </div>
         <h2 style="margin-top:12px">معامله‌ها · روی ردیف کلیک کن تا روی نمودار برود</h2>
         <div id="scTrades" class="table-wrap"><div class="empty">—</div></div>
         <div class="split" style="margin-top:12px">
@@ -1300,8 +1308,8 @@ const BK_REASON={target:'تارگت VWAP',stop:'استاپ ۶ گام',recover:'�
 function basketRowsHtml(start,end){
   const rows=chartTrades.map((t,i)=>({i,t})).filter(x=>x.t.entry_ts>=start&&x.t.entry_ts<=end);
   if(!rows.length)return '<div class="empty">در این بازه سبدی ثبت نشده است.</div>';
-  let html='<div class="table-wrap"><table><thead><tr><th>سبد</th><th>ورود (خام)</th><th>قیمت ورود</th><th>خروج (خام)</th><th>قیمت خروج</th><th>خالص</th><th>نحوهٔ خروج</th></tr></thead><tbody>';
-  for(const {i,t} of rows)html+=`<tr><td>#${i+1}</td><td dir="ltr">${utcFA(t.entry_ts,true)}</td><td>${fmt(t.entry,2)}</td><td dir="ltr">${utcFA(t.exit_ts,true)}</td><td>${fmt(t.exit,2)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${BK_REASON[t.reason]||esc(t.reason||'—')}</td></tr>`;
+  let html='<div class="table-wrap"><table><thead><tr><th>سبد</th><th>لات</th><th>ورود (خام)</th><th>قیمت ورود</th><th>خروج (خام)</th><th>قیمت خروج</th><th>خالص</th><th>نحوهٔ خروج</th></tr></thead><tbody>';
+  for(const {i,t} of rows)html+=`<tr><td>#${i+1}</td><td>${t.lot==null?'—':fmt(t.lot,3)}</td><td dir="ltr">${utcFA(t.entry_ts,true)}</td><td>${fmt(t.entry,2)}</td><td dir="ltr">${utcFA(t.exit_ts,true)}</td><td>${fmt(t.exit,2)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${BK_REASON[t.reason]||esc(t.reason||'—')}</td></tr>`;
   return html+'</tbody></table></div>'}
 function renderPickTrades(j){
   if(basketMode){const r=pickRange||{start:0,end:4.1e9};$('pickTrades').innerHTML=basketRowsHtml(r.start,r.end);return}
@@ -1309,8 +1317,8 @@ function renderPickTrades(j){
   const v=(j.variants||[]).find(x=>x.key===activeVariant)||(j.variants||[])[0];
   const el=$('pickTrades');
   if(!v||!v.trades||!v.trades.length){el.innerHTML=``;return}
-  const rows=v.trades.map(t=>`<tr><td>${utcFA(tickMode?t.entry_ts:t.candle_ts,true)}</td><td>${t.side==='buy'?'خرید':'فروش'}</td><td>${fmt(t.entry,3)}</td><td>${fmt(t.exit,3)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${t.reason==='stop'?'استاپ':t.reason==='data_end'?'پایان داده':t.reason==='line_cross'?'عبور از خط':t.reason==='gradient_flip'?'برگشت گرادیان':t.reason==='ma_flip'?'برگشت جهت MA':t.reason==='ma_grad_exit'?'افت گرادیان MA':t.reason==='ma_cross'?'تقاطع MA':t.reason==='ma_diff_exit'?'کاهش اختلاف MA':t.reason==='ma_grad_flip'?'تغییر جهت گرادیان MA1':t.reason==='ma3_ma1_cross'?'تقاطع MA3 با MA1':'بستهٔ کندل'}</td><td>${t.entry_tick_index!=null?'تیک '+(t.entry_tick_index+1):'—'}${t.entry_instant_speed!=null?' · سرعت '+fmt(t.entry_instant_speed,3):''}${t.entry_avg_speed!=null?' · متوسط '+fmt(t.entry_avg_speed,3):''}</td></tr>`).join('');
-  el.innerHTML=`<div class="table-wrap"><table><thead><tr><th>${tickMode?'زمان ورود':'شروع کندل'}</th><th>جهت</th><th>ورود</th><th>خروج</th><th>خالص</th><th>نحوهٔ خروج</th><th>تیک ورود</th></tr></thead><tbody>${rows}</tbody></table></div><div class=\"empty\">همهٔ ${v.trades.length.toLocaleString('en')} معامله نشان داده شد.</div>`;
+  const rows=v.trades.map(t=>`<tr><td>${utcFA(tickMode?t.entry_ts:t.candle_ts,true)}</td><td>${t.side==='buy'?'خرید':'فروش'}</td><td>${t.lot==null?'—':fmt(t.lot,3)}</td><td>${fmt(t.entry,3)}</td><td>${fmt(t.exit,3)}</td><td class="${t.net_usd>=0?'positive':'negative'}">${money(t.net_usd)}</td><td>${t.reason==='stop'?'استاپ':t.reason==='data_end'?'پایان داده':t.reason==='line_cross'?'عبور از خط':t.reason==='gradient_flip'?'برگشت گرادیان':t.reason==='ma_flip'?'برگشت جهت MA':t.reason==='ma_grad_exit'?'افت گرادیان MA':t.reason==='ma_cross'?'تقاطع MA':t.reason==='ma_diff_exit'?'کاهش اختلاف MA':t.reason==='ma_grad_flip'?'تغییر جهت گرادیان MA1':t.reason==='ma3_ma1_cross'?'تقاطع MA3 با MA1':'بستهٔ کندل'}</td><td>${t.entry_tick_index!=null?'تیک '+(t.entry_tick_index+1):'—'}${t.entry_instant_speed!=null?' · سرعت '+fmt(t.entry_instant_speed,3):''}${t.entry_avg_speed!=null?' · متوسط '+fmt(t.entry_avg_speed,3):''}</td></tr>`).join('');
+  el.innerHTML=`<div class="table-wrap"><table><thead><tr><th>${tickMode?'زمان ورود':'شروع کندل'}</th><th>جهت</th><th>لات</th><th>ورود</th><th>خروج</th><th>خالص</th><th>نحوهٔ خروج</th><th>تیک ورود</th></tr></thead><tbody>${rows}</tbody></table></div><div class=\"empty\">همهٔ ${v.trades.length.toLocaleString('en')} معامله نشان داده شد.</div>`;
 }
 $('showAvg').onchange=drawSpeedChart;
 $('showBars').onchange=()=>{if(pickedData)drawSpeedChart()};
@@ -1692,10 +1700,10 @@ function applyScalpSettings(sc){
   put('scClear',sc.clear_bars);put('scSl',sc.sl_atr);put('scSlAbs',sc.sl_abs);put('scRr',sc.rr);
   put('scSpread',sc.spread_mode);put('scFlat',sc.flat_spread);put('scRoll',sc.block_rollover);
   put('scColorMinAtr',sc.colour_min_atr);
-  put('scFstopR',sc.fstop_r);put('scFstopUsd',sc.fstop_usd);put('scUsdPerUnit',sc.usd_per_price_unit);
+  put('scUsdPerUnit',sc.usd_per_price_unit);
   put('scLot', sc.lot !== undefined ? sc.lot
             : (sc.usd_per_price_unit ? Math.round(sc.usd_per_price_unit / 100 * 10000) / 10000 : 0.01));
-  put('scHoldMin',sc.max_hold_min);put('scFriFlat',sc.fri_flat_hour>=0);put('scFriHour',sc.fri_flat_hour>=0?sc.fri_flat_hour:16);
+  put('scTailPair',sc.tail_pair&&sc.tail_pair.on);put('scTailLotAdd',sc.tail_pair&&sc.tail_pair.lot_add);
   put('scTpUsd',sc.tp_usd);put('scTpLadderStep',sc.tp_ladder_step);put('scTpLadderAvg',sc.tp_ladder_avg_bars);
   put('scTickExits',sc.tick_exits);
   put('scTpNetUsd',sc.tp_net_usd);put('scTpMoveUsd',sc.tp_move_usd);put('scCommission',sc.commission_usd);
@@ -2490,9 +2498,7 @@ function settingsPayload(){
     one_per_leg:Boolean(sVal('scOneLeg')),
     gap_avg_bars:num('scGapAvg',5), gap_above_avg:Boolean(sVal('scGapUp')), gap_rising:false, clear_bars:num('scClear',2),
     sl_atr:num('scSl',6), sl_abs:num('scSlAbs',0), rr:num('scRr',2), exit_mode:'colour',
-    fstop_r:num('scFstopR',0), fstop_usd:num('scFstopUsd',0),
     lot:num('scLot',0.01), usd_per_price_unit:num('scUsdPerUnit',1),
-    max_hold_min:num('scHoldMin',0), fri_flat_hour:Boolean(sVal('scFriFlat'))?num('scFriHour',16):-1,
     tp_usd:num('scTpUsd',0), tp_ladder_step:num('scTpLadderStep',0), tp_ladder_avg_bars:num('scTpLadderAvg',1),
     tick_exits:Boolean(sVal('scTickExits')),
     tp_net_usd:num('scTpNetUsd',0), tp_move_usd:num('scTpMoveUsd',0), commission_usd:num('scCommission',0),
@@ -2516,6 +2522,7 @@ function settingsPayload(){
     colour_min_atr:num('scColorMinAtr',0.5),
     spread_mode:sVal('scSpread'), flat_spread:num('scFlat',0.25),
     block_rollover:sVal('scRoll'),
+    tail_pair:{on:Boolean(sVal('scTailPair')), lot_add:num('scTailLotAdd',0.015)},
     // گرادیان/MA تیک: از همین تب خوانده می‌شود (نمودار تیک در حالت اسکالپ)
     grad_n:num('ctDirNSpk',4), grad_avg_n:num('gradAvgNSpk',50), grad_sum_n:num('gradAvgNSpk',50),
   };
@@ -2549,6 +2556,29 @@ const BK_EXIT_NAMES={colour:'۱ · برگشت رنگ',slope:'۲ · تغییر ش
   ema_grad1_sign:'۱۰ · تغییر علامت گرادیان متوسط EMA10',ema_cross:'۱۱ · تقاطع EMA10/EMA20',
   ema1_turn:'۱۲ · تغییر جهت خط EMA10',ema2_turn:'۱۳ · تغییر جهت خط EMA20'};
 function bkExitName(m){return BK_EXIT_NAMES[m]||m||'—'}
+function scTailRender(tp){
+  const wrap=$sc('scTailWrap'), out=$sc('scTailSummaryTop'), tbl=$sc('scTailTable');
+  if(!wrap||!out||!tbl)return;
+  const cb=$sc('scTailPair'), on=!!(cb&&cb.checked);
+  if(!on||!tp||!tp.summary){wrap.style.display='none';out.innerHTML='';tbl.innerHTML='';return}
+  const S=tp.summary, side=v=>v==='long'?'خرید':'فروش';
+  wrap.style.display='';
+  out.innerHTML=`<b>زوج دم</b> — ${_faNum(S.pairs)} زوج · بسته‌شده ${_faNum(S.closed)} · برد ${_faNum(S.wins)} / باخت ${_faNum(S.losses)} · `
+    +`<b style="color:${S.usd>=0?'#37d67a':'#ff6b6b'}">خالص ${fmt(S.usd,2)}$ (${fmt(S.points,2)} امتیاز)</b>`
+    +` · میانگین لات ${fmt(S.avg_lot,3)} · بیشترین لات ${fmt(S.max_lot,3)} · ${fmt(S.avg_bars,1)} کندل`
+    +`${S.open_end?` · ${_faNum(S.open_end)} زوج باز در پایان داده`:''}`;
+  const rows=(tp.pairs||[]).map((p,i)=>{
+    const a=p.legs[0]||{}, b=p.legs[1]||{};
+    return `<tr><td>${_faNum(i+1)}</td><td>${utcFAShort(p.entry_ts)}</td><td>${side(p.side)}</td>`
+      +`<td dir="ltr">${fmt(a.lot,3)} + ${fmt(b.lot,3)}</td>`
+      +`<td>${utcFAShort(p.exit_ts)}</td><td>${fmt(p.exit,2)}</td>`
+      +`<td class="${p.usd>=0?'positive':'negative'}">${fmt(p.usd,2)}$</td>`
+      +`<td class="${p.points>=0?'positive':'negative'}">${fmt(p.points,2)}</td>`
+      +`<td>${_faNum(p.bars)}</td><td>${EXIT_FA(p.reason)||p.reason}</td></tr>`;}).join('');
+  tbl.innerHTML=`<table><thead><tr><th>#</th><th>تقاطع ورود</th><th>جهت زوج</th><th>لات (اصل + زوج)</th>`
+    +`<th>تقاطع خروج</th><th>قیمت خروج</th><th>خالص $</th><th>امتیاز</th><th>کندل</th><th>دلیل</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
 function scBkRender(bk){
   const out=$sc('scBkSummaryTop')||$sc('scBkSummary'), tbl=$sc('scBkTable');
   const _old=$sc('scBkSummary'); if(_old)_old.style.display='none';
@@ -2733,6 +2763,7 @@ async function scRun(extra){
       const ms=$('summaryStrip'); if(ms)ms.style.display=sOn?'':'none';
       const bt=$('scBkSummaryTop'); if(bt)bt.style.display=bOn?'':'none';
     }catch(e){}
+    try{scTailRender(j.tail_pair)}catch(e){const _tw=$sc('scTailSummaryTop');if(_tw)_tw.textContent='خطای نمایش زوج دم: '+e.message}
     try{scBkRender(j.basket)}catch(e){const o=$sc('scBkSummary');if(o)o.textContent='خطای نمایش سبد: '+e.message}
     SC.sel=extra&&extra.focusTrade!=null?extra.focusTrade:null;
     const S=j.settings||{};
@@ -2746,9 +2777,6 @@ async function scRun(extra){
       +' · فیلتر H1 '+(S.h1_filter?('روشن · '+(S.h1_mode==='counter'?'خلاف جهت':'هم‌جهت')+' · EMA'+S.h1_ema+' شیب '+S.h1_slope_bars):'خاموش')
       +' · فیلتر MA1 '+(S.ma1_filter?('روشن · پنجره '+S.ma1_n+' تیک · شیب '+S.ma1_slope_bars+' کندل'):'خاموش')
       +' · ترمز برگشت '+((S.exit_modes||[]).indexOf('brake')>=0?('روشن · '+S.brake_sec+' ثانیه · از کندل '+S.brake_min_bars):'خاموش')
-      +' · حد ضرر شناور '+((S.fstop_r>0||S.fstop_usd>0)?((S.fstop_r>0?S.fstop_r+'R ':'')+(S.fstop_usd>0?S.fstop_usd+'$':'')):'خاموش')
-      +' · سقف زمان '+(S.max_hold_min>0?S.max_hold_min+' دقیقه':'خاموش')
-      +' · بستن جمعه '+(S.fri_flat_hour>=0?('روشن · از '+S.fri_flat_hour+':۰۰ UTC'):'خاموش')
       +' · حد سود دلاری '+(S.tp_usd>0?(S.tp_usd+'$'):'خاموش')
       +' · نردبان پله‌ای سود '+(S.tp_ladder_step>0?('روشن · گام '+S.tp_ladder_step+'$ · میانگین '+S.tp_ladder_avg_bars+' کندل'):'خاموش')
       +' · قفل ورود مجدد '+(S.reentry_lock?('روشن · حداقل '+S.reentry_wait_bars+' کندل + پولبک تازه'):'خاموش')
@@ -2800,7 +2828,7 @@ function tableHTML(head,rows){
 
 function renderTables(d){
   const rows=d.trades.map((t,idx)=>({idx,row:[
-      t.side==='long'?'خرید':'فروش',tUTC(t.entry_ts),fmt(t.entry,3),tUTC(t.exit_ts),fmt(t.exit,3),
+      t.side==='long'?'خرید':'فروش',(t.lot==null?'—':fmt(t.lot,3)),tUTC(t.entry_ts),fmt(t.entry,3),tUTC(t.exit_ts),fmt(t.exit,3),
       `<span class="${t.points>=0?'positive':'negative'}">${sign(t.points)}</span>`,
       `<span class="${t.r>=0?'positive':'negative'}">${sign(t.r)}</span>`,
       (t.gap_at_signal==null?'—':fmt(t.gap_at_signal,2)+' ('+fmt(t.gap_atr_at_signal,2)+'×)'),
@@ -2809,7 +2837,7 @@ function renderTables(d){
       (t.bars_from_cross==null?'—':t.bars_from_cross),(t.clear_bars_at_signal==null?'—':t.clear_bars_at_signal),
       (t.clear_bars_at_entry==null?'—':t.clear_bars_at_entry),EXIT_FA(t.reason),t.bars]})).reverse();
   $sc('scTrades').innerHTML=rows.length?
-    '<table><thead><tr><th>#</th><th>سمت</th><th>ورود (شمسی)</th><th>قیمت ورود</th><th>خروج (شمسی)</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>فاصلهٔ کندل سیگنال از خط قرمز ($)</th><th>فاصلهٔ ورود واقعی ($ و ×ATR)</th><th>کندل از تقاطع</th><th>کندل پاک تا سیگنال</th><th>کندل پاک تا ورود</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
+    '<table><thead><tr><th>#</th><th>سمت</th><th>لات</th><th>ورود (شمسی)</th><th>قیمت ورود</th><th>خروج (شمسی)</th><th>قیمت خروج</th><th>امتیاز</th><th>R</th><th>فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)</th><th>فاصلهٔ کندل سیگنال از خط قرمز ($)</th><th>فاصلهٔ ورود واقعی ($ و ×ATR)</th><th>کندل از تقاطع</th><th>کندل پاک تا سیگنال</th><th>کندل پاک تا ورود</th><th>دلیل</th><th>کندل</th></tr></thead><tbody>'+
     rows.map(x=>`<tr data-idx="${x.idx}" class="${SC.sel===x.idx?'selected':''}"><td>${x.idx+1}</td>`+x.row.map(c=>`<td>${c}</td>`).join('')+'</tr>').join('')+'</tbody></table>'
     :'<div class="empty">هیچ معامله‌ای با این تنظیمات نیست.</div>';
   document.querySelectorAll('#scTrades tbody tr').forEach(tr=>tr.onclick=()=>{

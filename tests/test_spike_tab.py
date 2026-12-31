@@ -517,17 +517,16 @@ def test_ma1_filter_switch_exists_in_scalp_panel():
 
 
 def test_reference_commit_exit_switches_exist_in_scalp_panel():
-    """شرط‌های خروج کامیت مرجع (FSTOP · TIME_CAP · WEEKEND_FLATTEN) در پنل‌اند؛ BRAKE به دستور کارفرما حذف شد."""
+    """R44 (دستور کارفرما): کل بخش «شرط‌های خروج/بستن کامیت مرجع» (FSTOP · TIME_CAP · WEEKEND_FLATTEN) حذف شد."""
     for eid in ('id="scFstopR"', 'id="scFstopUsd"', 'id="scHoldMin"',
                 'id="scFriFlat"', 'id="scFriHour"'):
-        assert eid in HTML, eid
+        assert eid not in HTML, eid
+    assert "fstop_r:num('scFstopR'" not in HTML
+    assert "max_hold_min:num('scHoldMin'" not in HTML
+    assert "put('scFstopR'" not in HTML
     # R41 (دستور کارفرما): «ترمز برگشت» از پنل حذف شد
     assert 'id="scExitBrake"' not in HTML and 'id="scBrakeSec"' not in HTML
     assert 'id="scBrakeMinBars"' not in HTML
-    assert "fstop_r:num('scFstopR',0)" in HTML
-    assert "max_hold_min:num('scHoldMin',0)" in HTML
-    assert "put('scFstopR',sc.fstop_r)" in HTML
-    assert "float_stop" in HTML and "time_cap" in HTML and "fri_flat" in HTML
 
 
 def test_dollar_target_and_profit_ladder_switches_exist_in_scalp_panel():
@@ -611,7 +610,7 @@ def test_r35_panel_entry_settings_are_the_operators_saved_run():
     assert 'id="scCrossLb" type="number" min="0" step="1" value="2"' in HTML
     assert 'id="scGapAvg" type="number" min="1" step="1" value="5"' in HTML
     assert checked('scGapUp') and checked('scRoll') and checked('scReentryLock')
-    assert not checked('scOneLeg') and not checked('scFriFlat') and not checked('scTickExits')
+    assert not checked('scOneLeg') and not checked('scTickExits')   # R44: scFriFlat حذف شد
     assert '<option value="measured" selected>' in HTML
     assert '<option value="120" selected>' in HTML
     assert '<option value="fast" selected>' in HTML
@@ -837,3 +836,83 @@ def test_ctrl_wheel_zooms_the_chart_under_the_pointer():
     assert "if(cv===$('tickChart')||cv===$('speedChart')||cv===$('indChart')){" in HTML
     assert "setV({...v2,a:t0-(t0-v2.a)*f,b:t0+(v2.b-t0)*f});" in HTML
     assert "if(typeof drawTickChart==='function'){drawTickChart();drawTickChart(true)}" in HTML
+
+
+# ---------------------------------------------------------------- R44: زوج دم + ستون لات
+def _tp_bars(prices):
+    from trade_mcp.scalp_motor import Bar
+    return [Bar(ts=1_800_000_000 + i * 120, open=p, high=p, low=p, close=p, spread=0.0)
+            for i, p in enumerate(prices)]
+
+
+def test_tail_pair_opens_opposite_with_previous_lot_plus_delta():
+    """در تقاطع، اگر آخرین معامله در ضرر باشد: معاملهٔ عکس با لات = لات قبلی + ۰٫۰۱۵."""
+    from trade_mcp.scalp_motor import ScalpOpts, tail_pair
+    prices = [100, 100, 95, 90, 85, 70]
+    bars = _tp_bars(prices)
+    trades = [{"side": "long", "entry": 100.0, "entry_ts": bars[0].ts,
+               "exit_ts": bars[3].ts, "lot": 0.05}]
+    res = {"colour": [1, 1, -1, -1, 1, -1], "trades": trades,
+           "ema_fast": [None] * 6, "ema_slow": [None] * 6}
+    out = tail_pair(bars, res, ScalpOpts())
+    assert out["summary"]["pairs"] == 1
+    pair = out["pairs"][0]
+    base, hedge = pair["legs"]
+    assert base["side"] == "long" and base["lot"] == pytest.approx(0.05)
+    assert hedge["side"] == "short"
+    assert hedge["lot"] == pytest.approx(0.065)          # ۰٫۰۵ + ۰٫۰۱۵
+    assert pair["entry_ts"] == bars[2].ts                # در لحظهٔ تقاطع
+
+
+def test_tail_pair_closes_only_on_next_cross_with_positive_sum():
+    """تقاطع میانی با مجموع منفی زوج را نمی‌بندد؛ تقاطع بعدی با مجموع مثبت می‌بندد."""
+    from trade_mcp.scalp_motor import ScalpOpts, tail_pair
+    prices = [100, 100, 95, 90, 85, 70]
+    bars = _tp_bars(prices)
+    res = {"colour": [1, 1, -1, -1, 1, -1], "ema_fast": [None] * 6, "ema_slow": [None] * 6,
+           "trades": [{"side": "long", "entry": 100.0, "entry_ts": bars[0].ts,
+                       "exit_ts": bars[3].ts, "lot": 0.05}]}
+    pair = tail_pair(bars, res, ScalpOpts())["pairs"][0]
+    # تقاطع کندل ۴ (قیمت ۸۵): مجموع = −۱۰ ⇒ باز می‌ماند؛ کندل ۵ (قیمت ۷۰): مجموع = +۱۲٫۵ ⇒ بسته
+    assert pair["exit_ts"] == bars[5].ts
+    assert pair["reason"] == "pair_profit"
+    assert pair["usd"] == pytest.approx(12.5, abs=0.5)
+
+
+def test_tail_pair_has_no_other_exit_rule():
+    """هیچ استاپ/هدف/زمانی برای زوج اعمال نمی‌شود: با قیمت‌های دور از سود، زوج تا پایان داده باز می‌ماند."""
+    from trade_mcp.scalp_motor import ScalpOpts, tail_pair
+    prices = [100, 100, 99, 98, 97, 96]
+    bars = _tp_bars(prices)
+    res = {"colour": [1, 1, -1, -1, 1, -1], "ema_fast": [None] * 6, "ema_slow": [None] * 6,
+           "trades": [{"side": "long", "entry": 100.0, "entry_ts": bars[0].ts,
+                       "exit_ts": bars[5].ts, "lot": 0.05}]}
+    out = tail_pair(bars, res, ScalpOpts())
+    assert out["summary"]["pairs"] == 1
+    assert out["pairs"][0]["reason"] == "open_end"
+
+
+def test_tail_pair_ui_is_in_single_chart_section_with_checkbox():
+    assert "زوج دم" in HTML
+    assert 'id="scTailPair" type="checkbox"' in HTML
+    assert 'id="scTailLotAdd"' in HTML
+    assert 'value="0.015"' in HTML
+    # پیلود اجرا آن را می‌فرستد
+    assert "tail_pair:{on:Boolean(sVal('scTailPair'))" in HTML
+    # نمایش در بخش نتایج موتور
+    assert 'id="scTailWrap"' in HTML and "scTailRender(j.tail_pair)" in HTML
+
+
+def test_every_trade_table_has_lot_column():
+    assert "<th>لات</th>" in HTML                    # جدول معاملات موتور
+    assert "<th>لات</th>" in HTML
+    assert "t.lot==null?'—':fmt(t.lot,3)" in HTML    # جدول انتخاب معاملات/سبدی چارت
+    assert '"lot": round(float(t.get("lot") or opts.lot), 3)' in (
+        ROOT / "src" / "trade_mcp" / "scalp_motor.py").read_text(encoding="utf-8")
+
+
+def test_reference_commit_exit_conditions_block_is_gone():
+    for token in ("V8-SLOPE-EXIT", "V3-48H-CAP", "V10-PRO-LADDER",
+                  'id="scFstopR"', 'id="scHoldMin"', 'id="scFriFlat"'):
+        assert token not in HTML, token
+    assert "حجم معامله (لات) و ارزش هر واحد قیمت" in HTML
