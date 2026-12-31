@@ -2571,7 +2571,7 @@ function scTailRender(tp){
     out.innerHTML='<b>زوج دم</b> — در این اجرا <b>هیچ زوجی</b> تشکیل نشد: هیچ تقاطعی با «آخرین معاملهٔ در ضرر» هم‌زمان نشد.';
     tbl.innerHTML='';return;
   }
-  out.innerHTML=`<b>زوج دم</b> — ${_faNum(S.pairs)} زوج · بسته‌شده ${_faNum(S.closed)} · برد ${_faNum(S.wins)} / باخت ${_faNum(S.losses)} · `
+  out.innerHTML=`<b>زوج دم (تفکیک — در جمع کل بالا حساب شده)</b> — ${_faNum(S.pairs)} زوج · بسته‌شده ${_faNum(S.closed)} · برد ${_faNum(S.wins)} / باخت ${_faNum(S.losses)} · `
     +`<b style="color:${(S.usd_closed||0)>=0?'#37d67a':'#ff6b6b'}">سود محقق ${fmt(S.usd_closed||0,2)}$</b>`
     +` · مارک‌به‌باز زوج‌های پایان داده ${fmt(S.usd_open||0,2)}$ · جمع ${fmt(S.usd,2)}$`
     +` · میانگین لات ${fmt(S.avg_lot,3)} · بیشترین لات ${fmt(S.max_lot,3)} · ${fmt(S.avg_bars,1)} کندل`
@@ -2827,7 +2827,7 @@ function scRender(extra){
     +` · ضریب سود ${s0.profit_factor==null?'—':fmt(s0.profit_factor,2)} · میانگین R ${sign(s0.avg_r)}`
     +` · پای رنگی ${s0.legs==null?'—':s0.legs} · ورود در هر پای ${fmt(s0.entries_per_leg,2)}`
     +` · فاصلهٔ خط‌ها در ورود ${fmt(s0.avg_gap_signal,2)}$`
-    +(tpOn?` · <b style="color:#8fd7c0">زوج دم: ${_faNum(tp.pairs)} زوج · ${_faNum(tp.closed)} بسته · محقق ${(tp.usd_closed>=0?'+':'-')+fmt(Math.abs(tp.usd_closed),2)}$</b>`:'');
+    +(tpOn?` · <b style="color:#8fd7c0">${_faNum(s0.trades)} معامله = ${_faNum(s0.engine_trades)} موتور + ${_faNum(s0.tail_pair_trades)} لگ زوج دم (${_faNum(tp.pairs)} زوج · ${_faNum(tp.closed)} بسته)</b>`:'');
   renderCards(d.summary);
   renderTables(d);
   scalpToCandleChart(d,{jump:!!(extra&&extra.focusTrade!=null)});
@@ -2870,6 +2870,7 @@ function renderTables(d){
     :'<div class="empty">هیچ معامله‌ای با این تنظیمات نیست.</div>';
   document.querySelectorAll('#scTrades tbody tr').forEach(tr=>tr.onclick=()=>{
     const idx=parseInt(tr.dataset.idx,10);const t=SC.data.trades[idx];
+    if(t.entry_index==null){$sc('scStatus').textContent='این ردیف «زوج دم» است (ورودش روی تقاطع است، نه کندل سیگنال) — روی چارت با فلش دیده می‌شود.';return}
     const start=Math.max(0,t.entry_index-Math.floor(SC.count/2));
     scRun({start,focusTrade:idx});
   });
@@ -3049,6 +3050,7 @@ function scTradeMarks(x,y,s,n,L,T,pw,ph){
 
 // هاور روی نمودار کندلی در حالت اسکالپ: اختلاف EMA قرمز و آبی همان کندل زیر خط چین
 const EXIT_FA=k=>({colour:'برگشت رنگ',close:'بسته‌شدن کندل از EMA20',stop:'حد ضرر',target:'هدف',
+  tail_pair:'زوج دم',
   ema_cross:'تقاطع EMA10/EMA20',ema_grad1_flip:'برگشت شیب گرادیان متوسط EMA10',
   ema_grad1_sign:'تغییر علامت گرادیان متوسط EMA10',ema_grad2_flip:'برگشت شیب گرادیان متوسط EMA20',
   tick_ma_cross:'تقاطع MA1/MA2 (تیک)',tick_grad1_flip:'برگشت شیب گرادیان متوسط MA1 (تیک)',

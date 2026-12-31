@@ -1759,6 +1759,76 @@ def tail_pair(bars: Sequence[Bar], res: dict[str, Any], opts: Any,
             "pairs": pairs}
 
 
+def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
+                     contract: float = 100.0) -> dict[str, Any]:
+    """R44c: «زوج دم» معاملهٔ جدا نیست — لگ‌هایش داخل همان فهرست معاملات موتور و همان جمع کل می‌آیند.
+
+    - لگ «اصل» همان معاملهٔ موتور است، ولی خروجش با خروج زوج جایگزین می‌شود (دلیل: ``tail_pair``).
+    - لگ «زوج» یک معاملهٔ تازه در همان فهرست است (لات = لات قبلی + اختلاف).
+    - ``points`` هر معامله به «امتیاز معادل لات پایه» تبدیل می‌شود تا جمع‌ها با همان ضریب دلاریِ
+      موتور (``usd_per_price_unit``) درست دربیایند؛ اختلاف خام قیمت در ``price_points`` می‌ماند.
+    """
+    ppu = float(getattr(opts, "usd_per_price_unit", 0) or 0) or (opts.lot * contract) or 1.0
+    rows = [dict(t) for t in res["trades"]]
+    for t in rows:
+        t.setdefault("price_points", t.get("points"))
+    by_index = {i: t for i, t in enumerate(rows)}
+    used: set[int] = set()
+    extra: list[dict[str, Any]] = []
+    for pair in tp_pair.get("pairs", []):
+        for leg in pair["legs"]:
+            usd = float(leg.get("usd") or 0.0)
+            if leg.get("role") == "اصل" and leg.get("trade_index") in by_index:
+                k = leg["trade_index"]
+                t = dict(by_index[k])
+                t["exit"] = leg["exit"]
+                t["exit_ts"] = leg["exit_ts"]
+                t["points"] = round(usd / ppu, 4)
+                t["usd"] = round(usd, 2)
+                t["lot"] = leg["lot"]
+                t["reason"] = "tail_pair"
+                t["tail_pair_role"] = "اصل"
+                by_index[k] = t
+                used.add(k)
+                continue
+            e_ts, x_ts = leg["entry_ts"], leg["exit_ts"]
+            price_pts = (leg["exit"] - leg["entry"]) * (1 if leg["side"] == "long" else -1)
+            extra.append({
+                "entry_ts": e_ts, "exit_ts": x_ts,
+                "entry": leg["entry"], "exit": leg["exit"],
+                "side": leg["side"], "lot": leg["lot"],
+                "points": round(usd / ppu, 4), "price_points": round(price_pts, 3),
+                "usd": round(usd, 2), "r": 0.0,
+                "bars": max(1, int(round((x_ts - e_ts) / max(1, opts.seconds)))),
+                "hour_utc": int((e_ts // 3600) % 24),
+                "reason": "tail_pair", "tail_pair_role": "زوج",
+                "sl": None, "tp": None, "signal_ts": e_ts, "entry_index": None, "exit_index": None,
+                "gap_at_signal": None, "gap_atr_at_signal": None,
+                "dist_at_signal": None, "dist_entry": None, "dist_atr_entry": None,
+                "bars_from_cross": None, "clear_bars_at_signal": None,
+                "clear_bars_at_entry": None, "h1_dir": None, "ma1_dir": None,
+                "leg": None, "reentry_locked": False,
+            })
+    merged = [by_index[i] for i in sorted(by_index)] + extra
+    merged.sort(key=lambda t: (t["entry_ts"], 0 if t.get("tail_pair_role") == "اصل" else 1))
+    summary = summarize(merged)
+    legs = max(res["leg"]) if res.get("leg") else 0
+    summary["legs"] = legs
+    summary["entries_per_leg"] = round(len(merged) / legs, 3) if legs else 0.0
+    gaps = [t["gap_at_signal"] for t in merged if t.get("gap_at_signal") is not None]
+    summary["avg_gap_signal"] = round(sum(gaps) / len(gaps), 3) if gaps else None
+    gsa = [t["gap_atr_at_signal"] for t in merged if t.get("gap_atr_at_signal") is not None]
+    summary["avg_gap_atr"] = round(sum(gsa) / len(gsa), 3) if gsa else None
+    cb = [t["clear_bars_at_signal"] for t in merged if t.get("clear_bars_at_signal") is not None]
+    summary["avg_clear_bars"] = round(sum(cb) / len(cb), 2) if cb else None
+    summary["net_usd"] = round(summary["net_points"] * ppu, 2)
+    summary["engine_trades"] = len(rows)
+    summary["tail_pair_trades"] = len(merged) - len(rows)
+    return {"trades": merged, "summary": summary,
+            "by_hour": by_hour(merged), "by_reason": by_reason(merged), "by_side": by_side(merged),
+            "report": build_report(merged, summary), "ppu": ppu}
+
+
 def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str, Any]) -> dict[str, Any]:
     """کل پاسخ /api/scalp: نتیجهٔ کامل موتور + پنجرهٔ نمودار. cache روی تیک‌ها و تنظیمات."""
     opts = parse_opts(payload)
@@ -1828,6 +1898,10 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
             _add = 0.015
         tp_pair = tail_pair(bars, res, opts, lot_add=_add)
 
+    merged = None
+    if tp_pair and tp_pair.get("pairs"):
+        merged = merge_tail_pairs(res, tp_pair, opts)
+
     basket = None
     bp = payload.get("basket")
     if isinstance(bp, dict) and bp.get("on", True):
@@ -1871,6 +1945,11 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
 
     window_bars = [[b.ts, round(b.open, 5), round(b.high, 5), round(b.low, 5), round(b.close, 5), round(b.spread, 5)]
                    for b in bars[start:end]]
+    # R44c: «زوج دم» جدا نیست — همان فهرست و همان جمع، با تفکیک در tail_pair
+    view = merged or {"trades": res["trades"], "summary": run["summary"],
+                      "by_hour": run["by_hour"], "by_reason": run["by_reason"],
+                      "by_side": run["by_side"], "report": run["report"]}
+    res_view = res if merged is None else {**res, "trades": merged["trades"]}
     sig_rows = [{"i": k - start, "side": "long" if res["signals"][k] > 0 else "short"}
                 for k in range(start, end) if res["signals"][k] != 0]
     return {
@@ -1880,14 +1959,15 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         "settings": {k: v for k, v in opts.__dict__.items()},
         "data": {"bars": n, "seconds": opts.seconds,
                  "from": bars[0].ts if bars else None, "to": bars[-1].ts if bars else None},
-        "summary": run["summary"],
+        "summary": view["summary"],
+        "engine_summary": run["summary"],
         "tail_pair": tp_pair,
-        "by_hour": run["by_hour"],
-        "by_side": run["by_side"],
-        "by_reason": run["by_reason"],
-        "report": run["report"],
+        "by_hour": view["by_hour"],
+        "by_side": view["by_side"],
+        "by_reason": view["by_reason"],
+        "report": view["report"],
         "basket": basket,
-        "trades": res["trades"][-5000:],
+        "trades": view["trades"][-5000:],
         "window": {"start": start, "end": end, "count": end - start, "total": n},
         "bars": window_bars,
         "ema_fast": win(res["ema_fast"]),
@@ -1907,7 +1987,7 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         "gap_smooth": win(res["gap_smooth"]),
         "armed": [bool(v) for v in res["armed"][start:end]],
         "crosses": [k - start for k in _crosses(res) if start <= k < end],
-        "chart": _full_chart(bars, res, opts, tick_feat),
+        "chart": _full_chart(bars, res_view, opts, tick_feat),
     }
 
 

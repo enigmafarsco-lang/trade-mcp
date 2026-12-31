@@ -933,5 +933,20 @@ def test_tail_pair_toggle_reruns_and_never_stays_silent():
     # اگر سرور داده نفرستد، پیام صریح می‌دهد (نه سکوت)
     assert "سرور برای این اجرا داده‌ای نفرستاد" in HTML
     assert "هیچ زوجی" in HTML
-    # شمارش زوج دم در نوار نتایج
-    assert "زوج دم: ${_faNum(tp.pairs)} زوج" in HTML
+    # شمارش زوج دم در نوار نتایج، درست داخل همان جمع کل
+    assert "معامله = ${_faNum(s0.engine_trades)} موتور + ${_faNum(s0.tail_pair_trades)} لگ زوج دم" in HTML
+
+
+def test_tail_pair_is_merged_into_the_main_total():
+    """R44c: «زوج دم» معاملهٔ جدا نیست — لگ‌هایش در همان فهرست و همان جمع کل می‌آیند."""
+    from trade_mcp import scalp_motor as sm
+    import inspect
+    src = inspect.getsource(sm.merge_tail_pairs)
+    assert 'merged.sort(' in src and 'summary = summarize(merged)' in src
+    assert '"engine_trades"' in src and '"tail_pair_trades"' in src
+    body = inspect.getsource(sm.run_payload)
+    assert 'merged = merge_tail_pairs(res, tp_pair, opts)' in body
+    assert 'view = merged or' in body and '"summary": view["summary"]' in body
+    assert '"trades": view["trades"][-5000:]' in body
+    assert '_full_chart(bars, res_view, opts, tick_feat)' in body
+    assert '"engine_summary": run["summary"]' in body
