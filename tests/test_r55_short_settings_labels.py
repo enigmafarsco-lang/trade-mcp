@@ -33,7 +33,7 @@ def _tip(attrs):
 
 
 def test_build_is_r56():
-    assert "const PAGE_BUILD='R57';" in HTML
+    assert "const PAGE_BUILD='R58';" in HTML
 
 
 def test_the_whole_settings_pane_is_covered_by_short_labels():

@@ -194,6 +194,17 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
                 if why:
                     exit_reason, close_bar = (why[:-5] if why.endswith("_exit") else why), j
                     break
+            # ---- ۲ب) خروج ۲ — گارد شیب: مستقل از نوع اتمام
+            # در پنل، «خروج ۱» و «خروج ۲» دو کلید جدا کنار هم هستند، ولی تا R57 گارد شیب فقط
+            # وقتی اثر داشت که نوع اتمام هم «۲ · تغییر شیب EMA با گارد» بود؛ با هر نوع اتمامِ
+            # دیگر (مثل ۸) تیک‌زدنش هیچ کاری نمی‌کرد. از R58 مستقل عمل می‌کند:
+            # اگر شیبِ خطِ انتخابی در جهت خلاف سبد از این عدد منفی‌تر شود، همهٔ لایه‌ها بسته می‌شوند.
+            if b.exit_mode != "slope" and guard > 0 \
+                    and j >= k and slope_src[j] is not None and slope_src[j - k] is not None:
+                slope2 = slope_src[j] - slope_src[j - k]
+                if slope2 * side < -guard:         # شیب صفر بستن نیست
+                    exit_reason, close_bar = "slope_guard", j
+                    break
             # ---- ۳) اگر با نوع اصلی پیدا نشد، برگشت رنگ به‌عنوان تورِ ایمنی (پیش‌فرض روشن)
             if b.exit_mode != "colour" and b.close_on_colour and colour[j] == -side:
                 exit_reason, close_bar = "colour", j
