@@ -100,8 +100,13 @@ def test_basket_default_is_the_uploaded_file():
 def test_default_buttons_apply_only_their_own_engine():
     s_fn = HTML[HTML.index("function scDefaultSingle(){"):HTML.index("function scDefaultBasket(){")]
     b_fn = HTML[HTML.index("function scDefaultBasket(){"):HTML.index("/* بوت: فرم با همین دو پیش‌فرض")]
-    assert "SC.cfgs.single=_scDeep(D.single)" in s_fn and "SC.cfgs.basket" not in s_fn
-    assert "SC.cfgs.basket=_scDeep(D.basket)" in b_fn
+    # R55: هر تب یک بستهٔ کامل ذخیره می‌کند (بلوک مشترک + بلوک موتور سبد) تا با زدن تکی/سبدی
+    # دقیقاً ستینگ همان مدل معاملات در پنل بنشیند
+    assert "SC.cfgs.single={shared:_scDeep(D.single)" in s_fn
+    assert "applyScalpSettings(SC.cfgs.single.shared)" in s_fn
+    assert "SC.cfgs.basket" not in s_fn
+    assert "SC.cfgs.basket={shared:_scDeep(D.basket),basket:_scDeep(SC_DEF_BASKET_BK)}" in b_fn
+    assert "applyScalpSettings(Object.assign({},SC.cfgs.basket.shared,{basket:SC.cfgs.basket.basket}))" in b_fn
 
 
 # ۴) علامت «؟» برای همهٔ برچسب‌های ستینگ ---------------------------------------

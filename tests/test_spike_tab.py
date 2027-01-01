@@ -32,7 +32,8 @@ def test_spike_pane_has_cross_like_settings():
     assert 'id="maNSpk"' in scalp  # MA1 averaging window
     assert 'id="ctDirNSpk"' in scalp  # gradient lookback points (G)
     assert 'id="gradAvgNSpk"' in scalp  # averaging points for average MA1 gradient
-    assert "پنجرهٔ MA1 (میانگیرگیری)" in scalp
+    # R55: برچسب کوتاه است و توضیحِ داخل پرانتز در data-tip نشسته
+    assert "پنجرهٔ MA1" in scalp and 'data-tip="' in scalp
     # R42: چک‌باکس «فعال‌سازی موتور اسکالپ» حذف شد؛ فعال/غیرفعال با تیک تب‌های «تکی»/«سبدی» است
     assert "فعال‌سازی موتور اسکالپ" not in scalp
     assert 'id="scOnSingle"' in scalp and 'id="scOnBasket"' in scalp
@@ -517,7 +518,7 @@ def test_ma1_filter_switch_exists_in_scalp_panel():
     """سوییچ «فیلتر MA1» + پنجره (۲۰۰۰–۶۰۰۰) + شیب، و توضیح وضعیت MA1 در تولتیپ."""
     for eid in ('id="scMa1"', 'id="scMa1N"', 'id="scMa1Slope"'):
         assert eid in HTML, eid
-    assert 'فیلتر <b>MA1</b>' in HTML
+    assert 'فیلتر MA1 (خط تیک)' in HTML
     assert "ma1_filter:Boolean(sVal('scMa1'))" in HTML
     assert "ma1_n:num('scMa1N',2000)" in HTML
     assert "put('scMa1',sc.ma1_filter);put('scMa1N',sc.ma1_n)" in HTML
@@ -721,7 +722,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R54';" in HTML
+    assert "const PAGE_BUILD='R55';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
@@ -770,7 +771,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R54';" in HTML
+    assert "const PAGE_BUILD='R55';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
@@ -1042,5 +1043,8 @@ def test_pair_lot_gap_field_is_visible_and_has_no_rr_link():
     assert 'id="scTailLotAdd" type="number"' in HTML
     assert "put('scTailLotAdd',sc.tail_pair&&sc.tail_pair.lot_add)" in HTML
     assert "lot_add:num('scTailLotAdd',0.015)" in HTML
-    i = HTML.index('اختلاف لات زوج با لات معاملهٔ قبلی')
-    assert '۰٫۱۵' in HTML[i:i + 2200] and 'ربطی به R:R ندارد' in HTML[i:i + 2200]
+    # R55: برچسب کوتاه شد («اختلاف لات زوج با لات قبلی») و توضیح در div.subtle زیرِ خودِ فیلد است
+    assert '>اختلاف لات زوج با لات قبلی</span>' in HTML
+    i = HTML.index('id="scTailLotAdd"')
+    seg = HTML[i:i + 1800]
+    assert '۰٫۱۵' in seg and 'ربطی به R:R ندارد' in seg

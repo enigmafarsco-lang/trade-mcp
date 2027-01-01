@@ -5,7 +5,9 @@
 <title>بازپخش آفلاین معاملات کندلی · طلا Alpari</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--panel:#111a2e;--panel2:#152039;--line:#263550;--muted:#92a3be;--text:#e5edf9;--green:#27d5a0;--red:#ff667f;--gold:#f5c451;--blue:#7aa2ff}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0,#182745 0,transparent 38%),var(--bg);color:var(--text);font-family:Tahoma,"Segoe UI",sans-serif;font-size:14px}button,input,select{font:inherit}button{border:1px solid var(--line);border-radius:9px;background:#1b2943;color:var(--text);padding:9px 13px;cursor:pointer}button:hover{border-color:var(--blue);background:#223453}button.primary{background:#3565d4;border-color:#4b7df4;font-weight:700}button:disabled{opacity:.5;cursor:wait}.wrap{max-width:1500px;margin:auto;padding:20px}.header{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:14px}.brand h1{font-size:22px;margin:0 0 5px}.brand p{margin:0;color:var(--muted)}.badge{display:inline-flex;gap:7px;align-items:center;padding:7px 10px;border:1px solid #713a42;background:#301b2b;color:#ffc3c8;border-radius:999px;font-size:12px;white-space:nowrap}.notice{padding:11px 14px;background:#2b2519;border:1px solid #6a5120;border-radius:10px;color:#f5d98f;margin-bottom:14px;line-height:1.8}.grid{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:14px;align-items:start}.panel{background:linear-gradient(160deg,rgba(20,31,53,.98),rgba(14,22,39,.98));border:1px solid var(--line);border-radius:13px;padding:15px;box-shadow:0 12px 30px #0002;min-width:0;overflow:hidden}.panel h2{font-size:15px;margin:0 0 13px}.controls{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;min-width:0}.workspace{align-content:start;min-width:0}.group{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.group:first-of-type{border-top:0;padding-top:0;margin-top:0}.group-title{font-size:12px;color:#b7c7e0;margin-bottom:8px;font-weight:700}.field{display:grid;grid-template-columns:1fr 115px;align-items:center;gap:9px;margin:8px 0;color:#c4d0e2}.field small{display:block;color:var(--muted);font-size:10px;margin-top:3px;line-height:1.5}.field input,.field select{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-pair{display:grid;grid-template-columns:1fr 108px 1fr 108px;align-items:center;gap:8px;margin:8px 0;color:#c4d0e2}.field-pair input{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-chk{grid-template-columns:auto 1fr 115px}.field-chk input[type=checkbox]{width:auto}.field-gate{grid-template-columns:auto 1fr 92px 1fr 92px}.filebox{border:1px dashed #46618d;border-radius:10px;padding:13px;background:#0e1729}.filebox input{width:100%;font-size:12px}.subtle{color:var(--muted);font-size:11px;line-height:1.7}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.status{margin-top:9px;font-size:12px;color:var(--muted);line-height:1.7}.state-error{color:#ff9aa8}.state-ok{color:var(--green)}.workspace{display:grid;gap:14px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.toolbar select{padding:8px;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:8px}.chart-wrap{height:460px;position:relative;border:1px solid #23314a;border-radius:10px;background:#0b1221;overflow:hidden;margin-top:12px}canvas{width:100%;height:100%;display:block}.readout{min-height:20px;color:#aec1df;font:12px ui-monospace,monospace;margin-top:7px;direction:ltr;text-align:left}.chart-help{font-size:10px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(5,minmax(100px,1fr));gap:9px;margin-top:12px}.card{background:#0c1425;border:1px solid #23314a;border-radius:9px;padding:10px}.card span{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}.card b{font:600 17px ui-monospace,monospace;direction:ltr;display:block;text-align:left}.table-wrap{overflow:auto;max-width:none;border:1px solid #23314a;border-radius:9px}.scHelpMk{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin:0 4px;padding:0;border-radius:50%;border:1px solid #5b76a3;background:#13203a;color:#9fc0ef;font:700 10px/1 Tahoma,sans-serif;cursor:pointer;vertical-align:middle;flex:0 0 auto}.scHelpMk:hover{background:#22406b;color:#fff;border-color:#8fb6ef}#scHelpPop{position:fixed;z-index:99999;display:none;max-width:360px;padding:9px 12px;border:1px solid #46618d;border-radius:9px;background:#0d1930;color:#dbe6f6;font-size:12px;line-height:1.95;direction:rtl;text-align:right;box-shadow:0 10px 26px #0009}#scHelpPop b{color:#9fc0ef}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0,#182745 0,transparent 38%),var(--bg);color:var(--text);font-family:Tahoma,"Segoe UI",sans-serif;font-size:14px}button,input,select{font:inherit}button{border:1px solid var(--line);border-radius:9px;background:#1b2943;color:var(--text);padding:9px 13px;cursor:pointer}button:hover{border-color:var(--blue);background:#223453}button.primary{background:#3565d4;border-color:#4b7df4;font-weight:700}button:disabled{opacity:.5;cursor:wait}.wrap{max-width:1500px;margin:auto;padding:20px}.header{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:14px}.brand h1{font-size:22px;margin:0 0 5px}.brand p{margin:0;color:var(--muted)}.badge{display:inline-flex;gap:7px;align-items:center;padding:7px 10px;border:1px solid #713a42;background:#301b2b;color:#ffc3c8;border-radius:999px;font-size:12px;white-space:nowrap}.notice{padding:11px 14px;background:#2b2519;border:1px solid #6a5120;border-radius:10px;color:#f5d98f;margin-bottom:14px;line-height:1.8}.grid{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:14px;align-items:start}.panel{background:linear-gradient(160deg,rgba(20,31,53,.98),rgba(14,22,39,.98));border:1px solid var(--line);border-radius:13px;padding:15px;box-shadow:0 12px 30px #0002;min-width:0;overflow:hidden}.panel h2{font-size:15px;margin:0 0 13px}.controls{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;min-width:0}.workspace{align-content:start;min-width:0}.group{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.group:first-of-type{border-top:0;padding-top:0;margin-top:0}.group-title{font-size:12px;color:#b7c7e0;margin-bottom:8px;font-weight:700}.field{display:grid;grid-template-columns:1fr 115px;align-items:center;gap:9px;margin:8px 0;color:#c4d0e2}.field small{display:block;color:var(--muted);font-size:10px;margin-top:3px;line-height:1.5}.field input,.field select{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-pair{display:grid;grid-template-columns:1fr 108px 1fr 108px;align-items:center;gap:8px;margin:8px 0;color:#c4d0e2}.field-pair input{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-chk{grid-template-columns:auto 1fr 115px}.field-chk input[type=checkbox]{width:auto}.field-gate{grid-template-columns:auto 1fr 92px 1fr 92px}.filebox{border:1px dashed #46618d;border-radius:10px;padding:13px;background:#0e1729}.filebox input{width:100%;font-size:12px}.subtle{color:var(--muted);font-size:11px;line-height:1.7}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.status{margin-top:9px;font-size:12px;color:var(--muted);line-height:1.7}.state-error{color:#ff9aa8}.state-ok{color:var(--green)}.workspace{display:grid;gap:14px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.toolbar select{padding:8px;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:8px}.chart-wrap{height:460px;position:relative;border:1px solid #23314a;border-radius:10px;background:#0b1221;overflow:hidden;margin-top:12px}canvas{width:100%;height:100%;display:block}.readout{min-height:20px;color:#aec1df;font:12px ui-monospace,monospace;margin-top:7px;direction:ltr;text-align:left}.chart-help{font-size:10px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(5,minmax(100px,1fr));gap:9px;margin-top:12px}.card{background:#0c1425;border:1px solid #23314a;border-radius:9px;padding:10px}.card span{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}.card b{font:600 17px ui-monospace,monospace;direction:ltr;display:block;text-align:left}.table-wrap{overflow:auto;max-width:none;border:1px solid #23314a;border-radius:9px}.scHelpMk{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin:0 4px;padding:0;border-radius:50%;border:1px solid #5b76a3;background:#13203a;color:#9fc0ef;font:700 10px/1 Tahoma,sans-serif;cursor:pointer;vertical-align:middle;flex:0 0 auto}.scHelpMk:hover{background:#22406b;color:#fff;border-color:#8fb6ef}/* R55: برچسبِ کوتاه + توضیح جدا — خط‌چین نشان می‌دهد توضیح دارد */
+#paneScalp span[data-tip]{border-bottom:1px dotted #4f6484;cursor:help}
+#scHelpPop{position:fixed;z-index:99999;display:none;max-width:360px;padding:9px 12px;border:1px solid #46618d;border-radius:9px;background:#0d1930;color:#dbe6f6;font-size:12px;line-height:1.95;direction:rtl;text-align:right;box-shadow:0 10px 26px #0009}#scHelpPop b{color:#9fc0ef}
 .table-wrap>table{min-width:max-content}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;border-bottom:1px solid #22304a;white-space:nowrap;text-align:right}th{position:sticky;top:0;background:#16223b;color:#afc3e2;z-index:1}tbody tr{cursor:pointer}tbody tr:hover{background:#1b2942}.selected{background:#203252!important}.positive{color:var(--green)}.negative{color:var(--red)}.empty{padding:30px;text-align:center;color:var(--muted);line-height:1.8}.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}.trade-inspector{min-height:132px;white-space:pre-wrap;line-height:1.8;color:#c7d5e9;background:#0c1425;border-radius:9px;padding:12px;font:12px/1.9 ui-monospace,monospace;direction:ltr;text-align:left}.legend{display:flex;gap:15px;flex-wrap:wrap;color:#aebdd3;font-size:11px;margin-top:8px}.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:5px}.hourly{height:125px;display:grid;grid-template-columns:repeat(24,1fr);gap:5px;align-items:end;padding:10px 4px 0;border-bottom:1px solid var(--line);margin:8px 0}.hour-cell{height:100%;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:4px;min-width:0}.hour-cell b{font:10px ui-monospace,monospace;color:#bdcbe0}.hour-bar{width:min(22px,80%);min-height:2px;background:linear-gradient(0deg,#4168d0,#27d5a0);border-radius:4px 4px 0 0}.hour-cell small{color:var(--muted);font-size:9px;direction:ltr}@media(max-width:600px){.hourly{gap:2px}.hour-cell small{font-size:8px}}.footer{margin-top:14px;color:#71829d;font-size:10px;line-height:1.8}
 /* جدول‌های صفحهٔ اسکالپ: زیر نمودار، هر کدام اسکرول خودش (سرستون چسبان) */
 #scalpWs .table-wrap{max-height:min(46vh,420px);overflow:auto;overscroll-behavior:contain}
@@ -88,8 +90,8 @@ body.scalp-mode #status{display:none!important}
           
           
           
-          <label class="field"><span><b>حجم لات</b> — ۰.۰۱ لات XAU = ۱ اونس ⇒ هر ۱$ حرکت قیمت = <b id="scLotUsd">۱</b>$ سود. هدف‌های دلاری با همین لات حساب می‌شوند.</span><input id="scLot" type="number" min="0.01" max="100" step="0.01" value="0.02"></label>
-          <label class="field"><span>ارزش هر ۱ دلار حرکت قیمت (از لات بالا — دستی تغییرش نده)</span><input id="scUsdPerUnit" type="number" min="0.01" step="0.01" value="1" readonly></label>
+          <label class="field"><span data-tip="ارزش هر ۱ دلار حرکت قیمت (از همین لات حساب می‌شود؛ ۰٫۰۱ لات XAU = ۱ اونس ⇒ هر ۱ دلار حرکت = ۱ دلار سود). هدف‌های دلاری، حد ضرر و R:R با همین لات حساب می‌شوند.">حجم لات · ارزش هر ۱ دلار حرکت: <b id="scLotUsd">۱</b>$</span><input id="scLot" type="number" min="0.01" max="100" step="0.01" value="0.02"></label>
+          <label class="field"><span data-tip="از لاتِ بالا خودکار پر می‌شود و دستی تغییر نمی‌کند (۰٫۰۱ لات ⇒ ۱ و ۰٫۰۲ ⇒ ۲).">ارزش هر ۱ دلار حرکت قیمت</span><input id="scUsdPerUnit" type="number" min="0.01" step="0.01" value="1" readonly></label>
           <div class="group-title">موتور اسکالپ EMA10 / EMA20 · رنگ‌بندی M2 (پیش‌فرض روشن)</div>
           <div id="scModeBar" style="margin:4px 0 10px;padding:6px 8px;border:1px solid #2a3a52;border-radius:8px;background:#0b1221;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <button type="button" id="scTabSingle" class="tabbtn active" style="padding:5px 14px">تکی</button>
@@ -105,63 +107,63 @@ body.scalp-mode #status{display:none!important}
           <div id="scPaneBasket" style="display:none"></div>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">قاعده (سه تصویر مرجع): ۱) M2 با EMA10 قرمز و EMA20 آبی. ۲) قرمز بالای آبی ⇒ فقط خرید، زیر آن ⇒ فقط فروش، خطوط در هم‌پیچیده ⇒ معامله نکن. ۳) فاصلهٔ دو خط (|EMA10−EMA20|) در هر پای رنگی از یک عدد رد شود، بعد کندل به خط پولبک بزند و در جهت رنگ بالای/زیر هر دو خط بسته شود ⇒ ورود در باز کندل بعد. در هر پای رنگی فقط یک معامله.</div>
           <div id="scSharedCfg">
-          <label class="field"><span>تایم‌فریم (ثانیه)</span><select id="scSeconds"><option value="60">M1 (۶۰)</option><option value="120" selected>M2 (۱۲۰)</option><option value="300">M5 (۳۰۰)</option></select></label>
-          <label class="field"><span>MA1 · EMA سریع (قرمز)</span><input id="scEmaFast" type="number" min="2" step="1" value="10"></label>
-          <label class="field"><span>MA2 · EMA کند (آبی)</span><input id="scEmaSlow" type="number" min="2" step="1" value="20"></label>
+          <label class="field"><span data-tip="(ثانیه)">تایم‌فریم</span><select id="scSeconds"><option value="60">M1 (۶۰)</option><option value="120" selected>M2 (۱۲۰)</option><option value="300">M5 (۳۰۰)</option></select></label>
+          <label class="field"><span data-tip="(قرمز)">MA1 · EMA سریع</span><input id="scEmaFast" type="number" min="2" step="1" value="10"></label>
+          <label class="field"><span data-tip="(آبی)">MA2 · EMA کند</span><input id="scEmaSlow" type="number" min="2" step="1" value="20"></label>
           <label class="field"><span>روش ورود</span><select id="scEntry"><option value="gap_pullback" selected>فاصله + پولبک (قانون تصاویر)</option><option value="pullback">فقط پولبک (نسخهٔ قدیمی)</option><option value="widen">فقط باز شدن فاصله (نسخهٔ قدیمی)</option></select></label>
-          <label class="field"><span>لمس پولبک (با قاعدهٔ کندل‌های پاک فقط EMA10 معنا دارد)</span><select id="scTouch"><option value="fast" selected>به EMA10 (سریع · قرمز)</option><option value="slow">به EMA20 (کند · آبی)</option></select></label>
-          <label class="field"><span>حداکثر فاصلهٔ بسته‌شدن کندل از خط قرمز (دلار · ۰ = خاموش) — فقط اگر بخواهید ورودهای خیلی دور از خط حذف شوند</span><input id="scMaxDist" type="number" min="0" step="0.1" value="0"></label>
-          <label class="field field-chk"><span>فیلتر <b>MA1</b> (خط تیک) — ورود فقط هم‌جهت با <b>شیب MA1</b>؛ شیب صفر/خلاف = ورود ممنوع</span><input id="scMa1" type="checkbox" checked></label>
-          <label class="field"><span>پنجرهٔ MA1 (تعداد تیک · ۲۰۰۰–۶۰۰۰)</span><input id="scMa1N" type="number" min="2" max="200000" step="5" value="202"></label>
-          <label class="field"><span>شیب MA1 روی چند کندل سنجیده شود</span><input id="scMa1Slope" type="number" min="1" max="100" step="1" value="4"></label>
-          <label class="field field-chk"><span>فیلتر H1 / F1 · <b>هم‌جهتی با H1</b> — معامله فقط اگر آخرین کندل <b>بستهٔ</b> H1 هم‌جهت باشد (close بالای/زیر EMA20 H1 و شیب EMA20 هم‌جهت)، وگرنه ورود ممنوع (H1 خنثی = ورود ممنوع)</span><input id="scH1" type="checkbox" checked></label>
+          <label class="field"><span data-tip="(با قاعدهٔ کندل‌های پاک فقط EMA10 معنا دارد)">لمس پولبک</span><select id="scTouch"><option value="fast" selected>به EMA10 (سریع · قرمز)</option><option value="slow">به EMA20 (کند · آبی)</option></select></label>
+          <label class="field"><span data-tip="۰ = خاموش؛ ورودهای خیلی دور از خط حذف می‌شوند.">حداکثر فاصلهٔ کندل از خط قرمز (دلار)</span><input id="scMaxDist" type="number" min="0" step="0.1" value="0"></label>
+          <label class="field field-chk"><span data-tip="ورود فقط هم‌جهت با شیب MA1؛ شیب صفر/خلاف = ورود ممنوع">فیلتر MA1 (خط تیک)</span><input id="scMa1" type="checkbox" checked></label>
+          <label class="field"><span data-tip="پنجرهٔ میانگین متحرک خط تیک؛ پیش‌فرض ۲۰۲ و بازهٔ معقول ۲۰۰۰–۶۰۰۰ برای نمودار تیک.">پنجرهٔ MA1 (تعداد تیک)</span><input id="scMa1N" type="number" min="2" max="200000" step="5" value="202"></label>
+          <label class="field"><span data-tip="شیب MA1 با مقایسهٔ کندل ورود و این تعداد کندل قبل سنجیده می‌شود.">شیب MA1 روی چند کندل</span><input id="scMa1Slope" type="number" min="1" max="100" step="1" value="4"></label>
+          <label class="field field-chk"><span data-tip="معامله فقط اگر آخرین کندل بستهٔ H1 هم‌جهت باشد (close بالای/زیر EMA20 H1 و شیب EMA20 هم‌جهت)، وگرنه ورود ممنوع (H1 خنثی = ورود ممنوع)">فیلتر H1 / F1 · هم‌جهتی با H1</span><input id="scH1" type="checkbox" checked></label>
           <label class="field"><span>جهت مجاز نسبت به H1</span><select id="scH1Mode"><option value="aligned" selected>هم‌جهت با H1 (H1 صعودی ⇒ فقط خرید)</option><option value="counter">خلاف جهت H1 (F1 اعتبارسنجی‌شدهٔ پروژه)</option></select></label>
-          <label class="field"><span>EMA فیلتر H1 (کندل H1)</span><input id="scH1Ema" type="number" min="2" max="500" step="1" value="21"></label>
-          <label class="field"><span>شیب EMA20 H1 روی چند کندل سنجیده شود</span><input id="scH1Slope" type="number" min="1" max="100" step="1" value="31"></label>
-          <label class="field field-chk"><span>شرط پولبک (لمس خط قرمز) · <b>فعلاً خاموش</b> — خاموش یعنی فقط بسته‌شدن کندل در جهت روند کافی است</span><input id="scPull" type="checkbox"></label>
-          <label class="field"><span>تعداد پولبک در هر پای (۲ = High 2 · فقط وقتی شرط پولبک روشن است)</span><input id="scPb" type="number" min="1" max="5" step="1" value="1"></label>
-          <label class="field"><span>«آن عدد»: میانگین فاصله بعد از تقاطع باید از این بیشتر شود (دلار · 0 = خاموش)</span><input id="scGapAbs" type="number" min="0" step="0.1" value="0.6"></label>
-          <label class="field"><span>همان آستانه به ضریبی از ATR (۰ = خاموش؛ اگر روشن باشد سخت‌گیرانه‌ترش اعمال می‌شود)</span><input id="scGapAtr" type="number" min="0" step="0.05" value="0"></label>
-          <label class="field"><span>کف فاصلهٔ لحظه‌ای در کندل ورود (دلار · 0 = خاموش) — زیر این عدد ورود نمی‌شود</span><input id="scMinGapAbs" type="number" min="0" step="0.1" value="0.5"></label>
-          <label class="field"><span>فاصله «به طور متوسط» سنجیده شود روی چند کندل</span><input id="scGapAvg" type="number" min="1" step="1" value="5"></label>
-          <label class="field field-chk"><span>فاصلهٔ لحظه‌ای باید از میانگینش بیشتر شده باشد («نسبت به میانگینش زیاد شد»)</span><input id="scGapUp" type="checkbox" checked></label>
-          <label class="field"><span>حداقل کندل‌های پشت‌سرهم که خط آبی را قطع نکرده‌اند — فقط کندل‌های <b>بستهٔ</b> تا کندل سیگنال (R49: شرطِ «کندل ورود هم پاک باشد» که از high/low کندل بعدی استفاده می‌کرد و نگاه به آینده داشت حذف شد · R50: پیش‌فرض ۰ = خاموش، چون روی هفت ماه دادهٔ ۰۶–۱۲ بیشترین سود را داد)</span><input id="scClear" type="number" min="0" step="1" value="0"></label>
-          <label class="field field-chk"><span>فقط یک معامله در هر پای رنگی · <b>خاموش</b> — خاموش یعنی بعد از بسته‌شدن معامله، اگر شرط‌ها (کندل پاک + فاصله) دوباره برقرار شد، معاملهٔ تازه همان‌جا شروع می‌شود</span><input id="scOneLeg" type="checkbox"></label>
-          <label class="field"><span>فیلتر درهم‌تنیدگی (× ATR)</span><input id="scTangle" type="number" min="0" step="0.01" value="0.1"></label>
-          <label class="field"><span>پنجرهٔ تقاطع درهم‌تنیدگی (کندل)</span><input id="scTangleLb" type="number" min="2" step="1" value="7"></label>
-          <label class="field"><span>کف فاصلهٔ لحظه‌ای بر حسب ATR (۰ = خاموش)</span><input id="scMinGap" type="number" min="0" step="0.05" value="0"></label>
-          <label class="field"><span>قاعدهٔ تقاطع: اگر در این تعداد کندل حتی یک تقاطع بود ⇒ معامله نکن (0 = خاموش)</span><input id="scCrossLb" type="number" min="0" step="1" value="6"></label>
+          <label class="field"><span data-tip="(کندل H1)">EMA فیلتر H1</span><input id="scH1Ema" type="number" min="2" max="500" step="1" value="21"></label>
+          <label class="field"><span data-tip="شیب فیلتر H1 روی این تعداد کندل ساعتی سنجیده می‌شود (۳۱).">شیب EMA20 H1 روی چند کندل</span><input id="scH1Slope" type="number" min="1" max="100" step="1" value="31"></label>
+          <label class="field field-chk"><span data-tip="خاموش یعنی فقط بسته‌شدن کندل در جهت روند کافی است">شرط پولبک (لمس خط قرمز)</span><input id="scPull" type="checkbox"></label>
+          <label class="field"><span data-tip="(۲ = High 2 · فقط وقتی شرط پولبک روشن است)">تعداد پولبک در هر پای</span><input id="scPb" type="number" min="1" max="5" step="1" value="1"></label>
+          <label class="field"><span data-tip="میانگین فاصلهٔ دو خط بعد از تقاطع باید از این بیشتر شود (دلار). ۰ = خاموش.">«آن عدد» (فاصلهٔ لازم)</span><input id="scGapAbs" type="number" min="0" step="0.1" value="0.6"></label>
+          <label class="field"><span data-tip="۰ = خاموش؛ اگر روشن باشد سخت‌گیرانه‌ترِ دو شرط اعمال می‌شود.">همان آستانه به ضریبی از ATR</span><input id="scGapAtr" type="number" min="0" step="0.05" value="0"></label>
+          <label class="field"><span data-tip="دلار؛ زیر این عدد ورود نمی‌شود. ۰ = خاموش.">کف فاصلهٔ لحظه‌ای در کندل ورود</span><input id="scMinGapAbs" type="number" min="0" step="0.1" value="0.5"></label>
+          <label class="field"><span data-tip="فاصله «به‌طور متوسط» روی این تعداد کندل سنجیده می‌شود (۵).">میانگین فاصله روی چند کندل</span><input id="scGapAvg" type="number" min="1" step="1" value="5"></label>
+          <label class="field field-chk"><span data-tip="(«نسبت به میانگینش زیاد شد»)">فاصلهٔ لحظه‌ای باید از میانگینش بیشتر شده باشد</span><input id="scGapUp" type="checkbox" checked></label>
+          <label class="field"><span data-tip="فقط کندل‌های بستهٔ تا کندل سیگنال (R49: شرطِ «کندل ورود هم پاک باشد» که از high/low کندل بعدی استفاده می‌کرد و نگاه به آینده داشت حذف شد · R50: پیش‌فرض ۰ = خاموش، چون روی هفت ماه دادهٔ ۰۶–۱۲ بیشترین سود را داد)">حداقل کندل‌های پشت‌سرهم که خط آبی را قطع نکرده‌اند</span><input id="scClear" type="number" min="0" step="1" value="0"></label>
+          <label class="field field-chk"><span data-tip="خاموش یعنی بعد از بسته‌شدن معامله، اگر شرط‌ها (کندل پاک + فاصله) دوباره برقرار شد، معاملهٔ تازه همان‌جا شروع می‌شود">فقط یک معامله در هر پای رنگی</span><input id="scOneLeg" type="checkbox"></label>
+          <label class="field"><span data-tip="(× ATR)">فیلتر درهم‌تنیدگی</span><input id="scTangle" type="number" min="0" step="0.01" value="0.1"></label>
+          <label class="field"><span data-tip="(کندل)">پنجرهٔ تقاطع درهم‌تنیدگی</span><input id="scTangleLb" type="number" min="2" step="1" value="7"></label>
+          <label class="field"><span data-tip="(۰ = خاموش)">کف فاصلهٔ لحظه‌ای بر حسب ATR</span><input id="scMinGap" type="number" min="0" step="0.05" value="0"></label>
+          <label class="field"><span data-tip="اگر در این تعداد کندل حتی یک تقاطع بود ⇒ معامله نکن (0 = خاموش)">قاعدهٔ تقاطع</span><input id="scCrossLb" type="number" min="0" step="1" value="6"></label>
           <div class="group-title" style="margin-top:8px">حد ضرر · هدف · خروج · اسپرد</div>
-          <label class="field"><span>حد ضرر (× ATR) — پیش‌فرض ۸٫۴ (ستینگ مرجع، اندازه‌گیری‌شده)</span><input id="scSl" type="number" min="0.05" step="0.05" value="8.4"></label>
-          <label class="field"><span>حد ضرر ثابت (دلار) — ۰ = از ATR</span><input id="scSlAbs" type="number" min="0" step="0.5" value="0"></label>
-          <label class="field"><span>نسبت سود به ریسک (R:R)</span><input id="scRr" type="number" min="0.1" step="0.1" value="0.2"></label>
+          <label class="field"><span data-tip="پیش‌فرض ۸٫۴ (ستینگ مرجع)؛ ATR کندل ورود × این عدد.">حد ضرر (× ATR)</span><input id="scSl" type="number" min="0.05" step="0.05" value="8.4"></label>
+          <label class="field"><span data-tip="۰ = حد ضرر از ATR حساب می‌شود.">حد ضرر ثابت (دلار)</span><input id="scSlAbs" type="number" min="0" step="0.5" value="0"></label>
+          <label class="field"><span data-tip="(R:R)">نسبت سود به ریسک</span><input id="scRr" type="number" min="0.1" step="0.1" value="0.2"></label>
           <div class="group-title" style="margin-top:10px">شرط‌های خروج · فقط همان‌هایی که تیک می‌زنی خروج می‌دهند (چندتایی · هرکدام اول رخ داد)</div>
-          <label class="field field-chk"><span>۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</span><input id="scExitColour" type="checkbox"></label>
-          <label class="field field-chk"><span>۲ · بسته‌شدن کندل از EMA20 (آبی)</span><input id="scExitClose" type="checkbox"></label>
-          <label class="field field-chk"><span>۳ · حد ضرر (× ATR) — خاموش یعنی بدون حد ضرر</span><input id="scExitStop" type="checkbox" checked></label>
+          <label class="field field-chk"><span data-tip="(EMA10 از طرف معامله رد شود)">۱ · برگشت رنگ</span><input id="scExitColour" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="(آبی)">۲ · بسته‌شدن کندل از EMA20</span><input id="scExitClose" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="خاموش یعنی بدون حد ضرر">۳ · حد ضرر (× ATR)</span><input id="scExitStop" type="checkbox" checked></label>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:4px 0;color:#8fd7c0">MA1 / MA2 تیک (همان دو نمودار جدای پایین · پنجره بر حسب تعداد تیک):</div>
-          <label class="field field-chk"><span>۴ · برگشت شیب گرادیان متوسط MA1 (تیک)</span><input id="scExitTickG1Flip" type="checkbox"></label>
-          <label class="field field-chk"><span>۵ · برگشت شیب نمودار MA2 — خودِ خط MA2 تیک (بنفش)، نه گرادیانش</span><input id="scExitTickM2Turn" type="checkbox"></label>
-          <label class="field field-chk"><span>۶ · تغییر علامت (+/−) گرادیان متوسط MA1 (تیک)</span><input id="scExitTickG1Sign" type="checkbox"></label>
-          <label class="field field-chk"><span>۷ · تقاطع MA1 و MA2 (تیک)</span><input id="scExitTickCross" type="checkbox"></label>
-          <label class="field field-chk"><span>۱۴ · برگشت شیب نمودار MA1 — خودِ خط MA1 تیک</span><input id="scExitTickM1Turn" type="checkbox"></label>
-          <label class="field field-chk"><span>۱۵ · برگشت شیب «نمودار گرادیان متوسط MA2» (تیک · همان نمودار سبز با خط‌چین صفر)</span><input id="scExitTickG2Flip" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="برگشت شیب گرادیان متوسط MA1 روی تیک.">۴ · برگشت شیب گرادیان MA1</span><input id="scExitTickG1Flip" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="خودِ خط MA2 تیک (بنفش) سقف/کف بزند، نه گرادیانش.">۵ · برگشت شیب خط MA2</span><input id="scExitTickM2Turn" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="تغییر علامت (+/−) گرادیان متوسط MA1 روی تیک.">۶ · تغییر علامت گرادیان MA1</span><input id="scExitTickG1Sign" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="(تیک)">۷ · تقاطع MA1 و MA2</span><input id="scExitTickCross" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="خودِ خط MA1 تیک سقف/کف بزند.">۱۴ · برگشت شیب خط MA1</span><input id="scExitTickM1Turn" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="(تیک · همان نمودار سبز با خط‌چین صفر)">۱۵ · برگشت شیب «نمودار گرادیان متوسط MA2»</span><input id="scExitTickG2Flip" type="checkbox"></label>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:4px 0;color:#f0b27a">مدل EMA10/EMA20 (روی همان کندل‌های اسکالپ):</div>
-          <label class="field field-chk"><span>۸ · برگشت شیب گرادیان متوسط EMA10</span><input id="scExitEmaG1Flip" type="checkbox"></label>
-          <label class="field field-chk"><span>۹ · برگشت شیب گرادیان متوسط EMA20</span><input id="scExitEmaG2Flip" type="checkbox"></label>
-          <label class="field field-chk"><span>۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</span><input id="scExitEmaG1Sign" type="checkbox"></label>
-          <label class="field field-chk"><span>۱۱ · تقاطع EMA10 و EMA20 (عملاً با برگشت رنگ یکی است)</span><input id="scExitEmaCross" type="checkbox"></label>
-          <label class="field field-chk"><span>۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف زدن خط)</span><input id="scExitEma1Turn" type="checkbox"></label>
-          <label class="field field-chk"><span>۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف زدن خط)</span><input id="scExitEma2Turn" type="checkbox"></label>
-          <label class="field field-chk"><span>۱۶ · هدف R:R — بستن با نسبت سود/ریسک بالا (تیک‌خورده = هدف هم یک شرط خروج است؛ برداشتن تیک یعنی هیچ هدفی معامله را نبندد)</span><input id="scExitTarget" type="checkbox" checked></label>
-          <label class="field field-chk"><span>۱۷ · برگشت رنگ «واقعی» — فقط وقتی دو خط از هم جدا باشند (نه بوسهٔ خطوط)</span><input id="scExitColourGap" type="checkbox"></label>
-          <label class="field"><span>حداقل فاصلهٔ دو خط برای سوییچ ۱۷ (× ATR)</span><input id="scColorMinAtr" type="number" min="0" step="0.05" value="0.05"></label>
+          <label class="field field-chk"><span data-tip="خروج با برگشت شیب گرادیان متوسط EMA10 روی کندل‌های همین موتور.">۸ · برگشت شیب گرادیان متوسط EMA10</span><input id="scExitEmaG1Flip" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="خروج با برگشت شیب گرادیان متوسط EMA20.">۹ · برگشت شیب گرادیان متوسط EMA20</span><input id="scExitEmaG2Flip" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="تغییر علامت (+/−) گرادیان متوسط EMA10.">۱۰ · تغییر علامت گرادیان EMA10</span><input id="scExitEmaG1Sign" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="(عملاً با برگشت رنگ یکی است)">۱۱ · تقاطع EMA10 و EMA20</span><input id="scExitEmaCross" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="(سقف/کف زدن خط)">۱۲ · تغییر جهت خودِ خط EMA10</span><input id="scExitEma1Turn" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="(سقف/کف زدن خط)">۱۳ · تغییر جهت خودِ خط EMA20</span><input id="scExitEma2Turn" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="بستن با نسبت سود/ریسک بالا (تیک‌خورده = هدف هم یک شرط خروج است؛ برداشتن تیک یعنی هیچ هدفی معامله را نبندد)">۱۶ · هدف R:R</span><input id="scExitTarget" type="checkbox" checked></label>
+          <label class="field field-chk"><span data-tip="فقط وقتی دو خط از هم جدا باشند (نه بوسهٔ خطوط)">۱۷ · برگشت رنگ «واقعی»</span><input id="scExitColourGap" type="checkbox"></label>
+          <label class="field"><span data-tip="بر حسب ATR؛ کمتر از این، «بوسهٔ خطوط» حساب می‌شود.">حداقل فاصلهٔ دو خط برای سوییچ ۱۷</span><input id="scColorMinAtr" type="number" min="0" step="0.05" value="0.05"></label>
           
           
           
           <div class="group-title" style="margin-top:10px">حد سود دلاری + نردبان پله‌ای سود (خروج پشتیبان همان «برگشت رنگ»)</div>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 6px;color:#8fd7c0">هدف دلاری = سود باز معامله به دلار (لات ۰.۰۱ ⇒ هر ۱ دلار حرکت قیمت = ۱ دلار). مثال: عدد ۱ ⇒ اولین دلاری که سود شد خروج؛ اگر معامله هرگز به آن نرسید، «برگشت رنگ» می‌بندد.</div>
-          <label class="field"><span><b>حد سود دلاری</b> (۰ = خاموش · به دلار، با لات بالا حساب می‌شود)</span><input id="scTpUsd" type="number" min="0" step="0.5" value="0"></label>
+          <label class="field"><span data-tip="(۰ = خاموش · به دلار، با لات بالا حساب می‌شود)">حد سود دلاری</span><input id="scTpUsd" type="number" min="0" step="0.5" value="0"></label>
           <div class="subtle" style="font-size:11px;margin:2px 0 2px;color:#b9c8df">انتخاب سریع هدف دلاری:</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button type="button" class="sc-tp-preset" data-tpusd="1">۱$</button>
@@ -172,38 +174,38 @@ body.scalp-mode #status{display:none!important}
             <button type="button" class="sc-tp-preset" data-tpusd="20">۲۰$</button>
             <button type="button" class="sc-tp-preset" data-tpusd="0">خاموش</button>
           </div>
-          <label class="field"><span><b>نردبان پله‌ای افت سود</b> — گام (دلار · ۰ = خاموش): سود به پله‌ها تقسیم شود و با یک پله افتِ میانگین سود ببندد</span><input id="scTpLadderStep" type="number" min="0" step="1" value="0"></label>
-          <label class="field"><span>میانگین سود روی چند کندل بسته سنجیده شود (۱ = لحظه‌ای) — با «خروج روی تیک» این عدد × ۱۲۰ ثانیه می‌شود</span><input id="scTpLadderAvg" type="number" min="1" step="1" value="1"></label>
+          <label class="field"><span data-tip="گام (دلار · ۰ = خاموش): سود به پله‌ها تقسیم شود و با یک پله افتِ میانگین سود ببندد">نردبان پله‌ای افت سود</span><input id="scTpLadderStep" type="number" min="0" step="1" value="0"></label>
+          <label class="field"><span data-tip="۱ = لحظه‌ای؛ با «خروج روی تیک» این عدد × ۱۲۰ ثانیه می‌شود.">میانگین سود روی چند کندل</span><input id="scTpLadderAvg" type="number" min="1" step="1" value="1"></label>
           <div class="group-title" style="margin-top:10px">هدف هزینه‌محور (اسپرد از سود کم می‌شود)</div>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 6px;color:#8fd7c0">با لات ۰.۰۱ هر ۱ دلار حرکت قیمت = ۱ دلار سود، و هر رفت‌وبرگشت یک اسپرد کامل هزینه دارد (میانگین اسپرد این داده‌ها ≈ ۰.۶۸ دلار). پس «سود خالص» و «حرکت روی چارت» دو چیز متفاوت‌اند: برای سود خالص X$ باید قیمت X + اسپرد حرکت کند.</div>
-          <label class="field"><span><b>هدف سود خالص</b> پس از کسر هزینه (اسپرد + کمیسیون) — ۰ = خاموش · حرکت لازم = هدف + هزینه</span><input id="scTpNetUsd" type="number" min="0" step="0.5" value="0"></label>
-          <label class="field"><span><b>هدف حرکت خام قیمت</b> (همان‌قدر که روی چارت می‌بینی) — سود خالص = حرکت − اسپرد · ۰ = خاموش</span><input id="scTpMoveUsd" type="number" min="0" step="0.5" value="0"></label>
-          <label class="field"><span>کمیسیون هر رفت‌وبرگشت (دلار · ۰ = فقط اسپرد)</span><input id="scCommission" type="number" min="0" step="0.05" value="0"></label>
-          <label class="field field-chk"><span><b>خروج روی تیک ثانیه</b> — شرط‌های خروج روی مسیر واقعی قیمت (هر تیک ≈ ۱ ثانیه) سنجیده شوند، نه روی سقف/کف و بستهٔ کندل M2: اولویت لمس‌ها با ترتیب واقعی، پر شدن در همان تیک با اسپرد همان تیک، و نردبان سود هر ثانیه نمونه می‌گیرد</span><input id="scTickExits" type="checkbox"></label>
-          <label class="field field-chk"><span><b>قفل ورود مجدد</b> — اگر معامله با قاعدهٔ سود/زمان بسته شد و رنگ هنوز هم‌جهت بود (روند ادامه دارد)، تا «پولبک تازه» به خط ورود و گذشتِ چند کندل، ورود تازه در همان پای رنگی ممنوع</span><input id="scReentryLock" type="checkbox"></label>
-          <label class="field"><span>حداقل فاصلهٔ ورود مجدد از کندل خروج (کندل)</span><input id="scReentryWait" type="number" min="0" max="500" step="1" value="0"></label>
+          <label class="field"><span data-tip="اسپرد + کمیسیون از سود کم می‌شود؛ حرکت لازم = هدف + هزینه. ۰ = خاموش.">هدف سود خالص (پس از هزینه)</span><input id="scTpNetUsd" type="number" min="0" step="0.5" value="0"></label>
+          <label class="field"><span data-tip="همان‌قدر که روی چارت می‌بینی؛ سود خالص = حرکت − اسپرد. ۰ = خاموش.">هدف حرکت خام قیمت</span><input id="scTpMoveUsd" type="number" min="0" step="0.5" value="0"></label>
+          <label class="field"><span data-tip="(دلار · ۰ = فقط اسپرد)">کمیسیون هر رفت‌وبرگشت</span><input id="scCommission" type="number" min="0" step="0.05" value="0"></label>
+          <label class="field field-chk"><span data-tip="شرط‌های خروج روی مسیر واقعی قیمت (هر تیک ≈ ۱ ثانیه) سنجیده شوند، نه روی سقف/کف و بستهٔ کندل M2: اولویت لمس‌ها با ترتیب واقعی، پر شدن در همان تیک با اسپرد همان تیک، و نردبان سود هر ثانیه نمونه می‌گیرد">خروج روی تیک ثانیه</span><input id="scTickExits" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="اگر معامله با قاعدهٔ سود/زمان بسته شد و رنگ هنوز هم‌جهت بود (روند ادامه دارد)، تا «پولبک تازه» به خط ورود و گذشتِ چند کندل، ورود تازه در همان پای رنگی ممنوع">قفل ورود مجدد</span><input id="scReentryLock" type="checkbox"></label>
+          <label class="field"><span data-tip="حداقل تعداد کندل بعد از خروج تا اجازهٔ ورود تازه.">فاصلهٔ ورود مجدد از کندل خروج</span><input id="scReentryWait" type="number" min="0" max="500" step="1" value="0"></label>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">۴–۷ و ۱۴–۱۵ روی «نمودارهای MA1/MA2 تیک» حساب می‌شوند — ۵ و ۱۴ خودِ خط MA را می‌سنجند و ۴ و ۱۵ «نمودار گرادیان متوسط» (همان خط سبز با خط‌چین صفر)؛ (پنجرهٔ MA1/MA2 و نقاط گرادیان/میانگیری از ستینگ‌های پایین همین صفحه، بر حسب تیک). ۸–۱۱ روی EMAهای همین نمودار اسکالپ. هدف R:R خودش سوییچ ۱۶ است؛ اگر تیکش را برداری هیچ هدفی معامله را نمی‌بندد (فقط سوییچ‌های تیک‌خورده).</div>
           <label class="field"><span>اسپرد</span><select id="scSpread"><option value="measured" selected>واقعی از تیک</option><option value="flat">ثابت</option></select></label>
-          <label class="field"><span>اسپرد ثابت (امتیاز)</span><input id="scFlat" type="number" min="0" step="0.01" value="0.25"></label>
-          <label class="field field-chk"><span>مسدودسازی ۲۱:۰۰–۲۲:۳۰ UTC</span><input id="scRoll" type="checkbox" checked></label>
+          <label class="field"><span data-tip="(امتیاز)">اسپرد ثابت</span><input id="scFlat" type="number" min="0" step="0.01" value="0.25"></label>
+          <label class="field field-chk"><span data-tip="بازهٔ ۲۱:۰۰–۲۲:۳۰ UTC مسدود می‌شود؛ در این بازه معامله باز یا بسته نمی‌شود.">مسدودسازی رول‌اوور</span><input id="scRoll" type="checkbox" checked></label>
           <div class="group-title" style="margin-top:8px">MA تیک و متوسط گرادیان (همان ستینگ‌های موتور اسپایک · خطوط افقی)</div>
-          <label class="field"><span>پنجرهٔ MA1 (میانگیرگیری)</span><input id="maNSpk" type="number" min="1" step="1" value="300"></label>
-          <label class="field"><span>تعداد نقاط برای گرادیان‌گیری MA1 (G)</span><input id="ctDirNSpk" type="number" min="1" step="1" value="4"></label>
-          <label class="field"><span>تعداد نقاط میانگیری (متوسط گرادیان MA1)</span><input id="gradAvgNSpk" type="number" min="1" step="1" value="500"></label>
-          <label class="field"><span>پنجرهٔ MA2 (میانگیرگیری)</span><input id="ma2NSpk" type="number" min="1" step="1" value="1000"></label>
-          <label class="field"><span>تعداد نقاط برای گرادیان‌گیری MA2 (G)</span><input id="ctDirN2Spk" type="number" min="1" step="1" value="4"></label>
-          <label class="field"><span>تعداد نقاط میانگیری (متوسط گرادیان MA2 · ۱۰۰۰ تا ۵۰۰۰)</span><input id="gradAvgN2Spk" type="number" min="1" max="20000" step="100" value="1000"></label>
+          <label class="field"><span data-tip="(میانگیرگیری)">پنجرهٔ MA1</span><input id="maNSpk" type="number" min="1" step="1" value="300"></label>
+          <label class="field"><span data-tip="(G)">تعداد نقاط برای گرادیان‌گیری MA1</span><input id="ctDirNSpk" type="number" min="1" step="1" value="4"></label>
+          <label class="field"><span data-tip="(متوسط گرادیان MA1)">تعداد نقاط میانگیری</span><input id="gradAvgNSpk" type="number" min="1" step="1" value="500"></label>
+          <label class="field"><span data-tip="(میانگیرگیری)">پنجرهٔ MA2</span><input id="ma2NSpk" type="number" min="1" step="1" value="1000"></label>
+          <label class="field"><span data-tip="(G)">تعداد نقاط برای گرادیان‌گیری MA2</span><input id="ctDirN2Spk" type="number" min="1" step="1" value="4"></label>
+          <label class="field"><span data-tip="(متوسط گرادیان MA2 · ۱۰۰۰ تا ۵۰۰۰)">تعداد نقاط میانگیری</span><input id="gradAvgN2Spk" type="number" min="1" max="20000" step="100" value="1000"></label>
           <div class="group-title" style="margin-top:8px">نمودار تیک ثانیه (همان کندل‌های همین موتور)</div>
-          <label class="field"><span>طول پنجرهٔ نمودار تیک (دقیقه)</span><input id="scTickMin" type="number" min="2" max="240" step="1" value="30"></label>
+          <label class="field"><span data-tip="(دقیقه)">طول پنجرهٔ نمودار تیک</span><input id="scTickMin" type="number" min="2" max="240" step="1" value="30"></label>
           <div class="group-title" style="margin-top:8px">زوج دم (فقط حالت تکی)</div>
-          <label class="field field-chk"><span><b>زوج دم فعال</b> — در هر تقاطع EMA10/EMA20 اگر آخرین معامله در ضرر باشد، معاملهٔ عکس با لات = لات آن معامله + اختلاف زیر باز می‌شود؛ زوج فقط در تقاطع بعدی و تنها وقتی مجموع سود دو لگ مثبت شد بسته می‌شود (بدون استاپ/هدف/زمان)</span><input id="scTailPair" type="checkbox" checked></label>
-          <label class="field"><span>اختلاف لات زوج با لات معاملهٔ قبلی</span><input id="scTailLotAdd" type="number" min="0.001" max="1" step="0.001" value="0.1"></label>
-          <label class="field field-chk"><span><b>خروج موتور حفظ شود</b> — لگ اول با خروج واقعی خودِ موتور بسته می‌شود و زوج دم فقط لگ دوم را اضافه می‌کند (بدون بازنویسی خروج). با تنظیم ۱۴۰۵/۱۰/۱۱ روی دادهٔ ۰۶+۰۷ این حالت بیشتر می‌دهد: ۲۰٬۴۳۸٫۵۸$ در برابر ۱۷٬۱۱۲٫۸۳$.</span><input id="scTailKeepExit" type="checkbox" checked></label>
+          <label class="field field-chk"><span data-tip="در هر تقاطع EMA10/EMA20 اگر آخرین معامله در ضرر باشد، معاملهٔ عکس با لات = لات آن معامله + اختلاف زیر باز می‌شود؛ زوج فقط در تقاطع بعدی و تنها وقتی مجموع سود دو لگ مثبت شد بسته می‌شود (بدون استاپ/هدف/زمان)">زوج دم فعال</span><input id="scTailPair" type="checkbox" checked></label>
+          <label class="field"><span data-tip="۰٫۱ ⇒ ۰٫۰۵ + ۰٫۱ = ۰٫۱۵ برای لگ زوج.">اختلاف لات زوج با لات قبلی</span><input id="scTailLotAdd" type="number" min="0.001" max="1" step="0.001" value="0.1"></label>
+          <label class="field field-chk"><span data-tip="لگ اول با خروج واقعی خودِ موتور بسته می‌شود و زوج دم فقط لگ دوم را اضافه می‌کند (بدون بازنویسی خروج). با تنظیم ۱۴۰۵/۱۰/۱۱ روی دادهٔ ۰۶+۰۷ این حالت بیشتر می‌دهد: ۲۰٬۴۳۸٫۵۸$ در برابر ۱۷٬۱۱۲٫۸۳$.">خروج موتور حفظ شود</span><input id="scTailKeepExit" type="checkbox" checked></label>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">مثال: معاملهٔ ۱ فروش با لات ۰٫۰۵ ⇒ در اولین تقاطعِ پس از آن (اگر در ضرر باشد) معاملهٔ ۲ خرید با لات <b>۰٫۰۶۵</b> باز می‌شود (۰٫۰۵ + ۰٫۰۱۵). اگر همین اختلاف را ۰٫۱ بگذاری، لات زوج <b>۰٫۱۵</b> می‌شود. این عدد هیچ ربطی به R:R ندارد؛ فقط جمع لات معاملهٔ قبلی با همین اختلاف است. هر دو لگ فقط با هم و فقط با شرط مجموع مثبت بسته می‌شوند.</div>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">با هر اجرا و با کلیک روی هر ردیف جدول، نمودار تیک همان بازه (ورود تا خروج همان معامله) از تیک‌های ثانیه‌ای خوانده می‌شود — نه کل دیتاست.</div>
           <div class="group-title" style="margin-top:8px">بازهٔ نمایش کندل</div>
           <label class="field"><span>تعداد کندل نمایش</span><select id="scCount"><option value="300">۳۰۰</option><option value="1000" selected>۱۰۰۰</option><option value="3000">۳۰۰۰</option></select></label>
-          <label class="field"><span>موقعیت (۰ ابتدا · ۱۰۰ انتها)</span><input id="scPos" type="range" min="0" max="100" value="100"></label>
+          <label class="field"><span data-tip="۰ = ابتدای داده · ۱۰۰ = انتها.">موقعیت پنجرهٔ نمایش</span><input id="scPos" type="range" min="0" max="100" value="100"></label>
           <div class="row" style="margin-top:10px"><button id="scRun" class="primary" type="button">اجرای موتور و معاملات</button><button id="scDiag" type="button" title="همهٔ کندل‌ها با EMA/فاصله/درهم‌تنیدگی/دلیل ورود یا رد + معامله‌ها را در یک فایل JSON ذخیره می‌کند">دانلود تشخیص (JSON)</button></div>
           <div id="scStatus" class="status">—</div>
           <div id="scSkip"></div>
@@ -213,13 +215,13 @@ body.scalp-mode #status{display:none!important}
           <div id="scBasketCfg">
 
           <div class="group-title" style="margin-top:10px">سبد ثابت — حجم ثابت برای همهٔ لایه‌ها (بدون نردبان)</div>
-          <label class="field field-chk"><span>سبد ثابت فعال (به‌جای نردبان)</span><input id="scBkFixedOn" type="checkbox"></label>
-          <label class="field"><span>حجم ثابت هر لایه (لات)</span><input id="scBkFixedLot" type="number" min="0.01" max="100" step="0.01" value="0.07"></label>
+          <label class="field field-chk"><span data-tip="(به‌جای نردبان)">سبد ثابت فعال</span><input id="scBkFixedOn" type="checkbox"></label>
+          <label class="field"><span data-tip="وقتی «سبد ثابت» فعال است، همهٔ لایه‌ها همین حجم را دارند.">حجم ثابت هر لایه (لات)</span><input id="scBkFixedLot" type="number" min="0.01" max="100" step="0.01" value="0.07"></label>
           <div class="group-title" style="margin-top:10px">سبد پله‌ای افت سود — بستن با افت یک پله از سود</div>
-          <label class="field field-chk"><span>سبد پله‌ای فعال</span><input id="scBkLadOn" type="checkbox"></label>
-          <label class="field"><span>گام پله (دلار · ۰ = خاموش)</span><input id="scBkLadStep" type="number" min="0" step="0.05" value="1"></label>
+          <label class="field field-chk"><span data-tip="با افت یک پله از سودِ سبد، همه بسته شود.">سبد پله‌ای فعال</span><input id="scBkLadOn" type="checkbox"></label>
+          <label class="field"><span data-tip="۰ = خاموش.">گام پله (دلار)</span><input id="scBkLadStep" type="number" min="0" step="0.05" value="1"></label>
           <div class="group-title" style="margin-top:10px">سبد چندلایه</div>
-          <label class="field field-chk"><span>سبد چندلایه فعال (همان اجرای سبدی بالا)</span><input id="scBkOn" type="checkbox" checked></label>
+          <label class="field field-chk"><span data-tip="(همان اجرای سبدی بالا)">سبد چندلایه فعال</span><input id="scBkOn" type="checkbox" checked></label>
           <div class="group-title" style="margin-top:14px">سبد چندلایه — چند ورود در یک روند، خروج گروهی (R33)</div>
           <div class="subtle" style="font-size:11px;line-height:1.9;margin:2px 0 8px;color:#b9c8df">
             فرض: ۱ لات XAU = ۱۰۰ اونس ⇒ سود هر لایه = حرکت قیمت × لات × ۱۰۰.
@@ -227,66 +229,66 @@ body.scalp-mode #status{display:none!important}
             <br>فرمول شیب (راه‌کار ۲): <b>slope(j) = EMA(j) − EMA(j − bars)</b> ·
             بستن وقتی <b>slope × جهتِ سبد ≤ −گارد</b> (شیب صفر بستن نیست).
           </div>
-          <label class="field"><span>نردبان حجم لایه‌ها (لات، با کاما) — آخرین پله تا بی‌نهایت تکرار می‌شود</span><input id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"></label>
-          <div class="field-pair"><span>هر چند کندل یک لایهٔ تازه (بدون پیش‌شرط)</span><input id="scBkAddEvery" type="number" min="1" max="100" step="1" value="2"><span>سقف لایه‌ها — ۰ = بدون سقف</span><input id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="37"></div>
-          <div class="field-pair"><span>نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour">۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope">۲ · تغییر شیب EMA با گارد</option><option value="ema_grad1_flip" selected>۸ · برگشت شیب گرادیان متوسط EMA10</option><option value="ema_grad2_flip">۹ · برگشت شیب گرادیان متوسط EMA20</option><option value="ema_grad1_sign">۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</option><option value="ema_cross">۱۱ · تقاطع EMA10 و EMA20</option><option value="ema1_turn">۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف)</option><option value="ema2_turn">۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف)</option></select><span>قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto" checked></div>
+          <label class="field"><span data-tip="با کاما؛ آخرین پله تا بی‌نهایت تکرار می‌شود.">نردبان حجم لایه‌ها (لات)</span><input id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"></label>
+          <div class="field-pair"><span data-tip="بدون پیش‌شرط؛ فایل خودت ۲ گذاشته.">هر چند کندل یک لایهٔ تازه</span><input id="scBkAddEvery" type="number" min="1" max="100" step="1" value="2"><span data-tip="۰ = بدون سقف؛ فایل خودت ۳۷ گذاشته.">سقف لایه‌ها</span><input id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="37"></div>
+          <div class="field-pair"><span data-tip="برگشت رنگ، گارد/تغییر شیب EMA، تغییر علامت گرادیان، تقاطع یا سقف/کف خط — فقط یکی فعال است.">نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour">۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope">۲ · تغییر شیب EMA با گارد</option><option value="ema_grad1_flip" selected>۸ · برگشت شیب گرادیان متوسط EMA10</option><option value="ema_grad2_flip">۹ · برگشت شیب گرادیان متوسط EMA20</option><option value="ema_grad1_sign">۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</option><option value="ema_cross">۱۱ · تقاطع EMA10 و EMA20</option><option value="ema1_turn">۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف)</option><option value="ema2_turn">۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف)</option></select><span data-tip="وقتی میانگین سود سبد افت کند همه بسته شود.">قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto" checked></div>
           
           
-          <div class="field-pair"><span>منبع شیب</span><select id="scBkSrc"><option value="ema10" selected>EMA10</option><option value="ema20">EMA20</option></select><span>شیب روی چند کندل</span><input id="scBkSlopeBars" type="number" min="1" max="50" step="1" value="1"></div>
-          <label class="field"><span>حد ضرر سبد بر حسب ATR (از ورود لایهٔ اول؛ ۰ = خاموش)</span><input id="scBkSlAtr" type="number" min="0" max="50" step="0.5" value="0"></label>
+          <div class="field-pair"><span data-tip="برای حالت‌های شیب‌محور: شیب کدام خط ملاک باشد.">منبع شیب (EMA10 / EMA20)</span><select id="scBkSrc"><option value="ema10" selected>EMA10</option><option value="ema20">EMA20</option></select><span data-tip="تعداد کندلی که شیب رویش سنجیده می‌شود.">شیب روی چند کندل</span><input id="scBkSlopeBars" type="number" min="1" max="50" step="1" value="1"></div>
+          <label class="field"><span data-tip="از ورود لایهٔ اول حساب می‌شود؛ ۰ = خاموش.">حد ضرر سبد (× ATR)</span><input id="scBkSlAtr" type="number" min="0" max="50" step="0.5" value="0"></label>
           <div class="group-title" style="margin-top:12px">خروج ۱ — آخرین لایه منفی بماند (جدید · با تیک فعال/غیرفعال)</div>
-          <label class="field field-chk"><span>خروج ۱ فعال</span><input id="scBkExit1On" type="checkbox" checked></label>
-          <label class="field"><span>اگر آخرین لایه بعد از این تعداد کندل منفی ماند، همه بسته شود</span><input id="scBkExit1Bars" type="number" min="1" max="50" step="1" value="2"></label>
+          <label class="field field-chk"><span data-tip="اگر آخرین لایه بعد از N کندل منفی ماند همه بسته شود.">خروج ۱ فعال</span><input id="scBkExit1On" type="checkbox" checked></label>
+          <label class="field"><span data-tip="اگر آخرین لایه بعد از این تعداد کندل منفی ماند، همهٔ سبد بسته می‌شود.">کندل‌های منفی برای خروج ۱</span><input id="scBkExit1Bars" type="number" min="1" max="50" step="1" value="2"></label>
           <div class="group-title" style="margin-top:10px">خروج ۲ — گارد شیب (جدید · با تیک فعال/غیرفعال)</div>
-          <label class="field field-chk"><span>خروج ۲ فعال</span><input id="scBkExit2On" type="checkbox"></label>
-          <label class="field field-chk"><span><b>یک سبد در هر پا</b> — بعد از بستن سبد، تا رنگ برنگردد سبد تازه باز نمی‌شود (اندازه‌گیری R52: با این تیک بهترین نتیجهٔ سبد)</span><input id="scBkOneLeg" type="checkbox"></label>
-          <label class="field"><span>گارد شیب ($ در هر کندل · زیر منفی این عدد همه بسته شود)</span><input id="scBkExit2Guard" type="number" min="0" max="100" step="0.05" value="1"></label>
+          <label class="field field-chk"><span data-tip="گارد شیب: اگر شیب سبد زیر آستانهٔ منفی برود همه بسته شود.">خروج ۲ فعال</span><input id="scBkExit2On" type="checkbox"></label>
+          <label class="field field-chk"><span data-tip="بعد از بستن سبد تا برگشت رنگ سبد تازه باز نمی‌شود (R52: با این تیک بهترین نتیجهٔ سبد).">یک سبد در هر پا</span><input id="scBkOneLeg" type="checkbox"></label>
+          <label class="field"><span data-tip="زیر منفیِ این عدد همه بسته می‌شود.">گارد شیب ($ در هر کندل)</span><input id="scBkExit2Guard" type="number" min="0" max="100" step="0.05" value="1"></label>
           </div><!-- /scBasketCfg -->
         </div>
       </div>
       
       <div id="paneTrades" class="tab-pane big">
 
-        <label class="field"><span>فعال‌سازی معامله روی تیک ثانیه‌ای</span><input id="ctEnabled" type="checkbox" style="width:auto"></label>
+        <label class="field"><span data-tip="موتور CFAR/MA روی جریان تیک ثانیه معامله کند؛ خاموش = فقط نمایش.">فعال‌سازی معامله روی تیک ثانیه‌ای</span><input id="ctEnabled" type="checkbox" style="width:auto"></label>
         <div id="ctFields" style="opacity:.45;pointer-events:none">
           
           <div id="ctCfarFields">
-            <div class="field-pair"><span>آستانهٔ شروع معامله ($)</span><input id="ctDiffEntry" type="number" min="0.001" step="0.01" value="0.5"><span>آستانهٔ پایان معامله ($)</span><input id="ctDiffExit" type="number" min="0.001" step="0.01" value="0.25"></div>
+            <div class="field-pair"><span data-tip="($)">آستانهٔ شروع معامله</span><input id="ctDiffEntry" type="number" min="0.001" step="0.01" value="0.5"><span data-tip="($)">آستانهٔ پایان معامله</span><input id="ctDiffExit" type="number" min="0.001" step="0.01" value="0.25"></div>
             
-            <label class="field"><span>شرط‌ها روی |MA − CFAR| (به‌جای قیمت تیک)</span><input id="maSignalOn" type="checkbox" style="width:auto"></label>
-            <label class="field"><span>تعداد تاییدیه (N)</span><input id="ctConfirm" type="number" min="1" step="1" value="1"></label>
+            <label class="field"><span data-tip="(به‌جای قیمت تیک)">شرط‌ها روی |MA − CFAR|</span><input id="maSignalOn" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="(N)">تعداد تاییدیه</span><input id="ctConfirm" type="number" min="1" step="1" value="1"></label>
             <label class="field"><span>معامله عکس روند</span><input id="invertDir" type="checkbox" style="width:auto"></label>
             <div class="group-title" style="margin-top:6px">گرادیان (شیب تیک)</div>
-            <label class="field"><span>تعداد تیک برای گرادیان (G)</span><input id="ctDirN" type="number" min="1" step="1" value="4"></label>
-            <label class="field"><span>استفاده از گرادیان در معامله</span><input id="gradTradeOn" type="checkbox" checked style="width:auto"></label>
+            <label class="field"><span data-tip="(G)">تعداد تیک برای گرادیان</span><input id="ctDirN" type="number" min="1" step="1" value="4"></label>
+            <label class="field"><span data-tip="گرادیان MA به‌عنوان شرط ورود/خروج دخالت کند.">استفاده از گرادیان در معامله</span><input id="gradTradeOn" type="checkbox" checked style="width:auto"></label>
             <div class="group-title" style="margin-top:6px">میانگین متحرک (MA) — شروع معامله</div>
             <label class="field"><span>استفاده از MA در معامله</span><input id="maTradeOn" type="checkbox" style="width:auto"></label>
-            <label class="field"><span>تعداد نقاط MA (N)</span><input id="maN" type="number" min="1" step="1" value="20"></label>
-            <div class="field-pair"><span>آستانهٔ گرادیان MA برای ورود</span><input id="maGradMin" type="number" min="0" step="0.01" value="0"><span>آستانهٔ حداکثر گرادیان MA برای ورود</span><input id="maGradMax" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون سقف"></div>
+            <label class="field"><span data-tip="(N)">تعداد نقاط MA</span><input id="maN" type="number" min="1" step="1" value="20"></label>
+            <div class="field-pair"><span data-tip="حداقل شیب MA که اجازهٔ ورود می‌دهد؛ کمتر از آن بازار بی‌روند حساب می‌شود.">آستانهٔ گرادیان MA برای ورود</span><input id="maGradMin" type="number" min="0" step="0.01" value="0"><span data-tip="بیشتر از این شیب = ورود ممنوع (بازار تند).">حداکثر گرادیان MA برای ورود</span><input id="maGradMax" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون سقف"></div>
             
-            <label class="field"><span>حداکثر اختلاف CFAR با MA برای ورود</span><input id="maCfarMaxDiff" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون سقف"></label>
-            <label class="field field-chk"><input id="maExitGateOn" type="checkbox" style="width:auto"><span>مقدار گرادیان MA اتمام برای ورود</span><input id="maExitGradMin" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون آستانه"></label>
+            <label class="field"><span data-tip="سقف |MA − CFAR| برای ورود؛ بیشتر از آن ورود نکن.">حداکثر اختلاف CFAR با MA</span><input id="maCfarMaxDiff" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون سقف"></label>
+            <label class="field field-chk"><input id="maExitGateOn" type="checkbox" style="width:auto"><span data-tip="حداقل شیب MA2 که شرط ورود را کامل می‌کند.">گرادیان MA اتمام برای ورود</span><input id="maExitGradMin" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون آستانه"></label>
             
-            <label class="field"><span>شرط ورود: هم‌جهت بودن گرادیان MA شروع و MA اتمام</span><input id="maDirAlign" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="هم‌جهت بودن گرادیان MA شروع و MA اتمام">شرط ورود</span><input id="maDirAlign" type="checkbox" style="width:auto"></label>
             <div class="group-title" style="margin-top:12px">بستن معامله</div>
             <div class="group-title" style="margin-top:2px;opacity:.9">میانگین متحرک (MA) — اتمام معامله</div>
             <label class="field"><span>استفاده از MA در معامله</span><input id="maExitOn" type="checkbox" checked style="width:auto"></label>
-            <label class="field"><span>تعداد نقاط MA (N)</span><input id="maExitN" type="number" min="1" step="1" value="20"></label>
-            <label class="field field-chk"><input id="maGradExitOn" type="checkbox" style="width:auto"><span>گرادیان MA برای خروج و بستن معامله</span><input id="maGradExit" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون این خروج"></label>
+            <label class="field"><span data-tip="(N)">تعداد نقاط MA</span><input id="maExitN" type="number" min="1" step="1" value="20"></label>
+            <label class="field field-chk"><input id="maGradExitOn" type="checkbox" style="width:auto"><span data-tip="با رسیدن شیب MA به این آستانه معامله بسته می‌شود.">گرادیان MA برای خروج</span><input id="maGradExit" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون این خروج"></label>
             
-            <label class="field"><span>تعداد نقاط گرادیان‌گیری MA اتمام</span><input id="maExitGradN" type="number" min="1" step="1" value="" placeholder="خالی = رفتار قبلی"></label>
+            <label class="field"><span data-tip="پنجرهٔ گرادیان MA2؛ کوچک‌تر = حساس‌تر.">تعداد نقاط گرادیان MA اتمام</span><input id="maExitGradN" type="number" min="1" step="1" value="" placeholder="خالی = رفتار قبلی"></label>
             <div class="field-pair field-gate"><input id="ma2CfarOn" type="checkbox" style="width:auto"><span>حداقل |CFAR − MA2|</span><input id="ma2CfarMin" type="number" min="0" step="0.01" value="" placeholder="خالی"><span>حداکثر |CFAR − MA2|</span><input id="ma2CfarMax" type="number" min="0" step="0.01" value="" placeholder="خالی"></div>
             <div class="group-title" style="margin-top:12px">گرادیان‌های خلاف هم (فقط ورود)</div>
-            <label class="field"><span>فقط ورود وقتی گرادیان MA شروع و MA اتمام خلاف هم‌اند</span><input id="maDirOppose" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="فقط وقتی شیب MA شروع و MA اتمام خلاف هم باشند وارد شو.">خلافِ گرادیان MA اتمام</span><input id="maDirOppose" type="checkbox" style="width:auto"></label>
             
           </div>
 <div class="group"><div class="group-title">۵ · تبدیل به دلار حساب (نیازمند مشخصات قرارداد)</div>
         <label class="field"><span>لات</span><input id="lot" type="number" min="0.001" step="0.01" value="0.01"></label>
-        <label class="field"><span>ارزش هر ۱ دلار حرکت / لات</span><input id="contractValue" type="number" min="0.01" step="1" value="100"></label>
+        <label class="field"><span data-tip="برای تبدیل سود به دلار: ارزش هر ۱ واحد قیمت برای ۱ لات (XAU ≈ ۱۰۰).">ارزش هر ۱ دلار حرکت / لات</span><input id="contractValue" type="number" min="0.01" step="1" value="100"></label>
         <label class="field"><span>کمیسیون round-turn / لات</span><input id="commission" type="number" min="0" step="0.1" value="0"></label>
       </div>
             </div>
-        <label class="field"><span>تیک نمایش: اعداد هاور و گرادیان‌ها با تنظیمات این تب</span><input id="tickShow" type="checkbox" style="width:auto"></label>
+        <label class="field"><span data-tip="اعداد هاور و گرادیان‌ها با تنظیمات این تب">تیک نمایش</span><input id="tickShow" type="checkbox" style="width:auto"></label>
       </div>
 <div id="paneSpike" class="tab-pane big">
         <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">این موتور غیرفعال است. ستینگ‌های MA و گرادیان آن به تب «موتور اسکالپ» منتقل شد و نمودار تیک از همان تب خوانده می‌شود.</div>
@@ -298,81 +300,81 @@ body.scalp-mode #status{display:none!important}
         <div id="ctFieldsSm" style="opacity:.45;pointer-events:none">
           
           <div id="ctCfarFieldsSm">
-            <div class="field-pair"><span>آستانهٔ شروع معامله ($) (هم‌جهت)</span><input id="ctDiffEntrySm" type="number" min="0.001" step="0.01" value="0.5"><span>آستانهٔ پایان معامله ($) (هم‌جهت)</span><input id="ctDiffExitSm" type="number" min="0.001" step="0.01" value="0.25"></div>
+            <div class="field-pair"><span data-tip="($) (هم‌جهت)">آستانهٔ شروع معامله</span><input id="ctDiffEntrySm" type="number" min="0.001" step="0.01" value="0.5"><span data-tip="($) (هم‌جهت)">آستانهٔ پایان معامله</span><input id="ctDiffExitSm" type="number" min="0.001" step="0.01" value="0.25"></div>
             
-            <label class="field"><span>شرط‌ها روی |MA − CFAR| (به‌جای قیمت تیک) (هم‌جهت)</span><input id="maSignalOnSm" type="checkbox" style="width:auto"></label>
-            <label class="field"><span>تعداد تاییدیه (N) (هم‌جهت)</span><input id="ctConfirmSm" type="number" min="1" step="1" value="1"></label>
-            <label class="field"><span>معامله عکس روند (هم‌جهت)</span><input id="invertDirSm" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="(به‌جای قیمت تیک) (هم‌جهت)">شرط‌ها روی |MA − CFAR|</span><input id="maSignalOnSm" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="(N) (هم‌جهت)">تعداد تاییدیه</span><input id="ctConfirmSm" type="number" min="1" step="1" value="1"></label>
+            <label class="field"><span data-tip="(هم‌جهت)">معامله عکس روند</span><input id="invertDirSm" type="checkbox" style="width:auto"></label>
             <div class="group-title" style="margin-top:6px">گرادیان (شیب تیک) (هم‌جهت)</div>
-            <label class="field"><span>تعداد تیک برای گرادیان (G) (هم‌جهت)</span><input id="ctDirNSm" type="number" min="1" step="1" value="4"></label>
-            <label class="field"><span>استفاده از گرادیان در معامله (هم‌جهت)</span><input id="gradTradeOnSm" type="checkbox" checked style="width:auto"></label>
+            <label class="field"><span data-tip="(G) (هم‌جهت)">تعداد تیک برای گرادیان</span><input id="ctDirNSm" type="number" min="1" step="1" value="4"></label>
+            <label class="field"><span data-tip="(هم‌جهت)">استفاده از گرادیان در معامله</span><input id="gradTradeOnSm" type="checkbox" checked style="width:auto"></label>
             <div class="group-title" style="margin-top:6px">میانگین متحرک (MA) — شروع معامله (هم‌جهت)</div>
-            <label class="field"><span>استفاده از MA در معامله (هم‌جهت)</span><input id="maTradeOnSm" type="checkbox" style="width:auto"></label>
-            <label class="field"><span>تعداد نقاط MA (N) (هم‌جهت)</span><input id="maNSm" type="number" min="1" step="1" value="20"></label>
-            <div class="field-pair"><span>آستانهٔ گرادیان MA برای ورود (هم‌جهت)</span><input id="maGradMinSm" type="number" min="0" step="0.01" value="0"><span>آستانهٔ حداکثر گرادیان MA برای ورود (هم‌جهت)</span><input id="maGradMaxSm" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون سقف"></div>
+            <label class="field"><span data-tip="(هم‌جهت)">استفاده از MA در معامله</span><input id="maTradeOnSm" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="(N) (هم‌جهت)">تعداد نقاط MA</span><input id="maNSm" type="number" min="1" step="1" value="20"></label>
+            <div class="field-pair"><span data-tip="(هم‌جهت)">آستانهٔ گرادیان MA برای ورود</span><input id="maGradMinSm" type="number" min="0" step="0.01" value="0"><span data-tip="(هم‌جهت)">آستانهٔ حداکثر گرادیان MA برای ورود</span><input id="maGradMaxSm" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون سقف"></div>
             
-            <label class="field"><span>حداکثر اختلاف CFAR با MA برای ورود (هم‌جهت)</span><input id="maCfarMaxDiffSm" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون سقف"></label>
-            <label class="field field-chk"><input id="maExitGateOnSm" type="checkbox" style="width:auto"><span>مقدار گرادیان MA اتمام برای ورود (هم‌جهت)</span><input id="maExitGradMinSm" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون آستانه"></label>
+            <label class="field"><span data-tip="(هم‌جهت)">حداکثر اختلاف CFAR با MA برای ورود</span><input id="maCfarMaxDiffSm" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون سقف"></label>
+            <label class="field field-chk"><input id="maExitGateOnSm" type="checkbox" style="width:auto"><span data-tip="(هم‌جهت)">مقدار گرادیان MA اتمام برای ورود</span><input id="maExitGradMinSm" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون آستانه"></label>
             
-            <label class="field"><span>شرط ورود: هم‌جهت بودن گرادیان MA شروع و MA اتمام (هم‌جهت)</span><input id="maDirAlignSm" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="هم‌جهت بودن گرادیان MA شروع و MA اتمام (هم‌جهت)">شرط ورود</span><input id="maDirAlignSm" type="checkbox" style="width:auto"></label>
             <div class="group-title" style="margin-top:12px">بستن معامله (هم‌جهت)</div>
             <div class="group-title" style="margin-top:2px;opacity:.9">میانگین متحرک (MA) — اتمام معامله (هم‌جهت)</div>
-            <label class="field"><span>استفاده از MA در معامله (هم‌جهت)</span><input id="maExitOnSm" type="checkbox" checked style="width:auto"></label>
-            <label class="field"><span>تعداد نقاط MA (N) (هم‌جهت)</span><input id="maExitNSm" type="number" min="1" step="1" value="20"></label>
-            <label class="field field-chk"><input id="maGradExitOnSm" type="checkbox" style="width:auto"><span>گرادیان MA برای خروج و بستن معامله (هم‌جهت)</span><input id="maGradExitSm" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون این خروج"></label>
+            <label class="field"><span data-tip="(هم‌جهت)">استفاده از MA در معامله</span><input id="maExitOnSm" type="checkbox" checked style="width:auto"></label>
+            <label class="field"><span data-tip="(N) (هم‌جهت)">تعداد نقاط MA</span><input id="maExitNSm" type="number" min="1" step="1" value="20"></label>
+            <label class="field field-chk"><input id="maGradExitOnSm" type="checkbox" style="width:auto"><span data-tip="(هم‌جهت)">گرادیان MA برای خروج و بستن معامله</span><input id="maGradExitSm" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون این خروج"></label>
             
-            <label class="field"><span>تعداد نقاط گرادیان‌گیری MA اتمام (هم‌جهت)</span><input id="maExitGradNSm" type="number" min="1" step="1" value="" placeholder="خالی = رفتار قبلی"></label>
+            <label class="field"><span data-tip="(هم‌جهت)">تعداد نقاط گرادیان‌گیری MA اتمام</span><input id="maExitGradNSm" type="number" min="1" step="1" value="" placeholder="خالی = رفتار قبلی"></label>
             <div class="field-pair field-gate"><input id="ma2CfarOnSm" type="checkbox" style="width:auto"><span>حداقل |CFAR − MA2|</span><input id="ma2CfarMinSm" type="number" min="0" step="0.01" value="" placeholder="خالی"><span>حداکثر |CFAR − MA2|</span><input id="ma2CfarMaxSm" type="number" min="0" step="0.01" value="" placeholder="خالی"></div>
             <div class="group-title" style="margin-top:12px">گرادیان‌های خلاف هم (فقط ورود) (هم‌جهت)</div>
-            <label class="field"><span>فقط ورود وقتی گرادیان MA شروع و MA اتمام خلاف هم‌اند (هم‌جهت)</span><input id="maDirOpposeSm" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="(هم‌جهت)">فقط ورود وقتی گرادیان MA شروع و MA اتمام خلاف هم‌اند</span><input id="maDirOpposeSm" type="checkbox" style="width:auto"></label>
             
           </div>
 <div class="group"><div class="group-title">۵ · تبدیل به دلار حساب (نیازمند مشخصات قرارداد) (هم‌جهت)</div>
-        <label class="field"><span>لات (هم‌جهت)</span><input id="lotSm" type="number" min="0.001" step="0.01" value="0.01"></label>
-        <label class="field"><span>ارزش هر ۱ دلار حرکت / لات (هم‌جهت)</span><input id="contractValueSm" type="number" min="0.01" step="1" value="100"></label>
-        <label class="field"><span>کمیسیون round-turn / لات (هم‌جهت)</span><input id="commissionSm" type="number" min="0" step="0.1" value="0"></label>
+        <label class="field"><span data-tip="(هم‌جهت)">لات</span><input id="lotSm" type="number" min="0.001" step="0.01" value="0.01"></label>
+        <label class="field"><span data-tip="(هم‌جهت)">ارزش هر ۱ دلار حرکت / لات</span><input id="contractValueSm" type="number" min="0.01" step="1" value="100"></label>
+        <label class="field"><span data-tip="(هم‌جهت)">کمیسیون round-turn / لات</span><input id="commissionSm" type="number" min="0" step="0.1" value="0"></label>
       </div>
             </div>
-        <label class="field"><span>تیک نمایش: اعداد هاور و گرادیان‌ها با تنظیمات این تب</span><input id="sameShow" type="checkbox"  style="width:auto"></label>
+        <label class="field"><span data-tip="اعداد هاور و گرادیان‌ها با تنظیمات این تب">تیک نمایش</span><input id="sameShow" type="checkbox"  style="width:auto"></label>
       </div>
 <div id="paneSpeed" class="tab-pane big">
         <label class="field"><span>فعال‌سازی معاملات سرعتی</span><input id="ctEnabledSp" type="checkbox" style="width:auto"></label>
         <div id="ctFieldsSp" style="opacity:.45;pointer-events:none">
           <div id="ctCfarFieldsSp">
-            <div class="field-pair"><span>آستانهٔ شروع معامله ($) (سرعتی)</span><input id="ctDiffEntrySp" type="number" min="0.001" step="0.01" value="0.5"><span>آستانهٔ پایان معامله ($) (سرعتی)</span><input id="ctDiffExitSp" type="number" min="0.001" step="0.01" value="0.25"></div>
+            <div class="field-pair"><span data-tip="($) (سرعتی)">آستانهٔ شروع معامله</span><input id="ctDiffEntrySp" type="number" min="0.001" step="0.01" value="0.5"><span data-tip="($) (سرعتی)">آستانهٔ پایان معامله</span><input id="ctDiffExitSp" type="number" min="0.001" step="0.01" value="0.25"></div>
             
-            <label class="field"><span>شرط‌ها روی |MA − CFAR| (به‌جای قیمت تیک) (سرعتی)</span><input id="maSignalOnSp" type="checkbox" style="width:auto"></label>
-            <label class="field"><span>تعداد تاییدیه (N) (سرعتی)</span><input id="ctConfirmSp" type="number" min="1" step="1" value="1"></label>
+            <label class="field"><span data-tip="(به‌جای قیمت تیک) (سرعتی)">شرط‌ها روی |MA − CFAR|</span><input id="maSignalOnSp" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="(N) (سرعتی)">تعداد تاییدیه</span><input id="ctConfirmSp" type="number" min="1" step="1" value="1"></label>
             <label class="field"><span>معامله عکس روند سرعتی</span><input id="invertDirSp" type="checkbox" style="width:auto"></label>
             <div class="group-title" style="margin-top:6px">گرادیان (شیب تیک) (سرعتی)</div>
-            <label class="field"><span>تعداد تیک برای گرادیان (G) (سرعتی)</span><input id="ctDirNSp" type="number" min="1" step="1" value="4"></label>
-            <label class="field"><span>استفاده از گرادیان در معامله (سرعتی)</span><input id="gradTradeOnSp" type="checkbox" checked style="width:auto"></label>
+            <label class="field"><span data-tip="(G) (سرعتی)">تعداد تیک برای گرادیان</span><input id="ctDirNSp" type="number" min="1" step="1" value="4"></label>
+            <label class="field"><span data-tip="(سرعتی)">استفاده از گرادیان در معامله</span><input id="gradTradeOnSp" type="checkbox" checked style="width:auto"></label>
             <div class="group-title" style="margin-top:6px">میانگین متحرک (MA) — شروع معامله (سرعتی)</div>
-            <label class="field"><span>استفاده از MA در معامله (سرعتی)</span><input id="maTradeOnSp" type="checkbox" style="width:auto"></label>
-            <label class="field"><span>تعداد نقاط MA (N) (سرعتی)</span><input id="maNSp" type="number" min="1" step="1" value="20"></label>
-            <div class="field-pair"><span>آستانهٔ گرادیان MA برای ورود (سرعتی)</span><input id="maGradMinSp" type="number" min="0" step="0.01" value="0"><span>آستانهٔ حداکثر گرادیان MA برای ورود (سرعتی)</span><input id="maGradMaxSp" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون سقف"></div>
+            <label class="field"><span data-tip="(سرعتی)">استفاده از MA در معامله</span><input id="maTradeOnSp" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="(N) (سرعتی)">تعداد نقاط MA</span><input id="maNSp" type="number" min="1" step="1" value="20"></label>
+            <div class="field-pair"><span data-tip="(سرعتی)">آستانهٔ گرادیان MA برای ورود</span><input id="maGradMinSp" type="number" min="0" step="0.01" value="0"><span data-tip="(سرعتی)">آستانهٔ حداکثر گرادیان MA برای ورود</span><input id="maGradMaxSp" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون سقف"></div>
             
-            <label class="field"><span>حداکثر اختلاف CFAR با MA برای ورود (سرعتی)</span><input id="maCfarMaxDiffSp" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون سقف"></label>
-            <label class="field field-chk"><input id="maExitGateOnSp" type="checkbox" style="width:auto"><span>مقدار گرادیان MA اتمام برای ورود (سرعتی)</span><input id="maExitGradMinSp" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون آستانه"></label>
+            <label class="field"><span data-tip="(سرعتی)">حداکثر اختلاف CFAR با MA برای ورود</span><input id="maCfarMaxDiffSp" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون سقف"></label>
+            <label class="field field-chk"><input id="maExitGateOnSp" type="checkbox" style="width:auto"><span data-tip="(سرعتی)">مقدار گرادیان MA اتمام برای ورود</span><input id="maExitGradMinSp" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون آستانه"></label>
             
-            <label class="field"><span>شرط ورود: هم‌جهت بودن گرادیان MA شروع و MA اتمام (سرعتی)</span><input id="maDirAlignSp" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="هم‌جهت بودن گرادیان MA شروع و MA اتمام (سرعتی)">شرط ورود</span><input id="maDirAlignSp" type="checkbox" style="width:auto"></label>
             <div class="group-title" style="margin-top:12px">بستن معامله (سرعتی)</div>
             <div class="group-title" style="margin-top:2px;opacity:.9">میانگین متحرک (MA) — اتمام معامله (سرعتی)</div>
-            <label class="field"><span>استفاده از MA در معامله (سرعتی)</span><input id="maExitOnSp" type="checkbox" checked style="width:auto"></label>
-            <label class="field"><span>تعداد نقاط MA (N) (سرعتی)</span><input id="maExitNSp" type="number" min="1" step="1" value="20"></label>
-            <label class="field field-chk"><input id="maGradExitOnSp" type="checkbox" style="width:auto"><span>گرادیان MA برای خروج و بستن معامله (سرعتی)</span><input id="maGradExitSp" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون این خروج"></label>
+            <label class="field"><span data-tip="(سرعتی)">استفاده از MA در معامله</span><input id="maExitOnSp" type="checkbox" checked style="width:auto"></label>
+            <label class="field"><span data-tip="(N) (سرعتی)">تعداد نقاط MA</span><input id="maExitNSp" type="number" min="1" step="1" value="20"></label>
+            <label class="field field-chk"><input id="maGradExitOnSp" type="checkbox" style="width:auto"><span data-tip="(سرعتی)">گرادیان MA برای خروج و بستن معامله</span><input id="maGradExitSp" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون این خروج"></label>
             
-            <label class="field"><span>تعداد نقاط گرادیان‌گیری MA اتمام (سرعتی)</span><input id="maExitGradNSp" type="number" min="1" step="1" value="" placeholder="خالی = رفتار قبلی"></label>
+            <label class="field"><span data-tip="(سرعتی)">تعداد نقاط گرادیان‌گیری MA اتمام</span><input id="maExitGradNSp" type="number" min="1" step="1" value="" placeholder="خالی = رفتار قبلی"></label>
             <div class="field-pair field-gate"><input id="ma2CfarOnSp" type="checkbox" style="width:auto"><span>حداقل |CFAR − MA2|</span><input id="ma2CfarMinSp" type="number" min="0" step="0.01" value="" placeholder="خالی"><span>حداکثر |CFAR − MA2|</span><input id="ma2CfarMaxSp" type="number" min="0" step="0.01" value="" placeholder="خالی"></div>
             
           </div>
           <div class="group"><div class="group-title">۵ · تبدیل به دلار حساب (نیازمند مشخصات قرارداد) (سرعتی)</div>
-            <label class="field"><span>لات (سرعتی)</span><input id="lotSp" type="number" min="0.001" step="0.01" value="0.01"></label>
-            <label class="field"><span>ارزش هر ۱ دلار حرکت / لات (سرعتی)</span><input id="contractValueSp" type="number" min="0.01" step="1" value="100"></label>
-            <label class="field"><span>کمیسیون round-turn / لات (سرعتی)</span><input id="commissionSp" type="number" min="0" step="0.1" value="0"></label>
+            <label class="field"><span data-tip="(سرعتی)">لات</span><input id="lotSp" type="number" min="0.001" step="0.01" value="0.01"></label>
+            <label class="field"><span data-tip="(سرعتی)">ارزش هر ۱ دلار حرکت / لات</span><input id="contractValueSp" type="number" min="0.01" step="1" value="100"></label>
+            <label class="field"><span data-tip="(سرعتی)">کمیسیون round-turn / لات</span><input id="commissionSp" type="number" min="0" step="0.1" value="0"></label>
           </div>
         </div>
-        <label class="field"><span>تیک نمایش: اعداد هاور و گرادیان‌ها با تنظیمات این تب (سرعتی)</span><input id="speedShow" type="checkbox" style="width:auto"></label>
+        <label class="field"><span data-tip="اعداد هاور و گرادیان‌ها با تنظیمات این تب (سرعتی)">تیک نمایش</span><input id="speedShow" type="checkbox" style="width:auto"></label>
       </div>
       <div id="paneCr" class="tab-pane big">
         <div class="group" style="border-top:1px solid var(--line);padding-top:10px;margin-top:12px">
@@ -380,61 +382,61 @@ body.scalp-mode #status{display:none!important}
           <div id="ctFieldsCr" style="opacity:.45;pointer-events:none">
             <div class="group-title">تقاطع MA1 و MA2 — ورود و خروج</div>
             
-            <label class="field"><span>پنجرهٔ MA1 (تعداد تیک)</span><input id="maNCr" type="number" min="2" step="1" value="20"></label>
-            <label class="field"><span>پنجرهٔ MA2 (تعداد تیک)</span><input id="maExitNCr" type="number" min="2" step="1" value="" placeholder="خالی = همان MA1"></label>
-            <label class="field"><span>تعداد تیک برای گرادیان MA1 (G)</span><input id="ctDirNCr" type="number" min="1" step="1" value="4"></label>
-            <label class="field"><span>تعداد نقاط گرادیان‌گیری MA2</span><input id="maExitGradNCr" type="number" min="1" step="1" value="" placeholder="خالی = رفتار قبلی"></label>
+            <label class="field"><span data-tip="(تعداد تیک)">پنجرهٔ MA1</span><input id="maNCr" type="number" min="2" step="1" value="20"></label>
+            <label class="field"><span data-tip="(تعداد تیک)">پنجرهٔ MA2</span><input id="maExitNCr" type="number" min="2" step="1" value="" placeholder="خالی = همان MA1"></label>
+            <label class="field"><span data-tip="(G)">تعداد تیک برای گرادیان MA1</span><input id="ctDirNCr" type="number" min="1" step="1" value="4"></label>
+            <label class="field"><span data-tip="پنجرهٔ گرادیان MA2؛ کوچک‌تر = حساس‌تر.">تعداد نقاط گرادیان‌گیری MA2</span><input id="maExitGradNCr" type="number" min="1" step="1" value="" placeholder="خالی = رفتار قبلی"></label>
             <div class="group-title" style="margin-top:6px">شرط ورود — عدم تقاطع MA3 (دو جفت)</div>
-            <label class="field"><span>بازهٔ MA3 (تعداد تیک)</span><input id="ma3N" type="number" min="2" step="1" value="20"></label>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label class="field field-chk"><input id="noCrEntryOnCr" type="checkbox"><span>جفت ۱ — لحظهٔ شرط ورود (سیگنال)</span></label><label class="field"><span>MA3 و MA2 حداکثر تا (تیک ثانیه)</span><input id="noCrEntryP32Cr" type="number" min="1" step="1" value="5"></label><label class="field"><span>MA3 و MA1 حداکثر تا (تیک ثانیه)</span><input id="noCrEntryQ31Cr" type="number" min="1" step="1" value="5"></label></div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label class="field field-chk"><input id="noCrStartOnCr" type="checkbox"><span>جفت ۲ — قبل از شروع معامله (نقطهٔ باز شدن)</span></label><label class="field"><span>MA3 و MA2 حداکثر تا (تیک ثانیه)</span><input id="noCrStartP32Cr" type="number" min="1" step="1" value="5"></label><label class="field"><span>MA3 و MA1 حداکثر تا (تیک ثانیه)</span><input id="noCrStartQ31Cr" type="number" min="1" step="1" value="5"></label></div>
+            <label class="field"><span data-tip="(تعداد تیک)">بازهٔ MA3</span><input id="ma3N" type="number" min="2" step="1" value="20"></label>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label class="field field-chk"><input id="noCrEntryOnCr" type="checkbox"><span>جفت ۱ — لحظهٔ شرط ورود (سیگنال)</span></label><label class="field"><span data-tip="(تیک ثانیه)">MA3 و MA2 حداکثر تا</span><input id="noCrEntryP32Cr" type="number" min="1" step="1" value="5"></label><label class="field"><span data-tip="(تیک ثانیه)">MA3 و MA1 حداکثر تا</span><input id="noCrEntryQ31Cr" type="number" min="1" step="1" value="5"></label></div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label class="field field-chk"><input id="noCrStartOnCr" type="checkbox"><span>جفت ۲ — قبل از شروع معامله (نقطهٔ باز شدن)</span></label><label class="field"><span data-tip="(تیک ثانیه)">MA3 و MA2 حداکثر تا</span><input id="noCrStartP32Cr" type="number" min="1" step="1" value="5"></label><label class="field"><span data-tip="(تیک ثانیه)">MA3 و MA1 حداکثر تا</span><input id="noCrStartQ31Cr" type="number" min="1" step="1" value="5"></label></div>
             
             <div class="group-title" style="margin-top:6px">جمع متوسط گرادیان MA1 (r نقطه)</div>
             <label class="field field-chk"><input id="gradSumOnCr" type="checkbox"><span>شرط ورود به معامله</span></label>
             <label class="field"><span>تعداد نقاط میانگیری</span><input id="gradAvgN" type="number" min="1" step="1" value="50"></label>
             <label class="field"><span>تعداد نقاط جمع r</span><input id="gradSumN" type="number" min="1" step="1" value="20"></label>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label class="field"><span>آستانهٔ |جمع متوسط گرادیان| (شروع معامله)</span><input id="gradSumMin" type="number" min="0" step="any" value="" placeholder="خاموش"></label><label class="field field-chk"><input id="gradSumAccOnCr" type="checkbox" style="width:auto"><span>جمع شونده</span></label></div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label class="field"><span data-tip="(شروع معامله)">آستانهٔ |جمع متوسط گرادیان|</span><input id="gradSumMin" type="number" min="0" step="any" value="" placeholder="خاموش"></label><label class="field field-chk"><input id="gradSumAccOnCr" type="checkbox" style="width:auto"><span>جمع شونده</span></label></div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label class="field"><span>t نقطه</span><input id="gradSumDelayN" type="number" min="1" step="1" value="" placeholder="خاموش"></label><label class="field"><span>y درصد رشد</span><input id="gradSumDelayPct" type="number" min="0" step="any" value="" placeholder="خاموش"></label></div>
             <div class="group-title" style="margin-top:6px">شروع معامله با تغییر جهت MA1</div>
             <label class="field field-chk"><input id="maFlipEntryCr" type="checkbox"><span>شروع معاملات روی تغییر جهت MA1</span></label>
             
             <div class="group-title" style="margin-top:6px">فیلترهای ورود</div>
-            <label class="field field-chk"><input id="xGradMinOnCr" type="checkbox"><span>حداقل گرادیان MA1 برای ورود</span><input id="xGradMinCr" type="number" min="0" step="0.01" value="" placeholder="خالی"></label>
-            <label class="field field-chk"><input id="xGradMaxOnCr" type="checkbox"><span>حداکثر گرادیان MA1 برای ورود</span><input id="xGradMaxCr" type="number" min="0" step="0.01" value="" placeholder="خالی"></label>
-            <label class="field field-chk"><input id="xGrad2OnCr" type="checkbox"><span>حداقل گرادیان MA2 برای ورود</span><input id="xGrad2Cr" type="number" min="0" step="0.01" value="" placeholder="خالی"></label>
-            <label class="field"><span>فقط ورود وقتی گرادیان MA شروع و MA اتمام خلاف هم‌اند</span><input id="maDirOpposeCr" type="checkbox" style="width:auto"></label>
-            <label class="field"><span>شرط ورود: هم‌جهت بودن گرادیان MA شروع و MA اتمام</span><input id="maDirAlignCr" type="checkbox" style="width:auto"></label>
+            <label class="field field-chk"><input id="xGradMinOnCr" type="checkbox"><span data-tip="شیب MA1 باید از این بیشتر باشد تا ورود مجاز شود.">حداقل گرادیان MA1 برای ورود</span><input id="xGradMinCr" type="number" min="0" step="0.01" value="" placeholder="خالی"></label>
+            <label class="field field-chk"><input id="xGradMaxOnCr" type="checkbox"><span data-tip="شیب MA1 بیشتر از این = بازار تند و ورود ممنوع.">حداکثر گرادیان MA1 برای ورود</span><input id="xGradMaxCr" type="number" min="0" step="0.01" value="" placeholder="خالی"></label>
+            <label class="field field-chk"><input id="xGrad2OnCr" type="checkbox"><span data-tip="شیب MA2 باید از این بیشتر باشد تا ورود مجاز شود.">حداقل گرادیان MA2 برای ورود</span><input id="xGrad2Cr" type="number" min="0" step="0.01" value="" placeholder="خالی"></label>
+            <label class="field"><span data-tip="فقط وقتی شیب MA1 و MA2 خلاف هم باشند وارد شو.">خلافِ گرادیان MA2</span><input id="maDirOpposeCr" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="هم‌جهت بودن گرادیان MA شروع و MA اتمام">شرط ورود</span><input id="maDirAlignCr" type="checkbox" style="width:auto"></label>
             <div class="group-title" style="margin-top:6px">حداقل اختلاف |MA2 − MA1|</div>
-            <label class="field"><span>حداقل میزان اختلاف |ma2-ma1|</span><input id="maDiffMinCr" type="number" min="0" step="0.01" value="" placeholder="خالی = ورود بلافاصله پس از تقاطع"></label>
-            <label class="field"><span>حداقل میزان اختلاف |ma2-ma1| برای اتمام</span><input id="maDiffExitMinCr" type="number" min="0" step="0.01" value="" placeholder="خالی = خروج فقط با تقاطع"></label>
+            <label class="field"><span data-tip="کف |MA2 − MA1| برای ورود.">حداقل اختلاف MA1 و MA2</span><input id="maDiffMinCr" type="number" min="0" step="0.01" value="" placeholder="خالی = ورود بلافاصله پس از تقاطع"></label>
+            <label class="field"><span data-tip="کف |MA2 − MA1| برای بستن معامله.">حداقل اختلاف برای اتمام</span><input id="maDiffExitMinCr" type="number" min="0" step="0.01" value="" placeholder="خالی = خروج فقط با تقاطع"></label>
             <div class="group-title" style="margin-top:6px">پایان معامله با گرادیان MA1</div>
-            <label class="field"><span>تغییر جهت گرادیان MA1 بعد از N نقطه</span><input id="maFlipNCr" type="number" min="1" step="1" value="" placeholder="خالی = بدون این خروج"></label>
-            <label class="field field-chk"><input id="maFlipReOnCr" type="checkbox" style="width:auto"> <span>شروع دوباره بعد از m نقطه</span><input id="maFlipReMCr" type="number" min="1" step="1" value="" placeholder="m"></label>
+            <label class="field"><span data-tip="تغییر جهت گرادیان MA1 بعد از N نقطه.">چرخش گرادیان MA1</span><input id="maFlipNCr" type="number" min="1" step="1" value="" placeholder="خالی = بدون این خروج"></label>
+            <label class="field field-chk"><input id="maFlipReOnCr" type="checkbox" style="width:auto"> <span data-tip="بعد از m نقطه شرط چرخش از نو سنجیده می‌شود.">شروع دوباره پس از m نقطه</span><input id="maFlipReMCr" type="number" min="1" step="1" value="" placeholder="m"></label>
             <div class="group-title" style="margin-top:6px">پایان معامله با تقاطع MA3 و MA1</div>
-            <label class="field field-chk"><input id="ma3Ma1ExitOnCr" type="checkbox" style="width:auto"> <span>تقاطع MA3 با MA1 = نقطهٔ خروج</span><input id="ma3Ma1ExitKCr" type="number" min="1" step="1" value="" placeholder="تعداد k"></label>
+            <label class="field field-chk"><input id="ma3Ma1ExitOnCr" type="checkbox" style="width:auto"> <span data-tip="تقاطع MA3 و MA1 = نقطهٔ خروج.">تقاطع MA3 با MA1</span><input id="ma3Ma1ExitKCr" type="number" min="1" step="1" value="" placeholder="تعداد k"></label>
             
             <div class="group-title" style="margin-top:6px">معامله فرزند</div>
             <label class="field field-chk"><input type="checkbox" id="childOnCr" style="width:auto"> <span>فعال‌سازی معامله فرزند</span></label>
-            <label class="field"><span>تعداد نقطه (تیک) بعد از شروع معامله</span><input id="childTicksCr" type="number" min="1" step="1" value="" placeholder="خالی = غیرفعال"></label>
-            <label class="field"><span>سود (دلار)</span><input id="childProfitCr" type="number" min="0" step="0.01" value="" placeholder="خالی = غیرفعال"></label>
+            <label class="field"><span data-tip="(تیک) بعد از شروع معامله">تعداد نقطه</span><input id="childTicksCr" type="number" min="1" step="1" value="" placeholder="خالی = غیرفعال"></label>
+            <label class="field"><span data-tip="(دلار)">سود</span><input id="childProfitCr" type="number" min="0" step="0.01" value="" placeholder="خالی = غیرفعال"></label>
             <label class="field field-chk"><input type="checkbox" id="childShowCr" checked style="width:auto"> <span>نمایش معاملات دوم روی نمودار تیک (شروع تا پایان)</span></label>
             
             <div class="group-title" style="margin-top:6px">پارامترهای غیرفعال در حالت کراس</div>
             <div style="opacity:.5">
-              <div class="field-pair"><span>آستانهٔ شروع معامله ($)</span><input id="ctDiffEntryCr" type="number" value="0.5" disabled><span>آستانهٔ پایان معامله ($)</span><input id="ctDiffExitCr" type="number" value="0.25" disabled></div>
-              <label class="field"><span>شرط‌ها روی |MA − CFAR| (به‌جای قیمت تیک)</span><input id="maSignalOnCr" type="checkbox" disabled style="width:auto"></label>
-              <label class="field"><span>تعداد تاییدیه (N)</span><input id="ctConfirmCr" type="number" value="1" disabled></label>
+              <div class="field-pair"><span data-tip="($)">آستانهٔ شروع معامله</span><input id="ctDiffEntryCr" type="number" value="0.5" disabled><span data-tip="($)">آستانهٔ پایان معامله</span><input id="ctDiffExitCr" type="number" value="0.25" disabled></div>
+              <label class="field"><span data-tip="(به‌جای قیمت تیک)">شرط‌ها روی |MA − CFAR|</span><input id="maSignalOnCr" type="checkbox" disabled style="width:auto"></label>
+              <label class="field"><span data-tip="(N)">تعداد تاییدیه</span><input id="ctConfirmCr" type="number" value="1" disabled></label>
               <label class="field"><span>معامله عکس روند</span><input id="invertDirCr" type="checkbox" disabled style="width:auto"></label>
-              <label class="field"><span>استفاده از گرادیان در معامله</span><input id="gradTradeOnCr" type="checkbox" checked disabled style="width:auto"></label>
+              <label class="field"><span data-tip="گرادیان MA در ورود و خروج این موتور دخالت کند.">استفاده از گرادیان در معامله</span><input id="gradTradeOnCr" type="checkbox" checked disabled style="width:auto"></label>
               <label class="field"><span>استفاده از MA در معامله</span><input id="maTradeOnCr" type="checkbox" disabled style="width:auto"></label>
-              <label class="field"><span>حداکثر |MA − CFAR| برای ورود</span><input id="maCfarMaxDiffCr" type="number" min="0" step="0.01" value="" disabled placeholder="غیرفعال"></label>
+              <label class="field"><span data-tip="سقف اختلاف MA و CFAR برای ورود.">حداکثر |MA − CFAR| برای ورود</span><input id="maCfarMaxDiffCr" type="number" min="0" step="0.01" value="" disabled placeholder="غیرفعال"></label>
               <div class="field-pair field-gate"><input id="ma2CfarOnCr" type="checkbox" disabled style="width:auto"><span>حداقل |CFAR − MA2|</span><input id="ma2CfarMinCr" type="number" value="" disabled><span>حداکثر |CFAR − MA2|</span><input id="ma2CfarMaxCr" type="number" value="" disabled></div>
               <label class="field"><span>خروج با MA اتمام</span><input id="maExitOnCr" type="checkbox" checked disabled style="width:auto"></label>
-              <label class="field field-chk"><input id="maGradExitOnCr" type="checkbox" disabled><span>حداقل گرادیان MA اتمام برای بستن</span><input id="maGradExitCr" type="number" value="" disabled></label>
+              <label class="field field-chk"><input id="maGradExitOnCr" type="checkbox" disabled><span data-tip="با رسیدن شیب به این آستانه معامله بسته می‌شود.">حداقل گرادیان برای بستن</span><input id="maGradExitCr" type="number" value="" disabled></label>
             </div>
             <div class="group-title" style="margin-top:6px">تبدیل به دلار حساب</div>
             <label class="field"><span>لات</span><input id="lotCr" type="number" min="0.001" step="0.01" value="0.01"></label>
-            <label class="field"><span>ارزش هر ۱ دلار حرکت / لات</span><input id="contractValueCr" type="number" min="0.01" step="1" value="100"></label>
+            <label class="field"><span data-tip="برای تبدیل سود به دلار (XAU ≈ ۱۰۰).">ارزش هر ۱ دلار حرکت / لات</span><input id="contractValueCr" type="number" min="0.01" step="1" value="100"></label>
             <label class="field"><span>کمیسیون round-turn / لات</span><input id="commissionCr" type="number" min="0" step="0.1" value="0"></label>
           </div>
           <label class="field"><span>نمایش روی نمودار تیک</span><input id="crShow" type="checkbox" style="width:auto"></label>
@@ -446,38 +448,38 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span>فعال‌سازی معاملات cfar</span><input id="ctEnabledCf" type="checkbox" style="width:auto"></label>
           <div id="ctFieldsCf" style="opacity:.45;pointer-events:none">
             <div class="group-title">تقاطع MA1 و MA2 — ورود و خروج</div>
-            <label class="field"><span>پنجرهٔ MA1 (تعداد تیک)</span><input id="maNCf" type="number" min="2" step="1" value="20"></label>
-            <label class="field"><span>پنجرهٔ MA2 (تعداد تیک)</span><input id="maExitNCf" type="number" min="2" step="1" value="" placeholder="خالی = همان MA1"></label>
+            <label class="field"><span data-tip="(تعداد تیک)">پنجرهٔ MA1</span><input id="maNCf" type="number" min="2" step="1" value="20"></label>
+            <label class="field"><span data-tip="(تعداد تیک)">پنجرهٔ MA2</span><input id="maExitNCf" type="number" min="2" step="1" value="" placeholder="خالی = همان MA1"></label>
             <div class="subtle" style="font-size:11px;line-height:1.85;margin:2px 0 8px;color:#b9c8df"><b>چطور این تب معامله می‌سازد؟</b> سیگنال اصلی این تب <b>تقاطع MA1 و MA2</b> است (خطوط CFAR در حالت کراس فقط برای نمایش روی نمودار رسم می‌شوند و واردِ خطوط CFAR خودِ این بخش معامله نمی‌سازند). اگر «پنجرهٔ MA2» خالی بماند، برابر MA1 در نظر گرفته می‌شود و دو خط روی هم می‌افتند → <b>تعداد معامله ۰</b>. برای شروع یک پنجرهٔ متفاوت بگذار (مثلاً MA1=۲۰ و MA2=۵۰). گزینه‌های «جمع متوسط گرادیان» و جهت گرادیان‌ها (در صورت فعال‌سازی چک‌باکس/پر کردن آستانه) فیلتر ورود/خروج روی همین سیگنال تقاطع هستند. برای نمایش تنظیمات این تب روی نمودار تیک، تیک «نمایش روی نمودار تیک» پایین همین تب را بزن.</div>
-            <label class="field"><span>تعداد تیک برای گرادیان MA1 (G)</span><input id="ctDirNCf" type="number" min="1" step="1" value="4"></label>
+            <label class="field"><span data-tip="(G)">تعداد تیک برای گرادیان MA1</span><input id="ctDirNCf" type="number" min="1" step="1" value="4"></label>
             <label class="field"><span>تعداد نقاط گرادیان‌گیری</span><input id="maExitGradNCf" type="number" min="1" step="1" value="" placeholder="خالی = رفتار قبلی"></label>
-            <label class="field"><span>پنجرهٔ MA4 (تعداد تیک)</span><input id="ma4NCf" type="number" min="2" step="1" value="20"></label>
+            <label class="field"><span data-tip="(تعداد تیک)">پنجرهٔ MA4</span><input id="ma4NCf" type="number" min="2" step="1" value="20"></label>
             <div class="group-title" style="margin-top:6px">جمع متوسط گرادیان MA1 (r نقطه)</div>
             <label class="field field-chk"><input id="gradSumOnCf" type="checkbox"><span>شرط ورود به معامله</span></label>
             <label class="field"><span>تعداد نقاط میانگیری</span><input id="gradAvgNCf" type="number" min="1" step="1" value="50"></label>
             <label class="field"><span>تعداد نقاط جمع r</span><input id="gradSumNCf" type="number" min="1" step="1" value="20"></label>
-            <label class="field"><span>آستانهٔ |جمع متوسط گرادیان| (شروع معامله)</span><input id="gradSumMinCf" type="number" min="0" step="any" value="" placeholder="خاموش"></label>
-            <label class="field"><span>فقط ورود وقتی گرادیان MA شروع و MA اتمام خلاف هم‌اند</span><input id="maDirOpposeCf" type="checkbox" style="width:auto"></label>
-            <label class="field"><span>شرط ورود: هم‌جهت بودن گرادیان MA شروع و MA اتمام</span><input id="maDirAlignCf" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="(شروع معامله)">آستانهٔ |جمع متوسط گرادیان|</span><input id="gradSumMinCf" type="number" min="0" step="any" value="" placeholder="خاموش"></label>
+            <label class="field"><span data-tip="فقط وقتی شیب MA1 و MA2 خلاف هم باشند وارد شو.">خلافِ گرادیان MA2</span><input id="maDirOpposeCf" type="checkbox" style="width:auto"></label>
+            <label class="field"><span data-tip="هم‌جهت بودن گرادیان MA شروع و MA اتمام">شرط ورود</span><input id="maDirAlignCf" type="checkbox" style="width:auto"></label>
             <div class="group-title" style="margin-top:6px">CFAR 1 —</div>
             <label class="field"><span>فعال‌سازی CFAR</span><input id="cfar1OnCf" type="checkbox" style="width:auto"></label>
             <div id="cfar1FieldsCf" style="opacity:.45;pointer-events:none">
-              <label class="field"><span>پنجرهٔ مرجع (نمونه از قبل)</span><input id="cfar1WindowCf" type="number" min="2" step="1" value="50"></label>
-              <label class="field"><span>سلول نگهبان (نمونه)</span><input id="cfar1GuardCf" type="number" min="0" step="1" value="5"></label>
+              <label class="field"><span data-tip="(نمونه از قبل)">پنجرهٔ مرجع</span><input id="cfar1WindowCf" type="number" min="2" step="1" value="50"></label>
+              <label class="field"><span data-tip="(نمونه)">سلول نگهبان</span><input id="cfar1GuardCf" type="number" min="0" step="1" value="5"></label>
               <label class="field"><span>ضریب آستانهٔ α</span><input id="cfar1AlphaCf" type="number" min="0.1" step="0.1" value="3"></label>
             </div>
             <div class="group-title" style="margin-top:6px">CFAR ۲ —</div>
             <label class="field"><span>فعال‌سازی CFAR</span><input id="cfar2OnCf" type="checkbox" style="width:auto"></label>
             <div id="cfar2FieldsCf" style="opacity:.45;pointer-events:none">
-              <label class="field"><span>پنجرهٔ مرجع (نمونه از قبل)</span><input id="cfar2WindowCf" type="number" min="2" step="1" value="50"></label>
-              <label class="field"><span>سلول نگهبان (نمونه)</span><input id="cfar2GuardCf" type="number" min="0" step="1" value="5"></label>
+              <label class="field"><span data-tip="(نمونه از قبل)">پنجرهٔ مرجع</span><input id="cfar2WindowCf" type="number" min="2" step="1" value="50"></label>
+              <label class="field"><span data-tip="(نمونه)">سلول نگهبان</span><input id="cfar2GuardCf" type="number" min="0" step="1" value="5"></label>
               <label class="field"><span>ضریب آستانهٔ α</span><input id="cfar2AlphaCf" type="number" min="0.1" step="0.1" value="3"></label>
             </div>
             <div class="group-title" style="margin-top:6px">جمع متوسط گرادیان MA4 (r نقطه)</div>
             <label class="field field-chk"><input id="grad4SumOnCf" type="checkbox"><span>شرط ورود به معامله</span></label>
             <label class="field"><span>تعداد نقاط میانگیری</span><input id="grad4AvgNCf" type="number" min="1" step="1" value="50"></label>
             <label class="field"><span>تعداد نقاط جمع r</span><input id="grad4SumNCf" type="number" min="1" step="1" value="20"></label>
-            <label class="field"><span>آستانهٔ |جمع متوسط گرادیان| (شروع معامله)</span><input id="grad4SumMinCf" type="number" min="0" step="any" value="" placeholder="خاموش"></label>
+            <label class="field"><span data-tip="(شروع معامله)">آستانهٔ |جمع متوسط گرادیان|</span><input id="grad4SumMinCf" type="number" min="0" step="any" value="" placeholder="خاموش"></label>
             <label class="field"><span>نمایش روی نمودار تیک</span><input id="cfShow" type="checkbox" style="width:auto"></label>
           </div>
         </div>
@@ -485,11 +487,11 @@ body.scalp-mode #status{display:none!important}
 <div id="paneStop" class="tab-pane big">
         <div class="group" style="border-top:1px solid var(--line);padding-top:10px;margin-top:12px">
           <div class="group-title">استاپ مقدار ثابت — حد ضرر دلاری هر معامله</div>
-          <label class="field"><span>حد ضرر دلاری معاملات تیکی (خالی = بدون استاپ)</span><input id="stopUsd" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون استاپ"></label>
-          <label class="field"><span>حد ضرر دلاری معاملات سرعتی (خالی = بدون استاپ)</span><input id="stopUsdSp" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون استاپ"></label>
-          <label class="field"><span>حد ضرر دلاری معاملات هم‌جهت (خالی = بدون استاپ)</span><input id="stopUsdSm" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون استاپ"></label>
-          <label class="field"><span>حد ضرر دلاری معاملات کراس (خالی = بدون استاپ)</span><input id="stopUsdCr" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون استاپ"></label>
-        <label class="field"><span>حد ضرر دلاری معاملات cfar (خالی = بدون استاپ)</span><input id="stopUsdCf" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون استاپ"></label>
+          <label class="field"><span data-tip="(خالی = بدون استاپ)">حد ضرر دلاری معاملات تیکی</span><input id="stopUsd" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون استاپ"></label>
+          <label class="field"><span data-tip="(خالی = بدون استاپ)">حد ضرر دلاری معاملات سرعتی</span><input id="stopUsdSp" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون استاپ"></label>
+          <label class="field"><span data-tip="(خالی = بدون استاپ)">حد ضرر دلاری معاملات هم‌جهت</span><input id="stopUsdSm" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون استاپ"></label>
+          <label class="field"><span data-tip="(خالی = بدون استاپ)">حد ضرر دلاری معاملات کراس</span><input id="stopUsdCr" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون استاپ"></label>
+        <label class="field"><span data-tip="(خالی = بدون استاپ)">حد ضرر دلاری معاملات cfar</span><input id="stopUsdCf" type="number" min="0" step="0.01" value="" placeholder="خالی = بدون استاپ"></label>
         </div>
         <div class="group">
           <div class="group-title">استاپ پیشرفته</div>
@@ -502,21 +504,21 @@ body.scalp-mode #status{display:none!important}
           <div class="group-title">CFAR 1 — معامله روی تیک</div>
           <label class="field"><span>فعال‌سازی CFAR</span><input id="cfarOn" type="checkbox" style="width:auto"></label>
           <div id="cfarFields" style="opacity:.45;pointer-events:none">
-            <label class="field"><span>پنجرهٔ مرجع (نمونه از قبل)</span><input id="cfarWindow" type="number" min="2" step="1" value="50"></label>
-            <label class="field"><span>سلول نگهبان (نمونه)</span><input id="cfarGuard" type="number" min="0" step="1" value="5"></label>
+            <label class="field"><span data-tip="(نمونه از قبل)">پنجرهٔ مرجع</span><input id="cfarWindow" type="number" min="2" step="1" value="50"></label>
+            <label class="field"><span data-tip="(نمونه)">سلول نگهبان</span><input id="cfarGuard" type="number" min="0" step="1" value="5"></label>
             <label class="field"><span>ضریب آستانهٔ α</span><input id="cfarAlpha" type="number" min="0.1" step="0.1" value="3"></label>
             <div class="group-actions"><button class="secondary" id="cfarUpdate" type="button">به‌روزرسانی CFAR روی نمودار تیک</button></div>
           </div>
         </div>
         <div class="group"><div class="group-title">CFAR 2 — معاملات سرعتی</div>
-          <label class="field"><span>پنجرهٔ مرجع (نمونه از قبل) (سرعتی)</span><input id="cfarWindowSp" type="number" min="2" step="1" value="50"></label>
-          <label class="field"><span>سلول نگهبان (نمونه) (سرعتی)</span><input id="cfarGuardSp" type="number" min="0" step="1" value="5"></label>
-          <label class="field"><span>ضریب آستانهٔ α (سرعتی)</span><input id="cfarAlphaSp" type="number" min="0.1" step="0.1" value="3"></label>
+          <label class="field"><span data-tip="(نمونه از قبل) (سرعتی)">پنجرهٔ مرجع</span><input id="cfarWindowSp" type="number" min="2" step="1" value="50"></label>
+          <label class="field"><span data-tip="(نمونه) (سرعتی)">سلول نگهبان</span><input id="cfarGuardSp" type="number" min="0" step="1" value="5"></label>
+          <label class="field"><span data-tip="(سرعتی)">ضریب آستانهٔ α</span><input id="cfarAlphaSp" type="number" min="0.1" step="0.1" value="3"></label>
         </div>
         <div class="group"><div class="group-title">CFAR 3 — معاملات هم‌جهت</div>
-          <label class="field"><span>پنجرهٔ مرجع (نمونه از قبل) (هم‌جهت)</span><input id="cfarWindowSm" type="number" min="2" step="1" value="50"></label>
-          <label class="field"><span>سلول نگهبان (نمونه) (هم‌جهت)</span><input id="cfarGuardSm" type="number" min="0" step="1" value="5"></label>
-          <label class="field"><span>ضریب آستانهٔ α (هم‌جهت)</span><input id="cfarAlphaSm" type="number" min="0.1" step="0.1" value="3"></label>
+          <label class="field"><span data-tip="(نمونه از قبل) (هم‌جهت)">پنجرهٔ مرجع</span><input id="cfarWindowSm" type="number" min="2" step="1" value="50"></label>
+          <label class="field"><span data-tip="(نمونه) (هم‌جهت)">سلول نگهبان</span><input id="cfarGuardSm" type="number" min="0" step="1" value="5"></label>
+          <label class="field"><span data-tip="(هم‌جهت)">ضریب آستانهٔ α</span><input id="cfarAlphaSm" type="number" min="0.1" step="0.1" value="3"></label>
         </div>
       </div>
       
@@ -562,10 +564,10 @@ body.scalp-mode #status{display:none!important}
   <div class="group" style="margin-bottom:8px">
     <div class="group-title">بازهٔ داده (UTC) و پول</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <label class="field"><span>از تاریخ (خالی = کل داده)</span><input id="bkFrom" type="date" value=""></label>
-      <label class="field"><span>تا تاریخ (خالی = کل داده)</span><input id="bkTo" type="date" value=""></label>
-      <label class="field"><span>حجم هر لگ (لات)</span><input id="bkLot" type="number" step="0.01" value="0.1"></label>
-      <label class="field"><span>هزینهٔ هر لگ ($)</span><input id="bkCost" type="number" step="0.5" value="3"></label>
+      <label class="field"><span data-tip="(خالی = کل داده)">از تاریخ</span><input id="bkFrom" type="date" value=""></label>
+      <label class="field"><span data-tip="(خالی = کل داده)">تا تاریخ</span><input id="bkTo" type="date" value=""></label>
+      <label class="field"><span data-tip="(لات)">حجم هر لگ</span><input id="bkLot" type="number" step="0.01" value="0.1"></label>
+      <label class="field"><span data-tip="($)">هزینهٔ هر لگ</span><input id="bkCost" type="number" step="0.5" value="3"></label>
       <label class="field"><span>منبع داده</span>
         <select id="bkSource">
           <option value="auto">همان داده‌ای که لود کرده‌ام</option>
@@ -579,29 +581,29 @@ body.scalp-mode #status{display:none!important}
     <div class="group-title">باند و گیت ورود</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <label class="field"><span>kσ باند</span><input id="bkK" type="number" step="0.1" value="2"></label>
-      <label class="field"><span>سقف σ ورود ($)</span><input id="bkSig" type="number" step="0.5" value="6"></label>
-      <label class="field"><span>سقف عمق ($)</span><input id="bkDepth" type="number" step="0.5" value="2"></label>
+      <label class="field"><span data-tip="($)">سقف σ ورود</span><input id="bkSig" type="number" step="0.5" value="6"></label>
+      <label class="field"><span data-tip="($)">سقف عمق</span><input id="bkDepth" type="number" step="0.5" value="2"></label>
       <label class="field"><span>سقف z</span><input id="bkZ" type="number" step="0.05" value="1.65"></label>
     </div>
   </div>
   <div class="group" style="margin-bottom:8px">
     <div class="group-title">نردبان و خروج</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <label class="field"><span>گام لگ ($)</span><input id="bkStep" type="number" step="0.5" value="2.5"></label>
+      <label class="field"><span data-tip="($)">گام لگ</span><input id="bkStep" type="number" step="0.5" value="2.5"></label>
       <label class="field"><span>حداکثر لگ</span><input id="bkLegs" type="number" step="1" value="6"></label>
-      <label class="field"><span>استاپ (تعداد گام)</span><input id="bkStop" type="number" step="1" value="6"></label>
-      <label class="field"><span>δ تارگت ($)</span><input id="bkDelta" type="number" step="0.5" value="1"></label>
-      <label class="field"><span>تایم‌استاپ (دقیقه)</span><input id="bkTstop" type="number" step="10" value="300"></label>
-      <label class="field"><span>آستانهٔ بازیابی ($)</span><input id="bkRecover" type="number" step="10" value="-100"></label>
+      <label class="field"><span data-tip="(تعداد گام)">استاپ</span><input id="bkStop" type="number" step="1" value="6"></label>
+      <label class="field"><span data-tip="($)">δ تارگت</span><input id="bkDelta" type="number" step="0.5" value="1"></label>
+      <label class="field"><span data-tip="(دقیقه)">تایم‌استاپ</span><input id="bkTstop" type="number" step="10" value="300"></label>
+      <label class="field"><span data-tip="($)">آستانهٔ بازیابی</span><input id="bkRecover" type="number" step="10" value="-100"></label>
     </div>
   </div>
   <div class="group" style="margin-bottom:8px">
     <div class="group-title">رابطهٔ گرادیان MA2 با نتیجهٔ سبدها</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <label class="field"><span>پنجرهٔ MA2 (تیک)</span><input id="bkGradMa2" type="number" min="1" step="1" value="1000"></label>
-      <label class="field"><span>گرادیان MA2 (G · تیک)</span><input id="bkGradG2" type="number" min="1" step="1" value="4"></label>
-      <label class="field"><span>میان‌گیری گرادیان (تیک · ۱۰۰۰ تا ۵۰۰۰)</span><input id="bkGradAvgW" type="number" min="1" max="20000" step="100" value="1000"></label>
-      <label class="field"><span>طول شیب (تیک)</span><input id="bkGradSlope" type="number" min="1" step="10" value="100"></label>
+      <label class="field"><span data-tip="(تیک)">پنجرهٔ MA2</span><input id="bkGradMa2" type="number" min="1" step="1" value="1000"></label>
+      <label class="field"><span data-tip="(G · تیک)">گرادیان MA2</span><input id="bkGradG2" type="number" min="1" step="1" value="4"></label>
+      <label class="field"><span data-tip="(تیک · ۱۰۰۰ تا ۵۰۰۰)">میان‌گیری گرادیان</span><input id="bkGradAvgW" type="number" min="1" max="20000" step="100" value="1000"></label>
+      <label class="field"><span data-tip="(تیک)">طول شیب</span><input id="bkGradSlope" type="number" min="1" step="10" value="100"></label>
     </div>
     <button id="bkGradRun" style="margin-top:8px">تحلیل گرادیان MA2 روی همین سبدها</button>
     <div id="bkGradSummary" class="subtle" style="margin-top:6px;line-height:1.9">آماده — دکمه را بزن.</div>
@@ -623,7 +625,7 @@ body.scalp-mode #status{display:none!important}
       <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button id="exportDays" style="flex:1 1 100%">ذخیرهٔ روزانهٔ داده</button><button id="importHistory" style="flex:1">باز کردن پوشهٔ تاریخچه</button><button id="pickFiles" style="flex:1">انتخاب فایل (چند روز)</button></div>
       <input type="file" id="historyFiles" accept=".json,.jsonl,.ndjson,.csv,.tsv,.txt,.gz" multiple style="display:none">
       <div id="saveNote" class="subtle" style="margin-top:6px;margin-bottom:8px;min-height:16px"></div>
-      <div class="group"><div class="group-title">۱ · دادهٔ Alpari پیدا‌شده روی رایانه</div><div class="status" style="margin-top:2px">فایل باز شده: <b id="fileLabel" style="color:#cfe0f7;font-weight:600">—</b></div><div class="tabbar"><button type="button" class="tabbtn active" data-target="paneData">داده</button><button type="button" class="tabbtn" data-target="paneIndCfg">تنظیمات شاخص‌ها</button><button type="button" class="tabbtn" data-target="paneHistory">تاریخچه</button></div><div id="paneData" class="tabpane active"><div id="cfarDiag" style="display:none;margin-top:8px;padding:10px;border:1px solid #b45309;border-radius:8px;background:rgba(180,83,9,.12);font-size:12px;line-height:2"></div></div><div id="paneIndCfg" class="tabpane"><label class="field"><span>پنجرهٔ محاسبهٔ شاخص‌ها (تعداد تیک)</span><input id="indWindow" type="number" min="5" step="1" value="100"></label><label class="field"><span>پنجرهٔ کوتاهِ نسبت نوسان (تعداد تیک)</span><input id="indShort" type="number" min="2" step="1" value="20"></label><label class="field"><span>دورهٔ ADX (تعداد تیک)</span><input id="indAdx" type="number" min="2" step="1" value="14"></label><div class="subtle" style="font-size:11px;line-height:1.9">پنجرهٔ محاسبه: طول بازه برای R²، t-آمار، σ باقیمانده، میانگین |Δ| و دامنه÷شیب.<br>پنجرهٔ کوتاه: صورتِ کسرِ نسبت نوسان (مقام = پنجرهٔ محاسبه).<br>دورهٔ ADX: هموارسازی Wilder برای قدرت روند.</div></div><div id="paneHistory" class="tabpane"><div class="group-title" style="margin-bottom:6px">تاریخچه — اسامی ماه/روز (درختی)</div><div id="historyDirs" class="tiny" style="margin:6px 0;line-height:2"></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0"><button id="historyRefresh">تازه‌سازی فهرست</button><button id="historyLoad">بارگذاری انتخاب</button><label style="display:inline-flex;gap:5px;align-items:center">حداکثر وقفهٔ پیوسته (ساعت): <input type="number" id="seamMaxGapH" value="72" min="1" step="1" style="width:72px;padding:3px 5px"></label></div><div id="historyTree" style="max-height:280px;overflow:auto;font-size:12px;line-height:2"></div></div></div>
+      <div class="group"><div class="group-title">۱ · دادهٔ Alpari پیدا‌شده روی رایانه</div><div class="status" style="margin-top:2px">فایل باز شده: <b id="fileLabel" style="color:#cfe0f7;font-weight:600">—</b></div><div class="tabbar"><button type="button" class="tabbtn active" data-target="paneData">داده</button><button type="button" class="tabbtn" data-target="paneIndCfg">تنظیمات شاخص‌ها</button><button type="button" class="tabbtn" data-target="paneHistory">تاریخچه</button></div><div id="paneData" class="tabpane active"><div id="cfarDiag" style="display:none;margin-top:8px;padding:10px;border:1px solid #b45309;border-radius:8px;background:rgba(180,83,9,.12);font-size:12px;line-height:2"></div></div><div id="paneIndCfg" class="tabpane"><label class="field"><span data-tip="(تعداد تیک)">پنجرهٔ محاسبهٔ شاخص‌ها</span><input id="indWindow" type="number" min="5" step="1" value="100"></label><label class="field"><span data-tip="(تعداد تیک)">پنجرهٔ کوتاهِ نسبت نوسان</span><input id="indShort" type="number" min="2" step="1" value="20"></label><label class="field"><span data-tip="(تعداد تیک)">دورهٔ ADX</span><input id="indAdx" type="number" min="2" step="1" value="14"></label><div class="subtle" style="font-size:11px;line-height:1.9">پنجرهٔ محاسبه: طول بازه برای R²، t-آمار، σ باقیمانده، میانگین |Δ| و دامنه÷شیب.<br>پنجرهٔ کوتاه: صورتِ کسرِ نسبت نوسان (مقام = پنجرهٔ محاسبه).<br>دورهٔ ADX: هموارسازی Wilder برای قدرت روند.</div></div><div id="paneHistory" class="tabpane"><div class="group-title" style="margin-bottom:6px">تاریخچه — اسامی ماه/روز (درختی)</div><div id="historyDirs" class="tiny" style="margin:6px 0;line-height:2"></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0"><button id="historyRefresh">تازه‌سازی فهرست</button><button id="historyLoad">بارگذاری انتخاب</button><label style="display:inline-flex;gap:5px;align-items:center">حداکثر وقفهٔ پیوسته (ساعت): <input type="number" id="seamMaxGapH" value="72" min="1" step="1" style="width:72px;padding:3px 5px"></label></div><div id="historyTree" style="max-height:280px;overflow:auto;font-size:12px;line-height:2"></div></div></div>
 
       </div>
     </aside>
@@ -2542,7 +2544,7 @@ const scalpOn=()=>document.body.classList.contains('scalp-mode');
 const scSingleOn=()=>{const e=$sc('scOnSingle');return !e||!!e.checked};
 const scBasketOn=()=>{const e=$sc('scOnBasket');return !e||!!e.checked};
 
-const PAGE_BUILD='R54';
+const PAGE_BUILD='R55';
 const SC_R38={exits:['scExitStop','scExitTarget'],keys:['stop','target'],bk:'ema_grad1_sign'};
 function scR38Apply(){
   document.querySelectorAll('#paneScalp input[id^="scExit"]').forEach(el=>{el.checked=SC_R38.exits.includes(el.id)});
@@ -2566,7 +2568,15 @@ function scR38State(j){
 let scActiveTab='single';
 /* R52: هر موتور ستینگ خودش را دارد — تبِ تکی و تبِ سبدی دو نسخهٔ مستقل از پنل دارند و
    جابه‌جایی بین تب‌ها فقط نسخهٔ خودشان را نشان می‌دهد (نه مشترک). */
-function scSnapCfg(){try{return JSON.parse(JSON.stringify(settingsPayload()))}catch(e){return null}}
+/* R55: ستینگ هر تب کامل ذخیره می‌شود — هم بلوک مشترک (ورود/خروج/لات/اسپرد) هم بلوک موتور سبد.
+   پس با زدن «تکی» یا «سبدی» دقیقاً ستینگ همان مدل معاملات در پنل می‌نشیند. */
+function scSnapCfg(){try{return {shared:JSON.parse(JSON.stringify(settingsPayload())),
+  basket:(typeof basketPayload==='function')?JSON.parse(JSON.stringify(basketPayload())):null}}catch(e){return null}}
+function scCfgParts(v){
+  if(!v)return {shared:null,basket:null};
+  if(v.shared||v.basket)return {shared:v.shared||null,basket:v.basket||null};
+  return {shared:v,basket:null};            // سازگاری با نسخهٔ قدیمی (payload تخت)
+}
 function scCfgEnsure(){
   SC.cfgs=SC.cfgs||{single:null,basket:null};
   if(!SC.cfgs.single)SC.cfgs.single=scSnapCfg();
@@ -2574,7 +2584,11 @@ function scCfgEnsure(){
   return SC.cfgs;
 }
 function scCfgStore(){const c=scCfgEnsure();const v=scSnapCfg();if(v)c[scActiveTab==='basket'?'basket':'single']=v}
-function scCfgLoad(which){const c=scCfgEnsure();const v=c[which];if(v&&typeof applyScalpSettings==='function')applyScalpSettings(v)}
+function scCfgLoad(which){
+  const c=scCfgEnsure(),p=scCfgParts(c[which]);
+  if((!p.shared&&!p.basket)||typeof applyScalpSettings!=='function')return;
+  applyScalpSettings(Object.assign({},p.shared||{},p.basket?{basket:p.basket}:{}));
+}
 function scTabShow(mode){
   const _from=scActiveTab;
   const _to=(mode==='basket')?'basket':'single';
@@ -2633,23 +2647,26 @@ function scBkApplyDom(v){
 }
 function scDefaultSingle(){
   const D=scDefaultsEnsure();
-  SC.cfgs=SC.cfgs||{};SC.cfgs.single=_scDeep(D.single);
+  SC.cfgs=SC.cfgs||{};
+  SC.cfgs.single={shared:_scDeep(D.single),
+                  basket:(SC.cfgs.single&&SC.cfgs.single.basket)?SC.cfgs.single.basket:_scDeep(SC_DEF_BASKET_BK)};
   const s=$sc('scOnSingle'), b=$sc('scOnBasket');
   if(s)s.checked=true; if(b)b.checked=false;
   scTabShow('single');
-  try{applyScalpSettings(SC.cfgs.single)}catch(e){}
+  try{applyScalpSettings(SC.cfgs.single.shared)}catch(e){}
   const st=$sc('scDefNote');
   if(st)st.textContent='پیش‌فرض تکی اعمال شد (ستینگ مرجع R50 · لات ۰٫۰۲ · اسپرد واقعی · زوج دم روشن).';
   setTimeout(()=>{try{scRun()}catch(e){}},80);
 }
 function scDefaultBasket(){
   const D=scDefaultsEnsure();
-  SC.cfgs=SC.cfgs||{};SC.cfgs.basket=_scDeep(D.basket);
+  SC.cfgs=SC.cfgs||{};
+  SC.cfgs.basket={shared:_scDeep(D.basket),basket:_scDeep(SC_DEF_BASKET_BK)};
   const s=$sc('scOnSingle'), b=$sc('scOnBasket');
   if(b)b.checked=true; if(s)s.checked=false;
   scTabShow('basket');
   scBkApplyDom(scBkDefDom(SC_DEF_BASKET_BK));
-  try{applyScalpSettings(SC.cfgs.basket)}catch(e){}
+  try{applyScalpSettings(Object.assign({},SC.cfgs.basket.shared,{basket:SC.cfgs.basket.basket}))}catch(e){}
   const st=$sc('scDefNote');
   if(st)st.textContent='پیش‌فرض سبدی اعمال شد (candle-settings-basketv1 · هر ۲ کندل · سقف ۳۷ لایه · flip گرادیان).';
   setTimeout(()=>{try{scRun()}catch(e){}},80);
@@ -2657,7 +2674,8 @@ function scDefaultBasket(){
 /* بوت: فرم با همین دو پیش‌فرض بالا می‌آید (بدون اجرا) */
 function scBootDefaults(){
   const D=scDefaultsEnsure();
-  SC.cfgs={single:_scDeep(D.single),basket:_scDeep(D.basket)};
+  SC.cfgs={single:{shared:_scDeep(D.single),basket:_scDeep(SC_DEF_BASKET_BK)},
+           basket:{shared:_scDeep(D.basket),basket:_scDeep(SC_DEF_BASKET_BK)}};
   try{applyScalpSettings(D.single)}catch(e){}
   try{scBkApplyDom(scBkDefDom(SC_DEF_BASKET_BK))}catch(e){}
   // هر دو موتور در بوت روشن‌اند (ستینگِ هر کدام مالِ خودش) تا آمار و جدول سبد بدون کلیک اضافه ساخته شود
@@ -2713,14 +2731,25 @@ function scHelpInit(){
       const lab=(host.textContent||'').trim().replace(/\s+/g,' ').slice(0,160);
       const box=el.closest('label')||el.parentElement;
       const small=box&&box.querySelector?box.querySelector('small'):null;
-      const html=`<b>${esc(lab)}</b><br>${esc(scHelpText(el.id,lab))}`
-        +(small&&small.innerHTML.trim()?`<br><span style="color:#9fb3d1">${small.innerHTML}</span>`:'');
+      /* R55: متن توضیح فقط داخل همین جعبه است — داخل برچسب هیچ توضیحی نوشته نمی‌شود.
+         منبع: data-tip همان برچسب (توضیحی که از متن بلند جدا شده) → دیکشنری → راهنمای ریز. */
+      const tip=(host.dataset&&host.dataset.tip)?host.dataset.tip:'';
+      const dict=scHelpText(el.id,lab);
+      const body=(tip&&tip.length>=12)?tip
+                :((SC_HELP[el.id]||SC_HELP[scHelpNorm(el.id)])?dict
+                  :(tip||(small&&small.textContent.trim()?small.textContent.trim():dict)));
+      const html=`<b>${esc(lab)}</b><br><span>${esc(body)}</span>`
+        +(small&&small.innerHTML.trim()&&body!==small.textContent.trim()
+            ?`<br><span style="color:#9fb3d1">${small.innerHTML}</span>`:'');
       const mk=document.createElement('button');
       mk.type='button'; mk.className='scHelpMk'; mk.textContent='؟';
       mk.setAttribute('aria-label','توضیح این تنظیم');
       mk.dataset.helpFor=el.id;
       mk.onmouseenter=()=>show(mk,html);
       mk.onmouseleave=()=>hide();
+      if(host!==box){host.style.cursor='help';
+        host.onmouseenter=()=>{if(!pinned)show(host,html)};
+        host.onmouseleave=()=>hide();}
       mk.onclick=ev=>{ev.preventDefault();ev.stopPropagation();
         if(pinned===mk){pinned=null;pop.style.display='none'}else{pinned=mk;show(mk,html)}};
       host.appendChild(mk); made++;
@@ -3087,9 +3116,17 @@ async function scRun(extra){
   if(extra&&extra.start!=null)start=extra.start;
   else if(SC.total>0&&SC.pos<100)start=Math.round(SC.pos/100*Math.max(0,SC.total-SC.count));
   // تکی با ستینگ تکی، سبد با ستینگ سبد (بلوک `settings` داخل سبد) — هیچ‌کدام ستینگ دیگری را نمی‌بیند
-  const _c=scCfgEnsure(), _single=_c.single||scSnapCfg(), _bcfg=_c.basket||scSnapCfg();
+  /* R55: هر مدل با ستینگ خودش اجرا می‌شود — تبِ فعال همان چیزی است که الان در پنل دیده می‌شود؛
+     تبِ دیگر از بستهٔ ذخیره‌شدهٔ خودش. */
+  const _c=scCfgEnsure();
+  try{scCfgStore()}catch(e){}
+  const _ps=scCfgParts(_c.single), _pb=scCfgParts(_c.basket), _now=settingsPayload();
+  const _basketMode=(scActiveTab==='basket');
+  const _single=_basketMode?(_ps.shared||_now):_now;
+  const _bcfg=_basketMode?_now:(_pb.shared||_now);
+  const _bkv=_basketMode?basketPayload():(_pb.basket||basketPayload());
   const body=Object.assign({},_single,{start,count:SC.count,
-    basket:Object.assign(basketPayload(),{settings:_bcfg})});
+    basket:Object.assign({},_bkv,{settings:_bcfg})});
   $sc('scStatus').textContent='در حال اجرای موتور روی تیک‌ها…';
   try{
     const r=await fetch('/api/scalp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
