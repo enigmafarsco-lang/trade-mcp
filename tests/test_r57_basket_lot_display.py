@@ -54,16 +54,23 @@ def test_fixed_basket_uses_one_lot_for_every_layer():
     assert [lg["lot"] for lg in bk["legs"]] == [0.01, 0.01, 0.01]
 
 
-def test_the_summary_prints_the_ladder_not_the_single_lot():
-    i = HTML.index("ستینگ موتور سبد:")
-    seg = HTML[i:i + 1400]
-    assert "نردبان لایه‌ها" in seg and "لایهٔ اول" in seg and "جمع ۳ لایهٔ اول" in seg
-    assert "در سبد به‌کار نمی‌رود" in seg          # لات تب تکی با برچسب روشن
-    assert "لات پایه" not in seg                    # برچسب گمراه‌کنندهٔ قبلی حذف شد
+def test_result_summary_does_not_recompute_the_leg_ladder():
+    i = HTML.index("function scBkRender(bk){")
+    seg = HTML[i:HTML.index("/* R53:", i)]
+    assert "نردبان لایه‌ها" not in seg
+    assert "لات تب تکی" not in seg
+    # The editable ladder preview remains in settings, not in realized output.
+    preview = HTML[HTML.index("function scBkLotPreview()"):HTML.index("function scDefaultSingle()")]
+    assert "جمع ۳ لایه" in preview and "جمع ۷ لایه" in preview
 
 
-def test_table_header_says_the_column_is_the_sum_of_legs():
-    assert "حجم (جمع لایه‌ها)" in HTML
+def test_closed_basket_table_has_no_leg_or_spread_columns():
+    i = HTML.index("function scBkRender(bk){")
+    seg = HTML[i:HTML.index("/* R53:", i)]
+    header = seg[seg.index("<th>#</th>"):seg.index("</tr></thead>")]
+    assert "<th>#</th><th>ورود</th><th>جهت</th><th>خروج</th><th>خالص</th>" in header
+    assert "حجم (جمع لایه‌ها)" not in header
+    assert "اسپرد" not in header and "دلیل" not in header and "لایه" not in header
 
 
 def test_live_ladder_preview_exists_and_is_wired():

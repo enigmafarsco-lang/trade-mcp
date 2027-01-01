@@ -204,14 +204,14 @@ def test_form_default_run_equals_reference_run():
 
 
 def test_default_single_button_restores_measured_exits():
-    """دکمهٔ «پیش‌فرض تکی» نباید به ترکیب قدیمی R38 (فقط برگشت علامت گرادیان) برگردد."""
+    """پیش‌فرض تکی از SC_DEF_SINGLE می‌آید، نه ترکیب قدیمی R38."""
     html = HTML.read_text(encoding="utf-8")
-    m = re.search(r"const SC_R38=\{(.*?)\};", html, re.S)
-    assert m, "SC_R38 پیدا نشد"
-    body = m.group(1)
-    assert "scExitStop" in body and "scExitTarget" in body
+    start = html.index("const SC_DEF_SINGLE=")
+    body = html[start:html.index("const SC_DEF_BASKET_BK=", start)]
+    assert "exit_modes:['stop','target']" in body
     assert "scExitEmaG1Sign" not in body
-    assert re.search(r"el\.checked=SC_R38\.exits\.includes\(el\.id\)", html)
+    assert "SC_R38" not in html
+    assert "applyScalpSettings(SC.cfgs.single.shared)" in html
 
 
 def test_page_build_stamp_matches_engine_build():

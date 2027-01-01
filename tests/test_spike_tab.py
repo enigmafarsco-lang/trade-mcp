@@ -148,12 +148,14 @@ def test_tick_chart_in_scalp_mode_draws_the_scalp_ema_lines():
     assert "if(!pickQuotes.length&&Number(s.ticks)>0&&!document.body.classList.contains('scalp-mode'))autoLoadTicks();" in HTML
 
 
-def test_tick_chart_loads_a_bounded_window_around_the_trade():
-    """پنجرهٔ نمودار تیک با scTickSync و روی /api/selection با بازهٔ دقیقه‌ای خوانده می‌شود."""
+def test_tick_chart_is_not_a_post_run_diagnostic_path():
+    """نمودار M2 نتایج را عوض نمی‌کند؛ sync تیک بعد از اجرا فراخوانی نمی‌شود."""
     assert "async function scTickSync(focus)" in HTML
     assert "id=\"scTickMin\"" in HTML
-    assert "drawSubCharts(pickQuotes,true);" in HTML, "پنجرهٔ تیک اسکالپ دوباره از صفر ساخته نمی‌شود"
-    assert "scTickSync(SC.sel!=null?j.trades[SC.sel]:null);" in HTML
+    assert "drawSubCharts(pickQuotes,true);" in HTML
+    run = HTML[HTML.index("async function scRun("):HTML.index("function scPPU()")]
+    assert "scTickSync(" not in run
+    assert "function scSelectedTrade()" in HTML
 def test_spike_ma2_gradient_survives_ma1_hidden_and_dashed_switch_to_ma2_scale():
     # regression: the outer gradient block must run for MA2 alone, otherwise
     # unchecking MA1 average gradient also hid MA2's line (and reset-zoom
@@ -272,7 +274,8 @@ def test_rerun_keeps_the_user_zoom_and_autotuns_on_parameter_change():
     assert "sameSeries" in js and "jump||!sameSeries" in js
     assert "scalpToCandleChart(d,{jump:!!(extra&&extra.focusTrade!=null)})" in HTML
     assert "scAutoRun" in HTML and "addEventListener('change',scAutoRun)" in HTML
-    assert 'id="scParams"' in HTML and "پارامترهای همین اجرا" in HTML
+    assert 'id="scDataRange"' in HTML
+    assert 'id="scParams"' not in HTML and "پارامترهای همین اجرا" not in HTML
     assert 'id="scOneLeg" type="checkbox">' in HTML  # «یک معامله در هر پای رنگی» خاموش است
 
 def test_scalp_mode_hides_the_old_engine_numbers():
@@ -493,14 +496,12 @@ def test_chart_dates_are_persian_jalali_not_iso_slices():
     assert "_faNum(" in HTML and "۰۱۲۳۴۵۶۷۸۹" in HTML
 
 
-def test_scalp_diagnostics_can_be_downloaded_as_one_json():
-    """برای بازبینی نقطه‌به‌نقطهٔ اجرای کاربر: همهٔ کندل‌ها + EMA/فاصله/درهم‌تنیدگی/دلیل رد + معامله‌ها."""
-    assert 'id="scDiag"' in HTML and "دانلود تشخیص" in HTML
-    assert "function scDiagDownload(" in HTML and "$sc('scDiag').onclick=scDiagDownload" in HTML
-    for key in ("ema_fast", "ema_slow", "atr", "gap", "gap_smooth", "armed", "tangled",
-                "colour", "signals", "reason", "crosses", "skipped_signals", "trades"):
-        assert key in HTML[HTML.index("function scDiagDownload("):HTML.index("async function scRun(")], key
-    assert 'id="scSkip"' in HTML and "function scSkipText(" in HTML
+def test_scalp_diagnostic_download_and_skip_output_are_removed():
+    """خروجی تشخیص و شمارش سیگنال‌های ردشده بخشی از نتایج بسته‌شده نیست."""
+    assert 'id="scDiag"' not in HTML and "دانلود تشخیص" not in HTML
+    assert "function scDiagDownload(" not in HTML
+    assert 'id="scSkip"' not in HTML and "function scSkipText(" not in HTML
+    assert "پارامترهای همین اجرا" not in HTML
 
 
 def test_h1_filter_switch_exists_in_scalp_panel():
@@ -660,23 +661,22 @@ def test_r37_basket_exit_select_offers_the_operators_own_eight_modes():
     assert 'value="ema_grad1_flip" selected' in sel
 
 
-def test_r37_trades_are_drawn_on_the_candle_chart():
-    """چارت کندلی در حالت اسکالپ باید خودش معامله‌ها و لایه‌های نردبان را بکشد."""
+def test_r37_closed_trades_are_drawn_once_on_the_candle_chart():
+    """هر معاملهٔ بسته و هر سبدِ بسته یک ردیف چارت دارد؛ لایهٔ جداگانه رسم نمی‌شود."""
     assert "function scTradeMarks(x,y,s,n,L,T,pw,ph)" in HTML
-    assert "scTradeMarks(x,y,s,n,L,T,pw,ph);" in HTML, "باید از داخل scalpOverlay صدا زده شود"
-    # R54: overlay فقط لایه‌های نردبان و نشانهٔ سبد را می‌کشد؛ خط معامله‌های تکی یک‌جا در draw() است
-    assert "for(const lg of legs){" in HTML
-    assert "ctx.moveTo(x0,y(b.entry));ctx.lineTo(x1,y(b.exit_px));ctx.stroke();" in HTML
+    assert "scTradeMarks(x,y,s,n,L,T,pw,ph);" in HTML
+    assert "for(const lg of legs){" not in HTML
+    assert "ctx.moveTo(entryX,entryY);ctx.lineTo(exitX,exitY);ctx.stroke();" in HTML
+    assert "window.__basketLegs" not in HTML
 
 
-def test_r37_tick_chart_and_tables_carry_basket_legs():
-    """نمودار تیک، نوار مینی و جدول‌ها هم لایه‌های سبد را نشان می‌دهند."""
-    assert "chartTrades=chartTrades.concat(extra);" in HTML
-    assert "window.__basketMarks=BK.baskets.map" in HTML
-    assert "(window.__basketMarks||[]).forEach" in HTML, "نوار مینی: علامت سبدها"
-    assert "for(const row of rows){const t=row.trade" in HTML or "renderMotorTradeTable" in HTML
-    # جدول سبد هر لایه را با حجم و سود همان لایه نشان می‌دهد
-    assert "(b.legs||[]).forEach((lg,k)=>{" in HTML
+def test_r37_closed_basket_rows_reach_the_chart_and_complete_table():
+    """نوار مینی و جدول کامل از سبدهای بسته می‌آیند، نه از ردیف‌های لایه."""
+    assert "chartTrades=chartTrades.concat(extra);" not in HTML
+    assert "window.__basketMarks=[]" in HTML
+    assert "(window.__basketMarks||[]).forEach" in HTML
+    assert "const rows=closed.map" in HTML
+    assert "(b.legs||[]).forEach((lg,k)=>{" not in HTML
 
 
 def test_r38_defaults_are_the_best_measured_exits():
@@ -699,19 +699,18 @@ def test_tables_do_not_hide_rows():
     assert "۱۲۰ سبد اول" not in HTML
     assert "v.trades.slice(0,2000)" not in HTML
     # جدول سبد: پیش‌فرض همه، و دکمهٔ «همه را نشان بده» برای اجراهای بزرگ
-    assert "_cap=_all?1e9:400" in HTML
-    assert "scBkShowAll" in HTML
-    assert "همهٔ ${_faNum(bk.total)} سبد و ${_faNum(S.legs)} لایه نشان داده شد." in HTML
+    assert "_cap=" not in HTML and "scBkShowAll" not in HTML
+    assert "همهٔ ${_faNum(closed.length)} سبد بسته نشان داده شد." in HTML
     # جدول معاملات: بدون سقف، با شمارش کامل
-    assert "const rows=v.trades.map(t=>`<tr>" in HTML
-    assert "معامله نشان داده شد.</div>" in HTML
+    assert "SC.tradeRows=rows" in HTML
+    assert "items=rows.map((t,idx)=>({t,idx})).filter(it=>_scClosedTrade(it.t)).reverse()" in HTML
 
 
-def test_basket_table_labels_reason_and_market_gap():
-    """R39: دلیل خروج سبد فارسی است و لایه‌های بعد از تعطیلی بازار برچسب «شکاف بازار» می‌گیرند."""
-    assert "bkExitName(b.reason)" in HTML
-    assert "شکاف بازار" in HTML
-    assert "${_faNum(_gapH)} ساعت" in HTML
+def test_basket_table_omits_reason_and_market_gap_output():
+    """جدول فقط سبدهای بسته و خالص آنها را نشان می‌دهد."""
+    assert "bkExitName(b.reason)" not in HTML
+    assert "شکاف بازار" not in HTML
+    assert "${_faNum(_gapH)} ساعت" not in HTML
 
 
 def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
@@ -724,7 +723,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
     assert "const PAGE_BUILD='R62';" in HTML
-    assert "سرور نسخهٔ " in HTML
+    assert "SC.dataTab" in HTML and "dataMatches" in HTML
 
 
 def test_basket_summary_is_on_top_and_exits_have_real_checkboxes():
@@ -748,19 +747,18 @@ def test_tables_do_not_hide_rows():
     assert "۱۲۰ سبد اول" not in HTML
     assert "v.trades.slice(0,2000)" not in HTML
     # جدول سبد: پیش‌فرض همه، و دکمهٔ «همه را نشان بده» برای اجراهای بزرگ
-    assert "_cap=_all?1e9:400" in HTML
-    assert "scBkShowAll" in HTML
-    assert "همهٔ ${_faNum(bk.total)} سبد و ${_faNum(S.legs)} لایه نشان داده شد." in HTML
+    assert "_cap=" not in HTML and "scBkShowAll" not in HTML
+    assert "همهٔ ${_faNum(closed.length)} سبد بسته نشان داده شد." in HTML
     # جدول معاملات: بدون سقف، با شمارش کامل
-    assert "const rows=v.trades.map(t=>`<tr>" in HTML
-    assert "معامله نشان داده شد.</div>" in HTML
+    assert "SC.tradeRows=rows" in HTML
+    assert "items=rows.map((t,idx)=>({t,idx})).filter(it=>_scClosedTrade(it.t)).reverse()" in HTML
 
 
-def test_basket_table_labels_reason_and_market_gap():
-    """R39: دلیل خروج سبد فارسی است و لایه‌های بعد از تعطیلی بازار برچسب «شکاف بازار» می‌گیرند."""
-    assert "bkExitName(b.reason)" in HTML
-    assert "شکاف بازار" in HTML
-    assert "${_faNum(_gapH)} ساعت" in HTML
+def test_basket_table_omits_reason_and_market_gap_output():
+    """جدول فقط سبدهای بسته و خالص آنها را نشان می‌دهد."""
+    assert "bkExitName(b.reason)" not in HTML
+    assert "شکاف بازار" not in HTML
+    assert "${_faNum(_gapH)} ساعت" not in HTML
 
 
 def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
@@ -773,7 +771,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
     assert "const PAGE_BUILD='R62';" in HTML
-    assert "سرور نسخهٔ " in HTML
+    assert "SC.dataTab" in HTML and "dataMatches" in HTML
 
 
 def test_basket_summary_is_on_top_and_exits_have_real_checkboxes():
@@ -797,19 +795,18 @@ def test_tables_do_not_hide_rows():
     assert "۱۲۰ سبد اول" not in HTML
     assert "v.trades.slice(0,2000)" not in HTML
     # جدول سبد: پیش‌فرض همه، و دکمهٔ «همه را نشان بده» برای اجراهای بزرگ
-    assert "_cap=_all?1e9:400" in HTML
-    assert "scBkShowAll" in HTML
-    assert "همهٔ ${_faNum(bk.total)} سبد و ${_faNum(S.legs)} لایه نشان داده شد." in HTML
+    assert "_cap=" not in HTML and "scBkShowAll" not in HTML
+    assert "همهٔ ${_faNum(closed.length)} سبد بسته نشان داده شد." in HTML
     # جدول معاملات: بدون سقف، با شمارش کامل
-    assert "const rows=v.trades.map(t=>`<tr>" in HTML
-    assert "معامله نشان داده شد.</div>" in HTML
+    assert "SC.tradeRows=rows" in HTML
+    assert "items=rows.map((t,idx)=>({t,idx})).filter(it=>_scClosedTrade(it.t)).reverse()" in HTML
 
 
-def test_basket_table_labels_reason_and_market_gap():
-    """R39: دلیل خروج سبد فارسی است و لایه‌های بعد از تعطیلی بازار برچسب «شکاف بازار» می‌گیرند."""
-    assert "bkExitName(b.reason)" in HTML
-    assert "شکاف بازار" in HTML
-    assert "${_faNum(_gapH)} ساعت" in HTML
+def test_basket_table_omits_reason_and_market_gap_output():
+    """جدول فقط سبدهای بسته و خالص آنها را نشان می‌دهد."""
+    assert "bkExitName(b.reason)" not in HTML
+    assert "شکاف بازار" not in HTML
+    assert "${_faNum(_gapH)} ساعت" not in HTML
 
 
 def test_hover_toggle_draws_on_chart_and_never_writes_under_it():
@@ -821,11 +818,20 @@ def test_hover_toggle_draws_on_chart_and_never_writes_under_it():
     assert "window.__hoverOn" in HTML
 
 
+def test_tab_reruns_ignore_stale_responses():
+    assert "scTabShow('single',true)" in HTML and "scTabShow('basket',true)" in HTML
+    run = HTML[HTML.index("async function scRun("):HTML.index("function scPPU()")]
+    assert "const _request=SC.n;" in run
+    assert run.count("_request!==SC.n") >= 2
+    assert "_basketMode!==(scActiveTab==='basket')" in run
+
+
 def test_single_and_basket_switches_are_independent():
     """R42: تکی و سبدی مستقل‌اند؛ سبدی تنها هم کار می‌کند و «فعال‌سازی موتور» با تکی قفل نشده است."""
     assert 'id="scEnabled"' not in HTML
     assert "const scSingleOn=()=>" in HTML and "const scBasketOn=()=>" in HTML
-    assert "if(!scSingleOn()&&!scBasketOn())" in HTML
+    assert "const _activeBasket=scActiveTab==='basket';" in HTML
+    assert "if(_activeBasket?!scBasketOn():!scSingleOn())" in HTML
     js = HTML[HTML.index("function basketPayload()"):HTML.index("function basketPayload()") + 1400]
     assert "const on=scBasketOn()&&chk('scBkOn')" in js
     assert "fixed_on:fixed, fixed_lot:num('scBkFixedLot',0.07)" in js
@@ -853,10 +859,11 @@ def test_only_enabled_mode_results_are_shown():
     assert "if(bk)bk.style.display=showBk?'':'none';" in js
     assert "if(sg)sg.style.display=showSg?'':'none';" in js
     assert "if(ms)ms.style.display=showSg?'':'none';" in js
-    assert "if(bt)bt.style.display=bOn?'':'none';" in js
+    assert "if(bt)bt.style.display=showBk?'':'none';" in js
     assert "try{scResShow()}catch(e){}" in HTML
     assert "آمار معاملات بسته‌شده" in HTML
-    assert "<b>سبد (دلار)</b>" in HTML
+    assert "<b>سبدهای بسته‌شده</b>" in HTML
+    assert 'id="scReason"' not in HTML
 
 
 def test_ctrl_wheel_zooms_the_chart_under_the_pointer():
@@ -950,9 +957,11 @@ def test_results_are_money_first_not_points():
     """R44 (دستور کارفرما): سود خالص دلاری در نوار/کارت‌ها/جدول‌ها، نه «امتیاز»."""
     assert "function usdNum(" in HTML and "function usdTxt(" in HTML and "function scPPU(" in HTML
     assert "['خالص ($)'" in HTML                          # کارت اصلی
-    assert "'سود ($)','امتیاز','دلیل','کندل'" in HTML   # ستون‌های جدول معاملات (SC_TRADE_HEAD)
-    assert "'خالص ($)'" in HTML and "pn(usdNum(h.net_points))" in HTML     # جدول ساعت
-    assert "pn(usdNum(r.net_points))" in HTML             # جدول دلیل/سمت
+    assert "'سود ($)','امتیاز','کندل'" in HTML   # ستون‌های جدول معاملات (SC_TRADE_HEAD)
+    head = HTML[HTML.index("const SC_TRADE_HEAD="):HTML.index("function scTradeCells")]
+    assert "'دلیل'" not in head
+    assert "'خالص ($)'" in HTML and "pn(scGroupUsd(h))" in HTML     # جدول ساعت
+    assert "d.by_reason.map" not in HTML           # جدول دلیل/سمت حذف شد
 
 
 def test_tail_pair_toggle_reruns_and_never_stays_silent():
@@ -969,12 +978,12 @@ def test_tail_pair_is_merged_into_the_main_total():
     from trade_mcp import scalp_motor as sm
     import inspect
     src = inspect.getsource(sm.merge_tail_pairs)
-    assert 'merged.sort(' in src and 'summary = summarize(merged)' in src
+    assert 'merged.sort(' in src and 'summary = summarize(merged, ppu=ppu)' in src
     assert '"engine_trades"' in src and '"tail_pair_trades"' in src
     body = inspect.getsource(sm.run_payload)
     assert 'merged = merge_tail_pairs(res, tp_pair, opts, keep_engine_exit=_keep)' in body
     assert 'view = merged or' in body and '"summary": view["summary"]' in body
-    assert '"trades": view["trades"][-5000:]' in body
+    assert '"trades": closed_trades' in body and 'view["trades"][-5000:]' not in body
     assert '_full_chart(bars, res_view, opts, tick_feat)' in body
     assert '"engine_summary": run["summary"]' in body
 
@@ -1011,9 +1020,10 @@ def test_lot_setting_is_at_the_top_of_the_panel_and_visible():
     assert lot_title < engine_title                       # بالای پنل، قبل از گروه موتور
     assert 'id="scLot" type="number"' in HTML             # فیلد لات
     assert 'id="scUsdPerUnit"' in HTML and "readonly" in HTML[HTML.index('id="scUsdPerUnit"'):HTML.index('id="scUsdPerUnit"') + 200]
-    # لات و ارزش واحد در نوار نتایج و کارت‌ها هم دیده می‌شود
-    assert "لات هر معامله ${fmt((d.settings||{}).lot,2)}" in HTML
-    assert "['لات هر معامله'" in HTML and "['ارزش هر واحد قیمت ($)'" in HTML
+    # لات در تنظیمات باقی می‌ماند، اما نوار نتایج فقط آمار بسته‌شده را نشان می‌دهد.
+    assert "function scPPU()" in HTML
+    assert "لات هر معامله ${fmt((d.settings||{}).lot,2)}" not in HTML
+    assert "['لات هر معامله'" not in HTML and "['ارزش هر واحد قیمت ($)'" not in HTML
 
 
 def test_trade_table_has_no_role_column():

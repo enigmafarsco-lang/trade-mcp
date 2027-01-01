@@ -36,11 +36,13 @@ def test_trade_connector_is_drawn_once_in_the_candle_chart_only() -> None:
     assert "if(_drawnTrades.has(_tk))continue;_drawnTrades.add(_tk);" in body
 
 
-def test_overlay_still_draws_basket_legs_and_basket_connectors() -> None:
+def test_overlay_does_not_draw_legs_or_duplicate_basket_connectors() -> None:
     sm = _fn("scTradeMarks")
-    assert "for(const lg of legs){" in sm                     # نقطهٔ ورود لایه‌ها
-    assert "ctx.moveTo(x0,y(b.entry));ctx.lineTo(x1,y(b.exit_px));ctx.stroke();" in sm   # خط سبد
-    assert "نشانهٔ معامله‌های موتور" in sm                     # توضیح محل جدید
+    assert "for(const lg of legs){" not in sm
+    assert "ctx.moveTo(x0,y(b.entry));ctx.lineTo(x1,y(b.exit_px));ctx.stroke();" not in sm
+    assert "window.__basketLegs" not in HTML
+    # The single connector remains in the main draw path.
+    assert "ctx.moveTo(entryX,entryY);ctx.lineTo(exitX,exitY);ctx.stroke();" in HTML
 
 
 # ------------------------------------------------ ۲) قفل نمای نمودار تیک/سرعت

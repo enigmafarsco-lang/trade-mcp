@@ -48,8 +48,10 @@ def test_strip_is_complete_closed_trade_block():
     for needle in ("آمار معاملات بسته‌شده", "معامله", "برد ", "باخت ", "خالص", "سود ",
                    "ضرر", "ضریب سود", "بیشترین افت", "خرید/فروش", "میانگین کندل"):
         assert needle in body, needle
-    # جملهٔ بازها بدون نام‌گذاری موتور/زوج
-    assert "معاملهٔ باز در پایان داده — در هیچ جمعی حساب نشد" in body
+    # Open/floating rows are not reported as a second statistics block.
+    assert "معاملهٔ باز در پایان داده" not in body
+    assert "شناور" not in body
+    assert "آمار معاملات بسته‌شده" in body
 
 
 def test_cards_are_closed_trade_only():

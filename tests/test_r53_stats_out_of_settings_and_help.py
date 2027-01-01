@@ -52,20 +52,21 @@ def test_basket_results_block_lives_in_the_statistics_section():
     assert HTML.index('id="scBkSummaryTop"') < HTML.index('id="scBkSummary"')
 
 
-def test_basket_renderer_fills_cards_summary_table_and_monthly():
+def test_basket_renderer_fills_closed_cards_summary_table_and_monthly():
     js = HTML[HTML.index("function scBkRender(bk){"):HTML.index("/* R53: چه چیزی کجا دیده شود")]
     assert "$sc('scBkSummaryTop')" in js and "$sc('scBkSummary')" in js and "$sc('scBkTable')" in js
     assert "scBkCardsRender(S)" in js and "scBkMonthlyRender(bk.baskets)" in js
-    # دیگر خلاصهٔ سبد در ستینگ پنهان نمی‌شود (چون اصلاً آنجا نیست)
     assert "_old.style.display='none'" not in HTML
     body = HTML[HTML.index("function scBkMonthlyRender(list){"):HTML.index("function scBkRender(bk){")]
-    assert "jalaliYMD(b.exit_ts)" in body and "جمع ماه‌ها" in body
+    assert "jalaliYMD(b.exit_ts)" in body and "سبدهای بسته‌شده به تفکیک ماه" in body
+    assert "_scClosedTrade(b)" in body
 
 
-def test_basket_cards_carry_net_spread_pf_lots():
+def test_basket_cards_carry_closed_net_pf_and_wins():
     body = HTML[HTML.index("function scBkCardsRender(S){"):HTML.index("function scBkMonthlyRender(list){")]
-    for frag in ("خالص سبد ($)", "سبد / لایه", "اسپرد پرداختی ($)", "PF سبد", "برد / باخت"):
+    for frag in ("خالص ($)", "سبدهای بسته‌شده", "PF", "برد / باخت"):
         assert frag in body, frag
+    assert "اسپرد پرداختی" not in body and "سبد / لایه" not in body
 
 
 # ۳) پیش‌فرض‌ها -----------------------------------------------------------------

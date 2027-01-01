@@ -67,23 +67,26 @@ def test_a_run_that_ends_with_an_open_basket_reports_zero_realized():
     assert s["win_rate"] == 0.0 and s["pf"] is None
 
 
-def test_monthly_table_skips_open_baskets_and_prints_floating():
+def test_monthly_table_skips_open_baskets_without_printing_floating():
     i = HTML.index("function scBkMonthlyRender(")
     seg = HTML[i:HTML.index("function scBkRender(")]
-    assert "const _closed=(list||[]).filter(b=>!b.open);" in seg
-    assert "_closed.forEach" in seg
-    assert "شناور بازِ پایان داده" in seg
-    assert "در هیچ ماهی حساب نمی‌شود" in seg
+    assert "const closed=(list||[]).filter(b=>_scClosedTrade(b));" in seg
+    assert "closed.forEach" in seg
+    assert "شناور" not in seg
     assert "هر سبد در ماهِ لحظهٔ بستنش شمرده می‌شود" in seg
 
 
-def test_summary_and_headline_say_realized_vs_floating():
-    assert "خالص محقق" in HTML
-    assert "باز در پایان داده (شناور، در آمار نمی‌آید)" in HTML
-    assert "شناور باز" in HTML
+def test_summary_and_headline_are_closed_only():
+    assert "سبدهای بسته‌شده" in HTML
+    assert "خالص" in HTML
+    assert "باز در پایان داده (شناور، در آمار نمی‌آید)" not in HTML
+    assert "شناور باز" not in HTML
 
 
-def test_panel_marks_the_open_row_in_the_table():
+def test_panel_omits_open_rows_and_leg_or_reason_columns():
     i = HTML.index("function scBkRender(")
-    seg = HTML[i:i + 6000]
-    assert "باز در پایان داده — شناور" in seg
+    seg = HTML[i:HTML.index("/* R53:", i)]
+    assert "همهٔ ${_faNum(closed.length)} سبد بسته نشان داده شد." in seg
+    assert "باز در پایان داده — شناور" not in seg
+    assert "bkExitName(b.reason)" not in seg
+    assert "(b.legs||[]).forEach" not in seg

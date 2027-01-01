@@ -96,5 +96,6 @@ def test_settings_pane_has_the_switch_and_sends_it():
     assert "scBkNoCrossOn:v.no_cross!==false" in HTML        # پیش‌فرض سبد = روشن
     assert "legs_until_cross" in HTML and "scBkNoCrossOn" in HTML.split("const SC_HELP")[1]
     assert "لایهٔ تازه فقط تا تقاطع نشدن دو خط" in HTML
-    # شمارندهٔ لایه‌های بسته‌شده با تقاطع در خلاصهٔ سبد دیده می‌شود
-    assert "blocked_by_cross" in HTML
+    # Diagnostic counters stay in the engine payload, not in closed-only UI output.
+    result = HTML[HTML.index("function scBkRender(bk){"):HTML.index("/* R53:", HTML.index("function scBkRender(bk){"))]
+    assert "blocked_by_cross" not in result

@@ -1403,6 +1403,11 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
     exit_px = exit_bid if side > 0 else exit_bid + x_sp  # بستن خرید با bid، بستن فروش با ask
     pts = (exit_px - entry) if side > 0 else (entry - exit_px)
     r = pts / risk if risk > 0 else 0.0
+    # اپ همین امتیازِ نمایش‌داده‌شده (گرد به ۵ رقم) را در جمع کل ضرب می‌کند.
+    # مقدار حسابداری بدون گردِ دلاری هم در ردیف نگه داشته می‌شود تا headline،
+    # ماه/روز و نمودار همه از یک مقدار، نه از حاصل گردِ رد به رد، بسازند.
+    points = round(pts, 5)
+    accounting_usd = points * usd_pt - comm
     return {
         "side": "long" if side > 0 else "short",
         "entry_index": ent,
@@ -1414,7 +1419,8 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
         "sl": round(sl, 5),
         "tp": round(tp, 5),
         "reason": reason,
-        "points": round(pts, 5),
+        "points": points,
+        "accounting_usd": accounting_usd,
         "r": round(r, 4),
         "bars": exit_idx - ent,
         "mfe": round(mfe, 5),
@@ -1423,7 +1429,7 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
         # هزینهٔ واقعیِ رفت‌وبرگشت این معامله: اسپرد (ورود برای خرید، خروج برای فروش) + کمیسیون
         "spread_paid": round(sp_e if side > 0 else x_sp, 5),
         "cost_usd": round((sp_e if side > 0 else x_sp) * usd_pt + comm, 2),
-        "net_usd": round(pts * usd_pt - comm, 2),
+        "net_usd": round(accounting_usd, 2),
         "spread": round(sp_e, 5),
         "hour_utc": datetime.fromtimestamp(eb.ts, tz=timezone.utc).hour,
     }
@@ -1431,72 +1437,166 @@ def _simulate(bars: Sequence[Bar], risk_atr: float, side: int, ent: int, o: Scal
 
 # ---------------------------------------------------------------- reports
 
-def summarize(trades: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    pts = [t["points"] for t in trades]
-    wins = [p for p in pts if p > 0]
-    losses = [p for p in pts if p <= 0]
+
+def _num(value: Any) -> float | None:
+    """عددِ قابل استفاده در آمار؛ null/رشتهٔ خالی را صفرِ واقعی حساب نمی‌کند."""
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def is_closed_trade(trade: dict[str, Any]) -> bool:
+    """معاملهٔ باز یا مارک‌به‌بازِ پایان داده را از آمار بسته‌شده‌ها بیرون نگه می‌دارد.
+
+    ردیف‌های قدیمی تست/کتابخانه ممکن است `exit_ts` نداشته باشند؛ فقط وقتی صریحاً باز
+    علامت خورده‌اند یا زمان خروج ندارندِ صریح، حذف می‌شوند.
+    """
+    if trade.get("open") is True or trade.get("open") == 1 or trade.get("reason") == "open_end":
+        return False
+    if "exit_ts" in trade:
+        exit_ts = _num(trade.get("exit_ts"))
+        if exit_ts is None or exit_ts <= 0:
+            return False
+    return True
+
+
+def trade_net_usd(trade: dict[str, Any], ppu: float = 1.0) -> float:
+    """یک منبع واحد برای سود/زیان دلاریِ هر ردیف.
+
+    موتور تکی `net_usd` را بعد از کمیسیون می‌دهد؛ لگ‌های زوج `usd` را می‌دهند.
+    فقط برای ردیف‌های قدیمی/تستی که هیچ‌کدام را ندارند از `points × PPU` استفاده می‌شود.
+    این تابع از ضرب دوبارهٔ امتیاز در لاتِ فرم جلوگیری می‌کند و برای لات‌های متفاوت زوج
+    هم همان عددی را می‌دهد که خودِ معامله ثبت کرده است.
+    """
+    # accounting_usd نگه‌دارندهٔ مقدار دقیق پیش از گرد کردن برای نمایش است.
+    # بنابراین جمع ردیف‌ها با مجموع امتیاز × PPU و با headline یکی می‌شود.
+    for key in ("accounting_usd", "net_usd", "usd"):
+        value = _num(trade.get(key))
+        if value is not None:
+            return value
+    points = _num(trade.get("points")) or 0.0
+    unit = _num(trade.get("usd_per_unit"))
+    if unit is None or unit <= 0:
+        unit = ppu if ppu and ppu > 0 else 1.0
+    return points * unit
+
+
+def _drawdown(values: Sequence[float]) -> float:
+    peak = cumulative = result = 0.0
+    for value in values:
+        cumulative += value
+        peak = max(peak, cumulative)
+        result = max(result, peak - cumulative)
+    return result
+
+
+def summarize(trades: Sequence[dict[str, Any]], ppu: float = 1.0) -> dict[str, Any]:
+    """آمارِ *معاملات بسته‌شده*؛ هم امتیاز و هم دلار با همان ردیف‌ها محاسبه می‌شود.
+
+    فیلدهای قدیمی `net_points`/`gross_profit`/... برای نمودار و سازگاری API حفظ شده‌اند،
+    ولی `net_usd` و فیلدهای دلاریِ جدید منبع نمایش مالی هستند. برد/باخت و PF نیز با
+    سود خالص دلاری سنجیده می‌شوند؛ معاملهٔ صفر (سربه‌سر) باخت نیست.
+    """
+    rows = [t for t in trades if is_closed_trade(t)]
+    # ترتیب همین فهرست معاملاتِ اپ ملاک افت است. مرتب‌کردن دوباره با exit_ts
+    # در زوج‌های هم‌پوشان افت را عوض می‌کند و با عدد مرجع اپ نمی‌خواند.
+    ordered = rows
+    pts = [_num(t.get("points")) or 0.0 for t in ordered]
+    usd = [trade_net_usd(t, ppu) for t in ordered]
+    point_wins = [p for p in pts if p > 0]
+    point_losses = [p for p in pts if p < 0]
+    wins = [p for p in usd if p > 0]
+    losses = [p for p in usd if p < 0]
     gp, gl = sum(wins), -sum(losses)
-    peak = cum = dd = 0.0
-    for p in pts:
-        cum += p
-        peak = max(peak, cum)
-        dd = max(dd, peak - cum)
-    rs = [t["r"] for t in trades if t.get("r") is not None]   # لگ زوج دم R ندارد
+    point_gp, point_gl = sum(point_wins), -sum(point_losses)
+    rs = [_num(t.get("r")) for t in ordered if _num(t.get("r")) is not None]
+    bars = [_num(t.get("bars")) or 0.0 for t in ordered]
     return {
-        "trades": len(trades),
+        "trades": len(ordered),
         "wins": len(wins),
         "losses": len(losses),
-        "win_rate": round(len(wins) / len(trades) * 100, 2) if trades else 0.0,
+        "breakeven": len(ordered) - len(wins) - len(losses),
+        "win_rate": round(len(wins) / len(ordered) * 100, 2) if ordered else 0.0,
+        # فیلدهای امتیاز: فقط برای نمایش/سازگاری، نه برای جمع دلاری.
         "net_points": round(sum(pts), 4),
-        "gross_profit": round(gp, 4),
-        "gross_loss": round(gl, 4),
-        "profit_factor": round(gp / gl, 3) if gl > 0 else None,  # None = بدون باخت
+        "gross_profit": round(point_gp, 4),
+        "gross_loss": round(point_gl, 4),
+        "profit_factor_points": round(point_gp / point_gl, 3) if point_gl > 0 else None,
         "avg_points": round(sum(pts) / len(pts), 4) if pts else 0.0,
+        "max_drawdown_points": round(_drawdown(pts), 4),
+        # فیلدهای مالیِ canonical: همین‌ها باید در کارت/جدول/ماه/روز استفاده شوند.
+        "net_usd": round(sum(usd), 2),
+        "gross_profit_usd": round(gp, 2),
+        "gross_loss_usd": round(gl, 2),
+        "profit_factor": round(gp / gl, 3) if gl > 0 else None,  # None = بدون باخت
+        "avg_usd": round(sum(usd) / len(usd), 2) if usd else 0.0,
+        "max_drawdown_usd": round(_drawdown(usd), 2),
         "avg_r": round(sum(rs) / len(rs), 4) if rs else 0.0,
         "r_n": len(rs),                       # چند معامله R واقعی دارند (بقیه لگ زوج‌اند)
-        "max_drawdown_points": round(dd, 4),
-        "avg_bars": round(sum(t["bars"] for t in trades) / len(trades), 2) if trades else 0.0,
-        "longs": sum(1 for t in trades if t["side"] == "long"),
-        "shorts": sum(1 for t in trades if t["side"] == "short"),
+        "avg_bars": round(sum(bars) / len(bars), 2) if bars else 0.0,
+        "longs": sum(1 for t in ordered if t.get("side") in ("long", "buy")),
+        "shorts": sum(1 for t in ordered if t.get("side") in ("short", "sell")),
     }
 
 
-def _group(trades: Sequence[dict[str, Any]], key) -> list[dict[str, Any]]:
+_GROUP_FIELDS = (
+    "trades", "wins", "losses", "breakeven", "win_rate", "net_points", "net_usd",
+    "gross_profit_usd", "gross_loss_usd", "avg_usd", "max_drawdown_usd",
+    "profit_factor", "avg_r",
+)
+
+
+def _group(trades: Sequence[dict[str, Any]], key, ppu: float = 1.0) -> list[dict[str, Any]]:
     groups: dict[Any, list[dict[str, Any]]] = {}
     for t in trades:
-        groups.setdefault(key(t), []).append(t)
+        if is_closed_trade(t):
+            groups.setdefault(key(t), []).append(t)
     rows = []
     for k in sorted(groups):
-        s = summarize(groups[k])
-        rows.append({"key": k, **{f: s[f] for f in ("trades", "wins", "losses", "win_rate", "net_points", "avg_r")}})
+        s = summarize(groups[k], ppu=ppu)
+        rows.append({"key": k, **{f: s[f] for f in _GROUP_FIELDS}})
     return rows
 
 
-def by_hour(trades: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    rows = _group(trades, lambda t: t["hour_utc"])
+def by_hour(trades: Sequence[dict[str, Any]], ppu: float = 1.0) -> list[dict[str, Any]]:
+    rows = _group(trades, lambda t: t["hour_utc"], ppu=ppu)
     have = {r["key"] for r in rows}
+    empty = summarize([], ppu=ppu)
     for h in range(24):
         if h not in have:
-            rows.append({"key": h, "trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "net_points": 0.0, "avg_r": 0.0})
+            rows.append({"key": h, **{f: empty[f] for f in _GROUP_FIELDS}})
     return sorted(rows, key=lambda r: r["key"])
 
 
-def by_reason(trades: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    return _group(trades, lambda t: t["reason"])
+def by_reason(trades: Sequence[dict[str, Any]], ppu: float = 1.0) -> list[dict[str, Any]]:
+    return _group(trades, lambda t: t["reason"], ppu=ppu)
 
 
-def by_side(trades: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    return _group(trades, lambda t: t["side"])
+def by_side(trades: Sequence[dict[str, Any]], ppu: float = 1.0) -> list[dict[str, Any]]:
+    return _group(trades, lambda t: t["side"], ppu=ppu)
 
 
 def build_report(trades: Sequence[dict[str, Any]], summary: dict[str, Any]) -> list[str]:
-    """R62: گزارش متنی فقط آمار معاملات بسته‌شده — بدون R، «پای رنگی» و هیچ تفکیک موتور/زوج."""
+    """گزارش متنی از همان آمار بسته‌شده؛ بدون R و بدون تفکیک موتور/زوج."""
     lines = [f"آمار معاملات بسته‌شده — تعداد: {summary['trades']} (خرید {summary['longs']} · فروش {summary['shorts']})",
-             f"برد: {summary['wins']} · باخت: {summary['losses']} · نرخ برد: {summary['win_rate']}٪",
-             f"خالص: {summary['net_points']} امتیاز · سود: {summary['gross_profit']} · ضرر: {summary['gross_loss']}",
-             f"ضریب سود (PF): {summary['profit_factor']} · بیشترین افت: {summary['max_drawdown_points']} امتیاز"]
-    if not trades:
-        lines.append("هیچ معامله‌ای با این تنظیمات پیدا نشد.")
+             f"برد: {summary['wins']} · باخت: {summary['losses']} · نرخ برد: {summary['win_rate']}٪"]
+    if summary.get("breakeven"):
+        lines[1] += f" · سربه‌سر: {summary['breakeven']}"
+    if "net_usd" in summary:
+        lines.append(f"خالص: {summary['net_usd']} دلار · {summary['net_points']} امتیاز · "
+                     f"سود: {summary.get('gross_profit_usd', summary.get('gross_profit', 0))} · "
+                     f"ضرر: {summary.get('gross_loss_usd', summary.get('gross_loss', 0))}")
+        lines.append(f"ضریب سود (PF): {summary.get('profit_factor_usd', summary.get('profit_factor'))} · بیشترین افت: "
+                     f"{summary.get('max_drawdown_usd', summary.get('max_drawdown_points', 0))} دلار")
+    else:
+        # سازگاری با خلاصه‌های قدیمی که فقط امتیاز دارند.
+        lines.append(f"خالص: {summary['net_points']} امتیاز · سود: {summary['gross_profit']} · ضرر: {summary['gross_loss']}")
+        lines.append(f"ضریب سود (PF): {summary['profit_factor']} · بیشترین افت: {summary['max_drawdown_points']} امتیاز")
+    if not trades or not summary["trades"]:
+        lines.append("هیچ معاملهٔ بسته‌ای با این تنظیمات پیدا نشد.")
     return lines
 
 
@@ -1816,6 +1916,12 @@ def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
     rows = [dict(t) for t in res["trades"]]
     for t in rows:
         t.setdefault("price_points", t.get("points"))
+        if _num(t.get("accounting_usd")) is None:
+            # ردیف‌های قدیمی/تستی با دلار ثبت‌شده می‌آیند؛ همان مقدار را دقیق
+            # نگه می‌داریم و فقط نبودن دلار را با points × PPU بازسازی می‌کنیم.
+            t["accounting_usd"] = trade_net_usd(t, ppu)
+        # ردیف، خلاصه و گروه‌ها از accounting_usd یکسان استفاده می‌کنند.
+        t["net_usd"] = round(trade_net_usd(t, ppu), 2)
     by_index = {i: t for i, t in enumerate(rows)}
     used: set[int] = set()
     extra: list[dict[str, Any]] = []
@@ -1842,7 +1948,9 @@ def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
                 t["exit"] = leg["exit"]
                 t["exit_ts"] = leg["exit_ts"]
                 t["points"] = round(usd / ppu, 4)
+                t["accounting_usd"] = t["points"] * ppu
                 t["usd"] = round(usd, 2)
+                t["net_usd"] = round(t["accounting_usd"], 2)
                 t["lot"] = leg["lot"]
                 t["reason"] = "tail_pair"
                 t["tail_pair_role"] = "اصل"
@@ -1853,12 +1961,15 @@ def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
                 continue
             e_ts, x_ts = leg["entry_ts"], leg["exit_ts"]
             price_pts = (leg["exit"] - leg["entry"]) * (1 if leg["side"] == "long" else -1)
+            normalized_points = round(usd / ppu, 4)
+            accounting_usd = normalized_points * ppu
             extra.append({
                 "entry_ts": e_ts, "exit_ts": x_ts,
                 "entry": leg["entry"], "exit": leg["exit"],
                 "side": leg["side"], "lot": leg["lot"],
-                "points": round(usd / ppu, 4), "price_points": round(price_pts, 3),
-                "usd": round(usd, 2), "r": None,      # هج ریسک تعریف‌شده ندارد ⇒ R ندارد
+                "points": normalized_points, "price_points": round(price_pts, 3),
+                "accounting_usd": accounting_usd,
+                "usd": round(usd, 2), "net_usd": round(accounting_usd, 2), "r": None,  # هج ریسک تعریف‌شده ندارد ⇒ R ندارد
                 "bars": max(1, int(round((x_ts - e_ts) / max(1, opts.seconds)))),
                 "hour_utc": int((e_ts // 3600) % 24),
                 "reason": "tail_pair", "tail_pair_role": "زوج",
@@ -1871,10 +1982,10 @@ def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
             })
     merged = [by_index[i] for i in sorted(by_index)] + extra
     merged.sort(key=lambda t: (t["entry_ts"], 0 if t.get("tail_pair_role") == "اصل" else 1))
-    summary = summarize(merged)
+    summary = summarize(merged, ppu=ppu)
     legs = max(res["leg"]) if res.get("leg") else 0
     summary["legs"] = legs
-    summary["entries_per_leg"] = round(len(merged) / legs, 3) if legs else 0.0
+    summary["entries_per_leg"] = round(summary["trades"] / legs, 3) if legs else 0.0
     summary["open_position"] = res.get("open_signal") is not None
     gaps = [t["gap_at_signal"] for t in merged if t.get("gap_at_signal") is not None]
     summary["avg_gap_signal"] = round(sum(gaps) / len(gaps), 3) if gaps else None
@@ -1882,7 +1993,7 @@ def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
     summary["avg_gap_atr"] = round(sum(gsa) / len(gsa), 3) if gsa else None
     cb = [t["clear_bars_at_signal"] for t in merged if t.get("clear_bars_at_signal") is not None]
     summary["avg_clear_bars"] = round(sum(cb) / len(cb), 2) if cb else None
-    summary["net_usd"] = round(summary["net_points"] * ppu, 2)
+    # net_usd از summarize و همان ردیف‌های merged می‌آید؛ دوباره از امتیاز ضرب نمی‌شود.
     summary["engine_trades"] = len(rows)
     summary["tail_pair_trades"] = len(merged) - len(rows)
     _open = [p for p in tp_pair.get("pairs", []) if p.get("reason") == "open_end"]
@@ -1890,7 +2001,8 @@ def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
     summary["tail_pairs_closed"] = len(tp_pair.get("pairs", [])) - len(_open)
     summary["tail_pairs_open_usd_not_counted"] = round(sum(p.get("usd") or 0.0 for p in _open), 2)
     return {"trades": merged, "summary": summary,
-            "by_hour": by_hour(merged), "by_reason": by_reason(merged), "by_side": by_side(merged),
+            "by_hour": by_hour(merged, ppu=ppu), "by_reason": by_reason(merged, ppu=ppu),
+            "by_side": by_side(merged, ppu=ppu),
             "report": build_report(merged, summary), "ppu": ppu}
 
 
@@ -1935,10 +2047,11 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
             "sum_fast": rolling(gf, opts.grad_sum_n, "sum"), "sum_slow": rolling(gs, opts.grad_sum_n, "sum"),
         })
         trades = res["trades"]
-        summary = summarize(trades)
+        _ppu = opts.usd_per_price_unit if opts.usd_per_price_unit > 0 else (opts.lot * opts.contract_size) or 1.0
+        summary = summarize(trades, ppu=_ppu)
         legs = max(res["leg"]) if res["leg"] else 0
         summary["legs"] = legs
-        summary["entries_per_leg"] = round(len(trades) / legs, 3) if legs else 0.0
+        summary["entries_per_leg"] = round(summary["trades"] / legs, 3) if legs else 0.0
         summary["open_position"] = res.get("open_signal") is not None
         gaps = [t["gap_atr_at_signal"] for t in trades if t.get("gap_atr_at_signal") is not None]
         summary["avg_gap_atr"] = round(sum(gaps) / len(gaps), 3) if gaps else None
@@ -1948,7 +2061,8 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         summary["avg_clear_bars"] = round(sum(cb) / len(cb), 2) if cb else None
         cache[run_key] = {
             "opts": opts, "res": res, "summary": summary,
-            "by_hour": by_hour(trades), "by_reason": by_reason(trades), "by_side": by_side(trades),
+            "by_hour": by_hour(trades, ppu=_ppu), "by_reason": by_reason(trades, ppu=_ppu),
+            "by_side": by_side(trades, ppu=_ppu),
             "report": build_report(trades, summary),
         }
     run = cache[run_key]
@@ -2045,10 +2159,14 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
     window_bars = [[b.ts, round(b.open, 5), round(b.high, 5), round(b.low, 5), round(b.close, 5), round(b.spread, 5)]
                    for b in bars[start:end]]
     # R44c: «زوج دم» جدا نیست — همان فهرست و همان جمع، با تفکیک در tail_pair
+    # run برای اجرای تکی هم با summarize دلاری و گروه‌بندی بسته‌شده‌ها ساخته شده است.
     view = merged or {"trades": res["trades"], "summary": dict(run["summary"]),
                       "by_hour": run["by_hour"], "by_reason": run["by_reason"],
                       "by_side": run["by_side"], "report": run["report"]}
     res_view = res if merged is None else {**res, "trades": merged["trades"]}
+    # فهرست پاسخ هم مثل خلاصه فقط معاملات اجراییِ بسته‌شده است؛ زوجِ باز جدا
+    # در tail_pair باقی می‌ماند و هیچ ردیف شناوری وارد جدول نمی‌شود.
+    closed_trades = [t for t in view["trades"] if is_closed_trade(t)]
     sig_rows = [{"i": k - start, "side": "long" if res["signals"][k] > 0 else "short"}
                 for k in range(start, end) if res["signals"][k] != 0]
     return {
@@ -2066,7 +2184,8 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
         "by_reason": view["by_reason"],
         "report": view["report"],
         "basket": basket,
-        "trades": view["trades"][-5000:],
+        # فهرست کامل بسته‌شده‌ها؛ هیچ برش last-5000 یا ردیف باز در پاسخ نیست.
+        "trades": closed_trades,
         "window": {"start": start, "end": end, "count": end - start, "total": n},
         "bars": window_bars,
         "ema_fast": win(res["ema_fast"]),
@@ -2106,7 +2225,12 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts,
                 tick_feat: dict[str, Any] | None = None) -> dict[str, Any]:
     """داده‌های کامل برای نمودار کندلی استودیو: همان قالب /api/candles و معاملات با فیلدهای چارت."""
     trades = []
+    _ppu = opts.usd_per_price_unit if opts.usd_per_price_unit > 0 else (opts.lot * opts.contract_size) or 1.0
     for t in res["trades"]:
+        if not is_closed_trade(t):
+            continue
+        # چارت و جدول‌ها باید دقیقا همان ردیف و همان سود خالص را ببینند؛ نه points.
+        _net = trade_net_usd(t, _ppu)
         trades.append({
             "candle_ts": t["entry_ts"],
             "signal_ts": t["entry_ts"] if t.get("signal_ts") is None else t["signal_ts"],
@@ -2114,13 +2238,23 @@ def _full_chart(bars: Sequence[Bar], res: dict[str, Any], opts: ScalpOpts,
             "exit_ts": t["exit_ts"],
             "entry": t["entry"],
             "exit": t["exit"],
-            "side": "buy" if t["side"] == "long" else "sell",
-            "net_usd": t["points"],
+            "side": "buy" if t["side"] in ("long", "buy") else "sell",
+            "points": t.get("points"),
+            "price_points": t.get("price_points", t.get("points")),
+            "usd": t.get("usd", _net),
+            "accounting_usd": _net,
+            "net_usd": round(_net, 2),
             "lot": round(float(t.get("lot") or opts.lot), 3),
             "reason": t["reason"],
-            "r": t["r"],
-            "sl": t["sl"],
-            "tp": t["tp"],
+            "open": bool(t.get("open")) or t.get("reason") == "open_end",
+            "r": t.get("r"),
+            "sl": t.get("sl"),
+            "tp": t.get("tp"),
+            "bars": t.get("bars", 0),
+            "hour_utc": t.get("hour_utc"),
+            "entry_index": t.get("entry_index"),
+            "exit_index": t.get("exit_index"),
+            "tail_pair_role": t.get("tail_pair_role"),
             "gap": t.get("gap_at_signal"),
             "dist": t.get("dist_at_signal"),
             "dist_entry": t.get("dist_at_entry"),

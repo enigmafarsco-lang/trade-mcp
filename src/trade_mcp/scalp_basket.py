@@ -275,11 +275,14 @@ def basket_summary(res: dict[str, Any]) -> dict[str, Any]:
     `open_usd` = شناور، `net_incl_open` = جمع هر دو (فقط برای اطلاع).
     """
     bs = res["baskets"]
-    closed = [x for x in bs if x.get("reason") != "open_end"]
-    opened = [x for x in bs if x.get("reason") == "open_end"]
+    # Same closed-row rule as the single engine: open flags, open_end, and an
+    # explicitly missing/invalid exit timestamp never enter realized statistics.
+    closed = [x for x in bs if sm.is_closed_trade(x)]
+    opened = [x for x in bs if not sm.is_closed_trade(x)]
     usd = [x["usd"] for x in closed]
     wins = [v for v in usd if v > 0]
-    loss = [-v for v in usd if v <= 0]
+    loss = [-v for v in usd if v < 0]
+    breakeven = sum(1 for v in usd if v == 0)
     legs = sum(x["n_legs"] for x in closed)
     open_usd = round(sum(x["usd"] for x in opened), 2)
     from collections import Counter
@@ -297,6 +300,7 @@ def basket_summary(res: dict[str, Any]) -> dict[str, Any]:
         "net_incl_open": round(sum(usd) + open_usd, 2),
         "wins": len(wins),
         "losses": len(loss),
+        "breakeven": breakeven,
         "win_rate": round(100 * len(wins) / len(closed), 1) if closed else 0.0,
         "gross_win": round(sum(wins), 2),
         "gross_loss": round(sum(loss), 2),
@@ -395,7 +399,7 @@ def basket_block(res: dict[str, Any], b: BasketOpts, limit: int | None = None) -
             "n_legs": x["n_legs"], "lots_total": x["lots_total"], "usd": x["usd"],
             "spread_usd": x.get("spread_usd"), "gross_usd": x.get("gross_usd"),
             "reason": x["reason"], "bars": x["bars"], "crossed": bool(x.get("crossed")),
-            "open": x["reason"] == "open_end",
+            "open": not sm.is_closed_trade(x),
             "legs": [{"ts": lg.get("ts"), "lot": lg["lot"], "entry": round(lg["entry"], 3),
                       "exit": round(lg.get("exit", 0.0), 3), "pts": round(lg["pts"], 3),
                       "usd": round(lg["usd"], 2)} for lg in x["legs"]],
