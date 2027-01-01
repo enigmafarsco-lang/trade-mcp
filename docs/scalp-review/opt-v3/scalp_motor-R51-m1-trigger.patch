@@ -1,0 +1,186 @@
+--- /tmp/optz/scalp_motor.R50.orig.py	2027-01-01 09:17:44.662315881 +0000
++++ /tmp/optz/unz/trade-mcp/src/trade_mcp/scalp_motor.py	2027-01-01 10:32:01.979619479 +0000
+@@ -84,6 +84,22 @@
+     #   ema2_turn        تغییر جهت خودِ خط EMA20
+     # None = از exit_mode قدیمی خوانده می‌شود · () = هیچ قاعدهٔ خروجی روشن نیست (فقط هدف)
+     exit_modes: tuple[str, ...] | None = None
++    # ---- تریگر M1 (R51): شرط ورود روی کندل‌های M1 سنجیده می‌شود و «بازهٔ سیگنال» به
++    # کندل M2 نگاشت می‌شود؛ معامله همچنان روی بازِ کندل M2 بعد باز می‌شود.
++    #   trigger_tf: "m2" = رفتار قبلی (سیگنال از بستهٔ M2) · "m1" = سیگنال از M1
++    #   m1_seconds: طول کندل تریگر (پیش‌فرض ۶۰ ثانیه)
++    #   m1_ema_fast/m1_ema_slow: EMAهای تریگر M1 (مستقل از EMAهای M2)
++    #   m1_gap_abs / m1_gap_atr: آستانهٔ بازبودن فاصلهٔ دو خط M1
++    #   m1_clear_bars: تعداد کندل M1 که باید پشت‌سرهم بالای/زیر خط کند باشند
++    #   m1_max_dist_abs: سقف فاصلهٔ بستهٔ کندل M1 از EMA سریع
++    trigger_tf: str = "m2"
++    m1_seconds: int = 60
++    m1_ema_fast: int = 10
++    m1_ema_slow: int = 20
++    m1_gap_abs: float = 0.0
++    m1_gap_atr: float = 0.0
++    m1_clear_bars: int = 0
++    m1_max_dist_abs: float = 0.0
+     # MA تیک (همان نمودارهای MA1/MA2 استودیو، بر حسب «تعداد تیک»)
+     tick_ma1_n: int = 20
+     tick_g1_n: int = 4
+@@ -212,6 +228,25 @@
+     return bars
+ 
+ 
++def _split_bars_m1(bars: Sequence[Bar], k: int, m1_sec: int) -> list[Bar]:
++    """کندل‌های M1 از روی M2 وقتی تیک در دست نیست (تقسیم خطی open→close).
++
++    تنها برای سازگاری است؛ وقتی تیک ثانیه‌ای موجود است `build_bars(ticks, 60)`
++    دقیق‌تر است و همان استفاده می‌شود.
++    """
++    out: list[Bar] = []
++    k = max(1, k)
++    for b in bars:
++        for j in range(k):
++            oo = b.open + (b.close - b.open) * (j / k)
++            cc = b.open + (b.close - b.open) * ((j + 1) / k)
++            hi, lo = max(oo, cc), min(oo, cc)
++            if j == 0:
++                hi, lo = max(hi, b.high), min(lo, b.low)
++            out.append(Bar(b.ts + j * m1_sec, oo, hi, lo, cc, b.spread))
++    return out
++
++
+ def _finish(c: list[float]) -> Bar:
+     return Bar(int(c[0]), c[1], c[2], c[3], c[4], c[5] / c[6])
+ 
+@@ -742,6 +777,63 @@
+     a = atr(bars, o.atr_period)
+     colour = [0] * n
+     sig = [0] * n
++    _use_m1 = str(getattr(o, "trigger_tf", "m2")) == "m1"
++    _m1_ok = [0] * n
++    if _use_m1:
++        if o.m1_seconds >= o.seconds:
++            raise ValueError("m1_seconds must be shorter than the bar size `seconds`")
++        # ---- تریگر شروع (R51 اصلاح‌شده): شرط و جهت را M2 می‌دهد (مثل قبل)؛ تنها وقتی
++        # شرط M2 در کندل i محقق شد، «همان لحظه» کندل M1 (آخرین کندل M1 داخل همین کندل
++        # M2، یعنی همان لحظهٔ بسته‌شدن M2) به‌عنوان تریگر شروع بررسی می‌شود.
++        # ⇒ M1 منبع سیگنال نیست؛ فقط «تأیید لحظهٔ شروع» است.
++        _ratio = max(1, int(round(o.seconds / max(1, o.m1_seconds))))
++        _m1 = build_bars(ticks, o.m1_seconds) if ticks is not None else _split_bars_m1(bars, _ratio, o.m1_seconds)
++        _m1_closes = [b.close for b in _m1]
++        _m1_ef = ema(_m1_closes, o.m1_ema_fast)
++        _m1_es = ema(_m1_closes, o.m1_ema_slow)
++        _m1_atr = atr(_m1, o.atr_period)
++        for _j in range(len(_m1)):
++            if _m1_ef[_j] is None or _m1_es[_j] is None:
++                continue
++            _gap = abs(_m1_ef[_j] - _m1_es[_j])
++            _col = 1 if _m1_ef[_j] > _m1_es[_j] else -1
++            _ok = True
++            if o.m1_gap_abs > 0 and _gap < o.m1_gap_abs:
++                _ok = False
++            if _ok and o.m1_gap_atr > 0 and _m1_atr[_j] and _gap < o.m1_gap_atr * _m1_atr[_j]:
++                _ok = False
++            if _ok and o.m1_clear_bars > 0:
++                _run, _k = 0, _j
++                while _k >= 0 and _m1_es[_k] is not None:
++                    _good = (_m1[_k].low > _m1_es[_k]) if _col > 0 else (_m1[_k].high < _m1_es[_k])
++                    if not _good:
++                        break
++                    _run += 1
++                    _k -= 1
++                if _run < o.m1_clear_bars:
++                    _ok = False
++            if not _ok:
++                continue
++            _bb = _m1[_j]
++            _wlong = (_col > 0 and _bb.close > _bb.open and _bb.close > _m1_ef[_j]
++                      and _bb.close > _m1_es[_j])
++            _wshort = (_col < 0 and _bb.close < _bb.open and _bb.close < _m1_ef[_j]
++                       and _bb.close < _m1_es[_j])
++            if o.m1_max_dist_abs > 0 and abs(_bb.close - _m1_ef[_j]) > o.m1_max_dist_abs:
++                _wlong = _wshort = False
++            if _wlong:
++                _m1_ok_at = 1
++            elif _wshort:
++                _m1_ok_at = -1
++            else:
++                continue
++            # کندل M2 جاریِ این کندل M1 = آخرین کندلی که ts آن ≤ ts کندل M1
++            _jm = 0
++            _idx = 0
++            while _jm < n and bars[_jm].ts <= _m1[_j].ts:
++                _idx = _jm
++                _jm += 1
++            _m1_ok[_idx] = _m1_ok_at
+     ex_long = [False] * n
+     ex_short = [False] * n
+     gap: list[float | None] = [None] * n          # |EMA10 - EMA20| هر کندل
+@@ -1001,10 +1093,14 @@
+                     block[i] = "signal"
+             if long_pb or short_pb:
+                 touches += 1
+-            if long_pb and touches >= need and gate and not tangled:
++            # شرط و جهت از M2 (مثل قبل). اگر «تریگر شروع M1» روشن باشد، شرط M2 فقط
++            # وقتی به سیگنال تبدیل می‌شود که همان لحظه کندل M1 هم تأیید کند.
++            _m1_allow_long = (not _use_m1) or (_m1_ok[i] == 1)
++            _m1_allow_short = (not _use_m1) or (_m1_ok[i] == -1)
++            if long_pb and touches >= need and gate and not tangled and _m1_allow_long:
+                 sig[i] = 1
+                 leg_traded = True
+-            elif short_pb and touches >= need and gate and not tangled:
++            elif short_pb and touches >= need and gate and not tangled and _m1_allow_short:
+                 sig[i] = -1
+                 leg_traded = True
+         # ---- شرط‌های خروج: اولین قاعده‌ای که در این کندل برقرار شود، دلیل خروج همان معامله است
+@@ -1169,6 +1265,12 @@
+     if o.fstop_usd > 0:
+         d_usd = o.fstop_usd / (o.usd_per_price_unit if o.usd_per_price_unit > 0 else 1.0)
+         fstop_dist = min(fstop_dist, d_usd) if fstop_dist > 0 else d_usd
++    # باگ R50: «حد ضرر شناور» فقط تا `risk` (فاصلهٔ حد ضرر پایه) معنا دارد؛ اگر
++    # fstop_r ≥ 1 یا fstop_usd بزرگ‌تر از ریسک باشد، fs دورتر از sl می‌افتد و چون
++    # شرط sl اول بررسی می‌شود، fs هرگز فعال نمی‌شود (پارامتر بی‌اثر). حالا به
++    # «کوچک‌تر یا مساویِ حد ضرر پایه» بریده می‌شود تا همیشه داخل معامله فعال باشد.
++    if fstop_dist > risk:
++        fstop_dist = risk
+     fs = entry - fstop_dist if side > 0 else entry + fstop_dist
+     # «سقف زمان» (TIME_CAP_48H کامیت مرجع) بر حسب کندل همین تایم‌فریم
+     hold_cap_bars = 0
+@@ -1593,6 +1695,15 @@
+         tick_ma2_n=int(num("tick_ma2_n", d.tick_ma2_n, 2, 200_000)),
+         tick_g2_n=int(num("tick_g2_n", d.tick_g2_n, 1, 10_000)),
+         tick_g2_avg_n=int(num("tick_g2_avg_n", d.tick_g2_avg_n, 1, 100_000)),
++        # ---- تریگر M1 (R51)
++        trigger_tf=str(payload.get("trigger_tf", d.trigger_tf)),
++        m1_seconds=int(num("m1_seconds", d.m1_seconds, 10, 900)),
++        m1_ema_fast=int(num("m1_ema_fast", d.m1_ema_fast, 2, 500)),
++        m1_ema_slow=int(num("m1_ema_slow", d.m1_ema_slow, 2, 1000)),
++        m1_gap_abs=num("m1_gap_abs", d.m1_gap_abs, 0.0, 200.0),
++        m1_gap_atr=num("m1_gap_atr", d.m1_gap_atr, 0.0, 10.0),
++        m1_clear_bars=int(num("m1_clear_bars", d.m1_clear_bars, 0, 50)),
++        m1_max_dist_abs=num("m1_max_dist_abs", d.m1_max_dist_abs, 0.0, 200.0),
+     )
+ 
+ 
+@@ -1870,7 +1981,8 @@
+         _evict(cache)
+         _ma1 = (tick_ma_direction(ticks, bars, opts.seconds, opts.ma1_n, opts.ma1_slope_bars)
+                 if opts.ma1_filter else None)
+-        res = run_scalp(bars, opts, tick_feat, _ma1, _brk, ticks if opts.tick_exits else None)
++        res = run_scalp(bars, opts, tick_feat, _ma1, _brk,
++                        ticks if (opts.tick_exits or str(getattr(opts, "trigger_tf", "m2")) == "m1") else None)
+         ef, es = res["ema_fast"], res["ema_slow"]
+         gf = gradient(ef, opts.grad_n)
+         gs = gradient(es, opts.grad_n)
+@@ -1915,7 +2027,13 @@
+ 
+     basket = None
+     bp = payload.get("basket")
+-    if isinstance(bp, dict) and bp.get("on", True):
++    if isinstance(bp, dict) and str(bp.get("mode", "")).lower() == "m1":
++        # سبد M1 (R51): تریگر از کندل M1، چند لگ نزولی در یک روند، سیاست بستن انتخابی
++        from trade_mcp import scalp_m1_basket as _m1b
++        _bo = _m1b.parse_m1_basket(bp)
++        _m1_trades = (ticks if (ticks is not None and len(ticks) > 0) else None)
++        basket = _m1b.run_m1_basket(bars, opts, _bo, ticks=_m1_trades)
++    elif isinstance(bp, dict) and bp.get("on", True):
+         from dataclasses import replace as _replace
+         from trade_mcp import scalp_basket as _sb
+         bk_key = ("basket", id(ticks), opts.key(), json.dumps(bp, sort_keys=True, default=str))

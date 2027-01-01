@@ -1,0 +1,61 @@
+{
+ "payload": {
+  "basket": {
+   "mode": "m1",
+   "on": true
+  },
+  "use_h1": true,
+  "h1_ema": 21,
+  "h1_slope_bars": 31,
+  "arm_thr": 1.0,
+  "max_legs": 4,
+  "step_bars": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "arm_mult": [
+   1.0,
+   1.25,
+   1.6,
+   2.0
+  ],
+  "step_gap_atr": [
+   0.0,
+   0.3,
+   0.6,
+   1.0
+  ],
+  "lots": [
+   0.02,
+   0.02,
+   0.02,
+   0.02
+  ],
+  "exit_modes": [
+   "colour"
+  ],
+  "close_policy": "all_together",
+  "tail_pair_keep_last": true,
+  "m1_confirm": true,
+  "m1_ema_fast": 5,
+  "m1_ema_slow": 10,
+  "m1_gap_abs": 0.5,
+  "m1_gap_atr": 0.0,
+  "m1_clear_bars": 0,
+  "m1_max_dist_abs": 0.0,
+  "m1_seconds": 60,
+  "use_stop": true,
+  "sl_atr": 8.4,
+  "tail_pair": {
+   "on": false,
+   "lot_add": 0.0
+  },
+  "seconds": 120,
+  "ema_fast": 10,
+  "ema_slow": 20,
+  "spread_mode": "measured",
+  "trigger_tf": "m2"
+ }
+}

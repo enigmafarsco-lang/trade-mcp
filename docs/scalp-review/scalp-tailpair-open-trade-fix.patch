@@ -1,0 +1,22 @@
+diff --git a/src/trade_mcp/scalp_motor.py b/src/trade_mcp/scalp_motor.py
+index fc5fa00..82c5967 100644
+--- a/src/trade_mcp/scalp_motor.py
++++ b/src/trade_mcp/scalp_motor.py
+@@ -1711,11 +1711,14 @@ def tail_pair(bars: Sequence[Bar], res: dict[str, Any], opts: Any,
+             if sum(_pnl(px, leg) for leg in pair["legs"]) > 0:
+                 _close(pair, ci, "pair_profit")
+                 open_pairs.remove(pair)
+-        # ۲) ورود: آخرین معاملهٔ موتور تا این تقاطع، اگر در ضرر باشد و قبلاً جفت نشده باشد
++        # ۲) ورود: آخرین معاملهٔ موتور که در همین تقاطع **هنوز باز است**، اگر در ضرر باشد و
++        #    قبلاً جفت نشده باشد. (فیکس: قبلاً «باز بودن» چک نمی‌شد و معاملهٔ بسته‌شده هم
++        #    «لگ اصل» می‌شد ⇒ زوج دم روی معاملهٔ مرده با لات ۶ برابر.)
+         last_k, last_t = -1, None
+         for k in range(len(trades) - 1, -1, -1):
+-            if trades[k]["entry_ts"] <= bars[ci].ts:
+-                last_k, last_t = k, trades[k]
++            tk = trades[k]
++            if tk["entry_ts"] <= bars[ci].ts and tk.get("exit_index", 1 << 60) > ci:
++                last_k, last_t = k, tk
+                 break
+         if last_t is None or last_k in used:
+             continue

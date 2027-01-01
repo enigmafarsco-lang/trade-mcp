@@ -1,0 +1,205 @@
+{
+ "stage": "A_exit",
+ "months": [
+  "khordad",
+  "tir",
+  "mordad",
+  "shahrivar"
+ ],
+ "results": [
+  {
+   "key": "sl_atr",
+   "value": 2.0,
+   "score": -2639.02,
+   "trades": 1920,
+   "pf": 0.59,
+   "worst": -37.17,
+   "days": 90
+  },
+  {
+   "key": "sl_atr",
+   "value": 3.0,
+   "score": -1745.43,
+   "trades": 1621,
+   "pf": 0.743,
+   "worst": -55.75,
+   "days": 89
+  },
+  {
+   "key": "sl_atr",
+   "value": 4.0,
+   "score": -1095.06,
+   "trades": 1366,
+   "pf": 0.842,
+   "worst": -74.33,
+   "days": 89
+  },
+  {
+   "key": "sl_atr",
+   "value": 6.0,
+   "score": -541.86,
+   "trades": 961,
+   "pf": 0.922,
+   "worst": -99.82,
+   "days": 88
+  },
+  {
+   "key": "sl_atr",
+   "value": 8.4,
+   "score": 167.87,
+   "trades": 702,
+   "pf": 1.025,
+   "worst": -126.93,
+   "days": 86
+  },
+  {
+   "key": "sl_atr",
+   "value": 12.0,
+   "score": 70.13,
+   "trades": 437,
+   "pf": 1.011,
+   "worst": -188.84,
+   "days": 82
+  },
+  {
+   "key": "rr",
+   "value": 0.1,
+   "score": -494.71,
+   "trades": 1088,
+   "pf": 0.919,
+   "worst": -116.38,
+   "days": 87
+  },
+  {
+   "key": "rr",
+   "value": 0.2,
+   "score": 167.87,
+   "trades": 702,
+   "pf": 1.025,
+   "worst": -126.93,
+   "days": 86
+  },
+  {
+   "key": "rr",
+   "value": 0.35,
+   "score": 472.44,
+   "trades": 451,
+   "pf": 1.074,
+   "worst": -156.1,
+   "days": 85
+  },
+  {
+   "key": "rr",
+   "value": 0.5,
+   "score": 612.34,
+   "trades": 351,
+   "pf": 1.096,
+   "worst": -132.19,
+   "days": 84
+  },
+  {
+   "key": "rr",
+   "value": 0.75,
+   "score": 656.39,
+   "trades": 232,
+   "pf": 1.117,
+   "worst": -156.1,
+   "days": 78
+  },
+  {
+   "key": "rr",
+   "value": 1.0,
+   "score": 886.11,
+   "trades": 174,
+   "pf": 1.186,
+   "worst": -146.32,
+   "days": 73
+  },
+  {
+   "key": "rr",
+   "value": 1.5,
+   "score": 984.12,
+   "trades": 126,
+   "pf": 1.238,
+   "worst": -146.32,
+   "days": 65
+  },
+  {
+   "key": "rr",
+   "value": 2.0,
+   "score": 1210.27,
+   "trades": 107,
+   "pf": 1.305,
+   "worst": -146.32,
+   "days": 63
+  }
+ ],
+ "payload": {
+  "seconds": 120,
+  "ema_fast": 10,
+  "ema_slow": 20,
+  "touch_mode": "fast",
+  "pullbacks_needed": 1,
+  "tangle_atr": 0.1,
+  "tangle_lookback": 7,
+  "min_gap_atr": 0,
+  "cross_lookback": 6,
+  "entry_mode": "gap_pullback",
+  "gap_abs": 0.6,
+  "gap_atr": 0,
+  "min_gap_abs": 0.5,
+  "require_pullback": false,
+  "max_dist_abs": 0,
+  "ma1_filter": true,
+  "ma1_n": 202,
+  "ma1_slope_bars": 4,
+  "h1_filter": true,
+  "h1_mode": "aligned",
+  "h1_ema": 21,
+  "h1_slope_bars": 31,
+  "one_per_leg": false,
+  "gap_avg_bars": 5,
+  "gap_above_avg": true,
+  "gap_rising": false,
+  "clear_bars": 4,
+  "sl_atr": 8.4,
+  "sl_abs": 0,
+  "rr": 2.0,
+  "exit_mode": "colour",
+  "exit_modes": [
+   "stop",
+   "target"
+  ],
+  "lot": 0.02,
+  "usd_per_price_unit": 2,
+  "tp_usd": 0,
+  "tp_ladder_step": 0,
+  "tp_ladder_avg_bars": 1,
+  "tick_exits": false,
+  "tp_net_usd": 0,
+  "tp_move_usd": 0,
+  "commission_usd": 0,
+  "reentry_lock": false,
+  "reentry_wait_bars": 0,
+  "tick_ma1_n": 300,
+  "tick_g1_n": 4,
+  "tick_g1_avg_n": 500,
+  "tick_ma2_n": 1000,
+  "tick_g2_n": 4,
+  "tick_g2_avg_n": 1000,
+  "colour_min_atr": 0.05,
+  "spread_mode": "measured",
+  "flat_spread": 0.25,
+  "block_rollover": true,
+  "tail_pair": {
+   "on": false,
+   "lot_add": 0.0
+  },
+  "grad_n": 4,
+  "grad_avg_n": 500,
+  "grad_sum_n": 500,
+  "basket": {
+   "on": false
+  }
+ }
+}

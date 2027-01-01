@@ -1,0 +1,295 @@
+{
+ "stage": "D_ma_h1",
+ "months": [
+  "khordad",
+  "tir",
+  "mordad",
+  "shahrivar"
+ ],
+ "results": [
+  {
+   "key": "ma1_n",
+   "value": 50,
+   "score": 1532.16,
+   "trades": 87,
+   "pf": 1.475,
+   "worst": -146.32,
+   "days": 55
+  },
+  {
+   "key": "ma1_n",
+   "value": 100,
+   "score": 1532.16,
+   "trades": 87,
+   "pf": 1.475,
+   "worst": -146.32,
+   "days": 55
+  },
+  {
+   "key": "ma1_n",
+   "value": 150,
+   "score": 1527.88,
+   "trades": 87,
+   "pf": 1.474,
+   "worst": -146.32,
+   "days": 55
+  },
+  {
+   "key": "ma1_n",
+   "value": 202,
+   "score": 1534.36,
+   "trades": 87,
+   "pf": 1.477,
+   "worst": -146.32,
+   "days": 55
+  },
+  {
+   "key": "ma1_n",
+   "value": 300,
+   "score": 1528.68,
+   "trades": 87,
+   "pf": 1.474,
+   "worst": -146.32,
+   "days": 55
+  },
+  {
+   "key": "ma1_n",
+   "value": 500,
+   "score": 1526.31,
+   "trades": 86,
+   "pf": 1.473,
+   "worst": -146.32,
+   "days": 55
+  },
+  {
+   "key": "ma1_slope_bars",
+   "value": 1,
+   "score": 1544.32,
+   "trades": 85,
+   "pf": 1.499,
+   "worst": -124.31,
+   "days": 54
+  },
+  {
+   "key": "ma1_slope_bars",
+   "value": 2,
+   "score": 1521.59,
+   "trades": 85,
+   "pf": 1.491,
+   "worst": -146.32,
+   "days": 54
+  },
+  {
+   "key": "ma1_slope_bars",
+   "value": 4,
+   "score": 1534.36,
+   "trades": 87,
+   "pf": 1.477,
+   "worst": -146.32,
+   "days": 55
+  },
+  {
+   "key": "ma1_slope_bars",
+   "value": 6,
+   "score": 1461.93,
+   "trades": 88,
+   "pf": 1.444,
+   "worst": -146.32,
+   "days": 55
+  },
+  {
+   "key": "ma1_slope_bars",
+   "value": 10,
+   "score": 1526.31,
+   "trades": 86,
+   "pf": 1.473,
+   "worst": -146.32,
+   "days": 55
+  },
+  {
+   "key": "ma1_slope_bars",
+   "value": 16,
+   "score": 1526.31,
+   "trades": 86,
+   "pf": 1.473,
+   "worst": -146.32,
+   "days": 55
+  },
+  {
+   "key": "ma1_filter",
+   "value": true,
+   "score": 1544.32,
+   "trades": 85,
+   "pf": 1.499,
+   "worst": -124.31,
+   "days": 54
+  },
+  {
+   "key": "ma1_filter",
+   "value": false,
+   "score": 1526.31,
+   "trades": 86,
+   "pf": 1.473,
+   "worst": -146.32,
+   "days": 55
+  },
+  {
+   "key": "h1_filter",
+   "value": true,
+   "score": 1544.32,
+   "trades": 85,
+   "pf": 1.499,
+   "worst": -124.31,
+   "days": 54
+  },
+  {
+   "key": "h1_filter",
+   "value": false,
+   "score": 202.81,
+   "trades": 114,
+   "pf": 1.037,
+   "worst": -190.5,
+   "days": 64
+  },
+  {
+   "key": "h1_ema",
+   "value": 10,
+   "score": 1781.64,
+   "trades": 88,
+   "pf": 1.563,
+   "worst": -114.37,
+   "days": 59
+  },
+  {
+   "key": "h1_ema",
+   "value": 21,
+   "score": 1544.32,
+   "trades": 85,
+   "pf": 1.499,
+   "worst": -124.31,
+   "days": 54
+  },
+  {
+   "key": "h1_ema",
+   "value": 50,
+   "score": 1293.92,
+   "trades": 79,
+   "pf": 1.435,
+   "worst": -124.31,
+   "days": 55
+  },
+  {
+   "key": "h1_slope_bars",
+   "value": 1,
+   "score": 664.2,
+   "trades": 107,
+   "pf": 1.141,
+   "worst": -229.14,
+   "days": 62
+  },
+  {
+   "key": "h1_slope_bars",
+   "value": 3,
+   "score": -57.05,
+   "trades": 112,
+   "pf": 0.989,
+   "worst": -229.14,
+   "days": 68
+  },
+  {
+   "key": "h1_slope_bars",
+   "value": 5,
+   "score": 62.04,
+   "trades": 110,
+   "pf": 1.012,
+   "worst": -229.14,
+   "days": 70
+  },
+  {
+   "key": "h1_slope_bars",
+   "value": 10,
+   "score": 466.28,
+   "trades": 101,
+   "pf": 1.105,
+   "worst": -155.93,
+   "days": 68
+  },
+  {
+   "key": "h1_slope_bars",
+   "value": 31,
+   "score": 1781.64,
+   "trades": 88,
+   "pf": 1.563,
+   "worst": -114.37,
+   "days": 59
+  }
+ ],
+ "payload": {
+  "seconds": 120,
+  "ema_fast": 10,
+  "ema_slow": 20,
+  "touch_mode": "fast",
+  "pullbacks_needed": 1,
+  "tangle_atr": 0.4,
+  "tangle_lookback": 12,
+  "min_gap_atr": 0,
+  "cross_lookback": 6,
+  "entry_mode": "gap_pullback",
+  "gap_abs": 2.0,
+  "gap_atr": 0.0,
+  "min_gap_abs": 0.0,
+  "require_pullback": false,
+  "max_dist_abs": 0,
+  "ma1_filter": true,
+  "ma1_n": 202,
+  "ma1_slope_bars": 1,
+  "h1_filter": true,
+  "h1_mode": "aligned",
+  "h1_ema": 10,
+  "h1_slope_bars": 31,
+  "one_per_leg": false,
+  "gap_avg_bars": 12,
+  "gap_above_avg": true,
+  "gap_rising": false,
+  "clear_bars": 4,
+  "sl_atr": 8.4,
+  "sl_abs": 0,
+  "rr": 2.0,
+  "exit_mode": "colour",
+  "exit_modes": [
+   "stop",
+   "target"
+  ],
+  "lot": 0.02,
+  "usd_per_price_unit": 2,
+  "tp_usd": 0,
+  "tp_ladder_step": 0,
+  "tp_ladder_avg_bars": 1,
+  "tick_exits": false,
+  "tp_net_usd": 0,
+  "tp_move_usd": 0,
+  "commission_usd": 0,
+  "reentry_lock": false,
+  "reentry_wait_bars": 0,
+  "tick_ma1_n": 300,
+  "tick_g1_n": 4,
+  "tick_g1_avg_n": 500,
+  "tick_ma2_n": 1000,
+  "tick_g2_n": 4,
+  "tick_g2_avg_n": 1000,
+  "colour_min_atr": 0.05,
+  "spread_mode": "measured",
+  "flat_spread": 0.25,
+  "block_rollover": true,
+  "tail_pair": {
+   "on": false,
+   "lot_add": 0.0
+  },
+  "grad_n": 4,
+  "grad_avg_n": 500,
+  "grad_sum_n": 500,
+  "basket": {
+   "on": false
+  }
+ }
+}
