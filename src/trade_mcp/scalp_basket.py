@@ -267,30 +267,46 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
 
 
 def basket_summary(res: dict[str, Any]) -> dict[str, Any]:
+    """خلاصهٔ سبد — **فقط سبدهای بسته‌شده** در آمار می‌آیند.
+
+    R59: سبدی که تا آخر دادهٔ انتخابی باز مانده (`open_end`) سود/زیانش «شناور» است، نه محقق.
+    قبلاً همان عدد داخل خالص/برد/باخت/PF و در جدول ماهانه حساب می‌شد ⇒ آمار یک ماه با زیان
+    شناور سبدی که در آن ماه تمام نشده باد می‌کرد. الان جدا می‌شود: `net_usd` = محقق،
+    `open_usd` = شناور، `net_incl_open` = جمع هر دو (فقط برای اطلاع).
+    """
     bs = res["baskets"]
-    usd = [x["usd"] for x in bs]
+    closed = [x for x in bs if x.get("reason") != "open_end"]
+    opened = [x for x in bs if x.get("reason") == "open_end"]
+    usd = [x["usd"] for x in closed]
     wins = [v for v in usd if v > 0]
     loss = [-v for v in usd if v <= 0]
-    legs = sum(x["n_legs"] for x in bs)
+    legs = sum(x["n_legs"] for x in closed)
+    open_usd = round(sum(x["usd"] for x in opened), 2)
     from collections import Counter
     return {
-        "baskets": len(bs),
+        "baskets": len(closed),                  # فقط بسته‌شده‌ها
+        "baskets_all": len(bs),
+        "open_baskets": len(opened),
+        "open_usd": open_usd,                    # شناور سبدهای باز (در هیچ جمعی نمی‌آید)
         "legs": legs,
-        "avg_legs": round(legs / len(bs), 2) if bs else 0.0,
-        "max_legs": max((x["n_legs"] for x in bs), default=0),
+        "legs_all": sum(x["n_legs"] for x in bs),
+        "legs_open": sum(x["n_legs"] for x in opened),
+        "avg_legs": round(legs / len(closed), 2) if closed else 0.0,
+        "max_legs": max((x["n_legs"] for x in closed), default=0),
         "net_usd": round(sum(usd), 2),
+        "net_incl_open": round(sum(usd) + open_usd, 2),
         "wins": len(wins),
         "losses": len(loss),
-        "win_rate": round(100 * len(wins) / len(bs), 1) if bs else 0.0,
+        "win_rate": round(100 * len(wins) / len(closed), 1) if closed else 0.0,
         "gross_win": round(sum(wins), 2),
         "gross_loss": round(sum(loss), 2),
         "pf": round(sum(wins) / sum(loss), 3) if loss else None,
-        "avg_usd": round(sum(usd) / len(bs), 2) if bs else 0.0,
-        "by_reason": dict(Counter(x["reason"] for x in bs).most_common()),
-        "avg_bars": round(sum(x["bars"] for x in bs) / len(bs), 1) if bs else 0.0,
-        "spread_usd": round(sum(x.get("spread_usd", 0.0) for x in bs), 2),
-        "gross_usd": round(sum(x.get("gross_usd", 0.0) for x in bs), 2),
-        "lots_total_avg": round(sum(x["lots_total"] for x in bs) / len(bs), 3) if bs else 0.0,
+        "avg_usd": round(sum(usd) / len(closed), 2) if closed else 0.0,
+        "by_reason": dict(Counter(x["reason"] for x in closed).most_common()),
+        "avg_bars": round(sum(x["bars"] for x in closed) / len(closed), 1) if closed else 0.0,
+        "spread_usd": round(sum(x.get("spread_usd", 0.0) for x in closed), 2),
+        "gross_usd": round(sum(x.get("gross_usd", 0.0) for x in closed), 2),
+        "lots_total_avg": round(sum(x["lots_total"] for x in closed) / len(closed), 3) if closed else 0.0,
         "blocked_by_cross": int(res.get("blocked_by_cross", 0)),
     }
 
@@ -379,6 +395,7 @@ def basket_block(res: dict[str, Any], b: BasketOpts, limit: int | None = None) -
             "n_legs": x["n_legs"], "lots_total": x["lots_total"], "usd": x["usd"],
             "spread_usd": x.get("spread_usd"), "gross_usd": x.get("gross_usd"),
             "reason": x["reason"], "bars": x["bars"], "crossed": bool(x.get("crossed")),
+            "open": x["reason"] == "open_end",
             "legs": [{"ts": lg.get("ts"), "lot": lg["lot"], "entry": round(lg["entry"], 3),
                       "exit": round(lg.get("exit", 0.0), 3), "pts": round(lg["pts"], 3),
                       "usd": round(lg["usd"], 2)} for lg in x["legs"]],

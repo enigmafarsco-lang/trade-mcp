@@ -2546,7 +2546,7 @@ const scalpOn=()=>document.body.classList.contains('scalp-mode');
 const scSingleOn=()=>{const e=$sc('scOnSingle');return !e||!!e.checked};
 const scBasketOn=()=>{const e=$sc('scOnBasket');return !e||!!e.checked};
 
-const PAGE_BUILD='R58';
+const PAGE_BUILD='R59';
 const SC_R38={exits:['scExitStop','scExitTarget'],keys:['stop','target'],bk:'ema_grad1_sign'};
 function scR38Apply(){
   document.querySelectorAll('#paneScalp input[id^="scExit"]').forEach(el=>{el.checked=SC_R38.exits.includes(el.id)});
@@ -2914,12 +2914,13 @@ function scTailRender(tp){
 function scBkHeadline(bk){
   const S=(bk&&bk.summary)||null;
   if(!S)return 'سبد: اجرا نشده — دکمهٔ «اجرای موتور اسکالپ» را بزنید.';
-  return `سبد: خالص ${sign(S.net_usd)}$ · ${_faNum(S.baskets)} سبد · ${_faNum(S.legs)} لایه · PF ${fmt(S.pf,2)} · اسپرد ${fmt(S.spread_usd,2)}$`;
+  return `سبد: خالص محقق ${sign(S.net_usd)}$ · ${_faNum(S.baskets)} سبد بسته · ${_faNum(S.legs)} لایه · PF ${fmt(S.pf,2)}`
+    +` · اسپرد ${fmt(S.spread_usd,2)}$${S.open_baskets?` · شناور باز ${sign(S.open_usd)}$ (${_faNum(S.open_baskets)} سبد)`:''}`;
 }
 function scBkCardsRender(S){
   const box=$sc('scBkCards'); if(!box)return;
   if(!S){box.innerHTML='';return}
-  const winPct=S.baskets>0?100*S.wins/S.baskets:0;
+  const winPct=S.baskets>0?100*S.wins/S.baskets:0;   // S.baskets = فقط بسته‌شده‌ها
   const card=(t,v,col)=>`<div class="card"><span>${t}</span><b${col?` style="color:${col}"`:''}>${v}</b></div>`;
   box.innerHTML=card('خالص سبد ($)',sign(S.net_usd),S.net_usd>=0?'#37d67a':'#ff6b6b')
     +card('سبد / لایه',`${_faNum(S.baskets)} / ${_faNum(S.legs)}`)
@@ -2931,8 +2932,14 @@ function scBkCardsRender(S){
 function scBkMonthlyRender(list){
   const box=$sc('scBkMonthly'), head=$sc('scBkMonthHead');
   if(!box)return;
+  /* R59: فقط سبدهای **بسته‌شده** در آمار ماه می‌آیند. سبدی که تا آخر داده باز مانده
+     (`open_end`) سود/زیانش شناور است و در هیچ ماهی حساب نمی‌شود؛ جداگانه نوشته می‌شود. */
+  const _closed=(list||[]).filter(b=>!b.open);
+  const _open=(list||[]).filter(b=>b.open);
+  const _openUsd=_open.reduce((a,b)=>a+(Number(b.usd)||0),0);
+  const _openLegs=_open.reduce((a,b)=>a+(Number(b.n_legs)||0),0);
   const g=new Map();
-  (list||[]).forEach(b=>{
+  _closed.forEach(b=>{
     const jl=jalaliYMD(b.exit_ts); const k=jl?`${jl.y}/${jl.m}`:'—';
     const o=g.get(k)||{key:k,baskets:0,legs:0,net:0,spread:0,wins:0,gp:0,gl:0};
     o.baskets++; o.legs+=Number(b.n_legs)||0; o.net+=Number(b.usd)||0; o.spread+=Number(b.spread_usd)||0;
@@ -2952,9 +2959,10 @@ function scBkMonthlyRender(list){
   box.innerHTML=`<table style="width:100%;border-collapse:collapse"><thead><tr style="color:#9fb3d1">`
     +`<th>ماه</th><th>سبد</th><th>لایه</th><th>خالص</th><th>اسپرد</th><th>برد٪</th><th>PF</th></tr></thead>`
     +`<tbody>${body}</tbody></table>`;
-  if(head)head.innerHTML=`جمع ماه‌ها: <b style="color:${tot.net>=0?'#37d67a':'#ff6b6b'}">${sign(tot.net)}$</b>`
+  if(head)head.innerHTML=`جمع ماه‌ها (فقط سبدهای بسته): <b style="color:${tot.net>=0?'#37d67a':'#ff6b6b'}">${sign(tot.net)}$</b>`
     +` · ${_faNum(tot.baskets)} سبد · ${_faNum(tot.legs)} لایه · اسپرد ${fmt(tot.spread,2)}$`
-    +` · <span class="subtle" style="font-size:11px">هر سبد در ماهِ لحظهٔ بستنش شمرده می‌شود؛ پس جمع ماه‌ها = خالص کل سبد.</span>`;
+    +`${_open.length?` · <b style="color:#f0b429">شناور بازِ پایان داده: ${_faNum(_open.length)} سبد · ${_faNum(_openLegs)} لایه · ${sign(_openUsd)}$</b> <span class="subtle" style="font-size:11px">(در هیچ ماهی حساب نمی‌شود)</span>`:''}`
+    +` · <span class="subtle" style="font-size:11px">هر سبد در ماهِ لحظهٔ بستنش شمرده می‌شود؛ جمع ماه‌ها = خالص محقق‌شده.</span>`;
 }
 function scBkRender(bk){
   const top=$sc('scBkSummaryTop'), out=$sc('scBkSummary'), tbl=$sc('scBkTable');
@@ -2979,8 +2987,9 @@ function scBkRender(bk){
     +` · نوع اتمام: ${bkExitName(O.exit_mode)}</b>`
     +`${O.exit_mode==='slope'?` · گارد شیب ${fmt(O.slope_guard,2)}$ روی ${O.slope_src} (هر ${_faNum(O.slope_bars)} کندل)`:''}`
     +`\n<b>سبد (دلار)</b> — سبدها ${_faNum(S.baskets)} · لایه‌ها ${_faNum(S.legs)} (میانگین ${fmt(S.avg_legs,2)} لایه · حجم میانگین ${fmt(S.lots_total_avg,3)} لات)`
-    +`\n<b style="color:${S.net_usd>=0?'#37d67a':'#ff6b6b'}">خالص ${fmt(S.net_usd,2)}$</b> = سود قیمتی ${fmt(S.gross_usd,2)}$ − اسپرد ${fmt(S.spread_usd,2)}$`
+    +`\n<b style="color:${S.net_usd>=0?'#37d67a':'#ff6b6b'}">خالص محقق ${fmt(S.net_usd,2)}$</b> = سود قیمتی ${fmt(S.gross_usd,2)}$ − اسپرد ${fmt(S.spread_usd,2)}$`
     +` · برد ${_faNum(S.wins)} / باخت ${_faNum(S.losses)} · PF ${fmt(S.pf,2)} · میانگین ${fmt(S.avg_usd,2)}$ · ${fmt(S.avg_bars,1)} کندل`
+    +`${S.open_baskets?`\n<b style="color:#f0b429">باز در پایان داده (شناور، در آمار نمی‌آید): ${_faNum(S.open_baskets)} سبد · ${_faNum(S.legs_open)} لایه · ${sign(S.open_usd)}$</b> — جمع با شناور: ${sign(S.net_incl_open)}$`:''}`
     +`\nدلایل بستن سبد: ${rsn||'—'}`
     +`\n<span class="subtle" style="font-size:11px">ستینگ موتور سبد: ${E.seconds?_faNum(E.seconds)+' ثانیه · ':''}`
     +`نردبان لایه‌ها ${esc(String(O.lots||'—'))} لات · لایهٔ اول ${_faNum(_lad0)} · جمع ۳ لایهٔ اول ${fmt(_lad3,3)} لات`
@@ -2994,7 +3003,7 @@ function scBkRender(bk){
     rows.push(`<tr data-bk="${ix+1}" style="border-top:1px solid #2a3a52;cursor:pointer"><td>${_faNum(ix+1)}</td><td>${utcFAShort(b.entry_ts)}</td><td>${side(b.side)}</td>`
       +`<td>${_faNum(b.n_legs)}</td><td>${fmt(b.lots_total,2)}</td>`
       +`<td style="color:${b.usd>=0?'#37d67a':'#ff6b6b'}">${fmt(b.usd,2)}$</td><td>${fmt(b.spread_usd,2)}$</td>`
-      +`<td>${bkExitName(b.reason)}${b.crossed?' · <span style="color:#f0b429">⤫ تقاطع دو خط</span>':''}</td><td>${_faNum(b.bars)}</td><td>${utcFAShort(b.exit_ts)}</td></tr>`);
+      +`<td>${b.open?'<span style="color:#f0b429">باز در پایان داده — شناور</span>':bkExitName(b.reason)}${b.crossed?' · <span style="color:#f0b429">⤫ تقاطع دو خط</span>':''}</td><td>${_faNum(b.bars)}</td><td>${utcFAShort(b.exit_ts)}</td></tr>`);
     (b.legs||[]).forEach((lg,k)=>{
       const _gapH=k>0?Math.round((lg.ts-(b.legs[k-1].ts||lg.ts))/3600):0;
       rows.push(`<tr style="color:#8fa4c2"><td></td><td>لایه ${_faNum(k+1)} · ${utcFAShort(lg.ts)}`
