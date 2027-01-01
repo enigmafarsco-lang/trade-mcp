@@ -39,7 +39,7 @@ from trade_mcp.candle_replay import Tick
 ROLLOVER_START_S = 21 * 3600  # 21:00 UTC
 ROLLOVER_END_S = 22 * 3600 + 1800  # 22:30 UTC
 CACHE_LIMIT = 8
-BUILD = "R50"   # نسخهٔ موتور؛ در /api/scalp برگردانده می‌شود تا صفحهٔ کهنه از سرور کهنه تشخیص داده شود
+BUILD = "R52"   # نسخهٔ موتور؛ در /api/scalp برگردانده می‌شود تا صفحهٔ کهنه از سرور کهنه تشخیص داده شود
 
 
 @dataclass(frozen=True, slots=True)
@@ -1978,24 +1978,54 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
     if isinstance(bp, dict) and bp.get("on", True):
         from dataclasses import replace as _replace
         from trade_mcp import scalp_basket as _sb
-        bk_key = ("basket", id(ticks), opts.key(), json.dumps(bp, sort_keys=True, default=str))
+        bopts = _sb.parse_basket(bp)
+        # R52: هر موتور ستینگ خودش را دارد. اگر اپ بلوک `basket.settings` را بفرستد، سبد با همان
+        # تنظیم‌ها (تایم‌فریم/ورود/خروج/لات/اسپرد) اجرا می‌شود و تنظیم‌های «تکی» رویش اثر ندارد.
+        _bs = bp.get("settings")
+        b_opts = opts
+        if isinstance(_bs, dict) and _bs:
+            _flat = {k: v for k, v in payload.items() if k not in ("basket", "tail_pair")}
+            b_opts = parse_opts({**_flat, **_bs})
+        bk_key = ("basket", id(ticks), b_opts.key(), json.dumps(bp, sort_keys=True, default=str))
         if bk_key not in cache:
             _evict(cache)
-            bopts = _sb.parse_basket(bp)
+            b_bars = bars
+            if b_opts.key() == opts.key():
+                run_b = res
+            else:
+                bl_key = ("bars", _fp, id(ticks), len(ticks), b_opts.seconds)
+                if bl_key not in cache:
+                    _evict(cache)
+                    cache[bl_key] = build_bars(ticks, b_opts.seconds)
+                b_bars = cache[bl_key]
+                rb_key = ("run_engine", id(ticks), b_opts.key())
+                if rb_key not in cache:
+                    _evict(cache)
+                    _ma1b2 = (tick_ma_direction(ticks, b_bars, b_opts.seconds, b_opts.ma1_n,
+                                                b_opts.ma1_slope_bars) if b_opts.ma1_filter else None)
+                    cache[rb_key] = run_scalp(b_bars, b_opts, None, _ma1b2, None,
+                                              ticks if b_opts.tick_exits else None)
+                run_b = cache[rb_key]
             # قاعدهٔ کاربر: بعد از خروجِ سبد، اگر شرط ورود هنوز برقرار بود سبد از اول تکرار می‌شود
             # ⇒ قفل ورود مجدد روی سبد اعمال نمی‌شود (فقط برای همین اجرای سبد).
-            run_b = res
-            if not bopts.one_per_leg and opts.reentry_lock:
-                nl_key = ("run_nolock", id(ticks), opts.key())
+            if not bopts.one_per_leg and b_opts.reentry_lock:
+                nl_key = ("run_nolock", id(ticks), b_opts.key())
                 if nl_key not in cache:
                     _evict(cache)
-                    _ma1b = (tick_ma_direction(ticks, bars, opts.seconds, opts.ma1_n,
-                                               opts.ma1_slope_bars) if opts.ma1_filter else None)
-                    cache[nl_key] = run_scalp(bars, _replace(opts, reentry_lock=False),
-                                              tick_feat, _ma1b, _brk,
-                                              ticks if opts.tick_exits else None)
+                    _ma1n = (tick_ma_direction(ticks, b_bars, b_opts.seconds, b_opts.ma1_n,
+                                               b_opts.ma1_slope_bars) if b_opts.ma1_filter else None)
+                    cache[nl_key] = run_scalp(b_bars, _replace(b_opts, reentry_lock=False),
+                                              None, _ma1n, None,
+                                              ticks if b_opts.tick_exits else None)
                 run_b = cache[nl_key]
-            cache[bk_key] = _sb.basket_block(_sb.run_basket(bars, opts, bopts, run=run_b), bopts)
+            cache[bk_key] = _sb.basket_block(_sb.run_basket(b_bars, b_opts, bopts, run=run_b), bopts)
+            cache[bk_key]["engine"] = {
+                "seconds": b_opts.seconds, "lot": b_opts.lot, "sl_atr": b_opts.sl_atr, "rr": b_opts.rr,
+                "spread_mode": b_opts.spread_mode, "flat_spread": b_opts.flat_spread,
+                "clear_bars": b_opts.clear_bars, "ma1_filter": b_opts.ma1_filter,
+                "h1_filter": b_opts.h1_filter, "exit_modes": list(exit_modes_of(b_opts)),
+                "own_settings": b_opts.key() != opts.key(),
+            }
         basket = cache[bk_key]
     n = len(bars)
 

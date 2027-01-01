@@ -295,12 +295,20 @@ def test_scalp_panel_offers_seven_exit_rules():
 
 
 def test_scalp_run_never_resets_the_tick_chart_zoom():
-    """«زوم نمودار ثانیه با معامله زدن و با تغییر ستینگ نباید عوض شود»."""
+    """R52: «هیچ ستینگی زوم هیچ نموداری را عوض نمی‌کند» — تضمین سخت‌گیرانه‌تر از قبل.
+
+    در scTickSync هیچ جابه‌جایی/تغییر مقیاسِ tickView نداریم (نه `covers`، نه `_span`)، و بازهٔ
+    درخواست اگر لازم باشد بزرگ می‌شود تا زوم کاربر کامل بیاید. علاوه بر آن scRun وضعیت زوم هر دو
+    نمودار را قبل از اجرا ذخیره و در پایان (اگر ناوبری معامله نبوده) برمی‌گرداند.
+    """
     body = HTML[HTML.index("async function scTickSync"):HTML.index("async function scTickSync") + 2600]
     assert "drawSubCharts(pickQuotes,true)" in body, "بازکشیدن اسکالپ نباید ویو را صفر کند"
     assert "drawSubCharts(pickQuotes);" not in body
-    # طول پنجره (زوم) نگه داشته می‌شود؛ فقط اگر بازه بیرون افتاده باشد جابه‌جا می‌شود
-    assert "_span" in body and "covers" in body and "drawTickChart();drawSpeedChart();" in body
+    assert "covers" not in body and "_span" not in body, "هیچ جابه‌جایی‌ای در زوم نباید باشد"
+    assert "a=Math.min(a,tickView.a-" in body and "b=Math.max(b,tickView.b+" in body
+    run = HTML[HTML.index("async function scRun"):HTML.index("async function scRun") + 1200]
+    assert "_zoomLock" in run
+    assert "tickView=_zoomLock.tv" in HTML and "view.ylo=_zoomLock.vy0" in HTML
 
 
 def test_save_and_restore_carry_the_scalp_settings():
@@ -584,14 +592,14 @@ def test_r34_stepped_basket_panel_defaults():
     """نردبان ۰.۰۷→۰.۰۱، بدون سقف لایه، انتخاب نوع اتمام سبد و گارد ۰.۷۵ پیش‌فرض."""
     assert 'id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"' in HTML
     assert 'id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"' in HTML
-    assert 'id="scBkExitMode"' in HTML and 'value="ema_grad1_sign" selected' in HTML and 'value="colour"' in HTML
+    assert 'id="scBkExitMode"' in HTML and 'value="ema_grad1_flip" selected' in HTML and 'value="colour"' in HTML
     assert 'id="scBkExit2Guard" type="number" min="0" max="100" step="0.05" value="1"' in HTML
     js = HTML[HTML.index("function basketPayload()"):HTML.index("function basketPayload()") + 1400]
     assert "exit_mode:String(sVal('scBkExitMode')||'slope')" in js
     assert "slope_guard:x2?num('scBkExit2Guard',1):0" in js
     assert "close_on_colour:String(sVal('scBkExitMode')||'slope')==='colour'" in js
     assert "max_legs:Math.max(0,num('scBkMaxLegs',0))" in js
-    assert "one_per_leg:false" in js
+    assert "one_per_leg:chk('scBkOneLeg')" in js
 
 
 def test_r35_panel_entry_settings_are_the_operators_saved_run():
@@ -617,13 +625,15 @@ def test_r35_panel_entry_settings_are_the_operators_saved_run():
 
 
 def test_r38_default_basket_exit_is_the_best_measured_rule():
-    """پیش‌فرض = قاعده‌ای که بیشترین سود را داد: ۱۰ · تغییر علامت گرادیان متوسط EMA10
-    (آگوست +7,785.47 · هفت ماه +20,614.71). نردبان و بی‌سقفی و بدون حد ضرر سبد همان R34."""
-    assert 'value="ema_grad1_sign" selected' in HTML
+    """R52: پیش‌فرض سبد = بهترین ترکیب اندازه‌گیری‌شدهٔ خودِ سبد (۰۶+۰۷، ستینگ R50):
+    ۸ · برگشت شیب گرادیان متوسط EMA10 · هر ۳ کندل · یک سبد در هر پا · بدون گارد و بدون حد ضرر.
+    (با اسپرد دادهٔ ما −۱۶۲٫۷۵$ و با اسپرد الپاری ۰٫۳۴$ +۱٬۳۳۳٫۷۳$ — §۵۳)
+    """
+    assert 'value="ema_grad1_flip" selected' in HTML
     assert 'id="scBkExit2Guard" type="number" min="0" max="100" step="0.05" value="1"' in HTML
     assert 'id="scBkSlAtr" type="number" min="0" max="50" step="0.5" value="0"' in HTML
     assert 'id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"' in HTML
-    assert 'id="scBkAddEvery" type="number" min="1" max="100" step="1" value="2"' in HTML
+    assert 'id="scBkAddEvery" type="number" min="1" max="100" step="1" value="3"' in HTML
     avg = HTML[HTML.index('id="scBkAvgDrop"'):HTML.index('id="scBkAvgDrop"') + 60]
     assert "checked" not in avg
     src = HTML[HTML.index('id="scBkSrc"'):HTML.index('id="scBkSrc"') + 200]
@@ -638,7 +648,7 @@ def test_r37_basket_exit_select_offers_the_operators_own_eight_modes():
         assert f'value="{v}"' in sel, v
     for num in ("۸ ·", "۹ ·", "۱۰ ·", "۱۱ ·", "۱۲ ·", "۱۳ ·"):
         assert num in sel, num
-    assert 'value="ema_grad1_sign" selected' in sel
+    assert 'value="ema_grad1_flip" selected' in sel
 
 
 def test_r37_trades_are_drawn_on_the_candle_chart():
@@ -669,7 +679,7 @@ def test_r38_defaults_are_the_best_measured_exits():
     js = HTML[HTML.index("function settingsPayload()"):HTML.index("function settingsPayload()") + 4500]
     assert "exit_modes:['scExitColour'" in js
     sel = HTML[HTML.index('id="scBkExitMode"'):HTML.index('id="scBkExitMode"') + 1400]
-    assert 'value="ema_grad1_sign" selected' in sel
+    assert 'value="ema_grad1_flip" selected' in sel
 
 
 def test_tables_do_not_hide_rows():
@@ -702,7 +712,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R50';" in HTML
+    assert "const PAGE_BUILD='R52';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
@@ -711,7 +721,8 @@ def test_basket_summary_is_on_top_and_exits_have_real_checkboxes():
     assert 'id="scBkSummaryTop"' in HTML
     assert HTML.index('id="scBkSummaryTop"') < HTML.index('id="chart"')
     assert 'id="scBkExit1On" type="checkbox"' in HTML
-    assert 'id="scBkExit2On" type="checkbox" checked' in HTML
+    assert 'id="scBkExit2On" type="checkbox" checked' not in HTML   # R52: گارد شیب پیش‌فرض خاموش
+    assert 'id="scBkOneLeg" type="checkbox" checked' in HTML         # R52: یک سبد در هر پا
     assert 'id="scBkFixedOn" type="checkbox"' in HTML
     assert 'id="scBkLadOn" type="checkbox"' in HTML
     assert 'id="scBkOn" type="checkbox" checked' in HTML
@@ -750,7 +761,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R50';" in HTML
+    assert "const PAGE_BUILD='R52';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
@@ -759,7 +770,8 @@ def test_basket_summary_is_on_top_and_exits_have_real_checkboxes():
     assert 'id="scBkSummaryTop"' in HTML
     assert HTML.index('id="scBkSummaryTop"') < HTML.index('id="chart"')
     assert 'id="scBkExit1On" type="checkbox"' in HTML
-    assert 'id="scBkExit2On" type="checkbox" checked' in HTML
+    assert 'id="scBkExit2On" type="checkbox" checked' not in HTML   # R52: گارد شیب پیش‌فرض خاموش
+    assert 'id="scBkOneLeg" type="checkbox" checked' in HTML         # R52: یک سبد در هر پا
     assert 'id="scBkFixedOn" type="checkbox"' in HTML
     assert 'id="scBkLadOn" type="checkbox"' in HTML
     assert 'id="scBkOn" type="checkbox" checked' in HTML

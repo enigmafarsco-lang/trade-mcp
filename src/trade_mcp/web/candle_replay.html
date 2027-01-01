@@ -227,8 +227,8 @@ body.scalp-mode #status{display:none!important}
             بستن وقتی <b>slope × جهتِ سبد ≤ −گارد</b> (شیب صفر بستن نیست).
           </div>
           <label class="field"><span>نردبان حجم لایه‌ها (لات، با کاما) — آخرین پله تا بی‌نهایت تکرار می‌شود</span><input id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"></label>
-          <div class="field-pair"><span>هر چند کندل یک لایهٔ تازه (بدون پیش‌شرط)</span><input id="scBkAddEvery" type="number" min="1" max="100" step="1" value="2"><span>سقف لایه‌ها — ۰ = بدون سقف</span><input id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"></div>
-          <div class="field-pair"><span>نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour">۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope">۲ · تغییر شیب EMA با گارد</option><option value="ema_grad1_flip">۸ · برگشت شیب گرادیان متوسط EMA10</option><option value="ema_grad2_flip">۹ · برگشت شیب گرادیان متوسط EMA20</option><option value="ema_grad1_sign" selected>۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</option><option value="ema_cross">۱۱ · تقاطع EMA10 و EMA20</option><option value="ema1_turn">۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف)</option><option value="ema2_turn">۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف)</option></select><span>قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto"></div>
+          <div class="field-pair"><span>هر چند کندل یک لایهٔ تازه (بدون پیش‌شرط)</span><input id="scBkAddEvery" type="number" min="1" max="100" step="1" value="3"><span>سقف لایه‌ها — ۰ = بدون سقف</span><input id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"></div>
+          <div class="field-pair"><span>نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour">۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope">۲ · تغییر شیب EMA با گارد</option><option value="ema_grad1_flip" selected>۸ · برگشت شیب گرادیان متوسط EMA10</option><option value="ema_grad2_flip">۹ · برگشت شیب گرادیان متوسط EMA20</option><option value="ema_grad1_sign">۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</option><option value="ema_cross">۱۱ · تقاطع EMA10 و EMA20</option><option value="ema1_turn">۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف)</option><option value="ema2_turn">۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف)</option></select><span>قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto"></div>
           
           
           <div class="field-pair"><span>منبع شیب</span><select id="scBkSrc"><option value="ema10" selected>EMA10</option><option value="ema20">EMA20</option></select><span>شیب روی چند کندل</span><input id="scBkSlopeBars" type="number" min="1" max="50" step="1" value="1"></div>
@@ -238,7 +238,8 @@ body.scalp-mode #status{display:none!important}
           <label class="field field-chk"><span>خروج ۱ فعال</span><input id="scBkExit1On" type="checkbox"></label>
           <label class="field"><span>اگر آخرین لایه بعد از این تعداد کندل منفی ماند، همه بسته شود</span><input id="scBkExit1Bars" type="number" min="1" max="50" step="1" value="2"></label>
           <div class="group-title" style="margin-top:10px">خروج ۲ — گارد شیب (جدید · با تیک فعال/غیرفعال)</div>
-          <label class="field field-chk"><span>خروج ۲ فعال</span><input id="scBkExit2On" type="checkbox" checked></label>
+          <label class="field field-chk"><span>خروج ۲ فعال</span><input id="scBkExit2On" type="checkbox"></label>
+          <label class="field field-chk"><span><b>یک سبد در هر پا</b> — بعد از بستن سبد، تا رنگ برنگردد سبد تازه باز نمی‌شود (اندازه‌گیری R52: با این تیک بهترین نتیجهٔ سبد)</span><input id="scBkOneLeg" type="checkbox" checked></label>
           <label class="field"><span>گارد شیب ($ در هر کندل · زیر منفی این عدد همه بسته شود)</span><input id="scBkExit2Guard" type="number" min="0" max="100" step="0.05" value="1"></label>
           </div><!-- /scBasketCfg -->
         </div>
@@ -2091,7 +2092,7 @@ ${($('maOn')&&$('maOn').checked)||t.slope_mode==='ma'?`گرادیان MA: ورو
 سود ناخالص: ${money(t.gross_usd)} · کمیسیون: ${money(-t.commission_usd)}
 خالص: ${money(t.net_usd)} · ریسک برنامه‌ریزی‌شده: ${money(t.initial_risk_usd)} · R: ${fmt(t.r_multiple,3)}`;markSelRows();draw();drawTickChart()}
 const canvas=$('chart'),ctx=canvas.getContext('2d');function resize(){const r=canvas.getBoundingClientRect();canvas.width=Math.max(1,Math.round(r.width*dpr));canvas.height=Math.max(1,Math.round(r.height*dpr));ctx.setTransform(dpr,0,0,dpr,0,0);draw()}window.addEventListener('resize',resize);
-function draw(){const W=canvas.clientWidth,H=canvas.clientHeight;ctx.clearRect(0,0,W,H);if(!chartBars.length){ctx.fillStyle='#8394ae';ctx.font='14px Tahoma';ctx.textAlign='center';ctx.fillText('تیک محلی یافت نشد؛ تشخیص داده و سرور را روی رایانهٔ دارای فایل اجرا کن',W/2,H/2);return}view.count=Math.max(20,Math.min(chartBars.length,view.count||300));view.start=Math.max(0,Math.min(chartBars.length-view.count,view.start));const s=view.start,n=view.count,vis=chartBars.slice(s,s+n);let lo=Math.min(...vis.map(c=>c[3])),hi=Math.max(...vis.map(c=>c[2]));if(selectedTrade!=null&&selectedTrade>=0&&selectedTrade<chartTrades.length){const tst=chartTrades[selectedTrade];lo=Math.min(lo,tst.entry,tst.exit);hi=Math.max(hi,tst.entry,tst.exit)}const pad=(hi-lo)*.08||.5;lo-=pad;hi+=pad;const L=8,R=72,T=14,B=27,pw=W-L-R,ph=H-T-B,x=i=>L+(i-s+.5)*pw/n,y=p=>T+(hi-p)*ph/(hi-lo);ctx.font='10px ui-monospace,monospace';ctx.textAlign='left';ctx.fillStyle='#94a6c2';ctx.strokeStyle='#25344e';for(let g=0;g<=5;g++){const p=lo+(hi-lo)*g/5,yy=y(p);ctx.beginPath();ctx.moveTo(L,yy);ctx.lineTo(W-R,yy);ctx.stroke();ctx.fillText(p.toFixed(2),W-R+6,yy+3)}const step=Math.max(1,Math.floor(n/7));for(let i=s;i<s+n;i+=step){ctx.fillStyle='#8294af';const _lb=utcFAShort(chartBars[i][0]);ctx.fillText(_lb,Math.max(L,Math.min(W-R-68,x(i)-30)),H-7)}const cw=Math.max(1,pw/n*.64);for(let i=s;i<s+n;i++){const c=chartBars[i],up=c[4]>=c[1],col=up?'#27d5a0':'#ff667f',xx=x(i);ctx.strokeStyle=col;ctx.beginPath();ctx.moveTo(xx,y(c[2]));ctx.lineTo(xx,y(c[3]));ctx.stroke();ctx.fillStyle=col;const y1=y(c[1]),y2=y(c[4]);ctx.fillRect(xx-cw/2,Math.min(y1,y2),cw,Math.max(1,Math.abs(y2-y1)))}{const bandH=9,by0=T+ph-bandH-2,by1=by0+bandH,bx=i=>L+((i+.5)/chartBars.length)*pw;
+function draw(){const W=canvas.clientWidth,H=canvas.clientHeight;ctx.clearRect(0,0,W,H);if(!chartBars.length){ctx.fillStyle='#8394ae';ctx.font='14px Tahoma';ctx.textAlign='center';ctx.fillText('تیک محلی یافت نشد؛ تشخیص داده و سرور را روی رایانهٔ دارای فایل اجرا کن',W/2,H/2);return}view.count=Math.max(20,Math.min(chartBars.length,view.count||300));view.start=Math.max(0,Math.min(chartBars.length-view.count,view.start));const s=view.start,n=view.count,vis=chartBars.slice(s,s+n);let lo=Math.min(...vis.map(c=>c[3])),hi=Math.max(...vis.map(c=>c[2]));if(selectedTrade!=null&&selectedTrade>=0&&selectedTrade<chartTrades.length){const tst=chartTrades[selectedTrade];lo=Math.min(lo,tst.entry,tst.exit);hi=Math.max(hi,tst.entry,tst.exit)}const pad=(hi-lo)*.08||.5;lo-=pad;hi+=pad;if(Number.isFinite(view.ylo)&&Number.isFinite(view.yhi)&&view.yhi>view.ylo){lo=view.ylo;hi=view.yhi}window.__drawRange={lo,hi};const L=8,R=72,T=14,B=27,pw=W-L-R,ph=H-T-B,x=i=>L+(i-s+.5)*pw/n,y=p=>T+(hi-p)*ph/(hi-lo);ctx.font='10px ui-monospace,monospace';ctx.textAlign='left';ctx.fillStyle='#94a6c2';ctx.strokeStyle='#25344e';for(let g=0;g<=5;g++){const p=lo+(hi-lo)*g/5,yy=y(p);ctx.beginPath();ctx.moveTo(L,yy);ctx.lineTo(W-R,yy);ctx.stroke();ctx.fillText(p.toFixed(2),W-R+6,yy+3)}const step=Math.max(1,Math.floor(n/7));for(let i=s;i<s+n;i+=step){ctx.fillStyle='#8294af';const _lb=utcFAShort(chartBars[i][0]);ctx.fillText(_lb,Math.max(L,Math.min(W-R-68,x(i)-30)),H-7)}const cw=Math.max(1,pw/n*.64);for(let i=s;i<s+n;i++){const c=chartBars[i],up=c[4]>=c[1],col=up?'#27d5a0':'#ff667f',xx=x(i);ctx.strokeStyle=col;ctx.beginPath();ctx.moveTo(xx,y(c[2]));ctx.lineTo(xx,y(c[3]));ctx.stroke();ctx.fillStyle=col;const y1=y(c[1]),y2=y(c[4]);ctx.fillRect(xx-cw/2,Math.min(y1,y2),cw,Math.max(1,Math.abs(y2-y1)))}{const bandH=9,by0=T+ph-bandH-2,by1=by0+bandH,bx=i=>L+((i+.5)/chartBars.length)*pw;
   ctx.fillStyle='#0b1526cc';ctx.fillRect(L,by0,pw,bandH);
   ctx.fillStyle='#2b3a55';ctx.fillRect(Math.max(L,bx(s)),by0,Math.max(2,pw*n/chartBars.length),bandH);
   for(let i=0;i<chartTrades.length;i++){const ti=barIndexFor(chartTrades[i].candle_ts);if(ti<0)continue;
@@ -2516,7 +2517,7 @@ const scalpOn=()=>document.body.classList.contains('scalp-mode');
 const scSingleOn=()=>{const e=$sc('scOnSingle');return !e||!!e.checked};
 const scBasketOn=()=>{const e=$sc('scOnBasket');return !e||!!e.checked};
 
-const PAGE_BUILD='R50';
+const PAGE_BUILD='R52';
 const SC_R38={exits:['scExitStop','scExitTarget'],keys:['stop','target'],bk:'ema_grad1_sign'};
 function scR38Apply(){
   document.querySelectorAll('#paneScalp input[id^="scExit"]').forEach(el=>{el.checked=SC_R38.exits.includes(el.id)});
@@ -2538,8 +2539,22 @@ function scR38State(j){
 }
 /* R41: دو تب — «تکی» و «سبدی». بستهٔ تنظیمات مشترک (ورود/خروج) داخل هر تبی که باز است نشان داده می‌شود */
 let scActiveTab='single';
+/* R52: هر موتور ستینگ خودش را دارد — تبِ تکی و تبِ سبدی دو نسخهٔ مستقل از پنل دارند و
+   جابه‌جایی بین تب‌ها فقط نسخهٔ خودشان را نشان می‌دهد (نه مشترک). */
+function scSnapCfg(){try{return JSON.parse(JSON.stringify(settingsPayload()))}catch(e){return null}}
+function scCfgEnsure(){
+  SC.cfgs=SC.cfgs||{single:null,basket:null};
+  if(!SC.cfgs.single)SC.cfgs.single=scSnapCfg();
+  if(!SC.cfgs.basket)SC.cfgs.basket=scSnapCfg();
+  return SC.cfgs;
+}
+function scCfgStore(){const c=scCfgEnsure();const v=scSnapCfg();if(v)c[scActiveTab==='basket'?'basket':'single']=v}
+function scCfgLoad(which){const c=scCfgEnsure();const v=c[which];if(v&&typeof applyScalpSettings==='function')applyScalpSettings(v)}
 function scTabShow(mode){
-  scActiveTab=(mode==='basket')?'basket':'single';
+  const _from=scActiveTab;
+  const _to=(mode==='basket')?'basket':'single';
+  if(_from!==_to){try{scCfgStore();scActiveTab=_to;scCfgLoad(_to)}catch(e){}}
+  scActiveTab=_to;
   const sp=$sc('scPaneSingle'), bp=$sc('scPaneBasket'), sh=$sc('scSharedCfg'), bc=$sc('scBasketCfg');
   if(!sp||!bp||!sh||!bc)return;
   if(mode==='basket'){bp.appendChild(sh);bp.appendChild(bc);bp.style.display='';sp.style.display='none'}
@@ -2548,27 +2563,49 @@ function scTabShow(mode){
   if(a)a.classList.toggle('active',mode!=='basket');
   if(b)b.classList.toggle('active',mode==='basket');
 }
-function scDefaultSingle(){scR38Apply()}
+/* R52: «ستینگ بهینه با زدن دکمهٔ دیفالت روی پارامترها می‌نشیند و هر موتور فقط ستینگ خودش را دارد».
+   — دکمهٔ «تکی» فقط نسخهٔ تکی را برمی‌گرداند (R50: حد ضرر+هدف، clear 0، لات 0.02، MA1/H1 روشن، زوج دم روشن).
+   — دکمهٔ «سبدی» فقط نسخهٔ سبد را برمی‌گرداند (بهترین ترکیب اندازه‌گیری‌شدهٔ سبد در R52). */
+function scDefaultsEnsure(){
+  if(SC.defs)return SC.defs;
+  const d=scSnapCfg()||{};
+  SC.defs={single:JSON.parse(JSON.stringify(d)),basket:JSON.parse(JSON.stringify(d))};
+  SC.bkDef={scBkLots:'0.07,0.06,0.05,0.04,0.03,0.02,0.01',scBkAddEvery:3,scBkMaxLegs:0,
+            scBkExitMode:'ema_grad1_flip',scBkAvgDrop:false,scBkExit1On:false,scBkExit2On:false,
+            scBkExit2Guard:1,scBkSlAtr:0,scBkFixedOn:false,scBkLadOn:false,scBkOneLeg:true,
+            scBkSrc:'ema10',scBkSlopeBars:1,scOnBasket:true,scBkOn:true};
+  return SC.defs;
+}
+function scBkApplyDom(v){
+  const set=(id,x)=>{const el=$sc(id);if(!el||x===undefined||x===null)return;
+    if(el.type==='checkbox')el.checked=!!x;else el.value=String(x)};
+  Object.keys(v).forEach(k=>set(k,v[k]));
+}
+function scDefaultSingle(){
+  const D=scDefaultsEnsure();
+  SC.cfgs=SC.cfgs||{};SC.cfgs.single=JSON.parse(JSON.stringify(D.single));
+  if(scActiveTab!=='basket'){try{applyScalpSettings(SC.cfgs.single)}catch(e){}}
+  setTimeout(()=>{try{scRun()}catch(e){}},80);
+}
 function scDefaultBasket(){
-  const set=(id,v)=>{const el=$sc(id);if(!el)return;if(el.type==='checkbox')el.checked=!!v;else el.value=String(v)};
-  set('scOnBasket',true); set('scBkOn',true);
-  set('scBkLots','0.07,0.06,0.05,0.04,0.03,0.02,0.01');
-  set('scBkAddEvery',2); set('scBkMaxLegs',0);
-  set('scBkFixedOn',false); set('scBkLadOn',false);
-  set('scBkExit1On',false); set('scBkExit2On',true); set('scBkExit2Guard',1);
-  set('scBkSlAtr',0); set('scBkAvgDrop',false);
-  const m=$sc('scBkExitMode'); if(m)m.value=SC_R38.bk;
+  const D=scDefaultsEnsure();
+  SC.cfgs=SC.cfgs||{};SC.cfgs.basket=JSON.parse(JSON.stringify(D.basket));
+  if(scActiveTab==='basket'){try{applyScalpSettings(SC.cfgs.basket)}catch(e){}}
+  scBkApplyDom(SC.bkDef);
+  setTimeout(()=>{try{scRun()}catch(e){}},80);
 }
 function scWireTabs(){
   const ts=$sc('scTabSingle'), tb=$sc('scTabBasket');
   if(ts)ts.onclick=()=>scTabShow('single');
   if(tb)tb.onclick=()=>scTabShow('basket');
-  const ds=$sc('scDefSingle'); if(ds)ds.onclick=()=>{scDefaultSingle();scRun()};
-  const db=$sc('scDefBasket'); if(db)db.onclick=()=>{scDefaultBasket();scRun()};
+  // R52: دکمهٔ پیش‌فرض خودش اجرا می‌کند (هر تب فقط ستینگ موتور خودش)
+  const ds=$sc('scDefSingle'); if(ds)ds.onclick=()=>{scDefaultSingle()};
+  const db=$sc('scDefBasket'); if(db)db.onclick=()=>{scDefaultBasket()};
   const lad=$sc('scBkLadOn'), step=$sc('scBkLadStep'), tp=$sc('scTpLadderStep');
   const syncLad=()=>{if(!tp)return;tp.value=(lad&&lad.checked)?String(num('scBkLadStep',1)):'0'};
   if(lad)lad.onchange=()=>{syncLad();scRun()};
   if(step)step.onchange=()=>{syncLad();scRun()};
+  try{scDefaultsEnsure();scCfgEnsure()}catch(e){}
   scTabShow('single');
 }
 function settingsPayload(){
@@ -2635,7 +2672,7 @@ function basketPayload(){
           sl_atr:num('scBkSlAtr',0), use_stop:num('scBkSlAtr',0)>0,
           fixed_on:fixed, fixed_lot:num('scBkFixedLot',0.07),
           ladder_on:chk('scBkLadOn'), ladder_step:num('scBkLadStep',1),
-          one_per_leg:false};
+          one_per_leg:chk('scBkOneLeg')};
 }
 // خلاصه + جدول سبد: هر ردیف یک سبد، و لایه‌های همان سبد زیرش
 const BK_EXIT_NAMES={colour:'۱ · برگشت رنگ',slope:'۲ · تغییر شیب EMA با گارد',
@@ -2682,13 +2719,15 @@ function scBkRender(bk){
   if(!bk||!bk.summary){out.textContent='سبدی برنگشت — تیک «سبدی فعال» (بالای پنل) و «سبد چندلایه فعال» را بزن.';tbl.innerHTML='';return}
   const S=bk.summary,O=bk.opts||{};
   const rsn=Object.entries(S.by_reason||{}).map(([k,v])=>`${k}:${_faNum(v)}`).join(' · ');
+  const E=bk.engine||{};
   out.innerHTML=`<b>سبد — نردبان ${O.lots} لات · هر ${_faNum(O.add_every)} کندل · سقف ${_faNum(O.max_legs)} لایه`
     +` · نوع اتمام: ${bkExitName(O.exit_mode)}`
     +`${O.exit_mode==='slope'?` · گارد شیب ${fmt(O.slope_guard,2)}$ روی ${O.slope_src} (هر ${_faNum(O.slope_bars)} کندل)`:''}</b>`
     +`\n<b>سبد (دلار)</b> — سبدها ${_faNum(S.baskets)} · لایه‌ها ${_faNum(S.legs)} (میانگین ${fmt(S.avg_legs,2)} لایه · حجم میانگین ${fmt(S.lots_total_avg,3)} لات)`
     +`\n<b style="color:${S.net_usd>=0?'#37d67a':'#ff6b6b'}">خالص ${fmt(S.net_usd,2)}$</b> = سود قیمتی ${fmt(S.gross_usd,2)}$ − اسپرد ${fmt(S.spread_usd,2)}$`
     +` · برد ${_faNum(S.wins)} / باخت ${_faNum(S.losses)} · PF ${fmt(S.pf,2)} · میانگین ${fmt(S.avg_usd,2)}$ · ${fmt(S.avg_bars,1)} کندل`
-    +`\nدلایل بستن سبد: ${rsn||'—'}`;
+    +`\nدلایل بستن سبد: ${rsn||'—'}`
+    +`\n<span class="subtle" style="font-size:11px">ستینگ خودِ موتور سبد: ${E.seconds?_faNum(E.seconds)+' ثانیه · ':''}لات پایه ${E.lot==null?'—':fmt(E.lot,3)} · اسپرد ${E.spread_mode==='flat'?('ثابت '+fmt(E.flat_spread,2)+'$'):'واقعی از تیک'}${E.own_settings?' · مستقل از تب تکی':''}</span>`;
   const rows=[];
   const side=s=>s==='long'?'خرید':'فروش';
   const _all=!!window.__bkShowAll,_cap=_all?1e9:400;
@@ -2771,30 +2810,26 @@ async function scTickSync(focus){
     const lastTs=Number(C.bars[endIdx][0])+secs;
     a=lastTs-mins*60; b=lastTs;
   }
+  // اگر کاربر روی همین نمودار زوم کرده، بازهٔ درخواست را بزرگ‌تر می‌کنیم تا نمای او کامل بیاید
+  if(tickView){const _pad=Math.max(30,(tickView.b-tickView.a)*0.1);
+    a=Math.min(a,tickView.a-_pad);b=Math.max(b,tickView.b+_pad);}
   scTickBusy=true;
   try{
     const r=await fetch('/api/selection',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({start_ts:a,end_ts:b,timeframe_seconds:60})});
     const j=await r.json();
     if(!r.ok||!j.quotes||!j.quotes.length){return}
-    // «زوم نمودار ثانیه با معامله و با تغییر ستینگ عوض نمی شود»:
-    // طول پنجرهٔ فعلی (و زوم عمودی) نگه داشته می شود؛ فقط اگر بازهٔ لازم بیرونش افتاده باشد جابه جا می شود.
-    const _span=tickView?(tickView.b-tickView.a):0,_pz=tickView?(tickView.hi-tickView.lo):0;
+    // R52: «هیچ ستینگی زوم هیچ نموداری را عوض نمی‌کند».
+    // tickView مالِ کاربر است: نه جابه‌جا می‌شود، نه مقیاسش عوض می‌شود. فقط دادهٔ کافی برای
+    // همان پنجرهٔ فعلی کشیده می‌شود (بازهٔ درخواست = اجتماع بازهٔ پیشنهادی و زوم کاربر).
     pickedData=j;pickQuotes=j.quotes;pickRange={start:a,end:b};scTickWin={start:a,end:b};
     const pk=$sc('pickSection');if(pk)pk.style.display='block';
     const pm=$sc('pickMeta');
     if(pm)pm.textContent='نمودار تیک ثانیه · '+Number(j.quote_count||0).toLocaleString('en')+' quote واقعی · '
-      +Math.round((b-a)/60)+' دقیقه'+(focus?' · معاملهٔ انتخابی':' · انتهای بازهٔ نمایش');
+      +Math.round((b-a)/60)+' دقیقه'+(focus?' · معاملهٔ انتخابی':' · انتهای بازهٔ نمایش')
+      +(tickView?' · زوم شما دست‌نخورده':'');
     drawSubCharts(pickQuotes,true);
-    if(_span>0&&tickView){
-      const covers=tickView.a<=a&&tickView.b>=b;
-      if(!covers){
-        const c=(a+b)/2;
-        tickView.a=c-_span/2;tickView.b=c+_span/2;
-        if(_pz>0){const pc=(tickView.lo+tickView.hi)/2;tickView.lo=pc-_pz/2;tickView.hi=pc+_pz/2}
-        drawTickChart();drawSpeedChart();
-      }
-    }
+    drawTickChart();drawSpeedChart();
   }catch(e){}finally{scTickBusy=false}
 }
 
@@ -2833,13 +2868,23 @@ function scDiagDownload(){
 }
 async function scRun(extra){
   if(!scSingleOn()&&!scBasketOn()){$sc('scStatus').textContent='هر دو تب خاموش‌اند — «تکی فعال» یا «سبدی فعال» را تیک بزن.';return}
+  // R52: قفل زوم — وضعیت هر دو نمودار قبل از اجرا ذخیره و در پایان برگردانده می‌شود.
+  // تنها استثنا: زوم‌کردن روی یک معامله (extra.jump / focusTrade) که خودش درخواست کاربر است.
+  const _zoomLock={tv:tickView?Object.assign({},tickView):null,
+                   sv:speedView?Object.assign({},speedView):null,
+                   vs:view.start,vc:view.count,vy0:view.ylo,vy1:view.yhi,
+                   gv:(typeof gradViews!=='undefined'&&gradViews)?JSON.parse(JSON.stringify(gradViews)):null};
+  const _nav=!!(extra&&(extra.jump||extra.focusTrade!=null));
   const btn=$sc('scRun');btn.disabled=true;
   SC.n=(SC.n||0)+1;
   SC.count=parseInt(sVal('scCount'),10)||1000;
   let start=-1;
   if(extra&&extra.start!=null)start=extra.start;
   else if(SC.total>0&&SC.pos<100)start=Math.round(SC.pos/100*Math.max(0,SC.total-SC.count));
-  const body=Object.assign(settingsPayload(),{start,count:SC.count,basket:basketPayload()});
+  // تکی با ستینگ تکی، سبد با ستینگ سبد (بلوک `settings` داخل سبد) — هیچ‌کدام ستینگ دیگری را نمی‌بیند
+  const _c=scCfgEnsure(), _single=_c.single||scSnapCfg(), _bcfg=_c.basket||scSnapCfg();
+  const body=Object.assign({},_single,{start,count:SC.count,
+    basket:Object.assign(basketPayload(),{settings:_bcfg})});
   $sc('scStatus').textContent='در حال اجرای موتور روی تیک‌ها…';
   try{
     const r=await fetch('/api/scalp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -2889,7 +2934,24 @@ async function scRun(extra){
       dh.innerHTML=real?`دادهٔ همین اجرا: <b>${tUTC(j.data.from)}</b> تا <b>${tUTC(j.data.to)}</b> · ${j.data.bars.toLocaleString('en')} کندل M${j.data.seconds/60} · ${j.summary.trades} معامله`:'—';
       dh.dataset.from=real?String(j.data.from):'';dh.dataset.to=real?String(j.data.to):'';}
   }catch(e){$sc('scStatus').textContent='خطای شبکه: '+e}
-  finally{btn.disabled=false}
+  finally{
+    btn.disabled=false;
+    if(!_nav){
+      try{
+        tickView=_zoomLock.tv?Object.assign({},_zoomLock.tv):tickView;
+        speedView=_zoomLock.sv?Object.assign({},_zoomLock.sv):speedView;
+        if(_zoomLock.gv)gradViews=_zoomLock.gv;
+        if(Number.isFinite(_zoomLock.vc)&&_zoomLock.vc>0){
+          view.count=Math.max(20,Math.min(chartBars.length||_zoomLock.vc,_zoomLock.vc));
+          view.start=Math.max(0,Math.min(Math.max(0,(chartBars.length||view.count)-view.count),_zoomLock.vs));
+        }
+        view.ylo=_zoomLock.vy0;view.yhi=_zoomLock.vy1;
+        if(typeof draw==='function')draw();
+        if(typeof drawTickChart==='function')drawTickChart();
+        if(typeof drawSpeedChart==='function')drawSpeedChart();
+      }catch(e){}
+    }
+  }
 }
 
 function scPPU(){                       // ارزش هر ۱ واحد قیمت (لات × ۱۰۰) — از تنظیم‌های همین اجرا
@@ -3497,8 +3559,16 @@ if(typeof selectTrade==='function'){const _st=selectTrade;selectTrade=function(i
 const LOCK_BTNS=['runMotors','motorsAllOn','motorsAllOff','basketRun','basketReset','bkGradRun','runReport','copyReport'];
 function lockOthers(){
   if(!scalpOn())return;
-  const runBtn=$sc('run');
-  if(runBtn){runBtn.disabled=false;runBtn.textContent='اجرای موتور اسکالپ';runBtn.title='اجرای موتور اسکالپ روی تیک‌های بارگذاری‌شده (همان دکمهٔ «اجرای موتور و معاملات»)';}
+  // R52: این دکمه قبلاً فقط اسمش عوض می‌شد و بدنهٔ قبلی‌اش (موتورهای دیگر) اجرا می‌شد.
+  // یک نسخهٔ تازه از دکمه ساخته می‌شود تا شنونده‌های قدیمی حذف شوند، بعد به اجرای اسکالپ وصل می‌شود.
+  let runBtn=$sc('run');
+  if(runBtn&&runBtn.dataset.scRun!=='1'){
+    const fresh=runBtn.cloneNode(true);runBtn.replaceWith(fresh);runBtn=fresh;runBtn.dataset.scRun='1';
+  }
+  if(runBtn){runBtn.disabled=false;runBtn.textContent='اجرای موتور اسکالپ';
+    runBtn.title='اجرای موتور اسکالپ روی تیک‌های بارگذاری‌شده (همان دکمهٔ «اجرای موتور و معاملات»)';
+    runBtn.onclick=()=>{try{window.scalpRun&&window.scalpRun()}catch(e){}
+      if($sc('scalpWs'))$sc('scalpWs').scrollIntoView({behavior:'smooth',block:'start'})};}
   document.querySelectorAll('input[type=checkbox]').forEach(el=>{
     if(el.closest('#paneScalp')||el.closest('#pickSection')||el.closest('#scalpWs')||el.closest('#paneHistory')||el.closest('#historyTree'))return;
     if(el.checked)el.checked=false;
