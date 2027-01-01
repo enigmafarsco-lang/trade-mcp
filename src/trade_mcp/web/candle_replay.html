@@ -2644,8 +2644,9 @@ function scBootDefaults(){
   SC.cfgs={single:_scDeep(D.single),basket:_scDeep(D.basket)};
   try{applyScalpSettings(D.single)}catch(e){}
   try{scBkApplyDom(scBkDefDom(SC_DEF_BASKET_BK))}catch(e){}
+  // هر دو موتور در بوت روشن‌اند (ستینگِ هر کدام مالِ خودش) تا آمار و جدول سبد بدون کلیک اضافه ساخته شود
   const s=$sc('scOnSingle'), b=$sc('scOnBasket');
-  if(s)s.checked=true; if(b)b.checked=false;
+  if(s)s.checked=true; if(b)b.checked=true;
   scActiveTab='single';
   try{scTabShow('single')}catch(e){}
 }
@@ -2687,8 +2688,12 @@ function scHelpInit(){
       if(!el.id||el.type==='file'||el.type==='button')return;
       let host=el.previousElementSibling;
       while(host&&!(host.tagName==='SPAN'&&host.textContent.trim()))host=host.previousElementSibling;
-      if(!host){const lb=el.closest('label'); if(lb&&lb.textContent.trim())host=lb; else return}
-      if(host.querySelector&&host.querySelector('.scHelpMk'))return;
+      if(!host){
+        const lb=el.closest('label');
+        host=(lb&&lb.textContent.trim())?lb:((el.parentElement&&el.parentElement.textContent.trim())?el.parentElement:null);
+      }
+      if(!host)return;
+      if(host.querySelector&&[...host.querySelectorAll('.scHelpMk')].some(m=>m.dataset.helpFor===el.id))return;
       const lab=(host.textContent||'').trim().replace(/\s+/g,' ').slice(0,160);
       const box=el.closest('label')||el.parentElement;
       const small=box&&box.querySelector?box.querySelector('small'):null;
