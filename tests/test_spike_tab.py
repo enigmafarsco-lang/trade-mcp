@@ -723,7 +723,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R61';" in HTML
+    assert "const PAGE_BUILD='R62';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
@@ -772,7 +772,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R61';" in HTML
+    assert "const PAGE_BUILD='R62';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
@@ -927,8 +927,8 @@ def test_tail_pair_ui_is_in_single_chart_section_with_checkbox():
     assert 'id="scTailLotAdd" type="number" min="0.001" max="1" step="0.001" value="0.1"' in HTML
     # پیلود اجرا آن را می‌فرستد
     assert "tail_pair:{on:Boolean(sVal('scTailPair'))" in HTML
-    # نمایش در بخش نتایج موتور
-    assert 'id="scTailWrap"' in HTML and "scTailRender(j.tail_pair)" in HTML
+    # R62: پنل جداگانهٔ «زوج دم» در ناحیهٔ نتایج حذف شد — سوئیچ می‌ماند، هیچ آمار/جدول جداگانه‌ای نه
+    assert 'id="scTailWrap"' not in HTML and "scTailRender" not in HTML
 
 
 def test_every_trade_table_has_lot_column():
@@ -950,19 +950,17 @@ def test_results_are_money_first_not_points():
     """R44 (دستور کارفرما): سود خالص دلاری در نوار/کارت‌ها/جدول‌ها، نه «امتیاز»."""
     assert "function usdNum(" in HTML and "function usdTxt(" in HTML and "function scPPU(" in HTML
     assert "['خالص ($)'" in HTML                          # کارت اصلی
-    assert "'سود ($)','امتیاز (معادل لات پایه)','R'" in HTML   # ستون‌های جدول معاملات (SC_TRADE_HEAD)
+    assert "'سود ($)','امتیاز','دلیل','کندل'" in HTML   # ستون‌های جدول معاملات (SC_TRADE_HEAD)
     assert "'خالص ($)'" in HTML and "pn(usdNum(h.net_points))" in HTML     # جدول ساعت
     assert "pn(usdNum(r.net_points))" in HTML             # جدول دلیل/سمت
 
 
 def test_tail_pair_toggle_reruns_and_never_stays_silent():
-    # تیک‌زدن «زوج دم» خودش اجرا را تازه می‌کند
+    # تیک‌زدن «زوج دم» خودش اجرا را تازه می‌کند (سوئیچ فعال است، ولی هیچ آمار جداگانه‌ای ندارد)
     assert "tpChk.onchange=()=>{" in HTML and "if(SC.data&&!scTickBusy){scRun({});return}" in HTML
-    # اگر سرور داده نفرستد، پیام صریح می‌دهد (نه سکوت)
-    assert "سرور برای این اجرا داده‌ای نفرستاد" in HTML
-    assert "هیچ زوجی" in HTML
-    # R61: نوار نتایج هیچ تفکیک «موتور + زوج دم» نشان نمی‌دهد؛ فقط آمار معاملات بسته‌شده
+    # R62: هیچ تفکیک «موتور + زوج دم» و هیچ پنل/پیام مربوط به آن در نتایج نیست
     assert "موتور + ${_faNum(s0.tail_pair_trades)} لگ زوج دم" not in HTML
+    assert "scTailWrap" not in HTML and "هیچ زوجی" not in HTML
     assert "آمار معاملات بسته‌شده" in HTML
 
 
@@ -1018,13 +1016,12 @@ def test_lot_setting_is_at_the_top_of_the_panel_and_visible():
     assert "['لات هر معامله'" in HTML and "['ارزش هر واحد قیمت ($)'" in HTML
 
 
-def test_merged_table_shows_the_lot_role_of_each_row():
-    """سطرهای ۰٫۱۵۰ لگ «زوج» و سطرهای ۰٫۰۵۰ لگ «اصل» هستند — ستون نقش همین را می‌گوید."""
-    assert "'سمت','نقش','لات'" in HTML                    # سرستون‌های SC_TRADE_HEAD
-    assert "t.tail_pair_role==='اصل'?'اصل زوج دم'" in HTML
-    assert "t.tail_pair_role==='زوج'?'زوج دم':'موتور'" in HTML
-    assert "t.tail_pair_role==='زوج'?'زوج دم'" in HTML
-    assert "اختلاف لات زوج ${fmt(tp.lot_add,3)}" not in HTML   # R61: از نوار آمار برداشته شد
+def test_trade_table_has_no_role_column():
+    """R62: ستون «نقش» (موتور / اصل زوج دم / زوج دم) از جدول حذف شد — هر ردیف فقط خود معامله است."""
+    assert "'سمت','نقش','لات'" not in HTML
+    assert "t.tail_pair_role==='اصل'" not in HTML
+    assert "t.tail_pair_role==='زوج'" not in HTML
+    assert "اختلاف لات زوج ${fmt(tp.lot_add,3)}" not in HTML
 
 
 def test_hedge_lot_is_base_lot_plus_the_configured_gap():

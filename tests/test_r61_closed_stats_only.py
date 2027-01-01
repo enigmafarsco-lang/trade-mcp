@@ -45,11 +45,10 @@ def test_cards_show_full_closed_trade_stats():
         assert label in body, label
 
 
-def test_tail_pair_panel_has_no_separate_money_total():
-    body = re.search(r"function scTailRender\(tp\)\{(.*?)\n\}", HTML, re.S).group(1)
-    assert "سود محقق" not in body
-    assert "فهرست شناسایی" in body
-    assert "جمع جداگانه‌ای ساخته نمی‌شود" in body
+def test_tail_pair_panel_is_gone_from_results():
+    """R62: کل پنل «زوج دم» از ناحیهٔ نتایج حذف شد (نه فقط جمع مالی‌اش)."""
+    for gone in ("scTailWrap", "scTailSummaryTop", "scTailTable", "scTailRender"):
+        assert gone not in HTML, gone
 
 
 # ---------- ۲) هیچ معامله‌ای دوبار شمرده نمی‌شود ----------

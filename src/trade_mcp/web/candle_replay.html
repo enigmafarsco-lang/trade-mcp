@@ -199,9 +199,9 @@ body.scalp-mode #status{display:none!important}
           <label class="field"><span data-tip="(دقیقه)">طول پنجرهٔ نمودار تیک</span><input id="scTickMin" type="number" min="2" max="240" step="1" value="30"></label>
           <div class="group-title" style="margin-top:8px">زوج دم (فقط حالت تکی)</div>
           <label class="field field-chk"><span data-tip="در هر تقاطع EMA10/EMA20 اگر آخرین معامله در ضرر باشد، معاملهٔ عکس با لات = لات آن معامله + اختلاف زیر باز می‌شود؛ زوج فقط در تقاطع بعدی و تنها وقتی مجموع سود دو لگ مثبت شد بسته می‌شود (بدون استاپ/هدف/زمان)">زوج دم فعال</span><input id="scTailPair" type="checkbox" checked></label>
-          <label class="field"><span data-tip="۰٫۱ ⇒ ۰٫۰۵ + ۰٫۱ = ۰٫۱۵ برای لگ زوج.">اختلاف لات زوج با لات قبلی</span><input id="scTailLotAdd" type="number" min="0.001" max="1" step="0.001" value="0.1"></label>
+          <label class="field"><span data-tip="۰٫۱ ⇒ ۰٫۰۵ + ۰٫۱ = ۰٫۱۵ برای لگ دوم · ربطی به R:R ندارد.">اختلاف لات زوج با لات قبلی</span><input id="scTailLotAdd" type="number" min="0.001" max="1" step="0.001" value="0.1"></label>
+          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">مثال: معاملهٔ ۱ فروش با لات ۰٫۰۵ ⇒ در اولین تقاطعِ پس از آن (اگر در ضرر باشد) معاملهٔ ۲ خرید با لات ۰٫۰۶۵ باز می‌شود (۰٫۰۵ + ۰٫۰۱۵). اگر همین اختلاف را ۰٫۱ بگذاری، لات لگ دوم ۰٫۱۵ می‌شود. این عدد هیچ ربطی به R:R ندارد؛ فقط جمع لات معاملهٔ قبلی با همین اختلاف است. هر دو لگ فقط با هم و فقط با شرط مجموع مثبت بسته می‌شوند.</div>
           <label class="field field-chk"><span data-tip="لگ اول با خروج واقعی خودِ موتور بسته می‌شود و زوج دم فقط لگ دوم را اضافه می‌کند (بدون بازنویسی خروج). با تنظیم ۱۴۰۵/۱۰/۱۱ روی دادهٔ ۰۶+۰۷ این حالت بیشتر می‌دهد: ۲۰٬۴۳۸٫۵۸$ در برابر ۱۷٬۱۱۲٫۸۳$.">خروج موتور حفظ شود</span><input id="scTailKeepExit" type="checkbox" checked></label>
-          <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">مثال: معاملهٔ ۱ فروش با لات ۰٫۰۵ ⇒ در اولین تقاطعِ پس از آن (اگر در ضرر باشد) معاملهٔ ۲ خرید با لات <b>۰٫۰۶۵</b> باز می‌شود (۰٫۰۵ + ۰٫۰۱۵). اگر همین اختلاف را ۰٫۱ بگذاری، لات زوج <b>۰٫۱۵</b> می‌شود. این عدد هیچ ربطی به R:R ندارد؛ فقط جمع لات معاملهٔ قبلی با همین اختلاف است. هر دو لگ فقط با هم و فقط با شرط مجموع مثبت بسته می‌شوند.</div>
           <div class="subtle" style="font-size:11px;line-height:1.8;margin:2px 0 8px;color:#b9c8df">با هر اجرا و با کلیک روی هر ردیف جدول، نمودار تیک همان بازه (ورود تا خروج همان معامله) از تیک‌های ثانیه‌ای خوانده می‌شود — نه کل دیتاست.</div>
           <div class="group-title" style="margin-top:8px">بازهٔ نمایش کندل</div>
           <label class="field"><span>تعداد کندل نمایش</span><select id="scCount"><option value="300">۳۰۰</option><option value="1000" selected>۱۰۰۰</option><option value="3000">۳۰۰۰</option></select></label>
@@ -680,12 +680,6 @@ body.scalp-mode #status{display:none!important}
         <div id="scEngineOff" class="subtle" style="display:none;padding:8px 10px;border:1px solid #2a3a52;border-radius:8px;background:#0b1221;margin:6px 0">تب «تکی» خاموش است — نتایج موتور نمایش داده نمی‌شود؛ فقط نتایج سبد (اگر روشن باشد) دیده می‌شود.</div>
         <div id="scEngineRes">
         <div id="scCards" class="cards"></div>
-        <div id="scTailWrap" style="display:none;margin-top:12px">
-          <h2>زوج دم (لات قبلی + اختلاف · خروج فقط با تقاطع بعدی و مجموع مثبت)</h2>
-          <div class="subtle" style="font-size:11px;line-height:1.8;margin:-2px 0 6px">اگر «خروج موتور حفظ شود» تیک باشد، لگ اول با خروج واقعی موتور بسته می‌شود و فقط لگ دوم (زوج) به فهرست و جمع اضافه می‌شود؛ عدد USD همین جدول برای هر زوج، مجموع دو لگ با قیمت تقاطع است و با مبلغی که به جمع کل اضافه شده یکی نیست.</div>
-          <div id="scTailSummaryTop" class="readout" style="white-space:pre-wrap;line-height:1.85"></div>
-          <div id="scTailTable" class="table-wrap" style="max-height:20vh;overflow:auto;margin-top:6px"></div>
-        </div>
         <h2 style="margin-top:12px">معامله‌ها · روی ردیف کلیک کن تا روی نمودار برود</h2>
         <div class="tabbar" id="scTradeTabs" style="flex-wrap:wrap">
           <button type="button" class="tabbtn active" data-sctab="all">کل ماه</button>
@@ -2546,7 +2540,7 @@ const scalpOn=()=>document.body.classList.contains('scalp-mode');
 const scSingleOn=()=>{const e=$sc('scOnSingle');return !e||!!e.checked};
 const scBasketOn=()=>{const e=$sc('scOnBasket');return !e||!!e.checked};
 
-const PAGE_BUILD='R61';
+const PAGE_BUILD='R62';
 const SC_R38={exits:['scExitStop','scExitTarget'],keys:['stop','target'],bk:'ema_grad1_sign'};
 function scR38Apply(){
   document.querySelectorAll('#paneScalp input[id^="scExit"]').forEach(el=>{el.checked=SC_R38.exits.includes(el.id)});
@@ -2606,7 +2600,7 @@ function scTabShow(mode){
   try{scResShow()}catch(e){}
 }
 /* R52: «ستینگ بهینه با زدن دکمهٔ دیفالت روی پارامترها می‌نشیند و هر موتور فقط ستینگ خودش را دارد».
-   — دکمهٔ «تکی» فقط نسخهٔ تکی را برمی‌گرداند (R50: حد ضرر+هدف، clear 0، لات 0.02، MA1/H1 روشن، زوج دم روشن).
+   — دکمهٔ «تکی» فقط نسخهٔ تکی را برمی‌گرداند (R50: حد ضرر+هدف، clear 0، لات 0.02، MA1/H1 روشن).
    — دکمهٔ «سبدی» فقط نسخهٔ سبد را برمی‌گرداند (بهترین ترکیب اندازه‌گیری‌شدهٔ سبد در R52). */
 /* R53#3: پیش‌فرض‌ها از فایل‌های مرجع خودت — نه از وضعیت لحظهٔ صفحه.
    «تکی»  = آخرین بهینه‌سازی (candle-settings-2026-12-31-194145 · با clear_bars 0 که در R50 بهتر داد)
@@ -2678,7 +2672,7 @@ function scDefaultSingle(){
   scTabShow('single');
   try{applyScalpSettings(SC.cfgs.single.shared)}catch(e){}
   const st=$sc('scDefNote');
-  if(st)st.textContent='پیش‌فرض تکی اعمال شد (ستینگ مرجع R50 · لات ۰٫۰۲ · اسپرد واقعی · زوج دم روشن).';
+  if(st)st.textContent='پیش‌فرض تکی اعمال شد (ستینگ مرجع R50 · لات ۰٫۰۲ · اسپرد واقعی).';
   setTimeout(()=>{try{scRun()}catch(e){}},80);
 }
 function scDefaultBasket(){
@@ -2879,40 +2873,6 @@ const BK_EXIT_NAMES={colour:'۱ · برگشت رنگ',slope:'۲ · تغییر ش
   ema_grad1_sign:'۱۰ · تغییر علامت گرادیان متوسط EMA10',ema_cross:'۱۱ · تقاطع EMA10/EMA20',
   ema1_turn:'۱۲ · تغییر جهت خط EMA10',ema2_turn:'۱۳ · تغییر جهت خط EMA20'};
 function bkExitName(m){return BK_EXIT_NAMES[m]||m||'—'}
-function scTailRender(tp){
-  const wrap=$sc('scTailWrap'), out=$sc('scTailSummaryTop'), tbl=$sc('scTailTable');
-  if(!wrap||!out||!tbl)return;
-  const cb=$sc('scTailPair'), on=!!(cb&&cb.checked);
-  if(!on){wrap.style.display='none';out.innerHTML='';tbl.innerHTML='';return}
-  wrap.style.display='';
-  if(!tp||!tp.summary){
-    out.innerHTML='<b style="color:#f0b46a">«زوج دم» تیک خورده ولی سرور برای این اجرا داده‌ای نفرستاد — یک‌بار دیگر دکمهٔ «اجرای موتور و معاملات» را بزن (اگر باز هم خالی بود، یعنی صفحهٔ قدیمی در مرورگر مانده: Ctrl+F5).</b>';
-    tbl.innerHTML='';return;
-  }
-  const S=tp.summary, side=v=>v==='long'?'خرید':'فروش';
-  if(!S.pairs){
-    out.innerHTML='<b>زوج دم</b> — در این اجرا <b>هیچ زوجی</b> تشکیل نشد: هیچ تقاطعی با «آخرین معاملهٔ در ضرر» هم‌زمان نشد.';
-    tbl.innerHTML='';return;
-  }
-  // R61: این پنل فقط «شناسایی» زوج‌هاست؛ هیچ آمار/جمع مالی جداگانه‌ای نشان نمی‌دهد
-  // (جزو همان آمار معاملات بسته‌شدهٔ بالا است و نباید عدد سومی ساخته شود).
-  out.innerHTML=`<b>زوج دم — فهرست شناسایی</b> — ${_faNum(S.pairs)} زوج · بسته‌شده ${_faNum(S.closed)}`
-    +(S.open_end?` · ${_faNum(S.open_end)} زوج باز تا پایان داده — <b>در هیچ جمعی حساب نشد</b>`:'')
-    +` · میانگین لات ${fmt(S.avg_lot,3)} · بیشترین لات ${fmt(S.max_lot,3)} · ${fmt(S.avg_bars,1)} کندل`
-    +`<br><span style="opacity:.75">هر ردیف دو لگ دارد و هر دو لگ جزو همان معاملات بسته‌شدهٔ بالای صفحه‌اند؛ این‌جا فقط برای دیدن تاریخ/لات/دلیل آن‌هاست — جمع جداگانه‌ای ساخته نمی‌شود.</span>`
-    ;
-  const rows=(tp.pairs||[]).map((p,i)=>{
-    const a=p.legs[0]||{}, b=p.legs[1]||{};
-    return `<tr><td>${_faNum(i+1)}</td><td>${utcFAShort(p.entry_ts)}</td><td>${side(p.side)}</td>`
-      +`<td dir="ltr">${fmt(a.lot,3)} + ${fmt(b.lot,3)}</td>`
-      +`<td>${utcFAShort(p.exit_ts)}</td><td>${fmt(p.exit,2)}</td>`
-      +`<td class="${p.usd>=0?'positive':'negative'}">${fmt(p.usd,2)}$</td>`
-      +`<td class="${p.points>=0?'positive':'negative'}">${fmt(p.points,2)}</td>`
-      +`<td>${_faNum(p.bars)}</td><td>${EXIT_FA(p.reason)||p.reason}</td></tr>`;}).join('');
-  tbl.innerHTML=`<table><thead><tr><th>#</th><th>تقاطع ورود</th><th>جهت زوج</th><th>لات (اصل + زوج)</th>`
-    +`<th>تقاطع خروج</th><th>قیمت خروج</th><th>خالص $</th><th>امتیاز (لات‌وزن)</th><th>کندل</th><th>دلیل</th></tr></thead><tbody>${rows}</tbody></table>`;
-}
-
 function scBkHeadline(bk){
   const S=(bk&&bk.summary)||null;
   if(!S)return 'سبد: اجرا نشده — دکمهٔ «اجرای موتور اسکالپ» را بزنید.';
@@ -3197,7 +3157,6 @@ async function scRun(extra){
     SC.data=j;SC.total=j.window.total;
     try{scR38State(j)}catch(e){}
     try{scResShow()}catch(e){}
-    try{scTailRender(j.tail_pair)}catch(e){const _tw=$sc('scTailSummaryTop');if(_tw)_tw.textContent='خطای نمایش زوج دم: '+e.message}
     try{scBkRender(j.basket)}catch(e){const o=$sc('scBkSummary');if(o)o.textContent='خطای نمایش سبد: '+e.message}
     SC.sel=extra&&extra.focusTrade!=null?extra.focusTrade:null;
     const S=j.settings||{};
@@ -3258,25 +3217,22 @@ function usdTxt(points,dec){const v=Number(points||0)*scPPU();return (v>=0?'+':'
 function usdNum(points){return Number(points||0)*scPPU()}
 function scRender(extra){
   const d=SC.data;if(!d)return;
-  // نوار بالای نمودار باید فقط اعداد همین اجرای اسکالپ را نشان بدهد (نه خلاصهٔ موتور قدیمی)
+  // نوار بالای نمودار فقط اعداد همین اجرای اسکالپ را نشان می‌دهد
   const s0=d.summary,strip=$('summaryStrip');
   const ppu=scPPU(), netUsd=usdNum(s0.net_points);
   const tp=d.tail_pair&&d.tail_pair.summary?d.tail_pair.summary:null;
   const tpOn=!!(tp&&tp.pairs!=null);
   const gw=usdNum(s0.gross_profit), gl=usdNum(s0.gross_loss);
-  const _openParts=[];
-  if(s0.open_position)_openParts.push('۱ معاملهٔ باز');
-  if(tpOn&&s0.tail_pairs_open)_openParts.push(_faNum(s0.tail_pairs_open)+' زوج باز');
+  const _openN=(s0.open_position?1:0)+Number(s0.tail_pairs_open||0);
   if(strip)strip.innerHTML=`<b>آمار معاملات بسته‌شده</b> · ${_faNum(s0.trades)} معامله · برد ${_faNum(s0.wins)} / باخت ${_faNum(s0.losses)} (${fmt(s0.win_rate,1)}٪) · `
     +`<b style=\"color:${netUsd>=0?'#37d67a':'#ff6b6b'}\">خالص ${(netUsd>=0?'+':'-')+fmt(Math.abs(netUsd),2)}$</b>`
-    +` <span style=\"opacity:.75;font-weight:400\">(${sign(s0.net_points)} امتیاز · لات ${fmt(ppu/100,2)} ⇒ هر ۱ واحد قیمت ${fmt(ppu,2)}$)</span>`
+    +` <span style=\"opacity:.7;font-weight:400\">(${sign(s0.net_points)} امتیاز)</span>`
     +` · سود <span class=\"positive\">${money(gw)}</span> · ضرر <span class=\"negative\">${money(-gl)}</span>`
-    +` · ضریب سود ${s0.profit_factor==null?'—':fmt(s0.profit_factor,2)} · میانگین R ${sign(s0.avg_r)}${s0.r_n?` · ${_faNum(s0.r_n)} معامله`:''}`
-    +` · بیشترین افت ${money(-usdNum(s0.max_drawdown_points))}`
-    +` · پای رنگی ${s0.legs==null?'—':s0.legs} · ورود در هر پای ${fmt(s0.entries_per_leg,2)}`
-    +` · فاصلهٔ خط‌ها در ورود ${fmt(s0.avg_gap_signal,2)}$`
+    +` · ضریب سود ${s0.profit_factor==null?'—':fmt(s0.profit_factor,2)}`
+    +` · بیشترین افت <span class=\"negative\">${money(-usdNum(s0.max_drawdown_points))}</span>`
+    +` · خرید/فروش ${_faNum(s0.longs)} / ${_faNum(s0.shorts)} · میانگین کندل ${fmt(s0.avg_bars,1)}`
     +` · <span style=\"opacity:.9\">لات هر معامله ${fmt((d.settings||{}).lot,2)}</span>`
-    +(_openParts.length?` · <span style=\"color:#f5c451\">${_openParts.join(' + ')} در پایان داده — در هیچ جمعی حساب نشد</span>`:'');
+    +(_openN?` · <span style=\"color:#f5c451\">${_faNum(_openN)} معاملهٔ باز در پایان داده — در هیچ جمعی حساب نشد</span>`:'');
   renderCards(d.summary);
   renderTables(d);
   scalpToCandleChart(d,{jump:!!(extra&&extra.focusTrade!=null)});
@@ -3293,12 +3249,9 @@ function renderCards(s){
     ['میانگین برد ($)',s.wins?fmt(_gp/s.wins)+'$':'—',s.wins?1:null],
     ['میانگین باخت ($)',s.losses?'-'+fmt(_gl/s.losses)+'$':'—',s.losses?-1:null],
     ['خالص (امتیاز)',sign(s.net_points),s.net_points],
-    ['ضریب سود',pf],['میانگین R',sign(s.avg_r)+(s.r_n!=null?` · ${_faNum(s.r_n)} معامله`:'')],
+    ['ضریب سود',pf],
     ['بیشترین افت ($)',_scUsdNum(s.max_drawdown_points)],
     ['خرید / فروش',s.longs+' / '+s.shorts],['میانگین کندل',fmt(s.avg_bars,1)],
-    ['پای رنگی',s.legs==null?'—':s.legs],['معامله در هر پای',fmt(s.entries_per_leg,2)],
-    ['فاصلهٔ خط‌ها در ورود (×ATR)',fmt(s.avg_gap_atr,2)],
-    ['کندل‌های پاک تا ورود',fmt(s.avg_clear_bars,1)],['میانگین فاصله در ورود ($)',fmt(s.avg_gap_signal,2)],
     ['لات هر معامله',fmt((SC.data&&SC.data.settings||{}).lot,2)],
     ['ارزش هر واحد قیمت ($)',fmt(scPPU(),2)]];
   $sc('scCards').innerHTML=cards.map(c=>`<div class="card"><span>${c[0]}</span><b class="${c[2]==null?'':(c[2]>=0?'positive':'negative')}">${c[1]}</b></div>`).join('');
@@ -3309,18 +3262,13 @@ function tableHTML(head,rows){
     rows.map(r=>'<tr>'+r.map(c=>`<td>${c}</td>`).join('')+'</tr>').join('')+'</tbody></table>';
 }
 
-const SC_TRADE_HEAD=['#','سمت','نقش','لات','ورود (شمسی)','قیمت ورود','خروج (شمسی)','قیمت خروج','سود ($)','امتیاز (معادل لات پایه)','R','فاصلهٔ خط‌ها در سیگنال ($ و ×ATR)','فاصلهٔ کندل سیگنال از خط قرمز ($)','فاصلهٔ ورود واقعی ($ و ×ATR)','کندل از تقاطع','کندل پاک تا سیگنال','کندل پاک تا ورود','دلیل','کندل'];
+const SC_TRADE_HEAD=['#','سمت','لات','ورود (شمسی)','قیمت ورود','خروج (شمسی)','قیمت خروج','سود ($)','امتیاز','دلیل','کندل'];
 function scTradeCells(t){return [
-      t.side==='long'?'خرید':'فروش',(t.tail_pair_role==='اصل'?'اصل زوج دم':(t.tail_pair_role==='زوج'?'زوج دم':'موتور')),
+      t.side==='long'?'خرید':'فروش',
       (t.lot==null?'—':fmt(t.lot,3)),tUTC(t.entry_ts),fmt(t.entry,3),tUTC(t.exit_ts),fmt(t.exit,3),
       `<span class="${t.points>=0?'positive':'negative'}">${usdTxt(t.points)}</span>`,
       `<span class="${t.points>=0?'positive':'negative'}">${sign(t.points)}</span>`,
-      `<span class="${t.r>=0?'positive':'negative'}">${sign(t.r)}</span>`,
-      (t.gap_at_signal==null?'—':fmt(t.gap_at_signal,2)+' ('+fmt(t.gap_atr_at_signal,2)+'×)'),
-      (t.dist_at_signal==null?'—':fmt(t.dist_at_signal,2)),
-      ((t.dist_entry==null?'—':fmt(t.dist_entry,2))+(t.dist_atr_entry==null?'':' ('+fmt(t.dist_atr_entry,2)+'×)')),
-      (t.bars_from_cross==null?'—':t.bars_from_cross),(t.clear_bars_at_signal==null?'—':t.clear_bars_at_signal),
-      (t.clear_bars_at_entry==null?'—':t.clear_bars_at_entry),EXIT_FA(t.reason),t.bars]}
+      EXIT_FA(t.reason),t.bars]}
 function scTradeTableHTML(items,emptyText){
   if(!items.length)return `<div class="empty">${emptyText||'هیچ معامله‌ای نیست.'}</div>`;
   return '<table><thead><tr>'+SC_TRADE_HEAD.map(h=>`<th>${h}</th>`).join('')+'</tr></thead><tbody>'+
@@ -3330,7 +3278,7 @@ function scTradeTableHTML(items,emptyText){
 function scBindTradeRows(container){
   document.querySelectorAll('#'+container+' tbody tr').forEach(tr=>tr.onclick=()=>{
     const idx=parseInt(tr.dataset.idx,10);const t=SC.data.trades[idx];if(!t)return;
-    if(t.entry_index==null){$sc('scStatus').textContent='این ردیف «زوج دم» است (ورودش روی تقاطع است، نه کندل سیگنال) — روی چارت با فلش دیده می‌شود.';return}
+    if(t.entry_index==null){$sc('scStatus').textContent='این معامله ورودش روی تقاطع است، نه روی کندل سیگنال — روی چارت با فلش دیده می‌شود.';return}
     const start=Math.max(0,t.entry_index-Math.floor(SC.count/2));
     scRun({start,focusTrade:idx});
   });
@@ -3341,11 +3289,11 @@ function renderTables(d){
   scBindTradeRows('scTrades');
   try{renderScTabs()}catch(e){const el=$sc('scMonthHead');if(el)el.textContent='خطای تب ماه/روز: '+e.message}
   const pn=v=>`<span class="${v>=0?'positive':'negative'}">${sign(v)}</span>`;
-  $sc('scHour').innerHTML=tableHTML(['ساعت UTC','معامله','برد','باخت','نرخ برد %','خالص ($)','خالص (امتیاز)','میانگین R'],
-    d.by_hour.map(h=>[String(h.key).padStart(2,'0'),h.trades,h.wins,h.losses,fmt(h.win_rate,1),pn(usdNum(h.net_points)),pn(h.net_points),sign(h.avg_r)]));
-  $sc('scReason').innerHTML=tableHTML(['گروه','کلید','معامله','برد','باخت','خالص ($)','خالص (امتیاز)','میانگین R'],
-    d.by_reason.map(r=>['دلیل خروج',EXIT_FA(r.key),r.trades,r.wins,r.losses,pn(usdNum(r.net_points)),pn(r.net_points),sign(r.avg_r)])
-    .concat(d.by_side.map(r=>['سمت',r.key==='long'?'خرید':'فروش',r.trades,r.wins,r.losses,pn(usdNum(r.net_points)),pn(r.net_points),sign(r.avg_r)])));
+  $sc('scHour').innerHTML=tableHTML(['ساعت UTC','معامله','برد','باخت','نرخ برد %','خالص ($)','خالص (امتیاز)'],
+    d.by_hour.map(h=>[String(h.key).padStart(2,'0'),h.trades,h.wins,h.losses,fmt(h.win_rate,1),pn(usdNum(h.net_points)),pn(h.net_points)]));
+  $sc('scReason').innerHTML=tableHTML(['گروه','کلید','معامله','برد','باخت','خالص ($)','خالص (امتیاز)'],
+    d.by_reason.map(r=>['دلیل خروج',EXIT_FA(r.key),r.trades,r.wins,r.losses,pn(usdNum(r.net_points)),pn(r.net_points)])
+    .concat(d.by_side.map(r=>['سمت',r.key==='long'?'خرید':'فروش',r.trades,r.wins,r.losses,pn(usdNum(r.net_points)),pn(r.net_points)])));
 }
 
 
@@ -3439,7 +3387,7 @@ function renderScTabs(){
     if(mh)mh.innerHTML=`<b>${_scMonthName(m)}</b> <span class="k">(جمع کل همین ماه · ملاک: روز بسته‌شدن معامله)</span><br>`
       +`معامله <b>${_faNum(a.n)}</b> (${_faNum(a.wins)} برد / ${_faNum(a.losses)} باخت) · نرخ برد <b>${_faNum(fmt(a.win,1))}٪</b> · `
       +`خالص <b>${_scUsdNum(a.net)}</b> · سود ناخالص ${_scAmt(a.gp)} · ضرر ناخالص ${_scAmt(a.gl)} · `
-      +`ضریب سود <b>${a.pf==null?'—':_faNum(fmt(a.pf,2))}</b> · میانگین R ${_faNum(sign(a.avgR))} · حداکثر افت ${_scAmt(a.dd)}<br>`
+      +`ضریب سود <b>${a.pf==null?'—':_faNum(fmt(a.pf,2))}</b> · حداکثر افت ${_scAmt(a.dd)}<br>`
       +`بهترین معامله ${_scAmt(a.best?a.best.t.points:0)} · بدترین معامله ${_scAmt(a.worst?a.worst.t.points:0)} · `
       +`روزهای معاملاتی ${_faNum(m.days.length)} · امتیاز ماه ${_faNum(sign(a.net))}`;
     if(mt){mt.innerHTML=scTradeTableHTML([...m.items].reverse(),'این ماه معامله‌ای ندارد.');scBindTradeRows('scMonthTrades')}
@@ -3457,11 +3405,11 @@ function renderScTabs(){
   const worstDay=dayRows.reduce((p,q)=>p&&p.d.agg.net<=q.d.agg.net?p:q,null);
   const a=dm.agg;
   if(dh)dh.innerHTML=`<b>${_scMonthName(dm)} — آمار ماه و روز به روز</b> <span class="k">(هر معامله در روزِ بسته‌شدنش)</span><br>`
-    +`خالص ماه <b>${_scUsdNum(a.net)}</b> · معامله <b>${_faNum(a.n)}</b> · نرخ برد <b>${_faNum(fmt(a.win,1))}٪</b> · ضریب سود <b>${a.pf==null?'—':_faNum(fmt(a.pf,2))}</b> · میانگین R ${_faNum(sign(a.avgR))}<br>`
+    +`خالص ماه <b>${_scUsdNum(a.net)}</b> · معامله <b>${_faNum(a.n)}</b> · نرخ برد <b>${_faNum(fmt(a.win,1))}٪</b> · ضریب سود <b>${a.pf==null?'—':_faNum(fmt(a.pf,2))}</b><br>`
     +`بهترین روز <b>${bestDay?_scUsdNum(bestDay.d.agg.net)+' ('+_faNum(bestDay.d.dn+'/'+bestDay.d.mn)+')':'—'}</b> · `
     +`بدترین روز <b>${worstDay?_scUsdNum(worstDay.d.agg.net)+' ('+_faNum(worstDay.d.dn+'/'+worstDay.d.mn)+')':'—'}</b> · `
     +`بیشترین سود معامله ${_scAmt(a.best?a.best.t.points:0)} · بیشترین ضرر معامله ${_scAmt(a.worst?a.worst.t.points:0)} · `
-    +`حداکثر ضرر شناور ماه ${_scAmt(a.dd)} · میانگین سود روزانه ${_scAmt(a.n? a.net/dayRows.filter(r=>r.d.agg.n).length:0)} · `
+    +`حداکثر افت ماه ${_scAmt(a.dd)} · میانگین سود روزانه ${_scAmt(a.n? a.net/dayRows.filter(r=>r.d.agg.n).length:0)} · `
     +`روز معاملاتی ${_faNum(dayRows.length)}`;
   if(dt){
     let cum=0;
@@ -3477,7 +3425,7 @@ function renderScTabs(){
       _faNum(fmt(a.win,1)), `<b>${_scAmt(a.net)}</b>`, _scAmt(a.gp), _scAmt(a.gl),
       _scAmt(a.best?a.best.t.points:0), _scAmt(a.worst?a.worst.t.points:0), _scAmt(a.dd),
       _scAmt(a.net), _faNum(bmAll(bms,dm))]);
-    dt.innerHTML=tableHTML(['روز','معامله','برد','باخت','برد٪','خالص $','سود ناخالص $','ضرر ناخالص $','بهترین معامله $','بدترین معامله $','حداکثر ضرر شناور روز $','خالص انباشته ماه $','سبد'],rows);
+    dt.innerHTML=tableHTML(['روز','معامله','برد','باخت','برد٪','خالص $','سود ناخالص $','ضرر ناخالص $','بهترین معامله $','بدترین معامله $','حداکثر افت روز $','خالص انباشته ماه $','سبد'],rows);
   }
   function bmAll(bs,month){return bs.filter(b=>{const j=_scJPart(b.exit_ts);return j&&j.key===month.key}).length}
 }
@@ -3643,7 +3591,7 @@ function scTradeMarks(x,y,s,n,L,T,pw,ph){
 
 // هاور روی نمودار کندلی در حالت اسکالپ: اختلاف EMA قرمز و آبی همان کندل زیر خط چین
 const EXIT_FA=k=>({colour:'برگشت رنگ',close:'بسته‌شدن کندل از EMA20',stop:'حد ضرر',target:'هدف',
-  tail_pair:'زوج دم',open_end:'باز تا پایان داده — حساب نشد',pair_profit:'سود زوج',
+  tail_pair:'خروج در تقاطع',open_end:'باز تا پایان داده — حساب نشد',
   ema_cross:'تقاطع EMA10/EMA20',ema_grad1_flip:'برگشت شیب گرادیان متوسط EMA10',
   ema_grad1_sign:'تغییر علامت گرادیان متوسط EMA10',ema_grad2_flip:'برگشت شیب گرادیان متوسط EMA20',
   tick_ma_cross:'تقاطع MA1/MA2 (تیک)',tick_grad1_flip:'برگشت شیب گرادیان متوسط MA1 (تیک)',
@@ -3908,7 +3856,7 @@ function bindUI(){
   const tpChk=$sc('scTailPair');
   if(tpChk)tpChk.onchange=()=>{
     if(SC.data&&!scTickBusy){scRun({});return}          // تیک‌زدن = اجرای فوری با همین تنظیم‌ها
-    const tw=$sc('scTailWrap');if(tw)tw.style.display=tpChk.checked?'':'none';
+
   };
   document.querySelectorAll('.tab-btn').forEach(b=>b.addEventListener('click',()=>{
     document.body.classList.toggle('scalp-mode',b.dataset.tab==='paneScalp');

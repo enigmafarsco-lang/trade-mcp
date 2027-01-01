@@ -39,7 +39,7 @@ from trade_mcp.candle_replay import Tick
 ROLLOVER_START_S = 21 * 3600  # 21:00 UTC
 ROLLOVER_END_S = 22 * 3600 + 1800  # 22:30 UTC
 CACHE_LIMIT = 8
-BUILD = "R61"   # نسخهٔ موتور؛ در /api/scalp برگردانده می‌شود تا صفحهٔ کهنه از سرور کهنه تشخیص داده شود
+BUILD = "R62"   # نسخهٔ موتور؛ در /api/scalp برگردانده می‌شود تا صفحهٔ کهنه از سرور کهنه تشخیص داده شود
 
 
 @dataclass(frozen=True, slots=True)
@@ -1490,13 +1490,11 @@ def by_side(trades: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def build_report(trades: Sequence[dict[str, Any]], summary: dict[str, Any]) -> list[str]:
-    lines = [f"تعداد معامله: {summary['trades']} (خرید {summary['longs']} · فروش {summary['shorts']})",
+    """R62: گزارش متنی فقط آمار معاملات بسته‌شده — بدون R، «پای رنگی» و هیچ تفکیک موتور/زوج."""
+    lines = [f"آمار معاملات بسته‌شده — تعداد: {summary['trades']} (خرید {summary['longs']} · فروش {summary['shorts']})",
              f"برد: {summary['wins']} · باخت: {summary['losses']} · نرخ برد: {summary['win_rate']}٪",
-             f"خالص: {summary['net_points']} امتیاز · میانگین R: {summary['avg_r']}",
+             f"خالص: {summary['net_points']} امتیاز · سود: {summary['gross_profit']} · ضرر: {summary['gross_loss']}",
              f"ضریب سود (PF): {summary['profit_factor']} · بیشترین افت: {summary['max_drawdown_points']} امتیاز"]
-    if summary.get("legs"):
-        lines.append(f"پای رنگی: {summary['legs']} · معامله در هر پای: {summary['entries_per_leg']}"
-                     f" · میانگین فاصلهٔ خط‌ها در ورود: {summary.get('avg_gap_atr')} × ATR")
     if not trades:
         lines.append("هیچ معامله‌ای با این تنظیمات پیدا نشد.")
     return lines
