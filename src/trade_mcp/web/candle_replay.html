@@ -2546,7 +2546,7 @@ const scalpOn=()=>document.body.classList.contains('scalp-mode');
 const scSingleOn=()=>{const e=$sc('scOnSingle');return !e||!!e.checked};
 const scBasketOn=()=>{const e=$sc('scOnBasket');return !e||!!e.checked};
 
-const PAGE_BUILD='R60';
+const PAGE_BUILD='R61';
 const SC_R38={exits:['scExitStop','scExitTarget'],keys:['stop','target'],bk:'ema_grad1_sign'};
 function scR38Apply(){
   document.querySelectorAll('#paneScalp input[id^="scExit"]').forEach(el=>{el.checked=SC_R38.exits.includes(el.id)});
@@ -2894,10 +2894,12 @@ function scTailRender(tp){
     out.innerHTML='<b>زوج دم</b> — در این اجرا <b>هیچ زوجی</b> تشکیل نشد: هیچ تقاطعی با «آخرین معاملهٔ در ضرر» هم‌زمان نشد.';
     tbl.innerHTML='';return;
   }
-  out.innerHTML=`<b>زوج دم (تفکیک — در جمع کل بالا حساب شده)</b> — ${_faNum(S.pairs)} زوج · بسته‌شده ${_faNum(S.closed)} · برد ${_faNum(S.wins)} / باخت ${_faNum(S.losses)} · `
-    +`<b style="color:${(S.usd_closed||0)>=0?'#37d67a':'#ff6b6b'}">سود محقق ${fmt(S.usd_closed||0,2)}$</b>`
-    +` · ${_faNum(S.open_end||0)} زوج باز تا پایان داده <b>در هیچ جمعی حساب نشد</b> (مارک‌شان اگر بخواهی: ${fmt(S.usd_open||0,2)}$)`
+  // R61: این پنل فقط «شناسایی» زوج‌هاست؛ هیچ آمار/جمع مالی جداگانه‌ای نشان نمی‌دهد
+  // (جزو همان آمار معاملات بسته‌شدهٔ بالا است و نباید عدد سومی ساخته شود).
+  out.innerHTML=`<b>زوج دم — فهرست شناسایی</b> — ${_faNum(S.pairs)} زوج · بسته‌شده ${_faNum(S.closed)}`
+    +(S.open_end?` · ${_faNum(S.open_end)} زوج باز تا پایان داده — <b>در هیچ جمعی حساب نشد</b>`:'')
     +` · میانگین لات ${fmt(S.avg_lot,3)} · بیشترین لات ${fmt(S.max_lot,3)} · ${fmt(S.avg_bars,1)} کندل`
+    +`<br><span style="opacity:.75">هر ردیف دو لگ دارد و هر دو لگ جزو همان معاملات بسته‌شدهٔ بالای صفحه‌اند؛ این‌جا فقط برای دیدن تاریخ/لات/دلیل آن‌هاست — جمع جداگانه‌ای ساخته نمی‌شود.</span>`
     ;
   const rows=(tp.pairs||[]).map((p,i)=>{
     const a=p.legs[0]||{}, b=p.legs[1]||{};
@@ -3261,18 +3263,20 @@ function scRender(extra){
   const ppu=scPPU(), netUsd=usdNum(s0.net_points);
   const tp=d.tail_pair&&d.tail_pair.summary?d.tail_pair.summary:null;
   const tpOn=!!(tp&&tp.pairs!=null);
-  if(strip)strip.innerHTML=`اسکالپ (سود خالص) · ${s0.trades} معامله · برد ${fmt(s0.win_rate,1)}٪ · `
-    +`<b style="color:${netUsd>=0?'#37d67a':'#ff6b6b'}">خالص ${(netUsd>=0?'+':'-')+fmt(Math.abs(netUsd),2)}$</b>`
-    +` <span style="opacity:.75;font-weight:400">(${sign(s0.net_points)} امتیاز · لات ${fmt(ppu/100,2)} ⇒ هر ۱ واحد قیمت ${fmt(ppu,2)}$)</span>`
-    +` · ضریب سود ${s0.profit_factor==null?'—':fmt(s0.profit_factor,2)} · میانگین R ${sign(s0.avg_r)}`
+  const gw=usdNum(s0.gross_profit), gl=usdNum(s0.gross_loss);
+  const _openParts=[];
+  if(s0.open_position)_openParts.push('۱ معاملهٔ باز');
+  if(tpOn&&s0.tail_pairs_open)_openParts.push(_faNum(s0.tail_pairs_open)+' زوج باز');
+  if(strip)strip.innerHTML=`<b>آمار معاملات بسته‌شده</b> · ${_faNum(s0.trades)} معامله · برد ${_faNum(s0.wins)} / باخت ${_faNum(s0.losses)} (${fmt(s0.win_rate,1)}٪) · `
+    +`<b style=\"color:${netUsd>=0?'#37d67a':'#ff6b6b'}\">خالص ${(netUsd>=0?'+':'-')+fmt(Math.abs(netUsd),2)}$</b>`
+    +` <span style=\"opacity:.75;font-weight:400\">(${sign(s0.net_points)} امتیاز · لات ${fmt(ppu/100,2)} ⇒ هر ۱ واحد قیمت ${fmt(ppu,2)}$)</span>`
+    +` · سود <span class=\"positive\">${money(gw)}</span> · ضرر <span class=\"negative\">${money(-gl)}</span>`
+    +` · ضریب سود ${s0.profit_factor==null?'—':fmt(s0.profit_factor,2)} · میانگین R ${sign(s0.avg_r)}${s0.r_n?` · ${_faNum(s0.r_n)} معامله`:''}`
+    +` · بیشترین افت ${money(-usdNum(s0.max_drawdown_points))}`
     +` · پای رنگی ${s0.legs==null?'—':s0.legs} · ورود در هر پای ${fmt(s0.entries_per_leg,2)}`
     +` · فاصلهٔ خط‌ها در ورود ${fmt(s0.avg_gap_signal,2)}$`
-    +` · <span style="opacity:.9">لات هر معامله ${fmt((d.settings||{}).lot,2)} · ارزش هر واحد قیمت ${fmt(ppu,2)}$`
-      +(tpOn&&tp.lot_add!=null?` · اختلاف لات زوج ${fmt(tp.lot_add,3)}`:'' )+`</span>`
-    +(s0.open_position?` · <span style="color:#f5c451">۱ معاملهٔ باز در پایان داده — در هیچ جمعی حساب نشد</span>`:'')
-    +(tpOn?` · <b style="color:#8fd7c0">${_faNum(s0.trades)} معامله = ${_faNum(s0.engine_trades)} موتور + ${_faNum(s0.tail_pair_trades)} لگ زوج دم`
-      +` (${_faNum(s0.tail_pairs_closed)} زوج بسته‌شده حساب شد${s0.tail_pairs_open?` · ${_faNum(s0.tail_pairs_open)} زوج باز تا پایان داده، حساب نشد`:''})</b>`
-      +` <span style="opacity:.85">· تفکیک خالص: <b style="color:${Number(s0.net_engine_usd||0)>=0?'#37d67a':'#ff6b6b'}">${money(s0.net_engine_usd)}</b> از ${_faNum(s0.engine_trades)} لگ موتور/اصل + <b style="color:${Number(s0.net_pair_legs_usd||0)>=0?'#37d67a':'#ff6b6b'}">${money(s0.net_pair_legs_usd)}</b> از ${_faNum(s0.tail_pair_trades)} لگ زوج دم</span>`:'');
+    +` · <span style=\"opacity:.9\">لات هر معامله ${fmt((d.settings||{}).lot,2)}</span>`
+    +(_openParts.length?` · <span style=\"color:#f5c451\">${_openParts.join(' + ')} در پایان داده — در هیچ جمعی حساب نشد</span>`:'');
   renderCards(d.summary);
   renderTables(d);
   scalpToCandleChart(d,{jump:!!(extra&&extra.focusTrade!=null)});
@@ -3282,8 +3286,12 @@ function scRender(extra){
 function renderCards(s){
   const pf=s.profit_factor==null?'—':fmt(s.profit_factor,3);
   const netU=usdNum(s.net_points);
-  const cards=[['معامله',s.trades],['نرخ برد',fmt(s.win_rate,1)+'٪'],
+  const _gp=usdNum(s.gross_profit),_gl=usdNum(s.gross_loss);
+  const cards=[['معامله',s.trades],['برد / باخت',_faNum(s.wins)+' / '+_faNum(s.losses)],['نرخ برد',fmt(s.win_rate,1)+'٪'],
     ['خالص ($)',(netU>=0?'+':'-')+fmt(Math.abs(netU),2)+'$',netU],
+    ['سود کلی ($)',fmt(_gp)+'$',_gp],['ضرر ($)','-'+fmt(_gl)+'$',-_gl],
+    ['میانگین برد ($)',s.wins?fmt(_gp/s.wins)+'$':'—',s.wins?1:null],
+    ['میانگین باخت ($)',s.losses?'-'+fmt(_gl/s.losses)+'$':'—',s.losses?-1:null],
     ['خالص (امتیاز)',sign(s.net_points),s.net_points],
     ['ضریب سود',pf],['میانگین R',sign(s.avg_r)+(s.r_n!=null?` · ${_faNum(s.r_n)} معامله`:'')],
     ['بیشترین افت ($)',_scUsdNum(s.max_drawdown_points)],

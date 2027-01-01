@@ -279,7 +279,8 @@ def test_scalp_mode_hides_the_old_engine_numbers():
     """نوار وضعیت و خلاصهٔ موتور قدیمی (نماد: نامشخص / سود چندمیلیونی) نباید کنار نتایج اسکالپ بماند."""
     assert "body.scalp-mode #status{display:none!important}" in HTML
     js = HTML[HTML.index("function scRender("):HTML.index("function renderCards(")]
-    assert "$('summaryStrip')" in js and "اسکالپ (سود خالص) ·" in js
+    # R61: نوار فقط یک بلوک آمار از معاملات بسته‌شده است (بدون تفکیک موتور/زوج دم)
+    assert "$('summaryStrip')" in js and "آمار معاملات بسته‌شده" in js
 
 def test_scalp_panel_offers_seven_exit_rules():
     for el in ("scExitColour", "scExitClose", "scExitStop",
@@ -722,7 +723,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R60';" in HTML
+    assert "const PAGE_BUILD='R61';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
@@ -771,7 +772,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R60';" in HTML
+    assert "const PAGE_BUILD='R61';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
@@ -854,7 +855,7 @@ def test_only_enabled_mode_results_are_shown():
     assert "if(ms)ms.style.display=showSg?'':'none';" in js
     assert "if(bt)bt.style.display=bOn?'':'none';" in js
     assert "try{scResShow()}catch(e){}" in HTML
-    assert "اسکالپ (سود خالص)" in HTML
+    assert "آمار معاملات بسته‌شده" in HTML
     assert "<b>سبد (دلار)</b>" in HTML
 
 
@@ -960,8 +961,9 @@ def test_tail_pair_toggle_reruns_and_never_stays_silent():
     # اگر سرور داده نفرستد، پیام صریح می‌دهد (نه سکوت)
     assert "سرور برای این اجرا داده‌ای نفرستاد" in HTML
     assert "هیچ زوجی" in HTML
-    # شمارش زوج دم در نوار نتایج، درست داخل همان جمع کل
-    assert "معامله = ${_faNum(s0.engine_trades)} موتور + ${_faNum(s0.tail_pair_trades)} لگ زوج دم" in HTML
+    # R61: نوار نتایج هیچ تفکیک «موتور + زوج دم» نشان نمی‌دهد؛ فقط آمار معاملات بسته‌شده
+    assert "موتور + ${_faNum(s0.tail_pair_trades)} لگ زوج دم" not in HTML
+    assert "آمار معاملات بسته‌شده" in HTML
 
 
 def test_tail_pair_is_merged_into_the_main_total():
@@ -1021,7 +1023,8 @@ def test_merged_table_shows_the_lot_role_of_each_row():
     assert "'سمت','نقش','لات'" in HTML                    # سرستون‌های SC_TRADE_HEAD
     assert "t.tail_pair_role==='اصل'?'اصل زوج دم'" in HTML
     assert "t.tail_pair_role==='زوج'?'زوج دم':'موتور'" in HTML
-    assert "اختلاف لات زوج ${fmt(tp.lot_add,3)}" in HTML
+    assert "t.tail_pair_role==='زوج'?'زوج دم'" in HTML
+    assert "اختلاف لات زوج ${fmt(tp.lot_add,3)}" not in HTML   # R61: از نوار آمار برداشته شد
 
 
 def test_hedge_lot_is_base_lot_plus_the_configured_gap():
