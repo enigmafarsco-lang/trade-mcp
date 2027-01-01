@@ -50,8 +50,8 @@ r = B.run_b3(m2, o, B.parse_b3(job["over"]), ticks=ticks)
 lb = r["baskets"][-1] if r["baskets"] else None
 print("RESULT " + json.dumps({
     "month": month, "summary": r["summary"],
-    "legs": [[x["exit_ts"], x["usd"], x["tail_pair_last"], x["reason"], x["exit_bar"], x["leg_index"]]
-             for x in r["legs"]],
+    "legs": [[x["exit_ts"], x["usd"], x["tail_pair_last"], x["reason"], x["exit_bar"], x["leg_index"],
+              x.get("tail_mode", False)] for x in r["legs"]],
     "last_basket": {"n_legs": lb["n_legs"], "reasons": lb["reasons"]} if lb else None,
     "n_bars": len(m2),
 }, ensure_ascii=False))
@@ -77,8 +77,8 @@ def metrics(per: dict[str, dict]) -> dict:
         dd = max(dd, peak - cum)
     days = len({int(l[0] // 86400) for l in legs})
     net = round(sum(l[1] for l in legs), 2)
-    tail = [l for l in legs if l[2]]
-    nt = [l for l in legs if not l[2]]
+    tail = [l for l in legs if l[2] or (len(l) > 6 and l[6])]
+    nt = [l for l in legs if not (l[2] or (len(l) > 6 and l[6]))]
     gp = sum(l[1] for l in legs if l[1] > 0)
     gl = -sum(l[1] for l in legs if l[1] <= 0)
     open_end = sum(1 for l in legs if l[3] == "open_end")
@@ -98,6 +98,7 @@ def metrics(per: dict[str, dict]) -> dict:
                 open_end=open_end, open_end_months=1 if open_end_ok else 0,
                 tail_n=len(tail), tail=round(sum(l[1] for l in tail), 2),
                 nt_n=len(nt), nt=round(sum(l[1] for l in nt), 2),
+                tail_mode_n=sum(1 for l in legs if len(l) > 6 and l[6]),
                 monthly={m: round(v, 0) for m, v in monthly.items()})
 
 
