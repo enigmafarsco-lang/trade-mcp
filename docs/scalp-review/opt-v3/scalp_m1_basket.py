@@ -1,32 +1,23 @@
-"""سبد درون‌روند با تریگر M1 (R51) — چند ورود در یک روند + سیاست بستن.
+"""سبد درون‌روند با «تریگر شروع M1» (R51 اصلاح‌شده).
 
-مسئله‌ای که این ماژول حل می‌کند (درخواست کاربر):
+تعریف درست (طبق گفتهٔ کاربر):
 
-  ۱) تریگر شروع معامله باید از کندل **M1** بیاید، نه از بستهٔ M2. شرط‌های تریگر
-     همان خانوادهٔ شرط‌های موتور است ولی با پارامترهای `m1_*` مستقل تا بتوان
-     همان‌ها را هم بهینه کرد. معامله هنوز روی **بازِ کندل M2 بعدی** باز می‌شود.
-  ۲) در هر «روند چندمعامله‌ای» (پای رنگی = فاصلهٔ بین دو تقاطع EMA10/20) چند
-     معامله باز می‌شود و **شرایط هر ورود سخت‌تر** می‌شود:
-        - فاصلهٔ کندلی از ورود قبلی: `step_bars[k]` (صعودی)
-        - فاصلهٔ خطوط: `gap_needed(k) = arm_thr × arm_mult[k]` (صعودی)
-        - فاصلهٔ قیمت از ورود قبلی: `step_gap_atr[k] × ATR` (صعودی)
-        - لات: `lots[k]` (قابل تنظیم؛ پیش‌فرض ثابت)
-  ۳) سیاست بستن (`close_policy`):
-        - `all_together`: همهٔ لگ‌ها لحظه‌ای که شرط خروج (`exit_modes`) برقرار شد
-          با هم بسته می‌شوند.
-        - `sequential`: هر بار فقط یک لگ باز است؛ با برقرار شدن شرط خروج بسته
-          می‌شود و لگ بعدی با تریگر بعدی M1 در همان روند باز می‌شود.
-     در هر دو سیاست، **استثنای «زوج دم»**: آخرین معاملهٔ سبد که پیش از تقاطع
-     EMA10/20 باز مانده با شرط خروج بسته نمی‌شود و تا **تقاطع دو خط** (تغییر رنگ)
-     باز می‌ماند؛ بقیهٔ لگ‌ها باید با شرط انتخابی بسته شوند
-     (`tail_pair_keep_last=True`).
+  * **شرط ورود و جهت را کندل M2 می‌دهد** — دقیقاً همان شرط‌های موتور
+    (`ema/slope/gap/clear_bars/h1/ma1/...`). تا وقتی شرط M2 محقق نشده، هیچ
+    کاری نمی‌کنیم.
+  * **وقتی شرط M2 در کندل i محقق شد، همان لحظه کندل M1 بررسی می‌شود** تا
+    «تریگر شروع» تأیید کند (آخرین کندل M1 داخل همان کندل M2 — لحظهٔ بسته‌شدن M2).
+    اگر M1 تأیید کرد ⇒ سیگنال می‌خورد و معامله روی **بازِ کندل M2 بعدی** باز می‌شود.
+  * **معاملهٔ دوم (و سوم و ...) در همان روند**: بعد از استارت معاملهٔ اول، از
+    کندل‌های **M2 بعدی** دوباره شرط M2 سنجیده می‌شود؛ با هر بار محقق‌شدن شرط M2
+    (+ تأیید M1 همان لحظه) و رعایت فاصله‌های نزولی، لگ بعدی باز می‌شود.
+  * **بستن**: همه با هم و با یک شرط (`exit_modes`)، به‌جز **آخرین معاملهٔ سبد**
+    که «پیش از تقاطع EMA10/20» باز مانده و تا تقاطع باز می‌ماند (استثنای زوج دم).
 
-قراردادهای اجرایی (بدون نگاه به آینده):
-  * سیگنال کندل M1 در بازهٔ `[ts, ts+m1_seconds)` دیده می‌شود و به کندل M2 جاری
-    (`m2[j].ts <= m1.ts`) نسبت داده می‌شود.
-  * ورود لگ اول و همهٔ لگ‌ها روی **بازِ کندل M2 بعدی** (`j+1`) انجام می‌شود.
-  * خروج روی **بستهٔ کندل M2 ای** که شرط در آن برقرار شده (`j`) ثبت می‌شود.
-  * اسپرد: اگر `spread` کندل‌ها واقعی بود (از تیک) اندازه‌گیری‌شده، وگرنه ثابت.
+قراردادها (بدون نگاه به آینده):
+  - شرط M2 در کندل i با بستهٔ همان کندل سنجیده می‌شود.
+  - تریگر M1: آخرین کندل M1 با ts ≤ ts کندل i (لحظهٔ بسته شدن M2).
+  - ورود: بازِ کندل M2 بعدی (i+1)؛ خروج: بستهٔ کندلی که شرط خروج در آن برقرار شد.
 """
 from __future__ import annotations
 
@@ -38,10 +29,10 @@ from trade_mcp import scalp_motor as sm
 from trade_mcp.scalp_motor import Bar
 
 
-# ------------------------------------------------------------------ تریگر M1
+# ---------------------------------------------------------------- تریگر M1
 def build_m1(ticks: Sequence[Any] | None, m2: Sequence[Bar], o: sm.ScalpOpts,
              m1_sec: int) -> list[Bar]:
-    """کندل‌های تریگر. با تیک ثانیه‌ای: `build_bars(ticks, m1_sec)`؛ بدون تیک: تقسیم خطی."""
+    """کندل‌های M1: از تیک اگر بود، وگرنه تقسیم خطی هر M2."""
     if ticks is not None and len(ticks) > 0:
         return sm.build_bars(ticks, m1_sec)
     k = max(1, int(round(o.seconds / m1_sec)))
@@ -57,63 +48,127 @@ def build_m1(ticks: Sequence[Any] | None, m2: Sequence[Bar], o: sm.ScalpOpts,
     return out
 
 
-def m1_signals(m1: Sequence[Bar], bo: "M1BasketOpts") -> list[int]:
-    """سیگنال هر کندل M1 (۰/±۱). همه چیز علّی: EMA/ATR تا همان کندل."""
-    n = len(m1)
+def m1_confirm_on_m2(m1: Sequence[Bar], m2: Sequence[Bar], bo: "M1BasketOpts") -> list[int]:
+    """برای هر کندل M2: آخرین کندل M1 داخل آن، آیا تریگر تریگر M1 را می‌دهد؟ (۰/±۱)
+
+    شرط‌های تریگر M1 همان خانوادهٔ شروط موتور است (فاصلهٔ EMA، هم‌جهتی، پاکی خط).
+    """
+    n2 = len(m2)
+    out = [0] * n2
+    if not m1:
+        return out
     closes = [b.close for b in m1]
     ef = sm.ema(closes, bo.m1_ema_fast)
     es = sm.ema(closes, bo.m1_ema_slow)
     a = sm.atr(m1, 14)
-    sig = [0] * n
+    # آخرین کندل M1 هر کندل M2
+    j = 0
+    last_of_m2 = [0] * n2
+    for k, b in enumerate(m1):
+        while j < n2 and m2[j].ts <= b.ts:
+            last_of_m2[j] = k
+            j += 1
+    for i2 in range(n2):
+        j1 = last_of_m2[i2]
+        # اگر برای این M2 کندل M1 نیفتاده بود، از نزدیک‌ترین قبلی استفاده کن
+        if m2[i2].ts > m1[j1].ts + 3 * bo.m1_seconds:
+            continue
+        if ef[j1] is None or es[j1] is None:
+            continue
+        gap = abs(ef[j1] - es[j1])
+        col = 1 if ef[j1] > es[j1] else -1
+        if bo.m1_gap_abs > 0 and gap < bo.m1_gap_abs:
+            continue
+        if bo.m1_gap_atr > 0 and a[j1] and gap < bo.m1_gap_atr * a[j1]:
+            continue
+        if bo.m1_clear_bars > 0:
+            run, kk = 0, j1
+            while kk >= 0 and es[kk] is not None:
+                good = (m1[kk].low > es[kk]) if col > 0 else (m1[kk].high < es[kk])
+                if not good:
+                    break
+                run += 1
+                kk -= 1
+            if run < bo.m1_clear_bars:
+                continue
+        b = m1[j1]
+        if col > 0 and b.close > b.open and b.close > ef[j1] and b.close > es[j1]:
+            if bo.m1_max_dist_abs <= 0 or abs(b.close - ef[j1]) <= bo.m1_max_dist_abs:
+                out[i2] = 1
+        elif col < 0 and b.close < b.open and b.close < ef[j1] and b.close < es[j1]:
+            if bo.m1_max_dist_abs <= 0 or abs(b.close - ef[j1]) <= bo.m1_max_dist_abs:
+                out[i2] = -1
+    return out
+
+
+# ---------------------------------------------------------------- شرط M2
+def m2_setup(bars: Sequence[Bar], o: sm.ScalpOpts, bo: "M1BasketOpts"
+             ) -> tuple[list[int], list[float]]:
+    """شرط و جهت را از M2 می‌دهد — همان خانوادهٔ شروط موتور.
+
+    خروجی:
+      sig2[i]: جهت مجاز در کندل i از نگاه M2 (۱/۰/−۱)
+      gap2[i]: |EMA10 − EMA20| همان کندل (برای آستانه‌های نزولی)
+
+    شرط‌ها: رنگ هم‌جهت، بستهٔ کندل در جهت رنگ و بالای/زیر هر دو خط، فاصلهٔ خطوط
+    ≥ آستانهٔ مسلح‌سازی، اختیاری `clear_bars` و دروازه‌های H1/MA.
+    """
+    n = len(bars)
+    closes = [b.close for b in bars]
+    ef = sm.ema(closes, o.ema_fast)
+    es = sm.ema(closes, o.ema_slow)
+    a = sm.atr(bars, o.atr_period)
+    h1 = sm.h1_direction(bars, bo.h1_ema, bo.h1_slope_bars) if bo.use_h1 else [0] * n
+    ma = None
+    if bo.use_ma_gate:
+        ma_c = sm.ema(closes, bo.ma_gate_n)
+        ma = [0] * n
+        for i in range(n):
+            if ma_c[i] is None:
+                continue
+            back = ma_c[i - bo.ma_gate_slope_bars] if i >= bo.ma_gate_slope_bars else ma_c[i]
+            if back is None:
+                back = ma_c[i]
+            d = ma_c[i] - back
+            ma[i] = 1 if d > 0 else (-1 if d < 0 else 0)
+    sig2 = [0] * n
+    gap2 = [0.0] * n
     for i in range(n):
         if ef[i] is None or es[i] is None:
             continue
         gap = abs(ef[i] - es[i])
+        gap2[i] = gap
         col = 1 if ef[i] > es[i] else -1
-        if bo.m1_gap_abs > 0 and gap < bo.m1_gap_abs:
+        b = bars[i]
+        arm = bo.arm_thr
+        if arm > 0 and gap < arm:
             continue
-        if bo.m1_gap_atr > 0 and a[i] and gap < bo.m1_gap_atr * a[i]:
-            continue
-        if bo.m1_clear_bars > 0:
+        if bo.use_clear_bars > 0:
             run, j = 0, i
             while j >= 0 and es[j] is not None:
-                ok = (m1[j].low > es[j]) if col > 0 else (m1[j].high < es[j])
-                if not ok:
+                good = (bars[j].low > es[j]) if col > 0 else (bars[j].high < es[j])
+                if not good:
                     break
                 run += 1
                 j -= 1
-            if run < bo.m1_clear_bars:
+            if run < bo.use_clear_bars:
                 continue
-        b = m1[i]
-        if col > 0 and b.close > b.open and b.close > ef[i] and b.close > es[i]:
-            if bo.m1_max_dist_abs <= 0 or abs(b.close - ef[i]) <= bo.m1_max_dist_abs:
-                sig[i] = 1
-        elif col < 0 and b.close < b.open and b.close < ef[i] and b.close < es[i]:
-            if bo.m1_max_dist_abs <= 0 or abs(b.close - ef[i]) <= bo.m1_max_dist_abs:
-                sig[i] = -1
-    return sig
-
-
-def signals_on_m2(m1: Sequence[Bar], sig: Sequence[int], m2: Sequence[Bar]) -> list[int]:
-    """برای هر کندل M2: آخرین سیگنال M1 که داخل آن افتاده (۰ = نه)."""
-    out = [0] * len(m2)
-    j = 0
-    for k, b in enumerate(m1):
-        s = sig[k]
-        if s == 0:
+        if bo.use_h1 and h1[i] != col:
             continue
-        while j < len(m2) and m2[j].ts <= b.ts:
-            j += 1
-        idx = j - 1
-        if 0 <= idx < len(m2):
-            out[idx] = s
-    return out
+        if bo.use_ma_gate and ma is not None and ma[i] != col:
+            continue
+        if col > 0 and b.close > b.open and b.close > ef[i] and b.close > es[i]:
+            sig2[i] = 1
+        elif col < 0 and b.close < b.open and b.close < ef[i] and b.close < es[i]:
+            sig2[i] = -1
+    return sig2, gap2
 
 
-# ------------------------------------------------------------------ پیکربندی
+# ---------------------------------------------------------------- پیکربندی
 @dataclass(frozen=True)
 class M1BasketOpts:
-    # تریگر M1
+    # تریگر M1 (فقط «تأیید لحظهٔ شروع»، نه منبع سیگنال)
+    m1_confirm: bool = True
     m1_seconds: int = 60
     m1_ema_fast: int = 10
     m1_ema_slow: int = 20
@@ -121,25 +176,25 @@ class M1BasketOpts:
     m1_gap_atr: float = 0.0
     m1_clear_bars: int = 0
     m1_max_dist_abs: float = 0.0
-    # دروازه‌های روند M2 (همان فیلترهای موتور)
-    use_h1: bool = False
+    # دروازه‌های M2 (شرط ورود)
+    arm_thr: float = 0.0
+    use_h1: bool = True
     h1_ema: int = 21
     h1_slope_bars: int = 31
     use_ma_gate: bool = False
     ma_gate_n: int = 202
     ma_gate_slope_bars: int = 4
     use_clear_bars: int = 0
-    # سبد نزولی (شرایط سخت‌تر با شمارهٔ لگ)
+    # سبد نزولی
     max_legs: int = 4
-    step_bars: tuple[int, ...] = (1, 2, 3, 4)        # فاصلهٔ کندل M2 از ورود قبلی
-    arm_thr: float = 0.0                              # آستانهٔ پایهٔ فاصلهٔ خطوط
-    arm_mult: tuple[float, ...] = (1.0, 1.25, 1.6, 2.0, 2.5)
-    step_gap_atr: tuple[float, ...] = (0.0, 0.3, 0.6, 1.0, 1.5)
-    lots: tuple[float, ...] = (0.02, 0.02, 0.02, 0.02, 0.02)
+    step_bars: tuple[int, ...] = (1, 2, 3, 4)
+    arm_mult: tuple[float, ...] = (1.0, 1.25, 1.6, 2.0)
+    step_gap_atr: tuple[float, ...] = (0.0, 0.3, 0.6, 1.0)
+    lots: tuple[float, ...] = (0.02, 0.02, 0.02, 0.02)
     # بستن
-    close_policy: str = "all_together"        # all_together | sequential
+    close_policy: str = "all_together"
     exit_modes: tuple[str, ...] = ("colour",)
-    tail_pair_keep_last: bool = True          # آخرین لگ تا تقاطع باز می‌ماند
+    tail_pair_keep_last: bool = True
     # ریسک
     sl_atr: float = 8.4
     use_stop: bool = True
@@ -168,6 +223,7 @@ def parse_m1_basket(payload: dict[str, Any]) -> M1BasketOpts:
         return dv
 
     return M1BasketOpts(
+        m1_confirm=bool(payload.get("m1_confirm", d.m1_confirm)),
         m1_seconds=int(num("m1_seconds", d.m1_seconds, 10, 900)),
         m1_ema_fast=int(num("m1_ema_fast", d.m1_ema_fast, 2, 500)),
         m1_ema_slow=int(num("m1_ema_slow", d.m1_ema_slow, 2, 1000)),
@@ -175,6 +231,7 @@ def parse_m1_basket(payload: dict[str, Any]) -> M1BasketOpts:
         m1_gap_atr=num("m1_gap_atr", d.m1_gap_atr, 0.0, 10.0),
         m1_clear_bars=int(num("m1_clear_bars", d.m1_clear_bars, 0, 50)),
         m1_max_dist_abs=num("m1_max_dist_abs", d.m1_max_dist_abs, 0.0, 200.0),
+        arm_thr=num("arm_thr", d.arm_thr, 0.0, 200.0),
         use_h1=bool(payload.get("use_h1", d.use_h1)),
         h1_ema=int(num("h1_ema", d.h1_ema, 2, 500)),
         h1_slope_bars=int(num("h1_slope_bars", d.h1_slope_bars, 1, 100)),
@@ -184,7 +241,6 @@ def parse_m1_basket(payload: dict[str, Any]) -> M1BasketOpts:
         use_clear_bars=int(num("use_clear_bars", d.use_clear_bars, 0, 50)),
         max_legs=int(num("max_legs", d.max_legs, 1, 12)),
         step_bars=tup("step_bars", d.step_bars, int),
-        arm_thr=num("arm_thr", d.arm_thr, 0.0, 200.0),
         arm_mult=tup("arm_mult", d.arm_mult),
         step_gap_atr=tup("step_gap_atr", d.step_gap_atr),
         lots=tup("lots", d.lots),
@@ -203,7 +259,6 @@ def _at(v: Sequence, i: int, default=0.0):
 
 
 def _exit_why(bo: M1BasketOpts, j: int, side: int, colour, ef, es, a1, a2) -> str:
-    """شرط خروج سبد در کندل M2 شمارهٔ j (بر مبنای بستهٔ همان کندل)."""
     for m in bo.exit_modes:
         if m in ("colour", "ema_cross") and colour[j] == -side:
             return m
@@ -225,52 +280,21 @@ def _exit_why(bo: M1BasketOpts, j: int, side: int, colour, ef, es, a1, a2) -> st
 def run_m1_basket(m2: Sequence[Bar], o: sm.ScalpOpts, bo: M1BasketOpts,
                   ticks: Sequence[Any] | None = None,
                   run: dict[str, Any] | None = None) -> dict[str, Any]:
-    """اجرای کامل: تریگر M1 ⇒ ورود بازِ کندل بعد ⇒ لگ‌های نزولی ⇒ بستن."""
+    """اجرای کامل: شرط M2 ⇒ تأیید M1 همان لحظه ⇒ ورود بازِ M2 بعد ⇒ سبد نزولی ⇒ بستن."""
     n = len(m2)
     if n < 3:
         return {"baskets": [], "legs": [], "summary": {"trades": 0, "net_usd": 0.0}}
-    if run is None:
-        # EMA/ATR/رنگ فقط به بستهٔ کندل‌ها وابسته‌اند ⇒ مستقل از فیلترهای موتور ساخته می‌شوند.
-        _closes = [b.close for b in m2]
-        ef = sm.ema(_closes, o.ema_fast)
-        es = sm.ema(_closes, o.ema_slow)
-        atr = sm.atr(m2, o.atr_period)
-        colour = [0 if (ef[i] is None or es[i] is None) else (1 if ef[i] > es[i] else -1)
-                  for i in range(len(m2))]
-    else:
-        ef, es, atr, colour = run["ema_fast"], run["ema_slow"], run["atr"], run["colour"]
 
-    # ---- دروازه‌های روند M2 (همان فرمول‌های موتور، مستقل از تریگر)
-    _h1 = sm.h1_direction(m2, bo.h1_ema, bo.h1_slope_bars) if bo.use_h1 else [0] * n
-    _ma = None
-    if bo.use_ma_gate:
-        _ma_c = sm.ema([b.close for b in m2], bo.ma_gate_n)
-        _ma = [0] * n
-        for _i in range(n):
-            if _ma_c[_i] is None:
-                continue
-            _sl = _ma_c[_i] - (_ma_c[_i - bo.ma_gate_slope_bars] if _i >= bo.ma_gate_slope_bars and _ma_c[_i - bo.ma_gate_slope_bars] is not None else _ma_c[_i])
-            _ma[_i] = 1 if _sl > 0 else (-1 if _sl < 0 else 0)
+    # ---- اندیکاتورهای M2
+    closes = [b.close for b in m2]
+    ef = sm.ema(closes, o.ema_fast)
+    es = sm.ema(closes, o.ema_slow)
+    atr = sm.atr(m2, o.atr_period)
+    colour = [0 if (ef[i] is None or es[i] is None) else (1 if ef[i] > es[i] else -1)
+              for i in range(n)]
 
-    def _gate_ok(i: int, side: int) -> bool:
-        if bo.use_h1 and _h1[i] != side:
-            return False
-        if bo.use_ma_gate and _ma is not None and _ma[i] != side:
-            return False
-        if bo.use_clear_bars > 0 and es[i] is not None:
-            run_c, jj = 0, i
-            while jj >= 0 and es[jj] is not None:
-                ok = (m2[jj].low > es[jj]) if side > 0 else (m2[jj].high < es[jj])
-                if not ok:
-                    break
-                run_c += 1
-                jj -= 1
-            if run_c < bo.use_clear_bars:
-                return False
-        return True
-
-    m1 = build_m1(ticks, m2, o, bo.m1_seconds)
-    sig_m2 = signals_on_m2(m1, m1_signals(m1, bo), m2)
+    sig2, gap2 = m2_setup(m2, o, bo)                  # شرط و جهت از M2
+    m1c = m1_confirm_on_m2(build_m1(ticks, m2, o, bo.m1_seconds), m2, bo)
 
     need_g = any(x in bo.exit_modes for x in ("ema_grad1_flip", "ema_grad2_flip"))
     if need_g:
@@ -290,35 +314,21 @@ def run_m1_basket(m2: Sequence[Bar], o: sm.ScalpOpts, bo: M1BasketOpts,
     legs_out: list[dict[str, Any]] = []
     baskets: list[dict[str, Any]] = []
 
-    def close_legs(legs, side, exit_map):
-        rows = []
-        for k, lg in enumerate(legs):
-            xi, reason = exit_map.get(k, (n - 1, "open_end"))
-            xi = min(xi, n - 1)
-            xb = m2[xi]
-            px = xb.close if side > 0 else xb.close + sp_of(xb)
-            pts = (px - lg["entry"]) if side > 0 else (lg["entry"] - px)
-            usd = pts * lg["lot"] * 100.0
-            rows.append({**lg, "exit": round(px, 5), "exit_bar": int(xi),
-                         "exit_ts": xb.ts, "pts": round(pts, 4), "usd": round(usd, 2),
-                         "side": "long" if side > 0 else "short", "reason": reason,
-                         "leg_index": k, "bars": int(xi) - lg["bar"],
-                         "tail_pair_last": bool(bo.tail_pair_keep_last and k == len(legs) - 1)})
-        return rows
+    # سیگنال نهایی: شرط M2 **و** تأیید M1 همان لحظه
+    signal = [0] * n
+    for i in range(n):
+        if sig2[i] != 0 and (not bo.m1_confirm or m1c[i] == sig2[i]):
+            signal[i] = sig2[i]
 
     i = 0
     while i < n - 1:
-        side = sig_m2[i]
-        if side == 0 or atr[i] is None or ef[i] is None or es[i] is None:
-            i += 1
-            continue
-        if not _gate_ok(i, side):
+        side = signal[i]
+        if side == 0 or atr[i] is None:
             i += 1
             continue
         ent = i + 1
         if ent >= n:
             break
-        # تریگر مستقل است: جهت سیگنال M1 می‌تواند با رنگ M2 یکی نباشد.
         risk = bo.sl_atr * (atr[i] or 0.0)
         legs = [{"bar": ent, "ts": m2[ent].ts, "lot": _at(bo.lots, 0, o.lot),
                  "entry": (m2[ent].open + sp_of(m2[ent])) if side > 0 else m2[ent].open,
@@ -349,21 +359,20 @@ def run_m1_basket(m2: Sequence[Bar], o: sm.ScalpOpts, bo: M1BasketOpts,
             # استثنای زوج دم: آخرین لگ فقط با تقاطع (colour) بسته می‌شود
             if bo.tail_pair_keep_last and (len(legs) - 1) not in exit_map and colour[j] == -side:
                 exit_map[len(legs) - 1] = (j, "colour_tail")
-            # ۳) سیگنال ورود لگ تازه: باید از M1 در «همین کندل j» آمده باشد و ورود روی j+1
+            # ۳) لگ تازه: از کندل‌های M2 بعدی، با شرط M2 + تأیید M1 همان لحظه
             if bo.close_policy == "all_together" and len(legs) < bo.max_legs \
-                    and (len(legs) - 1) not in exit_map and sig_m2[j] == side and j + 1 < n \
-                    and _gate_ok(j, side):
+                    and (len(legs) - 1) not in exit_map and signal[j] == side and j + 1 < n:
                 k_idx = len(legs)
                 prev = legs[-1]
                 want_bars = _at(bo.step_bars, k_idx - 1, 1)
                 if (j - prev["bar"]) >= int(want_bars):
-                    gap_now = abs(ef[j] - es[j]) if (ef[j] is not None and es[j] is not None) else 0.0
                     need_gap = bo.arm_thr * _at(bo.arm_mult, k_idx, 1.0)
+                    ok_gap = gap2[j] >= need_gap
                     sg = _at(bo.step_gap_atr, k_idx, 0.0)
                     ok_dist = True
                     if sg > 0 and atr[j]:
                         ok_dist = abs(b.close - prev["entry"]) >= sg * atr[j]
-                    if gap_now >= need_gap and ok_dist:
+                    if ok_gap and ok_dist:
                         nb = m2[j + 1]
                         legs.append({"bar": j + 1, "ts": nb.ts,
                                      "lot": _at(bo.lots, k_idx, o.lot),
@@ -372,10 +381,22 @@ def run_m1_basket(m2: Sequence[Bar], o: sm.ScalpOpts, bo: M1BasketOpts,
             j += 1
         if not exit_map:
             exit_map = {k: (n - 1, "open_end") for k in range(len(legs))}
-        rows = close_legs(legs, side, exit_map)
+        rows = []
+        for k, lg in enumerate(legs):
+            xi, reason = exit_map.get(k, (n - 1, "open_end"))
+            xi = min(xi, n - 1)
+            xb = m2[xi]
+            px = xb.close if side > 0 else xb.close + sp_of(xb)
+            pts = (px - lg["entry"]) if side > 0 else (lg["entry"] - px)
+            usd = pts * lg["lot"] * 100.0
+            rows.append({**lg, "exit": round(px, 5), "exit_bar": int(xi),
+                         "exit_ts": xb.ts, "pts": round(pts, 4), "usd": round(usd, 2),
+                         "side": "long" if side > 0 else "short", "reason": reason,
+                         "leg_index": k, "bars": int(xi) - lg["bar"],
+                         "tail_pair_last": bool(bo.tail_pair_keep_last and k == len(legs) - 1)})
         legs_out.extend(rows)
-        baskets.append({"side": side, "entry_bar": ent,
-                        "n_legs": len(legs), "usd": round(sum(r["usd"] for r in rows), 2),
+        baskets.append({"side": side, "entry_bar": ent, "n_legs": len(legs),
+                        "usd": round(sum(r["usd"] for r in rows), 2),
                         "exit_bar": max(v[0] for v in exit_map.values()),
                         "reasons": [v[1] for v in exit_map.values()]})
         i = max(max(v[0] for v in exit_map.values()), i + 1)

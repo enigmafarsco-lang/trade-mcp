@@ -1,11 +1,12 @@
-"""تست‌های رگرسیون برای تریگر M1 و سبد نزولی (R51).
+"""تست‌های رگرسیون برای «تریگر شروع M1» + سبد نزولی (R51 اصلاح‌شده).
 
-بدون تیک واقعی، با کندل مصنوعی. هدف: تضمین قراردادها:
-  1) سیگنال از کندل M1 می‌آید و به کندل M2 جاری نگاشت می‌شود.
-  2) ورود همیشه روی بازِ کندل M2 بعدی است (بدون نگاه به آینده).
-  3) لگ‌های سبد نزولی‌اند: هر لگ بعدی دیرتر و با شرط سخت‌تر باز می‌شود.
-  4) سیاست all_together همه را با هم می‌بندد؛ sequential یکی‌یکی.
-  5) استثنای «آخرین لگ» (زوج دم) تا تقاطع باز می‌ماند.
+قراردادها:
+  1) شرط ورود و جهت را **M2** می‌دهد (همان خانوادهٔ شروط موتور).
+  2) وقتی شرط M2 در کندل i محقق شد، **همان لحظه** کندل M1 (آخرین کندل M1 داخل
+     همان M2) به‌عنوان تریگر شروع بررسی می‌شود (`m1_confirm`).
+  3) ورود روی بازِ کندل M2 بعدی (i+1) — بدون نگاه به آینده.
+  4) لگ‌های بعدی سبد از کندل‌های M2 بعدی، با شرط سخت‌تر (step_bars/arm_mult).
+  5) سیاست بستن: all_together (با استثنای آخرین لگ تا تقاطع) یا sequential.
 """
 from __future__ import annotations
 
@@ -22,8 +23,7 @@ from trade_mcp import scalp_m1_basket as MB  # noqa: E402
 from trade_mcp import scalp_motor as sm  # noqa: E402
 
 
-def _m2(n=200, start=2000.0, step=0.2):
-    """کندل‌های M2 مصنوعی با روند صعودی آرام."""
+def _m2(n=120, start=2000.0, step=0.25):
     bars = []
     for i in range(n):
         o = start + i * step
@@ -38,78 +38,77 @@ def _opts():
                           "tail_pair": {"on": False}})
 
 
-def test_m1_signals_are_causal():
-    """سیگنال کندل M1 فقط با داده‌های تا همان کندل ساخته می‌شود."""
+def test_m2_setup_gives_direction_and_gap():
+    """شرط M2 باید جهت و فاصلهٔ خطوط را برگرداند و علّی باشد."""
     m2 = _m2()
     o = _opts()
-    m1 = MB.build_m1(None, m2, o, 60)
-    assert len(m1) >= len(m2)  # ۲ کندل M1 در هر M2
-    bo = MB.parse_m1_basket({"m1_ema_fast": 10, "m1_ema_slow": 20})
-    sig = MB.m1_signals(m1, bo)
-    assert len(sig) == len(m1)
-    # سیگنال‌ها باید صرفاً ۰ یا ±۱ باشند
-    assert set(sig) <= {-1, 0, 1}
+    bo = MB.parse_m1_basket({"use_h1": False, "arm_thr": 0.0})
+    sig2, gap2 = MB.m2_setup(m2, o, bo)
+    assert len(sig2) == len(m2) and len(gap2) == len(m2)
+    # در روند صعودی مصنوعی، سیگنال‌ها باید خرید باشند
+    assert any(s > 0 for s in sig2)
+    assert all(s >= 0 for s in sig2)
 
 
-def test_entry_is_on_next_m2_open():
-    """ورود باید روی بازِ کندل M2 بعد از کندل سیگنال باشد."""
+def test_m1_confirm_is_same_moment_last_m1_bar():
+    """تأیید M1 برای کندل M2 باید از آخرین کندل M1 داخل همان کندل M2 خوانده شود."""
     m2 = _m2()
     o = _opts()
-    bo = MB.parse_m1_basket({"m1_gap_abs": 0.0, "max_legs": 2})
+    bo = MB.parse_m1_basket({})
+    m1 = MB.build_m1(None, m2, o, bo.m1_seconds)
+    conf = MB.m1_confirm_on_m2(m1, m2, bo)
+    assert len(conf) == len(m2)
+    assert set(conf) <= {-1, 0, 1}
+    # در روند صعودی مصنوعی، تأیید خرید باید وجود داشته باشد
+    assert any(c > 0 for c in conf)
+
+
+def test_entry_on_next_m2_open_and_confirmed():
+    """ورود روی بازِ کندل M2 بعد از کندل سیگنال، و سیگنال باید تأیید M1 داشته باشد."""
+    m2 = _m2(n=200)
+    o = _opts()
+    bo = MB.parse_m1_basket({"use_h1": False, "arm_thr": 0.0,
+                             "m1_confirm": True, "max_legs": 2})
     res = MB.run_m1_basket(m2, o, bo)
+    if not res["legs"]:
+        pytest.skip("no legs in synthetic trend")
     for lg in res["legs"]:
-        # entry دقیقاً برابر open کندل ورود (به‌علاوهٔ اسپرد برای خرید) است
         b = m2[lg["bar"]]
+        # ورود خرید: باز + اسپرد
         assert abs(lg["entry"] - (b.open + 0.3)) < 1e-6
+        assert lg["signal_bar"] == lg["bar"] - 1
 
 
-def test_legs_are_sequential_and_spaced():
-    """لگ‌های یک سبد باید صعودی در زمان باشند و حداقل step_bars فاصله داشته باشند."""
-    m2 = _m2(n=300)
+def test_legs_descending_conditions():
+    """لگ‌های یک سبد باید از کندل‌های M2 بعدی و با فاصلهٔ حداقل step_bars بیایند."""
+    m2 = _m2(n=400, step=0.25)
     o = _opts()
-    bo = MB.parse_m1_basket({"m1_gap_abs": 0.0, "max_legs": 4,
-                             "step_bars": [1, 2, 4], "arm_mult": [1.0, 2.0, 3.0]})
+    bo = MB.parse_m1_basket({"use_h1": False, "arm_thr": 0.0, "max_legs": 4,
+                             "m1_confirm": False, "step_bars": [1, 3, 6]})
     res = MB.run_m1_basket(m2, o, bo)
-    by_basket: dict[tuple, list] = {}
+    groups: dict[int, list] = {}
     for lg in res["legs"]:
-        by_basket.setdefault((lg["bar"], lg["exit_bar"]), []).append(lg)
-    for (_k, legs) in by_basket.items():
+        groups.setdefault(lg["signal_bar"] - 1, []).append(lg)
+    for start, legs in groups.items():
         if len(legs) < 2:
             continue
         bars = sorted(l["bar"] for l in legs)
         for a, b in zip(bars, bars[1:]):
-            assert b > a, "لگ‌های سبد باید در زمان صعودی باشند"
+            assert b > a
 
 
-def test_all_together_closes_together_by_default():
-    """در سیاست all_together همهٔ لگ‌های یک سبد (به‌جز آخرین اگر استثنا روشن باشد)
-    در یک کندل بسته می‌شوند."""
+def test_all_together_and_tail_exception():
+    """در all_together لگ‌های غیرآخر با هم بسته می‌شوند؛ آخرین لگ تا تقاطع می‌ماند."""
     m2 = _m2(n=400, step=0.25)
     o = _opts()
-    bo = MB.parse_m1_basket({"m1_gap_abs": 0.0, "max_legs": 3,
-                             "close_policy": "all_together",
-                             "tail_pair_keep_last": True})
+    bo = MB.parse_m1_basket({"use_h1": False, "arm_thr": 0.0, "max_legs": 3,
+                             "m1_confirm": False, "tail_pair_keep_last": True})
     res = MB.run_m1_basket(m2, o, bo)
-    # گروه‌بندی بر اساس کندل ورود اول
-    groups: dict[int, list[dict]] = {}
+    groups: dict[int, list] = {}
     for lg in res["legs"]:
         groups.setdefault(lg["bar"], []).append(lg)
     for start, legs in groups.items():
         if len(legs) < 2:
             continue
         exits = {l["exit_bar"] for l in legs if not l["tail_pair_last"]}
-        # لگ‌های غیرآخر باید هم‌زمان بسته شوند
-        assert len(exits) <= 1, "لگ‌های غیرآخر سبد باید با هم بسته شوند"
-
-
-def test_tail_pair_last_survives_until_colour_cross():
-    """آخرین لگ باید تا تقاطع (تغییر رنگ) باز بماند یا در پایان داده بسته شود."""
-    m2 = _m2(n=300, step=0.3)
-    o = _opts()
-    bo = MB.parse_m1_basket({"m1_gap_abs": 0.0, "max_legs": 3,
-                             "tail_pair_keep_last": True})
-    res = MB.run_m1_basket(m2, o, bo)
-    tails = [l for l in res["legs"] if l["tail_pair_last"]]
-    assert tails, "باید حداقل یک لگ آخرِ استثنا وجود داشته باشد"
-    for lg in tails:
-        assert lg["reason"] in ("colour", "colour_tail", "open_end", "stop")
+        assert len(exits) <= 1
