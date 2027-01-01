@@ -32,8 +32,8 @@ def _tip(attrs):
     return m.group(1) if m else ""
 
 
-def test_build_is_r55():
-    assert "const PAGE_BUILD='R55';" in HTML
+def test_build_is_r56():
+    assert "const PAGE_BUILD='R56';" in HTML
 
 
 def test_the_whole_settings_pane_is_covered_by_short_labels():

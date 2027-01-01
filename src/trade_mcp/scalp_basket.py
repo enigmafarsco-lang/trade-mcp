@@ -3,8 +3,11 @@
 قواعد دقیق (همان که کاربر گفت):
 
   * لایهٔ اول وقتی شرط ورود موتور برقرار شد: لات **۰.۰۷**.
-  * هر **۲ کندل** بعد، **بدون هیچ پیش‌شرطی**، لایهٔ بعد با لات نزولی: ۰.۰۶ → ۰.۰۵ → ۰.۰۴ →
-    ۰.۰۳ → ۰.۰۲ → ۰.۰۱.
+  * هر **۲ کندل** بعد لایهٔ بعد با لات نزولی: ۰.۰۶ → ۰.۰۵ → ۰.۰۴ → ۰.۰۳ → ۰.۰۲ → ۰.۰۱ —
+    **اما فقط تا وقتی خط آبی و قرمز تقاطع نکرده باشند** (`legs_until_cross`). به‌محض اولین
+    تقاطع EMA10/EMA20 در طول سبد، هیچ لایهٔ تازه‌ای باز نمی‌شود؛ سبدِ باز با قاعدهٔ خروجِ
+    خودش بسته می‌شود. (R56 — درخواست کاربر: «تا وقتی باید معاملهٔ جدید باز شود که دو خط
+    تقاطع نداشته باشند، نه اینکه همین‌طوری معامله باز کند».)
   * سبد **سقف لایه ندارد**؛ بعد از رسیدن به ۰.۰۱ بقیهٔ لایه‌ها هم با ۰.۰۱ باز می‌شوند.
   * خروج (همهٔ لایه‌ها با هم، یک قیمت) — نوعش قابل انتخاب است:
       ۱) `colour` : برگشت رنگ — EMA10 از طرف معامله رد شود (تقاطع).
@@ -50,6 +53,7 @@ class BasketOpts:
     use_stop: bool = False             # پیش‌فرض خاموش (قواعد کاربر حد ضرر ندارد)
     use_tick: bool = False             # سنجش سود هر کندل روی تیک
     one_per_leg: bool = False          # پیش‌فرض خاموش: بعد از خروج، سبد از اول تکرار می‌شود
+    legs_until_cross: bool = True       # R56: لایهٔ تازه فقط تا وقتی EMA10 و EMA20 تقاطع نکرده‌اند
 
     def key(self) -> str:
         return str(asdict(self))
@@ -59,6 +63,21 @@ class BasketOpts:
         if idx < len(self.lots):
             return self.lots[idx]
         return self.lots[-1] if self.lots else 0.01
+
+
+def _lines_ok(ef: Sequence[Any], es: Sequence[Any], i: int, side: int) -> bool:
+    """آیا دو خط هنوز به نفع این طرف از هم جدا هستند؟ (تقاطع/بوسه ⇒ False)
+
+    `colour` هیسترزیس دارد (`colour_min_atr`)، ولی کاربر روی چارت «برخورد/تقاطع خودِ خطوط»
+    را می‌بیند؛ پس این تابع همان را می‌سنجد.
+    """
+    try:
+        a, b = ef[i], es[i]
+    except (IndexError, TypeError):
+        return True          # دادهٔ EMA در دست نیست ⇒ دستِ این قید را باز می‌گذاریم
+    if a is None or b is None:
+        return True
+    return (a - b) * side > 0
 
 
 def _usd(pts: float, lot: float, contract: float) -> float:
@@ -123,6 +142,7 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
         exit_reason = ""
         close_bar = ent
         prev_avg: float | None = None
+        crossed = False           # R56: آیا در طول این سبد دو خط تقاطع کرده‌اند؟
 
         j = ent
         while j < n:
@@ -143,6 +163,9 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
                 lg["usd"] = _usd(pts, lg["lot"], b.contract_size)
                 total += lg["usd"]
             avg = total / max(1, len(legs))
+            # R56: تقاطع EMA10/EMA20 = پایان اجازهٔ باز کردن معاملهٔ تازه در این سبد
+            if colour[j] != side or not _lines_ok(ef, es, j, side):
+                crossed = True
 
             # ---- ۱) حد ضرر سبد (پیش‌فرض خاموش)
             if b.use_stop and risk > 0:
@@ -185,9 +208,10 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
                 break
             prev_avg = avg
 
-            # ---- لایهٔ تازه: هر `add_every` کندل، بدون پیش‌شرط
+            # ---- لایهٔ تازه: هر `add_every` کندل — ولی (پیش‌فرض R56) فقط تا تقاطع نشدن دو خط
             if (j - ent) >= max(1, b.add_every) and (j - ent) % max(1, b.add_every) == 0 \
-                    and (b.max_legs == 0 or len(legs) < b.max_legs):
+                    and (b.max_legs == 0 or len(legs) < b.max_legs) \
+                    and not (b.legs_until_cross and crossed):
                 lot = b.lot_at(nxt)
                 nxt += 1
                 entry_px = (bar.close + sp) if side > 0 else bar.close
@@ -217,7 +241,7 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
             "gross_usd": round(gross + spread_usd, 2),
             "signal_index": i, "entry_index": ent, "exit_index": close_bar,
             "entry_ts": bars[ent].ts, "exit_ts": xbar.ts,
-            "legs": legs, "n_legs": len(legs),
+            "legs": legs, "n_legs": len(legs), "crossed": crossed,
             "lots_total": round(sum(lg["lot"] for lg in legs), 4),
             "usd": round(gross, 2), "reason": exit_reason,
             "bars": close_bar - ent,
@@ -323,6 +347,7 @@ def parse_basket(payload: dict[str, Any]) -> BasketOpts:
         use_stop=_flag(payload, "use_stop", False),
         use_tick=_flag(payload, "use_tick", False),
         one_per_leg=_flag(payload, "one_per_leg", False),
+        legs_until_cross=_flag(payload, "legs_until_cross", True),
     )
 
 
@@ -338,7 +363,7 @@ def basket_block(res: dict[str, Any], b: BasketOpts, limit: int | None = None) -
             "entry_ts": x["entry_ts"], "exit_ts": x["exit_ts"], "side": x["side"],
             "n_legs": x["n_legs"], "lots_total": x["lots_total"], "usd": x["usd"],
             "spread_usd": x.get("spread_usd"), "gross_usd": x.get("gross_usd"),
-            "reason": x["reason"], "bars": x["bars"],
+            "reason": x["reason"], "bars": x["bars"], "crossed": bool(x.get("crossed")),
             "legs": [{"ts": lg.get("ts"), "lot": lg["lot"], "entry": round(lg["entry"], 3),
                       "exit": round(lg.get("exit", 0.0), 3), "pts": round(lg["pts"], 3),
                       "usd": round(lg["usd"], 2)} for lg in x["legs"]],

@@ -39,7 +39,7 @@ from trade_mcp.candle_replay import Tick
 ROLLOVER_START_S = 21 * 3600  # 21:00 UTC
 ROLLOVER_END_S = 22 * 3600 + 1800  # 22:30 UTC
 CACHE_LIMIT = 8
-BUILD = "R55"   # نسخهٔ موتور؛ در /api/scalp برگردانده می‌شود تا صفحهٔ کهنه از سرور کهنه تشخیص داده شود
+BUILD = "R56"   # نسخهٔ موتور؛ در /api/scalp برگردانده می‌شود تا صفحهٔ کهنه از سرور کهنه تشخیص داده شود
 
 
 @dataclass(frozen=True, slots=True)
