@@ -1,0 +1,214 @@
+{
+ "stage": "F_flow",
+ "months": [
+  "khordad",
+  "tir",
+  "mordad",
+  "shahrivar"
+ ],
+ "results": [
+  {
+   "key": "reentry_lock",
+   "value": true,
+   "score": 1257.55,
+   "trades": 100,
+   "pf": 1.351,
+   "worst": -138.59,
+   "days": 67
+  },
+  {
+   "key": "reentry_lock",
+   "value": false,
+   "score": 1781.64,
+   "trades": 88,
+   "pf": 1.563,
+   "worst": -114.37,
+   "days": 59
+  },
+  {
+   "key": "one_per_leg",
+   "value": true,
+   "score": 2129.18,
+   "trades": 85,
+   "pf": 1.792,
+   "worst": -109.62,
+   "days": 61
+  },
+  {
+   "key": "one_per_leg",
+   "value": false,
+   "score": 1781.64,
+   "trades": 88,
+   "pf": 1.563,
+   "worst": -114.37,
+   "days": 59
+  },
+  {
+   "key": "pullbacks_needed",
+   "value": 1,
+   "score": 2129.18,
+   "trades": 85,
+   "pf": 1.792,
+   "worst": -109.62,
+   "days": 61
+  },
+  {
+   "key": "pullbacks_needed",
+   "value": 2,
+   "score": 1886.15,
+   "trades": 83,
+   "pf": 1.692,
+   "worst": -109.62,
+   "days": 61
+  },
+  {
+   "key": "pullbacks_needed",
+   "value": 3,
+   "score": 1803.13,
+   "trades": 80,
+   "pf": 1.667,
+   "worst": -109.62,
+   "days": 59
+  },
+  {
+   "key": "require_pullback",
+   "value": true,
+   "score": -1000000000.0,
+   "trades": 40,
+   "pf": 1.462,
+   "worst": -97.14,
+   "days": 38
+  },
+  {
+   "key": "require_pullback",
+   "value": false,
+   "score": 2129.18,
+   "trades": 85,
+   "pf": 1.792,
+   "worst": -109.62,
+   "days": 61
+  },
+  {
+   "key": "max_dist_abs",
+   "value": 0.0,
+   "score": 2129.18,
+   "trades": 85,
+   "pf": 1.792,
+   "worst": -109.62,
+   "days": 61
+  },
+  {
+   "key": "max_dist_abs",
+   "value": 0.5,
+   "score": -1000000000.0,
+   "trades": 0,
+   "pf": null,
+   "worst": 0.0,
+   "days": 0
+  },
+  {
+   "key": "max_dist_abs",
+   "value": 1.0,
+   "score": -1000000000.0,
+   "trades": 0,
+   "pf": null,
+   "worst": 0.0,
+   "days": 0
+  },
+  {
+   "key": "max_dist_abs",
+   "value": 2.0,
+   "score": -1000000000.0,
+   "trades": 20,
+   "pf": 1.753,
+   "worst": -71.55,
+   "days": 19
+  },
+  {
+   "key": "gap_rising",
+   "value": true,
+   "score": 2129.18,
+   "trades": 85,
+   "pf": 1.792,
+   "worst": -109.62,
+   "days": 61
+  },
+  {
+   "key": "gap_rising",
+   "value": false,
+   "score": 2129.18,
+   "trades": 85,
+   "pf": 1.792,
+   "worst": -109.62,
+   "days": 61
+  }
+ ],
+ "payload": {
+  "seconds": 120,
+  "ema_fast": 10,
+  "ema_slow": 20,
+  "touch_mode": "fast",
+  "pullbacks_needed": 1,
+  "tangle_atr": 0.4,
+  "tangle_lookback": 12,
+  "min_gap_atr": 0,
+  "cross_lookback": 6,
+  "entry_mode": "gap_pullback",
+  "gap_abs": 2.0,
+  "gap_atr": 0.0,
+  "min_gap_abs": 0.0,
+  "require_pullback": false,
+  "max_dist_abs": 0.0,
+  "ma1_filter": true,
+  "ma1_n": 202,
+  "ma1_slope_bars": 1,
+  "h1_filter": true,
+  "h1_mode": "aligned",
+  "h1_ema": 10,
+  "h1_slope_bars": 31,
+  "one_per_leg": true,
+  "gap_avg_bars": 12,
+  "gap_above_avg": true,
+  "gap_rising": true,
+  "clear_bars": 4,
+  "sl_atr": 8.4,
+  "sl_abs": 0,
+  "rr": 2.0,
+  "exit_mode": "colour",
+  "exit_modes": [
+   "stop",
+   "target"
+  ],
+  "lot": 0.02,
+  "usd_per_price_unit": 2,
+  "tp_usd": 0,
+  "tp_ladder_step": 0,
+  "tp_ladder_avg_bars": 1,
+  "tick_exits": false,
+  "tp_net_usd": 0,
+  "tp_move_usd": 0,
+  "commission_usd": 0,
+  "reentry_lock": false,
+  "reentry_wait_bars": 0,
+  "tick_ma1_n": 300,
+  "tick_g1_n": 4,
+  "tick_g1_avg_n": 500,
+  "tick_ma2_n": 1000,
+  "tick_g2_n": 4,
+  "tick_g2_avg_n": 1000,
+  "colour_min_atr": 0.0,
+  "spread_mode": "measured",
+  "flat_spread": 0.25,
+  "block_rollover": true,
+  "tail_pair": {
+   "on": false,
+   "lot_add": 0.0
+  },
+  "grad_n": 4,
+  "grad_avg_n": 500,
+  "grad_sum_n": 500,
+  "basket": {
+   "on": false
+  }
+ }
+}

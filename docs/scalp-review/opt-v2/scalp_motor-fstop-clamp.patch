@@ -1,0 +1,15 @@
+--- /tmp/optz/scalp_motor.R50.orig.py	2027-01-01 09:17:44.662315881 +0000
++++ /tmp/optz/unz/trade-mcp/src/trade_mcp/scalp_motor.py	2027-01-01 09:17:47.046334216 +0000
+@@ -1169,6 +1169,12 @@
+     if o.fstop_usd > 0:
+         d_usd = o.fstop_usd / (o.usd_per_price_unit if o.usd_per_price_unit > 0 else 1.0)
+         fstop_dist = min(fstop_dist, d_usd) if fstop_dist > 0 else d_usd
++    # باگ R50: «حد ضرر شناور» فقط تا `risk` (فاصلهٔ حد ضرر پایه) معنا دارد؛ اگر
++    # fstop_r ≥ 1 یا fstop_usd بزرگ‌تر از ریسک باشد، fs دورتر از sl می‌افتد و چون
++    # شرط sl اول بررسی می‌شود، fs هرگز فعال نمی‌شود (پارامتر بی‌اثر). حالا به
++    # «کوچک‌تر یا مساویِ حد ضرر پایه» بریده می‌شود تا همیشه داخل معامله فعال باشد.
++    if fstop_dist > risk:
++        fstop_dist = risk
+     fs = entry - fstop_dist if side > 0 else entry + fstop_dist
+     # «سقف زمان» (TIME_CAP_48H کامیت مرجع) بر حسب کندل همین تایم‌فریم
+     hold_cap_bars = 0
