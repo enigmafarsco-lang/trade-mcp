@@ -39,7 +39,7 @@ from trade_mcp.candle_replay import Tick
 ROLLOVER_START_S = 21 * 3600  # 21:00 UTC
 ROLLOVER_END_S = 22 * 3600 + 1800  # 22:30 UTC
 CACHE_LIMIT = 8
-BUILD = "R59"   # نسخهٔ موتور؛ در /api/scalp برگردانده می‌شود تا صفحهٔ کهنه از سرور کهنه تشخیص داده شود
+BUILD = "R60"   # نسخهٔ موتور؛ در /api/scalp برگردانده می‌شود تا صفحهٔ کهنه از سرور کهنه تشخیص داده شود
 
 
 @dataclass(frozen=True, slots=True)
@@ -1891,6 +1891,9 @@ def merge_tail_pairs(res: dict[str, Any], tp_pair: dict[str, Any], opts: Any,
     summary["tail_pairs_open"] = len(_open)
     summary["tail_pairs_closed"] = len(tp_pair.get("pairs", [])) - len(_open)
     summary["tail_pairs_open_usd_not_counted"] = round(sum(p.get("usd") or 0.0 for p in _open), 2)
+    # R60: تفکیک «خالص» — سهم لگ‌های موتور (اصل) و سهم لگ‌های زوج دم، تا جمع کل با هیچ‌کدام اشتباه نشود.
+    summary["net_engine_usd"] = round(sum(float(t.get("points") or 0.0) for t in by_index.values()) * ppu, 2)
+    summary["net_pair_legs_usd"] = round(sum(float(t.get("points") or 0.0) for t in extra) * ppu, 2)
     return {"trades": merged, "summary": summary,
             "by_hour": by_hour(merged), "by_reason": by_reason(merged), "by_side": by_side(merged),
             "report": build_report(merged, summary), "ppu": ppu}
@@ -2047,9 +2050,14 @@ def run_payload(ticks: Sequence[Tick], payload: dict[str, Any], cache: dict[str,
     window_bars = [[b.ts, round(b.open, 5), round(b.high, 5), round(b.low, 5), round(b.close, 5), round(b.spread, 5)]
                    for b in bars[start:end]]
     # R44c: «زوج دم» جدا نیست — همان فهرست و همان جمع، با تفکیک در tail_pair
-    view = merged or {"trades": res["trades"], "summary": run["summary"],
+    view = merged or {"trades": res["trades"], "summary": dict(run["summary"]),
                       "by_hour": run["by_hour"], "by_reason": run["by_reason"],
                       "by_side": run["by_side"], "report": run["report"]}
+    if merged is None:
+        # R60: بدون زوج دم، همهٔ خالص از لگ‌های موتور است (همان تفکیک، صفر برای زوج).
+        _ppu0 = float(getattr(opts, "usd_per_price_unit", 0) or 0) or (opts.lot * 100.0) or 1.0
+        view["summary"]["net_engine_usd"] = round(float(view["summary"].get("net_points") or 0.0) * _ppu0, 2)
+        view["summary"]["net_pair_legs_usd"] = 0.0
     res_view = res if merged is None else {**res, "trades": merged["trades"]}
     sig_rows = [{"i": k - start, "side": "long" if res["signals"][k] > 0 else "short"}
                 for k in range(start, end) if res["signals"][k] != 0]

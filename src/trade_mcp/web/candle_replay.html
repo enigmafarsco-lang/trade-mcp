@@ -2546,7 +2546,7 @@ const scalpOn=()=>document.body.classList.contains('scalp-mode');
 const scSingleOn=()=>{const e=$sc('scOnSingle');return !e||!!e.checked};
 const scBasketOn=()=>{const e=$sc('scOnBasket');return !e||!!e.checked};
 
-const PAGE_BUILD='R59';
+const PAGE_BUILD='R60';
 const SC_R38={exits:['scExitStop','scExitTarget'],keys:['stop','target'],bk:'ema_grad1_sign'};
 function scR38Apply(){
   document.querySelectorAll('#paneScalp input[id^="scExit"]').forEach(el=>{el.checked=SC_R38.exits.includes(el.id)});
@@ -3271,7 +3271,8 @@ function scRender(extra){
       +(tpOn&&tp.lot_add!=null?` · اختلاف لات زوج ${fmt(tp.lot_add,3)}`:'' )+`</span>`
     +(s0.open_position?` · <span style="color:#f5c451">۱ معاملهٔ باز در پایان داده — در هیچ جمعی حساب نشد</span>`:'')
     +(tpOn?` · <b style="color:#8fd7c0">${_faNum(s0.trades)} معامله = ${_faNum(s0.engine_trades)} موتور + ${_faNum(s0.tail_pair_trades)} لگ زوج دم`
-      +` (${_faNum(s0.tail_pairs_closed)} زوج بسته‌شده حساب شد${s0.tail_pairs_open?` · ${_faNum(s0.tail_pairs_open)} زوج باز تا پایان داده، حساب نشد`:''})</b>`:'');
+      +` (${_faNum(s0.tail_pairs_closed)} زوج بسته‌شده حساب شد${s0.tail_pairs_open?` · ${_faNum(s0.tail_pairs_open)} زوج باز تا پایان داده، حساب نشد`:''})</b>`
+      +` <span style="opacity:.85">· تفکیک خالص: <b style="color:${Number(s0.net_engine_usd||0)>=0?'#37d67a':'#ff6b6b'}">${money(s0.net_engine_usd)}</b> از ${_faNum(s0.engine_trades)} لگ موتور/اصل + <b style="color:${Number(s0.net_pair_legs_usd||0)>=0?'#37d67a':'#ff6b6b'}">${money(s0.net_pair_legs_usd)}</b> از ${_faNum(s0.tail_pair_trades)} لگ زوج دم</span>`:'');
   renderCards(d.summary);
   renderTables(d);
   scalpToCandleChart(d,{jump:!!(extra&&extra.focusTrade!=null)});
