@@ -37,7 +37,7 @@ may_source() {
       fi
     fi
   done
-  one=$(find -L "$HOME" -maxdepth 6 \
+  one=$(find -L /home -maxdepth 6 \
     -name 'XAUUSD_duka_2026-05-01.jsonl.gz' -print -quit 2>/dev/null)
   if [ -n "$one" ]; then
     dirname "$one"
@@ -47,31 +47,34 @@ may_source() {
 }
 
 if [ "${NOV_DEC:-0}" != "1" ]; then
-  if MAY_SOURCE=$(may_source); then
-    MAY_SOURCE=$(cd "$MAY_SOURCE" 2>/dev/null && pwd) || {
-      echo "May tick folder is not readable: $MAY_SOURCE" >&2
-      exit 1
-    }
-    shopt -s nullglob
-    may_files=("$MAY_SOURCE"/XAUUSD_duka_2026-05-*.jsonl.gz)
-    if [ "${#may_files[@]}" -ne 26 ]; then
-      echo "Expected 26 May 2026 Dukascopy tick files in $MAY_SOURCE; found ${#may_files[@]}." >&2
-      echo "Set NOV_DEC=1 to use the legacy Nov+Dec data instead." >&2
+  if ! MAY_SOURCE=$(may_source); then
+    echo "May 2026 Dukascopy tick data was not found under /home." >&2
+    echo "Set MAY_SOURCE_DIR to the folder containing the May files, or use NOV_DEC=1 for legacy Nov+Dec data." >&2
+    exit 1
+  fi
+  MAY_SOURCE=$(cd "$MAY_SOURCE" 2>/dev/null && pwd) || {
+    echo "May tick folder is not readable: $MAY_SOURCE" >&2
+    exit 1
+  }
+  shopt -s nullglob
+  may_files=("$MAY_SOURCE"/XAUUSD_duka_2026-05-*.jsonl.gz)
+  if [ "${#may_files[@]}" -ne 26 ]; then
+    echo "Expected 26 May 2026 Dukascopy tick files in $MAY_SOURCE; found ${#may_files[@]}." >&2
+    echo "Set NOV_DEC=1 to use the legacy Nov+Dec data instead." >&2
+    exit 1
+  fi
+  MAY_DIR=$(mktemp -d)
+  for f in "${may_files[@]}"; do
+    if [ ! -f "$f" ]; then
+      echo "May tick file is not readable: $f" >&2
       exit 1
     fi
-    MAY_DIR=$(mktemp -d)
-    for f in "${may_files[@]}"; do
-      if [ ! -f "$f" ]; then
-        echo "May tick file is not readable: $f" >&2
-        exit 1
-      fi
-      ln -s "$f" "$MAY_DIR/$(basename "$f")"
-    done
-    SYMBOL="XAUUSD_duka"
-    MAX_TICKS=20000000
-    TICK_DIRS=("$MAY_DIR")
-    echo "May 2026 data: $MAY_SOURCE · 26 files · read-only replay"
-  fi
+    ln -s "$f" "$MAY_DIR/$(basename "$f")"
+  done
+  SYMBOL="XAUUSD_duka"
+  MAX_TICKS=20000000
+  TICK_DIRS=("$MAY_DIR")
+  echo "May 2026 data: $MAY_SOURCE · 26 files · read-only replay"
 fi
 
 if command -v fuser >/dev/null 2>&1; then
