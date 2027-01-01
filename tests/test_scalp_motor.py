@@ -1376,4 +1376,4 @@ def test_server_default_exits_are_the_measured_r38_set():
     assert sm.with_default_exits({})["exit_modes"] == ["stop", "target"]
     keep = {"exit_modes": ["colour"]}
     assert sm.with_default_exits(keep) is keep
-    assert sm.BUILD == "R56"
+    assert sm.BUILD == "R57"

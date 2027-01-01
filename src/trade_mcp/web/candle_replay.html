@@ -229,7 +229,8 @@ body.scalp-mode #status{display:none!important}
             <br>فرمول شیب (راه‌کار ۲): <b>slope(j) = EMA(j) − EMA(j − bars)</b> ·
             بستن وقتی <b>slope × جهتِ سبد ≤ −گارد</b> (شیب صفر بستن نیست).
           </div>
-          <label class="field"><span data-tip="با کاما؛ آخرین پله تا بی‌نهایت تکرار می‌شود.">نردبان حجم لایه‌ها (لات)</span><input id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"></label>
+          <label class="field"><span data-tip="حجم هر لایه (لات) — همین عدد است که ستون «حجم» جدول سبد را می‌سازد (جمع لایه‌ها). با کاما؛ آخرین پله تا بی‌نهایت تکرار می‌شود. لاتِ تب تکی در سبد استفاده نمی‌شود.">نردبان حجم لایه‌ها (لات)</span><input id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"></label>
+          <div id="scBkLotPreview" class="subtle" style="font-size:11px;line-height:1.9;margin:2px 0 8px;color:#f0b429"></div>
           <div class="field-pair"><span data-tip="فاصلهٔ لایه‌ها؛ فایل خودت ۲ گذاشته.">هر چند کندل یک لایهٔ تازه</span><input id="scBkAddEvery" type="number" min="1" max="100" step="1" value="2"><span data-tip="۰ = بدون سقف؛ فایل خودت ۳۷ گذاشته.">سقف لایه‌ها</span><input id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="37"></div>
           <label class="field field-chk"><span data-tip="به محض اولین تقاطع EMA10 و EMA20 در طول سبد، هیچ معاملهٔ تازه‌ای (لایهٔ جدید) باز نمی‌شود؛ سبدِ باز با قاعدهٔ خروج خودش بسته می‌شود. خاموش = لایه‌ها بدون توجه به تقاطع اضافه می‌شوند.">لایهٔ تازه فقط تا تقاطع نشدن دو خط</span><input id="scBkNoCrossOn" type="checkbox" checked></label>
           <div class="field-pair"><span data-tip="برگشت رنگ، گارد/تغییر شیب EMA، تغییر علامت گرادیان، تقاطع یا سقف/کف خط — فقط یکی فعال است.">نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour">۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope">۲ · تغییر شیب EMA با گارد</option><option value="ema_grad1_flip" selected>۸ · برگشت شیب گرادیان متوسط EMA10</option><option value="ema_grad2_flip">۹ · برگشت شیب گرادیان متوسط EMA20</option><option value="ema_grad1_sign">۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</option><option value="ema_cross">۱۱ · تقاطع EMA10 و EMA20</option><option value="ema1_turn">۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف)</option><option value="ema2_turn">۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف)</option></select><span data-tip="وقتی میانگین سود سبد افت کند همه بسته شود.">قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto" checked></div>
@@ -2545,7 +2546,7 @@ const scalpOn=()=>document.body.classList.contains('scalp-mode');
 const scSingleOn=()=>{const e=$sc('scOnSingle');return !e||!!e.checked};
 const scBasketOn=()=>{const e=$sc('scOnBasket');return !e||!!e.checked};
 
-const PAGE_BUILD='R56';
+const PAGE_BUILD='R57';
 const SC_R38={exits:['scExitStop','scExitTarget'],keys:['stop','target'],bk:'ema_grad1_sign'};
 function scR38Apply(){
   document.querySelectorAll('#paneScalp input[id^="scExit"]').forEach(el=>{el.checked=SC_R38.exits.includes(el.id)});
@@ -2646,6 +2647,26 @@ function scBkApplyDom(v){
   const set=(id,x)=>{const el=$sc(id);if(!el||x===undefined||x===null)return;
     if(el.type==='checkbox')el.checked=!!x;else el.value=String(x)};
   Object.keys(v).forEach(k=>set(k,v[k]));
+  try{scBkLotPreview()}catch(e){}
+}
+/* R57: هر لاتِ این جدول از «نردبان حجم لایه‌ها» می‌آید و ستون حجم = جمع لایه‌ها.
+   همان‌جا زیر فیلد، حساب را نشان می‌دهیم تا کسی دنبال عدد گم‌شده نباشد. */
+function scBkLotPreview(){
+  const el=$sc('scBkLotPreview'); if(!el)return;
+  const fixed=$sc('scBkFixedOn'), fl=$sc('scBkFixedLot');
+  if(fixed&&fixed.checked){
+    const v=Math.max(0.001,parseFloat((fl&&fl.value)||'0.07')||0.07);
+    el.innerHTML=`سبد ثابت: هر لایه <b>${fmt(v,3)}</b> لات ⇒ جمع ۳ لایه <b>${fmt(3*v,3)}</b> لات`;
+    return;
+  }
+  const lots=String((($sc('scBkLots')||{}).value)||'').split(/[,،]/)
+    .map(x=>parseFloat(x)).filter(x=>isFinite(x)&&x>0);
+  if(!lots.length){el.textContent='نردبان خالی است — حجم هر لایه را با کاما بنویس.';return}
+  const at=i=>i<lots.length?lots[i]:lots[lots.length-1];
+  const sum=n=>{let t=0;for(let i=0;i<n;i++)t+=at(i);return t};
+  el.innerHTML=`لایه ۱: <b>${fmt(at(0),3)}</b> · ۲: <b>${fmt(at(1),3)}</b> · ۳: <b>${fmt(at(2),3)}</b> لات`
+    +` ⇒ جمع ۳ لایه <b>${fmt(sum(3),3)}</b> · جمع ۷ لایه <b>${fmt(sum(7),3)}</b> لات`
+    +` — ستون «حجم» جدول همین جمع است، نه لاتِ تب تکی.`;
 }
 function scDefaultSingle(){
   const D=scDefaultsEnsure();
@@ -2767,6 +2788,12 @@ function scWireTabs(){
   // R52: دکمهٔ پیش‌فرض خودش اجرا می‌کند (هر تب فقط ستینگ موتور خودش)
   const ds=$sc('scDefSingle'); if(ds)ds.onclick=()=>{scDefaultSingle()};
   const db=$sc('scDefBasket'); if(db)db.onclick=()=>{scDefaultBasket()};
+  ['scBkLots','scBkFixedOn','scBkFixedLot'].forEach(id=>{
+    const el=$sc(id); if(!el)return;
+    el.addEventListener('input',()=>scBkLotPreview());
+    el.addEventListener('change',()=>scBkLotPreview());
+  });
+  try{scBkLotPreview()}catch(e){}
   const lad=$sc('scBkLadOn'), step=$sc('scBkLadStep'), tp=$sc('scTpLadderStep');
   const syncLad=()=>{if(!tp)return;tp.value=(lad&&lad.checked)?String(num('scBkLadStep',1)):'0'};
   if(lad)lad.onchange=()=>{syncLad();scRun()};
@@ -2934,6 +2961,10 @@ function scBkRender(bk){
     return;
   }
   const S=bk.summary,O=bk.opts||{};
+  const _ladArr=(Array.isArray(O.lots)?O.lots:String(O.lots||'').split(',')).map(x=>parseFloat(x)).filter(x=>isFinite(x)&&x>0);
+  const _ladLot=i=>_ladArr.length?(i<_ladArr.length?_ladArr[i]:_ladArr[_ladArr.length-1]):0;
+  const _lad0=O.fixed_on?(O.fixed_lot||0):_ladLot(0);
+  const _lad3=O.fixed_on?3*(O.fixed_lot||0):(_ladLot(0)+_ladLot(1)+_ladLot(2));
   const rsn=Object.entries(S.by_reason||{}).map(([k,v])=>`${k}:${_faNum(v)}`).join(' · ');
   const E=bk.engine||{};
   scBkCardsRender(S);
@@ -2946,7 +2977,10 @@ function scBkRender(bk){
     +`\n<b style="color:${S.net_usd>=0?'#37d67a':'#ff6b6b'}">خالص ${fmt(S.net_usd,2)}$</b> = سود قیمتی ${fmt(S.gross_usd,2)}$ − اسپرد ${fmt(S.spread_usd,2)}$`
     +` · برد ${_faNum(S.wins)} / باخت ${_faNum(S.losses)} · PF ${fmt(S.pf,2)} · میانگین ${fmt(S.avg_usd,2)}$ · ${fmt(S.avg_bars,1)} کندل`
     +`\nدلایل بستن سبد: ${rsn||'—'}`
-    +`\n<span class="subtle" style="font-size:11px">ستینگ خودِ موتور سبد: ${E.seconds?_faNum(E.seconds)+' ثانیه · ':''}لات پایه ${E.lot==null?'—':fmt(E.lot,3)} · اسپرد ${E.spread_mode==='flat'?('ثابت '+fmt(E.flat_spread,2)+'$'):'واقعی از تیک'}${E.own_settings?' · مستقل از تب تکی':''}</span>`;
+    +`\n<span class="subtle" style="font-size:11px">ستینگ موتور سبد: ${E.seconds?_faNum(E.seconds)+' ثانیه · ':''}`
+    +`نردبان لایه‌ها ${esc(String(O.lots||'—'))} لات · لایهٔ اول ${_faNum(_lad0)} · جمع ۳ لایهٔ اول ${fmt(_lad3,3)} لات`
+    +` · اسپرد ${E.spread_mode==='flat'?('ثابت '+fmt(E.flat_spread,2)+'$'):'واقعی از تیک'}`
+    +`${E.own_settings?' · مستقل از تب تکی':''} · لات تب تکی ${E.lot==null?'—':fmt(E.lot,3)} (در سبد به‌کار نمی‌رود)</span>`;
   if(!tbl){scBkMonthlyRender(bk.baskets);return}
   const rows=[];
   const side=s=>s==='long'?'خرید':'فروش';
@@ -2965,7 +2999,7 @@ function scBkRender(bk){
     });
   });
   tbl.innerHTML=`<table style="width:100%;border-collapse:collapse"><thead><tr style="color:#9fb3d1">`
-    +`<th>#</th><th>ورود</th><th>جهت</th><th>لایه</th><th>حجم</th><th>خالص</th><th>اسپرد</th><th>دلیل</th><th>کندل</th><th>خروج</th>`
+    +`<th>#</th><th>ورود</th><th>جهت</th><th>لایه</th><th>حجم (جمع لایه‌ها)</th><th>خالص</th><th>اسپرد</th><th>دلیل</th><th>کندل</th><th>خروج</th>`
     +`</tr></thead><tbody>${rows.join('')}</tbody></table>`
     +(_all||bk.total<=_cap
         ? `<div class="subtle" style="margin-top:6px">همهٔ ${_faNum(bk.total)} سبد و ${_faNum(S.legs)} لایه نشان داده شد.</div>`
