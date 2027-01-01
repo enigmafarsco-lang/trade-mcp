@@ -53,6 +53,9 @@ def test_no_new_leg_after_the_two_lines_cross():
     assert [lg["bar"] for lg in bk["legs"]] == [ent, ent + 2], [lg["bar"] for lg in bk["legs"]]
     assert all(lg["bar"] < cross for lg in bk["legs"])
     assert bk["n_legs"] == 2
+    # شمارش لایه‌هایی که فقط به‌خاطر تقاطع باز نشدند (برای نمایش در جدول سبد)
+    assert res["blocked_by_cross"] >= 1
+    assert sb.basket_summary(res)["blocked_by_cross"] == res["blocked_by_cross"]
 
 
 def test_old_behaviour_is_still_available_when_the_guard_is_off():
@@ -61,6 +64,7 @@ def test_old_behaviour_is_still_available_when_the_guard_is_off():
     assert bk["crossed"] is True                    # تقاطع رخ داده…
     assert bk["n_legs"] > 2                          # …ولی لایه‌ها بدون توجه به آن اضافه شده‌اند
     assert any(lg["bar"] >= 4 for lg in bk["legs"])
+    assert res["blocked_by_cross"] == 0        # قید خاموش ⇒ هیچ لایه‌ای با تقاطع بسته نشده
 
 
 def test_guard_default_is_on_and_parsed_from_the_app_payload():
@@ -92,3 +96,5 @@ def test_settings_pane_has_the_switch_and_sends_it():
     assert "scBkNoCrossOn:v.no_cross!==false" in HTML        # پیش‌فرض سبد = روشن
     assert "legs_until_cross" in HTML and "scBkNoCrossOn" in HTML.split("const SC_HELP")[1]
     assert "لایهٔ تازه فقط تا تقاطع نشدن دو خط" in HTML
+    # شمارندهٔ لایه‌های بسته‌شده با تقاطع در خلاصهٔ سبد دیده می‌شود
+    assert "blocked_by_cross" in HTML

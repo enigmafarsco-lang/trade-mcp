@@ -2939,6 +2939,7 @@ function scBkRender(bk){
   scBkCardsRender(S);
   if(out)out.innerHTML=`<b>سبد — نردبان ${O.lots} لات · هر ${_faNum(O.add_every)} کندل · سقف ${_faNum(O.max_legs)} لایه`
     +` · لایهٔ تازه تا تقاطع EMA10/EMA20: ${O.legs_until_cross===false?'خاموش':'روشن'}`
+    +`${O.legs_until_cross===false?'':` · لایه‌هایی که بعد از تقاطع باز نشد: ${_faNum(S.blocked_by_cross||0)}`}`
     +` · نوع اتمام: ${bkExitName(O.exit_mode)}</b>`
     +`${O.exit_mode==='slope'?` · گارد شیب ${fmt(O.slope_guard,2)}$ روی ${O.slope_src} (هر ${_faNum(O.slope_bars)} کندل)`:''}`
     +`\n<b>سبد (دلار)</b> — سبدها ${_faNum(S.baskets)} · لایه‌ها ${_faNum(S.legs)} (میانگین ${fmt(S.avg_legs,2)} لایه · حجم میانگین ${fmt(S.lots_total_avg,3)} لات)`

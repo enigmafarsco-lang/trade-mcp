@@ -120,6 +120,7 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
         leg_of[_i] = _leg
 
     baskets: list[dict[str, Any]] = []
+    blocked_by_cross = 0      # R56: چند لایه فقط به‌خاطر تقاطع دو خط باز نشد
     i = 0
     while i < n - 1:
         side = sig[i]
@@ -209,9 +210,11 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
             prev_avg = avg
 
             # ---- لایهٔ تازه: هر `add_every` کندل — ولی (پیش‌فرض R56) فقط تا تقاطع نشدن دو خط
-            if (j - ent) >= max(1, b.add_every) and (j - ent) % max(1, b.add_every) == 0 \
-                    and (b.max_legs == 0 or len(legs) < b.max_legs) \
-                    and not (b.legs_until_cross and crossed):
+            _due = ((j - ent) >= max(1, b.add_every) and (j - ent) % max(1, b.add_every) == 0
+                    and (b.max_legs == 0 or len(legs) < b.max_legs))
+            if _due and b.legs_until_cross and crossed:
+                blocked_by_cross += 1      # لحظهٔ لایهٔ تازه بود، ولی دو خط تقاطع کرده‌اند
+            if _due and not (b.legs_until_cross and crossed):
                 lot = b.lot_at(nxt)
                 nxt += 1
                 entry_px = (bar.close + sp) if side > 0 else bar.close
@@ -249,7 +252,7 @@ def run_basket(bars: Sequence[sm.Bar], o: sm.ScalpOpts, b: BasketOpts,
         # بعد از خروج: اسکن از کندل خروج ادامه می‌یابد؛ اگر شرط ورود در کندل بعد برقرار بود،
         # سبد تازه از لات اول شروع می‌شود.
         i = max(close_bar, i + 1)
-    return {"baskets": baskets, "run": run}
+    return {"baskets": baskets, "run": run, "blocked_by_cross": blocked_by_cross}
 
 
 def basket_summary(res: dict[str, Any]) -> dict[str, Any]:
@@ -277,6 +280,7 @@ def basket_summary(res: dict[str, Any]) -> dict[str, Any]:
         "spread_usd": round(sum(x.get("spread_usd", 0.0) for x in bs), 2),
         "gross_usd": round(sum(x.get("gross_usd", 0.0) for x in bs), 2),
         "lots_total_avg": round(sum(x["lots_total"] for x in bs) / len(bs), 3) if bs else 0.0,
+        "blocked_by_cross": int(res.get("blocked_by_cross", 0)),
     }
 
 
