@@ -589,9 +589,9 @@ def test_r34_operator_defaults_are_baked_into_the_panel():
 
 
 def test_r34_stepped_basket_panel_defaults():
-    """نردبان ۰.۰۷→۰.۰۱، بدون سقف لایه، انتخاب نوع اتمام سبد و گارد ۰.۷۵ پیش‌فرض."""
+    """R53: نردبان ۰.۰۷→۰.۰۱ از فایل خودِ اپراتور، سقف ۳۷ لایه، نوع اتمام سبد و گارد ۱."""
     assert 'id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"' in HTML
-    assert 'id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"' in HTML
+    assert 'id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="37"' in HTML
     assert 'id="scBkExitMode"' in HTML and 'value="ema_grad1_flip" selected' in HTML and 'value="colour"' in HTML
     assert 'id="scBkExit2Guard" type="number" min="0" max="100" step="0.05" value="1"' in HTML
     js = HTML[HTML.index("function basketPayload()"):HTML.index("function basketPayload()") + 1400]
@@ -625,19 +625,26 @@ def test_r35_panel_entry_settings_are_the_operators_saved_run():
 
 
 def test_r38_default_basket_exit_is_the_best_measured_rule():
-    """R52: پیش‌فرض سبد = بهترین ترکیب اندازه‌گیری‌شدهٔ خودِ سبد (۰۶+۰۷، ستینگ R50):
-    ۸ · برگشت شیب گرادیان متوسط EMA10 · هر ۳ کندل · یک سبد در هر پا · بدون گارد و بدون حد ضرر.
-    (با اسپرد دادهٔ ما −۱۶۲٫۷۵$ و با اسپرد الپاری ۰٫۳۴$ +۱٬۳۳۳٫۷۳$ — §۵۳)
+    """R53#3: پیش‌فرض سبد دقیقاً فایل candle-settings-basketv1.json خودِ اپراتور است
+    (هر ۲ کندل · سقف ۳۷ لایه · flip گرادیان EMA10 · خروج ۱ روشن · افت میانگین روشن · بدون گارد · بدون حد ضرر).
     """
     assert 'value="ema_grad1_flip" selected' in HTML
     assert 'id="scBkExit2Guard" type="number" min="0" max="100" step="0.05" value="1"' in HTML
     assert 'id="scBkSlAtr" type="number" min="0" max="50" step="0.5" value="0"' in HTML
-    assert 'id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"' in HTML
-    assert 'id="scBkAddEvery" type="number" min="1" max="100" step="1" value="3"' in HTML
-    avg = HTML[HTML.index('id="scBkAvgDrop"'):HTML.index('id="scBkAvgDrop"') + 60]
-    assert "checked" not in avg
+    assert 'id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="37"' in HTML
+    assert 'id="scBkAddEvery" type="number" min="1" max="100" step="1" value="2"' in HTML
+    avg = HTML[HTML.index('id="scBkAvgDrop"'):HTML.index('id="scBkAvgDrop"') + 70]
+    assert "checked" in avg                      # فایل او: close_on_avg_drop = true
+    ex1 = HTML[HTML.index('id="scBkExit1On"'):HTML.index('id="scBkExit1On"') + 45]
+    assert "checked" in ex1                      # فایل او: close_on_last_negative = true
+    one = HTML[HTML.index('id="scBkOneLeg"'):HTML.index('id="scBkOneLeg"') + 45]
+    assert "checked" not in one                  # فایل او: one_per_leg = false
     src = HTML[HTML.index('id="scBkSrc"'):HTML.index('id="scBkSrc"') + 200]
     assert 'value="ema10"' in src and 'value="ema10" selected' in src
+    assert "const SC_DEF_BASKET_BK={on:true" in HTML
+    for frag in ("add_every:2", "max_legs:37", "close_on_avg_drop:true",
+                 "close_on_last_negative:true", "slope_guard:0", "one_per_leg:false"):
+        assert frag in HTML, frag
 
 
 def test_r37_basket_exit_select_offers_the_operators_own_eight_modes():
@@ -712,7 +719,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R52';" in HTML
+    assert "const PAGE_BUILD='R53';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
@@ -722,7 +729,7 @@ def test_basket_summary_is_on_top_and_exits_have_real_checkboxes():
     assert HTML.index('id="scBkSummaryTop"') < HTML.index('id="chart"')
     assert 'id="scBkExit1On" type="checkbox"' in HTML
     assert 'id="scBkExit2On" type="checkbox" checked' not in HTML   # R52: گارد شیب پیش‌فرض خاموش
-    assert 'id="scBkOneLeg" type="checkbox" checked' in HTML         # R52: یک سبد در هر پا
+    assert 'id="scBkOneLeg" type="checkbox" checked' not in HTML     # R53: فایل او one_per_leg=false
     assert 'id="scBkFixedOn" type="checkbox"' in HTML
     assert 'id="scBkLadOn" type="checkbox"' in HTML
     assert 'id="scBkOn" type="checkbox" checked' in HTML
@@ -761,7 +768,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R52';" in HTML
+    assert "const PAGE_BUILD='R53';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
@@ -771,7 +778,7 @@ def test_basket_summary_is_on_top_and_exits_have_real_checkboxes():
     assert HTML.index('id="scBkSummaryTop"') < HTML.index('id="chart"')
     assert 'id="scBkExit1On" type="checkbox"' in HTML
     assert 'id="scBkExit2On" type="checkbox" checked' not in HTML   # R52: گارد شیب پیش‌فرض خاموش
-    assert 'id="scBkOneLeg" type="checkbox" checked' in HTML         # R52: یک سبد در هر پا
+    assert 'id="scBkOneLeg" type="checkbox" checked' not in HTML     # R53: فایل او one_per_leg=false
     assert 'id="scBkFixedOn" type="checkbox"' in HTML
     assert 'id="scBkLadOn" type="checkbox"' in HTML
     assert 'id="scBkOn" type="checkbox" checked' in HTML
@@ -834,12 +841,16 @@ def test_save_and_restore_cover_every_scalp_and_basket_field():
 
 
 def test_only_enabled_mode_results_are_shown():
-    """R43: با خاموش‌بودن «تکی»، نتایج موتور پنهان می‌شود؛ سبد جدا و برچسب واحدها روشن است."""
-    assert 'id="scEngineRes"' in HTML and 'id="scEngineOff"' in HTML
-    js = HTML[HTML.index("const sOn=scSingleOn(), bOn=scBasketOn();"):HTML.index("const sOn=scSingleOn(), bOn=scBasketOn();") + 420]
-    assert "er.style.display=sOn?'':'none'" in js
-    assert "ms.style.display=sOn?'':'none'" in js
-    assert "bt.style.display=bOn?'':'none'" in js
+    """R53: تب فعال تعیین می‌کند چه چیزی دیده شود — «سبدی» ⇒ آمار و جدول سبد، «تکی» ⇒ جدول‌های موتور تکی."""
+    assert 'id="scEngineRes"' in HTML and 'id="scEngineOff"' in HTML and 'id="scBasketRes"' in HTML
+    i = HTML.index("function scResShow(){")
+    js = HTML[i:i + 900]
+    assert "const bOn=scBasketOn(), sOn=scSingleOn(), act=(scActiveTab==='basket')?'basket':'single';" in js
+    assert "if(bk)bk.style.display=showBk?'':'none';" in js
+    assert "if(sg)sg.style.display=showSg?'':'none';" in js
+    assert "if(ms)ms.style.display=showSg?'':'none';" in js
+    assert "if(bt)bt.style.display=bOn?'':'none';" in js
+    assert "try{scResShow()}catch(e){}" in HTML
     assert "اسکالپ (سود خالص)" in HTML
     assert "<b>سبد (دلار)</b>" in HTML
 

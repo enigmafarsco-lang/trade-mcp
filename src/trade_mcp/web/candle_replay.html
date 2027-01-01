@@ -5,7 +5,7 @@
 <title>بازپخش آفلاین معاملات کندلی · طلا Alpari</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--panel:#111a2e;--panel2:#152039;--line:#263550;--muted:#92a3be;--text:#e5edf9;--green:#27d5a0;--red:#ff667f;--gold:#f5c451;--blue:#7aa2ff}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0,#182745 0,transparent 38%),var(--bg);color:var(--text);font-family:Tahoma,"Segoe UI",sans-serif;font-size:14px}button,input,select{font:inherit}button{border:1px solid var(--line);border-radius:9px;background:#1b2943;color:var(--text);padding:9px 13px;cursor:pointer}button:hover{border-color:var(--blue);background:#223453}button.primary{background:#3565d4;border-color:#4b7df4;font-weight:700}button:disabled{opacity:.5;cursor:wait}.wrap{max-width:1500px;margin:auto;padding:20px}.header{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:14px}.brand h1{font-size:22px;margin:0 0 5px}.brand p{margin:0;color:var(--muted)}.badge{display:inline-flex;gap:7px;align-items:center;padding:7px 10px;border:1px solid #713a42;background:#301b2b;color:#ffc3c8;border-radius:999px;font-size:12px;white-space:nowrap}.notice{padding:11px 14px;background:#2b2519;border:1px solid #6a5120;border-radius:10px;color:#f5d98f;margin-bottom:14px;line-height:1.8}.grid{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:14px;align-items:start}.panel{background:linear-gradient(160deg,rgba(20,31,53,.98),rgba(14,22,39,.98));border:1px solid var(--line);border-radius:13px;padding:15px;box-shadow:0 12px 30px #0002;min-width:0;overflow:hidden}.panel h2{font-size:15px;margin:0 0 13px}.controls{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;min-width:0}.workspace{align-content:start;min-width:0}.group{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.group:first-of-type{border-top:0;padding-top:0;margin-top:0}.group-title{font-size:12px;color:#b7c7e0;margin-bottom:8px;font-weight:700}.field{display:grid;grid-template-columns:1fr 115px;align-items:center;gap:9px;margin:8px 0;color:#c4d0e2}.field small{display:block;color:var(--muted);font-size:10px;margin-top:3px;line-height:1.5}.field input,.field select{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-pair{display:grid;grid-template-columns:1fr 108px 1fr 108px;align-items:center;gap:8px;margin:8px 0;color:#c4d0e2}.field-pair input{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-chk{grid-template-columns:auto 1fr 115px}.field-chk input[type=checkbox]{width:auto}.field-gate{grid-template-columns:auto 1fr 92px 1fr 92px}.filebox{border:1px dashed #46618d;border-radius:10px;padding:13px;background:#0e1729}.filebox input{width:100%;font-size:12px}.subtle{color:var(--muted);font-size:11px;line-height:1.7}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.status{margin-top:9px;font-size:12px;color:var(--muted);line-height:1.7}.state-error{color:#ff9aa8}.state-ok{color:var(--green)}.workspace{display:grid;gap:14px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.toolbar select{padding:8px;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:8px}.chart-wrap{height:460px;position:relative;border:1px solid #23314a;border-radius:10px;background:#0b1221;overflow:hidden;margin-top:12px}canvas{width:100%;height:100%;display:block}.readout{min-height:20px;color:#aec1df;font:12px ui-monospace,monospace;margin-top:7px;direction:ltr;text-align:left}.chart-help{font-size:10px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(5,minmax(100px,1fr));gap:9px;margin-top:12px}.card{background:#0c1425;border:1px solid #23314a;border-radius:9px;padding:10px}.card span{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}.card b{font:600 17px ui-monospace,monospace;direction:ltr;display:block;text-align:left}.table-wrap{overflow:auto;max-width:none;border:1px solid #23314a;border-radius:9px}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0,#182745 0,transparent 38%),var(--bg);color:var(--text);font-family:Tahoma,"Segoe UI",sans-serif;font-size:14px}button,input,select{font:inherit}button{border:1px solid var(--line);border-radius:9px;background:#1b2943;color:var(--text);padding:9px 13px;cursor:pointer}button:hover{border-color:var(--blue);background:#223453}button.primary{background:#3565d4;border-color:#4b7df4;font-weight:700}button:disabled{opacity:.5;cursor:wait}.wrap{max-width:1500px;margin:auto;padding:20px}.header{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:14px}.brand h1{font-size:22px;margin:0 0 5px}.brand p{margin:0;color:var(--muted)}.badge{display:inline-flex;gap:7px;align-items:center;padding:7px 10px;border:1px solid #713a42;background:#301b2b;color:#ffc3c8;border-radius:999px;font-size:12px;white-space:nowrap}.notice{padding:11px 14px;background:#2b2519;border:1px solid #6a5120;border-radius:10px;color:#f5d98f;margin-bottom:14px;line-height:1.8}.grid{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:14px;align-items:start}.panel{background:linear-gradient(160deg,rgba(20,31,53,.98),rgba(14,22,39,.98));border:1px solid var(--line);border-radius:13px;padding:15px;box-shadow:0 12px 30px #0002;min-width:0;overflow:hidden}.panel h2{font-size:15px;margin:0 0 13px}.controls{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;min-width:0}.workspace{align-content:start;min-width:0}.group{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.group:first-of-type{border-top:0;padding-top:0;margin-top:0}.group-title{font-size:12px;color:#b7c7e0;margin-bottom:8px;font-weight:700}.field{display:grid;grid-template-columns:1fr 115px;align-items:center;gap:9px;margin:8px 0;color:#c4d0e2}.field small{display:block;color:var(--muted);font-size:10px;margin-top:3px;line-height:1.5}.field input,.field select{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-pair{display:grid;grid-template-columns:1fr 108px 1fr 108px;align-items:center;gap:8px;margin:8px 0;color:#c4d0e2}.field-pair input{width:100%;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:7px;padding:7px;direction:ltr;text-align:left}.field-chk{grid-template-columns:auto 1fr 115px}.field-chk input[type=checkbox]{width:auto}.field-gate{grid-template-columns:auto 1fr 92px 1fr 92px}.filebox{border:1px dashed #46618d;border-radius:10px;padding:13px;background:#0e1729}.filebox input{width:100%;font-size:12px}.subtle{color:var(--muted);font-size:11px;line-height:1.7}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.status{margin-top:9px;font-size:12px;color:var(--muted);line-height:1.7}.state-error{color:#ff9aa8}.state-ok{color:var(--green)}.workspace{display:grid;gap:14px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.toolbar select{padding:8px;background:#0c1425;color:var(--text);border:1px solid #31425f;border-radius:8px}.chart-wrap{height:460px;position:relative;border:1px solid #23314a;border-radius:10px;background:#0b1221;overflow:hidden;margin-top:12px}canvas{width:100%;height:100%;display:block}.readout{min-height:20px;color:#aec1df;font:12px ui-monospace,monospace;margin-top:7px;direction:ltr;text-align:left}.chart-help{font-size:10px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(5,minmax(100px,1fr));gap:9px;margin-top:12px}.card{background:#0c1425;border:1px solid #23314a;border-radius:9px;padding:10px}.card span{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}.card b{font:600 17px ui-monospace,monospace;direction:ltr;display:block;text-align:left}.table-wrap{overflow:auto;max-width:none;border:1px solid #23314a;border-radius:9px}.scHelpMk{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin:0 4px;padding:0;border-radius:50%;border:1px solid #5b76a3;background:#13203a;color:#9fc0ef;font:700 10px/1 Tahoma,sans-serif;cursor:pointer;vertical-align:middle;flex:0 0 auto}.scHelpMk:hover{background:#22406b;color:#fff;border-color:#8fb6ef}#scHelpPop{position:fixed;z-index:99999;display:none;max-width:360px;padding:9px 12px;border:1px solid #46618d;border-radius:9px;background:#0d1930;color:#dbe6f6;font-size:12px;line-height:1.95;direction:rtl;text-align:right;box-shadow:0 10px 26px #0009}#scHelpPop b{color:#9fc0ef}
 .table-wrap>table{min-width:max-content}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;border-bottom:1px solid #22304a;white-space:nowrap;text-align:right}th{position:sticky;top:0;background:#16223b;color:#afc3e2;z-index:1}tbody tr{cursor:pointer}tbody tr:hover{background:#1b2942}.selected{background:#203252!important}.positive{color:var(--green)}.negative{color:var(--red)}.empty{padding:30px;text-align:center;color:var(--muted);line-height:1.8}.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}.trade-inspector{min-height:132px;white-space:pre-wrap;line-height:1.8;color:#c7d5e9;background:#0c1425;border-radius:9px;padding:12px;font:12px/1.9 ui-monospace,monospace;direction:ltr;text-align:left}.legend{display:flex;gap:15px;flex-wrap:wrap;color:#aebdd3;font-size:11px;margin-top:8px}.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:5px}.hourly{height:125px;display:grid;grid-template-columns:repeat(24,1fr);gap:5px;align-items:end;padding:10px 4px 0;border-bottom:1px solid var(--line);margin:8px 0}.hour-cell{height:100%;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:4px;min-width:0}.hour-cell b{font:10px ui-monospace,monospace;color:#bdcbe0}.hour-bar{width:min(22px,80%);min-height:2px;background:linear-gradient(0deg,#4168d0,#27d5a0);border-radius:4px 4px 0 0}.hour-cell small{color:var(--muted);font-size:9px;direction:ltr}@media(max-width:600px){.hourly{gap:2px}.hour-cell small{font-size:8px}}.footer{margin-top:14px;color:#71829d;font-size:10px;line-height:1.8}
 /* جدول‌های صفحهٔ اسکالپ: زیر نمودار، هر کدام اسکرول خودش (سرستون چسبان) */
 #scalpWs .table-wrap{max-height:min(46vh,420px);overflow:auto;overscroll-behavior:contain}
@@ -98,6 +98,7 @@ body.scalp-mode #status{display:none!important}
             <label class="subtle" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="scOnBasket" checked> سبدی فعال</label>
             <button type="button" id="scDefSingle" style="padding:3px 8px;font-size:11px">اعمال پیش‌فرض تکی</button>
             <button type="button" id="scDefBasket" style="padding:3px 8px;font-size:11px">اعمال پیش‌فرض سبدی</button>
+            <span id="scDefNote" class="subtle" style="font-size:11px;color:#8fd7c0"></span>
             <span id="scR38State" class="subtle"></span>
           </div>
           <div id="scPaneSingle"></div>
@@ -227,19 +228,18 @@ body.scalp-mode #status{display:none!important}
             بستن وقتی <b>slope × جهتِ سبد ≤ −گارد</b> (شیب صفر بستن نیست).
           </div>
           <label class="field"><span>نردبان حجم لایه‌ها (لات، با کاما) — آخرین پله تا بی‌نهایت تکرار می‌شود</span><input id="scBkLots" type="text" value="0.07,0.06,0.05,0.04,0.03,0.02,0.01"></label>
-          <div class="field-pair"><span>هر چند کندل یک لایهٔ تازه (بدون پیش‌شرط)</span><input id="scBkAddEvery" type="number" min="1" max="100" step="1" value="3"><span>سقف لایه‌ها — ۰ = بدون سقف</span><input id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="0"></div>
-          <div class="field-pair"><span>نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour">۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope">۲ · تغییر شیب EMA با گارد</option><option value="ema_grad1_flip" selected>۸ · برگشت شیب گرادیان متوسط EMA10</option><option value="ema_grad2_flip">۹ · برگشت شیب گرادیان متوسط EMA20</option><option value="ema_grad1_sign">۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</option><option value="ema_cross">۱۱ · تقاطع EMA10 و EMA20</option><option value="ema1_turn">۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف)</option><option value="ema2_turn">۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف)</option></select><span>قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto"></div>
+          <div class="field-pair"><span>هر چند کندل یک لایهٔ تازه (بدون پیش‌شرط)</span><input id="scBkAddEvery" type="number" min="1" max="100" step="1" value="2"><span>سقف لایه‌ها — ۰ = بدون سقف</span><input id="scBkMaxLegs" type="number" min="0" max="500" step="1" value="37"></div>
+          <div class="field-pair"><span>نوع اتمام سبد</span><select id="scBkExitMode"><option value="colour">۱ · برگشت رنگ (EMA10 از طرف معامله رد شود)</option><option value="slope">۲ · تغییر شیب EMA با گارد</option><option value="ema_grad1_flip" selected>۸ · برگشت شیب گرادیان متوسط EMA10</option><option value="ema_grad2_flip">۹ · برگشت شیب گرادیان متوسط EMA20</option><option value="ema_grad1_sign">۱۰ · تغییر علامت (+/−) گرادیان متوسط EMA10</option><option value="ema_cross">۱۱ · تقاطع EMA10 و EMA20</option><option value="ema1_turn">۱۲ · تغییر جهت خودِ خط EMA10 (سقف/کف)</option><option value="ema2_turn">۱۳ · تغییر جهت خودِ خط EMA20 (سقف/کف)</option></select><span>قاعدهٔ قدیمی «افت میانگین سود»</span><input id="scBkAvgDrop" type="checkbox" style="width:auto" checked></div>
           
           
           <div class="field-pair"><span>منبع شیب</span><select id="scBkSrc"><option value="ema10" selected>EMA10</option><option value="ema20">EMA20</option></select><span>شیب روی چند کندل</span><input id="scBkSlopeBars" type="number" min="1" max="50" step="1" value="1"></div>
           <label class="field"><span>حد ضرر سبد بر حسب ATR (از ورود لایهٔ اول؛ ۰ = خاموش)</span><input id="scBkSlAtr" type="number" min="0" max="50" step="0.5" value="0"></label>
-          <div id="scBkSummary" class="readout" style="white-space:pre-wrap;text-align:right;direction:rtl;line-height:1.85;margin-top:6px">سبد اجرا نشده — دکمهٔ «اجرای موتور و معاملات» را بزنید.</div>
-          <div id="scBkTable" style="max-height:300px;overflow:auto;direction:rtl;text-align:right;font-size:11.5px;margin-top:6px"></div><div class="group-title" style="margin-top:12px">خروج ۱ — آخرین لایه منفی بماند (جدید · با تیک فعال/غیرفعال)</div>
-          <label class="field field-chk"><span>خروج ۱ فعال</span><input id="scBkExit1On" type="checkbox"></label>
+          <div class="group-title" style="margin-top:12px">خروج ۱ — آخرین لایه منفی بماند (جدید · با تیک فعال/غیرفعال)</div>
+          <label class="field field-chk"><span>خروج ۱ فعال</span><input id="scBkExit1On" type="checkbox" checked></label>
           <label class="field"><span>اگر آخرین لایه بعد از این تعداد کندل منفی ماند، همه بسته شود</span><input id="scBkExit1Bars" type="number" min="1" max="50" step="1" value="2"></label>
           <div class="group-title" style="margin-top:10px">خروج ۲ — گارد شیب (جدید · با تیک فعال/غیرفعال)</div>
           <label class="field field-chk"><span>خروج ۲ فعال</span><input id="scBkExit2On" type="checkbox"></label>
-          <label class="field field-chk"><span><b>یک سبد در هر پا</b> — بعد از بستن سبد، تا رنگ برنگردد سبد تازه باز نمی‌شود (اندازه‌گیری R52: با این تیک بهترین نتیجهٔ سبد)</span><input id="scBkOneLeg" type="checkbox" checked></label>
+          <label class="field field-chk"><span><b>یک سبد در هر پا</b> — بعد از بستن سبد، تا رنگ برنگردد سبد تازه باز نمی‌شود (اندازه‌گیری R52: با این تیک بهترین نتیجهٔ سبد)</span><input id="scBkOneLeg" type="checkbox"></label>
           <label class="field"><span>گارد شیب ($ در هر کندل · زیر منفی این عدد همه بسته شود)</span><input id="scBkExit2Guard" type="number" min="0" max="100" step="0.05" value="1"></label>
           </div><!-- /scBasketCfg -->
         </div>
@@ -664,6 +664,15 @@ body.scalp-mode #status{display:none!important}
 <section id="scalpWs" class="panel">
         <h2>موتور اسکالپ EMA10 / EMA20 · M2 · نتایج، جدول‌ها و گزارش</h2>
         <div id="scDataRange" class="subtle" style="direction:ltr;text-align:right;font-size:12px;margin:-6px 0 8px">دادهٔ همین اجرا: —</div>
+        <div id="scBasketRes" style="display:none">
+          <h2>موتور سبدی — نردبان حجم و خروج گروهی · آمار و جدول معامله‌ها</h2>
+          <div id="scBkCards" class="cards"></div>
+          <div id="scBkSummary" class="readout" style="white-space:pre-wrap;text-align:right;direction:rtl;line-height:1.9;margin-top:8px">سبد اجرا نشده — دکمهٔ «اجرای موتور اسکالپ» را بزنید.</div>
+          <div id="scBkTable" class="table-wrap" style="max-height:26vh;overflow:auto;direction:rtl;text-align:right;font-size:11.5px;margin-top:6px"></div>
+          <div class="group-title" style="margin-top:10px">سبد به تفکیک ماه (بر اساس لحظهٔ بستن سبد · جلالی)</div>
+          <div id="scBkMonthHead" class="readout" style="white-space:pre-wrap;text-align:right;direction:rtl;font-size:12px"></div>
+          <div id="scBkMonthly" class="table-wrap" style="max-height:22vh;overflow:auto;direction:rtl;text-align:right;font-size:11.5px;margin-top:4px"></div>
+        </div>
         <div id="scEngineOff" class="subtle" style="display:none;padding:8px 10px;border:1px solid #2a3a52;border-radius:8px;background:#0b1221;margin:6px 0">تب «تکی» خاموش است — نتایج موتور نمایش داده نمی‌شود؛ فقط نتایج سبد (اگر روشن باشد) دیده می‌شود.</div>
         <div id="scEngineRes">
         <div id="scCards" class="cards"></div>
@@ -2517,7 +2526,7 @@ const scalpOn=()=>document.body.classList.contains('scalp-mode');
 const scSingleOn=()=>{const e=$sc('scOnSingle');return !e||!!e.checked};
 const scBasketOn=()=>{const e=$sc('scOnBasket');return !e||!!e.checked};
 
-const PAGE_BUILD='R52';
+const PAGE_BUILD='R53';
 const SC_R38={exits:['scExitStop','scExitTarget'],keys:['stop','target'],bk:'ema_grad1_sign'};
 function scR38Apply(){
   document.querySelectorAll('#paneScalp input[id^="scExit"]').forEach(el=>{el.checked=SC_R38.exits.includes(el.id)});
@@ -2562,19 +2571,44 @@ function scTabShow(mode){
   const a=$sc('scTabSingle'),b=$sc('scTabBasket');
   if(a)a.classList.toggle('active',mode!=='basket');
   if(b)b.classList.toggle('active',mode==='basket');
+  try{scResShow()}catch(e){}
 }
 /* R52: «ستینگ بهینه با زدن دکمهٔ دیفالت روی پارامترها می‌نشیند و هر موتور فقط ستینگ خودش را دارد».
    — دکمهٔ «تکی» فقط نسخهٔ تکی را برمی‌گرداند (R50: حد ضرر+هدف، clear 0، لات 0.02، MA1/H1 روشن، زوج دم روشن).
    — دکمهٔ «سبدی» فقط نسخهٔ سبد را برمی‌گرداند (بهترین ترکیب اندازه‌گیری‌شدهٔ سبد در R52). */
+/* R53#3: پیش‌فرض‌ها از فایل‌های مرجع خودت — نه از وضعیت لحظهٔ صفحه.
+   «تکی»  = آخرین بهینه‌سازی (candle-settings-2026-12-31-194145 · با clear_bars 0 که در R50 بهتر داد)
+   «سبدی» = candle-settings-basketv1.json (همان فایلی که فرستادی) */
+const SC_DEF_SINGLE={seconds:120,ema_fast:10,ema_slow:20,touch_mode:'fast',pullbacks_needed:1,
+  tangle_atr:0.1,tangle_lookback:7,min_gap_atr:0,cross_lookback:6,entry_mode:'gap_pullback',
+  gap_abs:0.6,gap_atr:0,min_gap_abs:0.5,require_pullback:false,max_dist_abs:0,
+  ma1_filter:true,ma1_n:202,ma1_slope_bars:4,h1_filter:true,h1_mode:'aligned',h1_ema:21,h1_slope_bars:31,
+  one_per_leg:false,gap_avg_bars:5,gap_above_avg:true,gap_rising:false,clear_bars:0,
+  sl_atr:8.4,sl_abs:0,rr:0.2,exit_mode:'colour',lot:0.02,usd_per_price_unit:2,
+  tp_usd:0,tp_ladder_step:0,tp_ladder_avg_bars:1,tick_exits:false,tp_net_usd:0,tp_move_usd:0,commission_usd:0,
+  reentry_lock:false,reentry_wait_bars:0,exit_modes:['stop','target'],
+  tick_ma1_n:300,tick_g1_n:4,tick_g1_avg_n:500,tick_ma2_n:1000,tick_g2_n:4,tick_g2_avg_n:1000,
+  colour_min_atr:0.05,spread_mode:'measured',flat_spread:0.25,block_rollover:true,
+  tail_pair:{on:true,lot_add:0.1,keep_engine_exit:true},grad_n:4,grad_avg_n:500,grad_sum_n:500};
+const SC_DEF_BASKET_BK={on:true,lots:'0.07,0.06,0.05,0.04,0.03,0.02,0.01',add_every:2,max_legs:37,
+  exit_mode:'ema_grad1_flip',close_on_colour:false,close_on_avg_drop:true,close_on_last_negative:true,
+  last_neg_bars:2,slope_guard:0,slope_src:'ema10',slope_bars:1,sl_atr:0,use_stop:false,
+  fixed_on:false,fixed_lot:0.07,ladder_on:false,ladder_step:1,one_per_leg:false};
+const SC_DEF_BASKET=Object.assign({},SC_DEF_SINGLE,{tick_ma1_n:310,basket:SC_DEF_BASKET_BK});
+const _scDeep=o=>JSON.parse(JSON.stringify(o));
 function scDefaultsEnsure(){
-  if(SC.defs)return SC.defs;
-  const d=scSnapCfg()||{};
-  SC.defs={single:JSON.parse(JSON.stringify(d)),basket:JSON.parse(JSON.stringify(d))};
-  SC.bkDef={scBkLots:'0.07,0.06,0.05,0.04,0.03,0.02,0.01',scBkAddEvery:3,scBkMaxLegs:0,
-            scBkExitMode:'ema_grad1_flip',scBkAvgDrop:false,scBkExit1On:false,scBkExit2On:false,
-            scBkExit2Guard:1,scBkSlAtr:0,scBkFixedOn:false,scBkLadOn:false,scBkOneLeg:true,
-            scBkSrc:'ema10',scBkSlopeBars:1,scOnBasket:true,scBkOn:true};
+  if(!SC.defs)SC.defs={single:_scDeep(SC_DEF_SINGLE),basket:_scDeep(SC_DEF_BASKET)};
   return SC.defs;
+}
+/* ستینگ سبد → شناسه‌های فرم (همان نگاشت scApplyBasketPayload) */
+function scBkDefDom(b){
+  const v=b||SC_DEF_BASKET_BK, g=Number(v.slope_guard)||0;
+  return {scBkOn:v.on!==false,scBkLots:v.lots,scBkAddEvery:v.add_every,scBkMaxLegs:v.max_legs,
+    scBkExitMode:v.exit_mode,scBkAvgDrop:!!v.close_on_avg_drop,
+    scBkExit1On:!!v.close_on_last_negative,scBkExit1Bars:v.last_neg_bars,
+    scBkExit2On:g>0,scBkExit2Guard:g>0?g:1,scBkSrc:v.slope_src,scBkSlopeBars:v.slope_bars,
+    scBkSlAtr:v.sl_atr,scBkFixedOn:!!v.fixed_on,scBkFixedLot:v.fixed_lot,
+    scBkLadOn:!!v.ladder_on,scBkLadStep:v.ladder_step,scBkOneLeg:!!v.one_per_leg};
 }
 function scBkApplyDom(v){
   const set=(id,x)=>{const el=$sc(id);if(!el||x===undefined||x===null)return;
@@ -2583,16 +2617,95 @@ function scBkApplyDom(v){
 }
 function scDefaultSingle(){
   const D=scDefaultsEnsure();
-  SC.cfgs=SC.cfgs||{};SC.cfgs.single=JSON.parse(JSON.stringify(D.single));
-  if(scActiveTab!=='basket'){try{applyScalpSettings(SC.cfgs.single)}catch(e){}}
+  SC.cfgs=SC.cfgs||{};SC.cfgs.single=_scDeep(D.single);
+  const s=$sc('scOnSingle'), b=$sc('scOnBasket');
+  if(s)s.checked=true; if(b)b.checked=false;
+  scTabShow('single');
+  try{applyScalpSettings(SC.cfgs.single)}catch(e){}
+  const st=$sc('scDefNote');
+  if(st)st.textContent='پیش‌فرض تکی اعمال شد (ستینگ مرجع R50 · لات ۰٫۰۲ · اسپرد واقعی · زوج دم روشن).';
   setTimeout(()=>{try{scRun()}catch(e){}},80);
 }
 function scDefaultBasket(){
   const D=scDefaultsEnsure();
-  SC.cfgs=SC.cfgs||{};SC.cfgs.basket=JSON.parse(JSON.stringify(D.basket));
-  if(scActiveTab==='basket'){try{applyScalpSettings(SC.cfgs.basket)}catch(e){}}
-  scBkApplyDom(SC.bkDef);
+  SC.cfgs=SC.cfgs||{};SC.cfgs.basket=_scDeep(D.basket);
+  const s=$sc('scOnSingle'), b=$sc('scOnBasket');
+  if(b)b.checked=true; if(s)s.checked=false;
+  scTabShow('basket');
+  scBkApplyDom(scBkDefDom(SC_DEF_BASKET_BK));
+  try{applyScalpSettings(SC.cfgs.basket)}catch(e){}
+  const st=$sc('scDefNote');
+  if(st)st.textContent='پیش‌فرض سبدی اعمال شد (candle-settings-basketv1 · هر ۲ کندل · سقف ۳۷ لایه · flip گرادیان).';
   setTimeout(()=>{try{scRun()}catch(e){}},80);
+}
+/* بوت: فرم با همین دو پیش‌فرض بالا می‌آید (بدون اجرا) */
+function scBootDefaults(){
+  const D=scDefaultsEnsure();
+  SC.cfgs={single:_scDeep(D.single),basket:_scDeep(D.basket)};
+  try{applyScalpSettings(D.single)}catch(e){}
+  try{scBkApplyDom(scBkDefDom(SC_DEF_BASKET_BK))}catch(e){}
+  const s=$sc('scOnSingle'), b=$sc('scOnBasket');
+  if(s)s.checked=true; if(b)b.checked=false;
+  scActiveTab='single';
+  try{scTabShow('single')}catch(e){}
+}
+const SC_HELP={"scLot": "حجم هر معامله به لات. با ۰٫۰۱ لات XAUUSD هر ۱ دلار حرکت قیمت ≈ ۱ دلار سود/زیان است؛ هدف‌های دلاری و حد ضرر با همین لات حساب می‌شوند. پیش‌فرض مرجع: ۰٫۰۲.", "scUsdPerUnit": "ارزش هر ۱ دلار حرکت قیمت با لاتِ همین فرم (خودکار از لات پر می‌شود؛ ۰٫۰۱ لات ⇒ ۱ و ۰٫۰۲ ⇒ ۲). دستی تغییرش نده.", "scSeconds": "طول کندل موتور: ۱۲۰ ثانیه = M2 (پیش‌فرض اندازه‌گیری‌شده) · ۶۰ = M1 · ۳۰۰ = M5. کمتر = سیگنال بیشتر و اسپرد بیشتر.", "scEmaFast": "EMA سریع (خط قرمز). با EMA20 رنگ و تقاطع می‌سازد. پیش‌فرض ۱۰.", "scEmaSlow": "EMA کند (خط آبی). قرمز بالای آبی ⇒ فقط خرید، زیر آن ⇒ فقط فروش. پیش‌فرض ۲۰.", "scEntry": "روش ورود: «فاصله + پولبک» همان قانون سه تصویر مرجع است؛ دو گزینهٔ دیگر نسخه‌های قدیمی‌اند.", "scTouch": "پولبک به کدام خط شمرده شود: EMA10 (سریع/قرمز) یا EMA20. با «کندل‌های پاک» فقط EMA10 معنا دارد.", "scMaxDist": "سقف فاصلهٔ بسته‌شدن کندل از خط قرمز؛ ورودهای خیلی دور از خط حذف می‌شوند. ۰ = خاموش.", "scMa1": "فیلتر MA1 تیک: ورود فقط هم‌جهت با شیب MA1؛ شیب صفر یا خلاف = ورود ممنوع.", "scMa1N": "پنجرهٔ MA1 بر حسب تعداد تیک (میانگین متحرک خط تیک). پیش‌فرض ۲۰۲ تیک.", "scMa1Slope": "شیب MA1 روی چند کندل سنجیده شود (۴ = کندل ورود با ۴ کندل قبل مقایسه می‌شود).", "scH1": "فیلتر H1: ورود فقط اگر کندل بستهٔ H1 هم‌جهت باشد (close و شیب EMA20 ساعتی)؛ H1 خنثی = ورود ممنوع.", "scH1Mode": "جهت مجاز نسبت به H1: هم‌جهت (H1 صعودی ⇒ فقط خرید) یا خلاف جهت (حالت F1 اعتبارسنجی‌شدهٔ پروژه).", "scH1Ema": "دورهٔ EMA فیلتر H1 روی کندل ساعتی. پیش‌فرض ۲۱.", "scH1Slope": "شیب EMA فیلتر H1 روی چند کندل H1 سنجیده شود (۳۱).", "scPull": "شرط پولبک (لمس خط قرمز) — خاموش یعنی فقط بسته‌شدن کندل در جهت روند کافی است.", "scPb": "تعداد پولبک لازم در هر پای رنگی (۲ = High 2)؛ فقط وقتی شرط پولبک روشن است.", "scGapAbs": "«آن عدد»: میانگین فاصلهٔ دو EMA بعد از تقاطع باید از این بیشتر شود (دلار). ۰ = خاموش. پیش‌فرض ۰٫۶.", "scGapAtr": "همان آستانه به ضریبی از ATR؛ اگر روشن باشد سخت‌گیرانه‌ترش اعمال می‌شود. ۰ = خاموش.", "scMinGapAbs": "کف فاصلهٔ لحظه‌ای در کندل ورود (دلار)؛ زیر این عدد ورود نمی‌شود. ۰ = خاموش. پیش‌فرض ۰٫۵.", "scGapAvg": "فاصله «به‌طور متوسط» روی چند کندل سنجیده شود (۵).", "scGapUp": "فاصلهٔ لحظه‌ای باید از میانگین خودش بیشتر شده باشد («نسبت به میانگینش زیاد شد»).", "scClear": "تعداد کندل‌های پشت‌سرهمِ بسته‌ای که خط آبی را قطع نکرده‌اند و قبل از کندل سیگنال لازم است. ۰ = خاموش (R50: با ۰ بیشترین سود روی ۰۶–۱۲).", "scOneLeg": "یک معامله در هر پای رنگی — خاموش یعنی بعد از بسته‌شدن معامله، اگر شرط‌ها دوباره برقرار شد معاملهٔ تازه همان‌جا باز می‌شود.", "scTangle": "فیلتر درهم‌تنیدگی: اگر |EMA10−EMA20| کمتر از این ضربدر ATR باشد معامله نکن (خطوط در هم = بازار بی‌روند).", "scTangleLb": "پنجرهٔ سنجش تقاطع/درهم‌تنیدگی بر حسب کندل (۷).", "scMinGap": "کف فاصلهٔ لحظه‌ای بر حسب ATR (۰ = خاموش).", "scCrossLb": "اگر در این تعداد کندل حتی یک تقاطع رخ داده باشد معامله نکن. ۰ = خاموش.", "scSl": "حد ضرر بر حسب ATR کندل ورود (۸٫۴ = ستینگ مرجع اندازه‌گیری‌شده).", "scSlAbs": "حد ضرر ثابت دلاری؛ ۰ = از ATR حساب شود.", "scRr": "نسبت سود به ریسک هدف (R:R): هدف = R:R × فاصلهٔ حد ضرر. خودِ هدف سوییچ ۱۶ است و باید تیک داشته باشد.", "scExitColour": "خروج با برگشت رنگ: EMA10 از طرف معامله رد شود.", "scExitClose": "خروج با بسته‌شدن کندل آن‌طرف EMA20 (آبی).", "scExitStop": "حد ضرر (× ATR) — بدون تیک یعنی معامله هیچ حد ضرری ندارد.", "scExitTickG1Flip": "خروج با برگشت شیب گرادیان متوسط MA1 روی تیک (خط سبز).", "scExitTickM2Turn": "خروج با تغییر جهت خودِ خط MA2 تیک (سقف/کف زدن)، نه گرادیانش.", "scExitTickG1Sign": "خروج با تغییر علامت (+/−) گرادیان متوسط MA1 تیک.", "scExitTickCross": "خروج با تقاطع MA1 و MA2 تیک.", "scExitTickM1Turn": "خروج با تغییر جهت خودِ خط MA1 تیک.", "scExitEmaG1Flip": "خروج با برگشت شیب گرادیان متوسط EMA10 (روی کندل‌های همین موتور).", "scExitEmaG2Flip": "خروج با برگشت شیب گرادیان متوسط EMA20.", "scExitEmaG1Sign": "خروج با تغییر علامت (+/−) گرادیان متوسط EMA10.", "scExitEmaCross": "خروج با تقاطع EMA10 و EMA20 (عملاً با برگشت رنگ یکی است).", "scExitEma1Turn": "خروج با سقف/کف زدن خودِ خط EMA10.", "scExitEma2Turn": "خروج با سقف/کف زدن خودِ خط EMA20.", "scExitTarget": "هدف R:R به‌عنوان یک شرط خروج. برداشتن تیک یعنی هیچ هدفی معامله را نبندد.", "scExitColourGap": "برگشت رنگ «واقعی»: فقط وقتی دو خط از هم جدا باشند (نه بوسهٔ خطوط).", "scColorMinAtr": "حداقل فاصلهٔ دو خط (× ATR) تا سوییچ ۱۷ معتبر باشد.", "scTpUsd": "هدف دلاری سود باز (با لات همین فرم). ۰ = خاموش؛ اگر به آن نرسد برگشت رنگ می‌بندد.", "scTpLadderStep": "نردبان پله‌ای افت سود: سود به پله‌ها تقسیم و با یک پله افتِ میانگین سود بسته می‌شود. ۰ = خاموش.", "scTpLadderAvg": "میانگین سود روی چند کندل بسته سنجیده شود (۱ = لحظه‌ای).", "scTpNetUsd": "هدف سود خالص پس از کسر اسپرد و کمیسیون؛ حرکت لازم = هدف + هزینه. ۰ = خاموش.", "scTpMoveUsd": "هدف حرکت خام قیمت روی چارت؛ سود خالص = حرکت − اسپرد. ۰ = خاموش.", "scCommission": "کمیسیون هر رفت‌وبرگشت به دلار (۰ = فقط اسپرد از سود کم می‌شود).", "scTickExits": "خروج روی تیک ثانیه: شرط‌ها روی مسیر واقعی قیمت سنجیده شوند، نه سقف/کف و بستهٔ کندل M2.", "scReentryLock": "قفل ورود مجدد: بعد از خروج با سود/زمان، تا پولبک تازه و گذشتِ چند کندل، ورود تازه در همان پا ممنوع.", "scReentryWait": "حداقل فاصلهٔ ورود مجدد از کندل خروج (کندل).", "scSpread": "منبع اسپرد: «واقعی از تیک» (اختلاف bid/ask هر تیک) یا «ثابت» (عدد دلاری).", "scFlat": "اسپرد ثابت دلاری وقتی منبع اسپرد «ثابت» است (۰٫۳۴ = میانهٔ اندازه‌گیری‌شدهٔ Alpari).", "scRoll": "مسدودسازی ۲۱:۰۰–۲۲:۳۰ UTC (رول‌اوور)؛ در این بازه معامله باز/بسته نمی‌شود.", "maNSpk": "پنجرهٔ MA1 تیک — همان خط MA1 نمودار تیک. ۳۰۰ تیک ≈ ۵ دقیقه.", "ctDirNSpk": "تعداد نقاط برای گرادیان‌گیری MA1 (G). کوچک‌تر = حساس‌تر.", "gradAvgNSpk": "چند نقطه گرادیان میانگین‌گیری شود (خط سبز متوسط گرادیان). بزرگ‌تر = کندتر.", "ma2NSpk": "پنجرهٔ MA2 تیک (خط بنفش). ۱۰۰۰ تیک ≈ ۱۵ دقیقه.", "ctDirN2Spk": "تعداد نقاط گرادیان‌گیری MA2.", "gradAvgN2Spk": "میانگین‌گیری گرادیان MA2 (۱۰۰۰ تا ۵۰۰۰).", "scTickMin": "طول پنجرهٔ نمودار تیک (دقیقه) — فقط نمایش، روی معاملات اثر ندارد.", "scTailPair": "زوج دم: در هر تقاطع EMA10/20 اگر آخرین معامله در ضرر باشد، معاملهٔ عکس با لات = لات قبلی + اختلاف باز می‌شود و فقط در تقاطع بعدی و با مجموع مثبت بسته می‌شود.", "scTailLotAdd": "اختلاف لات زوج با لات معاملهٔ قبلی (۰٫۱ ⇒ ۰٫۰۵ + ۰٫۱ = ۰٫۱۵).", "scTailKeepExit": "خروج موتور حفظ شود: لگ اول با خروج واقعی موتور بسته می‌شود و زوج فقط لگ دوم را اضافه می‌کند (روی ۰۶+۰۷ بیشتر داد).", "scCount": "تعداد کندل نمایش در نمودار (فقط نمایش).", "scPos": "موقعیت پنجرهٔ نمایش در کل داده: ۰ ابتدا، ۱۰۰ انتها.", "scBkFixedOn": "سبد ثابت: به‌جای نردبان، همهٔ لایه‌ها یک حجم ثابت دارند.", "scBkFixedLot": "حجم ثابت هر لایه وقتی «سبد ثابت» فعال است.", "scBkLadOn": "سبد پله‌ای افت سود: با افت یک پله از سودِ سبد، همه بسته شود.", "scBkLadStep": "گام پلهٔ سود به دلار (۰ = خاموش).", "scBkOn": "سبد چندلایه فعال — همان اجرای سبدی؛ خاموش یعنی سبد اجرا نمی‌شود.", "scBkLots": "نردبان حجم لایه‌ها به لات (با کاما)؛ آخرین پله بی‌نهایت تکرار می‌شود. ۰٫۰۷ … ۰٫۰۱ = ۷ پله.", "scBkAddEvery": "هر چند کندل یک لایهٔ تازه (بدون پیش‌شرط) اضافه شود. فایل تو: ۲.", "scBkMaxLegs": "سقف تعداد لایه‌های یک سبد؛ ۰ = بدون سقف. فایل تو: ۳۷.", "scBkExitMode": "نوع اتمام سبد: برگشت رنگ، گارد/تغییر شیب EMA، تغییر علامت گرادیان، تقاطع یا سقف/کف خط. فقط یکی فعال است.", "scBkAvgDrop": "قاعدهٔ قدیمی «افت میانگین سود»: وقتی میانگین سود سبد افت کند همه بسته شود. فایل تو: روشن.", "scBkSrc": "منبع شیب برای حالت‌های شیب‌محور (EMA10 یا EMA20).", "scBkSlopeBars": "شیب روی چند کندل سنجیده شود.", "scBkSlAtr": "حد ضرر سبد بر حسب ATR از ورود لایهٔ اول؛ ۰ = خاموش.", "scBkExit1On": "خروج ۱: اگر آخرین لایه بعد از N کندل منفی ماند، همه بسته شود. فایل تو: روشن.", "scBkExit1Bars": "همان N کندلِ خروج ۱ (۲).", "scBkExit2On": "خروج ۲: گارد شیب — اگر شیب سبد زیر آستانهٔ منفی برود همه بسته شود.", "scBkExit2Guard": "آستانهٔ گارد شیب (دلار در هر کندل).", "scBkOneLeg": "یک سبد در هر پا: بعد از بستن سبد تا برگشت رنگ، سبد تازه باز نمی‌شود (R52: با این تیک بهترین نتیجهٔ سبد).", "scOnSingle": "اجرای موتور تکی در این اجرا. جدول‌هایش در بخش «نتایج، جدول‌ها و گزارش».", "scOnBasket": "اجرای موتور سبدی در این اجرا. آمار و جدول سبد در بخش «نتایج، جدول‌ها و گزارش» می‌آید.", "ctEnabled": "معامله روی تیک فعال — موتور CFAR/MA روی جریان تیک ثانیه.", "ctDiffEntry": "آستانهٔ اختلاف CFAR برای ورود.", "ctDiffExit": "آستانهٔ اختلاف CFAR برای خروج.", "ctConfirm": "تعداد تیک تأیید ورود؛ بیشتر = دیرتر و مطمئن‌تر.", "ctDirN": "تعداد نقاط برای جهت/گرادیان.", "invertDir": "معکوس‌کردن جهت معامله.", "maN": "پنجرهٔ MA (تعداد تیک).", "maGradMin": "حداقل شیب MA برای اجازهٔ ورود.", "maGradMax": "حداکثر شیب MA؛ بیشتر از آن = ورود ممنوع (بازار تند).", "maExitOn": "خروج با شرط MA.", "maExitN": "پنجرهٔ MA خروج.", "maExitGradMin": "حداقل شیب MA برای خروج.", "maCfarMaxDiff": "سقف اختلاف CFAR برای ورود.", "lot": "حجم معامله به لات برای این موتور.", "contractValue": "ارزش هر ۱ واحد قیمت برای ۱ لات (برای تبدیل سود به دلار).", "commission": "کمیسیون هر رفت‌وبرگشت (دلار یا دلار‌بر‌لات، مطابق همین فرم).", "stopUsd": "حد ضرر دلاری هر معامله.", "cfarWindow": "پنجرهٔ محاسبهٔ CFAR (تعداد تیک).", "cfarGuard": "گارد نویز CFAR.", "cfarAlpha": "ضریب آستانهٔ CFAR.", "indWindow": "پنجرهٔ محاسبهٔ شاخص‌ها (R²، t، ADX) بر حسب تیک.", "indShort": "پنجرهٔ کوتاهِ نسبت نوسان.", "indAdx": "دورهٔ ADX (تعداد تیک).", "timeframe": "تایم‌فریم دادهٔ چارت.", "chartTf": "تایم‌فریم نمایش چارت.", "bkLot": "لات پایهٔ سبد خلاف‌روند.", "bkStep": "گام ورود لایه‌های بعدی (دلار).", "bkLegs": "حداکثر تعداد لایه‌ها.", "bkStop": "حد ضرر سبد (دلار).", "bkDelta": "اختلاف لازم برای ورود لایهٔ بعد.", "bkCost": "هزینهٔ هر معامله (اسپرد/کمیسیون) در دلار."};
+
+function scHelpNorm(id){return String(id||'').replace(/(Spk|Sm|Sp|Cr|Cf)$/,'')}
+function scHelpText(id,label){
+  const t=SC_HELP[id]||SC_HELP[scHelpNorm(id)];
+  if(t)return t;
+  return label?`«${label}» — این تنظیم مستقیماً روی موتور اثر می‌گذارد؛ عدد/گزینه را عوض کن و دکمهٔ «اجرای موتور اسکالپ» را بزن.`
+              :'این تنظیم روی موتور اثر می‌گذارد؛ بعد از تغییر، «اجرای موتور اسکالپ» را بزن.';
+}
+/* R53#4: هر برچسب ستینگ یک علامت «؟» دایره‌ای می‌گیرد — هاور و کلیک هر دو توضیح را نشان می‌دهند */
+function scHelpInit(){
+  if(window.__scHelpInit)return; window.__scHelpInit=1;
+  const pop=document.createElement('div'); pop.id='scHelpPop'; document.body.appendChild(pop);
+  let pinned=null;
+  const hide=()=>{if(!pinned)pop.style.display='none'};
+  const show=(mk,html)=>{
+    pop.innerHTML=html; pop.style.display='block';
+    const r=mk.getBoundingClientRect();
+    const w=Math.min(360,window.innerWidth-16);
+    pop.style.maxWidth=w+'px';
+    let left=r.left-40; if(left+w>window.innerWidth-8)left=window.innerWidth-8-w; if(left<8)left=8;
+    let tp=r.bottom+8; if(tp+140>window.innerHeight)tp=Math.max(8,r.top-150);
+    pop.style.left=left+'px'; pop.style.top=tp+'px';
+  };
+  document.addEventListener('click',e=>{
+    if(pop.contains(e.target))return;
+    if(e.target&&e.target.classList&&e.target.classList.contains('scHelpMk'))return;
+    pinned=null; pop.style.display='none';
+  },true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){pinned=null;pop.style.display='none'}});
+  const panes=['paneScalp','paneTrades','paneSpike','paneSame','paneSpeed','paneCr','paneCfarTr','paneStop','paneCfar','paneMotors','paneBasket','paneIndCfg']
+    .map(id=>document.getElementById(id)).filter(Boolean);
+  let made=0;
+  panes.forEach(pane=>{
+    pane.querySelectorAll('input,select').forEach(el=>{
+      if(!el.id||el.type==='file'||el.type==='button')return;
+      let host=el.previousElementSibling;
+      while(host&&!(host.tagName==='SPAN'&&host.textContent.trim()))host=host.previousElementSibling;
+      if(!host){const lb=el.closest('label'); if(lb&&lb.textContent.trim())host=lb; else return}
+      if(host.querySelector&&host.querySelector('.scHelpMk'))return;
+      const lab=(host.textContent||'').trim().replace(/\s+/g,' ').slice(0,160);
+      const box=el.closest('label')||el.parentElement;
+      const small=box&&box.querySelector?box.querySelector('small'):null;
+      const html=`<b>${esc(lab)}</b><br>${esc(scHelpText(el.id,lab))}`
+        +(small&&small.innerHTML.trim()?`<br><span style="color:#9fb3d1">${small.innerHTML}</span>`:'');
+      const mk=document.createElement('button');
+      mk.type='button'; mk.className='scHelpMk'; mk.textContent='؟';
+      mk.setAttribute('aria-label','توضیح این تنظیم');
+      mk.dataset.helpFor=el.id;
+      mk.onmouseenter=()=>show(mk,html);
+      mk.onmouseleave=()=>hide();
+      mk.onclick=ev=>{ev.preventDefault();ev.stopPropagation();
+        if(pinned===mk){pinned=null;pop.style.display='none'}else{pinned=mk;show(mk,html)}};
+      host.appendChild(mk); made++;
+    });
+  });
+  window.__scHelpCount=made;
 }
 function scWireTabs(){
   const ts=$sc('scTabSingle'), tb=$sc('scTabBasket');
@@ -2605,8 +2718,8 @@ function scWireTabs(){
   const syncLad=()=>{if(!tp)return;tp.value=(lad&&lad.checked)?String(num('scBkLadStep',1)):'0'};
   if(lad)lad.onchange=()=>{syncLad();scRun()};
   if(step)step.onchange=()=>{syncLad();scRun()};
-  try{scDefaultsEnsure();scCfgEnsure()}catch(e){}
-  scTabShow('single');
+  try{scBootDefaults()}catch(e){try{scDefaultsEnsure();scCfgEnsure();scTabShow('single')}catch(e2){}}
+  try{scHelpInit()}catch(e){}
 }
 function settingsPayload(){
   return {
@@ -2712,22 +2825,73 @@ function scTailRender(tp){
     +`<th>تقاطع خروج</th><th>قیمت خروج</th><th>خالص $</th><th>امتیاز (لات‌وزن)</th><th>کندل</th><th>دلیل</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
+function scBkHeadline(bk){
+  const S=(bk&&bk.summary)||null;
+  if(!S)return 'سبد: اجرا نشده — دکمهٔ «اجرای موتور اسکالپ» را بزنید.';
+  return `سبد: خالص ${sign(S.net_usd)}$ · ${_faNum(S.baskets)} سبد · ${_faNum(S.legs)} لایه · PF ${fmt(S.pf,2)} · اسپرد ${fmt(S.spread_usd,2)}$`;
+}
+function scBkCardsRender(S){
+  const box=$sc('scBkCards'); if(!box)return;
+  if(!S){box.innerHTML='';return}
+  const winPct=S.baskets>0?100*S.wins/S.baskets:0;
+  const card=(t,v,col)=>`<div class="card"><span>${t}</span><b${col?` style="color:${col}"`:''}>${v}</b></div>`;
+  box.innerHTML=card('خالص سبد ($)',sign(S.net_usd),S.net_usd>=0?'#37d67a':'#ff6b6b')
+    +card('سبد / لایه',`${_faNum(S.baskets)} / ${_faNum(S.legs)}`)
+    +card('میانگین لایه در سبد',fmt(S.avg_legs,2))
+    +card('اسپرد پرداختی ($)',fmt(S.spread_usd,2))
+    +card('PF سبد',fmt(S.pf,2),S.pf>=1?'#37d67a':'#ff6b6b')
+    +card('برد / باخت',`${_faNum(S.wins)} / ${_faNum(S.losses)} (${fmt(winPct,1)}٪)`);
+}
+function scBkMonthlyRender(list){
+  const box=$sc('scBkMonthly'), head=$sc('scBkMonthHead');
+  if(!box)return;
+  const g=new Map();
+  (list||[]).forEach(b=>{
+    const jl=jalaliYMD(b.exit_ts); const k=jl?`${jl.y}/${jl.m}`:'—';
+    const o=g.get(k)||{key:k,baskets:0,legs:0,net:0,spread:0,wins:0,gp:0,gl:0};
+    o.baskets++; o.legs+=Number(b.n_legs)||0; o.net+=Number(b.usd)||0; o.spread+=Number(b.spread_usd)||0;
+    if((Number(b.usd)||0)>=0){o.wins++;o.gp+=Number(b.usd)||0}else{o.gl+=Math.abs(Number(b.usd)||0)}
+    g.set(k,o);
+  });
+  const rows=[...g.values()].sort((a,b)=>a.key<b.key?-1:(a.key>b.key?1:0));
+  if(!rows.length){box.innerHTML='';if(head)head.textContent='';return}
+  const tot=rows.reduce((a,r)=>({baskets:a.baskets+r.baskets,legs:a.legs+r.legs,net:a.net+r.net,
+    spread:a.spread+r.spread,gp:a.gp+r.gp,gl:a.gl+r.gl}),{baskets:0,legs:0,net:0,spread:0,gp:0,gl:0});
+  const body=rows.map(r=>{
+    const wr=r.baskets?100*r.wins/r.baskets:0, pf=r.gl>0?r.gp/r.gl:null;
+    return `<tr><td dir="ltr">${_faNum(r.key)}</td><td>${_faNum(r.baskets)}</td><td>${_faNum(r.legs)}</td>`
+      +`<td class="${r.net>=0?'positive':'negative'}">${fmt(r.net,2)}$</td><td>${fmt(r.spread,2)}$</td>`
+      +`<td>${fmt(wr,1)}٪</td><td>${pf==null?'∞':fmt(pf,2)}</td></tr>`;
+  }).join('');
+  box.innerHTML=`<table style="width:100%;border-collapse:collapse"><thead><tr style="color:#9fb3d1">`
+    +`<th>ماه</th><th>سبد</th><th>لایه</th><th>خالص</th><th>اسپرد</th><th>برد٪</th><th>PF</th></tr></thead>`
+    +`<tbody>${body}</tbody></table>`;
+  if(head)head.innerHTML=`جمع ماه‌ها: <b style="color:${tot.net>=0?'#37d67a':'#ff6b6b'}">${sign(tot.net)}$</b>`
+    +` · ${_faNum(tot.baskets)} سبد · ${_faNum(tot.legs)} لایه · اسپرد ${fmt(tot.spread,2)}$`
+    +` · <span class="subtle" style="font-size:11px">هر سبد در ماهِ لحظهٔ بستنش شمرده می‌شود؛ پس جمع ماه‌ها = خالص کل سبد.</span>`;
+}
 function scBkRender(bk){
-  const out=$sc('scBkSummaryTop')||$sc('scBkSummary'), tbl=$sc('scBkTable');
-  const _old=$sc('scBkSummary'); if(_old)_old.style.display='none';
-  if(!out||!tbl)return;
-  if(!bk||!bk.summary){out.textContent='سبدی برنگشت — تیک «سبدی فعال» (بالای پنل) و «سبد چندلایه فعال» را بزن.';tbl.innerHTML='';return}
+  const top=$sc('scBkSummaryTop'), out=$sc('scBkSummary'), tbl=$sc('scBkTable');
+  if(top)top.innerHTML=scBkHeadline(bk);
+  if(!bk||!bk.summary){
+    if(out)out.textContent='سبدی برنگشت — تیک «سبدی فعال» (بالای پنل) و «سبد چندلایه فعال» را بزن.';
+    if(tbl)tbl.innerHTML='';
+    scBkCardsRender(null); scBkMonthlyRender(null);
+    return;
+  }
   const S=bk.summary,O=bk.opts||{};
   const rsn=Object.entries(S.by_reason||{}).map(([k,v])=>`${k}:${_faNum(v)}`).join(' · ');
   const E=bk.engine||{};
-  out.innerHTML=`<b>سبد — نردبان ${O.lots} لات · هر ${_faNum(O.add_every)} کندل · سقف ${_faNum(O.max_legs)} لایه`
-    +` · نوع اتمام: ${bkExitName(O.exit_mode)}`
-    +`${O.exit_mode==='slope'?` · گارد شیب ${fmt(O.slope_guard,2)}$ روی ${O.slope_src} (هر ${_faNum(O.slope_bars)} کندل)`:''}</b>`
+  scBkCardsRender(S);
+  if(out)out.innerHTML=`<b>سبد — نردبان ${O.lots} لات · هر ${_faNum(O.add_every)} کندل · سقف ${_faNum(O.max_legs)} لایه`
+    +` · نوع اتمام: ${bkExitName(O.exit_mode)}</b>`
+    +`${O.exit_mode==='slope'?` · گارد شیب ${fmt(O.slope_guard,2)}$ روی ${O.slope_src} (هر ${_faNum(O.slope_bars)} کندل)`:''}`
     +`\n<b>سبد (دلار)</b> — سبدها ${_faNum(S.baskets)} · لایه‌ها ${_faNum(S.legs)} (میانگین ${fmt(S.avg_legs,2)} لایه · حجم میانگین ${fmt(S.lots_total_avg,3)} لات)`
     +`\n<b style="color:${S.net_usd>=0?'#37d67a':'#ff6b6b'}">خالص ${fmt(S.net_usd,2)}$</b> = سود قیمتی ${fmt(S.gross_usd,2)}$ − اسپرد ${fmt(S.spread_usd,2)}$`
     +` · برد ${_faNum(S.wins)} / باخت ${_faNum(S.losses)} · PF ${fmt(S.pf,2)} · میانگین ${fmt(S.avg_usd,2)}$ · ${fmt(S.avg_bars,1)} کندل`
     +`\nدلایل بستن سبد: ${rsn||'—'}`
     +`\n<span class="subtle" style="font-size:11px">ستینگ خودِ موتور سبد: ${E.seconds?_faNum(E.seconds)+' ثانیه · ':''}لات پایه ${E.lot==null?'—':fmt(E.lot,3)} · اسپرد ${E.spread_mode==='flat'?('ثابت '+fmt(E.flat_spread,2)+'$'):'واقعی از تیک'}${E.own_settings?' · مستقل از تب تکی':''}</span>`;
+  if(!tbl){scBkMonthlyRender(bk.baskets);return}
   const rows=[];
   const side=s=>s==='long'?'خرید':'فروش';
   const _all=!!window.__bkShowAll,_cap=_all?1e9:400;
@@ -2748,10 +2912,11 @@ function scBkRender(bk){
     +`<th>#</th><th>ورود</th><th>جهت</th><th>لایه</th><th>حجم</th><th>خالص</th><th>اسپرد</th><th>دلیل</th><th>کندل</th><th>خروج</th>`
     +`</tr></thead><tbody>${rows.join('')}</tbody></table>`
     +(_all||bk.total<=_cap
-        ? `<div class=\"subtle\" style=\"margin-top:6px\">همهٔ ${_faNum(bk.total)} سبد و ${_faNum(S.legs)} لایه نشان داده شد.</div>`
-        : `<div class=\"subtle\" style=\"margin-top:6px\">${_faNum(_cap)} سبد از ${_faNum(bk.total)} نشان داده شد (برای سرعت) — <button id=\"scBkShowAll\" style=\"cursor:pointer\">همهٔ ${_faNum(bk.total)} سبد را نشان بده</button></div>`);
+        ? `<div class="subtle" style="margin-top:6px">همهٔ ${_faNum(bk.total)} سبد و ${_faNum(S.legs)} لایه نشان داده شد.</div>`
+        : `<div class="subtle" style="margin-top:6px">${_faNum(_cap)} سبد از ${_faNum(bk.total)} نشان داده شد (برای سرعت) — <button id="scBkShowAll" style="cursor:pointer">همهٔ ${_faNum(bk.total)} سبد را نشان بده</button></div>`);
   const _sa=$('scBkShowAll');
   if(_sa)_sa.onclick=()=>{window.__bkShowAll=true;scBkRender(bk)};
+  scBkMonthlyRender(bk.baskets);
   // کلیک روی سبد → نمودار تیک روی همان سبد زوم می‌کند و لایه‌هایش دیده می‌شوند (R37)
   tbl.querySelectorAll('tbody tr[data-bk]').forEach(tr=>{
     tr.onclick=()=>{
@@ -2761,6 +2926,23 @@ function scBkRender(bk){
       else if(typeof drawTickChart==='function'){try{drawTickChart()}catch(e){}}
     };
   });
+}
+/* R53: چه چیزی کجا دیده شود — تب «سبدی» آمار و جدول سبد، تب «تکی» جدول‌های موتور تکی */
+function scResShow(){
+  const bOn=scBasketOn(), sOn=scSingleOn(), act=(scActiveTab==='basket')?'basket':'single';
+  const bk=$('scBasketRes'), sg=$('scEngineRes'), off=$('scEngineOff');
+  const ms=$('summaryStrip'), bt=$('scBkSummaryTop');
+  const showBk=!!bOn, showSg=!!sOn&&act!=='basket';
+  if(bk)bk.style.display=showBk?'':'none';
+  if(sg)sg.style.display=showSg?'':'none';
+  if(ms)ms.style.display=showSg?'':'none';
+  if(bt)bt.style.display=bOn?'':'none';
+  if(off){
+    let msg='';
+    if(!sOn)msg='تب «تکی» خاموش است — نتایج موتور تکی نمایش داده نمی‌شود؛ آمار و جدول سبد پایین همین بخش است.';
+    else if(act==='basket')msg='تب فعال «سبدی» است — آمار و جدول سبد در همین بخش آمده؛ برای دیدن جدول‌های تکی، تب «تکی» را باز کن.';
+    off.textContent=msg; off.style.display=msg?'':'none';
+  }
 }
 function scApplyBasketPayload(b){
   if(!b||typeof b!=='object')return;
@@ -2775,6 +2957,7 @@ function scApplyBasketPayload(b){
   put('scBkExit2Guard',Number(b.slope_guard)>0?b.slope_guard:1);
   const s=$sc('scBkSrc'); if(s&&b.slope_src)s.value=b.slope_src;
   put('scBkSlopeBars',b.slope_bars); put('scBkSlAtr',b.sl_atr);
+  if(b.one_per_leg!==undefined)put('scBkOneLeg',!!b.one_per_leg);
   const f=$sc('scBkFixedOn'); if(f&&b.fixed_on!==undefined)f.checked=!!b.fixed_on;
   const fl=$sc('scBkFixedLot'); if(fl&&b.fixed_lot!=null)fl.value=String(b.fixed_lot);
   const lo=$sc('scBkLadOn'); if(lo&&b.ladder_on!==undefined)lo.checked=!!b.ladder_on;
@@ -2897,13 +3080,7 @@ async function scRun(extra){
     if(SC.timer){clearInterval(SC.timer);SC.timer=null}
     SC.data=j;SC.total=j.window.total;
     try{scR38State(j)}catch(e){}
-    try{
-      const sOn=scSingleOn(), bOn=scBasketOn();
-      const er=$('scEngineRes'); if(er)er.style.display=sOn?'':'none';
-      const eo=$('scEngineOff'); if(eo)eo.style.display=sOn?'none':'';
-      const ms=$('summaryStrip'); if(ms)ms.style.display=sOn?'':'none';
-      const bt=$('scBkSummaryTop'); if(bt)bt.style.display=bOn?'':'none';
-    }catch(e){}
+    try{scResShow()}catch(e){}
     try{scTailRender(j.tail_pair)}catch(e){const _tw=$sc('scTailSummaryTop');if(_tw)_tw.textContent='خطای نمایش زوج دم: '+e.message}
     try{scBkRender(j.basket)}catch(e){const o=$sc('scBkSummary');if(o)o.textContent='خطای نمایش سبد: '+e.message}
     SC.sel=extra&&extra.focusTrade!=null?extra.focusTrade:null;
