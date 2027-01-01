@@ -1,0 +1,575 @@
+{
+ "months": [
+  "2026-11",
+  "2026-12"
+ ],
+ "entry": [
+  {
+   "label": "فاصله ۰٫۲ · ۳ کندل پاک",
+   "params": {
+    "gap_abs": 0.2,
+    "clear_bars": 3
+   },
+   "signals": 2383,
+   "legs": 1070,
+   "legs_with_entry": 525,
+   "signals_per_leg": 2.227,
+   "pre_frac_first_p50": 0.241,
+   "late_first_share": 13.5,
+   "early_first_share": 56.6,
+   "room_first_p50": 5.77,
+   "bfc_first_p50": 6.0,
+   "dist_p50": 2.74,
+   "dist_atr_p50": 0.97,
+   "far_share": 47.4,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.47
+  },
+  {
+   "label": "فاصله ۰٫۳ · ۳ کندل پاک",
+   "params": {
+    "gap_abs": 0.3,
+    "clear_bars": 3
+   },
+   "signals": 2383,
+   "legs": 1070,
+   "legs_with_entry": 525,
+   "signals_per_leg": 2.227,
+   "pre_frac_first_p50": 0.241,
+   "late_first_share": 13.5,
+   "early_first_share": 56.6,
+   "room_first_p50": 5.77,
+   "bfc_first_p50": 6.0,
+   "dist_p50": 2.74,
+   "dist_atr_p50": 0.97,
+   "far_share": 47.4,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.47
+  },
+  {
+   "label": "فاصله ۰٫۴ · ۳ کندل پاک",
+   "params": {
+    "gap_abs": 0.4,
+    "clear_bars": 3
+   },
+   "signals": 2383,
+   "legs": 1070,
+   "legs_with_entry": 525,
+   "signals_per_leg": 2.227,
+   "pre_frac_first_p50": 0.241,
+   "late_first_share": 13.5,
+   "early_first_share": 56.6,
+   "room_first_p50": 5.77,
+   "bfc_first_p50": 6.0,
+   "dist_p50": 2.74,
+   "dist_atr_p50": 0.97,
+   "far_share": 47.4,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.47
+  },
+  {
+   "label": "شل‌ترین: فاصله ۰٫۶ · بدون کندل پاک · بدون «بالای میانگین»",
+   "params": {
+    "gap_abs": 0.6,
+    "clear_bars": 0,
+    "gap_above_avg": false
+   },
+   "signals": 5427,
+   "legs": 1070,
+   "legs_with_entry": 643,
+   "signals_per_leg": 5.072,
+   "pre_frac_first_p50": 0.212,
+   "late_first_share": 8.2,
+   "early_first_share": 60.4,
+   "room_first_p50": 6.3,
+   "bfc_first_p50": 6.0,
+   "dist_p50": 2.6,
+   "dist_atr_p50": 0.89,
+   "far_share": 40.25,
+   "cut_share": 11.55,
+   "pre_frac_all_p50": 0.538
+  },
+  {
+   "label": "شل: فاصله ۰٫۶ · ۱ کندل پاک",
+   "params": {
+    "gap_abs": 0.6,
+    "clear_bars": 1
+   },
+   "signals": 2817,
+   "legs": 1070,
+   "legs_with_entry": 555,
+   "signals_per_leg": 2.633,
+   "pre_frac_first_p50": 0.231,
+   "late_first_share": 10.7,
+   "early_first_share": 59.25,
+   "room_first_p50": 5.91,
+   "bfc_first_p50": 6.0,
+   "dist_p50": 2.85,
+   "dist_atr_p50": 1.0,
+   "far_share": 49.85,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.473
+  },
+  {
+   "label": "شل: فاصله ۰٫۶ · ۳ کندل پاک",
+   "params": {
+    "gap_abs": 0.6,
+    "clear_bars": 3
+   },
+   "signals": 2306,
+   "legs": 1070,
+   "legs_with_entry": 509,
+   "signals_per_leg": 2.155,
+   "pre_frac_first_p50": 0.251,
+   "late_first_share": 14.15,
+   "early_first_share": 55.35,
+   "room_first_p50": 5.79,
+   "bfc_first_p50": 6.5,
+   "dist_p50": 2.79,
+   "dist_atr_p50": 1.0,
+   "far_share": 49.7,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.481
+  },
+  {
+   "label": "فاصله ۱٫۲ · ۳ کندل پاک · بدون «بالای میانگین»",
+   "params": {
+    "gap_abs": 1.2,
+    "clear_bars": 3,
+    "gap_above_avg": false
+   },
+   "signals": 2555,
+   "legs": 1070,
+   "legs_with_entry": 428,
+   "signals_per_leg": 2.388,
+   "pre_frac_first_p50": 0.427,
+   "late_first_share": 19.8,
+   "early_first_share": 38.95,
+   "room_first_p50": 7.63,
+   "bfc_first_p50": 10.0,
+   "dist_p50": 2.79,
+   "dist_atr_p50": 0.93,
+   "far_share": 42.7,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.627
+  },
+  {
+   "label": "پیش‌فرض قبلی: فاصله ۱٫۲ · کف ۱$ · بدون سقف",
+   "params": {
+    "gap_abs": 1.2,
+    "min_gap_abs": 1.0,
+    "max_dist_abs": 0.0
+   },
+   "signals": 3416,
+   "legs": 1070,
+   "legs_with_entry": 495,
+   "signals_per_leg": 3.193,
+   "pre_frac_first_p50": 0.369,
+   "late_first_share": 20.35,
+   "early_first_share": 42.4,
+   "room_first_p50": 7.67,
+   "bfc_first_p50": 7.0,
+   "dist_p50": 4.15,
+   "dist_atr_p50": 1.44,
+   "far_share": 80.35,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.61
+  },
+  {
+   "label": "پیش‌فرض جدید: فاصله ۰٫۶ · کف ۰٫۵$ · سقف ۴$",
+   "params": {},
+   "signals": 2306,
+   "legs": 1070,
+   "legs_with_entry": 509,
+   "signals_per_leg": 2.155,
+   "pre_frac_first_p50": 0.251,
+   "late_first_share": 14.15,
+   "early_first_share": 55.35,
+   "room_first_p50": 5.79,
+   "bfc_first_p50": 6.5,
+   "dist_p50": 2.79,
+   "dist_atr_p50": 1.0,
+   "far_share": 49.7,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.481
+  },
+  {
+   "label": "سخت: فاصله ۲٫۰ · ۳ کندل پاک",
+   "params": {
+    "gap_abs": 2.0,
+    "clear_bars": 3
+   },
+   "signals": 548,
+   "legs": 1070,
+   "legs_with_entry": 209,
+   "signals_per_leg": 0.512,
+   "pre_frac_first_p50": 0.53,
+   "late_first_share": 30.6,
+   "early_first_share": 23.2,
+   "room_first_p50": 8.46,
+   "bfc_first_p50": 14.0,
+   "dist_p50": 3.25,
+   "dist_atr_p50": 1.02,
+   "far_share": 53.65,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.633
+  },
+  {
+   "label": "سخت‌تر: فاصله ۳٫۰ · ۳ کندل پاک",
+   "params": {
+    "gap_abs": 3.0,
+    "clear_bars": 3
+   },
+   "signals": 85,
+   "legs": 1070,
+   "legs_with_entry": 58,
+   "signals_per_leg": 0.079,
+   "pre_frac_first_p50": 0.645,
+   "late_first_share": 43.1,
+   "early_first_share": 10.5,
+   "room_first_p50": 8.54,
+   "bfc_first_p50": 19.5,
+   "dist_p50": 3.35,
+   "dist_atr_p50": 0.92,
+   "far_share": 40.0,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.679
+  },
+  {
+   "label": "سخت: فاصله ۱٫۲ · ۵ کندل پاک",
+   "params": {
+    "gap_abs": 1.2,
+    "clear_bars": 5
+   },
+   "signals": 1279,
+   "legs": 1070,
+   "legs_with_entry": 350,
+   "signals_per_leg": 1.195,
+   "pre_frac_first_p50": 0.406,
+   "late_first_share": 22.3,
+   "early_first_share": 40.0,
+   "room_first_p50": 6.7,
+   "bfc_first_p50": 9.5,
+   "dist_p50": 2.88,
+   "dist_atr_p50": 1.0,
+   "far_share": 49.9,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.568
+  },
+  {
+   "label": "سخت: فاصله ۱٫۲ + پولبک",
+   "params": {
+    "gap_abs": 1.2,
+    "clear_bars": 3,
+    "require_pullback": true
+   },
+   "signals": 174,
+   "legs": 1070,
+   "legs_with_entry": 129,
+   "signals_per_leg": 0.163,
+   "pre_frac_first_p50": 0.447,
+   "late_first_share": 22.5,
+   "early_first_share": 33.7,
+   "room_first_p50": 8.72,
+   "bfc_first_p50": 15.5,
+   "dist_p50": 2.52,
+   "dist_atr_p50": 0.82,
+   "far_share": 28.3,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.523
+  },
+  {
+   "label": "فاصله ۱٫۲ + بازشدن فاصله (widen 0.5$)",
+   "params": {
+    "gap_abs": 1.2,
+    "clear_bars": 3,
+    "widen_abs": 0.5,
+    "widen_bars": 3
+   },
+   "signals": 1425,
+   "legs": 1070,
+   "legs_with_entry": 371,
+   "signals_per_leg": 1.332,
+   "pre_frac_first_p50": 0.38,
+   "late_first_share": 22.6,
+   "early_first_share": 40.95,
+   "room_first_p50": 6.48,
+   "bfc_first_p50": 9.5,
+   "dist_p50": 2.94,
+   "dist_atr_p50": 1.02,
+   "far_share": 52.4,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.567
+  },
+  {
+   "label": "فاصله ۰٫۶ · ۳ پاک · سقف ۲$ (نزدیک خط)",
+   "params": {
+    "gap_abs": 0.6,
+    "clear_bars": 3,
+    "max_dist_abs": 2.0
+   },
+   "signals": 588,
+   "legs": 1070,
+   "legs_with_entry": 267,
+   "signals_per_leg": 0.55,
+   "pre_frac_first_p50": 0.287,
+   "late_first_share": 16.05,
+   "early_first_share": 51.85,
+   "room_first_p50": 4.77,
+   "bfc_first_p50": 10.5,
+   "dist_p50": 1.61,
+   "dist_atr_p50": 0.65,
+   "far_share": 11.05,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.402
+  },
+  {
+   "label": "فاصله ۰٫۶ · ۳ پاک · سقف ۳$ (نزدیک خط)",
+   "params": {
+    "gap_abs": 0.6,
+    "clear_bars": 3,
+    "max_dist_abs": 3.0
+   },
+   "signals": 1504,
+   "legs": 1070,
+   "legs_with_entry": 429,
+   "signals_per_leg": 1.406,
+   "pre_frac_first_p50": 0.248,
+   "late_first_share": 14.95,
+   "early_first_share": 55.95,
+   "room_first_p50": 5.73,
+   "bfc_first_p50": 8.0,
+   "dist_p50": 2.25,
+   "dist_atr_p50": 0.81,
+   "far_share": 33.85,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.439
+  },
+  {
+   "label": "فاصله ۰٫۶ · ۳ پاک · سقف ۴$",
+   "params": {
+    "gap_abs": 0.6,
+    "clear_bars": 3,
+    "max_dist_abs": 4.0
+   },
+   "signals": 2306,
+   "legs": 1070,
+   "legs_with_entry": 509,
+   "signals_per_leg": 2.155,
+   "pre_frac_first_p50": 0.251,
+   "late_first_share": 14.15,
+   "early_first_share": 55.35,
+   "room_first_p50": 5.79,
+   "bfc_first_p50": 6.5,
+   "dist_p50": 2.79,
+   "dist_atr_p50": 1.0,
+   "far_share": 49.7,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.481
+  },
+  {
+   "label": "فاصله ۰٫۶ · ۳ پاک · سقف ۵$",
+   "params": {
+    "gap_abs": 0.6,
+    "clear_bars": 3,
+    "max_dist_abs": 5.0
+   },
+   "signals": 2885,
+   "legs": 1070,
+   "legs_with_entry": 557,
+   "signals_per_leg": 2.696,
+   "pre_frac_first_p50": 0.264,
+   "late_first_share": 13.25,
+   "early_first_share": 55.4,
+   "room_first_p50": 6.14,
+   "bfc_first_p50": 5.5,
+   "dist_p50": 3.02,
+   "dist_atr_p50": 1.08,
+   "far_share": 57.6,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.513
+  },
+  {
+   "label": "فاصله ۰٫۶ · ۳ پاک · بدون «بالای میانگین» · سقف ۳$",
+   "params": {
+    "gap_abs": 0.6,
+    "clear_bars": 3,
+    "gap_above_avg": false,
+    "max_dist_abs": 3.0
+   },
+   "signals": 2568,
+   "legs": 1070,
+   "legs_with_entry": 499,
+   "signals_per_leg": 2.4,
+   "pre_frac_first_p50": 0.289,
+   "late_first_share": 13.45,
+   "early_first_share": 52.05,
+   "room_first_p50": 6.48,
+   "bfc_first_p50": 9.0,
+   "dist_p50": 2.12,
+   "dist_atr_p50": 0.73,
+   "far_share": 27.8,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.552
+  },
+  {
+   "label": "فاصله ۱٫۲ · ۳ پاک · سقف فاصله از خط ۳$",
+   "params": {
+    "gap_abs": 1.2,
+    "clear_bars": 3,
+    "max_dist_abs": 3.0
+   },
+   "signals": 845,
+   "legs": 1070,
+   "legs_with_entry": 305,
+   "signals_per_leg": 0.79,
+   "pre_frac_first_p50": 0.401,
+   "late_first_share": 22.3,
+   "early_first_share": 40.05,
+   "room_first_p50": 6.92,
+   "bfc_first_p50": 12.0,
+   "dist_p50": 2.37,
+   "dist_atr_p50": 0.83,
+   "far_share": 31.7,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.545
+  },
+  {
+   "label": "یک‌معامله‌در‌پا (۱٫۲ · ۳ پاک)",
+   "params": {
+    "gap_abs": 1.2,
+    "clear_bars": 3,
+    "one_per_leg": true
+   },
+   "signals": 380,
+   "legs": 1070,
+   "legs_with_entry": 380,
+   "signals_per_leg": 0.355,
+   "pre_frac_first_p50": 0.39,
+   "late_first_share": 22.55,
+   "early_first_share": 40.3,
+   "room_first_p50": 6.81,
+   "bfc_first_p50": 9.5,
+   "dist_p50": 2.97,
+   "dist_atr_p50": 1.02,
+   "far_share": 52.1,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.39
+  },
+  {
+   "label": "یک‌معامله‌در‌پا + فاصله ۰٫۶",
+   "params": {
+    "gap_abs": 0.6,
+    "clear_bars": 3,
+    "one_per_leg": true
+   },
+   "signals": 509,
+   "legs": 1070,
+   "legs_with_entry": 509,
+   "signals_per_leg": 0.476,
+   "pre_frac_first_p50": 0.251,
+   "late_first_share": 14.15,
+   "early_first_share": 55.35,
+   "room_first_p50": 5.79,
+   "bfc_first_p50": 6.5,
+   "dist_p50": 2.79,
+   "dist_atr_p50": 1.0,
+   "far_share": 49.7,
+   "cut_share": 0.0,
+   "pre_frac_all_p50": 0.251
+  }
+ ],
+ "stop": {
+  "atr_p10": 1.816,
+  "atr_p50": 2.778,
+  "atr_p90": 4.839,
+  "mae_p50": 5.24,
+  "mae_p90": 9.91,
+  "mae_p99": 17.65,
+  "mae_max": 35.63,
+  "trades_no_stop": 505,
+  "stops": [
+   {
+    "label": "۲×ATR (سفت، رفتار قبلی)",
+    "risk_usd_p50": 5.56,
+    "trades": 670,
+    "stop_share": 53.3,
+    "target_share": 24.6,
+    "rule_share": 22.1,
+    "avg_bars": 14.2
+   },
+   {
+    "label": "۴×ATR",
+    "risk_usd_p50": 11.11,
+    "trades": 530,
+    "stop_share": 7.7,
+    "target_share": 12.1,
+    "rule_share": 80.2,
+    "avg_bars": 23.8
+   },
+   {
+    "label": "۵×ATR",
+    "risk_usd_p50": 13.89,
+    "trades": 512,
+    "stop_share": 2.7,
+    "target_share": 8.4,
+    "rule_share": 88.9,
+    "avg_bars": 25.5
+   },
+   {
+    "label": "۶×ATR (پیش‌فرض جدید)",
+    "risk_usd_p50": 16.67,
+    "trades": 505,
+    "stop_share": 1.0,
+    "target_share": 5.1,
+    "rule_share": 93.9,
+    "avg_bars": 26.5
+   },
+   {
+    "label": "۸×ATR",
+    "risk_usd_p50": 22.23,
+    "trades": 501,
+    "stop_share": 0.4,
+    "target_share": 2.4,
+    "rule_share": 97.2,
+    "avg_bars": 27.3
+   },
+   {
+    "label": "۴ $ ثابت",
+    "risk_usd_p50": 4.0,
+    "trades": 772,
+    "stop_share": 65.8,
+    "target_share": 27.2,
+    "rule_share": 7.0,
+    "avg_bars": 8.8
+   },
+   {
+    "label": "۶ $ ثابت",
+    "risk_usd_p50": 6.0,
+    "trades": 631,
+    "stop_share": 44.5,
+    "target_share": 23.8,
+    "rule_share": 31.7,
+    "avg_bars": 15.8
+   },
+   {
+    "label": "۸ $ ثابت",
+    "risk_usd_p50": 8.0,
+    "trades": 559,
+    "stop_share": 23.4,
+    "target_share": 17.7,
+    "rule_share": 58.9,
+    "avg_bars": 20.6
+   },
+   {
+    "label": "۱۰ $ ثابت",
+    "risk_usd_p50": 10.0,
+    "trades": 535,
+    "stop_share": 11.2,
+    "target_share": 13.5,
+    "rule_share": 75.3,
+    "avg_bars": 23.0
+   }
+  ]
+ }
+}

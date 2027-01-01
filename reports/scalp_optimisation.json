@@ -1,0 +1,408 @@
+{
+ "protocol": {
+  "train": [
+   "2026-06",
+   "2026-07",
+   "2026-08",
+   "2026-09",
+   "2026-10",
+   "2026-11"
+  ],
+  "test": "2026-12",
+  "min_trades": 100,
+  "score": "mean monthly net - 0.5*stdev",
+  "grid_size": 540,
+  "eligible": 537
+ },
+ "selected": {
+  "seconds": 300,
+  "pair": [
+   5,
+   13
+  ],
+  "touch_mode": "slow",
+  "tangle_atr": 0.2,
+  "sl_atr": 2.0,
+  "rr": 2.0
+ },
+ "selected_train": {
+  "2026-06": {
+   "trades": 195,
+   "net": -96.0541,
+   "pf": 0.896,
+   "win": 31.28,
+   "dd": 145.3093
+  },
+  "2026-07": {
+   "trades": 213,
+   "net": 7.7987,
+   "pf": 1.009,
+   "win": 31.46,
+   "dd": 130.6725
+  },
+  "2026-08": {
+   "trades": 185,
+   "net": 249.1288,
+   "pf": 1.348,
+   "win": 38.92,
+   "dd": 105.0325
+  },
+  "2026-09": {
+   "trades": 203,
+   "net": -15.0486,
+   "pf": 0.984,
+   "win": 34.98,
+   "dd": 215.0067
+  },
+  "2026-10": {
+   "trades": 205,
+   "net": -109.0103,
+   "pf": 0.858,
+   "win": 32.68,
+   "dd": 216.1048
+  },
+  "2026-11": {
+   "trades": 182,
+   "net": 188.3559,
+   "pf": 1.254,
+   "win": 34.07,
+   "dd": 92.0429
+  }
+ },
+ "test_selected": {
+  "trades": 151,
+  "net": 38.6212,
+  "pf": 1.06,
+  "win": 31.79,
+  "dd": 96.3221
+ },
+ "test_default_m2": {
+  "trades": 515,
+  "net": -117.5372,
+  "pf": 0.881,
+  "win": 29.9,
+  "dd": 193.2693
+ },
+ "test_user_tuned": {
+  "trades": 455,
+  "net": 3.3391,
+  "pf": 1.003,
+  "win": 28.57,
+  "dd": 221.2637
+ },
+ "top10_train": [
+  {
+   "seconds": 300,
+   "pair": [
+    5,
+    13
+   ],
+   "touch_mode": "slow",
+   "tangle_atr": 0.2,
+   "sl_atr": 2.0,
+   "rr": 2.0,
+   "score": -30.322,
+   "train_total": 225.17,
+   "train_positive_months": 3
+  },
+  {
+   "seconds": 300,
+   "pair": [
+    5,
+    13
+   ],
+   "touch_mode": "slow",
+   "tangle_atr": 0.1,
+   "sl_atr": 2.0,
+   "rr": 2.0,
+   "score": -38.555,
+   "train_total": 134.62,
+   "train_positive_months": 3
+  },
+  {
+   "seconds": 300,
+   "pair": [
+    5,
+    13
+   ],
+   "touch_mode": "slow",
+   "tangle_atr": 0.2,
+   "sl_atr": 3.0,
+   "rr": 2.0,
+   "score": -49.887,
+   "train_total": 21.6,
+   "train_positive_months": 2
+  },
+  {
+   "seconds": 300,
+   "pair": [
+    5,
+    13
+   ],
+   "touch_mode": "slow",
+   "tangle_atr": 0.2,
+   "sl_atr": 3.0,
+   "rr": 1.0,
+   "score": -56.091,
+   "train_total": 65.36,
+   "train_positive_months": 3
+  },
+  {
+   "seconds": 300,
+   "pair": [
+    12,
+    20
+   ],
+   "touch_mode": "fast",
+   "tangle_atr": 0.2,
+   "sl_atr": 2.0,
+   "rr": 2.0,
+   "score": -66.333,
+   "train_total": 4.35,
+   "train_positive_months": 3
+  },
+  {
+   "seconds": 300,
+   "pair": [
+    5,
+    13
+   ],
+   "touch_mode": "slow",
+   "tangle_atr": 0.2,
+   "sl_atr": 2.0,
+   "rr": 1.0,
+   "score": -76.855,
+   "train_total": -36.57,
+   "train_positive_months": 2
+  },
+  {
+   "seconds": 300,
+   "pair": [
+    12,
+    20
+   ],
+   "touch_mode": "fast",
+   "tangle_atr": 0.2,
+   "sl_atr": 3.0,
+   "rr": 1.0,
+   "score": -78.186,
+   "train_total": -22.23,
+   "train_positive_months": 2
+  },
+  {
+   "seconds": 300,
+   "pair": [
+    10,
+    20
+   ],
+   "touch_mode": "fast",
+   "tangle_atr": 0.2,
+   "sl_atr": 2.0,
+   "rr": 2.0,
+   "score": -78.361,
+   "train_total": -203.65,
+   "train_positive_months": 3
+  },
+  {
+   "seconds": 300,
+   "pair": [
+    12,
+    20
+   ],
+   "touch_mode": "slow",
+   "tangle_atr": 0.2,
+   "sl_atr": 1.0,
+   "rr": 2.0,
+   "score": -78.394,
+   "train_total": -344.13,
+   "train_positive_months": 1
+  },
+  {
+   "seconds": 300,
+   "pair": [
+    5,
+    13
+   ],
+   "touch_mode": "slow",
+   "tangle_atr": 0.0,
+   "sl_atr": 2.0,
+   "rr": 2.0,
+   "score": -80.86,
+   "train_total": -66.96,
+   "train_positive_months": 3
+  }
+ ],
+ "losses": {
+  "train": {
+   "by_reason": {
+    "colour_exit": {
+     "n": 646,
+     "losses": 490,
+     "net": -1768.97,
+     "loss_rate": 75.9
+    },
+    "stop": {
+     "n": 293,
+     "losses": 293,
+     "net": -2445.82,
+     "loss_rate": 100.0
+    },
+    "target": {
+     "n": 244,
+     "losses": 0,
+     "net": 4439.97,
+     "loss_rate": 0.0
+    }
+   },
+   "by_side": {
+    "long": {
+     "n": 568,
+     "losses": 381,
+     "net": -142.39,
+     "loss_rate": 67.1
+    },
+    "short": {
+     "n": 615,
+     "losses": 402,
+     "net": 367.56,
+     "loss_rate": 65.4
+    }
+   },
+   "by_session": {
+    "Asia 00-07": {
+     "n": 383,
+     "losses": 248,
+     "net": 163.98,
+     "loss_rate": 64.8
+    },
+    "Late 21-24": {
+     "n": 71,
+     "losses": 45,
+     "net": 101.75,
+     "loss_rate": 63.4
+    },
+    "London 07-13": {
+     "n": 333,
+     "losses": 232,
+     "net": -127.05,
+     "loss_rate": 69.7
+    },
+    "NY 13-21": {
+     "n": 396,
+     "losses": 258,
+     "net": 86.49,
+     "loss_rate": 65.2
+    }
+   },
+   "by_spread_to_stop": {
+    "a <0.05": {
+     "n": 242,
+     "losses": 157,
+     "net": 192.88,
+     "loss_rate": 64.9
+    },
+    "b 0.05-0.10": {
+     "n": 767,
+     "losses": 508,
+     "net": 28.9,
+     "loss_rate": 66.2
+    },
+    "c 0.10-0.20": {
+     "n": 164,
+     "losses": 111,
+     "net": 4.8,
+     "loss_rate": 67.7
+    },
+    "d >=0.20": {
+     "n": 10,
+     "losses": 7,
+     "net": -1.41,
+     "loss_rate": 70.0
+    }
+   }
+  },
+  "test": {
+   "by_reason": {
+    "colour_exit": {
+     "n": 79,
+     "losses": 67,
+     "net": -298.41,
+     "loss_rate": 84.8
+    },
+    "stop": {
+     "n": 36,
+     "losses": 36,
+     "net": -311.92,
+     "loss_rate": 100.0
+    },
+    "target": {
+     "n": 36,
+     "losses": 0,
+     "net": 648.96,
+     "loss_rate": 0.0
+    }
+   },
+   "by_side": {
+    "long": {
+     "n": 77,
+     "losses": 53,
+     "net": -3.25,
+     "loss_rate": 68.8
+    },
+    "short": {
+     "n": 74,
+     "losses": 50,
+     "net": 41.87,
+     "loss_rate": 67.6
+    }
+   },
+   "by_session": {
+    "Asia 00-07": {
+     "n": 51,
+     "losses": 34,
+     "net": 20.88,
+     "loss_rate": 66.7
+    },
+    "Late 21-24": {
+     "n": 13,
+     "losses": 7,
+     "net": 47.41,
+     "loss_rate": 53.8
+    },
+    "London 07-13": {
+     "n": 34,
+     "losses": 24,
+     "net": -7.98,
+     "loss_rate": 70.6
+    },
+    "NY 13-21": {
+     "n": 53,
+     "losses": 38,
+     "net": -21.69,
+     "loss_rate": 71.7
+    }
+   },
+   "by_spread_to_stop": {
+    "a <0.05": {
+     "n": 61,
+     "losses": 42,
+     "net": 25.32,
+     "loss_rate": 68.9
+    },
+    "b 0.05-0.10": {
+     "n": 84,
+     "losses": 58,
+     "net": -2.26,
+     "loss_rate": 69.0
+    },
+    "c 0.10-0.20": {
+     "n": 6,
+     "losses": 3,
+     "net": 15.56,
+     "loss_rate": 50.0
+    }
+   }
+  }
+ },
+ "seconds_total": 343.4
+}
