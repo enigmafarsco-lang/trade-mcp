@@ -1,0 +1,59 @@
+{
+ "payload": {
+  "leg_rules": [
+   "colour",
+   "colour",
+   "colour",
+   "colour",
+   "colour",
+   "colour"
+  ],
+  "tail_cross": true,
+  "tail_requires_pair": true,
+  "arm_lo": 0.6,
+  "m1_tangle_atr": 0.3,
+  "max_basket_bars": 20,
+  "gap_bars": [
+   1,
+   3,
+   6
+  ],
+  "widen_atr": 0.25,
+  "space_atr": 0.6,
+  "max_run_atr": 4.0,
+  "profit_gate": true,
+  "m1_leg_trigger": true,
+  "one_basket_per_leg": true,
+  "rearm_bars": 0,
+  "m1_seconds": 60,
+  "m1_ema_fast": 10,
+  "m1_ema_slow": 20,
+  "m1_any_inside": true,
+  "max_legs": 6,
+  "lots": [
+   0.06,
+   0.05,
+   0.04,
+   0.03,
+   0.02,
+   0.01
+  ],
+  "use_h1": true,
+  "h1_ema": 21,
+  "h1_slope_bars": 31,
+  "seconds": 120,
+  "ema_fast": 10,
+  "ema_slow": 20,
+  "spread_mode": "measured",
+  "tail_pair": {
+   "on": false,
+   "lot_add": 0.0
+  },
+  "lot_mode": "ladder",
+  "lot_min": 0.01,
+  "lot_max": 0.06,
+  "lot_step": 0.01,
+  "rescue_min_gain_atr": 0.15,
+  "basket_sl_atr": 0.0
+ }
+}
