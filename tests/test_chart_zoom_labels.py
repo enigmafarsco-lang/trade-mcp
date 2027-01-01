@@ -35,7 +35,13 @@ def test_vertical_zoom_is_applied_in_the_candle_paint() -> None:
 
 
 def test_one_line_per_trade_and_no_overlapping_labels() -> None:
-    assert "const _seen=new Set();" in HTML and "if(_seen.has(_key))continue;_seen.add(_key);" in HTML
+    # R54: هر معامله فقط یک خط خط‌چین — تک‌نسخه در draw() (با نگاشت زمانی) و بدون تکرار در overlay
+    assert "const _drawnTrades=new Set();" in HTML
+    assert "if(_drawnTrades.has(_tk))continue;_drawnTrades.add(_tk);" in HTML
+    sm = HTML[HTML.index("function scTradeMarks("):]
+    sm = sm[:sm.index("\nfunction ")]
+    assert "const _seen=new Set();" not in sm, "overlay نباید نسخهٔ دوم خط ورود→خروج را بکشد"
+    assert "moveTo(px,py)" not in sm
     assert "const _tseen=new Set();" in HTML
     assert "function labFits(ctx,x,y,text,align)" in HTML
     assert "function _labReset(){_labBoxes=[]}" in HTML

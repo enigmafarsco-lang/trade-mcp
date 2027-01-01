@@ -662,7 +662,9 @@ def test_r37_trades_are_drawn_on_the_candle_chart():
     """چارت کندلی در حالت اسکالپ باید خودش معامله‌ها و لایه‌های نردبان را بکشد."""
     assert "function scTradeMarks(x,y,s,n,L,T,pw,ph)" in HTML
     assert "scTradeMarks(x,y,s,n,L,T,pw,ph);" in HTML, "باید از داخل scalpOverlay صدا زده شود"
-    assert "for(const lg of legs){" in HTML and "if(t.basket)continue;" in HTML
+    # R54: overlay فقط لایه‌های نردبان و نشانهٔ سبد را می‌کشد؛ خط معامله‌های تکی یک‌جا در draw() است
+    assert "for(const lg of legs){" in HTML
+    assert "ctx.moveTo(x0,y(b.entry));ctx.lineTo(x1,y(b.exit_px));ctx.stroke();" in HTML
 
 
 def test_r37_tick_chart_and_tables_carry_basket_legs():
@@ -719,7 +721,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R53';" in HTML
+    assert "const PAGE_BUILD='R54';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
@@ -768,7 +770,7 @@ def test_app_has_two_tabs_with_enable_switches_and_default_buttons():
     assert 'اعمال پیش‌فرض تکی' in HTML and 'اعمال پیش‌فرض سبدی' in HTML
     assert 'function scTabShow(' in HTML and 'function scWireTabs(' in HTML
     assert "bp.appendChild(sh)" in HTML          # تنظیمات ورود/خروج داخل تبی که باز است می‌آید
-    assert "const PAGE_BUILD='R53';" in HTML
+    assert "const PAGE_BUILD='R54';" in HTML
     assert "سرور نسخهٔ " in HTML
 
 
